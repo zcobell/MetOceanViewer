@@ -60,8 +60,7 @@ struct Kind {
   core::TimeAxis times;
   std::vector<core::Sample> samples;
   for (const std::optional<double>& v : values) {
-    times.push_back(first +
-                    std::chrono::hours{static_cast<int>(times.size())});
+    times.push_back(first + std::chrono::hours{static_cast<int>(times.size())});
     samples.push_back(v ? core::Sample::of(*v).value()
                         : core::Sample{core::Missing{}});
   }
@@ -77,8 +76,9 @@ struct Kind {
   return {.quantity = core::Quantity::water_level_prediction, .datum = datum};
 }
 inline const Kind wave_height{.quantity = core::Quantity::wave_height};
-inline const Kind discharge{.quantity = core::Quantity::discharge,
-                            .unit = core::DischargeUnit::cubic_meter_per_second};
+inline const Kind discharge{
+    .quantity = core::Quantity::discharge,
+    .unit = core::DischargeUnit::cubic_meter_per_second};
 
 [[nodiscard]] inline core::QuantityId generic(std::string_view token,
                                               std::string_view name = "") {

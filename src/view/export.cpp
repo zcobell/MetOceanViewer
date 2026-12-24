@@ -49,10 +49,18 @@ using SharedSeries = std::shared_ptr<const ShownSeries>;
 
 /// What a request wants of a chart.
 struct Wanted {
-  SeriesChoice series;
+  SeriesChoice series{SeriesChoice::shown};
   /// nullopt for an image, which draws a series without samples too.
   std::optional<RangeChoice> samples;
 };
+
+Wanted wanted_by(const DataExport& request) {
+  return {.series = request.series, .samples = request.range};
+}
+
+Wanted wanted_by(const ImageExport& /*request*/) {
+  return {.series = SeriesChoice::shown, .samples = std::nullopt};
+}
 
 /// The first and last time of some samples.
 struct TimeEnds {
@@ -158,21 +166,21 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
       continue;  // hidden by the user, so not worth a word
     }
     Series series = std::visit(
-        core::Overloaded{
-            [](NotReady why) -> Series {
-              return std::unexpected{SkipReason{why}};
-            },
-            [&](const ReadyMember& m) {
-              return series_of(m, chart.measure, wanted.series);
-            }},
+        core::Overloaded{[](NotReady why) -> Series {
+                           return std::unexpected{SkipReason{why}};
+                         },
+                         [&](const ReadyMember& m) {
+                           return series_of(m, chart.measure, wanted.series);
+                         }},
         member->state);
     if (series and not gives_something(*series, wanted, chart.window)) {
       series = std::unexpected{SkipReason{NoSamples{}}};
     }
     if (series) {
-      selection.contributors.push_back(Contributor{.slot = slot,
-                                                   .station = member->station,
-                                                   .series = *std::move(series)});
+      selection.contributors.push_back(
+          Contributor{.slot = slot,
+                      .station = member->station,
+                      .series = *std::move(series)});
     } else {
       selection.skipped.push_back(
           SkippedMember{.slot = *slot,
@@ -223,10 +231,11 @@ auto cells(const Column& c) {
 /// format of one table, any.
 Problem duplicate_station(DataFormat format, std::span<const Column> columns) {
   for (auto b = columns.begin(); b != columns.end(); ++b) {
-    const auto a = std::ranges::find_if(columns.begin(), b, [&](const Column& c) {
-      return c.of != b->of and c.station() == b->station() and
-             (format != DataFormat::csv or cells(c) == cells(*b));
-    });
+    const auto a =
+        std::ranges::find_if(columns.begin(), b, [&](const Column& c) {
+          return c.of != b->of and c.station() == b->station() and
+                 (format != DataFormat::csv or cells(c) == cells(*b));
+        });
     if (a != b and a->of->slot and b->of->slot) {
       return DuplicateStation{.station = b->station(),
                               .first = *a->of->slot,
@@ -321,10 +330,10 @@ Problem imeds_quantities(std::span<const Column> columns) {
 
 /// The first problem, in ExportProblem's order.
 Problem problem_of(DataFormat format, std::span<const Column> columns) {
-  const Problem any = duplicate_station(format, columns).or_else([&] {
-    return duplicate_quantity(columns);
-  });
-  if (any) {
+  if (Problem any = duplicate_station(format, columns).or_else([&] {
+        return duplicate_quantity(columns);
+      });
+      any) {
     return any;
   }
   switch (format) {
@@ -371,9 +380,8 @@ struct ExportColumnKey {
 };
 
 ExportColumnKey key_of(const core::SeriesMeta& meta) {
-  return {.quantity = meta.quantity(),
-          .unit = meta.unit(),
-          .datum = meta.datum()};
+  return {
+      .quantity = meta.quantity(), .unit = meta.unit(), .datum = meta.datum()};
 }
 
 /// One table per key, in the order the keys are first met. A station is in a
@@ -385,8 +393,8 @@ std::vector<PlannedTable> table_per_key(
   for (const Contributor& c : contributors) {
     for (const SharedSeries& s : c.series) {
       ExportColumnKey key = key_of(s->series().meta());
-      const auto k = static_cast<std::size_t>(std::ranges::find(keys, key) -
-                                              keys.begin());
+      const auto k =
+          static_cast<std::size_t>(std::ranges::find(keys, key) - keys.begin());
       if (k == keys.size()) {
         keys.push_back(std::move(key));
         tables.emplace_back();
@@ -481,8 +489,8 @@ std::optional<std::string> day_text(core::Time t) {
     return std::nullopt;
   }
   const year_month_day day{floor<days>(t)};
-  return std::format("{:04}{:02}{:02}", int{day.year()},
-                     unsigned{day.month()}, unsigned{day.day()});
+  return std::format("{:04}{:02}{:02}", int{day.year()}, unsigned{day.month()},
+                     unsigned{day.day()});
 }
 
 std::string_view extension(DataFormat format) {
@@ -509,7 +517,8 @@ std::string proposed_name(std::span<const Contributor> contributors,
           ? std::format("compare-{}-station{}", contributors.size(),
                         contributors.size() == 1 ? "" : "s")
           : file_stem(contributors.front().station);
-  const auto first = ends.and_then([](TimeEnds e) { return day_text(e.first); });
+  const auto first =
+      ends.and_then([](TimeEnds e) { return day_text(e.first); });
   const auto last = ends.and_then([](TimeEnds e) { return day_text(e.last); });
   if (first and last) {
     name += std::format("-{}-{}", *first, *last);
@@ -564,9 +573,9 @@ struct ExportPlanner {
       return TimeEnds{.first = w.begin(),
                       .last = w.end() - core::Time::duration{1}};
     });
-    return ExportPlan{ImagePlan{request.format}, std::move(chosen.skipped),
-                      proposed_name(chosen.contributors, ends,
-                                    extension(request.format))};
+    return ExportPlan{
+        ImagePlan{request.format}, std::move(chosen.skipped),
+        proposed_name(chosen.contributors, ends, extension(request.format))};
   }
 };
 
@@ -574,20 +583,10 @@ struct ExportPlanner {
 
 std::expected<ExportPlan, ExportProblem> plan_export(
     const ExportRequest& request, const ExportSnapshot& snapshot) {
-  const Wanted wanted = std::visit(
-      core::Overloaded{[](const DataExport& data) {
-                         return Wanted{.series = data.series,
-                                       .samples = data.range};
-                       },
-                       [](const ImageExport&) {
-                         return Wanted{.series = SeriesChoice::shown,
-                                       .samples = std::nullopt};
-                       }},
-      request);
   return std::visit(
-      [&](const auto& asked,
-          const auto& chart) -> std::expected<ExportPlan, ExportProblem> {
-        Selection chosen = select(chart, wanted);
+      [](const auto& asked,
+         const auto& chart) -> std::expected<ExportPlan, ExportProblem> {
+        Selection chosen = select(chart, wanted_by(asked));
         if (chosen.contributors.empty()) {
           return std::unexpected{
               NothingToExport{.skipped = std::move(chosen.skipped)}};
@@ -607,7 +606,8 @@ std::expected<core::StationTable, io::AssembleError> assembled(
         return io::StationColumns{
             .station = p.station,
             .columns = core::to_vector(
-                p.series | std::views::transform([&only](const SharedSeries& s) {
+                p.series |
+                std::views::transform([&only](const SharedSeries& s) {
                   return only ? core::slice(s->series(), *only) : s->series();
                 }))};
       }));
@@ -641,14 +641,13 @@ std::expected<PreparedExport, io::AssembleError> prepare_export(
 
 std::string file_stem(const ExportStation& station) {
   return std::visit(
-      core::Overloaded{
-          []<core::Provider P>(const CatalogRef<P>& ref) {
-            return std::format("{}-{}", core::to_token(P::source),
-                               name_part(ref.id.value()).text);
-          },
-          [&station](const ProjectStationRef& ref) {
-            return project_stem(ref, station.file);
-          }},
+      core::Overloaded{[]<core::Provider P>(const CatalogRef<P>& ref) {
+                         return std::format("{}-{}", core::to_token(P::source),
+                                            name_part(ref.id.value()).text);
+                       },
+                       [&station](const ProjectStationRef& ref) {
+                         return project_stem(ref, station.file);
+                       }},
       station.ref);
 }
 

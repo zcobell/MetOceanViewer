@@ -57,13 +57,12 @@ SitsOut no_residual(const DisplayedSeries& display) {
 
 std::optional<MemberChoice> as_member(const StationChoice& choice) {
   return std::visit(
-      core::Overloaded{
-          [](const NoStation&) -> std::optional<MemberChoice> {
-            return std::nullopt;
-          },
-          [](const auto& station) -> std::optional<MemberChoice> {
-            return MemberChoice{station};
-          }},
+      core::Overloaded{[](const NoStation&) -> std::optional<MemberChoice> {
+                         return std::nullopt;
+                       },
+                       [](const auto& station) -> std::optional<MemberChoice> {
+                         return MemberChoice{station};
+                       }},
       choice);
 }
 

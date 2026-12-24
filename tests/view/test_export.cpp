@@ -7,8 +7,6 @@
 // reasons are reported, that a plan always gives its tables, what the files
 // say read back, and the names proposed for them.
 
-#include "mov/view/export.hpp"
-
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -42,9 +40,11 @@
 #include "mov/io/imeds.hpp"
 #include "mov/io/series_table.hpp"
 #include "mov/io/station_netcdf.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/export.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -101,7 +101,7 @@ std::vector<core::StationTable> tables_of(const view::DataPlan& plan) {
 }
 
 view::CompareSlot slot(std::size_t i) {
-  return view::CompareSlot::make(i).value();
+  return mov::test::must(view::CompareSlot::make(i));
 }
 
 /// A gauge's water level and tide on MLLW, over three hours.
@@ -142,8 +142,8 @@ std::set<std::pair<std::string, std::string>> station_datums(
 // ---- Which series, in which table ----
 
 TEST_CASE("a station's shown series make one table", "[view][export]") {
-  const auto chart = station_chart(gauge("8761724", "Grand Isle"),
-                                   display_of(tide_gauge()));
+  const auto chart =
+      station_chart(gauge("8761724", "Grand Isle"), display_of(tide_gauge()));
   for (const DataFormat format :
        {DataFormat::csv, DataFormat::station_netcdf}) {
     const auto planned = view::plan_export(shown_as(format), chart);
@@ -163,8 +163,8 @@ TEST_CASE("a station's shown series make one table", "[view][export]") {
 
 TEST_CASE("all of a station's series include the hidden ones",
           "[view][export]") {
-  const auto chart = station_chart(gauge("8761724", "Grand Isle"),
-                                   display_of(tide_gauge()));
+  const auto chart =
+      station_chart(gauge("8761724", "Grand Isle"), display_of(tide_gauge()));
   const auto planned =
       view::plan_export(view::DataExport{.format = DataFormat::csv,
                                          .series = SeriesChoice::all,
@@ -176,8 +176,8 @@ TEST_CASE("all of a station's series include the hidden ones",
 }
 
 TEST_CASE("the window keeps the samples in it", "[view][export]") {
-  auto chart = station_chart(gauge("8761724", "Grand Isle"),
-                             display_of(tide_gauge()));
+  auto chart =
+      station_chart(gauge("8761724", "Grand Isle"), display_of(tide_gauge()));
   const view::DataExport in_window{.format = DataFormat::csv,
                                    .series = SeriesChoice::shown,
                                    .range = RangeChoice::window};
@@ -217,12 +217,12 @@ TEST_CASE("a compare CSV has a table per quantity, unit and datum",
   }
   // The order in which the keys are met; a station datum is a token, so two
   // stations share its table.
-  CHECK(stations == std::vector<std::vector<std::string>>{
-                        {"8761724", "other"}, {"wave"}, {"usgs"}, {"s1", "s2"}});
+  CHECK(stations ==
+        std::vector<std::vector<std::string>>{
+            {"8761724", "other"}, {"wave"}, {"usgs"}, {"s1", "s2"}});
 }
 
-TEST_CASE("the measure decides what a compare export holds",
-          "[view][export]") {
+TEST_CASE("the measure decides what a compare export holds", "[view][export]") {
   auto chart = compare_chart(
       {member(gauge("8761724", "Grand Isle"), tide_gauge()),
        member(project_station("wave", "Buoy"), {hourly(wave_height, {1.0})}),
@@ -259,8 +259,9 @@ TEST_CASE("members without series are left out, with the reason",
        member(project_station("quiet", "Quiet"),
               {hourly(observed_at(VerticalDatum::mllw), {})})});
   // A gap in the slots: C left, F came.
-  chart.members.at(5) = view::CompareMember{
-      .station = gauge("8771450", "Galveston"), .state = view::NotReady::failed};
+  chart.members.at(5) =
+      view::CompareMember{.station = gauge("8771450", "Galveston"),
+                          .state = view::NotReady::failed};
   const std::vector<view::SkippedMember> expected{
       {.slot = slot(0),
        .station = file_station("8761724", "Grand Isle"),
@@ -283,8 +284,8 @@ TEST_CASE("members without series are left out, with the reason",
 }
 
 TEST_CASE("nothing shown is nothing to export", "[view][export]") {
-  auto chart = station_chart(gauge("8761724", "Grand Isle"),
-                             display_of(tide_gauge()));
+  auto chart =
+      station_chart(gauge("8761724", "Grand Isle"), display_of(tide_gauge()));
   for (view::ChartedSeries& s : chart.series) {
     s.shown = false;
   }
@@ -298,7 +299,7 @@ TEST_CASE("nothing shown is nothing to export", "[view][export]") {
 
 TEST_CASE("an all-Missing series is written, an empty one is not",
           "[view][export]") {
-  const auto chart_of = [](Values values) {
+  const auto chart_of = [](const Values& values) {
     return station_chart(
         gauge("8761724", "Grand Isle"),
         display_of({hourly(observed_at(VerticalDatum::mllw), values)}));
@@ -325,9 +326,9 @@ TEST_CASE("each refusal names the stations it is about", "[view][export]") {
 
   SECTION("one id twice") {
     // The gauge, and the same gauge from a file.
-    const auto chart = compare_chart(
-        {member(a, on_mllw), member(b, on_mllw),
-         member(project_station("8761724", "GI"), on_mllw)});
+    const auto chart =
+        compare_chart({member(a, on_mllw), member(b, on_mllw),
+                       member(project_station("8761724", "GI"), on_mllw)});
     for (const DataFormat format :
          {DataFormat::csv, DataFormat::imeds, DataFormat::station_netcdf}) {
       CHECK(problem_of<view::DuplicateStation>(
@@ -397,8 +398,8 @@ TEST_CASE("each refusal names the stations it is about", "[view][export]") {
     const Kind depth{.quantity = generic("depth")};
     Kind no_unit = depth;
     no_unit.unit = std::nullopt;
-    const auto chart = compare_chart(
-        {member(a, {hourly(depth, {1.0})}), member(b, {hourly(no_unit, {1.0})})});
+    const auto chart = compare_chart({member(a, {hourly(depth, {1.0})}),
+                                      member(b, {hourly(no_unit, {1.0})})});
     const io::UnitConflict conflict{.station = key("8729840"),
                                     .quantity = generic("depth"),
                                     .found = std::nullopt,
@@ -464,7 +465,8 @@ std::vector<io::StationColumns> chosen_columns(
         columns.push_back(s.series());
       }
     }
-    if (std::ranges::any_of(columns, [](const auto& s) { return s.size() > 0; })) {
+    if (std::ranges::any_of(columns,
+                            [](const auto& s) { return s.size() > 0; })) {
       stations.push_back(
           {.station = m.station.file, .columns = std::move(columns)});
     }
@@ -534,11 +536,11 @@ TEST_CASE("a format is refused exactly when its file cannot hold the set",
       const auto stations = chosen_columns(members, choice);
       for (const DataFormat format :
            {DataFormat::csv, DataFormat::imeds, DataFormat::station_netcdf}) {
-        const auto planned = view::plan_export(
-            view::DataExport{.format = format,
-                             .series = choice,
-                             .range = RangeChoice::fetched},
-            chart);
+        const auto planned =
+            view::plan_export(view::DataExport{.format = format,
+                                               .series = choice,
+                                               .range = RangeChoice::fetched},
+                              chart);
         const bool holds = not stations.empty() and can_hold(format, stations);
         ++(planned ? plans : refusals);
         wrong += planned.has_value() == holds ? 0U : 1U;
@@ -547,8 +549,8 @@ TEST_CASE("a format is refused exactly when its file cannot hold the set",
           const auto& data = std::get<view::DataPlan>(planned->task());
           const auto prepared = view::prepare_export(data);
           wrong += prepared.has_value() ? 0U : 1U;
-          wrong += format == DataFormat::csv or data.tables().size() == 1 ? 0U
-                                                                          : 1U;
+          wrong +=
+              format == DataFormat::csv or data.tables().size() == 1 ? 0U : 1U;
         }
       }
     }
@@ -586,15 +588,13 @@ TEST_CASE("of two problems the earlier one is reported", "[view][export]") {
   problem_of<view::ImedsOneSeriesPerStation>(
       all(DataFormat::imeds, {member(a, {mllw, waves}), member(b, {mllw})}));
   problem_of<view::ImedsOneQuantity>(
-      all(DataFormat::imeds,
-          {member(a, {mllw}), member(b, {msl}),
-           member(project_station("w", "W"), {waves})}));
+      all(DataFormat::imeds, {member(a, {mllw}), member(b, {msl}),
+                              member(project_station("w", "W"), {waves})}));
   problem_of<view::ImedsMixedDatums>(
       all(DataFormat::imeds, {member(a, {mllw}), member(b, {unitless})}));
-  problem_of<view::NetcdfQuantityConflict>(
-      all(DataFormat::station_netcdf,
-          {member(a, {depth_a, mllw}),
-           member(b, {msl, hourly(depth_b, {1.0})})}));
+  problem_of<view::NetcdfQuantityConflict>(all(
+      DataFormat::station_netcdf,
+      {member(a, {depth_a, mllw}), member(b, {msl, hourly(depth_b, {1.0})})}));
   problem_of<view::NetcdfMixedDatums>(all(
       DataFormat::station_netcdf, {member(a, {mllw}), member(b, {unitless})}));
 }
@@ -639,8 +639,7 @@ TEST_CASE("a compare set on one datum reads back from one table",
     const auto table = tables_of(data_of(planned)).front();
     const auto path = dir / planned->file_name();
     REQUIRE(io::write_station_netcdf(
-                path, table, {},
-                std::chrono::floor<std::chrono::seconds>(t0))
+                path, table, {}, std::chrono::floor<std::chrono::seconds>(t0))
                 .has_value());
     const auto read = io::read_station_netcdf(path, io::AllStations{}, {});
     REQUIRE(read.has_value());
@@ -661,8 +660,7 @@ TEST_CASE("a compare set on one datum reads back from one table",
   }
 }
 
-TEST_CASE("one table converts to its first station's unit",
-          "[view][export]") {
+TEST_CASE("one table converts to its first station's unit", "[view][export]") {
   // Not converted for display (display_series would bring both to m/s).
   const auto speed_in = [](core::SpeedUnit unit, double value) {
     return std::make_shared<const view::DisplayedSeries>(view::DisplayedSeries{
@@ -676,9 +674,9 @@ TEST_CASE("one table converts to its first station's unit",
   };
   const auto chart = compare_chart(
       {{.station = project_station("a", "A"),
-        .state = view::ReadyMember{
-            .display = speed_in(core::SpeedUnit::meter_per_second, 1.0),
-            .shown = true}},
+        .state = view::ReadyMember{.display = speed_in(
+                                       core::SpeedUnit::meter_per_second, 1.0),
+                                   .shown = true}},
        {.station = project_station("b", "B", 1),
         .state = view::ReadyMember{
             .display = speed_in(core::SpeedUnit::kilometer_per_hour, 3.6),
@@ -700,8 +698,7 @@ TEST_CASE("one table converts to its first station's unit",
 
 TEST_CASE("a time no file can hold is the one thing left to refuse",
           "[view][export]") {
-  const core::Time far{
-      std::chrono::milliseconds{core::max_abs_time_ms} + 1ms};
+  const core::Time far{std::chrono::milliseconds{core::max_abs_time_ms} + 1ms};
   const auto chart = station_chart(
       gauge("8761724", "Grand Isle"),
       display_of({hourly(observed_at(VerticalDatum::mllw), {1.0}, far)}));
@@ -716,8 +713,8 @@ TEST_CASE("a time no file can hold is the one thing left to refuse",
 // ---- Names ----
 
 TEST_CASE("a file is named after its stations and days", "[view][export]") {
-  auto chart = station_chart(gauge("8761724", "Grand Isle"),
-                             display_of(tide_gauge()));
+  auto chart =
+      station_chart(gauge("8761724", "Grand Isle"), display_of(tide_gauge()));
   const auto name = [](const view::ExportRequest& request,
                        const view::ExportSnapshot& snapshot) {
     const auto planned = view::plan_export(request, snapshot);
@@ -757,14 +754,12 @@ TEST_CASE("a day before the year 1000 keeps its digits", "[view][export]") {
   };
   using namespace std::chrono;
   CHECK(on(year{7} / 3 / 9) == "noaa_coops-8761724-00070309-00070309.csv");
-  CHECK(on(year{9999} / 12 / 31) ==
-        "noaa_coops-8761724-99991231-99991231.csv");
+  CHECK(on(year{9999} / 12 / 31) == "noaa_coops-8761724-99991231-99991231.csv");
   CHECK(on(year{10000} / 1 / 1) == "noaa_coops-8761724.csv");
   CHECK(on(year{-1} / 12 / 31) == "noaa_coops-8761724.csv");
 }
 
-TEST_CASE("a catalog station's stem is its provider and id",
-          "[view][export]") {
+TEST_CASE("a catalog station's stem is its provider and id", "[view][export]") {
   const auto stem = [](const view::StationRef& ref) {
     return view::file_stem({.ref = ref, .file = file_station("x", "ignored")});
   };
@@ -772,9 +767,11 @@ TEST_CASE("a catalog station's stem is its provider and id",
   CHECK(stem(view::CatalogRef<core::provider::Usgs>{
             .id = core::StationId<core::provider::Usgs>::make("USGS-07374000")
                       .value()}) == "usgs-USGS-07374000");
-  CHECK(stem(view::CatalogRef<core::provider::Ndbc>{
-            .id = core::StationId<core::provider::Ndbc>::make("41002")
-                      .value()}) == "ndbc-41002");
+  CHECK(
+      stem(view::CatalogRef<core::provider::Ndbc>{
+          .id =
+              core::StationId<core::provider::Ndbc>::make("41002").value()}) ==
+      "ndbc-41002");
 }
 
 TEST_CASE("a project station's stem is its name made safe", "[view][export]") {
@@ -791,26 +788,44 @@ TEST_CASE("a project station's stem is its name made safe", "[view][export]") {
     cut_crabs += i < 8 ? crabs : "";
   }
   const std::vector<Named> cases{
-      {"Shell Beach", "Shell Beach", "project-Shell Beach"},
-      {"8761724", "Grand Isle", "project-Grand Isle-8761724"},
-      {"8761724", "", "project-8761724"},
-      {"Shell Beach#2", "Shell Beach", "project-Shell Beach-Shell Beach_2-5"},
-      {"../../etc/passwd", "../../etc/passwd", "project-etc_passwd-5"},
-      {"C:\\a", "C:\\a", "project-C_a-5"},
-      {"CON", "CON", "project-CON"},
-      {"nul.txt", "nul.txt", "project-nul.txt"},
-      {"St. Johns R.", "St. Johns R.", "project-St. Johns R-5"},
-      {"a\r\n\tb\x7F", "a\r\n\tb\x7F", "project-a_b-5"},
-      {"a_/_b", "a_/_b", "project-a__b-5"},
+      {.id = "Shell Beach",
+       .name = "Shell Beach",
+       .expected = "project-Shell Beach"},
+      {.id = "8761724",
+       .name = "Grand Isle",
+       .expected = "project-Grand Isle-8761724"},
+      {.id = "8761724", .name = "", .expected = "project-8761724"},
+      {.id = "Shell Beach#2",
+       .name = "Shell Beach",
+       .expected = "project-Shell Beach-Shell Beach_2-5"},
+      {.id = "../../etc/passwd",
+       .name = "../../etc/passwd",
+       .expected = "project-etc_passwd-5"},
+      {.id = "C:\\a", .name = "C:\\a", .expected = "project-C_a-5"},
+      {.id = "CON", .name = "CON", .expected = "project-CON"},
+      {.id = "nul.txt", .name = "nul.txt", .expected = "project-nul.txt"},
+      {.id = "St. Johns R.",
+       .name = "St. Johns R.",
+       .expected = "project-St. Johns R-5"},
+      {.id = "a\r\n\tb\x7F",
+       .name = "a\r\n\tb\x7F",
+       .expected = "project-a_b-5"},
+      {.id = "a_/_b", .name = "a_/_b", .expected = "project-a__b-5"},
       // A right-to-left override would show "gnp.exe" as "exe.png".
-      {"x\xE2\x80\xAEgnp", "x\xE2\x80\xAEgnp", "project-x_gnp-5"},
-      {"Fort-de-France, \xC3\x89", "Fort-de-France, \xC3\x89",
-       "project-Fort-de-France, \xC3\x89"},
-      {"///", "...", "project-5"},
-      {long_crabs, long_crabs, "project-" + cut_crabs + "-5"},
+      {.id = "x\xE2\x80\xAEgnp",
+       .name = "x\xE2\x80\xAEgnp",
+       .expected = "project-x_gnp-5"},
+      {.id = "Fort-de-France, \xC3\x89",
+       .name = "Fort-de-France, \xC3\x89",
+       .expected = "project-Fort-de-France, \xC3\x89"},
+      {.id = "///", .name = "...", .expected = "project-5"},
+      {.id = long_crabs,
+       .name = long_crabs,
+       .expected = "project-" + cut_crabs + "-5"},
       // Cut before a character that would not fit whole.
-      {"x" + long_crabs, "x" + long_crabs,
-       "project-x" + cut_crabs.substr(4) + "-5"},
+      {.id = "x" + long_crabs,
+       .name = "x" + long_crabs,
+       .expected = "project-x" + cut_crabs.substr(4) + "-5"},
   };
   for (const Named& c : cases) {
     CAPTURE(c.id, c.name);

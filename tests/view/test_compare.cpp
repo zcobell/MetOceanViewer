@@ -4,8 +4,6 @@
 // A compare member's choice and station, and which of its series a measure
 // draws (mov/view/compare.hpp; docs/chart-design.md section 6.3).
 
-#include "mov/view/compare.hpp"
-
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <expected>
@@ -22,6 +20,8 @@
 #include "mov/core/series_ops.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/test/must.hpp"
+#include "mov/view/compare.hpp"
 #include "mov/view/coops_choice.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
@@ -34,6 +34,7 @@ using core::VerticalDatum;
 using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
+using mov::test::must;
 using mov::test::exports::discharge;
 using mov::test::exports::display_of;
 using mov::test::exports::hourly;
@@ -57,13 +58,13 @@ std::vector<std::pair<view::StationChoice, view::StationRef>> choices() {
   caps.observed = core::coops::ObservedSet{core::coops::Observed::six_minute};
   caps.datums = core::DatumTable{};
   caps.datums_offered = core::coops::DatumSet{core::coops::Datum::mllw};
-  const auto offered = view::CoopsChoice::start(coops, caps);
+  const auto offered = must(view::CoopsChoice::start(coops, caps));
   return {
       {view::ProjectStation{.ref = in_a_file}, in_a_file},
       {view::CoopsUnlisted{.station = coops,
                            .reason = view::UnlistedReason::no_catalog},
        view::CatalogRef<Coops>{.id = coops}},
-      {offered.value(), view::CatalogRef<Coops>{.id = coops}},
+      {offered, view::CatalogRef<Coops>{.id = coops}},
       {view::UsgsChoice{.station = usgs, .series = std::nullopt},
        view::CatalogRef<Usgs>{.id = usgs}},
       {view::NdbcChoice{.station = ndbc, .column = std::nullopt},
@@ -155,19 +156,18 @@ std::vector<Case> cases() {
 TEST_CASE("a member's choice is any but no station", "[view][compare]") {
   CHECK_FALSE(view::as_member(view::NoStation{}).has_value());
   for (const auto& [choice, station] : choices()) {
-    const auto member = view::as_member(choice);
-    REQUIRE(member.has_value());
-    CHECK(view::station_choice(*member) == choice);
-    CHECK(view::station_of(*member) == station);
+    const auto member = must(view::as_member(choice));
+    CHECK(view::station_choice(member) == choice);
+    CHECK(view::station_of(member) == station);
   }
 }
 
 TEST_CASE("the choice a station starts at is that station's",
           "[view][compare]") {
   for (const auto& [choice, station] : choices()) {
-    const auto member = view::as_member(view::start_choice(station, nullptr));
-    REQUIRE(member.has_value());
-    CHECK(view::station_of(*member) == station);
+    const auto member =
+        must(view::as_member(view::start_choice(station, nullptr)));
+    CHECK(view::station_of(member) == station);
   }
 }
 
