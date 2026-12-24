@@ -927,10 +927,10 @@ TEST_CASE("the overview follows content, visibility and width only",
   expanded.setActive(true);
   rig.show(content_from(gauge_specs()));
   CHECK(expanded.take_costs().overviews == 1);
-  REQUIRE(expanded.overviewLines(0).size() == 1);
-  CHECK(expanded.overviewLines(1).size() == 1);
-  CHECK(expanded.overviewLines(2).isEmpty());  // hidden, and another axis
-  const double first = expanded.overviewLines(0).front().front().x();
+  REQUIRE(expanded.overview_lines(0).size() == 1);
+  CHECK(expanded.overview_lines(1).size() == 1);
+  CHECK(expanded.overview_lines(2).isEmpty());  // hidden, and another axis
+  const double first = expanded.overview_lines(0).front().front().x();
 
   const SignalCount changed{expanded, &app::ChartSurface::overviewChanged};
   rig.chart.zoomAt(0.5, 0.5);
@@ -938,12 +938,12 @@ TEST_CASE("the overview follows content, visibility and width only",
   rig.turn();
   CHECK(expanded.take_costs().overviews == 0);
   CHECK(changed.count == 0);
-  CHECK(expanded.overviewLines(0).front().front().x() == first);
+  CHECK(expanded.overview_lines(0).front().front().x() == first);
 
   rig.chart.setVisible(1, false);
   rig.turn();
   CHECK(changed.count == 1);
-  CHECK(expanded.overviewLines(1).isEmpty());
+  CHECK(expanded.overview_lines(1).isEmpty());
   geometry.pane_heights_px = {200.0};
   expanded.setGeometry(geometry);
   rig.turn();

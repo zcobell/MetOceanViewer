@@ -1100,8 +1100,10 @@ index could point past the new series' end. `view::step_samples` and `view::step
   - `readout` (`ReadoutListModel`), a row per series of the content, hidden ones too, so the
     legend and the card read one model: label, letter, swatch, whether it is visible and drawn,
     value text and state, and the dot's pane, x and y;
-  - `linesChanged()`, with `lines(series)` and `markers(series)` returning by value (§3.2);
-  - `overviewLines(series)`, `overviewMarkers(series)` and `overview` (its value axis): the
+  - `linesChanged()`, with `lines(series)` and `markers(series)` returning by value (§3.2). `lines` and
+    `overview_lines` are for C++ alone, not `Q_INVOKABLE`: qmllint and qmlcachegen 6.11.3 crash on
+    QML that calls a method returning a list of lists;
+  - `overview_lines(series)`, `overviewMarkers(series)` and `overview` (its value axis): the
     first pane's shown series over the whole span. Only one value axis fits a strip 64 px high.
 - **Pure parts.** `make_drawing` (`chart_drawing.hpp`, level 1), `make_readout`
   (`chart_readout.hpp`, level 2) and `chart_words` are functions over values. The surface decides

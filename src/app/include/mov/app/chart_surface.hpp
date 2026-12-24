@@ -131,11 +131,14 @@ class ChartSurface : public QObject {
   /// Series `index`'s lines and lone points in this frame: x in milliseconds
   /// since the epoch, y in its unit. Empty for a series that is not drawn or
   /// not there. A copy that shares the points.
-  [[nodiscard]] Q_INVOKABLE QList<QList<QPointF>> lines(int index) const;
+  ///
+  /// The lines are for C++ (the line feeder) and not invokable: qmllint and
+  /// qmlcachegen 6.11.3 crash on QML that calls a method returning a list of
+  /// lists. The markers are a Repeater's model.
+  [[nodiscard]] QList<QList<QPointF>> lines(int index) const;
   [[nodiscard]] Q_INVOKABLE QList<QPointF> markers(int index) const;
   /// The same over the whole span, for the overview.
-  [[nodiscard]] Q_INVOKABLE QList<QList<QPointF>> overviewLines(
-      int index) const;
+  [[nodiscard]] QList<QList<QPointF>> overview_lines(int index) const;
   [[nodiscard]] Q_INVOKABLE QList<QPointF> overviewMarkers(int index) const;
 
   [[nodiscard]] const ChartWindow& window() const noexcept { return window_; }

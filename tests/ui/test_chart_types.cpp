@@ -3,7 +3,7 @@
 
 // The chart's QML types (src/ui/qml_types/chart_types.hpp): QML gives a
 // surface its size as a JavaScript object, and reads a frame through the
-// roles, the values and the lines.
+// roles, the values and the markers.
 
 #include <QMetaObject>
 #include <QObject>
@@ -105,7 +105,7 @@ TEST_CASE("QML reads a chart through its registered types",
   CHECK(drawing->panes.front().height_px == 140.0);  // the JavaScript array
 
   REQUIRE(QMetaObject::invokeMethod(&probe, "readFrame"));
-  CHECK(probe.property("linePoints").toInt() == 25);
+  CHECK(probe.property("markerCount").toInt() == 0);
   CHECK(probe.property("paneText") ==
         QStringLiteral("Water level|m above MLLW|"));
   CHECK(probe.property("valueLabels").toInt() ==
