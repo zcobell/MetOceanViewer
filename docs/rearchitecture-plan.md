@@ -1103,11 +1103,13 @@ style A). The mockups are not in the repository.
      to N7 they add (`docs/chart-design.md` §11.3).
 126. **The offline tide track waits (decided 2026-12-23, owner)** until after the owner's
      first full end-to-end test. NOAA's online predictions cover tides until then.
-127. **A reading marked missing breaks the line by the values' own cadence (provisional,
-     2026-12-24; amends 124).** NDBC buoys report waves every 30 minutes in 10-minute rows,
-     which the strict rule drew as dots. A line now breaks across Missing readings only
-     where the step between the values is longer than their usual one. Some outages near a
-     change of cadence, or repeated ones, are drawn through (`docs/chart-design.md` §5.1).
+127. **A reading marked missing breaks the line by the station's usual reporting interval
+     (decided 2026-12-24, owner; amends 124):** judged by that interval, with a minimum number
+     of readings. NDBC buoys report waves every 30 minutes in 10-minute rows, which the strict
+     rule drew as dots. A line now breaks across Missing readings where the step between the
+     values is longer than the interval, by more than a quarter. The numbers are ours: the
+     usual interval is the median step of the series, from 10 steps on, and another interval
+     counts where 12 steps in a row hold it (`docs/chart-design.md` §5.1).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

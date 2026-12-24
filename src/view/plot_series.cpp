@@ -7,10 +7,10 @@
 #include <array>
 #include <bit>
 #include <cassert>
-#include <concepts>
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -53,39 +53,98 @@ std::optional<Duration> lower_median(
   return *middle;
 }
 
-/// step <= local + local / value_step_jitter, without overflow.
-bool within_jitter(Duration step, Duration local) noexcept {
-  return step <= local or step - local <= local / value_step_jitter;
-}
-
-/// Whether steps[k] is out of step with its neighbours: not
-/// `within(step, local)`, local being the larger of the lower medians of the
-/// up to gap_step_neighbours steps on either side. `within` must hold for
-/// every longer local step when it holds for one. Precondition: there is
-/// another step to judge by.
-bool out_of_step(std::span<const Duration> steps, std::size_t k,
-                 std::predicate<Duration, Duration> auto within) noexcept {
-  assert(steps.size() >= 2);
+/// Whether steps[k], between two neighbouring samples, breaks the line:
+/// longer than gap_step_factor times the local step, the larger of the lower
+/// medians of the up to gap_step_neighbours steps on either side.
+bool breaks_between_rows(std::span<const Duration> steps,
+                         std::size_t k) noexcept {
   const std::size_t before_count = std::min(k, gap_step_neighbours);
   const std::span<const Duration> before =
       steps.subspan(k - before_count, before_count);
   const std::span<const Duration> after =
       steps.subspan(k + 1, std::min(steps.size() - k - 1, gap_step_neighbours));
   const Duration step = steps[k];
-  // A side's median is at least its smallest step, so a step that is within
-  // either side's smallest is within the local step. Exact, and it leaves
-  // the medians to the steps near outages and cadence changes.
-  const auto within_smallest = [step, within](std::span<const Duration> side) {
-    return not side.empty() and within(step, std::ranges::min(side));
+  // A side's median is at least its smallest step, so a step within the
+  // factor of either side's smallest is within the factor of the local
+  // step. Exact, and it leaves the medians to the steps near outages and
+  // cadence changes.
+  const auto within_smallest = [step](std::span<const Duration> side) {
+    return not side.empty() and within_factor(step, std::ranges::min(side));
   };
   if (within_smallest(before) or within_smallest(after)) {
     return false;
   }
   const std::optional<Duration> before_median = lower_median(before);
   const std::optional<Duration> after_median = lower_median(after);
+  if (not before_median and not after_median) {
+    return false;  // no neighbouring step to judge it by
+  }
   const Duration local = std::max({before_median.value_or(Duration::zero()),
                                    after_median.value_or(Duration::zero())});
-  return not within(step, local);
+  return not within_factor(step, local);
+}
+
+/// The usual interval: the median step between the values, the lower middle
+/// of an even count; nullopt under usual_interval_steps of them.
+std::optional<Duration> usual_interval(std::span<const Duration> steps) {
+  if (steps.size() < usual_interval_steps) {
+    return std::nullopt;
+  }
+  std::vector<Duration> buffer{steps.begin(), steps.end()};
+  const auto middle =
+      buffer.begin() + static_cast<std::ptrdiff_t>((buffer.size() - 1) / 2);
+  std::ranges::nth_element(buffer, middle);
+  return *middle;
+}
+
+/// How many steps from the start of `side`, up to sustained_steps, are like
+/// `step`: within 1 / interval_jitter of it.
+std::size_t like_steps(std::ranges::random_access_range auto side,
+                       Duration step) noexcept {
+  const auto nearest = side | std::views::take(sustained_steps);
+  const auto unlike = std::ranges::find_if_not(nearest, [step](Duration other) {
+    return std::max(step, other) - std::min(step, other) <=
+           step / interval_jitter;
+  });
+  return static_cast<std::size_t>(unlike - nearest.begin());
+}
+
+/// The interval the station reported at around steps[k] of the steps between
+/// the values: that of the sustained stretch the step lies in; else the
+/// shortest of the stretches right beside it and the usual interval.
+/// nullopt when there is none of them.
+std::optional<Duration> interval_at(std::span<const Duration> steps,
+                                    std::size_t k,
+                                    std::optional<Duration> usual) noexcept {
+  const Duration step = steps[k];
+  const auto before = steps.first(k) | std::views::reverse;
+  const auto after = steps.subspan(k + 1);
+  if (like_steps(before, step) + 1 + like_steps(after, step) >=
+      sustained_steps) {
+    return step;
+  }
+  std::optional<Duration> interval = usual;
+  const auto beside = [&interval](const auto& side) {
+    if (not side.empty() and
+        like_steps(side, side.front()) == sustained_steps) {
+      const Duration longest =
+          std::ranges::max(side | std::views::take(sustained_steps));
+      interval = std::min(interval.value_or(longest), longest);
+    }
+  };
+  beside(before);
+  beside(after);
+  return interval;
+}
+
+/// Whether steps[k], between two values around Missing samples, breaks the
+/// line: longer than the interval there by more than 1 / interval_jitter of
+/// it, or with no interval to judge it by.
+bool breaks_at_missing(std::span<const Duration> steps, std::size_t k,
+                       std::optional<Duration> usual) noexcept {
+  const std::optional<Duration> interval = interval_at(steps, k, usual);
+  return not interval or (steps[k] > *interval and
+                          steps[k] - *interval > *interval / interval_jitter);
 }
 
 /// The value samples of a series.
@@ -121,6 +180,10 @@ struct Breaks {
 Breaks breaks_of(std::span<const core::Sample> samples,
                  std::span<const Duration> row_steps,
                  std::span<const Duration> value_steps) {
+  // Without a Missing sample nothing asks for it.
+  const std::optional<Duration> usual = samples.size() > value_steps.size() + 1
+                                            ? usual_interval(value_steps)
+                                            : std::nullopt;
   Breaks b;
   std::size_t packed = 0;    // values seen before sample i
   std::size_t previous = 0;  // the last of them, when there is one
@@ -132,14 +195,10 @@ Breaks breaks_of(std::span<const core::Sample> samples,
     }
     if (packed > 0) {
       const std::size_t k = packed - 1;  // the step from the previous value
-      const bool neighbours = previous + 1 == i;
-      // A single step has no other to judge it by: two neighbouring samples
-      // are then joined, two values around Missing samples are not.
       const bool breaks =
-          neighbours ? row_steps.size() > 1 and
-                           out_of_step(row_steps, previous, within_factor)
-                     : dry_between or value_steps.size() == 1 or
-                           out_of_step(value_steps, k, within_jitter);
+          previous + 1 == i
+              ? breaks_between_rows(row_steps, previous)
+              : dry_between or breaks_at_missing(value_steps, k, usual);
       if (breaks) {
         b.ends.push_back(packed);
         b.gaps.push_back(value_steps[k]);
