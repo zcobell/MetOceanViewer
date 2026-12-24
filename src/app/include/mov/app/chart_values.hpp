@@ -117,6 +117,22 @@ struct TimeLabelPlace {
                          const TimeLabelPlace&) = default;
 };
 
+/// Where the time axis' labels stand in one drawing.
+struct TimeLabelPlaces {
+  Q_GADGET
+  /// One for one with ChartSurface::ticks.
+  Q_PROPERTY(QList<mov::app::TimeLabelPlace> ticks MEMBER ticks FINAL)
+  /// The label "Now", counted from the line at now.
+  Q_PROPERTY(mov::app::TimeLabelPlace now MEMBER now FINAL)
+
+ public:
+  QList<TimeLabelPlace> ticks;
+  TimeLabelPlace now;
+
+  friend bool operator==(const TimeLabelPlaces&,
+                         const TimeLabelPlaces&) = default;
+};
+
 /// The window a surface's lines are drawn in, in milliseconds since the
 /// epoch (the x of its lines), and the whole span around it.
 struct ChartWindow {

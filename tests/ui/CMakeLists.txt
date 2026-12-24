@@ -160,6 +160,7 @@ mov_add_test(
         test_map_controls.cpp
         test_map_layout.cpp
         test_graphs_software.cpp
+        test_chart_interaction.cpp
         test_chart_view.cpp
         test_line_geometry.cpp
         test_line_layer.cpp
@@ -211,6 +212,7 @@ mov_add_test(
         test_map_layers.cpp
         test_map_keys.cpp
         test_graphs_facts.cpp
+        test_chart_interaction_pixels.cpp
         test_chart_view_pixels.cpp
         test_line_layer_pixels.cpp
         bench_line_layer.cpp

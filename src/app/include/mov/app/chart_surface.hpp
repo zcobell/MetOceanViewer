@@ -95,6 +95,8 @@ class ChartSurface : public QObject {
   /// The titles of the panes there is no room for here.
   Q_PROPERTY(
       QStringList omittedPanes READ omittedPanes NOTIFY drawingChanged FINAL)
+  /// How many series the panes show: the readout's rows that are `drawn`.
+  Q_PROPERTY(int drawnSeries READ drawnSeries NOTIFY drawingChanged FINAL)
   Q_PROPERTY(mov::app::TimeTickListModel* ticks READ ticks CONSTANT FINAL)
   Q_PROPERTY(mov::app::PaneListModel* panes READ panes CONSTANT FINAL)
   Q_PROPERTY(mov::app::OverviewAxis overview READ overview NOTIFY
@@ -137,12 +139,14 @@ class ChartSurface : public QObject {
   /// from a slot on this surface's own signals (a new pane has a new height).
   Q_INVOKABLE void setGeometry(const mov::app::SurfaceGeometry& geometry);
 
-  /// Where the time labels of this drawing stand in the plot, one for one with
-  /// `ticks`, given how wide they are drawn: a label at an end of the plot
-  /// moves inside it, and of two closer than `gapPx` one stays
-  /// (view::place_tick_labels). A width too few leaves its label out.
-  [[nodiscard]] Q_INVOKABLE QList<mov::app::TimeLabelPlace> placeTimeLabels(
-      const QList<double>& widthsPx, double gapPx) const;
+  /// Where the time labels of this drawing stand in the plot, given how wide
+  /// they are drawn: a label at an end of the plot moves inside it, and of two
+  /// closer than `gapPx` one stays (view::place_tick_labels). A width too few
+  /// leaves its label out. The label "Now", `nowWidthPx` wide, stands among
+  /// them under the line at now and takes the place of any it would touch; 0
+  /// where "Now" stands elsewhere.
+  [[nodiscard]] Q_INVOKABLE mov::app::TimeLabelPlaces placeTimeLabels(
+      const QList<double>& widthsPx, double gapPx, double nowWidthPx) const;
 
   /// The pointer is over the plot, at `fraction` of its width (clamped to
   /// it; NaN, a place in a plot without a width, is clearHover). It takes the
@@ -186,6 +190,7 @@ class ChartSurface : public QObject {
   [[nodiscard]] const ChartWindow& window() const noexcept { return window_; }
   [[nodiscard]] QString zoneText() const;
   [[nodiscard]] QStringList omittedPanes() const;
+  [[nodiscard]] int drawnSeries() const;
   [[nodiscard]] TimeTickListModel* ticks() noexcept { return models_.ticks(); }
   [[nodiscard]] PaneListModel* panes() noexcept { return models_.panes(); }
   [[nodiscard]] const OverviewAxis& overview() const noexcept {

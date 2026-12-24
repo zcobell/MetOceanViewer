@@ -631,7 +631,7 @@ TEST_CASE("a pane's row stays while it has a series, and goes alone",
 TEST_CASE("a surface places the time labels of its drawing",
           "[app][chart][chart_surface]") {
   Rig rig;
-  CHECK(rig.panel().placeTimeLabels({}, 8.0).isEmpty());
+  CHECK(rig.panel().placeTimeLabels({}, 8.0, 0.0).ticks.isEmpty());
   // Three days, the last sample on the last midnight.
   auto specs = gauge_specs();
   specs.resize(1);
@@ -640,7 +640,7 @@ TEST_CASE("a surface places the time labels of its drawing",
   const qsizetype count = rig.panel().ticks()->rowCount({});
   REQUIRE(count >= 4);
   const auto places =
-      rig.panel().placeTimeLabels(QList<double>(count, 40.0), 8.0);
+      rig.panel().placeTimeLabels(QList<double>(count, 40.0), 8.0, 0.0).ticks;
   REQUIRE(places.size() == count);
   CHECK(places.front() == app::TimeLabelPlace{.shown = true, .shift_px = 20.0});
   CHECK(places.at(1) == app::TimeLabelPlace{.shown = true, .shift_px = 0.0});
@@ -648,10 +648,49 @@ TEST_CASE("a surface places the time labels of its drawing",
   CHECK(places.back().shown);
   CHECK(places.back().shift_px == Approx(-20.0).margin(0.001));
   // A label that was not measured has no place.
-  const auto fewer = rig.panel().placeTimeLabels({40.0}, 8.0);
+  const auto fewer = rig.panel().placeTimeLabels({40.0}, 8.0, 0.0).ticks;
   REQUIRE(fewer.size() == count);
   CHECK(fewer.front().shown);
   CHECK_FALSE(fewer.at(1).shown);
+}
+
+TEST_CASE("a surface places the label Now among its time labels",
+          "[app][chart][chart_surface]") {
+  // Three days and one to come: now is at 330 of 440 px.
+  Rig rig{t0 + 72h};
+  rig.show(content_from(gauge_specs(), range(t0, t0 + 96h)));
+  REQUIRE(rig.panel().now().x == Approx(330.0));
+  const qsizetype count = rig.panel().ticks()->rowCount({});
+  const QList<double> widths(count, 40.0);
+  const auto alone = rig.panel().placeTimeLabels(widths, 8.0, 0.0);
+  CHECK_FALSE(alone.now.shown);
+
+  // As wide as this it touches each label within 60 px.
+  const auto with_now = rig.panel().placeTimeLabels(widths, 8.0, 64.0);
+  CHECK(with_now.now == app::TimeLabelPlace{.shown = true, .shift_px = 0.0});
+  REQUIRE(with_now.ticks.size() == count);
+  int displaced = 0;
+  for (int i = 0; i < count; ++i) {
+    const double x =
+        rig.panel()
+            .ticks()
+            ->data(rig.panel().ticks()->index(i), app::TimeTickListModel::XRole)
+            .toDouble();
+    const bool touched = std::abs(x - 330.0) < 60.0;
+    displaced += touched ? 1 : 0;
+    CHECK(with_now.ticks.at(i).shown ==
+          (alone.ticks.at(i).shown and not touched));
+  }
+  CHECK(displaced > 0);
+
+  // Not where now is out of the window.
+  rig.chart.zoomAt(0.0, 0.25);
+  rig.turn();
+  CHECK_FALSE(
+      rig.panel()
+          .placeTimeLabels(
+              QList<double>(rig.panel().ticks()->rowCount({}), 40.0), 8.0, 64.0)
+          .now.shown);
 }
 
 TEST_CASE("the panel shows three panes and names the rest",
@@ -676,8 +715,10 @@ TEST_CASE("the panel shows three panes and names the rest",
   // Not drawn here, so not in the card; still visible in the legend.
   CHECK(rig.row(3, Row::VisibleRole) == true);
   CHECK(rig.row(3, Row::DrawnRole) == false);
+  CHECK(rig.panel().drawnSeries() == 3);
 
   CHECK(rig.chart.expanded()->panes()->rowCount({}) == 4);
+  CHECK(rig.chart.expanded()->drawnSeries() == 4);
   CHECK(rig.chart.expanded()->omittedPanes().isEmpty());
 }
 

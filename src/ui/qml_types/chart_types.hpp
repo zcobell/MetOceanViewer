@@ -91,6 +91,12 @@ struct TimeLabelPlaceForeign {
   QML_VALUE_TYPE(timeLabelPlace)
 };
 
+struct TimeLabelPlacesForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::TimeLabelPlaces)
+  QML_VALUE_TYPE(timeLabelPlaces)
+};
+
 struct ChartWindowForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::ChartWindow)

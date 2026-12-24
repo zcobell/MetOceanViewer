@@ -294,7 +294,18 @@ QtObject {
     // The dot of a sample with a gap on both sides.
     readonly property int chartPointSize: tokens.highContrast ? 5 : 4
     readonly property int crosshairWidth: tokens.highContrast ? 2 : 1
+    readonly property int crosshairDotSize: 9
     readonly property int nowLineWidth: tokens.highContrast ? 2 : 1
+    // What stands at the top of the first plot, and the room it has there
+    // free of lines: the zoom pill while zoomed, else the label "Now".
+    readonly property int chartPillHeight: 26
+    readonly property int chartPillRoom: 34
+    readonly property int chartNowRoom: 16
+    // A series' label in the readout card elides past this width.
+    readonly property int readoutLabelMaxWidth: 160
+    // A keyboard's crosshair that has rested this long is read out: longer
+    // than a held key takes to repeat.
+    readonly property int announceDelay: 150
     // The expanded chart's overview strip and the handles of its window.
     readonly property int overviewHeight: 64
     readonly property int brushHandleWidth: 8
@@ -302,6 +313,8 @@ QtObject {
     // A series' swatch beside its name.
     readonly property int swatchWidth: 12
     readonly property int swatchHeight: 3
+    // The disc under a station's letter in compare.
+    readonly property int letterDiscSize: 14
 
     // ---- elevation (MultiEffect shadows) -----------------------------------
 

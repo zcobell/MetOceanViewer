@@ -57,7 +57,8 @@ class Viewport {
   /// max_zoom_factor]; one that is not finite or not positive changes
   /// nothing. The new width is clamped to [minimum_width, span width]
   /// before it becomes a duration, and the window then stops at the span's
-  /// ends.
+  /// ends. Zooming out to 0.9999 of the span shows all of it, so that small
+  /// steps in and as many out end where they began.
   [[nodiscard]] Viewport zoomed(core::Time anchor,
                                 double factor) const noexcept;
 

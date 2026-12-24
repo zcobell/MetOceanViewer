@@ -838,6 +838,7 @@ operation keeps the window inside the span:
 - `zoomed(Time anchor, double factor)`: the anchor keeps its place on screen. The factor is
   clamped to [1e-6, 1e6], and one that is not finite or not positive changes nothing. The new
   width is computed in `double` and clamped to [minimum, span] before it becomes a duration.
+  Zooming out to 0.9999 of the span shows all of it, so a wheel turned back takes the pill away.
 - `panned(Time::duration by)` and `panned_by_fraction(double)`: keep the width and stop at the
   ends.
 - `time_at(fraction)` and `fraction_of(Time)` convert between the window and the screen.
@@ -1725,7 +1726,8 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
     the surface the room for each kind of label: the widest of `tickSamples`' texts in the
     label's font, plus `space4`. `view::place_tick_labels` says where each stands: a label that
     would leave the plot moves inside it, and of two that would then touch, a date stays before a
-    time of day, as among the ticks (§5.5).
+    time of day, as among the ticks (§5.5). "Now" is such a label too, while zoomed, and stays
+    before any other.
 - **Lines:**
   - observed `chartLineWidth` (2), others `chartSecondaryLineWidth` (1.5);
   - the predicted series dashed (`Tokens.predictedDash`, [4, 3]), so it is told from observed
@@ -1733,7 +1735,9 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
   - a dimmed line is an opaque tint toward the surface.
 - **`ReadoutCard`** is a small `RaisedSurface` 12 px beside the crosshair, at the top of the first
   pane, that flips sides at the pane's edge: the time in the zone, then a row per shown series
-  (swatch or letter, label, value).
+  (swatch or letter, label, value). While zoomed it stands under the pill's 34 px, so that the way
+  back stays in view, a keyboard crosshair's included. It is not enabled: the pointer, its wheel
+  and its presses go through it to the plots.
   - It covers about 160 of the plot's 441 px beside the crosshair, and we accept that. It never
     covers the line at the crosshair, it moves with the pointer, and it goes when the pointer
     leaves. The other places are worse: the chips row has no width for three values beside the
@@ -1744,8 +1748,19 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
 - **Pointer:**
   - hover moves the crosshair (level 2 only) and a drag pans;
   - Ctrl (⌘ on macOS) with the wheel, or a pinch, zooms about the pointer;
-  - the plain wheel keeps scrolling the Details panel (Q3);
+  - the plain wheel keeps scrolling the Details panel (Q3), and so does a drag up or down;
   - no gesture ever fetches (D119).
+- **Pointer, as built (C18).** `ChartGestures` lies over the plots and draws nothing;
+  `ChartMotion` moves the window on after the hand has let go. It feels like the map's: a wheel
+  turn glides to its zoom (`MapZoomer`'s time constant, 0.08 s), a pinch follows the fingers
+  directly, and a drag let go in motion runs out over 0.5 s and a fifth of its speed's distance in
+  a second (`MapView`'s flick). A press, a key, the pill and new content stop it. The keys do not
+  glide.
+  - The hover is over the whole column of panes, their title rows included, and not over the pill.
+  - Qt sends no hover while a button is down, so the drag moves the crosshair itself.
+  - A touchpad's pinch has no translation in Qt that can be used (6.11 counts it from the window's
+    corner): the pan of a pinch is taken from the fingers' middle.
+  - Ctrl + wheel is taken from a touchpad on every platform: Windows sends its pinch as that.
 - **The zoom pill (D119).** While zoomed, a pill at the top right of the first pane reads
   "Showing Dec 21, 06:00 to Dec 22, 02:00 · Reset", in the display zone. Pressing it, or the 0 key,
   returns to the fetched range (K8's span).
@@ -1765,7 +1780,7 @@ range to next week, Observed stops at the last observation and Predicted runs to
   pane, right of the line, or left of it near the right edge; the pane keeps its top 16 px free
   for it (K23). While zoomed the pill has that place. The label then stands on the time axis under
   the line, in place of any tick label it would touch, wherever now is, so it does not jump during
-  a pan. The line passes behind the pill. It is
+  a pan. The line passes behind the pill, and behind the series' lines. It is
   `Tokens.nowLineWidth` (1) in `textSecondary`, solid, so it is not taken for the crosshair
   or for the dashed prediction. It shows only when now lies inside the window.
 - "Now" is the `Clock`'s, moved once a minute by a `TimerSource` while the span contains it.
@@ -1797,12 +1812,13 @@ range to next week, Observed stops at the last observation and Predicted runs to
 
 **The card and the map controls (K22; Q30, N1).** Today the card ends 240 px above the window's
 bottom (`Tokens.detailsBottomClearance`), because the map controls and the scale bar sit below it.
-That is too little room. These are the drawn heights, with the card's top at y = 74:
+That is too little room. These are the built heights, with the card's top at y = 74 (the drawn
+cards were 5 and 6 px shorter):
 
-| Card | Ends at y | Controls can stay below it from a window of |
-|---|---|---|
-| one pane | 602 | 842 |
-| two panes (with Residual) | 731 | 971 |
+| Card | Height | Ends at y | Controls can stay below it from a window of |
+|---|---|---|---|
+| one pane | 533 | 607 | 847 |
+| two panes (with Residual) | 663 | 737 | 977 |
 
 So at 1280 × 800 the residual pane and the time axis fell out of view, and a limit of 780 did not
 help.
@@ -1978,7 +1994,13 @@ export. The dialog closes at once and the toast takes over (§6.4).
 - + and = zoom in about the crosshair, else the centre; − zooms out; 0 resets to the fetched
   range;
 - Page Up and Page Down pan by half the window; Home and End go to the span's ends;
-- Enter in the panel opens the expanded chart; Escape clears the crosshair.
+- Enter in the panel opens the expanded chart (C19); Escape clears the crosshair, and is another's
+  key when there is none.
+
+`ChartKeys` is the one place that knows them, and the Keyboard shortcuts dialog lists them. A zoom
+key makes the window half or twice as wide, the step of the map's. The zoom pill is a button for
+the pointer and for screen readers but no tab stop, since 0 does the same. A press on the plots
+focuses the chart without the ring, as on the map.
 
 **Accessibility.**
 - The pane column is `Accessible.Chart`, named "<title> chart, <station or set>".
@@ -1986,7 +2008,8 @@ export. The dialog closes at once and the toast takes over (§6.4).
   the zone, and each shown series' range in it ("Observed from -0.12 m to 1.25 m"). These are
   `chart_facts` worded in `app`.
 - Each keyboard move of the crosshair announces the readout politely ("Sep 11 19:00 CDT:
-  Observed 1.25 m, Predicted 0.98 m"). Hover does not announce.
+  Observed 1.25 m, Predicted 0.98 m"), once it has rested for `Tokens.announceDelay` (150 ms): a
+  held key is announced where it ends. Hover does not announce.
 - Every text is a `TextLabel` or `NumberLabel` (S10: house text components only, plain text,
   gated), value labels included. The harness's plain-text check walks the chart. It skips by type
   the empty text items Qt Graphs' `AxisRenderer` makes even with hidden axes (P7).
@@ -2001,6 +2024,9 @@ export. The dialog closes at once and the toast takes over (§6.4).
 | `predictedDash` | [4, 3] | [4, 3] |
 | `chartPointSize` | 4 | 5 |
 | `nowLineWidth` | 1 (`textSecondary`) | 2 |
+| `crosshairDotSize` | 9, with a 1 px rim in `surfaceSolid` | 9 |
+| `chartPillHeight`, `chartPillRoom`, `chartNowRoom` | 26, 34, 16 | |
+| `letterDiscSize`, `readoutLabelMaxWidth` | 14, 160 | |
 | `chartHeight`, `chartPaneHeight`, `overviewHeight` | 140, 96, 64 | |
 | `chartPaneTitleHeight`, `chartAxisHeight` | 34, 22 | |
 | `chartValueSpacing`, `chartLabelGap`, `chartZoneMaxWidth` | 24, 8, 64 | |
@@ -2089,7 +2115,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 |---|---|---|---|---|---|---|
 | C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
 | C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner; `take_costs().drawings` per rendered frame in a pan with a real pointer: above 1, `ui` gives the surface a `TimerSource` whose zero delay ends before the next frame; whether a drawing after a change of height alone, which decimates again for the same lines, is worth keeping the lines for | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | — (C5 built) | S (1.5) |
-| C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair and now line | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
+| C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` (`ChartGestures`, `ChartKeys`, `ChartMotion`, `Crosshair`, `NowLine`, `ReadoutCard`, `ZoomPill`), `tick_label_places.*`, `chart_surface.*`, `ShortcutsDialog.qml` | `tests/ui/test_chart_interaction.cpp`, `test_shell.cpp` (the wheel and a drag over the card), `test_shell_commands.cpp`; GUI `test_chart_interaction_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
 | C21 | `app::Export`: snapshot, plan proof, one task per export, stop flag, the one continuation, `NetcdfQueue::write`, toasts, wording, teardown step 0 | `mov/app/export.hpp`, `export.cpp`, `netcdf_queue.hpp`, `to_message.*`, `app_services.hpp` | §8 `app` rows for Export | bryce-lelbach (lead), architecture-clarity-reviewer, neckbeard-nate | C10, C14, G18 | M (3) |
@@ -2265,7 +2291,7 @@ applied. C5's, C9's and C11's are done.
 | `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17, done |
 | `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21 |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
-| `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18, C27 |
+| `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18 (done), C27 |
 | `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |

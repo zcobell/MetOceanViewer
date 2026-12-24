@@ -37,9 +37,68 @@ DialogFrame {
             keys: qsTr("Home")
         }
     ]
+    // The same of the chart's, in step with ChartKeys.qml.
+    readonly property var chartKeys: [
+        {
+            text: qsTr("Move the crosshair"),
+            keys: "← →"
+        },
+        {
+            text: qsTr("Move it by a time step"),
+            keys: qsTr("Shift+← →")
+        },
+        {
+            text: qsTr("Remove it"),
+            keys: qsTr("Esc")
+        },
+        {
+            text: qsTr("Zoom in or out"),
+            keys: "+ -"
+        },
+        {
+            text: qsTr("Show the whole range"),
+            keys: "0"
+        },
+        {
+            text: qsTr("Pan by half the window"),
+            keys: qsTr("Page Up, Page Down")
+        },
+        {
+            text: qsTr("Go to the start or end"),
+            keys: qsTr("Home, End")
+        }
+    ]
 
     title: qsTr("Keyboard shortcuts")
     glyph: Icons.keyboard
+
+    // The keys of one part of the window, under its name.
+    component KeySection: ColumnLayout {
+        id: section
+
+        required property string heading
+        required property var keyRows
+
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        spacing: Tokens.space2
+
+        TextLabel {
+            text: section.heading
+            font.weight: Tokens.weightSemiBold
+        }
+
+        Repeater {
+            model: section.keyRows
+
+            delegate: ShortcutRow {
+                required property var modelData
+
+                text: modelData.text
+                keys: modelData.keys
+            }
+        }
+    }
 
     // A row: what the keys do, then the keys on a key cap, as the search
     // field shows its own.
@@ -91,20 +150,19 @@ DialogFrame {
             }
         }
 
-        TextLabel {
+        // Side by side: in one column they are taller than the smallest window.
+        RowLayout {
             Layout.topMargin: Tokens.space2
-            text: qsTr("On the map")
-            font.weight: Tokens.weightSemiBold
-        }
+            spacing: Tokens.space6
 
-        Repeater {
-            model: dialog.mapKeys
+            KeySection {
+                heading: qsTr("On the map")
+                keyRows: dialog.mapKeys
+            }
 
-            delegate: ShortcutRow {
-                required property var modelData
-
-                text: modelData.text
-                keys: modelData.keys
+            KeySection {
+                heading: qsTr("On the chart")
+                keyRows: dialog.chartKeys
             }
         }
     }

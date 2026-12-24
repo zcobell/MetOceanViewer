@@ -53,6 +53,7 @@
 #include "mov/app/toast.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/catalogs.hpp"
 #include "mov/test/must.hpp"
@@ -1045,6 +1046,69 @@ TEST_CASE("The chart's time axis is inside the card in the narrowest window",
   const QRectF axis = scene_rect(*item_named(rig.harness, "timeAxis"));
   CHECK(axis.height() > 0);
   CHECK(axis.bottom() <= scene_rect(*viewport).bottom());
+}
+
+// Of what the pointer does over the chart the card keeps the wheel and a drag
+// up or down: it scrolls (docs/chart-design.md §7.1, Q3).
+TEST_CASE("Over the chart the card still scrolls, and a drag across pans",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::narrowest,
+               mov::test::providers::answer};
+  rig.state().stationLayers()->install<Coops>(four_coops_layer());
+  open_chart(rig, "8729840");
+  QuickHarness& harness = rig.harness;
+  const QQuickItem* scroller = item_named(harness, "detailsChart");
+  while (scroller != nullptr and not scroller->inherits("QQuickFlickable")) {
+    scroller = scroller->parentItem();
+  }
+  REQUIRE(scroller != nullptr);
+  REQUIRE(scroller->property("interactive").toBool());
+  const auto scrolled = [scroller] {
+    return scroller->property("contentY").toDouble();
+  };
+  mov::app::Chart& chart = *rig.state().details()->chart();
+  const auto start = [&chart] {
+    return mov::test::must(chart.viewport()).window().begin();
+  };
+  const auto length = [&chart] {
+    const mov::core::TimeRange window =
+        mov::test::must(chart.viewport()).window();
+    return window.end() - window.begin();
+  };
+  const auto center = [&harness] {
+    return scene_rect(*item_named(harness, "chartGestures")).center();
+  };
+  const auto drag = [&harness](QPointF from, QPointF by) {
+    harness.press(from);
+    for (int step = 1; step <= 10; ++step) {
+      harness.drag_to(from + (by * (step / 10.0)));
+    }
+    harness.release(from + by);
+  };
+
+  const auto whole = length();
+  harness.wheel(center(), 120, Qt::ControlModifier);
+  REQUIRE(
+      drive_until([&] { return length() < whole; }, std::chrono::seconds{5}));
+  CHECK(scrolled() == 0.0);
+  chart.zoomAt(0.5, 0.25);
+
+  const mov::core::Time before = start();
+  drag(center(), {60.0, 4.0});
+  CHECK(start() < before);
+  CHECK(scrolled() == 0.0);
+
+  const mov::core::Time panned = start();
+  drag(center(), {2.0, -30.0});
+  CHECK(scrolled() > 0.0);
+  CHECK(start() == panned);
+
+  const double dragged = scrolled();
+  harness.wheel(center(), 120);
+  REQUIRE(drive_until([&] { return scrolled() < dragged; },
+                      std::chrono::seconds{5}));
+  CHECK(start() == panned);
 }
 
 // In a window with room for the card with one pane over the controls, but not

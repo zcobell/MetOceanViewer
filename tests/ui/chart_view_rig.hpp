@@ -61,7 +61,7 @@ Rectangle {
 class ChartViewRig {
  public:
   explicit ChartViewRig(app::ChartContent content,
-                        core::Time now = chart::t0 + 72h)
+                        core::Time now = chart::t0 + 73h)
       : time_{now} {
     chart_.set_content(std::move(content), app::Reset{});
     static_cast<void>(require_loaded(harness_.load_source(

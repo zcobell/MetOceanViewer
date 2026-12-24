@@ -68,14 +68,22 @@ qt_add_qml_module(
         ToastArea.qml
         TopRow.qml
         UnitsButton.qml
+        chart/ChartGestures.qml
+        chart/ChartKeys.qml
+        chart/ChartMotion.qml
         chart/ChartPane.qml
         chart/ChartView.qml
+        chart/Crosshair.qml
         chart/DevicePixels.qml
         chart/GridLines.qml
         chart/LineLayer.qml
+        chart/NowLine.qml
+        chart/ReadoutCard.qml
+        chart/SeriesKey.qml
         chart/SeriesSwatch.qml
         chart/TimeAxis.qml
         chart/ValueLabels.qml
+        chart/ZoomPill.qml
     RESOURCES images/app-icon.svg images/mapbox-logo.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
     # The QML names of the map glue's types (mov_ui_map) and of the line

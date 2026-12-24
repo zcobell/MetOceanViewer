@@ -40,6 +40,8 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_surface.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_settings.hpp"
@@ -897,10 +899,16 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
 // Pensacola:
 // - chart-gauge-{light,dark,contrast,contrast-dark}.png: its water level with
 //   its prediction, three days;
+// - chart-crosshair-{light,dark}.png: the pointer on it;
+//   chart-zoomed-{light,dark}.png: zoomed, with the pill;
+//   chart-zoomed-crosshair.png: both;
+//   chart-focus.png: the keyboard on it, with its ring;
 // - chart-small.png, chart-small-scrolled.png: the smallest window;
 // - chart-residual-{light,dark}.png: its residual shown too, in a window high
 //   enough for both panes; chart-residual-alone.png: only that one;
-// - chart-future-{light,dark}.png: a week that ends after now.
+// - chart-future-{light,dark}.png: a week that ends after now;
+//   chart-future-crosshair.png: the pointer after now;
+//   chart-future-zoomed.png: now on the time axis.
 TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   PictureRig rig{mov::test::ui::RecordedAnswers{}, mov::test::ui::gauge_time};
   mov::app::AppState& state = rig.state();
@@ -918,6 +926,29 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   rig.set_theme(Theme::Light);
   rig.shoot("chart-gauge-contrast.png");
   REQUIRE(rig.tokens().setProperty("highContrast", false));
+
+  // The hand on the chart: the crosshair, zoomed, and both.
+  mov::app::Chart& chart = *state.details()->chart();
+  chart.panel()->setHover(0.72);
+  rig.shoot("chart-crosshair-light.png");
+  rig.set_theme(Theme::Dark);
+  rig.shoot("chart-crosshair-dark.png");
+  chart.panel()->clearHover();
+  chart.zoomAt(0.7, 0.3);
+  rig.shoot("chart-zoomed-dark.png");
+  rig.set_theme(Theme::Light);
+  rig.shoot("chart-zoomed-light.png");
+  chart.panel()->setHover(0.45);
+  rig.shoot("chart-zoomed-crosshair.png");
+  chart.panel()->clearHover();
+  chart.resetZoom();
+  auto* const focused =
+      qobject_cast<QQuickItem*>(named(window, "detailsChart"));
+  REQUIRE(focused != nullptr);
+  focused->forceActiveFocus(Qt::TabFocusReason);
+  chart.panel()->stepCursor(1);
+  rig.shoot("chart-focus.png");
+  chart.panel()->clearCursor();
 
   window.resize(960, 600);
   rig.shoot("chart-small.png");
@@ -953,6 +984,12 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   rig.shoot("chart-future-light.png");
   rig.set_theme(Theme::Dark);
   rig.shoot("chart-future-dark.png");
+  chart.panel()->setHover(0.6);
+  rig.shoot("chart-future-crosshair.png");
+  chart.panel()->clearHover();
+  chart.zoomAt(0.43, 0.3);
+  rig.shoot("chart-future-zoomed.png");
+  rig.set_theme(Theme::Light);
 }
 
 // Saves, as above, over the recorded buoy and river:

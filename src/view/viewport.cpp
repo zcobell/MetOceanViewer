@@ -88,6 +88,13 @@ Viewport Viewport::zoomed(Time anchor, double factor) const noexcept {
   const double new_width_ms =
       std::clamp(as_double(width) * clamped_factor, as_double(minimum_),
                  as_double(span_width));
+  // Out to all but a sliver of the span is out to all of it: many small steps
+  // out rarely multiply to the exact inverse of those in.
+  constexpr double all_but_a_sliver = 0.9999;
+  if (factor > 1.0 and
+      new_width_ms >= all_but_a_sliver * as_double(span_width)) {
+    return reset();
+  }
   const Duration new_width =
       std::clamp(to_duration(new_width_ms), minimum_, span_width);
   const Time at = std::clamp(anchor, window_.begin(), window_.end());

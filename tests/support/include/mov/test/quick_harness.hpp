@@ -12,6 +12,7 @@
 // reaches shortcuts, Qt6::GuiPrivate. Needs a QGuiApplication, on any
 // platform, offscreen included.
 
+#include <private/qeventpoint_p.h>
 #include <qpa/qwindowsysteminterface.h>
 
 #include <QAccessible>
@@ -22,8 +23,11 @@
 #include <QGuiApplication>
 #include <QMetaEnum>
 #include <QMouseEvent>
+#include <QNativeGestureEvent>
 #include <QObject>
+#include <QPoint>
 #include <QPointF>
+#include <QPointingDevice>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -33,6 +37,7 @@
 #include <QStyleHints>
 #include <QUrl>
 #include <QVariantMap>
+#include <QWheelEvent>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -246,6 +251,51 @@ class QuickHarness {
                Qt::NoButton);
   }
 
+  /// The left button goes down at `position`, moves there while down, and
+  /// comes up there, in window coordinates: the three parts of a drag. The
+  /// events carry no time, so Qt sees no speed in them.
+  void press(QPointF position) {
+    send_mouse(QEvent::MouseButtonPress, position, Qt::LeftButton,
+               Qt::LeftButton);
+  }
+  void drag_to(QPointF position) {
+    send_mouse(QEvent::MouseMove, position, Qt::NoButton, Qt::LeftButton);
+  }
+  void release(QPointF position) {
+    send_mouse(QEvent::MouseButtonRelease, position, Qt::LeftButton,
+               Qt::NoButton);
+  }
+
+  /// The wheel turns by `angle` at `position` (a notch is 120, up and away
+  /// from the user is positive).
+  void wheel(QPointF position, int angle,
+             Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    QQuickWindow& target = window();
+    QWheelEvent event{position,          QPointF{target.mapToGlobal(position)},
+                      QPoint{},          QPoint{0, angle},
+                      Qt::NoButton,      modifiers,
+                      Qt::NoScrollPhase, false};
+    // A Flickable drops a turn at the time of the one before.
+    wheel_clock_ += 100;
+    event.setTimestamp(wheel_clock_);
+    QCoreApplication::sendEvent(&target, &event);
+  }
+
+  /// Two fingers on `touchpad` spread to `scale` times their distance over
+  /// `position`, as macOS and Wayland report it.
+  void pinch(QPointF position, double scale, const QPointingDevice& touchpad) {
+    QQuickWindow& target = window();
+    const auto send = [&](Qt::NativeGestureType type, double value) {
+      QNativeGestureEvent event{
+          type,  &touchpad, 2, position, position, target.mapToGlobal(position),
+          value, QPointF{}};
+      QCoreApplication::sendEvent(&target, &event);
+    };
+    send(Qt::BeginNativeGesture, 0.0);
+    send(Qt::ZoomNativeGesture, scale - 1.0);
+    send(Qt::EndNativeGesture, 0.0);
+  }
+
   /// The loaded component's text items that are not plain text, one line
   /// each (mov::test::non_plain_text_items).
   [[nodiscard]] QStringList non_plain_text() const {
@@ -326,8 +376,15 @@ class QuickHarness {
                   Qt::MouseButtons buttons,
                   Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
     QQuickWindow& target = window();
-    QMouseEvent event(type, position, position, target.mapToGlobal(position),
-                      button, buttons, modifiers);
+    const QPointF global = target.mapToGlobal(position);
+    QMouseEvent event(type, position, position, global, button, buttons,
+                      modifiers);
+    // The platform's events know where the press was: what a drag is
+    // measured from.
+    if (type == QEvent::MouseButtonPress) {
+      pressed_at_ = global;
+    }
+    QMutableEventPoint::setGlobalPressPosition(event.point(0), pressed_at_);
     QCoreApplication::sendEvent(&target, &event);
   }
 
@@ -387,6 +444,8 @@ class QuickHarness {
   QmlWarnings warnings_{engine_};
   std::unique_ptr<QQuickWindow> owned_window_;
   std::unique_ptr<QObject> root_;
+  QPointF pressed_at_;
+  quint64 wheel_clock_ = 0;         // ms
   QQuickWindow* window_ = nullptr;  // owned_window_, or the root if a Window
   bool expecting_non_plain_text_ = false;
 };

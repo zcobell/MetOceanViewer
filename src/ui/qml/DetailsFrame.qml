@@ -146,12 +146,17 @@ Card {
         }
 
         // The content scrolls when the Shell's cap leaves it less height
-        // than it asks.
+        // than it asks. It is clipped a little outside the content, whose
+        // controls and chart have their focus rings around them.
         Flickable {
             id: scroller
 
+            readonly property int ringRoom: Tokens.space1 + Tokens.focusRingWidth
+
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.leftMargin: -scroller.ringRoom
+            Layout.rightMargin: -scroller.ringRoom
             implicitHeight: slot.implicitHeight
             contentWidth: width
             contentHeight: slot.implicitHeight
@@ -162,7 +167,8 @@ Card {
             ColumnLayout {
                 id: slot
 
-                width: scroller.width
+                x: scroller.ringRoom
+                width: scroller.width - 2 * scroller.ringRoom
                 spacing: Tokens.space4
             }
         }

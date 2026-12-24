@@ -175,29 +175,43 @@ void ChartSurface::setGeometry(const SurfaceGeometry& geometry) {
                    geometry_.device_pixel_ratio != before.device_pixel_ratio});
 }
 
-QList<TimeLabelPlace> ChartSurface::placeTimeLabels(
-    const QList<double>& widthsPx, double gapPx) const {
+TimeLabelPlaces ChartSurface::placeTimeLabels(const QList<double>& widthsPx,
+                                              double gapPx,
+                                              double nowWidthPx) const {
   if (not drawing_) {
     return {};
   }
   const std::vector<TimeTickMark>& ticks = drawing_->ticks;
   std::vector<view::TickLabelBox> labels;
-  labels.reserve(ticks.size());
+  labels.reserve(ticks.size() + 1);
   for (std::size_t i = 0; i < ticks.size(); ++i) {
     const bool measured = std::cmp_less(i, widthsPx.size());
     labels.push_back({.center_px = ticks[i].x,
                       .width_px = measured
                                       ? widthsPx[static_cast<qsizetype>(i)]
                                       : std::numeric_limits<double>::infinity(),
-                      .names_date = ticks[i].names_date});
+                      .kind = ticks[i].names_date ? view::TickLabelKind::date
+                                                  : view::TickLabelKind::time});
+  }
+  if (readout_.now.shown and nowWidthPx > 0.0) {
+    labels.push_back({.center_px = readout_.now.x,
+                      .width_px = nowWidthPx,
+                      .kind = view::TickLabelKind::now});
   }
   const std::vector<std::optional<double>> centers =
       view::place_tick_labels(labels, drawing_->width_px, gapPx);
-  QList<TimeLabelPlace> out;
-  out.reserve(static_cast<qsizetype>(centers.size()));
-  for (std::size_t i = 0; i < centers.size(); ++i) {
-    out.push_back({.shown = centers[i].has_value(),
-                   .shift_px = centers[i].value_or(ticks[i].x) - ticks[i].x});
+  const auto place = [&](std::size_t i) {
+    const double at = labels[i].center_px;
+    return TimeLabelPlace{.shown = centers[i].has_value(),
+                          .shift_px = centers[i].value_or(at) - at};
+  };
+  TimeLabelPlaces out;
+  out.ticks.reserve(static_cast<qsizetype>(ticks.size()));
+  for (std::size_t i = 0; i < ticks.size(); ++i) {
+    out.ticks.push_back(place(i));
+  }
+  if (labels.size() > ticks.size()) {
+    out.now = place(ticks.size());
   }
   return out;
 }
@@ -445,6 +459,11 @@ QString ChartSurface::zoneText() const {
 
 QStringList ChartSurface::omittedPanes() const {
   return drawing_ ? drawing_->omitted_panes : QStringList{};
+}
+
+int ChartSurface::drawnSeries() const {
+  return static_cast<int>(
+      std::ranges::count_if(readout_.rows, &ReadoutRow::drawn));
 }
 
 SurfaceCosts ChartSurface::take_costs() noexcept {

@@ -45,7 +45,7 @@ std::vector<std::optional<double>> place_tick_labels(
   auto order = core::to_vector(std::views::iota(std::size_t{0}, labels.size()));
   std::ranges::sort(order, std::ranges::less{}, [&](std::size_t i) {
     const bool moved = wanted[i] != labels[i].center_px;
-    return std::tuple{not labels[i].names_date, moved, i};
+    return std::tuple{labels[i].kind, moved, i};
   });
 
   std::vector<std::optional<double>> placed(labels.size());
