@@ -138,8 +138,9 @@ TEST_CASE("The controls move once while Details is open", "[ui][map_layout]") {
   rig.open(short_card);
   CHECK(rig.moves() == 0);
   // The data, the residual's pane, that pane off and on, another station.
-  for (const double height : {one_pane_card, two_pane_card, one_pane_card, two_pane_card, short_card,
-                              one_pane_card, two_pane_card + 130}) {
+  for (const double height :
+       {one_pane_card, two_pane_card, one_pane_card, two_pane_card, short_card,
+        one_pane_card, two_pane_card + 130}) {
     rig.set("asks", height);
     CHECK(rig.flag("controlsAside"));
   }

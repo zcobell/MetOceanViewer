@@ -1400,8 +1400,8 @@ class ClickRig {
       const std::vector<Feature> features = features_of(other);
       everyone.insert(everyone.end(), features.begin(), features.end());
     }
-    const std::optional<QGeoCoordinate> found = isolated(
-        coops, has("noaa_coops.water_level"), everyone, clearance_m);
+    const std::optional<QGeoCoordinate> found =
+        isolated(coops, has("noaa_coops.water_level"), everyone, clearance_m);
     REQUIRE(found.has_value());
     gauge_ = found.value_or(QGeoCoordinate{});
     card_ = rig.window().findChild<QQuickItem*>(QStringLiteral("detailsFrame"));

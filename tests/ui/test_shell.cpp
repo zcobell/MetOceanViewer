@@ -1137,9 +1137,9 @@ TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
   const double bottom_limit =
       height - rig.shell().property("mapBottomInset").toDouble();
   // The area lays its toast out at the next polish.
-  CHECK(drive_until(
-      [&] { return scene_rect(**toasts).bottom() <= bottom_limit; },
-      std::chrono::seconds{5}));
+  CHECK(
+      drive_until([&] { return scene_rect(**toasts).bottom() <= bottom_limit; },
+                  std::chrono::seconds{5}));
   const QRectF toast = scene_rect(**toasts);
   // Clear of the controls and the scale bar beside them.
   const double corner = token(harness, "space4").toDouble() +

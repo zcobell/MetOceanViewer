@@ -44,10 +44,10 @@ class IdleToasts final : public app::ToastSource {
       .origin = app::ToastOrigin{
           .source = &source,
           .generation = app::RequestGeneration{1},
-          .actions = {{.label = QStringLiteral("Try again"),
-                       .id = app::ActionId{1}},
-                      {.label = QStringLiteral("Open settings"),
-                       .id = app::ActionId{2}}}}};
+          .actions = {
+              {.label = QStringLiteral("Try again"), .id = app::ActionId{1}},
+              {.label = QStringLiteral("Open settings"),
+               .id = app::ActionId{2}}}}};
 }
 
 }  // namespace mov::test
