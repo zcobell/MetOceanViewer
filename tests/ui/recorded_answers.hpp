@@ -53,12 +53,13 @@ class RecordedAnswers {
   /// The recorded days `shift_s` seconds later.
   explicit RecordedAnswers(qint64 shift_s)
       : shift_s_{shift_s},
-        observed_{
-            rows(recorded("chart/coops_8729840_observed.json.gz"), "data")},
-        predicted_{rows(recorded("chart/coops_8729840_predicted.json.gz"),
-                        "predictions")},
-        river_{rows(recorded("chart_view/usgs_01646500_gage_height.json.gz"),
-                    "features")},
+        // Parentheses: braces would make an array that holds the array.
+        observed_(
+            rows(recorded("chart/coops_8729840_observed.json.gz"), "data")),
+        predicted_(rows(recorded("chart/coops_8729840_predicted.json.gz"),
+                        "predictions")),
+        river_(rows(recorded("chart_view/usgs_01646500_gage_height.json.gz"),
+                    "features")),
         buoy_{moved_buoy()} {}
 
   [[nodiscard]] providers::FakeResponse operator()(
