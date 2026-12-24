@@ -157,8 +157,21 @@ struct Words {
 
 }  // namespace
 
-Message failure_words(const fetch::Failure& failure, const QString& provider) {
-  const Words words = error_words(failure.error, provider);
+QString not_yet_verified_words() {
+  return QStringLiteral(
+      "NOAA publishes hourly water levels only once they are verified, some "
+      "weeks later.");
+}
+
+Message failure_words(const fetch::Failure& failure, const QString& provider,
+                      view::Published published) {
+  Words words = error_words(failure.error, provider);
+  if (published == view::Published::once_verified and
+      std::holds_alternative<fetch::NoData>(failure.error)) {
+    words = {.said = not_yet_verified_words(),
+             .next = QStringLiteral(
+                 "Choose an earlier range in the Range field above.")};
+  }
   return {.title = words.said,
           .body = words.next,
           .details = text(fetch::describe(failure))};

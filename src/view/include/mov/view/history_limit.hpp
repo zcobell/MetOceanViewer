@@ -15,7 +15,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/plan/ndbc.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 
 /// How far back each provider's data reach, and which go past today
 /// (docs/gui-design.md section 4.7): the Range field's calendar disables the
@@ -108,26 +108,51 @@ static_assert(history_table_covers_networks(),
          std::holds_alternative<core::coops::ObservedVsPredicted>(choice);
 }
 
+/// How far ahead a parameter's data reach.
+enum class Horizon : std::uint8_t {
+  today,        ///< observations: to today
+  predictions,  ///< includes_predictions: prediction_reach past today
+};
+
+/// How far past today a range of predictions may end. Our limit, so that a
+/// mistyped year does not send hundreds of requests: the CO-OPS API's
+/// documentation (https://api.tidesandcurrents.noaa.gov/api/prod/) limits a
+/// predictions request's length to a year, which the fetch's windows keep
+/// to, and says nothing of how far ahead one may reach. (Tried 2026-12-23:
+/// 2100 was answered; 2200 was "no data".)
+inline constexpr std::chrono::years prediction_reach{2};
+
 /// The calendar days a range may touch at a station: from `earliest`
-/// (nullopt: from any day) to `latest` (nullopt: to any day). The Range
-/// field's calendar disables the others, and a typed or carried-over day
-/// outside them is a DayProblem, so one rule holds for all three. `latest`
-/// is today, or nullopt for a product that includes_predictions: the CO-OPS
-/// API's documentation (https://api.tidesandcurrents.noaa.gov/api/prod/)
-/// limits a predictions request's length to a year, which the fetch's
-/// windows keep to, and says nothing of how far ahead one may reach.
-/// (Tried 2026-12-23: 2100 was answered; 2200 was "no data".)
+/// (nullopt: from any day) to latest_day. The Range field's calendar
+/// disables the others, and a typed or carried-over day outside them is a
+/// DayProblem, so one rule holds for all three.
 struct DayLimits {
   std::optional<std::chrono::sys_days> earliest;
-  std::optional<std::chrono::sys_days> latest;
+  std::chrono::sys_days today;
+  Horizon horizon;
   friend constexpr bool operator==(const DayLimits&,
                                    const DayLimits&) = default;
 };
 
 enum class DayProblem : std::uint8_t {
-  before_history,  ///< before the provider's data (history_note says why)
-  after_today,     ///< after today, and the product has no predictions
+  before_history,     ///< before the provider's data (history_note says why)
+  after_today,        ///< after today, and the product has no predictions
+  after_predictions,  ///< more than prediction_reach after today
 };
+
+/// The last day a range may touch: today, or for predictions the same date
+/// prediction_reach on (February 29's is the month's last day).
+[[nodiscard]] constexpr std::chrono::sys_days latest_day(
+    const DayLimits& limits) noexcept {
+  if (limits.horizon == Horizon::today) {
+    return limits.today;
+  }
+  const std::chrono::year_month_day today{limits.today};
+  const auto on = today + prediction_reach;
+  return on.ok() ? std::chrono::sys_days{on}
+                 : std::chrono::sys_days{on.year() / on.month() /
+                                         std::chrono::last};
+}
 
 /// What is wrong with a range that touches `day`; nullopt for nothing.
 [[nodiscard]] constexpr std::optional<DayProblem> day_problem(
@@ -135,8 +160,9 @@ enum class DayProblem : std::uint8_t {
   if (limits.earliest and day < *limits.earliest) {
     return DayProblem::before_history;
   }
-  if (limits.latest and day > *limits.latest) {
-    return DayProblem::after_today;
+  if (day > latest_day(limits)) {
+    return limits.horizon == Horizon::today ? DayProblem::after_today
+                                            : DayProblem::after_predictions;
   }
   return std::nullopt;
 }

@@ -35,7 +35,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/camera_view.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/search.hpp"
 #include "mov/view/search_scope.hpp"

@@ -365,6 +365,16 @@ ColumnLayout {
         }
     }
 
+    TextLabel {
+        objectName: "detailsObservedNote"
+        Layout.fillWidth: true
+        visible: text !== ""
+        text: panel.details.observedNote
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+        wrapMode: Text.WordWrap
+    }
+
     Rectangle {
         visible: panel.ready
         Layout.fillWidth: true

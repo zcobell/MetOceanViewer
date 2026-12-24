@@ -22,7 +22,7 @@
 #include "mov/core/time.hpp"
 #include "mov/view/edit_effect.hpp"
 #include "mov/view/history_limit.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace mov::app {
@@ -90,11 +90,15 @@ class Query : public QObject {
   /// Why some days of the range, one carried over from another station or
   /// parameter, have no data here: the provider's history limit ("NDBC data
   /// begin in 1970"), or "No data after today" when the parameter has no
-  /// predictions. Empty when the range is within both.
+  /// predictions, or their reach. Empty when the range is within both.
   Q_PROPERTY(QString rangeLimitNote READ rangeLimitNote NOTIFY
                  rangeLimitNoteChanged FINAL)
   /// Why the days before earliestDay() are off ("NDBC data begin in 1970").
   Q_PROPERTY(QString historyNote READ historyNote NOTIFY menusChanged FINAL)
+  /// Why the days after latestDay() are off ("After today", "Predictions
+  /// reach 2 years ahead").
+  Q_PROPERTY(
+      QString futureNote READ futureNote NOTIFY rangeLimitNoteChanged FINAL)
 
   /// The product menu: CO-OPS products, USGS series, NDBC columns; empty
   /// with nothing selected, for a project station, for a CO-OPS station
@@ -118,11 +122,12 @@ class Query : public QObject {
  public:
   /// What setCustomRange did. Capitalized, as QML reads enum keys.
   enum class RangeOutcome : quint8 {
-    Accepted,         ///< the range is the Custom range
-    OutOfBounds,      ///< a bound is beyond the times a range can hold
-    EmptyOrInverted,  ///< the start is not before the end
-    BeforeHistory,    ///< the start is before the provider's data
-    AfterToday,       ///< the end is after today, with no predictions
+    Accepted,          ///< the range is the Custom range
+    OutOfBounds,       ///< a bound is beyond the times a range can hold
+    EmptyOrInverted,   ///< the start is not before the end
+    BeforeHistory,     ///< the start is before the provider's data
+    AfterToday,        ///< the end is after today, with no predictions
+    AfterPredictions,  ///< the end is too far ahead for predictions
   };
   Q_ENUM(RangeOutcome)
 
@@ -180,10 +185,10 @@ class Query : public QObject {
   /// history limit (view::history_table); undefined when every day is. As
   /// today(), never in a binding.
   Q_INVOKABLE [[nodiscard]] QVariant earliestDay() const;
-  /// The last day the calendar offers: today, or undefined when the
-  /// parameter includes predictions (decision 121). As today(), never in a
-  /// binding.
-  Q_INVOKABLE [[nodiscard]] QVariant latestDay() const;
+  /// The last day the calendar offers (view::latest_day): today, or later
+  /// when the parameter includes predictions (decision 121). As today(),
+  /// never in a binding.
+  Q_INVOKABLE [[nodiscard]] int latestDay() const;
 
   /// What is asked: SelectionFetch makes view::edited_request of it;
   /// Details reads the NDBC column.
@@ -207,6 +212,7 @@ class Query : public QObject {
   [[nodiscard]] QString rangeNote() const;
   [[nodiscard]] QString rangeLimitNote() const;
   [[nodiscard]] QString historyNote() const;
+  [[nodiscard]] QString futureNote() const;
   [[nodiscard]] MenuListModel* productMenu() noexcept { return &products_; }
   [[nodiscard]] bool seriesPending() const;
   [[nodiscard]] QString parameterNote() const;
@@ -249,6 +255,8 @@ class Query : public QObject {
   [[nodiscard]] QDateTime zoned(qint64 ms) const;
   [[nodiscard]] std::chrono::sys_days day_at(qint64 ms) const;
   /// "Dec 19, 21:12", or with its year.
+  /// Why a day with `problem` cannot be asked.
+  [[nodiscard]] QString note_of(view::DayProblem problem) const;
   [[nodiscard]] QString bound_text(core::Time t, bool with_year) const;
   /// The network the station's choice asks.
   [[nodiscard]] std::optional<view::Network> network() const;

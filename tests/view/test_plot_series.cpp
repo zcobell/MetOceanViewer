@@ -15,19 +15,24 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <random>
 #include <ranges>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include "decimate_oracle.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/io/detail/text.hpp"
+#include "mov/io/gzip.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/view/min_max_index.hpp"
 #include "mov/view/plot_series.hpp"
@@ -119,17 +124,6 @@ RunIndex run(std::size_t j) { return RunIndex{j}; }
 
 // ---- The oracle: the gap rule written out plainly ---------------------------
 
-/// The lower-middle median of `steps` by sorting (element (count - 1) / 2:
-/// the 1st of 2, the 4th of 8); nullopt when empty.
-std::optional<std::int64_t> lower_sorted_median(
-    std::vector<std::int64_t> steps) {
-  if (steps.empty()) {
-    return std::nullopt;
-  }
-  std::ranges::sort(steps);
-  return steps[(steps.size() - 1) / 2];
-}
-
 /// The upper-middle median by sorting (element count / 2), as step() takes.
 std::optional<std::int64_t> upper_sorted_median(
     std::vector<std::int64_t> steps) {
@@ -140,8 +134,7 @@ std::optional<std::int64_t> upper_sorted_median(
   return steps[steps.size() / 2];
 }
 
-/// What PlotSeries::make should hold for `s` (times within +-2^62 ms, so
-/// no step saturates).
+/// What PlotSeries::make should hold for `s`.
 struct Expected {
   std::vector<core::Time> times;
   std::vector<double> values;
@@ -150,74 +143,33 @@ struct Expected {
   std::optional<Duration> step;
 };
 
-/// The steps between successive times, in ms.
-std::vector<std::int64_t> plain_steps(std::span<const core::Time> t) {
-  std::vector<std::int64_t> steps;
-  for (std::size_t k = 0; k + 1 < t.size(); ++k) {
-    steps.push_back((t[k + 1] - t[k]).count());
-  }
-  return steps;
-}
-
-/// The local step at step k: the larger of the lower medians of the (up to)
-/// 8 steps before it and the 8 after it; nullopt when there are none.
-std::optional<std::int64_t> plain_local(const std::vector<std::int64_t>& steps,
-                                        std::size_t k) {
-  const auto slice = [&](std::size_t lo, std::size_t hi) {
-    return std::vector<std::int64_t>(
-        steps.begin() + static_cast<std::ptrdiff_t>(lo),
-        steps.begin() + static_cast<std::ptrdiff_t>(hi));
-  };
-  // nullopt is less than any step.
-  return std::max(
-      lower_sorted_median(slice(k >= 8 ? k - 8 : 0, k)),
-      lower_sorted_median(slice(k + 1, std::min(steps.size(), k + 9))));
-}
-
-/// The specification: between two successive values the line breaks at a Dry
-/// sample; with only Missing samples between, when the step from value to
-/// value is over 5/4 of the local step between values, or has no other to be
-/// judged by; with nothing between, when the step is over 3 times the local
-/// step of all the samples.
+/// The specification, the runs by expected_run_ends (times within +-2^62 ms,
+/// so no step here saturates).
 Expected oracle(const core::TimeSeries& s) {
-  const auto x = s.samples();
-  std::vector<std::size_t> at;  // the values' indices in the series
   Expected e;
-  for (std::size_t i = 0; i < x.size(); ++i) {
-    if (x[i].is_value()) {
-      at.push_back(i);
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    if (const std::optional<double> v = s.samples()[i].value()) {
       e.times.push_back(s.times()[i]);
-      e.values.push_back(x[i].value().value_or(0.0));
+      e.values.push_back(*v);
     }
   }
-  const std::vector<std::int64_t> steps = plain_steps(s.times());
-  const std::vector<std::int64_t> value_steps = plain_steps(e.times);
-  const auto breaks = [&](std::size_t k) {  // between values k and k + 1
-    if (std::ranges::any_of(x.subspan(at[k], at[k + 1] - at[k]),
-                            &core::Sample::is_dry)) {
-      return true;
-    }
-    if (at[k + 1] == at[k] + 1) {
-      const auto local = plain_local(steps, at[k]);
-      return local and steps[at[k]] > 3 * *local;
-    }
-    const auto local = plain_local(value_steps, k);
-    return not local or 4 * value_steps[k] > 5 * *local;
-  };
   std::size_t lo = 0;
-  for (std::size_t k = 0; k + 1 < at.size(); ++k) {
-    if (breaks(k)) {
-      e.runs.emplace_back(lo, k + 1);
-      e.gaps.emplace_back(value_steps[k]);
-      lo = k + 1;
+  for (const std::size_t end : mov::test::view::expected_run_ends(s)) {
+    if (lo > 0) {
+      e.gaps.push_back(e.times[lo] - e.times[lo - 1]);
     }
-  }
-  if (not at.empty()) {
-    e.runs.emplace_back(lo, at.size());
+    e.runs.emplace_back(lo, end);
+    lo = end;
   }
   if (e.times.size() >= 2) {
-    e.step = upper_sorted_median(steps).transform(
-        [](std::int64_t ms) { return Duration{ms}; });
+    std::vector<std::int64_t> steps;
+    for (std::size_t i = 1; i < s.size(); ++i) {
+      steps.push_back((s.times()[i] - s.times()[i - 1]).count());
+    }
+    e.step =
+        upper_sorted_median(std::move(steps)).transform([](std::int64_t ms) {
+          return Duration{ms};
+        });
   }
   return e;
 }
@@ -452,6 +404,61 @@ std::vector<core::Sample> one_in(std::size_t of, std::size_t n) {
   return out;
 }
 
+/// `segments`, each `count` steps of `step`, one after another with a Missing
+/// sample 1 ms after every value: only the rule for Missing samples applies.
+core::TimeSeries sparse(const std::vector<Duration>& steps,
+                        const std::vector<std::size_t>& counts) {
+  core::TimeAxis times;
+  std::vector<core::Sample> samples;
+  for (const Duration at : cadence(steps, counts)) {
+    times.insert(times.end(), {t0 + at, t0 + at + 1ms});
+    samples.insert(samples.end(), {val(1), missing});
+  }
+  return series(std::move(times), std::move(samples));
+}
+
+/// The gaps of sparse(steps, counts).
+std::vector<Duration> sparse_gaps(const std::vector<Duration>& steps,
+                                  const std::vector<std::size_t>& counts) {
+  return gaps_of(view::PlotSeries::make(sparse(steps, counts)));
+}
+
+/// A recorded USGS page of continuous values (fixtures/view/plot_series).
+core::TimeSeries usgs_07374000() {
+  const std::vector<char> bytes = mov::test::view::file_bytes(
+      mov::test::fixture("view/plot_series/usgs_07374000_2008-01.json.gz"));
+  const auto text = mov::io::gunzip(std::as_bytes(std::span{bytes}), 1'000'000);
+  REQUIRE(text.has_value());
+  core::TimeAxis times;
+  std::vector<core::Sample> samples;
+  const nlohmann::json page = nlohmann::json::parse(*text);
+  for (const nlohmann::json& feature : page.at("features")) {
+    const nlohmann::json& row = feature.at("properties");
+    const auto at = core::parse_rfc3339(row.at("time").get<std::string>());
+    REQUIRE(at.has_value());
+    times.push_back(*at);
+    const auto value =
+        mov::io::detail::parse_double(row.at("value").get<std::string>());
+    REQUIRE(value.has_value());
+    samples.push_back(val(*value));
+  }
+  return series(std::move(times), std::move(samples));
+}
+
+/// `s` with a Missing row 30 s after every sample, and sample `lost` Missing
+/// too: as a service sends it that keeps its empty rows.
+core::TimeSeries with_empty_rows(const core::TimeSeries& s,
+                                 std::optional<std::size_t> lost = {}) {
+  core::TimeAxis times;
+  std::vector<core::Sample> samples;
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    times.insert(times.end(), {s.times()[i], s.times()[i] + 30s});
+    samples.insert(samples.end(),
+                   {i == lost ? missing : s.samples()[i], missing});
+  }
+  return series(std::move(times), std::move(samples));
+}
+
 }  // namespace
 
 TEST_CASE("a buoy's half-hourly waves in ten-minute rows are a line",
@@ -514,8 +521,99 @@ TEST_CASE("every second value Missing throughout is a cadence",
   const auto p = view::PlotSeries::make(every(6min, one_in(2, 101)));
   CHECK(runs_of(p) == std::vector<Span>{{0, 51}});
   CHECK(p.step() == 6min);
-  // Three values are enough: each of the two steps is judged by the other.
-  CHECK(run_count(every(6min, one_in(2, 5))) == 1);
+}
+
+TEST_CASE("a usual interval takes ten steps between values",
+          "[view][plot_series][missing]") {
+  // Under it nothing shows that the Missing rows are no losses.
+  CHECK(sparse_gaps({1h}, {10}).empty());
+  CHECK(sparse_gaps({1h}, {9}) == std::vector<Duration>(9, 1h));
+  // An hourly product over 24 hours in 10-minute rows has 24 values.
+  CHECK(run_count(every(10min, one_in(6, 144))) == 1);
+}
+
+TEST_CASE("the usual interval is the median, which an outage does not move",
+          "[view][plot_series][missing]") {
+  // A day of 6-minute readings, half of it out: the mean step is 12 min,
+  // as long as the one lost reading's.
+  std::vector<core::Sample> samples(240, val(1));
+  std::ranges::fill(samples.begin() + 60, samples.begin() + 180, missing);
+  samples[200] = missing;
+  CHECK(gaps_of(view::PlotSeries::make(every(6min, samples))) ==
+        std::vector<Duration>{121 * 6min, 12min});
+}
+
+TEST_CASE("a second cadence has to be sustained for twelve steps",
+          "[view][plot_series][missing]") {
+  // A slower one: under twelve steps they are lost readings.
+  CHECK(sparse_gaps({6min, 12min, 6min}, {40, 12, 40}).empty());
+  CHECK(sparse_gaps({6min, 12min, 6min}, {40, 11, 40}) ==
+        std::vector<Duration>(11, 12min));
+  // At the series' ends too.
+  CHECK(sparse_gaps({12min, 6min}, {12, 40}).empty());
+  CHECK(sparse_gaps({6min, 12min}, {40, 12}).empty());
+  // Uneven steps, each within a quarter of the others, are one stretch.
+  std::vector<Duration> uneven(40, 5min);
+  for (int i = 0; i < 12; ++i) {
+    uneven.emplace_back(i % 2 == 0 ? 14min : 16min);
+  }
+  CHECK(sparse_gaps(uneven, std::vector<std::size_t>(52, 1)).empty());
+}
+
+TEST_CASE("one odd step at a change of cadence breaks the line",
+          "[view][plot_series][missing]") {
+  CHECK(sparse_gaps({10min, 20min, 30min}, {40, 1, 40}) ==
+        std::vector<Duration>{20min});
+  CHECK(sparse_gaps({30min, 20min, 10min}, {40, 1, 40}) ==
+        std::vector<Duration>{20min});
+}
+
+TEST_CASE("a loss in the faster part of a slower series breaks the line",
+          "[view][plot_series][missing]") {
+  // The usual interval is 30 min, and the lost 15-minute reading makes a
+  // step of 30: the stretch beside it sets the interval there.
+  CHECK(sparse_gaps({30min, 15min, 30min, 15min}, {60, 20, 1, 5}) ==
+        std::vector<Duration>{30min});
+  CHECK(sparse_gaps({15min, 30min, 15min, 30min}, {5, 1, 20, 60}) ==
+        std::vector<Duration>{30min});
+  // Beside fewer than twelve steps it is the usual interval's.
+  CHECK(sparse_gaps({30min, 15min, 30min, 15min}, {60, 11, 1, 11}).empty());
+  // And one of the slower steps is no loss.
+  CHECK(sparse_gaps({30min, 15min}, {60, 40}).empty());
+}
+
+TEST_CASE("a USGS station that changes its interval",
+          "[view][plot_series][missing]") {
+  // 07374000, January and February 2008: 60, 30, 60, 30, then 15 minutes,
+  // and one step of 60 between the last two.
+  const core::TimeSeries flow = usgs_07374000();
+  REQUIRE(flow.size() == 2'019);
+  SECTION("as recorded: no row is empty, and it is one line") {
+    CHECK(run_count(flow) == 1);
+  }
+  SECTION("with empty rows: a line but for the odd step") {
+    CHECK(gaps_of(view::PlotSeries::make(with_empty_rows(flow))) ==
+          std::vector<Duration>{60min});
+  }
+  SECTION("a reading lost near a change of interval shows") {
+    // All but the ones at a change whose step is the slower interval.
+    const std::vector<Duration> steps = view::steps_of(flow.times());
+    int lost = 0;
+    int hidden = 0;
+    for (std::size_t i = 1; i + 1 < flow.size(); ++i) {
+      const std::size_t lo = i < 9 ? 0 : i - 9;
+      const std::size_t hi = std::min(i + 9, steps.size());
+      const auto near = std::span{steps}.subspan(lo, hi - lo);
+      if (std::ranges::min(near) == std::ranges::max(near)) {
+        continue;
+      }
+      ++lost;
+      const auto p = view::PlotSeries::make(with_empty_rows(flow, i));
+      hidden += gaps_of(p) == std::vector<Duration>{60min} ? 1 : 0;
+    }
+    CHECK(lost > 60);
+    CHECK(hidden == 4);
+  }
 }
 
 TEST_CASE("an outage inside a cadence of Missing rows breaks the line",
@@ -575,7 +673,7 @@ TEST_CASE("Missing and absent rows are judged by the step between values",
   }
 }
 
-TEST_CASE("a quarter of the local step is allowed for jitter",
+TEST_CASE("a quarter of the interval is allowed for jitter",
           "[view][plot_series][missing]") {
   // Values every 20 minutes with a Missing row between; one comes late.
   const auto late_by = [](Duration late) {
@@ -612,29 +710,43 @@ TEST_CASE("a value alone between two outages is a run of one",
         std::vector<Span>{{0, 20}, {20, 21}, {21, 41}});
 }
 
-TEST_CASE("what the Missing rule takes for a cadence",
+TEST_CASE("lost readings that a rule on the neighbours alone hid",
           "[view][plot_series][missing]") {
-  // Known limits (docs/chart-design.md section 5.1): it sees only the steps
-  // between values, and at most 8 on a side.
+  // The three cases of the first rule, which took the median of the 8 steps
+  // on either side for the interval.
   std::vector<core::Sample> samples(60, val(1));
-  const auto runs_with_every_second_lost = [&samples](std::size_t times) {
+  const auto lose_every_second = [&samples](std::size_t times) {
     for (std::size_t k = 0; k < times; ++k) {
       samples[21 + (2 * k)] = missing;
     }
     return run_count(every(6min, samples));
   };
-  SECTION("every second reading lost, five times: a break at each") {
-    CHECK(runs_with_every_second_lost(5) == 6);
+  SECTION("every second reading, ten times: a break at each") {
+    CHECK(lose_every_second(10) == 11);
   }
-  SECTION("ten times: a cadence of 12 minutes, so a line") {
-    CHECK(runs_with_every_second_lost(10) == 1);
-  }
-  SECTION("one reading lost just before a slower cadence") {
-    // Values every 6 minutes, one lost two steps before every third row.
+  SECTION("one just before a slower cadence") {
     samples.resize(30, val(1));
     samples[27] = missing;
     std::ranges::copy(one_in(3, 60), std::back_inserter(samples));
-    CHECK(run_count(every(6min, samples)) == 1);
+    CHECK(gaps_of(view::PlotSeries::make(every(6min, samples))) ==
+          std::vector<Duration>{12min});
+  }
+  SECTION("two outages at the end") {
+    samples[55] = samples[57] = samples[58] = missing;
+    CHECK(gaps_of(view::PlotSeries::make(every(6min, samples))) ==
+          std::vector<Duration>{12min, 18min});
+  }
+}
+
+TEST_CASE("the losses the Missing rule cannot tell from a cadence",
+          "[view][plot_series][missing]") {
+  // Known limits (docs/chart-design.md section 5.1).
+  SECTION("every second reading, twelve times in a row") {
+    CHECK(sparse_gaps({6min, 12min, 6min}, {40, 12, 40}).empty());
+  }
+  SECTION("one at a change, as long as the slower interval") {
+    // The first 15-minute reading: 30 minutes more, then 15.
+    CHECK(sparse_gaps({30min, 15min}, {41, 39}).empty());
   }
 }
 

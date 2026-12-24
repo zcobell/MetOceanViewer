@@ -31,6 +31,8 @@
 #include "mov/fetch/thrown.hpp"
 #include "mov/providers/guarded.hpp"
 #include "mov/providers/take_finished.hpp"
+#include "mov/view/coops_menus.hpp"
+#include "mov/view/series_display.hpp"
 
 namespace mov::app {
 
@@ -423,8 +425,9 @@ std::optional<Message> Details::message() const {
           [&provider](const NotOffered& n) -> std::optional<Message> {
             return not_offered_words(n.problem, provider);
           },
-          [&provider](const Failed& f) -> std::optional<Message> {
-            return failure_words(f.failure, provider);
+          [&](const Failed& f) -> std::optional<Message> {
+            return failure_words(f.failure, provider,
+                                 view::published(query_->request().station));
           },
           [&provider](const Stalled&) -> std::optional<Message> {
             return stalled_words(provider);
@@ -491,6 +494,26 @@ QString Details::unitLine() const {
 QString Details::summary() const {
   const Ready* shown = ready();
   return shown ? shown->shown->text().summary : QString{};
+}
+
+QString Details::observedNote() const {
+  const Ready* shown = ready();
+  if (shown == nullptr or view::published(shown->arrival.request.station) !=
+                              view::Published::once_verified) {
+    return {};
+  }
+  const bool observed = std::ranges::contains(shown->shown->series().series,
+                                              view::SeriesRole::observed,
+                                              &view::ShownSeries::role);
+  // A range wholly after its fetch has none to publish.
+  const auto range =
+      core::range_at(shown->arrival.request.range, shown->arrival.fetched);
+  const bool past = range and range->begin() < shown->arrival.fetched;
+  const bool predicted = std::ranges::contains(shown->shown->series().series,
+                                               view::SeriesRole::predicted,
+                                               &view::ShownSeries::role);
+  return predicted and past and not observed ? not_yet_verified_words()
+                                             : QString{};
 }
 
 QString Details::fetchAge() const {

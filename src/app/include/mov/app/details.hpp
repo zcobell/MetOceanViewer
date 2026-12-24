@@ -169,6 +169,9 @@ class Details : public QObject {
   Q_PROPERTY(QString unitLine READ unitLine NOTIFY stateChanged FINAL)
   /// The footer's count and interval.
   Q_PROPERTY(QString summary READ summary NOTIFY stateChanged FINAL)
+  /// Why predictions are shown without the observations asked for: hourly
+  /// ones are published only once verified. Empty otherwise.
+  Q_PROPERTY(QString observedNote READ observedNote NOTIFY stateChanged FINAL)
   /// "Updated 2 min ago", refreshed every age_refresh.
   Q_PROPERTY(QString fetchAge READ fetchAge NOTIFY fetchAgeChanged FINAL)
   /// The chart of the series. The panel draws Chart::panel, the expanded
@@ -229,6 +232,7 @@ class Details : public QObject {
   [[nodiscard]] QString seriesTitle() const;
   [[nodiscard]] QString unitLine() const;
   [[nodiscard]] QString summary() const;
+  [[nodiscard]] QString observedNote() const;
   [[nodiscard]] QString fetchAge() const;
   /// How many displays derived their series rather than share them: for
   /// tests.

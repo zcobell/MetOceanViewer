@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <ranges>
 #include <string_view>
 #include <vector>
@@ -28,12 +29,22 @@ inline constexpr std::string_view coops_water_level_group = "Water level";
 inline constexpr std::string_view coops_met_group = "Meteorological";
 inline constexpr std::string_view coops_ocean_group = "Oceanographic";
 
+/// When CO-OPS publishes a product's observations.
+enum class Published : std::uint8_t {
+  at_once,
+  /// Only once verified, weeks later: `hourly_height` (docs/provider-apis.md
+  /// section 2.2; on 2026-12-23 it ended on 2026-11-30).
+  once_verified,
+};
+
 /// One row of the CO-OPS product menu: its label, its group, and the
-/// product it picks (without a datum: the datum has its own menu).
+/// product it picks (without a datum: the datum has its own menu), and when
+/// that product's observations are published.
 struct CoopsProductRow {
   std::string_view label;
   std::string_view group;
   core::coops::ProductChoice choice;
+  Published published = Published::at_once;
   friend constexpr bool operator==(const CoopsProductRow&,
                                    const CoopsProductRow&) = default;
 };
@@ -70,7 +81,8 @@ inline constexpr auto coops_product_menu = std::to_array<CoopsProductRow>({
      .group = coops_water_level_group,
      .choice =
          core::coops::ObservedVsPredicted{.grid =
-                                              core::coops::PairedGrid::hourly}},
+                                              core::coops::PairedGrid::hourly},
+     .published = Published::once_verified},
     {.label = "Observed only, 6 min",
      .group = coops_water_level_group,
      .choice =
@@ -79,7 +91,8 @@ inline constexpr auto coops_product_menu = std::to_array<CoopsProductRow>({
     {.label = "Observed only, hourly",
      .group = coops_water_level_group,
      .choice =
-         core::coops::ObservedLevel{.series = core::coops::Observed::hourly}},
+         core::coops::ObservedLevel{.series = core::coops::Observed::hourly},
+     .published = Published::once_verified},
     {.label = "Observed only, 1 min",
      .group = coops_water_level_group,
      .choice =

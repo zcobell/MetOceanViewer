@@ -190,12 +190,6 @@ TEST_CASE("The main window renders its map with MapLibre") {
   CHECK(mov::test::drive_until(
       [&root] { return root.state().mapCamera()->current().has_value(); }, 5s));
 
-  // Sample from mapReady on. With this static style MapLibre draws the
-  // colour on its first frames, but the re-render the Location plugin
-  // schedules 250 ms after the map is fully loaded leaves the map area blank
-  // (Map's #e6e6e6 background); the OpenFreeMap basemap does not do this.
-  // Seen with MapLibre Native Qt c3485f3a; to investigate (and report
-  // upstream) with the map-shell work. Polling catches the drawn frames.
   const bool rendered = mov::test::drive_until(
       [&window] {
         return same_colour(map_area_pixel(window), fixture_background);
@@ -209,6 +203,20 @@ TEST_CASE("The main window renders its map with MapLibre") {
     UNSCOPED_INFO("frame saved to " << path.toStdString());
   }
   CHECK(rendered);
+
+  // It stays drawn: a map with only its background in view went blank from
+  // the second drawn frame on (the maplibre-native-qt port's note on
+  // DrawableGL::draw). The plugin draws again 250 ms after the map is fully
+  // loaded; then a pan draws more frames.
+  static_cast<void>(mov::test::drive_until([] { return false; }, 2s));
+  CHECK(same_colour(map_area_pixel(window), fixture_background));
+  auto* const map_view =
+      window.findChild<QQuickItem*>(QStringLiteral("mapView"));
+  REQUIRE(map_view != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(map_view, "panBy", Q_ARG(int, 40),
+                                    Q_ARG(int, 30)));
+  static_cast<void>(mov::test::drive_until([] { return false; }, 1s));
+  CHECK(same_colour(map_area_pixel(window), fixture_background));
 }
 
 // No catalog is loaded and no request sent before the window's first frame

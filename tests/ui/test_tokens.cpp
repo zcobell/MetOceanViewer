@@ -32,7 +32,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/view/compare_slot.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/series_display.hpp"
 

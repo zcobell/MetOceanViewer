@@ -255,10 +255,20 @@ struct MapRigOptions {
   // A token stored, with Mapbox picked, before the window opens: a start
   // of a Mapbox user.
   std::optional<std::string> stored_mapbox_token = std::nullopt;
-  // The bundled catalogs, loaded before the rig is ready: about 20 s in the
-  // coverage build, so a test of the basemap alone does without.
-  bool catalogs = true;
 };
+
+// The bundled catalogs' layers. The first rig of the process loads them as
+// the application does (about 20 s in the coverage build); the later ones
+// install the same layers, which nobody writes to.
+struct BundledLayers {
+  mov::app::SharedLayer<mov::core::provider::Coops> coops;
+  mov::app::SharedLayer<mov::core::provider::Usgs> usgs;
+  mov::app::SharedLayer<mov::core::provider::Ndbc> ndbc;
+};
+std::optional<BundledLayers>& bundled_layers() {
+  static std::optional<BundledLayers> layers;
+  return layers;
+}
 
 // The main window over the bundled catalogs, with local basemaps and no
 // network.
@@ -299,7 +309,7 @@ class MapRig {
     count_new_maps();
     QObject::connect(loader_, &QQuickItem::childrenChanged, window_,
                      [this] { count_new_maps(); });
-    if (options.catalogs) {
+    if (not bundled_layers()) {
       root_.start_catalogs_when_shown(*window_);
     }
     REQUIRE(
@@ -317,14 +327,7 @@ class MapRig {
         },
         30s));
     REQUIRE(find_map());
-    mov::app::StationLayers& layers = this->layers();
-    REQUIRE(mov::test::drive_until(
-        [&layers, wanted = options.catalogs] {
-          return not wanted or (layers.layer<mov::core::provider::Coops>() and
-                                layers.layer<mov::core::provider::Usgs>() and
-                                layers.layer<mov::core::provider::Ndbc>());
-        },
-        60s));
+    show_bundled_layers();
     tokens_ = root_.engine().singletonInstance<QObject*>(
         "MetOceanViewer.Design", "Tokens");
     REQUIRE(tokens_ != nullptr);
@@ -481,6 +484,29 @@ class MapRig {
                     .toString());
           }
         });
+  }
+
+  // Installs the bundled layers, or waits for the first rig's load of them.
+  void show_bundled_layers() {
+    mov::app::StationLayers& layers = this->layers();
+    if (const std::optional<BundledLayers>& loaded = bundled_layers()) {
+      layers.install<mov::core::provider::Coops>(loaded->coops);
+      layers.install<mov::core::provider::Usgs>(loaded->usgs);
+      layers.install<mov::core::provider::Ndbc>(loaded->ndbc);
+      return;
+    }
+    REQUIRE(mov::test::drive_until(
+        [&layers] {
+          return layers.layer<mov::core::provider::Coops>() and
+                 layers.layer<mov::core::provider::Usgs>() and
+                 layers.layer<mov::core::provider::Ndbc>();
+        },
+        60s));
+    bundled_layers() = {
+        .coops = layers.layer<mov::core::provider::Coops>(),
+        .usgs = layers.layer<mov::core::provider::Usgs>(),
+        .ndbc = layers.layer<mov::core::provider::Ndbc>(),
+    };
   }
 
   void count_new_maps() {
@@ -972,9 +998,8 @@ TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
   CHECK(rig.state().mapSettings()->service() ==
         mov::app::MapSettings::Service::Mapbox);
   REQUIRE(mapbox.requests().size() == 1);
-  // Panned and drawn: still the one map, and nothing in the disk cache. At a
-  // station: MapLibre leaves the map blank (Map's #e6e6e6) once it is idle
-  // when the fixture's background is all there is to draw.
+  // Panned and drawn, with a station: still the one map, and nothing in the
+  // disk cache.
   rig.layers().set_shown(every_type);
   const std::vector<Feature> coops =
       features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
@@ -1003,8 +1028,7 @@ TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
   const mov::test::MessageCapture messages;
   const quint16 port = startup::closed_port();
   MapRig rig{{.mapbox_check = startup::api_at(port),
-              .stored_mapbox_token = startup::stored_token,
-              .catalogs = false}};
+              .stored_mapbox_token = startup::stored_token}};
   mov::app::MapboxSetting& setting = *rig.state().mapbox();
   const mov::app::MapSettings& settings = *rig.state().mapSettings();
   const bool answered = mov::test::drive_until(
@@ -1039,8 +1063,7 @@ TEST_CASE("A start with a refused token falls back to OpenFreeMap",
   mov::test::require_maplibre_provider();
   const startup::LocalHttpServer mapbox{startup::refuses};
   MapRig rig{{.mapbox_check = startup::api_at(mapbox.port()),
-              .stored_mapbox_token = startup::stored_token,
-              .catalogs = false}};
+              .stored_mapbox_token = startup::stored_token}};
   mov::app::MapboxSetting& setting = *rig.state().mapbox();
   const bool answered = mov::test::drive_until(
       [&] {
