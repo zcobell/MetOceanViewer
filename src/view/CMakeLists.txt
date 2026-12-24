@@ -16,10 +16,12 @@ mov_add_module(
         add_data.cpp
         axis_key.cpp
         chart_facts.cpp
+        compare.cpp
         coops_choice.cpp
         cursor_path.cpp
         decimate.cpp
         display.cpp
+        export.cpp
         history_limit.cpp
         in_view.cpp
         map_description.cpp
