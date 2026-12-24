@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 
+import QtQml.Models
 import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
@@ -22,15 +23,22 @@ import MetOceanViewer.Design
 //
 // The chart slot is a Loader whose item takes `series`, `displayZone` and
 // `unitSystem` as required properties (§1.3): a placeholder until Phase 5's
-// chart.
+// chart. The units line under the chart's title ("m above MLLW") opens the
+// units quick menu (decision 120): Metric or English, and the system's
+// zone, UTC or the named zone set last; each edits the one units and zone
+// setting (DisplaySetting), as Settings › Units & time does. Its "All time zones…" row asks for that
+// page (settingsRequested).
 ColumnLayout {
     id: panel
 
     required property Details details
-    required property Query query
+    required property DisplaySetting display
 
     readonly property bool loading: panel.details.kind === Details.Loading
     readonly property bool ready: panel.details.kind === Details.Ready
+
+    // Settings is wanted at `section`.
+    signal settingsRequested(string section)
 
     spacing: Tokens.space4
 
@@ -228,12 +236,92 @@ ColumnLayout {
                 font.weight: Tokens.weightSemiBold
             }
 
-            TextLabel {
-                Layout.fillWidth: true
-                visible: text !== ""
+            UnitsButton {
+                id: unitsButton
+
+                objectName: "unitsButton"
+                Layout.minimumWidth: unitsButton.leastWidth
+                Layout.maximumWidth: parent.width
+                visible: panel.details.unitLine !== ""
                 text: panel.details.unitLine
-                color: Tokens.textTertiary
-                font.pixelSize: Tokens.captionSize
+                zoneName: panel.display.zoneName
+                zoneAbbreviation: panel.display.zoneAbbreviation
+                onClicked: unitsMenu.open()
+
+                Menu {
+                    id: unitsMenu
+
+                    objectName: "unitsMenu"
+                    y: unitsButton.height
+
+                    // The units come first, the zones between the
+                    // separators: each row is put in its place.
+                    function indexOf(row: Item): int {
+                        for (let i = 0; i < unitsMenu.count; ++i) {
+                            if (unitsMenu.itemAt(i) === row)
+                                return i;
+                        }
+                        return unitsMenu.count;
+                    }
+
+                    MenuSeparator {
+                        id: beforeZones
+                    }
+                    MenuSeparator {}
+                    MenuRow {
+                        objectName: "unitsAllZones"
+                        glyph: Icons.settings
+                        text: qsTr("All time zones…")
+                        onTriggered: panel.settingsRequested("units")
+                    }
+
+                    Instantiator {
+                        model: panel.display.unitNames
+
+                        delegate: MenuRow {
+                            id: unitRow
+
+                            required property int index
+                            required property string modelData
+
+                            objectName: `units${unitRow.modelData}`
+                            checkable: true
+                            checked: panel.display.unitIndex === unitRow.index
+                            text: unitRow.modelData
+                            // The trigger toggled the check: the setting says.
+                            onTriggered: {
+                                panel.display.chooseUnits(unitRow.index);
+                                unitRow.checked = Qt.binding(() => panel.display.unitIndex === unitRow.index);
+                            }
+                        }
+
+                        onObjectAdded: (index, row) => unitsMenu.insertItem(index, row as MenuRow)
+                        onObjectRemoved: (index, row) => unitsMenu.removeItem(row as MenuRow)
+                    }
+
+                    // The zones: the system's, UTC and the one set last.
+                    Instantiator {
+                        model: panel.display.quickZoneNames
+
+                        delegate: MenuRow {
+                            id: zoneRow
+
+                            required property int index
+                            required property string modelData
+
+                            checkable: true
+                            checked: panel.display.quickZoneIndex === zoneRow.index
+                            text: zoneRow.modelData
+                            onTriggered: {
+                                panel.display.chooseQuickZone(zoneRow.index);
+                                zoneRow.checked = Qt.binding(() => panel.display.quickZoneIndex === zoneRow.index);
+                            }
+                        }
+
+                        onObjectAdded: (index, row) => unitsMenu.insertItem(unitsMenu.indexOf(beforeZones) + 1 + index, row as MenuRow)
+                        onObjectRemoved: (index, row) => unitsMenu.removeItem(row as MenuRow)
+                    }
+                }
             }
         }
 
@@ -273,8 +361,8 @@ ColumnLayout {
         Layout.fillWidth: true
         sourceComponent: ChartPlaceholder {
             series: panel.details.series
-            displayZone: panel.query.zoneNames[panel.query.zoneIndex] ?? ""
-            unitSystem: panel.query.unitIndex
+            displayZone: panel.display.zoneName
+            unitSystem: panel.display.unitIndex
         }
     }
 

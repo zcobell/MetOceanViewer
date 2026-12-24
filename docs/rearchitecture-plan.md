@@ -475,7 +475,7 @@ open. Do not guess; ask before proceeding past the phase that needs them.
    absent). Unsigned artifacts do not block Phase 2.
 2. **Linux. Decided: ship an AppImage** (linuxdeploy + Qt plugin).
 3. **Default basemap. Decided: OpenFreeMap** (keyless OSM vector styles). Mapbox
-   (user token) and Esri raster remain selectable in Settings.
+   (user token) remains selectable in Settings; Esri was dropped (decision 111).
 4. **v4 hotfixes.** Should bugs 1–3 in §1.2 be patched on the legacy v4 code for
    current users before v5 lands? **Decided: no v4 changes at all**, including the
    USGS endpoint shutdown on 2027-02-22. v4 is frozen.
@@ -738,7 +738,8 @@ style A). The mockups are not in the repository.
     setting overrides.
 50. **Left panel: two tabs, Data and Query,** switched by a rail on the window edge.
     Data holds the observation layers and the user's project layers with **Add data**;
-    Query holds time range, product, datum, units and time zone.
+    Query holds time range, product, datum, units and time zone. *Amended by decisions
+    118 to 120:* the Query tab is gone; its fields are in Details and Settings.
 51. **Model-to-gauge pairing snaps by location, as v4 does, improved.** v4
     (`usertimeseries.cpp`, `getUniqueStationList`) takes the *first* station within a
     hard-coded 0.00001° Euclidean distance in degrees. v5 takes the *nearest* station
@@ -815,7 +816,9 @@ style A). The mockups are not in the repository.
     exemption.
 73. **Units, display time zone, pairing tolerance and HWM class breaks are per-user
     defaults that seed each new session;** a `.movs` session keeps its own values, so it
-    looks the same on another machine.
+    looks the same on another machine. *Amended by decision 120* for units and zone: they
+    are one user setting, not a default; whether a `.movs` carries them is a Phase 6
+    question.
 74. **Phase 4's Add data loads only the formats that need no input** (station netCDF in
     its three dialects, IMEDS) as simple project layers. ADCIRC ASCII, DFlow, generic
     netCDF and HWM files arrive with Phase 6.
@@ -970,6 +973,19 @@ style A). The mockups are not in the repository.
 112. **Provisional calls (decided 2026-12-21).** When a package meets a question only the
      owner can answer while the owner is away, the main session picks the most conservative
      option, records it here marked "provisional, owner to confirm", and continues.
+113. **The Data tab's networks are a country › network › type tree (decided 2026-12-22,
+     G17).** Every network, and every country, collapses, so more networks fit later
+     (decision 105). A network's country is that of the agency that runs it; a
+     multi-country or global network sits under International. The country level shows
+     only once a second country's network is installed; until then the tree is network ›
+     type. Countries go the locale's country first, then A–Z by English name, then
+     International; rows never reorder at run time. On the first run, and only then,
+     the locale's country's networks alone are on (decision 122). The open groups are remembered per user
+     (`state/networkGroups`). Network colors may repeat across countries but stay
+     distinct within one. A filter over country, network and type names and a Collapse
+     all button head the list. Projects moves above Observation networks. The design is
+     mockup option A of the G17 design note (outside the repository, decision 79);
+     `docs/gui-design.md` §6.6 states it.
 115. **A new provider is a minor file-format change (decided 2026-12-22).** Adding a network
      to the station catalog, series JSON or station netCDF bumps the format's minor, not its
      major, so no network needs a format 2.0 or a migration. A reader skips what it does not
@@ -987,6 +1003,111 @@ style A). The mockups are not in the repository.
      The CLI's `--type` takes a token or, for the provider given, a bare name. No settings
      key stored the old tokens, so nothing is migrated. Core-design §2 (station types),
      gui-design §5.2, CLI §4.
+117. **A Mapbox start uses the stored token at once (decided 2026-12-22, G7d).** With a
+     stored token, the Mapbox map is made at once and the token is checked with Mapbox
+     meanwhile. If Mapbox cannot be reached (no HTTP answer), the map shows OpenFreeMap,
+     whose tiles are cached on disk, with a toast, and asks Mapbox again later (a backoff
+     from 30 s to 10 minutes, and when the network comes back), switching back when it
+     answers. A genuine refusal (Mapbox's own 401 or 403) falls back to OpenFreeMap with
+     its toast. Trade-offs in docs/gui-design.md §5.1.
+     - G7d's provisional calls, owner to confirm (decision 112):
+       - G7d-1. Product Terms 1.13 (no combining a Service Offering with open-source
+         software so that it falls under that license) is read as satisfied: Mapbox's
+         content and services do not become GPL by being fetched with the user's token.
+       - G7d-2. A "Licensed Application" must be "owned or controlled by Customer"
+         (3.31). The user controls their own installation, so for that user it is their
+         Licensed Application.
+       - G7d-3. Station layers over a Mapbox map are allowed: Studio styles are for use on
+         a "Mapbox Map" (2.11), and 3.36 counts any map that includes Mapbox content as
+         one.
+       - G7d-4. The styles are `light-v10` and `dark-v10`, the v10 styles MapLibre
+         Native's Mapbox configuration lists; v11 uses features MapLibre may not render.
+         Neither has been rendered here: no token was available.
+       - G7d-5. The logo SVG comes from mapbox-gl-js v1.13.3 (BSD-3-Clause; the mark is a
+         Mapbox trademark, used as its attribution requires), shipped as
+         `src/ui/qml/images/mapbox-logo.svg`, its license in `packaging/licenses/mapbox/`.
+       - G7d-6. Mapbox's tiles are kept in memory only, for the session
+         (`maplibre.cache.memory`); a session longer than 30 days could still hold a tile
+         past the terms' limit.
+       - G7d-7. The token is checked with Mapbox at each start (in parallel, decision 117)
+         and at each Save: one Styles API request on the user's account each time.
+       - G7d-8. `ui::MapboxProbe` uses its own `QNetworkAccessManager`, in ui, outside
+         `providers::Network` (the exception is recorded in docs/providers-design.md
+         §2.1), as the map's own requests are.
+118. **The Details bar: Parameter, Datum and Range in Details (decided 2026-12-22, G18;
+     mockups params-A and time-A).** Users could not tell how to pick another parameter at a
+     station with many, nor how to pick a time range. Three fields are pinned under the
+     Details header, kept when a fetch fails:
+     - **Parameter** opens a filterable, grouped menu. Groups come from a per-provider
+       `view` table: CO-OPS water level, meteorological, oceanographic; NDBC wind, waves,
+       air, water; USGS a table of our own (the Water Data API's series metadata carry no
+       group, and its `parameter_group_code` groups water-quality codes for reports). Each
+       row shows its code, unit and sublocation (D37). USGS series with no value in 30 days
+       (D92) go last, hidden behind a "Show N more: No data in 30 days" row.
+       The CO-OPS water level rows read "Water level" (observed against predicted, 6 min),
+       "Water level, hourly", "Observed only, 6 min", "Observed only, hourly", "Observed only,
+       1 min", "Predicted only, 6 min", "Predicted only, hourly" and "Air gap" (labels
+       approved by the owner 2026-12-23).
+     - **Datum** is CO-OPS only; NDBC and project stations have none.
+     - **Range** opens a popover (decision 119).
+     One parameter at a time in Details. A project station's file shows every series, so its
+     Parameter and Range are off, with the reason.
+119. **The range is the fetch window (decided 2026-12-22, G18).** Presets: last 24 hours,
+     3 days, 5 days and 30 days, each showing the span it covers, applied on a click. Custom:
+     From and To, typed or picked on a month calendar built on `QtQuick.Templates`, fetched
+     only with an explicit "Fetch range", which also fetches the same range again after a
+     failure. Days after today are off (unless the parameter includes predictions,
+     decision 121); days before what the provider keeps are off with the
+     reason, from a per-provider history-limit table beside D105's (`view::history_table`).
+     The same limits hold for typed dates: one outside them is refused with the reason, not
+     moved. The range carries over to the next station; if it starts before that station's
+     data, the bar says why. The field shows a Custom range's days only, at most 212 px wide;
+     its times, years and zone are in the tooltip and the accessible name. Chart zoom and pan
+     never fetch; the "Showing … · Reset" pill is Phase 5's.
+120. **No Query tab; units and zone are one setting (decided 2026-12-22, G18).** Units and
+     display zone live in Settings › Units & time, applied at once and remembered: one
+     setting, no default-versus-session split. A quick menu on the Details chart's units
+     line ("m above MLLW") switches metric or English and the zone (the system's, UTC, the
+     named one set last) and edits the same setting; "All time zones…" opens Settings there. The rail
+     keeps one tab, Data, which opens and closes the side panel. `app::Query` keeps what is
+     asked (`view::RequestState`), its menus sectioned list models (`MenuListModel`);
+     `app::DisplaySetting` owns the units and zone (gui-design §4.7).
+121. **A range may go past today with predictions (decided 2026-12-23, owner; amends 119).**
+     When the chosen CO-OPS parameter includes predictions ("Water level", "Water level,
+     hourly", "Predicted only, 6 min", "Predicted only, hourly"), a range may end after
+     today or lie wholly after it: observations up to now, predictions to the end, and no
+     error for the observations that do not exist yet. Every other parameter and network
+     stops at today, with the reason; a range carried to one is kept, and the bar says "No
+     data after today". The rule belongs to the parameter (`view::includes_predictions`,
+     through `view::day_limits`), not the network. No later limit is set: NOAA's API
+     documentation limits a predictions request's length (a year, which the fetch splits
+     at), not how far ahead it reaches (provider-apis §2.2).
+122. **The networks and types switched on are remembered (decided 2026-12-23, G17).** Which
+     station types the Data tab shows is remembered per user between starts
+     (`state/networkTypes`), by the types' tokens (decision 116). The defaults, and
+     decision 113's rule that only the home country's networks are on, apply on the first
+     run only. The switch of every type is saved, on or off, so a type or network a later
+     version adds starts at its own default, and a user from before the setting keeps the
+     defaults of that time. Tokens this version does not know are kept. A session file
+     (decision 73) will still carry the shown types and override these when it is opened.
+     `docs/gui-design.md` §4.10, §6.6.
+
+123. **Qt Graphs' size is accepted (decided 2026-12-23, owner).** About 16.5 MB of new
+     libraries on Linux, plus its QML. Qt Graphs stays; an own line renderer (C-R in
+     chart-design §9) is only the fallback if GH1 fails.
+124. **Phase 5's open questions are decided as recommended (decided 2026-12-23, owner).**
+     `docs/chart-design.md` §11.1 lists them. The owner answered three singly: a line breaks
+     at three or more missing readings, the map buttons move left of the card in short
+     windows, and Ctrl/Cmd with the wheel, or a pinch, zooms the chart.
+125. **The chart's drawings are approved (decided 2026-12-23, owner),** with the choices N1
+     to N7 they add (`docs/chart-design.md` §11.3).
+126. **The offline tide track waits (decided 2026-12-23, owner)** until after the owner's
+     first full end-to-end test. NOAA's online predictions cover tides until then.
+127. **A reading marked missing breaks the line by the values' own cadence (provisional,
+     2026-12-24; amends 124).** NDBC buoys report waves every 30 minutes in 10-minute rows,
+     which the strict rule drew as dots. A line now breaks across Missing readings only
+     where the step between the values is longer than their usual one. Some outages near a
+     change of cadence, or repeated ones, are drawn through (`docs/chart-design.md` §5.1).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

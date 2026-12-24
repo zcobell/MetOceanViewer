@@ -98,7 +98,7 @@ using SeriesSource =
 /// What a fetch's display depends on besides its series: the unit system
 /// and zone, and the NDBC column chosen, which the query holds with the
 /// station (view::NdbcChoice) since it starts anew with each one.
-/// Query::displayChanged signals a change of any of them.
+/// DisplaySetting::changed and Query::displayChanged signal their changes.
 struct DisplayInputs {
   view::DisplayChoice choice;
   /// The NDBC column chosen; nullopt for the default column (and for the
@@ -107,8 +107,9 @@ struct DisplayInputs {
   friend bool operator==(const DisplayInputs&, const DisplayInputs&) = default;
 };
 
-/// `query`'s display inputs.
-[[nodiscard]] DisplayInputs display_inputs(const view::QueryState& query);
+/// The display inputs of `station` under the units and zone `choice`.
+[[nodiscard]] DisplayInputs display_inputs(const view::DisplayChoice& choice,
+                                           const view::StationChoice& station);
 
 /// The part of DisplayInputs that the series depend on: all but the zone,
 /// which only words them.
@@ -166,7 +167,7 @@ using SeriesPlan = std::variant<ShareSeries, AwaitSeries, DeriveSeries>;
 ///   the half of a pair that has data, or wind (speed, gust, direction).
 ///   A water level is the observed series, its prediction the predicted.
 /// - USGS: the instantaneous series. A daily series shows nothing: the
-///   Query tab offers continuous series only (§4.7).
+///   Parameter field offers continuous series only (§4.7).
 /// - NDBC: the shown column; nothing when the result lacks it.
 /// - A project station: each column of its table, a water level as observed
 ///   and its prediction as predicted (so a pair gets its residual), the

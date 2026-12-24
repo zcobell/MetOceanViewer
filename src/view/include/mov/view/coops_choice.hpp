@@ -16,7 +16,7 @@
 
 namespace mov::view {
 
-/// The Query tab's choice for a CO-OPS station (docs/gui-design.md section
+/// The query's choice for a CO-OPS station (docs/gui-design.md section
 /// 4.7): the product and datum menus its capabilities offer, and one row
 /// of each, chosen.
 ///

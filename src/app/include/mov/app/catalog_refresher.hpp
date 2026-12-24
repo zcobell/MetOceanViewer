@@ -111,7 +111,7 @@ class CatalogRefresher : public QObject {
   Q_PROPERTY(int progressDone READ progressDone NOTIFY changed FINAL)
   Q_PROPERTY(int progressTotal READ progressTotal NOTIFY changed FINAL)
   /// Each provider's refresh_status, prefixed with its network's label,
-  /// in view::network_table's order: what Settings › Data sources lists.
+  /// in view::display_order: what Settings › Data sources lists.
   Q_PROPERTY(QStringList statusLines READ statusLines NOTIFY changed FINAL)
 
  public:

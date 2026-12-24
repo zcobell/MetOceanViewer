@@ -227,6 +227,8 @@ QtObject {
     readonly property int firstRunCardWidth: 560
     // A provider's color dot in the Data tab.
     readonly property int providerDotSize: 12
+    // The Data tab's network tree (decision 113): the indent of each level.
+    readonly property int treeIndent: 16
 
     // ---- elevation (MultiEffect shadows) -----------------------------------
 

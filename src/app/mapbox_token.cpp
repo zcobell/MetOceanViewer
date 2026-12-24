@@ -21,12 +21,13 @@ std::expected<MapboxToken, MapboxTokenError> MapboxToken::make(
   if (token.size() > max_bytes) {
     return std::unexpected{MapboxTokenError::too_long};
   }
-  constexpr char first_printable = '!';
-  constexpr char last_printable = '~';
   if (not std::ranges::all_of(token, [](char c) {
-        return c >= first_printable and c <= last_printable;
+        return core::ascii::is_alnum(c) or c == '.' or c == '_' or c == '-';
       })) {
-    return std::unexpected{MapboxTokenError::not_printable};
+    return std::unexpected{MapboxTokenError::bad_character};
+  }
+  if (token.starts_with("sk.")) {
+    return std::unexpected{MapboxTokenError::secret};
   }
   return MapboxToken{std::string{token}};
 }

@@ -96,7 +96,7 @@ component, overlays, dialogs and the painter.
 |---|---|---|
 | K1 | Drawing index | `view::PlotSeries` holds a series' value samples packed into contiguous arrays (times, doubles), its runs and a min/max index: blocks of 16, nodes `{min, max, imin, imax}`, ties going to the earlier sample. A column's first and last points are its end samples. Phase 5 builds no `Bucket` pyramid; Phase 6's statistics use `core::summarize` on the pool (§5.1). |
 | K2 | Gaps | A line breaks at a Dry sample; across Missing samples when the step between the values on either side is longer than the local step between values, by more than a quarter; and across absent rows when the step is longer than 3 × the local step. The local step is the larger of the medians of the 8 steps on each side, each the lower middle of an even count (§5.1). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that only the gaps wider than the 256th widest are drawn, which can join gaps of up to (n + 1) / 256 columns. A one-sample polyline is a marker (§5.2). Decided (Q2). |
-| K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). It is simple (no generation, no mailbox, no stale frame), and it keeps the lines, ticks and crosshair of one frame on one window: Qt Graphs does not build its shape asynchronously, so a refill shows in the next frame, with the overlays (P5). **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, moves decimation to the pool (C-P). It is judged zoomed out and at 32 samples a column, with a warm and a cold cache; the worst counts (§4). |
+| K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). It is simple (no generation, no mailbox, no stale frame), and it keeps the lines, ticks and crosshair of one frame on one window: Qt Graphs does not build its shape asynchronously, so a refill shows in the next frame, with the overlays (P5). **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, moves decimation to the pool (C-P). It is judged zoomed out and at 32 samples a column, with a warm and a cold cache; the worst counts (§4). **Decided 2026-12-23 (main session):** C5's numbers (§2.3) are over 2 ms on the dev host, which is Q27's condition for leaving the GUI thread, but they come from a shared, loaded VM. Decimation stays on the GUI thread for now, C15 measures it in the application's shape, and the owner's GH1 run decides. |
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
 | K6 | Line-renderer boundary | `LineLayer.qml` is the only QML that imports `QtGraphs`. It owns everything Qt Graphs does for one pane: the `GraphsView`, the hidden axes, the `LineSeries` pool fed by `GraphsLineFeeder`, and the marker layer. Its written interface is in §3.2. The overview is another instance. A renderer swap replaces the inside of this one file, so nothing is injected (§3.2). |
@@ -295,25 +295,37 @@ still take 3.3 ms here. That is over 2 ms before any drawing, so C15 must report
 their own. This host is not the judged hardware (Q27); K3's threshold and C-P are unchanged.
 
 C5's `decimate`, which adds the polylines and writes the points, over 6 series of a year of
-minutes and 2,560 columns (`mov_view_tests "[decimate][benchmark]"`, Release, GCC 14, the same
-host at a load of about 11 on 20 CPUs; median / p95 of 505 frames, every scenario once a round
-in shuffled order):
+minutes and 2,560 columns: `mov_view_tests "[decimate][benchmark]"`, Release, GCC 14, on the same
+host with the Slurm node to itself. Three runs of the process; each cell is the range of their
+medians / the highest p95. A warm frame follows the frame before it, a cold one 224 MiB streamed
+(four times the last-level cache); every scenario runs once a round, in shuffled order, for 101
+rounds (31 cold):
 
-| 6 series | No gaps | Every second sample Missing | Outages of 1 to 600 minutes |
-|---|---|---|---|
-| Zoomed out: edges and queries alone | 1.96 / 2.30 ms | 1.50 / 1.80 ms | 2.31 / 2.76 ms |
-| Zoomed out: `decimate` | 2.27 / 2.67 ms | 1.86 / 2.18 ms | 2.58 / 2.96 ms |
-| Zoomed out, cold cache: `decimate` | 5.08 / 5.35 ms | 4.25 / 4.48 ms | 4.70 / 4.98 ms |
-| Zoomed out, pan sweep: `decimate` | 2.18 / 3.15 ms | 1.80 / 2.34 ms | 2.47 / 3.01 ms |
-| 32 samples a column: `decimate` | 0.46 / 0.52 ms | 0.73 / 0.80 ms | 0.67 / 0.74 ms |
-| 32 samples a column, cold cache: `decimate` | 1.30 / 1.41 ms | 1.05 / 1.14 ms | 1.05 / 1.16 ms |
-| 1 sample a column: `decimate` | 0.20 / 0.23 ms | 0.22 / 0.25 ms (capped) | 0.16 / 0.19 ms |
+| 6 series, ms | No gaps | Every second sample Dry | Outages of 1 to 600 min | 1- and 6-min steps | Times up to 20 s late |
+|---|---|---|---|---|---|
+| Zoomed out: edges and queries alone | 1.59–2.20 / 2.70 | 1.26–1.56 / 1.96 | 1.94–2.41 / 2.97 | 1.25–1.53 / 1.86 | 1.60–2.23 / 2.86 |
+| Zoomed out | 1.84–2.77 / 3.42 | 1.49–2.01 / 2.50 | 2.09–2.63 / 3.18 | 1.44–1.82 / 2.34 | 1.83–2.72 / 3.64 |
+| Zoomed out, pan sweep | 1.79–2.61 / 3.14 | 1.53–1.96 / 2.45 | 2.11–2.65 / 3.08 | 1.42–1.77 / 2.19 | 1.83–2.64 / 3.08 |
+| Zoomed out, cold cache | 4.79–5.03 / 5.85 | 3.99–4.19 / 4.58 | 4.27–4.57 / 5.26 | 3.50–3.75 / 4.32 | 4.77–5.09 / 5.62 |
+| 32 samples a column | 0.41–0.45 / 0.56 | 0.58–0.63 / 0.75 | 0.58–0.61 / 0.74 | 0.45–0.49 / 0.59 | 0.42–0.46 / 0.57 |
+| 32 samples a column, cold cache | 1.32–1.41 / 1.69 | 1.00–1.09 / 1.31 | 0.97–1.08 / 1.40 | 0.91–1.05 / 1.21 | 1.28–1.43 / 1.65 |
+| 2 samples a column (most gaps) | 0.24–0.30 / 0.38 | 0.25–0.29 / 0.37 | 0.16–0.20 / 0.25 | 0.24–0.30 / 0.38 | 0.24–0.31 / 0.38 |
+| 1 sample a column | 0.16–0.19 / 0.23 | 0.17–0.21 / 0.25 | 0.13–0.16 / 0.18 | 0.16–0.19 / 0.22 | 0.16–0.19 / 0.21 |
 
-So on this host 6 series zoomed out take more than K3's 2 ms in decimation alone, warm as well as
-cold; at 32 samples a column they take less. Most of that is C3's part, the edges and the queries:
-`decimate` adds about 0.3 ms, cap and all. The zoomed-out numbers move with what the other jobs
-leave of the shared cache: an earlier run of the same code gave a median of 4.5 ms without gaps.
-Outages make the edge searches slower (0.9 ms against 0.2).
+**These numbers are indicative, not a verdict on K3.** The host is a shared VM: the load average
+was still 3.7 at the end of the runs, and the third run's zoomed-out medians are about a third
+lower than the first's. Earlier runs, taken under load, gave zoomed-out medians without gaps of 2.3
+and 4.5 ms. C15 measures again.
+
+What holds in every run:
+- Zoomed out, a frame without gaps takes 1.8 to 2.8 ms, and about 5 ms cold. At 32 samples a
+  column every shape takes less than 2 ms, warm or cold.
+- Most of it is C3's part, the edges and the queries. `decimate` adds 0.15 to 0.6 ms zoomed out.
+- Outages make the edge searches slower (0.8 to 0.9 ms against 0.2). A cadence change and uneven
+  times do not.
+- `MinMaxIndex::query` must be inlined in the column loop. With a second caller in the same source
+  file GCC 14 stopped inlining it, and `decimate` was 2 to 17 % slower. So `visible_range` has a
+  file of its own; C15 checks this again.
 
 ### 2.4 C1's answers
 
@@ -506,7 +518,7 @@ app::ChartSurface ──linesChanged()──────▶ LineLayer.qml ─┬
   - with a warm and a cold cache (cold: a buffer larger than the last-level cache streamed
     before each timed frame), and in a pan sweep (the window moved by a fraction of a column a
     frame);
-  - at 6 series, with the adversaries (alternating Missing, a cadence change) and a
+  - at 6 series, with the adversaries (every second sample Dry, a cadence change, uneven times) and a
     crosshair sweep;
   - as the median and p95 of a run on an otherwise idle node.
 
@@ -670,7 +682,8 @@ may reach up to a column past the window at each end.
 3. **Cap.** If more than 256 polylines remain (a gappy series at a wide zoom), only the gaps
    strictly wider than the 256th widest are drawn (`nth_element` over their widths). Equal gaps
    are then all drawn or all joined: a pan cannot make one of them come and go by its place on
-   the screen. Fewer than 256 polylines may remain. When every gap has one width (every second
+   the screen (the limit itself still moves as wider gaps enter or leave the view). Fewer than
+   256 polylines may remain. When every gap has one width (every second
    sample Dry), they are all joined. Decided (Q2).
 
    The cap can draw through a gap wider than a column. The 256th widest gap is at most
@@ -678,8 +691,9 @@ may reach up to a column past the window at each end.
    3 of 800.
 4. **The window's ends.** The line goes on to the sample just outside the view when that sample
    is on the same polyline: in the same run, or across a gap that would be joined inside the
-   view, at `q` or at the cap's width. The cap does not count a gap across an end. With no sample in view, the
-   two neighbours make a line if one polyline crosses the view; otherwise nothing is drawn.
+   view, at `q` or at the cap's width. The cap does not count a gap across an end. With no
+   sample in view, the two neighbours make a line if one polyline crosses the view; otherwise
+   nothing is drawn.
 5. **Markers.** A polyline of one sample, neighbours included, goes to the marker layer
    (`Tokens.chartPointSize`). After the cap there are at most 256 per series, each one item
    (P6).
@@ -1131,8 +1145,9 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
   zone come from `DisplaySetting` (D120).
 - `Details` gains `chart` (`CONSTANT Chart*`). `install(Ready)` sets its content from the
   `Ready`'s `Displayed` and its inputs' zone and units, which closes GD §11 item 8.
-  `install` can run inside `Query::displayChanged`, so inside `chooseZone()`: `.then(this, …)`
-  runs at once when the pool has already finished. `Chart::set_content` assumes no later
+  `install` can run inside `Query::displayChanged` or `DisplaySetting::changed`, so inside
+  `chooseZone()`: `.then(this, …)` runs at once when the pool has already finished.
+  `Chart::set_content` assumes no later
   turn of the event loop. The policies:
   - `Reset` for a new station, parameter, datum or range;
   - `Keep` for a re-display in other units or another zone.
@@ -1483,9 +1498,14 @@ range to next week, Observed stops at the last observation and Predicted runs to
 - The readout after now gives Predicted its value and Observed and Residual "—" (§5.7).
 - The y axis fits what the window shows, predictions included. "Peak predicted" covers the whole
   fetched range, so it may name a time to come; its tile shows that time.
-- C14 checks what CO-OPS sends for observations after now, with a recorded reply: nothing, an
-  error, or empty rows. The first two are G18's to accept (D121). Empty rows after now are left
-  out of the chart's content.
+- **What CO-OPS sends for observations after now** (tried 2026-12-23, provider-apis §2.2): for a
+  range that runs past now, the observations so far and no rows after them; for one wholly after
+  now, HTTP 200 with "No data was found". G18 takes both: the pair keeps its predictions alone
+  (`fetch::coops::PartialPair`), and nothing fails. C14 keeps a recorded reply of each. Should
+  empty rows ever come after now, they are left out of the chart's content.
+- **Where the range's end is not now.** A Custom range may end before or after now, a preset at
+  the now of its fetch. The time axis therefore takes its end from the range (K8), and only
+  `nowX` from the clock.
 
 **The card and the map controls (K22; Q30, N1).** Today the card ends 240 px above the window's
 bottom (`Tokens.detailsBottomClearance`), because the map controls and the scale bar sit below it.
@@ -1698,7 +1718,7 @@ readout, line end), as GM proposed (Q6).
 | Tier | What | Label |
 |---|---|---|
 | `core` | `axis_quantity` and `comparable_across_stations` tables; residual unchanged | every preset; 90 % gate |
-| `view`: kernel | `MinMaxIndex` against brute force (ties, block edges); `ColumnGrid` absolute edges, pan stability (same edges after a pan by whole columns), negative times, extreme spans, `Columns` bounds (`STATIC_REQUIRE`); `PlotSeries` packing, runs, the local gap rule across a cadence change, alternating Missing; `decimate` against the `core::summarize` oracle over the grid's edges; join property (every drawn gap ≥ `q`, every joined one < `q`); cap property (only gaps wider than the 256th widest drawn); the window's ends inside a run, a joined and a drawn gap; the same points in every shared column after a pan; point and polyline bounds on the adversaries; markers | every preset; 90 % gate |
+| `view`: kernel | `MinMaxIndex` against brute force (ties, block edges); `ColumnGrid` absolute edges, pan stability (same edges after a pan by whole columns), negative times, extreme spans, `Columns` bounds (`STATIC_REQUIRE`); `PlotSeries` packing, runs, the local gap rule across a cadence change; Missing samples as a cadence (41002's waves) and as an outage; `joined_before` against `polyline_end`; `decimate` against the `core::summarize` oracle over the grid's edges; join property (every drawn gap ≥ `q`, every joined one < `q`); cap property (only gaps wider than the 256th widest drawn); the window's ends inside a run, a joined and a drawn gap; the same points in every shared column after a pan by any time; point and polyline bounds on the adversaries; markers | every preset; 90 % gate |
 | `view`: axes, ticks | `Viewport` anchor under zoom, clamps, `min(minimum, span)`, factors 1e±300, NaN, 0, zero-width span, `clamped_into`; `ZoneOffsets::make` errors; `time_ticks` over hand-made tables for UTC, America/Chicago (both transitions), America/Santiago (midnight skipped), Australia/Lord_Howe (30-minute DST), Asia/Kathmandu (+05:45), Africa/Monrovia (−0:44:30), Pacific/Apia 2011 (a skipped day), a zone with no transitions, a 146-year window, every step, absolute anchoring under a pan, no two ticks closer than `min_spacing`, the tick bound; `value_ticks` steps, 5e15 ± 1, 1e-300, ±1e308, the notation (`value_notation`); `autoscale` all-Missing and flat; `nearest_time` ties, and a Missing sample between two values reading Missing; `with_headroom` (±1e308, fraction 0 and past 0.5); `spread_labels` (six equal values, a 96 px pane, order kept, smallest moves against brute force); `center_for`; `axis_key` table (STND at two stations, unset units), and against each of `io::assemble`'s conflicts; the laws of `axis_groups` and `member_panes` over every short sequence; `shown_groups` with the first series hidden; `chart_facts` | every preset; 90 % gate |
 | `view`: compare, export | `as_member`; `member_series` per `SitsOut`; `plan_export` for each problem in the pinned order (a request with two problems reports the first); compare plans grouped by column key; `prepare_export` of a mixed-datum compare set, written by io and read back with each member's datum; `to_io` exhaustive; `file_stem` for every `StationRef` kind | every preset; 90 % gate |
 | `io` | `assemble` and `in_system` moved with their tests; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
@@ -1739,6 +1759,8 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C7 | `PlotRange`, `autoscale`, `value_ticks`, `value_notation`, `TickSpace`; `Viewport`, `Cursor` | `mov/view/value_axis.hpp`, `tick_space.hpp`, `viewport.hpp`; `src/view/saturated.hpp` | `tests/view/test_value_axis.cpp`, `test_viewport*.cpp`, `test_tick_space_constexpr.cpp`, `fuzz_value_ticks.cpp` |
 | C9 | `io::assemble`, `in_system` and their errors; multi-table `write_csv`; the CLI calls them | `mov/io/series_table.hpp`, `csv_export.hpp` | moved tests, CLI goldens identical, new goldens |
 | C11 | `StationFetch`; `SelectionFetch` over it | `mov/app/station_fetch.hpp`, `selection_fetch.hpp` | `tests/app/test_station_fetch.cpp`, with `[stress]` (`MOV_STRESS_SEED`) |
+| C6 | `ZoneOffsets` (make, instants, names_tell_apart, first_instant), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows |
+| C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | `tests/view/test_axis_key*.cpp`, `test_chart_facts*.cpp` |
 | C12 | `ShownSeries` carries its `PlotSeries`; `DisplayedSeries::residual_error`; a zone-only change shares the series, also while they are derived (`series_plan`); a unit change rebuilds the drawing (§5.1) | `mov/view/series_display.hpp`, `mov/app/displayed.hpp`, `src/app/details.cpp` | `tests/view/test_series_display.cpp`, `tests/app/test_details.cpp`; `bench_view.cpp` |
 | C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `cursor_steps`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. `SeriesListModel` reads visibility through `Chart` with C14, which gives Details its chart | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_steps.cpp`, `test_compare_slot_constexpr.cpp` |
 
@@ -1747,12 +1769,10 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | WP | What | Files | Tests | Reviewers | Depends | Size |
 |---|---|---|---|---|---|---|
 | C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
-| C6 | `ZoneOffsets` (make, instants, names_tell_apart, first_instant), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
-| C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | tables | ben-deane (lead), conor-hoekstra | — | S (1.5) |
 | C10 | `MemberChoice` over `CompareSlot` (built, C13), `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
 | C14 | Details feeds the chart: `Details::chart`, `ZoneOffsets` in `worded`, policies, `SeriesListModel` reads visibility through `Chart`, `Cancelled` restore; units and zone from `DisplaySetting`; CO-OPS' reply for observations after now (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13, G18 | S (1.5) |
 | C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | — (C5 built) | S (1.5) |
-| C16 | `LineLayer` (hidden axes, margins, marker `Repeater`), `GraphsLineFeeder` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*` | harness on the software renderer, GUI (a line, a gap, markers, lines alive after `gc()`) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C13 | M (2) |
+| C16 | `LineLayer` (hidden axes, margins, marker `Repeater`), `GraphsLineFeeder` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*` | harness on the software renderer, GUI (a line, a gap, markers, lines alive after `gc()`; the lines end flat, `capStyle: Qt.FlatCap`, since a square or round cap grows each end of the 2 px line by a pixel and can cover a drawn gap: a gap of one column shows at DPR 1 and 2) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C13 | M (2) |
 | C17 | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; pane titles; chart tokens and contrast cases; `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16, G18 | M (2.5) |
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair and now line | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
@@ -1884,7 +1904,7 @@ No question waits for the owner's opinion. Four wait for a measurement:
 
 | What | Measured by | What it settles |
 |---|---|---|
-| What CO-OPS returns for observations after now | C14 | whether empty rows must be left out of the chart (§7.1) |
+| What CO-OPS returns for observations after now: answered 2026-12-23, the rows so far or "no data" (§7.1) | C14 keeps recorded replies | no empty rows seen |
 | The GUI-thread frame with a cold cache | C15 | with GH1's `gui` run (Q27), whether C-P is needed (§4) |
 | The stall clock of a member queued at the request gate | C25 | whether the clock must start at admission (§6.3, Q31) |
 | GH1 on real hardware; the owner has agreed to run it (Q27) | the owner | whether C-R is needed (§2.5) |

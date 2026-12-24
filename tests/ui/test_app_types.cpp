@@ -14,12 +14,15 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/mapbox_setting.hpp"
+#include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
@@ -32,6 +35,7 @@
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/update_check.hpp"
+#include "mov/test/fake_mapbox_check.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
@@ -69,6 +73,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  mov::test::FakeMapboxCheck mapbox_check;
   const mov::test::FakeZones zones{{"UTC"}};
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
@@ -87,7 +92,9 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
                             .usgs_key_step = mov::app::no_usgs_key,
                             .update_check = update_check,
                             .secrets = secrets,
-                            .netcdf = netcdf}};
+                            .mapbox_check = mapbox_check,
+                            .netcdf = netcdf,
+                            .home_country = std::nullopt}};
   mov::test::PointSink sink;
   QuickHarness harness;
   QObject& probe = require_loaded(
@@ -104,7 +111,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("stationLayers").value<QObject*>() ==
         state.stationLayers());
   CHECK(probe.property("networkRows").value<QObject*>() ==
-        state.stationLayers()->rows());
+        state.stationLayers()->network_tree());
   CHECK(probe.property("usgsSource").value<QObject*>() ==
         &state.stationLayers()->source<mov::core::provider::Usgs>());
   CHECK(probe.property("noSuchSource").toBool());
@@ -113,11 +120,17 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("mapSettings").value<QObject*>() == state.mapSettings());
   // Positron, the light theme's basemap, is map type 0.
   CHECK(probe.property("basemap").toInt() == 0);
+  CHECK(probe.property("mapbox").value<QObject*>() == state.mapbox());
+  CHECK(probe.property("mapboxUnread").toBool());
   CHECK(probe.property("selection").value<QObject*>() == state.selection());
   CHECK(probe.property("query").value<QObject*>() == state.query());
   CHECK(probe.property("rangeNames").toStringList() ==
-        QStringList{QStringLiteral("24 h"), QStringLiteral("3 d"),
-                    QStringLiteral("5 d"), QStringLiteral("Custom")});
+        QStringList{
+            QStringLiteral("Last 24 hours"), QStringLiteral("Last 3 days"),
+            QStringLiteral("Last 5 days"), QStringLiteral("Last 30 days"),
+            QStringLiteral("Custom range")});
+  // The menus are list models QML sees as MenuListModel.
+  CHECK(probe.property("productMenuTotal").toInt() == 0);
   CHECK(probe.property("details").value<QObject*>() == state.details());
   // Nothing is selected: Empty.
   CHECK(probe.property("detailsEmpty").toBool());

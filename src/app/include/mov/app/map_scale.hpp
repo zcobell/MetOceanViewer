@@ -13,13 +13,13 @@
 
 namespace mov::app {
 
-class Query;
+class DisplaySetting;
 
 /// The map's scale bar (docs/gui-design.md §5.6): QML measures the ground
 /// distance across the room the bar has, where it sits (the map's
 /// toCoordinate at both ends, then distanceTo), and calls measure() on
 /// every change of the view; the bar is view::scale_bar of it in the
-/// session's units (Query), and follows a change of units without a new
+/// units set (DisplaySetting), and follows their change without a new
 /// measure.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `MapScale`.
@@ -35,8 +35,8 @@ class MapScale : public QObject {
   Q_PROPERTY(QString label READ label NOTIFY changed FINAL)
 
  public:
-  /// `query` gives the units; it must outlive this object.
-  explicit MapScale(const Query& query, QObject* parent = nullptr);
+  /// `display` gives the units; it must outlive this object.
+  explicit MapScale(const DisplaySetting& display, QObject* parent = nullptr);
   MapScale(const MapScale&) = delete;
   MapScale& operator=(const MapScale&) = delete;
   MapScale(MapScale&&) = delete;
@@ -68,7 +68,7 @@ class MapScale : public QObject {
   /// differs.
   void update();
 
-  const Query* query_;
+  const DisplaySetting* display_;
   std::optional<Measured> measured_;
   std::optional<view::ScaleBar> bar_;
 };

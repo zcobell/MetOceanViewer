@@ -20,39 +20,45 @@
 
 namespace mov::view {
 
-/// The Query tab's time-range presets (docs/gui-design.md section 4.7):
-/// the latest 24 hours, 3 days or 5 days, each ending now floored to the
-/// minute (core::range_at). Custom is not a preset: it is a
-/// core::Between range.
+/// The Range field's presets (docs/gui-design.md section 4.7): the latest
+/// 24 hours, 3, 5 or 30 days, each ending now floored to the minute
+/// (core::range_at). Custom is not a preset: it is a core::Between range.
+/// 30 days because several candidate networks keep about a month of
+/// real-time data (decision 119).
 enum class RangePreset : std::uint8_t {
   last_24_hours,
   last_3_days,
-  last_5_days
+  last_5_days,
+  last_30_days,
 };
-inline constexpr std::array every_range_preset{RangePreset::last_24_hours,
-                                               RangePreset::last_3_days,
-                                               RangePreset::last_5_days};
+inline constexpr std::array every_range_preset{
+    RangePreset::last_24_hours, RangePreset::last_3_days,
+    RangePreset::last_5_days, RangePreset::last_30_days};
 
-/// One preset's row: its button label and its span.
+/// One preset's row: its label in the Range field and its menu, and its
+/// span.
 struct RangePresetInfo {
   RangePreset preset;
   std::string_view label;
   core::WindowSpan span;
 };
 
-/// One row per preset, in enumerator order, which is the order the Query
-/// tab shows them in. Spans strictly increase, so no two presets make one
+/// One row per preset, in enumerator order, which is the order the Range
+/// field shows them in. Spans strictly increase, so no two presets make one
 /// range.
 inline constexpr std::array range_preset_table{
     RangePresetInfo{.preset = RangePreset::last_24_hours,
-                    .label = "24 h",
+                    .label = "Last 24 hours",
                     .span = core::WindowSpan::of<24, std::chrono::hours>()},
     RangePresetInfo{.preset = RangePreset::last_3_days,
-                    .label = "3 d",
+                    .label = "Last 3 days",
                     .span = core::WindowSpan::of<3, std::chrono::days>()},
     RangePresetInfo{.preset = RangePreset::last_5_days,
-                    .label = "5 d",
+                    .label = "Last 5 days",
                     .span = core::WindowSpan::of<5, std::chrono::days>()},
+    RangePresetInfo{.preset = RangePreset::last_30_days,
+                    .label = "Last 30 days",
+                    .span = core::WindowSpan::of<30, std::chrono::days>()},
 };
 static_assert(range_preset_table.size() == every_range_preset.size() and
               core::indexed_by_enumerator(range_preset_table,
@@ -72,7 +78,7 @@ static_assert(range_preset_table.size() == every_range_preset.size() and
   return core::Latest{.span = info(p).span};
 }
 
-/// The preset a query range is, which the Query tab shows as chosen;
+/// The preset a query range is, which the Range field shows as chosen;
 /// nullopt for a Custom (Between) range or a Latest of another span.
 [[nodiscard]] constexpr std::optional<RangePreset> preset_of(
     const core::QueryRange& range) noexcept {
@@ -92,7 +98,7 @@ static_assert(range_preset_table.size() == every_range_preset.size() and
 
 /// The range menu's last row, after the presets: a fixed range
 /// (core::Between) the user sets with a start and an end.
-inline constexpr std::string_view custom_range_label = "Custom";
+inline constexpr std::string_view custom_range_label = "Custom range";
 inline constexpr std::size_t custom_range_row = range_preset_table.size();
 
 /// The range menu's labels: the presets', then Custom.

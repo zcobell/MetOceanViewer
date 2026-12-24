@@ -43,14 +43,16 @@ qt_add_qml_module(
         QuietFocus.qml
         MacMenuBar.qml
         Main.qml
+        MapAttribution.qml
         MapControls.qml
         MapPointerArea.qml
         MapStationLabel.qml
         MapZoomer.qml
-        NetworkRow.qml
+        NetworkTree.qml
+        NetworkTreeRow.qml
         ProjectRow.qml
-        ProviderRow.qml
-        QueryPanel.qml
+        QueryBar.qml
+        RangePopover.qml
         ReleaseNotesDialog.qml
         ScaleBar.qml
         SearchPanel.qml
@@ -61,11 +63,12 @@ qt_add_qml_module(
         ShortcutsDialog.qml
         SidePanel.qml
         StatTile.qml
+        StationMap.qml
         StationMapStyle.qml
         ToastArea.qml
         TopRow.qml
-        TypeRow.qml
-    RESOURCES images/app-icon.svg
+        UnitsButton.qml
+    RESOURCES images/app-icon.svg images/mapbox-logo.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
     # The QML names of the map glue's types (mov_ui_map), likewise.
     SOURCES ../qml_types/app_types.hpp ../qml_types/chart_types.hpp ../qml_types/map_types.hpp

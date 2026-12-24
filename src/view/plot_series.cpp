@@ -223,6 +223,16 @@ RunIndex Runs::polyline_end(RunIndex first,
   return RunIndex{node - leaves()};
 }
 
+bool Runs::joined_before(std::size_t i, Duration join_below) const noexcept {
+  const std::optional<RunIndex> run = run_of(i);
+  if (i == 0 or not run) {
+    return false;
+  }
+  // A run that starts at i > 0 is not the first, so a gap comes before it.
+  return (*this)[*run].lo < i or
+         gaps()[std::to_underlying(*run) - 1] < join_below;
+}
+
 PlotSeries PlotSeries::make(const core::TimeSeries& s) {
   std::vector<Duration> row_steps = steps_of(s.times());
   Packed p = pack(s);

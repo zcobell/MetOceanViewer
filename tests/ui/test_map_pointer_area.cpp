@@ -104,7 +104,8 @@ Item {
 /// `view`.
 struct AreaRig {
   explicit AreaRig(const std::filesystem::path& dir, bool with_panel = false)
-      : root{mov::app::AppServicesOptions::in_directory(dir)} {
+      : root{mov::app::AppServicesOptions::in_directory(dir),
+             mov::ui::NoMapboxCheck{}} {
     mov::app::AppState& state = root.state();
     state.stationLayers()->install<Coops>(layer_of<Coops>(
         mov::test::catalog_text("noaa_coops", mov::test::four_coops_stations)));

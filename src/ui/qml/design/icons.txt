@@ -33,13 +33,15 @@ ads_click
 keyboard
 menu_book
 
-# Rail tabs: Data, Query
+# Rail tab: Data. Settings: the Units & time page
 database
 tune
 
-# Data tab: provider and type switches, Add data
+# Data tab: the network tree's eyes, Collapse all, International, Add data
 visibility
 visibility_off
+unfold_less
+language
 add
 
 # Details panel: favorite, download, expand, close, Retry
@@ -52,6 +54,12 @@ refresh
 # Pickers, menus, toasts
 expand_more
 chevron_right
+chevron_left
+progress_activity
+
+# Details bar: the Parameter, Datum and Range fields; the calendar
+show_chart
+calendar_today
 check
 check_circle
 info

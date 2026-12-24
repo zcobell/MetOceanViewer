@@ -7,16 +7,17 @@
 #include <QString>
 #include <optional>
 
-#include "mov/app/query.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/scale_bar.hpp"
 #include "mov/view/view_scale.hpp"
 
 namespace mov::app {
 
-MapScale::MapScale(const Query& query, QObject* parent)
-    : QObject{parent}, query_{&query} {
-  QObject::connect(query_, &Query::unitsChanged, this, &MapScale::update);
+MapScale::MapScale(const DisplaySetting& display, QObject* parent)
+    : QObject{parent}, display_{&display} {
+  QObject::connect(display_, &DisplaySetting::unitsChanged, this,
+                   &MapScale::update);
 }
 
 MapScale::~MapScale() = default;
@@ -41,9 +42,9 @@ QString MapScale::label() const {
 
 void MapScale::update() {
   const std::optional<view::ScaleBar> bar =
-      measured_ ? view::scale_bar(measured_->span, measured_->room,
-                                  query_->unit_system())
-                : std::nullopt;
+      measured_
+          ? view::scale_bar(measured_->span, measured_->room, display_->units())
+          : std::nullopt;
   if (bar == bar_) {
     return;
   }

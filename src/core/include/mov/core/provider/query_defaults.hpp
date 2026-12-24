@@ -15,7 +15,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 
-/// What the Query tab starts at for a newly selected station
+/// What the query starts at for a newly selected station
 /// (docs/gui-design.md section 4.7): per provider, an order of preference
 /// and the first entry the station offers.
 namespace mov::core::coops {

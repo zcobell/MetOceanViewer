@@ -8,12 +8,18 @@
 // tests and the GUI's Details case serve.
 
 #include <QByteArray>
+#include <QDateTime>
+#include <QLatin1Char>
 #include <QString>
+#include <QStringList>
+#include <QTimeZone>
 #include <QUrl>
 #include <QUrlQuery>
+#include <algorithm>
 #include <format>
 #include <string>
 
+#include "mov/core/time.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -54,6 +60,47 @@ inline FakeResponse coops_answer(const HttpRequest& r) {
                         predictions ? "" : R"(,"s":"0","f":"0,0,0,0","q":"v")");
   }
   return json(QByteArray::fromStdString(body + "]}"));
+}
+
+/// CO-OPS as the API answers a range that reaches past `now`: hourly
+/// predictions for the whole range, rising by 0.1, and the observations up to
+/// `now`, or "no data" (HTTP 200) for a range after it.
+inline FakeResponse coops_answer_until(const HttpRequest& r, core::Time now) {
+  const QUrlQuery query{r.url};
+  const auto time_of = [&query](const QString& name) {
+    QDateTime t =
+        QDateTime::fromString(query.queryItemValue(name, QUrl::FullyDecoded),
+                              QStringLiteral("yyyyMMdd HH:mm"));
+    t.setTimeZone(QTimeZone::utc());
+    return t;
+  };
+  const bool predictions = query.queryItemValue(QStringLiteral("product")) ==
+                           QStringLiteral("predictions");
+  const QDateTime asked = time_of(QStringLiteral("end_date"));
+  const QDateTime end =
+      predictions ? asked
+                  : std::min(asked, QDateTime::fromMSecsSinceEpoch(
+                                        now.time_since_epoch().count(),
+                                        QTimeZone::utc()));
+  QStringList rows;
+  for (QDateTime t = time_of(QStringLiteral("begin_date")); t <= end;
+       t = t.addSecs(3600)) {
+    rows.push_back(
+        QStringLiteral(R"({"t":"%1","v":"%2"%3})")
+            .arg(t.toString(QStringLiteral("yyyy-MM-dd HH:mm")))
+            .arg(static_cast<double>(rows.size()) / 10.0)
+            .arg(predictions
+                     ? QString{}
+                     : QStringLiteral(R"(,"s":"0","f":"0,0,0,0","q":"p")")));
+  }
+  if (rows.isEmpty()) {
+    return json(bytes_of("io/coops/error_no_data.json"));
+  }
+  const QString body =
+      predictions
+          ? QStringLiteral(R"({"predictions":[%1]})")
+          : QStringLiteral(R"({"metadata":{"id":"8729840"},"data":[%1]})");
+  return json(body.arg(rows.join(QLatin1Char(','))).toUtf8());
 }
 
 /// USGS: the site's recorded series, the gage height's metadata, three

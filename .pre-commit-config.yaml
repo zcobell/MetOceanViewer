@@ -85,7 +85,8 @@ repos:
         | \.(hpp|cmake)\.in
         | (^|/)(CMakeLists\.txt|Dockerfile|requirements\.txt)
       )$
-    exclude: ^(docs|tests/fixtures)/
+    # The Mapbox logo is Mapbox's (BSD-3-Clause, packaging/licenses/mapbox/).
+    exclude: ^(docs/|tests/fixtures/|src/ui/qml/images/mapbox-logo\.svg$)
   # Per-function complexity gate for first-party C++: cyclomatic complexity
   # (with and/or counted, see tools/lizard_cli.py) at most 15, at most 100
   # NLOC and 6 parameters. Starting limits for a new codebase; lower them as

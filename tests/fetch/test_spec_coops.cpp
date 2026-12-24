@@ -72,6 +72,18 @@ std::string data_body(core::Time begin, int n, std::chrono::minutes step) {
   return body + "]}";
 }
 
+/// The predictions body, with `n` records from `begin`, `step` apart.
+std::string prediction_body(core::Time begin, int n,
+                            std::chrono::minutes step) {
+  std::string body = R"({"predictions":[)";
+  for (int i = 0; i < n; ++i) {
+    const auto t = std::chrono::floor<std::chrono::minutes>(begin) + (i * step);
+    body += std::format(R"({}{{"t":"{:%Y-%m-%d %H:%M}","v":"{}.5"}})",
+                        i == 0 ? "" : ",", t, i);
+  }
+  return body + "]}";
+}
+
 }  // namespace
 
 TEST_CASE("a CO-OPS water level is one exchange per window and one series",
@@ -162,6 +174,54 @@ TEST_CASE("a pair whose predictions are absent keeps the observed half",
         core::QuantityId{core::Quantity::water_level});
   CHECK(mov::fetch::test::count_fetch<mov::fetch::PartlyAbsent>(
             r->trail.warnings) == 1);
+}
+
+TEST_CASE("a pair past now: observations to now, predictions to the end",
+          "[fetch][spec][coops]") {
+  const cc::Product pair = cc::WaterLevel{
+      .kind = cc::ObservedVsPredicted{.grid = cc::PairedGrid::six_minute},
+      .datum = cc::Datum::msl};
+  const core::Time now = at(2026, 10, 2);
+  constexpr std::chrono::hours step{24};
+  // As the API answers: predictions for the whole window; the observations
+  // so far, or "no data" for a window with none (HTTP 200).
+  SpecDriver<Plan> driver{[&](const WireRequest& w) -> std::optional<Canned> {
+    const std::string url = url_of(w.target);
+    const std::string day = query_value(url, "begin_date");
+    const core::Time begin =
+        at(std::stoi(day.substr(0, 4)),
+           static_cast<unsigned>(std::stoi(day.substr(4, 2))),
+           static_cast<unsigned>(std::stoi(day.substr(6, 2))));
+    if (query_value(url, "product") == "predictions") {
+      return Canned{.body = prediction_body(begin, 3, step)};
+    }
+    if (begin > now) {
+      return fixture("error_no_data.json");
+    }
+    return Canned{.body = data_body(begin, 2, step)};
+  }};
+
+  SECTION("a range straddling now, in two windows") {
+    const auto r = driver.run(
+        request(pair, span(at(2026, 10, 1), at(2026, 11, 20))), {}, now);
+    REQUIRE(r);
+    REQUIRE(std::holds_alternative<core::ObsVsPred>(r->value));
+    const auto& p = std::get<core::ObsVsPred>(r->value);
+    CHECK(p.observed.size() == 2);
+    CHECK(p.observed.times().back() == now);
+    CHECK(p.predicted.size() == 6);
+    CHECK(p.predicted.times().back() > at(2026, 11, 1));
+    CHECK(driver.sent().size() == 4);
+  }
+  SECTION("a range wholly after now: the predictions alone, no failure") {
+    const auto r = driver.run(
+        request(pair, span(at(2026, 11, 1), at(2026, 11, 20))), {}, now);
+    REQUIRE(r);
+    REQUIRE(std::holds_alternative<fc::PartialPair>(r->value));
+    const auto& partial = std::get<fc::PartialPair>(r->value);
+    CHECK(partial.missing == fc::PairHalf::observed);
+    CHECK(partial.present.size() == 3);
+  }
 }
 
 TEST_CASE("CO-OPS wind is speed, direction and gust", "[fetch][spec][coops]") {

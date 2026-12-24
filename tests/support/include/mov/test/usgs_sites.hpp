@@ -8,6 +8,7 @@
 // Header-only; the test links core (through view or app).
 
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
 
 namespace mov::test::usgs {
 
@@ -44,6 +46,9 @@ struct Series {
   std::optional<std::string_view> where = std::nullopt;
   std::string_view description = "";
   std::optional<std::string_view> name = std::nullopt;
+  std::optional<core::Unit> unit = std::nullopt;
+  /// The day of the last value; nullopt: ongoing.
+  std::optional<std::chrono::sys_days> last = std::nullopt;
 };
 
 [[nodiscard]] inline cu::SeriesInfo info(const Series& s) {
@@ -55,8 +60,9 @@ struct Series {
           .parameter_name =
               s.name ? std::string{*s.name} : "name of " + std::string{s.code},
           .primary = true,
-          .unit = std::nullopt,
-          .validity = core::ValidRange{},
+          .unit = s.unit,
+          .validity =
+              *core::ValidRange::make({.first = std::nullopt, .last = s.last}),
           .sublocation = s.where.transform(sublocation),
           .description = std::string{s.description}};
 }

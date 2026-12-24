@@ -29,6 +29,10 @@ namespace mov::app {
 ///   (view::edited_request at the sent request's `now`, §4.2). Either
 ///   schedules one restart on a zero-delay timer, so a selection and a
 ///   query edit in one turn cost one fetch.
+/// - Query::fetchAsked ("Fetch range") restarts it too when the last one
+///   ended without data (failed, stalled, cancelled), though the request is
+///   the one sent, and when its range reached past the time it was sent:
+///   there may be new observations.
 /// - restart() makes the request at the clock's `now` and starts it on its
 ///   StationFetch, which does the fetch: the outcomes that send nothing,
 ///   the one KeptChain, the USGS two stages, the stall timer, the
@@ -100,6 +104,10 @@ class SelectionFetch : public QObject {
  private:
   void on_selection_changed();
   void on_request_edited();
+  void on_fetch_asked();
+  /// Whether the query's range ends after `now`, when it was sent: its
+  /// observations were still to come.
+  [[nodiscard]] bool reached_past(core::Time now) const;
   /// Stops the fetch now and restarts it on the zero-delay timer.
   void schedule_restart();
   void restart();
@@ -113,6 +121,8 @@ class SelectionFetch : public QObject {
   const Clock* clock_;
   StationFetch station_;
   std::unique_ptr<Timer> restart_timer_;
+  /// The last fetch ended in data.
+  bool fetched_ = false;
 };
 
 }  // namespace mov::app

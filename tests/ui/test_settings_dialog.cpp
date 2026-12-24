@@ -5,8 +5,9 @@
 // ReleaseNotesDialog.qml; docs/gui-design.md §4.10, §4.11) on the Shell
 // over the composition's AppState, its network a FakeTransport: the
 // section openAt shows, settings that reach the store, the tile cache's
-// Clear, the update switch, and release notes with markup shown as plain
-// text (B23), from the update toast's Details.
+// Clear, the update switch, the Mapbox token and its fallback (§5.1), and
+// release notes with markup shown as plain text (B23), from the update
+// toast's Details.
 
 #include <QByteArray>
 #include <QMetaObject>
@@ -22,12 +23,16 @@
 
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/display_setting.hpp"
+#include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/view/basemap.hpp"
 #include "shell_rig.hpp"
 
 using namespace mov::test;
@@ -136,6 +141,47 @@ TEST_CASE("Settings' controls write the settings", "[ui][settings]") {
   }
 }
 
+// Decision 120: the units and the zone are one setting, applied at once to
+// what Details shows; the quick menu on the chart's units line edits the
+// same setting.
+TEST_CASE("Settings' units and zone apply at once", "[ui][settings]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QObject* const dialog = popup_named(rig.harness, "settingsDialog");
+  const mov::app::DisplaySetting& display = *rig.state().displaySetting();
+  open_at(*dialog, "units");
+  CHECK(item_named(rig.harness, "unitsPage")->isVisible());
+  const QString tree = rig.harness.accessibility_tree();
+  INFO(tree.toStdString());
+  CHECK(tree.contains(QStringLiteral("\"Units\"")));
+  CHECK(tree.contains(QStringLiteral("\"Time zone\"")));
+  CHECK_FALSE(tree.contains(QStringLiteral("Default")));
+
+  SECTION("the units") {
+    QQuickItem* const units = item_named(rig.harness, "unitsControl");
+    REQUIRE(QMetaObject::invokeMethod(units, "activated", Q_ARG(int, 1)));
+    CHECK(display.unitIndex() == 1);
+  }
+  SECTION("the zone") {
+    REQUIRE(drive_until([&display] { return display.zoneNames().size() > 2; },
+                        10s));
+    const auto utc =
+        static_cast<int>(display.zoneNames().indexOf(QStringLiteral("UTC")));
+    REQUIRE(utc >= 0);
+    QQuickItem* const zone = item_named(rig.harness, "zonePicker");
+    REQUIRE(QMetaObject::invokeMethod(zone, "activated", Q_ARG(int, utc)));
+    CHECK(display.zoneName() == QStringLiteral("UTC"));
+    CHECK(display.quickZoneNames().at(display.quickZoneIndex()) ==
+          QStringLiteral("UTC"));
+  }
+  SECTION("the quick menu's choice shows here") {
+    rig.state().displaySetting()->chooseUnits(1);
+    CHECK(item_named(rig.harness, "unitsControl")
+              ->property("currentIndex")
+              .toInt() == 1);
+  }
+}
+
 TEST_CASE("Release notes with markup are shown as plain text",
           "[ui][settings][regression][B23]") {
   const ScratchDir dir;
@@ -162,4 +208,66 @@ TEST_CASE("Release notes with markup are shown as plain text",
   CHECK(rig.shell().property("lastLink").toUrl() ==
         QUrl{QStringLiteral(
             "https://github.com/zcobell/MetOceanViewer/releases/tag/v99.0.0")});
+}
+
+TEST_CASE("Settings › Map keeps the Mapbox token and offers the way back",
+          "[ui][settings][mapbox]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QObject* const dialog = popup_named(rig.harness, "settingsDialog");
+  mov::app::MapboxSetting& mapbox = *rig.state().mapbox();
+  mov::app::MapSettings& map = *rig.state().mapSettings();
+
+  // A Mapbox pick with no token: the page says so, with the way back.
+  map.choose(mov::view::Basemap::mapbox);
+  open_at(*dialog, "map");
+  REQUIRE(drive_until(
+      [&mapbox] {
+        return mapbox.state() == mov::app::MapboxSetting::State::Absent;
+      },
+      10s));
+  QQuickItem* const fallback = item_named(rig.harness, "mapboxFallback");
+  CHECK(fallback->isVisible());
+  QQuickItem* const message = item_named(rig.harness, "mapboxTokenMessage");
+  CHECK(message->property("text").toString() ==
+        QStringLiteral("No token is stored."));
+
+  // A secret token is refused, and stays in the field to be corrected.
+  QQuickItem* const field = item_named(rig.harness, "mapboxTokenField");
+  REQUIRE(field->setProperty("text", QStringLiteral("sk.ui-test")));
+  REQUIRE(QMetaObject::invokeMethod(
+      item_named(rig.harness, "saveMapboxTokenButton"), "click"));
+  CHECK(field->property("text").toString() == QStringLiteral("sk.ui-test"));
+  CHECK(message->property("text").toString().startsWith(
+      QStringLiteral("That is a secret token (sk.)")));
+
+  // A token saved: through the SecretStore (here its file), never shown.
+  REQUIRE(field->setProperty("text", QStringLiteral("pk.ui-test")));
+  REQUIRE(QMetaObject::invokeMethod(
+      item_named(rig.harness, "saveMapboxTokenButton"), "click"));
+  REQUIRE(drive_until([&mapbox] { return mapbox.usable().has_value(); }, 10s));
+  CHECK(field->property("text").toString().isEmpty());
+  CHECK(map.shown() == mov::view::Basemap::mapbox);
+  CHECK_FALSE(fallback->isVisible());
+  const QString said = message->property("text").toString();
+  CHECK(said.startsWith(QStringLiteral("A token is kept in")));
+  CHECK_FALSE(said.contains(QStringLiteral("pk.")));
+  CHECK_FALSE(
+      rig.harness.accessibility_tree().contains(QStringLiteral("pk.ui-test")));
+
+  // Removed: the theme's OpenFreeMap basemap again, and the way back.
+  REQUIRE(QMetaObject::invokeMethod(
+      item_named(rig.harness, "removeMapboxTokenButton"), "click"));
+  REQUIRE(drive_until(
+      [&mapbox] {
+        return mapbox.state() == mov::app::MapboxSetting::State::Absent;
+      },
+      10s));
+  CHECK(map.shown() == mov::view::Basemap::positron);
+  REQUIRE(fallback->isVisible());
+  REQUIRE(QMetaObject::invokeMethod(
+      item_named(rig.harness, "useOpenFreeMapButton"), "click"));
+  CHECK(rig.state().settingsPage()->basemapIndex() == 0);
+  CHECK_FALSE(map.fallback());
+  CHECK(rig.harness.non_plain_text().isEmpty());
 }

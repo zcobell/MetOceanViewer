@@ -1,19 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// MapSettings (docs/gui-design.md §5.1, §5.5): the basemap from the theme
-// and the user's choice, and what the map plugin and the sprites are given.
+// MapSettings (docs/gui-design.md §5.1, §5.5): the basemap from the theme,
+// the user's choice and the Mapbox token, and what the map plugin and the
+// sprites are given.
 
+#include <QModelIndex>
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <filesystem>
+#include <memory>
 #include <optional>
 
+#include "catalog_test_support.hpp"
+#include "fake_keychain.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
+#include "mov/app/notification_list_model.hpp"
+#include "mov/app/secret_store.hpp"
 #include "mov/app/settings_store.hpp"
+#include "mov/test/fake_mapbox_check.hpp"
+#include "mov/test/manual_time.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/scratch_dir.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/color_scheme.hpp"
 #include "mov/view/settings.hpp"
@@ -21,26 +36,72 @@
 namespace {
 
 using mov::app::Appearance;
+using mov::app::MapboxSetting;
+using mov::app::MapboxVerdict;
 using mov::app::MapSettings;
 using mov::app::SettingsStore;
 using mov::view::Basemap;
+using namespace std::chrono_literals;
 
 const std::filesystem::path cache_dir = "/scratch/cache";
+const QString token_text = QStringLiteral("pk.eyJ1Ijoib3duZXIifQ.abc");
 
-/// A MapSettings over its own store and Appearance, and its signal count.
+/// A MapSettings over its own store, Appearance and Mapbox token (no
+/// keychain; a check that answers when told), and its signal counts.
 struct Rig {
   explicit Rig(const mov::view::UserSettings& initial = {}) : store{initial} {
     QObject::connect(&map, &MapSettings::basemapChanged, [this] { ++changes; });
+    QObject::connect(&map, &MapSettings::mapboxTokenChanged,
+                     [this] { ++token_changes; });
   }
+
+  /// Stores `token_text` as a token Mapbox accepted.
+  void save_token(MapboxVerdict verdict = MapboxVerdict::accepted) {
+    REQUIRE(mapbox.save(token_text));
+    REQUIRE(check.answer(verdict));
+    REQUIRE(mov::test::drive_until([this] { return not mapbox.busy(); }, 10s));
+  }
+  /// Drives until the token is known, answering its check with `verdict`.
+  bool settle_token(MapboxVerdict verdict = MapboxVerdict::accepted) {
+    return mov::test::drive_until(
+        [this, verdict] {
+          if (check.waiting() > 0) {
+            check.answer(verdict);
+          }
+          return not mapbox.busy();
+        },
+        10s);
+  }
+
+  const mov::test::ScratchDir dir;
+  mov::test::ManualTime time{mov::test::app::mid_november()};
+  mov::test::FakeMapboxCheck check;
+  mov::app::SecretStore secrets{
+      mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  MapboxSetting mapbox{secrets, check, time};
+  mov::app::NotificationListModel toasts{time};
   SettingsStore store;
   Appearance appearance{store};
-  MapSettings map{store, appearance, cache_dir};
+  MapSettings map{{.settings = store,
+                   .appearance = appearance,
+                   .mapbox = mapbox,
+                   .toasts = toasts,
+                   .timers = time},
+                  cache_dir};
   int changes = 0;
+  int token_changes = 0;
 };
 
 void set_theme(SettingsStore& store, mov::view::ThemePreference theme) {
   store.update(
       [theme](mov::view::UserSettings& s) { s.preferences.theme = theme; });
+}
+
+[[nodiscard]] QString toast_title(const mov::app::NotificationListModel& toasts,
+                                  int row) {
+  return toasts
+      .data(toasts.index(row, 0), mov::app::NotificationListModel::TitleRole)
+      .toString();
 }
 
 }  // namespace
@@ -93,9 +154,9 @@ TEST_CASE("the picker's rows choose a basemap or the theme's",
   Rig rig;
   int choices = 0;
   QObject::connect(&rig.map, &MapSettings::choiceChanged, [&] { ++choices; });
-  CHECK(MapSettings::basemapNames() == QStringList{QStringLiteral("Positron"),
-                                                   QStringLiteral("Dark"),
-                                                   QStringLiteral("Liberty")});
+  CHECK(MapSettings::basemapNames() ==
+        QStringList{QStringLiteral("Positron"), QStringLiteral("Dark"),
+                    QStringLiteral("Liberty"), QStringLiteral("Mapbox")});
   CHECK(rig.map.chosenIndex() == -1);
 
   rig.map.chooseIndex(2);
@@ -105,7 +166,7 @@ TEST_CASE("the picker's rows choose a basemap or the theme's",
   CHECK(choices == 1);
 
   // Rows that are none change nothing.
-  rig.map.chooseIndex(3);
+  rig.map.chooseIndex(4);
   rig.map.chooseIndex(-2);
   CHECK(rig.map.chosenIndex() == 2);
   CHECK(choices == 1);
@@ -132,21 +193,334 @@ TEST_CASE("a stored basemap is shown from the start", "[app][map_settings]") {
   CHECK(rig.changes == 0);
 }
 
-TEST_CASE("every basemap is one of the plugin's styles, in table order",
+TEST_CASE("each service's styles are its plugin's, in table order",
           "[app][map_settings]") {
   const Rig rig;
-  const QStringList urls = rig.map.styleUrls();
-  REQUIRE(urls.size() ==
-          static_cast<qsizetype>(mov::view::basemap_table.size()));
-  CHECK(urls.at(0) ==
-        QStringLiteral("https://tiles.openfreemap.org/styles/positron"));
-  CHECK(urls.at(1) ==
-        QStringLiteral("https://tiles.openfreemap.org/styles/dark"));
-  CHECK(urls.at(2) ==
-        QStringLiteral("https://tiles.openfreemap.org/styles/liberty"));
+  CHECK(MapSettings::styleUrls(MapSettings::Service::OpenFreeMap) ==
+        QStringList{
+            QStringLiteral("https://tiles.openfreemap.org/styles/positron"),
+            QStringLiteral("https://tiles.openfreemap.org/styles/dark"),
+            QStringLiteral("https://tiles.openfreemap.org/styles/liberty")});
+  CHECK(MapSettings::styleUrls(MapSettings::Service::Mapbox) ==
+        QStringList{QStringLiteral("mapbox://styles/mapbox/light-v10"),
+                    QStringLiteral("mapbox://styles/mapbox/dark-v10")});
+  CHECK(rig.map.service() == MapSettings::Service::OpenFreeMap);
   CHECK(rig.map.attribution() ==
         QStringLiteral("© OpenFreeMap © OpenMapTiles "
                        "© OpenStreetMap contributors"));
+  const QVariantList links = rig.map.attributionLinks();
+  REQUIRE(links.size() == 3);
+  CHECK(links.at(2).toMap().value(QStringLiteral("url")) ==
+        QStringLiteral("https://www.openstreetmap.org/copyright"));
+  CHECK(rig.map.attributionLogo().isEmpty());
+  CHECK(rig.map.attributionLogoName().isEmpty());
+  CHECK(rig.map.mapboxToken().isEmpty());
+}
+
+TEST_CASE("Mapbox with a checked token: its plugin, the theme's style",
+          "[app][map_settings]") {
+  Rig rig;
+  rig.save_token();
+  rig.map.choose(Basemap::mapbox);
+  CHECK(rig.map.shown() == Basemap::mapbox);
+  CHECK(rig.map.service() == MapSettings::Service::Mapbox);
+  CHECK_FALSE(rig.map.fallback());
+  CHECK(rig.map.mapTypeIndex() == 0);
+  CHECK(rig.map.mapboxToken() == token_text);
+  CHECK(rig.changes == 1);
+  CHECK(rig.token_changes == 1);
+  // Its attribution as the terms require (view::basemap_table).
+  CHECK(rig.map.attribution() ==
+        QStringLiteral("© Mapbox © OpenStreetMap Improve this map"));
+  CHECK(rig.map.attributionLogo() == QStringLiteral("images/mapbox-logo.svg"));
+  CHECK(rig.map.attributionLogoName() == QStringLiteral("Mapbox logo"));
+  CHECK(rig.map.attributionLinks().at(2).toMap().value(QStringLiteral("url")) ==
+        QStringLiteral("https://www.mapbox.com/map-feedback"));
+
+  // The dark theme moves it to its dark style, in the same plugin.
+  set_theme(rig.store, mov::view::ThemePreference::dark);
+  CHECK(rig.map.shown() == Basemap::mapbox);
+  CHECK(rig.map.mapTypeIndex() == 1);
+  CHECK(rig.changes == 2);
+  CHECK(rig.token_changes == 1);
+
+  // Back to OpenFreeMap: the token is no longer the map's.
+  rig.map.choose(Basemap::liberty);
+  CHECK(rig.map.service() == MapSettings::Service::OpenFreeMap);
+  CHECK(rig.map.mapboxToken().isEmpty());
+  CHECK(rig.token_changes == 2);
+  CHECK(rig.toasts.rowCount({}) == 0);
+}
+
+namespace {
+
+/// Stores `token_text` in an earlier session's MapboxSetting.
+void store_earlier(Rig& rig) {
+  MapboxSetting earlier{rig.secrets, rig.check, rig.time};
+  REQUIRE(earlier.save(token_text));
+  REQUIRE(rig.check.answer(MapboxVerdict::accepted));
+  REQUIRE(
+      mov::test::drive_until([&earlier] { return not earlier.busy(); }, 10s));
+}
+
+[[nodiscard]] QString toast_body(const mov::app::NotificationListModel& toasts,
+                                 int row) {
+  return toasts
+      .data(toasts.index(row, 0), mov::app::NotificationListModel::BodyRole)
+      .toString();
+}
+
+}  // namespace
+
+TEST_CASE("a Mapbox pick loads the token, and shows it while it is checked",
+          "[app][map_settings]") {
+  Rig rig;
+  store_earlier(rig);
+  rig.map.choose(Basemap::mapbox);
+  // Until the token is read: the theme's basemap.
+  CHECK(rig.mapbox.busy());
+  CHECK(rig.map.shown() == Basemap::positron);
+  CHECK(rig.map.fallback());
+  CHECK(rig.map.diskCache());
+  // Read: Mapbox at once, while Mapbox is asked (decision 117).
+  REQUIRE(mov::test::drive_until(
+      [&rig] { return rig.mapbox.state() == MapboxSetting::State::Checking; },
+      10s));
+  CHECK(rig.map.shown() == Basemap::mapbox);
+  CHECK(rig.map.mapboxToken() == token_text);
+  CHECK_FALSE(rig.map.fallback());
+  CHECK_FALSE(rig.map.diskCache());
+  const int changes = rig.changes;
+  REQUIRE(rig.check.answer(MapboxVerdict::accepted));
+  // Accepted: nothing to make again.
+  CHECK(rig.changes == changes);
+  CHECK(rig.toasts.rowCount({}) == 0);
+}
+
+TEST_CASE("Mapbox unreachable: OpenFreeMap and a toast, then Mapbox again",
+          "[app][map_settings]") {
+  Rig rig;
+  store_earlier(rig);
+  rig.map.choose(Basemap::mapbox);
+  REQUIRE(mov::test::drive_until(
+      [&rig] { return rig.mapbox.state() == MapboxSetting::State::Checking; },
+      10s));
+  REQUIRE(rig.check.answer(MapboxVerdict::unreachable));
+  CHECK(rig.map.shown() == Basemap::positron);
+  CHECK(rig.map.diskCache());
+  REQUIRE(rig.toasts.rowCount({}) == 1);
+  CHECK(toast_body(rig.toasts, 0)
+            .startsWith(QStringLiteral("Mapbox cannot be reached.")));
+  // Asked again later; it answers.
+  rig.time.advance(mov::app::mapbox_retry_first);
+  REQUIRE(rig.check.answer(MapboxVerdict::accepted));
+  CHECK(rig.map.shown() == Basemap::mapbox);
+  CHECK(rig.map.mapboxToken() == token_text);
+  CHECK(rig.toasts.rowCount({}) == 0);
+
+  SECTION("a new reason replaces the toast") {
+    rig.mapbox.recheck();  // Accepted: nothing
+    CHECK(rig.check.waiting() == 0);
+    REQUIRE(rig.mapbox.save(QStringLiteral("pk.next")));
+    REQUIRE(rig.check.answer(MapboxVerdict::unreachable));
+    REQUIRE(mov::test::drive_until(
+        [&rig] { return rig.toasts.rowCount({}) == 1; }, 10s));
+    rig.mapbox.recheck();
+    REQUIRE(rig.check.answer(MapboxVerdict::rejected));
+    REQUIRE(rig.toasts.rowCount({}) == 1);
+    CHECK(toast_body(rig.toasts, 0)
+              .startsWith(QStringLiteral("Mapbox refused your access token.")));
+  }
+}
+
+TEST_CASE("a stored Mapbox pick with a stored token: Mapbox from the start",
+          "[app][map_settings]") {
+  mov::view::UserSettings settings;
+  settings.preferences.basemap = Basemap::mapbox;
+  const mov::test::ScratchDir dir;
+  mov::test::ManualTime time{mov::test::app::mid_november()};
+  mov::test::FakeMapboxCheck check;
+  const mov::app::SecretStore secrets{
+      mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  {
+    MapboxSetting earlier{secrets, check, time};
+    REQUIRE(earlier.save(token_text));
+    REQUIRE(check.answer(MapboxVerdict::accepted));
+    REQUIRE(
+        mov::test::drive_until([&earlier] { return not earlier.busy(); }, 10s));
+  }
+  MapboxSetting mapbox{secrets, check, time};
+  mov::app::NotificationListModel toasts{time};
+  SettingsStore store{settings};
+  const Appearance appearance{store};
+  MapSettings map{{.settings = store,
+                   .appearance = appearance,
+                   .mapbox = mapbox,
+                   .toasts = toasts,
+                   .timers = time},
+                  cache_dir};
+  // Not settled while the token is read: the map waits.
+  CHECK_FALSE(map.basemapSettled());
+  REQUIRE(mov::test::drive_until([&map] { return map.basemapSettled(); }, 10s));
+  CHECK(mapbox.state() == MapboxSetting::State::Checking);
+  CHECK(map.shown() == Basemap::mapbox);
+  CHECK(map.mapboxToken() == token_text);
+  CHECK(toasts.rowCount({}) == 0);
+}
+
+TEST_CASE("the start waits for the token's read only so long",
+          "[app][map_settings]") {
+  mov::view::UserSettings settings;
+  settings.preferences.basemap = Basemap::mapbox;
+  const mov::test::ScratchDir dir;
+  mov::test::ManualTime time{mov::test::app::mid_november()};
+  mov::test::FakeMapboxCheck check;
+  auto keychain = std::make_shared<mov::test::FakeKeychainState>(
+      mov::test::FakeKeychainState::Mode::hang);
+  const mov::app::SecretStore secrets{
+      {.keychain = std::make_unique<mov::test::FakeKeychain>(keychain),
+       .fallback_dir = dir / "data"}};
+  MapboxSetting mapbox{secrets, check, time};
+  mov::app::NotificationListModel toasts{time};
+  SettingsStore store{settings};
+  const Appearance appearance{store};
+  const MapSettings map{{.settings = store,
+                         .appearance = appearance,
+                         .mapbox = mapbox,
+                         .toasts = toasts,
+                         .timers = time},
+                        cache_dir};
+  CHECK_FALSE(map.basemapSettled());
+  time.advance(MapSettings::map_token_wait - 1ms);
+  CHECK_FALSE(map.basemapSettled());
+  time.advance(1ms);
+  CHECK(map.basemapSettled());
+  CHECK(map.shown() == Basemap::positron);
+  // The keychain thread runs one job at a time for the whole process:
+  // answer the held read, so the next tests' jobs run.
+  REQUIRE(mov::test::drive_until([&] { return keychain->held() == 1; }, 10s));
+  keychain->answer_held(
+      {.status = mov::test::FakeKeychainState::KeychainStatus::not_found});
+  REQUIRE(mov::test::drive_until([&mapbox] { return not mapbox.busy(); }, 10s));
+}
+
+TEST_CASE("the start does not wait for a basemap without a token",
+          "[app][map_settings]") {
+  const Rig rig;
+  CHECK(rig.map.basemapSettled());
+}
+
+TEST_CASE("a stored Mapbox pick is loaded from the start",
+          "[app][map_settings]") {
+  mov::view::UserSettings settings;
+  settings.preferences.basemap = Basemap::mapbox;
+  Rig rig{settings};
+  CHECK(rig.map.chosenIndex() == 3);
+  CHECK(rig.mapbox.busy());
+  CHECK(rig.map.shown() == Basemap::positron);
+  REQUIRE(rig.settle_token());
+  // No token stored: a warning, and the way back.
+  CHECK(rig.mapbox.state() == MapboxSetting::State::Absent);
+  CHECK(rig.map.shown() == Basemap::positron);
+  REQUIRE(rig.toasts.rowCount({}) == 1);
+  CHECK(toast_title(rig.toasts, 0) ==
+        QStringLiteral("The map shows OpenFreeMap"));
+}
+
+TEST_CASE("without a usable token, a toast offers OpenFreeMap",
+          "[app][map_settings]") {
+  Rig rig;
+  rig.map.choose(Basemap::mapbox);
+  REQUIRE(rig.settle_token());
+  CHECK(rig.map.fallback());
+  REQUIRE(rig.toasts.rowCount({}) == 1);
+  CHECK(rig.toasts
+            .data(rig.toasts.index(0, 0),
+                  mov::app::NotificationListModel::ActionsRole)
+            .toStringList() == QStringList{QStringLiteral("Use OpenFreeMap")});
+
+  SECTION("its action follows the theme again") {
+    rig.toasts.act(0, 0);
+    CHECK(rig.store.current().preferences.basemap == std::nullopt);
+    CHECK_FALSE(rig.map.fallback());
+    CHECK(rig.toasts.rowCount({}) == 0);
+  }
+
+  SECTION("a token saved takes it back, and Mapbox shows") {
+    REQUIRE(rig.mapbox.save(token_text));
+    REQUIRE(rig.check.answer(MapboxVerdict::accepted));
+    REQUIRE(mov::test::drive_until(
+        [&rig] { return rig.map.shown() == Basemap::mapbox; }, 10s));
+    CHECK(rig.toasts.rowCount({}) == 0);
+    CHECK(rig.map.mapboxToken() == token_text);
+
+    // Removed again: back to the theme's at once, and the toast again
+    // once the store answers.
+    rig.mapbox.remove();
+    CHECK(rig.map.shown() == Basemap::positron);
+    CHECK(rig.map.mapboxToken().isEmpty());
+    REQUIRE(mov::test::drive_until(
+        [&rig] { return rig.toasts.rowCount({}) == 1; }, 10s));
+    CHECK(toast_body(rig.toasts, 0)
+              .startsWith(QStringLiteral("Mapbox needs your access token.")));
+  }
+
+  SECTION("another basemap takes it back") {
+    rig.map.choose(Basemap::dark);
+    CHECK(rig.toasts.rowCount({}) == 0);
+    CHECK_FALSE(rig.map.fallback());
+  }
+}
+
+TEST_CASE("a refused token falls back with its own words",
+          "[app][map_settings]") {
+  Rig rig;
+  store_earlier(rig);
+  rig.map.choose(Basemap::mapbox);
+  REQUIRE(rig.settle_token(MapboxVerdict::rejected));
+  CHECK(rig.map.shown() == Basemap::positron);
+  REQUIRE(rig.toasts.rowCount({}) == 1);
+  CHECK(toast_body(rig.toasts, 0)
+            .startsWith(QStringLiteral("Mapbox refused your access token.")));
+
+  // A Save under way leaves the toast up until its verdict.
+  REQUIRE(rig.mapbox.save(QStringLiteral("pk.better")));
+  CHECK(rig.mapbox.busy());
+  CHECK(rig.toasts.rowCount({}) == 1);
+  REQUIRE(rig.check.answer(MapboxVerdict::accepted));
+  REQUIRE(mov::test::drive_until(
+      [&rig] { return rig.map.shown() == Basemap::mapbox; }, 10s));
+  CHECK(rig.toasts.rowCount({}) == 0);
+}
+
+TEST_CASE("a removal the keychain refuses says so, not that it is unread",
+          "[app][map_settings]") {
+  Rig rig;
+  store_earlier(rig);
+  rig.map.choose(Basemap::mapbox);
+  REQUIRE(rig.settle_token());
+  REQUIRE(rig.map.shown() == Basemap::mapbox);
+  // The fallback file cannot be removed: a directory in its place.
+  const auto file = rig.dir / "secrets" / "mapbox-token";
+  std::filesystem::remove(file);
+  std::filesystem::create_directories(file / "held");
+  rig.mapbox.remove();
+  REQUIRE(
+      mov::test::drive_until([&rig] { return not rig.mapbox.busy(); }, 10s));
+  REQUIRE(rig.mapbox.state() == MapboxSetting::State::NotRemoved);
+  CHECK(rig.map.shown() == Basemap::positron);
+  REQUIRE(rig.toasts.rowCount({}) == 1);
+  CHECK(toast_body(rig.toasts, 0)
+            .startsWith(QStringLiteral(
+                "The map no longer uses your Mapbox access token")));
+}
+
+TEST_CASE("following the theme drops the user's pick", "[app][map_settings]") {
+  Rig rig;
+  rig.map.choose(Basemap::liberty);
+  rig.map.followTheme();
+  CHECK(rig.store.current().preferences.basemap == std::nullopt);
+  CHECK(rig.map.chosenIndex() == -1);
 }
 
 TEST_CASE("the tile cache and the sprites live in the map's cache directory",

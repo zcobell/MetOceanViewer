@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <tuple>
 
 #include "mov/app/clock.hpp"
@@ -22,6 +23,7 @@
 #include "mov/providers/network.hpp"
 #include "mov/providers/transport.hpp"
 #include "mov/providers/update_check.hpp"
+#include "mov/view/country.hpp"
 
 namespace mov::app {
 
@@ -41,6 +43,9 @@ struct AppServicesOptions {
   /// The secrets' keychain and fallback directory (docs/gui-design.md
   /// §4.12).
   SecretStoreOptions secrets;
+  /// The home country (system_country; decision 113): the user's, or none
+  /// where the machine must not decide (in_directory, tests).
+  std::optional<view::CountryCode> home_country = std::nullopt;
 
   /// The user's: settings.ini in QStandardPaths::AppConfigLocation,
   /// CatalogStore's default cache directory (stations/ in
@@ -114,6 +119,10 @@ class AppServices {
   [[nodiscard]] const std::filesystem::path& map_cache_dir() const noexcept {
     return map_cache_dir_;
   }
+  /// AppServicesOptions::home_country.
+  [[nodiscard]] std::optional<view::CountryCode> home_country() const noexcept {
+    return home_country_;
+  }
   /// The USGS key and the Mapbox token. CatalogStartup reads the key
   /// (load_usgs_key) for network().set_usgs_key (§4.5).
   [[nodiscard]] const SecretStore& secrets() const noexcept { return secrets_; }
@@ -146,6 +155,7 @@ class AppServices {
   SettingsWriter settings_writer_;
   NetcdfQueue netcdf_;
   std::filesystem::path map_cache_dir_;
+  std::optional<view::CountryCode> home_country_;
   SecretStore secrets_;
   providers::Network network_;
   providers::CatalogStore catalogs_;

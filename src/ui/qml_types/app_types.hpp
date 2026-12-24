@@ -34,6 +34,7 @@
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
@@ -41,6 +42,9 @@
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
+#include "mov/app/menu_list_model.hpp"
+#include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
@@ -52,7 +56,6 @@
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
-#include "mov/app/station_type_list_model.hpp"
 #include "mov/app/usgs_key_setting.hpp"
 #include "mov/app/view_box.hpp"
 
@@ -102,11 +105,11 @@ struct LayerSourceForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// The Data tab's network rows, a list model (StationLayers::rows).
-struct StationTypeListModelForeign {
+/// The Data tab's network tree, a list model (StationLayers::network_tree).
+struct NetworkTreeListModelForeign {
   Q_GADGET
-  QML_FOREIGN(mov::app::StationTypeListModel)
-  QML_NAMED_ELEMENT(StationTypeListModel)
+  QML_FOREIGN(mov::app::NetworkTreeListModel)
+  QML_NAMED_ELEMENT(NetworkTreeListModel)
   QML_UNCREATABLE("Created by the composition")
 };
 
@@ -132,6 +135,14 @@ struct MapSettingsForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::MapSettings)
   QML_NAMED_ELEMENT(MapSettings)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The Mapbox token under Settings › Map (AppState::mapbox).
+struct MapboxSettingForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MapboxSetting)
+  QML_NAMED_ELEMENT(MapboxSetting)
   QML_UNCREATABLE("Created by the composition")
 };
 
@@ -168,8 +179,8 @@ struct StationMarkForeign {
   QML_STRUCTURED_VALUE
 };
 
-/// The Query tab: range, product, datum, units and zone menus
-/// (AppState::query).
+/// The query: the Details bar's range, product and datum menus, and the
+/// units and zone setting (AppState::query).
 struct QueryForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Query)
@@ -183,6 +194,15 @@ struct DetailsForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Details)
   QML_NAMED_ELEMENT(Details)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// A menu of the Details bar, a list model (Query::productMenu,
+/// Query::datumMenu).
+struct MenuListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MenuListModel)
+  QML_NAMED_ELEMENT(MenuListModel)
   QML_UNCREATABLE("Created by the composition")
 };
 
@@ -256,6 +276,15 @@ struct ReleaseCheckForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::ReleaseCheck)
   QML_NAMED_ELEMENT(ReleaseCheck)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The units and time zone (AppState::displaySetting): Settings › Units &
+/// time and the quick menu on the chart's units line.
+struct DisplaySettingForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::DisplaySetting)
+  QML_NAMED_ELEMENT(DisplaySetting)
   QML_UNCREATABLE("Created by the composition")
 };
 

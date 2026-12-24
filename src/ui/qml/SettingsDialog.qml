@@ -193,36 +193,53 @@ DialogFrame {
                 heading: qsTr("Units and time")
 
                 Setting {
-                    label: qsTr("Default units")
-                    hint: qsTr("New queries start in these units.")
+                    label: qsTr("Units")
+                    hint: qsTr("Applies at once to every station. The menu on the chart's units line changes it too.")
 
                     SegmentedControl {
                         objectName: "unitsControl"
-                        Accessible.name: qsTr("Default units")
-                        model: dialog.appState.settingsPage.unitNames
-                        currentIndex: dialog.appState.settingsPage.unitIndex
-                        onActivated: index => dialog.appState.settingsPage.chooseUnits(index)
+                        Accessible.name: qsTr("Units")
+                        model: dialog.appState.displaySetting.unitNames
+                        currentIndex: dialog.appState.displaySetting.unitIndex
+                        onActivated: index => dialog.appState.displaySetting.chooseUnits(index)
                     }
                 }
                 Setting {
-                    label: qsTr("Default time zone")
-                    hint: qsTr("Data are kept in UTC; this changes only how times are shown.")
+                    label: qsTr("Time zone")
+                    hint: qsTr("Data are kept in UTC; this changes only how times are shown, at once.")
 
                     PickerField {
                         objectName: "zonePicker"
                         Layout.fillWidth: true
-                        Accessible.name: qsTr("Default time zone")
-                        model: dialog.appState.settingsPage.zoneNames
-                        currentIndex: dialog.appState.settingsPage.zoneIndex
-                        onActivated: index => dialog.appState.settingsPage.chooseZone(index)
+                        Accessible.name: qsTr("Time zone")
+                        model: dialog.appState.displaySetting.zoneNames
+                        currentIndex: dialog.appState.displaySetting.zoneIndex
+                        onActivated: index => dialog.appState.displaySetting.chooseZone(index)
                     }
                 }
             }
 
             // ---- Map -------------------------------------------------------
             Page {
+                id: mapPage
+
+                readonly property MapboxSetting mapbox: dialog.appState.mapbox
+
                 objectName: "mapPage"
                 heading: qsTr("Map")
+                // The token is read the first time the page shows.
+                onVisibleChanged: {
+                    if (mapPage.visible)
+                        mapPage.mapbox.load();
+                }
+
+                Connections {
+                    target: mapPage.mapbox
+
+                    function onSaved() {
+                        mapboxTokenField.clear();
+                    }
+                }
 
                 Setting {
                     label: qsTr("Basemap")
@@ -236,9 +253,22 @@ DialogFrame {
                         onActivated: index => dialog.appState.settingsPage.chooseBasemap(index)
                     }
                 }
+                // A Mapbox pick without a usable token (§5.1).
+                Setting {
+                    objectName: "mapboxFallback"
+                    visible: dialog.appState.mapSettings.fallback
+                    label: qsTr("The map shows OpenFreeMap")
+                    hint: qsTr("Mapbox needs a working access token. Until it has one, the map shows the theme's OpenFreeMap basemap.")
+
+                    Button {
+                        objectName: "useOpenFreeMapButton"
+                        text: qsTr("Use OpenFreeMap")
+                        onClicked: dialog.appState.mapSettings.followTheme()
+                    }
+                }
                 Setting {
                     label: qsTr("Tile cache size")
-                    hint: qsTr("The most disk space the map's tiles may use. A new size takes effect at the next start.")
+                    hint: qsTr("The most disk space OpenFreeMap's tiles may use. A new size takes effect at the next start.")
 
                     PickerField {
                         objectName: "tileCachePicker"
@@ -275,6 +305,46 @@ DialogFrame {
                         enabled: clearSetting.clearState !== SettingsPage.Clearing
                         onClicked: dialog.appState.settingsPage.clearTileCache()
                     }
+                }
+                Setting {
+                    label: qsTr("Mapbox access token")
+                    hint: qsTr("For the Mapbox basemap: a public token (pk.…) from your own Mapbox account, whose terms and pricing apply. It is checked with Mapbox, then kept in the system keychain, never in settings or session files. Mapbox's tiles are kept in memory only.")
+
+                    TextField {
+                        id: mapboxTokenField
+
+                        objectName: "mapboxTokenField"
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Mapbox access token")
+                        placeholderText: qsTr("Paste a token")
+                        echoMode: TextInput.Password
+                        enabled: !mapPage.mapbox.busy
+                        onAccepted: saveMapboxToken.clicked()
+                    }
+                    Button {
+                        id: saveMapboxToken
+
+                        objectName: "saveMapboxTokenButton"
+                        text: qsTr("Save")
+                        enabled: !mapPage.mapbox.busy && mapboxTokenField.text.length > 0
+                        // The field keeps the text until it is stored, so a
+                        // refused token can be corrected.
+                        onClicked: mapPage.mapbox.save(mapboxTokenField.text)
+                    }
+                    Button {
+                        objectName: "removeMapboxTokenButton"
+                        variant: Button.Quiet
+                        text: qsTr("Remove")
+                        enabled: !mapPage.mapbox.busy && mapPage.mapbox.state !== MapboxSetting.Absent
+                        onClicked: mapPage.mapbox.remove()
+                    }
+                }
+                TextLabel {
+                    objectName: "mapboxTokenMessage"
+                    Layout.fillWidth: true
+                    text: mapPage.mapbox.busy ? qsTr("Checking…") : mapPage.mapbox.message
+                    color: Tokens.textSecondary
+                    wrapMode: Text.Wrap
                 }
             }
 

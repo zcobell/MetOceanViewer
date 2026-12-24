@@ -93,16 +93,14 @@ constexpr bool menu_agrees_with_offered(const Caps& caps) {
 
 TEST_CASE("the CO-OPS menu offers what the station offers", "[view][menu]") {
   STATIC_REQUIRE(labels_are(
-      gauge(), {"Observed vs predicted, 6 min", "Observed vs predicted, hourly",
-                "Observed water level, 6 min", "Observed water level, hourly",
-                "Observed water level, 1 min", "Predicted water level, 6 min",
-                "Predicted water level, hourly"}));
+      gauge(), {"Water level", "Water level, hourly", "Observed only, 6 min",
+                "Observed only, hourly", "Observed only, 1 min",
+                "Predicted only, 6 min", "Predicted only, hourly"}));
   STATIC_REQUIRE(labels_are(met_only(), {"Wind", "Air pressure"}));
-  STATIC_REQUIRE(
-      labels_are(air_gap(), {"Predicted water level, 6 min",
-                             "Predicted water level, hourly", "Air gap"}));
-  STATIC_REQUIRE(labels_are(harmonic(), {"Predicted water level, 6 min",
-                                         "Predicted water level, hourly"}));
+  STATIC_REQUIRE(labels_are(air_gap(), {"Predicted only, 6 min",
+                                        "Predicted only, hourly", "Air gap"}));
+  STATIC_REQUIRE(labels_are(
+      harmonic(), {"Predicted only, 6 min", "Predicted only, hourly"}));
   STATIC_REQUIRE(labels_are(subordinate(), {}));
   STATIC_REQUIRE(labels_are(Caps{}, {}));
 }
@@ -124,4 +122,18 @@ TEST_CASE("the CO-OPS menu agrees with core::offered", "[view][menu]") {
     }
     return c;
   }()));
+}
+
+TEST_CASE(
+    "the CO-OPS menu's groups: water level, meteorological, "
+    "oceanographic",
+    "[view][menu]") {
+  STATIC_REQUIRE(view::groups_contiguous(view::coops_product_menu,
+                                         &view::CoopsProductRow::group));
+  STATIC_REQUIRE(view::coops_product_menu.front().group == "Water level");
+  STATIC_REQUIRE(view::coops_product_menu[7].label == "Air gap");
+  STATIC_REQUIRE(view::coops_product_menu[7].group == "Water level");
+  STATIC_REQUIRE(view::coops_product_menu[8].group == "Meteorological");
+  STATIC_REQUIRE(view::coops_product_menu.back().label == "Salinity");
+  STATIC_REQUIRE(view::coops_product_menu.back().group == "Oceanographic");
 }

@@ -8,29 +8,69 @@
 
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/map_camera.hpp"
+#include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/settings_file.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/settings_toasts.hpp"
 #include "mov/app/settings_writer.hpp"
+#include "mov/app/station_layers.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/core/version.hpp"
+#include "mov/view/group_states.hpp"
+#include "mov/view/settings.hpp"
+#include "mov/view/type_states.hpp"
+#include "mov/view/type_visibility.hpp"
 
 namespace mov::app {
+
+namespace {
+
+/// Shows the station types the user left on, and remembers every change
+/// (`state/networkTypes`, decision 122). A first run (no setting differs
+/// from its default) keeps `layers`' own start, which knows the home
+/// country; a user from before the types were remembered gets every type's
+/// default. Either is saved at once, so the next start is neither.
+void remember_shown_types(StationLayers& layers, SettingsStore& settings) {
+  const view::UserSettings& user = settings.current();
+  const bool first_run = user == view::UserSettings{};
+  if (not first_run) {
+    layers.set_shown(view::saved_types(user.remembered.network_types,
+                                       view::default_shown_types));
+  }
+  const auto save = [&layers, &settings] {
+    settings.update([&layers](view::UserSettings& s) {
+      s.remembered.network_types = view::with_shown(
+          std::move(s.remembered.network_types), layers.shown());
+    });
+  };
+  save();
+  QObject::connect(&layers, &StationLayers::shownChanged, &layers, save);
+}
+
+}  // namespace
 
 AppState::AppState(AppStateServices services)
     : appearance_{services.settings_store},
       notifications_{services.timer_source},
+      station_layers_{services.home_country},
       map_camera_{services.timer_source, services.settings_store},
-      map_settings_{services.settings_store, appearance_,
+      mapbox_{services.secrets, services.mapbox_check, services.timer_source},
+      map_settings_{{.settings = services.settings_store,
+                     .appearance = appearance_,
+                     .mapbox = mapbox_,
+                     .toasts = notifications_,
+                     .timers = services.timer_source},
                     services.map_cache_dir},
       map_pointer_{map_camera_, station_layers_, project_layers_, selection_},
       map_marks_{selection_, map_pointer_, station_layers_, project_layers_},
-      query_{selection_, station_layers_, services.clock, services.zones,
-             services.settings_store.current().preferences.display},
-      map_scale_{query_},
+      display_setting_{services.settings_store, services.zones, services.clock},
+      query_{selection_, station_layers_, services.clock, display_setting_},
+      map_scale_{display_setting_},
       selection_fetch_{selection_, query_, services.providers, services.clock,
                        services.timer_source},
-      details_{selection_,
-               query_,
+      details_{{.selection = selection_,
+                .query = query_,
+                .display = display_setting_},
                selection_fetch_,
                {.catalogs = station_layers_, .projects = project_layers_},
                services.clock,
@@ -50,7 +90,7 @@ AppState::AppState(AppStateServices services)
                                             .projects = project_layers_,
                                             .selection = selection_,
                                             .camera = map_camera_,
-                                            .query = query_,
+                                            .display = display_setting_,
                                             .settings = services.settings_store,
                                             .favorites = favorites_}},
       release_check_{ReleaseCheckServices{.check = services.update_check,
@@ -59,7 +99,7 @@ AppState::AppState(AppStateServices services)
                                           .clock = services.clock,
                                           .timers = services.timer_source,
                                           .running = core::version_number()}},
-      settings_page_{services.settings_store, map_settings_, services.zones,
+      settings_page_{services.settings_store, map_settings_,
                      services.tile_cache_clearer},
       side_panel_{services.settings_store},
       usgs_key_{services.secrets, services.network, services.timer_source},
@@ -72,6 +112,20 @@ AppState::AppState(AppStateServices services)
                    &notifications_, [this](const SettingsWriteError& error) {
                      notifications_.post(settings_write_toast(error));
                    });
+  // The Data tab's open groups are the user's, remembered (decision 113).
+  NetworkTreeListModel& tree = *station_layers_.network_tree();
+  SettingsStore& settings = services.settings_store;
+  tree.set_saved_groups(settings.current().remembered.network_groups);
+  tree.set_groups_editor([&settings](view::GroupStates groups) {
+    settings.update([&groups](view::UserSettings& s) {
+      s.remembered.network_groups = std::move(groups);
+    });
+  });
+  QObject::connect(
+      &settings, &SettingsStore::changed, &tree, [&settings, &tree] {
+        tree.set_saved_groups(settings.current().remembered.network_groups);
+      });
+  remember_shown_types(station_layers_, settings);
   // A removed project layer's station is no longer selectable.
   QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
                    &selection_, &Selection::forget_layer);

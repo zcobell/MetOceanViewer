@@ -29,7 +29,10 @@
 #include "mov/view/basemap.hpp"
 #include "mov/view/camera_position.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/group_states.hpp"
 #include "mov/view/saved_station.hpp"
+#include "mov/view/state_key.hpp"
+#include "mov/view/type_states.hpp"
 
 namespace mov::view {
 
@@ -77,7 +80,8 @@ constexpr SettingKey<bool, Flag> first_run_dismissed_key{
 constexpr SettingKey<bool, Flag> side_panel_open_key{
     .name = "state/sidePanelOpen", .codec = {}};
 
-/// `map/basemap`: "followTheme", or a basemap's token (basemap_table).
+/// `map/basemap`: "followTheme", or a basemap's setting_value
+/// (basemap_table).
 struct BasemapChoice {
   static constexpr std::string_view follow_theme = "followTheme";
 
@@ -88,14 +92,14 @@ struct BasemapChoice {
       return std::optional<Basemap>{};
     }
     const auto row =
-        std::ranges::find(basemap_table, text, &BasemapInfo::token);
+        std::ranges::find(basemap_table, text, &BasemapInfo::setting_value);
     if (row == basemap_table.end()) {
       return std::unexpected{ValueFault::unreadable};
     }
     return std::optional{row->basemap};
   }
   [[nodiscard]] static std::string format(std::optional<Basemap> chosen) {
-    return std::string{chosen ? info(*chosen).token : follow_theme};
+    return std::string{chosen ? info(*chosen).setting_value : follow_theme};
   }
 };
 static_assert(SettingCodec<BasemapChoice, std::optional<Basemap>>);
@@ -105,6 +109,10 @@ static_assert(SettingCodec<TileCacheSize, TileCacheMiB>);
 constexpr SettingKey<TileCacheMiB, TileCacheSize> tile_cache_key{
     .name = "map/tileCacheMiB", .codec = {}};
 
+constexpr SettingKey<GroupStates, StateList> network_groups_key{
+    .name = "state/networkGroups", .codec = {.is_key = &is_group_key}};
+constexpr SettingKey<TypeStates, StateList> network_types_key{
+    .name = "state/networkTypes", .codec = {.is_key = &is_type_key}};
 constexpr SettingKey<std::vector<SavedStation>, SavedStationList> favorites_key{
     .name = "state/favorites", .codec = {.cap = favorites_cap}};
 constexpr SettingKey<std::vector<SavedStation>, SavedStationList> recents_key{
@@ -286,6 +294,37 @@ std::string SavedStationList::format(
   return text;
 }
 
+LenientRead<StateList::States> StateList::read(std::string_view text) const {
+  LenientRead<States> read;
+  for (const auto part : std::views::split(text, ',')) {
+    const std::string_view entry = core::ascii::trim(std::string_view{part});
+    if (entry.empty()) {
+      continue;
+    }
+    const std::string_view key = entry.substr(1);
+    const bool well_formed =
+        (entry.front() == '+' or entry.front() == '-') and is_key(key);
+    const bool fits =
+        read.value.size() < max_state_keys or read.value.contains(key);
+    if (not well_formed or not fits) {
+      read.dropped.emplace_back(entry);
+      continue;
+    }
+    read.value.insert_or_assign(std::string{key}, entry.front() == '+');
+  }
+  return read;
+}
+
+std::string StateList::format(const States& states) {
+  std::string text;
+  for (const auto& [key, on] : states) {
+    text += text.empty() ? "" : ",";
+    text += on ? '+' : '-';
+    text += key;
+  }
+  return text;
+}
+
 ParsedSettings parse_user_settings(const SettingsEntries& entries) {
   SettingsReader reader{entries};
   const UserSettings defaults;
@@ -306,6 +345,10 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
               first_run_dismissed_key, defaults.remembered.first_run_dismissed),
           .side_panel_open = reader.read(side_panel_open_key,
                                          defaults.remembered.side_panel_open),
+          .network_groups = reader.read_each(
+              network_groups_key, defaults.remembered.network_groups),
+          .network_types = reader.read_each(network_types_key,
+                                            defaults.remembered.network_types),
           .favorites =
               reader.read_each(favorites_key, defaults.remembered.favorites),
           .recents = reader.read_each(recents_key, defaults.remembered.recents),
@@ -329,6 +372,8 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       tile_cache_key.entry(settings.preferences.tile_cache),
       first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
       side_panel_open_key.entry(settings.remembered.side_panel_open),
+      network_groups_key.entry(settings.remembered.network_groups),
+      network_types_key.entry(settings.remembered.network_types),
       favorites_key.entry(settings.remembered.favorites),
       recents_key.entry(settings.remembered.recents),
       camera_key.entry(settings.remembered.camera),

@@ -8,12 +8,14 @@
 #include <QString>
 #include <QVariantMap>
 #include <expected>
+#include <memory>
 #include <optional>
 
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/ui/mapbox_probe.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
 
 class QQuickWindow;
@@ -28,11 +30,13 @@ namespace mov::ui {
 class CompositionRoot {
  public:
   /// Reads the settings file `options` names (blocking: main() and the
-  /// tests only). The application passes AppServicesOptions::for_user();
-  /// the self-test and the tests a scratch directory's. The state's
-  /// Appearance follows the platform's color scheme from here on
+  /// tests only). The application passes AppServicesOptions::for_user()
+  /// and MapboxApi{}; the self-test and the tests a scratch directory's
+  /// and, but for the tests of the token check, NoMapboxCheck. The
+  /// state's Appearance follows the platform's color scheme from here on
   /// (follow_system_color_scheme), so a QGuiApplication must exist.
-  explicit CompositionRoot(app::AppServicesOptions options);
+  CompositionRoot(app::AppServicesOptions options,
+                  const MapboxCheckChoice& mapbox_check);
   CompositionRoot(const CompositionRoot&) = delete;
   CompositionRoot& operator=(const CompositionRoot&) = delete;
   CompositionRoot(CompositionRoot&&) = delete;
@@ -42,9 +46,9 @@ class CompositionRoot {
   /// Loads the main window (app_identity::qml_module, main_window_type)
   /// with its required property app_identity::main_window_state_property
   /// set to the AppState, and any other initial `properties` (the GUI tests
-  /// and the render self-test set basemapStyles). Once per root: a second
-  /// call fails. Returns the window, or why it did not load (the QML
-  /// errors themselves are logged).
+  /// and the render self-test set openFreeMapStyles and mapboxStyles). Once
+  /// per root: a second call fails. Returns the window, or why it did not
+  /// load (the QML errors themselves are logged).
   [[nodiscard]] std::expected<QQuickWindow*, QString> load_main_window(
       QVariantMap properties = {});
 
@@ -71,6 +75,8 @@ class CompositionRoot {
   std::optional<app::UsgsKeyLoad> usgs_key_load_;
   /// Settings › Map's Clear, over MapLibre (decision 103).
   MapLibreTileCacheClearer tile_cache_clearer_;
+  /// Whether Mapbox takes the user's token (MapboxSetting, §5.1).
+  std::unique_ptr<app::MapboxTokenCheck> mapbox_check_;
   app::AppState state_;
   QQmlApplicationEngine engine_;
   bool loaded_ = false;

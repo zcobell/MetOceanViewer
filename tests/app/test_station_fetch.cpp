@@ -316,7 +316,8 @@ class Member {
       on_adopt();
     }
     if (auto adopted =
-            view::adopt_series(state_.station, id, std::move(series))) {
+            view::adopt_series(state_.station, id, std::move(series),
+                               std::chrono::floor<std::chrono::days>(now))) {
       state_.station = *std::move(adopted);
     }
     return view::edited_request(state_, now);

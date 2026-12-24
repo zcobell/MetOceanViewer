@@ -8,6 +8,7 @@
 // (timed_application.hpp).
 
 #include <QLocale>
+#include <QStyleHints>
 #include <catch2/catch_session.hpp>
 
 #include "mov/ui/fonts.hpp"
@@ -22,6 +23,9 @@ int main(int argc, char* argv[]) {
   mov::ui::select_graphics_api();
   const mov::test::TimedApplication app(argc, argv);
   mov::ui::prepare_process();
+  // A blinking text cursor keeps a window's frames changing: a test that
+  // waits for them to settle would wait its whole timeout.
+  mov::test::TimedApplication::styleHints()->setCursorFlashTime(0);
   // test_fonts.cpp checks the registration itself.
   static_cast<void>(mov::ui::register_fonts());
   return Catch::Session().run(argc, argv);

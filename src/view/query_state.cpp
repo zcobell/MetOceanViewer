@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <ranges>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -17,14 +19,16 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/coops_choice.hpp"
 #include "mov/view/coops_menus.hpp"
-#include "mov/view/display.hpp"
 #include "mov/view/edit_effect.hpp"
+#include "mov/view/history_limit.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/range_preset.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/usgs_series_menu.hpp"
@@ -124,32 +128,16 @@ StationChoice relist(const StationChoice& current,
 
 std::optional<StationChoice> adopt_series(const StationChoice& current,
                                           const core::StationId<Usgs>& station,
-                                          core::usgs::SiteSeries site) {
+                                          core::usgs::SiteSeries site,
+                                          std::chrono::sys_days today) {
   const auto* usgs = std::get_if<UsgsChoice>(&current);
   if (usgs == nullptr or usgs->station != station) {
     return std::nullopt;
   }
   const auto keep = usgs->series.and_then(&UsgsSeriesMenu::chosen_series);
-  return UsgsChoice{.station = station,
-                    .series = UsgsSeriesMenu::adopt(std::move(site), keep)};
-}
-
-EditEffect choose_range_row(RequestState& request, std::size_t row,
-                            core::Time now) {
-  if (row < range_preset_table.size()) {
-    return set_range(request, range_of(range_preset_table[row].preset));
-  }
-  if (row != custom_range_row) {
-    return EditEffect::no_such_row;
-  }
-  if (std::holds_alternative<core::Between>(request.range)) {
-    return EditEffect::unchanged;
-  }
-  const auto covered = core::range_at(request.range, now);
-  if (not covered) {
-    return EditEffect::range_does_not_fit;
-  }
-  return set_range(request, core::Between{.range = *covered});
+  return UsgsChoice{
+      .station = station,
+      .series = UsgsSeriesMenu::adopt(std::move(site), keep, today)};
 }
 
 EditEffect set_range(RequestState& request, const core::QueryRange& range) {
@@ -188,35 +176,32 @@ EditEffect choose_datum(RequestState& request, std::size_t row) {
   return coops->choose_datum(row);
 }
 
-EditEffect choose_units(DisplayChoice& display, std::size_t row) {
-  if (row >= unit_system_menu.size()) {
-    return EditEffect::no_such_row;
-  }
-  return replace(display.units, unit_system_menu[row].system,
-                 EditEffect::display_changed);
-}
-
-EditEffect set_zone(DisplayChoice& display, const DisplayZone& zone) {
-  return replace(display.zone, zone, EditEffect::display_changed);
-}
-
 Menu product_menu(const StationChoice& station) {
   return std::visit(
       core::Overloaded{
           [](const CoopsChoice& choice) {
             return menu_of(choice.product_rows(), &CoopsProductRow::label,
-                           no_detail, choice.product_index());
+                           no_detail, &CoopsProductRow::group,
+                           choice.product_index());
           },
           [](const UsgsChoice& choice) {
             if (not choice.series) {
               return Menu{};
             }
-            return menu_of(choice.series->rows(), &UsgsSeriesRow::label,
-                           &UsgsSeriesRow::detail, choice.series->chosen_row());
+            return Menu{.rows = core::to_vector(
+                            choice.series->rows() |
+                            std::views::transform([](const UsgsSeriesRow& row) {
+                              return MenuRow{.label = row.label,
+                                             .detail = row.detail,
+                                             .group = std::string{row.group},
+                                             .dormant = row.dormant};
+                            })),
+                        .chosen = choice.series->chosen_row()};
           },
           [](const NdbcChoice& choice) {
             return menu_of(
                 ndbc_column_menu, &NdbcColumnRow::label, no_detail,
+                &NdbcColumnRow::group,
                 choice.column.transform([](NdbcColumn c) {
                   return static_cast<std::size_t>(std::to_underlying(c));
                 }));
@@ -233,12 +218,50 @@ Menu datum_menu(const StationChoice& station) {
     return Menu{};
   }
   return menu_of(coops->datum_rows(), &CoopsDatumRow::label,
-                 &CoopsDatumRow::detail, coops->datum_index());
+                 &CoopsDatumRow::detail, &CoopsDatumRow::group,
+                 coops->datum_index());
 }
 
 bool datum_applies(const StationChoice& station) {
   const auto* coops = std::get_if<CoopsChoice>(&station);
   return coops != nullptr and coops->datum_applies();
+}
+
+std::optional<core::DataSource> source_of(const StationChoice& station) {
+  return std::visit(
+      core::Overloaded{
+          [](const CoopsChoice&) -> std::optional<core::DataSource> {
+            return core::DataSource::noaa_coops;
+          },
+          [](const CoopsUnlisted&) -> std::optional<core::DataSource> {
+            return core::DataSource::noaa_coops;
+          },
+          [](const UsgsChoice&) -> std::optional<core::DataSource> {
+            return core::DataSource::usgs;
+          },
+          [](const NdbcChoice&) -> std::optional<core::DataSource> {
+            return core::DataSource::ndbc;
+          },
+          [](const NoStation&) -> std::optional<core::DataSource> {
+            return std::nullopt;
+          },
+          [](const ProjectStation&) -> std::optional<core::DataSource> {
+            return std::nullopt;
+          }},
+      station);
+}
+
+DayLimits day_limits(const StationChoice& station,
+                     std::chrono::sys_days today) {
+  const auto* coops = std::get_if<CoopsChoice>(&station);
+  const bool predicted =
+      coops != nullptr and includes_predictions(coops->product().choice);
+  return {.earliest = source_of(station)
+                          .and_then(&network_index)
+                          .and_then([today](Network n) {
+                            return earliest_day(history_limit(n), today);
+                          }),
+          .latest = predicted ? std::nullopt : std::optional{today}};
 }
 
 bool series_pending(const StationChoice& station) {
@@ -247,16 +270,24 @@ bool series_pending(const StationChoice& station) {
 }
 
 std::expected<core::Between, CustomRangeError> custom_range(
-    std::int64_t begin_ms, std::int64_t end_ms) {
+    const RangeBound& begin, const RangeBound& end, const DayLimits& limits) {
   constexpr std::chrono::milliseconds one_ms{1};
-  const auto begin = core::checked_time(begin_ms, one_ms, core::Time{});
-  const auto end = core::checked_time(end_ms, one_ms, core::Time{});
-  if (not begin or not end) {
+  const auto from = core::checked_time(begin.ms, one_ms, core::Time{});
+  const auto to = core::checked_time(end.ms, one_ms, core::Time{});
+  if (not from or not to) {
     return std::unexpected{CustomRangeError::out_of_bounds};
   }
-  const auto range = core::TimeRange::make(*begin, *end);
+  const auto range = core::TimeRange::make(*from, *to);
   if (not range) {
     return std::unexpected{CustomRangeError::empty_or_inverted};
+  }
+  // In a range the start is the earlier day: only it can be before the
+  // history alone, and only the end after today alone.
+  if (day_problem(begin.day, limits) == DayProblem::before_history) {
+    return std::unexpected{CustomRangeError::before_history};
+  }
+  if (day_problem(end.day, limits) == DayProblem::after_today) {
+    return std::unexpected{CustomRangeError::after_today};
   }
   return core::Between{.range = *range};
 }
