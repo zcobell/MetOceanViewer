@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -39,24 +40,29 @@ using std::chrono::local_days;
 constexpr int months_per_year = 12;
 constexpr Duration one_day = days{1};
 
-// A step of the ladder and the length of its shortest instance where no
-// transition falls in it.
+// A step of the ladder, a length none of its instances is shorter than and
+// one none is longer than, where no transition falls in it. Exact up to a
+// year; from there 365 and 366 days a year.
 struct Rung {
   TimeStep step;
   Duration shortest;
+  Duration longest;
 };
 
 constexpr Rung every(std::chrono::minutes length) noexcept {
-  return {.step = ClockStep{length}, .shortest = length};
+  return {.step = ClockStep{length}, .shortest = length, .longest = length};
 }
 constexpr Rung every(days count) noexcept {
-  return {.step = DayStep{static_cast<int>(count.count())}, .shortest = count};
+  return {.step = DayStep{static_cast<int>(count.count())},
+          .shortest = count,
+          .longest = count};
 }
-constexpr Rung every_months(int count, days shortest) noexcept {
-  return {.step = MonthStep{count}, .shortest = shortest};
+constexpr Rung every_months(int count, days shortest, days longest) noexcept {
+  return {.step = MonthStep{count}, .shortest = shortest, .longest = longest};
 }
 constexpr Rung every_years(int count) noexcept {
-  return every_months(count * months_per_year, days{365} * count);
+  return every_months(count * months_per_year, days{365} * count,
+                      days{366} * count);
 }
 
 constexpr std::array ladder{
@@ -72,9 +78,10 @@ constexpr std::array ladder{
     every(days{2}),
     every(days{7}),
     every(days{14}),
-    every_months(1, days{28}),
-    every_months(3, days{90}),   // January to March
-    every_months(6, days{181}),  // January to June
+    every_months(1, days{28}, days{31}),
+    // From January the shortest, from July the longest.
+    every_months(3, days{90}, days{92}),
+    every_months(6, days{181}, days{184}),
     every_years(1),
     every_years(2),
     every_years(5),
@@ -90,15 +97,53 @@ constexpr std::array ladder{
     every_years(10'000),
 };
 
-// ceil(a / b) for b >= 1.
-constexpr std::int64_t ceil_div(std::int64_t a, std::int64_t b) noexcept {
-  return (a / b) + (a % b > 0 ? 1 : 0);
+constexpr TimeStep multiple_of(TimeStep step, int m) {
+  return std::visit(
+      core::Overloaded{
+          [m](ClockStep s) noexcept {
+            return TimeStep{ClockStep{s.length * m}};
+          },
+          [m](DayStep s) noexcept { return TimeStep{DayStep{s.count * m}}; },
+          [m](MonthStep s) noexcept {
+            return TimeStep{MonthStep{s.count * m}};
+          },
+      },
+      step);
 }
+
+constexpr bool divides_a_day(TimeStep step) noexcept {
+  const auto* clock = std::get_if<ClockStep>(&step);
+  return clock == nullptr or one_day % Duration{clock->length} == Duration{0};
+}
+
+// How many of `below` make one of at least `gap`.
+constexpr int count_in(Duration gap, const Rung& below) noexcept {
+  return static_cast<int>(
+      detail::ceil_div(gap.count(), below.shortest.count()));
+}
+
+// What step_for relies on: the first rung that fits is the smallest, and a
+// multiple of a clock step up to the next rung divides a day too.
+static_assert(std::ranges::is_sorted(ladder, std::ranges::less{},
+                                     &Rung::shortest));
+static_assert([] {
+  for (std::size_t i = 1; i < ladder.size(); ++i) {
+    for (int m = 1; m <= count_in(ladder.at(i).shortest, ladder.at(i - 1));
+         ++m) {
+      if (not divides_a_day(multiple_of(ladder.at(i - 1).step, m))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}());
+
+constexpr std::chrono::year_month month_zero =
+    std::chrono::year{0} / std::chrono::January;
 
 // Months since January of year 0.
 constexpr std::int64_t month_number(std::chrono::year_month_day date) noexcept {
-  return (std::int64_t{int{date.year()}} * months_per_year) +
-         std::int64_t{unsigned{date.month()}} - 1;
+  return ((date.year() / date.month()) - month_zero).count();
 }
 
 // The k-th local time of each step's grid, k from the epoch (year 0 for
@@ -113,14 +158,11 @@ constexpr LocalTime grid_time(TimeStep step, std::int64_t k) {
             return LocalTime{one_day * (k * s.count)};
           },
           [k](MonthStep s) noexcept {
-            const std::int64_t month = k * s.count;
-            const std::int64_t year =
-                -ceil_div(-month, months_per_year);  // floor
-            return LocalTime{
-                local_days{std::chrono::year{static_cast<int>(year)} /
-                           std::chrono::month{static_cast<unsigned>(
-                               month - (year * months_per_year) + 1)} /
-                           1}};
+            using std::chrono::months;  // of 32 bits on MSVC and libc++
+            const auto month = std::chrono::duration_cast<months>(
+                std::chrono::duration<std::int64_t, months::period>{k *
+                                                                    s.count});
+            return LocalTime{local_days{(month_zero + month) / 1}};
           },
       },
       step);
@@ -129,26 +171,44 @@ constexpr LocalTime grid_time(TimeStep step, std::int64_t k) {
 // The least k whose grid time is not before l.
 constexpr std::int64_t grid_index(TimeStep step, LocalTime l) {
   const local_days midnight = std::chrono::ceil<days>(l);
+  return std::visit(core::Overloaded{
+                        [l](ClockStep s) noexcept {
+                          return detail::ceil_div(l.time_since_epoch().count(),
+                                                  Duration{s.length}.count());
+                        },
+                        [midnight](DayStep s) noexcept {
+                          return detail::ceil_div(
+                              midnight.time_since_epoch().count(), s.count);
+                        },
+                        [midnight](MonthStep s) noexcept {
+                          const std::chrono::year_month_day date{midnight};
+                          const bool started =
+                              date.day() != std::chrono::day{1};
+                          return detail::ceil_div(
+                              month_number(date) + (started ? 1 : 0), s.count);
+                        },
+                    },
+                    step);
+}
+
+// By remainder: the grid's next date may be past the last year.
+constexpr bool on_grid(TimeStep step, LocalTime l) {
+  const local_days day = std::chrono::floor<days>(l);
   return std::visit(
       core::Overloaded{
           [l](ClockStep s) noexcept {
-            return ceil_div(l.time_since_epoch().count(),
-                            Duration{s.length}.count());
+            return l.time_since_epoch() % Duration{s.length} == Duration{0};
           },
-          [midnight](DayStep s) noexcept {
-            return ceil_div(midnight.time_since_epoch().count(), s.count);
+          [l, day](DayStep s) noexcept {
+            return l == day and day.time_since_epoch().count() % s.count == 0;
           },
-          [midnight](MonthStep s) noexcept {
-            const std::chrono::year_month_day date{midnight};
-            const bool started = date.day() != std::chrono::day{1};
-            return ceil_div(month_number(date) + (started ? 1 : 0), s.count);
+          [l, day](MonthStep s) noexcept {
+            const std::chrono::year_month_day date{day};
+            return l == day and date.day() == std::chrono::day{1} and
+                   month_number(date) % s.count == 0;
           },
       },
       step);
-}
-
-constexpr bool on_grid(TimeStep step, LocalTime l) {
-  return grid_time(step, grid_index(step, l)) == l;
 }
 
 // What a day that starts a tick is called: a clock step names the day.
@@ -157,7 +217,8 @@ constexpr TickLabel day_label(TimeStep step) noexcept {
   if (months == nullptr) {
     return TickLabel::day;
   }
-  return months->count < months_per_year ? TickLabel::month : TickLabel::year;
+  return months->count % months_per_year == 0 ? TickLabel::year
+                                              : TickLabel::month;
 }
 
 // The window cut to the years std::chrono::year names, less two days at
@@ -188,9 +249,27 @@ Duration least_gap(core::TimeRange window, TickSpace space,
       core::is_finite(product)
           ? product / space.extent_px
           : width_ms * (space.min_spacing_px / space.extent_px);
-  return Duration{std::max(
-      detail::saturated_int64(std::ceil(gap_ms)),
-      ceil_div(width.count(), static_cast<std::int64_t>(intervals) + 1))};
+  return Duration{
+      std::max(detail::saturated_int64(std::ceil(gap_ms)),
+               detail::ceil_div(width.count(),
+                                static_cast<std::int64_t>(intervals) + 1))};
+}
+
+// The step for ticks at least `gap` apart in a window of `width`, by their
+// lengths alone, so that a pan keeps it.
+TimeStep step_for(Duration gap, Duration width) {
+  const auto fits = std::ranges::find_if(
+      ladder, [gap](const Rung& rung) { return rung.shortest >= gap; });
+  if (fits == ladder.end()) {
+    return ladder.back().step;
+  }
+  if (fits == ladder.begin() or fits->longest <= width) {
+    return fits->step;
+  }
+  // It could miss the window. The multiple is under two gaps long, so with
+  // room for two labels it hardly can.
+  const Rung& below = *std::prev(fits);
+  return multiple_of(below.step, count_in(gap, below));
 }
 
 // A part of the window with one offset: clocks run from `from` to `to`.
@@ -202,52 +281,20 @@ struct Stretch {
 
 std::vector<Stretch> stretches_of(core::TimeRange window,
                                   const ZoneOffsets& zone) {
-  const auto changes = zone.transitions();
-  const auto first = std::ranges::upper_bound(
-      changes, window.begin(), std::ranges::less{}, &Transition::at);
-  const auto last = std::ranges::lower_bound(
-      first, changes.end(), window.end(), std::ranges::less{}, &Transition::at);
+  const auto changes = zone.changes_inside(window);
   std::vector<Time> edges;
-  edges.reserve(static_cast<std::size_t>(std::ranges::distance(first, last)) +
-                2);
+  edges.reserve(changes.size() + 2);
   edges.push_back(window.begin());
-  std::ranges::transform(first, last, std::back_inserter(edges),
-                         &Transition::at);
+  std::ranges::transform(changes, std::back_inserter(edges), &Transition::at);
   edges.push_back(window.end());
-  return core::to_vector(std::views::iota(std::size_t{1}, edges.size()) |
-                         std::views::transform([&](std::size_t i) {
-                           const LocalTime from = zone.local(edges[i - 1]);
-                           return Stretch{
-                               .begin = edges[i - 1],
-                               .from = from,
-                               .to = from + (edges[i] - edges[i - 1])};
+  return core::to_vector(std::views::zip(edges, edges | std::views::drop(1)) |
+                         std::views::transform([&zone](const auto& pair) {
+                           const auto& [begin, end] = pair;
+                           const LocalTime from = zone.local(begin);
+                           return Stretch{.begin = begin,
+                                          .from = from,
+                                          .to = from + (end - begin)};
                          }));
-}
-
-// The lengths of local time skipped inside the window, each once.
-std::vector<Duration> skips_between(std::span<const Stretch> stretches) {
-  std::vector<Duration> skips;
-  for (std::size_t i = 1; i < stretches.size(); ++i) {
-    if (stretches[i].from > stretches[i - 1].to) {
-      skips.push_back(stretches[i].from - stretches[i - 1].to);
-    }
-  }
-  std::ranges::sort(skips);
-  const auto repeats = std::ranges::unique(skips);
-  skips.erase(repeats.begin(), repeats.end());
-  return skips;
-}
-
-// The shortest a rung's step gets in the window. Across a skip of g the
-// two ticks around it are a multiple of the step apart on the clock and g
-// less in time, so they are never closer than step - g mod step.
-Duration shortest_instance(const Rung& rung,
-                           std::span<const Duration> skips) noexcept {
-  const auto lost = skips | std::views::transform([&rung](Duration skip) {
-                      return skip % rung.shortest;
-                    });
-  const auto most = std::ranges::max_element(lost);
-  return rung.shortest - (most != lost.end() ? *most : Duration::zero());
 }
 
 struct PlacedLabel {
@@ -278,34 +325,71 @@ class SpacedTicks {
   std::vector<PlacedLabel> kept_;
 };
 
-// The step's ticks, spaced. Walking the clock stretch by stretch gives them
-// in the order of time, with a skipped local time never met and a repeated
-// one met once per offset.
-std::vector<PlacedLabel> walk(std::span<const Stretch> stretches, TimeStep step,
-                              Duration gap, const ZoneOffsets& zone) {
+// What the step's tick at `l` in this stretch is called; nullopt where it
+// has none. Only a midnight or a stretch's start can be a day's first
+// instant.
+std::optional<TickLabel> label_at(TimeStep step, const Stretch& s, LocalTime l,
+                                  const ZoneOffsets& zone) {
   const bool by_clock = std::holds_alternative<ClockStep>(step);
-  const TickLabel label = day_label(step);
+  const local_days day = std::chrono::floor<days>(l);
+  if ((l == day or l == s.from) and (by_clock or on_grid(step, day)) and
+      zone.first_instant(day) == s.begin + (l - s.from)) {
+    return day_label(step);
+  }
+  return by_clock and on_grid(step, l) ? std::optional{TickLabel::time}
+                                       : std::nullopt;
+}
+
+// The step's ticks, spaced: those of each stretch, its start and then the
+// grid after it. That is the order of time, with a skipped local time never
+// met and a repeated one met once per offset.
+std::vector<PlacedLabel> spaced_ticks(std::span<const Stretch> stretches,
+                                      TimeStep step, Duration gap,
+                                      const ZoneOffsets& zone) {
   SpacedTicks out{gap};
   for (const Stretch& s : stretches) {
-    // A transition past midnight starts its day here.
-    const local_days today = std::chrono::floor<days>(s.from);
-    if ((by_clock or on_grid(step, today)) and
-        zone.first_instant(today) == s.begin) {
-      out.add({.at = s.begin, .label = label});
-    }
-    for (const std::int64_t k :
-         std::views::iota(grid_index(step, s.from), grid_index(step, s.to))) {
-      const LocalTime l = grid_time(step, k);
-      const Time at = s.begin + (l - s.from);
-      const local_days day = std::chrono::floor<days>(l);
-      if (l == day and zone.first_instant(day) == at) {
-        out.add({.at = at, .label = label});
-      } else if (by_clock) {
-        out.add({.at = at, .label = TickLabel::time});
+    const auto place = [&](LocalTime l) {
+      if (const auto label = label_at(step, s, l, zone)) {
+        out.add({.at = s.begin + (l - s.from), .label = *label});
       }
+    };
+    place(s.from);
+    for (const std::int64_t k : std::views::iota(
+             grid_index(step, s.from + Duration{1}), grid_index(step, s.to))) {
+      place(grid_time(step, k));
     }
   }
   return std::move(out).take();
+}
+
+struct SteppedLabels {
+  TimeStep step;
+  std::vector<PlacedLabel> placed;
+};
+
+// The ticks of `step`, or of the longest rung under `gap` that has any;
+// nullopt when none has.
+std::optional<SteppedLabels> labels_from(TimeStep step,
+                                         std::span<const Stretch> stretches,
+                                         Duration gap,
+                                         const ZoneOffsets& zone) {
+  const auto labels = [&](TimeStep s) -> std::optional<SteppedLabels> {
+    std::vector<PlacedLabel> placed = spaced_ticks(stretches, s, gap, zone);
+    return placed.empty() ? std::nullopt
+                          : std::optional{SteppedLabels{
+                                .step = s, .placed = std::move(placed)}};
+  };
+  if (auto wanted = labels(step)) {
+    return wanted;
+  }
+  for (const Rung& rung : ladder | std::views::reverse) {
+    if (rung.shortest < gap) {
+      if (auto smaller = labels(rung.step)) {
+        return smaller;
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 // The offset a label needs: that of a clock time read more than once.
@@ -324,36 +408,25 @@ TimeTicks time_ticks(core::TimeRange window, TickSpace space,
   const std::size_t intervals = tick_intervals(space);
   const auto part = calendar_part(window);
   if (intervals == 0 or not part) {
-    return TimeTicks{ladder.back().step, {}};
+    return TimeTicks{};
   }
   const Duration gap = least_gap(window, space, intervals);
-  const std::vector<Stretch> stretches = stretches_of(*part, zone);
-  const std::vector<Duration> skips = skips_between(stretches);
-  const auto fits = std::ranges::find_if(ladder, [&](const Rung& rung) {
-    return shortest_instance(rung, skips) >= gap;
-  });
-  // The step that fits, or the longest; then down to one with a tick.
-  auto rung = fits != ladder.end() ? fits : std::prev(ladder.end());
-  std::vector<PlacedLabel> placed = walk(stretches, rung->step, gap, zone);
-  for (auto lower = rung; placed.empty() and lower != ladder.begin();) {
-    --lower;
-    placed = walk(stretches, lower->step, gap, zone);
-    rung = placed.empty() ? rung : lower;
+  const TimeStep step =
+      step_for(gap, step_between(window.begin(), window.end()));
+  const auto labels = labels_from(step, stretches_of(*part, zone), gap, zone);
+  if (not labels) {
+    return TimeTicks{};
   }
-
-  const auto width =
-      static_cast<double>(detail::distance(window.begin(), window.end()));
   return TimeTicks{
-      rung->step,
-      core::to_vector(placed | std::views::transform([&](PlacedLabel tick) {
-                        const auto from_start = static_cast<double>(
-                            detail::distance(window.begin(), tick.at));
-                        return TimeTick{
-                            .at = tick.at,
-                            .x = from_start / width * space.extent_px,
-                            .label = tick.label,
-                            .offset = offset_of(tick, zone)};
-                      }))};
+      labels->step,
+      core::to_vector(
+          labels->placed | std::views::transform([&](PlacedLabel tick) {
+            return TimeTick{
+                .at = tick.at,
+                .x = detail::fraction_in(window, tick.at) * space.extent_px,
+                .label = tick.label,
+                .offset = offset_of(tick, zone)};
+          }))};
 }
 
 }  // namespace mov::view

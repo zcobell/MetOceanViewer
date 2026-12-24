@@ -140,4 +140,29 @@ namespace mov::test::view {
       {{.at = utc(1969, 9, 30, 13), .clock = clock(hours{-12}, "-12")}});
 }
 
+/// 23:30 of March 30 sprang forward to 00:30 of the 31st.
+[[nodiscard]] inline mov::view::ZoneOffsets toronto_1919() {
+  using std::chrono::hours;
+  return table(
+      range(utc(1919, 1, 1), utc(1919, 7, 1)), clock(hours{-5}, "EST"),
+      {{.at = utc(1919, 3, 31, 4, 30), .clock = clock(hours{-4}, "EDT")}});
+}
+
+/// 02:00 of October 26 fell back to 01:00, and both are Moscow's MSK.
+[[nodiscard]] inline mov::view::ZoneOffsets moscow_2014() {
+  using std::chrono::hours;
+  return table(
+      range(utc(2014, 1, 1), utc(2015, 1, 1)), clock(hours{4}, "MSK"),
+      {{.at = utc(2014, 10, 25, 22), .clock = clock(hours{3}, "MSK")}});
+}
+
+/// Midnight of August 15 fell back to 23:30 of the 14th, both KST.
+[[nodiscard]] inline mov::view::ZoneOffsets pyongyang_2015() {
+  using std::chrono::hours;
+  using std::chrono::minutes;
+  return table(
+      range(utc(2015, 1, 1), utc(2016, 1, 1)), clock(hours{9}, "KST"),
+      {{.at = utc(2015, 8, 14, 15), .clock = clock(minutes{510}, "KST")}});
+}
+
 }  // namespace mov::test::view

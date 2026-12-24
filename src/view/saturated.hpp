@@ -44,4 +44,10 @@ inline constexpr double saturation_limit = 0x1.0p60;
   return a + b;
 }
 
+/// ceil(a / b) for b >= 1.
+[[nodiscard]] constexpr std::int64_t ceil_div(std::int64_t a,
+                                              std::int64_t b) noexcept {
+  return (a / b) + (a % b > 0 ? 1 : 0);
+}
+
 }  // namespace mov::view::detail

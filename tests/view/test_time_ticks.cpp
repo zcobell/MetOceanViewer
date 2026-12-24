@@ -34,6 +34,7 @@ namespace {
 namespace core = mov::core;
 namespace view = mov::view;
 using namespace std::chrono_literals;
+using mov::test::view::answer_of;
 using mov::test::view::clock;
 using mov::test::view::nothing_wrong;
 using mov::test::view::range;
@@ -61,7 +62,7 @@ TickSpace pixels(double extent, double spacing) {
 TimeTicks checked_ticks(core::TimeRange window, TickSpace space,
                         const ZoneOffsets& zone) {
   TimeTicks ticks = view::time_ticks(window, space, zone);
-  CHECK(mov::test::view::ticks_violation(window, space, zone, ticks)
+  CHECK(mov::test::view::ticks_violation(window, space, zone, answer_of(ticks))
             .value_or(nothing_wrong) == nothing_wrong);
   return ticks;
 }
@@ -81,10 +82,11 @@ std::vector<core::Time> times_of(const TimeTicks& ticks) {
   return core::to_vector(ticks.ticks() | std::views::transform(&TimeTick::at));
 }
 
-// The step for ticks at least `gap` apart, over a window of 4 gaps.
-TimeStep step_for(std::chrono::milliseconds gap) {
-  const core::Time begin = utc(2000, 1, 1);
-  return checked_ticks(range(begin, begin + (4 * gap)), room_for(4),
+// The step for ticks at least `gap` apart, over a window of 6 gaps: past
+// 10,000-year steps, but inside the calendar.
+std::optional<TimeStep> step_for(std::chrono::milliseconds gap) {
+  const core::Time begin = utc(-20'000, 1, 1);
+  return checked_ticks(range(begin, begin + (6 * gap)), room_for(6),
                        ZoneOffsets::utc())
       .step();
 }
@@ -93,15 +95,18 @@ TimeStep step_for(std::chrono::milliseconds gap) {
 
 TEST_CASE("an hourly axis names the hours and the days", "[view][time_ticks]") {
   const ZoneOffsets zone = ZoneOffsets::utc();
-  const auto window = range(utc(2024, 11, 3, 22), utc(2024, 11, 4, 2));
+  // It starts and ends between two ticks.
+  const auto window = range(utc(2024, 11, 3, 21, 30), utc(2024, 11, 4, 1, 30));
   const TimeTicks ticks = checked_ticks(window, room_for(4), zone);
   CHECK(ticks.step() == TimeStep{ClockStep{1h}});
-  // The window is half-open: 02:00 is not in it.
   CHECK(labels_of(ticks, zone) == Labels{"22:00", "23:00", "Nov 4", "01:00"});
-  const std::array expected{0.0, 100.0, 200.0, 300.0};
+  const std::array expected{50.0, 150.0, 250.0, 350.0};
   CHECK(std::ranges::equal(ticks.ticks(), expected, {}, &TimeTick::x));
   CHECK(std::ranges::none_of(
       ticks.ticks(), [](const TimeTick& t) { return t.offset.has_value(); }));
+  // The start is in the window and the end is not.
+  CHECK(labels(range(utc(2024, 11, 3, 22), utc(2024, 11, 4, 2)), 4, zone) ==
+        Labels{"22:00", "23:00", "Nov 4", "01:00"});
 }
 
 TEST_CASE("the step is the smallest that keeps the spacing",
@@ -144,6 +149,8 @@ TEST_CASE("the step is the smallest that keeps the spacing",
       CHECK(step_for(ladder[i].first + 1ms) == ladder[i + 1].second);
     }
   }
+  CHECK(step_for(ladder.back().first + 1ms) ==
+        TimeStep{MonthStep{10'000 * 12}});
 }
 
 TEST_CASE("each step's labels name its unit", "[view][time_ticks]") {
@@ -203,20 +210,24 @@ TEST_CASE("a skipped hour has no tick", "[view][time_ticks]") {
         Labels{"Mar 10", "01:00", "03:00", "04:00", "05:00", "06:00"});
 }
 
-TEST_CASE("a step counts what a skipped hour leaves of it",
-          "[view][time_ticks]") {
+TEST_CASE("a skipped hour does not change the step", "[view][time_ticks]") {
   const ZoneOffsets zone = mov::test::view::chicago_2024();
   const core::Time midnight = utc(2024, 3, 10, 6);
   const auto window = range(midnight, midnight + 24h);
-  // Midnight to 03:00 lasts 2 h.
+  // Midnight to 03:00 lasts 2 h: with room for it 03:00 stays, else it goes,
+  // and the rest of the axis keeps its 3 h.
   CHECK(labels(window, 12, zone) == Labels{"Mar 10", "03:00", "06:00", "09:00",
                                            "12:00", "15:00", "18:00", "21:00",
                                            "Mar 11"});
-  CHECK(labels(window, 10, zone) ==
-        Labels{"Mar 10", "06:00", "12:00", "18:00", "Mar 11"});
-  // The same room on a day without a transition takes 3 h.
-  CHECK(checked_ticks(range(midnight + 48h, midnight + 72h), room_for(10), zone)
-            .step() == TimeStep{ClockStep{3h}});
+  CHECK(labels(window, 10, zone) == Labels{"Mar 10", "06:00", "09:00", "12:00",
+                                           "15:00", "18:00", "21:00",
+                                           "Mar 11"});
+  for (int hours = -48; hours <= 48; ++hours) {
+    CAPTURE(hours);
+    const core::Time begin = midnight + std::chrono::hours{hours};
+    CHECK(checked_ticks(range(begin, begin + 24h), room_for(10), zone).step() ==
+          TimeStep{ClockStep{3h}});
+  }
 }
 
 TEST_CASE("days are ticked at local midnight across transitions",
@@ -271,10 +282,28 @@ TEST_CASE("a transition around midnight keeps labels apart",
                mov::test::view::st_johns_2006()) ==
         Labels{"23:00", "23:30 NDT", "Oct 29", "23:30 NST", "00:00 NST",
                "00:30"});
+  // Toronto's March 31 started at 00:30, half an hour after 23:00 and half
+  // an hour before 01:00: the day's label stays and those two go.
+  const core::Time change = utc(1919, 3, 31, 4, 30);
+  CHECK(labels(range(change - 3h, change + 3h), 6,
+               mov::test::view::toronto_1919()) ==
+        Labels{"21:00", "22:00", "Mar 31", "02:00", "03:00"});
   // With room for one tick in 2 h, the second goes.
   CHECK(labels(range(evening, evening + 24h), 12, havana) ==
         Labels{"Nov 3", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00",
                "21:00"});
+}
+
+TEST_CASE("a repeated time under one abbreviation is told by its offset",
+          "[view][time_ticks]") {
+  CHECK(labels(range(utc(2014, 10, 25, 19), utc(2014, 10, 26, 2)), 7,
+               mov::test::view::moscow_2014()) ==
+        Labels{"23:00", "Oct 26", "01:00 UTC+04:00", "01:00 UTC+03:00", "02:00",
+               "03:00", "04:00"});
+  CHECK(
+      labels(range(utc(2015, 8, 14, 14), utc(2015, 8, 14, 16, 30)), 5,
+             mov::test::view::pyongyang_2015()) ==
+      Labels{"23:00", "23:30 UTC+09:00", "23:30 UTC+08:30", "Aug 15", "00:30"});
 }
 
 TEST_CASE("half an hour of daylight saving", "[view][time_ticks]") {
@@ -296,17 +325,17 @@ TEST_CASE("offsets of odd minutes and seconds", "[view][time_ticks]") {
   CHECK(times_of(kathmandu).front() == utc(2023, 12, 31, 18, 15));
 
   // Monrovia: the round half hours move from :14:30 and :44:30 UTC to :00
-  // and :30, and midnight of the 7th never happened.
+  // and :30, and midnight of the 7th never happened. 01:00 comes 15 minutes
+  // and 30 seconds after the 7th starts, too close for its label.
   const auto monrovia =
       checked_ticks(range(utc(1972, 1, 6, 23), utc(1972, 1, 7, 2, 30)),
-                    room_for(14), mov::test::view::monrovia());
+                    room_for(7), mov::test::view::monrovia());
   CHECK(labels_of(monrovia, mov::test::view::monrovia()) ==
-        Labels{"22:30", "23:00", "23:30", "Jan 7", "01:00", "01:30", "02:00"});
+        Labels{"22:30", "23:00", "23:30", "Jan 7", "01:30", "02:00"});
   CHECK(times_of(monrovia) ==
         std::vector{utc(1972, 1, 6, 23, 14, 30), utc(1972, 1, 6, 23, 44, 30),
                     utc(1972, 1, 7, 0, 14, 30), utc(1972, 1, 7, 0, 44, 30),
-                    utc(1972, 1, 7, 1), utc(1972, 1, 7, 1, 30),
-                    utc(1972, 1, 7, 2)});
+                    utc(1972, 1, 7, 1, 30), utc(1972, 1, 7, 2)});
 }
 
 TEST_CASE("a skipped day has no tick and a repeated one has two",
@@ -325,37 +354,85 @@ TEST_CASE("a skipped day has no tick and a repeated one has two",
                "12:00 -12", "18:00 -12", "Oct 1"});
 }
 
+TEST_CASE("a step that could miss the window is not taken",
+          "[view][time_ticks]") {
+  // 7 days fit twice in the room for 2 labels only on paper: 5.9 days may
+  // hold no seventh day. Every fourth day is always there.
+  const auto width = std::chrono::minutes{8496};
+  const core::Time begin = utc(2024, 5, 2, 1);
+  const auto labels_at = [&](std::chrono::days pan) {
+    const auto ticks = checked_ticks(range(begin + pan, begin + pan + width),
+                                     room_for(2), ZoneOffsets::utc());
+    CHECK(ticks.step() == TimeStep{DayStep{4}});
+    return labels_of(ticks, ZoneOffsets::utc());
+  };
+  using std::chrono::days;
+  CHECK(labels_at(days{0}) == Labels{"May 5"});
+  CHECK(labels_at(days{1}) == Labels{"May 5"});
+  CHECK(labels_at(days{2}) == Labels{"May 5", "May 9"});
+  CHECK(labels_at(days{3}) == Labels{"May 9"});
+}
+
 TEST_CASE("an axis with room for one label has one", "[view][time_ticks]") {
-  // Monday to Wednesday holds no multiple of the 7-day step the room asks
-  // for; the 2-day step's first tick is labelled.
-  const auto ticks = checked_ticks(range(utc(2024, 1, 8), utc(2024, 1, 11)),
+  // January 11 to 13 holds no fourth day since 1970, so the 2-day step's
+  // tick is labelled.
+  const auto ticks = checked_ticks(range(utc(2024, 1, 11), utc(2024, 1, 14)),
                                    room_for(1), ZoneOffsets::utc());
-  CHECK(labels_of(ticks, ZoneOffsets::utc()) == Labels{"Jan 8"});
+  CHECK(labels_of(ticks, ZoneOffsets::utc()) == Labels{"Jan 12"});
   CHECK(ticks.step() == TimeStep{DayStep{2}});
 }
 
-TEST_CASE("an axis with no room has no ticks", "[view][time_ticks]") {
+TEST_CASE("an axis with no room has no ticks and no step",
+          "[view][time_ticks]") {
   constexpr double infinity = std::numeric_limits<double>::infinity();
   constexpr double nan = std::numeric_limits<double>::quiet_NaN();
   const auto window = range(utc(2024, 1, 1), utc(2024, 1, 2));
+  const auto ticks_in = [&window](TickSpace space) {
+    return checked_ticks(window, space, ZoneOffsets::utc());
+  };
+  CHECK_FALSE(ticks_in(pixels(1200.0, 50.0)).ticks().empty());
+  CHECK_FALSE(ticks_in(pixels(50.0, 50.0)).ticks().empty());
   for (const TickSpace space :
        {pixels(0.0, 50.0), pixels(1200.0, 0.0), pixels(-5.0, 50.0),
         pixels(40.0, 50.0), pixels(nan, 50.0), pixels(1200.0, nan),
         pixels(infinity, 50.0), pixels(1200.0, infinity)}) {
-    CHECK(checked_ticks(window, space, ZoneOffsets::utc()).ticks().empty());
+    CHECK(ticks_in(space).ticks().empty());
+    CHECK_FALSE(ticks_in(space).step());
   }
 }
 
-TEST_CASE("the tick checks refuse a step that cannot be walked",
-          "[view][time_ticks]") {
-  // A scan by such a step would never end.
-  CHECK_FALSE(mov::test::view::is_walkable(ClockStep{0min}));
-  CHECK_FALSE(mov::test::view::is_walkable(ClockStep{-1h}));
-  CHECK_FALSE(mov::test::view::is_walkable(ClockStep{7h}));
-  CHECK_FALSE(mov::test::view::is_walkable(ClockStep{48h}));
-  CHECK_FALSE(mov::test::view::is_walkable(DayStep{0}));
-  CHECK_FALSE(mov::test::view::is_walkable(MonthStep{-1}));
-  CHECK(mov::test::view::is_walkable(ClockStep{12h}));
+TEST_CASE("the tick checks refuse wrong answers", "[view][time_ticks]") {
+  const auto window = range(utc(2024, 1, 1), utc(2024, 1, 2));
+  const auto decades = range(utc(-20'000, 1, 1), utc(20'000, 1, 1));
+  const ZoneOffsets zone = ZoneOffsets::utc();
+  const auto refused = [&zone](core::TimeRange w,
+                               const mov::test::view::Answer& a) {
+    return mov::test::view::ticks_violation(w, room_for(10), zone, a)
+        .has_value();
+  };
+  const auto right = answer_of(view::time_ticks(window, room_for(10), zone));
+  CHECK_FALSE(refused(window, right));
+
+  // No ticks, a step without any, and one that is not the smallest.
+  CHECK(refused(window, {.step = std::nullopt, .ticks = {}}));
+  CHECK(refused(window, {.step = right.step, .ticks = {}}));
+  CHECK(refused(window, {.step = MonthStep{120'000}, .ticks = right.ticks}));
+  CHECK(refused(window, {.step = ClockStep{0min}, .ticks = right.ticks}));
+  CHECK(refused(window, {.step = ClockStep{-1h}, .ticks = right.ticks}));
+  // Refused before a scan of 40,000 years by the minute.
+  CHECK(refused(decades, {.step = std::nullopt, .ticks = {}}));
+  CHECK(refused(decades, {.step = ClockStep{1min},
+                          .ticks = {{.at = decades.begin(),
+                                     .x = 0.0,
+                                     .label = view::TickLabel::day,
+                                     .offset = std::nullopt}}}));
+  // A tick beside its place, and one left out.
+  auto shifted = right;
+  shifted.ticks.back().x += 0.5;
+  CHECK(refused(window, shifted));
+  auto short_of_one = right;
+  short_of_one.ticks.pop_back();
+  CHECK(refused(window, short_of_one));
 }
 
 TEST_CASE("a window of an instant has the tick on it or none",
@@ -383,6 +460,10 @@ TEST_CASE("ticks are total at Time's limits", "[view][time_ticks]") {
       range(most - 1ms, most),  range(epoch, most),
       range(least, epoch),      range(epoch - exact.time_since_epoch(), exact),
       range(exact - 24h, exact)};
+  const auto in_calendar = [](const core::TimeRange& window) {
+    return window.begin() < utc(20'000, 1, 1) and
+           utc(-20'000, 1, 1) < window.end();
+  };
   for (const ZoneOffsets& zone :
        {ZoneOffsets::utc(),
         table(range(least, most), clock(26h, "E"),
@@ -393,8 +474,9 @@ TEST_CASE("ticks are total at Time's limits", "[view][time_ticks]") {
         const TimeTicks ticks =
             view::time_ticks(window, room_for(intervals), zone);
         CHECK(mov::test::view::shape_violation(window, room_for(intervals),
-                                               zone, ticks)
+                                               zone, answer_of(ticks))
                   .value_or(nothing_wrong) == nothing_wrong);
+        CHECK(ticks.ticks().empty() != in_calendar(window));
       }
     }
   }
@@ -413,25 +495,36 @@ TEST_CASE("ticks are total at Time's limits", "[view][time_ticks]") {
 TEST_CASE("ticks keep their places under a pan", "[view][time_ticks]") {
   // Chicago in summer: no transition enters the window.
   const ZoneOffsets zone = mov::test::view::chicago_2024();
-  for (const auto width :
-       {std::chrono::minutes{100}, std::chrono::minutes{26h},
-        std::chrono::minutes{24h * 9}, std::chrono::minutes{24h * 60}}) {
-    const core::Time begin = utc(2024, 4, 2, 3, 17);
-    const auto before =
-        times_of(checked_ticks(range(begin, begin + width), room_for(9), zone));
-    for (int i = 1; i <= 50; ++i) {
-      const core::Time moved = begin + (i * width / 50);
-      const auto after = times_of(
-          checked_ticks(range(moved, moved + width), room_for(9), zone));
-      CAPTURE(width.count(), i);
-      CHECK(core::to_vector(before | std::views::filter([&](core::Time t) {
-                              return t >= moved;
-                            })) ==
-            core::to_vector(after | std::views::filter([&](core::Time t) {
-                              return t < begin + width;
-                            })));
+  for (const int intervals : {2, 3, 4, 9}) {
+    for (const int minutes :
+         {9, 100, 160, 26 * 60, 8496, 9 * 24 * 60, 75 * 24 * 60}) {
+      const std::chrono::minutes width{minutes};
+      const core::Time begin = utc(2024, 4, 2, 3, 17);
+      const TimeTicks before =
+          checked_ticks(range(begin, begin + width), room_for(intervals), zone);
+      REQUIRE_FALSE(before.ticks().empty());
+      for (int i = 1; i <= 50; ++i) {
+        const core::Time moved = begin + (i * width / 50);
+        const TimeTicks after = checked_ticks(range(moved, moved + width),
+                                              room_for(intervals), zone);
+        CAPTURE(intervals, minutes, i);
+        CHECK(after.step() == before.step());
+        CHECK(core::to_vector(
+                  times_of(before) | std::views::filter([&](core::Time t) {
+                    return t >= moved;
+                  })) == core::to_vector(times_of(after) |
+                                         std::views::filter([&](core::Time t) {
+                                           return t < begin + width;
+                                         })));
+      }
     }
   }
+}
+
+TEST_CASE("ticks near the calendar's last year", "[view][time_ticks]") {
+  // The next grid date after the last tick is past year 32767.
+  CHECK(labels(range(utc(29'500, 1, 1), utc(32'600, 1, 1)), 4,
+               ZoneOffsets::utc()) == Labels{"30000", "31000", "32000"});
 }
 
 TEST_CASE("ticks agree with a scan of the calendar", "[view][time_ticks]") {
@@ -441,8 +534,11 @@ TEST_CASE("ticks agree with a scan of the calendar", "[view][time_ticks]") {
   std::uniform_int_distribution<int> offset_quarters{-14 * 4, 14 * 4};
   std::uniform_int_distribution<int> gap_hours{1, 40 * 24};
   std::uniform_int_distribution<int> intervals{1, 40};
+  std::uniform_int_distribution<std::size_t> name{0, 2};
   std::uniform_int_distribution<int> start_minutes{0, 200 * 24 * 60};
   std::uniform_real_distribution<double> log_minutes{0.0, 6.0};
+  // Shared by several settings, and empty.
+  constexpr std::array names{"", "X", "Y"};
   for (int round = 0; round < 400; ++round) {
     std::vector<view::Transition> transitions;
     core::Time at = utc(2024, 1, 1);
@@ -450,8 +546,8 @@ TEST_CASE("ticks agree with a scan of the calendar", "[view][time_ticks]") {
       at += std::chrono::hours{gap_hours(random)};
       transitions.push_back(
           {.at = at,
-           .clock =
-               clock(std::chrono::minutes{15 * offset_quarters(random)}, "X")});
+           .clock = clock(std::chrono::minutes{15 * offset_quarters(random)},
+                          names.at(name(random)))});
     }
     const ZoneOffsets zone = table(range(utc(2023, 1, 1), utc(2027, 1, 1)),
                                    clock(0s, "X"), std::move(transitions));

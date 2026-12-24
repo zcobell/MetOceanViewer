@@ -30,6 +30,16 @@ namespace detail {
   return a < b ? y - x : x - y;
 }
 
+/// Where `t` lies in `window`, as a fraction of its width: below 0 before
+/// it. The one formula for the time axis, so a tick and the cursor at one
+/// time get one x.
+[[nodiscard]] constexpr double fraction_in(core::TimeRange window,
+                                           core::Time t) noexcept {
+  const auto from_start = static_cast<double>(distance(window.begin(), t));
+  return (t < window.begin() ? -from_start : from_start) /
+         static_cast<double>(distance(window.begin(), window.end()));
+}
+
 }  // namespace detail
 
 /// |later - earlier|, saturated at Time::duration's maximum.

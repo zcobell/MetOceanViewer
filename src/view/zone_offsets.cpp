@@ -6,11 +6,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <functional>
-#include <iterator>
 #include <optional>
 #include <ranges>
+#include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -112,6 +114,15 @@ const ClockSetting& ZoneOffsets::clock_of(std::size_t period) const noexcept {
   return period == 0 ? initial_ : transitions_[period - 1].clock;
 }
 
+std::span<const Transition> ZoneOffsets::changes_inside(
+    core::TimeRange span) const noexcept {
+  const auto first = std::ranges::upper_bound(
+      transitions_, span.begin(), std::ranges::less{}, &Transition::at);
+  return {first,
+          std::ranges::lower_bound(first, transitions_.end(), span.end(),
+                                   std::ranges::less{}, &Transition::at)};
+}
+
 const ClockSetting& ZoneOffsets::clock_at(core::Time t) const noexcept {
   return clock_of(period_at(t));
 }
@@ -141,89 +152,61 @@ std::ranges::iota_view<std::size_t, std::size_t> ZoneOffsets::periods_near(
                           period_at(instant_of(to, -max_zone_offset)) + 1);
 }
 
-std::optional<core::Time> ZoneOffsets::first_reading(
-    LocalTime from, LocalTime to) const noexcept {
-  const auto periods = periods_near(from, to);
-  const auto it =
-      std::ranges::find_if(periods, [&](std::size_t period) noexcept {
-        return this->reading_in(period, from, to).has_value();
-      });
-  return it != periods.end() ? reading_in(*it, from, to) : std::nullopt;
+template <std::ranges::input_range Periods>
+std::optional<core::Time> ZoneOffsets::reading_among(
+    Periods periods, LocalTime from, LocalTime to) const noexcept {
+  for (const std::size_t period : periods) {
+    if (const auto reading = reading_in(period, from, to)) {
+      return reading;
+    }
+  }
+  return std::nullopt;
 }
 
 LocalInstants ZoneOffsets::instants(LocalTime l) const noexcept {
-  const std::optional<core::Time> earlier = first_reading(l, l);
+  const auto near = periods_near(l, l);
+  const std::optional<core::Time> earlier = reading_among(near, l, l);
   if (not earlier) {
     // Clocks skip a local time only by being set past it, so some instant
     // reads a later one, except within 26 h of Time's end.
-    return Nonexistent{
-        .next_valid =
-            first_reading(l, LocalTime::max()).value_or(core::Time::max())};
+    return Nonexistent{.next_valid =
+                           reading_among(periods_near(l, LocalTime::max()), l,
+                                         LocalTime::max())
+                               .value_or(core::Time::max())};
   }
-  const auto backwards = periods_near(l, l) | std::views::reverse;
-  const auto last =
-      std::ranges::find_if(backwards, [&](std::size_t period) noexcept {
-        return this->reading_in(period, l, l).has_value();
-      });
-  const core::Time later = last != backwards.end()
-                               ? reading_in(*last, l, l).value_or(*earlier)
-                               : *earlier;
+  const core::Time later =
+      reading_among(near | std::views::reverse, l, l).value_or(*earlier);
   if (later == *earlier) {
     return Unique{.at = later};
   }
   return Ambiguous{.earlier = *earlier, .later = later};
 }
 
-std::optional<core::Time> ZoneOffsets::first_instant(
-    std::chrono::local_days day) const noexcept {
-  // In 64-bit milliseconds: the day after the last local_days overflows.
-  const LocalTime midnight{day};
-  return first_reading(midnight,
-                       midnight + std::chrono::hours{24} - milliseconds{1});
+bool ZoneOffsets::names_tell_apart(LocalTime l) const {
+  std::vector<std::string_view> names;
+  for (const std::size_t period : periods_near(l, l)) {
+    if (reading_in(period, l, l)) {
+      names.emplace_back(clock_of(period).abbreviation);
+    }
+  }
+  std::ranges::sort(names);
+  return std::ranges::adjacent_find(names) == names.end() and
+         std::ranges::none_of(names, &std::string_view::empty);
 }
 
-std::expected<ZoneOffsets, ZoneMergeError> ZoneOffsets::merge(
-    const ZoneOffsets& other) const {
-  const bool ordered = covered_.begin() <= other.covered_.begin();
-  const ZoneOffsets& early = ordered ? *this : other;
-  const ZoneOffsets& late = ordered ? other : *this;
-  const auto shared = core::TimeRange::make(
-      late.covered_.begin(),
-      std::min(early.covered_.end(), late.covered_.end()));
-  if (not shared) {
-    return std::unexpected{ZoneMergeError::disjoint};
+std::optional<core::Time> ZoneOffsets::first_instant(
+    std::chrono::local_days day) const noexcept {
+  // A local_days can lie far past LocalTime where days are 64-bit. The two
+  // limits fall inside a day each, `whole` days from the epoch.
+  constexpr std::int64_t whole =
+      LocalTime::max().time_since_epoch() / std::chrono::hours{24};
+  const std::int64_t number = day.time_since_epoch().count();
+  if (number < -whole or whole <= number) {
+    return std::nullopt;
   }
-  // The transitions strictly inside the shared span: one at its start is
-  // compared as the setting there.
-  const auto inside = [&shared](const ZoneOffsets& zone) {
-    return std::ranges::subrange(
-        std::ranges::upper_bound(zone.transitions_, shared->begin(),
-                                 std::ranges::less{}, &Transition::at),
-        std::ranges::lower_bound(zone.transitions_, shared->end(),
-                                 std::ranges::less{}, &Transition::at));
-  };
-  if (early.clock_at(shared->begin()) != late.clock_at(shared->begin()) or
-      not std::ranges::equal(inside(early), inside(late))) {
-    return std::unexpected{ZoneMergeError::conflict};
-  }
-  if (late.covered_.end() <= early.covered_.end()) {
-    return early;
-  }
-  // `late` alone knows what follows early's end.
-  const auto rest = std::ranges::subrange(
-      std::ranges::lower_bound(late.transitions_, early.covered_.end(),
-                               std::ranges::less{}, &Transition::at),
-      late.transitions_.end());
-  if (early.transitions_.size() + rest.size() > max_zone_transitions) {
-    return std::unexpected{ZoneMergeError::too_many};
-  }
-  std::vector<Transition> joined;
-  joined.reserve(early.transitions_.size() + rest.size());
-  std::ranges::copy(early.transitions_, std::back_inserter(joined));
-  std::ranges::copy(rest, std::back_inserter(joined));
-  return ZoneOffsets{
-      *core::TimeRange::make(early.covered_.begin(), late.covered_.end()),
-      early.initial_, std::move(joined)};
+  const LocalTime midnight{day};
+  const LocalTime last = midnight + (std::chrono::hours{24} - milliseconds{1});
+  return reading_among(periods_near(midnight, last), midnight, last);
 }
 
 }  // namespace mov::view

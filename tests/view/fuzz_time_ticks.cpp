@@ -10,15 +10,17 @@
 // Flag 1 aims the window: it starts within 1890-2050, on a minute, is up to
 // 200 years wide, and the spacing gives 0 to 100 intervals. Flag 2 aims the
 // transitions: up to 400 days apart, within +-26 h; flag 4 rounds them to
-// 15 minutes, as nearly all real ones are.
+// 15 minutes, as nearly all real ones are. Flag 8 gives settings shared or
+// empty abbreviations.
 //
-// make must refuse exactly the tables its header says; instants and
-// first_instant must agree with a scan of every period; a table cut in two
-// overlapping parts must merge back, and must not merge with one that
-// differs there; time_ticks must hold its documented properties for every
-// window, and give exactly the step's ticks for one inside the calendar.
+// make must refuse exactly the tables its header says, for a reason they
+// have, and keep every setting of the others; instants, names_tell_apart and
+// first_instant must agree with a scan of every period; time_ticks must hold
+// its documented properties for every window, and take the right step and
+// give exactly its ticks for one inside the calendar.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -26,9 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <expected>
 #include <functional>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <ranges>
@@ -57,9 +57,9 @@ constexpr std::int64_t ms_per_minute = 60'000;
 constexpr std::int64_t ms_per_day = 1440 * ms_per_minute;
 constexpr std::int64_t limit = std::numeric_limits<std::int64_t>::max();
 constexpr int max_offset_s = 26 * 3600;
-// The scans cost transitions x days, so they take small tables and windows.
+// The scans read every transition for each local time, so they take small
+// tables.
 constexpr std::size_t max_scanned_transitions = 64;
-constexpr std::int64_t max_scanned_days = 3000;
 
 void require(bool condition) {
   if (not condition) {
@@ -116,11 +116,16 @@ core::Time later(core::Time t, std::uint64_t ms) {
                           static_cast<std::uint64_t>(base) + ms)}};
 }
 
-// A setting named after its offset, so that two of them are equal when
-// their offsets are.
-view::ClockSetting setting(std::int64_t offset_s) {
+// A setting named after its offset: two of them are equal when their offsets
+// are, and only with flag 8 can two offsets share a name (within 5 h of UTC
+// all do) or one have none.
+view::ClockSetting setting(std::int64_t offset_s, unsigned flags) {
+  constexpr std::array shared{"MSK", "", "KST"};
   return {.offset = seconds{offset_s},
-          .abbreviation = std::to_string(offset_s)};
+          .abbreviation = (flags & 8U) == 0
+                              ? std::to_string(offset_s)
+                              : std::string{shared.at(static_cast<std::size_t>(
+                                    std::abs(offset_s / 18'000) % 3))}};
 }
 
 std::int64_t offset_from(std::int32_t raw, unsigned flags) {
@@ -159,7 +164,8 @@ Input input_from(Fields fields) {
   }
   Input in{.window = window,
            .space = space,
-           .initial = setting(offset_from(fields.next<std::int32_t>(), flags)),
+           .initial =
+               setting(offset_from(fields.next<std::int32_t>(), flags), flags),
            .transitions = {}};
   core::Time at = window.begin();
   while (fields.left() >= 8) {
@@ -176,64 +182,58 @@ Input input_from(Fields fields) {
     }
     in.transitions.push_back(
         {.at = at,
-         .clock = setting(offset_from(fields.next<std::int32_t>(), flags))});
+         .clock =
+             setting(offset_from(fields.next<std::int32_t>(), flags), flags)});
   }
   return in;
 }
 
-// Whether make must accept the table, by its header.
-bool acceptable(const Input& in) {
+// The faults the header gives make's errors for; it must name one the table
+// has, and accept a table without any.
+std::vector<view::ZoneError> faults_of(const Input& in) {
   const auto in_range = [](const view::ClockSetting& c) {
     return std::abs(c.offset.count()) <= max_offset_s;
   };
-  return in_range(in.initial) and
-         in.transitions.size() <= view::max_zone_transitions and
-         std::ranges::all_of(in.transitions,
-                             [&](const view::Transition& t) {
-                               return in_range(t.clock) and
-                                      in.window.begin() <= t.at and
-                                      t.at <= in.window.end();
-                             }) and
-         std::ranges::adjacent_find(
-             in.transitions, std::ranges::greater_equal{},
-             &view::Transition::at) == in.transitions.end();
-}
-
-// The table's part over [begin, end).
-view::ZoneOffsets part_of(const view::ZoneOffsets& zone, core::Time begin,
-                          core::Time end) {
-  std::vector<view::Transition> inside;
-  std::ranges::copy_if(
-      zone.transitions(), std::back_inserter(inside),
-      [&](const view::Transition& t) { return begin < t.at and t.at < end; });
-  auto part = view::ZoneOffsets::make(*core::TimeRange::make(begin, end),
-                                      zone.clock_at(begin), std::move(inside));
-  require(part.has_value());
-  return *std::move(part);
-}
-
-void check_merge(const view::ZoneOffsets& zone) {
-  const core::TimeRange all = zone.covers();
-  const auto width =
-      static_cast<std::uint64_t>(all.end().time_since_epoch().count()) -
-      static_cast<std::uint64_t>(all.begin().time_since_epoch().count());
-  if (width < 4) {
-    return;
+  std::vector<view::ZoneError> out;
+  if (in.transitions.size() > view::max_zone_transitions) {
+    out.push_back(view::ZoneError::too_many);
   }
-  const core::Time a = later(all.begin(), width / 4);
-  const core::Time b = later(all.begin(), width / 2);
-  const auto first = part_of(zone, all.begin(), b);
-  const auto second = part_of(zone, a, all.end());
-  require(first.merge(second) == zone and second.merge(first) == zone);
-  require(zone.merge(first) == zone and first.merge(zone) == zone);
-  require(part_of(zone, all.begin(), a).merge(part_of(zone, a, b)) ==
-          std::unexpected{view::ZoneMergeError::disjoint});
-  // The same clocks but for one setting, somewhere in the overlap.
-  view::ClockSetting other = second.clock_at(a);
-  other.abbreviation += "?";
-  const auto odd = view::ZoneOffsets::make(second.covers(), other, {});
-  require(odd.has_value() and
-          first.merge(*odd) == std::unexpected{view::ZoneMergeError::conflict});
+  if (std::ranges::adjacent_find(in.transitions, std::ranges::greater_equal{},
+                                 &view::Transition::at) !=
+      in.transitions.end()) {
+    out.push_back(view::ZoneError::unsorted);
+  }
+  if (std::ranges::any_of(in.transitions, [&](const view::Transition& t) {
+        return t.at < in.window.begin() or in.window.end() < t.at;
+      })) {
+    out.push_back(view::ZoneError::outside_span);
+  }
+  if (not in_range(in.initial) or
+      not std::ranges::all_of(in.transitions, in_range,
+                              &view::Transition::clock)) {
+    out.push_back(view::ZoneError::offset_out_of_range);
+  }
+  return out;
+}
+
+// The table says what the input said: each setting from its transition on,
+// and the one before it until then.
+void check_settings(const Input& in, const view::ZoneOffsets& zone) {
+  const view::ClockSetting* before = &in.initial;
+  for (const view::Transition& t : in.transitions) {
+    if (in.window.begin() < t.at) {
+      require(zone.clock_at(t.at - milliseconds{1}) == *before);
+    }
+    if (t.at < in.window.end()) {
+      require(zone.clock_at(t.at) == t.clock);
+    }
+    before = &t.clock;
+  }
+  require(zone.covers().begin() == in.window.begin() and
+          zone.covers().end() == in.window.end());
+  require(std::ranges::adjacent_find(
+              zone.transitions(), std::ranges::equal_to{},
+              &view::Transition::clock) == zone.transitions().end());
 }
 
 bool scannable(core::Time t) {
@@ -263,15 +263,16 @@ void check_conversions(const view::ZoneOffsets& zone) {
 
 void check_ticks(core::TimeRange window, view::TickSpace space,
                  const view::ZoneOffsets& zone) {
-  const view::TimeTicks ticks = view::time_ticks(window, space, zone);
-  require_none(mov::test::view::shape_violation(window, space, zone, ticks));
+  const auto got =
+      mov::test::view::answer_of(view::time_ticks(window, space, zone));
+  require_none(mov::test::view::shape_violation(window, space, zone, got));
+  // The scan costs the ticks times the transitions, whatever the window's
+  // width, but knows no calendar's end.
   constexpr core::Time first{milliseconds{-2'000'000 * ms_per_day}};
-  constexpr core::Time last{milliseconds{2'000'000 * ms_per_day}};
-  if (first < window.begin() and window.end() < last and
-      window.end() - window.begin() <
-          milliseconds{max_scanned_days * ms_per_day} and
+  constexpr core::Time last_day{milliseconds{2'000'000 * ms_per_day}};
+  if (first < window.begin() and window.end() < last_day and
       zone.transitions().size() <= max_scanned_transitions) {
-    require_none(mov::test::view::ticks_violation(window, space, zone, ticks));
+    require_none(mov::test::view::ticks_violation(window, space, zone, got));
   }
 }
 
@@ -279,16 +280,17 @@ void check_ticks(core::TimeRange window, view::TickSpace space,
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
                                       std::size_t size) {
-  Input in = input_from(Fields{data, size});
-  const bool good = acceptable(in);
-  const auto zone = view::ZoneOffsets::make(in.window, std::move(in.initial),
-                                            std::move(in.transitions));
-  require(zone.has_value() == good);
+  const Input in = input_from(Fields{data, size});
+  const std::vector<view::ZoneError> faults = faults_of(in);
+  const auto zone =
+      view::ZoneOffsets::make(in.window, in.initial, in.transitions);
   check_ticks(in.window, in.space, view::ZoneOffsets::utc());
   if (not zone) {
+    require(std::ranges::find(faults, zone.error()) != faults.end());
     return 0;
   }
-  check_merge(*zone);
+  require(faults.empty());
+  check_settings(in, *zone);
   if (zone->transitions().size() <= max_scanned_transitions) {
     check_conversions(*zone);
   }

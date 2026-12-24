@@ -10,6 +10,7 @@
 
 #include "mov/core/finite.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/time_steps.hpp"
 #include "saturated.hpp"
 
 namespace mov::view {
@@ -138,11 +139,7 @@ Time Viewport::time_at(double fraction) const noexcept {
 }
 
 double Viewport::fraction_of(Time t) const noexcept {
-  // As doubles: t may be any time, and t - begin could overflow int64.
-  const double from_start =
-      static_cast<double>(t.time_since_epoch().count()) -
-      static_cast<double>(window_.begin().time_since_epoch().count());
-  return from_start / as_double(width_of(window_));
+  return detail::fraction_in(window_, t);
 }
 
 }  // namespace mov::view

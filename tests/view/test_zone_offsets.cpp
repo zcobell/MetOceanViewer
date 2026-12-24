@@ -2,15 +2,13 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The zone table (docs/chart-design.md section 5.5): what make accepts,
-// both directions of the conversion around every kind of transition, and
-// the join of two tables.
+// and both directions of the conversion around every kind of transition.
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
 #include <optional>
 #include <random>
 #include <utility>
@@ -35,7 +33,9 @@ using mov::test::view::kathmandu;
 using mov::test::view::kwajalein_1969;
 using mov::test::view::lord_howe_2024;
 using mov::test::view::monrovia;
+using mov::test::view::moscow_2014;
 using mov::test::view::nothing_wrong;
+using mov::test::view::pyongyang_2015;
 using mov::test::view::range;
 using mov::test::view::santiago_2024;
 using mov::test::view::table;
@@ -49,7 +49,6 @@ using view::Nonexistent;
 using view::Transition;
 using view::Unique;
 using view::ZoneError;
-using view::ZoneMergeError;
 using view::ZoneOffsets;
 
 constexpr std::chrono::milliseconds one_ms{1};
@@ -68,18 +67,6 @@ Transition change(core::Time at, std::chrono::seconds offset,
 
 std::chrono::local_days local_day(int y, unsigned m, unsigned d) {
   return std::chrono::floor<std::chrono::days>(wall(y, m, d));
-}
-
-// chicago_2024 cut to the part of the year in [begin, end).
-ZoneOffsets chicago_between(core::Time begin, core::Time end) {
-  const ZoneOffsets whole = chicago_2024();
-  std::vector<Transition> inside;
-  for (const Transition& t : whole.transitions()) {
-    if (begin < t.at and t.at < end) {
-      inside.push_back(t);
-    }
-  }
-  return table(range(begin, end), whole.clock_at(begin), std::move(inside));
 }
 
 }  // namespace
@@ -143,6 +130,20 @@ TEST_CASE("a zone table keeps only the changes inside its span",
               {change(utc(2024, 1, 1), -5h, "CDT"),
                change(utc(2025, 1, 1), -6h, "CST")}) ==
         table(year_2024(), clock(-5h, "CDT"), {}));
+}
+
+TEST_CASE("a zone table gives the changes strictly inside a span",
+          "[view][zone_offsets]") {
+  const ZoneOffsets zone = chicago_2024();
+  const core::Time spring = utc(2024, 3, 10, 8);
+  const core::Time autumn = utc(2024, 11, 3, 7);
+  CHECK(zone.changes_inside(year_2024()).size() == 2);
+  CHECK(zone.changes_inside(range(spring, autumn)).empty());
+  const auto one = zone.changes_inside(range(spring - one_ms, autumn));
+  REQUIRE(one.size() == 1);
+  CHECK(one.front().at == spring);
+  CHECK(zone.changes_inside(range(spring, autumn + one_ms)).size() == 1);
+  CHECK(zone.changes_inside(range(spring, spring + one_ms)).empty());
 }
 
 TEST_CASE("clocks read the offset in force", "[view][zone_offsets]") {
@@ -217,6 +218,27 @@ TEST_CASE("a local time read three times gives its first and last instant",
                                 .later = utc(2024, 6, 1, 13, 15)}});
 }
 
+TEST_CASE("abbreviations tell a repeated time apart when they differ",
+          "[view][zone_offsets]") {
+  CHECK(chicago_2024().names_tell_apart(wall(2024, 11, 3, 1)));
+  CHECK(chicago_2024().names_tell_apart(wall(2024, 7, 4, 12)));
+  CHECK_FALSE(moscow_2014().names_tell_apart(wall(2014, 10, 26, 1)));
+  CHECK_FALSE(pyongyang_2015().names_tell_apart(wall(2015, 8, 14, 23, 30)));
+  // Read once, so one name is enough.
+  CHECK(moscow_2014().names_tell_apart(wall(2014, 10, 26, 2)));
+
+  const core::Time t = utc(2024, 6, 1, 12);
+  const auto thrice = [t](const char* second, const char* third) {
+    return table(year_2024(), clock(0h, "A"),
+                 {change(t, -1h, second), change(t + 30min, -2h, third)});
+  };
+  const LocalTime l = wall(2024, 6, 1, 11, 15);
+  CHECK(thrice("B", "C").names_tell_apart(l));
+  CHECK_FALSE(thrice("A", "B").names_tell_apart(l));
+  CHECK_FALSE(thrice("B", "A").names_tell_apart(l));
+  CHECK_FALSE(thrice("B", "").names_tell_apart(l));
+}
+
 TEST_CASE("a day starts at midnight or the first time after it",
           "[view][zone_offsets]") {
   CHECK(chicago_2024().first_instant(local_day(2024, 7, 4)) ==
@@ -250,6 +272,27 @@ TEST_CASE("a zone table is total at Time's limits", "[view][zone_offsets]") {
   CHECK((ZoneOffsets::utc().covers() == all));
 }
 
+TEST_CASE("a day cut by LocalTime's limits has no first instant",
+          "[view][zone_offsets]") {
+  const ZoneOffsets zone = ZoneOffsets::utc();
+  using std::chrono::days;
+  using std::chrono::local_days;
+  if constexpr (sizeof(days::rep) == sizeof(std::int64_t)) {
+    // libstdc++: a local_days reaches past LocalTime.
+    const local_days first = std::chrono::floor<days>(LocalTime::min());
+    const local_days last = std::chrono::floor<days>(LocalTime::max());
+    CHECK_FALSE(zone.first_instant(first));
+    CHECK_FALSE(zone.first_instant(last));
+    CHECK_FALSE(zone.first_instant(local_days::min()));
+    CHECK_FALSE(zone.first_instant(local_days::max()));
+    CHECK(zone.first_instant(first + days{1}).has_value());
+    CHECK(zone.first_instant(last - days{1}).has_value());
+  } else {
+    CHECK(zone.first_instant(local_days::min()).has_value());
+    CHECK(zone.first_instant(local_days::max()).has_value());
+  }
+}
+
 TEST_CASE("conversions agree with a scan of every period",
           "[view][zone_offsets]") {
   // A fixed seed: a failure must reproduce.
@@ -264,7 +307,8 @@ TEST_CASE("conversions agree with a scan of every period",
     for (int i = 0; i < 12; ++i) {
       at += std::chrono::minutes{gap_minutes(random)};
       transitions.push_back(
-          change(at, std::chrono::minutes{15 * quarter_offset(random)}, "X"));
+          change(at, std::chrono::minutes{15 * quarter_offset(random)},
+                 i % 3 == 0 ? "X" : "Y"));
     }
     const ZoneOffsets zone =
         table(year_2024(), clock(0s, "X"), std::move(transitions));
@@ -282,87 +326,4 @@ TEST_CASE("conversions agree with a scan of every period",
       }
     }
   }
-}
-
-TEST_CASE("tables of one zone over overlapping spans merge",
-          "[view][zone_offsets]") {
-  const ZoneOffsets whole = chicago_2024();
-  const core::Time start = utc(2024, 1, 1);
-  const core::Time end = utc(2025, 1, 1);
-  const ZoneOffsets spring = chicago_between(start, utc(2024, 7, 1));
-  const ZoneOffsets autumn = chicago_between(utc(2024, 6, 1), end);
-  CHECK(spring.merge(autumn) == whole);
-  CHECK(autumn.merge(spring) == whole);
-
-  // One inside the other, and a table with itself.
-  const ZoneOffsets june = chicago_between(utc(2024, 6, 1), utc(2024, 7, 1));
-  CHECK(whole.merge(june) == whole);
-  CHECK(june.merge(whole) == whole);
-  CHECK(whole.merge(whole) == whole);
-
-  // A transition exactly where one table ends belongs to the other.
-  const core::Time change_at = utc(2024, 3, 10, 8);
-  CHECK(chicago_between(start, change_at)
-            .merge(chicago_between(utc(2024, 2, 1), end)) == whole);
-  CHECK(chicago_between(start, change_at + one_ms)
-            .merge(chicago_between(change_at, end)) == whole);
-}
-
-TEST_CASE("tables that share no instant do not merge", "[view][zone_offsets]") {
-  const ZoneOffsets first = chicago_between(utc(2024, 1, 1), utc(2024, 2, 1));
-  // Nothing says which transitions lie in the hole, and touching tables
-  // give no evidence of being one zone.
-  for (const core::Time begin : {utc(2024, 6, 1), utc(2024, 2, 1)}) {
-    const ZoneOffsets later = chicago_between(begin, utc(2024, 7, 1));
-    CHECK(first.merge(later) == std::unexpected{ZoneMergeError::disjoint});
-    CHECK(later.merge(first) == std::unexpected{ZoneMergeError::disjoint});
-  }
-}
-
-TEST_CASE("tables of different zones do not merge", "[view][zone_offsets]") {
-  const ZoneOffsets chicago = chicago_2024();
-  const auto conflict = std::unexpected{ZoneMergeError::conflict};
-  // Another offset; the same offsets changing at another instant; the same
-  // clocks under another name.
-  CHECK(chicago.merge(santiago_2024()) == conflict);
-  CHECK(chicago.merge(havana_2024()) == conflict);
-  CHECK(chicago.merge(table(year_2024(), clock(-6h, "CST"), {})) == conflict);
-  CHECK(chicago.merge(ZoneOffsets::utc()) == conflict);
-  CHECK(table(year_2024(), clock(-6h, "CST"), {})
-            .merge(table(year_2024(), clock(-6h, "MDT"), {})) == conflict);
-
-  // Winter alone cannot tell Chicago from Regina, which has no daylight
-  // saving; the header leaves that to the caller.
-  const ZoneOffsets regina_winter =
-      table(range(utc(2023, 12, 1), utc(2024, 2, 1)), clock(-6h, "CST"), {});
-  const auto both = chicago.merge(regina_winter);
-  REQUIRE(both.has_value());
-  CHECK((both->covers() == range(utc(2023, 12, 1), utc(2025, 1, 1))));
-}
-
-TEST_CASE("a merge holds at most max_zone_transitions",
-          "[view][zone_offsets]") {
-  const core::Time start = utc(2024, 1, 1);
-  constexpr int half = static_cast<int>(view::max_zone_transitions / 2) + 2;
-  const auto seconds_from = [start](int s) {
-    return start + std::chrono::seconds{s};
-  };
-  const auto alternating = [&](int first, int last) {
-    std::vector<Transition> out;
-    for (int s = first; s < last; ++s) {
-      out.push_back(change(seconds_from(s), s % 2 == 0 ? 0h : 1h, "X"));
-    }
-    return out;
-  };
-  const ZoneOffsets early = table(range(start, seconds_from(half + 2)),
-                                  clock(0s, "X"), alternating(1, half + 1));
-  const ZoneOffsets late =
-      table(range(seconds_from(half + 1), seconds_from((2 * half) + 1)),
-            clock(half % 2 == 0 ? 0h : 1h, "X"), {});
-  // `early` ends in the setting `late` starts with, so they agree.
-  const ZoneOffsets busy =
-      table(late.covers(), late.clock_at(late.covers().begin()),
-            alternating(half + 2, (2 * half) + 1));
-  CHECK(early.merge(late).has_value());
-  CHECK(early.merge(busy) == std::unexpected{ZoneMergeError::too_many});
 }

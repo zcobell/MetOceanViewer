@@ -30,7 +30,8 @@ using LocalTime = std::chrono::local_time<std::chrono::milliseconds>;
 /// How a zone's clocks are set for a while: `offset` east of UTC (local =
 /// UTC + offset; seconds, as Africa/Monrovia was at -0:44:30 until 1972)
 /// and the zone's abbreviation then ("CDT"). The abbreviation is only ever
-/// shown and compared.
+/// shown and compared; it may be empty, and two settings may share one
+/// (ZoneOffsets::names_tell_apart).
 struct ClockSetting {
   std::chrono::seconds offset;
   std::string abbreviation;
@@ -51,8 +52,8 @@ struct Transition {
 inline constexpr std::chrono::hours max_zone_offset{26};
 
 /// The most transitions a table holds. A real zone has a few hundred over a
-/// century and a half.
-inline constexpr std::size_t max_zone_transitions = 100'000;
+/// century and a half. It bounds the per-frame cost of time_ticks.
+inline constexpr std::size_t max_zone_transitions = 10'000;
 
 /// Why ZoneOffsets::make refused a table.
 enum class ZoneError : std::uint8_t {
@@ -60,13 +61,6 @@ enum class ZoneError : std::uint8_t {
   outside_span,         ///< a transition before the span or after its end
   offset_out_of_range,  ///< beyond +-max_zone_offset
   too_many,             ///< more than max_zone_transitions
-};
-
-/// Why two tables do not join (ZoneOffsets::merge).
-enum class ZoneMergeError : std::uint8_t {
-  disjoint,  ///< no instant is covered by both
-  conflict,  ///< they differ where both cover: two zones, not one
-  too_many,  ///< together more than max_zone_transitions
 };
 
 /// The one instant at which clocks read a local time.
@@ -101,9 +95,13 @@ using LocalInstants = std::variant<Unique, Nonexistent, Ambiguous>;
 ///
 /// The table knows the zone only over covers(). Every function is total:
 /// before the span the first setting holds and after it the last, which is
-/// a guess there, so `app` builds the table for the whole chart span.
+/// a guess there. So covers() is the chart's span and a day more at each
+/// end: a table that stops with the chart cannot know that the chart's last
+/// hour is repeated just after it. The chart's content checks this once
+/// (C13), not each function per frame.
 ///
-/// Local times saturate at LocalTime's limits, 292 million years out.
+/// Local times saturate at LocalTime's limits, 292 million years out; a
+/// saturated reading does not map back to its instant.
 class ZoneOffsets {
  public:
   /// `initial` is in force at covered.begin(). A transition exactly there
@@ -123,6 +121,10 @@ class ZoneOffsets {
     return transitions_;
   }
 
+  /// The changes strictly inside `span`: after its begin, before its end.
+  [[nodiscard]] std::span<const Transition> changes_inside(
+      core::TimeRange span) const noexcept;
+
   /// The setting in force at `t`.
   [[nodiscard]] const ClockSetting& clock_at(core::Time t) const noexcept;
 
@@ -132,20 +134,19 @@ class ZoneOffsets {
   /// When clocks read `l`.
   [[nodiscard]] LocalInstants instants(LocalTime l) const noexcept;
 
+  /// Whether the abbreviations tell apart the instants that read `l`: none
+  /// is empty and no two are the same. This is the rule for wording a
+  /// repeated time: by the abbreviation when it holds ("01:00 CDT"), else by
+  /// the offset ("01:00 UTC+04:00"; Europe/Moscow was MSK on both sides of
+  /// 2014-10-26).
+  [[nodiscard]] bool names_tell_apart(LocalTime l) const;
+
   /// The first instant of a local day: its midnight, or the first time that
   /// exists after it (America/Santiago springs forward at midnight).
-  /// nullopt for a day clocks never show (2011-12-30 in Pacific/Apia).
+  /// nullopt for a day clocks never show (2011-12-30 in Pacific/Apia), and
+  /// for one not wholly within LocalTime's limits.
   [[nodiscard]] std::optional<core::Time> first_instant(
       std::chrono::local_days day) const noexcept;
-
-  /// One table over both spans, for the members of a compare chart, which
-  /// share the display zone but not the samples' extent. The spans must
-  /// overlap and the tables agree there on every offset, transition and
-  /// abbreviation. Stations shown in two zones therefore do not merge; two
-  /// zones that agree over the whole overlap cannot be told apart, so the
-  /// caller merges tables of one zone only. Commutative.
-  [[nodiscard]] std::expected<ZoneOffsets, ZoneMergeError> merge(
-      const ZoneOffsets& other) const;
 
   friend bool operator==(const ZoneOffsets&, const ZoneOffsets&) = default;
 
@@ -166,12 +167,13 @@ class ZoneOffsets {
   [[nodiscard]] std::ranges::iota_view<std::size_t, std::size_t> periods_near(
       LocalTime from, LocalTime to) const noexcept;
 
-  /// The first instant whose local time is in [from, to]: in one period, and
-  /// in all of them.
+  /// The period's first instant whose local time is in [from, to].
   [[nodiscard]] std::optional<core::Time> reading_in(
       std::size_t period, LocalTime from, LocalTime to) const noexcept;
-  [[nodiscard]] std::optional<core::Time> first_reading(
-      LocalTime from, LocalTime to) const noexcept;
+  /// That of the first of `periods`, in the order given, that has one.
+  template <std::ranges::input_range Periods>
+  [[nodiscard]] std::optional<core::Time> reading_among(
+      Periods periods, LocalTime from, LocalTime to) const noexcept;
 
   core::TimeRange covered_;
   ClockSetting initial_;
