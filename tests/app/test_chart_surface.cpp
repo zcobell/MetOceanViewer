@@ -74,13 +74,13 @@ struct Rig {
     static_cast<void>(panel().take_costs());
   }
 
-  [[nodiscard]] QVariant pane(int row, int role) {
+  [[nodiscard]] QVariant pane(int row, int role) const {
     return panel().panes()->data(panel().panes()->index(row), role);
   }
-  [[nodiscard]] QVariant row(int series, int role) {
+  [[nodiscard]] QVariant row(int series, int role) const {
     return panel().readout()->data(panel().readout()->index(series), role);
   }
-  [[nodiscard]] QStringList values() {
+  [[nodiscard]] QStringList values() const {
     QStringList out;
     for (int i = 0; i < panel().readout()->rowCount({}); ++i) {
       out << row(i, Row::TextRole).toString();
@@ -248,6 +248,8 @@ TEST_CASE("a surface hidden as its chart is cleared lets go of its frame",
   SECTION("cleared, then hidden in the same turn") {
     rig.chart.set_content({}, app::Reset{});
     rig.panel().setActive(false);
+    // The old frame still, until the turn.
+    REQUIRE(rig.panel().drawing().has_value());
   }
   SECTION("hidden, then cleared") {
     rig.panel().setActive(false);
@@ -503,11 +505,12 @@ TEST_CASE("content replaced from a slot shows whole in the next turn",
   };
   using Model = QAbstractItemModel;
   SECTION("while the old frame stands") {
-    QObject::connect(panel.panes(), &Model::rowsAboutToBeInserted, &panel,
-                     replace);
+    REQUIRE(static_cast<bool>(QObject::connect(
+        panel.panes(), &Model::rowsAboutToBeInserted, &panel, replace)));
   }
   SECTION("while the new one does") {
-    QObject::connect(panel.readout(), &Model::dataChanged, &panel, replace);
+    REQUIRE(static_cast<bool>(QObject::connect(
+        panel.readout(), &Model::dataChanged, &panel, replace)));
   }
   QObject::connect(panel.panes(), &Model::rowsInserted, &panel, look);
   QObject::connect(&panel, &app::ChartSurface::drawingChanged, &panel, look);
@@ -962,15 +965,14 @@ TEST_CASE("Restore brings the keyboard's crosshair back to a sample",
   rig.panel().stepCursor(1);
   rig.panel().stepCursor(100);  // Dec 19, 22:00 CST
   rig.turn();
-  const auto left = rig.chart.state();
-  REQUIRE(left.has_value());
-  REQUIRE(left->keyed.panel.has_value());
-  CHECK_FALSE(left->keyed.expanded.has_value());
+  const app::ChartState left = mov::test::must(rig.chart.state());
+  REQUIRE(left.keyed.panel.has_value());
+  CHECK_FALSE(left.keyed.expanded.has_value());
   rig.show({});
   REQUIRE_FALSE(rig.panel().cursor().shown);
 
   SECTION("its own content: where it was") {
-    rig.show(content_from({{.count = 241}}), app::Restore{*left});
+    rig.show(content_from({{.count = 241}}), app::Restore{left});
     CHECK(rig.panel().cursor().keyed);
     CHECK(rig.panel().cursor().time_text ==
           QStringLiteral("Dec 19, 22:00 CST"));
@@ -978,14 +980,14 @@ TEST_CASE("Restore brings the keyboard's crosshair back to a sample",
   }
   SECTION("other samples: at the nearest one") {
     rig.show(content_from({{.step = 1h, .count = 5}}, range(t0, t0 + 24h)),
-             app::Restore{*left});
+             app::Restore{left});
     CHECK(rig.panel().cursor().time_text ==
           QStringLiteral("Dec 19, 04:00 CST"));
     CHECK(rig.row(0, Row::StateRole) == Row::Value);
   }
   SECTION("the pointer has come meanwhile: its own") {
     rig.panel().setHover(0.25);
-    rig.show(content_from({{.count = 241}}), app::Restore{*left});
+    rig.show(content_from({{.count = 241}}), app::Restore{left});
     CHECK(rig.panel().cursor().shown);
     CHECK_FALSE(rig.panel().cursor().keyed);
   }
