@@ -132,7 +132,7 @@ class ChartSurface : public QObject {
   /// since the epoch, y in its unit. Empty for a series that is not drawn or
   /// not there. A copy that shares the points.
   ///
-  /// The lines are for C++ (the line feeder) and not invokable: qmllint and
+  /// The lines are for C++ (the line feeder) and not Q_INVOKABLE: qmllint and
   /// qmlcachegen 6.11.3 crash on QML that calls a method returning a list of
   /// lists. The markers are a Repeater's model.
   [[nodiscard]] QList<QList<QPointF>> lines(int index) const;

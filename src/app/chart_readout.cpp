@@ -187,12 +187,12 @@ void read(ReadoutRow& out, const Reading& from, std::size_t index,
   out.state = state_of(found, series.role(), from.now);
   const std::optional<double> value =
       found ? found->sample.value() : std::nullopt;
-  out.text = text_of(
-      out.state, value ? chart_words::quantity(
-                             from.locale, *value,
-                             notation_of(from.content, from.drawing, row),
-                             unit_of(from.content, index))
-                       : QString{});
+  out.text = text_of(out.state,
+                     value ? chart_words::quantity(
+                                 from.locale, *value,
+                                 notation_of(from.content, from.drawing, row),
+                                 unit_of(from.content, index))
+                           : QString{});
   const PaneDrawing& pane = from.drawing.panes[row];
   if (value and pane.height_px > 0.0 and
       viewport.window().contains(found->at)) {

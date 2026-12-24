@@ -136,11 +136,10 @@ Breaks breaks_of(std::span<const core::Sample> samples,
       // A single step has no other to judge it by: two neighbouring samples
       // are then joined, two values around Missing samples are not.
       const bool breaks =
-          neighbours
-              ? row_steps.size() > 1 and
-                    out_of_step(row_steps, previous, within_factor)
-              : dry_between or value_steps.size() == 1 or
-                    out_of_step(value_steps, k, within_jitter);
+          neighbours ? row_steps.size() > 1 and
+                           out_of_step(row_steps, previous, within_factor)
+                     : dry_between or value_steps.size() == 1 or
+                           out_of_step(value_steps, k, within_jitter);
       if (breaks) {
         b.ends.push_back(packed);
         b.gaps.push_back(value_steps[k]);

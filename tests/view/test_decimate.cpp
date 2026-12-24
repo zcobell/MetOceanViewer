@@ -298,14 +298,13 @@ TEST_CASE("a buoy's half-hourly waves are a line at any zoom",
       mov::test::fixture("io/ndbc/4100212026.txt.gz"),
       core::Quantity::wave_height);
   const view::PlotSeries p = view::PlotSeries::make(waves);
-  const std::int64_t end =
-      waves.times().back().time_since_epoch().count() + 1;
+  const std::int64_t end = waves.times().back().time_since_epoch().count() + 1;
   constexpr std::int64_t day = 86'400'000;
   for (const std::int64_t days : {3, 7, 14, 30}) {
     for (const std::size_t columns : {800U, 2'560U}) {
       INFO(days << " days, " << columns << " columns");
-      const auto d = checked(waves, p, grid(window(end - (days * day), end),
-                                            columns));
+      const auto d =
+          checked(waves, p, grid(window(end - (days * day), end), columns));
       CHECK(d.markers.empty());
       CHECK(d.ends.size() <= 2);
     }
@@ -342,9 +341,9 @@ TEST_CASE("past the cap equal gaps are drawn or joined alike",
     gaps.push_back(10 + (k * 389 % 500));
     span += gaps.back();
   }
-  const auto d = checked(
-      isolated(gaps),
-      grid(window(0, span), static_cast<std::size_t>((span / 10) + 1)));
+  const auto d =
+      checked(isolated(gaps),
+              grid(window(0, span), static_cast<std::size_t>((span / 10) + 1)));
   const std::vector<std::int64_t> drawn = drawn_gaps(d);
   CHECK(drawn.size() == 254);
   CHECK(std::ranges::min(drawn) == 383);
