@@ -200,6 +200,27 @@ vcpkg_replace_string("${SOURCE_PATH}/src/location/qgeomap.cpp"
     "QObject::connect(mbglNode->map(), &Map::needsRendering, q, &QGeoMap::sgNodeChanged, Qt::QueuedConnection);"
 )
 
+# OpenGL: a view that shows only the style's background (empty land at zoom 13
+# and up on OpenFreeMap, whose land is the background) went blank. Qt
+# Quick shares the GL context, so MapLibre marks its record of the GL state
+# dirty before each frame. DrawableGL::draw asked that record for the program
+# in use without asking whether it is dirty: when the frame's one program was
+# also the last frame's, it was not set again, and the background was drawn
+# with the program Qt Quick had left, which left the map transparent.
+# Assigning always is right and costs nothing: gl::State sets the program only
+# when it is dirty or another.
+# Test: "The main window renders its map with MapLibre"
+# (tests/ui/test_main_window.cpp). Added in port-version 6.
+vcpkg_replace_string(
+    "${SOURCE_PATH}/vendor/maplibre-native/src/mbgl/gl/drawable_gl.cpp"
+    "        if (shaderGL.getGLProgramID() != context.program.getCurrentValue()) {
+            context.program = shaderGL.getGLProgramID();
+        }
+"
+    "        context.program = shaderGL.getGLProgramID();
+"
+)
+
 if(VCPKG_TARGET_IS_OSX)
     # Qt Quick renders through Metal on macOS; OpenGL is deprecated there.
     set(renderer -DMLN_WITH_METAL=ON)
