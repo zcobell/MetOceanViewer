@@ -23,7 +23,8 @@
 #include "mov/view/time_steps.hpp"
 
 // What view::decimate and visible_range must give, written out plainly, for
-// test_decimate.cpp and fuzz_decimate.cpp (so no Catch2 here). The runs come
+// test_decimate.cpp and fuzz_decimate.cpp (so no Catch2 here), and the runs
+// for test_plot_series.cpp. The runs come
 // from K2's gap rule read off the original TimeSeries, the column summaries
 // from core::index_window and core::summarize on it (docs/chart-design.md
 // section 5.3), the polylines from a linear scan of every sample in view. Of
@@ -50,6 +51,63 @@ namespace mov::test::view {
                   median(k + 1, std::min(steps.size(), k + 9)));
 }
 
+/// The lower median of the steps between the values, of 10 or more.
+[[nodiscard]] inline std::optional<core::Time::duration>
+expected_usual_interval(std::vector<core::Time::duration> steps) {
+  if (steps.size() < 10) {
+    return std::nullopt;
+  }
+  std::ranges::sort(steps);
+  return steps[(steps.size() - 1) / 2];
+}
+
+/// Whether the line breaks across Missing samples at steps[k], the steps
+/// being those between the values and `usual` their expected_usual_interval:
+/// written as three separate questions, where PlotSeries finds one interval.
+[[nodiscard]] inline bool expected_break_at_missing(
+    std::span<const core::Time::duration> steps,
+    std::optional<core::Time::duration> usual, std::size_t k) {
+  using Duration = core::Time::duration;
+  const auto alike = [](Duration of, Duration other) {
+    return std::max(of, other) - std::min(of, other) <= of / 4;
+  };
+  const auto over = [](Duration step, Duration interval) {
+    return step > interval and step - interval > interval / 4;
+  };
+  const Duration step = steps[k];
+  // In a stretch of 12 steps of its own length: no break.
+  std::size_t lo = k;
+  while (lo > 0 and k - lo < 12 and alike(step, steps[lo - 1])) {
+    --lo;
+  }
+  std::size_t hi = k + 1;
+  while (hi < steps.size() and hi - k < 12 and alike(step, steps[hi])) {
+    ++hi;
+  }
+  if (hi - lo >= 12) {
+    return false;
+  }
+  // Longer than the usual interval, or none is known: a break.
+  if (not usual or over(step, *usual)) {
+    return true;
+  }
+  // Longer than each of 12 like steps right beside it: a break.
+  const auto beside_faster = [&](std::vector<Duration> side) {
+    return side.size() == 12 and std::ranges::all_of(side, [&](Duration other) {
+             return alike(side.front(), other) and over(step, other);
+           });
+  };
+  std::vector<Duration> before;
+  for (std::size_t i = k; i > 0 and before.size() < 12; --i) {
+    before.push_back(steps[i - 1]);
+  }
+  std::vector<Duration> after;
+  for (std::size_t i = k + 1; i < steps.size() and after.size() < 12; ++i) {
+    after.push_back(steps[i]);
+  }
+  return beside_faster(before) or beside_faster(after);
+}
+
 /// Where the runs end among the packed values, by K2's gap rule.
 [[nodiscard]] inline std::vector<std::size_t> expected_run_ends(
     const core::TimeSeries& s) {
@@ -70,6 +128,8 @@ namespace mov::test::view {
     value_steps.push_back(
         mov::view::step_between(s.times()[at[k - 1]], s.times()[at[k]]));
   }
+  const std::optional<core::Time::duration> usual =
+      expected_usual_interval(value_steps);
   const auto breaks_after = [&](std::size_t k) {
     const core::Time::duration step = value_steps[k];
     if (at[k + 1] == at[k] + 1) {
@@ -82,9 +142,7 @@ namespace mov::test::view {
                             &core::Sample::is_dry)) {
       return true;
     }
-    // Over 5/4 of the local step.
-    const auto local = expected_local_step(value_steps, k);
-    return not local.has_value() or step - *local > *local / 4;
+    return expected_break_at_missing(value_steps, usual, k);
   };
   std::vector<std::size_t> ends;
   for (std::size_t k = 0; k + 1 < at.size(); ++k) {

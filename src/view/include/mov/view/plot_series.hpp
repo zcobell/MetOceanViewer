@@ -26,19 +26,27 @@
 /// the pool; decimation reads it on the GUI thread every frame.
 namespace mov::view {
 
-/// The gap rule (K2; PlotSeries states it in full) compares a step with the
-/// local step, the larger of the medians of the `gap_step_neighbours` steps
-/// on each side. Between two neighbouring samples, both values, a step
-/// longer than `gap_step_factor` times the local step breaks the line.
+/// The gap rule (K2; PlotSeries states it in full). Between two neighbouring
+/// samples, both values, a step longer than `gap_step_factor` times the
+/// local step breaks the line: the larger of the medians of the
+/// `gap_step_neighbours` steps on each side.
 inline constexpr std::int64_t gap_step_factor = 3;
 inline constexpr std::size_t gap_step_neighbours = 8;
-/// With Missing samples between two values, a step longer than the local
-/// step between values breaks the line, but for a 1 / `value_step_jitter`
-/// part of it. A lost reading makes the step at least twice the local one,
-/// so a quarter leaves room for uneven times without hiding a loss; it is
-/// also under one row for a cadence of up to four rows, so that a value one
-/// row late there breaks the line.
-inline constexpr std::int64_t value_step_jitter = 4;
+/// With Missing samples between two values, a step longer than the station's
+/// interval there breaks the line. The numbers, from recorded series (§5.1):
+/// - the usual interval, the median step between values, counts from 10
+///   steps on: 24 hours of hourly values have 23, and in ten steps five lost
+///   readings do not move it;
+/// - another interval counts where 12 successive steps hold it. In the
+///   recorded series no step lengthened by a loss had a like one beside it,
+///   and an interval that replaced another held for 112 steps or more;
+/// - a step within a quarter of another is like it. A lost reading makes a
+///   step of twice the interval, so a quarter leaves room for uneven times;
+///   it is also under one row for an interval of up to four rows, so that a
+///   value one row late there breaks the line.
+inline constexpr std::size_t usual_interval_steps = 10;
+inline constexpr std::size_t sustained_steps = 12;
+inline constexpr std::int64_t interval_jitter = 4;
 
 /// A run's position among the runs of a PlotSeries: run 0, 1, ... Not an
 /// index into the packed arrays, which stay std::size_t (and core::Window),
@@ -190,28 +198,32 @@ namespace detail {
 /// Gap rule (K2). Between two successive values:
 /// - a Dry sample always breaks the line;
 /// - with only Missing samples between them, the line breaks when the step
-///   from value to value is longer than the local step between values, by
-///   more than 1 / value_step_jitter of it. So a buoy that reports waves
-///   every 30 minutes in 10-minute rows draws a line, and one Missing
-///   reading in a 6-minute water level breaks it;
+///   from value to value is longer than the station's interval there, by more
+///   than 1 / interval_jitter of it. So a buoy that reports waves every 30
+///   minutes in 10-minute rows draws a line, and one Missing reading in a
+///   6-minute water level breaks it;
 /// - with no sample between them, the line breaks when the step is longer
 ///   than gap_step_factor times the local step of all the samples, Missing
 ///   and Dry included.
 ///
-/// The local step at a step is the larger of the medians of the
-/// gap_step_neighbours steps before it and after it (fewer near the ends;
-/// one side alone when the other has none). With no other step to judge by,
-/// neighbouring samples are joined and values around Missing ones are not.
-/// Each median of an even count is its lower middle (the 1st of 2, the 4th
-/// of 8), so one outage among the neighbours cannot raise the threshold and
-/// hide the next. Nothing uses another series' step. The larger of the two
-/// medians keeps a 60 to 15 minute cadence change inside one series (USGS
-/// sites make them) from breaking the line at every step of the minority
-/// cadence: one side of a change is pure.
+/// The interval at a step between values is that of the sustained stretch
+/// (sustained_steps like steps or more) the step lies in; else the shortest
+/// of the stretches right beside it and the usual interval of the whole
+/// series. The usual interval is the median step between values, of
+/// usual_interval_steps or more; a series with fewer has none, and every
+/// Missing sample breaks its line. Every second reading lost for
+/// sustained_steps in a row, or one lost at a change so that its step is
+/// the slower interval's, reads as an interval and is drawn through (§5.1).
 ///
-/// What it cannot tell: where five or more of the eight steps on one side
-/// span lost readings, their median is taken for the cadence, and gaps up
-/// to it are drawn through (section 5.1).
+/// The local step is the larger of the medians of the gap_step_neighbours
+/// steps before and after (fewer near the ends; one side alone when the
+/// other has none; no break when neither has one). Each median of an even
+/// count is its lower middle (the 1st of 2, the 4th of 8), so one outage
+/// among the neighbours cannot raise the threshold and hide the next. The
+/// larger of the two keeps a 60 to 15 minute cadence change inside one
+/// series (USGS sites make them) from breaking the line at every step of the
+/// minority cadence: one side of a change is pure. Nothing uses another
+/// series' step.
 class PlotSeries {
  public:
   PlotSeries() = default;
@@ -219,15 +231,15 @@ class PlotSeries {
   /// Total below MinMaxIndex::max_size (2^32 - 1) value samples; past it
   /// MinMaxIndex::make throws std::length_error. O(n) for n samples: the steps
   /// are computed once, and once more between the values when some samples
-  /// are not; a step within gap_step_factor times the smallest step
-  /// on either side passes without a median, so medians of 8 are taken only
-  /// near outages and cadence changes; one O(n) selection gives step().
-  /// Measured over
-  /// 525,600 one-minute samples with the index included (Release, GCC 14,
-  /// Xeon E5-2696 v4; the hidden benchmark in tests/view/bench_view.cpp):
-  /// 7.7 ms regular (15 ns a sample), 15.4 ms with 0-693 ms jitter and 3 %
-  /// ten-minute outages. Taking both medians at every step cost 44 and
-  /// 115 ms before the index was added.
+  /// are not, whose median is one selection and whose stretches are looked
+  /// at up to sustained_steps away; a row step within gap_step_factor times
+  /// the smallest step on either side passes without a median, so medians of
+  /// 8 are taken only near outages and cadence changes; one O(n) selection
+  /// gives step(). Measured over 525,600 one-minute samples with the index
+  /// included (Release, GCC 14, Xeon E5-2696 v4; the hidden benchmark in
+  /// tests/view/bench_view.cpp): 7.7 ms regular (15 ns a sample),
+  /// 15.4 ms with 0-693 ms jitter and 3 % ten-minute outages. Taking both
+  /// medians at every step cost 44 and 115 ms before the index was added.
   [[nodiscard]] static PlotSeries make(const core::TimeSeries& s);
 
   /// The value samples' times, strictly increasing.
