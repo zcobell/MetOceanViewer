@@ -31,6 +31,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/providers/take_finished.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/layer_id.hpp"
 
@@ -107,7 +108,7 @@ TEST_CASE("a year pair's display dropped on this thread",
               mov::app::derive_display(wanted, QTimeZone::utc()));
         });
     REQUIRE(mov::test::drive_until([&] { return made.isFinished(); }, 60s));
-    Shown next = made.takeResult();
+    Shown next = mov::providers::take_finished(made);
     REQUIRE(next->series().series.size() == 3);
     const auto start = Clock::now();
     current = std::move(next);  // frees the one before, as install() does
