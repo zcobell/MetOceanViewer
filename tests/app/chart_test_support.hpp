@@ -209,7 +209,7 @@ inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
   return {.width_px = 440.0,
           .device_pixel_ratio = 1.0,
           .pane_heights_px = {140.0, 96.0, 96.0},
-          .min_tick_spacing_px = 60.0,
+          .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
           .min_value_spacing_px = 28.0,
           .zoom_pill_px = 34.0,
           .now_label_px = 16.0};
@@ -307,7 +307,7 @@ class ModelMirror : public QObject {
   return {.width_px = 440.0,
           .device_pixel_ratio = 1.0,
           .pane_heights_px = {140.0, 96.0, 96.0},
-          .min_tick_spacing_px = 60.0,
+          .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
           .min_value_spacing_px = 28.0,
           .free_top_px = 0.0};
 }
@@ -410,6 +410,8 @@ struct Scene {
       << c.time_text << c.description;
   out << QStringLiteral("overview") << number(s.overview().min_value)
       << number(s.overview().max_value);
+  out << s.tickSamples().times << s.tickSamples().days
+      << s.tickSamples().months;
   out << QStringLiteral("now %1 %2").arg(s.now().shown).arg(number(s.now().x));
   add_model(*s.ticks());
   add_model(*s.panes(), {app::PaneListModel::ValueTicksRole,
@@ -456,7 +458,8 @@ class FrameWatch : public QObject {
     const auto look = [this] { new_.push_back(frame_text(*surface_)); };
     for (const auto signal :
          {&Surface::drawingChanged, &Surface::overviewChanged,
-          &Surface::cursorChanged, &Surface::nowChanged}) {
+          &Surface::cursorChanged, &Surface::nowChanged,
+          &Surface::tickSamplesChanged}) {
       connect(surface_, signal, this, look);
     }
     for (QAbstractItemModel* m : std::initializer_list<QAbstractItemModel*>{

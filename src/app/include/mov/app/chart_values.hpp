@@ -6,6 +6,9 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
+
+#include "mov/view/time_ticks.hpp"
 
 /// The values a ChartSurface exchanges with QML (docs/chart-design.md §6.1),
 /// each registered by ui as a value type (src/ui/qml_types/chart_types.hpp).
@@ -25,10 +28,16 @@ struct SurfaceGeometry {
   /// Each pane's plot height, top to bottom. A pane past its end has none
   /// yet, and no value ticks.
   Q_PROPERTY(QList<double> paneHeightsPx MEMBER pane_heights_px FINAL)
-  /// The least distance between two time labels, and between two value
-  /// labels: the extent of the widest label there can be, plus a gap. In time
-  /// that is a repeated hour's, "01:00 CDT".
-  Q_PROPERTY(double minTickSpacingPx MEMBER min_tick_spacing_px FINAL)
+  /// The least distance between two time labels of each kind: the width of
+  /// the widest of ChartSurface::tickSamples' texts of that kind, plus a gap.
+  /// There are no time ticks while one of the three is 0.
+  Q_PROPERTY(double timeLabelSpacingPx READ time_label_spacing_px WRITE
+                 set_time_label_spacing_px FINAL)
+  Q_PROPERTY(double dayLabelSpacingPx READ day_label_spacing_px WRITE
+                 set_day_label_spacing_px FINAL)
+  Q_PROPERTY(double monthLabelSpacingPx READ month_label_spacing_px WRITE
+                 set_month_label_spacing_px FINAL)
+  /// The same between two value labels: a label's height plus a gap.
   Q_PROPERTY(double minValueSpacingPx MEMBER min_value_spacing_px FINAL)
   /// What the first pane keeps free of lines at its top (K23): under the
   /// zoom pill while zoomed, else under the "Now" label while now is in the
@@ -42,14 +51,53 @@ struct SurfaceGeometry {
   double width_px = 0.0;
   double device_pixel_ratio = 1.0;
   QList<double> pane_heights_px;
-  double min_tick_spacing_px = 0.0;
+  view::TimeLabelSpacing time_labels{};
   double min_value_spacing_px = 0.0;
   double zoom_pill_px = 0.0;
   double now_label_px = 0.0;
   double overview_width_px = 0.0;
 
+  [[nodiscard]] double time_label_spacing_px() const noexcept {
+    return time_labels.time_px;
+  }
+  void set_time_label_spacing_px(double px) noexcept {
+    time_labels.time_px = px;
+  }
+  [[nodiscard]] double day_label_spacing_px() const noexcept {
+    return time_labels.day_px;
+  }
+  void set_day_label_spacing_px(double px) noexcept { time_labels.day_px = px; }
+  [[nodiscard]] double month_label_spacing_px() const noexcept {
+    return time_labels.month_px;
+  }
+  void set_month_label_spacing_px(double px) noexcept {
+    time_labels.month_px = px;
+  }
+
   friend bool operator==(const SurfaceGeometry&,
                          const SurfaceGeometry&) = default;
+};
+
+/// Sample labels of the time axis, for whoever spaces them to measure: texts of
+/// which one is as wide as any label of its kind in the chart's whole span, so
+/// a pan never changes the spacing.
+struct TimeLabelSamples {
+  Q_GADGET
+  /// "00:00", or where clocks are set back in the span each way a repeated
+  /// time is told apart: "01:59 CDT", "01:00 CST". Not drawn semibold.
+  Q_PROPERTY(QStringList times MEMBER times FINAL)
+  /// "Jan 28" to "Dec 28". Drawn semibold, as the months are.
+  Q_PROPERTY(QStringList days MEMBER days FINAL)
+  /// "Jan 2000" to "Dec 2000"; a year alone is spaced as a month.
+  Q_PROPERTY(QStringList months MEMBER months FINAL)
+
+ public:
+  QStringList times;
+  QStringList days;
+  QStringList months;
+
+  friend bool operator==(const TimeLabelSamples&,
+                         const TimeLabelSamples&) = default;
 };
 
 /// The window a surface's lines are drawn in, in milliseconds since the

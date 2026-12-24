@@ -162,8 +162,8 @@ class PaneListModel : public ChartListModel {
     ValueTicksRole,
     /// The series drawn in it: a list of PaneSeries.
     SeriesRole,
-    /// What an empty pane says in its middle: "No observations yet", else
-    /// empty. QML's name is `emptyText`.
+    /// What a pane with nothing drawn in the window says in its middle
+    /// (PaneDrawing::empty_text); else empty. QML's name is `emptyText`.
     EmptyTextRole,
   };
 

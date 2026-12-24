@@ -22,6 +22,7 @@
 #include "chart_test_support.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
@@ -35,9 +36,8 @@ namespace {
 [[nodiscard]] app::PictureInputs inputs(app::ChartContent content,
                                         std::vector<bool> visible,
                                         double scale = 1.0) {
-  REQUIRE(content.span().has_value());
-  const auto viewport =
-      view::Viewport::make(*content.span(), content.smallest_step());
+  const auto viewport = view::Viewport::make(mov::test::must(content.span()),
+                                             content.smallest_step());
   return {.content = std::move(content),
           .visible = std::move(visible),
           .layout = app::PaneLayout::overlay,
@@ -211,6 +211,30 @@ TEST_CASE("a picture's time labels never touch",
   CHECK(offsets_shown);
 }
 
+TEST_CASE("a picture's time labels take the room of their own kind",
+          "[app][chart][chart_picture]") {
+  // Three days, 7 px a letter: "00:00" and "Dec 20" fit every six hours, and
+  // "Dec 2026" too wide to do so changes nothing.
+  auto in = inputs(content_from(gauge_specs()), {true, true, false});
+  in.text_size = [](const QString& text, app::PictureFont font) {
+    const bool month = text.size() == 8 and font == app::PictureFont::strong;
+    return QSizeF{month ? 200.0 : 7.0 * static_cast<double>(text.size()), 14.0};
+  };
+  const auto picture = app::chart_picture(in);
+  CHECK(has_text(picture, QStringLiteral("06:00")));
+  CHECK(has_text(picture, QStringLiteral("Dec 20")));
+}
+
+TEST_CASE("a picture says why a pane is empty", "[app][chart][chart_picture]") {
+  auto specs = gauge_specs();
+  specs[gauge::observed].sample = all_missing();
+  auto in = inputs(content_from({specs[gauge::observed]}), {true});
+  CHECK(has_text(app::chart_picture(in),
+                 QStringLiteral("No values in this range")));
+  in.viewport = in.viewport.zoomed(t0, 0.5);
+  CHECK(has_text(app::chart_picture(in), QStringLiteral("No values here")));
+}
+
 TEST_CASE("a picture names its series in the legend",
           "[app][chart][chart_picture]") {
   const auto picture = app::chart_picture(
@@ -226,7 +250,7 @@ TEST_CASE("a picture names its series in the legend",
   // In compare a member's letter goes with its name.
   auto member =
       chart_series(gauge_specs()[gauge::observed], station("8729840"));
-  member.color = *view::CompareSlot::make(1);
+  member.color = mov::test::must(view::CompareSlot::make(1));
   member.label = QStringLiteral("Sabine Pass");
   const auto compare = app::chart_picture(inputs(content_of({member}), {true}));
   CHECK(has_text(compare, QStringLiteral("B  Sabine Pass")));

@@ -79,6 +79,12 @@ struct SurfaceGeometryForeign {
 
 // The parts of a frame. QML reads them, never makes one.
 
+struct TimeLabelSamplesForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::TimeLabelSamples)
+  QML_VALUE_TYPE(timeLabelSamples)
+};
+
 struct ChartWindowForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::ChartWindow)

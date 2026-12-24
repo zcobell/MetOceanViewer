@@ -242,6 +242,37 @@ TEST_CASE("The time labels do not touch at any zoom", "[ui][chart_view]") {
   }
 }
 
+TEST_CASE("Three days are labelled every twelve hours, as drawn",
+          "[ui][chart_view]") {
+  ChartViewRig rig{chart::content_from(chart::gauge_specs())};
+  CHECK(texts(rig.all("timeLabel")).filter(QStringLiteral("12:00")).size() ==
+        3);
+}
+
+TEST_CASE("Time labels keep apart over a clock change", "[ui][chart_view]") {
+  // Clocks go back at 07:00 UTC on 1 November 2026: the hour's two passes
+  // are named "01:00 CDT" and "01:00 CST", far wider than "00:00".
+  const core::Time change{
+      std::chrono::sys_days{std::chrono::year{2026} / 11 / 1} + 7h};
+  ChartViewRig rig{chart::content_from({{.begin = change - 36h}})};
+  bool zone_named = false;
+  for (int step = 0; step < 24; ++step) {
+    const auto labels = rig.all("timeLabel");
+    const QStringList named = texts(labels);
+    INFO("step " << step << ": " << named.join(u'|').toStdString());
+    CHECK(labels.size() >= 1);
+    zone_named =
+        zone_named or not named.filter(QStringLiteral("CST")).isEmpty();
+    for (qsizetype i = 1; i < labels.size(); ++i) {
+      CHECK(rig.place(*labels[i - 1]).right() + 4.0 <=
+            rig.place(*labels[i]).left());
+    }
+    rig.chart().zoomAt(0.5, 0.85);
+    rig.settle();
+  }
+  CHECK(zone_named);
+}
+
 TEST_CASE("The surface draws only while its view shows", "[ui][chart_view]") {
   ChartViewRig rig{chart::content_from(chart::gauge_specs())};
   CHECK(rig.surface().active());
@@ -293,6 +324,14 @@ TEST_CASE("A pane without observations yet says so", "[ui][chart_view]") {
   const QRectF said = rig.place(only(rig, "paneEmptyText"));
   CHECK(about(said.center().x(), rig.plot(0).center().x()));
   CHECK(about(said.center().y(), rig.plot(0).center().y()));
+}
+
+TEST_CASE("A pane without values says so", "[ui][chart_view]") {
+  auto spec = chart::gauge_specs()[chart::gauge::observed];
+  spec.sample = chart::all_missing();
+  ChartViewRig rig{chart::content_from({spec})};
+  CHECK(text_of(only(rig, "paneEmptyText")) ==
+        QStringLiteral("No values in this range"));
 }
 
 TEST_CASE("Panes past the third are named under the chart",

@@ -45,7 +45,9 @@ Item {
             widthPx: probe.plotWidth,
             devicePixelRatio: Screen.devicePixelRatio,
             paneHeightsPx: probe.paneHeights,
-            minTickSpacingPx: 60,
+            timeLabelSpacingPx: 60,
+            dayLabelSpacingPx: 60,
+            monthLabelSpacingPx: 60,
             minValueSpacingPx: 28,
             overviewWidthPx: probe.plotWidth
         });

@@ -37,22 +37,15 @@ Item {
             widthPx: view.width - view.gutter,
             devicePixelRatio: Screen.devicePixelRatio,
             paneHeightsPx: view.plotHeights,
-            minTickSpacingPx: view.tickSpacing(),
+            timeLabelSpacingPx: view.spacingOf(view.surface.tickSamples.times, timeFont),
+            dayLabelSpacingPx: view.spacingOf(view.surface.tickSamples.days, dateFont),
+            monthLabelSpacingPx: view.spacingOf(view.surface.tickSamples.months, dateFont),
             minValueSpacingPx: Tokens.chartValueSpacing
         })
 
-    // STAND-IN until the surface takes a spacing per kind of label: one for
-    // all, by the kind that the window's scale will bring.
-    function tickSpacing(): real {
-        const shown = view.surface.window;
-        const pxPerDay = (view.width - view.gutter) * 86400000 / (shown.endMs - shown.startMs);
-        const widest = format => Math.max(...Array.from({
-                length: 12
-            }, (_, month) => dayFont.advanceWidth(Qt.locale("en_US").toString(new Date(2000, month, 28), format))));
-        const days = widest("MMM d") + Tokens.space4;
-        if (14 * pxPerDay < days)
-            return widest("MMM yyyy") + Tokens.space4;
-        return view.surface.zoneText.includes("/") ? Math.max(days, dayFont.advanceWidth("01:00 UTC−05:00") + Tokens.space4) : days;
+    // The room a kind of time label needs: its widest text and a gap.
+    function spacingOf(samples: list<string>, metrics: FontMetrics): real {
+        return Math.max(...samples.map(text => metrics.advanceWidth(text))) + Tokens.space4;
     }
 
     // The gutter holds the widest label of every pane, so that their plots
@@ -97,10 +90,22 @@ Item {
         }
     }
 
-    FontMetrics {
-        id: dayFont
-
+    // The time axis' labels, as TimeAxis draws them: NumberLabels, dates in
+    // semibold.
+    component LabelMetrics: FontMetrics {
         font.pixelSize: Tokens.captionSize
+        font.features: ({
+                "tnum": 1
+            })
+    }
+
+    LabelMetrics {
+        id: timeFont
+    }
+
+    LabelMetrics {
+        id: dateFont
+
         font.weight: Tokens.weightSemiBold
     }
 
