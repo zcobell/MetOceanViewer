@@ -136,11 +136,10 @@ Breaks breaks_of(std::span<const core::Sample> samples,
       // A single step has no other to judge it by: two neighbouring samples
       // are then joined, two values around Missing samples are not.
       const bool breaks =
-          neighbours
-              ? row_steps.size() > 1 and
-                    out_of_step(row_steps, previous, within_factor)
-              : dry_between or value_steps.size() == 1 or
-                    out_of_step(value_steps, k, within_jitter);
+          neighbours ? row_steps.size() > 1 and
+                           out_of_step(row_steps, previous, within_factor)
+                     : dry_between or value_steps.size() == 1 or
+                           out_of_step(value_steps, k, within_jitter);
       if (breaks) {
         b.ends.push_back(packed);
         b.gaps.push_back(value_steps[k]);
@@ -222,6 +221,16 @@ RunIndex Runs::polyline_end(RunIndex first,
     }
   }
   return RunIndex{node - leaves()};
+}
+
+bool Runs::joined_before(std::size_t i, Duration join_below) const noexcept {
+  const std::optional<RunIndex> run = run_of(i);
+  if (i == 0 or not run) {
+    return false;
+  }
+  // A run that starts at i > 0 is not the first, so a gap comes before it.
+  return (*this)[*run].lo < i or
+         gaps()[std::to_underlying(*run) - 1] < join_below;
 }
 
 PlotSeries PlotSeries::make(const core::TimeSeries& s) {

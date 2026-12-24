@@ -37,6 +37,7 @@ mov_add_module(
         value_axis.cpp
         view_scale.cpp
         viewport.cpp
+        visible_range.cpp
         zone_offsets.cpp
     PUBLIC_LINK mov::core mov::io mov::fetch
 )

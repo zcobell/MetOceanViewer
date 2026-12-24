@@ -31,20 +31,6 @@ struct Cut {
   std::size_t at;
 };
 
-/// Whether samples i - 1 and i are on one polyline when gaps shorter than
-/// `join_below` are joined; false before the first sample and after the
-/// last.
-bool joined_before(const Runs& runs, std::size_t i,
-                   Duration join_below) noexcept {
-  const std::optional<RunIndex> run = runs.run_of(i);
-  if (i == 0 or not run) {
-    return false;
-  }
-  // A run that starts at i > 0 is not the first, so a gap comes before it.
-  return runs[*run].lo < i or
-         runs.gaps()[std::to_underlying(*run) - 1] < join_below;
-}
-
 /// The gaps of at least `join_below` between the samples [shown.lo,
 /// shown.hi), in time order: a walk from polyline to polyline over the gap
 /// tree. `most` sizes the reservation: the grid's columns bound the count, as
@@ -157,7 +143,7 @@ Decimated decimate(const PlotSeries& series, const ColumnGrid& grid) {
 
   Pen pen{series, std::min(4 * grid.size(), shown.hi - shown.lo) + 2,
           cuts.size() + 1};
-  if (joined_before(runs, shown.lo, limit)) {
+  if (runs.joined_before(shown.lo, limit)) {
     pen.sample(shown.lo - 1);
   }
   // Two sorted sequences of boundaries, the columns' edges and the cuts,
@@ -173,7 +159,7 @@ Decimated decimate(const PlotSeries& series, const ColumnGrid& grid) {
     pen.column(from, edge);
     from = edge;
   }
-  if (joined_before(runs, shown.hi, limit)) {
+  if (runs.joined_before(shown.hi, limit)) {
     pen.sample(shown.hi);
   }
   pen.lift();

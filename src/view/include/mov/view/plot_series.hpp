@@ -130,6 +130,12 @@ class Runs {
   [[nodiscard]] RunIndex polyline_end(
       RunIndex first, core::Time::duration join_below) const noexcept;
 
+  /// Whether samples i - 1 and i lie on one polyline when every gap shorter
+  /// than `join_below` is joined, as polyline_end joins them; false for
+  /// i = 0 and past the last sample. O(log size()).
+  [[nodiscard]] bool joined_before(
+      std::size_t i, core::Time::duration join_below) const noexcept;
+
   friend bool operator==(const Runs&, const Runs&) = default;
 
  private:

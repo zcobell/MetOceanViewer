@@ -815,6 +815,31 @@ TEST_CASE("polyline_end agrees with a linear scan",
   }
 }
 
+TEST_CASE("joined_before agrees with polyline_end",
+          "[view][plot_series][property]") {
+  CHECK_FALSE(view::Runs{}.joined_before(0, 1h));
+  std::mt19937_64 rng = fixed_rng(5);
+  for (int trial = 0; trial < 60; ++trial) {
+    const view::PlotSeries p = view::PlotSeries::make(random_series(rng));
+    const view::Runs& runs = p.runs();
+    INFO("trial " << trial << ", " << runs.size() << " runs");
+    // Every gap's own width too, where < and >= must agree.
+    std::vector<Duration> limits{Duration::zero(), 1ms, Duration::max()};
+    std::ranges::copy(runs.gaps() | std::views::take(20),
+                      std::back_inserter(limits));
+    for (const Duration d : limits) {
+      REQUIRE_FALSE(runs.joined_before(0, d));
+      REQUIRE_FALSE(runs.joined_before(p.size(), d));
+      for (std::size_t i = 1; i < p.size(); ++i) {
+        const RunIndex before = runs.run_of(i - 1).value_or(RunIndex{});
+        const RunIndex own = runs.run_of(i).value_or(RunIndex{});
+        REQUIRE(runs.joined_before(i, d) ==
+                (runs.polyline_end(before, d) >= own));
+      }
+    }
+  }
+}
+
 TEST_CASE("index() holds the values and agrees with a scan",
           "[view][plot_series][property]") {
   std::mt19937_64 rng = fixed_rng(4);

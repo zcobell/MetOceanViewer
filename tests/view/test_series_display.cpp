@@ -161,9 +161,9 @@ TEST_CASE("the interval counts the rows, not the values",
   const auto waves = mov::test::view::stdmet_column(
       mov::test::fixture("io/ndbc/4100212026.txt.gz"),
       core::Quantity::wave_height);
-  const view::DisplayedSeries shown = view::display_series(
-      {{.series = waves, .role = InputRole::observed}},
-      core::UnitSystem::metric);
+  const view::DisplayedSeries shown =
+      view::display_series({{.series = waves, .role = InputRole::observed}},
+                           core::UnitSystem::metric);
   CHECK(shown.interval == std::chrono::minutes{10});
   CHECK(shown.series.front().plot().runs().size() == 2);
 }

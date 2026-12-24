@@ -30,7 +30,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
-#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -38,7 +37,6 @@
 #include "decimate_oracle.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/sample.hpp"
-#include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/view/column_grid.hpp"
@@ -148,21 +146,6 @@ core::TimeRange window_of(Bytes header, const core::TimeSeries& s) {
                                 core::Time{std::chrono::milliseconds{end}});
 }
 
-std::optional<core::ValueRange> scanned_range(const core::TimeSeries& s,
-                                              core::TimeRange w) {
-  std::optional<core::ValueRange> out;
-  for (std::size_t i = 0; i < s.size(); ++i) {
-    const core::Time t = s.times()[i];
-    const std::optional<double> v = s.samples()[i].value();
-    if (v and w.begin() <= t and t < w.end()) {
-      out = out ? core::ValueRange{.min = std::min(out->min, *v),
-                                   .max = std::max(out->max, *v)}
-                : core::ValueRange{.min = *v, .max = *v};
-    }
-  }
-  return out;
-}
-
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
@@ -172,18 +155,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   }
   const Bytes input{data, size};
   const Bytes header = input.first(header_size);
-  const core::TimeSeries s = series_of(header, input.subspan(header_size));
-  const core::TimeRange window = window_of(header, s);
+  const mov::test::view::Subject subject{
+      series_of(header, input.subspan(header_size))};
+  const core::TimeRange window = window_of(header, subject.series);
   const std::size_t most_columns = (header[0] & 8U) != 0 ? 65'536 : 2'048;
   const view::ColumnGrid grid = view::ColumnGrid::make(
       window, view::Columns::clamped(
                   1 + (static_cast<std::size_t>(number(header.subspan(1, 2))) %
                        most_columns)));
 
-  const view::PlotSeries plot = view::PlotSeries::make(s);
+  const view::PlotSeries& plot = subject.plot;
   const view::Decimated drawn = view::decimate(plot, grid);
-  require(mov::test::view::broken_bound(drawn, grid) == nullptr);
-  require(drawn == mov::test::view::expected_decimation(s, plot, grid));
-  require(view::visible_range(plot, window) == scanned_range(s, window));
+  require(mov::test::view::broken_bound(drawn, plot, grid) == nullptr);
+  require(drawn == mov::test::view::expected_decimation(subject, grid));
+  require(view::visible_range(plot, window) ==
+          mov::test::view::scanned_range(subject.series, window));
   return 0;
 }

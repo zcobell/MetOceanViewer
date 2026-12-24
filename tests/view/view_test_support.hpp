@@ -77,15 +77,15 @@ template <class P>
 [[nodiscard]] inline core::TimeSeries stdmet_column(
     const std::filesystem::path& path, core::Quantity quantity) {
   const std::vector<char> bytes = file_bytes(path);
-  auto read = io::wire::ndbc::read_stdmet(std::as_bytes(std::span{bytes}),
-                                          "text/plain",
-                                          core::ndbc::FileKind::monthly, {});
+  auto read =
+      io::wire::ndbc::read_stdmet(std::as_bytes(std::span{bytes}), "text/plain",
+                                  core::ndbc::FileKind::monthly, {});
   REQUIRE(read.has_value());
   const auto* part = std::get_if<io::Read<io::Part>>(&*read);
   REQUIRE(part != nullptr);
   const auto& columns = part->value.columns();
-  const auto found = columns.find(
-      io::ColumnKey{.quantity = core::QuantityId{quantity}});
+  const auto found =
+      columns.find(io::ColumnKey{.quantity = core::QuantityId{quantity}});
   REQUIRE(found != columns.end());
   return found->second;
 }

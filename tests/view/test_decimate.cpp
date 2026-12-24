@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -40,6 +41,7 @@ namespace {
 namespace core = mov::core;
 namespace view = mov::view;
 using mov::test::view::SplitMix;
+using mov::test::view::Subject;
 using std::chrono::milliseconds;
 using view::PlotPoint;
 using Points = std::vector<PlotPoint>;
@@ -112,14 +114,12 @@ Lines lines_of(const view::Decimated& d) {
 }
 
 /// decimate's answer, held to the oracle and to the stated bounds.
-view::Decimated checked(const core::TimeSeries& s, const view::PlotSeries& p,
-                        const view::ColumnGrid& g) {
-  view::Decimated d = view::decimate(p, g);
-  const char* broken = mov::test::view::broken_bound(d, g);
+view::Decimated checked(const Subject& s, const view::ColumnGrid& g) {
+  view::Decimated d = view::decimate(s.plot, g);
+  const char* broken = mov::test::view::broken_bound(d, s.plot, g);
   INFO((broken == nullptr ? "" : broken));
   REQUIRE(broken == nullptr);
-  const view::Decimated expected =
-      mov::test::view::expected_decimation(s, p, g);
+  const view::Decimated expected = mov::test::view::expected_decimation(s, g);
   REQUIRE(d.ends == expected.ends);
   REQUIRE((d.markers == expected.markers));
   REQUIRE((d.points == expected.points));
@@ -127,8 +127,12 @@ view::Decimated checked(const core::TimeSeries& s, const view::PlotSeries& p,
 }
 
 view::Decimated checked(const Builder& b, const view::ColumnGrid& g) {
-  const core::TimeSeries s = b.series();
-  return checked(s, view::PlotSeries::make(s), g);
+  return checked(Subject{b.series()}, g);
+}
+
+/// Whether the cap acts: more than 255 gaps in the grid to draw.
+bool capped(const Subject& s, const view::ColumnGrid& g) {
+  return mov::test::view::gaps_inside(s, g).size() > 255;
 }
 
 /// One-sample runs, sample k at the sum of the first k gaps (each at least
@@ -294,18 +298,17 @@ TEST_CASE("every second sample Dry: joined, markers, or capped",
 TEST_CASE("a buoy's half-hourly waves are a line at any zoom",
           "[view][decimate]") {
   // 41002, January 2026, in ten-minute rows; one report is lost.
-  const core::TimeSeries waves = mov::test::view::stdmet_column(
+  const Subject waves{mov::test::view::stdmet_column(
       mov::test::fixture("io/ndbc/4100212026.txt.gz"),
-      core::Quantity::wave_height);
-  const view::PlotSeries p = view::PlotSeries::make(waves);
+      core::Quantity::wave_height)};
   const std::int64_t end =
-      waves.times().back().time_since_epoch().count() + 1;
+      waves.series.times().back().time_since_epoch().count() + 1;
   constexpr std::int64_t day = 86'400'000;
   for (const std::int64_t days : {3, 7, 14, 30}) {
     for (const std::size_t columns : {800U, 2'560U}) {
       INFO(days << " days, " << columns << " columns");
-      const auto d = checked(waves, p, grid(window(end - (days * day), end),
-                                            columns));
+      const auto d =
+          checked(waves, grid(window(end - (days * day), end), columns));
       CHECK(d.markers.empty());
       CHECK(d.ends.size() <= 2);
     }
@@ -313,22 +316,25 @@ TEST_CASE("a buoy's half-hourly waves are a line at any zoom",
 }
 
 TEST_CASE("past the cap the widest gaps are drawn", "[view][decimate]") {
-  // 1,000 gaps of 10 to 1,009 ms in a scrambled order (389 is coprime to
-  // 1,000), each at least a column of 10 ms: the 256th widest is 754.
+  // 1,000 gaps of 10 to 1,009 units in a scrambled order (389 is coprime to
+  // 1,000), each at least a column of 10 units: the 256th widest is 754. The
+  // long unit makes them 28 hours to 117 days, past 32 bits of ms.
+  const std::int64_t unit = GENERATE(1, 10'000'000);
+  CAPTURE(unit);
   std::vector<std::int64_t> gaps;
   std::int64_t span = 1;
   for (std::int64_t k = 0; k < 1'000; ++k) {
-    gaps.push_back(10 + (k * 389 % 1'000));
+    gaps.push_back(unit * (10 + (k * 389 % 1'000)));
     span += gaps.back();
   }
   const view::ColumnGrid g =
-      grid(window(0, span), static_cast<std::size_t>((span / 10) + 1));
-  REQUIRE(g.column_duration() == milliseconds{10});
+      grid(window(0, span), static_cast<std::size_t>((span / (10 * unit)) + 1));
+  REQUIRE(g.column_duration() <= milliseconds{10 * unit});
   const auto d = checked(isolated(gaps), g);
   CHECK(d.ends.size() + d.markers.size() == view::max_polylines);
   std::vector<std::int64_t> expected;
   std::ranges::copy_if(gaps, std::back_inserter(expected),
-                       [](std::int64_t gap) { return gap >= 755; });
+                       [unit](std::int64_t gap) { return gap >= 755 * unit; });
   CHECK(drawn_gaps(d) == expected);
 }
 
@@ -342,9 +348,9 @@ TEST_CASE("past the cap equal gaps are drawn or joined alike",
     gaps.push_back(10 + (k * 389 % 500));
     span += gaps.back();
   }
-  const auto d = checked(
-      isolated(gaps),
-      grid(window(0, span), static_cast<std::size_t>((span / 10) + 1)));
+  const auto d =
+      checked(isolated(gaps),
+              grid(window(0, span), static_cast<std::size_t>((span / 10) + 1)));
   const std::vector<std::int64_t> drawn = drawn_gaps(d);
   CHECK(drawn.size() == 254);
   CHECK(std::ranges::min(drawn) == 383);
@@ -470,52 +476,107 @@ TEST_CASE("decimate over the whole of Time", "[view][decimate]") {
 TEST_CASE("decimate agrees with the summarize oracle on random series",
           "[view][decimate][property]") {
   SplitMix rng{2026};
+  int capped_windows = 0;
   for (int trial = 0; trial < 150; ++trial) {
-    // Few levels so ties are common; from no Missing to almost all.
+    // Few levels so ties are common; from no Missing to almost all. One
+    // trial in ten is long and half Dry, for the cap.
+    const bool gappy = trial % 10 == 0;
     const mov::test::view::SeriesShape shape{
-        .size = rng.below(1'500),
+        .size = gappy ? 3'000 : rng.below(1'500),
         .levels = 1 + rng.below(6),
         .missing_per_mille = trial % 4 == 0 ? 0 : rng.below(950),
-        .dry_per_mille = rng.below(50),
+        .dry_per_mille = gappy ? 500 : rng.below(50),
         .max_step = 1 + static_cast<std::int64_t>(rng.below(100)),
         .start_ms = rng.between(-100'000, 100'000)};
-    const core::TimeSeries s =
-        mov::test::view::seeded_series(rng.next(), shape);
-    const view::PlotSeries p = view::PlotSeries::make(s);
+    const Subject s{mov::test::view::seeded_series(rng.next(), shape)};
+    const std::span<const core::Time> times = s.series.times();
     const std::int64_t first =
-        s.empty() ? 0 : s.times().front().time_since_epoch().count();
+        times.empty() ? 0 : times.front().time_since_epoch().count();
     const std::int64_t last =
-        s.empty() ? 0 : s.times().back().time_since_epoch().count();
+        times.empty() ? 0 : times.back().time_since_epoch().count();
     for (int zoom = 0; zoom < 8; ++zoom) {
       const std::int64_t begin = rng.between(first - 100, last + 100);
       const std::int64_t span =
           1 + rng.between(0, std::max<std::int64_t>(1, (last - first) >> zoom));
-      const std::size_t columns = 1 + rng.below(zoom % 2 == 0 ? 2'000 : 50);
-      INFO("trial " << trial << ", " << s.size() << " samples, window " << begin
-                    << " + " << span << " ms, " << columns << " columns");
-      checked(s, p, grid(window(begin, begin + span), columns));
+      const std::size_t columns =
+          1 + rng.below(zoom % 2 != 0 ? 50 : (gappy ? 20'000 : 2'000));
+      INFO("trial " << trial << ", " << times.size() << " samples, window "
+                    << begin << " + " << span << " ms, " << columns
+                    << " columns");
+      const view::ColumnGrid g = grid(window(begin, begin + span), columns);
+      checked(s, g);
+      capped_windows += capped(s, g) ? 1 : 0;
     }
   }
+  CHECK(capped_windows > 0);
 }
 
-TEST_CASE("a pan by whole columns keeps every column's points",
+TEST_CASE("past the cap decimate agrees with the oracle on random series",
           "[view][decimate][property]") {
-  // Few enough gaps that the cap does not act: it alone depends on the
-  // window's other columns.
+  // Half the samples Dry and columns of 1 to 3 ms, so more than 255 gaps
+  // are drawn; both ends of the window lie inside a gap.
+  SplitMix rng{41};
+  int ends_drawn = 0;
+  int ends_joined = 0;
+  int ties = 0;
+  for (int trial = 0; trial < 40; ++trial) {
+    const Subject s{
+        mov::test::view::seeded_series(rng.next(), {.size = 2'500,
+                                                    .levels = 5,
+                                                    .missing_per_mille = 0,
+                                                    .dry_per_mille = 500,
+                                                    .max_step = 20,
+                                                    .start_ms = 0})};
+    // Just after the last sample of a run.
+    const auto in_gap = [&s](std::size_t run) {
+      const core::Time last = s.plot.times()[s.run_ends[run] - 1];
+      return last.time_since_epoch().count() + 1;
+    };
+    const std::size_t runs = s.run_ends.size();
+    const std::int64_t begin = in_gap(rng.below(runs / 8));
+    const std::int64_t end = in_gap(runs - 2 - rng.below(runs / 8));
+    const std::int64_t column = 1 + static_cast<std::int64_t>(rng.below(3));
+    const view::ColumnGrid g =
+        grid(window(begin, end),
+             static_cast<std::size_t>((end - begin + column - 1) / column));
+    INFO("trial " << trial << ", window " << begin << " to " << end);
+    REQUIRE(capped(s, g));
+    const view::Decimated d = checked(s, g);
+    std::vector<core::Time::duration> widths =
+        mov::test::view::gaps_inside(s, g);
+    std::ranges::sort(widths, std::ranges::greater{});
+    ties += widths[254] == widths[255] ? 1 : 0;
+    // The line reaches past an end across a gap the cap joined, or not.
+    REQUIRE_FALSE(d.points.empty());
+    ends_joined += d.points.front().t < g.edge(0) ? 1 : 0;
+    ends_drawn += d.points.front().t < g.edge(0) ? 0 : 1;
+  }
+  CHECK(ties > 0);
+  CHECK(ends_joined > 0);
+  CHECK(ends_drawn > 0);
+}
+
+TEST_CASE("a pan keeps every shared column's points",
+          "[view][decimate][property]") {
+  // By any number of milliseconds: the columns' edges are multiples of
+  // their duration, not of the window's start. Few enough gaps that the cap
+  // does not act: it alone depends on the window's other columns.
   SplitMix rng{11};
   for (int trial = 0; trial < 15; ++trial) {
-    const core::TimeSeries s =
+    const Subject s{
         mov::test::view::seeded_series(rng.next(), {.size = 5'000,
                                                     .levels = 100,
                                                     .missing_per_mille = 10,
                                                     .dry_per_mille = 5,
                                                     .max_step = 20,
-                                                    .start_ms = 0});
-    const view::PlotSeries p = view::PlotSeries::make(s);
-    const view::ColumnGrid before = grid(window(10'000, 30'000), 500);
-    const std::int64_t q = before.column_duration().count();
-    const std::int64_t by = q * rng.between(-100, 100);
-    const view::ColumnGrid after = grid(window(10'000 + by, 30'000 + by), 500);
+                                                    .start_ms = 0})};
+    const std::int64_t from = 10'000 + rng.between(0, 39);
+    const std::int64_t by = rng.between(-4'000, 4'000);
+    const view::ColumnGrid before = grid(window(from, from + 20'000), 500);
+    const view::ColumnGrid after =
+        grid(window(from + by, from + by + 20'000), 500);
+    INFO("from " << from << " by " << by << " ms");
+    REQUIRE(before.column_duration() == milliseconds{40});
     // The points and markers inside both grids.
     const core::Time lo = std::max(before.edge(0), after.edge(0));
     const core::Time hi =
@@ -529,11 +590,9 @@ TEST_CASE("a pan by whole columns keeps every column's points",
       std::ranges::copy_if(d.markers, std::back_inserter(out), inside);
       return out;
     };
-    const view::Decimated a = checked(s, p, before);
-    const view::Decimated b = checked(s, p, after);
-    REQUIRE(a.ends.size() + a.markers.size() < view::max_polylines);
-    REQUIRE(b.ends.size() + b.markers.size() < view::max_polylines);
-    CHECK((shared(a) == shared(b)));
+    REQUIRE_FALSE(capped(s, before));
+    REQUIRE_FALSE(capped(s, after));
+    CHECK((shared(checked(s, before)) == shared(checked(s, after))));
   }
 }
 
@@ -569,14 +628,6 @@ TEST_CASE("visible_range agrees with a scan", "[view][decimate][property]") {
     const std::int64_t begin = rng.between(-100, 30'000);
     const core::TimeRange w =
         window(begin, begin + 1 + rng.between(0, 20'000 >> rng.below(12)));
-    const core::Window in = core::index_window(s.times(), w);
-    const std::optional<core::ValueSummary> all =
-        core::summarize(s.times().subspan(in.lo, in.hi - in.lo),
-                        s.samples().subspan(in.lo, in.hi - in.lo))
-            .summary();
-    const auto expected = all.transform([](const core::ValueSummary& x) {
-      return core::ValueRange{.min = x.min().value, .max = x.max().value};
-    });
-    REQUIRE(view::visible_range(p, w) == expected);
+    REQUIRE(view::visible_range(p, w) == mov::test::view::scanned_range(s, w));
   }
 }

@@ -11,7 +11,6 @@
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/column_grid.hpp"
-#include "mov/view/min_max_index.hpp"
 #include "mov/view/plot_series.hpp"
 
 /// M4 decimation (docs/chart-design.md sections 5.2 and 5.3, K2): the few
@@ -92,19 +91,7 @@ struct Decimated {
 /// there is none. The samples just outside, which decimate adds, do not
 /// count: autoscale (section 5.6) follows the window, not the columns. One
 /// index_window and one index query: O(log N).
-///
-/// Inline on purpose: defined in decimate.cpp it is a second call of
-/// MinMaxIndex::query there, and GCC 14 then no longer inlines the one in
-/// decimate's column loop.
-[[nodiscard]] inline std::optional<core::ValueRange> visible_range(
-    const PlotSeries& series, core::TimeRange window) {
-  const std::optional<Extrema> e =
-      series.index().query(core::index_window(series.times(), window));
-  if (not e) {
-    return std::nullopt;
-  }
-  return core::ValueRange{.min = series.values()[e->min],
-                          .max = series.values()[e->max]};
-}
+[[nodiscard]] std::optional<core::ValueRange> visible_range(
+    const PlotSeries& series, core::TimeRange window);
 
 }  // namespace mov::view
