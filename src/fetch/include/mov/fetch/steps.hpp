@@ -208,10 +208,13 @@ struct Send {
   Priority priority;
   friend bool operator==(const Send&, const Send&) = default;
 };
-/// Who asked for a pause.
+/// Who asked for a pause. It decides two things, for every fetch that needs the
+/// host: whether the stall clock stands still in it, and whether a pause longer
+/// than a fetch waits (RetryPolicy::max_retry_after) ends that fetch
+/// (Withheld). docs/providers-design.md §5.3 has the table.
 enum class PauseFrom : std::uint8_t {
-  us,      ///< our backoff, or a cool-down no Retry-After came with
-  server,  ///< a Retry-After
+  us,      ///< our backoff, or a cool-down no Retry-After came with: neither
+  server,  ///< a Retry-After: both
 };
 /// Start a timer; its WaitElapsed comes back with the id.
 struct Wait {

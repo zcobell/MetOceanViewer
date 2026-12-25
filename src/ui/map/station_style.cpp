@@ -17,7 +17,6 @@
 #include <QVariantMap>
 #include <algorithm>
 #include <cstddef>
-#include <numbers>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -28,6 +27,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/compare_feature.hpp"
+#include "mov/view/compare_mark.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/network_table.hpp"
@@ -101,12 +101,26 @@ template <class F>
   return expression;
 }
 
-/// `["case", ["get", "highlighted"], highlighted, other]`.
-[[nodiscard]] QJsonArray if_highlighted(double highlighted, double other) {
-  return QJsonArray{QStringLiteral("case"),
-                    QJsonArray{QStringLiteral("get"),
-                               to_qstring(view::compare_feature::highlighted)},
-                    highlighted, other};
+/// `["match", ["get", "level"], 0, ["literal", [0, 0]], ..., the last's]`:
+/// from a letter at level 0 to one at its feature's level, in the pixels of a
+/// sprite drawn at `ratio`, as `icon-offset` counts.
+[[nodiscard]] QJsonArray offset_by_level(double ratio) {
+  const auto offset = [ratio](std::size_t level) {
+    constexpr view::Pixels any = *view::Pixels::make(0);
+    const double up = view::compare_letter_offset(any, level).y -
+                      view::compare_letter_offset(any, 0).y;
+    return QJsonArray{QStringLiteral("literal"), QJsonArray{0.0, up * ratio}};
+  };
+  constexpr std::size_t last = view::CompareSlot::count - 1;
+  QJsonArray expression{QStringLiteral("match"),
+                        QJsonArray{QStringLiteral("get"),
+                                   to_qstring(view::compare_feature::level)}};
+  for (std::size_t level = 0; level < last; ++level) {
+    expression.append(static_cast<int>(level));
+    expression.append(offset(level));
+  }
+  expression.append(offset(last));
+  return expression;
 }
 
 [[nodiscard]] QString visibility(bool visible) {
@@ -137,19 +151,18 @@ QJsonArray ring_radius_expression() {
                           QJsonArray{QStringLiteral("has"),
                                      to_qstring(view::compare_feature::letter)},
                           stop.radius.value() + compare_marks_width.value(),
-                          stop.radius.value() + ring_gap.value()};
+                          stop.radius.value() + view::ring_gap.value()};
       });
 }
 
 QJsonArray compare_letter_translate_expression() {
-  return at_radius_stops(
-      view::MarkerKind::gauge, [](const view::RadiusStop& stop) {
-        const double along =
-            (stop.radius.value() + ring_gap.value() +
-             compare_ring_width.value() + compare_letter_distance.value()) /
-            std::numbers::sqrt2;
-        return QJsonArray{QStringLiteral("literal"), QJsonArray{along, -along}};
-      });
+  return at_radius_stops(view::MarkerKind::gauge,
+                         [](const view::RadiusStop& stop) {
+                           const view::PixelOffset offset =
+                               view::compare_letter_offset(stop.radius, 0);
+                           return QJsonArray{QStringLiteral("literal"),
+                                             QJsonArray{offset.x, offset.y}};
+                         });
 }
 
 QJsonArray circle_stroke_width_expression(view::MarkerKind kind) {
@@ -437,8 +450,16 @@ QStringList StationStyle::compareLetters() {
   return letters;
 }
 
-QString StationStyle::compareLayerId(CompareMarkLayer layer) const {
-  return to_qstring(style_id(to_layer(layer)));
+QString StationStyle::compareLayerId(CompareMarkLayer layer,
+                                     bool highlighted) const {
+  return to_qstring(style_id(to_layer(layer), highlighted));
+}
+QVariantList StationStyle::compareFilter(bool highlighted) const {
+  return QJsonArray{QStringLiteral("=="),
+                    QJsonArray{QStringLiteral("get"),
+                               to_qstring(view::compare_feature::highlighted)},
+                    highlighted}
+      .toVariantList();
 }
 QString StationStyle::compareSourceId() const {
   return to_qstring(compare_source_id);
@@ -459,20 +480,19 @@ QJsonObject StationStyle::compareHaloPaint(const QColor& color) const {
   };
 }
 
-QJsonObject StationStyle::compareRingPaint(
-    const QList<QColor>& slotColors) const {
+QJsonObject StationStyle::compareRingPaint(const QList<QColor>& slotColors,
+                                           bool highlighted) const {
+  const double width =
+      (highlighted ? view::compare_ring_end : view::compare_ring_width).value();
+  const double gap = view::compare_ring_end.value() - width;
   return QJsonObject{
       {QStringLiteral("circle-radius"),
        at_radius_stops(view::MarkerKind::gauge,
-                       [](const view::RadiusStop& stop) {
-                         const double marker = stop.radius.value();
-                         return if_highlighted(marker,
-                                               marker + ring_gap.value());
+                       [gap](const view::RadiusStop& stop) {
+                         return stop.radius.value() + gap;
                        })},
       {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
-      {QStringLiteral("circle-stroke-width"),
-       if_highlighted(ring_gap.value() + compare_ring_width.value(),
-                      compare_ring_width.value())},
+      {QStringLiteral("circle-stroke-width"), width},
       {QStringLiteral("circle-stroke-color"),
        by_slot(
            [&slotColors](qsizetype slot) {
@@ -497,6 +517,12 @@ QJsonObject StationStyle::compareLetterLayout(
              return ratio > 0 ? 1.0 / ratio : 0.0;
            },
            0.0)},
+      {QStringLiteral("icon-offset"),
+       by_slot(
+           [&devicePixelRatios](qsizetype slot) {
+             return offset_by_level(devicePixelRatios.value(slot, 0.0));
+           },
+           QJsonArray{QStringLiteral("literal"), QJsonArray{0.0, 0.0}})},
       {QStringLiteral("icon-allow-overlap"), true},
       {QStringLiteral("icon-ignore-placement"), true},
       {QStringLiteral("symbol-z-order"), QStringLiteral("source")},

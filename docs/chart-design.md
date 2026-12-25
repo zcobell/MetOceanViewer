@@ -2266,7 +2266,7 @@ help.
   - The controls jump aside with no motion, as the way leads through the card. The Tab order does
     not change (controls after the toasts), a focused button keeps the focus, and when the
     controls hide the focus goes to the map and the basemap menu closes.
-  - **Clicks.** "Covers" is judged with the station's whole mark (`Tokens.mapMarkRadius`, 16 px),
+  - **Clicks.** "Covers" is judged with the station's whole mark (`Tokens.mapMarkRadius`, 24 px: a compared one's letter reaches that far),
     against the card as tall as it is, and the controls' place aside whether they are there or not.
     It is judged in the frame after the click, when the card has its new height, and again as the
     card grows with its data. A station lower down is thus uncovered when the card reaches it, not
@@ -2423,16 +2423,25 @@ The layout is A2's (§0.4).
   - `MapPointer::tapAt` gains the modifiers: Shift toggles membership, a plain tap selects as
     now.
   - **Marks (C28, built).** `MapMarks::compared` is one GeoJSON source, a point a member with its
-    `letter` and `highlighted` (`view::compare_feature`). A hidden member is marked too: the mark
-    says that the station is in the set. A member that no catalog holds has no mark until one does.
+    `letter`, `highlighted` and `level` (`view::compare_feature`). Every member is marked, one
+    whose row, network or project layer is hidden too, round an empty place then: the mark says that
+    the station is in the set. A member that no catalog holds has no mark until one does.
   - Each has a 3 px ring in the slot color and a letter sprite (a `GlyphSprite` for each slot and
-    theme): a 15 px disc like those at the lines' ends, at every zoom. The style holds the images of
-    both themes from the start, and a theme switch names the other six. With one image for a letter,
-    replaced under its name, a letter once stayed in the other theme's colors in a pixel test on a
-    busy machine. It could not be made to happen again; the likely cause, from MapLibre Native's
-    source, is that it keeps one texture slot for a name and size and does not upload new pixels
-    while another tile holds the slot. An image added at run time is no way out: a tile laid out
-    before it comes never shows it.
+    theme): a 15 px disc like those at the lines' ends, at every zoom. The style names the images of
+    both themes from the start, and a theme switch shows the other six, which are ready by then. With
+    one image for a letter, replaced under its name, a letter once stayed in the other theme's colors
+    in a pixel test on a busy machine. It could not be made to happen again; the likely cause and the
+    rule that follows are at `GlyphSprite`. An image that comes late changes nothing by itself: a tile
+    laid out without it shows it only when the layer's layout changes too. The letters' does, as a
+    letter has size 0 until its sprite is written.
+  - **Members at one place** (nearer than about 170 m; 8735180 and DILA1 at Dauphin Island share a
+    position) would hide each other's letters. `view::letter_levels` gives each a level, and the
+    letters stand in a column, each a disc above the one before. Upward, because the station's label
+    is at the right. Their rings lie on each other, the highlighted one's on top.
+  - **A letter is a target** for its station, before any marker (`view::pick_letter`), as it often
+    lies on a neighbor's. The place comes from `mov/view/compare_mark.hpp`, for the style and the
+    pointer alike. So a click on the letter of a member whose marker is hidden selects it, and one
+    inside its ring does not.
   - **On any basemap.** The ring lies on a halo of `Tokens.markerStroke`, 1 px beyond it and through
     the gap to the marker, and the letter's disc has an outline of it. Each slot color has 3:1 on
     `markerStroke` in both themes (`test_tokens`), so a mark needs nothing of the map under it: the
@@ -2440,10 +2449,13 @@ The layout is A2's (§0.4).
     changes nothing here, as it changes no ring on the map.
   - **Several marks on one station**, from the marker outward: the member's ring; the hover's or
     the selection's, which starts 2 px from the marker on a station that is no member, and 6 px
-    on one that is; the letter over all of them, at the top right. So a member looks the same whether
+    on one that is (round a gauge; the marks of a smaller marker start at the same radius, with the
+    map between); the letter over all of them, at the top right. So a member looks the same whether
     or not it is selected. A favorite has no mark on the map.
   - **The highlighted member's ring** is filled: it starts at the marker and ends where the others
-    do. It is the last one drawn, over a neighbor's. `MapMarks::set_highlighted(optional<MemberId>)`
+    do. Its halo and ring lie over the other members', and its letter over theirs, in layers of
+    their own: the order of a source's points holds within one map tile only. Letters lie over every
+    ring, so a neighbor's letter can cover a part of it. `MapMarks::set_highlighted(optional<MemberId>)`
     takes it, and nothing calls it until C26 gives the set its highlighted member (§6.3).
 - **Search.** Shift+Enter adds the current row (`StationSearch::addToCompare(row)`).
 - **Announcements:** "Pilots Station East added to compare as E"; "Compare holds 6
@@ -2675,7 +2687,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C22 | `ExportDialog`, `ExportFileDialog`, the Export button in Details and the command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4); quitting while an export is saved asks first (D129, §6.4): `QuitGuard`, `QuitDialog`, `session_end`. To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`, `QuitDialog.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml`; `mov/app/quit_guard.hpp`; `mov/ui/session_end.hpp`, `src/ui/session_end_mac.mm` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp`, `test_main_window.cpp` (`[quit]`); `tests/app/test_export.cpp` (`[quit]`) |
 | C26 | The set's highlighted member. `CompareChartFeed`: the measure, the window over landings and refreshes, who is shown between set and chart, one zone table, one system of units (§6.3). Letters: `spread_labels`, `line_letters`, `LetterListModel` (§7.3); the datum and the letter in the readout and the description. Nothing in QML yet but the type | `mov/app/compare_chart_feed.hpp`, `chart_letters.hpp`, `compare_set.hpp`, `chart_models.hpp`, `chart_words.hpp`; `mov/view/letter_column.hpp` | `tests/app/test_compare_chart_feed.cpp`, `test_chart_letters.cpp`, `test_compare_set.cpp`, `bench_compare_chart.cpp`; `tests/view/test_letter_column.cpp` |
 | C23 | The chart as PNG and PDF (§6.4): `picture_inputs`, `ImagePage`, `Exported`; `ChartPainter`, `picture_style`, `paint_png`, `paint_pdf`; a footer, cut lines and the legend's blocks in `ChartPicture`; the two formats in the dialog (§7.4) | `mov/app/image_page.hpp`, `chart_picture.hpp`, `export.hpp`; `mov/ui/chart/chart_painter.hpp`, `chart_image.hpp`; `src/ui/qml/ExportDialog.qml` | `tests/app/test_image_page.cpp`, `test_chart_picture.cpp`, `test_export.cpp` (`[image]`); GUI `test_chart_image.cpp` with `pdf_reader.hpp`; `test_export_dialog.cpp` |
-| C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc. Nothing highlights a member before C26 | `mov/app/map_marks.hpp`, `mov/view/compare_feature.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/app/test_map_marks.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
+| C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc. Nothing highlights a member before C26 | `mov/app/map_marks.hpp`, `compared_marks.hpp`, `mov/view/compare_feature.hpp`, `compare_mark.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/view/test_compare_mark.cpp`; `tests/app/test_map_marks.cpp`, `test_map_pointer.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
 | C30 | Project stations in compare: `CompareFetch` shows one from its layer's data, or shares Details' display, with no fetch; a new range and a refresh leave it alone (§6.3) | `mov/app/compare_fetch.hpp` | `tests/app/test_compare_fetch.cpp` (also in its `[stress]` case) |
 
 **To do:**

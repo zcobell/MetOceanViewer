@@ -20,6 +20,7 @@
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/view/compare_mark.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
@@ -130,14 +131,9 @@ static_assert(detail::gauge_holds_glyph(glyph_full_size_zoom, glyph_pixel_size),
               "glyph");
 
 /// The rings round the hovered and the selected station (docs/gui-design.md
-/// §5.5, layers 6 and 7 of §5.2): each a one-feature source and a circle
+/// §5.5, layers 7 and 8 of §5.2): each a one-feature source and a circle
 /// layer above every station layer.
 enum class Ring : std::uint8_t { hover, selection };
-
-/// How far out from the marker a ring starts. A ring is drawn around a
-/// gauge's marker, the largest of the catalog markers, whatever the
-/// station's kind.
-inline constexpr view::Pixels ring_gap = *view::Pixels::make(2);
 
 /// A ring's stroke: the selection's is the stronger.
 [[nodiscard]] constexpr view::Pixels ring_width(Ring ring) noexcept {
@@ -147,66 +143,67 @@ inline constexpr view::Pixels ring_gap = *view::Pixels::make(2);
 
 /// The marks of the compared stations (docs/chart-design.md §7.3): one
 /// source, a feature a member (app's MapMarks::compared, by the keys of
-/// view::compare_feature), and three layers.
+/// view::compare_feature), and a layer for each of these, twice: the
+/// highlighted member's are of their own, above the others'. Layers alone order
+/// two stations' marks everywhere; the order of a source's features holds
+/// within one map tile only.
 ///
-/// What one station may have at once, from the marker outward:
+/// What one station may have at once, from the marker outward (round a gauge;
+/// the marks of a smaller marker start at the same radius, so the map shows
+/// between):
 /// 1. the member's ring, in its slot's color, with the halo under it, which
-///    also fills the gap to the marker;
+///    also fills the gap to the marker. The highlighted member's ring fills the
+///    gap too;
 /// 2. the hover's or the selection's ring. On a station that is no member it
 ///    takes the first place;
-/// 3. over all of them, at the top right, the member's letter.
-/// So no mark hides another one, and a member's looks the same selected or
-/// not. A favorite has no mark on the map.
+/// 3. over all of them, at the top right, the member's letter
+///    (view::compare_letter_offset). It is over every other station's rings
+///    too.
+/// So no mark of a station hides another of its own, and a member's looks the
+/// same selected or not. A favorite has no mark on the map.
 ///
 /// The halo and the letter's outline are Tokens.markerStroke, on which every
 /// slot's color has 3:1 (test_tokens). The marks can therefore be told from
 /// whatever basemap lies under them.
 enum class CompareLayer : std::uint8_t { halo, ring, letter };
 
-/// The member's ring starts ring_gap out from the marker, as the others do.
-/// The highlighted member's starts at the marker: its gap is filled.
-inline constexpr view::Pixels compare_ring_width = *view::Pixels::make(3);
-/// The halo that shows outside the member's ring.
+/// The halo that shows outside the member's ring, which starts view::ring_gap
+/// out from the marker, as the others do; the highlighted member's starts at
+/// the marker.
 inline constexpr view::Pixels compare_halo_width = *view::Pixels::make(1);
 /// From a gauge's marker to the end of its member's halo, where the hover's or
 /// the selection's ring starts.
 inline constexpr view::Pixels compare_marks_width = *view::Pixels::make(
-    ring_gap.value() + compare_ring_width.value() + compare_halo_width.value());
+    view::compare_ring_end.value() + compare_halo_width.value());
 
-/// The letter's sprite: a disc in the slot's color, compare_disc_size across
-/// (the letters at the chart's line ends are as large), in an outline, with
-/// the letter on it.
-inline constexpr view::Pixels compare_disc_size = *view::Pixels::make(15);
-inline constexpr view::Pixels compare_disc_outline = *view::Pixels::make(1.5);
+/// The letter on its disc (view::compare_disc_size).
 inline constexpr view::Pixels compare_letter_size = *view::Pixels::make(11);
-inline constexpr view::Pixels compare_sprite_size = *view::Pixels::make(
-    compare_disc_size.value() + 2 * compare_disc_outline.value());
-/// How far beyond the outer edge of the member's ring the letter's center
-/// lies, up and to the right at 45 degrees: the letter then clears the marker
-/// at every zoom, and the label beside the station (MapStationLabel.qml).
-inline constexpr view::Pixels compare_letter_distance = *view::Pixels::make(4);
 
-/// The style ids of a compare layer, and of the source of all three.
-[[nodiscard]] constexpr std::string_view style_id(CompareLayer layer) noexcept {
+/// The style ids of a compare layer, the highlighted member's or the others',
+/// and of the source of all six.
+[[nodiscard]] constexpr std::string_view style_id(CompareLayer layer,
+                                                  bool highlighted) noexcept {
   switch (layer) {
     case CompareLayer::halo:
-      return "compare-halo";
+      return highlighted ? "compare-halo-highlighted" : "compare-halo";
     case CompareLayer::ring:
-      return "compare-ring";
+      return highlighted ? "compare-ring-highlighted" : "compare-ring";
     case CompareLayer::letter:
       break;
   }
-  return "compare-letter";
+  return highlighted ? "compare-letter-highlighted" : "compare-letter";
 }
 inline constexpr std::string_view compare_source_id = "compare";
 
 /// `circle-radius` of the hover's or the selection's ring, the stroke drawn
 /// outside it: at each of the gauge's radius stops, view::marker_radius plus
-/// ring_gap, or plus compare_marks_width for a feature with a member's letter.
+/// view::ring_gap, or plus compare_marks_width for a feature with a member's
+/// letter.
 [[nodiscard]] QJsonArray ring_radius_expression();
 
 /// `icon-translate` of the letters: at each of the gauge's radius stops, from
-/// the station to the letter's center (compare_letter_distance).
+/// the station to the center of a letter at level 0
+/// (view::compare_letter_offset).
 [[nodiscard]] QJsonArray compare_letter_translate_expression();
 
 /// The style ids of a ring: its circle layer and its GeoJSON source.
@@ -444,8 +441,8 @@ class StationStyle : public QObject {
   /// The compare slots' letters, "A" to "F": Tokens.compareSlots[i] is the
   /// color of the i-th.
   Q_PROPERTY(QStringList compareLetters READ compareLetters CONSTANT FINAL)
-  /// The letters' sprites, in logical px: compare_sprite_size,
-  /// compare_letter_size and compare_disc_outline.
+  /// The letters' sprites, in logical px: view::compare_sprite_size,
+  /// compare_letter_size and view::compare_disc_outline.
   Q_PROPERTY(double compareSpriteSize READ compareSpriteSize CONSTANT FINAL)
   Q_PROPERTY(double compareLetterSize READ compareLetterSize CONSTANT FINAL)
   Q_PROPERTY(double compareDiscOutline READ compareDiscOutline CONSTANT FINAL)
@@ -482,13 +479,13 @@ class StationStyle : public QObject {
   [[nodiscard]] static QList<MapLayer> layersBottomUp();
   [[nodiscard]] static QStringList compareLetters();
   [[nodiscard]] static double compareSpriteSize() noexcept {
-    return compare_sprite_size.value();
+    return view::compare_sprite_size.value();
   }
   [[nodiscard]] static double compareLetterSize() noexcept {
     return compare_letter_size.value();
   }
   [[nodiscard]] static double compareDiscOutline() noexcept {
-    return compare_disc_outline.value();
+    return view::compare_disc_outline.value();
   }
 
   // QML calls Q_INVOKABLEs on an instance, and moc makes no static ones.
@@ -508,30 +505,35 @@ class StationStyle : public QObject {
 
   // The compared stations' marks (CompareLayer).
 
-  Q_INVOKABLE QString compareLayerId(CompareMarkLayer layer) const;
+  // Each layer is there twice: the highlighted member's, and the others'.
+
+  Q_INVOKABLE QString compareLayerId(CompareMarkLayer layer,
+                                     bool highlighted) const;
   Q_INVOKABLE QString compareSourceId() const;
+  /// The filter of the highlighted member's layers, or of the others'.
+  Q_INVOKABLE QVariantList compareFilter(bool highlighted) const;
   /// The style image, and the sprite's name, of a slot's letter in a theme:
-  /// "compare-A-dark". Each theme has its own, so that a theme switch names
-  /// other images and replaces the pixels of none: MapLibre Native may keep
-  /// the old pixels of an image replaced at the same size.
+  /// "compare-A-dark". A name per theme, as GlyphSprite asks of an image whose
+  /// pixels follow it.
   Q_INVOKABLE QString compareImage(const QString& letter, bool dark) const;
   /// The halo's paint, in `color`.
   Q_INVOKABLE QJsonObject compareHaloPaint(const QColor& color) const;
   /// The members' rings, each in its slot's color of `slotColors`
   /// (Tokens.compareSlots); the highlighted member's fills the gap to the
   /// marker too.
-  Q_INVOKABLE QJsonObject
-  compareRingPaint(const QList<QColor>& slotColors) const;
+  Q_INVOKABLE QJsonObject compareRingPaint(const QList<QColor>& slotColors,
+                                           bool highlighted) const;
   /// The letters' layout: each feature's image in the theme, at 1 / the pixel
   /// ratio that its slot's sprite of that theme was drawn at
-  /// (`devicePixelRatios`, by slot; 0 without a sprite), placed whatever
-  /// overlaps it, the source's last on top. A letter without a sprite has size
+  /// (`devicePixelRatios`, by slot; 0 without a sprite), as many discs up as
+  /// its level says (view::compare_letter_offset), placed whatever overlaps it,
+  /// the source's last on top. A letter without a sprite has size
   /// 0, not the layer's `visibility`, so it hides no other; the size changes
   /// when the sprite comes, and MapLibre lays the tile out again (as
   /// MapLayer::glyphLayout).
   Q_INVOKABLE QJsonObject
   compareLetterLayout(const QList<double>& devicePixelRatios, bool dark) const;
-  /// The letters' paint: their place beside the station.
+  /// The letters' paint: the place beside the station of one at level 0.
   Q_INVOKABLE QJsonObject compareLetterPaint() const;
 
   // The project layers (G13): one source holds every layer's stations, each

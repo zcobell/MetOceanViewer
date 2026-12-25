@@ -48,6 +48,7 @@ mov_add_module(
         compare_fetch.cpp
         compare_panel.cpp
         compare_set.cpp
+        compared_marks.cpp
         details.cpp
         details_chart.cpp
         details_words.cpp

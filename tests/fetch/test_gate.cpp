@@ -6,14 +6,19 @@
 // that still progresses behind interactive work.
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <random>
+#include <string_view>
 #include <vector>
 
 #include "gate_driver.hpp"
 #include "mov/fetch/gate.hpp"
+#include "mov/fetch/retry.hpp"
+#include "mov/test/must.hpp"
 
 namespace {
 
@@ -193,6 +198,42 @@ TEST_CASE("a host is held only while its server asked for quiet",
   CHECK(gate.tick(t0 + milliseconds{5000}).empty());
   // Our own pause goes on.
   CHECK(gate.held_for(Host::coops) == milliseconds{0});
+}
+
+// The fetch that was refused reports the server's own number; the host is
+// asked again after an hour, whatever that number is.
+TEST_CASE("no answer closes a host for more than an hour",
+          "[fetch][gate][regression]") {
+  using mov::fetch::longest_host_pause;
+  STATIC_REQUIRE(longest_host_pause == std::chrono::hours{1});
+  struct Header {
+    std::string_view retry_after;
+    std::optional<std::string_view> date;
+  };
+  const auto asked =
+      GENERATE(Header{.retry_after = "2147483648", .date = {}},
+               Header{.retry_after = "99999999999999999999", .date = {}},
+               Header{.retry_after = "1798761600", .date = {}},  // a Unix time
+               Header{.retry_after = "86400", .date = {}},
+               Header{.retry_after = "Fri, 15 Oct 2027 12:00:00 GMT",
+                      .date = "Thu, 15 Oct 2026 12:00:00 GMT"});
+  CAPTURE(asked.retry_after);
+  const std::chrono::seconds pause =
+      mov::test::must(mov::fetch::retry_after(asked.retry_after, asked.date));
+  REQUIRE(pause >= std::chrono::hours{24});
+  OriginGate gate{KeyPresence::none};
+  CHECK(gate.cool_down(Origin::ndbc, pause, PauseFrom::server, t0).empty());
+  CHECK(gate.held_for(Host::ndbc) == longest_host_pause);
+  CHECK(gate.enqueue(ticket(1, 1, Origin::ndbc), t0).empty());
+  CHECK(gate.next_wake() == t0 + longest_host_pause);
+  CHECK(gate.tick(t0 + longest_host_pause - milliseconds{1}).empty());
+  CHECK(gate.tick(t0 + longest_host_pause) == std::vector<Admit>{admit(1, 1)});
+  CHECK(gate.held_for(Host::ndbc) == milliseconds{0});
+  // The server still means it.
+  CHECK(gate.cool_down(Origin::ndbc, pause, PauseFrom::server,
+                       t0 + longest_host_pause)
+            .empty());
+  CHECK(gate.held_for(Host::ndbc) == longest_host_pause);
 }
 
 TEST_CASE("a class that left the gate leaves no turn behind",

@@ -414,8 +414,8 @@ class Machine {
     fail_unit(ref.node, error, cx);
   }
 
-  /// As a cool-down of its own that is too long (send()), which another fetch
-  /// heard of first.
+  /// The host's pause is longer than this fetch waits, and another fetch was
+  /// told of it: fails as send() does when its own was.
   void on_withheld(SlotRef ref, Withheld withheld, const Context& cx) {
     --stats_.exchanges;  // counted when it was queued
     fail_unit(
