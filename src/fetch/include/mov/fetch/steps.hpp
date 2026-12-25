@@ -242,10 +242,16 @@ struct Abort {
 /// of the fetch, monotone: the machine leaves it 0, and the provider
 /// layer's job fills it in from its transport (docs/providers-design.md
 /// §6.4), so a watchdog can tell a long download from a stall.
+/// `queued`, the job's too: every exchange the fetch now needs waits at the
+/// request gate, for a place or for its host's spacing or cool-down. Nothing
+/// can arrive until one is let through, so a watchdog does not count the
+/// time. False while an answer is awaited, read or parsed, and during a
+/// retry's backoff.
 struct Progress {
   std::uint32_t done;
   std::uint32_t total;
   std::uint64_t received_bytes = 0;
+  bool queued = false;
   friend constexpr bool operator==(Progress, Progress) = default;
 };
 /// The fetch's result. Nothing follows it.

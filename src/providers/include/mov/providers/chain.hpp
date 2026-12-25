@@ -223,8 +223,8 @@ namespace detail {
 
 /// The callback of keep(head, context, f, on_progress), and the last
 /// progress it was given. Comparing values is enough to tell whether the
-/// latest progress was heard: `done` never decreases and `total` never
-/// shrinks, so a later change never equals an earlier one.
+/// latest progress was heard: only `queued` goes back and forth, so a later
+/// change that equals the one heard has nothing new to tell.
 template <class P>
 struct ProgressRelay {
   P on_progress;

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/network_tree_list_model.hpp"
@@ -97,6 +98,13 @@ AppState::AppState(AppStateServices services)
                {.catalogs = station_layers_, .projects = project_layers_},
                services.clock,
                services.timer_source},
+      compare_fetch_{{.set = compare_set_,
+                      .query = query_,
+                      .display = display_setting_,
+                      .details = details_},
+                     services.providers,
+                     services.clock,
+                     services.timer_source},
       export_{{.chart = *details_.chart(),
                .stations = {.catalogs = station_layers_,
                             .projects = project_layers_},

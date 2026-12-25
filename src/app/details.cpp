@@ -5,7 +5,6 @@
 
 #include <QFuture>
 #include <QString>
-#include <QThreadPool>
 #include <QTimeZone>
 #include <QtCore/QtGlobal>
 #include <algorithm>
@@ -22,14 +21,13 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/details_chart.hpp"
 #include "mov/app/details_words.hpp"
+#include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/message.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/station.hpp"
-#include "mov/fetch/thrown.hpp"
-#include "mov/providers/guarded.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/series_display.hpp"
@@ -50,15 +48,6 @@ namespace {
 [[nodiscard]] ChartSubject subject_of(const Ready& ready) {
   return chart_subject(ready.arrival.station, ready.arrival.request,
                        ready.shown->series());
-}
-
-/// Drops `old`, usually the last owner of a display, on the pool: freeing a
-/// year of minutes takes up to 4.5 ms (docs/chart-design.md §5.1). Call it once
-/// nothing on this thread still shares what `old` holds.
-template <class T>
-void drop_on_pool(T old) {
-  QThreadPool::globalInstance()->start(
-      [old = std::move(old)]() mutable { const T gone = std::move(old); });
 }
 
 }  // namespace
@@ -223,24 +212,14 @@ void Details::display(Arrival arrival,
   if (std::holds_alternative<DeriveSeries>(plan)) {
     ++series_derived_;
   }
-  using Result = std::expected<Displayed, fetch::Thrown>;
   // Nothing may follow the then(): see the declaration.
-  providers::run_guarded(
-      *QThreadPool::globalInstance(),
-      [wanted, plan = std::move(plan),
-       context = DisplayContext{.owner = arrival.station,
-                                .requested = arrival.requested,
-                                .zone = display_->time_zone()}]() -> Result {
-        const auto* share = std::get_if<ShareSeries>(&plan);
-        return share != nullptr ? worded(share->series, context)
-                                : derive_display(wanted, context);
-      },
-      [](fetch::Thrown thrown) noexcept -> Result {
-        return std::unexpected{thrown};
-      })
+  display_on_pool(wanted, std::move(plan),
+                  {.owner = arrival.station,
+                   .requested = arrival.requested,
+                   .zone = display_->time_zone()})
       .then(this, [this, key, arrival = std::move(arrival),
-                   inputs](QFuture<Result> f) mutable {
-        Result shown = providers::take_finished(f);
+                   inputs](QFuture<DisplayResult> f) mutable {
+        DisplayResult shown = providers::take_finished(f);
         if (key != display_generation_) {  // superseded
           drop_on_pool(std::pair{std::move(arrival), std::move(shown)});
           return;

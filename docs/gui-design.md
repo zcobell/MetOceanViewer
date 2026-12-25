@@ -469,8 +469,8 @@ AppServices  (owner; seen only by run_application)
 MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's MapboxCheckChoice)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
-  Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details, Export,
-  StationSearch, Favorites, Recents,
+  Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details,
+  CompareFetch, Export, StationSearch, Favorites, Recents,
   NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
   CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
@@ -538,6 +538,9 @@ marked ★):
 | `StationLayers` | `installed(source)` | `CompareSet` (relists its members), `ComparePanel` (names its rows again) |
 | `Selection` | `changed` | `ComparePanel` (the candidate row) |
 | `CompareSet` | `added`, `removed`, `shownChanged` | `ComparePanel` (its rows, the candidate) |
+| `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareFetch` (its members' fetches, on the next turn) |
+| `DisplaySetting` | `changed` | `CompareFetch` (displays its members again) |
+| `CompareFetch` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) | `CompareSet` (USGS menus; emits nothing) |
 | `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)` | `CompareSet` |
 | `ProjectLayerListModel` | `removed(id)` | `Selection`, `CompareSet` (`forget_layer`) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
@@ -671,8 +674,10 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   a fetch that has ended. It then cancels as `restart()` does and
   emits `Stalled`. The duration comes from `TimerSource` (§4.11), so tests drive it. The
   `Network`'s own limits still apply per exchange (30 s without a byte, the throughput floor,
-  PD §5.3). The stall timer covers what they do not: waiting behind the origin gate and
-  cool-downs. No deadline is set in `FetchOptions` (§12).
+  PD §5.3). While every request the fetch needs waits at the origin gate (behind others of its
+  host, or in a cool-down) the timer stands still, and it starts afresh when one is let through
+  (`fetch::Progress::queued`, PD §6.4; chart-design Q31): those waits are bounded by the limits of
+  the exchanges ahead and by the longest cool-down. No deadline is set in `FetchOptions` (§12).
 - **Progress** (D82): `done of total` from the head's read-only `ProgressView` (PD §6.4),
   through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch`. The
   stage drops the watch, hands on the latest progress if it was not heard yet (that one

@@ -1797,6 +1797,11 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
   along. So a watchdog can restart on any change and still tell a 21 MB USGS page on a
   slow link from a stalled refresh (`app::CatalogRefresher`'s stall). A transport that
   reports no bytes (`FakeTransport` unless `receive()` is called) leaves it 0.
+- **Queued** (Phase 5, C25). `fetch::Progress::queued` is true while every exchange the fetch now
+  needs waits at the origin gate, for a place or for the host's spacing or cool-down. The job sets
+  it. It is false while an answer is awaited, read or parsed, and during a retry's backoff. It is
+  the one part of a progress that goes back and forth. `app::StationFetch` stops its stall clock
+  while it is true, so a fetch behind others of its host is not taken for a stalled one.
 - `CatalogRefresh::progress` is the view of the refresh's build head, taken before the
   settle (§6.7); the settle reports no progress of its own.
 

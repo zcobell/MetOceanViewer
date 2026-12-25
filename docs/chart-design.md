@@ -1,6 +1,6 @@
 # MetOceanViewer v5 — Phase 5 design: charts and export
 
-Status: **revision 3.1** (2026-12-23). C1, C3 to C14, C16, C17 and C24 are built and merged on
+Status: **revision 3.1** (2026-12-23). C1, C3 to C14, C16, C17, C24 and C25 are built and merged on
 `phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
 D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
 What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
@@ -110,7 +110,7 @@ overlays, dialogs and the painter.
 | K15 | Export types | `view::ExportRequest` is a variant of `DataExport` and `ImageExport`; what it is asked of is an `ExportSnapshot`, a variant of the Details chart and the compare chart. `view::plan_export` checks the request in a pinned order, without reading a sample, and returns an `ExportPlan`, which only it can make and which holds the series it chose. `app::Export` plans at the press and writes only a plan (§6.4). |
 | K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task on the pool; a station netCDF is shaped there and written by a second task, on the queue. Export owns its stop flag; a running task finishes with a value (a cancel is the `Cancelled` error value), and a write still queued is dropped (`TaskStop::drop_if_queued`). The lock is released in one place, `Export::finish`. Export's destructor raises the stop (§4, §6.4). |
 | K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members that are not ready, sit out or have no samples are skipped and listed in the done toast (Q24) (§6.4). |
-| K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display generation. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
+| K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display key. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
 | K19 | One owner each | `Chart` owns the visibility of its series, and Details' chips read and write it there. In compare the member owns it, since a member can have no line; the feed passes it to its `Chart` (§6.3). `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
 | K20 | Now | When now lies inside the window, a thin vertical line marks it. Observed and Residual end at the last observation; Predicted goes on (§7.1). Decided (Q32). |
 | K21 | Missing under the cursor | The readout says what the line does. Where the line is unbroken it shows the line's nearest value, and that value's time when it is not the sample under the crosshair ("1.25 m at 12:40"). It says "Missing" only where the line is broken, so an outage never reads as a neighbour's value, except one that D127 draws through (§5.7). |
@@ -576,7 +576,7 @@ applies at once, without a new frame.
 - **No chain is cancelled through a pool stage** (S3: a kept future ends in a GUI stage and
   `cancelChain` never crosses a pool stage). Pool results are dropped by generation:
   - `Details`' display generation already does so (`details.cpp:159-176`);
-  - `CompareFetch` keys results by `MemberId` and its display generation (§6.3);
+  - `CompareFetch` keys results by `MemberId` and the member's display key (§6.3);
   - the Table view by its open count.
 - **A user cancel never cancels a running export's future** (K16): a cancelled future has no
   value, so nobody could say what became of the file. Export's stop flag is read by the writers
@@ -1428,38 +1428,58 @@ and does not throw.
 - **A fetch is never destroyed inside its own signals or sink.** Removal stops it at once
   and hands it to `deleteLater`.
 
-**`app::CompareFetch`** holds one `StationFetch` per member:
-- **Range.** The set's range is resolved once to a concrete `TimeRange`, with the `Clock`'s
-  now, when the first member is added and on a range edit or a refresh. Members restart only
-  when it changes; a member's Retry reuses it. A change of `DisplaySetting` (units, zone) bumps
-  the display generation and re-derives only. Zooming the compare chart fetches nothing (D119).
+**Data (C25, built).** `app::CompareFetch` (`AppState::compare_fetch()`) holds one `StationFetch`
+and one display per member. It follows the set by itself; the UI gives it a range, a refresh, a
+Retry and a Cancel, and reads `state(id)` and `range()`.
+- **It tells nothing and starts nothing while the set tells.** A member that joins is `Loading` at
+  once, whichever of the set's listeners asks first. Its fetch starts on the next turn of the event
+  loop, and `run_turn` is the one place where fetches start. A cache hit, a refusal or a seed ends
+  inside that start, so it lands after every listener has heard of the member. A listener of
+  `stateChanged` may therefore add and remove members, which the set forbids inside its own signals.
+- **Range.** The set's own, resolved once to a concrete `TimeRange`: when the first member's fetch
+  starts, from the Query's range, then by `set_range` and `refresh`. Members restart only when the
+  instants change; a Retry and a later member reuse them. An empty set has no range. Zooming the
+  compare chart fetches nothing (D119).
+- **A dragged range** is told at once (`range().asked`) and fetched when it has stood for 400 ms
+  (`range_settle`, PROVISIONAL). The steps of a drag or a picker send one batch, a range put back
+  sends nothing, and a member that joins meanwhile waits for the range to settle.
 - **A range past now** (D121) is offered when at least one member's parameter includes
   predictions. The others keep the range, show what they have, and say "No data after today"
-  in their row.
-- **Stall and the request gate.** A member's stall clock starts with its request, but the gate
-  lets only a few requests per host run at once (one for NDBC, two for CO-OPS). A member that
-  waits behind its siblings makes no progress, so it could end `Stalled` with nothing wrong.
-  This is not measured yet: C25 does so, with six NDBC members whose yearly files take about
-  24 s each. If one stalls, the clock starts when the gate admits the request (Q31).
-- **Seed.** When the member is the selected station and Details holds a `Ready` for it, the
-  set takes Details' resolved range. The member then adopts Details' `shared_ptr<const
-  Displayed>` instead of fetching.
-- **Results** are keyed by the `MemberId`, the member's fetch generation (or the request that was
-  sent) and the display generation. The id alone is not enough: a new catalog can move a member from
-  MHHW to MLLW during its stay, and the old MHHW reply then lands with the same id and the same
-  display generation. A derivation that lands checks that its member still exists with that id,
-  that both generations are current and that the member's own display inputs match (as
-  `details.cpp:170-174`). Otherwise it is dropped.
-- **Registered before started.** A cache hit can land inside `StationFetch::start()`, so
-  `CompareFetch` enters a member in its map before it starts the member's fetch. When the start is
-  on the set's `added`, that outcome comes while `added` is still being told, so an outcome's
-  listener removes no member either.
-- **Memory.** Six members of a year of minutes hold about 6 × 93 = 560 MB at rest (§5.1), and a
-  unit change re-derives them all: up to 6 × 68 = 410 MB more if all run at once. C25 states its
-  budget for six members and limits how many derivations run at a time.
-- **Per-member state.** A member's failure, stall or cancel is its own row's state, with its
-  own Retry. States are `CompareMemberState` (`Loading`, `Ready`, `Failed`, `Stalled`,
-  `Cancelled`, `NotOffered`, `Unlisted`), the projection Details uses.
+  in their row (C27).
+- **Seed.** When Details holds a `Ready` that answers the member's request over the set's instants,
+  the member takes its series and sends nothing: the same `Displayed` when the units, zone and
+  column are the same, else a display made from the same raw series. The first members to join also
+  take Details' instants, if the Query's range is still the one Details asked for. A request that
+  Details is still waiting for is sent a second time.
+- **A changed choice** (`choiceChanged`) is compared on the next turn with the request answered or
+  under way, at that request's instant, and fetched again only when it differs.
+- **Results** are a member's while its `MemberId` is in the set and its display key is the one they
+  were made for. The key moves on with each start of the member's fetch as well as with each
+  display, so it stands for the fetch generation too. The id alone is not enough: a new catalog can
+  move a member from MHHW to MLLW during its stay. A display that lands under other inputs is made
+  again, as in Details; both use `display_on_pool` (`display_task.hpp`) and `series_plan`.
+- **Displays, two at a time.** A changed `DisplaySetting` fetches nothing and displays the series
+  held again; the old display stays until the new one lands. At most `max_displays` = 2 are made at
+  once, in slot order, a superseded one counted until it is done. By §5.1's figures, six members of
+  a year of minutes hold about 6 × 93 = 560 MB, and the two displays add 2 × 68 = 136 MB: about
+  700 MB, where six at once would reach 970 MB. This is computed, not measured.
+- **Leaving** stops the fetch at once and deletes it on a later turn. Nothing is told here:
+  `CompareSet::removed` tells it.
+- **States.** `MemberState` is a variant of `Loading`, `Ready`, `Unlisted`, `NotOffered`,
+  `InMemory` (a project station, until C30), `Failed`, `Stalled` and `Cancelled`, each the member's
+  own. `row_kind(state, measure)` says what the row shows: it adds `empty` (the station has no data
+  in the range, or no value of the measure) and `sits_out`. `can_retry` is true for `failed`,
+  `stalled` and `cancelled`.
+- **Politeness.** `CompareFetch` has no limit of its own: every request passes the request gate,
+  which lets one per time through to NDBC and two to CO-OPS, whoever asks.
+- **Stall and the request gate (measured, Q31).** The false stall is real. With the clock started at
+  the request, answers given one by one and the clock moved by hand, one of six buoys ended
+  `Stalled` at 25 s a file (one place at NDBC: five files ahead are 125 s), and four of seven gauges
+  at 40 s a request (two places at CO-OPS). So the clock stands still while every request that a
+  fetch needs waits at the gate, and starts afresh when one is let through
+  (`fetch::Progress::queued`). None of either then stalls, and one that hangs after it was let
+  through still ends `Stalled` at 120 s. This holds for the selected station's fetch too. A member's
+  row can say that it waits: `Loading::progress` carries `queued`.
 
 **Measure (K11).** `view::Measure{observed, predicted, residual}` is a closed enum
 (Q7).
@@ -2124,15 +2144,15 @@ readout, line end), as GM proposed (Q6).
 | `view`: compare, export (built, C10) | `as_member`, `station_of`, `start_member`, `relist_member` and `adopt_member` over every choice; `member_series` per measure and `SitsOut`; `plan_export` for each problem, and the pinned order (a request with two problems reports the first); over every set of up to three members, refused exactly when `io::assemble`, the writer or the CSV's precondition would, else the same table, sample by sample; compare tables grouped by column key; a mixed-datum compare CSV as whole text, station netCDF and IMEDS samples read back; two stations of one name in IMEDS; two labels of one token; skipped members with their reasons; `file_stem` for every `StationRef` kind and over hostile names; the names' days | every preset; 90 % gate |
 | `io` | `assemble` and `in_system` moved with their tests; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
 | Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: equal to the oracle, bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held; `fuzz_file_stem` (bytes → a project station's id and name): a legal, short, valid UTF-8 name | `fuzz` preset |
-| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `drawingChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, on a Missing row inside an unbroken line, and after now; the keyboard past the last observation, into the prediction and back; the now line in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` (built, C24) slots, cap, refusals, a station that comes back as another member, adopt and relist, a removed layer, what each change tells, and the state at each signal; `ComparePanel` (built, C24) rows against slots, the model inside its own begin and end, the mode, the candidate; `CompareFetch` with `FakeTransport` and `ManualTime`: members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel at every poll of the stop token and while the write is queued (target unchanged, lock released, toast "cancelled"), Export destroyed at every poll (target unchanged, no temp file left), a read-only target, a missing folder, a folder as target, a link, skipped members listed, warnings and `not_durable` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
+| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `drawingChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, on a Missing row inside an unbroken line, and after now; the keyboard past the last observation, into the prediction and back; the now line in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` (built, C24) slots, cap, refusals, a station that comes back as another member, adopt and relist, a removed layer, what each change tells, and the state at each signal; `ComparePanel` (built, C24) rows against slots, the model inside its own begin and end, the mode, the candidate; `CompareFetch` (built, C25) with `FakeTransport` and `ManualTime`: nothing told while the set tells, members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel at every poll of the stop token and while the write is queued (target unchanged, lock released, toast "cancelled"), Export destroyed at every poll (target unchanged, no temp file left), a read-only target, a missing folder, a folder as target, a link, skipped members listed, warnings and `not_durable` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
 | QML | `QuickHarness` with the real `LineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; the zoom pill's text and Reset; the pill's wording per case (one day, whole days, two years); the layout and flight cases of §7.1 (C32); the header with five buttons and a long name; the Compare button's badge and both ways; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; plain text over each | `qt` |
 | GUI | Xvfb and Mesa, the chart's pixels at ratios of 1, 1.25, 1.5 and 2: a line's color at a sample; the background at a gap wider than a column; a stroke through one narrower; markers; the crosshair pixel; the now line, with no observed pixel after it; no line pixel under the zoom pill or "Now"; dark theme; high-contrast width; residual pane stacked; Overlay and Stacked; compare rings and letters on the map; PNG export decoded (size, a line pixel); PDF export: the plot is paths (no image object in the file), page size by locale, the title's text present; the plain-text check over the chart; screenshots saved for review (D85) | `gui` |
 | Bench | `tools/bench/chart_bench` on `PlotSeries` and `view::decimate`; refill and `gui` p50/p95; the adversaries; 6 × 87,600 (a 6-minute year) in overlay and 6 stacked panes; reported, not judged | run by hand, Release |
 
 No test asserts a duration. Qt tests turn the loop only through `drive_until`. After a refill, a
 test waits for one frame inside `drive_until`, or calls `grabWindow()`, which renders the
-new lines; it never sleeps. The tests of C3, C4, C5, C7, C9, C10, C11
-and C24 are built, `fuzz_decimate` and `fuzz_value_ticks` included.
+new lines; it never sleeps. The tests of C3, C4, C5, C7, C9, C10, C11,
+C24 and C25 are built, `fuzz_decimate` and `fuzz_value_ticks` included.
 
 ---
 
@@ -2170,6 +2190,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C21 | `app::Export` for data: `station_snapshot`, a plan taken at the press, one export at a time, the stop flag, the one end; `NetcdfQueue::write`; `export_words` (refusals, skipped members, the toast of each end); `io::target_refused`; `io::FileWritten`; a station netCDF built in memory and written as bytes (CD §4.4); a link at the target followed; `TaskStop::drop_if_queued`; a progress toast without a bar; teardown step 0 (§6.4). A compare snapshot is C29's, images are C23's | `mov/app/export.hpp`, `export_words.hpp`, `write_error.hpp`, `netcdf_queue.hpp`, `toast.hpp`, `app_state.hpp`; `mov/io/error.hpp`, `file_written.hpp`; `src/io/atomic_file.cpp`, `src/io/netcdf/write.cpp`, `image.cpp`; `mov/providers/serial_queue.hpp` | `tests/app/test_export.cpp`, `test_export_words.cpp`, `test_netcdf_queue.cpp`; `tests/io/test_atomic_file.cpp`, `test_nc_write.cpp`; `tests/providers/test_serial_queue.cpp` |
 | C17 | `ChartView` in Details: `ChartPane` (title, `ValueLabels`, `GridLines`, `LineLayer`), `TimeAxis`, one gutter; `SeriesSwatch`; `ChartPalette` behind `Tokens.palette`, `Tokens.seriesColor(swatch, letter)`, the chart's sizes, line colors at 3:1 | `src/ui/qml/chart/*.qml`, `src/ui/qml/design/ChartPalette.qml`, `Tokens.qml`, `DetailsPanel.qml` | `tests/ui/test_chart_view.cpp`, `test_tokens.cpp`, `test_details_panel.cpp`; GUI `test_chart_view_pixels.cpp`, `test_main_window.cpp` (`[chart_window]`, pictures over recorded data) |
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, toggle, `shown`, adopt, relist, removed layers. `ComparePanel`: rows, the mode, the candidate; `AppState::comparePanel`, registered for QML (§6.3). `choice_catalog`, shared with the `Query`. No network | `mov/app/compare_set.hpp`, `compare_panel.hpp`, `choice_catalog.hpp`; `src/ui/qml_types/app_types.hpp` | `tests/app/test_compare_set.cpp`, `test_compare_panel.cpp`; `tests/ui/test_app_types.cpp` |
+| C25 | `CompareFetch`: the range once and settled, starts on the next turn, the seed, states and `row_kind`, a changed choice, Retry and Cancel, two displays at a time (§6.3). `display_task.hpp`, shared with Details. `fetch::Progress::queued`, and a stall clock that stands still at the request gate (Q31). Project stations are `InMemory` until C30 | `mov/app/compare_fetch.hpp`, `display_task.hpp`; `mov/fetch/steps.hpp`, `mov/providers/detail/job.hpp` | `tests/app/test_compare_fetch.cpp` (`[stress]`: `mov_app_compare_fetch_stress`), `test_station_fetch.cpp` |
 
 **To do:**
 
@@ -2182,7 +2203,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
 | C22 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled. What to check with both the native and Qt's own dialog: when a suffix is added to the name typed, whether the question about overwriting names the file that is written. On the owner's Mac: whether macOS asks for access when the temporary file is made beside the chosen one | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
 | C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
-| C25 | `CompareFetch` over `StationFetch`: range once, seed, results by member id and fetch generation, a changed choice fetched again only for another request, states (a project station's row says that Compare has no data for it yet, until C30), deferred destruction, a memory budget and a limit on derivations at once (§5.1), `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch; the stall clock measured against the request gate (§6.3, Q31) | bryce-lelbach (lead), ben-deane, neckbeard-nate | C12, C24 | M (3) |
 | C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, highlight, opening a member's Details, closing the card (§7.3), announcements, a removed layer's in one message | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
 | C28 | Compare marks: the compare source, rings and letter sprites, the highlighted member's ring | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
@@ -2198,7 +2218,7 @@ G18 merged by day 5.5):
 
 | WP | Start–finish | WP | Start–finish | WP | Start–finish |
 |---|---|---|---|---|---|
-| C2 | 0–1.5 | C16 | 5.5–7.5 | C25 | 6–9 |
+| C2 | 0–1.5 | C16 | 5.5–7.5 | C25 | built |
 | C5 | 0–2 | C17 | 7.5–10 | C26 | 9–11 |
 | C6 | 0–2.5 | C18 | 10–13 | C27 | 11–14 |
 | C8 | 0–1.5 | C19 | 13–16 | C28 | 6–8 |
@@ -2251,7 +2271,7 @@ project stations with a reason of their own, or Compare would list stations it n
 | `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, measured through `end()` in C23; Q25 |
 | Packages miss `QtQuick.Shapes` | C2: the self-test chart and the smoke test |
 | Compare is large and touches the fetch | `StationFetch` is built (C11); its own path with slack |
-| A compare member queued at the request gate ends `Stalled` | C25 measures it; Q31 |
+| A compare member queued at the request gate ends `Stalled` | measured in C25 and mended: the clock stands still at the gate (§6.3) |
 | Compare colors overlap the provider and project colors | letters everywhere (Q6) |
 | 6.11.3's `cancelChain` hang (QTBUG-151272) | The hang needs a stage attached to a finished head and then cancelled. `StationFetch` never keeps such a chain (GD §3.4 rule 2), and C25 and C21 must hold to the rule. Only review guards it: the `[stress]` tests do not reach that path |
 
@@ -2302,13 +2322,13 @@ page recommended. Q28 was overtaken by events.
 
 ### 11.2 Left to measure
 
-No question waits for the owner's opinion. Four wait for a measurement:
+No question waits for the owner's opinion. Two still wait for a measurement:
 
 | What | Measured by | What it settles |
 |---|---|---|
 | What CO-OPS returns for observations after now: answered 2026-12-23, the rows so far or "no data" (§7.1) | C14 recorded both replies on 2026-12-24 | no empty rows seen |
 | The GUI-thread frame with a cold cache | C15 | with GH1's `gui` run (Q27), whether C-P is needed (§4) |
-| The stall clock of a member queued at the request gate | C25 | whether the clock must start at admission (§6.3, Q31) |
+| The stall clock of a member queued at the request gate: answered 2026-12-24, one of six buoys and four of seven gauges ended `Stalled` falsely | C25 | the clock stands still at the gate (§6.3, Q31) |
 | GH1 on real hardware, by §2.5's list; the owner has agreed to run it (Q27) | the owner | whether C-R is needed (§2.5) |
 
 ### 11.3 New in revision 3.1

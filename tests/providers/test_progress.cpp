@@ -25,11 +25,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/ndbc.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/providers/chain.hpp"
@@ -116,15 +118,33 @@ FetchOptions lenient() {
   return FetchOptions{.strictness = mov::fetch::Strictness::lenient};
 }
 
-/// What a watch delivered, and on which thread.
+/// Whether `p` tells more than a turn at the request gate (Progress::queued),
+/// which comes and goes with the host's spacing: the tests of the units and
+/// bytes leave those changes out. `last` is the progress told before.
+bool tells_units(std::optional<Progress>& last, Progress p) {
+  const std::optional<Progress> before = std::exchange(last, p);
+  if (not before) {
+    return true;
+  }
+  CHECK(*before != p);  // never the same twice
+  Progress units = *before;
+  units.queued = p.queued;
+  return units != p;
+}
+
+/// What a watch delivered of the units and bytes, and on which thread.
 struct Seen {
   std::vector<Progress> changes;
+  std::optional<Progress> last;
   bool off_thread = false;
 
   [[nodiscard]] auto recorder() {
     return [this](Progress p) {
       off_thread = off_thread or QThread::currentThread() != thread;
-      changes.push_back(p);
+      if (tells_units(last, p)) {
+        p.queued = false;
+        changes.push_back(p);
+      }
     };
   }
   QThread* thread = QThread::currentThread();
@@ -164,9 +184,13 @@ class ScriptedHead {
       std::make_shared<detail::ProgressFeed>();
 };
 
-/// A progress callback that appends `done` to `order`.
+/// A progress callback that appends `done` to `order` when the units change.
 auto recorder_of(std::vector<std::string>& order) {
-  return [&order](Progress p) { order.push_back(std::format("{}", p.done)); };
+  return [&order, last = std::optional<Progress>{}](Progress p) mutable {
+    if (tells_units(last, p)) {
+      order.push_back(std::format("{}", p.done));
+    }
+  };
 }
 
 /// Runs the loop until the cancelled job has shut down and is deleted.
@@ -237,6 +261,42 @@ TEST_CASE("a watch delivers each change of a fetch's progress, in order",
   // Nothing more comes once the fetch is over.
   REQUIRE(not mov::test::drive_until([&] { return seen.changes.size() > 4; },
                                      50ms));
+}
+
+TEST_CASE("a fetch behind another at the request gate tells that it waits",
+          "[providers][progress][gate]") {
+  // NDBC is asked one file at a time.
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  NdbcProvider provider{*fake.network};
+  const auto request = [](std::string_view id) {
+    return core::ndbc::StdMet{
+        .station = station<core::provider::Ndbc>(id),
+        .range = span(at(2020y / 1 / 1), at(2020y / 2 / 1))};
+  };
+  QObject context;
+  const auto keep_it = [&context](auto head) {
+    return keep(std::move(head), context, [](const auto&) {});
+  };
+  auto ahead = provider.fetch(request("41001"));
+  auto behind = provider.fetch(request("41002"));
+  const ProgressView ahead_view = ahead.progress();
+  const ProgressView behind_view = behind.progress();
+  KeptChain first = keep_it(std::move(ahead));
+  KeptChain second = keep_it(std::move(behind));
+  const auto queued = [](const ProgressView& view) {
+    return view.latest().transform([](const Progress& p) { return p.queued; });
+  };
+  CHECK(queued(ahead_view) == false);
+  CHECK(queued(behind_view) == true);
+  CHECK(fake.log->requests.size() == 1);
+  first.cancel();
+  REQUIRE(mov::test::drive_until([&] { return fake.log->requests.size() == 2; },
+                                 30s));
+  CHECK(queued(behind_view) == false);
+  second.cancel();
+  CHECK(no_job_left());
 }
 
 TEST_CASE("a watch started late gets the latest progress first",
@@ -564,7 +624,7 @@ TEST_CASE("keep with a progress callback: every change, then the result",
   const KeptChain chain = keep(
       provider.fetch(ten_days()), context,
       [&](const QFuture<Result<CoopsValue>>&) { order.emplace_back("stage"); },
-      [&](Progress p) { order.push_back(std::format("{}", p.done)); });
+      recorder_of(order));
   for (std::size_t i = 0; i < 2; ++i) {
     REQUIRE(answer(fake, i));
     REQUIRE(mov::test::drive_until([&] { return order.size() == i + 2; }, 30s));

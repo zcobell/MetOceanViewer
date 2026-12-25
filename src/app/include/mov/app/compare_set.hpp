@@ -79,8 +79,8 @@ enum class AddRefused : std::uint8_t {
 ///
 /// **No listener of the set's signals adds or removes a member** (qFatal), so
 /// each signal is still true when the last listener hears it. adopt() and
-/// set_shown() are allowed there: a fetch started on `added` can land, and
-/// adopt, at once.
+/// set_shown() are allowed there. CompareFetch starts nothing until the set has
+/// finished telling, so its own listeners may add and remove.
 ///
 /// GUI thread.
 class CompareSet : public QObject {

@@ -95,7 +95,8 @@ struct Failed {
   friend bool operator==(const Failed&, const Failed&) = default;
 };
 
-/// No progress for stall_timeout: the fetch was stopped.
+/// No progress for stall_timeout, waits at the request gate not counted: the
+/// fetch was stopped.
 struct Stalled {
   friend constexpr bool operator==(Stalled, Stalled) = default;
 };
@@ -184,8 +185,12 @@ using AdoptSeries = std::function<view::EditedRequest(
 ///   whose generation is below the last one it saw.
 /// - The stall timer (stall_timeout, from the TimerSource) restarts at
 ///   every progress change and at the USGS stage switch; when it fires the
-///   fetch stops and ends Stalled. No deadline is set in the fetch's
-///   options: the Network's per-exchange limits still apply.
+///   fetch stops and ends Stalled. It stands still while the fetch waits at
+///   the request gate (fetch::Progress::queued): six buoys in the compare
+///   set share one place, and the last one's wait is no stall. The gate
+///   lets it through in the end, since the Network's per-exchange limits
+///   bound every exchange ahead of it. No deadline is set in the fetch's
+///   options.
 /// - A stage of an older generation drops its result and counts it
 ///   (stale_dropped, staleDropped). A cancelled chain never runs its
 ///   stage, but a head that has already finished at keep() (a job that

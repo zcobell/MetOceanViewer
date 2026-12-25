@@ -241,7 +241,13 @@ void StationFetch::on_progress(FetchGeneration generation, FetchStep step,
   if (generation != generation_ or not loading_) {
     return;  // a fetch that has ended: its timer stays stopped
   }
-  stall_timer_->start(stall_timeout);
+  // Behind others at the gate nothing can arrive: their time is not this
+  // fetch's stall. The one let through starts the clock again.
+  if (progress.queued) {
+    stall_timer_->stop();
+  } else {
+    stall_timer_->start(stall_timeout);
+  }
   notify([&] { Q_EMIT progressed(generation, step, progress); });
 }
 

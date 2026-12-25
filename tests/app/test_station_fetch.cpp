@@ -989,6 +989,103 @@ TEST_CASE("a fetch dropped from its stall's outcome is deleted later",
   check_clean(rig, {&member});
 }
 
+// ---- The stall clock and the request gate (Q31) ----
+
+namespace {
+
+/// Starts `members` together and answers their requests one by one, each
+/// `each` after the one before it, until all have ended. How many ended
+/// Stalled.
+[[nodiscard]] std::ptrdiff_t stalled_of(
+    Rig& rig, const std::vector<std::unique_ptr<Member>>& members,
+    std::chrono::seconds each) {
+  for (const auto& member : members) {
+    member->start();
+  }
+  const auto loading = [&] {
+    return std::ranges::any_of(
+        members, [](const auto& m) { return m->fetch().loading(); });
+  };
+  while (loading()) {
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.fake.transport->hanging() > 0 or not loading(); },
+        10s));
+    rig.time.advance(each);
+    if (rig.fake.transport->hanging() == 0) {
+      continue;  // its fetch stalled
+    }
+    const std::size_t heard = rig.fake.log->count(FakeLog::Kind::completed);
+    REQUIRE(rig.fake.transport->complete(
+        QString{}, answer(rig.fake.log->requests.back())));
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.fake.log->count(FakeLog::Kind::completed) > heard; },
+        10s));
+  }
+  return std::ranges::count_if(members, [](const auto& m) {
+    return m->record().template last<Stalled>() != nullptr;
+  });
+}
+
+}  // namespace
+
+TEST_CASE("waiting at the request gate is no stall", "[app][station_fetch]") {
+  Rig rig{[](const HttpRequest&) { return FakeResponse{.when = Hang{}}; }};
+  std::vector<std::unique_ptr<Member>> members;
+  SECTION("six buoys, one request at a time, 25 s each") {
+    members.reserve(6);
+    for (int n = 1; n <= 6; ++n) {
+      members.push_back(
+          std::make_unique<Member>(rig, ref<Ndbc>(std::to_string(42000 + n))));
+    }
+    CHECK(stalled_of(rig, members, 25s) == 0);
+  }
+  SECTION("seven gauges, two requests at a time, 40 s each") {
+    members.reserve(7);
+    for (int n = 1; n <= 7; ++n) {
+      members.push_back(std::make_unique<Member>(rig, pensacola()));
+      members.back()->choose_range(
+          core::Between{.range = mov::test::providers::span(
+                            test_now() - 24h * 70, test_now() - 24h)});
+    }
+    CHECK(stalled_of(rig, members, 40s) == 0);
+  }
+  std::vector<Member*> all;
+  all.reserve(members.size());
+  for (const auto& member : members) {
+    all.push_back(member.get());
+  }
+  check_clean(rig, all);
+}
+
+TEST_CASE("the stall clock starts when the gate lets the request through",
+          "[app][station_fetch]") {
+  Rig rig{[](const HttpRequest&) { return FakeResponse{.when = Hang{}}; }};
+  Member first{rig, ref<Ndbc>("42001")};
+  Member second{rig, ref<Ndbc>("42002")};
+  first.start();
+  second.start();
+  REQUIRE(rig.hanging());
+  // The one that waits is told so; the one let through is not.
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return not second.record().progress.empty() and
+               second.record().progress.back().second.queued;
+      },
+      10s));
+  CHECK_FALSE(first.record().progress.back().second.queued);
+  rig.time.advance(StationFetch::stall_timeout);
+  // The first hangs, and stalls; that lets the second through.
+  CHECK(first.record().last<Stalled>() != nullptr);
+  CHECK(second.fetch().loading());
+  REQUIRE(mov::test::drive_until(
+      [&] { return not second.record().progress.back().second.queued; }, 10s));
+  rig.time.advance(StationFetch::stall_timeout - 1ms);
+  CHECK(second.fetch().loading());
+  rig.time.advance(1ms);
+  CHECK(second.record().last<Stalled>() != nullptr);
+  check_clean(rig, {&first, &second});
+}
+
 namespace {
 
 /// A stress run's action seed: random, unless MOV_STRESS_SEED sets it (the

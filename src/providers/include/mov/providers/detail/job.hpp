@@ -206,6 +206,7 @@ class Job final : public JobBase {
         Plan::start(std::move(request), options, NetworkAccess::now(network()));
     machine_.emplace(std::move(started.machine));
     perform_all(started.steps);
+    tell_queued();
   }
 
   void admitted(fetch::ExchangeId id) override {
@@ -223,6 +224,7 @@ class Job final : public JobBase {
             network(), std::move(request), this,
             [this, id](Completion c) { on_completed(id, std::move(c)); },
             [this](std::uint64_t bytes) { on_received(bytes); }));
+    tell_queued();
   }
 
   void shut_down() noexcept override {
@@ -280,6 +282,25 @@ class Job final : public JobBase {
         }
       }
     }
+    tell_queued();
+  }
+
+  /// Whether nothing can come until the gate lets an exchange through
+  /// (Progress::queued). An event still to be handled is something to come.
+  [[nodiscard]] bool queued_at_gate() const noexcept {
+    return not pending_.empty() and exchanges_.empty() and events_.empty() and
+           stops_.empty() and not merge_stop_;
+  }
+
+  /// Publishes a change of queued_at_gate(), once the units are known.
+  void tell_queued() {
+    const std::optional<fetch::Progress> latest = progress_->latest();
+    if (finished_ or not latest or latest->queued == queued_at_gate()) {
+      return;
+    }
+    fetch::Progress now = *latest;
+    now.queued = queued_at_gate();
+    progress_->publish(now);
   }
 
   /// Body bytes arrived on one of the exchanges: published once per
@@ -293,7 +314,8 @@ class Job final : public JobBase {
           progress_->latest().value_or(fetch::Progress{.done = 0, .total = 0});
       progress_->publish(fetch::Progress{.done = units.done,
                                          .total = units.total,
-                                         .received_bytes = received_bytes_});
+                                         .received_bytes = received_bytes_,
+                                         .queued = false});
     }
   }
 
@@ -460,7 +482,8 @@ class Job final : public JobBase {
   void perform(const fetch::Progress& progress) {
     progress_->publish(fetch::Progress{.done = progress.done,
                                        .total = progress.total,
-                                       .received_bytes = received_bytes_});
+                                       .received_bytes = received_bytes_,
+                                       .queued = queued_at_gate()});
   }
 
   template <class V>
