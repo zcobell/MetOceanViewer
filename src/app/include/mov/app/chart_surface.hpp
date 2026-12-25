@@ -81,7 +81,9 @@ class ChartSurface : public QObject {
   Q_OBJECT
   /// Whether anyone looks at it. Starts false; the QML item that shows the
   /// surface sets it, and until then the surface draws nothing. The panel's
-  /// goes inactive while the expanded chart is open.
+  /// goes inactive while the expanded chart is open. A surface that goes
+  /// inactive drops its crosshair, the pointer's and the keyboard's: it belongs
+  /// to whoever looked at the surface, and whoever looks next finds none.
   Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged FINAL)
   /// One pane per station and axis (PaneLayout::stacked), not one per axis:
   /// the expanded chart's switch in compare. Starts false, and is this
@@ -104,6 +106,8 @@ class ChartSurface : public QObject {
   Q_PROPERTY(mov::app::PaneListModel* panes READ panes CONSTANT FINAL)
   Q_PROPERTY(mov::app::OverviewAxis overview READ overview NOTIFY
                  overviewChanged FINAL)
+  Q_PROPERTY(QList<mov::app::OverviewDate> overviewDates READ overviewDates
+                 NOTIFY overviewChanged FINAL)
 
   /// What the time labels' spacing is measured on (SurfaceGeometry). It
   /// changes with the content alone, and at most by its zone's repeated hours;
@@ -116,6 +120,9 @@ class ChartSurface : public QObject {
       mov::app::ChartCursor cursor READ cursor NOTIFY cursorChanged FINAL)
   Q_PROPERTY(mov::app::NowMark now READ now NOTIFY nowChanged FINAL)
   Q_PROPERTY(mov::app::ReadoutListModel* readout READ readout CONSTANT FINAL)
+
+  /// max_panel_panes, of either surface.
+  Q_PROPERTY(int maxPanelPanes READ maxPanelPanes CONSTANT FINAL)
 
  public:
   /// The most panes the Details panel has room for (Q8).
@@ -136,6 +143,9 @@ class ChartSurface : public QObject {
   ChartSurface& operator=(ChartSurface&&) = delete;
   ~ChartSurface() override;
 
+  [[nodiscard]] static int maxPanelPanes() noexcept {
+    return static_cast<int>(max_panel_panes);
+  }
   [[nodiscard]] bool active() const noexcept { return active_; }
   void setActive(bool active);
   [[nodiscard]] bool stacked() const noexcept {
@@ -211,6 +221,9 @@ class ChartSurface : public QObject {
   [[nodiscard]] PaneListModel* panes() noexcept { return models_.panes(); }
   [[nodiscard]] const OverviewAxis& overview() const noexcept {
     return overview_.axis;
+  }
+  [[nodiscard]] const QList<OverviewDate>& overviewDates() const noexcept {
+    return overview_.dates;
   }
   [[nodiscard]] const TimeLabelSamples& tickSamples() const noexcept {
     return tick_samples_;

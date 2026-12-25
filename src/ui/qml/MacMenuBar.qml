@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
+import QtQml
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import MetOceanViewer.Design
@@ -17,6 +20,22 @@ Basic.MenuBar {
     id: bar
 
     required property ShellActions actions
+    // A dialog is open. The native menu bar is not under its scrim, so its
+    // items are disabled, as the keys are elsewhere: nothing may open over the
+    // dialog. But for Quit, which asks its own question.
+    property bool dialogOpen: false
+
+    readonly property Instantiator holder: Instantiator {
+        model: bar.actions.all
+
+        delegate: Binding {
+            required property Command modelData
+
+            target: modelData
+            property: "heldInMenuBar"
+            value: bar.dialogOpen && modelData !== bar.actions.quit
+        }
+    }
 
     // A menu item of a command. Its label is plain text, as every label of
     // the app's is (docs/gui-design.md §3.3); the native menu bar draws
@@ -24,6 +43,9 @@ Basic.MenuBar {
     component CommandItem: Basic.MenuItem {
         id: item
 
+        required property Command command
+
+        action: item.command.menuBarAction
         contentItem: TextLabel {
             leftPadding: item.leftPadding
             text: item.text
@@ -43,56 +65,56 @@ Basic.MenuBar {
         title: qsTr("File")
 
         CommandItem {
-            action: bar.actions.newSession
+            command: bar.actions.newSession
         }
         CommandItem {
-            action: bar.actions.openSession
+            command: bar.actions.openSession
         }
         CommandItem {
-            action: bar.actions.openRecent
+            command: bar.actions.openRecent
         }
         CommandItem {
-            action: bar.actions.saveSession
+            command: bar.actions.saveSession
         }
         CommandItem {
-            action: bar.actions.saveSessionAs
-        }
-        Basic.MenuSeparator {}
-        CommandItem {
-            action: bar.actions.addData
-        }
-        CommandItem {
-            action: bar.actions.importLegacySession
-        }
-        CommandItem {
-            action: bar.actions.exportData
+            command: bar.actions.saveSessionAs
         }
         Basic.MenuSeparator {}
         CommandItem {
-            action: bar.actions.settings
+            command: bar.actions.addData
         }
         CommandItem {
-            action: bar.actions.quit
+            command: bar.actions.importLegacySession
+        }
+        CommandItem {
+            command: bar.actions.exportData
+        }
+        Basic.MenuSeparator {}
+        CommandItem {
+            command: bar.actions.settings
+        }
+        CommandItem {
+            command: bar.actions.quit
         }
     }
     Basic.Menu {
         title: qsTr("Help")
 
         CommandItem {
-            action: bar.actions.showFirstRunCard
+            command: bar.actions.showFirstRunCard
         }
         CommandItem {
-            action: bar.actions.keyboardShortcuts
+            command: bar.actions.keyboardShortcuts
         }
         CommandItem {
-            action: bar.actions.documentation
+            command: bar.actions.documentation
         }
         Basic.MenuSeparator {}
         CommandItem {
-            action: bar.actions.checkForUpdates
+            command: bar.actions.checkForUpdates
         }
         CommandItem {
-            action: bar.actions.about
+            command: bar.actions.about
         }
     }
 }

@@ -66,6 +66,9 @@ repos:
   hooks:
   - id: clang-format
     types_or: [c++, c]
+    # .clang-format has no Objective-C section, and there is one such file
+    # (src/ui/session_end_mac.mm).
+    exclude: \.mm$
 
 - repo: https://github.com/codespell-project/codespell
   rev: v2.4.3

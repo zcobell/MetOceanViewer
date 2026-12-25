@@ -48,6 +48,7 @@ mov_add_module(
         render_self_test.cpp
         startup.cpp
         self_test.cpp
+        session_end.cpp
     PUBLIC_LINK mov::app mov_ui_chart Qt6::Gui Qt6::Qml
     PRIVATE_LINK
         mov::core
@@ -60,6 +61,10 @@ mov_add_module(
         mov_ui_qmlplugin
         mov_ui_designplugin
 )
+if(APPLE)
+    target_sources(mov_ui PRIVATE session_end_mac.mm)
+    target_link_libraries(mov_ui PRIVATE "-framework CoreServices" "-framework Foundation")
+endif()
 # mov/ui/app_identity.hpp: the identity and layout values the packages use too
 # (cmake/Packaging.cmake), in one place.
 configure_file(

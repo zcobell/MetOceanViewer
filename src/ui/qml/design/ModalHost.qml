@@ -10,11 +10,10 @@ import QtQuick.Templates as T
 // Shift Tab cycle through its own controls only. Escape closes it, and
 // closing it, however it happens, gives the focus back to the item that
 // had it when it opened, for the same reason (so the ring shows again
-// after a keyboard open). A dialog with a visible title, a Close button
-// and footer buttons is a DialogFrame, which is a ModalHost; the expanded
-// chart is a ModalHost with the chart as its content:
-//
-//     ModalHost { title: qsTr("Water level chart"); ChartView { ... } }
+// after a keyboard open), or to `focusFallback` when that item is gone,
+// hidden or disabled by then. A popup that opened over it keeps the focus. A
+// dialog with a visible title, a Close button and footer buttons is a
+// DialogFrame, which is a ModalHost.
 //
 // On open the focus is on the dialog itself; to focus a field instead,
 // call its forceActiveFocus() in onOpened. A bare ModalHost closes by
@@ -45,6 +44,9 @@ T.Dialog {
     margins: Tokens.space6
     padding: 0
 
+    // Takes the focus when the item it came from cannot; null for none.
+    property Item focusFallback: null
+
     // Where the focus goes back to: set as the host opens, cleared as it
     // closes. An Item property, so it turns null if the item is destroyed
     // meanwhile.
@@ -53,20 +55,37 @@ T.Dialog {
 
         property Item item: null
         property int reason: Qt.OtherFocusReason
+        // Another popup over this one had the focus as this one closed.
+        property bool covered: false
     }
 
+    // The focus is in another popup: a question that opened over this one.
+    function isCovered(): bool {
+        const overlay = T.Overlay.overlay;
+        if (host.activeFocus || !overlay)
+            return false;
+        let item = overlay.Window.activeFocusItem;
+        while (item && item !== overlay)
+            item = item.parent;
+        return item === overlay;
+    }
+
+    onAboutToHide: opener.covered = host.isCovered()
     onAboutToShow: {
         const anchor = host.parent;
         const focused = anchor ? anchor.Window.activeFocusItem : null;
         opener.item = focused;
-        opener.reason = focused instanceof T.Control ? (focused as T.Control).focusReason : Qt.OtherFocusReason;
+        if (focused instanceof T.Control)
+            opener.reason = (focused as T.Control).focusReason;
+        else
+            opener.reason = QuietFocus.isRinged(focused) ? Qt.TabFocusReason : Qt.OtherFocusReason;
     }
     onClosed: {
-        const item = opener.item;
+        const item = opener.item?.visible && opener.item.enabled ? opener.item : host.focusFallback;
         opener.item = null;
-        if (!item)
+        if (!item || opener.covered)
             return;
-        item.forceActiveFocus(opener.reason);
+        QuietFocus.give(item, opener.reason);
         // Qt may have given it the focus already, for another reason; the
         // reason decides whether its ring shows.
         if (item instanceof T.Control)

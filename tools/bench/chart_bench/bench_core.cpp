@@ -53,6 +53,7 @@ constexpr std::array named_apis{
 constexpr std::array named_parts{
     Named<Parts>{.name = "chart", .value = Parts::chart},
     Named<Parts>{.name = "lines", .value = Parts::lines},
+    Named<Parts>{.name = "expanded", .value = Parts::expanded},
 };
 constexpr std::array named_device_types{
     Named<DeviceType>{.name = "integrated", .value = DeviceType::integrated},
@@ -259,8 +260,9 @@ tools/bench/chart_bench/README.md.
 
   --scenario NAME        one of the scenarios below, or all; repeatable.
                          Default: the ones marked *
-  --parts P              chart (the Details panel's) or lines (alone, as high
-                         as the window); repeatable. Default: both
+  --parts P              chart (the Details panel's), lines (alone, as high as
+                         the window) or expanded (the expanded chart, with
+                         its overview); repeatable. Default: chart and lines
   --frames N             measured frames per run (default 600)
   --warmup N             unmeasured frames before them (default 120)
   --runs N               runs per scenario and parts (default 3)

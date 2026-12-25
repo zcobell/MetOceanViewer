@@ -93,23 +93,8 @@ T.Pane {
                 currentIndex: panel.currentIndex
             }
 
-            // Shown while the page is taller than the panel: where the
-            // view is in it. Attached, it is placed at the scroller's right
-            // edge and follows its position.
-            T.ScrollIndicator.vertical: T.ScrollIndicator {
+            T.ScrollIndicator.vertical: ScrollMark {
                 objectName: "panelScrollIndicator"
-                implicitWidth: Tokens.scrollIndicatorWidth + Tokens.space1
-                padding: 0
-                rightPadding: Tokens.space1
-                Accessible.ignored: true
-
-                contentItem: Rectangle {
-                    implicitWidth: Tokens.scrollIndicatorWidth
-                    implicitHeight: Tokens.scrollIndicatorWidth
-                    radius: width / 2
-                    color: Tokens.textTertiary
-                    visible: scroller.interactive
-                }
             }
 
             Connections {

@@ -73,6 +73,15 @@ void count_in_view(const MapCamera& camera, StationLayers& layers) {
   });
 }
 
+/// A removed project layer's stations can be neither selected nor compared.
+void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
+                           CompareSet& compared) {
+  QObject::connect(&layers, &ProjectLayerListModel::removed, &selection,
+                   &Selection::forget_layer);
+  QObject::connect(&layers, &ProjectLayerListModel::removed, &compared,
+                   &CompareSet::forget_layer);
+}
+
 }  // namespace
 
 AppState::AppState(AppStateServices services)
@@ -122,9 +131,12 @@ AppState::AppState(AppStateServices services)
                .stations = {.catalogs = station_layers_,
                             .projects = project_layers_},
                .netcdf = services.netcdf,
+               .image_page = std::move(services.image_page),
+               .image_pool = services.image_pool,
                .toasts = notifications_,
                .clock = services.clock,
                .timers = services.timer_source}},
+      quit_guard_{export_},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{
@@ -165,11 +177,7 @@ AppState::AppState(AppStateServices services)
   remember_open_groups(*station_layers_.network_tree(),
                        services.settings_store);
   remember_shown_types(station_layers_, services.settings_store);
-  // A removed project layer's stations can be neither selected nor compared.
-  QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
-                   &selection_, &Selection::forget_layer);
-  QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
-                   &compare_set_, &CompareSet::forget_layer);
+  forget_removed_layers(project_layers_, selection_, compare_set_);
   count_in_view(map_camera_, station_layers_);
 }
 

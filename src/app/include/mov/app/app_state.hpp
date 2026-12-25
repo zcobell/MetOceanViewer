@@ -19,6 +19,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
@@ -30,6 +31,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/quit_guard.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/secret_store.hpp"
@@ -51,6 +53,8 @@
 #include "mov/providers/network.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/view/country.hpp"
+
+class QThreadPool;
 
 namespace mov::app {
 
@@ -93,6 +97,11 @@ struct AppStateServices {
   /// Add data's detections and netCDF reads, and an export's netCDF write
   /// (§3.4).
   NetcdfQueue& netcdf;
+  /// The page and the painter of an exported image: ui's, over QImage and
+  /// QPdfWriter.
+  ImagePageSource image_page;
+  /// Where images are painted (ExportServices::image_pool).
+  QThreadPool& image_pool;
   /// The home country (system_country): first in the Data tab (decision
   /// 113), and the one whose networks a first run shows (decision 122).
   std::optional<view::CountryCode> home_country;
@@ -130,6 +139,7 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::Details* details READ details CONSTANT FINAL)
   /// `export` is a word of QML's language.
   Q_PROPERTY(mov::app::Export* exporter READ exporter CONSTANT FINAL)
+  Q_PROPERTY(mov::app::QuitGuard* quitGuard READ quitGuard CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::FirstRun* firstRun READ firstRun CONSTANT FINAL)
@@ -177,6 +187,7 @@ class AppState : public QObject {
   [[nodiscard]] MapScale* mapScale() noexcept { return &map_scale_; }
   [[nodiscard]] Details* details() noexcept { return &details_; }
   [[nodiscard]] Export* exporter() noexcept { return &export_; }
+  [[nodiscard]] QuitGuard* quitGuard() noexcept { return &quit_guard_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
   }
@@ -235,6 +246,7 @@ class AppState : public QObject {
   Details details_;
   CompareFetch compare_fetch_;
   Export export_;
+  QuitGuard quit_guard_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
   FirstRun first_run_;

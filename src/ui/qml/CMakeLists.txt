@@ -13,7 +13,7 @@
 add_subdirectory(design)
 
 # Before qt_add_qml_module, which writes the qmldir.
-set_source_files_properties(chart/DevicePixels.qml ItemTree.qml QuietFocus.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(chart/DevicePixels.qml ItemTree.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_library(mov_ui_qml STATIC)
 qt_add_qml_module(
@@ -35,11 +35,12 @@ qt_add_qml_module(
         DataPanel.qml
         DetailsFrame.qml
         DetailsPanel.qml
+        ExportDialog.qml
+        ExportFileDialog.qml
         FirstRunCard.qml
         FocusReturn.qml
         HelpMenu.qml
         ItemTree.qml
-        QuietFocus.qml
         MacMenuBar.qml
         Main.qml
         MapAttribution.qml
@@ -52,6 +53,7 @@ qt_add_qml_module(
         NetworkTreeRow.qml
         ProjectRow.qml
         QueryBar.qml
+        QuitDialog.qml
         RangePopover.qml
         ReleaseNotesDialog.qml
         ScaleBar.qml
@@ -71,14 +73,18 @@ qt_add_qml_module(
         chart/ChartGestures.qml
         chart/ChartKeys.qml
         chart/ChartMotion.qml
+        chart/ChartLegend.qml
         chart/ChartPane.qml
         chart/ChartView.qml
         chart/Crosshair.qml
         chart/DevicePixels.qml
+        chart/ExpandedChart.qml
         chart/GridLines.qml
         chart/LineLayer.qml
         chart/NowLine.qml
+        chart/OverviewBrush.qml
         chart/ReadoutCard.qml
+        chart/ReadoutValue.qml
         chart/SeriesMark.qml
         chart/SeriesSwatch.qml
         chart/TimeAxis.qml

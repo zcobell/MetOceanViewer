@@ -51,6 +51,13 @@ open_in_full
 close
 refresh
 
+# Export dialog: the CSV, IMEDS, station netCDF, PNG and PDF formats
+table
+description
+dataset
+image
+picture_as_pdf
+
 # Pickers, menus, toasts
 expand_more
 chevron_right

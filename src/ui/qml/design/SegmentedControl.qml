@@ -22,7 +22,8 @@ import QtQuick.Templates as T
 // or next option (ChoiceBar). The segments share the width equally, each
 // asking for the widest label's room, so no label elides. Every
 // option is enabled (the model holds labels only); disable the whole
-// control, or use a Rail, whose tabs can be disabled one by one.
+// control, or use a ChoiceList, whose rows can be disabled one by one and say
+// why.
 ChoiceBar {
     id: control
 

@@ -26,10 +26,14 @@ add_subdirectory(support)
 # ctest test.
 #   QT   label `qt`: QT_QPA_PLATFORM=offscreen, no display or GL needed; runs
 #        on every CI platform.
-#   GUI  label `gui`: renders, so it needs a display and OpenGL. On Linux it
-#        runs under xvfb-run when available (Mesa provides GL in software),
-#        and RESOURCE_LOCK xvfb keeps parallel ctest from racing xvfb-run's
-#        server-number pick. Jobs without a display exclude the label.
+#   GUI  label `gui`: renders, so it needs a display and OpenGL
+#        (mov_add_gui_run). Jobs without a display exclude the label.
+#   PARTS <tag>...  (GUI) runs the executable as several ctest tests instead
+#        of one: <name>_<tag> has the cases with that Catch2 tag and none of
+#        the tags before it, <name>_rest those with none of them. So every
+#        case that is not hidden runs exactly once, in its part's random
+#        order. Not Catch2's --shard-index: it cuts the shuffled list, so
+#        shards of different seeds repeat cases and leave others out.
 # On Windows, Qt's bin directory goes on the test's PATH.
 #
 # mov_add_test(<name> LIVE [QT] SOURCES ... LIBRARIES ...)
@@ -44,7 +48,10 @@ add_subdirectory(support)
 # skip (Catch2's exit code 4); tests/live adds the label's guard test, which
 # fails without the opt-in.
 function(mov_add_test name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "QT;GUI;LIVE" "" "SOURCES;CONSTEXPR_SOURCES;LIBRARIES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "QT;GUI;LIVE" "" "SOURCES;CONSTEXPR_SOURCES;LIBRARIES;PARTS")
+    if(arg_PARTS AND NOT arg_GUI)
+        message(FATAL_ERROR "mov_add_test(${name}): PARTS needs GUI")
+    endif()
     if(arg_LIVE)
         if(arg_GUI OR arg_CONSTEXPR_SOURCES)
             message(FATAL_ERROR "mov_add_test(${name}): LIVE combines with QT only")
@@ -67,11 +74,11 @@ function(mov_add_test name)
             message(FATAL_ERROR "mov_add_test(${name}): CONSTEXPR_SOURCES do not combine with QT or GUI")
         endif()
         if(arg_GUI)
-            set(label gui)
+            _mov_test_executable(${name} NO_TEST SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES})
+            _mov_add_gui_parts(${name} ${arg_PARTS})
         else()
-            set(label qt)
+            _mov_add_qt_test_executable(${name} qt "${arg_SOURCES}" "${arg_LIBRARIES}")
         endif()
-        _mov_add_qt_test_executable(${name} ${label} "${arg_SOURCES}" "${arg_LIBRARIES}")
         return()
     endif()
     if(arg_SOURCES)
@@ -91,15 +98,16 @@ function(mov_add_test name)
     endif()
 endfunction()
 
-# _mov_test_executable(<name> [CATCH_MAIN] [DISCOVER] SOURCES ... LIBRARIES ...)
+# _mov_test_executable(<name> [CATCH_MAIN] [DISCOVER|NO_TEST] SOURCES ... LIBRARIES ...)
 #
 # What every test executable shares: the link line, the test-only warning
 # exceptions, static analysis, the coverage target's dependency list and
 # NoAssertions (a test case that checks nothing fails). CATCH_MAIN links
 # Catch2's main (the Qt tests bring their own). DISCOVER registers each
-# TEST_CASE as its own ctest test; otherwise the executable is one ctest test.
+# TEST_CASE as its own ctest test, NO_TEST none (the caller adds them);
+# otherwise the executable is one ctest test.
 function(_mov_test_executable name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "CATCH_MAIN;DISCOVER" "" "SOURCES;LIBRARIES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "CATCH_MAIN;DISCOVER;NO_TEST" "" "SOURCES;LIBRARIES")
     add_executable(${name} ${arg_SOURCES})
     if(arg_CATCH_MAIN)
         set(catch Catch2::Catch2WithMain)
@@ -149,39 +157,87 @@ function(_mov_test_executable name)
             EXTRA_ARGS --warn NoAssertions
             PROPERTIES TIMEOUT 60
         )
-    else()
+    elseif(NOT arg_NO_TEST)
         add_test(NAME ${name} COMMAND ${name} --warn NoAssertions)
     endif()
 endfunction()
 
-# mov_gui_test_launcher(<out_var>)
+# mov_add_gui_run(<test> COMMAND <command>...)
 #
-# The launcher of a test that renders (label gui): on Linux, xvfb-run when it
-# is found, with a 24-bit screen (its default is 8-bit; GL wants 24); empty
-# elsewhere. Such a test also takes RESOURCE_LOCK xvfb.
-function(mov_gui_test_launcher out_var)
+# Adds the ctest test <test>, which renders (label gui). On Linux it runs under
+# xvfb-run when that is found (Mesa provides GL in software), on a server of
+# its own with a 24-bit screen (the default is 8-bit; GL wants 24). Such tests
+# run side by side; each counts as two processors, as Mesa draws on threads of
+# its own. Each looks for a free server from another number, since two that
+# start at once can both take the same one for free.
+# Without xvfb-run the tests share the desktop, where the window of one takes
+# the keyboard focus from another's: RESOURCE_LOCK display has them take turns.
+function(mov_add_gui_run test)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "COMMAND")
     set(launcher "")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_program(MOV_XVFB_RUN xvfb-run)
         if(MOV_XVFB_RUN)
-            set(launcher "${MOV_XVFB_RUN}" --auto-servernum "--server-args=-screen 0 1600x1000x24")
+            get_property(server GLOBAL PROPERTY MOV_NEXT_XVFB_SERVER)
+            if(NOT server)
+                set(server 100)
+            endif()
+            math(EXPR next "${server} + 10")
+            set_property(GLOBAL PROPERTY MOV_NEXT_XVFB_SERVER ${next})
+            # --auto-servernum starts at the number given before it.
+            set(launcher
+                "${MOV_XVFB_RUN}"
+                --server-num=${server}
+                --auto-servernum
+                "--server-args=-screen 0 1600x1000x24"
+            )
         endif()
     endif()
-    set(${out_var} "${launcher}" PARENT_SCOPE)
+    add_test(NAME ${test} COMMAND ${launcher} ${arg_COMMAND})
+    set_tests_properties(${test} PROPERTIES LABELS gui TIMEOUT 120)
+    if(launcher)
+        set_tests_properties(${test} PROPERTIES PROCESSORS 2)
+    else()
+        set_tests_properties(${test} PROPERTIES RESOURCE_LOCK display)
+    endif()
+    if(WIN32)
+        set_property(
+            TEST ${test}
+            APPEND
+            PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+        )
+    endif()
+endfunction()
+
+# _mov_add_gui_parts(<executable> [<tag>...])
+#
+# The ctest tests of a GUI executable: one, or its PARTS (mov_add_test). Their
+# names are in the executable's property MOV_CTEST_NAMES.
+function(_mov_add_gui_parts name)
+    set(command $<TARGET_FILE:${name}> --warn NoAssertions)
+    if(NOT ARGN)
+        mov_add_gui_run(${name} COMMAND ${command})
+        set_property(TARGET ${name} PROPERTY MOV_CTEST_NAMES ${name})
+        return()
+    endif()
+    set(tests "")
+    # A tag picks hidden cases too, unless they are left out by name.
+    set(others "~[.]")
+    foreach(tag IN LISTS ARGN)
+        string(MAKE_C_IDENTIFIER "${tag}" part)
+        mov_add_gui_run(${name}_${part} COMMAND ${command} "[${tag}]${others}")
+        list(APPEND tests ${name}_${part})
+        string(APPEND others "~[${tag}]")
+    endforeach()
+    mov_add_gui_run(${name}_rest COMMAND ${command} "${others}")
+    list(APPEND tests ${name}_rest)
+    set_property(TARGET ${name} PROPERTY MOV_CTEST_NAMES ${tests})
 endfunction()
 
 function(_mov_add_qt_test_executable name label sources libraries)
     _mov_test_executable(${name} SOURCES ${sources} LIBRARIES ${libraries})
     set_tests_properties(${name} PROPERTIES LABELS ${label} TIMEOUT 120)
-    if(label STREQUAL "qt" OR label STREQUAL "live")
-        set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT QT_QPA_PLATFORM=offscreen)
-    else()
-        set_tests_properties(${name} PROPERTIES RESOURCE_LOCK xvfb)
-        mov_gui_test_launcher(launcher)
-        if(launcher)
-            set_property(TARGET ${name} PROPERTY TEST_LAUNCHER ${launcher})
-        endif()
-    endif()
+    set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT QT_QPA_PLATFORM=offscreen)
     if(WIN32)
         set_property(
             TEST ${name}

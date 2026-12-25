@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "mov/app/export_words.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
@@ -186,6 +187,35 @@ TEST_CASE("each reason a format cannot hold a chart is worded",
   }
 }
 
+TEST_CASE("a refusal calls a station by its name, as the headers do",
+          "[app][export][messages]") {
+  const ExportProblem conflict =
+      view::ImedsOneQuantity{.station = key("872"),
+                             .found = wind,
+                             .first_station = key("871"),
+                             .expected = water_level};
+  const auto body = [](const ExportProblem& problem,
+                       const std::vector<view::NamedStation>& stations) {
+    return to_message(problem, as(DataFormat::imeds), stations).body;
+  };
+  CHECK(body(conflict, {named("871", "Pensacola"), named("872", "Shell Beach")})
+            .contains(QStringLiteral("station Pensacola has water level, and "
+                                     "station Shell Beach has wind speed")));
+  // By its id without a name, and with another's.
+  CHECK(body(conflict, {named("871", "Pensacola"), named("872", "")})
+            .contains(QStringLiteral("station Pensacola has water level, and "
+                                     "station 872 has")));
+  CHECK(body(conflict, {named("871", "Bay"), named("872", "Bay")})
+            .contains(QStringLiteral("station 871 has water level, and "
+                                     "station 872 has")));
+  // One name is the trouble here: the ids tell them apart.
+  const QString one_name = body(
+      view::ImedsOneName{
+          .name = "Bay_1", .first = key("871"), .second = key("872")},
+      {named("871", "Bay 1"), named("872", "Bay_1")});
+  CHECK(one_name.contains(QStringLiteral("stations 871 and 872")));
+}
+
 TEST_CASE("an image that shows nothing is worded without the data's choices",
           "[app][export][messages]") {
   const ExportProblem hidden =
@@ -320,6 +350,22 @@ TEST_CASE("the toast of a failed export", "[app][export][messages]") {
   CHECK(memory.kind == Toast::Kind::error);
   CHECK(memory.message.body.contains(QStringLiteral("not enough memory")));
   CHECK(memory.message.title == full.message.title);
+}
+
+TEST_CASE("the toast of an image that could not be made",
+          "[app][export][image][messages]") {
+  using enum mov::app::ImageExportError;
+  std::vector<QString> bodies;
+  for (const auto error : {no_room, paint_begin_failed, encode_failed}) {
+    CAPTURE(static_cast<int>(error));
+    const Toast toast = export_toast(file, std::unexpected{error}, {});
+    CHECK(toast.kind == Toast::Kind::error);
+    CHECK(sentences(toast.message.body));
+    CHECK_FALSE(std::ranges::contains(bodies, toast.message.body));
+    bodies.push_back(toast.message.body);
+  }
+  // What can be done about it.
+  CHECK(bodies.front().contains(QStringLiteral("Hide some series")));
 }
 
 TEST_CASE("a rename refused because the target is open",

@@ -37,15 +37,25 @@ import MetOceanViewer.Design
 // - Add data (§4.9): the window's drop target (AddDataDropArea), the
 //   dialog with the file list (AddDataDialog); the Add data command and
 //   "Add more…" ask Main.qml for the file chooser (addFilesRequested).
+// - The expanded chart (ExpandedChart) over it all, from Details' Expand
+//   button or Enter on its chart. It closes by itself when Details has no
+//   chart any more.
+// - Export (chart-design §7.4): the dialog (ExportDialog), opened by the button
+//   in Details and by the Export command; it asks Main.qml for the save dialog
+//   (saveFileRequested).
+// - The question before a quit while an export is saved (QuitDialog; decision
+//   129), which Main.qml's window asks for as it closes.
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
-//   the commands
-//   with their keys (ShellActions): what each command does is here.
+//   the commands with their keys (ShellActions): what each command does is
+//   here.
 //
-// Focus, when what holds it goes away (one rule, four cases): a dismissed
+// Focus, when what holds it goes away (one rule, five cases): a dismissed
 // or expired toast gives it back to the item that had it before, else to
 // the map (`focusFallback`); Details closing with the focus inside, and the
 // first-run card's Dismiss, give it to the map; the panel's hide button
-// gives it to the current rail tab. A dialog gives it back to its opener.
+// gives it to the current rail tab. A dialog gives it back to its opener;
+// the expanded chart, whose opener may have gone with the chart, else to the
+// map.
 //
 // Tab goes through the shell in that order: top row, rail, panel, Details,
 // first-run card, toasts. The items fill the window but only the cards
@@ -58,7 +68,17 @@ Item {
     // toast's opener): the map. Main.qml sets it.
     property Item focusFallback: null
     // The commands, which the macOS menu bar shows too.
-    readonly property ShellActions actions: ShellActions {}
+    readonly property ShellActions actions: ShellActions {
+        canOpenExport: shell.exportOffered && !shell.choosingExportFile
+    }
+    // Main.qml's save dialog for an export is open: another cannot start.
+    property bool choosingExportFile: false
+    // The export dialog has something to do: a chart to export, or an export
+    // under way to cancel.
+    readonly property bool exportOffered: shell.appState.details.hasChart || shell.appState.exporter.busy
+    // One of the dialogs below is open: the macOS menu bar, which it does not
+    // cover, waits for it.
+    readonly property bool dialogOpen: expandedChart.visible || addDataDialog.visible || exportDialog.visible || quitDialog.visible || aboutDialog.visible || settingsDialog.visible || releaseNotesDialog.visible || shortcutsDialog.visible
     // Whether the drawer's panel shows (remembered); the rail always does.
     readonly property bool panelOpen: shell.appState.sidePanel.open
     // Help asked for the first-run card after it was dismissed.
@@ -85,11 +105,14 @@ Item {
     // window.
     readonly property Item popupOverlay: T.Overlay.overlay
 
-    // The Quit command: Main.qml quits.
+    // The Quit command, or the answer to QuitDialog: Main.qml quits.
     signal quitRequested
     // Add data's file chooser: Main.qml opens the platform's, whose files
     // go to AppState.addData.
     signal addFilesRequested
+    // The export's save dialog, on `file` and with `nameFilter`: Main.qml opens
+    // the platform's (ExportFileDialog).
+    signal saveFileRequested(file: url, nameFilter: string)
     // A page of the project to open in the browser (Documentation, Settings,
     // the update toast), only ever from openLink: Main.qml opens it.
     signal linkRequested(url link)
@@ -120,6 +143,15 @@ Item {
         Qt.callLater(() => settingsDialog.openAt(section));
     }
 
+    // Opens the export dialog, one at a time with its save dialog. Not every
+    // platform's save dialog keeps the button in Details from being pressed;
+    // and that is not disabled meanwhile, since it would lose the focus it gets
+    // back.
+    function openExport() {
+        if (!shell.choosingExportFile)
+            exportDialog.open();
+    }
+
     // A command's dialog opens once the event that triggered it is
     // handled: a menu row's command runs while the menu still holds the
     // focus, and the dialog must give the focus back to where it was
@@ -129,6 +161,13 @@ Item {
 
         function onTriggered() {
             shell.addFilesRequested();
+        }
+    }
+    Connections {
+        target: shell.actions.exportData
+
+        function onTriggered() {
+            Qt.callLater(shell.openExport);
         }
     }
     Connections {
@@ -364,7 +403,10 @@ Item {
         selection: shell.appState.selection
         details: shell.appState.details
         favorites: shell.appState.favorites
+        exportOffered: shell.exportOffered
         focusFallback: shell.focusFallback
+        onExpandRequested: expandedChart.open()
+        onExportRequested: shell.openExport()
         pinned: QueryBar {
             objectName: "queryBar"
             Layout.fillWidth: true
@@ -377,7 +419,9 @@ Item {
             Layout.fillWidth: true
             details: shell.appState.details
             display: shell.appState.displaySetting
+            chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
+            onExpandRequested: expandedChart.open()
         }
     }
 
@@ -454,6 +498,54 @@ Item {
     AddDataDropArea {
         parent: shell.popupOverlay
         addData: shell.appState.addData
+    }
+
+    ExpandedChart {
+        id: expandedChart
+
+        readonly property Details details: shell.appState.details
+        // Not while data are fetched, nor without a station.
+        readonly property bool ready: expandedChart.details.hasChart
+        readonly property string station: qsTr("%1 %2").arg(expandedChart.details.sourceName).arg(expandedChart.details.stationId)
+
+        objectName: "expandedChart"
+        title: qsTr("%1 · %2").arg(expandedChart.details.stationName).arg(expandedChart.details.seriesTitle)
+        subtitle: expandedChart.details.unitLine === "" ? expandedChart.station : qsTr("%1 · %2").arg(expandedChart.station).arg(expandedChart.details.unitLine)
+        chartName: qsTr("%1 chart, %2").arg(expandedChart.details.seriesTitle).arg(expandedChart.details.stationName)
+        focusFallback: shell.focusFallback
+        glyph: Tokens.sourceStyle(expandedChart.details.sourceToken, expandedChart.details.sourceSlot).glyph
+        chart: expandedChart.details.chart
+        // After this signal's other slots: what opened it is hidden or disabled
+        // by then, and closing sees that it cannot have the focus back.
+        onReadyChanged: {
+            if (!expandedChart.ready)
+                Qt.callLater(expandedChart.close);
+        }
+    }
+
+    ExportDialog {
+        id: exportDialog
+
+        exporter: shell.appState.exporter
+        details: shell.appState.details
+        onSaveRequested: (file, nameFilter) => shell.saveFileRequested(file, nameFilter)
+    }
+
+    // Above any dialog that is open: it opens last, and nothing opens while it
+    // is.
+    QuitDialog {
+        id: quitDialog
+
+        guard: shell.appState.quitGuard
+        // An export that ends takes the export dialog's Cancel with it.
+        focusFallback: exportDialog.visible ? exportDialog.firstField : shell.focusFallback
+    }
+    Connections {
+        target: shell.appState.quitGuard
+
+        function onQuitAgreed() {
+            shell.quitRequested();
+        }
     }
 
     AboutDialog {

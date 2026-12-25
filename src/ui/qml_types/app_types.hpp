@@ -50,6 +50,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/quit_guard.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
@@ -214,6 +215,14 @@ struct ExportForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Export)
   QML_NAMED_ELEMENT(Export)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The question before a quit while an export is saved (AppState::quitGuard).
+struct QuitGuardForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::QuitGuard)
+  QML_NAMED_ELEMENT(QuitGuard)
   QML_UNCREATABLE("Created by the composition")
 };
 

@@ -1244,7 +1244,7 @@ TEST_CASE("A basemap style that loads late still shows the stations",
 // the window (no grabWindow() either) until the transition is long over. On
 // a slow renderer the transition may end before the request is lost, so the
 // first section looks for a lost request directly.
-TEST_CASE("A still map finishes its transitions", "[map-layers]") {
+TEST_CASE("A still map finishes its transitions", "[map-layers][map-still]") {
   mov::test::require_maplibre_provider();
   MapRig rig;
   rig.layers().set_shown(every_type);

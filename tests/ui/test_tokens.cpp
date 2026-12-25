@@ -262,6 +262,8 @@ TEST_CASE("Control labels and marks meet WCAG contrast on their fills",
     // surfaceSunken: checked above.
     check_on_fill(tokens, "textAccent", "accentSoft", "surfaceSolid", 4.5);
     check_on_fill(tokens, "danger", "dangerSoft", "surfaceSolid", 4.5);
+    // A chosen ChoiceRow's caption.
+    check_on_fill(tokens, "textPrimary", "accentSoft", "surfaceSolid", 4.5);
     check_at_least(tokens, "textAccent", "surfaceSolid", 4.5);
     // A checked box and an on switch against the card; SearchField's
     // focused icon on the field.

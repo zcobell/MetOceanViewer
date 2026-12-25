@@ -5,6 +5,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -118,7 +119,7 @@ namespace {
     case members_left_out:
       return QStringLiteral("None of the stations has data ready to export.");
     case no_window:
-      return QStringLiteral("The chart shows no time range.");
+      return QStringLiteral("The chart has no data, and so no time range.");
     case no_samples:
       break;
   }
@@ -128,8 +129,11 @@ namespace {
 /// The body of a problem of `request`: what is in the way, then what to do.
 class ProblemWords {
  public:
-  explicit ProblemWords(const view::ExportRequest& request)
-      : request_{&request}, format_{format_name(request)} {}
+  ProblemWords(const view::ExportRequest& request,
+               std::span<const view::NamedStation> stations)
+      : request_{&request},
+        stations_{stations},
+        format_{format_name(request)} {}
 
   QString operator()(const view::NothingToExport& e) const {
     return nothing_words(e.why, *request_);
@@ -144,33 +148,34 @@ class ProblemWords {
     return QStringLiteral(
                "The position of station %1 is not known, and %2 needs it. "
                "Export CSV instead.")
-        .arg(id_of(e.station), format_);
+        .arg(name_of(e.station), format_);
   }
   QString operator()(const io::DuplicateQuantity& e) const {
     return QStringLiteral(
                "Station %1 has two series of %2, and a file holds one. Hide "
                "one of them and export the shown series.")
-        .arg(id_of(e.station), quantity_name(e.quantity));
+        .arg(name_of(e.station), quantity_name(e.quantity));
   }
   QString operator()(const view::ImedsOneSeriesPerStation& e) const {
     return QStringLiteral(
                "IMEDS holds one series per station, and station %1 has more. "
                "Hide the others and export the shown series, or export CSV.")
-        .arg(id_of(e.station));
+        .arg(name_of(e.station));
   }
   QString operator()(const view::ImedsOneQuantity& e) const {
     return QStringLiteral(
                "IMEDS holds one quantity: station %1 has %2, and station %3 "
                "has %4. Export CSV instead.")
-        .arg(id_of(e.first_station), quantity_name(e.expected),
-             id_of(e.station), quantity_name(e.found));
+        .arg(name_of(e.first_station), quantity_name(e.expected),
+             name_of(e.station), quantity_name(e.found));
   }
   QString operator()(const io::QuantityConflict& e) const {
     return QStringLiteral(
                "The %1 of station %2 is not the same quantity as that of "
                "station %3, and %4 holds one quantity of each name. Export "
                "CSV instead.")
-        .arg(shown(e.token), id_of(e.station), id_of(e.first_station), format_);
+        .arg(shown(e.token), name_of(e.station), name_of(e.first_station),
+             format_);
   }
   QString operator()(const io::DatumConflict& e) const {
     // One datum for all of an IMEDS file (Q29), for each variable of a station
@@ -184,14 +189,14 @@ class ProblemWords {
                "%1; export CSV, or compare stations on one datum. The %2 is "
                "on %3 at station %4 and on %5 at station %6.")
         .arg(rule, quantity_name(e.quantity), datum_name(e.expected),
-             id_of(e.first_station), datum_name(e.found), id_of(e.station));
+             name_of(e.first_station), datum_name(e.found), name_of(e.station));
   }
   QString operator()(const io::UnitConflict& e) const {
     return QStringLiteral(
                "The %1 is %2 at station %3 and %4 at station %5, which do not "
                "convert to each other. Export CSV instead.")
         .arg(quantity_name(e.quantity), in_unit(e.expected),
-             id_of(e.first_station), in_unit(e.found), id_of(e.station));
+             name_of(e.first_station), in_unit(e.found), name_of(e.station));
   }
   QString operator()(const view::ImedsOneName& e) const {
     return QStringLiteral(
@@ -204,7 +209,19 @@ class ProblemWords {
   }
 
  private:
+  [[nodiscard]] QString name_of(const core::StationKey& id) const {
+    const auto named =
+        std::ranges::find(stations_, id, &view::NamedStation::id);
+    if (named == stations_.end() or named->name.empty() or
+        std::ranges::count(stations_, named->name, &view::NamedStation::name) >
+            1) {
+      return id_of(id);
+    }
+    return shown(named->name.view());
+  }
+
   const view::ExportRequest* request_;
+  std::span<const view::NamedStation> stations_;
   QString format_;
 };
 
@@ -266,6 +283,15 @@ class ProblemWords {
       .kind = kind, .message = std::move(message), .origin = std::nullopt};
 }
 
+/// Of an export under way.
+[[nodiscard]] Toast work_toast(QString title) {
+  return Toast{
+      .kind = Toast::Kind::info,
+      .message = {.title = std::move(title), .body = {}, .details = {}},
+      .origin = std::nullopt,
+      .work = ToastWork{}};
+}
+
 [[nodiscard]] Toast written_toast(
     const std::filesystem::path& file, const io::FileWritten& written,
     std::span<const view::SkippedMember> skipped) {
@@ -300,6 +326,22 @@ class ProblemWords {
                 .details = {}});
 }
 
+[[nodiscard]] QString image_words(ImageExportError error) {
+  using enum ImageExportError;
+  switch (error) {
+    case no_room:
+      return QStringLiteral(
+          "The page has no room for so many charts and series. Hide some "
+          "series, or export a PNG image, which grows with them.");
+    case paint_begin_failed:
+      return QStringLiteral(
+          "The image could not be made. There may not be enough memory.");
+    case encode_failed:
+      break;
+  }
+  return QStringLiteral("The image could not be turned into a file.");
+}
+
 [[nodiscard]] Toast failed_toast(const std::filesystem::path& file,
                                  const WriteError& error) {
   const auto* const from_io = std::get_if<io::Error>(&error);
@@ -318,13 +360,14 @@ class ProblemWords {
 }  // namespace
 
 Message to_message(const view::ExportProblem& problem,
-                   const view::ExportRequest& request) {
+                   const view::ExportRequest& request,
+                   std::span<const view::NamedStation> stations) {
   const auto* const nothing = std::get_if<view::NothingToExport>(&problem);
   return Message{.title = nothing != nullptr
                               ? QStringLiteral("Nothing to export")
                               : QStringLiteral("This cannot be exported as %1")
                                     .arg(format_name(request)),
-                 .body = std::visit(ProblemWords{request}, problem),
+                 .body = std::visit(ProblemWords{request, stations}, problem),
                  .details = nothing != nullptr
                                 ? skipped_lines(nothing->skipped).join(u'\n')
                                 : QString{}};
@@ -345,12 +388,21 @@ QString skipped_line(const view::SkippedMember& member) {
       .arg(letter(member.slot), name, why);
 }
 
-Toast export_toast(const std::filesystem::path& file, const Written& written,
+Toast exporting_toast() { return work_toast(QStringLiteral("Exporting…")); }
+
+Toast cancelling_toast() { return work_toast(QStringLiteral("Cancelling…")); }
+
+Toast export_toast(const std::filesystem::path& file, const Exported& written,
                    std::span<const view::SkippedMember> skipped) {
   if (written) {
     return written_toast(file, *written, skipped);
   }
-  const auto* const error = std::get_if<io::Error>(&written.error());
+  if (const auto* const image = std::get_if<ImageExportError>(&written.error());
+      image != nullptr) {
+    return failed_toast(image_words(*image));
+  }
+  const auto& write_error = std::get<WriteError>(written.error());
+  const auto* const error = std::get_if<io::Error>(&write_error);
   if (error != nullptr and std::holds_alternative<io::Cancelled>(*error)) {
     return toast(
         Toast::Kind::info,
@@ -359,7 +411,7 @@ Toast export_toast(const std::filesystem::path& file, const Written& written,
              QStringLiteral("Nothing was written to %1.").arg(name_of(file)),
          .details = {}});
   }
-  return failed_toast(file, written.error());
+  return failed_toast(file, write_error);
 }
 
 Toast not_a_file_toast() {

@@ -1,6 +1,6 @@
 # MetOceanViewer v5 — Phase 5 design: charts and export
 
-Status: **revision 3.1** (2026-12-23). C1, C3 to C14, C16, C17, C24 and C25 are built and merged on
+Status: **revision 3.1** (2026-12-23). C1 to C19, C21 to C25 are built and merged on
 `phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
 D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
 What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
@@ -87,6 +87,7 @@ overlays, dialogs and the painter.
 | 123 | Amended by D128: Qt Graphs and its libraries (about 16.5 MB on Linux) are not in the packages. C-R stays the fallback if GH1 fails, now of the Shape | §2.5, §3.3 |
 | 124 | This page's open questions are decided as recommended (2026-12-23) | §11.1 |
 | 125 | The chart is built as drawn (§7.0), with revision 3.1's choices N1 to N7 (2026-12-23) | §7, §11.3 |
+| 129 | Quitting while an export is saved asks first | §6.4 |
 | 107, 110 | Qt's FileDialog; a slow action shows a progress toast after about a second | §6.4, §7.4 |
 
 ### 0.3 This page's decisions
@@ -223,7 +224,7 @@ installed there; the rows with a `.cpp` file were read in Qt's source.
 | Fact | Where |
 |---|---|
 | The chart slot is a `Loader` of `ChartPlaceholder`, given `series`, `displayZone` and `unitSystem` from `Query` | `src/ui/qml/DetailsPanel.qml:277-287`; `ChartPlaceholder.qml:14-17` |
-| Download and Expand exist, disabled | `src/ui/qml/DetailsFrame.qml:125-135` |
+| Download (the Export button since C22) and Expand exist, disabled (Export is enabled since C22) | `src/ui/qml/DetailsFrame.qml:125-135` |
 | GD §11 item 8: the chart's zone and units should come from the `Ready` display, not from `Query` | `docs/gui-design.md:3071-3074` |
 | `SeriesListModel` keeps its own visibility (`setVisible(row)`) | `src/app/include/mov/app/series_list_model.hpp:65-70` |
 | `view::ShownSeries{series, role, color, visible}` has a defaulted `operator==`; `DisplayedSeries::interval` is **the first series'** median step | `src/view/include/mov/view/series_display.hpp:75-84, 138-140` |
@@ -361,6 +362,13 @@ the expanded chart could be, or the Details card's three over 441 × 720:
   second.
 - Not in the table: how long the GUI thread waits for the render thread before the copy, and the
   GPU's time, the four samples' among it. GH1 has both (§2.5).
+- **The expanded chart in a window of 1,280 × 800** (C19; `--size 1280x800 --parts expanded`,
+  2026-12-25, one run of 60 frames, load average about 12): panning a year of minutes, six series,
+  takes the GUI thread 12.2 / 13.4 ms (drawing 5.0 / 5.7, feeding 3.7 / 4.1, triangles 2.5 / 2.9,
+  copy 0.9 / 1.2), and a year of predictions 6.1 / 7.0. The Details card's chart took 14.4 / 16.0
+  and 6.6 / 10.1 in the same job. With a pointer of 1,000 Hz a frame had 86 moves and one drawing.
+  The bench sets the window through `Chart::zoomAt`; the brush sets it through `panStartTo`, and
+  from there on a pan is the same. The overview is not drawn again in either (§7.2).
 - C16 measured the same layer at 140 px of height, and Qt Graphs beside it. Its pans took 1.2 to
   12.6 ms on the `Shape`, and 7.3 to 308 ms on Qt Graphs.
 
@@ -614,14 +622,19 @@ applies at once, without a new frame.
   the cancel does not wait for the reads before it. A dropped task, and one that `cancel_all`
   stops, has a cancelled future, whose continuation would not run, so Export hears the queue's
   task through a `QFutureWatcher`.
-- **What a cancel can wait for.** The fsync, on a slow disk; and one variable of a station netCDF,
-  since the writer polls only between variables while it builds the file.
+- **What a cancel can wait for.** The fsync, on a slow disk; one variable of a station netCDF,
+  since the writer polls only between variables while it builds the file; and of an image the
+  layout (3 ms), the PNG's encoding (a part of the 0.2 s in §6.4's table), and one dashed line,
+  which is one stroke (131 ms for 29 days of a tide). Otherwise a PNG's paint asks every few strokes. A PDF's paint holds the
+  GUI thread, so a Cancel meanwhile waits for its end.
 - **A station netCDF write holds the queue to its end,** the fsync included: 0.8 to 6.9 s for six
   series with a year of minutes each (release, dev host; up to 6.2 s of it in the fsync). Add data
   waits as long. Only building the file needs the queue, so the bytes could be written on the pool
   if that wait is ever felt.
-- **Teardown.** Export's destructor raises its stop flag. Tasks capture values and the flag's
-  `shared_ptr`, never `this`. In GD §3.4's teardown list this is step 0. A write blocked on a
+- **Teardown.** The application quits over a running export only when the user said so (D129,
+  §6.4) or the session ends. Export's destructor raises its stop flag, whether or not it was
+  cancelled before. Tasks capture values and the flag's `shared_ptr`, never `this`. In GD §3.4's
+  teardown list this is step 0. A write blocked on a
   hung network mount is accepted, as the queue's read is (step 3).
 - **No wait anywhere.** The file chooser is the asynchronous `FileDialog` (D107), a progress
   toast's Cancel raises the flag, and no test sleeps.
@@ -839,12 +852,12 @@ less than a dash's gap apart (4.5 px), and the eye joins the dashes across them,
   pinch held at the very limit could change it back and forth: it has no hysteresis, since a drawing
   depends on its inputs alone.
 - The overview has its own width, so it can be solid above a dashed pane. An exported image answers
-  as a chart of its width in logical pixels, at any resolution. `SeriesLines::dashed` has the answer;
-  the swatches do not ask.
+  as a chart of its width in logical pixels, at any resolution. `SeriesLines::dashed` has the
+  answer; on the screen the swatches do not ask, in a picture they do (§6.4).
 - In high contrast the lines and their dashes are larger, and the limit with them: 12.5 px, five line
   widths as before (`Tokens.chartMinDashedSwing`).
 - Without its dashes a prediction is told from the observed line by its color, its width and its
-  name in the readout, but not in a grayscale print.
+  name in the readout. Without color, as in a grayscale print, its legend has blocks (§6.4).
 
 ### 5.3 Column grid and M4 decimation
 
@@ -1223,7 +1236,7 @@ arrow key starts at the window's middle.
   `starts_visible` is the feed's choice, since the residual starts hidden in Details and shown in
   compare's Residual measure. `set_content(ChartContent, ContentPolicy)` takes a `ContentPolicy
   = variant<Keep, Reset, Restore{ChartState}>`, with `ChartState{view::Viewport; vector<bool>
-  visible; KeyedCrosshairs keyed}` from `Chart::state()`. The policy decides the window and the
+  visible; optional<Time> keyed}` from `Chart::state()`. The policy decides the window and the
   visibility together:
 
   | Policy | Window | Visibility |
@@ -1232,14 +1245,16 @@ arrow key starts at the window's middle.
   | `Reset` | the whole span | each series' first one |
   | `Restore` | the state's, `clamped_into` the span | the state's |
 
-  `Restore` also puts the keyboard's crosshair of each surface back, at the nearest sample, unless
-  the pointer has taken it meanwhile.
+  `Restore` also puts the keyboard's crosshair back in the panel, at the nearest sample, unless
+  the pointer has taken it meanwhile. The expanded chart's is not kept: that view closes for a
+  fetch (§7.2).
 - **Visibility:** one `vector<bool>`, the only copy. `setVisible(i, bool)` and
   `visibilityChanged()`, which names no series: a slot before may have set other content, where
   the index would be another series or none. `SeriesListModel` (the chips) is a view of a `Chart`:
   it holds nothing. Compare's rows show the member's flag, which the feed gives the `Chart` (§6.3).
 - **Window:** one `view::Viewport`, shared by the surfaces. `Q_INVOKABLE`
-  `zoomAt(fraction, factor)`, `panBy(fraction)`, `panToStart()`, `panToEnd()`, `resetZoom()`.
+  `zoomAt(fraction, factor)`, `panBy(fraction)`, `panToStart()`, `panToEnd()`, `resetZoom()`, and
+  by times, for the overview brush, `panStartTo(start)`, `setWindowStart(start)`, `setWindowEnd(end)`.
   The window's gadget, with `atFullSpan`, is each surface's: a surface shows the window its lines
   are drawn in, which until its next turn may be the one before.
 - **`description`** (a property) follows the window when that has been still for 500 ms
@@ -1255,15 +1270,16 @@ arrow key starts at the window's middle.
 
 **`app::ChartSurface`** (QObject), one drawing (built):
 - **Inputs:**
-  - `active`, which starts false and which the QML item that shows the surface sets;
+  - `active`, which starts false and which the QML item that shows the surface sets. A surface that
+    goes inactive drops its crosshair, the pointer's and the keyboard's;
   - `stacked`: the pane layout, the expanded chart's switch in compare. It is each surface's own, so
     the panel overlays whatever the expanded chart does;
   - `setGeometry(SurfaceGeometry{widthPx, devicePixelRatio, paneHeightsPx,
     timeLabelSpacingPx, dayLabelSpacingPx, monthLabelSpacingPx, minValueSpacingPx, zoomPillPx,
-    nowLabelPx, overviewWidthPx})`, with the plots' width, `ChartView.plotWidth`. The three label
+    nowLabelPx, minDashedSwingPx, overviewWidthPx})`, with the plots' width, `ChartView.plotWidth`. The three label
     spacings are one `view::TimeLabelSpacing` in C++ (§5.5): for each kind, the widest of
     `tickSamples`' texts plus a gap. `zoomPillPx` and `nowLabelPx` are K23's free pixels, 0
-    where the pill and the label stand elsewhere;
+    where the pill or the label stands elsewhere, and the larger holds where both are;
   - `setHover(double fraction)`, `clearHover()`, `stepCursor(int)`, `stepCursorByTick(int)`,
     `clearKeyedCursor()`, which says whether there was a keyboard's crosshair to clear;
   - `announceWindow()`, for a key that moved the window. After the keyboard has rested for
@@ -1277,7 +1293,8 @@ arrow key starts at the window's middle.
   - level 2, for the cursor and the minute: crosshair, readout and now line only. A hover never
     refills a line. The minute that takes now across an end of the window is level 1: the first
     pane's room for "Now" and an empty pane's words depend on it;
-  - the overview has its own mark: content, visibility and its width.
+  - the overview has its own mark: content, visibility, its width, the room of its dates and the
+    least swing that shows dashes.
 - **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
   once. A surface that is not active computes one frame only: the empty one, when its chart is
@@ -1334,8 +1351,8 @@ arrow key starts at the window's middle.
     `markers(series)` by value. All are for C++ alone, not `Q_INVOKABLE`: qmllint and qmlcachegen
     6.11.3 crash on QML that calls a method returning a list of lists;
   - `overviewChanged()`, with `overview_drawing()`, `overview_lines(series)`,
-    `overview_markers(series)` and `overview` (its value axis): the first overlaid pane's shown series over the whole span. Only one value
-    axis fits a strip 64 px high.
+    `overview_markers(series)`, `overview` (its value axis) and `overviewDates`: the first overlaid
+    pane's shown series over the whole span. Only one value axis fits a strip 64 px high.
 - **Pure parts.** `make_drawing` (`chart_drawing.hpp`, level 1), `make_readout`
   (`chart_readout.hpp`, level 2), `chosen_panes` (`chart_panes.hpp`: what a surface has room for),
   the keys' steps (`chart_keys.hpp`) and `chart_words` are functions over values. The surface
@@ -1348,8 +1365,8 @@ arrow key starts at the window's middle.
 
 **`app::chart_picture(PictureInputs) -> ChartPicture`** is a pure function, run on the pool.
 `PictureInputs` holds the content (which shares its series), the visibility, the layout, the
-window, now, the image's size in device units, the DPI, the title block's lines, the locale, and a
-function that measures a text, since `app` has no fonts. That function runs on the pool: `ui`'s
+window, now, the image's size in device units, the DPI, the dashes' least swing, the title block's
+lines and the footer, the locale, and a function that measures a text, since `app` has no fonts. That function runs on the pool: `ui`'s
 owns plain values (family, weight and size per `PictureFont`) and makes its `QFont` and
 `QFontMetricsF` there. Captured ones would share data with the GUI thread's. `ChartPicture` is
 plain Qt Core values: panes with rectangles, polylines and markers in page coordinates (decimated
@@ -1779,8 +1796,7 @@ The tables:
   `WriteError = variant<io::Error, fetch::Thrown>` (`mov/app/write_error.hpp`). `io::FileWritten`
   has the writer's warnings and, for a file that is there but whose folder could not be synced,
   that error (`not_durable`), so neither loses the other. An image's own error does not belong in
-  `WriteError`, which `NetcdfQueue` also returns: C23 gives Export an outcome type of its own for
-  `finish` and `export_toast`.
+  `WriteError`, which `NetcdfQueue` also returns: Export ends in `Exported` (below).
 - A file is written beside its target under a temporary name, then renamed over it (CD §4.4). A
   link at the target stays, and what it names is written. What this costs, and we accept: the
   target gets a new inode, so hard links to the old file keep the old content; its permission bits
@@ -1788,33 +1804,89 @@ The tables:
   for both files. A crash can leave a temporary file: the next export into that folder removes
   those older than a day.
 
-**Images (K13).**
-1. At press, `ui` snapshots the chart's `PictureInputs` (§6.1) and its palette. The palette
-   comes from `Tokens.palette(dark, highContrast)`, a function that takes an explicit theme,
-   read through the engine; no palette is copied into C++.
-2. Export runs `chart_picture` on the pool.
-3. **PNG:** a ui-supplied producer, `move_only_function<expected<QByteArray,
-   ImageExportError>(const ChartPicture&, core::StopToken)>`, runs on the pool. It paints
-   with `ChartPainter` on a `QImage` (thread-safe per §2.1) at the chart's size × max(DPR, 2),
-   in the theme as shown, and encodes PNG into a `QBuffer`.
-4. **PDF:** the picture's continuation on the GUI thread paints with `ChartPainter` on a
-   `QPdfWriter` over a `QBuffer`, through `end()`:
-   - landscape, Letter where `QLocale::measurementSystem()` is imperial, else A4, at 300 dpi;
-   - a title block: station or set, provider, range in the zone, datum, units, the app's name
-     and version, the time made;
-   - lines as paths and text as text, with Inter embedded;
-   - always the light palette.
+**Images (K13, built).** A picture is what is laid out, an image the file made of it.
+`mov/app/image_page.hpp` is `app`'s side, `mov/ui/chart/chart_image.hpp` and `chart_painter.hpp` are
+`ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes.
+1. At the press Export asks `ui` for an `ImagePage` (`ExportServices::image_page`, with the format
+   and the number of panes): the page's size and resolution, the dashes' least swing, how wide a
+   text is, and a function that paints a picture into a file's bytes. All are plain values.
+   `ui::picture_style` reads the colors from `Tokens.palette` and the sizes from `Tokens` through
+   the engine; none is copied into C++. `app::picture_inputs` adds the chart as it is and the words
+   on the page.
+2. Export's image pool (`ExportServices::image_pool`, not the global one: GD §3.4) runs
+   `chart_picture`. A picture without panes ends the export (`no_room`). A chart without a window,
+   as of a file's station without a row, never gets here: an `ImagePlan` holds the window, so
+   `plan_export` refuses with `no_window`.
+3. **PNG:** the same task paints it on an opaque `QImage` and encodes it: 960 logical pixels wide
+   and 540 high, with 150 more for each pane past the second, at 2 pixels to a logical one, in the
+   theme and the contrast shown. A second row of the legend makes it higher too, and 8,192 is the
+   most, for some 50 panes. The size is the image's own, not the window's: the panel's chart is
+   472 px wide, too narrow for a title and a legend, and one chart gives one file on every screen.
+4. **PDF:** the GUI thread paints it on a `QPdfWriter`, through `end()`: one landscape page, Letter
+   in the territories where CLDR says so (the United States, Canada, Mexico, Puerto Rico and ten
+   more), else A4, half an inch free on every side, 300 dpi. Lines are paths, texts are text with
+   Inter embedded, and nothing is transparent. The colors are the light theme's.
+5. The pool writes the bytes with the same atomic write.
 
-   C23 measures it through `end()`. Above 100 ms, QPrinter (PdfFormat, which may paint off
-   the GUI thread) would be the alternative, but it adds QtPrintSupport. We stay on
-   `QPdfWriter` and report the number (Q25).
-5. The bytes are written on the pool by the same atomic write.
+A stage that throws ends the export with a toast, also the one on the GUI thread
+(`fetch::guarded`).
 
-`app` never sees `QImage` or `QPdfWriter`: it runs the producer and receives bytes.
-`ImageExportError` is `paint_begin_failed` or `encode_failed`.
+**On the page:** the station's name; its network or file, and its id; the window in the zone shown;
+the legend; each pane's quantity with its unit and datum; the zone at the time axis; at the foot the
+application, its version and when the image was made, in UTC. A line wider than the page ends in
+"…".
+
+**Other than on screen,** and meant so:
+- lines down at the time ticks: on paper there is no crosshair to read a time by;
+- value labels at least two label heights apart, since the picture's texts have other sizes than
+  the window's (`Tokens.chartValueSpacing`);
+- blocks in the legend, as follows;
+- the time steps are those of 960 logical pixels, or of the page, whatever the window's width.
+
+Widths, dashes, colors and the dashes' limit are the window's `Tokens`.
+
+**A solid prediction in print.** Where a predicted line is too dense for dashes (§5.2) it is solid,
+and without color only its gray tells it from the observed one. A line of 1.5 px in the legend shows
+a gray poorly, so the legend has blocks of color instead for the series of that pane
+(`PictureSwatch::Shape::block`). A name at the line's end would stand in the band that both lines
+make there.
+
+**Strokes in pieces.** Qt's raster engine takes a stroke's crossings with itself together: a year of
+tides, observed and predicted, took 10 s as one stroke each. On an image `ChartPainter` strokes 8
+points at a time, the pieces overlapping by a segment or two, so that no bend is open. A line that
+swings several times within a pixel's width is nearly vertical there, and what is steeper than
+8 to 1 is drawn segment by segment, without joins, which the engine has a quicker way for: six noisy
+series over the whole pane took 14 s in pieces of 16 points, 7 s in pieces of 8, and take 0.9 s
+so. Such a segment is half a device pixel longer at either end, a quarter of a logical one,
+since the engine rounds the ends of a single line. On a PDF's page a line is in pieces of 16 points,
+for the reader's engine, and its points are at quarters of a dot (0.06 pt): the numbers of the paths
+are most of the file and most of the time in `end()`. A dashed line is one stroke on both.
+
+**Inter's `calt` is off** in pictures. It sets the ":" of "06:00" in a glyph for which a PDF names
+no character, and the text copied from the page had "0600". A space has the tab's glyph, so some
+readers copy a tab for it. Inter has Latin, Greek and Cyrillic; other scripts come from the
+machine's fonts, embedded too, and are boxes where it has none.
+
+**Measured** (Release build, on the shared build machine; hidden benchmark in
+`tests/ui/test_chart_image.cpp`), six series of six-minute samples in one pane:
+
+| Series | PNG, painted and encoded on the pool | PDF, painted on the GUI thread |
+|---|---|---|
+| a year of tides, 1 m apart | 193 ms, 121 kB | 89 ms, 220 kB |
+| five years of the same | 263 ms, 111 kB | 119 ms, 293 kB |
+| a year of noise, each over the whole pane | 916 ms, 122 kB | 106 ms, 346 kB |
+
+The layout, on the pool, takes 2 to 5 ms. The PDF is about at Q25's 100 ms: the window pauses once,
+right after the file is chosen. It stays on `QPdfWriter`. A gauge's observed and predicted lines
+over a year are 86 kB.
+
+**Errors.** `ImageExportError` is `no_room`, `paint_begin_failed` or `encode_failed`. Export ends in
+`Exported`, `expected<io::FileWritten, ExportError>` with
+`ExportError = variant<WriteError, ImageExportError>`.
 
 **Lifecycle.** Export goes through these steps:
-- **One at a time.** While an export runs, Export is disabled.
+- **One at a time.** While an export runs, the dialog's Export button is disabled. The command and
+  the button in Details are not: they open the dialog, which has the running export's Cancel (§7.4).
 - **At the press,** `propose()` takes the snapshot and the plan and gives the URL for the save
   dialog, in the folder of this session's last export (first the documents folder). `saveTo()`
   writes that plan, `dropProposal()` lets go of it. There is one proposal, so one save dialog at a
@@ -1823,7 +1895,8 @@ The tables:
 - **Progress.** After 1 s a toast shows "Exporting…" with Cancel (D110's pattern,
   `TimerSource`). It has no bar, since the writers do not say how far they are.
 - **Cancel** (`Export::cancel()`, also the toast's action) raises the flag and turns the toast into
-  "Cancelling…", without an action, until the export has ended: the lock stays until then. One that
+  "Cancelling…", without an action, until the export has ended: the lock (`busy`) stays until then,
+  while `saving` ends at once, which the dialog follows whoever cancelled. One that
   comes after the last poll, right before the rename, is too late, and the toast says the file is
   written. A second one does nothing.
 - **The one end** (`finish`) releases the lock and turns the toast into the result:
@@ -1833,8 +1906,36 @@ The tables:
     next one is proposed, if it is still there;
   - cancelled: "Export cancelled", with the target as it was;
   - failed: an error toast.
-- **Wording.** `mov/app/export_words.hpp` words an `ExportProblem` with the request's format, a
-  skipped member and the toast of each end; an `io::Error` has `to_message`'s words. Two cases get
+- **Quitting** (D129, `mov/app/quit_guard.hpp`). While an export is being saved the application asks
+  first: "An export is still being saved. Quit anyway?" (`QuitDialog.qml`). Nothing is asked before
+  the save dialog was accepted, nor once the export was told to stop.
+  - *One place.* Every quit closes the main window first: its button, and `Qt.quit()` (brand menu,
+    Ctrl+Q), whose quit event Qt turns into closing the windows; on macOS the application menu's and
+    the Dock's Quit send the same event. `Main.qml`'s `onClosing` asks `QuitGuard::requestQuit()`; if it
+    says no, the close is refused, which stops the quit, and the question opens. No event loop is
+    nested.
+  - *Keep saving* (the default; also Escape and Close) goes on as before. *Quit* cancels the export
+    and quits at once; the old file stays, unless the rename had been done already.
+  - *The export ends while the question is open* (provisional): saved with nothing to add, the
+    application quits. Not saved, or saved with a remark (a warning of the writer's, a station left
+    out, a disk that did not confirm), the question closes and the application stays, so that the
+    toast is read (`Export::End`). An IMEDS file always has one: the format holds no station ids.
+  - *The end of the session* must not wait for an answer. `mov/ui/session_end.hpp` cancels the
+    export on Qt's `commitDataRequest`, before the windows are closed, so nothing is asked:
+
+    | Platform | Log out or shutdown | Known from |
+    |---|---|---|
+    | Windows | Qt makes the request when Windows asks (`WM_QUERYENDSESSION`): cancelled | Qt's source; not run |
+    | Linux, X11 with a session manager | Qt makes the request: cancelled | Qt's source; the handler in a test |
+    | Linux, Wayland or no session manager | Qt says nothing. A process that is ended leaves the old file and a temporary one, removed later. A desktop that closes the windows instead cannot be told from the user: the question shows | Qt's source; not run |
+    | macOS | Qt makes the request at every quit; the system's quit event may have a reason (`session_end_mac.mm`). A log out, restart or shutdown: cancelled. Every application asked to quit, no reason, or one we do not know: the question (`ends_session`), since a needless question costs a click and a needless cancel the file | Qt's source and Apple's header; the decision in a test; the reading never compiled here |
+
+    If another application then refuses the log out, the session goes on with the export cancelled,
+    and its toast says so.
+- **Wording.** The activity is an "export" everywhere: the command, the button in Details, the
+  dialogs and the toasts; only D129's question says "being saved". `mov/app/export_words.hpp` words
+  an `ExportProblem` with the request's format and the stations' names (an id for one without a
+  name, or that shares it), a skipped member, and the toasts while it runs and at each end; an `io::Error` has `to_message`'s words. Two cases get
   their own sentence:
   - `FileWritten::not_durable`: the toast of a written file with "The system could not confirm that
     it reached the disk.", a warning;
@@ -1847,18 +1948,18 @@ The tables:
   The days are the UTC days of the first and last sample written, as the files' times are UTC; an
   image has its window's. They are left out when there are none or a year is outside 0000–9999.
   Only a plan has a name, so a refused format has none.
-- **The stem.** `view::file_stem(const ExportStation&)` is one total function for file names and
-  the PDF title. A catalog station gives `<provider token>-<id>`. A project station gives
-  `project-<name>`, with `-<id>` when the id is not the name; a `ProjectStationRef` alone has no
-  name, so the function takes the `ExportStation`. Characters that a file system refuses, that a
-  URL reads as syntax (`#`, `%`: the dialog takes a URL) or that cannot be seen (controls,
-  bidirectional overrides, a no-break space) become `_`; each part is cut at 64 bytes, between
-  characters, and loses spaces and dots at its ends. Where that changed something `-n<k>` follows,
-  the station's number in its layer from 1, so "A/B" and "A:B" of one file get two names. Two layers
-  can still give one name, and the save dialog asks before it overwrites. A catalog id has no number
-  to add: a new network must be added to `file_stem`'s list, which asks whether its ids stay as they
-  are. The prefix keeps every stem off Windows' reserved names
-  (CON, NUL).
+- **The stem.** `view::file_stem(const ExportStation&)` is one total function for file names. (A
+  PDF's title is the station's name, as on the page.) A catalog station gives `<provider
+  token>-<id>`. A project station gives `project-<name>`, with `-<id>` when the id is not the name;
+  a `ProjectStationRef` alone has no name, so the function takes the `ExportStation`. Characters
+  that a file system refuses, that a URL reads as syntax (`#`, `%`: the dialog takes a URL) or that
+  cannot be seen (controls, bidirectional overrides, a no-break space) become `_`; each part is cut
+  at 64 bytes, between characters, and loses spaces and dots at its ends. Where that changed
+  something `-n<k>` follows, the station's number in its layer from 1, so "A/B" and "A:B" of one
+  file get two names. Two layers can still give one name, and the save dialog asks before it
+  overwrites. A catalog id has no number to add: a new network must be added to `file_stem`'s list,
+  which asks whether its ids stay as they are. The prefix keeps every stem off Windows' reserved
+  names (CON, NUL).
 
 ---
 
@@ -1991,7 +2092,7 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
     34 px free of lines (K23). In the expanded chart it stands in the first pane's title row and
     needs no free space.
   - The Range field keeps naming the fetched range, so the two are never confused.
-- **Header.** Expand and Download are enabled once `Ready` (`DetailsFrame.qml`).
+- **Header.** Expand and Export are enabled once `Ready` (`DetailsFrame.qml`).
 
 **Now, and a range that runs past it (D121, K20; Q32).** With "Water level" and a
 range to next week, Observed stops at the last observation and Predicted runs to the end.
@@ -2113,45 +2214,69 @@ makes the field about 264 px wide, and the bar 532 of its 480 px. Parameter (at 
 
 ### 7.2 The expanded chart (D58)
 
-`ExpandedChart.qml` sits in a `ModalHost` over the window, inside `space6` margins. It shows
-the same `Chart` on its `expanded` surface: the panel's surface goes inactive while it is
-open, and the viewport carries both ways. The layout comes from A2 (§0.4):
-- **Header:** the chart's title, the station or set, the unit line; Overlay | Stacked
-  (`SegmentedControl`, compare only); Table (a checkable `IconButton`); Export (opens the
-  export dialog on this chart); Close.
-- **Legend column** (272 wide): each series or member with a check box (visibility, through
-  `Chart`), its swatch or letter, its label, and the value at the cursor. The column's head gives
-  the cursor's time. There is no `ReadoutCard` here, so nothing covers a line. A flag on the time axis
-  repeats the time under the crosshair, in place of the tick labels it would touch.
+`ExpandedChart.qml` is a `DialogFrame` (a `ModalHost` with the drawn header) over the window, inside
+`space6` margins. It shows the same `Chart` on its `expanded` surface, so the window and what is
+hidden carry both ways. The panel's surface is inactive meanwhile, and its `ChartView` is `paused`.
+The layout is A2's (§0.4).
+
+- **Header:** the glyph, the title ("Pensacola · Water level"), a line with the provider, the ID and
+  the unit, and Close. Left of Close, `DialogFrame` needs a place for the buttons to come: Table
+  (C20, a checkable `IconButton`), Export (the dialog of §7.4, on this chart) and Overlay |
+  Stacked (C29, compare only, a `SegmentedControl`).
+- **Legend column** (`ChartLegend`, 272 wide): each series, or in compare each member (C29), with a
+  check box for its visibility, its swatch or letter, its label and the value at the crosshair. The
+  column's head gives the crosshair's time, its foot what the pointer and the keys do. There is no
+  `ReadoutCard` here, so nothing covers a line. A flag on the time axis repeats the time under the
+  crosshair. It hides the labels it touches and moves none, so they do not jump as it passes.
 - **Panes** share the height. When the first pane is followed by others, it gets two parts and each
-  other one part (drawn: 300 and 150). Stacked compare panes are equal. Each is at least 120, and
-  each has its title row, the first one too.
-- **`OverviewBrush`** (`Tokens.overviewHeight`, 64) is a `LineLayer` instance with
-  `overview: true`.
-  - The window shows as a band with an accent border of 2 and handles of 8 × 26.
-  - Dragging the band pans, dragging a handle resizes, and a click outside the band centres
-    the window there.
-  - The brush is pointer-only; the pane's keys do the same (§7.5).
-  - It is only in the expanded chart (Q18).
+  other one part (drawn: 300 and 150); C29's stacked panes are equal. Each plot is at least 120
+  high, and each pane has its title row, the first one too. The zoom pill stands in the first one's
+  row, so "Now" keeps its usual place at the top of the plot while zoomed.
+- **More panes than fit** scroll over the time axis, which stays, as do the pill, the focus ring and
+  the overview: three panes in the smallest window (960 × 600), four in one of 1280 × 800. They
+  scroll by a drag up or down, by ↑ and ↓, and by the wheel beside the plots. Over the plots the
+  wheel zooms, with Ctrl or without.
+- **Overview** (`OverviewBrush`, `Tokens.overviewHeight`, 64), only here (Q18): the whole span, drawn
+  by a `LineLayer` with `overview: true`.
+  - The window is a band with an accent border of 2 and handles of 8 × 26. Dragging the band pans,
+    dragging a handle moves that end, and a press outside the band centres the window there and
+    holds on. A handle's target is 24 px wide. A band shorter than its handles is panned by a press
+    beside it. A finger does all of this too; the chart's keys do the same (§7.5).
+  - It moves the window by times: `Chart::panStartTo`, `setWindowStart` and `setWindowEnd`. Steps
+    (`panBy`) would drift, since the band is up to a frame behind the hand and stops at the span's
+    ends while the hand goes on.
+  - The dates under it are the ticks of the whole span that name a day or more
+    (`ChartSurface::overviewDates`), there also with every series hidden. A pan draws nothing of the
+    overview anew. A change of its width does: while zoomed, a wider value label can widen the
+    gutter.
+- **Opening:** the Expand button, or Enter on the panel's chart. The chart has the focus at once, with
+  its ring if the keyboard opened it. Opening stops a motion of the panel's chart, since the two
+  share one window. The body is made when the dialog opens and goes when it closes.
+- **Escape** first takes the keyboard's crosshair away, wherever the focus is in the dialog, then
+  closes. The pointer's crosshair does not count: one Escape closes.
+- **Closing** gives the focus back to the button or the chart it was opened from, as `ModalHost` does.
+  The dialog also closes by itself, when its chart goes: for a fetch (another range, parameter or
+  datum), when the station is deselected, and when a refresh of the catalog no longer lists it. What
+  opened it is then hidden or disabled, and the map has the focus (`ModalHost.focusFallback`).
+- **No crosshair carries over,** either way: a surface that goes inactive drops its own (§6.1).
+- **One `ChartView`.** `ExpandedChart` copies none of its wiring (focus, keys, announcements, gutter,
+  label room, scrolling). What differs from the panel is an input, at first as the panel wants it:
+  `headingOutside`, `readoutOutside`, `wheelZooms`, `sharedHeight`, `hasOverview` and `paused`.
 - **Table view** (C20): the visible window's samples, one row per time of the merged times (a
   k-way `set_union`, on the pool, latest open wins) and a column per shown series, with cells
   found by `lower_bound`, not a dense table.
   - A virtualized `ListView` of `NumberLabel` rows; one tab stop; ↑ ↓ move a row and announce
     it.
+  - The legend and the overview only show what a surface has drawn last; it draws while a
+    `ChartView` shows it. If the table takes the `ChartView`'s place, something else has to keep
+    the surface active and give it its geometry.
   - First to cut if Phase 5 runs late (Q17).
-- **Escape** first clears a keyboard crosshair, then closes; focus returns to Expand
-  (`ModalHost`). The pointer's crosshair does not count: one Escape closes (§7.5).
-- **One `ChartView` (decided for C19).** `ExpandedChart` uses `ChartView` and copies none of its
-  wiring (focus, keys, announcements, gutter, label room). What is the panel's alone becomes an
-  input of it: the panes' heights, the heading outside, the readout card, and the pill inside the
-  first plot. Here the pill stands in the first pane's title row, so "Now" keeps its usual place
-  at the top of the plot while zoomed. Expand stops a motion: the two views share one window.
 
 ### 7.3 Compare panel and map
 
 - **Panel.**
   - **The switch (N2)** is a checkable `IconButton` "Compare" in the card's header, left of
-    Download, with the member count as its badge. It costs no row in either mode. It is there
+    Export, with the member count as its badge. It costs no row in either mode. It is there
     with an empty set too, so Compare can be found: Compare mode then shows the selected station
     as the candidate row, with Add. That is Details' "Add to compare".
     - It fits. The header's row is 480 px: the 40 px badge, 12, the title, 12, and five buttons of
@@ -2227,16 +2352,90 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
 
 ### 7.4 Export dialog
 
-`ExportDialog.qml` (`DialogFrame`) opens from Download, from the expanded chart's Export and
-from the brand menu's Export (enabled in Phase 5). It offers:
-- scope (this station, or the compare set when Compare is shown), which decides the snapshot taken;
-- format (CSV, IMEDS, station netCDF, PNG, PDF), with a refused format disabled and worded
-  through `Export::refusal()`, asked again when the chart's content, visibility or window changes;
-- for data formats, series (shown or all) and range (fetched or visible window).
+**Built (C22):** `ExportDialog.qml` (a `DialogFrame`) and `ExportFileDialog.qml`, the save dialog.
+The Shell holds the first and opens it from the button in Details and from the Export command (brand menu,
+macOS menu bar); the expanded chart has no button for it yet (§7.2). Both are enabled by `Shell.exportOffered`: a chart is
+`Ready`, or an export is under way. The save dialog is `Main.qml`'s, as Add data's file chooser is:
+`Shell.saveFileRequested(file, nameFilter)` asks for it. `Shell.choosingExportFile` says that it is
+open; then the command is disabled and the button opens nothing.
 
-Export calls `Export::propose()` and opens `FileDialog` in save mode with the file it gives;
-`accepted` calls `saveTo()`, `rejected` `dropProposal()`. The dialog closes at once and the toast
-takes over (§6.4).
+The dialog offers:
+- **format** (CSV, IMEDS, station netCDF, PNG, PDF), a `ChoiceList` (GD §6.4) with a line on what
+  each holds. A refused format is disabled, with `Export::refusal()`'s words in place of that line;
+- **series** (shown or all) and **time range** (whole chart or visible window), kept for the next
+  export while the app runs. An image is of the shown series in the visible window: while one is
+  chosen, both stand at that and are disabled, and its line in the list says so.
+
+The formats are asked again when the dialog opens, when a choice changes, and while it is open when
+the chart's content, visibility or window changes. While the user's format is refused, the first
+possible one of data stands in, and theirs comes back when it fits again. So the list does not rest
+on a disabled row, which the keyboard could not leave. An image never stands in: with no data in the
+visible window it would lock the range, which is the way out. Nor does an image that is itself
+refused lock them.
+
+Export calls `Export::propose()`, closes the dialog, and asks for the save dialog on the file it
+gives, with the format's name filter; accepted, that one calls `saveTo()`, dismissed `dropProposal()`. Then the toast takes over
+(§6.4). Opened while a file is written, the dialog shows a bar and Cancel export
+(`Export::cancel()`), and Export is disabled. Closing it cancels nothing.
+
+**Still to come:** the scope (C29: this station, or the compare set when Compare is shown), which
+decides the snapshot taken, goes above the formats.
+
+**Its height.** At 960 × 600 the dialog may be 552 px high (a `ModalHost` keeps 24 px at each edge).
+It is 506 px with IMEDS refused in two lines, and 552 with the row of an export under way. So
+that it fits, series and range share a line, which makes it 562 px wide. What is longer, such as
+C29's scope (a row of about 50) or more refusals, scrolls: the choices are a `Flickable` with a
+`ScrollMark` (GD §6.4) that follows the keyboard's focus, and the export under way stays in view
+below it.
+
+**The name in the overwrite question.** `ExportFileDialog` sets no `defaultSuffix`, only the name
+filter. With one, `QtQuick.Dialogs` adds the suffix after the dialog has closed, so a user who types
+"water" would replace `water.csv` without a question wherever the dialog asks about the name as
+typed. By dialog (Qt 6.11.3):
+
+| Dialog | Without a suffix in the name typed | Known from |
+|---|---|---|
+| Qt's own | asks about, and writes, the name as typed | a test (`test_export_dialog.cpp`, `[save]`) |
+| GTK's and the desktop portal's (Linux) | the same | Qt's source: neither helper adds a suffix |
+| macOS | the filter's suffix is added, then the question | Qt's source; not run |
+| Windows | the filter's suffix is added, then the question | Qt's source; not run |
+
+Qt's own dialog leaves its name field empty for a proposed file that does not exist yet; Save still
+writes the proposed name.
+
+**To try on a Mac** (and steps 1 to 3 on Windows):
+1. Open a station, Export (the button in Details), CSV, Export… The save panel opens in Documents with a name such as
+   `noaa_coops-8729840-20261219-20261222.csv`. Save it.
+2. Export again, type `water` without a suffix, and Save. The file must be `water.csv`.
+3. Export again, type `water` again. The panel must ask whether to replace `water.csv`, by that
+   name; Cancel must leave the file as it is. Repeat steps 2 and 3 with IMEDS and station netCDF.
+4. For Documents, Desktop, Downloads, an iCloud Drive folder and a USB drive: export there. The app
+   writes a hidden temporary file beside the chosen one and renames it. Note whether macOS asks for
+   access to the folder, whether the export works after Allow, and what the toast says after
+   Don't Allow. `tccutil reset All <bundle id>` makes macOS ask again.
+5. While the save panel is open, File > Export… in the menu bar must be disabled. While one of our
+   dialogs is open (Settings, Export, the question before a quit), every entry must be but Quit.
+6. Dismiss the save panel with Cancel: the focus must be back on the button in Details (Space opens
+   the dialog again).
+7. Export a year of a gauge as PDF and as PNG. Open the PDF in Preview: one page, Letter or A4 as
+   the system's region has it; a search finds "NOAA"; it prints. Note whether the window
+   pauses to be seen as the file is saved. The PNG must open at 960 points' width.
+
+**To try on a Mac: quitting while an export is saved** (D129). Each needs an export that takes some
+seconds: a year of a gauge with several series as station netCDF, to a slow USB drive if need be.
+1. Quit in each way while "Exporting…" shows: the window's red button, Quit in the brand menu,
+   Command+Q, Quit in the application menu, Quit in the Dock icon's menu. Each time the question
+   must open in the window and the application stay; Escape and Keep saving close it, and the file is
+   written.
+2. The same with the window minimized (Command+Q and the Dock): the window must come back.
+3. Quit in the question: the application ends, and a file of that name from before is unchanged.
+4. Leave the question open until the export is done: the application quits, and the file is there.
+   The same with IMEDS: it stays, and the toast says what the file does not hold.
+5. Log out, and once restart, while an export runs: no question, the log out goes through, and the
+   old file is unchanged. With the export done, a log out works as before.
+6. Look in the log (Console, or start the application from a terminal) for "quit event with the
+   unknown reason", above all after the Dock's Quit, and send the code: it asked, and if it was a
+   log out it should not have.
 
 ### 7.5 Keyboard, accessibility, tokens
 
@@ -2246,17 +2445,19 @@ takes over (§6.4).
 - + and = zoom in about the crosshair, else the centre; − zooms out; 0 resets to the fetched
   range;
 - Page Up and Page Down pan by half the window; Home and End go to the span's ends;
-- Enter in the panel opens the expanded chart (C19);
+- Enter in the panel opens the expanded chart; there ↑ and ↓ scroll panes that do not fit (§7.2);
 - Escape clears the keyboard's crosshair. Without one it is another's key, also while the pointer
   has a crosshair, which stays.
 
-`ChartKeys` is the one place that knows them, and the Keyboard shortcuts dialog lists them. A zoom
+`ChartKeys` is the one place that knows them, but for Enter (`DetailsPanel`) and, in the expanded
+chart, Escape wherever the focus is (`ExpandedChart`). The Keyboard shortcuts dialog lists them. A zoom
 key makes the window half or twice as wide, the step of the map's. The zoom pill is a button for
 the pointer and for screen readers but no tab stop, since 0 does the same. A press on the plots
 focuses the chart without the ring, as on the map.
 
 **Accessibility.**
-- The pane column is `Accessible.Chart`, named "<title> chart, <station or set>".
+- The pane column is `Accessible.Chart`, named "<title> chart, <station or set>", in the panel and in
+  the expanded chart.
 - It is described by `Chart::description`: the series (and the hidden ones), the window in
   the zone, and each shown series' range in it ("Observed from -0.12 m to 1.25 m"). These are
   `chart_facts` worded in `app`.
@@ -2288,7 +2489,9 @@ focuses the chart without the ring, as on the map.
 | `chartValueSpacing`, `chartLabelGap`, `chartZoneMaxWidth` | 24, 8, 64 | |
 | `chartRuleWidth`, `chartTickLength` | 1, 4 | |
 | `swatchWidth`, `swatchHeight` | 12, 3 | |
-| `brushHandleWidth`, `brushHandleHeight` | 8, 26 | |
+| `brushHandleWidth`, `brushHandleHeight`, `brushBorderWidth` | 8, 26, 2 | 8, 26, 3 |
+| `overviewShadeOpacity` (of `surfaceSolid`, beside the band) | 0.62 | |
+| `legendWidth`, `chartSharedPaneMinHeight` | 272, 120 | |
 | `compareSlots` | pink, amber, violet, cyan, orange, green; `projectPalette` begins with them | |
 | `compareSlotText` | the letter on a slot: `surfaceSolid` (white / #1b1e24) | |
 | `gridLine` | as now | `axisLine` |
@@ -2369,6 +2572,8 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C25 | `CompareFetch`: the range once and settled, starts on the next turn, the seed, states and `row`, a changed choice, Retry and Cancel, two displays at a time (§6.3). `display_task.hpp`, shared with Details. `StallClock`: one rule for every fetch, by the signs of life of a fetch and of the host it waits for (Q31). `fetch::Priority::secondary`. Project stations are `InMemory` until C30 | `mov/app/compare_fetch.hpp`, `display_task.hpp`, `stall_clock.hpp`; `mov/fetch/progress.hpp`, `gate.hpp`, `mov/providers/detail/job.hpp` | `tests/app/test_compare_fetch.cpp` (`[stress]`: `mov_app_compare_fetch_stress`), `test_station_fetch.cpp`; `tests/providers/test_progress.cpp`, `tests/fetch/test_gate.cpp` |
 | C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
 | C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
+| C22 | `ExportDialog`, `ExportFileDialog`, the Export button in Details and the command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4); quitting while an export is saved asks first (D129, §6.4): `QuitGuard`, `QuitDialog`, `session_end`. To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`, `QuitDialog.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml`; `mov/app/quit_guard.hpp`; `mov/ui/session_end.hpp`, `src/ui/session_end_mac.mm` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp`, `test_main_window.cpp` (`[quit]`); `tests/app/test_export.cpp` (`[quit]`) |
+| C23 | The chart as PNG and PDF (§6.4): `picture_inputs`, `ImagePage`, `Exported`; `ChartPainter`, `picture_style`, `paint_png`, `paint_pdf`; a footer, cut lines and the legend's blocks in `ChartPicture`; the two formats in the dialog (§7.4) | `mov/app/image_page.hpp`, `chart_picture.hpp`, `export.hpp`; `mov/ui/chart/chart_painter.hpp`, `chart_image.hpp`; `src/ui/qml/ExportDialog.qml` | `tests/app/test_image_page.cpp`, `test_chart_picture.cpp`, `test_export.cpp` (`[image]`); GUI `test_chart_image.cpp` with `pdf_reader.hpp`; `test_export_dialog.cpp` |
 | C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc. Nothing highlights a member before C26 | `mov/app/map_marks.hpp`, `mov/view/compare_feature.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/app/test_map_marks.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
 
 **To do:**
@@ -2376,13 +2581,11 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | WP | What | Files | Tests | Reviewers | Depends | Size |
 |---|---|---|---|---|---|---|
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` (`ChartGestures`, `ChartKeys`, `ChartMotion`, `Crosshair`, `NowLine`, `ReadoutCard`, `ZoomPill`), `tick_label_places.*`, `chart_surface.*`, `ShortcutsDialog.qml` | `tests/ui/test_chart_interaction.cpp`, `test_shell.cpp` (the wheel and a drag over the card), `test_shell_commands.cpp`; GUI `test_chart_interaction_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
-| C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
+| C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush sets the window through `Chart` | `src/ui/qml/chart/*.qml` (`ExpandedChart`, `ChartLegend`, `OverviewBrush`, `ChartView`, `TimeAxis`), `viewport.*`, `chart.*`, `chart_surface.*`, `chart_drawing.*`, `Shell.qml`, `DetailsFrame.qml` | `tests/ui/test_expanded_chart.cpp`, `test_shell.cpp`; GUI `test_expanded_chart_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
-| C22 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled. What to check with both the native and Qt's own dialog: when a suffix is added to the name typed, whether the question about overwriting names the file that is written. On the owner's Mac: whether macOS asks for access when the temporary file is made beside the chosen one | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
-| C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, highlight, opening a member's Details, closing the card (§7.3), announcements, a removed layer's in one message | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
-| C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members). `Export::refusal()` gives the sentence only; the dialog also needs the skipped members behind it, which `app::Message` holds as details | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
+| C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members). `Export::refusal()` gives the sentence only; the dialog also needs the skipped members behind it, which `app::Message` holds as details. If the comparison is an image too (§6.4's page and `CompareSnapshot` allow it), `image_page.*` and `chart_picture.*`: a letter at each line's end, blocks also for dense observed lines, and a benchmark of six dashed predictions over 29 days (0.8 s, each one stroke) | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
 | C30 | The fetch half of project stations in compare: `CompareFetch` serves one from memory, with no fetch. The set takes them since C24. Details already shows its series (G13), so its own chart comes with C14 | `src/app/compare_fetch.cpp` | app | architecture-clarity-reviewer (lead), ben-deane | C14, C25 | S (1) |
 | C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `MapLayout.qml`, `Shell.qml`, `Main.qml`, `StationMap.qml`, `MapControls.qml`, `ScaleBar.qml`, `ToastArea.qml`, `design/Toast.qml`, `mov/view/camera_view.hpp`, `mov/app/map_camera.hpp`, `map_pointer.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |
 | C31 | Phase integration: screenshots, C15's and C23's numbers recorded, an accessibility sweep, the §12 check, then the phase-end reviews (architecture-clarity-reviewer on the whole diff, documentation-reviewer and prose-editor on `docs/` and public headers) | — | the full gate | (as listed) | all, G16 | M (2) |
@@ -2397,11 +2600,11 @@ G18 merged by day 5.5):
 | C2 | built | C16 | 5.5–7.5 | C25 | built |
 | C5 | 0–2 | C17 | 7.5–10 | C26 | 9–11 |
 | C6 | 0–2.5 | C18 | 10–13 | C27 | 11–14 |
-| C8 | 0–1.5 | C19 | 13–16 | C28 | 6–8 |
+| C8 | 0–1.5 | C19 | built | C28 | 6–8 |
 | C10 | built | C20 | 16–18 | C29 | 16–18 |
 | C12 | built | C21 | 7–10 | C30 | 9–10 |
-| C13 | 2.5–5.5 | C22 | 10–12 | C31 | 18–20 |
-| C14 | 5.5–7 | C23 | 12–15 | C32 | 5.5–7 |
+| C13 | 2.5–5.5 | C22 | built | C31 | 18–20 |
+| C14 | 5.5–7 | C23 | built | C32 | 5.5–7 |
 | C15 | built | C24 | built | | |
 
 About 55 agent-days, without C-P and C-R. C5, C6 and C8 can start now, and C32 as soon as
@@ -2444,7 +2647,7 @@ project stations with a reason of their own, or Compare would list stations it n
 | Floating-point edge cases stall the GUI thread | `PlotRange` invariant, ticks by index, `checked_count`, `saturated_int64`, `fuzz_value_ticks` |
 | Compare export mislabels datums | K17's grouping, `DatumConflict` in `assemble`, a read-back test |
 | An export sticks (lock or toast) after a cancel | K16: a running write ends in a value, a queued one is dropped, a watcher hears both, one end (`finish`), tests at every poll |
-| `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, measured through `end()` in C23; Q25 |
+| `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, 89 ms through `end()` for six series over a year, 119 ms at worst (§6.4); Q25 |
 | Packages miss `QtQuick.Shapes` | `--self-test` loads every QML module, `--self-test=render` draws a line; the smoke test runs both (C2) |
 | Compare is large and touches the fetch | `StationFetch` is built (C11); its own path with slack |
 | A compare member queued at the request gate ends `Stalled` | measured in C25 and mended: an answer of the host to anyone starts its clock again (§6.3) |
@@ -2540,27 +2743,35 @@ Decided by the main session under D112 on 2026-12-23; the owner is to confirm.
 ## 12. Sync items for other documents
 
 The package named applies each item when it lands; C31 checks that every item has been
-applied. C5's, C9's, C11's and C21's are done.
+applied. C5's, C9's, C11's, C21's and C22's are done.
 
 | Document | Change | WP |
 |---|---|---|
 | `docs/core-design.md` §2.10 | The recipe is built as `view`'s min/max index and `decimate`; there is no `Bucket` pyramid; step 4's "a column with `has_gap()` ends the polyline" became runs, duration joins and the cap; step 5 is `visible_range` | C5, done |
 | `docs/core-design.md` §4.4 | The netCDF file is built in memory; links are followed; the stages' order | C21, done |
 | `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17, done |
-| `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21, done |
+| `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop; what is asked before it (D129) | C21, C22, done |
+| `docs/rearchitecture-plan.md` §6 | Decision 129: quitting while an export is saved asks first | C22, done |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
 | `docs/gui-design.md` §4.6 | Exports raise toasts; the `progress` role; a toast that becomes another is announced again | C21, done |
+| `docs/gui-design.md` §4.7, §6.4, §6.6 | The Export button in Details and the command enabled; `ChoiceList` | C22, done |
 | `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18 (done), C27 |
 | `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
 | `docs/rearchitecture-plan.md` §6 | Decision 123: Qt Graphs' size is accepted; decision 128: the `Shape` instead | with G18's 118 to 121; C16, done |
-| `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68) | C17 (done but for the picture), C23 |
+| `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68) | C17, C23, done |
+| `docs/gui-design.md` §3.4 | The images' own pool in the teardown list | C23, done |
 | `docs/packaging.md` | `QtQuick.Shapes` in the packages, the self-test's line | C2, done |
 | `tools/bench/chart_bench/README.md` | The shipped kernel, the new scenarios, GH1 step by step | C15, done |
 | `docs/gui-design.md` §4.11, GH1 | `ui::FrameTimerSource`; the bench on the `Shape` | C15, done |
 | `src/ui/qml/chart/` (`LineLayer`, `GridLines`, `TimeAxis`, `ChartView`) | They read the screen's device pixel ratio, and Qt sizes a layer's texture by the window's. The two differ under Wayland's fractional scaling, where a line may then be a device pixel off (read, not run; the AppImage uses X11). Qt 6.11's `Window.devicePixelRatio` in all four at once | open |
+| `src/ui/qml/design/` | One scroll indicator (`SidePanel` and `ChartView` each draw the same) and one scroller that has room for focus rings and follows the focus (`DetailsFrame`, `SidePanel` and `ChartLegend`) | open (C19's review) |
+| `FocusReturn.qml` | A fetch with the focus on the chart or on Expand, and no dialog open: the focus stays on the hidden chart's slot or on the frame, where no ring shows it. `FocusReturn` does not count the fall to a scope inside its area | open (C19's review; older than it) |
 | `CLAUDE.md` Build | the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6 |
+
+**Known, not ours (C23's review):** Qt does not escape the byte 0D in a PDF's title, so a name with
+"č" (U+010D) shows with another letter in a reader's title bar. The page is right.
 
 **Left for later (C25's review):**
 - A member whose request Details is still waiting for sends it a second time. Joining the fetch

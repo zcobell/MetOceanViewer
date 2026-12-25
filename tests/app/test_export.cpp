@@ -7,13 +7,17 @@
 // written. The pool and the netCDF queue are held where a test needs an order
 // of events; it waits only through drive_until.
 
+#include <QByteArray>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QList>
 #include <QModelIndex>
 #include <QObject>
+#include <QSizeF>
 #include <QString>
 #include <QStringList>
+#include <QThread>
 #include <QThreadPool>
 #include <QUrl>
 #include <algorithm>
@@ -25,11 +29,13 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <new>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -38,10 +44,13 @@
 #include "chart_test_support.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_picture.hpp"
 #include "mov/app/export.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/quit_guard.hpp"
 #include "mov/app/read_error.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/toast.hpp"
@@ -63,6 +72,7 @@
 #include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/export.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/series_display.hpp"
@@ -169,6 +179,72 @@ class Meeting {
   std::shared_ptr<State> state_ = std::make_shared<State>();
 };
 
+/// ui's page and painter of images, played by a test: a page of 1,000 by 700,
+/// and "bytes" that name the picture.
+class FakePage {
+ public:
+  /// ExportServices::image_page.
+  [[nodiscard]] app::ImagePageSource source() {
+    return [this](view::ImageFormat format, std::size_t panes) {
+      asked_for = format;
+      asked_panes = panes;
+      return app::ImagePage{
+          .size = size,
+          .max_height = size.height(),
+          .dpi = 96.0,
+          .min_dashed_swing_px = view::min_dashed_swing_px,
+          .text_size =
+              [](const QString& text, app::PictureFont) {
+                return QSizeF{7.0 * static_cast<double>(text.size()), 14.0};
+              },
+          .paint = [painted = painted_, fails = fails, throws = throws](
+                       const app::ChartPicture& picture,
+                       const core::StopToken& stop)
+              -> std::expected<QByteArray, app::ExportError> {
+            painted->on_gui_thread = QThread::currentThread() ==
+                                     QCoreApplication::instance()->thread();
+            ++painted->times;
+            if (stop.stop_requested()) {
+              return std::unexpected{app::export_cancelled()};
+            }
+            if (throws) {
+              throw std::bad_alloc{};
+            }
+            if (fails) {
+              return std::unexpected{*fails};
+            }
+            return bytes_of(picture);
+          },
+          .paint_on = format == view::ImageFormat::pdf
+                          ? app::PaintThread::gui
+                          : app::PaintThread::pool};
+    };
+  }
+  [[nodiscard]] static QByteArray bytes_of(const app::ChartPicture& picture) {
+    return "an image of " + picture.title.toUtf8() + " with " +
+           QByteArray::number(picture.legend.size()) + " series";
+  }
+  [[nodiscard]] int times_painted() const { return painted_->times; }
+  [[nodiscard]] bool painted_on_gui_thread() const {
+    return painted_->on_gui_thread;
+  }
+
+  /// What the next page is and does.
+  QSizeF size{1000.0, 700.0};
+  std::optional<app::ImageExportError> fails;
+  bool throws = false;
+  /// What the last one was asked for.
+  std::optional<view::ImageFormat> asked_for;
+  std::size_t asked_panes = 0;
+
+ private:
+  struct Painted {
+    std::atomic<int> times{0};
+    std::atomic<bool> on_gui_thread{false};
+  };
+  std::shared_ptr<Painted> painted_ = std::make_shared<Painted>();
+};
+
 /// An Export of a chart of Pensacola's three days, with the services it uses.
 struct Rig {
   explicit Rig(ChartContent content = content_from(gauge_specs()),
@@ -244,13 +320,17 @@ struct Rig {
   app::ProjectLayerListModel projects;
   NotificationListModel toasts{time};
   Meeting meeting;
+  FakePage page;
   app::NetcdfQueue queue;
+  QThreadPool image_pool;
   Chart chart{time, time};
   std::unique_ptr<Export> exporter =
       std::make_unique<Export>(app::ExportServices{
           .chart = chart,
           .stations = {.catalogs = layers, .projects = projects},
           .netcdf = queue,
+          .image_page = page.source(),
+          .image_pool = image_pool,
           .toasts = toasts,
           .clock = time,
           .timers = time,
@@ -423,6 +503,154 @@ TEST_CASE("an export writes station netCDF in canonical units, and says so",
   CHECK(read_bytes(dir / "a.nc") == read_bytes(dir / "direct.nc"));
 }
 
+TEST_CASE("an export writes the chart as an image", "[app][export][image]") {
+  const auto [format, asked, suffix, on_gui_thread] =
+      GENERATE(std::tuple{Format::Png, view::ImageFormat::png, ".png", false},
+               std::tuple{Format::Pdf, view::ImageFormat::pdf, ".pdf", true});
+  CAPTURE(suffix);
+  const ScratchDir dir;
+  Rig rig;
+  rig.chart.zoomAt(0.5, 1.0 / 3.0);
+  const QUrl proposed = rig.file().propose(format, Series::All, Range::Fetched);
+  // The days of the window, whatever range the data's choice names.
+  CHECK(proposed.fileName() ==
+        QStringLiteral("noaa_coops-8729840-20261220-20261221") +
+            QLatin1String{suffix});
+  CHECK(rig.page.asked_for == asked);
+  CHECK(rig.page.asked_panes == 1);
+  // It is of the chart at the press: the shown series, not all.
+  rig.chart.setVisible(gauge::predicted, false);
+  rig.file().saveTo(url_of(dir / "target"));
+  rig.chart.set_content(ChartContent{}, app::Reset{});
+  rig.finish();
+  CHECK(read_bytes(dir / "target") == "an image of Pensacola with 2 series");
+  CHECK(rig.page.times_painted() == 1);
+  // QPdfWriter is no device for another thread.
+  CHECK(rig.page.painted_on_gui_thread() == on_gui_thread);
+  REQUIRE(rig.rows() == 1);
+  CHECK(rig.kind() == Toast::Kind::success);
+  CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
+}
+
+TEST_CASE("a series in a pane of its own is told to the image's page",
+          "[app][export][image]") {
+  Rig rig;
+  rig.chart.setVisible(gauge::residual, true);
+  static_cast<void>(
+      rig.file().propose(Format::Png, Series::Shown, Range::Fetched));
+  CHECK(rig.page.asked_panes == 2);
+}
+
+TEST_CASE("an image waits for nothing on the global pool",
+          "[app][export][image]") {
+  const ScratchDir dir;
+  Rig rig;
+  GlobalPool pool{1};
+  pool.hold(1);
+  rig.save(GENERATE(Format::Png, Format::Pdf), dir / "target");
+  rig.finish();
+  CHECK(rig.kind() == Toast::Kind::success);
+}
+
+TEST_CASE("a station without a row has no image", "[app][export][image]") {
+  // As the empty station of tests/fixtures/io/imeds/empty_station.imeds.
+  SeriesSpec spec = gauge_specs().front();
+  spec.count = 0;
+  const Rig rig{content_from({spec})};
+  REQUIRE_FALSE(rig.chart.viewport().has_value());
+  const Format format = GENERATE(Format::Png, Format::Pdf);
+  CHECK(rig.file()
+            .refusal(format, Series::Shown, Range::Fetched)
+            .contains(QStringLiteral("no data")));
+  CHECK(rig.file().propose(format, Series::Shown, Range::Fetched).isEmpty());
+  CHECK_FALSE(rig.page.asked_for.has_value());
+}
+
+TEST_CASE("an image needs a shown series", "[app][export][image]") {
+  Rig rig;
+  for (const int i : {gauge::observed, gauge::predicted}) {
+    rig.chart.setVisible(i, false);
+  }
+  const Format format = GENERATE(Format::Png, Format::Pdf);
+  // All is a choice of the data formats.
+  CHECK(rig.file()
+            .refusal(format, Series::All, Range::Fetched)
+            .contains(QStringLiteral("hidden")));
+  CHECK(rig.file().propose(format, Series::All, Range::Fetched).isEmpty());
+  CHECK_FALSE(rig.page.asked_for.has_value());
+}
+
+TEST_CASE("an image that cannot be made says why and writes nothing",
+          "[app][export][image]") {
+  const ScratchDir dir;
+  write_bytes(dir / "target", "old");
+  Rig rig;
+  const Format format = GENERATE(Format::Png, Format::Pdf);
+  struct Case {
+    std::optional<app::ImageExportError> fails;
+    bool throws = false;
+    QSizeF size;
+    int painted;
+    QString why;
+  };
+  const auto c =
+      GENERATE(Case{.fails = std::nullopt,
+                    .size = {1000.0, 60.0},
+                    .painted = 0,
+                    .why = QStringLiteral("no room")},
+               Case{.fails = app::ImageExportError::paint_begin_failed,
+                    .size = {1000.0, 700.0},
+                    .painted = 1,
+                    .why = QStringLiteral("memory")},
+               Case{.fails = app::ImageExportError::encode_failed,
+                    .size = {1000.0, 700.0},
+                    .painted = 1,
+                    .why = QStringLiteral("could not be turned into a file")},
+               Case{.fails = std::nullopt,
+                    .throws = true,
+                    .size = {1000.0, 700.0},
+                    .painted = 1,
+                    .why = QStringLiteral("memory")});
+  INFO(c.why.toStdString());
+  rig.page.fails = c.fails;
+  rig.page.throws = c.throws;
+  rig.page.size = c.size;
+  rig.save(format, dir / "target");
+  rig.finish();
+  CHECK(rig.page.times_painted() == c.painted);
+  REQUIRE(rig.rows() == 1);
+  CHECK(rig.kind() == Toast::Kind::error);
+  CHECK(rig.body().contains(c.why));
+  CHECK(read_bytes(dir / "target") == "old");
+  CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
+  // The next one runs.
+  rig.page.size = {1000.0, 700.0};
+  rig.page.fails.reset();
+  rig.page.throws = false;
+  rig.save(format, dir / "target");
+  rig.finish();
+  CHECK(read_bytes(dir / "target") == "an image of Pensacola with 2 series");
+}
+
+TEST_CASE("a PDF cancelled once it is laid out is not painted",
+          "[app][export][image]") {
+  const ScratchDir dir;
+  write_bytes(dir / "target", "old");
+  Rig rig;
+  rig.save(Format::Pdf, dir / "target");
+  // Laid out; its continuation has not run, since no event loop has.
+  const auto deadline = std::chrono::steady_clock::now() + 30s;
+  while (rig.meeting.polls() < 2 or rig.image_pool.activeThreadCount() > 0) {
+    REQUIRE(std::chrono::steady_clock::now() < deadline);
+    std::this_thread::yield();
+  }
+  rig.file().cancel();
+  rig.finish();
+  CHECK(rig.page.times_painted() == 0);
+  CHECK(rig.title() == QStringLiteral("Export cancelled"));
+  CHECK(read_bytes(dir / "target") == "old");
+}
+
 TEST_CASE("an export replaces the file the dialog named", "[app][export]") {
   const ScratchDir dir;
   write_bytes(dir / "a.csv", "old");
@@ -523,7 +751,9 @@ TEST_CASE("an export removes what a crash left of an earlier one",
   std::filesystem::last_write_time(
       left, std::filesystem::file_time_type::clock::now() - 48h);
   Rig rig;
-  rig.save(GENERATE(Format::Csv, Format::StationNetcdf), dir / "target");
+  rig.save(
+      GENERATE(Format::Csv, Format::StationNetcdf, Format::Png, Format::Pdf),
+      dir / "target");
   rig.finish();
   CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
 }
@@ -648,7 +878,8 @@ TEST_CASE("cancel before the pool runs the export", "[app][export]") {
   write_bytes(dir / "target", "old");
   GlobalPool pool{1};
   Rig rig;
-  const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
+  const Format format =
+      GENERATE(Format::Csv, Format::StationNetcdf, Format::Png, Format::Pdf);
   pool.hold(1);
   rig.save(format, dir / "target");
   rig.time.advance(Export::progress_delay);
@@ -672,6 +903,30 @@ TEST_CASE("cancel before the pool runs the export", "[app][export]") {
   CHECK(cancelling());
   pool.release();
   check_cancelled(rig, dir);
+}
+
+// What tells an export that is saved from one that is being cancelled.
+TEST_CASE("saving is told as it changes", "[app][export]") {
+  const ScratchDir dir;
+  Rig rig{content_from(gauge_specs()), 0};
+  std::vector<bool> told;
+  QObject::connect(&rig.file(), &Export::savingChanged,
+                   [&] { told.push_back(rig.file().saving()); });
+  CHECK_FALSE(rig.file().saving());
+  rig.save(Format::Csv, dir / "target");
+  CHECK(told == std::vector<bool>{true});
+  SECTION("saved") {
+    rig.meeting.go_on();
+    rig.finish();
+  }
+  SECTION("cancelled: told at once, not again at the end") {
+    rig.file().cancel();
+    CHECK(rig.file().busy());
+    CHECK(told == std::vector<bool>{true, false});
+    rig.meeting.go_on();
+    rig.finish();
+  }
+  CHECK(told == std::vector<bool>{true, false});
 }
 
 TEST_CASE("cancel without the progress toast", "[app][export]") {
@@ -698,7 +953,8 @@ TEST_CASE("cancel without the progress toast", "[app][export]") {
 TEST_CASE("cancel at every poll of the export, the last one included",
           "[app][export]") {
   const Format format =
-      GENERATE(Format::Csv, Format::Imeds, Format::StationNetcdf);
+      GENERATE(Format::Csv, Format::Imeds, Format::StationNetcdf, Format::Png,
+               Format::Pdf);
   std::vector<SeriesSpec> specs = gauge_specs();
   if (format == Format::Imeds) {
     specs.resize(1);
@@ -711,8 +967,10 @@ TEST_CASE("cancel at every poll of the export, the last one included",
     REQUIRE(rig.kind() == Toast::Kind::success);
     return rig.meeting.polls();
   }();
-  // Before and after shaping, a chunk, and around the fsync.
-  REQUIRE(polls >= 5);
+  // A data file: before and after shaping, its writer's first chunk and around
+  // the fsync. An image: before and after the layout, in the paint of a PNG
+  // (a PDF's is on the GUI thread), before the write and around the fsync.
+  REQUIRE(polls >= (format == Format::Png ? 6 : 5));
   for (int at = 0; at < polls; ++at) {
     CAPTURE(polls, at);
     const ScratchDir dir;
@@ -807,7 +1065,8 @@ TEST_CASE("an action of an earlier export's toast does nothing",
 TEST_CASE("an export that cannot be written says why", "[app][export]") {
   const ScratchDir dir;
   Rig rig;
-  const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
+  const Format format =
+      GENERATE(Format::Csv, Format::StationNetcdf, Format::Png, Format::Pdf);
   // The system's reason, whichever writer met it.
   const auto told = [&rig](std::errc cause) {
     REQUIRE(rig.rows() == 1);
@@ -856,10 +1115,162 @@ TEST_CASE("an export that cannot be written says why", "[app][export]") {
   }
 }
 
+// ---- Quitting (mov/app/quit_guard.hpp) --------------------------------------
+
+namespace {
+
+/// The guard over a Rig's Export, counting what it says.
+struct GuardRig : Rig {
+  using Rig::Rig;
+
+  app::QuitGuard guard{file()};
+  int asked = 0;
+  int agreed = 0;
+  // Each time it agreed, it had nothing left to ask.
+  bool agreed_freely = true;
+  QMetaObject::Connection asking =
+      QObject::connect(&guard, &app::QuitGuard::askingChanged, &guard,
+                       [this] { asked += guard.asking() ? 1 : 0; });
+  QMetaObject::Connection quits =
+      QObject::connect(&guard, &app::QuitGuard::quitAgreed, &guard, [this] {
+        ++agreed;
+        agreed_freely = agreed_freely and guard.requestQuit();
+      });
+};
+
+}  // namespace
+
+TEST_CASE("quitting asks nothing when no export is being saved",
+          "[app][export][quit]") {
+  const ScratchDir dir;
+  GuardRig rig;
+  CHECK(rig.guard.requestQuit());
+  // The save dialog is open: nothing is being saved yet.
+  REQUIRE_FALSE(
+      rig.file().propose(Format::Csv, Series::Shown, Range::Fetched).isEmpty());
+  CHECK(rig.guard.requestQuit());
+  rig.file().saveTo(url_of(dir / "target"));
+  rig.finish();
+  CHECK(rig.guard.requestQuit());
+  // Answers to no question.
+  rig.guard.keepSaving();
+  rig.guard.quitAnyway();
+  CHECK(rig.asked == 0);
+  CHECK(rig.agreed == 0);
+}
+
+TEST_CASE("quitting while an export is being saved asks",
+          "[app][export][quit]") {
+  const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
+  const ScratchDir dir;
+  write_bytes(dir / "target", "old");
+  GuardRig rig{content_from(gauge_specs()), 0};
+  rig.save(format, dir / "target");
+  CHECK_FALSE(rig.guard.requestQuit());
+  CHECK(rig.guard.asking());
+  // Asked to quit again meanwhile: the same question.
+  CHECK_FALSE(rig.guard.requestQuit());
+  CHECK(rig.asked == 1);
+  CHECK(rig.agreed == 0);
+
+  SECTION("keep saving") {
+    rig.guard.keepSaving();
+    CHECK_FALSE(rig.guard.asking());
+    CHECK(rig.file().saving());
+    // The next one asks again.
+    CHECK_FALSE(rig.guard.requestQuit());
+    CHECK(rig.asked == 2);
+    rig.guard.keepSaving();
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK(rig.kind() == Toast::Kind::success);
+    CHECK(read_bytes(dir / "target") != "old");
+    CHECK(rig.agreed == 0);
+  }
+  SECTION("quit") {
+    rig.guard.quitAnyway();
+    CHECK_FALSE(rig.guard.asking());
+    CHECK(rig.agreed == 1);
+    CHECK(rig.agreed_freely);
+    // The export has not heard it yet, and nobody waits for that.
+    CHECK(rig.file().busy());
+    CHECK(rig.guard.requestQuit());
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK(read_bytes(dir / "target") == "old");
+    CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
+    CHECK(rig.agreed == 1);
+  }
+  SECTION("the export ends well") {
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK_FALSE(rig.guard.asking());
+    CHECK(rig.agreed == 1);
+    CHECK(rig.agreed_freely);
+    CHECK(rig.guard.requestQuit());
+    CHECK(read_bytes(dir / "target") != "old");
+  }
+  SECTION("the export is cancelled elsewhere, as the session ends") {
+    rig.file().cancel();
+    CHECK(rig.guard.requestQuit());
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK_FALSE(rig.guard.asking());
+    CHECK(rig.agreed == 0);
+    CHECK(read_bytes(dir / "target") == "old");
+  }
+}
+
+TEST_CASE("an export that fails while the quit is asked about keeps the app",
+          "[app][export][quit]") {
+  const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
+  const ScratchDir dir;
+  GuardRig rig{content_from(gauge_specs()), 0};
+  rig.save(format, dir.path() / "gone" / "target");
+  REQUIRE_FALSE(rig.guard.requestQuit());
+  rig.meeting.go_on();
+  rig.finish();
+  CHECK_FALSE(rig.guard.asking());
+  CHECK(rig.agreed == 0);
+  CHECK(rig.kind() == Toast::Kind::error);
+}
+
+// Its toast has something to say, which nobody would read (D129, provisional).
+TEST_CASE("an export that ends with a remark keeps the app",
+          "[app][export][quit]") {
+  const Format format = GENERATE(Format::Imeds, Format::StationNetcdf);
+  const ScratchDir dir;
+  std::vector<SeriesSpec> specs = gauge_specs();
+  specs.resize(1);
+  specs[0].unit = core::LengthUnit::foot;  // written in m
+  GuardRig rig{content_from(specs), 0};
+  rig.save(format, dir / "target");
+  REQUIRE_FALSE(rig.guard.requestQuit());
+  rig.meeting.go_on();
+  rig.finish();
+  CHECK(rig.kind() == Toast::Kind::success);
+  CHECK_FALSE(rig.details().isEmpty());
+  CHECK_FALSE(rig.guard.asking());
+  CHECK(rig.agreed == 0);
+}
+
+TEST_CASE("quitting asks nothing once the export was cancelled",
+          "[app][export][quit]") {
+  const ScratchDir dir;
+  GuardRig rig{content_from(gauge_specs()), 0};
+  rig.save(Format::Csv, dir / "target");
+  rig.file().cancel();
+  REQUIRE(rig.file().busy());
+  CHECK_FALSE(rig.file().saving());
+  CHECK(rig.guard.requestQuit());
+  CHECK(rig.asked == 0);
+}
+
 // ---- Teardown ---------------------------------------------------------------
 
 TEST_CASE("Export destroyed while its file is written", "[app][export]") {
-  const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
+  const Format format =
+      GENERATE(Format::Csv, Format::StationNetcdf, Format::Png);
   const int polls = polls_of(format);
   for (int at = 0; at < polls; ++at) {
     CAPTURE(polls, at);
@@ -873,7 +1284,7 @@ TEST_CASE("Export destroyed while its file is written", "[app][export]") {
       rig.exporter.reset();
       CHECK(rig.rows() == 0);
       rig.meeting.go_on();
-    }  // then the queue, which waits for its task
+    }  // then the images' pool and the queue, which wait for their tasks
     REQUIRE(mov::test::drive_until(pool_idle, 30s));
     CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
     CHECK(read_bytes(dir / "target") == "old");

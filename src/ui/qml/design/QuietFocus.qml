@@ -4,14 +4,17 @@
 pragma Singleton
 
 import QtQuick
+import QtQuick.Templates as T
 
 // Focus given for a reason other than the keyboard. A control's
 // visualFocus tells a keyboard focus from a click's, but an Item has no
 // focus reason in QML, so an item that draws its own focus ring
-// asks this instead (the map, StationMap.qml, and the chart,
-// chart/ChartView.qml): give() records the item it focuses for another reason,
-// and the ring stays hidden while that item has the focus. A Tab into the
-// item records nothing, so its ring shows.
+// asks this instead (the application's map and its chart): give() records the
+// item it focuses for another reason, and the ring stays hidden while that item
+// has the focus. A Tab into the item records nothing, so its ring shows.
+//
+// isRinged() is the one answer to whether an item shows its ring, of either
+// kind: for the ring itself, and for whoever gives the focus back as it was.
 QtObject {
     id: quiet
 
@@ -26,6 +29,14 @@ QtObject {
             if (quiet.item && !quiet.item.activeFocus)
                 quiet.item = null;
         }
+    }
+
+    // Whether `item` has the active focus and shows it, the keyboard having
+    // brought it there.
+    function isRinged(item: Item): bool {
+        if (!item || !item.activeFocus)
+            return false;
+        return item instanceof T.Control ? (item as T.Control).visualFocus : quiet.item !== item;
     }
 
     // Gives `target` the active focus for `reason`.

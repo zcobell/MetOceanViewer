@@ -118,9 +118,13 @@ Then it prints a summary of the three runs' frames together, with the window's p
 verdict.
 
 `--parts chart` shows the Details panel's whole chart (`ChartView.qml`), as high as the panel has
-it. `--parts lines` shows the lines alone (`LineLayer.qml`), as high as the window: the most pixels
-the expanded chart will have. The difference is not exactly the axes' price, since the heights
-differ.
+it. `--parts lines` shows the lines alone (`LineLayer.qml`), as high as the window: more pixels than
+the expanded chart has. The difference is not exactly the axes' price, since the heights differ.
+
+`--parts expanded` shows the expanded chart (`ExpandedChart.qml`), with its legend and overview; it
+runs only when asked for. Its size is the window's, whatever width the scenario has. The script sets
+the window through `app::Chart`, as the overview's brush does, so a steady pan is a pan by the brush.
+`per_frame` counts the panes' lines, not the overview's.
 
 `chart_bench --help` lists the scenarios and the options. Options that change what is measured:
 
@@ -155,7 +159,7 @@ Each line is a JSON object with `kind`: `run`, `summary` or `error`. All of them
 | Field | Meaning |
 |---|---|
 | `scenario` | `name`, `what`, `series` × `samples`, `step_min`, `gaps`, and `pan_days`, the window of a steady pan (`null` for the tour) |
-| `parts` | `chart` or `lines` |
+| `parts` | `chart`, `lines` or `expanded` |
 | `options` | what was asked for |
 | `graphics` | `app_api` and `requested_api`; `api` (what Qt uses), `device`, `device_type` (decides), `reported_device_type` (the driver's), `declared_device_type` (`--device-type`), `driver` (GL_VERSION on OpenGL), `render_loop` (`threaded` or `basic`) |
 | `window` | logical size, `device_pixel_ratio`, `exposed` (false if it was hidden during the run) |

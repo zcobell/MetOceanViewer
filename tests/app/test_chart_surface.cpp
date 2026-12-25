@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -235,6 +236,32 @@ TEST_CASE("an inactive surface computes nothing and catches up when shown",
   rig.panel().setActive(true);
   rig.turn();
   CHECK(rig.panel().take_costs().drawings == 0);
+}
+
+TEST_CASE("a surface that goes inactive drops its crosshair",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  rig.show(content_from(gauge_specs()));
+  app::ChartSurface& panel = rig.panel();
+  const bool keyed = GENERATE(true, false);
+  CAPTURE(keyed);
+  if (keyed) {
+    panel.stepCursor(1);
+  } else {
+    panel.setHover(0.5);
+  }
+  rig.turn();
+  REQUIRE(panel.cursor().shown);
+  REQUIRE(panel.cursor().keyed == keyed);
+  panel.setActive(false);
+  panel.setActive(true);
+  rig.turn();
+  CHECK_FALSE(panel.cursor().shown);
+  CHECK_FALSE(panel.keyed().has_value());
+  // The same place again is a new crosshair.
+  panel.setHover(0.5);
+  rig.turn();
+  CHECK(panel.cursor().shown);
 }
 
 // ---- One frame, one window ----
@@ -1197,8 +1224,7 @@ TEST_CASE("Restore brings the keyboard's crosshair back to a sample",
   rig.panel().stepCursor(100);  // Dec 19, 22:00 CST
   rig.turn();
   const app::ChartState left = mov::test::must(rig.chart.state());
-  REQUIRE(left.keyed.panel.has_value());
-  CHECK_FALSE(left.keyed.expanded.has_value());
+  REQUIRE(left.keyed.has_value());
   rig.show({});
   REQUIRE_FALSE(rig.panel().cursor().shown);
 
@@ -1407,4 +1433,60 @@ TEST_CASE("the overview follows content, visibility and width only",
   expanded.setGeometry(geometry);
   rig.turn();
   CHECK(changed.count == 2);
+  // Its dates are spaced as wide as they are drawn.
+  geometry.time_labels.day_px = 90.0;
+  expanded.setGeometry(geometry);
+  rig.turn();
+  CHECK(changed.count == 3);
+  CHECK(expanded.overviewDates().size() == 4);
+}
+
+TEST_CASE("the overview's dashes ask its own width, and high contrast's limit",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  app::ChartSurface& expanded = *rig.chart.expanded();
+  auto geometry = expanded_geometry();
+  geometry.overview_width_px = 440.0;
+  expanded.setGeometry(geometry);
+  expanded.setActive(true);
+  rig.show(content_from({hourly_tide(14)}));  // 336 of 364 hours
+  const auto dashed = [&expanded] {
+    return expanded.overview_drawing().series.front().dashed;
+  };
+  CHECK(dashed());
+  geometry.min_dashed_swing_px = 12.5;
+  expanded.setGeometry(geometry);
+  rig.turn();
+  CHECK_FALSE(dashed());
+  geometry.overview_width_px = 880.0;
+  expanded.setGeometry(geometry);
+  rig.turn();
+  CHECK(dashed());
+}
+
+// ---- What stands at the first pane's top ----
+
+TEST_CASE("the first pane keeps Now's room while zoomed if the pill is away",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  auto geometry = panel_geometry();
+  geometry.zoom_pill_px = 0.0;
+  // A day more than there are data, and now inside it.
+  rig.show(content_from(gauge_specs(), range(t0, after_the_data + 24h)));
+  const auto top = [&rig] {
+    const app::PaneDrawing pane = rig.drawing().panes.front();
+    const double highest = 0.546;  // of the gauge
+    return pane.y_of(highest);
+  };
+  rig.chart.zoomAt(1.0, 0.9);
+  rig.panel().setGeometry(geometry);
+  rig.turn();
+  REQUIRE(rig.panel().now().shown);
+  CHECK(top() >= 16.0);
+  // Out of the window it needs none.
+  rig.chart.panToStart();
+  rig.chart.zoomAt(0.0, 0.5);
+  rig.turn();
+  REQUIRE_FALSE(rig.panel().now().shown);
+  CHECK(top() < 16.0);
 }

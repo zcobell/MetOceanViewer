@@ -3,6 +3,7 @@
 
 #include "mov/app/export.hpp"
 
+#include <QByteArray>
 #include <QDir>
 #include <QFileInfo>
 #include <QFuture>
@@ -19,8 +20,10 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <span>
 #include <utility>
 #include <variant>
@@ -28,7 +31,9 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_picture.hpp"
 #include "mov/app/export_words.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -61,18 +66,6 @@ namespace mov::app {
 
 namespace {
 
-[[nodiscard]] view::DataFormat to_view(Export::Format format) noexcept {
-  switch (format) {
-    case Export::Format::Csv:
-      return view::DataFormat::csv;
-    case Export::Format::Imeds:
-      return view::DataFormat::imeds;
-    case Export::Format::StationNetcdf:
-      break;
-  }
-  return view::DataFormat::station_netcdf;
-}
-
 [[nodiscard]] view::SeriesChoice to_view(Export::Series series) noexcept {
   switch (series) {
     case Export::Series::Shown:
@@ -96,9 +89,23 @@ namespace {
 [[nodiscard]] view::ExportRequest request_of(Export::Format format,
                                              Export::Series series,
                                              Export::Range range) noexcept {
-  return view::DataExport{.format = to_view(format),
-                          .series = to_view(series),
-                          .range = to_view(range)};
+  const auto data = [&](view::DataFormat of) -> view::ExportRequest {
+    return view::DataExport{
+        .format = of, .series = to_view(series), .range = to_view(range)};
+  };
+  switch (format) {
+    case Export::Format::Csv:
+      return data(view::DataFormat::csv);
+    case Export::Format::Imeds:
+      return data(view::DataFormat::imeds);
+    case Export::Format::StationNetcdf:
+      return data(view::DataFormat::station_netcdf);
+    case Export::Format::Png:
+      return view::ImageExport{.format = view::ImageFormat::png};
+    case Export::Format::Pdf:
+      break;
+  }
+  return view::ImageExport{.format = view::ImageFormat::pdf};
 }
 
 /// `ref` as its catalog has it, else by its id alone.
@@ -129,8 +136,41 @@ template <io::CatalogProvider P>
       ref);
 }
 
+[[nodiscard]] Export::End end_of(const Exported& written,
+                                 std::span<const view::SkippedMember> skipped) {
+  if (not written) {
+    return Export::End::NotSaved;
+  }
+  const bool remarks = written->not_durable.has_value() or
+                       not written->warnings.empty() or not skipped.empty();
+  return remarks ? Export::End::SavedWithRemarks : Export::End::Saved;
+}
+
 [[nodiscard]] std::unexpected<WriteError> cancelled() {
   return std::unexpected{WriteError{io::Error{io::Cancelled{}}}};
+}
+
+[[nodiscard]] Written written_or(
+    std::expected<io::FileWritten, io::Error> written) {
+  return std::move(written).transform_error(
+      [](io::Error error) { return WriteError{std::move(error)}; });
+}
+
+/// Replaces `file` with an image's bytes, atomically.
+[[nodiscard]] Written write_bytes(const std::filesystem::path& file,
+                                  const QByteArray& bytes,
+                                  const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return cancelled();
+  }
+  io::remove_abandoned_writes(file);
+  return written_or(io::file_written(io::write_file_atomic(
+      file,
+      [&bytes](std::ostream& out) -> std::expected<void, io::FileError> {
+        out.write(bytes.constData(), bytes.size());
+        return {};  // write_file_atomic asks the stream
+      },
+      stop)));
 }
 
 }  // namespace
@@ -196,7 +236,15 @@ std::expected<view::ExportPlan, view::ExportProblem> Export::plan(
 QString Export::refusal(Format format, Series series, Range range) const {
   const view::ExportRequest request = request_of(format, series, range);
   const auto planned = plan(request);
-  return planned ? QString{} : to_message(planned.error(), request).body;
+  if (planned) {
+    return {};
+  }
+  std::vector<view::NamedStation> stations;
+  if (const auto snapshot =
+          station_snapshot(services_.chart, services_.stations)) {
+    stations.push_back(snapshot->station.named());
+  }
+  return to_message(planned.error(), request, stations).body;
 }
 
 QUrl Export::propose(Format format, Series series, Range range) {
@@ -208,20 +256,45 @@ QUrl Export::propose(Format format, Series series, Range range) {
   if (not planned) {
     return {};
   }
-  proposal_ = *std::move(planned);
+  proposal_ = Proposal{
+      .task = std::visit(
+          core::Overloaded{
+              [](const view::DataPlan& data)
+                  -> std::variant<view::DataPlan, ImageTask> { return data; },
+              [this](const view::ImagePlan& image)
+                  -> std::variant<view::DataPlan, ImageTask> {
+                return image_task(image);
+              }},
+          planned->task()),
+      .skipped = {planned->skipped().begin(), planned->skipped().end()}};
   // It may be gone since, with the drive it was on.
   const QDir folder = QFileInfo{folder_}.isDir() ? QDir{folder_} : QDir::home();
   // Not a QUrl of the text: a "#" or "%" in the folder's name is no syntax.
   return QUrl::fromLocalFile(
-      folder.filePath(QString::fromStdString(proposal_->file_name())));
+      folder.filePath(QString::fromStdString(planned->file_name())));
+}
+
+Export::ImageTask Export::image_task(const view::ImagePlan& plan) const {
+  const Chart& chart = services_.chart;
+  ImagePage page = services_.image_page(plan.format(), picture_panes(chart));
+  PictureInputs inputs = picture_inputs(
+      chart,
+      // The plan's window is the chart's, read a moment ago.
+      chart.viewport().value_or(
+          view::Viewport::make(plan.window(), std::nullopt)),
+      // One chart, one station, as in station_snapshot.
+      facts_of(services_.stations, chart.content().series().front().owner),
+      page, services_.clock.now());
+  return {.inputs = std::move(inputs),
+          .paint = std::move(page.paint),
+          .paint_on = page.paint_on};
 }
 
 void Export::dropProposal() { proposal_.reset(); }
 
 void Export::saveTo(const QUrl& file) {
-  const std::optional<view::ExportPlan> plan =
-      std::exchange(proposal_, std::nullopt);
-  if (not plan) {
+  std::optional<Proposal> proposal = std::exchange(proposal_, std::nullopt);
+  if (not proposal) {
     qWarning("export: saveTo without a proposal; nothing was written");
     services_.toasts.post(no_proposal_toast());
     return;
@@ -230,37 +303,48 @@ void Export::saveTo(const QUrl& file) {
     services_.toasts.post(not_a_file_toast());
     return;
   }
-  start(*plan, std::filesystem::path{file.toLocalFile().toStdU16String()});
+  start(*std::move(proposal),
+        std::filesystem::path{file.toLocalFile().toStdU16String()});
 }
 
 // ---- The export under way ----
 
-void Export::start(const view::ExportPlan& plan, std::filesystem::path file) {
+void Export::start(Proposal proposal, std::filesystem::path file) {
   const auto stop = std::make_shared<std::atomic<bool>>(false);
   core::StopToken token{[stop] { return stop->load(); }};
   if (services_.watch_stop) {
     token = services_.watch_stop(std::move(token));
   }
-  running_.emplace(
-      Running{.file = file,
-              .skipped = {plan.skipped().begin(), plan.skipped().end()},
-              .stop = stop,
-              .token = token});
+  running_.emplace(Running{.file = file,
+                           .skipped = std::move(proposal.skipped),
+                           .stop = stop,
+                           .token = token});
   ++generation_;
   progress_timer_->start(progress_delay);
   Q_EMIT busyChanged();
-  // The pool may be done before the continuation is attached: then the export
-  // ends inside this call, so nothing may follow it.
-  providers::run_guarded(
-      *QThreadPool::globalInstance(),
-      // propose() asks for data only, so the plan's task is a DataPlan.
-      [data = std::get<view::DataPlan>(plan.task()), file = std::move(file),
-       token = std::move(token)]() -> PoolStage {
-        return shape_and_write(data, file, token);
-      },
-      [](fetch::Thrown thrown) noexcept -> PoolStage {
-        return std::unexpected{WriteError{thrown}};
-      })
+  Q_EMIT savingChanged();
+  QThreadPool& pool = std::holds_alternative<ImageTask>(proposal.task)
+                          ? services_.image_pool
+                          : *QThreadPool::globalInstance();
+  run_on(pool,
+         [task = std::move(proposal.task), file = std::move(file),
+          token = std::move(token)]() -> PoolStage {
+           return std::visit(
+               core::Overloaded{[&](const view::DataPlan& data) {
+                                  return shape_and_write(data, file, token);
+                                },
+                                [&](const ImageTask& image) {
+                                  return lay_out_and_write(image, file, token);
+                                }},
+               task);
+         });
+}
+
+void Export::run_on(QThreadPool& pool, std::function<PoolStage()> task) {
+  providers::run_guarded(pool, std::move(task),
+                         [](fetch::Thrown thrown) noexcept -> PoolStage {
+                           return std::unexpected{WriteError{thrown}};
+                         })
       .then(this, [this](QFuture<PoolStage> stage) {
         on_pool_stage(providers::take_finished(stage));
       });
@@ -280,10 +364,7 @@ Export::PoolStage Export::shape_and_write(const view::DataPlan& plan,
   }
   const auto ended =
       [](std::expected<io::FileWritten, io::Error> written) -> PoolStage {
-    if (not written) {
-      return std::unexpected{WriteError{std::move(written).error()}};
-    }
-    return *std::move(written);
+    return written_or(std::move(written));
   };
   return std::visit(
       core::Overloaded{
@@ -302,6 +383,29 @@ Export::PoolStage Export::shape_and_write(const view::DataPlan& plan,
       prepared);
 }
 
+Export::PoolStage Export::lay_out_and_write(const ImageTask& image,
+                                            const std::filesystem::path& file,
+                                            const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return cancelled();
+  }
+  ChartPicture picture = chart_picture(image.inputs);
+  if (picture.panes.empty()) {
+    return std::unexpected{ImageExportError::no_room};
+  }
+  if (stop.stop_requested()) {
+    return cancelled();
+  }
+  if (image.paint_on == PaintThread::gui) {
+    return LaidOutPdf{.picture = std::move(picture), .paint = image.paint};
+  }
+  const auto bytes = image.paint(picture, stop);
+  if (not bytes) {
+    return std::unexpected{bytes.error()};
+  }
+  return write_bytes(file, *bytes, stop);
+}
+
 void Export::on_pool_stage(PoolStage stage) {
   if (not stage) {
     finish(std::unexpected{std::move(stage).error()});
@@ -310,8 +414,34 @@ void Export::on_pool_stage(PoolStage stage) {
   std::visit(
       core::Overloaded{
           [this](io::FileWritten& written) { finish(std::move(written)); },
-          [this](ShapedNetcdf& table) { write_netcdf(std::move(table)); }},
+          [this](ShapedNetcdf& table) { write_netcdf(std::move(table)); },
+          [this](const LaidOutPdf& pdf) { paint_pdf(pdf); }},
       *stage);
+}
+
+void Export::paint_pdf(const LaidOutPdf& pdf) {
+  assert(running_);
+  if (running_->stop->load()) {
+    finish(cancelled());
+    return;
+  }
+  // Without the token: a Cancel is an event of this thread, and waits.
+  auto paint = [&pdf] { return pdf.paint(pdf.picture, {}); };
+  // As on the pool, a throw is an end too, not an export that never ends.
+  auto on_throw = [](fetch::Thrown thrown) noexcept
+      -> std::expected<QByteArray, ExportError> {
+    return std::unexpected{WriteError{thrown}};
+  };
+  auto bytes = fetch::guarded(paint, on_throw);
+  if (not bytes) {
+    finish(std::unexpected{std::move(bytes).error()});
+    return;
+  }
+  run_on(services_.image_pool,
+         [bytes = *std::move(bytes), file = running_->file,
+          token = running_->token]() -> PoolStage {
+           return write_bytes(file, bytes, token);
+         });
 }
 
 void Export::write_netcdf(ShapedNetcdf table) {
@@ -328,16 +458,25 @@ void Export::write_netcdf(ShapedNetcdf table) {
   netcdf_written_.setFuture(posted.result);
 }
 
-void Export::finish(const Written& written) {
+void Export::finish(const Exported& written) {
   assert(running_);
   progress_timer_->stop();
-  const Running ended = *std::move(running_);
+  const Running run = *std::move(running_);
   running_.reset();
+  const bool was_saving = not run.stop->load();
   if (written) {
-    folder_ = QString::fromStdU16String(ended.file.parent_path().u16string());
+    folder_ = QString::fromStdU16String(run.file.parent_path().u16string());
   }
-  show(export_toast(ended.file, written, ended.skipped), {});
+  show(export_toast(run.file, written, run.skipped), {});
   Q_EMIT busyChanged();
+  if (was_saving) {
+    Q_EMIT savingChanged();
+  }
+  Q_EMIT ended(end_of(written, run.skipped));
+}
+
+bool Export::saving() const noexcept {
+  return running_ and not running_->stop->load();
 }
 
 void Export::cancel() {
@@ -348,13 +487,8 @@ void Export::cancel() {
   running_->stop->store(true);
   running_->queued.drop_if_queued();  // heard in a later turn
   progress_timer_->stop();
-  show({.kind = Toast::Kind::info,
-        .message = {.title = QStringLiteral("Cancelling…"),
-                    .body = {},
-                    .details = {}},
-        .origin = std::nullopt,
-        .work = ToastWork{}},
-       {});
+  show(cancelling_toast(), {});
+  Q_EMIT savingChanged();
 }
 
 // ---- Its toast ----
@@ -371,13 +505,7 @@ void Export::show(Toast toast, std::vector<ToastAction> actions) {
 
 void Export::show_progress() {
   assert(running_);  // finish() stops the timer
-  // The writers do not say how far they are.
-  show({.kind = Toast::Kind::info,
-        .message = {.title = QStringLiteral("Exporting…"),
-                    .body = {},
-                    .details = {}},
-        .origin = std::nullopt,
-        .work = ToastWork{}},
+  show(exporting_toast(),
        {ToastAction{.label = QStringLiteral("Cancel"), .id = cancel_action}});
 }
 
