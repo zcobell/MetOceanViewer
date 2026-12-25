@@ -6,9 +6,11 @@
 // What the tests of the map beside the Details card share
 // (docs/chart-design.md §7.1; MapLayout.qml).
 
+#include <QObject>
 #include <QQuickItem>
 #include <QRectF>
 #include <QString>
+#include <QtGlobal>
 
 #include "mov/app/toast.hpp"
 
@@ -24,6 +26,35 @@ inline constexpr double short_card = 320;
 [[nodiscard]] inline QRectF scene_rect(const QQuickItem& item) {
   return item.mapRectToScene(QRectF{0, 0, item.width(), item.height()});
 }
+
+/// Gives `card` a height in place of what its content asks for, and keeps it:
+/// a card that lays its content out late, as on a slow machine, asks again.
+class HeldHeight {
+ public:
+  HeldHeight(QQuickItem& card, double height) : card_{&card}, height_{height} {
+    held_ = QObject::connect(card_, &QQuickItem::implicitHeightChanged, card_,
+                             [this] { apply(); });
+    apply();
+  }
+  ~HeldHeight() { QObject::disconnect(held_); }
+  Q_DISABLE_COPY_MOVE(HeldHeight)
+
+  void set(double height) {
+    height_ = height;
+    apply();
+  }
+
+ private:
+  void apply() {
+    if (card_->implicitHeight() != height_) {
+      card_->setImplicitHeight(height_);
+    }
+  }
+
+  QQuickItem* card_;
+  double height_;
+  QMetaObject::Connection held_;
+};
 
 /// A source of toasts with actions, which acts on none.
 class IdleToasts final : public app::ToastSource {
