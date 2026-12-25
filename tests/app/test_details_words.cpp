@@ -126,6 +126,27 @@ TEST_CASE("a failure reads as the user would say it, with a next step",
   }
 }
 
+TEST_CASE("a service that asked for a pause: the words say how long",
+          "[app][details][words]") {
+  using std::chrono::seconds;
+  const auto body = [](seconds pause) {
+    const Message m = failure_words(
+        failure(fetch::RateLimited{.origin = origin, .retry_after = pause}),
+        coops, view::Published::at_once);
+    // The service's own number is in the account.
+    CHECK(m.details.contains(QString::number(pause.count())));
+    return m.body.toStdString();
+  };
+  CHECK(body(seconds{5}) == "Try again in a minute.");
+  CHECK(body(seconds{61}) == "Try again in 2 minutes.");
+  CHECK(body(seconds{1200}) == "Try again in 20 minutes.");
+  CHECK(body(seconds{3540}) == "Try again in 59 minutes.");
+  CHECK(body(seconds{3541}) == "Try again in an hour.");
+  // Whatever it asked for, the app asks again after an hour.
+  CHECK(body(seconds{86400}) == "Try again in an hour.");
+  CHECK(body(seconds{2147483648}) == "Try again in an hour.");
+}
+
 TEST_CASE("no hourly observations: they are published once verified",
           "[app][details][words]") {
   const QString why = QStringLiteral(
