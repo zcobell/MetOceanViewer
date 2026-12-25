@@ -20,12 +20,16 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariant>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <expected>
+#include <format>
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -79,6 +83,24 @@ const QColor render_colour{0x12, 0xab, 0x34};
   return std::abs(a.red() - b.red()) <= tolerance and
          std::abs(a.green() - b.green()) <= tolerance and
          std::abs(a.blue() - b.blue()) <= tolerance;
+}
+
+// Whether `seen` is `color` over white, at least half of it: a line's pixel,
+// which the line may cover in part.
+[[nodiscard]] bool is_tint(const QColor& seen, const QColor& color) {
+  const auto inked = [](const QColor& c) {
+    return (3 * 255) - c.red() - c.green() - c.blue();
+  };
+  const double share =
+      static_cast<double>(inked(seen)) / std::max(inked(color), 1);
+  const auto mixed = [share](int channel) {
+    return static_cast<int>(
+        std::lround(255.0 - (share * static_cast<double>(255 - channel))));
+  };
+  return share >= 0.5 and share <= 1.05 and
+         same_colour(seen, QColor{std::clamp(mixed(color.red()), 0, 255),
+                                  std::clamp(mixed(color.green()), 0, 255),
+                                  std::clamp(mixed(color.blue()), 0, 255)});
 }
 
 // The main window with a map of one color, from a style of its own.
@@ -164,8 +186,9 @@ class MapCheck {
       .value();
 }
 
-// A chart's line, drawn by the application's LineLayer in a window of its own:
-// Qt Quick Shapes, which draws it, is loaded only by a line that is shown.
+// A chart's line, drawn by the application's LineLayer in a window of its own.
+// The basic self-test loads the QML that draws it; that Qt Quick Shapes and the
+// graphics driver then put it on the screen, only a frame can tell.
 class LineCheck {
  public:
   explicit LineCheck(QQmlEngine& engine) {
@@ -176,9 +199,12 @@ class LineCheck {
     QQmlComponent component(&engine);
     component.setData(R"(import QtQuick
 import MetOceanViewer
+import MetOceanViewer.Design
 Window {
     id: window
     required property ChartSurface surface
+    // Of the first series of a chart that compares nothing.
+    readonly property color lineColor: Tokens.seriesColor(0, "")
     color: "#ffffff"
     visible: true
     LineLayer {
@@ -195,7 +221,8 @@ Window {
              {QStringLiteral("height"), height},
              {QStringLiteral("surface"), QVariant::fromValue(&surface)}})));
     if (window_ == nullptr) {
-      error_ = component.errorString().trimmed().toStdString();
+      const std::string why = component.errorString().trimmed().toStdString();
+      error_ = why.empty() ? "its QML made no window" : why;
     }
   }
 
@@ -204,21 +231,32 @@ Window {
   /// What was wrong with the QML; empty if nothing.
   [[nodiscard]] const std::string& error() const { return error_; }
 
-  /// The line's color, once a frame shows it halfway across the window.
+  /// The line's color, once a frame shows it halfway across the window and
+  /// nothing else there: the level is halfway up, so one unbroken run of
+  /// pixels that holds the middle row.
   [[nodiscard]] Outcome outcome() const {
     const QImage frame = window_ ? window_->grabWindow() : QImage{};
-    std::vector<QColor> line;
-    for (int y = 0; y < frame.height(); ++y) {
-      if (const QColor pixel = frame.pixelColor(frame.width() / 2, y);
-          not same_colour(pixel, Qt::white)) {
-        line.push_back(pixel);
-      }
+    const auto pixel = [&frame](int y) {
+      return frame.pixelColor(frame.width() / 2, y);
+    };
+    const auto blank = [&](int y) { return same_colour(pixel(y), Qt::white); };
+    const auto rows = std::views::iota(0, frame.height());
+    const auto first = std::ranges::find_if_not(rows, blank);
+    const auto last = std::ranges::find_if(first, rows.end(), blank);
+    const int middle = frame.height() / 2;
+    // A window that was never painted is no line either.
+    if (first == rows.end() or last == rows.end() or *first > middle or
+        *last <= middle or
+        std::ranges::find_if_not(last, rows.end(), blank) != rows.end()) {
+      return std::unexpected{std::string{"no frame showed one level line"}};
     }
-    // A window that was never painted is no line.
-    if (line.empty() or std::cmp_greater(line.size(), frame.height() / 4)) {
-      return std::unexpected{std::string{"no frame showed a line"}};
+    const auto color = window_->property("lineColor").value<QColor>();
+    if (const QColor seen = pixel(middle); not is_tint(seen, color)) {
+      return std::unexpected{std::format("the line is {}, not {}",
+                                         seen.name().toStdString(),
+                                         color.name().toStdString())};
     }
-    return line[line.size() / 2].name().toStdString();
+    return color.name().toStdString() + " halfway up";
   }
 
  private:

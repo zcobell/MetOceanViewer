@@ -2367,7 +2367,7 @@ project stations with a reason of their own, or Compare would list stations it n
 | Compare export mislabels datums | K17's grouping, `DatumConflict` in `assemble`, a read-back test |
 | An export sticks (lock or toast) after a cancel | K16: a running write ends in a value, a queued one is dropped, a watcher hears both, one end (`finish`), tests at every poll |
 | `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, measured through `end()` in C23; Q25 |
-| Packages miss `QtQuick.Shapes` | The line in `--self-test=render`, which the smoke test runs (C2) |
+| Packages miss `QtQuick.Shapes` | `--self-test` loads every QML module, `--self-test=render` draws a line; the smoke test runs both (C2) |
 | Compare is large and touches the fetch | `StationFetch` is built (C11); its own path with slack |
 | A compare member queued at the request gate ends `Stalled` | C25 measures it; Q31 |
 | Compare colors overlap the provider and project colors | letters everywhere (Q6) |

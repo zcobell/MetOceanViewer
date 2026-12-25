@@ -119,10 +119,11 @@ line per check and exits non-zero if one fails:
 `--self-test=render` runs those checks, then loads the main window with a
 local one-color style and, in a window of its own, a chart's line, drawn by
 the application's `LineLayer`. It passes when a map frame shows the color and
-the other window a line (at most 30 s), so it fails on a package without
-`QtQuick.Shapes`. It needs a display and GL: Xvfb with Mesa on Linux, the
-runner's session on macOS, and Qt's `opengl32sw.dll` on Windows
-(`QT_OPENGL=software`; the runners have no OpenGL driver).
+the other window one level line, halfway up and in the series' color (at most
+30 s). `--self-test` already fails on a package without `QtQuick.Shapes`; this
+one shows that the line reaches the screen. It needs a display and GL: Xvfb
+with Mesa on Linux, the runner's session on macOS, and Qt's `opengl32sw.dll`
+on Windows (`QT_OPENGL=software`; the runners have no OpenGL driver).
 
 `--self-test=keychain` runs the checks of `--self-test`, then writes a test
 key to the platform keychain under the service
@@ -146,7 +147,8 @@ ctest runs the self-tests from the build tree (`metoceanviewer_self_test`,
 `..._render`, label `gui`), and
 the build stages the plugin and `proj.db` the way the packages do.
 `packaging/smoke-test.sh <package>` installs or unpacks a package the way a
-user would and runs both self-tests:
+user would and runs both self-tests, each for 120 s at most, since a program
+that hangs in a graphics driver does not reach its own 30 s:
 
 - the AppImage on the xcb platform (under `xvfb-run` when there is no
   display; it fails if there is neither) and on the offscreen platform. It
