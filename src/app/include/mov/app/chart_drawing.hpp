@@ -16,7 +16,6 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/core/time.hpp"
-#include "mov/view/dash.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/value_axis.hpp"
 #include "mov/view/viewport.hpp"
@@ -194,13 +193,22 @@ struct Overview {
   /// One per series of the content; empty for one that is not in it.
   std::vector<SeriesLines> series;
   OverviewAxis axis;
+  /// The time axis' ticks over the whole span that name a day or more.
+  QList<OverviewDate> dates;
 };
 
-/// The overview in `plot`; no lines at a width of 0. It does not depend on the
-/// window.
+/// As in DrawingSize. Without a width there is no overview.
+struct OverviewSize {
+  double width_px;
+  double device_pixel_ratio;
+  view::TimeLabelSpacing time_labels;
+  double min_dashed_swing_px;
+};
+
+/// It depends on the content, the visibility and the size, not on the window.
 [[nodiscard]] Overview make_overview(const ChartContent& content,
                                      const std::vector<bool>& visible,
-                                     view::DashScale plot,
-                                     double device_pixel_ratio);
+                                     const OverviewSize& size,
+                                     const QLocale& locale);
 
 }  // namespace mov::app

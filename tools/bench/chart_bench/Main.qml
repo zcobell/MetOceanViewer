@@ -8,8 +8,8 @@ import MetOceanViewer
 import MetOceanViewer.Design
 import ChartBench
 
-// The benchmark window: the application's chart, or its lines alone, driven
-// frame by frame by the controller (main.cpp sets it, sizes the window and
+// The benchmark window: the application's chart, the panel's or the expanded
+// one, or its lines alone, driven frame by frame by the controller (main.cpp sets it, sizes the window and
 // shows it).
 Window {
     id: root
@@ -22,7 +22,11 @@ Window {
 
     Loader {
         width: root.controller.chartWidth > 0 ? root.controller.chartWidth : root.width
-        sourceComponent: root.controller.wholeChart ? whole : lines
+        sourceComponent: ({
+                chart: whole,
+                lines: lines,
+                expanded: expanded
+            })[root.controller.parts]
     }
 
     Component {
@@ -43,6 +47,21 @@ Window {
             interactive: root.controller.interactive
             surface: root.controller.surface
             height: root.height
+        }
+    }
+
+    Component {
+        id: expanded
+
+        Item {
+            ExpandedChart {
+                title: "Benchmark"
+                subtitle: "chart_bench"
+                glyph: Icons.waves
+                chart: root.controller.chart
+                chartName: "Benchmark chart"
+                Component.onCompleted: open()
+            }
         }
     }
 

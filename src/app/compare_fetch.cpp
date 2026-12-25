@@ -554,9 +554,8 @@ void CompareFetch::pump_displays() {
 bool CompareFetch::make_next_display() {
   for (const MemberId id : ids()) {
     Entry* const member = entry(id);
-    DisplayDue* const due = member != nullptr
-                                ? std::get_if<DisplayDue>(&member->display)
-                                : nullptr;
+    DisplayDue* const due =
+        member != nullptr ? std::get_if<DisplayDue>(&member->display) : nullptr;
     if (due != nullptr) {
       // It can land inside the call.
       make_display(id, *member, std::move(*due));

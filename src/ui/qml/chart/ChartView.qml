@@ -4,19 +4,17 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Templates as T
 import MetOceanViewer
 import MetOceanViewer.Design
 
-// The Details panel's chart (docs/chart-design.md §7.1): the panes of
-// `surface` in a column on one time axis, their value labels in one gutter.
-// Its height follows from the panes; its user gives it a width and an
-// accessible name.
+// A chart (docs/chart-design.md §7.1): the panes of `surface` in a column on one
+// time axis, their value labels in one gutter. Its height follows from the
+// panes; its user gives it a width and an accessible name.
 //
-// The panel's alone, for the expanded chart (§7.2) to have otherwise: the panes'
-// heights, the heading over the chart (ChartPane.titled), the readout card, the
-// pill inside the first plot, and what follows from its place there: the room
-// it has free of lines, and "Now" on the time axis while zoomed. Any chart's are
-// the focus, the keys, the gutter, the labels' spacings and the turns below.
+// It is the Details panel's chart unless its user says otherwise, as the
+// expanded chart does (§7.2): the inputs below. Whatever they say, the focus,
+// the keys, the gutter, the labels' spacings and the turns are the same.
 //
 // Surface and view work in turns. The view gives the surface its size
 // (`room`); the surface answers with a frame, whose labels may ask for a wider
@@ -27,27 +25,64 @@ Item {
     id: view
 
     required property Chart chart
-    // The drawing of `chart` to show: chart.panel.
+    // The drawing of `chart` to show: chart.panel or chart.expanded.
     required property ChartSurface surface
 
-    // The plots' width, the same for every pane and the time axis.
+    // A heading over the chart names its first pane. Without one every pane has
+    // its title, and the zoom pill stands in the first one's title row. With one
+    // it stands in the first plot, which keeps lines out of its way, and "Now"
+    // goes to the time axis while it is there.
+    property bool headingOutside: true
+    // The readout is beside the chart: no card in the plots, and the time axis
+    // says where the crosshair is.
+    property bool readoutOutside: false
+    // The wheel alone zooms. Else it scrolls what the chart is in, and zooms
+    // with Ctrl.
+    property bool wheelZooms: false
+    // The height of the chart, time axis and titles included, for one without a
+    // heading outside: each pane's title is counted. The first pane has two
+    // parts of it and each other one, and none less than it can be read at: more
+    // panes than fit scroll, over a time axis that stays. At 0 each pane has a
+    // height of its own, and the chart is as high as they are.
+    property real sharedHeight: 0
+    // An OverviewBrush shows this surface's overview, as wide as the plots.
+    property bool hasOverview: false
+    // Another view shows the chart meanwhile: nothing is drawn here, and no
+    // hand and no key here moves the window.
+    property bool paused: false
+
+    // Where the plots begin, and their width: the same for every pane and the
+    // time axis.
+    readonly property real plotLeft: own.gutter
     readonly property real plotWidth: view.width - own.gutter
+    // The plots stand where they stay.
+    readonly property bool settled: own.settled
+    // More panes than fit: they scroll by a drag up or down, by ↑ and ↓, and by
+    // the wheel beside the plots.
+    readonly property bool panesScroll: scroller.interactive
     readonly property surfaceGeometry room: ({
             widthPx: view.plotWidth,
             devicePixelRatio: Screen.devicePixelRatio,
-            // As many as the panel draws (ChartSurface::max_panel_panes).
-            paneHeightsPx: [0, 1, 2].map(row => view.plotHeight(row)),
+            paneHeightsPx: own.rows.map(row => view.plotHeight(row)),
             timeLabelSpacingPx: view.spacingOf(view.surface.tickSamples.times, timeFont),
             dayLabelSpacingPx: view.spacingOf(view.surface.tickSamples.days, dateFont),
             monthLabelSpacingPx: view.spacingOf(view.surface.tickSamples.months, dateFont),
             minValueSpacingPx: Tokens.chartValueSpacing,
-            zoomPillPx: Tokens.chartPillRoom,
+            zoomPillPx: view.headingOutside ? Tokens.chartPillRoom : 0,
             nowLabelPx: Tokens.chartNowRoom,
-            minDashedSwingPx: Tokens.chartMinDashedSwing
+            minDashedSwingPx: Tokens.chartMinDashedSwing,
+            overviewWidthPx: view.hasOverview ? view.plotWidth : 0
         })
 
     function plotHeight(row: int): real {
+        if (view.sharedHeight > 0)
+            return row === 0 ? own.firstShare : own.furtherShare;
         return row === 0 ? Tokens.chartHeight : Tokens.chartPaneHeight;
+    }
+
+    // What is under way, a glide or a fling, ends here.
+    function stop() {
+        gestures.stop();
     }
 
     // The room a kind of time label needs: its widest text and a gap.
@@ -80,6 +115,18 @@ Item {
         property bool settled: false
 
         readonly property bool zoomed: !view.surface.window.atFullSpan
+        // The pill has the place of "Now".
+        readonly property bool pillInPlot: view.headingOutside && own.zoomed
+        // As many as the panel draws, there or not, so that a pane which comes
+        // has its height already.
+        readonly property list<int> rows: Array.from({
+            length: Math.max(view.surface.maxPanelPanes, panes.count)
+        }, (_, row) => row)
+        // Of `sharedHeight`: what all plots have, one part and the first
+        // one's, which takes what is over.
+        readonly property real plotsHeight: view.sharedHeight - timeAxis.height - panes.count * Tokens.chartPaneTitleHeight
+        readonly property real furtherShare: Math.max(Tokens.chartSharedPaneMinHeight, Math.floor(own.plotsHeight / (panes.count + 1)))
+        readonly property real firstShare: Math.max(Tokens.chartSharedPaneMinHeight, own.plotsHeight - (panes.count - 1) * own.furtherShare)
         readonly property ChartPane firstPane: panes.count > 0 ? panes.itemAt(0) as ChartPane : null
     }
 
@@ -89,17 +136,20 @@ Item {
         chart: view.chart
         surface: view.surface
         plotWidth: view.plotWidth
+        panes: scroller
     }
 
     implicitHeight: column.implicitHeight
     onRoomChanged: view.surface.setGeometry(view.room)
+    onPausedChanged: view.stop()
 
     // One tab stop: Tab or a press on the plots. The press's focus shows no ring.
     focusPolicy: Qt.TabFocus
+    Keys.enabled: !view.paused
     Keys.onPressed: event => {
         event.accepted = keys.press(event.key, event.modifiers);
         if (event.accepted)
-            gestures.stop();
+            view.stop();
     }
 
     Accessible.role: Accessible.Chart
@@ -110,7 +160,7 @@ Item {
     Binding {
         target: view.surface
         property: "active"
-        value: view.visible
+        value: view.visible && !view.paused
     }
     Component.onDestruction: view.surface.active = false
 
@@ -161,42 +211,98 @@ Item {
 
         width: view.width
         opacity: own.settled ? 1 : 0
+        enabled: !view.paused
 
-        // At least the first pane's height, so that the card does not jump
-        // when its series are hidden or not drawn yet.
+        // At least the first pane's height, or what there is to share, so that
+        // nothing around it jumps when its series are hidden or not drawn yet.
         Item {
+            id: plots
+
             // The readout card may reach over the time axis.
             z: 1
             implicitWidth: column.width
-            implicitHeight: Math.max(Tokens.chartHeight, stack.implicitHeight)
+            implicitHeight: view.sharedHeight > 0 ? view.sharedHeight - timeAxis.height : Math.max(Tokens.chartHeight, stack.implicitHeight)
 
-            Column {
-                id: stack
+            Flickable {
+                id: scroller
 
-                width: parent.width
+                // Not for the last bit of a fraction.
+                readonly property bool isShort: stack.implicitHeight > scroller.height + 0.5
 
-                Repeater {
-                    id: panes
+                objectName: "panesScroller"
+                anchors.fill: parent
+                contentWidth: width
+                // Scrolled to its end, the last pane's lowest value label, which
+                // stands half under its plot, is whole.
+                contentHeight: scroller.isShort ? stack.implicitHeight + Tokens.space2 : height
+                clip: scroller.isShort
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: scroller.isShort
 
-                    model: view.surface.panes
+                Column {
+                    id: stack
 
-                    delegate: ChartPane {
-                        required property int index
-                        required property bool leadsContent
+                    width: scroller.width
 
-                        objectName: `pane${index}`
-                        width: stack.width
-                        surface: view.surface
-                        row: index
-                        // The card's heading names the content's first
-                        // series, shown or not: no other pane goes without
-                        // its own title.
-                        titled: !leadsContent
-                        labelsNow: index === 0 && !own.zoomed
-                        gutter: own.gutter
-                        plotWidth: view.plotWidth
-                        plotHeight: view.plotHeight(row)
+                    Repeater {
+                        id: panes
+
+                        model: view.surface.panes
+
+                        delegate: ChartPane {
+                            required property int index
+                            required property bool leadsContent
+
+                            objectName: `pane${index}`
+                            width: stack.width
+                            surface: view.surface
+                            row: index
+                            // The heading names the content's first series, shown
+                            // or not: no other pane goes without its own title.
+                            titled: !(leadsContent && view.headingOutside)
+                            titleWidth: index === 0 && pill.visible && !view.headingOutside ? width - pill.width - Tokens.space3 : width
+                            labelsNow: index === 0 && !own.pillInPlot
+                            gutter: own.gutter
+                            plotWidth: view.plotWidth
+                            plotHeight: view.plotHeight(row)
+                        }
                     }
+                }
+
+                ChartGestures {
+                    id: gestures
+
+                    objectName: "chartGestures"
+                    x: own.gutter
+                    width: view.plotWidth
+                    height: stack.height
+                    chart: view.chart
+                    surface: view.surface
+                    wheelZooms: view.wheelZooms
+                    covered: pill.hovered
+                    onPressed: QuietFocus.give(view, Qt.MouseFocusReason)
+                }
+            }
+
+            // Right of the chart, clear of its focus ring.
+            T.ScrollIndicator {
+                objectName: "panesScrollIndicator"
+                anchors.left: parent.right
+                anchors.leftMargin: Tokens.space2
+                height: parent.height
+                implicitWidth: Tokens.scrollIndicatorWidth
+                padding: 0
+                visible: scroller.interactive
+                size: scroller.visibleArea.heightRatio
+                position: scroller.visibleArea.yPosition
+                orientation: Qt.Vertical
+                Accessible.ignored: true
+
+                contentItem: Rectangle {
+                    implicitWidth: Tokens.scrollIndicatorWidth
+                    implicitHeight: Tokens.scrollIndicatorWidth
+                    radius: width / 2
+                    color: Tokens.textTertiary
                 }
             }
 
@@ -209,20 +315,7 @@ Item {
                 font.pixelSize: Tokens.captionSize
             }
 
-            ChartGestures {
-                id: gestures
-
-                objectName: "chartGestures"
-                x: own.gutter
-                width: view.plotWidth
-                height: stack.height
-                chart: view.chart
-                surface: view.surface
-                covered: pill.hovered
-                onPressed: QuietFocus.give(view, Qt.MouseFocusReason)
-            }
-
-            // Over the first plot.
+            // Over the first plot, and there still when the panes scroll.
             Item {
                 x: own.gutter
                 y: own.firstPane ? own.firstPane.plotArea.y : 0
@@ -232,18 +325,20 @@ Item {
 
                     objectName: "zoomPill"
                     x: view.plotWidth - width
-                    y: Tokens.chartPillInset
+                    // Or in the title row over the plot.
+                    y: view.headingOutside ? Tokens.chartPillInset : (Tokens.chartPaneTitleHeight - height) / 2 - parent.y
                     visible: own.zoomed
                     shownWindow: view.surface.window
                     maximumWidth: view.plotWidth
                     onClicked: {
-                        gestures.stop();
+                        view.stop();
                         view.chart.resetZoom();
                     }
                 }
 
                 ReadoutCard {
                     objectName: "readoutCard"
+                    visible: !view.readoutOutside && view.surface.cursor.shown
                     // Under the pill, which stays in reach.
                     y: own.zoomed ? Tokens.chartPillRoom : Tokens.chartPillInset
                     surface: view.surface
@@ -260,7 +355,8 @@ Item {
             surface: view.surface
             gutter: own.gutter
             plotWidth: view.plotWidth
-            labelsNow: own.zoomed
+            labelsNow: own.pillInPlot
+            flagsCursor: view.readoutOutside
             // Its name follows the same signal as onDrawingChanged above, in no
             // promised order.
             onZoneWidthChanged: {
@@ -288,7 +384,7 @@ Item {
         anchors.margins: -Tokens.space1
 
         FocusRing {
-            visible: view.activeFocus && QuietFocus.item !== view
+            visible: QuietFocus.isRinged(view)
             radius: Tokens.radiusSmall
         }
     }

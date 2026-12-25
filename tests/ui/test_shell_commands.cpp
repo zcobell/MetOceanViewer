@@ -430,8 +430,9 @@ TEST_CASE("The macOS menu bar's entries wait for an open dialog, but for Quit",
   CHECK_FALSE(enabled(export_data));  // no chart
 
   for (const char* const name :
-       {"addDataDialog", "exportDialog", "quitDialog", "aboutDialog",
-        "settingsDialog", "releaseNotesDialog", "shortcutsDialog"}) {
+       {"expandedChart", "addDataDialog", "exportDialog", "quitDialog",
+        "aboutDialog", "settingsDialog", "releaseNotesDialog",
+        "shortcutsDialog"}) {
     INFO(name);
     QObject* const dialog = popup_named(harness, name);
     REQUIRE(QMetaObject::invokeMethod(dialog, "open"));
@@ -500,7 +501,11 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       QStringLiteral("Pan by half the window"),
                       QStringLiteral("Page Up, Page Down"),
                       QStringLiteral("Go to the start or end"),
-                      QStringLiteral("Home, End")});
+                      QStringLiteral("Home, End"),
+                      QStringLiteral("Expand the chart"),
+                      QStringLiteral("Enter"),
+                      QStringLiteral("Scroll the expanded chart"),
+                      QStringLiteral("↑ ↓")});
     // It fits the smallest window (decision 100).
     const QObject& dialog = *popup_named(harness, "shortcutsDialog");
     CHECK(dialog.property("implicitWidth").toDouble() <= 960 - 32);

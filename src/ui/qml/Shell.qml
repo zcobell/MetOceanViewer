@@ -37,6 +37,9 @@ import MetOceanViewer.Design
 // - Add data (§4.9): the window's drop target (AddDataDropArea), the
 //   dialog with the file list (AddDataDialog); the Add data command and
 //   "Add more…" ask Main.qml for the file chooser (addFilesRequested).
+// - The expanded chart (ExpandedChart) over it all, from Details' Expand
+//   button or Enter on its chart. It closes by itself when Details has no
+//   chart any more.
 // - Export (chart-design §7.4): the dialog (ExportDialog), opened by the button
 //   in Details and by the Export command; it asks Main.qml for the save dialog
 //   (saveFileRequested).
@@ -46,11 +49,13 @@ import MetOceanViewer.Design
 //   the commands with their keys (ShellActions): what each command does is
 //   here.
 //
-// Focus, when what holds it goes away (one rule, four cases): a dismissed
+// Focus, when what holds it goes away (one rule, five cases): a dismissed
 // or expired toast gives it back to the item that had it before, else to
 // the map (`focusFallback`); Details closing with the focus inside, and the
 // first-run card's Dismiss, give it to the map; the panel's hide button
-// gives it to the current rail tab. A dialog gives it back to its opener.
+// gives it to the current rail tab. A dialog gives it back to its opener;
+// the expanded chart, whose opener may have gone with the chart, else to the
+// map.
 //
 // Tab goes through the shell in that order: top row, rail, panel, Details,
 // first-run card, toasts. The items fill the window but only the cards
@@ -70,10 +75,10 @@ Item {
     property bool choosingExportFile: false
     // The export dialog has something to do: a chart to export, or an export
     // under way to cancel.
-    readonly property bool exportOffered: shell.appState.details.kind === Details.Ready || shell.appState.exporter.busy
+    readonly property bool exportOffered: shell.appState.details.hasChart || shell.appState.exporter.busy
     // One of the dialogs below is open: the macOS menu bar, which it does not
     // cover, waits for it.
-    readonly property bool dialogOpen: addDataDialog.visible || exportDialog.visible || quitDialog.visible || aboutDialog.visible || settingsDialog.visible || releaseNotesDialog.visible || shortcutsDialog.visible
+    readonly property bool dialogOpen: expandedChart.visible || addDataDialog.visible || exportDialog.visible || quitDialog.visible || aboutDialog.visible || settingsDialog.visible || releaseNotesDialog.visible || shortcutsDialog.visible
     // Whether the drawer's panel shows (remembered); the rail always does.
     readonly property bool panelOpen: shell.appState.sidePanel.open
     // Help asked for the first-run card after it was dismissed.
@@ -400,6 +405,7 @@ Item {
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
         focusFallback: shell.focusFallback
+        onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
         pinned: QueryBar {
             objectName: "queryBar"
@@ -413,7 +419,9 @@ Item {
             Layout.fillWidth: true
             details: shell.appState.details
             display: shell.appState.displaySetting
+            chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
+            onExpandRequested: expandedChart.open()
         }
     }
 
@@ -490,6 +498,29 @@ Item {
     AddDataDropArea {
         parent: shell.popupOverlay
         addData: shell.appState.addData
+    }
+
+    ExpandedChart {
+        id: expandedChart
+
+        readonly property Details details: shell.appState.details
+        // Not while data are fetched, nor without a station.
+        readonly property bool ready: expandedChart.details.hasChart
+        readonly property string station: qsTr("%1 %2").arg(expandedChart.details.sourceName).arg(expandedChart.details.stationId)
+
+        objectName: "expandedChart"
+        title: qsTr("%1 · %2").arg(expandedChart.details.stationName).arg(expandedChart.details.seriesTitle)
+        subtitle: expandedChart.details.unitLine === "" ? expandedChart.station : qsTr("%1 · %2").arg(expandedChart.station).arg(expandedChart.details.unitLine)
+        chartName: qsTr("%1 chart, %2").arg(expandedChart.details.seriesTitle).arg(expandedChart.details.stationName)
+        focusFallback: shell.focusFallback
+        glyph: Tokens.sourceStyle(expandedChart.details.sourceToken, expandedChart.details.sourceSlot).glyph
+        chart: expandedChart.details.chart
+        // After this signal's other slots: what opened it is hidden or disabled
+        // by then, and closing sees that it cannot have the focus back.
+        onReadyChanged: {
+            if (!expandedChart.ready)
+                Qt.callLater(expandedChart.close);
+        }
     }
 
     ExportDialog {

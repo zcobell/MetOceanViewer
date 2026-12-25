@@ -124,6 +124,21 @@ Viewport Viewport::panned_by_fraction(double fraction) const noexcept {
   return panned(to_duration(move));
 }
 
+Viewport Viewport::starting_at(Time begin) const noexcept {
+  return with_window(begin, width_of(window_));
+}
+
+// The window is at least minimum_ wide, so the clamps' ends are in order.
+Viewport Viewport::with_start(Time begin) const noexcept {
+  const Time start = std::clamp(begin, span_.begin(), window_.end() - minimum_);
+  return with_window(start, window_.end() - start);
+}
+
+Viewport Viewport::with_end(Time end) const noexcept {
+  const Time last = std::clamp(end, window_.begin() + minimum_, span_.end());
+  return with_window(window_.begin(), last - window_.begin());
+}
+
 Viewport Viewport::reset() const noexcept {
   return Viewport{span_, span_, minimum_};
 }

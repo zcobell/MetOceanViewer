@@ -67,6 +67,14 @@ DialogFrame {
         {
             text: qsTr("Go to the start or end"),
             keys: qsTr("Home, End")
+        },
+        {
+            text: qsTr("Expand the chart"),
+            keys: qsTr("Enter")
+        },
+        {
+            text: qsTr("Scroll the expanded chart"),
+            keys: "↑ ↓"
         }
     ]
 

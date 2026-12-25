@@ -82,7 +82,7 @@ TEST_CASE("content_policy: what each change keeps of the chart",
       .state = {
           .viewport = view::Viewport::make(span, 6min).zoomed(t0 + 24h, 0.25),
           .visible = {false, true, true},
-          .keyed = {.panel = t0 + 24h, .expanded = std::nullopt}}};
+          .keyed = t0 + 24h}};
 
   SECTION("nothing shown since the panel opened: a new chart") {
     CHECK(resets(content_policy(std::nullopt, subject, content.series())));
@@ -100,7 +100,7 @@ TEST_CASE("content_policy: what each change keeps of the chart",
                          content.series())));
       CHECK(state.viewport.at_full_span());
       CHECK(state.visible == last.state.visible);
-      CHECK(state.keyed == mov::app::KeyedCrosshairs{});
+      CHECK_FALSE(state.keyed.has_value());
     }
   }
   SECTION("another station: a new chart") {

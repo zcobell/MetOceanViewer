@@ -98,8 +98,7 @@ void Chart::set_content(ChartContent content, const ContentPolicy& policy) {
   if (const auto* const left = std::get_if<Restore>(&policy)) {
     // The surfaces are contentChanged's first listeners and move these to a
     // sample of the new content.
-    panel_->restore_keyed(left->state.keyed.panel);
-    expanded_->restore_keyed(left->state.keyed.expanded);
+    panel_->restore_keyed(left->state.keyed);
   }
   follow_now();
   const bool described = refresh_description();
@@ -114,9 +113,7 @@ std::optional<ChartState> Chart::state() const {
     return std::nullopt;
   }
   return ChartState{
-      .viewport = *viewport_,
-      .visible = visible_,
-      .keyed = {.panel = panel_->keyed(), .expanded = expanded_->keyed()}};
+      .viewport = *viewport_, .visible = visible_, .keyed = panel_->keyed()};
 }
 
 void Chart::setVisible(int index, bool visible) {
@@ -153,6 +150,24 @@ void Chart::panToStart() {
 void Chart::panToEnd() {
   if (viewport_) {
     show_window(viewport_->panned(Time::duration::max()));
+  }
+}
+
+void Chart::panStartTo(qint64 start_ms) {
+  if (viewport_) {
+    show_window(viewport_->starting_at(Time{Time::duration{start_ms}}));
+  }
+}
+
+void Chart::setWindowStart(qint64 start_ms) {
+  if (viewport_) {
+    show_window(viewport_->with_start(Time{Time::duration{start_ms}}));
+  }
+}
+
+void Chart::setWindowEnd(qint64 end_ms) {
+  if (viewport_) {
+    show_window(viewport_->with_end(Time{Time::duration{end_ms}}));
   }
 }
 

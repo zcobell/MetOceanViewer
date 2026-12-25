@@ -1,6 +1,6 @@
 # MetOceanViewer v5 — Phase 5 design: charts and export
 
-Status: **revision 3.1** (2026-12-23). C1 to C18, C21, C22, C24 and C25 are built and merged on
+Status: **revision 3.1** (2026-12-23). C1 to C19, C21, C22, C24 and C25 are built and merged on
 `phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
 D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
 What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
@@ -362,6 +362,13 @@ the expanded chart could be, or the Details card's three over 441 × 720:
   second.
 - Not in the table: how long the GUI thread waits for the render thread before the copy, and the
   GPU's time, the four samples' among it. GH1 has both (§2.5).
+- **The expanded chart in a window of 1,280 × 800** (C19; `--size 1280x800 --parts expanded`,
+  2026-12-25, one run of 60 frames, load average about 12): panning a year of minutes, six series,
+  takes the GUI thread 12.2 / 13.4 ms (drawing 5.0 / 5.7, feeding 3.7 / 4.1, triangles 2.5 / 2.9,
+  copy 0.9 / 1.2), and a year of predictions 6.1 / 7.0. The Details card's chart took 14.4 / 16.0
+  and 6.6 / 10.1 in the same job. With a pointer of 1,000 Hz a frame had 86 moves and one drawing.
+  The bench sets the window through `Chart::zoomAt`; the brush sets it through `panStartTo`, and
+  from there on a pan is the same. The overview is not drawn again in either (§7.2).
 - C16 measured the same layer at 140 px of height, and Qt Graphs beside it. Its pans took 1.2 to
   12.6 ms on the `Shape`, and 7.3 to 308 ms on Qt Graphs.
 
@@ -1226,7 +1233,7 @@ arrow key starts at the window's middle.
   `starts_visible` is the feed's choice, since the residual starts hidden in Details and shown in
   compare's Residual measure. `set_content(ChartContent, ContentPolicy)` takes a `ContentPolicy
   = variant<Keep, Reset, Restore{ChartState}>`, with `ChartState{view::Viewport; vector<bool>
-  visible; KeyedCrosshairs keyed}` from `Chart::state()`. The policy decides the window and the
+  visible; optional<Time> keyed}` from `Chart::state()`. The policy decides the window and the
   visibility together:
 
   | Policy | Window | Visibility |
@@ -1235,14 +1242,16 @@ arrow key starts at the window's middle.
   | `Reset` | the whole span | each series' first one |
   | `Restore` | the state's, `clamped_into` the span | the state's |
 
-  `Restore` also puts the keyboard's crosshair of each surface back, at the nearest sample, unless
-  the pointer has taken it meanwhile.
+  `Restore` also puts the keyboard's crosshair back in the panel, at the nearest sample, unless
+  the pointer has taken it meanwhile. The expanded chart's is not kept: that view closes for a
+  fetch (§7.2).
 - **Visibility:** one `vector<bool>`, the only copy. `setVisible(i, bool)` and
   `visibilityChanged()`, which names no series: a slot before may have set other content, where
   the index would be another series or none. `SeriesListModel` (the chips) is a view of a `Chart`:
   it holds nothing. Compare's rows show the member's flag, which the feed gives the `Chart` (§6.3).
 - **Window:** one `view::Viewport`, shared by the surfaces. `Q_INVOKABLE`
-  `zoomAt(fraction, factor)`, `panBy(fraction)`, `panToStart()`, `panToEnd()`, `resetZoom()`.
+  `zoomAt(fraction, factor)`, `panBy(fraction)`, `panToStart()`, `panToEnd()`, `resetZoom()`, and
+  by times, for the overview brush, `panStartTo(start)`, `setWindowStart(start)`, `setWindowEnd(end)`.
   The window's gadget, with `atFullSpan`, is each surface's: a surface shows the window its lines
   are drawn in, which until its next turn may be the one before.
 - **`description`** (a property) follows the window when that has been still for 500 ms
@@ -1258,15 +1267,16 @@ arrow key starts at the window's middle.
 
 **`app::ChartSurface`** (QObject), one drawing (built):
 - **Inputs:**
-  - `active`, which starts false and which the QML item that shows the surface sets;
+  - `active`, which starts false and which the QML item that shows the surface sets. A surface that
+    goes inactive drops its crosshair, the pointer's and the keyboard's;
   - `stacked`: the pane layout, the expanded chart's switch in compare. It is each surface's own, so
     the panel overlays whatever the expanded chart does;
   - `setGeometry(SurfaceGeometry{widthPx, devicePixelRatio, paneHeightsPx,
     timeLabelSpacingPx, dayLabelSpacingPx, monthLabelSpacingPx, minValueSpacingPx, zoomPillPx,
-    nowLabelPx, overviewWidthPx})`, with the plots' width, `ChartView.plotWidth`. The three label
+    nowLabelPx, minDashedSwingPx, overviewWidthPx})`, with the plots' width, `ChartView.plotWidth`. The three label
     spacings are one `view::TimeLabelSpacing` in C++ (§5.5): for each kind, the widest of
     `tickSamples`' texts plus a gap. `zoomPillPx` and `nowLabelPx` are K23's free pixels, 0
-    where the pill and the label stand elsewhere;
+    where the pill or the label stands elsewhere, and the larger holds where both are;
   - `setHover(double fraction)`, `clearHover()`, `stepCursor(int)`, `stepCursorByTick(int)`,
     `clearKeyedCursor()`, which says whether there was a keyboard's crosshair to clear;
   - `announceWindow()`, for a key that moved the window. After the keyboard has rested for
@@ -1280,7 +1290,8 @@ arrow key starts at the window's middle.
   - level 2, for the cursor and the minute: crosshair, readout and now line only. A hover never
     refills a line. The minute that takes now across an end of the window is level 1: the first
     pane's room for "Now" and an empty pane's words depend on it;
-  - the overview has its own mark: content, visibility and its width.
+  - the overview has its own mark: content, visibility, its width, the room of its dates and the
+    least swing that shows dashes.
 - **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
   once. A surface that is not active computes one frame only: the empty one, when its chart is
@@ -1337,8 +1348,8 @@ arrow key starts at the window's middle.
     `markers(series)` by value. All are for C++ alone, not `Q_INVOKABLE`: qmllint and qmlcachegen
     6.11.3 crash on QML that calls a method returning a list of lists;
   - `overviewChanged()`, with `overview_drawing()`, `overview_lines(series)`,
-    `overview_markers(series)` and `overview` (its value axis): the first overlaid pane's shown series over the whole span. Only one value
-    axis fits a strip 64 px high.
+    `overview_markers(series)`, `overview` (its value axis) and `overviewDates`: the first overlaid
+    pane's shown series over the whole span. Only one value axis fits a strip 64 px high.
 - **Pure parts.** `make_drawing` (`chart_drawing.hpp`, level 1), `make_readout`
   (`chart_readout.hpp`, level 2), `chosen_panes` (`chart_panes.hpp`: what a surface has room for),
   the keys' steps (`chart_keys.hpp`) and `chart_words` are functions over values. The surface
@@ -2145,39 +2156,63 @@ makes the field about 264 px wide, and the bar 532 of its 480 px. Parameter (at 
 
 ### 7.2 The expanded chart (D58)
 
-`ExpandedChart.qml` sits in a `ModalHost` over the window, inside `space6` margins. It shows
-the same `Chart` on its `expanded` surface: the panel's surface goes inactive while it is
-open, and the viewport carries both ways. The layout comes from A2 (§0.4):
-- **Header:** the chart's title, the station or set, the unit line; Overlay | Stacked
-  (`SegmentedControl`, compare only); Table (a checkable `IconButton`); Export (opens the
-  export dialog on this chart); Close.
-- **Legend column** (272 wide): each series or member with a check box (visibility, through
-  `Chart`), its swatch or letter, its label, and the value at the cursor. The column's head gives
-  the cursor's time. There is no `ReadoutCard` here, so nothing covers a line. A flag on the time axis
-  repeats the time under the crosshair, in place of the tick labels it would touch.
+`ExpandedChart.qml` is a `DialogFrame` (a `ModalHost` with the drawn header) over the window, inside
+`space6` margins. It shows the same `Chart` on its `expanded` surface, so the window and what is
+hidden carry both ways. The panel's surface is inactive meanwhile, and its `ChartView` is `paused`.
+The layout is A2's (§0.4).
+
+- **Header:** the glyph, the title ("Pensacola · Water level"), a line with the provider, the ID and
+  the unit, and Close. Left of Close, `DialogFrame` needs a place for the buttons to come: Table
+  (C20, a checkable `IconButton`), Export (the dialog of §7.4, on this chart) and Overlay |
+  Stacked (C29, compare only, a `SegmentedControl`).
+- **Legend column** (`ChartLegend`, 272 wide): each series, or in compare each member (C29), with a
+  check box for its visibility, its swatch or letter, its label and the value at the crosshair. The
+  column's head gives the crosshair's time, its foot what the pointer and the keys do. There is no
+  `ReadoutCard` here, so nothing covers a line. A flag on the time axis repeats the time under the
+  crosshair. It hides the labels it touches and moves none, so they do not jump as it passes.
 - **Panes** share the height. When the first pane is followed by others, it gets two parts and each
-  other one part (drawn: 300 and 150). Stacked compare panes are equal. Each is at least 120, and
-  each has its title row, the first one too.
-- **`OverviewBrush`** (`Tokens.overviewHeight`, 64) is a `LineLayer` instance with
-  `overview: true`.
-  - The window shows as a band with an accent border of 2 and handles of 8 × 26.
-  - Dragging the band pans, dragging a handle resizes, and a click outside the band centres
-    the window there.
-  - The brush is pointer-only; the pane's keys do the same (§7.5).
-  - It is only in the expanded chart (Q18).
+  other one part (drawn: 300 and 150); C29's stacked panes are equal. Each plot is at least 120
+  high, and each pane has its title row, the first one too. The zoom pill stands in the first one's
+  row, so "Now" keeps its usual place at the top of the plot while zoomed.
+- **More panes than fit** scroll over the time axis, which stays, as do the pill, the focus ring and
+  the overview: three panes in the smallest window (960 × 600), four in one of 1280 × 800. They
+  scroll by a drag up or down, by ↑ and ↓, and by the wheel beside the plots. Over the plots the
+  wheel zooms, with Ctrl or without.
+- **Overview** (`OverviewBrush`, `Tokens.overviewHeight`, 64), only here (Q18): the whole span, drawn
+  by a `LineLayer` with `overview: true`.
+  - The window is a band with an accent border of 2 and handles of 8 × 26. Dragging the band pans,
+    dragging a handle moves that end, and a press outside the band centres the window there and
+    holds on. A handle's target is 24 px wide. A band shorter than its handles is panned by a press
+    beside it. A finger does all of this too; the chart's keys do the same (§7.5).
+  - It moves the window by times: `Chart::panStartTo`, `setWindowStart` and `setWindowEnd`. Steps
+    (`panBy`) would drift, since the band is up to a frame behind the hand and stops at the span's
+    ends while the hand goes on.
+  - The dates under it are the ticks of the whole span that name a day or more
+    (`ChartSurface::overviewDates`), there also with every series hidden. A pan draws nothing of the
+    overview anew. A change of its width does: while zoomed, a wider value label can widen the
+    gutter.
+- **Opening:** the Expand button, or Enter on the panel's chart. The chart has the focus at once, with
+  its ring if the keyboard opened it. Opening stops a motion of the panel's chart, since the two
+  share one window. The body is made when the dialog opens and goes when it closes.
+- **Escape** first takes the keyboard's crosshair away, wherever the focus is in the dialog, then
+  closes. The pointer's crosshair does not count: one Escape closes.
+- **Closing** gives the focus back to the button or the chart it was opened from, as `ModalHost` does.
+  The dialog also closes by itself, when its chart goes: for a fetch (another range, parameter or
+  datum), when the station is deselected, and when a refresh of the catalog no longer lists it. What
+  opened it is then hidden or disabled, and the map has the focus (`ModalHost.focusFallback`).
+- **No crosshair carries over,** either way: a surface that goes inactive drops its own (§6.1).
+- **One `ChartView`.** `ExpandedChart` copies none of its wiring (focus, keys, announcements, gutter,
+  label room, scrolling). What differs from the panel is an input, at first as the panel wants it:
+  `headingOutside`, `readoutOutside`, `wheelZooms`, `sharedHeight`, `hasOverview` and `paused`.
 - **Table view** (C20): the visible window's samples, one row per time of the merged times (a
   k-way `set_union`, on the pool, latest open wins) and a column per shown series, with cells
   found by `lower_bound`, not a dense table.
   - A virtualized `ListView` of `NumberLabel` rows; one tab stop; ↑ ↓ move a row and announce
     it.
+  - The legend and the overview only show what a surface has drawn last; it draws while a
+    `ChartView` shows it. If the table takes the `ChartView`'s place, something else has to keep
+    the surface active and give it its geometry.
   - First to cut if Phase 5 runs late (Q17).
-- **Escape** first clears a keyboard crosshair, then closes; focus returns to Expand
-  (`ModalHost`). The pointer's crosshair does not count: one Escape closes (§7.5).
-- **One `ChartView` (decided for C19).** `ExpandedChart` uses `ChartView` and copies none of its
-  wiring (focus, keys, announcements, gutter, label room). What is the panel's alone becomes an
-  input of it: the panes' heights, the heading outside, the readout card, and the pill inside the
-  first plot. Here the pill stands in the first pane's title row, so "Now" keeps its usual place
-  at the top of the plot while zoomed. Expand stops a motion: the two views share one window.
 
 ### 7.3 Compare panel and map
 
@@ -2242,7 +2277,7 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
 
 **Built (C22):** `ExportDialog.qml` (a `DialogFrame`) and `ExportFileDialog.qml`, the save dialog.
 The Shell holds the first and opens it from the button in Details and from the Export command (brand menu,
-macOS menu bar); C19's Export opens the same one. Both are enabled by `Shell.exportOffered`: a chart is
+macOS menu bar); the expanded chart has no button for it yet (§7.2). Both are enabled by `Shell.exportOffered`: a chart is
 `Ready`, or an export is under way. The save dialog is `Main.qml`'s, as Add data's file chooser is:
 `Shell.saveFileRequested(file, nameFilter)` asks for it. `Shell.choosingExportFile` says that it is
 open; then the command is disabled and the button opens nothing.
@@ -2327,17 +2362,19 @@ seconds: a year of a gauge with several series as station netCDF, to a slow USB 
 - + and = zoom in about the crosshair, else the centre; − zooms out; 0 resets to the fetched
   range;
 - Page Up and Page Down pan by half the window; Home and End go to the span's ends;
-- Enter in the panel opens the expanded chart (C19);
+- Enter in the panel opens the expanded chart; there ↑ and ↓ scroll panes that do not fit (§7.2);
 - Escape clears the keyboard's crosshair. Without one it is another's key, also while the pointer
   has a crosshair, which stays.
 
-`ChartKeys` is the one place that knows them, and the Keyboard shortcuts dialog lists them. A zoom
+`ChartKeys` is the one place that knows them, but for Enter (`DetailsPanel`) and, in the expanded
+chart, Escape wherever the focus is (`ExpandedChart`). The Keyboard shortcuts dialog lists them. A zoom
 key makes the window half or twice as wide, the step of the map's. The zoom pill is a button for
 the pointer and for screen readers but no tab stop, since 0 does the same. A press on the plots
 focuses the chart without the ring, as on the map.
 
 **Accessibility.**
-- The pane column is `Accessible.Chart`, named "<title> chart, <station or set>".
+- The pane column is `Accessible.Chart`, named "<title> chart, <station or set>", in the panel and in
+  the expanded chart.
 - It is described by `Chart::description`: the series (and the hidden ones), the window in
   the zone, and each shown series' range in it ("Observed from -0.12 m to 1.25 m"). These are
   `chart_facts` worded in `app`.
@@ -2369,7 +2406,9 @@ focuses the chart without the ring, as on the map.
 | `chartValueSpacing`, `chartLabelGap`, `chartZoneMaxWidth` | 24, 8, 64 | |
 | `chartRuleWidth`, `chartTickLength` | 1, 4 | |
 | `swatchWidth`, `swatchHeight` | 12, 3 | |
-| `brushHandleWidth`, `brushHandleHeight` | 8, 26 | |
+| `brushHandleWidth`, `brushHandleHeight`, `brushBorderWidth` | 8, 26, 2 | 8, 26, 3 |
+| `overviewShadeOpacity` (of `surfaceSolid`, beside the band) | 0.62 | |
+| `legendWidth`, `chartSharedPaneMinHeight` | 272, 120 | |
 | `compareSlots` | pink, amber, violet, cyan, orange, green; `projectPalette` begins with them | |
 | `compareSlotText` | the letter on a slot: `surfaceSolid` (white / #1b1e24) | |
 | `gridLine` | as now | `axisLine` |
@@ -2457,7 +2496,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | WP | What | Files | Tests | Reviewers | Depends | Size |
 |---|---|---|---|---|---|---|
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` (`ChartGestures`, `ChartKeys`, `ChartMotion`, `Crosshair`, `NowLine`, `ReadoutCard`, `ZoomPill`), `tick_label_places.*`, `chart_surface.*`, `ShortcutsDialog.qml` | `tests/ui/test_chart_interaction.cpp`, `test_shell.cpp` (the wheel and a drag over the card), `test_shell_commands.cpp`; GUI `test_chart_interaction_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
-| C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
+| C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush sets the window through `Chart` | `src/ui/qml/chart/*.qml` (`ExpandedChart`, `ChartLegend`, `OverviewBrush`, `ChartView`, `TimeAxis`), `viewport.*`, `chart.*`, `chart_surface.*`, `chart_drawing.*`, `Shell.qml`, `DetailsFrame.qml` | `tests/ui/test_expanded_chart.cpp`, `test_shell.cpp`; GUI `test_expanded_chart_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
 | C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
@@ -2478,7 +2517,7 @@ G18 merged by day 5.5):
 | C2 | built | C16 | 5.5–7.5 | C25 | built |
 | C5 | 0–2 | C17 | 7.5–10 | C26 | 9–11 |
 | C6 | 0–2.5 | C18 | 10–13 | C27 | 11–14 |
-| C8 | 0–1.5 | C19 | 13–16 | C28 | 6–8 |
+| C8 | 0–1.5 | C19 | built | C28 | 6–8 |
 | C10 | built | C20 | 16–18 | C29 | 16–18 |
 | C12 | built | C21 | 7–10 | C30 | 9–10 |
 | C13 | 2.5–5.5 | C22 | built | C31 | 18–20 |
@@ -2643,6 +2682,8 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `tools/bench/chart_bench/README.md` | The shipped kernel, the new scenarios, GH1 step by step | C15, done |
 | `docs/gui-design.md` §4.11, GH1 | `ui::FrameTimerSource`; the bench on the `Shape` | C15, done |
 | `src/ui/qml/chart/` (`LineLayer`, `GridLines`, `TimeAxis`, `ChartView`) | They read the screen's device pixel ratio, and Qt sizes a layer's texture by the window's. The two differ under Wayland's fractional scaling, where a line may then be a device pixel off (read, not run; the AppImage uses X11). Qt 6.11's `Window.devicePixelRatio` in all four at once | open |
+| `src/ui/qml/design/` | One scroll indicator (`SidePanel` and `ChartView` each draw the same) and one scroller that has room for focus rings and follows the focus (`DetailsFrame`, `SidePanel` and `ChartLegend`) | open (C19's review) |
+| `FocusReturn.qml` | A fetch with the focus on the chart or on Expand, and no dialog open: the focus stays on the hidden chart's slot or on the frame, where no ring shows it. `FocusReturn` does not count the fall to a scope inside its area | open (C19's review; older than it) |
 | `CLAUDE.md` Build | the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6 |
 
 **Left for later (C25's review):**

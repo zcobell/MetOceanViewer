@@ -383,3 +383,37 @@ TEST_CASE("the viewport laws hold on a month of data", "[view][viewport]") {
     }
   }
 }
+
+TEST_CASE("a window starts where it is told, as wide as it was",
+          "[view][viewport]") {
+  const view::Viewport v = month().zoomed(t0, 0.5);
+  CHECK(v.starting_at(t0 + (3 * day)).window() ==
+        range(t0 + (3 * day), t0 + (18 * day)));
+  CHECK(v.starting_at(t0 - day) == v);
+  CHECK(v.starting_at(core::Time::max()).window() ==
+        range(t0 + (15 * day), t0 + (30 * day)));
+  CHECK(v.starting_at(core::Time::min()) == v);
+  CHECK(month().starting_at(t0 + day) == month());
+}
+
+TEST_CASE("one end of a window moves and the other stays", "[view][viewport]") {
+  const view::Viewport v =
+      month().zoomed(t0, 1.0 / 3.0).starting_at(t0 + (10 * day));
+  REQUIRE(v.window() == range(t0 + (10 * day), t0 + (20 * day)));
+  CHECK(v.with_start(t0 + (4 * day)).window() ==
+        range(t0 + (4 * day), t0 + (20 * day)));
+  CHECK(v.with_end(t0 + (11 * day)).window() ==
+        range(t0 + (10 * day), t0 + (11 * day)));
+
+  // The span's ends stop them.
+  CHECK(v.with_start(core::Time::min()).window() == range(t0, t0 + (20 * day)));
+  CHECK(v.with_end(core::Time::max()).window() ==
+        range(t0 + (10 * day), t0 + (30 * day)));
+  CHECK(v.with_start(t0).with_end(t0 + (30 * day)).at_full_span());
+
+  // Never past the other end: the minimum, an hour, stays.
+  CHECK(v.with_start(core::Time::max()).window() ==
+        range(t0 + (20 * day) - 1h, t0 + (20 * day)));
+  CHECK(v.with_end(core::Time::min()).window() ==
+        range(t0 + (10 * day), t0 + (10 * day) + 1h));
+}

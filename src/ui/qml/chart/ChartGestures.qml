@@ -8,8 +8,8 @@ import MetOceanViewer.Design
 // The pointer on a chart (docs/chart-design.md §7.1), laid over the plots, as
 // wide as they are and as high as their column: a hover moves the crosshair, a
 // drag pans, and Ctrl (Cmd on macOS) with the wheel, or a pinch, zooms about
-// the pointer. It draws nothing. The wheel alone and a drag up or down are not
-// its own: they scroll the card around the chart.
+// the pointer. It draws nothing. A drag up or down is not its own, nor the wheel
+// alone unless `wheelZooms`: they scroll the card around the chart.
 Item {
     id: gestures
 
@@ -17,6 +17,8 @@ Item {
     required property ChartSurface surface
     // Something that stands over the plots has the pointer: no crosshair.
     property bool covered: false
+    // No key is needed with the wheel.
+    property bool wheelZooms: false
 
     // A button or a finger went down on the plots.
     signal pressed
@@ -133,7 +135,7 @@ Item {
 
         // Qt's Control is Cmd on macOS. Windows sends a touchpad's pinch as
         // this too.
-        acceptedModifiers: Qt.ControlModifier
+        acceptedModifiers: gestures.wheelZooms ? Qt.KeyboardModifierMask : Qt.ControlModifier
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => motion.zoomBy(Math.pow(gestures.zoomPerAngle, -event.angleDelta.y), gestures.share(wheel.point.position.x))
     }

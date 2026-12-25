@@ -1150,8 +1150,8 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 **`Details`** shows:
 - **Header:** provider and station type, name, id and position, a favorite star (an
   outline, filled for a favorite; §4.8), Export (the export dialog,
-  `docs/chart-design.md` §7.4; enabled with a chart to export, or an export to cancel), expand
-  (disabled until C19) and a close button.
+  `docs/chart-design.md` §7.4; enabled with a chart to export, or an export to cancel), Expand
+  (the chart over the window, §7.2 there; enabled with a chart) and a close button.
 - **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
 - **Footer:** count, interval and fetch age.
 - **Chart:** the series over time (`docs/chart-design.md` §7.1).
@@ -1192,8 +1192,9 @@ C17, `chart/ChartView`.
   `predicted`;
   `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats` (`StatListModel`)
   and, since C14, `chart` (`Chart`).
-- **QML.** The frame's header is the station's (the star, bound to `Favorites`; Export,
-  which asks the Shell for the export dialog; Expand, disabled until C19); its content scrolls under it when the Shell's cap is shorter. The
+- **QML.** The frame's header is the station's (the star, bound to `Favorites`; Export and
+  Expand, which ask the Shell for the export dialog and the expanded chart); its content scrolls
+  under it when the Shell's cap is shorter. The
   panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
   as the part shown. The chart slot is a `Loader` of `ChartView`, made with the data and
   gone with them: loading, errors and "no data" are the panel's other parts, never the
@@ -2809,10 +2810,11 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   solid raised surface (`elevationMenu`). It closes on Escape only: a click on the scrim
   neither closes it nor reaches what is under it. Tab and Shift Tab cycle through its own
   controls (Qt makes a popup's item a tab fence). As it opens it remembers the window's
-  active focus item and that item's `focusReason`; once it has closed, by any route, it
-  gives the focus back for the same reason, so the opener's ring shows again after a
-  keyboard open and not after a click. An opener destroyed or
-  hidden meanwhile is skipped: `focusFallback`, when set, gets the focus instead. On open
+  active focus item and whether that item showed its ring; once it has closed, by any
+  route, it gives the focus back for the same reason, so the opener's ring shows again after
+  a keyboard open and not after a click. An opener that is destroyed, hidden or disabled by
+  then cannot take it: `focusFallback` does, if the caller set one. A dialog that closes under
+  another one (the quit question) leaves that the focus. On open
   the focus is on the dialog itself; a caller that wants a field focused calls its
   `forceActiveFocus()` in `onOpened`. A bare `ModalHost` closes by Escape only, so its
   content supplies a pointer way to close it (a button that calls `close()`).

@@ -79,7 +79,7 @@ ContentPolicy content_policy(const std::optional<LastChart>& last,
   return Restore{
       .state = {.viewport = same_range ? left.viewport : left.viewport.reset(),
                 .visible = kept_visibility(series, before, left.visible),
-                .keyed = same_range ? left.keyed : KeyedCrosshairs{}}};
+                .keyed = same_range ? left.keyed : std::nullopt}};
 }
 
 }  // namespace mov::app

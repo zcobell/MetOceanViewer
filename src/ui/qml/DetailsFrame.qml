@@ -10,11 +10,12 @@ import MetOceanViewer.Design
 // (Details): the provider's badge, the provider and station type, the
 // name, the id and position; then the favorite star (a check box: whether
 // the station is a favorite, Favorites), Export, which asks for the
-// export dialog, Expand (C19), disabled until then, and Close, which clears
-// the selection. Under the header, `pinned` (the Shell's QueryBar), which
-// never scrolls. Its content is the items declared inside it (a default
-// content slot): the Shell puts the DetailsPanel there. The content scrolls
-// under the header and the pinned item when the frame is shorter than it.
+// export dialog, Expand, which asks for the chart over the window, once there
+// is one, and Close, which clears the selection. Under the header, `pinned`
+// (the Shell's QueryBar), which never scrolls. Its content is the items
+// declared inside it (a default content slot): the Shell puts the DetailsPanel
+// there. The content scrolls under the header and the pinned item when the
+// frame is shorter than it.
 //
 // When it hides with the focus inside (Close, or the selection cleared
 // elsewhere), the focus goes to `focusFallback`, the map (FocusReturn).
@@ -38,6 +39,8 @@ Card {
     // Pinned under the header, above the content: the Details bar.
     property alias pinned: pinnedSlot.data
 
+    // Expand was pressed.
+    signal expandRequested
     // The export button was pressed: the Shell opens the export dialog.
     signal exportRequested
 
@@ -130,9 +133,11 @@ Card {
                 }
 
                 IconButton {
+                    objectName: "expandButton"
                     glyph: Icons.open_in_full
                     text: qsTr("Expand chart")
-                    enabled: false
+                    enabled: frame.details.hasChart
+                    onClicked: frame.expandRequested()
                 }
 
                 IconButton {

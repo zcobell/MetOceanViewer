@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -45,6 +46,7 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_surface.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -722,6 +724,48 @@ TEST_CASE("The quit question opens above the export dialog, which stays",
   REQUIRE(wait_until_closed(rig.question()));
   CHECK(is_open(rig.dialog()));
   CHECK(rig.exporter().saving());
+}
+
+TEST_CASE("The quit question opens above the expanded chart, which stays",
+          "[ui][export][quit]") {
+  QuitRig rig;
+  const QObject& expanded = *popup_named(rig.harness(), "expandedChart");
+  open_from_keyboard(rig.harness(), rig.item("expandButton"), expanded);
+  const mov::app::ChartSurface& surface = *rig.chart().expanded();
+  const auto keyed = [&surface] { return surface.cursor().keyed; };
+  rig.harness().press_key(Qt::Key_Right);
+  REQUIRE(drive_until(keyed, patience));
+  rig.ask();
+  CHECK(rig.item("keepSavingButton").hasActiveFocus());
+  const bool escape = GENERATE(true, false);
+  CAPTURE(escape);
+  // Escape is the question's, whatever the chart under it would do with it.
+  if (escape) {
+    rig.harness().press_key(Qt::Key_Escape);
+  } else {
+    rig.harness().click(rig.item("keepSavingButton"));
+  }
+  REQUIRE(wait_until_closed(rig.question()));
+  CHECK(is_open(expanded));
+  CHECK(rig.exporter().saving());
+  CHECK(keyed());
+  CHECK(rig.item("expandedChartView").hasActiveFocus());
+  CHECK(focus_ring_shown(rig.item("expandedChartView")));
+}
+
+TEST_CASE("The quit question keeps the focus as the chart under it closes",
+          "[ui][export][quit]") {
+  QuitRig rig;
+  const QObject& expanded = *popup_named(rig.harness(), "expandedChart");
+  open_from_keyboard(rig.harness(), rig.item("expandButton"), expanded);
+  rig.ask();
+  rig.shell.state().selection()->clear();
+  REQUIRE(wait_until_closed(expanded));
+  CHECK(is_open(rig.question()));
+  CHECK(rig.item("keepSavingButton").hasActiveFocus());
+  rig.harness().press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(rig.question()));
+  CHECK(rig.item("fallback").hasActiveFocus());
 }
 
 // The button that had the focus went with the export, while the question was

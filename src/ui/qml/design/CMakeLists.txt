@@ -14,7 +14,7 @@
 # checks them).
 
 # Before qt_add_qml_module, which writes the qmldir.
-set_source_files_properties(ChoiceOrder.qml Icons.qml Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(ChoiceOrder.qml Icons.qml QuietFocus.qml Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # Pieces of the controls, not controls: the module's own files use them,
 # importers cannot.
 set_source_files_properties(
@@ -70,6 +70,7 @@ qt_add_qml_module(
         PickerField.qml
         Popover.qml
         ProgressBar.qml
+        QuietFocus.qml
         Rail.qml
         RailTab.qml
         RaisedSurface.qml

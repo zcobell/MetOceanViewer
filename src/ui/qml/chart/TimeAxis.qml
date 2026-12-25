@@ -10,7 +10,9 @@ import MetOceanViewer.Design
 // The time axis under the last pane: its line, a mark and a label per time
 // tick, days in semibold, and the zone's name at the left, under the value
 // labels. While `labelsNow` the label "Now" stands among them, under the line
-// at now, in place of any it would touch.
+// at now, in place of any it would touch. While `flagsCursor` a flag has the
+// time under the crosshair, in place of those: where they stand does not depend
+// on it, so they come back as they were.
 Item {
     id: axis
 
@@ -19,6 +21,7 @@ Item {
     required property real gutter
     required property real plotWidth
     required property bool labelsNow
+    required property bool flagsCursor
 
     // What the zone's name asks of the gutter. The names on both sides of a
     // clock change may be cut off ("UTC−05:00/UTC−04:00"), one name never: it
@@ -40,6 +43,11 @@ Item {
         for (let i = 0; i < ticks.count; ++i)
             (ticks.itemAt(i) as TimeLabel).place = places.ticks[i];
         now.place = places.now;
+    }
+
+    // Whether the flag takes the place of a label `width` wide about `center`.
+    function flagged(center: real, width: real): bool {
+        return flag.visible && Math.abs(center - flag.x - flag.width / 2) < (width + flag.width) / 2 + Tokens.space1;
     }
 
     component TimeLabel: Item {
@@ -65,7 +73,7 @@ Item {
             objectName: "timeLabel"
             x: Math.round(tick.x + tick.place.shiftPx - width / 2) - tick.x
             y: axis.labelBottom - height
-            visible: tick.place.shown
+            visible: tick.place.shown && !axis.flagged(tick.x + tick.place.shiftPx, width)
             text: tick.label
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
@@ -143,6 +151,33 @@ Item {
             font.pixelSize: Tokens.captionSize
             font.weight: Tokens.weightMedium
             Accessible.ignored: true
+        }
+
+        // Under the crosshair, or as near to it as the plot's ends allow.
+        Rectangle {
+            id: flag
+
+            objectName: "timeFlag"
+            visible: axis.flagsCursor && axis.surface.cursor.shown
+            x: Math.max(0, Math.min(Math.round(axis.surface.cursor.x - width / 2), axis.plotWidth - width))
+            y: axis.height - height
+            width: Math.ceil(flagText.implicitWidth) + 2 * Tokens.space2
+            height: axis.height - DevicePixels.thickness(Tokens.chartRuleWidth, Screen.devicePixelRatio)
+            radius: Tokens.radiusSmall
+            color: Tokens.surfaceSelected
+            border.color: Tokens.outlineStrong
+            border.width: Tokens.outlineWidth
+
+            NumberLabel {
+                id: flagText
+
+                objectName: "timeFlagText"
+                anchors.centerIn: parent
+                text: axis.surface.cursor.timeText
+                font.pixelSize: Tokens.captionSize
+                font.weight: Tokens.weightSemiBold
+                Accessible.ignored: true
+            }
         }
     }
 }
