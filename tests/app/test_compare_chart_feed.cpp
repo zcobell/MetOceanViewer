@@ -42,6 +42,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/time_range_strings.hpp"
 #include "mov/test/time_zone.hpp"
+#include "mov/view/chart_span.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
@@ -61,6 +62,7 @@ using mov::test::must;
 using mov::test::app::Coops;
 using mov::test::app::Ndbc;
 using mov::test::app::pensacola;
+using mov::test::app::project_station;
 using mov::test::app::ref;
 using mov::test::app::river;
 using mov::test::app::test_now;
@@ -413,6 +415,49 @@ TEST_CASE("another range, and another set, show their whole span",
     CHECK(rig.content().series().size() == 1);
   }
   CHECK(must(rig.chart->viewport()).at_full_span());
+}
+
+TEST_CASE("files' stations alone show all their data, beside a gauge its range",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const auto file = project_station(rig);
+  const MemberId storm = rig.landed(file);
+  // 42 minutes of July 2015, and the set's range is the last day.
+  const core::TimeRange own =
+      must(view::samples_span(rig.content().series()[0].series->series()));
+  REQUIRE(own.end() < test_now() - 24h);
+  CHECK(rig.content().span() == own);
+  CHECK(must(rig.chart->viewport()).at_full_span());
+
+  // At once, before the gauge's data are there.
+  const MemberId gauge = rig.add(pensacola());
+  CHECK(rig.content().series().empty());
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.lines() == QStringList{QStringLiteral("B Pensacola")});
+  CHECK(rig.content().span() == rig.compare->covered());
+  CHECK(must(rig.chart->viewport()).at_full_span());
+  CHECK(rig.shows<app::Elsewhere>(storm));
+
+  SECTION("a range that holds them shows them, whole") {
+    rig.zoom();
+    const auto range =
+        mov::test::providers::span(own.begin() - 1h, own.end() + 1h);
+    rig.compare->set_range(core::Between{range});
+    rig.time.advance(CompareFetch::range_settle);
+    // The file's line is there while the gauge loads.
+    CHECK(rig.content().series().size() == 1);
+    CHECK(rig.content().series()[0].owner == view::StationRef{file});
+    CHECK(rig.window() == range);
+    REQUIRE(rig.land());
+    CHECK(rig.window() == range);
+  }
+  SECTION("the gauge leaves") {
+    rig.zoom();
+    rig.set.remove(gauge);
+    CHECK(rig.content().span() == own);
+    CHECK(must(rig.chart->viewport()).at_full_span());
+  }
 }
 
 // ---- The zone ----

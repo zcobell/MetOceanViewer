@@ -85,8 +85,6 @@ template <io::CatalogProvider P>
           [&](const Waiting&) { return waiting(loading); },
           [&](const Fetching&) { return waiting(loading); },
           [&](const Displaying&) { return waiting(loading); },
-          // Until C30 shows its series.
-          [&](const InMemory&) { return waiting(loading); },
           [&](const Failed& e) {
             return std::holds_alternative<fetch::NoData>(e.failure.error)
                        ? waiting(view::NoSamples{})

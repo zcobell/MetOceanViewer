@@ -121,7 +121,8 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// A layer came, went, or was shown or hidden (mapLayers changed): QML's
   /// style, and C++'s pick, search, marks and Details.
   void layersChanged();
-  /// Layer `id` was removed (the selection lets go of its stations).
+  /// Layer `id` was removed: AppState has the selection and the compare set
+  /// let go of its stations (docs/chart-design.md §6.3 has the steps).
   void removed(mov::view::LayerId id);
   /// The map should show the box from `southWest` to `northEast`.
   void zoomRequested(mov::app::GeoPoint southWest,
