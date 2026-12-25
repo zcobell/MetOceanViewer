@@ -3,14 +3,14 @@
 # Copyright (c) 2026 Zach Cobell
 #
 # Smoke test of a package: unpacks or installs it the way a user would, then
-# runs the packaged application's self-tests (src/ui/self_test.cpp):
+# runs the packaged application's self-tests (src/ui/*self_test.cpp):
 # --self-test (the maplibre plugin, QML imports, the SVG icon plugin, TLS,
 # SQLite, the bundled fonts, the packaged proj.db, netCDF; no window or GL)
-# and --self-test=render (one map frame drawn with GL; MOV_SMOKE_RENDER=0
-# skips it where there is no GL). It checks that the package carries the
-# license notices (the application's and the bundled fonts'). The AppImage
-# also runs --self-test=keychain on a private Secret Service and must not
-# need libsecret (QtKeychain dlopen()s it). Then it runs
+# and --self-test=render (one map frame and a chart's line drawn with GL;
+# MOV_SMOKE_RENDER=0 skips it where there is no GL). It checks that the
+# package carries the license notices (the application's and the bundled
+# fonts'). The AppImage also runs --self-test=keychain on a private Secret
+# Service and must not need libsecret (QtKeychain dlopen()s it). Then it runs
 # the packaged command-line tool, metocean-data, offline: --version, an
 # unknown command (its exit status must come through), the compiled-in NDBC
 # catalog, and a convert that needs the packaged proj.db.
@@ -61,15 +61,26 @@ fail() {
   exit 1
 }
 
+# Runs <command...>, for 120 s at most: a program whose GUI thread is stuck in
+# a graphics driver does not reach its own deadline. macOS has no timeout(1),
+# but perl; Windows has another program of that name.
+limited() {
+  if timeout --version 2>/dev/null | grep -q GNU; then
+    timeout --kill-after=10 120 "$@"
+  else
+    perl -e 'alarm shift; exec @ARGV or die "cannot run $ARGV[0]: $!\n"' 120 "$@"
+  fi
+}
+
 # Runs <command...> --self-test[=render]; the output goes through a file
 # because a Windows GUI-subsystem program has no console of its own.
 run_self_test() {
   local mode="$1" status=0
   shift
   echo "--- $* ${mode}"
-  "$@" "${mode}" >"${work}/self-test.log" 2>&1 || status=$?
+  limited "$@" "${mode}" >"${work}/self-test.log" 2>&1 || status=$?
   cat "${work}/self-test.log"
-  [[ ${status} -eq 0 ]] || fail "${mode} failed (exit status ${status})"
+  [[ ${status} -eq 0 ]] || fail "${mode} failed (exit status ${status}; 124, 137 or 142: stopped after 120 s)"
 }
 
 # Both self-tests of <command...>.
@@ -88,7 +99,7 @@ self_tests() {
 keychain_self_test() {
   local status=0
   echo "--- $* --self-test=keychain (private Secret Service)"
-  QT_QPA_PLATFORM=offscreen sh "${checkout}/tests/app/with_private_keyring.sh" "$@" --self-test=keychain \
+  QT_QPA_PLATFORM=offscreen limited sh "${checkout}/tests/app/with_private_keyring.sh" "$@" --self-test=keychain \
     >"${work}/self-test.log" 2>&1 || status=$?
   cat "${work}/self-test.log"
   if [[ ${status} -eq 4 ]]; then

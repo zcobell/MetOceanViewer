@@ -118,6 +118,7 @@ struct DetailsRig {
       fetch,
       {.catalogs = layers, .projects = projects},
       time,
+      time,
       time};
 };
 

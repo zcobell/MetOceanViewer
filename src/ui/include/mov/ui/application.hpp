@@ -15,6 +15,7 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/ui/chart/frame_timers.hpp"
 #include "mov/ui/mapbox_probe.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
 
@@ -68,6 +69,8 @@ class CompositionRoot {
 
  private:
   app::AppServices services_;
+  /// The chart draws once a frame of the main window (load_main_window).
+  FrameTimerSource chart_timers_;
   /// The startup's read of the USGS key (app::stored_usgs_key), held for
   /// the session, and its context. Declared before the state: the read
   /// outlives the startup that waits on it, and is cancelled after it.

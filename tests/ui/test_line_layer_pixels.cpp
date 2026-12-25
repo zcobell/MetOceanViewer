@@ -25,11 +25,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <fstream>
-#include <iterator>
 #include <memory>
-#include <numbers>
+#include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -48,6 +47,7 @@
 #include "mov/io/part.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/wire/coops.hpp"
+#include "mov/test/file_text.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/series_display.hpp"
@@ -333,14 +333,7 @@ TEST_CASE("A dashed line keeps its dashes wherever a zoomed tide is panned",
           "[ui][lines][chart_pixels]") {
   // Six hours of a tide of hourly predictions. At many of these places the
   // line leaves the plot downwards at one edge.
-  chart::SeriesSpec tide = level(view::SeriesRole::predicted, 0.0);
-  tide.sample = [](std::size_t i) {
-    return core::finite_or_missing(
-        std::sin(static_cast<double>(i) * 2.0 * std::numbers::pi / 12.42));
-  };
-  tide.step = 60min;
-  tide.count = 240;
-  LineRig rig{chart::content_from({tide})};
+  LineRig rig{chart::content_from({chart::hourly_tide(10)})};
   LineView& view = rig.view();
   rig.chart().zoomAt(0.5, 6.0 / 239.0);
   rig.turn();
@@ -364,6 +357,51 @@ TEST_CASE("A dashed line keeps its dashes wherever a zoomed tide is panned",
     CHECK(inked > 440 * 2 / 5);
   }
   CHECK(below >= 5);
+}
+
+TEST_CASE("A tide too dense for its dashes is a solid line",
+          "[ui][lines][chart_pixels]") {
+  // Either side of the rule's 364 hours in 440 px (view::dashes_show), and at
+  // each a few pans.
+  struct Row {
+    double hours;
+    bool dashed;
+  };
+  const auto row = GENERATE(Row{.hours = 354.0, .dashed = true},
+                            Row{.hours = 374.0, .dashed = false});
+  constexpr std::size_t samples = 40 * 24;
+  LineRig rig{chart::content_from({chart::hourly_tide(samples / 24)})};
+  LineView& view = rig.view();
+  rig.chart().zoomAt(0.5, row.hours / static_cast<double>(samples - 1));
+  const QColor ink = view.token("predicted");
+  for (int pan = 0; pan < 6; ++pan) {
+    rig.chart().panBy(0.037);
+    rig.turn();
+    const PlotShot shot = lines::shoot(view, view.pane(0));
+    const app::Drawing& drawing = mov::test::must(rig.surface().drawing());
+    int seen = 0;
+    int inked = 0;
+    for (const auto& [from, to] :
+         drawing.series[0].lines.front() | std::views::pairwise) {
+      // Halfway between two samples, clear of the turns.
+      const QPointF at = (drawing.place(drawing.panes[0], from) +
+                          drawing.place(drawing.panes[0], to)) /
+                         2.0;
+      if (at.x() > 4.0 and at.x() < 436.0) {
+        ++seen;
+        inked += static_cast<int>(
+            shot.along(at.y(), at.x() - 3.0, at.x() + 3.0, ink).width > 0.5);
+      }
+    }
+    CAPTURE(row.hours, pan, seen, inked);
+    REQUIRE(seen > 200);
+    CHECK((inked == seen) != row.dashed);
+    if (row.dashed) {
+      // Dashes of 4 and gaps of 3.
+      CHECK(inked > seen * 2 / 5);
+      CHECK(inked < seen * 4 / 5);
+    }
+  }
 }
 
 TEST_CASE("A far neighbour does not bend the line",
@@ -488,10 +526,7 @@ namespace {
 /// A recorded CO-OPS answer (tests/fixtures/ui/chart/provenance.txt).
 [[nodiscard]] core::TimeSeries recorded(std::string_view name,
                                         const io::wire::coops::Series& series) {
-  std::ifstream in{mov::test::fixture(name), std::ios::binary};
-  REQUIRE(in.good());
-  const std::vector<char> bytes{std::istreambuf_iterator<char>{in},
-                                std::istreambuf_iterator<char>{}};
+  const std::string bytes = mov::test::file_text(mov::test::fixture(name));
   const auto body = io::gunzip(std::as_bytes(std::span{bytes}), 1U << 20U);
   REQUIRE(body.has_value());
   auto reply =

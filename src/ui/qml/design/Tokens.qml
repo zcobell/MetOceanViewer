@@ -291,6 +291,9 @@ QtObject {
     readonly property real chartLineWidth: tokens.highContrast ? 3 : 2
     readonly property real chartSecondaryLineWidth: tokens.highContrast ? 2.5 : 1.5
     readonly property list<real> predictedDash: [4, 3]
+    // Such a line is solid where its strokes up and down are closer than this
+    // on average (view::dashes_show).
+    readonly property real chartMinDashedSwing: 5 * tokens.chartSecondaryLineWidth
     // The dot of a sample with a gap on both sides.
     readonly property int chartPointSize: tokens.highContrast ? 5 : 4
     readonly property int crosshairWidth: tokens.highContrast ? 2 : 1

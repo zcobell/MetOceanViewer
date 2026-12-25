@@ -238,6 +238,21 @@ TEST_CASE("The gutter only grows while zoomed, and starts anew after",
   CHECK(rig.plot(0).left() < hour);
 }
 
+TEST_CASE("High contrast's longer dashes need more room", "[ui][chart_view]") {
+  // 280 hours: some 9.7 px a stroke, over 7.5 px and under 12.5.
+  constexpr std::size_t days = 40;
+  ChartViewRig rig{chart::content_from({chart::hourly_tide(days)})};
+  rig.chart().zoomAt(0.5, 280.0 / (24.0 * days));
+  rig.settle();
+  const auto dashed = [&rig] {
+    return mov::test::must(rig.surface().drawing()).series.front().dashed;
+  };
+  CHECK(dashed());
+  rig.set_token("highContrast", true);
+  rig.settle();
+  CHECK_FALSE(dashed());
+}
+
 TEST_CASE("The time axis names the days in semibold, inside the plot",
           "[ui][chart_view]") {
   ChartViewRig rig{chart::content_from(chart::gauge_specs())};

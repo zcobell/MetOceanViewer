@@ -343,7 +343,11 @@ class MapLayer {
   /// The glyph layer's layout: its provider's glyph image at
   /// glyphPixelSize / pixel ratio (the sprite is drawn at a pixel ratio,
   /// GlyphSprite's pathDevicePixelRatio, and MapLibre takes every image at
-  /// ratio 1), placed whatever overlaps it, and the visibility.
+  /// ratio 1), placed whatever overlaps it, and the visibility. Hidden while
+  /// the ratio is 0, that is without a sprite: MapLibre asks for a tile's
+  /// images once and lays its symbols out without the missing ones, and an
+  /// image that comes later is not drawn there until something else lays the
+  /// tile out again. The change to visible does.
   Q_INVOKABLE QJsonObject glyphLayout(const QStringList& shownTypes,
                                       double devicePixelRatio) const;
 
