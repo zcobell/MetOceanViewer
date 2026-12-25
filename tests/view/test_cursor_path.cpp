@@ -176,6 +176,40 @@ TEST_CASE("Dry samples and a gauge that was out are stops", "[view][chart]") {
   CHECK(walk(along({&out}), t0, 1) == std::vector{t0 + 1h, t0 + 2h});
 }
 
+TEST_CASE("the nearest stop is a stop from anywhere", "[view][chart]") {
+  // Every kind of end and middle: a gauge out at both ends, a gap in the
+  // line, a flat that fell dry, and rows that the line runs across, some of
+  // them the first after another series' end.
+  const auto gauge = series(
+      {t0 + 2h, t0 + 3h, t0 + 4h, t0 + 5h, t0 + 9h, t0 + 10h},
+      {Missing{}, core::finite_or_missing(1.0), Dry{},
+       core::finite_or_missing(1.0), core::finite_or_missing(1.0), Missing{}});
+  core::TimeAxis rows;
+  std::vector<Sample> samples;
+  for (int row = 0; row <= 90; ++row) {
+    rows.push_back(t0 + (row * 10min));
+    samples.push_back(row % 3 == 0 and row != 6 and row != 69
+                          ? core::finite_or_missing(2.0)
+                          : Sample{Missing{}});
+  }
+  const auto waves = series(std::move(rows), std::move(samples));
+  for (const auto& path : {along({&gauge}), along({&waves}),
+                           along({&gauge, &waves}), along({&waves, &gauge})}) {
+    const std::vector<Time> stops = walk(path, Time::min(), 1);
+    REQUIRE(stops.size() >= 6);
+    Time wrong = Time::max();
+    for (Time at = t0 - 1h; at <= t0 + 17h; at += 1min) {
+      const auto by_hand = std::ranges::min_element(stops, {}, [at](Time stop) {
+        return stop < at ? at - stop : stop - at;
+      });
+      if (path.nearest(at) != *by_hand) {
+        wrong = std::min(wrong, at);
+      }
+    }
+    CHECK(wrong == Time::max());
+  }
+}
+
 TEST_CASE("past a series' ends the path goes on along the others, and back",
           "[view][chart]") {
   const auto observed = values_at({t0 + 2h, t0 + 3h, t0 + 4h});
