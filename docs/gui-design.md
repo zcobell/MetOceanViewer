@@ -476,7 +476,7 @@ FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
   Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details,
-  CompareFetch, Export, StationSearch, Favorites, Recents,
+  CompareFetch, CompareChartFeed, Export, StationSearch, Favorites, Recents,
   NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
   CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
@@ -520,8 +520,8 @@ QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
   (one per provider, its stall timer, its progress for Settings) and is started by the user
   long after the startup is done.
 
-Wiring (each row: who calls or signals whom; the graph is acyclic except the one write
-marked ★):
+Wiring (each row: who calls or signals whom; the graph is acyclic except the two writes
+marked ★ and ★★):
 
 | Source | Signal or call | Consumer |
 |---|---|---|
@@ -546,6 +546,10 @@ marked ★):
 | `CompareSet` | `added`, `removed`, `shownChanged` | `ComparePanel` (its rows, the candidate) |
 | `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareFetch` (its members' fetches, on the next turn) |
 | `DisplaySetting` | `changed` | `CompareFetch` (displays its members again) |
+| `CompareFetch` | `stateChanged`, `rangeChanged` | `CompareChartFeed` (the lines, the window) |
+| `CompareSet` | `added`, `removed`, `shownChanged` | `CompareChartFeed` (the span, the lines, all flags to its `Chart`) |
+| `DisplaySetting`, `StationLayers` | `changed`; `installed(source)` | `CompareChartFeed` (the zone, the lines' names) |
+| `CompareChartFeed`'s `Chart` | `visibilityChanged` (the chart's legend) | `CompareChartFeed`, which calls `CompareSet::set_shown` ★★ |
 | `CompareFetch` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) and `ProjectLayerListModel::find` (a project station's data) | `CompareSet` (USGS menus; emits nothing) |
 | `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)` | `CompareSet` |
 | `ProjectLayerListModel` | `removed(id)` | `Selection`, `CompareSet` (`forget_layer`) |
@@ -562,6 +566,11 @@ marked ★):
 ★ `Query::adopt` installs the USGS series menu and chooses its series (`core::usgs::default_series`,
 or the user's series on a second adoption). It does not emit `requestEdited`, so no edge returns
 to `SelectionFetch`. A test asserts that.
+
+★★ Who is shown goes both ways: `CompareSet::shownChanged` → `CompareChartFeed` →
+`Chart::visibilityChanged` → `CompareChartFeed` → `CompareSet::set_shown`. It ends there, since
+the feed gives the chart all of the set's flags at once, does not hear the chart while it does, and
+neither side tells of a flag that it had already (`docs/chart-design.md` §6.3).
 
 **A click, end to end:**
 1. The map's `TapHandler` (`MapPointerArea.qml`) calls `mapPointer.tapAt(point)`.

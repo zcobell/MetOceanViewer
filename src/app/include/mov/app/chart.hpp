@@ -55,31 +55,29 @@ struct ChartState {
   friend bool operator==(const ChartState&, const ChartState&) = default;
 };
 
-/// The same series in other units or another zone, or a compare member that
-/// landed or left: the window stays, clamped into the new span, and each
-/// series the chart already had (same_series) keeps its visibility. Over an
-/// empty chart it is Reset, since there is nothing to keep: a feed that clears
-/// the chart in between takes its state() first and uses Restore.
-struct Keep {};
 /// Something else to look at: the whole span, each series at its first
 /// visibility.
 struct Reset {};
-/// Content shown before, as it was left: `state`'s window, clamped into the
-/// span, its visibility (each series' first one if their number differs) and
-/// its keyboard's crosshair in the panel, at the nearest sample, unless the
-/// pointer has taken it meanwhile.
+/// The chart as it was left (Chart::state()), whether or not a fetch has
+/// cleared it meanwhile: `state`'s window, clamped into the span, its
+/// visibility (each series' first one if their number differs) and its
+/// keyboard's crosshair in the panel, at the nearest sample, unless the pointer
+/// has taken it meanwhile.
 struct Restore {
   ChartState state;
 };
 /// What set_content does with the window and the visibility.
-using ContentPolicy = std::variant<Keep, Reset, Restore>;
+using ContentPolicy = std::variant<Reset, Restore>;
 
-/// A chart (docs/chart-design.md §6.1, K5, K19): the one owner of its
-/// content, of the visibility of its series and of the window shown. Its two
-/// surfaces, the panel's and the expanded chart's, draw it. Whoever lists its
-/// series (the Details chips, the expanded chart's legend) reads and writes
-/// their visibility here. In compare a member's flag is CompareSet's
-/// (docs/chart-design.md §6.3), and what is written here has to reach it.
+/// A chart (docs/chart-design.md §6.1, K5, K19): its content, the window shown
+/// and the flags it draws by, one for each series. Its two surfaces, the
+/// panel's and the expanded chart's, draw it. Whoever lists its series (the
+/// Details chips, the expanded chart's legend) reads and writes the flags
+/// here.
+///
+/// In Details these are the only ones. In compare who is shown is the
+/// CompareSet's to say, since a member has its flag before it has a line, and
+/// CompareChartFeed keeps the two equal, whichever is written.
 ///
 /// Every setter changes all of its state first and then emits, so a slot
 /// always sees a whole chart and may call any setter. set_content may run at
@@ -150,6 +148,8 @@ class Chart : public QObject {
   /// Shows or hides series `index` of the content; one that is not there is
   /// ignored.
   Q_INVOKABLE void setVisible(int index, bool visible);
+  /// The same of all at once, a flag for each series of the content.
+  void set_visibility(std::vector<bool> visible);
 
   // After a zoom or a pan from the keyboard, call describeNow().
 
@@ -189,7 +189,7 @@ class Chart : public QObject {
   void contentAboutToChange();
   /// Another content, and with it the visibility and the window.
   void contentChanged();
-  /// A series was shown or hidden. Which one is not said: a slot before may
+  /// Series were shown or hidden. Which ones is not said: a slot before may
   /// have set other content, where its index would be another series or none.
   void visibilityChanged();
   /// Another window over the same content.

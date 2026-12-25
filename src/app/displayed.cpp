@@ -18,7 +18,6 @@
 #include <vector>
 
 #include "mov/app/chart_content.hpp"
-#include "mov/app/zone_offsets.hpp"
 #include "mov/core/daily_series.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query_defaults.hpp"
@@ -35,7 +34,6 @@
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/zone_offsets.hpp"
 
 namespace mov::app {
 
@@ -209,26 +207,23 @@ namespace {
 [[nodiscard]] ChartContent chart_of(
     const std::shared_ptr<const view::DisplayedSeries>& series,
     const DisplayContext& context) {
-  const auto span = view::chart_span(context.requested, series->series);
-  auto made = ChartContent::make(
-      {.series = core::to_vector(
-           series->series |
-           std::views::transform([&](const view::ShownSeries& shown) {
-             return ChartSeries{
-                 .series =
-                     std::shared_ptr<const view::ShownSeries>{series, &shown},
-                 .owner = context.owner,
-                 .color = shown.color(),
-                 .label = to_qstring(view::series_label(shown)),
-                 .starts_visible = shown.visible()};
-           })),
-       .zone =
-           span ? zone_offsets(context.zone, *span) : view::ZoneOffsets::utc(),
-       .requested = context.requested});
-  // zone_offsets covers the span it is given. Were that ever broken, this
-  // throws and the display ends Failed (fetch::guarded): better than times
-  // in a zone the table only guesses.
-  return std::move(made).value();
+  const std::optional<core::TimeRange> span =
+      view::chart_span(context.requested, series->series);
+  // Were it ever refused, this throws and the display ends Failed
+  // (fetch::guarded): better than times in a zone the table only guesses.
+  return content_in_zone(
+      core::to_vector(
+          series->series |
+          std::views::transform([&](const view::ShownSeries& shown) {
+            return ChartSeries{
+                .series =
+                    std::shared_ptr<const view::ShownSeries>{series, &shown},
+                .owner = context.owner,
+                .color = shown.color(),
+                .label = to_qstring(view::series_label(shown)),
+                .starts_visible = shown.visible()};
+          })),
+      context.zone, span);
 }
 
 }  // namespace

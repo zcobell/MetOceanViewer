@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QString>
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -75,11 +76,6 @@ void Chart::set_content(ChartContent content, const ContentPolicy& policy) {
   };
   View next = std::visit(
       core::Overloaded{
-          [&](Keep) {
-            return View{.visible = kept_visibility(content.series(),
-                                                   content_.series(), visible_),
-                        .viewport = viewport_over(content, viewport_)};
-          },
           [&](Reset) {
             return View{.visible = first_visibility(content.series()),
                         .viewport = viewport_over(content, std::nullopt)};
@@ -121,7 +117,17 @@ void Chart::setVisible(int index, bool visible) {
       visible_[static_cast<std::size_t>(index)] == visible) {
     return;
   }
-  visible_[static_cast<std::size_t>(index)] = visible;
+  std::vector<bool> next = visible_;
+  next[static_cast<std::size_t>(index)] = visible;
+  set_visibility(std::move(next));
+}
+
+void Chart::set_visibility(std::vector<bool> visible) {
+  assert(visible.size() == visible_.size());
+  if (visible == visible_) {
+    return;
+  }
+  visible_ = std::move(visible);
   const bool described = refresh_description();
   Q_EMIT visibilityChanged();
   if (described) {

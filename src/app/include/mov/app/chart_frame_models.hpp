@@ -21,8 +21,8 @@ namespace mov::app {
 /// A frame goes in in three steps, which ChartListModel explains, over all the
 /// models at once: stage, commit, announce. Before the first step every row is
 /// made (rows_of), since from the first signal on a slot may change the chart.
-/// The panes' delegates show the time ticks, the readout and their value
-/// ticks, so the panes are announced last.
+/// The panes' delegates show the time ticks, the readout, the letters and
+/// their value ticks, so the panes are announced last.
 ///
 /// GUI thread.
 class FrameModels {
@@ -37,6 +37,7 @@ class FrameModels {
     };
     std::vector<ValueTicks> value_ticks;
     Rows ticks;
+    Rows letters;
     Rows panes;
   };
 
@@ -44,6 +45,7 @@ class FrameModels {
   explicit FrameModels(QObject& owner) : owner_{&owner} {}
 
   [[nodiscard]] TimeTickListModel* ticks() noexcept { return &ticks_; }
+  [[nodiscard]] LetterListModel* letters() noexcept { return &letters_; }
   [[nodiscard]] PaneListModel* panes() noexcept { return &panes_; }
   [[nodiscard]] ReadoutListModel* readout() noexcept { return &readout_; }
 
@@ -65,6 +67,7 @@ class FrameModels {
 
   QObject* owner_;
   TimeTickListModel ticks_;
+  LetterListModel letters_;
   PaneListModel panes_;
   ReadoutListModel readout_;
   /// By pane key, made when a pane first shows; children of owner_. They never

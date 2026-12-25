@@ -1,6 +1,6 @@
 # MetOceanViewer v5 — Phase 5 design: charts and export
 
-Status: **revision 3.1** (2026-12-23). C1 to C19, C21 to C25, C28 and C30 are built and merged on
+Status: **revision 3.1** (2026-12-23). C1 to C19, C21 to C26, C28 and C30 are built and merged on
 `phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
 D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
 What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
@@ -112,7 +112,7 @@ overlays, dialogs and the painter.
 | K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task on the pool; a station netCDF is shaped there and written by a second task, on the queue. Export owns its stop flag; a running task finishes with a value (a cancel is the `Cancelled` error value), and a write still queued is dropped (`TaskStop::drop_if_queued`). The lock is released in one place, `Export::finish`. Export's destructor raises the stop (§4, §6.4). |
 | K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members that are not ready, sit out or have no samples are skipped and listed in the done toast (Q24) (§6.4). |
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display key. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
-| K19 | One owner each | `Chart` owns the visibility of its series, and Details' chips read and write it there. In compare the member owns it, since a member can have no line; the feed passes it to its `Chart` (§6.3). `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
+| K19 | One owner each | `Chart` owns the visibility of its series, and Details' chips read and write it there. In compare the member owns it, since a member can have no line; the feed passes it to its `Chart` (§6.3). `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are reset or restored; Details and the compare feed choose the policy (§6.1). |
 | K20 | Now | When now lies inside the window, a thin vertical line marks it. Observed and Residual end at the last observation; Predicted goes on (§7.1). Decided (Q32). |
 | K21 | Missing under the cursor | The readout says what the line does. Where the line is unbroken it shows the line's nearest value, and that value's time when it is not the sample under the crosshair ("1.25 m at 12:40"). It says "Missing" only where the line is broken, so an outage never reads as a neighbour's value, except one that D127 draws through (§5.7). |
 | K22 | The card and the map controls | When the open Details card needs the height, the map controls and the scale bar stand to its left and the card runs down to the attribution. The rule cannot flicker: it uses the tallest the card has asked to be since Details opened (§7.1). Decided (Q30); the rule replaces a fixed 780 px and is new (N1). |
@@ -973,7 +973,7 @@ arrow key starts at the window's middle.
   the offset at the start from `offsetData` and the `transitions(from, to)` over the span ± 1
   day. When `hasTransitions()` is false, it builds one entry. Each period's abbreviation comes
   from Qt; when Qt gives none, or a numeric one, it is `UTC−05:00`, since Windows may not give
-  "CDT". It is built for the chart's K8 span (`view::chart_span`), and `covers()` is that span
+  "CDT". It is built for the content's span (§6.1), and `covers()` is that span
   ± 1 day. It is total: an invalid zone is UTC, and a span longer than 5,000 years, whose changes
   no table holds, has the setting at its start throughout. The content takes the table alone: the
   chart asks nothing else of the zone.
@@ -1226,32 +1226,40 @@ arrow key starts at the window's middle.
 
 **`app::Chart`** (QObject, GUI thread; built):
 - **Content:** `ChartContent` is a value with a checked factory, `make(Fields{vector<ChartSeries>
-  series; view::ZoneOffsets zone; optional<TimeRange> requested}) ->
+  series; view::ZoneOffsets zone; optional<TimeRange> span}) ->
   expected<ChartContent, ZoneDoesNotCover>`. It holds the panes of all its series in each
-  `PaneLayout` (overlay: `axis_groups`; stacked: `member_panes`) and its span (K8). Which layout is
-  drawn is the surface's choice. A project station has no requested range.
+  `PaneLayout` (overlay: `axis_groups`; stacked: `member_panes`) and the span that it is given:
+  `view::chart_span` in Details (K8), the comparison's window in compare (§6.3). Samples can lie
+  outside it, and neither the window nor the keyboard reaches them. Which layout is drawn is the
+  surface's choice.
   `ChartSeries{shared_ptr<const view::ShownSeries> series; StationRef owner;
   variant<view::SeriesColor, view::CompareSlot> color; QString label; bool starts_visible}`: the
   pointer aliases into its owner's `Displayed::shared()`, so nothing is copied, and
   `starts_visible` is the feed's choice, since the residual starts hidden in Details and shown in
   compare's Residual measure. `set_content(ChartContent, ContentPolicy)` takes a `ContentPolicy
-  = variant<Keep, Reset, Restore{ChartState}>`, with `ChartState{view::Viewport; vector<bool>
+  = variant<Reset, Restore{ChartState}>`, with `ChartState{view::Viewport; vector<bool>
   visible; optional<Time> keyed}` from `Chart::state()`. The policy decides the window and the
   visibility together:
 
   | Policy | Window | Visibility |
   |---|---|---|
-  | `Keep` | `clamped_into` the new span | as it was, for each series that was there (`same_series`: station, role, quantity and label); else its first one |
   | `Reset` | the whole span | each series' first one |
   | `Restore` | the state's, `clamped_into` the span | the state's |
 
+  A feed works the policy out with a pure function, from the chart as the user left it and what it
+  was of: `content_policy` in Details (§6.2), `compare_policy` in compare (§6.3). Neither asks
+  whether the chart was cleared in between. Both make the content with `content_in_zone`, which has
+  the one step from series, zone and span to a zone table that covers them. The table is made with
+  each content: a zone followed from the system can become another one.
   `Restore` also puts the keyboard's crosshair back in the panel, at the nearest sample, unless
   the pointer has taken it meanwhile. The expanded chart's is not kept: that view closes for a
   fetch (§7.2).
-- **Visibility:** one `vector<bool>`, the only copy. `setVisible(i, bool)` and
+- **Visibility:** one `vector<bool>`, the flags that it draws by. In Details they are the only
+  ones; in compare the set's are first, and the feed keeps the two equal (§6.3). `setVisible(i,
+  bool)`, `set_visibility` for all at once and
   `visibilityChanged()`, which names no series: a slot before may have set other content, where
   the index would be another series or none. `SeriesListModel` (the chips) is a view of a `Chart`:
-  it holds nothing. Compare's rows show the member's flag, which the feed gives the `Chart` (§6.3).
+  it holds nothing. Compare's rows show the member's flag.
 - **Window:** one `view::Viewport`, shared by the surfaces. `Q_INVOKABLE`
   `zoomAt(fraction, factor)`, `panBy(fraction)`, `panToStart()`, `panToEnd()`, `resetZoom()`, and
   by times, for the overview brush, `panStartTo(start)`, `setWindowStart(start)`, `setWindowEnd(end)`.
@@ -1422,9 +1430,6 @@ Built (C14): `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`.
   - A station selected again after another is a new chart, whether or not the other's data came.
   - The range is the Range field's setting, not its instants. The NDBC parameter is the column
     shown, so choosing the default column by name changes nothing. A project station has no range.
-  - `Keep` would do for units and zone, where the content is still on the chart, with the same
-    result. `Restore` also holds across a fetch, which clears the chart (and `Keep` over an empty
-    chart is a `Reset`), so Details needs one rule only. `Keep` is for compare.
 - `Cancelled` shows the last `Ready` again (GD §4.3), in its old units or zone if these changed
   meanwhile, and displays it anew at once.
 - A project station takes the same path (`Details::show_project`), so its chart needs nothing
@@ -1478,14 +1483,14 @@ panel: no rows, no mode, no candidate. `CompareFetch` (C25), the chart feed (C26
   from the cache, and adopt, at once.
 - **Hidden.** Whether a member is shown is the member's, not its line's: it can be hidden while it
   loads or sits out, when `Chart` has no line to keep the flag for, and stays hidden when its
-  series land. The set keeps the flag (`set_shown`, `shownChanged(id)`), C26 gives it to `Chart` for
-  the members that have a line, and the export's `CompareMember::shown` reads it.
+  series land. The set keeps the flag (`set_shown`, `shownChanged(id)`), and the export's
+  `CompareMember::shown` reads it. The chart's flags are copies, which the feed keeps (below).
 - No set-wide datum switch, and no per-member edits in Phase 5 (Q9). The set lives for the run
   (Q11).
-- **Highlighted member** (§7.3: Enter in the list, the filled ring): the set's, an
-  `optional<MemberId>` that C26 adds. It is cleared before `removed` is told, so it never names a
-  member that has left. C26 gives it to `MapMarks::set_highlighted` too (C28), or lets `MapMarks`,
-  which has the set, read it there.
+- **Highlighted member** (C26, built; §7.3: Enter in the list, the filled ring): the set's, an
+  `optional<MemberId>` (`highlighted()`, `highlight(id)`, `highlightedChanged`). It never names a
+  member that has left: when one leaves, `highlightedChanged` comes before the first `removed`. A
+  hidden member can be highlighted.
 
 **Panel (C24, built).** `app::ComparePanel` (`QAbstractListModel`, `AppState::comparePanel`) is the
 Details card in Compare mode, over the set and the `Selection`. QML sees the panel, not the set.
@@ -1612,10 +1617,12 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
 - **Leaving** stops the fetch at once and deletes it on a later turn. Nothing is told here:
   `CompareSet::removed` tells it.
 - **States.** `MemberState` is a variant: `Waiting` (nothing asked yet), `Fetching{FetchProgress}`,
-  `Displaying` (the data are here), then Details' `Ready`, `Unlisted`, `NotOffered`, `Failed`,
-  `Stalled` and `Cancelled`. `row(state, measure)` says what the row shows, with what it needs: the
-  state, but for a `Ready` the line (`Drawn`), `NoValues` or why it sits out (`SitsOut`), and
-  `NoValues` for a station that answered that it has no data.
+  `Displaying` (the data are here), then Details' `Ready`, `Unlisted`, `NotOffered`, `Failed`, `Stalled` and `Cancelled`. `row(state, measure)` says what
+  the row shows, with what it needs: the state, but for a `Ready` the line (`Drawn`), `NoValues` or
+  why it sits out (`SitsOut`), and `NoValues` for a station that answered that it has no data.
+  `Elsewhere{values}` is a line without a value in the time that the comparison covers, with the
+  time that its values do cover. `row_of(id, measure)` says it for a member now, over `covered()`,
+  and the feed and the list both ask that.
 - **Cancel** ends the member in each of the first three states (`can_cancel`), and is told. A
   cancelled member is fetched again only by its Retry or by `refresh`, not by a new range or a new
   catalog. **Retry** goes by the state alone, by one rule with Details (`can_retry`): `Failed`, a
@@ -1656,18 +1663,76 @@ member_series(Measure, const DisplayedSeries&);
 - A member that sits out stays in the set, dimmed, with its reason worded.
 - Mixed quantities are allowed and fall into their own panes (Q8).
 
-**`app::CompareChartFeed`** owns a `Chart` and sets its content from the ready members'
-measure series, colored by slot:
-- the content's zone is one `ZoneOffsets` built from the display zone over the hull of the
-  members' spans, and built again when a member lands that reaches past it;
-- Overlay makes one pane per axis group, and Stacked one pane per member (`member_panes`). The
-  switch is `ChartSurface::stacked` of the expanded surface; the feed has no part in it, and the
-  panel always overlays;
-- a member that lands or leaves uses `Keep`, so a zoomed window stays, clamped;
-- the readout names each value's letter and datum.
+**Chart feed (C26, built).** `app::CompareChartFeed` (`AppState::compare_chart()`) owns a `Chart` and
+the measure. It sets the chart's content from the members' lines: of each `Ready` member the series
+that `row` draws, in slot order, in its slot's color, named after its station.
+- **A prediction that stands in for observations says so** in its name, "Shell Beach (predicted)",
+  under the measure Observed alone. `view::is_stand_in(measure, series)` is the one rule; the list's
+  row (C27) and the export's names (C29) ask it too.
+- **Panes.** Overlay makes one pane per axis group, and Stacked one pane per member
+  (`member_panes`). The switch is `ChartSurface::stacked` of the expanded surface; the feed has no
+  part in it, and the panel always overlays.
+- **Span.** `CompareFetch::covered()` decides it by the members' stations, not by the lines at hand.
+  With at least one member that is fetched (`CompareSet::any_fetched`) the chart spans the set's
+  range, always: a project station has all of its file's data, which can lie years from it, and a
+  2008 storm beside a gauge's last day would press both into slivers. A member without a value there
+  has no line, and its row is `Elsewhere`. With project stations only, the chart spans the hull of
+  their data, as Details shows them; the set's range is nobody's then, and the Range field is
+  disabled with the reason (C27).
+- **Window.** `compare_policy(last, of, series)`, a pure function, decides it from the chart's
+  last state and the time that was of: the range as it was asked for, and its instants. The same
+  range gives `Restore`, so a zoomed window stays, clamped, when a member lands or leaves, with
+  another measure, other units or another zone, and over a refresh, which clears the chart until the
+  first member lands. So do the same instants under another name. A range over other instants, a
+  change between a range and files' data, and an emptied set give the whole span (`Reset`), as in
+  Details (§6.2). It makes no difference which lines were cleared in between: a project station
+  keeps its line over a new range (C30).
+- **Who is shown.** The set's flag is the one, since a member has it before it has a line. A box in
+  the list writes to the set, and the feed passes it to the `Chart`. A box in the chart's legend
+  writes to the `Chart`, as in Details, and the feed passes it to the set (it hears
+  `visibilityChanged`). So the legend and `ChartView` need not know of a set, and no box disagrees
+  with another. When the set speaks, the chart takes all of its flags in one step
+  (`Chart::set_visibility`), and the feed does not hear the chart meanwhile: one at a time, the way
+  back would undo a member's change that is still being told of.
+- **One zone table** (`ZoneOffsets`) for all lines: the display zone's over the chart's span, made
+  with each content.
+- **One system of units.** After a change of units the members' displays land one after the other,
+  two at a time. The chart waits for the last of them: in two units, the lines of one quantity
+  would stand in two panes for a moment. A member that lands meanwhile waits too. Another measure
+  does not: the lines of the one before go at once, and the chart is empty until the last display
+  lands, so it never shows another measure than its control says. The zone changes at once.
+- **Datum and letter in words.** In compare the readout writes a value with its datum,
+  "0.589 m MLLW", since the panes do not name each station's. The crosshair's sentence and the
+  chart's description put the letter before the name: "A Pensacola 0.589 m MLLW".
+- **Freed on the pool.** The chart is often the last owner of a series that a member has let go,
+  so the feed drops the replaced content there.
+- **Cost of a landing** on the GUI thread, six gauges with a year of 6-minute values (87,600 a line;
+  `mov_app_tests "[benchmark][compare_chart]"`, debug build): a landing takes 0.3 ms for the first
+  and 0.8 ms for the sixth, its zone table (0.03 ms for a year of the system's zone) and the chart's
+  description included. The panel's frame that follows takes 3 to 16 ms, 2.6 ms a line: it is drawn
+  once a turn, whatever landed in it (§6.1; §2.3 has the release figures). Expanded, six stacked
+  panes at 1,080 px take 27 ms and their overview 25. Another measure takes 0.7 ms.
 
 The compare panel shows this chart. Expand in Compare mode opens the same chart in
 `ExpandedChart`.
+
+**What happens to a member, and who does what:**
+
+| What happens | Set | Fetch | Feed and chart |
+|---|---|---|---|
+| it is added | `added` | `Waiting`; starts on the next turn | no line yet; the first fetched one beside files' stations makes the span the set's range |
+| it lands | — | `Ready`, `stateChanged` | its line; the window stays |
+| it fails, stalls or is cancelled | — | `stateChanged` | no line |
+| it is hidden in the list | `shownChanged` | — | all of the set's flags; the content stays |
+| it is hidden in the legend | the feed calls `set_shown`: `shownChanged` | — | the flag first, then the set |
+| it leaves | `highlightedChanged` if it was, then `removed` | stops it; no signal | its line goes |
+| the last one leaves | the same | has no range any more | cleared, and its window forgotten |
+| another measure | — | — | new lines, or none while units change, then `measureChanged` |
+| other units | — | displays again, two at a time | waits for the last |
+| another zone | — | displays again | at once, by its own table |
+| a range is asked for | — | `SettlingRange`, `rangeChanged` | nothing |
+| it settles on other instants | — | all `Waiting`, `rangeChanged`, then a `stateChanged` each | cleared in `rangeChanged`, but for files' stations; the whole span if other instants were asked for, else as it was left |
+| a catalog lands | `choiceChanged` where it changed one | next turn, only if the request differs | the names read again |
 
 ### 6.4 Export (K9, K13, K15–K17)
 
@@ -2246,10 +2311,11 @@ The layout is A2's (§0.4).
   (C20, a checkable `IconButton`), Export (the dialog of §7.4, on this chart) and Overlay |
   Stacked (C29, compare only, a `SegmentedControl`).
 - **Legend column** (`ChartLegend`, 272 wide): each series, or in compare each member (C29), with a
-  check box for its visibility, its swatch or letter, its label and the value at the crosshair. The
-  column's head gives the crosshair's time, its foot what the pointer and the keys do. There is no
-  `ReadoutCard` here, so nothing covers a line. A flag on the time axis repeats the time under the
-  crosshair. It hides the labels it touches and moves none, so they do not jump as it passes.
+  check box for its visibility (through `Chart`, which in compare passes it on to the set: §6.3),
+  its swatch or letter, its label and the value at the crosshair. The column's head gives the
+  crosshair's time, its foot what the pointer and the keys do. There is no `ReadoutCard` here, so
+  nothing covers a line. A flag on the time axis repeats the time under the crosshair. It hides the
+  labels it touches and moves none, so they do not jump as it passes.
 - **Panes** share the height. When the first pane is followed by others, it gets two parts and each
   other one part (drawn: 300 and 150); C29's stacked panes are equal. Each plot is at least 120
   high, and each pane has its title row, the first one too. The zoom pill stands in the first one's
@@ -2331,16 +2397,28 @@ The layout is A2's (§0.4).
     shown".
 - **Candidate row.** Dashed, with the hollow letter it would take and Add and Details buttons.
   At 6 members Add is disabled with the reason, announced.
-- **Letters at the lines' ends.** Members often end at nearly the same value, so the letters
-  would lie on each other. Compare panes keep 24 px free at the right for a column of 15 px letter
-  discs.
-  - Each letter wants the height of its line's last value in the window. `view::spread_labels`
-    moves them apart to 17 px (less if the pane is too short for all, never under 15), as little
-    as it can, keeps their order and keeps them inside the pane. Equal values go in slot order, so
-    two letters never swap back and forth.
+- **Letters at the lines' ends** (the data built in C26, the column drawn in C27). Members often end
+  at nearly the same value, so the letters would lie on each other. Compare panes keep 24 px free at
+  the right for a column of 15 px letter discs.
+  - Each letter wants the height at which its line ends: at its last value in the window, or at the
+    window's end where the line runs on to a value past it. `view::spread_labels` moves them apart
+    to 17 px (less if the pane is too short for all, never under 15), as little as it can (least
+    squares), keeps their order and keeps them inside the pane. Equal heights go in slot order, so
+    two letters never swap back and forth. A pane too short even for discs that touch (90 px for
+    six) has no letters; the panel's lowest pane is 96.
   - A thin leader in the slot color joins the line's end to its disc. A line that ends more than
     24 px before the right edge gets no leader, only its disc.
-  - A hidden member, or one with no value in the window, has no letter there.
+  - The pane is scaled to the values in the window, so a line that runs on past the window can leave
+    the pane before its right edge. Its leader then begins at the pane's edge. A line that ends more
+    than a disc outside, as one does that crosses the window wholly outside the pane, has its disc
+    at the edge, where the line went, and no leader.
+  - A hidden member, or one of which nothing is seen in the window, has no letter there. A line
+    that crosses a window without a value in it is seen, and has its letter.
+  - `app::line_letters` makes them from a `Drawing`, and `ChartSurface::letters`
+    (`LetterListModel`: `pane`, `swatch`, `letter`, `discY`, `leaderShown`, `leaderX`, `leaderY`)
+    changes with the drawing. The plot's width that QML gives leaves the column out, so the discs
+    stand from the plot's right edge on. C27 gives `Tokens` the sizes of
+    `mov/view/letter_column.hpp`, whose disc is 15 px, one more than `letterDiscSize`.
 - **Map.**
   - `MapPointer::tapAt` gains the modifiers: Shift toggles membership, a plain tap selects as
     now.
@@ -2553,7 +2631,7 @@ readout, line end), as GM proposed (Q6).
 No test asserts a duration. Qt tests turn the loop only through `drive_until`. After a refill, a
 test waits for one frame inside `drive_until`, or calls `grabWindow()`, which renders the
 new lines; it never sleeps. The tests of C3, C4, C5, C7, C9, C10, C11,
-C24 and C25 are built, `fuzz_decimate` and `fuzz_value_ticks` included.
+C24, C25 and C26 are built, `fuzz_decimate` and `fuzz_value_ticks` included.
 
 ---
 
@@ -2595,6 +2673,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
 | C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
 | C22 | `ExportDialog`, `ExportFileDialog`, the Export button in Details and the command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4); quitting while an export is saved asks first (D129, §6.4): `QuitGuard`, `QuitDialog`, `session_end`. To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`, `QuitDialog.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml`; `mov/app/quit_guard.hpp`; `mov/ui/session_end.hpp`, `src/ui/session_end_mac.mm` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp`, `test_main_window.cpp` (`[quit]`); `tests/app/test_export.cpp` (`[quit]`) |
+| C26 | The set's highlighted member. `CompareChartFeed`: the measure, the window over landings and refreshes, who is shown between set and chart, one zone table, one system of units (§6.3). Letters: `spread_labels`, `line_letters`, `LetterListModel` (§7.3); the datum and the letter in the readout and the description. Nothing in QML yet but the type | `mov/app/compare_chart_feed.hpp`, `chart_letters.hpp`, `compare_set.hpp`, `chart_models.hpp`, `chart_words.hpp`; `mov/view/letter_column.hpp` | `tests/app/test_compare_chart_feed.cpp`, `test_chart_letters.cpp`, `test_compare_set.cpp`, `bench_compare_chart.cpp`; `tests/view/test_letter_column.cpp` |
 | C23 | The chart as PNG and PDF (§6.4): `picture_inputs`, `ImagePage`, `Exported`; `ChartPainter`, `picture_style`, `paint_png`, `paint_pdf`; a footer, cut lines and the legend's blocks in `ChartPicture`; the two formats in the dialog (§7.4) | `mov/app/image_page.hpp`, `chart_picture.hpp`, `export.hpp`; `mov/ui/chart/chart_painter.hpp`, `chart_image.hpp`; `src/ui/qml/ExportDialog.qml` | `tests/app/test_image_page.cpp`, `test_chart_picture.cpp`, `test_export.cpp` (`[image]`); GUI `test_chart_image.cpp` with `pdf_reader.hpp`; `test_export_dialog.cpp` |
 | C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc. Nothing highlights a member before C26 | `mov/app/map_marks.hpp`, `mov/view/compare_feature.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/app/test_map_marks.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
 | C30 | Project stations in compare: `CompareFetch` shows one from its layer's data, or shares Details' display, with no fetch; a new range and a refresh leave it alone (§6.3) | `mov/app/compare_fetch.hpp` | `tests/app/test_compare_fetch.cpp` (also in its `[stress]` case) |
@@ -2606,7 +2685,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` (`ChartGestures`, `ChartKeys`, `ChartMotion`, `Crosshair`, `NowLine`, `ReadoutCard`, `ZoomPill`), `tick_label_places.*`, `chart_surface.*`, `ShortcutsDialog.qml` | `tests/ui/test_chart_interaction.cpp`, `test_shell.cpp` (the wheel and a drag over the card), `test_shell_commands.cpp`; GUI `test_chart_interaction_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush sets the window through `Chart` | `src/ui/qml/chart/*.qml` (`ExpandedChart`, `ChartLegend`, `OverviewBrush`, `ChartView`, `TimeAxis`), `viewport.*`, `chart.*`, `chart_surface.*`, `chart_drawing.*`, `Shell.qml`, `DetailsFrame.qml` | `tests/ui/test_expanded_chart.cpp`, `test_shell.cpp`; GUI `test_expanded_chart_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
-| C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, highlight, opening a member's Details, closing the card (§7.3), announcements, a removed layer's in one message | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
 | C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members). `Export::refusal()` gives the sentence only; the dialog also needs the skipped members behind it, which `app::Message` holds as details. If the comparison is an image too (§6.4's page and `CompareSnapshot` allow it), `image_page.*` and `chart_picture.*`: a letter at each line's end, blocks also for dense observed lines, and a benchmark of six dashed predictions over 29 days (0.8 s, each one stroke) | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
 | C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `MapLayout.qml`, `Shell.qml`, `Main.qml`, `StationMap.qml`, `MapControls.qml`, `ScaleBar.qml`, `ToastArea.qml`, `design/Toast.qml`, `mov/view/camera_view.hpp`, `mov/app/map_camera.hpp`, `map_pointer.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |

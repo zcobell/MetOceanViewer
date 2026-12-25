@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
+#include "compare_fetch_rig.hpp"
 #include "details_rig.hpp"
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_set.hpp"
@@ -56,6 +57,7 @@
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/time_range_strings.hpp"
+#include "mov/view/chart_span.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/query_state.hpp"
@@ -74,11 +76,13 @@ using mov::app::CompareRange;
 using mov::app::CompareSet;
 using mov::app::Displaying;
 using mov::app::Drawn;
+using mov::app::Elsewhere;
 using mov::app::Failed;
 using mov::app::Fetching;
 using mov::app::instants_of;
 using mov::app::Member;
 using mov::app::MemberId;
+using mov::app::MemberRow;
 using mov::app::MemberState;
 using mov::app::NotOffered;
 using mov::app::NoValues;
@@ -104,7 +108,6 @@ using mov::test::providers::answer;
 using mov::test::providers::any_buoy;
 using mov::test::providers::FakeLog;
 using mov::test::providers::FakeResponse;
-using mov::test::providers::FakeTransport;
 using mov::test::providers::hang;
 using mov::test::providers::HttpRequest;
 using mov::test::providers::is_coops;
@@ -128,101 +131,7 @@ const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
   return between(test_now() - 27h, test_now() - 3h);
 }
 
-/// Details' rig with a compare set and its fetches. It checks, at every
-/// stateChanged and rangeChanged, that the set is not telling.
-struct Rig : mov::test::app::DetailsRig {
-  explicit Rig(FakeTransport::Script script,
-               fetch::RetryPolicy retry = fetch::RetryPolicy::defaults())
-      : DetailsRig{std::move(script), true, test_now(), retry},
-        compare{make()} {
-    QObject::connect(compare.get(), &CompareFetch::stateChanged, &context,
-                     [this](MemberId id) {
-                       told_inside_set |= set.notifying();
-                       ++changes[id];
-                     });
-    QObject::connect(compare.get(), &CompareFetch::rangeChanged, &context,
-                     [this] {
-                       told_inside_set |= set.notifying();
-                       ++ranges;
-                     });
-  }
-
-  [[nodiscard]] std::unique_ptr<CompareFetch> make() {
-    return std::make_unique<CompareFetch>(
-        mov::app::CompareFetchSources{.set = set,
-                                      .query = query,
-                                      .display = display,
-                                      .details = details,
-                                      .projects = projects},
-        providers.refs(), time, time);
-  }
-
-  MemberId add(const view::StationRef& station) {
-    set.add(station);
-    const auto slot = must(set.slot_of(station));
-    return must(set.members()[slot.index()]).id;
-  }
-  /// The next turn of the event loop, for the timers.
-  void turn() { time.advance(0ms); }
-  [[nodiscard]] MemberState state(MemberId id) const {
-    const MemberState* const s = compare->state(id);
-    REQUIRE(s != nullptr);
-    return *s;
-  }
-  /// Whether `id`'s row is an R.
-  template <class R>
-  [[nodiscard]] bool shows(MemberId id,
-                           Measure measure = Measure::observed) const {
-    return std::holds_alternative<R>(row(state(id), measure));
-  }
-  /// Whether `id` is on its way to data.
-  [[nodiscard]] bool on_its_way(MemberId id) const {
-    return can_cancel(state(id));
-  }
-  [[nodiscard]] CompareRange range() const {
-    const CompareRange* const r = compare->range();
-    REQUIRE(r != nullptr);
-    return *r;
-  }
-  [[nodiscard]] Ready ready(MemberId id) const {
-    const MemberState s = state(id);
-    REQUIRE(std::holds_alternative<Ready>(s));
-    return std::get<Ready>(s);
-  }
-  /// Runs the loop until no member is on its way.
-  [[nodiscard]] bool land() const {
-    return mov::test::drive_until(
-        [this] {
-          return std::ranges::none_of(set.members(), [this](const auto& m) {
-            return m and can_cancel(*compare->state(m->id));
-          });
-        },
-        30s);
-  }
-  /// Adds `station` and runs its fetch to its end.
-  MemberId landed(const view::StationRef& station) {
-    const MemberId id = add(station);
-    turn();
-    REQUIRE(land());
-    return id;
-  }
-  /// Whether every job and exchange has gone.
-  [[nodiscard]] bool idle() const {
-    return mov::test::drive_until(
-        [this] {
-          mov::test::flush_deferred_deletes();
-          return fake.log->live == 0 and Network::live_jobs() == 0;
-        },
-        10s);
-  }
-
-  QObject context;
-  CompareSet set{query, {.catalogs = layers, .projects = projects}};
-  std::map<MemberId, int> changes;
-  int ranges = 0;
-  bool told_inside_set = false;
-  std::unique_ptr<CompareFetch> compare;
-};
+using Rig = mov::test::app::CompareFetchRig;
 
 /// A CO-OPS catalog of Pensacola alone, with `capabilities`.
 void install_pensacola(Rig& rig, std::string_view capabilities) {
@@ -531,13 +440,61 @@ TEST_CASE("a member goes through its states, and a row says them",
   CHECK(rig.shows<Drawn>(id));
 }
 
+TEST_CASE("a comparison covers the set's range once a member is fetched",
+          "[app][compare_fetch]") {
+  Rig rig{answer};
+  CHECK_FALSE(rig.compare->covered());
+  const view::ProjectStationRef file{
+      .layer = mov::test::app::add_project(
+          rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("run")),
+      .station = 0};
+  rig.add(file);
+  rig.turn();
+  // All the data there are.
+  CHECK_FALSE(rig.compare->covered());
+  const MemberId gauge = rig.landed(pensacola());
+  CHECK(rig.compare->covered() == instants_of(rig.range()));
+  CHECK(rig.compare->covered());
+  rig.set.remove(gauge);
+  CHECK_FALSE(rig.compare->covered());
+}
+
+TEST_CASE("a member with no value in the set's range is elsewhere",
+          "[app][compare_fetch]") {
+  // A file's data are the whole file's. Here a gauge's stand for them, asked
+  // for its row in ranges that it was not fetched over.
+  Rig rig{answer};
+  const auto id = rig.landed(pensacola());
+  const MemberState state = rig.state(id);
+  const auto drawn =
+      std::get<Drawn>(must(rig.compare->row_of(id, Measure::observed)));
+  const auto values = must(view::values_span(drawn.series->plot()));
+  const auto in = [&](core::Time begin, core::Time end) {
+    return row(state, Measure::observed, between(begin, end).range);
+  };
+  const MemberRow before = in(values.begin() - 48h, values.begin());
+  REQUIRE(std::holds_alternative<Elsewhere>(before));
+  CHECK(std::get<Elsewhere>(before).values == values);
+  CHECK(
+      std::holds_alternative<Elsewhere>(in(values.end(), values.end() + 24h)));
+  // One value is enough.
+  CHECK(std::holds_alternative<Drawn>(
+      in(values.begin() - 48h, values.begin() + 1ms)));
+  // A range that fits no Time leaves nothing outside.
+  CHECK(std::holds_alternative<Drawn>(
+      row(state, Measure::observed, std::nullopt)));
+  // Not to be asked of a station that has left.
+  rig.set.remove(id);
+  CHECK_FALSE(rig.compare->row_of(id, Measure::observed));
+}
+
 TEST_CASE("a row says each state it does not draw as it is",
           "[app][compare_fetch]") {
   const mov::app::FetchProgress progress{
       .step = {}, .units = fetch::Units{.done = 1, .total = 3}};
   const auto as_is = []<class S>(const S& state) {
     const mov::app::MemberRow shown =
-        row(MemberState{state}, Measure::observed);
+        row(MemberState{state}, Measure::observed, settled_range().range);
     const auto* const same = std::get_if<S>(&shown);
     return same != nullptr and *same == state;
   };
@@ -1379,7 +1336,8 @@ TEST_CASE("a new range and a refresh leave a project station alone",
     CHECK(rig.compare->displays_running() == 1);
     pool.release();
     REQUIRE(rig.land());
-    CHECK(rig.shows<Drawn>(id));
+    // Its data are here, and end before the gauge's range.
+    CHECK(rig.shows<Elsewhere>(id));
     CHECK(rig.changes[id] == 2);
   }
   SECTION("a cancelled one comes back by the refresh alone") {
@@ -1402,7 +1360,8 @@ TEST_CASE("a new range and a refresh leave a project station alone",
     CHECK(rig.shows<Waiting>(id));
     rig.time.advance(CompareFetch::range_settle);
     REQUIRE(rig.land());
-    CHECK(rig.shows<Drawn>(id));
+    // Its data are here, and end before the gauge's range.
+    CHECK(rig.shows<Elsewhere>(id));
   }
 }
 

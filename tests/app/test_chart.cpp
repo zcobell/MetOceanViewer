@@ -85,7 +85,8 @@ TEST_CASE("Reset shows the whole span and each series at its first",
   CHECK(chart.visibility() == Flags{true, true, false});
 }
 
-TEST_CASE("Keep holds the window and the visibility", "[app][chart]") {
+TEST_CASE("the same series again keep the window and their visibility",
+          "[app][chart]") {
   ManualTime time{after_the_data};
   app::Chart chart{time, time};
   chart.set_content(content_from(gauge_specs()), app::Reset{});
@@ -100,27 +101,24 @@ TEST_CASE("Keep holds the window and the visibility", "[app][chart]") {
       spec.unit = core::LengthUnit::foot;
       in_feet.push_back(chart_series(spec, station("8729840")));
     }
-    chart.set_content(
-        content_of(std::move(in_feet), std::nullopt, QTimeZone::utc()),
-        app::Keep{});
+    show_next(chart,
+              content_of(std::move(in_feet), std::nullopt, QTimeZone::utc()));
     CHECK(window_of(chart) == window);
     CHECK(chart.visibility() == Flags{true, false, true});
   }
   SECTION("a series that goes takes only its own visibility") {
     auto specs = gauge_specs();
     specs.erase(specs.begin());  // the residual is now series 1
-    chart.set_content(content_from(specs), app::Keep{});
+    show_next(chart, content_from(specs));
     CHECK(chart.visibility() == Flags{false, true});
   }
   SECTION("another station's series are not the same series") {
-    chart.set_content(content_from(gauge_specs(), std::nullopt, "8735180"),
-                      app::Keep{});
+    show_next(chart, content_from(gauge_specs(), std::nullopt, "8735180"));
     CHECK(chart.visibility() == Flags{true, true, false});
     CHECK(window_of(chart) == window);
   }
   SECTION("a grown span keeps the zoomed window") {
-    chart.set_content(content_from(gauge_specs(), range(t0 - 240h, t0 + 240h)),
-                      app::Keep{});
+    show_next(chart, content_from(gauge_specs(), range(t0 - 240h, t0 + 240h)));
     CHECK(window_of(chart) == window);
   }
   SECTION("a span elsewhere takes the window along") {
@@ -128,19 +126,18 @@ TEST_CASE("Keep holds the window and the visibility", "[app][chart]") {
     for (auto& spec : specs) {
       spec.begin += 2400h;
     }
-    chart.set_content(content_from(specs), app::Keep{});
+    show_next(chart, content_from(specs));
     CHECK(window_of(chart).begin() == t0 + 2400h);
     CHECK(window_of(chart).end() - window_of(chart).begin() ==
           window.end() - window.begin());
   }
 }
 
-TEST_CASE("Keep at the full span follows it", "[app][chart]") {
+TEST_CASE("a window at the full span follows it", "[app][chart]") {
   ManualTime time{after_the_data};
   app::Chart chart{time, time};
   chart.set_content(content_from(gauge_specs()), app::Reset{});
-  chart.set_content(content_from(gauge_specs(), range(t0 - 1h, t0 + 1h)),
-                    app::Keep{});
+  show_next(chart, content_from(gauge_specs(), range(t0 - 1h, t0 + 1h)));
   CHECK(window_of(chart) == chart.content().span());
 }
 
@@ -438,4 +435,16 @@ TEST_CASE("the series' rows are reset by Qt's contract", "[app][chart]") {
     CHECK(mirror.matches());
     CHECK(model.rowCount({}) == (in_first ? 3 : 1));
   }
+}
+
+TEST_CASE("all flags are set in one step, and told of once", "[app][chart]") {
+  ManualTime time{after_the_data};
+  app::Chart chart{time, time};
+  chart.set_content(content_from(gauge_specs()), app::Reset{});
+  std::vector<Flags> told;
+  QObject::connect(&chart, &app::Chart::visibilityChanged, &chart,
+                   [&] { told.push_back(chart.visibility()); });
+  chart.set_visibility({false, false, true});
+  chart.set_visibility({false, false, true});
+  CHECK(told == std::vector<Flags>{{false, false, true}});
 }

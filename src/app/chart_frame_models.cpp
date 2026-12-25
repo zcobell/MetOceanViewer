@@ -24,6 +24,7 @@ FrameModels::DrawingRows FrameModels::rows_of(const Drawing* drawing) {
                                 .rows = ValueTickListModel::rows(pane.ticks)});
   }
   rows.ticks = TimeTickListModel::rows(drawing->ticks);
+  rows.letters = LetterListModel::rows(line_letters(*drawing));
   rows.panes = PaneListModel::rows(drawing->panes, value_ticks_);
   return rows;
 }
@@ -35,6 +36,7 @@ void FrameModels::stage(std::optional<DrawingRows> drawing, Rows readout) {
       stage(*pane.model, std::move(pane.rows));
     }
     stage(ticks_, std::move(drawing->ticks));
+    stage(letters_, std::move(drawing->letters));
   }
   stage(readout_, std::move(readout));
   if (drawing) {

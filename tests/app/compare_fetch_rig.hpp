@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+// What the tests of the compared stations' data share: Details' rig with a
+// compare set, its fetches and answers from a FakeTransport.
+
+#include <QObject>
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <map>
+#include <memory>
+#include <utility>
+#include <variant>
+
+#include "catalog_test_support.hpp"
+#include "details_rig.hpp"
+#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_set.hpp"
+#include "mov/fetch/retry.hpp"
+#include "mov/providers/network.hpp"
+#include "mov/test/must.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/view/compare.hpp"
+#include "mov/view/station_ref.hpp"
+
+namespace mov::test::app {
+
+/// Details' rig with a compare set and its fetches. It notes in
+/// told_inside_set whether a stateChanged or rangeChanged came while the set
+/// was telling, which none may.
+struct CompareFetchRig : DetailsRig {
+  explicit CompareFetchRig(
+      FakeTransport::Script script,
+      fetch::RetryPolicy retry = fetch::RetryPolicy::defaults())
+      : DetailsRig{std::move(script), true, test_now(), retry},
+        compare{make()} {
+    QObject::connect(compare.get(), &mov::app::CompareFetch::stateChanged,
+                     &context, [this](mov::app::MemberId id) {
+                       told_inside_set |= set.notifying();
+                       ++changes[id];
+                     });
+    QObject::connect(compare.get(), &mov::app::CompareFetch::rangeChanged,
+                     &context, [this] {
+                       told_inside_set |= set.notifying();
+                       ++ranges;
+                     });
+  }
+
+  [[nodiscard]] std::unique_ptr<mov::app::CompareFetch> make() {
+    return std::make_unique<mov::app::CompareFetch>(
+        mov::app::CompareFetchSources{.set = set,
+                                      .query = query,
+                                      .display = display,
+                                      .details = details,
+                                      .projects = projects},
+        providers.refs(), time, time);
+  }
+
+  mov::app::MemberId add(const view::StationRef& station) {
+    set.add(station);
+    const auto slot = must(set.slot_of(station));
+    return must(set.members()[slot.index()]).id;
+  }
+  /// The next turn of the event loop, for the timers.
+  void turn() { time.advance(0ms); }
+  [[nodiscard]] mov::app::MemberState state(mov::app::MemberId id) const {
+    const mov::app::MemberState* const s = compare->state(id);
+    REQUIRE(s != nullptr);
+    return *s;
+  }
+  /// Whether `id`'s row is an R.
+  template <class R>
+  [[nodiscard]] bool shows(
+      mov::app::MemberId id,
+      view::Measure measure = view::Measure::observed) const {
+    return std::holds_alternative<R>(must(compare->row_of(id, measure)));
+  }
+  /// Whether `id` is on its way to data.
+  [[nodiscard]] bool on_its_way(mov::app::MemberId id) const {
+    return mov::app::can_cancel(state(id));
+  }
+  [[nodiscard]] mov::app::CompareRange range() const {
+    const mov::app::CompareRange* const r = compare->range();
+    REQUIRE(r != nullptr);
+    return *r;
+  }
+  [[nodiscard]] mov::app::Ready ready(mov::app::MemberId id) const {
+    const mov::app::MemberState s = state(id);
+    REQUIRE(std::holds_alternative<mov::app::Ready>(s));
+    return std::get<mov::app::Ready>(s);
+  }
+  /// Runs the loop until no member is on its way.
+  [[nodiscard]] bool land() const {
+    return mov::test::drive_until(
+        [this] {
+          return std::ranges::none_of(set.members(), [this](const auto& m) {
+            return m and mov::app::can_cancel(*compare->state(m->id));
+          });
+        },
+        30s);
+  }
+  /// Adds `station` and runs its fetch to its end.
+  mov::app::MemberId landed(const view::StationRef& station) {
+    const mov::app::MemberId id = add(station);
+    turn();
+    REQUIRE(land());
+    return id;
+  }
+  /// Whether every job and exchange has gone.
+  [[nodiscard]] bool idle() const {
+    return mov::test::drive_until(
+        [this] {
+          mov::test::flush_deferred_deletes();
+          return fake.log->live == 0 and
+                 mov::providers::Network::live_jobs() == 0;
+        },
+        10s);
+  }
+
+  QObject context;
+  mov::app::CompareSet set{query, {.catalogs = layers, .projects = projects}};
+  std::map<mov::app::MemberId, int> changes;
+  int ranges = 0;
+  bool told_inside_set = false;
+  std::unique_ptr<mov::app::CompareFetch> compare;
+};
+
+}  // namespace mov::test::app

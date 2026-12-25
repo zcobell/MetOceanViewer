@@ -39,6 +39,15 @@ namespace mov::app::chart_words {
                                view::LabelNotation notation,
                                const std::optional<core::Unit>& unit);
 
+/// What a series is called where only words tell the series apart: its label,
+/// "Observed", or in compare its station's letter with it, "A Pensacola".
+[[nodiscard]] QString name(const ChartSeries& series);
+/// `value`, a text, with the datum that `series` is measured from, when the
+/// chart compares stations: "0.589 m MLLW". Each of them has its own; a
+/// station's own chart names the one of all its series once, over the pane.
+[[nodiscard]] QString with_datum(const ChartSeries& series,
+                                 const QString& value);
+
 /// A time tick's label: "14:00", "01:00 CDT", "Nov 3", "Nov 2024", "2024".
 [[nodiscard]] QString tick(const QLocale& locale, const view::TimeTick& tick,
                            const view::ZoneOffsets& zone);
@@ -97,13 +106,15 @@ enum class Year : bool { left_out, named };
 /// A series under the crosshair, for the readout: `value`, "Missing", "Dry" or
 /// "—"; empty without a crosshair.
 [[nodiscard]] QString reading(ReadoutState state, const QString& value);
-/// The same in a sentence: "Observed 0.589 m", "Observed missing".
-[[nodiscard]] QString spoken(const QString& label, ReadoutState state,
+/// The same in a sentence, after the series' `name`: "Observed 0.589 m",
+/// "A Pensacola missing".
+[[nodiscard]] QString spoken(const QString& name, ReadoutState state,
                              const QString& value);
 
 /// Chart::description (view::chart_facts in words): "Observed from -0.12 m to
 /// 1.25 m. Hidden: Residual. Dec 20, 2026, 12:00 CST to ...". Empty for a
-/// chart without series.
+/// chart without series. Of compared stations: "A Pensacola from -0.12 m to
+/// 1.25 m MLLW."
 [[nodiscard]] QString description(const QLocale& locale,
                                   const ChartContent& content,
                                   const std::vector<bool>& visible,

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "mov/app/chart_drawing.hpp"
+#include "mov/app/chart_letters.hpp"
 #include "mov/app/chart_readout.hpp"
 
 /// The list models of a ChartSurface (docs/chart-design.md §6.1).
@@ -177,6 +178,36 @@ class PaneListModel : public ChartListModel {
   [[nodiscard]] static std::vector<Row> rows(
       std::span<const PaneDrawing> panes,
       std::span<ValueTickListModel* const> value_ticks);
+};
+
+/// The letters at the lines' ends, in compare: one row per LineLetter, none in
+/// Details. A letter stands in its pane's column, right of the plot.
+/// Registered as `LetterListModel`.
+class LetterListModel : public ChartListModel {
+  Q_OBJECT
+
+ public:
+  enum Role : int {
+    /// The pane it is in, a row of PaneListModel. QML's names are `pane`,
+    /// `swatch` and `letter`, the last two as PaneSeries'.
+    PaneRole = first_role,
+    SwatchRole,
+    LetterRole,
+    /// The disc's centre, in pixels from the pane's top. QML's name is
+    /// `discY`.
+    DiscYRole,
+    /// Whether a leader joins the line's end to the disc, and where in the
+    /// plot it begins. QML's names are `leaderShown`, `leaderX` and `leaderY`.
+    LeaderShownRole,
+    LeaderXRole,
+    LeaderYRole,
+  };
+
+  explicit LetterListModel(QObject* parent = nullptr);
+  ~LetterListModel() override;
+
+  [[nodiscard]] static std::vector<Row> rows(
+      std::span<const LineLetter> letters);
 };
 
 /// One row per series of the chart, hidden ones too: the legend lists them

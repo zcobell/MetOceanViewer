@@ -70,14 +70,25 @@ struct Drawn {
 struct NoValues {
   friend constexpr bool operator==(NoValues, NoValues) = default;
 };
+/// It has values, and none in the time that the comparison covers. So can a
+/// project station's be, whose data are its whole file's: a storm of years ago
+/// beside a gauge's last day.
+struct Elsewhere {
+  /// From its first value to its last.
+  core::TimeRange values;
+  friend constexpr bool operator==(const Elsewhere&,
+                                   const Elsewhere&) = default;
+};
 /// What a member's row says: its state, or what its data are under the
 /// measure. A station without data is NoValues here though its state is Failed
 /// (fetch::NoData), which can_retry goes by.
-using MemberRow =
-    std::variant<Waiting, Fetching, Displaying, Drawn, NoValues, view::SitsOut,
-                 Unlisted, NotOffered, Failed, Stalled, Cancelled>;
+using MemberRow = std::variant<Waiting, Fetching, Displaying, Drawn, NoValues,
+                               Elsewhere, view::SitsOut, Unlisted, NotOffered,
+                               Failed, Stalled, Cancelled>;
 
-[[nodiscard]] MemberRow row(const MemberState& state, view::Measure measure);
+/// A line without a value in `range` is Elsewhere; nothing is outside nullopt.
+[[nodiscard]] MemberRow row(const MemberState& state, view::Measure measure,
+                            const std::optional<core::TimeRange>& range);
 
 /// A range that was asked for and has not stood long enough to be fetched.
 struct SettlingRange {
@@ -205,6 +216,15 @@ class CompareFetch : public QObject {
   /// member is Waiting from the moment the set has it, whichever of the set's
   /// listeners asks first. Good until the next turn or change.
   [[nodiscard]] const MemberState* state(MemberId id) const;
+
+  /// The time that the comparison covers, and its chart spans. With a member
+  /// that is fetched, the instants of range(). With files' stations only
+  /// (CompareSet::any_fetched), nullopt: all of their data, as Details shows
+  /// them; and for a range that fits no Time.
+  [[nodiscard]] std::optional<core::TimeRange> covered() const;
+  /// Its row under `measure` over covered(); nullopt when it is not in the set.
+  [[nodiscard]] std::optional<MemberRow> row_of(MemberId id,
+                                                view::Measure measure) const;
 
   /// The set's range; null when the set is empty, and before its first
   /// member's fetch starts. Good until the next turn or change.

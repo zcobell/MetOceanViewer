@@ -32,18 +32,17 @@ TEST_CASE("content refuses a zone that does not cover its span",
           "[app][chart][chart_content]") {
   const auto make = [](mov::core::TimeRange zone_span) {
     std::vector<app::ChartSeries> series{
-        chart_series({.count = 241}, station("8729840"))};  // t0 to t0 + 24 h
+        chart_series({.count = 241}, station("8729840"))};
     return app::ChartContent::make(
         {.series = std::move(series),
          .zone = app::zone_offsets(chicago(), zone_span),
-         .requested = std::nullopt});
+         .span = range(t0, t0 + 24h)});
   };
   // The table reaches a day past what it is made for.
   CHECK(make(range(t0, t0 + 24h)).has_value());
   const auto late = make(range(t0 + 25h, t0 + 30h));
   REQUIRE_FALSE(late.has_value());
-  CHECK(late.error() ==
-        app::ZoneDoesNotCover{.span = range(t0, t0 + 24h + 1ms)});
+  CHECK(late.error() == app::ZoneDoesNotCover{.span = range(t0, t0 + 24h)});
   CHECK_FALSE(make(range(t0 - 30h, t0 - 5h)).has_value());
 }
 
@@ -56,6 +55,16 @@ TEST_CASE("content spans its request and its samples",
   const auto empty = content_from({{.count = 0}});
   CHECK(empty.series().size() == 1);
   CHECK_FALSE(empty.span());
+}
+
+TEST_CASE("content can span less than its samples",
+          "[app][chart][chart_content]") {
+  const auto content =
+      app::content_in_zone({chart_series({.count = 241}, station("8729840"))},
+                           chicago(), range(t0 + 5h, t0 + 6h));
+  CHECK(content.span() == range(t0 + 5h, t0 + 6h));
+  // The table knows a day more at each end.
+  CHECK(content.zone().covers().contains(range(t0 + 5h - 24h, t0 + 6h + 24h)));
 }
 
 TEST_CASE("content groups its series into panes",

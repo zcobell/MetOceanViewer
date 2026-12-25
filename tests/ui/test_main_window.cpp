@@ -1127,8 +1127,7 @@ TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
           },
       .unit = mov::core::TemperatureUnit::celsius};
   series.push_back(chart_data::chart_series(air, series.front().owner));
-  chart.set_content(chart_data::content_of(std::move(series)),
-                    mov::app::Keep{});
+  chart_data::show_next(chart, chart_data::content_of(std::move(series)));
   chart.setVisible(3, true);
   chart.resetZoom();
   chart.expanded()->setHover(0.3);

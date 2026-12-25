@@ -51,7 +51,7 @@ struct ReadoutRow {
   bool drawn;
   ReadoutState state;
   /// "0.589 m", "1.25 m at 12:40", "Missing", "Dry", "—", or empty without a
-  /// crosshair.
+  /// crosshair. Of a compared station with its datum: "0.589 m MLLW".
   QString text;
   /// Set exactly for a value inside the window.
   std::optional<ReadoutDot> dot;

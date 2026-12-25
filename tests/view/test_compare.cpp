@@ -140,3 +140,17 @@ TEST_CASE("a member's series keeps its display alive", "[view][compare]") {
   REQUIRE(series.has_value());
   CHECK((*series)->series().size() == 2);
 }
+
+TEST_CASE("a prediction stands in for observations only where they were asked",
+          "[view][compare]") {
+  const auto display =
+      display_of({hourly(observed_at(VerticalDatum::mllw), {1.0, 2.0}),
+                  hourly(predicted_at(VerticalDatum::mllw), {1.0, 1.5})});
+  REQUIRE(display->series.size() == 3);
+  for (const view::ShownSeries& s : display->series) {
+    const bool predicted = s.role() == view::SeriesRole::predicted;
+    CHECK(view::is_stand_in(Measure::observed, s) == predicted);
+    CHECK_FALSE(view::is_stand_in(Measure::predicted, s));
+    CHECK_FALSE(view::is_stand_in(Measure::residual, s));
+  }
+}
