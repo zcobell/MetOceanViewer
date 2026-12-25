@@ -69,7 +69,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | S5 | Spatial index | `core::PointIndex`: a static flat k-d tree over Web Mercator (§5.3). |
 | S6 | Picking | `view::pick`, a pure function over the same marker-radius table the map style is generated from. QML passes pointer positions, never handles (§5.3). |
 | S7 | Station layers | One GeoJSON source per provider, with a boolean property per station type; one style layer per visual kind, filtered by the enabled types (§5.2). |
-| S8 | Fetch timeout | A stall timeout (no progress for 120 s, injectable), not a fixed deadline (§4.3). |
+| S8 | Fetch timeout | A stall timeout (no sign of life for 120 s, injectable), not a fixed deadline (§4.3). |
 | S9 | Errors | Selection fetch errors show in the Details panel with its Retry. Toasts are for background events and for actions the user started elsewhere (§4.6). |
 | S10 | Plain text | Every text element is a house text component with `textFormat: Text.PlainText`, enforced by a source gate (§3.3). |
 | S11 | Icons | Material Symbols addressed by codepoint through a generated `Icons` singleton; the font is subset to the icons used (§7). |
@@ -470,8 +470,8 @@ MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's Mapbox
 FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
-  Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details, Export,
-  StationSearch, Favorites, Recents,
+  Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details,
+  CompareFetch, Export, StationSearch, Favorites, Recents,
   NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
   CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
@@ -539,6 +539,9 @@ marked ★):
 | `StationLayers` | `installed(source)` | `CompareSet` (relists its members), `ComparePanel` (names its rows again) |
 | `Selection` | `changed` | `ComparePanel` (the candidate row) |
 | `CompareSet` | `added`, `removed`, `shownChanged` | `ComparePanel` (its rows, the candidate) |
+| `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareFetch` (its members' fetches, on the next turn) |
+| `DisplaySetting` | `changed` | `CompareFetch` (displays its members again) |
+| `CompareFetch` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) | `CompareSet` (USGS menus; emits nothing) |
 | `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)` | `CompareSet` |
 | `ProjectLayerListModel` | `removed(id)` | `Selection`, `CompareSet` (`forget_layer`) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
@@ -666,14 +669,19 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   So one `pending_.cancel()` stops whichever stage is running. `unwrap()` is not used: it
   cancels the nested future only when the outer one was already cancelled
   (`qfuture_impl.h:871-875`).
-- **Stall timeout** (S8). The timer restarts at every progress change and at the USGS stage
-  switch, and fires after 120 s without either. A progress change restarts it only while the
-  state is `Loading` for the current generation, so a late change cannot rearm the timer of
-  a fetch that has ended. It then cancels as `restart()` does and
-  emits `Stalled`. The duration comes from `TimerSource` (§4.11), so tests drive it. The
-  `Network`'s own limits still apply per exchange (30 s without a byte, the throughput floor,
-  PD §5.3). The stall timer covers what they do not: waiting behind the origin gate and
-  cool-downs. No deadline is set in `FetchOptions` (§12).
+- **Stall timeout** (S8). One rule for every fetch, the selected station's, a compared one's and a
+  catalog refresh: `app::StallClock`, 120 s, which `StationFetch` and `CatalogRefresher` each hold.
+  - It starts again at each sign of life (`fetch::Progress::signs`, PD §6.4): the fetch's own
+    progress and, while the fetch waits at the origin gate, any answer or bytes from the host it
+    waits for, to anyone. It also starts again at the USGS stage switch.
+  - Being let through the gate is no sign, nor is a timeout. A silent host is therefore told of
+    after 120 s to everyone who waits for it, while six buoys at 25 s a file wait their turns.
+  - It stands still only in a pause the server asked for (Retry-After; `Activity::held`), and starts
+    again when that is over.
+
+  When it runs out it cancels as `restart()` does and emits `Stalled`. The duration comes from
+  `TimerSource` (§4.11), so tests drive it. The `Network`'s own limits still apply per exchange
+  (30 s without a byte, the throughput floor, PD §5.3). No deadline is set in `FetchOptions` (§12).
 - **Progress** (D82): `done of total` from the head's read-only `ProgressView` (PD §6.4),
   through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch`. The
   stage drops the watch, hands on the latest progress if it was not heard yet (that one
@@ -685,6 +693,10 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   fetch that fails, and when its merge finishes before the continuation is attached.
   The last `{n, n}` then arrives after the stage (PD §6.4).
   Progress is mapped to the state only while it is `Loading` for the current generation.
+  `StationFetch::progressed` carries `FetchProgress{step, units, wait}`, and comes only when that
+  changed. `wait` says "Waiting for other requests", or that the service asked for a pause, once
+  the fetch has waited for a second (`wait_told_after`, PROVISIONAL): the spacing between a
+  fetch's own requests is never told.
 - **Cancel** (the panel's button) stops the fetch as `restart()` does. If the last `Ready`
   result has the current `StationRef` and query, `Details` shows it again. Otherwise the
   state is `Cancelled`, which has a Retry button.
@@ -870,9 +882,9 @@ GP changes `CatalogStore::refresh` in two ways so that these rules can hold:
   provider, reused with `setFuture` (§3.4 rule 3).
 
 `app::CatalogRefresher` runs the refreshes (G6). One per provider at a time:
-- **Stall.** A refresh whose build reports no progress for 120 s (`refresh_stall_timeout`) is
-  stopped as stalled. Progress is any change: a request done, or 64 KiB more body bytes
-  (`fetch::Progress::received_bytes`, PD §6.4), so a large page on a slow link is not a stall.
+- **Stall.** A refresh whose build has no sign of life for 120 s (`refresh_stall_timeout`) is
+  stopped as stalled, by the same clock as a station's fetch (§4.3): a large page on a slow link is
+  not a stall, nor is a turn behind stations that are being loaded from the same host.
 - **A request during a refresh** of the same provider joins it: that refresh now ends in a
   toast. During a stop it is refused. `refresh<P>()` returns `RefreshStart{started, joined,
   stopping, no_catalog}`; a requested call's result is kept in `state<P>().last_request` for

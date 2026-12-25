@@ -64,11 +64,13 @@ TEST_CASE("starts are spaced and the gate says when to tick", "[fetch][gate]") {
 
 TEST_CASE("a cool-down holds queued tickets", "[fetch][gate]") {
   OriginGate gate{KeyPresence::present};
-  CHECK(gate.cool_down(Origin::usgs, milliseconds{5000}, t0).empty());
+  CHECK(gate.cool_down(Origin::usgs, milliseconds{5000}, PauseFrom::us, t0)
+            .empty());
   CHECK(gate.enqueue(ticket(0, 1, Origin::usgs), t0).empty());
   CHECK(gate.next_wake() == t0 + milliseconds{5000});
   // A shorter cool-down does not shorten it.
-  CHECK(gate.cool_down(Origin::usgs, milliseconds{10}, t0).empty());
+  CHECK(gate.cool_down(Origin::usgs, milliseconds{10}, PauseFrom::us, t0)
+            .empty());
   CHECK(gate.tick(t0 + milliseconds{5000}) == std::vector<Admit>{admit(0, 1)});
 }
 
@@ -124,6 +126,70 @@ TEST_CASE("interactive goes first, background still progresses",
                                     admit(0, 4), admit(0, 5)});
 }
 
+TEST_CASE("a secondary ticket goes after interactive and before background",
+          "[fetch][gate]") {
+  OriginGate gate{KeyPresence::none};
+  CHECK(gate.enqueue(ticket(0, 1, Origin::github), t0).size() == 1);
+  CHECK(gate.enqueue(ticket(9, 2, Origin::github, Priority::background), t0)
+            .empty());
+  CHECK(gate.enqueue(ticket(5, 3, Origin::github, Priority::secondary), t0)
+            .empty());
+  CHECK(gate.enqueue(ticket(0, 4, Origin::github), t0).empty());
+  CHECK(gate.release(JobId{.value = 0}, ExchangeId{.value = 1}, t0) ==
+        std::vector<Admit>{admit(0, 4)});
+  CHECK(gate.release(JobId{.value = 0}, ExchangeId{.value = 4}, t0) ==
+        std::vector<Admit>{admit(5, 3)});
+  CHECK(gate.release(JobId{.value = 5}, ExchangeId{.value = 3}, t0) ==
+        std::vector<Admit>{admit(9, 2)});
+}
+
+TEST_CASE("no class starves behind interactive work without an end",
+          "[fetch][gate]") {
+  OriginGate gate{KeyPresence::none, 2};
+  CHECK(gate.enqueue(ticket(0, 1, Origin::github), t0).size() == 1);
+  for (std::uint32_t i = 0; i < 2; ++i) {
+    CHECK(
+        gate.enqueue(ticket(5, 50 + i, Origin::github, Priority::secondary), t0)
+            .empty());
+    CHECK(gate.enqueue(ticket(9, 90 + i, Origin::github, Priority::background),
+                       t0)
+              .empty());
+  }
+  for (std::uint32_t i = 2; i < 6; ++i) {
+    CHECK(gate.enqueue(ticket(0, i, Origin::github), t0).empty());
+  }
+  std::vector<Admit> order;
+  Admit current = admit(0, 1);
+  for (int i = 0; i < 8; ++i) {
+    const auto next = gate.release(current.job, current.exchange, t0);
+    REQUIRE(next.size() == 1);
+    order.push_back(next[0]);
+    current = next[0];
+  }
+  CHECK(order == std::vector<Admit>{admit(0, 2), admit(0, 3), admit(5, 50),
+                                    admit(9, 90), admit(0, 4), admit(0, 5),
+                                    admit(5, 51), admit(9, 91)});
+}
+
+TEST_CASE("a host is held only while its server asked for quiet",
+          "[fetch][gate]") {
+  OriginGate gate{KeyPresence::none};
+  CHECK_FALSE(gate.held(Host::coops));
+  CHECK(
+      gate.cool_down(Origin::coops_data, milliseconds{9000}, PauseFrom::us, t0)
+          .empty());
+  CHECK_FALSE(gate.held(Host::coops));
+  CHECK(gate.cool_down(Origin::coops_metadata, milliseconds{5000},
+                       PauseFrom::server, t0)
+            .empty());
+  CHECK(gate.held(Host::coops));
+  CHECK_FALSE(gate.held(Host::usgs));
+  CHECK(gate.tick(t0 + milliseconds{4999}).empty());
+  CHECK(gate.held(Host::coops));
+  CHECK(gate.tick(t0 + milliseconds{5000}).empty());
+  CHECK_FALSE(gate.held(Host::coops));  // our own pause goes on
+}
+
 TEST_CASE("the two CO-OPS origins share one host's places", "[fetch][gate]") {
   OriginGate gate{KeyPresence::none};
   // Two places for both APIs: a third ticket waits, whichever API it is for.
@@ -161,11 +227,13 @@ TEST_CASE("interactive CO-OPS data goes ahead of a background catalog build",
 
 TEST_CASE("a 429 from either CO-OPS API pauses both", "[fetch][gate]") {
   OriginGate gate{KeyPresence::none};
-  CHECK(gate.cool_down(Origin::coops_metadata, milliseconds{5000}, t0).empty());
+  CHECK(gate.cool_down(Origin::coops_metadata, milliseconds{5000},
+                       PauseFrom::us, t0)
+            .empty());
   CHECK(gate.enqueue(ticket(0, 1, Origin::coops_data), t0).empty());
   CHECK(gate.next_wake() == t0 + milliseconds{5000});
   CHECK(gate.tick(t0 + milliseconds{5000}) == std::vector<Admit>{admit(0, 1)});
-  CHECK(gate.cool_down(Origin::coops_data, milliseconds{1000},
+  CHECK(gate.cool_down(Origin::coops_data, milliseconds{1000}, PauseFrom::us,
                        t0 + milliseconds{5000})
             .empty());
   CHECK(gate.enqueue(ticket(1, 2, Origin::coops_metadata),
@@ -215,7 +283,8 @@ TEST_CASE("a key changes the USGS limit and keeps queues and cool-downs",
   CHECK(gate.set_key(KeyPresence::present, t0) ==
         std::vector<Admit>{admit(1, 3), admit(1, 4)});
   // A cool-down survives a change back.
-  static_cast<void>(gate.cool_down(Origin::usgs, milliseconds{1000}, t0));
+  static_cast<void>(
+      gate.cool_down(Origin::usgs, milliseconds{1000}, PauseFrom::us, t0));
   static_cast<void>(gate.enqueue(ticket(1, 5, Origin::usgs), t0));
   CHECK(gate.set_key(KeyPresence::none, t0).empty());
   CHECK(gate.release(JobId{.value = 1}, ExchangeId{.value = 1}, t0).empty());

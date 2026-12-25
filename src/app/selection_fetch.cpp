@@ -18,7 +18,7 @@ SelectionFetch::SelectionFetch(const Selection& selection, Query& query,
     : QObject{parent},
       query_{&query},
       clock_{&clock},
-      station_{providers,
+      station_{providers, fetch::Priority::interactive,
                [this](const core::StationId<core::provider::Usgs>& station,
                       core::usgs::SiteSeries series, core::Time now) {
                  return adopt(station, std::move(series), now);

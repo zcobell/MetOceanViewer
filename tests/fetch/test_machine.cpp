@@ -74,7 +74,7 @@ TEST_CASE("start plans the units and sends one exchange per slot",
   Script<ToySpec> sc{ToyRequest{.units = 3, .slots = 2}, Options{}};
   const auto sends = sc.sends();
   REQUIRE(sends.size() == 6);
-  CHECK(sc.all<Progress>() == std::vector<Progress>{{.done = 0, .total = 3}});
+  CHECK(sc.all<Units>() == std::vector<Units>{{.done = 0, .total = 3}});
   for (std::size_t i = 1; i < sends.size(); ++i) {
     CHECK(sends[i - 1].id < sends[i].id);
   }
@@ -92,7 +92,7 @@ TEST_CASE("a fetch whose parts arrive out of order merges them in plan order",
   sc.respond(sends[0].id, 200, 10);
   sc.respond(sends[1].id, 200, 10);
   sc.parsed(sends[2].id, page_for(sends[2].target));
-  CHECK(sc.all<Progress>() == std::vector<Progress>{{.done = 1, .total = 3}});
+  CHECK(sc.all<Units>() == std::vector<Units>{{.done = 1, .total = 3}});
   sc.parsed(sends[0].id, page_for(sends[0].target),
             {mov::io::Warning{.code = mov::io::WarningCode::times_reordered}});
   sc.parsed(sends[1].id, page_for(sends[1].target));
@@ -214,8 +214,9 @@ TEST_CASE("a 429 cools the origin down and holds its other sends",
   const auto sends = sc.sends();
   sc.complete(sends[0].id, Response{.status = 429, .retry_after = seconds{5}});
   CHECK(sc.all<CoolDown>() ==
-        std::vector<CoolDown>{
-            {.origin = Origin::coops_data, .for_ = milliseconds{5000}}});
+        std::vector<CoolDown>{{.origin = Origin::coops_data,
+                               .for_ = milliseconds{5000},
+                               .from = PauseFrom::server}});
   const auto retry = sc.first<Wait>();
   CHECK(retry.delay == milliseconds{5000});
   // The other unit fails transiently 1 s later; its retry may not go out
@@ -236,6 +237,44 @@ TEST_CASE("a 429 cools the origin down and holds its other sends",
   CHECK(sc.sends()[0].target == sends[0].target);
 }
 
+TEST_CASE("a wait says whose pause it is", "[fetch][machine][cool-down]") {
+  Script<ToySpec> sc{ToyRequest{.units = 1},
+                     Options{.deadline = t0 + std::chrono::hours{1}}};
+  CHECK_FALSE(sc.first<Wait>().pause.has_value());  // the deadline's
+  const auto pause_after = [&](const Response& r) {
+    sc.complete(sc.sends().at(0).id, r);
+    const Wait wait = sc.first<Wait>();
+    sc.advance(wait.delay);
+    sc.elapse(wait.id);
+    return wait.pause;
+  };
+  SECTION("a 429") {
+    CHECK(pause_after({.status = 429, .retry_after = seconds{5}}) ==
+          PauseFrom::server);
+    CHECK(pause_after({.status = 429}) == PauseFrom::us);
+  }
+  SECTION("a 503") {
+    CHECK(pause_after({.status = 503, .retry_after = seconds{120}}) ==
+          PauseFrom::server);
+    CHECK(pause_after({.status = 503}) == PauseFrom::us);
+  }
+}
+
+TEST_CASE("a send held by a cool-down waits in the name of who asked for it",
+          "[fetch][machine][cool-down]") {
+  Script<ToySpec> sc{ToyRequest{.units = 2}, Options{}};
+  const auto sends = sc.sends();
+  sc.complete(sends[0].id, Response{.status = 429, .retry_after = seconds{5}});
+  // A shorter one of our own does not take the longer one's place.
+  sc.complete(sends[1].id, Response{.status = 429});
+  const Wait ours = sc.first<Wait>();
+  CHECK(ours.pause == PauseFrom::us);
+  sc.advance(ours.delay);
+  sc.elapse(ours.id);
+  CHECK(sc.sends().empty());
+  CHECK(sc.first<Wait>().pause == PauseFrom::server);
+}
+
 TEST_CASE("a 429 that is not retried still cools the origin down",
           "[fetch][machine][cool-down][regression]") {
   SECTION("Retry-After beyond the policy") {
@@ -243,8 +282,9 @@ TEST_CASE("a 429 that is not retried still cools the origin down",
     sc.complete(sc.sends().at(0).id,
                 Response{.status = 429, .retry_after = seconds{121}});
     CHECK(sc.all<CoolDown>() ==
-          std::vector<CoolDown>{
-              {.origin = Origin::coops_data, .for_ = seconds{121}}});
+          std::vector<CoolDown>{{.origin = Origin::coops_data,
+                                 .for_ = seconds{121},
+                                 .from = PauseFrom::us}});
     CHECK(sc.finish().result.error().error ==
           Error{RateLimited{.origin = Origin::coops_data,
                             .retry_after = seconds{121}}});
@@ -255,8 +295,9 @@ TEST_CASE("a 429 that is not retried still cools the origin down",
     sc.complete(sc.sends().at(0).id,
                 Response{.status = 429, .retry_after = seconds{3}});
     CHECK(sc.all<CoolDown>() ==
-          std::vector<CoolDown>{
-              {.origin = Origin::coops_data, .for_ = seconds{3}}});
+          std::vector<CoolDown>{{.origin = Origin::coops_data,
+                                 .for_ = seconds{3},
+                                 .from = PauseFrom::server}});
     CHECK(sc.finish().result.error().error ==
           Error{RateLimited{.origin = Origin::coops_data,
                             .retry_after = seconds{3}}});
@@ -779,7 +820,7 @@ TEST_CASE("next adds units: successors follow their unit, each sent once",
           "[fetch][machine][chain][regression]") {
   Script<ToySpec> sc{ToyRequest{.units = 2, .depth = 2, .branch = 2},
                      Options{}};
-  std::vector<Progress> progress;
+  std::vector<Units> progress;
   std::set<test::ToyPath> sent;
   std::vector<ToySend> queue = sc.sends();
   while (not queue.empty()) {
@@ -788,7 +829,7 @@ TEST_CASE("next adds units: successors follow their unit, each sent once",
     CHECK(sent.insert(s.target.path).second);
     sc.respond(s.id, 200);
     sc.parsed(s.id, page_for(s.target));
-    for (const auto& p : sc.all<Progress>()) {
+    for (const auto& p : sc.all<Units>()) {
       progress.push_back(p);
     }
     for (const auto& n : sc.sends()) {
@@ -796,8 +837,8 @@ TEST_CASE("next adds units: successors follow their unit, each sent once",
     }
   }
   CHECK(sent.size() == 14);  // 2 * (1 + 2 + 4)
-  CHECK(progress.back() == Progress{.done = 14, .total = 14});
-  CHECK(std::ranges::is_sorted(progress, {}, &Progress::done));
+  CHECK(progress.back() == Units{.done = 14, .total = 14});
+  CHECK(std::ranges::is_sorted(progress, {}, &Units::done));
   const Values merged = concat(sc.merge().in_plan_order);
   CHECK(merged.size() == 14);
   CHECK(std::ranges::is_sorted(merged));
@@ -871,7 +912,7 @@ TEST_CASE("a fetch of max_units units counts its progress to the end",
   for (const ToySend& s : sends) {
     sc.respond(s.id, 200);
     sc.parsed(s.id, page_for(s.target));
-    const auto progress = sc.all<Progress>();
+    const auto progress = sc.all<Units>();
     counted_one_at_a_time = counted_one_at_a_time and progress.size() == 1 and
                             progress.front().done == last_done + 1 and
                             progress.front().total == units;

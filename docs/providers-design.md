@@ -1312,14 +1312,17 @@ pauses both, and an interactive `coops_data` ticket goes ahead of a background
 | `enqueue(Ticket{job, exchange, origin, priority}, now)` | queues an exchange |
 | `release(job, exchange, now)` | the exchange is over, or a queued one is withdrawn |
 | `abort_job(job, now)` | withdraws every ticket of the job, queued or in flight |
-| `cool_down(origin, pause, now)` | holds the tickets of the origin's host; the longest cool-down wins |
+| `cool_down(origin, pause, from, now)` | holds the tickets of the origin's host; the longest cool-down wins. `from` says whose pause it is: `server` for a Retry-After, `us` for our own backoff |
+| `held(host)` | whether the host stands in a pause its server asked for |
 | `set_key(KeyPresence, now)` | the new limits apply at once; queues, tickets in flight and cool-downs stay |
 | `tick(now)`, `next_wake()` | admits what spacing or a cool-down held back; when the driver must tick next |
 
-Within an origin, interactive tickets go ahead of background ones (catalog refreshes,
-the update check), but after 4 interactive admissions in a row with background work
-waiting, one background ticket goes. Within a class the jobs take turns, each job's
-tickets in the order queued. After any call nothing the rules allow is left waiting.
+Within a host the most urgent class goes first (`fetch::Priority`): `interactive`, the
+selected station and the CLI; `secondary`, the compared stations (chart-design §6.3);
+`background`, the catalog refreshes and the update check. None starves: a class that waits
+while 4 tickets of others go is next (`turn_after`), the one passed over longest first.
+Within a class the jobs take turns, each job's tickets in the order queued. After any call
+nothing the rules allow is left waiting.
 
 **Exchange limits** (`limits.hpp`). There is no fixed per-exchange deadline: a large
 page on a slow link is legitimate.
@@ -1337,8 +1340,8 @@ clocks start when the transport starts the exchange, not when it was queued.
 
 **Fetch deadline.** `Options::deadline` is an absolute time. Past it the machine aborts
 everything and finishes `DeadlineExceeded`. It arms its own timer for it, since a hung
-exchange sends no event. The app sets none: the user cancels, and the selection's fetch
-stops after 120 s without progress (`app::SelectionFetch`, gui-design §4.3). The CLI's
+exchange sends no event. The app sets none: the user cancels, and a fetch stops after
+120 s without a sign of life (`app::StallClock`, gui-design §4.3). The CLI's
 `--timeout` sets it, per station (§9.2).
 
 ### 5.4 Parts and merging
@@ -1411,7 +1414,7 @@ second stage inherits from the first.
 | `Parse<Target>{id, target}` | parses the body of exchange `id` on the pool |
 | `Merge<Request, Part>{request, in_plan_order}` | runs `S::merge` on the pool |
 | `Abort{exchanges, parses}` | aborts the exchanges and stops the parses |
-| `Progress{done, total}` | reports it; `total` grows when a unit adds successors |
+| `Units{done, total}` | reports it; `total` grows when a unit adds successors |
 | `Finish<V>{expected<Fetched<V>, Failure>}` | delivers the result; nothing follows |
 
 - **Ids.** Every send gets a fresh `ExchangeId`, so a late completion of an aborted
@@ -1437,7 +1440,7 @@ second stage inherits from the first.
   an `Abort` comes before it.
 - A successful `Finish` holds the merge of exactly the parts of the units that neither
   failed nor were absent, in plan order.
-- `Progress.done` is monotone and reaches `total` on success.
+- `Units.done` is monotone and reaches `total` on success.
 
 **`Then<S1, Bind, S2>`** (`then.hpp`) is stage 1, then stage 2, as one machine with the
 same `start`/`on` protocol; its `Event` and `Step` variants hold both stages'
@@ -1789,14 +1792,22 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
   watch hears no change after it.
 - Progress is advisory: a delivery that cannot allocate (`std::bad_alloc` while queueing
   the call) is dropped, not fatal (`ProgressFeed::publish` is `noexcept`).
-- **Bytes** (G6). `fetch::Progress::received_bytes` counts the body bytes received over
-  every exchange of the fetch, decompressed, monotone. The machine leaves it 0; the job
-  fills it in. The transport reports each read through `Transport::start`'s `received`
-  callback (on the receiver's thread, never after `done`), and the job publishes the count
-  once per 64 KiB crossed, keeping the units as they were. A unit change carries the count
-  along. So a watchdog can restart on any change and still tell a 21 MB USGS page on a
-  slow link from a stalled refresh (`app::CatalogRefresher`'s stall). A transport that
-  reports no bytes (`FakeTransport` unless `receive()` is called) leaves it 0.
+- **Units, activity and signs** (`mov/fetch/progress.hpp`; G6, and C25 in Phase 5). The machine's
+  step says the units, `Units{done, total}`. The job adds what a watchdog and a reader need, and
+  publishes `Progress{units, activity, signs}` after each change.
+  - `Activity` is what the fetch waits for now, the most hopeful of its exchanges, tasks and pauses
+    (`combine`, a maximum with `none` as its identity): `held`, a pause the server asked for
+    (Retry-After), its own or its host's; `waiting`, the origin gate, for a place or the spacing;
+    `active`, an answer awaited, read, parsed or merged, or a backoff of our own. It goes back and
+    forth: a fetch alone at its host `waits` for 200 ms before each request.
+  - `signs` counts signs of life and only grows. A fetch's own are a unit done, an answer whatever
+    its status, a body's first bytes and each further 64 KiB of it, so a 21 MB USGS page on a slow
+    link is alive. While one of its exchanges waits at the gate, the answers and bytes of that host
+    to any other fetch count too: the `Network` tells its jobs (`JobBase::host_heard`). A timeout is
+    no sign, and neither is being let through.
+  - A Retry-After longer than the policy waits (`RetryPolicy::max_retry_after`, 120 s) fails the
+    exchange at once. It cools the host down as our own pause, so those who wait behind it are not
+    `held` for an hour without a word.
 - `CatalogRefresh::progress` is the view of the refresh's build head, taken before the
   settle (§6.7); the settle reports no progress of its own.
 

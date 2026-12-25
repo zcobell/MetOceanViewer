@@ -15,6 +15,7 @@
 
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/refresh_outcome.hpp"
+#include "mov/app/stall_clock.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/station.hpp"
@@ -48,7 +49,7 @@ struct RefreshRunning {
   RefreshTrigger trigger;
   /// The build's last progress, "3 of 9 requests"; nullopt before its
   /// first.
-  std::optional<fetch::Progress> progress;
+  std::optional<fetch::Units> progress;
   RefreshPhase phase = RefreshPhase::building;
 };
 
@@ -82,10 +83,9 @@ struct ProviderRefresh {
 /// - **A request while one runs** joins it: the running refresh becomes a
 ///   requested one, and no second starts. A request while one is stopping
 ///   (cancelled or stalled, its settle not yet in) is refused.
-/// - **Stall:** a refresh whose build reports no progress (no request
-///   finished, no body byte received) for stall_timeout is stopped and ends
-///   RefreshStalled. The Network's per-exchange limits still apply; this
-///   covers the waits they do not (the origin gate, cool-downs).
+/// - **Stall:** a refresh without a sign of life for stall_timeout is stopped
+///   and ends RefreshStalled, by the rule of every fetch (StallClock): behind
+///   other requests to a host that answers them it waits as long as it takes.
 /// - **Cancel** stops the build (RefreshStop): the refresh then ends
 ///   RefreshCancelled. A build that had finished is not stopped: its
 ///   settle runs on, writes the cache, and its outcome arrives as usual,
@@ -161,7 +161,7 @@ class CatalogRefresher : public QObject {
   enum class Stopping : std::uint8_t { cancelled, stalled };
 
   /// One provider's refresh machinery. Its states:
-  ///   idle        not running; no build_stop, no watch, stall timer off
+  ///   idle        not running; no build_stop, no watch, stall clock off
   ///   building    running; build_stop set, progress watched, timer on
   ///   stopping    running, `stopping` set; build cancelled, no watch, timer
   ///               off; waits for the settle (cancelled, or a late value)
@@ -176,7 +176,7 @@ class CatalogRefresher : public QObject {
     /// Watches each refresh's settle in turn (setFuture).
     std::unique_ptr<QFutureWatcher<providers::Refreshed<P>>> settle_watcher;
     providers::ProgressWatch progress_watch;
-    std::unique_ptr<Timer> stall_timer;
+    std::unique_ptr<StallClock> stall;
     std::optional<Stopping> stopping;
     ProviderRefresh state;
   };

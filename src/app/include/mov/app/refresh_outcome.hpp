@@ -18,8 +18,7 @@
 /// toast (refresh_toasts.hpp).
 namespace mov::app {
 
-/// How long a refresh may go without progress: no request finished and no
-/// body byte arrived (fetch::Progress, docs/providers-design.md §6.4).
+/// How long a refresh may go without a sign of life (StallClock).
 inline constexpr std::chrono::seconds refresh_stall_timeout{120};
 
 /// The refreshed catalog replaced the one in use (its layer is installed).
@@ -36,7 +35,7 @@ struct RefreshKept {
 };
 /// The user cancelled it before its build finished.
 struct RefreshCancelled {};
-/// Nothing arrived for refresh_stall_timeout, so it was stopped.
+/// No sign of life for refresh_stall_timeout, so it was stopped.
 struct RefreshStalled {};
 /// The refreshed catalog was accepted (and written to the cache), but its
 /// layer could not be built: the old layer stays this session.

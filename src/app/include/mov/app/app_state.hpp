@@ -12,6 +12,7 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
@@ -204,6 +205,10 @@ class AppState : public QObject {
   }
   /// The compared stations; ComparePanel shows them to QML.
   [[nodiscard]] CompareSet& compare_set() noexcept { return compare_set_; }
+  /// The compared stations' data.
+  [[nodiscard]] CompareFetch& compare_fetch() noexcept {
+    return compare_fetch_;
+  }
   /// The composition starts it when the window is first exposed (§4.5).
   [[nodiscard]] CatalogStartup& catalog_startup() noexcept {
     return catalog_startup_;
@@ -228,6 +233,7 @@ class AppState : public QObject {
   MapScale map_scale_;
   SelectionFetch selection_fetch_;
   Details details_;
+  CompareFetch compare_fetch_;
   Export export_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;

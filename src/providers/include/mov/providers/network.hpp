@@ -102,8 +102,9 @@ class Network final : public QObject {
 
   /// Admits what the gate allows: each admitted exchange starts.
   void dispatch(const std::vector<fetch::Admit>& admits);
-  /// Re-arms the wake timer at the gate's next_wake().
-  void arm_wake();
+  /// After every call on the gate: the jobs see whether their hosts are held,
+  /// and the wake timer is set to the gate's next_wake().
+  void after_gate();
   /// The base reading plus the steady time since construction.
   [[nodiscard]] core::Time now() const;
 

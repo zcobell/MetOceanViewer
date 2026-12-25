@@ -176,4 +176,23 @@ inline FakeResponse answer(const HttpRequest& r) {
   return ndbc_answer(r);
 }
 
+/// The same, with the buoys 42001 to 42009 answered as the recorded one.
+inline FakeResponse any_buoy(const HttpRequest& r) {
+  if (is_coops(r) or is_usgs(r)) {
+    return answer(r);
+  }
+  HttpRequest recorded = r;
+  QString url = r.url.toString();
+  for (int n = 1; n <= 9; ++n) {
+    url.replace(QString::number(42000 + n), QStringLiteral("41002"));
+  }
+  recorded.url = QUrl{url};
+  return ndbc_answer(recorded);
+}
+
+/// An answer that never comes, unless the test completes it.
+inline FakeResponse hang(const HttpRequest& /*r*/) {
+  return FakeResponse{.when = Hang{}};
+}
+
 }  // namespace mov::test::providers

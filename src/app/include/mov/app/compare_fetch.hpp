@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QObject>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <map>
+#include <memory>
+#include <optional>
+#include <variant>
+#include <vector>
+
+#include "mov/app/clock.hpp"
+#include "mov/app/compare_set.hpp"
+#include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
+#include "mov/app/display_task.hpp"
+#include "mov/app/displayed.hpp"
+#include "mov/app/query.hpp"
+#include "mov/app/station_fetch.hpp"
+#include "mov/app/timer.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/provider/usgs.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/view/compare.hpp"
+#include "mov/view/query_state.hpp"
+#include "mov/view/series_display.hpp"
+
+namespace mov::app {
+
+/// Nothing is asked for it yet: its fetch starts on the next turn, or once the
+/// range has settled.
+struct Waiting {
+  friend constexpr bool operator==(Waiting, Waiting) = default;
+};
+/// Its fetch is under way; it may wait for others (FetchProgress::wait).
+struct Fetching {
+  FetchProgress progress;
+  friend constexpr bool operator==(const Fetching&, const Fetching&) = default;
+};
+/// Its data are here: its display is made, or waits for its turn.
+struct Displaying {
+  friend constexpr bool operator==(Displaying, Displaying) = default;
+};
+
+/// Where a member's data are. The rest are Details' states, without Empty: a
+/// member always names a station. InMemory is a project station, whose series
+/// Compare does not show yet (C30).
+using MemberState =
+    std::variant<Waiting, Fetching, Displaying, Ready, Unlisted, NotOffered,
+                 InMemory, Failed, Stalled, Cancelled>;
+
+/// Whether CompareFetch::cancel does anything: the member is on its way to
+/// data. (can_retry, station_fetch.hpp, says whether retry does.)
+[[nodiscard]] bool can_cancel(const MemberState& state);
+
+/// The line of a member under the set's measure; never null.
+struct Drawn {
+  std::shared_ptr<const view::ShownSeries> series;
+};
+/// The station answered, and has nothing in the range: no data, or none of
+/// the measure with a value.
+struct NoValues {
+  friend constexpr bool operator==(NoValues, NoValues) = default;
+};
+/// What a member's row says: its state, or what its data are under the
+/// measure. A station without data is NoValues here though its state is Failed
+/// (fetch::NoData), which can_retry goes by.
+using MemberRow =
+    std::variant<Waiting, Fetching, Displaying, Drawn, NoValues, view::SitsOut,
+                 Unlisted, NotOffered, InMemory, Failed, Stalled, Cancelled>;
+
+[[nodiscard]] MemberRow row(const MemberState& state, view::Measure measure);
+
+/// A range that was asked for and has not stood long enough to be fetched.
+struct SettlingRange {
+  /// As it was asked for: a Latest one is "the latest 24 hours".
+  core::QueryRange asked;
+  /// The instants the members have data of meanwhile; nullopt before the
+  /// first have settled, and when they fit no Time.
+  std::optional<core::TimeRange> shown;
+  friend bool operator==(const SettlingRange&, const SettlingRange&) = default;
+};
+/// The range every member is fetched over.
+struct SettledRange {
+  core::QueryRange asked;
+  /// Its instants. One that fits no Time has none: every member is
+  /// NotOffered.
+  std::expected<core::TimeRange, core::RangeOutOfBounds> at;
+  friend bool operator==(const SettledRange&, const SettledRange&) = default;
+};
+using CompareRange = std::variant<SettlingRange, SettledRange>;
+
+/// The range as it was asked for last.
+[[nodiscard]] const core::QueryRange& asked_of(const CompareRange& range);
+/// The instants the members' data are of, or will be.
+[[nodiscard]] std::optional<core::TimeRange> instants_of(
+    const CompareRange& range);
+
+/// What a CompareFetch reads. Each must outlive it.
+struct CompareFetchSources {
+  CompareSet& set;
+  const Query& query;
+  const DisplaySetting& display;
+  const Details& details;
+};
+
+/// The data of the compare set's members (docs/chart-design.md §6.3): one
+/// StationFetch and one display each. It follows the set by itself, and is
+/// told only of a range, a refresh, a Retry and a Cancel.
+///
+/// **It tells nothing and starts nothing while the set tells.** A member that
+/// joins is Waiting at once; its fetch starts on the next turn of the event
+/// loop. A cache hit or a seed ends inside that start, so every stateChanged
+/// comes after all of the set's listeners have heard of the member, and a
+/// listener of stateChanged or rangeChanged may do anything to the set and to
+/// this object but destroy it. The set's own listeners may not call this
+/// object's set_range, refresh, retry or cancel, which tell (asserted).
+///
+/// **State before signals.** Whatever happens to several members happens to
+/// all of them before the first is told of. At every signal each Ready member's
+/// data are of instants_of(range()).
+///
+/// - **Range.** One for the set, resolved to instants once: when the first
+///   member's fetch starts, from the Query's range (or a seed's), and again
+///   by set_range() and refresh(). Every member is asked for those instants,
+///   whenever it joins or is retried. An empty set has none.
+/// - **set_range() waits for range_settle** without another call before it
+///   fetches, so the steps of a drag or a picker send one batch. Until then
+///   what loads goes on loading, and nothing new starts.
+/// - **What a range that settled fetches:** every member when its instants
+///   changed; else those whose fetch failed or stalled, and those whose range
+///   went on after they were fetched. refresh() settles the range at once, a
+///   Latest one at the new now, and fetches cancelled members as well.
+/// - **Cancel stays:** a member the user cancelled is fetched again only by
+///   retry() and refresh(), not by a new range or a new catalog.
+/// - **Seed.** A member whose request over the set's range is the one Details
+///   shows the answer of takes Details' series, and sends nothing. The first
+///   member then brings Details' range too, a Latest one while it is younger
+///   than seed_age. A request that Details is still waiting for is sent a
+///   second time.
+/// - **A changed choice** (CompareSet::choiceChanged) fetches again only when
+///   it makes another request of the same range.
+/// - **Displays.** A changed DisplaySetting displays the series held again and
+///   fetches nothing; the old display stays until the new one lands. At most
+///   max_displays are made at once, in slot order, for the memory each takes
+///   (docs/chart-design.md §6.3 has the figures).
+/// - **Results** are a member's only while its MemberId is here and its
+///   display key is the one the result was made for. The key moves on with
+///   every start of its fetch too, so an answer to an older request never
+///   lands.
+/// - **A member that leaves** stops its fetch at once and deletes it on a later
+///   turn (StationFetch's class comment). Nothing is told of it here:
+///   CompareSet::removed is.
+///
+/// The members share the request gate with the rest of the app, which admits
+/// a few requests per host at a time (fetch::policy), the selected station's
+/// before theirs (fetch::Priority::secondary); this class adds no limit of its
+/// own.
+///
+/// GUI thread, the Network's.
+class CompareFetch : public QObject {
+  Q_OBJECT
+
+ public:
+  /// How long a range must stand before it is fetched. PROVISIONAL.
+  static constexpr std::chrono::milliseconds range_settle{400};
+  /// How old Details' Latest range may be, or its data of a range that was not
+  /// over yet, for the set to take them. PROVISIONAL.
+  static constexpr std::chrono::minutes seed_age{10};
+  /// Displays made at once, the superseded ones still running among them.
+  static constexpr std::size_t max_displays = 2;
+
+  /// The providers and `clock` must outlive the object.
+  CompareFetch(CompareFetchSources sources, FetchProviders providers,
+               const Clock& clock, TimerSource& timers,
+               QObject* parent = nullptr);
+  CompareFetch(const CompareFetch&) = delete;
+  CompareFetch& operator=(const CompareFetch&) = delete;
+  CompareFetch(CompareFetch&&) = delete;
+  CompareFetch& operator=(CompareFetch&&) = delete;
+  /// Not from inside its own signals: its fetches are destroyed with it.
+  ~CompareFetch() override;
+
+  /// The state of member `id`, or null exactly when it is not in the set. A
+  /// member is Waiting from the moment the set has it, whichever of the set's
+  /// listeners asks first. Good until the next turn or change.
+  [[nodiscard]] const MemberState* state(MemberId id) const;
+
+  /// The set's range; null when the set is empty, and before its first
+  /// member's fetch starts. Good until the next turn or change.
+  [[nodiscard]] const CompareRange* range() const;
+
+  /// Asks for `range`, told at once and fetched once it has settled
+  /// (range_settle). Nothing without members: the first one brings its range.
+  void set_range(const core::QueryRange& range);
+  /// Settles the range asked for now (the class comment says what is fetched).
+  void refresh();
+  /// Fetches member `id` again over the set's range, when it can_retry.
+  void retry(MemberId id);
+  /// Ends member `id` Cancelled, when it can_cancel.
+  void cancel(MemberId id);
+
+  /// Displays being made on the pool: at most max_displays.
+  [[nodiscard]] std::size_t displays_running() const noexcept {
+    return displays_running_;
+  }
+
+ Q_SIGNALS:
+  /// state(id) changed.
+  /// It can come inside DisplaySetting::changed, when the pool is quick.
+  void stateChanged(mov::app::MemberId id);
+  /// range() changed, but for the last member's leaving, which
+  /// CompareSet::removed tells.
+  void rangeChanged();
+
+ private:
+  /// A display to make as soon as there is room.
+  struct DisplayDue {
+    Arrival arrival;
+    /// Series at hand, which it may share.
+    std::optional<DerivedSeries> held;
+  };
+
+  using Display = std::variant<std::monostate, DisplayDue, Derivation>;
+
+  /// Its fetch is to start.
+  struct StartDue {
+    /// When the data it had arrived, which are out of date: Details may have no
+    /// newer ones, and does not seed it then.
+    std::optional<core::Time> newer_than;
+  };
+  /// What was asked for it, by its fetch or of Details.
+  struct Asked {
+    view::RequestState state;
+    /// The instants of state's range; nullopt when it has none.
+    std::optional<core::TimeRange> range;
+    SentRequest sent;
+  };
+  /// The user cancelled it: nothing is asked until the user asks.
+  struct Withdrawn {};
+  using Question = std::variant<StartDue, Asked, Withdrawn>;
+
+  struct Entry {
+    /// A child of this object; never null.
+    StationFetch* fetch;
+    MemberState state = Waiting{};
+    Question question = StartDue{};
+    /// Its choice changed: the next turn sees whether its request did.
+    bool choice_due = false;
+    /// Which display is its own: a result made for another key is dropped.
+    std::uint64_t display_key = 0;
+    /// Its display: none, one to make, or the derivation of the one made now.
+    Display display = {};
+  };
+  /// What a member had before a change, to tell of and then to free.
+  struct Replaced {
+    MemberId id;
+    MemberState state;
+    Display display;
+    bool changed;
+  };
+  /// Who settles the range.
+  enum class SettledBy : std::uint8_t { time, refresh };
+
+  void on_added(const Member& member);
+  void on_removed(MemberId id);
+  void on_choice_changed(MemberId id);
+  void on_outcome(MemberId id, const FetchOutcome& outcome);
+  void on_fetched(MemberId id, const Fetched& fetched);
+  void on_display_changed();
+
+  /// The one place where fetches start: what was put off to this turn.
+  void run_turn();
+  /// The range when nothing keeps a fetch from starting, else null.
+  [[nodiscard]] const SettledRange* settled() const;
+  void settle(SettledBy by);
+  /// Whether a member in `state` is fetched anew over the same instants.
+  [[nodiscard]] static bool out_of_date(const MemberState& state);
+  /// The range the first members start with.
+  [[nodiscard]] SettledRange first_range() const;
+  /// Whether `id`'s choice makes another request than the one that was made.
+  [[nodiscard]] bool asks_anew(MemberId id) const;
+  void start(MemberId id, const SettledRange& range);
+  /// Details' Ready when it answers what `choice` asks over `range`, else null.
+  [[nodiscard]] const Ready* seed_for(
+      const view::MemberChoice& choice, const core::TimeRange& range,
+      std::optional<core::Time> newer_than) const;
+  void take_seed(MemberId id, const Ready& seed);
+  [[nodiscard]] view::EditedRequest adopt(
+      MemberId id, const core::StationId<core::provider::Usgs>& station,
+      core::usgs::SiteSeries series, core::Time now);
+
+  /// The members' ids in slot order: a copy, for a loop that tells.
+  [[nodiscard]] std::vector<MemberId> ids() const;
+  [[nodiscard]] Entry* entry(MemberId id);
+  /// The display inputs of member `id`, which is in the set.
+  [[nodiscard]] DisplayInputs inputs_of(MemberId id) const;
+  /// The data of `id` are here: Displaying, until its display is made.
+  void to_display(MemberId id, Arrival arrival,
+                  std::optional<DerivedSeries> held);
+  /// Takes the display due or under way from `entry`: it lands no more.
+  [[nodiscard]] static Display take_display(Entry& entry);
+  /// Frees what a display due holds.
+  static void drop(Display display);
+  /// Puts `id`'s display in line, in place of any due or under way, unless the
+  /// one under way will do. pump_displays() then starts it.
+  void put_due(MemberId id, Entry& entry, Arrival arrival,
+               std::optional<DerivedSeries> held) const;
+  /// Starts the displays due while there is room.
+  void pump_displays();
+  /// Starts the first display due in slot order; false when none is.
+  bool make_next_display();
+  void make_display(MemberId id, Entry& entry, DisplayDue due);
+  void on_displayed(MemberId id, std::uint64_t key, Arrival arrival,
+                    const DisplayInputs& inputs, DisplayResult shown);
+
+  /// Sets the state, and tells nothing yet.
+  [[nodiscard]] static Replaced replace(MemberId id, Entry& entry,
+                                        MemberState state);
+  /// Stops what `entry`'s fetch and display do; tells nothing yet.
+  [[nodiscard]] static Replaced halt(MemberId id, Entry& entry,
+                                     Question question, MemberState state);
+  [[nodiscard]] static std::vector<Replaced> one(Replaced replaced);
+  /// Tells of what changed, then frees what was replaced. The entries, all of
+  /// them, may be gone or changed afterwards.
+  void tell(std::vector<Replaced> replaced);
+  /// replace() and tell() for one member.
+  void set_state(MemberId id, MemberState state);
+
+  CompareSet* set_;
+  const Query* query_;
+  const DisplaySetting* display_;
+  const Details* details_;
+  FetchProviders providers_;
+  const Clock* clock_;
+  TimerSource* timers_;  ///< for the fetches of members to come
+  std::unique_ptr<Timer> turn_timer_;
+  std::unique_ptr<Timer> settle_timer_;
+  std::map<MemberId, Entry> entries_;
+  std::optional<CompareRange> range_;
+  std::size_t displays_running_ = 0;
+};
+
+}  // namespace mov::app
