@@ -799,7 +799,10 @@ TEST_CASE("an abandoned write is removed after a day, and nothing else",
 // stop the sweep, nor the write after it.
 TEST_CASE("a file name that is no text does not match a temporary file's",
           "[io][atomic]") {
-  using mov::io::detail::is_temp_name;
+  // A path's own characters are wide on Windows.
+  const auto is_temp_name = [](const std::filesystem::path& name) {
+    return mov::io::detail::is_temp_name(name.native());
+  };
   CHECK(is_temp_name(".mov-0123456789abcdef.tmp"));
   CHECK_FALSE(is_temp_name(".mov-0123456789abcdeF.tmp"));
   CHECK_FALSE(is_temp_name(".mov-0123456789abcde.tmp"));
