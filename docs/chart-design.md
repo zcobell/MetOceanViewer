@@ -1,6 +1,6 @@
 # MetOceanViewer v5 — Phase 5 design: charts and export
 
-Status: **revision 3.1** (2026-12-23). C1 to C19, C21 to C25 are built and merged on
+Status: **revision 3.1** (2026-12-23). C1 to C19, C21 to C25, C28 and C30 are built and merged on
 `phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
 D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
 What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
@@ -1533,26 +1533,40 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   members, which the set forbids inside its own signals. The set's listeners may not call
   `set_range`, `refresh`, `retry` or `cancel`, which tell (asserted).
 - **State before signals.** What happens to several members happens to all of them before the first
-  is told of. So at every signal the data of each `Ready` member that is fetched are of the range
-  that `range()` gives.
+  is told of. So at every signal the data of each `Ready` fetched member are of the range that
+  `range()` gives. **Fetched members** are all but the project stations (`view::is_fetched`, a fact
+  of the member's choice; `CompareSet::any_fetched` for the set).
 - **Range.** The set's own, resolved once: when the first member's fetch starts, from the Query's
   range, then by `set_range` and `refresh`. A Retry and a later member reuse the instants. An empty
   set has no range, so C27 disables the Range field then. Zooming the compare chart fetches nothing
   (D119). `CompareRange` is `SettlingRange{asked, shown}` or `SettledRange{asked, at}`. `shown` is
-  what the members have data of meanwhile. `at` is an `expected`: a range that fits no Time makes
-  every member that is fetched `NotOffered`.
+  what the fetched members have data of meanwhile. `at` is an `expected`: a range that fits no Time
+  makes every fetched member `NotOffered`. In a set of project stations only the range is nobody's.
 - **A project station (C30, built)** is not fetched. Its turn ends in `StationFetch`'s `InMemory`,
   as in Details, and its member takes the file's series from the layer: Details' own `Displayed`
   when Details shows the station, else a display of its own, one of the two at a time. It goes
   `Waiting`, `Displaying`, `Ready`, never `Fetching`. Its data are the whole file's, whatever the
-  set's range (`Arrival::requested` is `nullopt`), so a new range and a refresh leave it alone. Its
-  layer's data live as long as the member shows them, and are let go when the layer is removed.
+  set's range (`Arrival::requested` is `nullopt`), so a new range and a refresh leave it as it is,
+  unless it failed, or, for a refresh, was cancelled. A project station is therefore still `Ready`
+  when `rangeChanged` comes, and a listener may not take that signal for an empty chart.
+- **A removed layer** is let go in these steps, all in one call but for the last. Neither 2 nor 3
+  reads the other.
+
+  | Step | Who | What is let go |
+  |---|---|---|
+  | 1 | `ProjectLayerListModel::remove` | its own share of the layer's data; `find(id)` is null from here on |
+  | 2 | `removed` → `Selection::forget_layer` → `Details` | what Details showed of it, on the pool |
+  | 3 | `removed` → `CompareSet::forget_layer` | all of the layer's members leave, then `CompareSet::removed` tells of each |
+  | 4 | `CompareFetch`, for each | its fetch stops and is deleted on a later turn; its state and its display go to the pool |
+  | 5 | a display that was being made lands | it finds no member and is dropped on the pool |
+
+  `AppState` makes both connections. The compare feed (C26) lets go of its line in step 4 too.
 - **A dragged range** is told at once and fetched when it has stood for 400 ms (`range_settle`,
   PROVISIONAL). The steps of a drag or a picker send one batch, and a member that joins meanwhile
   waits for the range to settle.
-- **What a range that settled fetches:** every member when its instants changed. Else those whose
-  fetch failed or stalled, and those whose range went on after they were fetched. `refresh` does the
-  same at once, a Latest range at the new now, and fetches cancelled members too.
+- **What a range that settled starts again:** every fetched member when its instants changed. And of
+  all members those that failed or stalled, and those whose range went on after they were fetched.
+  `refresh` does the same at once, a Latest range at the new now, and starts cancelled members too.
 - **A range past now** (D121) is offered when at least one member's parameter includes
   predictions. The others keep the range, show what they have, and say "No data after today"
   in their row (C27).
@@ -1560,9 +1574,10 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   the member takes its series and sends nothing: the same `Displayed` when the units, zone and
   column are the same, else a display made from the same raw series. The first members to join also
   take Details' instants, if the Query's range is still the one Details asked for. A Latest range,
-  or data of a range that was not over when they were fetched, is taken for ten minutes
-  (`seed_age`, PROVISIONAL); then everything loads anew. A request that Details is still waiting for
-  is sent a second time (§12).
+  or data of a range that was not over when they were fetched, is taken for ten minutes (`seed_age`,
+  PROVISIONAL); then everything loads anew. (A project station asks nothing, so its display is
+  shared by the series alone, above.) A request that Details is still waiting for is sent a second
+  time (§12).
 - **A changed choice** (`choiceChanged`) is compared on the next turn with the request answered or
   under way, at that request's instant, and fetched again only when it differs. Data that land
   before that turn are labelled with the request that brought them.
@@ -2788,10 +2803,24 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 - No test has a compared station whose display fails: nothing outside `CompareFetch` can make one
   fail, so it needs a seam.
 
-**For C26 and C27 (from C30):** a project station's data can lie years from the set's range (a storm
-of 2008 beside the latest 24 hours). The hull of the members' spans then covers the years between,
-with each member a sliver at one end. Which window the chart opens at, and what a row says when its
-member has nothing in the set's range, is not decided.
+**For C26 and C27 (from C30):** a project station's data can lie years from the set's range, a storm
+of 2008 beside the latest 24 hours.
+- Settled: with project stations only (`CompareSet::any_fetched()` is false) nobody was asked for
+  the range, and the chart spans their data, as in Details.
+- Settled for now (PROVISIONAL, the owner has not seen it): with a fetched member the chart opens at
+  the set's range. A member with nothing in it says so in its row, with its own span and a way to
+  show it.
+- Go by the set and not by the lines at hand: during a new range a gauge has no line for a moment.
+  The window of the old range must go although a project station is still shown.
+- Open: what the Range field does in a set of project stations only, where it changes nothing.
+
+**Left for later (C30's review):**
+- `Arrival` as a variant, `FetchedArrival{series, request, requested, fetched}` or
+  `ProjectArrival{series, ref}`: a project station could then have no range by its type, where
+  `requested` says it by a `nullopt` now, and `request.range` and `fetched` mean nothing. Not while
+  C27 is written on it.
+- `CompareFetch` holds the range, the states and the displays, and now data that nobody fetched.
+  C31 decides whether it gets another name (`CompareData`).
 
 **Left for later (C21's review):** `view::prepare_export` copies every sample once for
 `io::assemble`, which takes `StationColumns` that own their columns and moves them. For six series

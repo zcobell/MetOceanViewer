@@ -546,7 +546,7 @@ marked ★):
 | `CompareSet` | `added`, `removed`, `shownChanged` | `ComparePanel` (its rows, the candidate) |
 | `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareFetch` (its members' fetches, on the next turn) |
 | `DisplaySetting` | `changed` | `CompareFetch` (displays its members again) |
-| `CompareFetch` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) | `CompareSet` (USGS menus; emits nothing) |
+| `CompareFetch` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) and `ProjectLayerListModel::find` (a project station's data) | `CompareSet` (USGS menus; emits nothing) |
 | `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)` | `CompareSet` |
 | `ProjectLayerListModel` | `removed(id)` | `Selection`, `CompareSet` (`forget_layer`) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
@@ -713,12 +713,11 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
 
 **As built (G10b).** `mov/app/selection_fetch.hpp`; `AppState::selection_fetch()` (C++ only,
 not registered for QML).
-- **Outcome.** `FetchOutcome` is `Idle` (nothing selected, or a project station), `Unlisted{
-  view::CoopsUnlisted}`, `NotOffered{QueryProblem}`, `Fetched`, `Failed{fetch::Failure}`,
-  `Stalled` or `Cancelled`. `Fetched` holds the `RawSeries` (a variant of
-  `fetch::Fetched<P::Value>` for each `P` of `providers::DataProviders`, the trail included)
-  as a non-null `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the
-  pool.
+- **Outcome.** `FetchOutcome` is `Idle` (nothing selected), `InMemory{station}` (a project station,
+  which is not fetched), `Unlisted{view::CoopsUnlisted}`, `NotOffered{QueryProblem}`, `Fetched`,
+  `Failed{fetch::Failure}`, `Stalled` or `Cancelled`. `Fetched` holds the `RawSeries` (a variant of
+  `fetch::Fetched<P::Value>` for each `P` of `providers::DataProviders`, the trail included) as a
+  non-null `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the pool.
 - **Providers.** `FetchProviders` is `providers::DataProviderRefs`, a reference per
   `DataProviders` entry. A request goes to the provider whose `Request` is its alternative
   (`providers::provider_for`); `core::ProviderRequest` is checked to have one alternative per

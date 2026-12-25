@@ -216,6 +216,8 @@ void CompareFetch::on_removed(MemberId id) {
   // The set may be told to remove it from inside this fetch's own signal.
   left.mapped().fetch->stop();
   left.mapped().fetch->deleteLater();
+  // Often the last owner of a year of minutes, or of a removed layer's file. A
+  // display under way holds its series too, until it lands in on_displayed.
   drop_on_pool(std::pair{std::move(left.mapped().state),
                          std::move(left.mapped().display)});
   if (entries_.empty()) {
@@ -295,7 +297,7 @@ void CompareFetch::settle(SettledBy by) {
     }
     const bool withdrawn = std::holds_alternative<Withdrawn>(member->question);
     if (withdrawn ? by == SettledBy::refresh
-                  : (moved and goes_by_range(member->question)) or
+                  : (moved and view::is_fetched(set_->find(id)->choice)) or
                         out_of_date(member->state)) {
       const auto* const old = std::get_if<Ready>(&member->state);
       const StartDue due{.newer_than = old != nullptr and not moved
@@ -308,12 +310,6 @@ void CompareFetch::settle(SettledBy by) {
     Q_EMIT rangeChanged();
   }
   tell(std::move(replaced));
-}
-
-bool CompareFetch::goes_by_range(const Question& question) {
-  const auto* const asked = std::get_if<Asked>(&question);
-  return asked == nullptr or
-         not std::holds_alternative<view::InMemory>(asked->sent.request);
 }
 
 bool CompareFetch::out_of_date(const MemberState& state) {
@@ -466,9 +462,13 @@ void CompareFetch::on_fetched(MemberId id, const Fetched& fetched) {
 void CompareFetch::show_project(MemberId id,
                                 const view::ProjectStationRef& station) {
   const auto* const asked = std::get_if<Asked>(&entry(id)->question);
+  if (asked == nullptr) {
+    return;  // unreachable: a halted fetch has no outcome
+  }
   const ProjectLayer* const layer = projects_->find(station.layer);
-  if (asked == nullptr or layer == nullptr) {
-    // Unreachable: as in on_fetched, and a layer's members leave with it.
+  if (layer == nullptr) {
+    // Unreachable: AppState has CompareSet::forget_layer follow
+    // ProjectLayerListModel::removed, so a layer's members leave with it.
     qWarning("CompareFetch: a member of no layer");
     set_state(id, task_failed());
     return;
@@ -593,17 +593,19 @@ void CompareFetch::pump_displays() {
 }
 
 bool CompareFetch::make_next_display() {
-  return std::ranges::any_of(ids(), [this](MemberId id) {
-    Entry* const member = entry(id);
-    DisplayDue* const due =
-        member != nullptr ? std::get_if<DisplayDue>(&member->display) : nullptr;
-    if (due == nullptr) {
-      return false;
-    }
-    // It can land inside the call.
-    make_display(id, *member, std::move(*due));
-    return true;
+  const std::vector<MemberId> all = ids();
+  const auto next = std::ranges::find_if(all, [this](MemberId id) {
+    const Entry* const member = entry(id);
+    return member != nullptr and
+           std::holds_alternative<DisplayDue>(member->display);
   });
+  if (next == all.end()) {
+    return false;
+  }
+  Entry& member = entries_.at(*next);
+  // It can land inside the call.
+  make_display(*next, member, std::get<DisplayDue>(std::move(member.display)));
+  return true;
 }
 
 void CompareFetch::make_display(MemberId id, Entry& entry, DisplayDue due) {
