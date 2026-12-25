@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import MetOceanViewer.Design
 
 // The export dialog (docs/chart-design.md §7.4): the Details chart's data as a
@@ -50,9 +51,10 @@ DialogFrame {
         return possible < 0 ? dialog.wantedRow : possible;
     }
 
-    // The chart as an image: its series and range are those shown. Not while it
-    // is refused: another series or range can be the way to a file then.
-    readonly property bool imageChosen: dialog.formats[dialog.chosenRow].isImage && dialog.refusals[dialog.chosenRow] === ""
+    // Series and range do not apply to an image: it is of the shown series in the
+    // visible window. Not while it is refused: another series or range can be the
+    // way to a file then.
+    readonly property bool choicesFixed: dialog.formats[dialog.chosenRow].isImage && dialog.refusals[dialog.chosenRow] === ""
 
     // Where the focus goes when what had it is gone.
     readonly property Item firstField: formatList
@@ -97,7 +99,7 @@ DialogFrame {
             format: Export.Png
             name: qsTr("PNG image")
             glyph: Icons.image
-            caption: qsTr("The chart as shown, for a screen or a slide")
+            caption: qsTr("The shown series in the visible window, for a screen or a slide")
             nameFilter: qsTr("PNG image (%1)").arg("*.png")
             isImage: true
         },
@@ -105,7 +107,7 @@ DialogFrame {
             format: Export.Pdf
             name: qsTr("PDF")
             glyph: Icons.picture_as_pdf
-            caption: qsTr("The chart as shown, on a page to print")
+            caption: qsTr("The shown series in the visible window, on a page to print, in light colors")
             nameFilter: qsTr("PDF (%1)").arg("*.pdf")
             isImage: true
         }
@@ -130,9 +132,11 @@ DialogFrame {
     }
 
     objectName: "exportDialog"
-    title: qsTr("Export data")
+    title: qsTr("Export")
     subtitle: dialog.details.stationName
     glyph: Icons.ios_share
+    // The choices scroll from edge to edge.
+    bodyPadding: 0
 
     onAboutToShow: dialog.chartRevision += 1
 
@@ -161,76 +165,126 @@ DialogFrame {
     }
 
     ColumnLayout {
-        id: choices
+        id: body
 
         objectName: "exportBody"
-        spacing: Tokens.space4
+        width: parent ? parent.width : implicitWidth
+        height: parent ? parent.height : implicitHeight
+        spacing: 0
 
-        ChoiceList {
-            id: formatList
+        // The choices, which scroll where the window is too low for them. The
+        // export under way stays in view below.
+        Flickable {
+            id: scroller
 
-            objectName: "formatList"
+            // Scrolls `item`, inside the content, into view.
+            function reveal(item: Item) {
+                const top = item.mapToItem(scroller.contentItem, 0, 0).y - Tokens.space1;
+                const bottom = top + item.height + 2 * Tokens.space1;
+                if (top < scroller.contentY)
+                    scroller.contentY = top;
+                else if (bottom > scroller.contentY + scroller.height)
+                    scroller.contentY = bottom - scroller.height;
+            }
+
+            objectName: "exportChoices"
             Layout.fillWidth: true
-            Layout.preferredWidth: 440
-            Accessible.name: qsTr("Format")
-            currentIndex: dialog.chosenRow
-            onActivated: index => dialog.wantedRow = index
+            Layout.fillHeight: true
+            implicitWidth: choices.implicitWidth + 2 * Tokens.space6
+            implicitHeight: scroller.contentHeight
+            contentWidth: width
+            contentHeight: choices.implicitHeight + Tokens.space6 + (dialog.exporter.busy ? Tokens.space3 : Tokens.space6)
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: scroller.contentHeight > scroller.height
+            T.ScrollIndicator.vertical: ScrollMark {}
 
-            Repeater {
-                model: dialog.formats
+            Connections {
+                target: body.Window.window
 
-                ChoiceRow {
-                    required property int index
-                    required property FileFormat modelData
-
-                    readonly property string refusal: dialog.refusals[index]
-
-                    glyph: modelData.glyph
-                    text: modelData.name
-                    caption: refusal === "" ? modelData.caption : refusal
-                    enabled: refusal === ""
+                function onActiveFocusItemChanged() {
+                    const focused = body.Window.activeFocusItem;
+                    if (focused && ItemTree.encloses(choices, focused))
+                        scroller.reveal(focused);
                 }
             }
-        }
 
-        RowLayout {
-            Layout.fillWidth: true
+            ColumnLayout {
+                id: choices
 
-            TextLabel {
-                Layout.fillWidth: true
-                text: qsTr("Series")
-                // The control beside it carries the name.
-                Accessible.ignored: true
-            }
+                x: Tokens.space6
+                y: Tokens.space6
+                width: scroller.width - 2 * Tokens.space6
+                spacing: Tokens.space4
 
-            SegmentedControl {
-                objectName: "seriesControl"
-                Accessible.name: qsTr("Series")
-                // In Export.Series' order.
-                model: [qsTr("Shown"), qsTr("All")]
-                enabled: !dialog.imageChosen
-                currentIndex: dialog.imageChosen ? Export.Shown : dialog.series
-                onActivated: index => dialog.series = index
-            }
-        }
+                ChoiceList {
+                    id: formatList
 
-        RowLayout {
-            Layout.fillWidth: true
+                    objectName: "formatList"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 440
+                    Accessible.name: qsTr("Format")
+                    currentIndex: dialog.chosenRow
+                    onActivated: index => dialog.wantedRow = index
 
-            TextLabel {
-                Layout.fillWidth: true
-                text: qsTr("Time range")
-                Accessible.ignored: true
-            }
+                    Repeater {
+                        model: dialog.formats
 
-            SegmentedControl {
-                objectName: "rangeControl"
-                Accessible.name: qsTr("Time range")
-                // In Export.Range's order.
-                model: [qsTr("Whole chart"), qsTr("Visible window")]
-                enabled: !dialog.imageChosen
-                currentIndex: dialog.imageChosen ? Export.Window : dialog.range
-                onActivated: index => dialog.range = index
+                        ChoiceRow {
+                            required property int index
+                            required property FileFormat modelData
+
+                            readonly property string refusal: dialog.refusals[index]
+
+                            glyph: modelData.glyph
+                            text: modelData.name
+                            caption: refusal === "" ? modelData.caption : refusal
+                            enabled: refusal === ""
+                        }
+                    }
+                }
+
+                // Both on one line: five formats leave little of a low window.
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Tokens.space2
+
+                    TextLabel {
+                        text: qsTr("Series")
+                        // The control beside it carries the name.
+                        Accessible.ignored: true
+                    }
+
+                    SegmentedControl {
+                        objectName: "seriesControl"
+                        Accessible.name: qsTr("Series")
+                        // In Export.Series' order.
+                        model: [qsTr("Shown"), qsTr("All")]
+                        enabled: !dialog.choicesFixed
+                        currentIndex: dialog.choicesFixed ? Export.Shown : dialog.series
+                        onActivated: index => dialog.series = index
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                        implicitWidth: Tokens.space2
+                    }
+
+                    TextLabel {
+                        text: qsTr("Time range")
+                        Accessible.ignored: true
+                    }
+
+                    SegmentedControl {
+                        objectName: "rangeControl"
+                        Accessible.name: qsTr("Time range")
+                        // In Export.Range's order.
+                        model: [qsTr("Whole chart"), qsTr("Visible window")]
+                        enabled: !dialog.choicesFixed
+                        currentIndex: dialog.choicesFixed ? Export.Window : dialog.range
+                        onActivated: index => dialog.range = index
+                    }
+                }
             }
         }
 
@@ -239,6 +293,8 @@ DialogFrame {
 
             objectName: "savingRow"
             Layout.fillWidth: true
+            Layout.margins: Tokens.space6
+            Layout.topMargin: 0
             visible: dialog.exporter.busy
             spacing: Tokens.space3
 

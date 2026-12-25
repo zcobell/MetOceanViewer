@@ -125,6 +125,7 @@ mov_add_test(
         test_picker_field.cpp
         test_popover.cpp
         test_progress_bar.cpp
+        test_scroll_mark.cpp
         test_query_bar.cpp
         test_rail.cpp
         test_segmented_control.cpp

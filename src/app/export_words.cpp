@@ -331,8 +331,8 @@ class ProblemWords {
   switch (error) {
     case no_room:
       return QStringLiteral(
-          "The page has no room for so many charts below each other. Hide "
-          "some series and export again.");
+          "The page has no room for so many charts and series. Hide some "
+          "series, or export a PNG image, which grows with them.");
     case paint_begin_failed:
       return QStringLiteral(
           "The image could not be made. There may not be enough memory.");

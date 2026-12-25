@@ -183,6 +183,16 @@ bool inside(const QQuickItem& item, const QQuickItem& outer) {
   return rect(outer).adjusted(-0.5, -0.5, 0.5, 0.5).contains(rect(item));
 }
 
+/// Where the dialog's footer begins, in the window.
+[[nodiscard]] double footer_top(const ExportRig& rig) {
+  return item_in(*part(rig.dialog(), "contentItem"), "footer")
+      ->mapToScene(QPointF{})
+      .y();
+}
+[[nodiscard]] double bottom_of(const QQuickItem& item) {
+  return item.mapToScene(QPointF{0.0, item.height()}).y();
+}
+
 }  // namespace
 
 // ---- What opens it ----
@@ -241,7 +251,7 @@ TEST_CASE("The export dialog's accessibility tree", "[ui][export]") {
   rig.open();
   const std::string tree = rig.harness().accessibility_tree().toStdString();
   const std::string expected =
-      "  Dialog \"Export data\" focused\n"
+      "  Dialog \"Export\" focused\n"
       "    StaticText \"Pensacola\"\n"
       "    Button \"Close\"\n"
       "    Grouping \"Format\"\n"
@@ -465,31 +475,65 @@ TEST_CASE("An image's file is one", "[ui][export]") {
   CHECK(bytes.starts_with(row == png ? "\x89PNG\r\n" : "%PDF-1."));
 }
 
-TEST_CASE("The export dialog fits the narrowest window at its longest",
-          "[ui][export]") {
+TEST_CASE("The export dialog fits the narrowest window", "[ui][export]") {
   ExportRig rig{ShellWindow::narrowest};
-  // Every format refused in the longest words a gauge's chart can get, and an
-  // export under way.
-  rig.series().setVisible(observed, false);
-  rig.series().setVisible(predicted, false);
+  // IMEDS is refused, in its longest words for one gauge.
   GlobalPool pool{1};
-  pool.hold(1);
-  rig.series().setVisible(observed, true);
-  start_export(rig, rig.dir.path() / "a.csv");
-  rig.series().setVisible(observed, false);
+  const bool saving = GENERATE(false, true);
+  CAPTURE(saving);
+  if (saving) {
+    pool.hold(1);
+    start_export(rig, rig.dir.path() / "a.csv");
+  }
   rig.open();
   static_cast<void>(rig.format(csv));  // the rows are laid out
+  const QQuickItem& choices = rig.item("exportChoices");
+  CAPTURE(rig.dialog().property("height").toDouble(),
+          choices.property("contentHeight").toDouble(), choices.height());
+  // Nothing to scroll.
+  CHECK_FALSE(choices.property("interactive").toBool());
+  CHECK(rig.dialog().property("height").toDouble() <=
+        rig.harness().window().height() - 48.0);
+  for (const char* const name :
+       {"formatList", "seriesControl", "rangeControl"}) {
+    INFO(name);
+    CHECK(inside(rig.item(name), rig.item("exportBody")));
+    CHECK(bottom_of(rig.item(name)) < footer_top(rig));
+  }
+}
+
+TEST_CASE("The export dialog scrolls its choices when they are too long",
+          "[ui][export]") {
+  ExportRig rig{ShellWindow::narrowest};
+  // As a longer refusal does, or one more row.
+  rig.harness().window().setHeight(520);
+  // An export under way.
+  GlobalPool pool{1};
+  pool.hold(1);
+  start_export(rig, rig.dir.path() / "a.csv");
+  rig.open();
+  static_cast<void>(rig.format(csv));
   const QQuickItem& window = *rig.harness().window().contentItem();
-  const QQuickItem& body = rig.item("exportBody");
+  const QQuickItem& choices = rig.item("exportChoices");
+  CAPTURE(rig.dialog().property("height").toDouble(),
+          choices.property("contentHeight").toDouble(), choices.height());
   CHECK(inside(*item_in(*part(rig.dialog(), "contentItem"), "closeButton"),
                window));
-  for (const char* const name : {"formatList", "seriesControl", "rangeControl",
-                                 "savingRow", "cancelExportButton"}) {
-    INFO(name);
-    CHECK(inside(rig.item(name), body));
-  }
   CHECK(inside(rig.item("exportButton"), window));
   CHECK(inside(rig.item("exportButton"), *part(rig.dialog(), "background")));
+  // The export under way and its Cancel are under the choices, above the
+  // footer.
+  for (const char* const name : {"savingRow", "cancelExportButton"}) {
+    INFO(name);
+    CHECK(rig.item(name).mapToScene(QPointF{}).y() >= bottom_of(choices));
+    CHECK(bottom_of(rig.item(name)) < footer_top(rig));
+  }
+  // What does not fit scrolls, with the keyboard's focus too.
+  REQUIRE(choices.property("interactive").toBool());
+  rig.item("rangeControl").forceActiveFocus(Qt::TabFocusReason);
+  CHECK(inside(rig.item("rangeControl"), choices));
+  rig.item("formatList").forceActiveFocus(Qt::TabFocusReason);
+  CHECK(inside(rig.format(csv), choices));
 }
 
 // ---- Export ----

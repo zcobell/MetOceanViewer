@@ -2309,7 +2309,7 @@ The dialog offers:
   each holds. A refused format is disabled, with `Export::refusal()`'s words in place of that line;
 - **series** (shown or all) and **time range** (whole chart or visible window), kept for the next
   export while the app runs. An image is of the shown series in the visible window: while one is
-  chosen, both stand at that and are disabled.
+  chosen, both stand at that and are disabled, and its line in the list says so.
 
 The formats are asked again when the dialog opens, when a choice changes, and while it is open when
 the chart's content, visibility or window changes. While the user's format is refused, the first
@@ -2326,11 +2326,12 @@ gives, with the format's name filter; accepted, that one calls `saveTo()`, dismi
 **Still to come:** the scope (C29: this station, or the compare set when Compare is shown), which
 decides the snapshot taken, goes above the formats.
 
-**Its height.** At 960 × 600 the dialog may be 552 px high (a `ModalHost` keeps 24 px at each edge),
-and nothing in it scrolls. With the three formats of C22, one of them refused in three lines, it is
-469 px, and 519 with the row of an export under way. A format is a row of 47 px and 4 px between: with
-C23's two it is 571 and 621, which does not fit. C29's scope is one more row, of about 50, and its
-refusals are longer. The layout has to change with C23.
+**Its height.** At 960 × 600 the dialog may be 552 px high (a `ModalHost` keeps 24 px at each edge).
+It is 506 px with IMEDS refused in two lines, and 552 with the row of an export under way. So
+that it fits, series and range share a line, which makes it 562 px wide. What is longer, such as
+C29's scope (a row of about 50) or more refusals, scrolls: the choices are a `Flickable` with a
+`ScrollMark` (GD §6.4) that follows the keyboard's focus, and the export under way stays in view
+below it.
 
 **The name in the overwrite question.** `ExportFileDialog` sets no `defaultSuffix`, only the name
 filter. With one, `QtQuick.Dialogs` adds the suffix after the dialog has closed, so a user who types

@@ -75,6 +75,7 @@ qt_add_qml_module(
         RaisedSurface.qml
         RowBackground.qml
         SearchField.qml
+        ScrollMark.qml
         SegmentedControl.qml
         StateLayer.qml
         TextField.qml
