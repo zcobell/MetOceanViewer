@@ -74,6 +74,7 @@ mov_add_module(
         provider_layer.cpp
         qt_keychain.cpp
         query.cpp
+        quit_guard.cpp
         refresh_toasts.cpp
         release_check.cpp
         saved_stations.cpp
@@ -131,6 +132,7 @@ mov_add_module(
         include/mov/app/notification_list_model.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
+        include/mov/app/quit_guard.hpp
         include/mov/app/release_check.hpp
         include/mov/app/saved_stations.hpp
         include/mov/app/selection.hpp

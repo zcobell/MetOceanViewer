@@ -110,9 +110,11 @@ mov_add_test(
         test_card.cpp
         test_check_box.cpp
         test_chip.cpp
+        test_choice_list.cpp
         test_date_field.cpp
         test_details_panel.cpp
         test_dialog_frame.cpp
+        test_export_dialog.cpp
         test_field_button.cpp
         test_focus_ring.cpp
         test_icon_button.cpp

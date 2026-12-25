@@ -23,6 +23,7 @@ QtObject {
             "\ue53b": "\udbb9\udd3b",
             "\ue766": "\udbb9\udf66",
             "\ue798": "\udbb9\udf98",
+            "\ue873": "\udbba\udc73",
             "\ue88e": "\udbba\udc8e",
             "\ue89c": "\udbba\udc9c",
             "\ue8b8": "\udbba\udcb8",
@@ -37,10 +38,12 @@ QtObject {
             "\uf083": "\udbbc\udc83",
             "\uf09a": "\udbbc\udc9a",
             "\uf0be": "\udbbc\udcbe",
+            "\uf191": "\udbbc\udd91",
             "\uf20e": "\udbbc\ude0e",
             "\uf2cd": "\udbbc\udecd",
             "\uf717": "\udbbd\udf17",
-            "\uf8b6": "\udbbe\udcb6"
+            "\uf8b6": "\udbbe\udcb6",
+            "\uf8ee": "\udbbe\udcee"
         })
 
     readonly property string add: "\ue145"
@@ -53,6 +56,8 @@ QtObject {
     readonly property string close: "\ue5cd"
     readonly property string dark_mode: "\ue51c"
     readonly property string database: "\uf20e"
+    readonly property string dataset: "\uf8ee"
+    readonly property string description: "\ue873"
     readonly property string download: "\uf090"
     readonly property string error: "\uf8b6"
     readonly property string expand_more: "\ue5cf"
@@ -84,6 +89,7 @@ QtObject {
     readonly property string show_chart: "\ue6e1"
     readonly property string star: "\uf09a"
     readonly property string system_update: "\uf2cd"
+    readonly property string table: "\uf191"
     readonly property string tune: "\ue429"
     readonly property string unfold_less: "\ue5d6"
     readonly property string upload_file: "\ue9fc"

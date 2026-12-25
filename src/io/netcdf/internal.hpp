@@ -30,7 +30,8 @@ namespace mov::io::nc::detail {
 
 /// Copies the bytes of the file that HDF5 holds open under `name` into `image`:
 /// the file as it would be on disk. Flush it first (nc_sync). Returns a
-/// netCDF-C status, for nc_call.
+/// netCDF-C status, for nc_call: NC_EDISKLESS unless exactly one open file has
+/// the name.
 [[nodiscard]] int open_file_image(const std::string& name, std::string& image);
 
 /// The path as netCDF-C's nc_open expects it: the native bytes

@@ -113,6 +113,7 @@ AppState::AppState(AppStateServices services)
                .toasts = notifications_,
                .clock = services.clock,
                .timers = services.timer_source}},
+      quit_guard_{export_},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{

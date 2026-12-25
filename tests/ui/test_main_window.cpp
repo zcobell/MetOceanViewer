@@ -5,14 +5,17 @@
 // Linux they run under xvfb-run with Mesa (tests/CMakeLists.txt).
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QFileInfo>
 #include <QImage>
 #include <QLatin1String>
 #include <QMetaEnum>
 #include <QMetaObject>
 #include <QObject>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRect>
@@ -23,6 +26,7 @@
 #include <QStringList>
 #include <QUrl>
 #include <QVariantMap>
+#include <QWindow>
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
@@ -44,12 +48,14 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/quit_guard.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
 #include "mov/app/saved_stations.hpp"
@@ -63,6 +69,7 @@
 #include "mov/core/time.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/plain_text.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -76,6 +83,8 @@
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/station_ref.hpp"
 #include "recorded_answers.hpp"
+#include "shell_rig.hpp"
+#include "station_rig.hpp"
 
 using namespace std::chrono_literals;
 
@@ -1130,4 +1139,146 @@ TEST_CASE("Screenshot of Settings › Map with Mapbox picked and no token",
   }
   WARN("Screenshot: "
        << save_screenshot(window, "settings-mapbox.png").toStdString());
+}
+
+// ---- The export, as Main.qml wires it ----
+
+namespace {
+
+// The main window over a gauge's recorded chart, for Main.qml's part in an
+// export and in quitting (decision 129). What the dialogs do themselves is in
+// test_export_dialog.cpp.
+class ExportWindow {
+ public:
+  ExportWindow() {
+    mov::test::require_maplibre_provider();
+    const QString style =
+        QUrl::fromLocalFile(QString::fromStdString(
+                                mov::test::fixture("ui/background-style.json")
+                                    .generic_string()))
+            .toString();
+    window_ = &load_main_window(
+        root_, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
+    state().stationLayers()->install<mov::core::provider::Coops>(
+        mov::test::four_coops_layer());
+    state().selection()->select(coops("8729840"));
+    REQUIRE(mov::test::drive_until(
+        [this] {
+          return state().details()->kind() == mov::app::Details::Kind::Ready;
+        },
+        30s));
+  }
+
+  [[nodiscard]] QQuickWindow& window() const { return *window_; }
+  [[nodiscard]] mov::app::AppState& state() { return root_.state(); }
+  [[nodiscard]] QQmlEngine& engine() { return root_.engine(); }
+  [[nodiscard]] QObject& object(const char* name) const {
+    auto* const found = window_->findChild<QObject*>(QString::fromLatin1(name));
+    INFO(name);
+    REQUIRE(found != nullptr);
+    return *found;
+  }
+  /// Presses the button `name`.
+  void press(const char* name) const {
+    REQUIRE(QMetaObject::invokeMethod(&object(name), "click"));
+  }
+  /// Starts an export to file(), which stays under way until let_go().
+  void start_export() {
+    using mov::app::Export;
+    pool_.hold(1);
+    const QUrl proposed = state().exporter()->propose(
+        Export::Format::Csv, Export::Series::Shown, Export::Range::Fetched);
+    REQUIRE(proposed.isLocalFile());
+    state().exporter()->saveTo(
+        QUrl::fromLocalFile(QFileInfo{file()}.absoluteFilePath()));
+    REQUIRE(state().exporter()->saving());
+  }
+  void let_go() {
+    pool_.release();
+    REQUIRE(mov::test::drive_until(
+        [this] { return not state().exporter()->busy(); }, 30s));
+  }
+  [[nodiscard]] std::filesystem::path file() const {
+    return dir_.path() / "a.csv";
+  }
+
+ private:
+  mov::test::ScratchDir dir_;
+  mov::ui::CompositionRoot root_{
+      mov::test::shell_options(dir_.path(), mov::test::providers::answer),
+      mov::ui::NoMapboxCheck{}};
+  mov::test::QmlWarnings warnings_{root_.engine()};
+  QQuickWindow* window_ = nullptr;
+  mov::test::GlobalPool pool_{1};
+};
+
+}  // namespace
+
+TEST_CASE("Export opens the main window's save dialog", "[export]") {
+  ExportWindow rig;
+  const QObject& save_dialog = rig.object("exportFileDialog");
+  const auto choosing = [&rig] {
+    return rig.object("shell").property("choosingExportFile").toBool();
+  };
+  CHECK_FALSE(choosing());
+  rig.press("downloadDataButton");
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.object("exportDialog").property("opened").toBool(); },
+      5s));
+  rig.press("exportButton");
+  REQUIRE(mov::test::drive_until(
+      [&] { return save_dialog.property("visible").toBool(); }, 5s));
+  CHECK(choosing());
+  REQUIRE(QMetaObject::invokeMethod(&rig.object("exportFileDialog"), "reject"));
+  CHECK(mov::test::drive_until([&] { return not choosing(); }, 5s));
+}
+
+// The window's button and the quit event the platforms send, for Qt.quit() and,
+// on macOS, the Dock too.
+TEST_CASE("The main window does not close over an export being saved",
+          "[export][quit]") {
+  ExportWindow rig;
+  rig.start_export();
+  CHECK_FALSE(rig.window().close());
+  CHECK(rig.window().isVisible());
+  CHECK(rig.state().quitGuard()->asking());
+  rig.state().quitGuard()->keepSaving();
+
+  QEvent quit{QEvent::Quit};
+  QCoreApplication::sendEvent(QCoreApplication::instance(), &quit);
+  CHECK_FALSE(quit.isAccepted());
+  CHECK(rig.window().isVisible());
+  CHECK(rig.state().quitGuard()->asking());
+}
+
+TEST_CASE("Quit in the question quits the application", "[export][quit]") {
+  ExportWindow rig;
+  // Main.qml's Qt.quit(). QCoreApplication::quit() itself does nothing
+  // outside exec().
+  int quits = 0;
+  QObject::connect(&rig.engine(), &QQmlEngine::quit, &rig.window(),
+                   [&quits] { ++quits; });
+  rig.start_export();
+  CHECK_FALSE(rig.window().close());
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.object("quitDialog").property("opened").toBool(); },
+      5s));
+  rig.press("quitAnywayButton");
+  CHECK(quits == 1);
+  // The quit closes the window, which asks no more.
+  CHECK(rig.window().close());
+  CHECK_FALSE(rig.window().isVisible());
+  rig.let_go();
+  CHECK_FALSE(std::filesystem::exists(rig.file()));
+  CHECK(quits == 1);
+}
+
+TEST_CASE("A minimized main window comes back to ask", "[export][quit]") {
+  ExportWindow rig;
+  rig.start_export();
+  rig.window().showMinimized();
+  REQUIRE(rig.window().visibility() == QWindow::Minimized);
+  CHECK_FALSE(rig.window().close());
+  CHECK(rig.window().visibility() != QWindow::Minimized);
+  CHECK(rig.window().isVisible());
 }

@@ -79,12 +79,17 @@ struct FaultInjector {
 [[nodiscard]] std::expected<std::filesystem::path, FileError> resolve_links(
     const std::filesystem::path& target);
 
+/// Whether `name`, a file's own name as the system gives it, is one that
+/// temp_path_for makes: ".mov-<16 hex digits>.tmp". It converts nothing: a
+/// name need not be text (NTFS takes an unpaired surrogate).
+[[nodiscard]] bool is_temp_name(const std::filesystem::path::string_type& name);
+
 /// Removes the temporary files that crashed writes left beside `target` (its
 /// links followed): the regular files named as temp_path_for names them that
 /// have not changed for `age`. A younger one may belong to a write in another
-/// process. Best effort.
+/// process. Best effort: whatever fails, the caller goes on.
 void remove_stale_temps(const std::filesystem::path& target,
-                        std::chrono::seconds age);
+                        std::chrono::seconds age) noexcept;
 
 /// Stage 0. An existing regular file that the owner may not write is
 /// `permission_denied` (the replacement would silently override a read-only

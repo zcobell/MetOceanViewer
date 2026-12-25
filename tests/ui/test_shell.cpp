@@ -67,28 +67,13 @@
 #include "mov/view/station_ref.hpp"
 #include "mov/view/type_visibility.hpp"
 #include "shell_rig.hpp"
+#include "station_rig.hpp"
 
 using namespace mov::test;
 using mov::core::StationType;
 using mov::core::provider::Coops;
 
 namespace {
-
-/// A CO-OPS layer of `stations`, by default the four of mov/test/catalogs.hpp.
-mov::app::SharedLayer<Coops> four_coops_layer(
-    std::string_view stations = four_coops_stations) {
-  auto read = mov::io::parse_station_catalog(
-      catalog_text("noaa_coops", stations),
-      mov::core::Time{std::chrono::sys_days{std::chrono::year{2030} / 1 / 1}},
-      {});
-  REQUIRE(read.has_value());
-  auto* const catalog = std::get_if<mov::io::Catalog<Coops>>(&read->value);
-  REQUIRE(catalog != nullptr);
-  auto built = mov::app::build_layer<Coops>(
-      std::make_shared<const mov::io::Catalog<Coops>>(std::move(*catalog)));
-  REQUIRE(built.has_value());
-  return *std::move(built);
-}
 
 /// The Data tab's row `index` (NetworkTreeListModel's order, as shown).
 QQuickItem* network_row(const QuickHarness& harness, int index) {
@@ -138,14 +123,6 @@ QQuickItem* row_control(const QQuickItem& row, const char* name) {
   return control;
 }
 
-/// Selects a CO-OPS station, by default 8729840 (Pensacola), which shows
-/// Details.
-void select_a_station(ShellRig& rig, const char* station = "8729840") {
-  const auto id = mov::core::StationId<Coops>::make(station);
-  REQUIRE(id.has_value());
-  rig.state().selection()->select(mov::view::CatalogRef<Coops>{.id = *id});
-}
-
 /// A toast of `kind` with only a title.
 mov::app::Toast plain_toast(mov::app::Toast::Kind kind, const char* title) {
   return mov::app::Toast{.kind = kind,
@@ -186,17 +163,6 @@ QQuickItem* row_at(QQuickItem& list, int index) {
   return row;
 }
 
-/// A number of the shell's MapLayout.
-double layout_number(const ShellRig& rig, const char* name) {
-  const auto* const layout =
-      rig.shell().property("mapLayout").value<QObject*>();
-  REQUIRE(layout != nullptr);
-  const QVariant value = layout->property(name);
-  INFO("mapLayout." << name);
-  REQUIRE(value.isValid());
-  return value.toDouble();
-}
-
 /// Opens the drawer, as a click on its current tab does, and waits until
 /// it is laid out round the panel: the shell's cases that look into the
 /// panel start with it open.
@@ -210,25 +176,6 @@ void open_drawer(mov::test::ShellRig& rig) {
                scene_rect(*drawer).contains(scene_rect(*panel));
       },
       std::chrono::seconds{5}));
-}
-
-/// Selects a gauge and waits until its chart is drawn and the card, which has
-/// been no taller since it opened, is laid out.
-void open_chart(ShellRig& rig, const char* station) {
-  select_a_station(rig, station);
-  const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
-  REQUIRE(drive_until(
-      [&] {
-        const auto* const chart = rig.harness.find("detailsChart");
-        return rig.state().details()->kind() ==
-                   mov::app::Details::Kind::Ready and
-               chart != nullptr and
-               rig.state().details()->chart()->panel()->panes()->rowCount({}) >
-                   0 and
-               chart->height() == chart->implicitHeight() and
-               frame->implicitHeight() == layout_number(rig, "neededHeight");
-      },
-      std::chrono::seconds{30}));
 }
 
 /// Closes Details and waits until the card, a few frames later, is back to its
@@ -264,8 +211,8 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
   SECTION("the Details frame comes after the panel") {
     select_a_station(rig);
     const QStringList names = tab_through(rig.harness, count + 4);
-    // Its header: the favorite star, then Close (Download and Expand are
-    // disabled until Phase 5).
+    // Its header: the favorite star, then Close (Download waits for a chart,
+    // and Expand is not built yet).
     const auto details_at = order.indexOf(QStringLiteral("Add data…")) + 1;
     CHECK(names.at(details_at) == QStringLiteral("Favorite"));
     CHECK(names.at(details_at + 1) == QStringLiteral("Close details"));
