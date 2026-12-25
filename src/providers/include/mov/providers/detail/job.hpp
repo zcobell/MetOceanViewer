@@ -61,6 +61,7 @@
 
 #include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/gate.hpp"
 #include "mov/fetch/machine.hpp"
@@ -96,9 +97,10 @@ struct NetworkAccess {
   static void release(Network& n, fetch::JobId job, fetch::ExchangeId id);
   static void cool_down(Network& n, fetch::Origin origin,
                         std::chrono::milliseconds pause, fetch::PauseFrom from);
-  /// Whether `origin`'s host stands in a pause its server asked for.
-  [[nodiscard]] static bool held(const Network& n, fetch::Origin origin);
-  /// `listener` heard from `origin`'s host (an answer, or bytes of a body): a
+  /// What is left of a pause `host`'s server asked for; 0 without one.
+  [[nodiscard]] static std::chrono::milliseconds held_for(const Network& n,
+                                                          fetch::Host host);
+  /// `listener` got an answer or a good part of one from `origin`'s host: a
   /// sign of life for every other job that waits for that host at the gate.
   static void heard(Network& n, fetch::Origin origin, fetch::JobId listener);
   [[nodiscard]] static HttpRequest request(const Network& n,
@@ -140,7 +142,7 @@ class JobBase : public QObject {
   virtual void admitted(fetch::ExchangeId id) = 0;
   /// Another job heard from `host`.
   virtual void host_heard(fetch::Host host) = 0;
-  /// The gate was called: a host may be held now, or no longer.
+  /// The gate was called: a host may be held now, or for longer, or no more.
   virtual void gate_changed() = 0;
   /// The Network is going away: abort everything, cancel the promise.
   virtual void shut_down() noexcept = 0;
@@ -216,6 +218,7 @@ class Job final : public JobBase {
   /// Starts the machine and performs its first steps.
   void begin(typename Plan::Request request, fetch::Options options) {
     stepping_ = true;
+    longest_pause_ = options.retry.max_retry_after();
     promise_.start();
     watcher_.setFuture(promise_.future());
     auto started =
@@ -256,7 +259,10 @@ class Job final : public JobBase {
     }
   }
 
-  void gate_changed() override { tell_activity(); }
+  void gate_changed() override {
+    give_up_at_the_gate();
+    tell_activity();
+  }
 
   void shut_down() noexcept override {
     exchanges_.clear();
@@ -325,6 +331,36 @@ class Job final : public JobBase {
     stepping_ = false;
   }
 
+  /// Hands the machine as withheld the exchanges queued for a host that keeps
+  /// quiet for longer than this fetch waits: they fail now, with the true
+  /// reason, and not as a stall later. Queued before the pause began or during
+  /// it, for the first request or a later one, all come through here.
+  void give_up_at_the_gate() {
+    for (const fetch::Host host : fetch::every_host) {
+      const auto left = NetworkAccess::held_for(network(), host);
+      if (left <= longest_pause_) {
+        continue;
+      }
+      const auto withheld = core::to_vector(
+          pending_ | std::views::filter([host](const auto& entry) {
+            return fetch::host_of(entry.second.origin) == host;
+          }) |
+          std::views::keys);
+      for (const std::uint32_t exchange : withheld) {
+        pending_.erase(exchange);
+        const fetch::ExchangeId id{exchange};
+        post(
+            fetch::event::Completed{
+                .id = id,
+                .outcome =
+                    fetch::Withheld{
+                        .pause =
+                            std::chrono::ceil<std::chrono::seconds>(left)}},
+            id);
+      }
+    }
+  }
+
   /// What the fetch waits for now: the most hopeful of its exchanges, tasks
   /// and pauses.
   [[nodiscard]] fetch::Activity activity() const {
@@ -334,14 +370,20 @@ class Job final : public JobBase {
                            not merge_stop_
                        ? Activity::none
                        : Activity::active;
-    for (const HttpRequest& request : pending_ | std::views::values) {
-      all = combine(all, NetworkAccess::held(network(), request.origin)
-                             ? Activity::held
-                             : Activity::waiting);
-    }
     for (const fetch::PauseFrom from : pauses_ | std::views::values) {
       all = combine(all, from == fetch::PauseFrom::server ? Activity::held
                                                           : Activity::active);
+    }
+    for (const HttpRequest& request : pending_ | std::views::values) {
+      // None that is queued ranks higher. A fetch of many years queues
+      // hundreds, and every call of the gate asks.
+      if (all >= Activity::waiting) {
+        break;
+      }
+      const bool held =
+          NetworkAccess::held_for(network(), fetch::host_of(request.origin)) >
+          std::chrono::milliseconds{0};
+      all = combine(all, held ? Activity::held : Activity::waiting);
     }
     return all;
   }
@@ -366,23 +408,25 @@ class Job final : public JobBase {
     tell_activity();
   }
 
-  /// An answer or bytes of a body came from `origin`.
-  void on_heard(fetch::Origin origin) {
-    tell_sign_of_life();
-    NetworkAccess::heard(network(), origin, this->id());
-  }
-
   void on_received(fetch::ExchangeId id, std::uint64_t bytes) {
     const auto it = exchanges_.find(id.value);
     if (it == exchanges_.end()) {
       return;  // unreachable: an aborted exchange delivers nothing
     }
+    if (bytes == 0) {
+      return;
+    }
+    // Any byte is news to the fetch that reads it, told once a second.
+    const core::Time now = NetworkAccess::now(network());
+    if (not last_bytes_told_ or now - *last_bytes_told_ >= bytes_told_every) {
+      last_bytes_told_ = now;
+      tell_sign_of_life();
+    }
     InFlight& exchange = it->second;
     const std::uint64_t before = exchange.received;
     exchange.received += bytes;
-    if ((before == 0 and bytes > 0) or
-        before / sign_of_life_bytes != exchange.received / sign_of_life_bytes) {
-      on_heard(exchange.origin);
+    if (before / news_to_others != exchange.received / news_to_others) {
+      NetworkAccess::heard(network(), exchange.origin, this->id());
     }
   }
 
@@ -394,7 +438,8 @@ class Job final : public JobBase {
     }
     post(fetch::event::Completed{.id = id, .outcome = outcome}, id);
     if (exchange and std::holds_alternative<Answered>(c)) {
-      on_heard(exchange.mapped().origin);
+      tell_sign_of_life();
+      NetworkAccess::heard(network(), exchange.mapped().origin, this->id());
     }
   }
 
@@ -625,11 +670,18 @@ class Job final : public JobBase {
   fetch::Progress latest_{};
   /// Whether latest_'s units are known.
   bool planned_ = false;
-  /// Which bytes of a body are a sign of life: its first ones and those that
-  /// end each further 64 KiB, so a large body costs a few hundred deliveries,
-  /// not one per read. The throughput floor (fetch::ExchangeLimits) keeps two
-  /// of them less than a stall apart.
-  static constexpr std::uint64_t sign_of_life_bytes = std::uint64_t{1} << 16;
+  /// When bytes were last told as a sign of life.
+  std::optional<core::Time> last_bytes_told_;
+  /// The longest pause of a host that this fetch waits out.
+  std::chrono::milliseconds longest_pause_{0};
+  /// How often bytes are told as a sign of life of this fetch: not at every
+  /// read, and often against a stall (two minutes), so that a body the
+  /// transport accepts (fetch::ExchangeLimits) never looks like one.
+  static constexpr std::chrono::seconds bytes_told_every{1};
+  /// The bytes of one body that tell those who wait at the gate that the host
+  /// still serves. Not its first bytes: a host whose answers begin and never
+  /// end would keep them waiting for as long as all its exchanges take to die.
+  static constexpr std::uint64_t news_to_others = std::uint64_t{1} << 16;
   struct Queued {
     Event event;
     std::optional<fetch::ExchangeId> completed;

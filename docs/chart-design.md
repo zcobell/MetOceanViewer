@@ -1481,7 +1481,8 @@ panel: no rows, no mode, no candidate. `CompareFetch` (C25), the chart feed (C26
   (Q11).
 - **Highlighted member** (§7.3: Enter in the list, the filled ring): the set's, an
   `optional<MemberId>` that C26 adds. It is cleared before `removed` is told, so it never names a
-  member that has left.
+  member that has left. C26 gives it to `MapMarks::set_highlighted` too (C28), or lets `MapMarks`,
+  which has the set, read it there.
 
 **Panel (C24, built).** `app::ComparePanel` (`QAbstractListModel`, `AppState::comparePanel`) is the
 Details card in Compare mode, over the set and the `Selection`. QML sees the panel, not the set.
@@ -2264,10 +2265,23 @@ The layout is A2's (§0.4).
 - **Map.**
   - `MapPointer::tapAt` gains the modifiers: Shift toggles membership, a plain tap selects as
     now.
-  - `MapMarks` adds a compare source, one feature per member with its slot.
-  - Each feature draws a ring in the slot color and a letter sprite (made by `GlyphSprite`
-    per theme and pixel ratio, as G7a's map layers make the catalog's), above the catalog
-    markers; the highlighted member's ring is filled.
+  - **Marks (C28, built).** `MapMarks::compared` is one GeoJSON source, a point a member with its
+    `letter` and `highlighted` (`view::compare_feature`). A hidden member is marked too: the mark
+    says that the station is in the set. A member that no catalog holds has no mark until one does.
+  - Each has a 3 px ring in the slot color and a letter sprite (a `GlyphSprite` a slot, per theme
+    and pixel ratio): a 15 px disc like those at the lines' ends, at every zoom.
+  - **On any basemap.** The ring lies on a halo of `Tokens.markerStroke`, 1 px beyond it and through
+    the gap to the marker, and the letter's disc has an outline of it. Each slot color has 3:1 on
+    `markerStroke` in both themes (`test_tokens`), so a mark needs nothing of the map under it: the
+    dark theme's colors on Liberty, or satellite imagery, which v5 does not offer yet. High contrast
+    changes nothing here, as it changes no ring on the map.
+  - **Several marks on one station**, from the marker outward: the member's ring; the hover's or
+    the selection's, which starts 2 px from the marker on a station that is no member, and 6 px
+    on one that is; the letter over all of them, at the top right. So a member looks the same whether
+    or not it is selected. A favorite has no mark on the map.
+  - **The highlighted member's ring** is filled: it starts at the marker and ends where the others
+    do. It is the last one drawn, over a neighbor's. `MapMarks::set_highlighted(optional<MemberId>)`
+    takes it, and nothing calls it until C26 gives the set its highlighted member (§6.3).
 - **Search.** Shift+Enter adds the current row (`StationSearch::addToCompare(row)`).
 - **Announcements:** "Pilots Station East added to compare as E"; "Compare holds 6
   stations"; each member's fetch ending, as GD §4.6. A removed layer is one message that names the
@@ -2490,6 +2504,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
 | C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
 | C22 | `ExportDialog`, `ExportFileDialog`, the Export button in Details and the command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4); quitting while an export is saved asks first (D129, §6.4): `QuitGuard`, `QuitDialog`, `session_end`. To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`, `QuitDialog.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml`; `mov/app/quit_guard.hpp`; `mov/ui/session_end.hpp`, `src/ui/session_end_mac.mm` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp`, `test_main_window.cpp` (`[quit]`); `tests/app/test_export.cpp` (`[quit]`) |
+| C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc. Nothing highlights a member before C26 | `mov/app/map_marks.hpp`, `mov/view/compare_feature.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/app/test_map_marks.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
 
 **To do:**
 
@@ -2501,7 +2516,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, highlight, opening a member's Details, closing the card (§7.3), announcements, a removed layer's in one message | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
-| C28 | Compare marks: the compare source, rings and letter sprites, the highlighted member's ring | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
 | C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members). `Export::refusal()` gives the sentence only; the dialog also needs the skipped members behind it, which `app::Message` holds as details | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
 | C30 | The fetch half of project stations in compare: `CompareFetch` serves one from memory, with no fetch. The set takes them since C24. Details already shows its series (G13), so its own chart comes with C14 | `src/app/compare_fetch.cpp` | app | architecture-clarity-reviewer (lead), ben-deane | C14, C25 | S (1) |
 | C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `MapLayout.qml`, `Shell.qml`, `Main.qml`, `StationMap.qml`, `MapControls.qml`, `ScaleBar.qml`, `ToastArea.qml`, `design/Toast.qml`, `mov/view/camera_view.hpp`, `mov/app/map_camera.hpp`, `map_pointer.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |
@@ -2693,6 +2707,8 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
   With glibc's `MALLOC_MMAP_THRESHOLD_` at 1 MiB, six members with a year of minutes peaked at
   374 MB instead of 623 MB, and the process kept 92 MB instead of 200 MB. `mallopt` at start-up could do the same, once its cost
   in speed is measured in Release.
+- No test has a compared station whose display fails: nothing outside `CompareFetch` can make one
+  fail, so it needs a seam.
 
 **Left for later (C21's review):** `view::prepare_export` copies every sample once for
 `io::assemble`, which takes `StationColumns` that own their columns and moves them. For six series

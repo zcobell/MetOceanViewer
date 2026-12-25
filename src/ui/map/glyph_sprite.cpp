@@ -4,6 +4,7 @@
 #include "mov/ui/map/glyph_sprite.hpp"
 
 #include <QColor>
+#include <QFont>
 #include <QImage>
 #include <QMetaObject>
 #include <QObject>
@@ -13,6 +14,7 @@
 #include <QtLogging>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <utility>
 
 #include "mov/ui/map/sprite_file.hpp"
@@ -61,6 +63,36 @@ void GlyphSprite::setColor(const QColor& color) {
   }
 }
 
+void GlyphSprite::setWeight(int weight) {
+  if (assign(weight_, weight)) {
+    schedule();
+  }
+}
+
+void GlyphSprite::setDiscColor(const QColor& color) {
+  if (assign(disc_color_, color)) {
+    schedule();
+  }
+}
+
+void GlyphSprite::setOutlineColor(const QColor& color) {
+  if (assign(outline_color_, color)) {
+    schedule();
+  }
+}
+
+void GlyphSprite::setOutlineWidth(double width) {
+  if (assign(outline_width_, width)) {
+    schedule();
+  }
+}
+
+void GlyphSprite::setGlyphSize(double size) {
+  if (assign(glyph_size_, size)) {
+    schedule();
+  }
+}
+
 void GlyphSprite::setPixelSize(double size) {
   if (assign(pixel_size_, size)) {
     schedule();
@@ -103,11 +135,19 @@ void GlyphSprite::draw() {
   if (name_.isEmpty() or glyph_.isEmpty() or directory_.isEmpty()) {
     return;  // not all set yet
   }
-  QImage image = render_glyph(GlyphSpec{.glyph = glyph_,
-                                        .font_family = font_family_,
-                                        .color = color_,
-                                        .pixel_size = pixel_size_,
-                                        .device_pixel_ratio = ratio_});
+  QImage image = render_glyph(GlyphSpec{
+      .glyph = glyph_,
+      .font_family = font_family_,
+      .weight = static_cast<QFont::Weight>(weight_),
+      .color = color_,
+      .pixel_size = pixel_size_,
+      .device_pixel_ratio = ratio_,
+      .disc = disc_color_.isValid()
+                  ? std::optional{GlyphDisc{.fill = disc_color_,
+                                            .outline = outline_color_,
+                                            .outline_width = outline_width_,
+                                            .glyph_size = glyph_size_}}
+                  : std::nullopt});
   if (image.isNull()) {
     qWarning("map sprite %s: no image at size %g, pixel ratio %g",
              qUtf8Printable(name_), pixel_size_, ratio_);

@@ -1287,7 +1287,10 @@ wait (or a backoff), at least `min_cool_down` (1 s), so other jobs do not hammer
 origin one job saw refuse. An accepted response with `X-RateLimit-Remaining` ≤ 0 cools
 the origin for its `Retry-After`, else the policy's `base`, and is kept: the data is
 good. The machine also holds its own sends to a cooling origin; a hold longer than
-`max_retry_after` fails the unit `RateLimited`.
+`max_retry_after` fails the unit `RateLimited`. The same goes for an exchange queued at the
+gate for a host that another fetch heard ask for so long a pause: the job answers it with
+`Withheld{pause}`, an `Outcome` beside the response and the transport's error, and the
+machine fails its unit, whether it was queued before the pause began or during it.
 
 **Host limits.** Admission is per server: `host_of(Origin) -> Host`, and
 `policy(Host, KeyPresence) -> HostPolicy{max_in_flight, min_spacing}`, across every job
@@ -1313,14 +1316,15 @@ pauses both, and an interactive `coops_data` ticket goes ahead of a background
 | `release(job, exchange, now)` | the exchange is over, or a queued one is withdrawn |
 | `abort_job(job, now)` | withdraws every ticket of the job, queued or in flight |
 | `cool_down(origin, pause, from, now)` | holds the tickets of the origin's host; the longest cool-down wins. `from` says whose pause it is: `server` for a Retry-After, `us` for our own backoff |
-| `held(host)` | whether the host stands in a pause its server asked for |
+| `held_for(host)` | what is left of a pause its server asked for; 0 without one |
 | `set_key(KeyPresence, now)` | the new limits apply at once; queues, tickets in flight and cool-downs stay |
 | `tick(now)`, `next_wake()` | admits what spacing or a cool-down held back; when the driver must tick next |
 
 Within a host the most urgent class goes first (`fetch::Priority`): `interactive`, the
 selected station and the CLI; `secondary`, the compared stations (chart-design §6.3);
 `background`, the catalog refreshes and the update check. None starves: a class that waits
-while 4 tickets of others go is next (`turn_after`), the one passed over longest first.
+while 4 tickets of others go is next (`turn_after`), the one passed over longest first. The
+count goes with the class's last ticket: one that comes later has not waited.
 Within a class the jobs take turns, each job's tickets in the order queued. After any call
 nothing the rules allow is left waiting.
 
@@ -1801,13 +1805,15 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
     `active`, an answer awaited, read, parsed or merged, or a backoff of our own. It goes back and
     forth: a fetch alone at its host `waits` for 200 ms before each request.
   - `signs` counts signs of life and only grows. A fetch's own are a unit done, an answer whatever
-    its status, a body's first bytes and each further 64 KiB of it, so a 21 MB USGS page on a slow
-    link is alive. While one of its exchanges waits at the gate, the answers and bytes of that host
-    to any other fetch count too: the `Network` tells its jobs (`JobBase::host_heard`). A timeout is
-    no sign, and neither is being let through.
+    its status, and the bytes of a body (told once a second at most), so a 21 MB USGS page on a slow
+    link is alive. While one of its exchanges waits at the gate, that host's answers to any other
+    fetch count too, and each full 64 KiB of a body: the `Network` tells its jobs
+    (`JobBase::host_heard`). A body's first bytes say nothing to those who wait: a host whose answers
+    begin and never end would keep them for 20 minutes. A timeout is no sign, and neither is being
+    let through.
   - A Retry-After longer than the policy waits (`RetryPolicy::max_retry_after`, 120 s) fails the
-    exchange at once. It cools the host down as our own pause, so those who wait behind it are not
-    `held` for an hour without a word.
+    exchange at once, `RateLimited`, and every exchange queued for that host with it, during the
+    pause too (§5.3): nobody is `held` for an hour, or told that the host fell silent.
 - `CatalogRefresh::progress` is the view of the refresh's build head, taken before the
   settle (§6.7); the settle reports no progress of its own.
 

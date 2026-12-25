@@ -326,6 +326,27 @@ TEST_CASE("Markers and rings stand out from the basemap",
   }
 }
 
+// A compared station's ring, its letter's disc and the ring round both lie on
+// a halo of markerStroke, whatever the map is (docs/chart-design.md §7.3).
+TEST_CASE("Compare marks and the rings round them stand out from their halo",
+          "[ui][tokens][contrast]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    for (const bool high_contrast : {false, true}) {
+      INFO("theme " << theme.name << ", high contrast " << high_contrast);
+      tokens.set("dark", theme.dark);
+      tokens.set("highContrast", high_contrast);
+      const QList<QColor> slots = tokens.colors("compareSlots");
+      for (qsizetype i = 0; i < slots.size(); ++i) {
+        check_at_least(slots[i], "slot " + std::to_string(i),
+                       tokens.color("markerStroke"), "markerStroke", 3.0);
+      }
+      check_at_least(tokens, "selectionRing", "markerStroke", 3.0);
+      check_at_least(tokens, "hoverRing", "markerStroke", 3.0);
+    }
+  }
+}
+
 TEST_CASE("The project palette has a color for each palette slot",
           "[ui][tokens]") {
   Tokens tokens;

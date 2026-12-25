@@ -18,6 +18,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
+#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -342,15 +343,21 @@ TEST_CASE("a layer's style ids are its provider's and its marker's",
 TEST_CASE("a ring sits outside the largest marker", "[station-style]") {
   using mov::ui::Ring;
   using mov::view::MarkerKind;
-  // At every gauge stop the ring starts ring_gap beyond the marker; a
-  // prediction marker is never larger than a gauge's, so it fits too.
+  // At every gauge stop the ring starts ring_gap beyond the marker, or
+  // beyond the marks of a compared station; a prediction marker is never
+  // larger than a gauge's, so it fits too.
   const QJsonArray radius = mov::ui::ring_radius_expression();
   const auto stops = mov::view::radius_stops(MarkerKind::gauge);
   REQUIRE(std::cmp_equal(radius.size(), 3 + 2 * stops.size()));
   qsizetype at = 3;
   for (const auto& stop : stops) {
     CHECK(radius.at(at).toDouble() == stop.zoom.value());
-    CHECK(radius.at(at + 1).toDouble() ==
+    const QJsonArray start = radius.at(at + 1).toArray();
+    REQUIRE(start.size() == 4);
+    CHECK(start.at(0) == "case");
+    CHECK(compact(start.at(1).toArray()) == R"(["has","letter"])");
+    CHECK(start.at(2).toDouble() == stop.radius.value() + 6);
+    CHECK(start.at(3).toDouble() ==
           stop.radius.value() + mov::ui::ring_gap.value());
     CHECK(mov::view::marker_radius(MarkerKind::prediction, stop.zoom) <=
           stop.radius);
@@ -380,4 +387,87 @@ TEST_CASE("a ring sits outside the largest marker", "[station-style]") {
   CHECK(paint["circle-stroke-color"] == "rgba(31, 111, 235, 1)");
   CHECK(style.ringPaint(StationStyle::RingLayer::HoverRing,
                         Qt::black)["circle-stroke-width"] == 2.0);
+}
+
+// docs/chart-design.md §7.3.
+TEST_CASE("a compared station's ring is in its slot's color, on a halo",
+          "[station-style][compare]") {
+  const StationStyle style;
+  const QList<QColor> colors{Qt::red,  Qt::green,   Qt::blue,
+                             Qt::cyan, Qt::magenta, Qt::yellow};
+  const QJsonObject halo = style.compareHaloPaint(Qt::white);
+  const QJsonObject ring = style.compareRingPaint(colors);
+  CHECK(halo["circle-color"] == "rgba(0, 0, 0, 0)");
+  CHECK(halo["circle-stroke-color"] == "rgba(255, 255, 255, 1)");
+  CHECK(ring["circle-color"] == "rgba(0, 0, 0, 0)");
+  CHECK(compact(ring["circle-stroke-color"].toArray()) ==
+        R"js(["match",["get","letter"],"A","rgba(255, 0, 0, 1)",)js"
+        R"js("B","rgba(0, 255, 0, 1)","C","rgba(0, 0, 255, 1)",)js"
+        R"js("D","rgba(0, 255, 255, 1)","E","rgba(255, 0, 255, 1)",)js"
+        R"js("F","rgba(255, 255, 0, 1)","rgba(0, 0, 0, 0)"])js");
+
+  // From the marker: the gap, the ring, then the halo's rest. The highlighted
+  // one fills the gap and ends where the others do.
+  CHECK(halo["circle-stroke-width"] == 6.0);
+  CHECK(compact(ring["circle-stroke-width"].toArray()) ==
+        R"(["case",["get","highlighted"],5,3])");
+  const QJsonArray halo_radius = halo["circle-radius"].toArray();
+  const QJsonArray ring_radius = ring["circle-radius"].toArray();
+  const auto stops = mov::view::radius_stops(mov::view::MarkerKind::gauge);
+  REQUIRE(std::cmp_equal(halo_radius.size(), 3 + 2 * stops.size()));
+  REQUIRE(ring_radius.size() == halo_radius.size());
+  qsizetype at = 3;
+  for (const auto& stop : stops) {
+    CHECK(halo_radius.at(at).toDouble() == stop.zoom.value());
+    CHECK(halo_radius.at(at + 1).toDouble() == stop.radius.value());
+    CHECK(ring_radius.at(at).toDouble() == stop.zoom.value());
+    CHECK(ring_radius.at(at + 1).toArray() ==
+          QJsonArray{"case", QJsonArray{"get", "highlighted"},
+                     stop.radius.value(), stop.radius.value() + 2});
+    at += 2;
+  }
+}
+
+TEST_CASE("a compared station's letter sits at its ring's top right",
+          "[station-style][compare]") {
+  const StationStyle style;
+  CHECK(StationStyle::compareLetters() ==
+        QStringList{"A", "B", "C", "D", "E", "F"});
+  CHECK(style.compareImage(QStringLiteral("C")) == "compare-C");
+  // A 15 px disc in its outline.
+  CHECK(StationStyle::compareSpriteSize() == 18.0);
+
+  // Each sprite at 1 / the ratio it was drawn at: they are not all drawn anew
+  // at once. E has none yet: its size changes when it comes, so that MapLibre
+  // lays the letters out again.
+  const QJsonObject layout = style.compareLetterLayout({1, 2, 2, 2, 0, 2});
+  CHECK(compact(layout["icon-image"].toArray()) ==
+        R"(["concat","compare-",["get","letter"]])");
+  CHECK(compact(layout["icon-size"].toArray()) ==
+        R"(["match",["get","letter"],"A",1,"B",0.5,"C",0.5,"D",0.5,"E",0,)"
+        R"("F",0.5,0])");
+  CHECK(layout["icon-allow-overlap"].toBool());
+  CHECK(layout["icon-ignore-placement"].toBool());
+  CHECK(layout["symbol-z-order"] == "source");
+
+  // Its center is 4 px beyond the ring, which ends 5 px from the marker.
+  const QJsonObject paint = style.compareLetterPaint();
+  CHECK(paint["icon-translate-anchor"] == "viewport");
+  const QJsonArray translate = paint["icon-translate"].toArray();
+  const auto stops = mov::view::radius_stops(mov::view::MarkerKind::gauge);
+  REQUIRE(std::cmp_equal(translate.size(), 3 + 2 * stops.size()));
+  qsizetype at = 3;
+  for (const auto& stop : stops) {
+    CHECK(translate.at(at).toDouble() == stop.zoom.value());
+    const QJsonArray literal = translate.at(at + 1).toArray();
+    REQUIRE(literal.at(0) == "literal");
+    const double x = literal.at(1).toArray().at(0).toDouble();
+    const double y = literal.at(1).toArray().at(1).toDouble();
+    CHECK(x == -y);
+    CHECK(std::hypot(x, y) == Catch::Approx(stop.radius.value() + 5 + 4));
+    // Clear of the marker, and of the label 24 px beside the station.
+    CHECK(std::hypot(x, y) - 9 >= stop.radius.value() - 1e-9);
+    CHECK(x + 9 <= 24.0);
+    at += 2;
+  }
 }

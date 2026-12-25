@@ -17,6 +17,7 @@
 #include <QImageReader>
 #include <QImageWriter>
 #include <QPainter>
+#include <QPen>
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
@@ -53,10 +54,11 @@ namespace {
                       : QRect{QPoint{left, top}, QPoint{right, bottom}};
 }
 
-/// `spec`'s glyph in `font`, drawn on a transparent image of `side` device
-/// pixels with its text origin at `origin` (logical pixels).
+/// `spec`'s glyph in `font`, drawn on an image of `side` device pixels with
+/// its text origin at `origin` (logical pixels), over `disc`, or over nothing
+/// when that is null.
 [[nodiscard]] QImage drawn(const GlyphSpec& spec, const QFont& font, int side,
-                           QPointF origin) {
+                           QPointF origin, const GlyphDisc* disc) {
   QImage image{side, side, QImage::Format_ARGB32_Premultiplied};
   if (image.isNull()) {
     return {};
@@ -66,6 +68,17 @@ namespace {
   QPainter painter{&image};
   painter.setRenderHint(QPainter::Antialiasing);
   painter.setRenderHint(QPainter::TextAntialiasing);
+  if (disc != nullptr) {
+    const double logical_side = side / spec.device_pixel_ratio;
+    // A stroke lies half on each side of its path.
+    const double radius = (spec.pixel_size - disc->outline_width) / 2;
+    painter.setPen(disc->outline_width > 0
+                       ? QPen{disc->outline, disc->outline_width}
+                       : QPen{Qt::NoPen});
+    painter.setBrush(disc->fill);
+    painter.drawEllipse(QPointF{logical_side / 2, logical_side / 2}, radius,
+                        radius);
+  }
   painter.setFont(font);
   painter.setPen(spec.color);
   painter.drawText(origin, spec.glyph);
@@ -85,15 +98,22 @@ QImage render_glyph(const GlyphSpec& spec) {
     return {};
   }
   const int side = static_cast<int>(device_side);
+  const GlyphDisc* const disc = spec.disc ? &*spec.disc : nullptr;
+  const double glyph_size =
+      disc != nullptr ? disc->glyph_size : spec.pixel_size;
+  if (not positive(glyph_size)) {
+    return {};
+  }
 
   QFont font{spec.font_family};
-  font.setPixelSize(static_cast<int>(std::lround(spec.pixel_size)));
+  font.setPixelSize(static_cast<int>(std::lround(glyph_size)));
+  font.setWeight(spec.weight);
   font.setVariableAxis(QFont::Tag{"FILL"}, 1);
   // The optical size follows the pixel size, as the Icon control's does,
   // within the font's 20 to 48.
   constexpr double opsz_min = 20;
   font.setVariableAxis(QFont::Tag{"opsz"},
-                       static_cast<float>(std::max(opsz_min, spec.pixel_size)));
+                       static_cast<float>(std::max(opsz_min, glyph_size)));
   // Centred on the glyph's ink, not its advance and line box, which an icon
   // font does not fill evenly. The font's tight bounds place it first; the
   // ink as drawn then corrects that, as the bounds are the default
@@ -110,13 +130,13 @@ QImage render_glyph(const GlyphSpec& spec) {
   // A trial on twice the side, the glyph in its middle, so ink the bounds
   // misplace is not cut off.
   const QPointF margin{logical_side / 2, logical_side / 2};
-  const QImage trial = drawn(spec, font, 2 * side, origin + margin);
+  const QImage trial = drawn(spec, font, 2 * side, origin + margin, nullptr);
   if (trial.isNull()) {
     return {};
   }
   const QRect ink = ink_of(trial);
   if (ink.isNull()) {
-    return drawn(spec, font, side, origin);
+    return drawn(spec, font, side, origin, disc);
   }
   // Where the ink's centre is, against the trial's centre (side device px).
   const QPointF ink_centre{(ink.left() + ink.right() + 1) / 2.0,
@@ -125,7 +145,7 @@ QImage render_glyph(const GlyphSpec& spec) {
       (QPointF{static_cast<double>(side), static_cast<double>(side)} -
        ink_centre) /
       spec.device_pixel_ratio;
-  return drawn(spec, font, side, origin + off_centre);
+  return drawn(spec, font, side, origin + off_centre, disc);
 }
 
 QString sprite_file_name(const QImage& image, const QString& stem) {

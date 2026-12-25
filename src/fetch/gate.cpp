@@ -92,6 +92,7 @@ std::vector<Admit> OriginGate::release(JobId job, ExchangeId exchange,
       for (ClassQueue& queue : s.classes) {
         queue.remove(job, exchange);  // it is in one of them
       }
+      s.forget_empty_turns();
     }
     where_.erase(found);
   }
@@ -104,6 +105,7 @@ std::vector<Admit> OriginGate::abort_job(JobId job, core::Time now) {
     for (ClassQueue& queue : s.classes) {
       queue.remove_job(job);
     }
+    s.forget_empty_turns();
     std::erase_if(s.in_flight, [&](const Key& k) { return k.first == job; });
   }
   std::erase_if(where_,
@@ -165,8 +167,18 @@ bool OriginGate::HostState::waiting() const {
   return not std::ranges::all_of(classes, &ClassQueue::empty);
 }
 
-bool OriginGate::held(Host host) const {
-  return latest_ < state(host).held_until;
+void OriginGate::HostState::forget_empty_turns() {
+  for (std::size_t i = 0; i < classes.size(); ++i) {
+    if (classes[i].empty()) {
+      passed_over[i] = 0;
+    }
+  }
+}
+
+std::chrono::milliseconds OriginGate::held_for(Host host) const {
+  // Compared first: held_until is Time::min() before any pause.
+  const core::Time until = state(host).held_until;
+  return latest_ < until ? until - latest_ : std::chrono::milliseconds{0};
 }
 
 std::size_t OriginGate::in_flight(Host host) const {
