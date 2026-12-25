@@ -38,6 +38,7 @@ mov_add_test(
         test_compare_panel.cpp
         test_compare_range_field.cpp
         test_compare_set.cpp
+        test_compare_words.cpp
         test_content_policy.cpp
         test_details.cpp
         test_details_chart.cpp

@@ -6,14 +6,28 @@
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QHash>
+#include <QList>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
+#include <QtCore/QtTypes>
+#include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <vector>
 
+#include "mov/app/chart.hpp"
+#include "mov/app/clock.hpp"
+#include "mov/app/compare_chart_feed.hpp"
+#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_range_field.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/compare_words.hpp"
+#include "mov/app/display_setting.hpp"
+#include "mov/app/query.hpp"
+#include "mov/app/range_field.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/view/compare_slot.hpp"
@@ -30,12 +44,25 @@ struct Candidate {
   friend bool operator==(const Candidate&, const Candidate&) = default;
 };
 
-/// The Details card in Compare mode (docs/chart-design.md §7.3): a row per
-/// member of the CompareSet, whether the card shows them (Compare mode) or
-/// the selected station, and the candidate row. It owns the mode and nothing
-/// of the set's: a member and whether it is shown are the set's, asked when a
-/// row is read, as SeriesListModel asks its Chart. What a fetch or a display
-/// adds to a row joins as another object it reads.
+/// What a ComparePanel shows and acts on. Each must outlive it.
+struct ComparePanelServices {
+  CompareSet& set;
+  CompareFetch& fetch;
+  CompareChartFeed& feed;
+  /// For the candidate, and for a member's Details.
+  Selection& selection;
+  Query& query;
+  const DisplaySetting& display;
+  StationSources stations;
+  const Clock& clock;
+};
+
+/// The Details card in Compare mode (docs/chart-design.md §7.3), as QML sees
+/// it: a row per member of the CompareSet, the candidate row, the measure, the
+/// range, the chart, and the words of the header and the footer. It owns the
+/// mode and nothing else: a member is the set's, its data CompareFetch's and
+/// its line CompareChartFeed's, asked when a row is read, as SeriesListModel
+/// asks its Chart. The words are compare_words.hpp's.
 ///
 /// Rows are in slot order. A row is not a slot: with A and C taken, C's row
 /// is 1. QML names members by row, checked here; a row that is not there
@@ -43,11 +70,11 @@ struct Candidate {
 ///
 /// - When a layer goes, all its members have left the set before the first
 ///   of their rows goes. Until its turn comes, such a row still has its
-///   letter and color, and no `shown`.
+///   letter and color, and nothing of what a member has.
 /// - candidateChanged means that candidate() may have changed. It comes only
 ///   in Compare mode, or as it ends.
 /// - The rows follow the set's own signals, so a listener of them adds and
-///   removes no member either (CompareSet).
+///   removes no member either (CompareSet), nor calls retry() or cancel().
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type
 /// `ComparePanel`. Not final: QML's registration derives from it.
@@ -64,8 +91,37 @@ class ComparePanel : public QAbstractListModel {
   Q_PROPERTY(bool hasCandidate READ hasCandidate NOTIFY candidateChanged FINAL)
   Q_PROPERTY(
       QString candidateName READ candidateName NOTIFY candidateChanged FINAL)
+  /// Its source and id: "NOAA CO-OPS · 8760922".
+  Q_PROPERTY(
+      QString candidateDetail READ candidateDetail NOTIFY candidateChanged FINAL)
   Q_PROPERTY(QString candidateLetter READ candidateLetter NOTIFY
                  candidateChanged FINAL)
+  /// Why Add is off: "Compare holds 6 stations. Remove one to add this one.";
+  /// empty while it is on.
+  Q_PROPERTY(
+      QString candidateNote READ candidateNote NOTIFY candidateChanged FINAL)
+
+  /// What the chart draws of every member: "Observed", "Predicted",
+  /// "Residual".
+  Q_PROPERTY(QStringList measureNames READ measureNames CONSTANT FINAL)
+  Q_PROPERTY(int measureIndex READ measureIndex WRITE setMeasureIndex NOTIFY
+                 measureChanged FINAL)
+  /// The set's one range.
+  Q_PROPERTY(mov::app::RangeField* range READ range CONSTANT FINAL)
+  Q_PROPERTY(mov::app::Chart* chart READ chart CONSTANT FINAL)
+
+  /// The card's title (compare_words::card_title), and the members' names.
+  Q_PROPERTY(QString title READ title NOTIFY wordsChanged FINAL)
+  Q_PROPERTY(QString memberNames READ memberNames NOTIFY wordsChanged FINAL)
+  /// The heading over the chart and its unit; empty without a line.
+  Q_PROPERTY(QString chartTitle READ chartTitle NOTIFY wordsChanged FINAL)
+  Q_PROPERTY(QString unitLine READ unitLine NOTIFY wordsChanged FINAL)
+  /// "3 of 4 stations loaded".
+  Q_PROPERTY(QString loadedText READ loadedText NOTIFY wordsChanged FINAL)
+  Q_PROPERTY(bool allLoaded READ allLoaded NOTIFY wordsChanged FINAL)
+  /// What the chart's place says while no member has a line; empty with one,
+  /// and without a member.
+  Q_PROPERTY(QString noChartText READ noChartText NOTIFY wordsChanged FINAL)
 
  public:
   enum Role : int {
@@ -80,12 +136,37 @@ class ComparePanel : public QAbstractListModel {
     SourceNameRole,
     /// Member::shown.
     ShownRole,
+    /// Its RowKind.
+    KindRole,
+    /// compare_words::RowText: `detail`, `peak`, `peakTime`, `stateText` and
+    /// `note`.
+    DetailRole,
+    PeakRole,
+    PeakTimeRole,
+    StateTextRole,
+    NoteRole,
+    /// Whether retry() and cancel() do anything.
+    CanRetryRole,
+    CanCancelRole,
+    /// showRange does something: its values are all outside the set's range.
+    CanShowRangeRole,
+    HighlightedRole,
+    /// The row in a sentence, for a screen reader.
+    SentenceRole,
   };
   Q_ENUM(Role)
 
-  /// Each reference must outlive the object.
-  ComparePanel(CompareSet& set, const Selection& selection,
-               StationSources sources, QObject* parent = nullptr);
+  /// How a row looks.
+  enum class RowKind : quint8 {
+    Drawn,    ///< it has a line
+    Loading,  ///< on its way to data
+    NoLine,   ///< it answered, and has nothing to draw: dimmed
+    Problem,  ///< its data did not come
+  };
+  Q_ENUM(RowKind)
+
+  explicit ComparePanel(ComparePanelServices services,
+                        QObject* parent = nullptr);
   ComparePanel(const ComparePanel&) = delete;
   ComparePanel& operator=(const ComparePanel&) = delete;
   ComparePanel(ComparePanel&&) = delete;
@@ -105,22 +186,59 @@ class ComparePanel : public QAbstractListModel {
 
   Q_INVOKABLE void remove(int row);
   Q_INVOKABLE void setShown(int row, bool shown);
+  /// CompareFetch::retry and cancel of the row's member.
+  Q_INVOKABLE void retry(int row);
+  Q_INVOKABLE void cancel(int row);
+  /// Sets the set's range to the time that the row's values cover, when they
+  /// are all outside it.
+  Q_INVOKABLE void showRange(int row);
+  /// Highlights the row's member, or none when it is the one.
+  Q_INVOKABLE void toggleHighlight(int row);
+  /// Selects the row's station and flies to it, with the member's choice, so
+  /// that Details shows the datum the row showed; then ends Compare mode.
+  Q_INVOKABLE void openDetails(int row);
 
   [[nodiscard]] bool comparing() const noexcept { return comparing_; }
   /// Changes neither the set nor the selection.
   void setComparing(bool comparing);
+  /// Closes the card: ends Compare mode and clears the selection. The set
+  /// stays.
+  Q_INVOKABLE void close();
   /// Worked out when asked, so it is never behind the selection or the set.
   [[nodiscard]] std::optional<Candidate> candidate() const;
   [[nodiscard]] bool hasCandidate() const;
   [[nodiscard]] QString candidateName() const;
+  [[nodiscard]] QString candidateDetail() const;
   [[nodiscard]] QString candidateLetter() const;
+  [[nodiscard]] QString candidateNote() const;
   /// CompareSet::add of the candidate's station; nothing without one.
   Q_INVOKABLE void addCandidate();
+
+  [[nodiscard]] static QStringList measureNames();
+  [[nodiscard]] int measureIndex() const;
+  /// An index outside measureNames is ignored.
+  void setMeasureIndex(int index);
+  [[nodiscard]] RangeField* range() noexcept { return &range_; }
+  [[nodiscard]] Chart* chart() const noexcept { return feed_->chart(); }
+  [[nodiscard]] QString title() const;
+  [[nodiscard]] QString memberNames() const;
+  [[nodiscard]] QString chartTitle() const;
+  [[nodiscard]] QString unitLine() const;
+  [[nodiscard]] QString loadedText() const;
+  [[nodiscard]] bool allLoaded() const;
+  [[nodiscard]] QString noChartText() const;
+
+  /// Has the card tell a screen reader `text`.
+  void announce(const QString& text) { Q_EMIT announced(text); }
 
  Q_SIGNALS:
   void countChanged();
   void comparingChanged();
   void candidateChanged();
+  void measureChanged();
+  void wordsChanged();
+  /// `text` is to be announced, politely.
+  void announced(const QString& text);
 
  private:
   /// Who a row is, which never changes while the member stays. The row's own
@@ -132,19 +250,34 @@ class ComparePanel : public QAbstractListModel {
     view::StationRef station;
   };
 
+  /// Connects the rows and the words to what they are made of.
+  void follow();
   void on_added(const Member& member, view::CompareSlot slot);
   void on_removed(const Member& member);
-  void on_shown_changed(MemberId id);
-  /// Every name is read again: a catalog may name a station.
-  void on_catalog_installed();
+  /// Row `id` changed in `roles`; all of them for none.
+  void tell_row(MemberId id, const QList<int>& roles = {});
+  /// The same of every row.
+  void tell_rows(const QList<int>& roles = {});
   /// candidateChanged in Compare mode; outside it there is none to change.
   void tell_candidate();
   /// The row at `row`; null when it is not there.
   [[nodiscard]] const Row* at(int row) const noexcept;
+  /// How many rows are of one of `kinds`.
+  [[nodiscard]] std::size_t rows_of(std::initializer_list<RowKind> kinds) const;
+  [[nodiscard]] QVariant member_data(const Row& row, const Member& member,
+                                     int role) const;
+  [[nodiscard]] MemberRow row_of(const Row& row) const;
+  [[nodiscard]] compare_words::RowText text_of(const Row& row,
+                                               const Member& member) const;
 
   CompareSet* set_;
-  const Selection* selection_;
-  StationSources sources_;
+  CompareFetch* fetch_;
+  CompareChartFeed* feed_;
+  Selection* selection_;
+  Query* query_;
+  const DisplaySetting* display_;
+  StationSources stations_;
+  CompareRangeField range_;
   std::vector<Row> rows_;
   bool comparing_ = false;
 };

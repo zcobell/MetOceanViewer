@@ -82,8 +82,7 @@ Query::Query(const Selection& selection, const StationLayers& layers,
                    &Query::on_selection_changed);
   QObject::connect(layers_, &StationLayers::installed, this,
                    &Query::on_catalog_installed);
-  QObject::connect(this, &Query::menusChanged, this,
-                   &Query::rangeNotesChanged);
+  QObject::connect(this, &Query::menusChanged, this, &Query::rangeNotesChanged);
   QObject::connect(this, &Query::choiceChanged, this,
                    &Query::rangeNotesChanged);
 }
@@ -103,9 +102,31 @@ void Query::set_station(view::StationChoice station) {
 }
 
 void Query::on_selection_changed() {
-  set_station(
-      view::start_choice(selection_->current(), choice_catalog(*layers_)));
+  const std::optional<view::StationRef>& selected = selection_->current();
+  auto given = std::exchange(next_, std::nullopt);
+  set_station(given and view::station_of(*given) == selected
+                  ? view::station_choice(*given)
+                  : view::start_choice(selected, choice_catalog(*layers_)));
   Q_EMIT stationChanged();
+}
+
+void Query::start_with(view::MemberChoice made) {
+  if (view::station_of(made) != selection_->current()) {
+    next_ = std::move(made);
+    return;
+  }
+  view::StationChoice choice = view::station_choice(made);
+  if (choice == request_.station) {
+    return;
+  }
+  // All that is chosen of a buoy is the column shown.
+  const bool only_shown = std::holds_alternative<view::NdbcChoice>(choice);
+  set_station(std::move(choice));
+  if (only_shown) {
+    Q_EMIT displayChanged();
+  } else {
+    Q_EMIT requestEdited();
+  }
 }
 
 void Query::on_catalog_installed(core::DataSource source) {

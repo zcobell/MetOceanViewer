@@ -7,9 +7,11 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTimeZone>
 #include <QVariant>
 #include <QtCore/QtTypes>
 #include <chrono>
+#include <cstdint>
 #include <optional>
 
 #include "mov/app/clock.hpp"
@@ -19,6 +21,14 @@
 #include "mov/view/history_limit.hpp"
 
 namespace mov::app {
+
+/// Whether a range's days are written with their years.
+enum class Years : std::uint8_t { left_out, named };
+
+/// The days `range` touches in `zone`: "Sep 10 – Sep 14, 2008", or one day. One
+/// that ends at midnight does not touch the day that begins there.
+[[nodiscard]] QString days_text(core::TimeRange range, const QTimeZone& zone,
+                                Years years);
 
 /// A time range as the bar's Range field and its popover show and edit it
 /// (docs/gui-design.md §4.7): the presets, a Custom range typed or picked,
@@ -62,8 +72,8 @@ class RangeField : public QObject {
   /// parameter, have no data here: the provider's history limit ("NDBC data
   /// begin in 1970"), or "No data after today" when nothing asked for has
   /// predictions, or their reach. Empty when the range is within both.
-  Q_PROPERTY(QString rangeLimitNote READ rangeLimitNote NOTIFY
-                 rangeNotesChanged FINAL)
+  Q_PROPERTY(
+      QString rangeLimitNote READ rangeLimitNote NOTIFY rangeNotesChanged FINAL)
   /// Why the days before earliestDay() are off ("NDBC data begin in 1970").
   Q_PROPERTY(
       QString historyNote READ historyNote NOTIFY rangeNotesChanged FINAL)

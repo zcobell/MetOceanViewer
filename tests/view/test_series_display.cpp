@@ -389,3 +389,36 @@ TEST_CASE("the footer's interval", "[view][series_display]") {
   CHECK(view::interval_label(1500ms) == "1.5-s");
   CHECK(view::interval_label(0ms) == "0-s");
 }
+
+TEST_CASE("a series is told by its highest value, a residual by its largest",
+          "[view][series_display]") {
+  const auto shown = view::display_series(
+      {{.series =
+            at_mllw(series(core::Quantity::water_level, {1.0, 3.0, 3.0, -5.0})),
+        .role = InputRole::observed},
+       {.series = at_mllw(series(core::Quantity::water_level_prediction,
+                                 {2.0, 1.0, 2.0, 1.0})),
+        .role = InputRole::predicted}},
+      core::UnitSystem::metric);
+  REQUIRE(shown.series.size() == 3);
+  const auto observed = view::peak_of(shown.series[0], std::nullopt);
+  REQUIRE(observed.has_value());
+  CHECK(observed->value == 3.0);
+  // The first of equal ones, as the tiles have it.
+  CHECK(observed->time == shown.series[0].plot().times()[1]);
+  CHECK(shown.tiles[0].at == observed->time);
+  const auto residual = view::peak_of(shown.series[2], std::nullopt);
+  REQUIRE(residual.has_value());
+  CHECK(residual->value == -6.0);
+  CHECK(shown.tiles[2].value == -6.0);
+
+  // In a range, of the values in it.
+  const auto times = shown.series[0].plot().times();
+  const auto last = view::peak_of(
+      shown.series[0], core::TimeRange::make(times[3], times[3] + 1ms).value());
+  REQUIRE(last.has_value());
+  CHECK(last->value == -5.0);
+  CHECK_FALSE(view::peak_of(
+      shown.series[0],
+      core::TimeRange::make(times[3] + 1ms, times[3] + 2ms).value()));
+}

@@ -243,7 +243,6 @@ class AppState : public QObject {
   DisplaySetting display_setting_;
   Query query_;
   CompareSet compare_set_;
-  ComparePanel compare_panel_;
   MapPointer map_pointer_;
   MapMarks map_marks_;
   MapScale map_scale_;
@@ -251,6 +250,7 @@ class AppState : public QObject {
   Details details_;
   CompareFetch compare_fetch_;
   CompareChartFeed compare_chart_;
+  ComparePanel compare_panel_;
   Export export_;
   QuitGuard quit_guard_;
   CatalogRefresher catalog_refresher_;

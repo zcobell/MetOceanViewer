@@ -42,6 +42,10 @@ Item {
     readonly property ComparePanel comparePanel: probe.appState.comparePanel
     readonly property string compareCount: `${probe.comparePanel.count} of ${probe.comparePanel.capacity}`
     readonly property bool comparing: probe.comparePanel.comparing
+    readonly property Chart compareChart: probe.comparePanel.chart
+    readonly property RangeField compareRange: probe.comparePanel.range
+    readonly property string compareMeasure: probe.comparePanel.measureNames[probe.comparePanel.measureIndex] ?? ""
+    readonly property int problemRow: ComparePanel.Problem
     readonly property Details details: probe.appState.details
     readonly property bool detailsEmpty: probe.details.kind === Details.Empty
     readonly property SeriesListModel series: probe.details.series

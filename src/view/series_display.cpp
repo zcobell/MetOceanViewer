@@ -61,19 +61,15 @@ std::vector<StatTile> pair_tiles(const ShownSeries& observed,
                                  const ShownSeries& predicted,
                                  const ShownSeries* residual) {
   std::vector<StatTile> tiles;
-  if (const auto stats = core::quick_stats(observed.series()).stats) {
-    tiles.push_back(tile(TileKind::peak_observed, observed, stats->max));
-  }
-  if (const auto stats = core::quick_stats(predicted.series()).stats) {
-    tiles.push_back(tile(TileKind::peak_predicted, predicted, stats->max));
-  }
-  if (residual != nullptr) {
-    if (const auto stats = core::quick_stats(residual->series()).stats) {
-      const core::Extreme largest =
-          std::abs(stats->min.value) > std::abs(stats->max.value) ? stats->min
-                                                                  : stats->max;
-      tiles.push_back(tile(TileKind::largest_residual, *residual, largest));
+  const auto add = [&tiles](TileKind kind, const ShownSeries& of) {
+    if (const auto peak = peak_of(of, std::nullopt)) {
+      tiles.push_back(tile(kind, of, *peak));
     }
+  };
+  add(TileKind::peak_observed, observed);
+  add(TileKind::peak_predicted, predicted);
+  if (residual != nullptr) {
+    add(TileKind::largest_residual, *residual);
   }
   return tiles;
 }
@@ -98,6 +94,30 @@ std::vector<StatTile> single_tiles(const ShownSeries& series) {
 ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
                               std::size_t other_index) {
   return ShownSeries{std::move(series), role, series_color(role, other_index)};
+}
+
+std::optional<core::Extreme> peak_of(
+    const ShownSeries& shown, const std::optional<core::TimeRange>& within) {
+  const PlotSeries& plot = shown.plot();
+  const auto at = [&plot](std::size_t i) {
+    return core::Extreme{.value = plot.values()[i], .time = plot.times()[i]};
+  };
+  // The place of the first value at or after a time.
+  const auto place = [&plot](core::Time t) {
+    return static_cast<std::size_t>(std::distance(
+        plot.times().begin(), std::ranges::lower_bound(plot.times(), t)));
+  };
+  return plot.index()
+      .query({.lo = within ? place(within->begin()) : 0,
+              .hi = within ? place(within->end()) : plot.size()})
+      .transform([&](Extrema extrema) {
+        const core::Extreme low = at(extrema.min);
+        const core::Extreme high = at(extrema.max);
+        return shown.role() == SeriesRole::residual and
+                       std::abs(low.value) > std::abs(high.value)
+                   ? low
+                   : high;
+      });
 }
 
 DisplayedSeries display_series(std::vector<SeriesInput> inputs,

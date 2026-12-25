@@ -25,6 +25,13 @@
 
 namespace mov::app {
 
+/// A value as a stat tile and a compared station's row say it: "1.25 m"; and
+/// a time: "Dec 21, 20:54", in `zone`.
+[[nodiscard]] QString value_text(const QLocale& locale, double value,
+                                 const std::optional<core::Unit>& unit);
+[[nodiscard]] QString time_text(const QLocale& locale, core::Time at,
+                                const QTimeZone& zone);
+
 /// A stat tile as the panel shows it.
 struct StatText {
   /// "Peak observed", ...

@@ -38,8 +38,9 @@ namespace mov::test::app {
 struct CompareFetchRig : DetailsRig {
   explicit CompareFetchRig(
       FakeTransport::Script script,
-      fetch::RetryPolicy retry = fetch::RetryPolicy::defaults())
-      : DetailsRig{std::move(script), true, test_now(), retry},
+      fetch::RetryPolicy retry = fetch::RetryPolicy::defaults(),
+      bool coops_catalog = true)
+      : DetailsRig{std::move(script), coops_catalog, test_now(), retry},
         compare{make()} {
     QObject::connect(compare.get(), &mov::app::CompareFetch::stateChanged,
                      &context, [this](mov::app::MemberId id) {

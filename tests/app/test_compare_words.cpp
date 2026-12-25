@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The compare panel's words (mov/app/compare_words.hpp; docs/chart-design.md
+// §7.3): what a row says of a member without a line, and the notes. A drawn
+// line's datum, interval and peak are test_compare_panel.cpp's.
+
+#include <QLocale>
+#include <QString>
+#include <QTimeZone>
+#include <catch2/catch_test_macros.hpp>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "catalog_test_support.hpp"
+#include "chart_test_support.hpp"
+#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_words.hpp"
+#include "mov/app/station_fetch.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/series_ops.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/view/compare.hpp"
+#include "mov/view/coops_menus.hpp"
+#include "mov/view/query_state.hpp"
+#include "mov/view/station_ref.hpp"
+
+namespace {
+
+using mov::app::MemberRow;
+using mov::app::compare_words::row_sentence;
+using mov::app::compare_words::row_text;
+using mov::app::compare_words::RowText;
+using mov::view::Measure;
+namespace app = mov::app;
+namespace chart = mov::test::chart;
+namespace core = mov::core;
+namespace fetch = mov::fetch;
+namespace view = mov::view;
+
+/// The row of a member of NOAA CO-OPS in state `row`.
+[[nodiscard]] RowText said(const MemberRow& row,
+                           Measure measure = Measure::observed,
+                           view::Published published = view::Published::at_once,
+                           bool cut_at_today = false) {
+  return row_text({.row = row,
+                   .range = std::nullopt,
+                   .measure = measure,
+                   .source = QStringLiteral("NOAA CO-OPS"),
+                   .published = published,
+                   .cut_at_today = cut_at_today},
+                  QLocale::c(), QTimeZone::utc());
+}
+
+}  // namespace
+
+TEST_CASE("a row without a line says why, in a few words",
+          "[app][compare_words]") {
+  struct Case {
+    MemberRow row;
+    const char* state;
+  };
+  const core::StationId<core::provider::Coops> gauge =
+      std::get<view::CatalogRef<core::provider::Coops>>(
+          mov::test::app::ref<mov::test::app::Coops>("8729840"))
+          .id;
+  const std::vector<Case> cases{
+      {.row = app::Waiting{}, .state = "Starting"},
+      {.row = app::Fetching{.progress = {.step = {},
+                                         .units = fetch::Units{.done = 1,
+                                                               .total = 3}}},
+       .state = "1 of 3 requests"},
+      {.row = app::Displaying{}, .state = "Preparing"},
+      {.row = app::NoValues{}, .state = "No data in this range"},
+      {.row = view::SitsOut{view::NoObservations{}},
+       .state = "Sits out: no observations"},
+      {.row = view::SitsOut{view::NoPredictions{}},
+       .state = "Sits out: no predictions"},
+      {.row = view::SitsOut{view::ResidualUndefined{
+           .why = core::ResidualErrc::datums_differ}},
+       .state = "Sits out: observations and predictions can't be subtracted"},
+      {.row = app::Unlisted{.station = {.station = gauge,
+                                        .reason = view::UnlistedReason::
+                                            not_in_catalog}},
+       .state = nullptr},
+      {.row = app::NotOffered{.problem = core::RangeOutOfBounds{}},
+       .state = "That time range is too far out."},
+      {.row = app::Failed{.failure = {.error = fetch::HttpError{.status = 503, .origin = fetch::Origin{}},
+                                      .unit = std::nullopt}},
+       .state = "NOAA CO-OPS is having trouble right now."},
+      {.row = app::Stalled{}, .state = "NOAA CO-OPS stopped sending data."},
+      {.row = app::Cancelled{}, .state = "Cancelled"}};
+  for (const Case& c : cases) {
+    const RowText text = said(c.row);
+    CHECK(text.detail == "NOAA CO-OPS");
+    CHECK(text.peak.isEmpty());
+    CHECK(text.note.isEmpty());
+    CHECK_FALSE(text.state.isEmpty());
+    if (c.state != nullptr) {
+      CHECK(text.state == c.state);
+    }
+  }
+}
+
+TEST_CASE("a row notes what its line or its absence does not say",
+          "[app][compare_words]") {
+  const app::Drawn predicted{.series = chart::shown(chart::gauge_specs()[1])};
+  REQUIRE(predicted.series->role() == view::SeriesRole::predicted);
+  // Asked for, a prediction needs no remark.
+  CHECK(said(predicted).note == "Predicted: no observations");
+  CHECK(said(predicted, Measure::predicted).note.isEmpty());
+
+  const app::Drawn observed{.series = chart::shown(chart::gauge_specs()[0])};
+  CHECK(said(observed).note.isEmpty());
+  const auto cut = [](const MemberRow& row) {
+    return said(row, Measure::observed, view::Published::at_once, true).note;
+  };
+  CHECK(cut(observed) == "No data after today");
+  CHECK(cut(app::NoValues{}) == "No data after today");
+  CHECK(cut(app::Waiting{}).isEmpty());
+
+  CHECK(said(app::NoValues{}, Measure::observed, view::Published::once_verified)
+            .note.startsWith("NOAA publishes hourly water levels only once"));
+}
+
+TEST_CASE("a row whose values are of another time says which",
+          "[app][compare_words]") {
+  using namespace std::chrono;
+  const core::Time begin{sys_days{2008y / 9 / 10} + 6h};
+  const core::Time end{sys_days{2008y / 9 / 15} + 0h};
+  const RowText text = said(app::Elsewhere{
+      .values = core::TimeRange::make(begin, end).value()});
+  CHECK(text.state == "No values in this range");
+  CHECK(text.note == "Its values: Sep 10 – Sep 14, 2008");
+}
+
+TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
+  const auto series = chart::shown(chart::gauge_specs()[0]);
+  const auto times = series->plot().times();
+  const auto said_in = [&](core::Time from, core::Time to) {
+    return row_text({.row = app::Drawn{.series = series},
+                     .range = core::TimeRange::make(from, to).value(),
+                     .measure = Measure::observed,
+                     .source = QStringLiteral("NOAA CO-OPS"),
+                     .published = view::Published::at_once,
+                     .cut_at_today = false},
+                    QLocale::c(), QTimeZone::utc());
+  };
+  const auto one = said_in(times[3], times[4]);
+  CHECK(one.peak == mov::app::value_text(QLocale::c(),
+                                         series->plot().values()[3],
+                                         series->series().meta().unit()));
+  CHECK(one.peak_time ==
+        mov::app::time_text(QLocale::c(), times[3], QTimeZone::utc()));
+}
+
+TEST_CASE("a row in a sentence", "[app][compare_words]") {
+  const RowText drawn{.detail = QStringLiteral("NOAA CO-OPS · MLLW · 6-min"),
+                      .peak = QStringLiteral("1.06 m"),
+                      .peak_time = QStringLiteral("Sep 11, 19:00"),
+                      .state = {},
+                      .note = QStringLiteral("No data after today")};
+  CHECK(row_sentence(QStringLiteral("B"), QStringLiteral("Shell Beach LA"),
+                     drawn, true, false) ==
+        "B, Shell Beach LA, NOAA CO-OPS, MLLW, 6-min, peak 1.06 m at Sep 11, "
+        "19:00, No data after today, shown");
+  const RowText loading{.detail = QStringLiteral("NDBC"),
+                        .peak = {},
+                        .peak_time = {},
+                        .state = QStringLiteral("Starting"),
+                        .note = {}};
+  CHECK(row_sentence(QStringLiteral("C"), QStringLiteral("42001"), loading,
+                     false, true) ==
+        "C, 42001, NDBC, Starting, hidden, highlighted");
+}

@@ -30,16 +30,16 @@ namespace mov::app {
 
 /// The query (docs/gui-design.md §4.7): what is asked of the selected
 /// station, as one view::RequestState, which the Details bar's Parameter,
-/// Datum and Range fields edit; the Range field's words are RangeField's. How the answer is shown is DisplaySetting's
-/// (the units and zone). The rules are view's (mov/view/query_state.hpp);
-/// this object holds the state, takes QML's edits by row, and says what
-/// changed. The Parameter and Datum menus are list models that every
-/// change of the state refreshes.
+/// Datum and Range fields edit; the Range field's words are RangeField's. How
+/// the answer is shown is DisplaySetting's (the units and zone). The rules are
+/// view's (mov/view/query_state.hpp); this object holds the state, takes QML's
+/// edits by row, and says what changed. The Parameter and Datum menus are list
+/// models that every change of the state refreshes.
 ///
 /// - The selection's change starts the station's choice at its defaults
-///   (view::start_choice); the range carries over. SelectionFetch hears
-///   Selection::changed itself; here only the menus' NOTIFYs and
-///   stationChanged() (the bar's popups close) are emitted.
+///   (view::start_choice), or at start_with's; the range carries over.
+///   SelectionFetch hears Selection::changed itself; here only the menus'
+///   NOTIFYs and stationChanged() (the bar's popups close) are emitted.
 /// - requestEdited(): the user edited the range, product, datum or USGS
 ///   series, or a newly installed CO-OPS catalog changed the selected
 ///   station's choice. SelectionFetch then compares requests
@@ -107,6 +107,12 @@ class Query : public RangeField {
   void adopt(const core::StationId<core::provider::Usgs>& station,
              core::usgs::SiteSeries site);
 
+  /// The user goes on with `choice`, made elsewhere (a compared station's,
+  /// CompareSet): the next selection starts with it when it is of that
+  /// station, and one of another station forgets it. For the station selected
+  /// already it is an edit, at once.
+  void start_with(view::MemberChoice choice);
+
   [[nodiscard]] bool rangeApplies() const;
   /// Why the Range field is off for a project station; empty while it is not.
   [[nodiscard]] QString rangeNote() const override;
@@ -159,6 +165,8 @@ class Query : public RangeField {
   const Selection* selection_;
   const StationLayers* layers_;
   view::RequestState request_;
+  /// start_with's, until the next selection.
+  std::optional<view::MemberChoice> next_;
   MenuListModel products_;
   MenuListModel datums_;
 };

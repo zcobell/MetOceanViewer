@@ -116,22 +116,6 @@ using view::SeriesInput;
   return {{.series = found->second, .role = InputRole::other}};
 }
 
-[[nodiscard]] QString value_text(const QLocale& locale, double value,
-                                 const std::optional<core::Unit>& unit) {
-  QString text = locale.toString(value, 'f', 2);
-  if (unit) {
-    text += QLatin1Char(' ') + to_qstring(core::symbol(*unit));
-  }
-  return text;
-}
-
-[[nodiscard]] QString time_text(const QLocale& locale, core::Time at,
-                                const QTimeZone& zone) {
-  const QDateTime when =
-      QDateTime::fromMSecsSinceEpoch(at.time_since_epoch().count(), zone);
-  return locale.toString(when, QStringLiteral("MMM d, HH:mm"));
-}
-
 [[nodiscard]] QString summary_text(const QLocale& locale,
                                    const view::DisplayedSeries& series) {
   if (series.values == 0) {
@@ -150,6 +134,21 @@ using view::SeriesInput;
 }
 
 }  // namespace
+
+QString value_text(const QLocale& locale, double value,
+                   const std::optional<core::Unit>& unit) {
+  QString text = locale.toString(value, 'f', 2);
+  if (unit) {
+    text += QLatin1Char(' ') + to_qstring(core::symbol(*unit));
+  }
+  return text;
+}
+
+QString time_text(const QLocale& locale, core::Time at, const QTimeZone& zone) {
+  const QDateTime when =
+      QDateTime::fromMSecsSinceEpoch(at.time_since_epoch().count(), zone);
+  return locale.toString(when, QStringLiteral("MMM d, HH:mm"));
+}
 
 DisplayInputs display_inputs(const view::DisplayChoice& choice,
                              const view::StationChoice& station) {
