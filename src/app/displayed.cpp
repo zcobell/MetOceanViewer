@@ -165,16 +165,16 @@ DerivationInputs derivation_inputs(const DisplayInputs& inputs) {
                           .column = inputs.column};
 }
 
-SeriesPlan series_plan(const Derivation& wanted,
-                       const std::optional<DerivedSeries>& held,
-                       const std::optional<Derivation>& under_way) {
+std::optional<SeriesFrom> series_plan(
+    const Derivation& wanted, const std::optional<DerivedSeries>& held,
+    const std::optional<Derivation>& under_way) {
   if (held and held->of == wanted) {
     return ShareSeries{.series = held->series};
   }
   if (under_way == wanted) {
-    return AwaitSeries{};
+    return std::nullopt;
   }
-  return DeriveSeries{};
+  return wanted;
 }
 
 namespace {

@@ -269,7 +269,7 @@ TEST_CASE("destroying AppServices with a fetch, a read and a write in flight",
             services.data_providers())
             .fetch(ten_days()),
         context, [&](const QFuture<Result<CoopsValue>>&) { stage_ran = true; },
-        [&](mov::fetch::Progress) { ++progress_calls; });
+        [&](const mov::fetch::Progress&) { ++progress_calls; });
     REQUIRE(mov::test::drive_until([&] { return log->live > 0; }, 30s));
 
     // A netCDF read that runs until it is stopped.

@@ -6,6 +6,7 @@
 #include <QFuture>
 #include <QThreadPool>
 #include <expected>
+#include <type_traits>
 #include <utility>
 
 #include "mov/app/displayed.hpp"
@@ -17,21 +18,21 @@ namespace mov::app {
 
 using DisplayResult = std::expected<Displayed, fetch::Thrown>;
 
-/// `wanted`'s display in `context`, on the global pool, as `plan`
-/// (series_plan's) says: the series it shares, worded, else derived first. Not
-/// for AwaitSeries, which starts nothing. It is a pool head: never cancel it,
-/// drop a result no longer wanted (docs/gui-design.md §3.4). The pool may be
-/// done before the caller attaches its then(), which then runs inside that
+/// The display in `context` of the series `from` says, on the global pool:
+/// derived first when they are not at hand. It is a pool head: never cancel
+/// it, drop a result no longer wanted (docs/gui-design.md §3.4). The pool may
+/// be done before the caller attaches its then(), which then runs inside that
 /// call.
-[[nodiscard]] QFuture<DisplayResult> display_on_pool(Derivation wanted,
-                                                     SeriesPlan plan,
+[[nodiscard]] QFuture<DisplayResult> display_on_pool(SeriesFrom from,
                                                      DisplayContext context);
 
 /// Drops `old`, usually the last owner of a display, on the pool: freeing a
 /// year of minutes takes up to 4.5 ms (docs/chart-design.md §5.1). Call it once
-/// nothing on this thread still shares what `old` holds.
+/// nothing on this thread still shares what `old` holds; it takes only what is
+/// given up (an rvalue), since a copy would leave the caller the last owner.
 template <class T>
-void drop_on_pool(T old) {
+  requires(std::is_object_v<T> and not std::is_const_v<T>)
+void drop_on_pool(T&& old) {
   QThreadPool::globalInstance()->start(
       [old = std::move(old)]() mutable { const T gone = std::move(old); });
 }

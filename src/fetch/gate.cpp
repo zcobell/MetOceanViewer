@@ -6,12 +6,16 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <utility>
 #include <vector>
 
 #include "mov/core/total_size.hpp"
+#include "mov/fetch/origin.hpp"
+#include "mov/fetch/policy.hpp"
+#include "mov/fetch/steps.hpp"
 
 namespace mov::fetch {
 
@@ -71,8 +75,8 @@ std::vector<Admit> OriginGate::enqueue(Ticket t, core::Time now) {
   }
   const Host host = host_of(t.origin);
   where_.emplace(key, host);
-  HostState& s = state(host);
-  (t.priority == Priority::interactive ? s.interactive : s.background)
+  state(host)
+      .classes[static_cast<std::size_t>(std::to_underlying(t.priority))]
       .push(t.job, t.exchange);
   return pump(at);
 }
@@ -84,9 +88,10 @@ std::vector<Admit> OriginGate::release(JobId job, ExchangeId exchange,
   const auto found = where_.find(key);
   if (found != where_.end()) {
     HostState& s = state(found->second);
-    if (s.in_flight.erase(key) == 0 and
-        not s.interactive.remove(job, exchange)) {
-      s.background.remove(job, exchange);
+    if (s.in_flight.erase(key) == 0) {
+      for (ClassQueue& queue : s.classes) {
+        queue.remove(job, exchange);  // it is in one of them
+      }
     }
     where_.erase(found);
   }
@@ -96,8 +101,9 @@ std::vector<Admit> OriginGate::release(JobId job, ExchangeId exchange,
 std::vector<Admit> OriginGate::abort_job(JobId job, core::Time now) {
   const core::Time at = advance(now);
   for (HostState& s : hosts_) {
-    s.interactive.remove_job(job);
-    s.background.remove_job(job);
+    for (ClassQueue& queue : s.classes) {
+      queue.remove_job(job);
+    }
     std::erase_if(s.in_flight, [&](const Key& k) { return k.first == job; });
   }
   std::erase_if(where_,
@@ -107,11 +113,14 @@ std::vector<Admit> OriginGate::abort_job(JobId job, core::Time now) {
 
 std::vector<Admit> OriginGate::cool_down(Origin origin,
                                          std::chrono::milliseconds pause,
-                                         core::Time now) {
+                                         PauseFrom from, core::Time now) {
   const core::Time at = advance(now);
   HostState& s = state(host_of(origin));
-  s.cool_until = std::max(s.cool_until,
-                          at + std::max(pause, std::chrono::milliseconds{0}));
+  const core::Time until = at + std::max(pause, std::chrono::milliseconds{0});
+  s.cool_until = std::max(s.cool_until, until);
+  if (from == PauseFrom::server) {
+    s.held_until = std::max(s.held_until, until);
+  }
   return pump(at);
 }
 
@@ -137,10 +146,9 @@ std::optional<core::Time> OriginGate::next_wake() const {
   // room in flight, not ready yet.
   const auto held_until = [this](Host h) -> std::optional<core::Time> {
     const HostState& s = state(h);
-    const bool waiting = not s.interactive.empty() or not s.background.empty();
     const bool room = s.in_flight.size() < policy(h, key_).max_in_flight;
     const core::Time ready = ready_at(h);
-    if (waiting and room and latest_ < ready) {
+    if (s.waiting() and room and latest_ < ready) {
       return ready;
     }
     return std::nullopt;
@@ -153,13 +161,22 @@ std::optional<core::Time> OriginGate::next_wake() const {
                                 std::optional<core::Time>{}, earlier);
 }
 
+bool OriginGate::HostState::waiting() const {
+  return not std::ranges::all_of(classes, &ClassQueue::empty);
+}
+
+bool OriginGate::held(Host host) const {
+  return latest_ < state(host).held_until;
+}
+
 std::size_t OriginGate::in_flight(Host host) const {
   return state(host).in_flight.size();
 }
 
 std::size_t OriginGate::queued(Host host) const {
-  const HostState& s = state(host);
-  return s.interactive.size() + s.background.size();
+  return std::ranges::fold_left(
+      state(host).classes | std::views::transform(&ClassQueue::size),
+      std::size_t{0}, std::plus{});
 }
 
 std::vector<Admit> OriginGate::pump(core::Time now) {
@@ -170,22 +187,34 @@ std::vector<Admit> OriginGate::pump(core::Time now) {
   return out;
 }
 
+std::optional<std::size_t> OriginGate::next_class(const HostState& s) const {
+  // The longest passed over of the classes that are due, else the most urgent.
+  std::optional<std::size_t> next;
+  for (std::size_t i = 0; i < s.classes.size(); ++i) {
+    if (s.classes[i].empty()) {
+      continue;
+    }
+    if (not next or (s.passed_over[i] >= turn_after_ and
+                     s.passed_over[i] > s.passed_over[*next])) {
+      next = i;
+    }
+  }
+  return next;
+}
+
 void OriginGate::pump_host(Host h, core::Time now, std::vector<Admit>& out) {
   HostState& s = state(h);
   const HostPolicy p = policy(h, key_);
   while (s.in_flight.size() < p.max_in_flight and now >= ready_at(h)) {
-    const bool interactive_waits = not s.interactive.empty();
-    const bool background_waits = not s.background.empty();
-    if (not interactive_waits and not background_waits) {
+    const std::optional<std::size_t> turn = next_class(s);
+    if (not turn) {
       return;
     }
-    const bool background_turn =
-        background_waits and
-        (not interactive_waits or s.interactive_streak >= background_after_);
-    const Key key = background_turn ? s.background.pop() : s.interactive.pop();
-    s.interactive_streak = (background_turn or not background_waits)
-                               ? 0
-                               : s.interactive_streak + 1;
+    const Key key = s.classes[*turn].pop();
+    s.passed_over[*turn] = 0;
+    for (std::size_t i = *turn + 1; i < s.classes.size(); ++i) {
+      s.passed_over[i] = s.classes[i].empty() ? 0 : s.passed_over[i] + 1;
+    }
     s.in_flight.insert(key);
     s.last_start = now;
     out.push_back(Admit{.job = key.first, .exchange = key.second});

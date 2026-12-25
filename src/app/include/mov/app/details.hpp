@@ -42,10 +42,9 @@ struct Empty {
   friend constexpr bool operator==(Empty, Empty) = default;
 };
 
-/// A fetch under way: its step and, once heard, the step's progress.
+/// A fetch under way.
 struct Loading {
-  FetchStep step;
-  std::optional<fetch::Progress> progress;
+  FetchProgress progress;
   friend constexpr bool operator==(const Loading&, const Loading&) = default;
 };
 
@@ -136,14 +135,15 @@ class Details : public QObject {
   /// The fetch's fraction done, over its steps: 0 to 1.
   Q_PROPERTY(
       double progressFraction READ progressFraction NOTIFY stateChanged FINAL)
-  /// "Step 1 of 2 · 3 of 5 requests".
+  /// "Step 1 of 2 · 3 of 5 requests", "Waiting for other requests"
+  /// (progress_words).
   Q_PROPERTY(QString progressText READ progressText NOTIFY stateChanged FINAL)
   // Unlisted, NotOffered, Failed, Stalled, Cancelled and Empty.
   Q_PROPERTY(QString messageTitle READ messageTitle NOTIFY stateChanged FINAL)
   Q_PROPERTY(QString messageBody READ messageBody NOTIFY stateChanged FINAL)
   Q_PROPERTY(
       QString messageDetails READ messageDetails NOTIFY stateChanged FINAL)
-  /// Failed, Stalled and Cancelled offer Retry.
+  /// Failed, Stalled and Cancelled offer Retry (can_retry).
   Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
   // The header: the selected station.
   /// The station's source: "NOAA CO-OPS", "USGS", "NDBC", or a project
@@ -260,8 +260,7 @@ class Details : public QObject {
   void show_project(const view::ProjectStationRef& ref);
 
   void on_started(FetchGeneration generation);
-  void on_progressed(FetchGeneration generation, FetchStep step,
-                     fetch::Progress progress);
+  void on_progressed(FetchGeneration generation, const FetchProgress& progress);
   void on_outcome(FetchGeneration generation, const FetchOutcome& outcome);
   void on_selection_changed();
   void on_display_changed();

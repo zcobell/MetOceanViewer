@@ -90,6 +90,7 @@ mov_add_module(
         settings_writer.cpp
         side_panel_state.cpp
         station_facts.cpp
+        stall_clock.cpp
         station_fetch.cpp
         station_layers.cpp
         station_search.cpp

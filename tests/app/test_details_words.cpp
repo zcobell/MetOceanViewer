@@ -8,17 +8,20 @@
 #include <QString>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "mov/app/details_words.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/station_fetch.hpp"
 #include "mov/core/cancelled.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/policy.hpp"
+#include "mov/fetch/steps.hpp"
 #include "mov/io/wire/origin.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/query_state.hpp"
@@ -173,4 +176,31 @@ TEST_CASE("a stall, a query not offered and an unlisted station",
         QStringLiteral("NOAA CO-OPS doesn't list this station."));
   CHECK(mov::app::unlisted_words(UnlistedReason::offers_nothing).title ==
         QStringLiteral("NOAA CO-OPS offers no data for this station."));
+}
+
+TEST_CASE("the words of a fetch's progress", "[app][details]") {
+  using mov::app::FetchProgress;
+  using mov::app::FetchStep;
+  using mov::app::FetchWait;
+  using mov::app::progress_words;
+  constexpr mov::fetch::Units one_of_three{.done = 1, .total = 3};
+  constexpr FetchStep second{.number = 2, .count = 2};
+  CHECK(progress_words({}) == QStringLiteral("Starting"));
+  CHECK(progress_words({.step = {}, .units = mov::fetch::Units{}}) ==
+        QStringLiteral("Starting"));
+  CHECK(progress_words({.step = {}, .units = one_of_three}) ==
+        QStringLiteral("1 of 3 requests"));
+  CHECK(progress_words({.step = second, .units = std::nullopt}) ==
+        QStringLiteral("Step 2 of 2"));
+  CHECK(progress_words({.step = second, .units = one_of_three}) ==
+        QString::fromUtf8("Step 2 of 2 \u00b7 1 of 3 requests"));
+  // A wait is what it does now, whatever it has done.
+  CHECK(progress_words(
+            {.step = {}, .units = one_of_three, .wait = FetchWait::others}) ==
+        QStringLiteral("Waiting for other requests"));
+  CHECK(
+      progress_words(
+          {.step = second, .units = std::nullopt, .wait = FetchWait::server}) ==
+      QString::fromUtf8("Step 2 of 2 \u00b7 Waiting: the service asked for "
+                        "a pause"));
 }

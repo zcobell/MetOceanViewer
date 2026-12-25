@@ -357,15 +357,15 @@ TEST_CASE("a display shares, awaits or derives its series",
       with([](auto& d) { d.inputs.column = view::NdbcColumn::air_pressure; })};
   const mov::app::DerivedSeries held{.of = shown,
                                      .series = mov::app::derive_series(shown)};
-  const auto shares = [&held](const mov::app::SeriesPlan& plan) {
-    const auto* share = std::get_if<mov::app::ShareSeries>(&plan);
+  using Plan = std::optional<mov::app::SeriesFrom>;
+  const auto shares = [&held](const Plan& plan) {
+    const auto* share =
+        plan ? std::get_if<mov::app::ShareSeries>(&*plan) : nullptr;
     return share != nullptr and share->series == held.series;
   };
-  const auto awaits = [](const mov::app::SeriesPlan& plan) {
-    return std::holds_alternative<mov::app::AwaitSeries>(plan);
-  };
-  const auto derives = [](const mov::app::SeriesPlan& plan) {
-    return std::holds_alternative<mov::app::DeriveSeries>(plan);
+  const auto awaits = [](const Plan& plan) { return not plan; };
+  const auto derives = [](const Plan& plan) {
+    return plan and std::holds_alternative<mov::app::Derivation>(*plan);
   };
   using mov::app::series_plan;
   // The same derivation (the zone, which it does not hold, may differ).
