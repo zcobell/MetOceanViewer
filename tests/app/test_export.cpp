@@ -194,8 +194,10 @@ struct Rig {
   /// Presses Export and accepts the save dialog with `target`.
   void save(Format format, const std::filesystem::path& target,
             Series series = Series::Shown, Range range = Range::Fetched) const {
-    REQUIRE(exporter->refusal(Scope::Station, format, series, range) == QString{});
-    REQUIRE(not exporter->propose(Scope::Station, format, series, range).isEmpty());
+    REQUIRE(exporter->refusal(Scope::Station, format, series, range) ==
+            QString{});
+    REQUIRE(
+        not exporter->propose(Scope::Station, format, series, range).isEmpty());
     exporter->saveTo(url_of(target));
   }
   void finish() {
@@ -329,10 +331,11 @@ TEST_CASE("a station that its catalog does not hold is its id",
   const auto without = must(station_snapshot(rig.chart, sources));
   CHECK(without.station == dropped.station);
   // Without a position only the CSV can be written.
-  CHECK(rig.file().refusal(Scope::Station, Format::Csv, Series::Shown, Range::Fetched) ==
-        QString{});
+  CHECK(rig.file().refusal(Scope::Station, Format::Csv, Series::Shown,
+                           Range::Fetched) == QString{});
   CHECK(rig.file()
-            .refusal(Scope::Station, Format::StationNetcdf, Series::Shown, Range::Fetched)
+            .refusal(Scope::Station, Format::StationNetcdf, Series::Shown,
+                     Range::Fetched)
             .contains(QStringLiteral("9999999")));
 }
 
@@ -362,8 +365,12 @@ TEST_CASE("a chart without series exports nothing", "[app][export]") {
                   rig.chart, {.catalogs = rig.layers, .projects = rig.projects})
                   .has_value());
   CHECK_FALSE(
-      rig.file().refusal(Scope::Station, Format::Csv, Series::All, Range::Fetched).isEmpty());
-  CHECK(rig.file().propose(Scope::Station, Format::Csv, Series::All, Range::Fetched).isEmpty());
+      rig.file()
+          .refusal(Scope::Station, Format::Csv, Series::All, Range::Fetched)
+          .isEmpty());
+  CHECK(rig.file()
+            .propose(Scope::Station, Format::Csv, Series::All, Range::Fetched)
+            .isEmpty());
 }
 
 // ---- What is written --------------------------------------------------------
@@ -443,7 +450,8 @@ TEST_CASE("an export writes the chart as an image", "[app][export][image]") {
   const ScratchDir dir;
   Rig rig;
   rig.chart.zoomAt(0.5, 1.0 / 3.0);
-  const QUrl proposed = rig.file().propose(Scope::Station, format, Series::All, Range::Fetched);
+  const QUrl proposed =
+      rig.file().propose(Scope::Station, format, Series::All, Range::Fetched);
   // The days of the window, whatever range the data's choice names.
   CHECK(proposed.fileName() ==
         QStringLiteral("noaa_coops-8729840-20261220-20261221") +
@@ -468,8 +476,8 @@ TEST_CASE("a series in a pane of its own is told to the image's page",
           "[app][export][image]") {
   Rig rig;
   rig.chart.setVisible(gauge::residual, true);
-  static_cast<void>(
-      rig.file().propose(Scope::Station, Format::Png, Series::Shown, Range::Fetched));
+  static_cast<void>(rig.file().propose(Scope::Station, Format::Png,
+                                       Series::Shown, Range::Fetched));
   CHECK(rig.page.asked_panes == 2);
 }
 
@@ -494,7 +502,9 @@ TEST_CASE("a station without a row has no image", "[app][export][image]") {
   CHECK(rig.file()
             .refusal(Scope::Station, format, Series::Shown, Range::Fetched)
             .contains(QStringLiteral("no data")));
-  CHECK(rig.file().propose(Scope::Station, format, Series::Shown, Range::Fetched).isEmpty());
+  CHECK(rig.file()
+            .propose(Scope::Station, format, Series::Shown, Range::Fetched)
+            .isEmpty());
   CHECK_FALSE(rig.page.asked_for.has_value());
 }
 
@@ -508,7 +518,9 @@ TEST_CASE("an image needs a shown series", "[app][export][image]") {
   CHECK(rig.file()
             .refusal(Scope::Station, format, Series::All, Range::Fetched)
             .contains(QStringLiteral("hidden")));
-  CHECK(rig.file().propose(Scope::Station, format, Series::All, Range::Fetched).isEmpty());
+  CHECK(rig.file()
+            .propose(Scope::Station, format, Series::All, Range::Fetched)
+            .isEmpty());
   CHECK_FALSE(rig.page.asked_for.has_value());
 }
 
@@ -597,7 +609,8 @@ TEST_CASE("an export is of the chart at the press of Export", "[app][export]") {
   Rig rig;
   const std::string at_press = rig.csv();
   REQUIRE(not rig.file()
-                  .propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched)
+                  .propose(Scope::Station, Format::Csv, Series::Shown,
+                           Range::Fetched)
                   .isEmpty());
   // While the save dialog is open, another station's data come.
   rig.chart.set_content(content_from(gauge_specs(), std::nullopt, "8729108"),
@@ -615,14 +628,16 @@ TEST_CASE("a format that cannot hold the chart says why", "[app][export]") {
   const ScratchDir dir;
   Rig rig;
   const auto refusal = [&](Format format) {
-    return rig.file().refusal(Scope::Station, format, Series::Shown, Range::Fetched);
+    return rig.file().refusal(Scope::Station, format, Series::Shown,
+                              Range::Fetched);
   };
   CHECK(refusal(Format::Csv) == QString{});
   CHECK(refusal(Format::StationNetcdf) == QString{});
   CHECK(refusal(Format::Imeds).contains(QStringLiteral("one series")));
-  CHECK(rig.file()
-            .propose(Scope::Station, Format::Imeds, Series::Shown, Range::Fetched)
-            .isEmpty());
+  CHECK(
+      rig.file()
+          .propose(Scope::Station, Format::Imeds, Series::Shown, Range::Fetched)
+          .isEmpty());
   // Nothing was taken, so nothing is written, and that is told.
   {
     const MessageCapture messages;
@@ -646,7 +661,8 @@ TEST_CASE("the proposed file is a URL in the last export's folder",
   const ScratchDir dir;
   Rig rig;
   const auto propose = [&] {
-    return rig.file().propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched);
+    return rig.file().propose(Scope::Station, Format::Csv, Series::Shown,
+                              Range::Fetched);
   };
   const QUrl first = propose();
   CHECK(first.isLocalFile());
@@ -670,8 +686,8 @@ TEST_CASE("a folder that is gone is not proposed again", "[app][export]") {
   rig.save(Format::Csv, folder / "a.csv");
   rig.finish();
   std::filesystem::remove_all(folder);
-  const QUrl proposed =
-      rig.file().propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched);
+  const QUrl proposed = rig.file().propose(Scope::Station, Format::Csv,
+                                           Series::Shown, Range::Fetched);
   CHECK(QFileInfo{proposed.toLocalFile()}.absolutePath() == QDir::homePath());
 }
 
@@ -694,7 +710,8 @@ TEST_CASE("a dismissed save dialog writes nothing", "[app][export]") {
   const ScratchDir dir;
   Rig rig;
   REQUIRE(not rig.file()
-                  .propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched)
+                  .propose(Scope::Station, Format::Csv, Series::Shown,
+                           Range::Fetched)
                   .isEmpty());
   const std::weak_ptr<const view::ShownSeries> series =
       rig.chart.content().series()[0].series;
@@ -713,8 +730,9 @@ TEST_CASE("one export at a time", "[app][export]") {
   Rig rig;
   pool.hold(1);
   rig.save(Format::Csv, dir / "a.csv");
-  CHECK(
-      rig.file().propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched).isEmpty());
+  CHECK(rig.file()
+            .propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched)
+            .isEmpty());
   pool.release();
   rig.finish();
   CHECK(entry_names(dir.path()) == std::vector<std::string>{"a.csv"});
@@ -828,8 +846,9 @@ TEST_CASE("cancel before the pool runs the export", "[app][export]") {
   rig.file().act(Export::cancel_action, {.value = 1});
   rig.file().cancel();
   CHECK(cancelling());
-  CHECK(
-      rig.file().propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched).isEmpty());
+  CHECK(rig.file()
+            .propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched)
+            .isEmpty());
   // It stays as long as that takes.
   rig.time.advance(NotificationListModel::lifetime * 2);
   CHECK(cancelling());
@@ -1036,9 +1055,10 @@ TEST_CASE("an export that cannot be written says why", "[app][export]") {
     told(std::errc::is_a_directory);
   }
   SECTION("not a file of this computer") {
-    REQUIRE(not rig.file()
-                    .propose(Scope::Station, format, Series::Shown, Range::Fetched)
-                    .isEmpty());
+    REQUIRE(
+        not rig.file()
+                .propose(Scope::Station, format, Series::Shown, Range::Fetched)
+                .isEmpty());
     rig.file().saveTo(QUrl{QStringLiteral("https://example.org/a.csv")});
     CHECK_FALSE(rig.file().busy());
     REQUIRE(rig.rows() == 1);
@@ -1079,7 +1099,9 @@ TEST_CASE("quitting asks nothing when no export is being saved",
   CHECK(rig.guard.requestQuit());
   // The save dialog is open: nothing is being saved yet.
   REQUIRE_FALSE(
-      rig.file().propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched).isEmpty());
+      rig.file()
+          .propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched)
+          .isEmpty());
   CHECK(rig.guard.requestQuit());
   rig.file().saveTo(url_of(dir / "target"));
   rig.finish();

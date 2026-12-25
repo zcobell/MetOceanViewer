@@ -175,10 +175,10 @@ void start_export(
     ExportRig& rig, const std::filesystem::path& file,
     mov::app::Export::Format format = mov::app::Export::Format::Csv) {
   using mov::app::Export;
-  REQUIRE_FALSE(
-      rig.exporter()
-          .propose(Export::Scope::Station, format, Export::Series::Shown, Export::Range::Fetched)
-          .isEmpty());
+  REQUIRE_FALSE(rig.exporter()
+                    .propose(Export::Scope::Station, format,
+                             Export::Series::Shown, Export::Range::Fetched)
+                    .isEmpty());
   rig.exporter().saveTo(
       QUrl::fromLocalFile(QString::fromStdU16String(file.generic_u16string())));
   REQUIRE(rig.exporter().busy());
@@ -355,8 +355,9 @@ TEST_CASE("A format the chart does not fit is disabled and says why",
   ExportRig rig;
   rig.open();
   using mov::app::Export;
-  const QString why = rig.exporter().refusal(
-      Export::Scope::Station, Export::Format::Imeds, Export::Series::Shown, Export::Range::Fetched);
+  const QString why =
+      rig.exporter().refusal(Export::Scope::Station, Export::Format::Imeds,
+                             Export::Series::Shown, Export::Range::Fetched);
   REQUIRE(why.contains(QStringLiteral("one series per station")));
   // As the header does.
   CHECK(why.contains(QStringLiteral("station Pensacola ")));
@@ -613,8 +614,9 @@ struct CompareExportRig : ExportRig {
   explicit CompareExportRig(ShellWindow size = ShellWindow::usual)
       : ExportRig{size} {
     // As the Shell gives them.
-    dialog().setProperty("comparison",
-                         QVariant::fromValue(shell.state().compare_chart().chart()));
+    dialog().setProperty(
+        "comparison",
+        QVariant::fromValue(shell.state().compare_chart().chart()));
     dialog().setProperty("comparisonName", QStringLiteral("2 stations"));
   }
   /// Compares `station` and waits for its data, or for its failure.

@@ -119,9 +119,9 @@ template <io::CatalogProvider P>
   for (const ChartSeries& series : chart.content().series()) {
     notes.push_back(source_line(facts_of(stations, series.owner)));
   }
-  return {.title = shown == 1 ? QStringLiteral("Comparison of 1 station")
-                              : QStringLiteral("Comparison of %1 stations")
-                                    .arg(shown),
+  return {.title = shown == 1
+                       ? QStringLiteral("Comparison of 1 station")
+                       : QStringLiteral("Comparison of %1 stations").arg(shown),
           .line = measure_word(feed.measure()),
           .legend_notes = std::move(notes)};
 }
@@ -158,8 +158,8 @@ view::CompareSnapshot compare_snapshot(const ComparisonSources& comparison,
   view::CompareSnapshot snapshot{
       .measure = comparison.feed.measure(),
       .members = {},
-      .window =
-          comparison.feed.chart().viewport().transform(&view::Viewport::window)};
+      .window = comparison.feed.chart().viewport().transform(
+          &view::Viewport::window)};
   const CompareSet::Members& members = comparison.set.members();
   for (std::size_t i = 0; i < members.size(); ++i) {
     const std::optional<Member>& member = members[i];
@@ -180,29 +180,27 @@ view::CompareSnapshot compare_snapshot(const ComparisonSources& comparison,
 }
 
 ExportSource station_source(const Chart& chart, StationSources stations) {
-  return {.chart = chart,
-          .snapshot = [&chart, stations]()
-              -> std::optional<view::ExportSnapshot> {
-            return station_snapshot(chart, stations);
-          },
-          .words =
-              [&chart, stations] {
-                return station_words(facts_of(
-                    stations, chart.content().series().front().owner));
-              }};
+  return {
+      .chart = chart,
+      .snapshot = [&chart, stations]() -> std::optional<view::ExportSnapshot> {
+        return station_snapshot(chart, stations);
+      },
+      .words =
+          [&chart, stations] {
+            return station_words(
+                facts_of(stations, chart.content().series().front().owner));
+          }};
 }
 
 ExportSource comparison_source(ComparisonSources comparison,
                                StationSources stations) {
   return {.chart = comparison.feed.chart(),
-          .snapshot = [comparison, stations]()
-              -> std::optional<view::ExportSnapshot> {
+          .snapshot = [comparison,
+                       stations]() -> std::optional<view::ExportSnapshot> {
             return compare_snapshot(comparison, stations);
           },
-          .words =
-              [&feed = comparison.feed, stations] {
-                return comparison_words(feed, stations);
-              }};
+          .words = [&feed = comparison.feed,
+                    stations] { return comparison_words(feed, stations); }};
 }
 
 }  // namespace mov::app

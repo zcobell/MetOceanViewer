@@ -69,12 +69,11 @@ namespace {
   const bool dense = not view::dashes_show(
       series.series->swing(), view::step_between(window.begin(), window.end()),
       dashes);
-  SeriesLines out{
-      .lines = {},
-      .markers = to_points(d.markers),
-      .series = pane,
-      .dense = dense,
-      .dashed = pane.predicted and not dense};
+  SeriesLines out{.lines = {},
+                  .markers = to_points(d.markers),
+                  .series = pane,
+                  .dense = dense,
+                  .dashed = pane.predicted and not dense};
   out.lines.reserve(static_cast<qsizetype>(d.ends.size()));
   for (std::size_t k = 0; k < d.ends.size(); ++k) {
     out.lines.push_back(to_points(d.line(k)));

@@ -73,7 +73,8 @@ class FakePage {
                           : mov::app::PaintThread::pool};
     };
   }
-  [[nodiscard]] static QByteArray bytes_of(const mov::app::ChartPicture& picture) {
+  [[nodiscard]] static QByteArray bytes_of(
+      const mov::app::ChartPicture& picture) {
     return "an image of " + picture.title.toUtf8() + " with " +
            QByteArray::number(picture.legend.size()) + " series";
   }

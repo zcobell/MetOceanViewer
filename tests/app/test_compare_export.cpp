@@ -107,9 +107,9 @@ struct Rig : mov::test::app::CompareFetchRig {
   /// Exports the comparison, and gives the file back.
   [[nodiscard]] std::string written(Format format,
                                     Series series = Series::Shown) {
-    REQUIRE(not exporter
-                    .propose(Scope::Comparison, format, series, Range::Fetched)
-                    .isEmpty());
+    REQUIRE(
+        not exporter.propose(Scope::Comparison, format, series, Range::Fetched)
+                .isEmpty());
     exporter.saveTo(url_of(dir / "target"));
     REQUIRE(
         mov::test::drive_until([this] { return not exporter.busy(); }, 60s));
@@ -178,8 +178,7 @@ TEST_CASE("a snapshot of the comparison has each member in its slot",
   CHECK(taken.measure == Measure::residual);
   CHECK(taken.window == must(rig.feed.chart()->viewport()).window());
   CHECK_FALSE(taken.members[1].has_value());
-  const auto gauge =
-      std::get<view::ReadyMember>(must(taken.members[0]).state);
+  const auto gauge = std::get<view::ReadyMember>(must(taken.members[0]).state);
   CHECK(gauge.station.ref() == pensacola());
   CHECK(gauge.station.named().name.view() == "Pensacola");
   // Shared with what the chart shows, not copied.
@@ -259,8 +258,7 @@ TEST_CASE("a comparison's CSV has every member with its own datum",
     const QString why = rig.refusal(format);
     CHECK(why.contains(QStringLiteral("USGS-01646500")));
     CHECK(rig.exporter
-              .propose(Scope::Comparison, format, Series::Shown,
-                       Range::Fetched)
+              .propose(Scope::Comparison, format, Series::Shown, Range::Fetched)
               .isEmpty());
   }
 }
@@ -287,8 +285,7 @@ TEST_CASE("the export says which members a file leaves out",
   // The toast at the end says the same.
   const QString line = rig.left_out(Format::Csv).front();
   CHECK_FALSE(rig.written(Format::Csv).contains("42002"));
-  CHECK(rig.toasts
-            .data(rig.toasts.index(0), NotificationListModel::DetailsRole)
+  CHECK(rig.toasts.data(rig.toasts.index(0), NotificationListModel::DetailsRole)
             .toString()
             .contains(line));
   // Hidden, it was not asked for.
@@ -333,7 +330,8 @@ TEST_CASE("an image of the comparison says what it is of",
         QStringList{QStringLiteral("NOAA CO-OPS · 8729840"),
                     QStringLiteral("USGS")});
   rig.feed.set_measure(Measure::residual);
-  CHECK(rig.words().line == QStringLiteral("Residual, observed less predicted"));
+  CHECK(rig.words().line ==
+        QStringLiteral("Residual, observed less predicted"));
 
   const Format format = GENERATE(Format::Png, Format::Pdf);
   rig.feed.set_measure(Measure::observed);

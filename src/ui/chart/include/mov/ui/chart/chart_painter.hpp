@@ -24,8 +24,8 @@ namespace mov::ui {
 /// it is used, on whichever thread that is.
 struct PictureFaces {
   QString family;
-  int title_px;  ///< PictureFont::title, semibold
-  int label_px;  ///< PictureFont::strong, semibold, and PictureFont::label
+  int title_px;   ///< PictureFont::title, semibold
+  int label_px;   ///< PictureFont::strong, semibold, and PictureFont::label
   int letter_px;  ///< a station's letter on its disc, semibold
 };
 

@@ -284,19 +284,18 @@ TEST_CASE("a member whose station has no data in the range has no samples",
   // It answered, so its download did not fail and nothing is still to come.
   auto chart = compare_chart(
       {view::CompareMember{
-           .state = view::WaitingMember{.station = named("8761724",
-                                                         "Grand Isle"),
-                                        .why = view::NoSamples{}},
+           .state =
+               view::WaitingMember{.station = named("8761724", "Grand Isle"),
+                                   .why = view::NoSamples{}},
            .shown = true},
        member(gauge("8729840", "Pensacola"), level_on(VerticalDatum::mllw))});
   const auto planned = view::plan_export(shown_as(DataFormat::csv), chart);
   REQUIRE(planned.has_value());
-  CHECK(std::ranges::equal(
-      planned->skipped(),
-      std::vector<view::SkippedMember>{{.slot = slot(0),
-                                        .station = named("8761724",
-                                                         "Grand Isle"),
-                                        .why = view::NoSamples{}}}));
+  CHECK(std::ranges::equal(planned->skipped(),
+                           std::vector<view::SkippedMember>{
+                               {.slot = slot(0),
+                                .station = named("8761724", "Grand Isle"),
+                                .why = view::NoSamples{}}}));
   chart.members.at(1) = std::nullopt;
   CHECK(problem_of<view::NothingToExport>(
             view::plan_export(shown_as(DataFormat::csv), chart))

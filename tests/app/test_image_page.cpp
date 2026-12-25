@@ -65,8 +65,9 @@ TEST_CASE("an image says what it is of, when, and what made it",
           "[app][chart][image]") {
   const ChartRig rig;
   const core::Time made = t0 + (24h * 6) + 3h + 12min;
-  const auto in = app::picture_inputs(rig.chart, must(rig.chart.viewport()),
-                                      app::station_words(pensacola()), page(), made);
+  const auto in =
+      app::picture_inputs(rig.chart, must(rig.chart.viewport()),
+                          app::station_words(pensacola()), page(), made);
   CHECK(in.title == QStringLiteral("Pensacola"));
   // The zone is the chart's; the days are the window's.
   CHECK(in.title_lines ==
@@ -85,8 +86,9 @@ TEST_CASE("an image is of the chart as it is", "[app][chart][image]") {
   rig.chart.setVisible(gauge::residual, true);
   rig.chart.zoomAt(0.5, 0.5);
   CHECK(app::picture_panes(rig.chart) == 2);
-  const auto in = app::picture_inputs(rig.chart, must(rig.chart.viewport()),
-                                      app::station_words(pensacola()), page(), t0);
+  const auto in =
+      app::picture_inputs(rig.chart, must(rig.chart.viewport()),
+                          app::station_words(pensacola()), page(), t0);
   CHECK(in.visible == std::vector<bool>{true, false, true});
   CHECK(in.viewport == must(rig.chart.viewport()));
   REQUIRE(in.content.series().size() == 3);

@@ -167,9 +167,9 @@ AppState::AppState(AppStateServices services)
                                    .projects = project_layers_}},
                      services.clock,
                      services.chart_timers},
-      export_{{.station = station_source(*details_.chart(),
-                                         {.catalogs = station_layers_,
-                                          .projects = project_layers_}),
+      export_{{.station = station_source(
+                   *details_.chart(),
+                   {.catalogs = station_layers_, .projects = project_layers_}),
                .comparison = comparison_source(
                    {.set = compare_set_,
                     .fetch = compare_fetch_,

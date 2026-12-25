@@ -281,8 +281,9 @@ class ImageRig {
                                locale);
   }
   [[nodiscard]] app::ChartPicture picture(const app::ImagePage& page) {
-    return app::chart_picture(app::picture_inputs(
-        chart_, must(chart_.viewport()), app::station_words(facts_), page, time_.now()));
+    return app::chart_picture(
+        app::picture_inputs(chart_, must(chart_.viewport()),
+                            app::station_words(facts_), page, time_.now()));
   }
   /// The file, as Export has it made.
   [[nodiscard]] QByteArray file(ImageFormat format,
@@ -578,9 +579,9 @@ TEST_CASE("a picture is laid out and painted the same on the pool",
           "[ui][chart_image]") {
   ImageRig rig{made_tide(3)};
   const app::ImagePage page = rig.page(ImageFormat::png);
-  const app::PictureInputs inputs =
-      app::picture_inputs(rig.chart(), must(rig.chart().viewport()),
-                          app::station_words(facts(QStringLiteral("Pensacola"))), page, chart::t0);
+  const app::PictureInputs inputs = app::picture_inputs(
+      rig.chart(), must(rig.chart().viewport()),
+      app::station_words(facts(QStringLiteral("Pensacola"))), page, chart::t0);
   const auto paint_it = [inputs, paint = page.paint] {
     return paint(app::chart_picture(inputs), {});
   };
@@ -810,24 +811,24 @@ TEST_CASE("Six series in one pane as images", "[.][benchmark][chart_image]") {
         std::sin((hours * 12.9898) + static_cast<double>(slot)) * 43758.5453;
     return wild - std::floor(wild);
   };
-  const Load load = GENERATE_COPY(
-      Load{.name = "a year of tides",
-           .days = 365,
-           .role = view::SeriesRole::observed,
-           .level = tides_apart},
-      Load{.name = "five years of tides",
-           .days = std::size_t{365} * 5,
-           .role = view::SeriesRole::observed,
-           .level = tides_apart},
-      Load{.name = "a year of noise over the whole pane",
-           .days = 365,
-           .role = view::SeriesRole::observed,
-           .level = noise},
-      // As long as they are in dashes, each a single stroke.
-      Load{.name = "29 days of dashed predictions",
-           .days = 29,
-           .role = view::SeriesRole::predicted,
-           .level = tides_apart});
+  const Load load =
+      GENERATE_COPY(Load{.name = "a year of tides",
+                         .days = 365,
+                         .role = view::SeriesRole::observed,
+                         .level = tides_apart},
+                    Load{.name = "five years of tides",
+                         .days = std::size_t{365} * 5,
+                         .role = view::SeriesRole::observed,
+                         .level = tides_apart},
+                    Load{.name = "a year of noise over the whole pane",
+                         .days = 365,
+                         .role = view::SeriesRole::observed,
+                         .level = noise},
+                    // As long as they are in dashes, each a single stroke.
+                    Load{.name = "29 days of dashed predictions",
+                         .days = 29,
+                         .role = view::SeriesRole::predicted,
+                         .level = tides_apart});
   ImageRig rig{compared(6, load.days, load.role, load.level)};
   for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
     const std::string name =

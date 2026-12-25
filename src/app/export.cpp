@@ -213,13 +213,12 @@ const ExportSource& Export::source(Scope scope) const noexcept {
 
 Export::Answer Export::ask(Scope scope,
                            const view::ExportRequest& request) const {
-  const std::optional<view::ExportSnapshot> snapshot =
-      source(scope).snapshot();
+  const std::optional<view::ExportSnapshot> snapshot = source(scope).snapshot();
   if (not snapshot) {
-    return {.stations = {},
-            .planned = std::unexpected{view::ExportProblem{
-                view::NothingToExport{.why = view::NothingReason::nothing_there,
-                                      .skipped = {}}}}};
+    return {
+        .stations = {},
+        .planned = std::unexpected{view::ExportProblem{view::NothingToExport{
+            .why = view::NothingReason::nothing_there, .skipped = {}}}}};
   }
   return {.stations = stations_in(*snapshot),
           .planned = view::plan_export(request, *snapshot)};
@@ -229,10 +228,10 @@ QString Export::refusal(Scope scope, Format format, Series series,
                         Range range) const {
   const view::ExportRequest request = request_of(format, series, range);
   const Answer answer = ask(scope, request);
-  return answer.planned ? QString{}
-                        : to_message(answer.planned.error(), request,
-                                     answer.stations)
-                              .body;
+  return answer.planned
+             ? QString{}
+             : to_message(answer.planned.error(), request, answer.stations)
+                   .body;
 }
 
 QStringList Export::leftOut(Scope scope, Format format, Series series,
@@ -275,12 +274,12 @@ QUrl Export::propose(Scope scope, Format format, Series series, Range range) {
 Export::ImageTask Export::image_task(const ExportSource& of,
                                      const view::ImagePlan& plan) const {
   ImagePage page = services_.image_page(plan.format(), picture_panes(of.chart));
-  PictureInputs inputs = picture_inputs(
-      of.chart,
-      // The plan's window is the chart's, read a moment ago.
-      of.chart.viewport().value_or(
-          view::Viewport::make(plan.window(), std::nullopt)),
-      of.words(), page, services_.clock.now());
+  PictureInputs inputs =
+      picture_inputs(of.chart,
+                     // The plan's window is the chart's, read a moment ago.
+                     of.chart.viewport().value_or(
+                         view::Viewport::make(plan.window(), std::nullopt)),
+                     of.words(), page, services_.clock.now());
   return {.inputs = std::move(inputs),
           .paint = std::move(page.paint),
           .paint_on = page.paint_on};

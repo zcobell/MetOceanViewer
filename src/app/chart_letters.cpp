@@ -118,8 +118,9 @@ std::vector<LineLetter> line_letters(const Drawing& drawing, double scale) {
   for (std::size_t row = 0; row < drawing.panes.size(); ++row) {
     std::vector<LineLetter> letters = letters_in(drawing, row, scale);
     std::vector<double> ends;
-    std::ranges::transform(letters, std::back_inserter(ends),
-                           [scale](const LineLetter& l) { return l.y / scale; });
+    std::ranges::transform(
+        letters, std::back_inserter(ends),
+        [scale](const LineLetter& l) { return l.y / scale; });
     const auto places =
         view::spread_labels(ends, drawing.panes[row].height_px / scale);
     if (not places) {

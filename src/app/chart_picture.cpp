@@ -137,8 +137,7 @@ class Layout {
   [[nodiscard]] QString legend_name(std::size_t series) const {
     const ChartSeries& s = in_.content.series()[series];
     const QString letter = letter_of(s.color);
-    const QString note =
-        in_.legend_notes.value(static_cast<qsizetype>(series));
+    const QString note = in_.legend_notes.value(static_cast<qsizetype>(series));
     return (letter.isEmpty() ? QString{} : letter + QStringLiteral("  ")) +
            s.label +
            (note.isEmpty() ? QString{} : QStringLiteral(" · ") + note);
@@ -158,9 +157,8 @@ class Layout {
         continue;
       }
       const ChartSeries& s = in_.content.series()[i];
-      const QString name =
-          fitted(legend_name(i), PictureFont::label,
-                 right_ - left_ - px(swatch_width + gap));
+      const QString name = fitted(legend_name(i), PictureFont::label,
+                                  right_ - left_ - px(swatch_width + gap));
       const double width =
           px(swatch_width + gap) + size_of(name, PictureFont::label).width();
       if (x > left_ and x + width > right_) {
@@ -424,12 +422,12 @@ class Layout {
       const QRectF& plot = panes_[l.pane].plot;
       const QPointF center{plot.right() + px(view::letter_column_px) - radius,
                            plot.top() + l.y};
-      letters_.push_back(
-          {.center = center,
-           .leader = l.leader_from.transform([&](QPointF end) {
-             return QLineF{plot.topLeft() + end, center - QPointF{radius, 0.0}};
-           }),
-           .color = in_.content.series()[l.series].color});
+      letters_.push_back({.center = center,
+                          .leader = l.leader_from.transform([&](QPointF end) {
+                            return QLineF{plot.topLeft() + end,
+                                          center - QPointF{radius, 0.0}};
+                          }),
+                          .color = in_.content.series()[l.series].color});
     }
   }
 

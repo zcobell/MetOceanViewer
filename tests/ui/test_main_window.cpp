@@ -1331,7 +1331,8 @@ class ExportWindow {
     using mov::app::Export;
     pool_.hold(1);
     const QUrl proposed = state().exporter()->propose(
-        Export::Scope::Station, Export::Format::Csv, Export::Series::Shown, Export::Range::Fetched);
+        Export::Scope::Station, Export::Format::Csv, Export::Series::Shown,
+        Export::Range::Fetched);
     REQUIRE(proposed.isLocalFile());
     state().exporter()->saveTo(
         QUrl::fromLocalFile(QFileInfo{file()}.absoluteFilePath()));

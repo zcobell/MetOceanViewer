@@ -445,8 +445,7 @@ TEST_CASE("One station's chart has no layout to choose",
 TEST_CASE("Compared stations are laid over each other or stacked",
           "[ui][expanded_chart]") {
   std::vector<app::ChartSeries> members;
-  for (const std::size_t i :
-       {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
+  for (const std::size_t i : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
     auto member =
         chart::chart_series(chart::gauge_specs()[chart::gauge::observed],
                             chart::station(std::to_string(8729840 + i)));

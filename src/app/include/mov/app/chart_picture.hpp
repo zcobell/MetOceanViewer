@@ -76,8 +76,9 @@ struct PictureSwatch {
     line,    ///< across the middle of the box
     dashes,  ///< the same, dashed
     /// The whole box: for the series of a pane that has a line too dense to
-    /// follow (SeriesLines::dense). There lines are bands of color, and in print
-    /// without color of gray, whose tone a block shows better than a line.
+    /// follow (SeriesLines::dense). There lines are bands of color, and in
+    /// print without color of gray, whose tone a block shows better than a
+    /// line.
     block,
   };
   QRectF box;

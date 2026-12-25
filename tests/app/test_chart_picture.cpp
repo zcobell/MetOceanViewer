@@ -338,15 +338,15 @@ TEST_CASE("a picture has a compared station's letter at its line's end",
   std::vector<app::ChartSeries> members;
   for (const std::size_t i : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
     // The first two end a hair apart, the third in the middle of the window.
-    members.push_back(chart_series(
-        {.step = 1h,
-         .count = std::size_t{i == 2 ? 13U : 25U},
-         .sample =
-             [i](std::size_t) {
-               return core::finite_or_missing(
-                   i == 2 ? 5.0 : 0.01 * static_cast<double>(i));
-             }},
-        station(std::to_string(8729840 + i))));
+    members.push_back(
+        chart_series({.step = 1h,
+                      .count = std::size_t{i == 2 ? 13U : 25U},
+                      .sample =
+                          [i](std::size_t) {
+                            return core::finite_or_missing(
+                                i == 2 ? 5.0 : 0.01 * static_cast<double>(i));
+                          }},
+                     station(std::to_string(8729840 + i))));
     members.back().color = mov::test::must(view::CompareSlot::make(i));
   }
   const auto picture = app::chart_picture(
@@ -365,9 +365,9 @@ TEST_CASE("a picture has a compared station's letter at its line's end",
     CHECK(l.center.y() + radius <= plot.bottom());
   }
   CHECK(app::letter_of(picture.letters[1].color) == QStringLiteral("B"));
-  CHECK(std::abs(picture.letters[0].center.y() -
-                 picture.letters[1].center.y()) ==
-        Approx(scale * view::letter_spacing_px));
+  CHECK(
+      std::abs(picture.letters[0].center.y() - picture.letters[1].center.y()) ==
+      Approx(scale * view::letter_spacing_px));
   // From the line's last point to the disc's edge.
   const QLineF leader = mov::test::must(picture.letters[0].leader);
   CHECK(leader.p1() == picture.panes[0].series[0].lines.back().back());
