@@ -79,6 +79,14 @@ struct RowText {
 /// What stands in the chart's place while no member has a line.
 [[nodiscard]] QString no_chart(bool loading);
 
+/// "Pilots Station East added to compare as E", and "Pilots Station East is in
+/// compare already, as E".
+[[nodiscard]] QString added(const QString& station, const QString& letter);
+[[nodiscard]] QString already_in(const QString& station, const QString& letter);
+/// "Shell Beach loaded".
+[[nodiscard]] QString arrived(const QString& station);
+/// "fort.61.nc removed: 2 of its stations left compare".
+[[nodiscard]] QString layer_left(const QString& layer, std::size_t members);
 /// "Compare holds 6 stations".
 [[nodiscard]] QString full();
 

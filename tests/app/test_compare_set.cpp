@@ -721,3 +721,25 @@ TEST_CASE("every choice is the new one when the first change is told",
   rig.install_coops();
   CHECK(last_waits == std::vector{false, false});
 }
+
+TEST_CASE("a removed layer is told of once, after its last station",
+          "[app][compare_set]") {
+  Rig rig;
+  const mov::view::LayerId two = rig.add_layer("two.imeds");
+  const mov::view::LayerId none = rig.add_layer("none.imeds");
+  rig.add(in_layer(two, 0));
+  rig.add(buoy(1));
+  rig.add(in_layer(two, 1));
+  Lines told;
+  QObject::connect(&rig.set, &CompareSet::removed, &rig.set,
+                   [&] { told.emplace_back("removed"); });
+  QObject::connect(&rig.set, &CompareSet::layerForgotten, &rig.set,
+                   [&](mov::view::LayerId layer, std::size_t members) {
+                     CHECK(layer == two);
+                     told.push_back(std::format("{} left", members));
+                   });
+  rig.set.forget_layer(none);
+  CHECK(told.empty());
+  rig.set.forget_layer(two);
+  CHECK(told == Lines{"removed", "removed", "2 left"});
+}

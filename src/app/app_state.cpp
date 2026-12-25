@@ -114,16 +114,9 @@ AppState::AppState(AppStateServices services)
                     services.map_cache_dir},
       display_setting_{services.settings_store, services.zones, services.clock},
       query_{selection_, station_layers_, services.clock, display_setting_},
-      compare_set_{query_,
-                   {.catalogs = station_layers_, .projects = project_layers_}},
-      map_pointer_{map_camera_,
-                   {.catalogs = station_layers_, .projects = project_layers_},
-                   compare_set_,
-                   selection_},
-      map_marks_{selection_,
-                 map_pointer_,
-                 compare_set_,
-                 {.catalogs = station_layers_, .projects = project_layers_}},
+      compare_set_{query_, stations()},
+      map_pointer_{map_camera_, stations(), compare_set_, selection_},
+      map_marks_{selection_, map_pointer_, compare_set_, stations()},
       map_scale_{display_setting_},
       selection_fetch_{selection_, query_, services.providers, services.clock,
                        services.timer_source},
@@ -131,7 +124,7 @@ AppState::AppState(AppStateServices services)
                 .query = query_,
                 .display = display_setting_},
                selection_fetch_,
-               {.catalogs = station_layers_, .projects = project_layers_},
+               stations(),
                services.clock,
                services.timer_source,
                services.chart_timers},
@@ -146,8 +139,7 @@ AppState::AppState(AppStateServices services)
       compare_chart_{{.set = compare_set_,
                       .fetch = compare_fetch_,
                       .display = display_setting_,
-                      .stations = {.catalogs = station_layers_,
-                                   .projects = project_layers_}},
+                      .stations = stations()},
                      services.clock,
                      services.chart_timers},
       compare_panel_{{.set = compare_set_,
@@ -156,12 +148,15 @@ AppState::AppState(AppStateServices services)
                       .selection = selection_,
                       .query = query_,
                       .display = display_setting_,
-                      .stations = {.catalogs = station_layers_,
-                                   .projects = project_layers_},
+                      .stations = stations(),
                       .clock = services.clock}},
+      compare_announcer_{{.set = compare_set_,
+                          .fetch = compare_fetch_,
+                          .panel = compare_panel_,
+                          .stations = stations(),
+                          .toasts = notifications_}},
       export_{{.chart = *details_.chart(),
-               .stations = {.catalogs = station_layers_,
-                            .projects = project_layers_},
+               .stations = stations(),
                .netcdf = services.netcdf,
                .image_page = std::move(services.image_page),
                .image_pool = services.image_pool,
@@ -183,6 +178,7 @@ AppState::AppState(AppStateServices services)
       station_search_{StationSearchServices{.layers = station_layers_,
                                             .projects = project_layers_,
                                             .selection = selection_,
+                                            .compared = compare_set_,
                                             .camera = map_camera_,
                                             .display = display_setting_,
                                             .settings = services.settings_store,
@@ -199,6 +195,12 @@ AppState::AppState(AppStateServices services)
       usgs_key_{services.secrets, services.network, services.timer_source},
       add_data_{services.netcdf, project_layers_, notifications_,
                 services.timer_source} {
+  connect_parts(services);
+}
+
+AppState::~AppState() = default;
+
+void AppState::connect_parts(const AppStateServices& services) {
   tell_settings_faults(services.settings_report, services.settings_writer,
                        notifications_);
   remember_open_groups(*station_layers_.network_tree(),
@@ -207,7 +209,5 @@ AppState::AppState(AppStateServices services)
   forget_removed_layers(project_layers_, selection_, compare_set_);
   count_in_view(map_camera_, station_layers_);
 }
-
-AppState::~AppState() = default;
 
 }  // namespace mov::app

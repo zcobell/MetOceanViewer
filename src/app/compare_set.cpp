@@ -184,12 +184,15 @@ void CompareSet::remove(MemberId id) {
 }
 
 void CompareSet::forget_layer(view::LayerId layer) {
-  take_out(
+  const std::size_t left = take_out(
       [layer](const Member& member) { return is_of_layer(member, layer); });
+  if (left > 0) {
+    notify([&] { Q_EMIT layerForgotten(layer, left); });
+  }
 }
 
 template <class Leaves>
-void CompareSet::take_out(Leaves leaves) {
+std::size_t CompareSet::take_out(Leaves leaves) {
   require_not_notifying();
   std::vector<std::pair<Member, view::CompareSlot>> left;
   for (auto&& [slot, member] :
@@ -206,6 +209,7 @@ void CompareSet::take_out(Leaves leaves) {
   for (const auto& gone : left) {
     notify([&] { Q_EMIT removed(gone.first, gone.second); });
   }
+  return left.size();
 }
 
 void CompareSet::set_shown(MemberId id, bool shown) {

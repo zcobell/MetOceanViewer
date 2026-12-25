@@ -101,9 +101,8 @@ void ComparePanel::follow() {
   QObject::connect(set_, &CompareSet::shownChanged, this, [this](MemberId id) {
     tell_row(id, {ShownRole, SentenceRole});
   });
-  QObject::connect(set_, &CompareSet::highlightedChanged, this, [this] {
-    tell_rows({HighlightedRole, SentenceRole});
-  });
+  QObject::connect(set_, &CompareSet::highlightedChanged, this,
+                   [this] { tell_rows({HighlightedRole, SentenceRole}); });
   QObject::connect(set_, &CompareSet::choiceChanged, this,
                    [this](MemberId id) { tell_row(id); });
   QObject::connect(fetch_, &CompareFetch::stateChanged, this,
@@ -201,7 +200,8 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
 
 MemberRow ComparePanel::row_of(const Row& row) const {
   // Waiting for a member that a listener before this one took out.
-  return fetch_->row_of(row.id, feed_->measure()).value_or(MemberRow{Waiting{}});
+  return fetch_->row_of(row.id, feed_->measure())
+      .value_or(MemberRow{Waiting{}});
 }
 
 compare_words::RowText ComparePanel::text_of(const Row& row,
@@ -215,6 +215,13 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
        .published = view::published(choice),
        .cut_at_today = range_.cut_at_today(choice)},
       QLocale{}, display_->time_zone());
+}
+
+QString ComparePanel::state_text(MemberId id) const {
+  const auto row = std::ranges::find(rows_, id, &Row::id);
+  const Member* const member = set_->find(id);
+  return row != rows_.end() and member != nullptr ? text_of(*row, *member).state
+                                                  : QString{};
 }
 
 QHash<int, QByteArray> ComparePanel::roleNames() const {
@@ -278,8 +285,9 @@ void ComparePanel::showRange(int row) {
 
 void ComparePanel::toggleHighlight(int row) {
   if (const Row* const asked = at(row)) {
-    set_->highlight(set_->highlighted() == asked->id ? std::nullopt
-                                                     : std::optional{asked->id});
+    set_->highlight(set_->highlighted() == asked->id
+                        ? std::nullopt
+                        : std::optional{asked->id});
   }
 }
 

@@ -92,8 +92,8 @@ class ComparePanel : public QAbstractListModel {
   Q_PROPERTY(
       QString candidateName READ candidateName NOTIFY candidateChanged FINAL)
   /// Its source and id: "NOAA CO-OPS · 8760922".
-  Q_PROPERTY(
-      QString candidateDetail READ candidateDetail NOTIFY candidateChanged FINAL)
+  Q_PROPERTY(QString candidateDetail READ candidateDetail NOTIFY
+                 candidateChanged FINAL)
   Q_PROPERTY(QString candidateLetter READ candidateLetter NOTIFY
                  candidateChanged FINAL)
   /// Why Add is off: "Compare holds 6 stations. Remove one to add this one.";
@@ -227,6 +227,10 @@ class ComparePanel : public QAbstractListModel {
   [[nodiscard]] QString loadedText() const;
   [[nodiscard]] bool allLoaded() const;
   [[nodiscard]] QString noChartText() const;
+
+  /// Why member `id` has no line now, as its row says; empty with one, and
+  /// for one that has left.
+  [[nodiscard]] QString state_text(MemberId id) const;
 
   /// Has the card tell a screen reader `text`.
   void announce(const QString& text) { Q_EMIT announced(text); }

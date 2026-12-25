@@ -82,8 +82,7 @@ using chart_words::from_utf8;
 
 [[nodiscard]] QString note_text(const RowSubject& subject) {
   const auto* const drawn = std::get_if<Drawn>(&subject.row);
-  if (drawn != nullptr and
-      view::is_stand_in(subject.measure, *drawn->series)) {
+  if (drawn != nullptr and view::is_stand_in(subject.measure, *drawn->series)) {
     return QStringLiteral("Predicted: no observations");
   }
   const bool answered =
@@ -187,9 +186,8 @@ QString unit_line(const ChartContent& chart) {
   if (panes.empty()) {
     return {};
   }
-  return from_utf8(view::unit_line(chart.series()[panes.front().series.front()]
-                                       .series->series()
-                                       .meta()));
+  return from_utf8(view::unit_line(
+      chart.series()[panes.front().series.front()].series->series().meta()));
 }
 
 QString loaded(std::size_t answered, std::size_t members) {
@@ -203,6 +201,27 @@ QString loaded(std::size_t answered, std::size_t members) {
 QString no_chart(bool loading) {
   return loading ? QStringLiteral("Loading the stations' data")
                  : QStringLiteral("None of these stations has a line to draw");
+}
+
+QString added(const QString& station, const QString& letter) {
+  return QStringLiteral("%1 added to compare as %2").arg(station, letter);
+}
+
+QString already_in(const QString& station, const QString& letter) {
+  return QStringLiteral("%1 is in compare already, as %2").arg(station, letter);
+}
+
+QString arrived(const QString& station) {
+  return QStringLiteral("%1 loaded").arg(station);
+}
+
+QString layer_left(const QString& layer, std::size_t members) {
+  return members == 1
+             ? QStringLiteral("%1 removed: one of its stations left compare")
+                   .arg(layer)
+             : QStringLiteral("%1 removed: %2 of its stations left compare")
+                   .arg(layer)
+                   .arg(members);
 }
 
 QString full() {

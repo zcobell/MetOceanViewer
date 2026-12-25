@@ -33,6 +33,7 @@ mov_add_test(
         test_chart_surface.cpp
         test_chart_words.cpp
         test_clock.cpp
+        test_compare_announcer.cpp
         test_compare_chart_feed.cpp
         test_compare_fetch.cpp
         test_compare_panel.cpp

@@ -81,14 +81,18 @@ TEST_CASE("a row without a line says why, in a few words",
       {.row = view::SitsOut{view::ResidualUndefined{
            .why = core::ResidualErrc::datums_differ}},
        .state = "Sits out: observations and predictions can't be subtracted"},
-      {.row = app::Unlisted{.station = {.station = gauge,
-                                        .reason = view::UnlistedReason::
-                                            not_in_catalog}},
+      {.row =
+           app::Unlisted{
+               .station = {.station = gauge,
+                           .reason = view::UnlistedReason::not_in_catalog}},
        .state = nullptr},
       {.row = app::NotOffered{.problem = core::RangeOutOfBounds{}},
        .state = "That time range is too far out."},
-      {.row = app::Failed{.failure = {.error = fetch::HttpError{.status = 503, .origin = fetch::Origin{}},
-                                      .unit = std::nullopt}},
+      {.row =
+           app::Failed{
+               .failure = {.error = fetch::HttpError{.status = 503,
+                                                     .origin = fetch::Origin{}},
+                           .unit = std::nullopt}},
        .state = "NOAA CO-OPS is having trouble right now."},
       {.row = app::Stalled{}, .state = "NOAA CO-OPS stopped sending data."},
       {.row = app::Cancelled{}, .state = "Cancelled"}};
@@ -130,8 +134,8 @@ TEST_CASE("a row whose values are of another time says which",
   using namespace std::chrono;
   const core::Time begin{sys_days{2008y / 9 / 10} + 6h};
   const core::Time end{sys_days{2008y / 9 / 15} + 0h};
-  const RowText text = said(app::Elsewhere{
-      .values = core::TimeRange::make(begin, end).value()});
+  const RowText text =
+      said(app::Elsewhere{.values = core::TimeRange::make(begin, end).value()});
   CHECK(text.state == "No values in this range");
   CHECK(text.note == "Its values: Sep 10 – Sep 14, 2008");
 }
@@ -172,6 +176,6 @@ TEST_CASE("a row in a sentence", "[app][compare_words]") {
                         .state = QStringLiteral("Starting"),
                         .note = {}};
   CHECK(row_sentence(QStringLiteral("C"), QStringLiteral("42001"), loading,
-                     false, true) ==
-        "C, 42001, NDBC, Starting, hidden, highlighted");
+                     false,
+                     true) == "C, 42001, NDBC, Starting, hidden, highlighted");
 }
