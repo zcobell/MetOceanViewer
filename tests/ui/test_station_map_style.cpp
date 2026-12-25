@@ -11,6 +11,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
+#include <QThreadPool>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -89,6 +90,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
+  QThreadPool image_pool;
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
                             .chart_timers = time,
@@ -106,6 +108,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
                             .secrets = secrets,
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
+                            .image_page = {},
+                            .image_pool = image_pool,
                             .home_country = std::nullopt}};
   mov::test::QuickHarness harness;
   // A pointer, not a reference: GCC's -Wdangling-reference cannot see that
@@ -218,6 +222,7 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
+  QThreadPool image_pool;
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
                             .chart_timers = time,
@@ -235,6 +240,8 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
                             .secrets = secrets,
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
+                            .image_page = {},
+                            .image_pool = image_pool,
                             .home_country = std::nullopt}};
   mov::test::QuickHarness harness;
   const QObject* const style = &mov::test::require_loaded(harness.load(

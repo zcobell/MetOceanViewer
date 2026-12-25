@@ -1124,9 +1124,6 @@ TEST_CASE("a file is named after its stations and days", "[view][export]") {
   // An image is of the window, which ends where October 4 begins.
   CHECK(name(view::ImageExport{ImageFormat::png}, chart) ==
         "noaa_coops-8761724-20261001-20261003.png");
-  chart.window = std::nullopt;
-  CHECK(name(view::ImageExport{ImageFormat::pdf}, chart) ==
-        "noaa_coops-8761724.pdf");
 
   const auto a =
       member(gauge("8761724", "Grand Isle"), level_on(VerticalDatum::mllw));
@@ -1137,6 +1134,27 @@ TEST_CASE("a file is named after its stations and days", "[view][export]") {
         "compare-2-stations-20261001-20261003.imeds");
   CHECK(name(shown_as(DataFormat::csv), compare_chart({a})) ==
         "compare-1-station-20261001-20261001.csv");
+}
+
+TEST_CASE("an image needs a window, and its plan has it", "[view][export]") {
+  // A file's station without a row: shown, and the chart spans no time.
+  auto chart = station_chart(
+      gauge("8761724", "Grand Isle"),
+      display_of({hourly(observed_at(VerticalDatum::mllw), {}, t0)}));
+  chart.window = std::nullopt;
+  for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
+    const view::ExportRequest request = view::ImageExport{format};
+    CHECK(problem_of<view::NothingToExport>(view::plan_export(request, chart))
+              .why == view::NothingReason::no_window);
+    const core::TimeRange window = core::TimeRange::make(t0, t0 + 24h).value();
+    auto with_window = chart;
+    with_window.window = window;
+    const auto planned = view::plan_export(request, with_window);
+    REQUIRE(planned.has_value());
+    const auto& image = std::get<view::ImagePlan>(planned->task());
+    CHECK(image.format() == format);
+    CHECK((image.window() == window));
+  }
 }
 
 TEST_CASE("a day before the year 1000 keeps its digits", "[view][export]") {

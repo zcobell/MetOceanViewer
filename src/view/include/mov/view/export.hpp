@@ -232,7 +232,7 @@ enum class NothingReason : std::uint8_t {
   all_hidden,
   /// A member is not ready or sits out: NothingToExport::skipped says which.
   members_left_out,
-  /// The window is asked for, and the chart has none.
+  /// The window is asked for, as an image always does, and the chart has none.
   no_window,
   /// Nothing asked for has a sample in the range (NoSamples).
   no_samples,
@@ -358,12 +358,16 @@ class DataPlan {
 class ImagePlan {
  public:
   [[nodiscard]] ImageFormat format() const noexcept { return format_; }
+  /// The chart's window: a chart without one has no time axis to draw.
+  [[nodiscard]] core::TimeRange window() const noexcept { return window_; }
 
  private:
   friend struct detail::ExportPlanner;
-  explicit ImagePlan(ImageFormat format) noexcept : format_{format} {}
+  ImagePlan(ImageFormat format, core::TimeRange window) noexcept
+      : format_{format}, window_{window} {}
 
   ImageFormat format_;
+  core::TimeRange window_;
 };
 
 /// A request that can be carried out. Made only by plan_export.
@@ -445,8 +449,8 @@ using PreparedExport = std::variant<CsvTables, ImedsTable, StationNetcdfTable>;
 
 // ---- File names ----
 
-/// The station's part of a file name, and of a PDF's title: total, and legal
-/// as a name on Windows, macOS and Linux.
+/// The station's part of a file name: total, and legal on Windows, macOS and
+/// Linux.
 ///
 /// - A catalog station: `<provider token>-<id>` ("noaa_coops-8761724").
 /// - A project station: `project-<name>`, then `-<id>` when the id is not the

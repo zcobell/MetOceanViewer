@@ -63,6 +63,8 @@ RUN apt-get update \
         pkg-config \
         python3 \
         python3-venv \
+        # Checks the PDFs that the tests export.
+        qpdf \
         tar \
         unzip \
         xz-utils \

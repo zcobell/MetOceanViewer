@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QString>
+#include <QThreadPool>
 #include <QVariantMap>
 #include <expected>
 #include <memory>
@@ -80,6 +81,9 @@ class CompositionRoot {
   MapLibreTileCacheClearer tile_cache_clearer_;
   /// Whether Mapbox takes the user's token (MapboxSetting, §5.1).
   std::unique_ptr<app::MapboxTokenCheck> mapbox_check_;
+  /// Where images are painted. It joins after the state, whose Export tells
+  /// its task to stop, and before the application takes its fonts away.
+  QThreadPool image_pool_;
   app::AppState state_;
   QQmlApplicationEngine engine_;
   bool loaded_ = false;
