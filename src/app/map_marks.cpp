@@ -12,6 +12,7 @@
 #include <utility>
 #include <variant>
 
+#include "mov/app/compare_set.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -22,6 +23,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/map_description.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -59,7 +61,8 @@ QString StationMark::no_features() {
   return QStringLiteral(R"({"type":"FeatureCollection","features":[]})");
 }
 
-StationMark StationMark::of(core::Location location, QString name) {
+StationMark StationMark::of(core::Location location, QString name,
+                            std::optional<view::CompareSlot> /*slot*/) {
   // QString::number writes C-locale digits; 'g' with 17 digits round-trips.
   const QString geojson =
       QStringLiteral(
@@ -75,36 +78,26 @@ StationMark StationMark::of(core::Location location, QString name) {
       .geojson = geojson};
 }
 
-StationMark mark_of(const StationLayers& layers,
-                    const ProjectLayerListModel& projects,
-                    const view::StationRef& ref) {
-  StationFacts facts = facts_of(layers, projects, ref);
-  if (not facts.at) {
-    return StationMark{};
-  }
-  return StationMark::of(*facts.at, std::move(facts.name));
-}
-
 MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
-                   const StationLayers& layers,
-                   const ProjectLayerListModel& projects, QObject* parent)
+                   const CompareSet& compared, StationSources sources,
+                   QObject* parent)
     : QObject{parent},
       selection_{selection},
       pointer_{pointer},
-      layers_{layers},
-      projects_{projects} {
+      set_{compared},
+      sources_{sources} {
   QObject::connect(&selection_, &Selection::changed, this, [this] {
     reveal_waits_for_.reset();  // another station: its reveal, if any, follows
     update();
   });
   QObject::connect(&pointer_, &MapPointer::hoveredChanged, this,
                    &MapMarks::update);
-  QObject::connect(&layers_, &StationLayers::installed, this,
+  QObject::connect(&sources_.catalogs, &StationLayers::installed, this,
                    &MapMarks::on_installed);
-  QObject::connect(&layers_, &StationLayers::countsChanged, this,
+  QObject::connect(&sources_.catalogs, &StationLayers::countsChanged, this,
                    &MapMarks::update);
-  QObject::connect(&projects_, &ProjectLayerListModel::layersChanged, this,
-                   &MapMarks::update);
+  QObject::connect(&sources_.projects, &ProjectLayerListModel::layersChanged,
+                   this, &MapMarks::update);
   // Selection::select emits changed() before revealRequested(), and both
   // connections are direct, so update() has already made selected_ the
   // revealed station's mark (and ended an earlier wait). A catalog station
@@ -116,7 +109,7 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
     if (selected_.shown) {
       Q_EMIT flyRequested(selected_.at);
     } else if (const auto& ref = selection_.current()) {
-      reveal_waits_for_ = uninstalled_source_of(layers_, *ref);
+      reveal_waits_for_ = uninstalled_source_of(sources_.catalogs, *ref);
     }
   });
   update();
@@ -126,7 +119,14 @@ MapMarks::~MapMarks() = default;
 
 StationMark MapMarks::mark_of(
     const std::optional<view::StationRef>& ref) const {
-  return ref ? app::mark_of(layers_, projects_, *ref) : StationMark{};
+  if (not ref) {
+    return StationMark{};
+  }
+  StationFacts facts = facts_of(sources_, *ref);
+  if (not facts.at) {
+    return StationMark{};
+  }
+  return StationMark::of(*facts.at, std::move(facts.name), set_.slot_of(*ref));
 }
 
 void MapMarks::on_installed(core::DataSource source) {
@@ -140,7 +140,18 @@ void MapMarks::on_installed(core::DataSource source) {
   }
 }
 
+void MapMarks::set_highlighted(std::optional<MemberId> id) {
+  highlighted_ = id;
+}
+
+void MapMarks::update_compared() {}
+
 void MapMarks::update() {
+  update_compared();
+  update_rings();
+}
+
+void MapMarks::update_rings() {
   StationMark selected = mark_of(selection_.current());
   const std::optional<view::StationRef>& hovered_ref = pointer_.hovered();
   StationMark hovered = hovered_ref == selection_.current()
@@ -156,7 +167,7 @@ void MapMarks::update() {
   }
   const QByteArray name = selected_.name.toUtf8();
   QString description = to_qstring(view::map_description(
-      layers_.drawn_in_view(),
+      sources_.catalogs.drawn_in_view(),
       selected_.shown
           ? std::optional{std::string_view{
                 name.constData(), static_cast<std::size_t>(name.size())}}

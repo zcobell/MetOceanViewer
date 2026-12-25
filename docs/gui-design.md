@@ -530,7 +530,7 @@ marked ★):
 | `MapCamera` | `settled()` (debounced, §5.4); `settled_view()` | `StationLayers` (`set_count_box`, in-view counts) |
 | QML map | `tapAt(point)`, `hoverAt(point)`, `hoverExited()` | `MapPointer` |
 | `MapPointer` | `select(ref)` | `Selection` |
-| `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`) | marks recomputed | `MapMarks` → ring sources, labels, `flyRequested` (QML) |
+| `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`), `CompareSet` (`added`, `removed`) | marks recomputed | `MapMarks` → ring sources, labels, the compared stations' source, `flyRequested` (QML) |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
 | `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `Recents` |
 | `Selection` | `revealRequested` (a station chosen from search, favorites or recents) | `MapMarks` (fly-to), `Recents` (first, even when already selected) |
@@ -1950,8 +1950,10 @@ table.
 | 3 | USGS | circle in `Tokens.usgs`, `Tokens.markerStroke` stroke, opacity from `active`; glyph symbol from zoom 9 (D99) |
 | 4 | NDBC | as USGS, in `Tokens.ndbc` |
 | 5 | CO-OPS gauges | as USGS, in `Tokens.coops` |
-| 6 | hover | one-feature source, ring |
-| 7 | selection | one-feature source, ring in `Tokens.accent` |
+| 6 | compared stations' halos and rings | one source, a feature a member; a circle layer each |
+| 7 | hover | one-feature source, ring |
+| 8 | selection | one-feature source, ring in `Tokens.selectionRing` |
+| 9 | compared stations' letters | the same source as 6; symbol, a sprite a slot |
 
 **Payload.** `view::build_station_payload(const io::Catalog<P>&)` (one overload per
 provider; the types come from `core::station_types`, once per station) runs on the pool
@@ -2293,8 +2295,9 @@ every change, so the first frame has a view (and counts) without a pan.
     reaches `MapPointer` (the handlers' grab is passive; `test_map_pointer_area.cpp`).
   - **Rings:** `StationStyle::ringPaint` (glue): a gauge's radius plus 2 px at each radius
     stop, so the ring clears every catalog marker; 2 px for hover in `Tokens.hoverRing`, 3 px
-    for the selection in `Tokens.selectionRing`. Two `SourceParameter`s and the two ring
-    layers sit last in `StationMapStyle.qml`, the selection's on top.
+    for the selection in `Tokens.selectionRing`. The two ring layers sit above every station
+    layer in `StationMapStyle.qml`, the selection's on top. On a compared station both start
+    outside that station's own ring (`docs/chart-design.md` §7.3).
   - **Labels:** `MapStationLabel.qml`, a `MapQuickItem` (`parent: mapView.map`) holding the
     mockup's pill (A2): `surfaceSolid`, `outline` border, `labelSize` semibold, its left edge
     24 px right of the station.
@@ -2336,7 +2339,8 @@ every change, so the first frame has a view (and counts) without a pan.
   answers to older ones stale, even one whose inputs cannot be drawn, so `path` only moves
   to the latest inputs' sprite. `pathDevicePixelRatio` is the ratio the sprite at `path`
   was drawn at, and the glyph layer's `icon-size` divides by it, so the size never runs
-  ahead of the image after a ratio change. The hash is the first 16 hexadecimal digits of
+  ahead of the image after a ratio change. With a `discColor`, the glyph is drawn on an
+  outlined disc: the compared stations' letters. The hash is the first 16 hexadecimal digits of
   SHA-256 over the image's size, ratio and pixels, as premultiplied ARGB32. A file of the
   name is reused once it decodes to an image of the right size (a damaged one is written
   again); the name is trusted for the pixels. A rename that fails while a valid file of the

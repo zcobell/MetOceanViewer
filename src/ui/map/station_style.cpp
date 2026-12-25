@@ -93,6 +93,8 @@ QJsonArray ring_radius_expression() {
                          });
 }
 
+QJsonArray compare_letter_translate_expression() { return {}; }
+
 QJsonArray circle_stroke_width_expression(view::MarkerKind kind) {
   return at_radius_stops(kind, [kind](const view::RadiusStop& stop) {
     return marker_stroke_width(kind, stop.zoom);
@@ -353,6 +355,43 @@ QString StationStyle::ringLayerId(RingLayer ring) const {
 QString StationStyle::ringSourceId(RingLayer ring) const {
   return to_qstring(style_ids(to_ring(ring)).source);
 }
+
+// ---- the compared stations
+
+CompareLayer to_layer(StationStyle::CompareMarkLayer layer) noexcept {
+  switch (layer) {
+    case StationStyle::CompareMarkLayer::CompareHalo:
+      return CompareLayer::halo;
+    case StationStyle::CompareMarkLayer::CompareRing:
+      return CompareLayer::ring;
+    case StationStyle::CompareMarkLayer::CompareLetter:
+      break;
+  }
+  return CompareLayer::letter;
+}
+
+QStringList StationStyle::compareLetters() { return {}; }
+QString StationStyle::compareLayerId(CompareMarkLayer layer) const {
+  return to_qstring(style_id(to_layer(layer)));
+}
+QString StationStyle::compareSourceId() const {
+  return to_qstring(compare_source_id);
+}
+QString StationStyle::compareImage(const QString& letter) const {
+  return QStringLiteral("compare-") + letter;
+}
+QJsonObject StationStyle::compareHaloPaint(const QColor& /*color*/) const {
+  return {};
+}
+QJsonObject StationStyle::compareRingPaint(
+    const QList<QColor>& /*slotColors*/) const {
+  return {};
+}
+QJsonObject StationStyle::compareLetterLayout(
+    const QList<double>& /*devicePixelRatios*/) const {
+  return {};
+}
+QJsonObject StationStyle::compareLetterPaint() const { return {}; }
 
 QJsonObject StationStyle::glyphPaint() const {
   return QJsonObject{{QStringLiteral("icon-opacity"), active_opacity()}};

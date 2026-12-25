@@ -1393,7 +1393,8 @@ panel: no rows, no mode, no candidate. `CompareFetch` (C25), the chart feed (C26
   (Q11).
 - **Highlighted member** (§7.3: Enter in the list, the filled ring): the set's, an
   `optional<MemberId>` that C26 adds. It is cleared before `removed` is told, so it never names a
-  member that has left.
+  member that has left. C26 gives it to `MapMarks::set_highlighted` too (C28), or lets `MapMarks`,
+  which has the set, read it there.
 
 **Panel (C24, built).** `app::ComparePanel` (`QAbstractListModel`, `AppState::comparePanel`) is the
 Details card in Compare mode, over the set and the `Selection`. QML sees the panel, not the set.
@@ -2055,10 +2056,23 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
 - **Map.**
   - `MapPointer::tapAt` gains the modifiers: Shift toggles membership, a plain tap selects as
     now.
-  - `MapMarks` adds a compare source, one feature per member with its slot.
-  - Each feature draws a ring in the slot color and a letter sprite (made by `GlyphSprite`
-    per theme and pixel ratio, as G7a's map layers make the catalog's), above the catalog
-    markers; the highlighted member's ring is filled.
+  - **Marks (C28, built).** `MapMarks::compared` is one GeoJSON source, a point a member with its
+    `letter` and `highlighted` (`view::compare_feature`). A hidden member is marked too: the mark
+    says that the station is in the set. A member that no catalog holds has no mark until one does.
+  - Each has a 3 px ring in the slot color and a letter sprite (a `GlyphSprite` a slot, per theme
+    and pixel ratio): a 15 px disc like those at the lines' ends, at every zoom.
+  - **On any basemap.** The ring lies on a halo of `Tokens.markerStroke`, 1 px beyond it and through
+    the gap to the marker, and the letter's disc has an outline of it. Each slot color has 3:1 on
+    `markerStroke` in both themes (`test_tokens`), so a mark needs nothing of the map under it: the
+    dark theme's colors on Liberty, or satellite imagery, which v5 does not offer yet. High contrast
+    changes nothing here, as it changes no ring on the map.
+  - **Several marks on one station**, from the marker outward: the member's ring; the hover's or
+    the selection's, which starts 2 px from the marker on a station that is no member, and 6 px
+    on one that is; the letter over all of them, at the top right. So a member looks the same whether
+    or not it is selected. A favorite has no mark on the map.
+  - **The highlighted member's ring** is filled: it starts at the marker and ends where the others
+    do. It is the last one drawn, over a neighbor's. `MapMarks::set_highlighted(optional<MemberId>)`
+    takes it, and nothing calls it until C26 gives the set its highlighted member (§6.3).
 - **Search.** Shift+Enter adds the current row (`StationSearch::addToCompare(row)`).
 - **Announcements:** "Pilots Station East added to compare as E"; "Compare holds 6
   stations"; each member's fetch ending, as GD §4.6. A removed layer is one message that names the
@@ -2191,6 +2205,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C17 | `ChartView` in Details: `ChartPane` (title, `ValueLabels`, `GridLines`, `LineLayer`), `TimeAxis`, one gutter; `SeriesSwatch`; `ChartPalette` behind `Tokens.palette`, `Tokens.seriesColor(swatch, letter)`, the chart's sizes, line colors at 3:1 | `src/ui/qml/chart/*.qml`, `src/ui/qml/design/ChartPalette.qml`, `Tokens.qml`, `DetailsPanel.qml` | `tests/ui/test_chart_view.cpp`, `test_tokens.cpp`, `test_details_panel.cpp`; GUI `test_chart_view_pixels.cpp`, `test_main_window.cpp` (`[chart_window]`, pictures over recorded data) |
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, toggle, `shown`, adopt, relist, removed layers. `ComparePanel`: rows, the mode, the candidate; `AppState::comparePanel`, registered for QML (§6.3). `choice_catalog`, shared with the `Query`. No network | `mov/app/compare_set.hpp`, `compare_panel.hpp`, `choice_catalog.hpp`; `src/ui/qml_types/app_types.hpp` | `tests/app/test_compare_set.cpp`, `test_compare_panel.cpp`; `tests/ui/test_app_types.cpp` |
 | C25 | `CompareFetch`: the range once and settled, starts on the next turn, the seed, states and `row_kind`, a changed choice, Retry and Cancel, two displays at a time (§6.3). `display_task.hpp`, shared with Details. `fetch::Progress::queued`, and a stall clock that stands still at the request gate (Q31). Project stations are `InMemory` until C30 | `mov/app/compare_fetch.hpp`, `display_task.hpp`; `mov/fetch/steps.hpp`, `mov/providers/detail/job.hpp` | `tests/app/test_compare_fetch.cpp` (`[stress]`: `mov_app_compare_fetch_stress`), `test_station_fetch.cpp` |
+| C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc. Nothing highlights a member before C26 | `mov/app/map_marks.hpp`, `mov/view/compare_feature.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/app/test_map_marks.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
 
 **To do:**
 
@@ -2205,7 +2220,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, highlight, opening a member's Details, closing the card (§7.3), announcements, a removed layer's in one message | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
-| C28 | Compare marks: the compare source, rings and letter sprites, the highlighted member's ring | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
 | C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members). `Export::refusal()` gives the sentence only; the dialog also needs the skipped members behind it, which `app::Message` holds as details | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
 | C30 | The fetch half of project stations in compare: `CompareFetch` serves one from memory, with no fetch. The set takes them since C24. Details already shows its series (G13), so its own chart comes with C14 | `src/app/compare_fetch.cpp` | app | architecture-clarity-reviewer (lead), ben-deane | C14, C25 | S (1) |
 | C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `MapLayout.qml`, `Shell.qml`, `Main.qml`, `StationMap.qml`, `MapControls.qml`, `ScaleBar.qml`, `ToastArea.qml`, `design/Toast.qml`, `mov/view/camera_view.hpp`, `mov/app/map_camera.hpp`, `map_pointer.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |
