@@ -160,7 +160,8 @@ tools/dev/run.sh pre-commit run --all-files
   `_relaxed_constexpr` runtime twin). Fixtures: `tests/fixtures/<module>/`, via
   `mov::test::fixture("<module>/...")`. Parsers get a libFuzzer target with
   `mov_add_fuzz_test(<name> SOURCES ... LIBRARIES ... CORPUS <module>/<dir>)`.
-  So do the chart's kernels in `tests/view/` (`fuzz_decimate`, `fuzz_value_ticks`).
+  So do the chart's kernels in `tests/view/` (`fuzz_decimate`, `fuzz_value_ticks`,
+  `fuzz_time_ticks`).
   Tests of the real provider APIs use `mov_add_test(<name> LIVE ...)` (label
   `live`) and start each case with `mov::test::require_live_api()`: they skip
   unless `MOV_LIVE_API=1`. Qt tests run the event loop only through
@@ -205,5 +206,7 @@ tools/dev/run.sh pre-commit run --all-files
   `mov_add_test(<name> GUI ...)` (label `gui`, renders; `xvfb-run` on Linux);
   `PARTS <tag>...` splits a GUI program into ctest entries by Catch2 tag, so
   `mov_ui_tests` runs as `mov_ui_tests_<tag>` and `mov_ui_tests_rest`.
+  They also build `chart_bench` (`tools/bench/chart_bench/`,
+  `MOV_BUILD_CHART_BENCH`), whose smoke test is labeled `gui`.
 - New files need the two-line `SPDX-License-Identifier: GPL-3.0-or-later` /
   `Copyright (c) <year> Zach Cobell` header (`tools/check_license_header.py`).

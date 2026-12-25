@@ -15,8 +15,19 @@ It is a developer tool, built by every preset with Qt but the packages' (`MOV_BU
 
 ## GH1, step by step
 
-Build natively, as `tools/dev/README.md` says ("Native build" and "Running the app"): the tool
-needs what the application needs, and nothing else.
+About half an hour at the machine, once it is built.
+
+### Build
+
+The tool needs what a native build of the application needs, and nothing else: `tools/dev/README.md`,
+"Native build", steps 1 to 4. Two variables must be set in the terminal: `VCPKG_ROOT`, the vcpkg
+checkout, and `QT_ROOT_DIR`, Qt's directory for the system, which has `bin` and `lib` in it (from
+aqtinstall on a Mac, `<where it was installed>/6.11.3/macos`). `echo "$VCPKG_ROOT" "$QT_ROOT_DIR"`
+shows both. The first build also compiles the
+libraries, MapLibre among them, and takes far longer than the next ones.
+
+Start at the top of the repository. The last line of each block goes to the directory that all
+commands below are run from; the files they write are left there.
 
 **macOS** (Terminal):
 
@@ -48,7 +59,7 @@ cd build/ci-linux/tools/bench/chart_bench
 (`MOV_BUILD_CHART_BENCH` is on by default; naming it also turns it on in a build directory from
 before that.)
 
-Before the runs:
+### Before the runs
 
 - Sit at the machine: no Remote Desktop, VNC or screen sharing, and not the dev container, which
   has no GPU driver.
@@ -59,24 +70,47 @@ Before the runs:
 - Plug a laptop into power, close other programs, and leave the mouse alone.
 - Keep the window visible until it closes by itself: the systems slow down or stop the frames of a
   covered window.
+- Keep the display awake: step 1 runs for ten minutes without a touch, and many displays turn off
+  before that. On macOS, `caffeinate -d -t 3600 &` in the terminal keeps it on for an hour.
 
-Then, with `./` before the name on macOS and Linux (`--device-type discrete` for a discrete GPU):
+### The runs
 
-| # | Command | Time | Write down |
-|---|---|---|---|
-| 1 | `chart_bench --device-type integrated > gh1.jsonl` | 10 min | the file. The verdict is on the screen too: the line `d69 chart all runs` |
-| 2 | `chart_bench --scenario outages --scenario alternate --parts lines --runs 1 > gh1-warm.jsonl` | half a minute | the file |
-| 3 | `chart_bench --scenario year --scenario outages --scenario dense --parts lines --cold-cache --frames 200 --runs 1 > gh1-cold.jsonl` | 1 to 2 min | the file |
-| 4 | `chart_bench --scenario year --parts lines --gpu-timestamps > gh1-gpu4.jsonl` | 1 min | the file |
-| 5 | `chart_bench --scenario year --parts lines --gpu-timestamps --samples 1 > gh1-gpu1.jsonl` | 1 min | the file. 4 less 5 is the price of smooth edges |
-| 6 | `chart_bench --scenario compare --interactive` | a minute by hand | a year of three gauges. Zoom in first, with Ctrl (⌘ on macOS) and the wheel or with a pinch: there is little to drag in the whole range. Then drag, with the mouse and with the trackpad. Copy a few lines from the screen: `moves` and `drawings` a frame, and the frame's p95. Does it feel smooth? |
-| 7 | `chart_bench --scenario dashes --interactive` | a minute by hand | 60 days, with dashed lines. By eye: are the edges smooth? Do the dashes stay with their line in a slow drag, or crawl? Zoom in until a line leaves the plot: do its dashes stay? Zoom out: they turn solid at once, at about 65 days in the window. Too early or too late? |
-| 8 | the application, below | a minute by hand | Qt's times of a frame while you drag the chart, and while you drag the map |
+Steps 1 to 5 run by themselves. On macOS and Linux:
 
-6 and 7 print a line for each second in which the lines were drawn again; moving the pointer alone
-prints none. `drawings` is right at 1 a frame, however many `moves` there were.
+```sh
+./chart_bench --device-type integrated > gh1.jsonl
+./chart_bench --scenario outages --scenario alternate --parts lines --runs 1 > gh1-warm.jsonl
+./chart_bench --scenario year --scenario outages --scenario dense --parts lines --cold-cache --frames 200 --runs 1 > gh1-cold.jsonl
+./chart_bench --scenario year --parts lines --gpu-timestamps > gh1-gpu4.jsonl
+./chart_bench --scenario year --parts lines --gpu-timestamps --samples 1 > gh1-gpu1.jsonl
+```
 
-Number 8 is the whole window, with the map behind the chart. Qt logs its frames, rounded to whole ms.
+Steps 6 and 7 are for the hand and the eye. Each opens a window; close it to go on:
+
+```sh
+./chart_bench --scenario compare --interactive 2> gh1-drag.log
+./chart_bench --scenario dashes --interactive
+```
+
+On Windows, leave out the `./`. An Apple chip's GPU is `integrated`; for a discrete one, give step 1
+`--device-type discrete`. If a command ends early, send what it wrote on the screen too.
+
+| Step | Time | What it is for, and what to look at |
+|---|---|---|
+| 1 | 10 min | The verdict. It is on the screen too, at the end of the line that begins `chart_bench: d69 chart all runs`: `D69 pass`, `fail`, or `unconfirmed` with the reason. With `unconfirmed`, mend what the reason names and run it again |
+| 2 | half a minute | the stages of a frame, with warm caches |
+| 3 | 1 to 2 min | the same with cold ones |
+| 4 | 1 min | the GPU's time |
+| 5 | 1 min | the same without smooth edges: 4 less 5 is their price |
+| 6 | a minute by hand | A year of three gauges. Zoom in first, with Ctrl (⌘ on macOS) and the wheel or with a pinch: there is little to drag in the whole range. Then drag, with the mouse and with the trackpad. **Note:** does it feel smooth, with either? |
+| 7 | a minute by hand | 60 days, with dashed lines. **Note:** are the edges smooth? Do the dashes stay with their line in a slow drag, or crawl? Zoom in until a line leaves the plot: do its dashes stay? Zoom out: they turn solid at once, at about 65 days in the window. Too early or too late? |
+| 8 | a minute by hand | the application, below: Qt's times of a frame while you drag the chart, and while you drag the map |
+
+6 and 7 write a line for each second in which the lines were drawn again (6 to its file, 7 to the
+screen); moving the pointer alone writes none. `drawings` is right at 1 a frame, however many `moves`
+there were.
+
+Step 8 is the whole window, with the map behind the chart. Qt logs its frames, rounded to whole ms.
 On macOS, from the same directory:
 
 ```sh
@@ -94,12 +128,26 @@ set QT_FORCE_STDERR_LOGGING=1
 metoceanviewer.exe 2> gh1-app.log
 ```
 
-Select a station, choose a year of 6-minute data, and zoom in a little: the whole range cannot be
-dragged. Then drag the chart, and after that the map, for some ten seconds each.
+In the application, click a NOAA tide gauge on the map. Its Parameter is "Water level", every
+6 minutes. Choose "Custom range" in the Range field, with From a year before To, and wait for the
+data. Zoom in a little, since the whole range cannot be dragged. Then drag the chart for some ten
+seconds, pause, and drag the map for as long. Quit the application. `gh1-app.log` now has a line with
+`frame rendered in` for each frame; without any, the two variables did not reach the program.
 
-Add for each machine: the model, the display with its resolution and refresh rate, and whether it
-ran on battery. Paste the files into the working session, or attach them where GH1 is tracked.
-`docs/chart-design.md` §2.5 says what follows from them.
+### What to send back
+
+For each machine:
+
+- the seven files: `gh1.jsonl`, `gh1-warm.jsonl`, `gh1-cold.jsonl`, `gh1-gpu4.jsonl`,
+  `gh1-gpu1.jsonl`, `gh1-drag.log` and `gh1-app.log` (on macOS, `open .` shows them in Finder);
+- the answers to the questions of steps 6 and 7, a few words each;
+- in step 8, what you dragged first, if not the chart;
+- the machine's model, the display with its resolution and refresh rate, and whether it ran on
+  battery;
+- the commit: `git rev-parse --short HEAD`.
+
+Attach them in the working session, or where GH1 is tracked. `docs/chart-design.md` §2.5 says what
+follows from them.
 
 Each system draws with the graphics API the application uses: Metal on macOS, OpenGL on Windows
 and Linux. `--graphics-api d3d11` gives Direct3D numbers for comparison; they are not judged.

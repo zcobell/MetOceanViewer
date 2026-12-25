@@ -1324,7 +1324,8 @@ TEST_CASE("a new range and a refresh leave a project station alone",
     CHECK(rig.compare->displays_running() == 1);
     pool.release();
     REQUIRE(rig.land());
-    CHECK(rig.shows<Elsewhere>(id));  // its storm is of 2015
+    // Its data are here, and end before the gauge's range.
+    CHECK(rig.shows<Elsewhere>(id));
     CHECK(rig.changes[id] == 2);
   }
   SECTION("a cancelled one comes back by the refresh alone") {
@@ -1347,6 +1348,7 @@ TEST_CASE("a new range and a refresh leave a project station alone",
     CHECK(rig.shows<Waiting>(id));
     rig.time.advance(CompareFetch::range_settle);
     REQUIRE(rig.land());
+    // Its data are here, and end before the gauge's range.
     CHECK(rig.shows<Elsewhere>(id));
   }
 }
