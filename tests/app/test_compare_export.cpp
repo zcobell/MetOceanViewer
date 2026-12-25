@@ -55,6 +55,7 @@ using mov::test::ScratchDir;
 using mov::test::app::Coops;
 using mov::test::app::Ndbc;
 using mov::test::app::pensacola;
+using mov::test::app::project_station;
 using mov::test::app::ref;
 using mov::test::app::river;
 using mov::test::app::url_of;
@@ -291,6 +292,24 @@ TEST_CASE("the export says which members a file leaves out",
   // Hidden, it was not asked for.
   rig.set.set_shown(must(rig.set.members()[0]).id, false);
   CHECK(rig.left_out(Format::Csv).isEmpty());
+}
+
+TEST_CASE("a file's data outside the comparison's range are not exported",
+          "[app][export][compare]") {
+  Rig rig;
+  rig.landed(project_station(rig));  // of July 2015
+  // Alone it shows all it has, and gives it.
+  CHECK(rig.left_out(Format::Csv).isEmpty());
+  CHECK(rig.written(Format::Csv).contains("2015-07"));
+
+  rig.landed(pensacola());
+  for (const Format format : {Format::Csv, Format::Png}) {
+    const QStringList lines = rig.left_out(format);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines.front().startsWith(QStringLiteral("A ")));
+    CHECK(lines.front().contains(QStringLiteral("no data in the range")));
+  }
+  CHECK_FALSE(rig.written(Format::Csv).contains("2015-07"));
 }
 
 TEST_CASE("each scope asks its own chart", "[app][export][compare]") {

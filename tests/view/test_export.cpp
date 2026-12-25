@@ -302,6 +302,51 @@ TEST_CASE("a member whose station has no data in the range has no samples",
             .why == view::NothingReason::no_samples);
 }
 
+TEST_CASE("a comparison's whole chart ends where the chart does",
+          "[view][export][compare]") {
+  // A gauge's data and a file's, which go on after the chart's three hours; and
+  // a file's that are all of ten days later.
+  const auto from = [](core::Time begin, std::size_t count) {
+    return std::vector{hourly_samples(observed_at(VerticalDatum::mllw),
+                              std::vector(count, core::finite_or_missing(1.0)), begin)};
+  };
+  auto chart = compare_chart({member(gauge("8729840", "Pensacola"), from(t0, 3)),
+                              member(gauge("8761724", "Grand Isle"),
+                                     from(t0, 48)),
+                              member(gauge("8735180", "Dauphin Island"),
+                                     from(t0 + 240h, 5))});
+  chart.window = core::TimeRange::make(t0, t0 + 1h).value();
+  const std::vector<view::SkippedMember> elsewhere{
+      {.slot = slot(2),
+       .station = named("8735180", "Dauphin Island"),
+       .why = view::NoSamples{}}};
+  const auto rows = [&] {
+    std::size_t count = 0;
+    for (const auto& table :
+         tables_of(data_of(view::plan_export(shown_as(DataFormat::csv), chart)))) {
+      for (std::size_t i = 0; i < table.stations().size(); ++i) {
+        count += table.times(core::StationIndex{i}).size();
+      }
+    }
+    return count;
+  };
+  // Files' stations alone: all they have.
+  CHECK(rows() == 3 + 48 + 5);
+
+  chart.span = core::TimeRange::make(t0, t0 + 3h).value();
+  CHECK(rows() == 3 + 3);
+  for (const view::ExportRequest& request :
+       {view::ExportRequest{shown_as(DataFormat::csv)},
+        view::ExportRequest{view::ImageExport{ImageFormat::png}}}) {
+    const auto planned = view::plan_export(request, chart);
+    REQUIRE(planned.has_value());
+    CHECK(std::ranges::equal(planned->skipped(), elsewhere));
+  }
+  CHECK(view::plan_export(shown_as(DataFormat::csv), chart)
+            ->file_name()
+            .contains("20261001-20261001"));
+}
+
 TEST_CASE("a hidden member that sits out was not asked for", "[view][export]") {
   const auto chart =
       compare_chart({member(gauge("8761724", "Grand Isle"), tide_gauge()),

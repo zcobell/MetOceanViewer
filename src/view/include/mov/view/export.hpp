@@ -51,7 +51,7 @@ enum class ImageFormat : std::uint8_t { png, pdf };
 /// Which series: those the chart shows, or every series of the station (in
 /// compare, of every ready member, whatever the measure).
 enum class SeriesChoice : std::uint8_t { shown, all };
-/// Which samples: all that were fetched, or those in the chart's window.
+/// Which samples: all that the chart spans, or those in its window.
 enum class RangeChoice : std::uint8_t { fetched, window };
 
 struct DataExport {
@@ -202,6 +202,10 @@ struct CompareSnapshot {
   Measure measure;
   /// By CompareSlot::index.
   std::array<std::optional<CompareMember>, CompareSlot::count> members;
+  /// The time that the comparison covers. A project station's data are its
+  /// whole file's, so they can reach years past the chart: RangeChoice::fetched
+  /// ends here too. nullopt when the members' data are all it covers.
+  std::optional<core::TimeRange> span;
   /// The visible window; nullopt for a chart that spans no time.
   std::optional<core::TimeRange> window;
 };

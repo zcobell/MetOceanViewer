@@ -444,15 +444,7 @@ TEST_CASE("One station's chart has no layout to choose",
 
 TEST_CASE("Compared stations are laid over each other or stacked",
           "[ui][expanded_chart]") {
-  std::vector<app::ChartSeries> members;
-  for (const std::size_t i : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
-    auto member =
-        chart::chart_series(chart::gauge_specs()[chart::gauge::observed],
-                            chart::station(std::to_string(8729840 + i)));
-    member.color = mov::test::must(mov::view::CompareSlot::make(i));
-    members.push_back(std::move(member));
-  }
-  ExpandedRig rig{chart::content_of(std::move(members))};
+  ExpandedRig rig{mov::test::expanded_chart::compared_gauges(3)};
   rig.dialog().setProperty("comparing", true);
   rig.open();
   QQuickItem& layout = *item_named(rig.harness(), "layoutControl");

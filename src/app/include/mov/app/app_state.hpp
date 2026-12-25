@@ -43,6 +43,7 @@
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/side_panel_state.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
 #include "mov/app/tile_cache_clearer.hpp"
@@ -231,6 +232,11 @@ class AppState : public QObject {
   }
 
  private:
+  /// Where every station is found.
+  [[nodiscard]] StationSources stations() noexcept {
+    return {.catalogs = station_layers_, .projects = project_layers_};
+  }
+
   // Declared before what refers to them: destroyed after.
   Appearance appearance_;
   NotificationListModel notifications_;

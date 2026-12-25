@@ -158,6 +158,7 @@ view::CompareSnapshot compare_snapshot(const ComparisonSources& comparison,
   view::CompareSnapshot snapshot{
       .measure = comparison.feed.measure(),
       .members = {},
+      .span = comparison.fetch.covered(),
       .window = comparison.feed.chart().viewport().transform(
           &view::Viewport::window)};
   const CompareSet::Members& members = comparison.set.members();
