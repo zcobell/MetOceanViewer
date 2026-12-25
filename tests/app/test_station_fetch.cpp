@@ -1262,7 +1262,7 @@ TEST_CASE("a pause too long to wait for is told to everyone at once",
     // No time passes on the stall clock.
     REQUIRE(
         mov::test::drive_until([&] { return not m.fetch().loading(); }, 10s));
-    const Failed* const failed = m.record().last<Failed>();
+    const auto* const failed = m.record().last<Failed>();
     REQUIRE(failed != nullptr);
     CHECK(std::holds_alternative<fetch::RateLimited>(failed->failure.error));
   };

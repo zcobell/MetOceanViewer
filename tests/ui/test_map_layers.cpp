@@ -62,6 +62,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <string>
@@ -1741,7 +1742,7 @@ struct Look {
                                             double marker_radius,
                                             const Look& look) {
   const double ratio = frame.devicePixelRatio();
-  const double out = (marker_radius + 5 + 4) / std::sqrt(2.0);
+  const double out = (marker_radius + 5 + 4) / std::numbers::sqrt2;
   const QPointF at = (centre + QPointF{out, -out}) * ratio;
   double least = 25.5;
   std::optional<char> best;
@@ -1832,7 +1833,7 @@ class Imagery {
     constexpr double lat = 30.4044;
     constexpr double lon = -87.2112;
     QImage image{side, side, QImage::Format_RGB32};
-    std::minstd_rand random{20261224};
+    std::minstd_rand random{20261224};  // NOLINT(cert-msc51-cpp)
     const std::array tones{QColor{0x1d, 0x35, 0x48}, QColor{0x2f, 0x4a, 0x2c},
                            QColor{0x7c, 0x86, 0x52}, QColor{0xcf, 0xbd, 0x96},
                            QColor{0x8d, 0x84, 0x7c}, QColor{0xe8, 0xe6, 0xe0}};
@@ -2206,7 +2207,7 @@ TEST_CASE("A project's stations are drawn in its palette color",
     released->store(false);
     return rig.root().netcdf().read([released](const mov::io::ReadContext& ctx)
                                         -> std::expected<bool, mov::io::Error> {
-      while (not*released and not ctx.stop.stop_requested()) {
+      while (not *released and not ctx.stop.stop_requested()) {
         std::this_thread::yield();
       }
       return true;
@@ -2249,7 +2250,7 @@ TEST_CASE("A project's stations are drawn in its palette color",
   for (int i = 0; i < pool.maxThreadCount(); ++i) {
     holds.push_back(QtConcurrent::run(&pool, [released, held] {
       held->fetch_add(1);
-      while (not*released) {
+      while (not *released) {
         std::this_thread::yield();
       }
     }));

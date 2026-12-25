@@ -43,6 +43,14 @@ namespace {
   return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
+/// A compared letter's style image is prefix + letter + suffix, a theme's.
+[[nodiscard]] QString compare_image_prefix() {
+  return QStringLiteral("compare-");
+}
+[[nodiscard]] QString compare_image_suffix(bool dark) {
+  return dark ? QStringLiteral("-dark") : QStringLiteral("-light");
+}
+
 /// The letter of the slot at `index`, which must be below CompareSlot::count.
 [[nodiscard]] QString letter_of(std::size_t index) {
   return view::CompareSlot::make(index)
@@ -435,8 +443,8 @@ QString StationStyle::compareLayerId(CompareMarkLayer layer) const {
 QString StationStyle::compareSourceId() const {
   return to_qstring(compare_source_id);
 }
-QString StationStyle::compareImage(const QString& letter) const {
-  return QStringLiteral("compare-") + letter;
+QString StationStyle::compareImage(const QString& letter, bool dark) const {
+  return compare_image_prefix() + letter + compare_image_suffix(dark);
 }
 QJsonObject StationStyle::compareHaloPaint(const QColor& color) const {
   // From the marker on, so that the ring's gap is the halo's too.
@@ -475,12 +483,13 @@ QJsonObject StationStyle::compareRingPaint(
 }
 
 QJsonObject StationStyle::compareLetterLayout(
-    const QList<double>& devicePixelRatios) const {
+    const QList<double>& devicePixelRatios, bool dark) const {
   return QJsonObject{
       {QStringLiteral("icon-image"),
-       QJsonArray{QStringLiteral("concat"), compareImage(QString{}),
+       QJsonArray{QStringLiteral("concat"), compare_image_prefix(),
                   QJsonArray{QStringLiteral("get"),
-                             to_qstring(view::compare_feature::letter)}}},
+                             to_qstring(view::compare_feature::letter)},
+                  compare_image_suffix(dark)}},
       {QStringLiteral("icon-size"),
        by_slot(
            [&devicePixelRatios](qsizetype slot) {

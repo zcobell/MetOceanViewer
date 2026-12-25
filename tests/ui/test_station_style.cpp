@@ -433,16 +433,18 @@ TEST_CASE("a compared station's letter sits at its ring's top right",
   const StationStyle style;
   CHECK(StationStyle::compareLetters() ==
         QStringList{"A", "B", "C", "D", "E", "F"});
-  CHECK(style.compareImage(QStringLiteral("C")) == "compare-C");
+  CHECK(style.compareImage(QStringLiteral("C"), false) == "compare-C-light");
+  CHECK(style.compareImage(QStringLiteral("C"), true) == "compare-C-dark");
   // A 15 px disc in its outline.
   CHECK(StationStyle::compareSpriteSize() == 18.0);
 
   // Each sprite at 1 / the ratio it was drawn at: they are not all drawn anew
   // at once. E has none yet: its size changes when it comes, so that MapLibre
   // lays the letters out again.
-  const QJsonObject layout = style.compareLetterLayout({1, 2, 2, 2, 0, 2});
+  const QJsonObject layout =
+      style.compareLetterLayout({1, 2, 2, 2, 0, 2}, true);
   CHECK(compact(layout["icon-image"].toArray()) ==
-        R"(["concat","compare-",["get","letter"]])");
+        R"(["concat","compare-",["get","letter"],"-dark"])");
   CHECK(compact(layout["icon-size"].toArray()) ==
         R"(["match",["get","letter"],"A",1,"B",0.5,"C",0.5,"D",0.5,"E",0,)"
         R"("F",0.5,0])");

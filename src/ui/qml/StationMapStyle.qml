@@ -98,15 +98,21 @@ Style {
     Component {
         id: letterSprite
 
+        // Of one theme, whichever is shown.
         GlyphSprite {
+            id: letter
+
+            required property int slot
+            readonly property ChartPalette palette: Tokens.palette(letter.dark, Tokens.highContrast)
+
             fontFamily: Qt.application.font.family
             weight: Tokens.weightSemiBold
-            color: Tokens.compareSlotText
+            color: letter.palette.compareSlotText
+            discColor: letter.palette.compareSlots[letter.slot]
             glyphSize: expressions.compareLetterSize
-            outlineColor: Tokens.markerStroke
+            outlineColor: letter.palette.surface
             outlineWidth: expressions.compareDiscOutline
             pixelSize: expressions.compareSpriteSize
-            dark: Tokens.dark
             devicePixelRatio: root.devicePixelRatio
             directory: root.mapSettings.spriteDirectory
         }
@@ -210,19 +216,22 @@ Style {
             });
         }
 
-        // The compared stations' letters, each on its slot's color.
-        const letterSprites = expressions.compareLetters.map((letter, slot) => {
-            const sprite = letterSprite.createObject(root, {
-                name: expressions.compareImage(letter),
-                glyph: letter,
-                discColor: Qt.binding(() => Tokens.compareSlots[slot])
-            }) as GlyphSprite;
-            root.add(image, {
-                styleId: expressions.compareImage(letter),
-                source: Qt.binding(() => sprite.path)
-            });
-            return sprite;
-        });
+        // The compared stations' letters, each on its slot's color, in the
+        // light theme and in the dark one: a theme switch shows the other
+        // images and changes no pixels (StationStyle.compareImage).
+        const letterSprites = [false, true].map(dark => expressions.compareLetters.map((letter, slot) => {
+                const sprite = letterSprite.createObject(root, {
+                    name: expressions.compareImage(letter, dark),
+                    glyph: letter,
+                    slot: slot,
+                    dark: dark
+                }) as GlyphSprite;
+                root.add(image, {
+                    styleId: expressions.compareImage(letter, dark),
+                    source: Qt.binding(() => sprite.path)
+                });
+                return sprite;
+            }));
 
         // ---- layers, bottom to top ---------------------------------------
         for (const layer of layers) {
@@ -283,7 +292,7 @@ Style {
             objectName: expressions.compareLayerId(StationStyle.CompareLetter),
             styleId: expressions.compareLayerId(StationStyle.CompareLetter),
             source: expressions.compareSourceId(),
-            layout: Qt.binding(() => expressions.compareLetterLayout(letterSprites.map(sprite => sprite.pathDevicePixelRatio))),
+            layout: Qt.binding(() => expressions.compareLetterLayout(letterSprites[Tokens.dark ? 1 : 0].map(sprite => sprite.pathDevicePixelRatio), Tokens.dark)),
             paint: expressions.compareLetterPaint()
         });
 
