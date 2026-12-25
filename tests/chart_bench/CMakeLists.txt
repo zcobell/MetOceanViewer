@@ -23,16 +23,11 @@ endif()
 
 # Label gui: tiny scenarios for a few frames, the report's shape checked
 # (smoke.cmake); never a timing.
-mov_gui_test_launcher(launcher)
-add_test(
-    NAME chart_bench_smoke
-    COMMAND
-        ${launcher} ${CMAKE_COMMAND} "-DBENCH=$<TARGET_FILE:chart_bench>" -P "${CMAKE_CURRENT_SOURCE_DIR}/smoke.cmake"
-)
-set_tests_properties(
+mov_add_gui_run(
     chart_bench_smoke
-    PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 180
+    COMMAND ${CMAKE_COMMAND} "-DBENCH=$<TARGET_FILE:chart_bench>" -P "${CMAKE_CURRENT_SOURCE_DIR}/smoke.cmake"
 )
+set_tests_properties(chart_bench_smoke PROPERTIES TIMEOUT 180)
 
 # Label qt: what needs no window. --help and a usage error exit before Qt
 # starts; qmlformat checks the tool's QML as qml_format does src/ui's.
@@ -51,7 +46,7 @@ set(qt_tests chart_bench_help chart_bench_usage_error chart_bench_qml_format)
 set_tests_properties(${qt_tests} PROPERTIES LABELS qt ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 if(WIN32)
     set_property(
-        TEST chart_bench_smoke chart_bench_help chart_bench_usage_error
+        TEST chart_bench_help chart_bench_usage_error
         APPEND
         PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     )
