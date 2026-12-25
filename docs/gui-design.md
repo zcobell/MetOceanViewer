@@ -373,7 +373,9 @@ still has (PD §6.4).
 - `TaskStop::cancel()` stops that one task, under the queue's mutex: a task still queued is
   taken out and its future finishes cancelled at once, without waiting for the worker; the
   running task is cancelled only if it is that task, and sees it at its next poll; a
-  finished task, or a queue that is gone, is left alone. `result.cancel()` also reaches the
+  finished task, or a queue that is gone, is left alone. `drop_if_queued()` takes the task out
+  only while it is queued, and says whether it did: for a task whose value must not be lost once
+  it runs (an export's write). `result.cancel()` also reaches the
   token, but a queued task then waits for the worker to drop it.
 - The queue keeps its own pending tasks, in a deque under its mutex. One worker runnable,
   made once, on the queue's one-thread pool (threads never expire) takes the next task when
@@ -933,15 +935,20 @@ file's errors. An export's words are `mov/app/export_words.hpp`'s. For a span of
 settings it returns `optional<Message>`: none when the span is empty. QML shows messages as plain text only.
 
 `NotificationListModel` holds toasts, shown bottom center. Its rows are the visible toasts
-(roles `kind`, `title`, `body`, `details`, `actions`); QML calls `dismiss(row)` and
+(roles `kind`, `title`, `body`, `details`, `actions`, `progress`); QML calls `dismiss(row)` and
 `act(row, action)`, which check the indices.
+- **Work under way:** `Toast::work`, a `ToastWork{optional<ToastProgress>}`, marks a toast that
+  tells of something still running: it stays until its source ends it. `ToastProgress{done,
+  total}` is there only when the extent is known; an export's is not, so its toast has no bar.
 - **Kinds:** info, success, warning, error.
 - **Lifetime:** errors stay until dismissed; the others leave after 6 s (from `TimerSource`).
 - **Limit:** at most three are visible; a fourth waits.
 - **Coalescing:** a toast with the kind, title and body of one still waiting replaces it in
   place, so a repeated failure queues one toast, not a row of the same one. The newer
   toast's origin answers its actions. Visible toasts are left alone.
-- **Announcement:** each new toast is announced (`Accessible.announce`).
+- **Announcement:** each new toast is announced (`Accessible.announce`), and again when its kind
+  or title changes ("Exporting…" that became "Export failed"). A new body or a step of the
+  progress is not.
 
 A toast names where it comes from once: `Toast{kind, message, optional<ToastOrigin>}`, with
 `ToastOrigin{QPointer<ToastSource> source, RequestGeneration generation,
@@ -957,8 +964,9 @@ signal carries the source; the model does not use `sender()`).
 - A toast without an origin (the settings toasts) has no actions and is never withdrawn.
 
 A selection fetch never raises a toast (S9). Its only Retry is the panel's. Toasts cover the
-user-requested catalog refresh, Add data results, an available update, a failed settings
-write and a startup settings problem.
+user-requested catalog refresh, Add data results, an export (its progress after 1 s, its cancel and
+its end; `docs/chart-design.md` §6.4), an available update, a failed settings write and a startup
+settings problem.
 
 ### 4.7 Query and Details
 
@@ -2783,8 +2791,9 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   (`Secondary` first, `Quiet` after), a Details `IconButton` when `details` is not empty,
   which shows them under the toast (checked to screen readers while shown), and a Close
   `IconButton`. It never removes itself: Close and Escape signal `dismissRequested`, an
-  action `actionRequested(index)`. It announces itself once, when created
-  (`Accessible.announce`), assertively for an error: the toast area need not. Created
+  action `actionRequested(index)`. It announces itself when created, and again when its
+  kind or title changes (`Accessible.announce`), assertively for an error: the toast area need
+  not. Created
   means shown, so the area must not recreate the delegate of a toast already on screen
   (no model reset, no recycling `ListView`). Its `kind` enum (`Toast.Info`, `.Success`,
   `.Warning`, `.Error`) has `app::Toast::Kind`'s order, which a test pins, so the
@@ -3032,7 +3041,7 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   panel, narrower in a narrow window, and hides (not dismissed) while Details, or the map's
   controls beside it, leave it no room, returning when Details closes.
 - **Toast area.** A `Column` over a `Repeater`, not a `ListView`: a row that comes or goes
-  never remakes the delegates on screen, so a toast is announced once. Each `Toast` binds
+  never remakes the delegates on screen, so no toast is announced for being moved. Each `Toast` binds
   its row's roles as `required` properties and dismisses and acts through
   `NotificationListModel`. The Shell caps each toast clear of the map's controls column
   (`Tokens.mapControlsWidth`) on both sides, or centers it left of the controls beside Details

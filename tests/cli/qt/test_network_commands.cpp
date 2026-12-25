@@ -1109,10 +1109,11 @@ TEST_CASE("fetch: a directory sync that failed after the rename is committed",
           .interrupt_in_writer()
           .writer(polling_writer([](const mov::cli::FileOutput& o,
                                     bool /*stopped*/) -> mov::cli::Written {
-            return std::unexpected{io::Error{io::FileError{
-                .op = io::FileOp::fsync_dir,
-                .path = o.path,
-                .ec = std::make_error_code(std::errc::io_error)}}};
+            return io::FileWritten{
+                .not_durable = io::FileError{
+                    .op = io::FileOp::fsync_dir,
+                    .path = o.path,
+                    .ec = std::make_error_code(std::errc::io_error)}};
           }))
           .run(with(pensacola_hour,
                     {"--catalog", coops_catalog(), "-o", out.string()}));

@@ -12,6 +12,7 @@
 #include <QString>
 #include <QThreadPool>
 #include <QUrl>
+#include <QtCore/QtLogging>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -45,10 +46,12 @@
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/csv_export.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/station_catalog.hpp"
-#include "mov/io/warning.hpp"
+#include "mov/io/text_file.hpp"
 #include "mov/providers/guarded.hpp"
+#include "mov/providers/serial_queue.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/export.hpp"
 #include "mov/view/station_ref.hpp"
@@ -58,33 +61,44 @@ namespace mov::app {
 
 namespace {
 
-// Export's enums mirror view's, enumerator by enumerator.
-template <class Qml, class View>
-[[nodiscard]] constexpr View as(Qml value) noexcept {
-  return static_cast<View>(std::to_underlying(value));
+[[nodiscard]] view::DataFormat to_view(Export::Format format) noexcept {
+  switch (format) {
+    case Export::Format::Csv:
+      return view::DataFormat::csv;
+    case Export::Format::Imeds:
+      return view::DataFormat::imeds;
+    case Export::Format::StationNetcdf:
+      break;
+  }
+  return view::DataFormat::station_netcdf;
 }
-static_assert(as<Export::Format, view::DataFormat>(Export::Format::Csv) ==
-              view::DataFormat::csv);
-static_assert(as<Export::Format, view::DataFormat>(Export::Format::Imeds) ==
-              view::DataFormat::imeds);
-static_assert(
-    as<Export::Format, view::DataFormat>(Export::Format::StationNetcdf) ==
-    view::DataFormat::station_netcdf);
-static_assert(as<Export::Series, view::SeriesChoice>(Export::Series::Shown) ==
-              view::SeriesChoice::shown);
-static_assert(as<Export::Series, view::SeriesChoice>(Export::Series::All) ==
-              view::SeriesChoice::all);
-static_assert(as<Export::Range, view::RangeChoice>(Export::Range::Fetched) ==
-              view::RangeChoice::fetched);
-static_assert(as<Export::Range, view::RangeChoice>(Export::Range::Window) ==
-              view::RangeChoice::window);
 
-[[nodiscard]] view::DataExport request_of(Export::Format format,
-                                          Export::Series series,
-                                          Export::Range range) noexcept {
-  return {.format = as<Export::Format, view::DataFormat>(format),
-          .series = as<Export::Series, view::SeriesChoice>(series),
-          .range = as<Export::Range, view::RangeChoice>(range)};
+[[nodiscard]] view::SeriesChoice to_view(Export::Series series) noexcept {
+  switch (series) {
+    case Export::Series::Shown:
+      return view::SeriesChoice::shown;
+    case Export::Series::All:
+      break;
+  }
+  return view::SeriesChoice::all;
+}
+
+[[nodiscard]] view::RangeChoice to_view(Export::Range range) noexcept {
+  switch (range) {
+    case Export::Range::Fetched:
+      return view::RangeChoice::fetched;
+    case Export::Range::Window:
+      break;
+  }
+  return view::RangeChoice::window;
+}
+
+[[nodiscard]] view::ExportRequest request_of(Export::Format format,
+                                             Export::Series series,
+                                             Export::Range range) noexcept {
+  return view::DataExport{.format = to_view(format),
+                          .series = to_view(series),
+                          .range = to_view(range)};
 }
 
 /// `ref` as its catalog has it, else by its id alone.
@@ -113,11 +127,6 @@ template <io::CatalogProvider P>
                                       : std::nullopt;
           }},
       ref);
-}
-
-[[nodiscard]] core::StopToken token_of(
-    const std::shared_ptr<std::atomic<bool>>& stop) {
-  return core::StopToken{[stop] { return stop->load(); }};
 }
 
 [[nodiscard]] std::unexpected<WriteError> cancelled() {
@@ -174,7 +183,7 @@ Export::~Export() {
 // ---- The dialog's part ----
 
 std::expected<view::ExportPlan, view::ExportProblem> Export::plan(
-    const view::DataExport& request) const {
+    const view::ExportRequest& request) const {
   const std::optional<view::StationSnapshot> snapshot =
       station_snapshot(services_.chart, services_.stations);
   if (not snapshot) {
@@ -185,7 +194,7 @@ std::expected<view::ExportPlan, view::ExportProblem> Export::plan(
 }
 
 QString Export::refusal(Format format, Series series, Range range) const {
-  const view::DataExport request = request_of(format, series, range);
+  const view::ExportRequest request = request_of(format, series, range);
   const auto planned = plan(request);
   return planned ? QString{} : to_message(planned.error(), request).body;
 }
@@ -200,9 +209,11 @@ QUrl Export::propose(Format format, Series series, Range range) {
     return {};
   }
   proposal_ = *std::move(planned);
+  // It may be gone since, with the drive it was on.
+  const QDir folder = QFileInfo{folder_}.isDir() ? QDir{folder_} : QDir::home();
   // Not a QUrl of the text: a "#" or "%" in the folder's name is no syntax.
   return QUrl::fromLocalFile(
-      QDir{folder_}.filePath(QString::fromStdString(proposal_->file_name())));
+      folder.filePath(QString::fromStdString(proposal_->file_name())));
 }
 
 void Export::dropProposal() { proposal_.reset(); }
@@ -211,32 +222,30 @@ void Export::saveTo(const QUrl& file) {
   const std::optional<view::ExportPlan> plan =
       std::exchange(proposal_, std::nullopt);
   if (not plan) {
+    qWarning("export: saveTo without a proposal; nothing was written");
+    services_.toasts.post(no_proposal_toast());
     return;
   }
   if (not file.isLocalFile()) {
-    services_.toasts.post(
-        {.kind = Toast::Kind::error,
-         .message = {.title = QStringLiteral("The export failed"),
-                     .body = QStringLiteral(
-                         "MetOceanViewer can save only to a folder of this "
-                         "computer."),
-                     .details = {}},
-         .origin = std::nullopt});
+    services_.toasts.post(not_a_file_toast());
     return;
   }
-  const QString path = file.toLocalFile();
-  folder_ = QFileInfo{path}.absolutePath();
-  start(*plan, std::filesystem::path{path.toStdU16String()});
+  start(*plan, std::filesystem::path{file.toLocalFile().toStdU16String()});
 }
 
 // ---- The export under way ----
 
 void Export::start(const view::ExportPlan& plan, std::filesystem::path file) {
   const auto stop = std::make_shared<std::atomic<bool>>(false);
+  core::StopToken token{[stop] { return stop->load(); }};
+  if (services_.watch_stop) {
+    token = services_.watch_stop(std::move(token));
+  }
   running_.emplace(
       Running{.file = file,
               .skipped = {plan.skipped().begin(), plan.skipped().end()},
-              .stop = stop});
+              .stop = stop,
+              .token = token});
   ++generation_;
   progress_timer_->start(progress_delay);
   Q_EMIT busyChanged();
@@ -246,7 +255,9 @@ void Export::start(const view::ExportPlan& plan, std::filesystem::path file) {
       *QThreadPool::globalInstance(),
       // propose() asks for data only, so the plan's task is a DataPlan.
       [data = std::get<view::DataPlan>(plan.task()), file = std::move(file),
-       stop]() -> PoolStage { return shape_and_write(data, file, stop); },
+       token = std::move(token)]() -> PoolStage {
+        return shape_and_write(data, file, token);
+      },
       [](fetch::Thrown thrown) noexcept -> PoolStage {
         return std::unexpected{WriteError{thrown}};
       })
@@ -257,32 +268,32 @@ void Export::start(const view::ExportPlan& plan, std::filesystem::path file) {
 
 Export::PoolStage Export::shape_and_write(const view::DataPlan& plan,
                                           const std::filesystem::path& file,
-                                          const StopFlag& stop) {
-  if (stop->load()) {
+                                          const core::StopToken& stop) {
+  if (stop.stop_requested()) {
     return cancelled();
   }
+  io::remove_abandoned_writes(file);
   view::PreparedExport prepared = view::prepare_export(plan);
   // It cannot be stopped while it shapes, so its result may be unwanted by now.
-  if (stop->load()) {
+  if (stop.stop_requested()) {
     return cancelled();
   }
-  const auto wrote = [](std::vector<io::Warning> warnings) -> PoolStage {
-    return warnings;
-  };
-  const auto failed = [](io::Error error) -> PoolStage {
-    return std::unexpected{WriteError{std::move(error)}};
+  const auto ended =
+      [](std::expected<io::FileWritten, io::Error> written) -> PoolStage {
+    if (not written) {
+      return std::unexpected{WriteError{std::move(written).error()}};
+    }
+    return *std::move(written);
   };
   return std::visit(
       core::Overloaded{
           [&](const view::CsvTables& csv) -> PoolStage {
-            auto written = io::write_csv(file, csv.tables, token_of(stop));
-            return written ? wrote({}) : failed(std::move(written).error());
+            return ended(
+                io::file_written(io::write_csv(file, csv.tables, stop)));
           },
           [&](const view::ImedsTable& imeds) -> PoolStage {
-            auto written = io::write_imeds(file, imeds.table, "MetOceanViewer",
-                                           token_of(stop));
-            return written ? wrote(*std::move(written))
-                           : failed(std::move(written).error());
+            return ended(
+                io::write_imeds(file, imeds.table, "MetOceanViewer", stop));
           },
           [](view::StationNetcdfTable& netcdf) -> PoolStage {
             return ShapedNetcdf{std::make_shared<const core::StationTable>(
@@ -296,13 +307,11 @@ void Export::on_pool_stage(PoolStage stage) {
     finish(std::unexpected{std::move(stage).error()});
     return;
   }
-  std::visit(core::Overloaded{[this](std::vector<io::Warning>& warnings) {
-                                finish(std::move(warnings));
-                              },
-                              [this](ShapedNetcdf& table) {
-                                write_netcdf(std::move(table));
-                              }},
-             *stage);
+  std::visit(
+      core::Overloaded{
+          [this](io::FileWritten& written) { finish(std::move(written)); },
+          [this](ShapedNetcdf& table) { write_netcdf(std::move(table)); }},
+      *stage);
 }
 
 void Export::write_netcdf(ShapedNetcdf table) {
@@ -311,13 +320,12 @@ void Export::write_netcdf(ShapedNetcdf table) {
     finish(cancelled());  // no need to wait for the queue
     return;
   }
-  // Its TaskStop is not kept: see the class comment.
-  netcdf_written_.setFuture(services_.netcdf
-                                .write(std::move(table), running_->file,
-                                       std::chrono::floor<std::chrono::seconds>(
-                                           services_.clock.now()),
-                                       token_of(running_->stop))
-                                .result);
+  providers::Posted<Written> posted = services_.netcdf.write(
+      std::move(table), running_->file,
+      std::chrono::floor<std::chrono::seconds>(services_.clock.now()),
+      running_->token);
+  running_->queued = std::move(posted.stop);
+  netcdf_written_.setFuture(posted.result);
 }
 
 void Export::finish(const Written& written) {
@@ -325,43 +333,58 @@ void Export::finish(const Written& written) {
   progress_timer_->stop();
   const Running ended = *std::move(running_);
   running_.reset();
-  Toast toast = export_toast(ended.file, written, ended.skipped);
-  // The progress toast becomes this one; if the user closed it, this one comes
-  // on its own.
-  toast.origin = ToastOrigin{.source = this,
-                             .generation = RequestGeneration{generation_},
-                             .actions = {}};
-  if (not ended.toast_shown or not services_.toasts.update(toast)) {
-    services_.toasts.post(std::move(toast));
+  if (written) {
+    folder_ = QString::fromStdU16String(ended.file.parent_path().u16string());
   }
+  show(export_toast(ended.file, written, ended.skipped), {});
   Q_EMIT busyChanged();
+}
+
+void Export::cancel() {
+  if (not running_ or running_->stop->load()) {
+    return;
+  }
+  // The flag first: a queued write that starts meanwhile sees it.
+  running_->stop->store(true);
+  running_->queued.drop_if_queued();  // heard in a later turn
+  progress_timer_->stop();
+  show({.kind = Toast::Kind::info,
+        .message = {.title = QStringLiteral("Cancelling…"),
+                    .body = {},
+                    .details = {}},
+        .origin = std::nullopt,
+        .work = ToastWork{}},
+       {});
 }
 
 // ---- Its toast ----
 
+void Export::show(Toast toast, std::vector<ToastAction> actions) {
+  toast.origin = ToastOrigin{.source = this,
+                             .generation = RequestGeneration{generation_},
+                             .actions = std::move(actions)};
+  // Not there when none was shown, or when the user closed it.
+  if (not services_.toasts.update(toast)) {
+    services_.toasts.post(std::move(toast));
+  }
+}
+
 void Export::show_progress() {
   assert(running_);  // finish() stops the timer
-  running_->toast_shown = true;
-  services_.toasts.post(
-      {.kind = Toast::Kind::info,
-       .message = {.title = QStringLiteral("Exporting…"),
-                   .body = {},
-                   .details = {}},
-       .origin = ToastOrigin{.source = this,
-                             .generation = RequestGeneration{generation_},
-                             .actions = {ToastAction{
-                                 .label = QStringLiteral("Cancel"),
-                                 .id = cancel_action}}},
-       // The writers do not say how far they are.
-       .progress = ToastProgress{.done = 0, .total = 0}});
+  // The writers do not say how far they are.
+  show({.kind = Toast::Kind::info,
+        .message = {.title = QStringLiteral("Exporting…"),
+                    .body = {},
+                    .details = {}},
+        .origin = std::nullopt,
+        .work = ToastWork{}},
+       {ToastAction{.label = QStringLiteral("Cancel"), .id = cancel_action}});
 }
 
 void Export::act(ActionId id, RequestGeneration generation) {
-  if (id != cancel_action or generation.value != generation_ or not running_) {
-    return;
+  if (id == cancel_action and generation.value == generation_) {
+    cancel();
   }
-  running_->toast_shown = false;  // the toast is gone already
-  running_->stop->store(true);
 }
 
 }  // namespace mov::app

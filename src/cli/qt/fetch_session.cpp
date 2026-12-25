@@ -288,10 +288,8 @@ Ending deliver_output(std::vector<Payload> payloads, const Closing& c,
           .result = CommandResult{.outcome = RunOutcome::interrupted}};
     }
     diagnostics.push_back(describe(e, path));
-    // A failed directory sync after the rename: the file is in place.
     return Ending{.diagnostics = std::move(diagnostics),
-                  .result = CommandResult{.outcome = RunOutcome::failed,
-                                          .committed = io::target_replaced(e)}};
+                  .result = CommandResult{.outcome = RunOutcome::failed}};
   };
   return std::visit(
       core::Overloaded{
@@ -300,8 +298,17 @@ Ending deliver_output(std::vector<Payload> payloads, const Closing& c,
             if (not written) {
               return failed(written.error(), f.path);
             }
-            std::ranges::move(described(*written, f.path),
+            std::ranges::move(described(written->warnings, f.path),
                               std::back_inserter(diagnostics));
+            if (written->not_durable) {
+              // The file is in place, and may not survive a crash.
+              diagnostics.push_back(
+                  describe(io::Error{*written->not_durable}, f.path));
+              return Ending{
+                  .diagnostics = std::move(diagnostics),
+                  .result = CommandResult{.outcome = RunOutcome::failed,
+                                          .committed = true}};
+            }
             return Ending{
                 .diagnostics = std::move(diagnostics),
                 .result = CommandResult{.outcome = ended, .committed = true}};

@@ -258,9 +258,10 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
   const std::vector<view::SkippedMember> skipped{member(NotReady::loading)};
   const Toast noted = export_toast(
       file,
-      Written{{{.code = io::WarningCode::rows_omitted, .count = 12},
-               {.code = io::WarningCode::unit_converted,
-                .subject = "water_level"}}},
+      io::FileWritten{
+          .warnings = {{.code = io::WarningCode::rows_omitted, .count = 12},
+                       {.code = io::WarningCode::unit_converted,
+                        .subject = "water_level"}}},
       skipped);
   CHECK(noted.kind == Toast::Kind::success);
   CHECK(noted.message.body.contains(QStringLiteral("1 station")));
@@ -273,17 +274,25 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
 
 TEST_CASE("the toast of a file that may not have reached the disk",
           "[app][export][messages]") {
-  const Written written = std::unexpected{WriteError{io::Error{
-      io::FileError{.op = io::FileOp::fsync_dir,
-                    .path = file,
-                    .ec = std::make_error_code(std::errc::io_error)}}}};
+  const io::FileWritten written{
+      .warnings = {{.code = io::WarningCode::rows_omitted, .count = 12}},
+      .not_durable =
+          io::FileError{.op = io::FileOp::fsync_dir,
+                        .path = file,
+                        .ec = std::make_error_code(std::errc::io_error)}};
   const std::vector<view::SkippedMember> skipped{member(NotReady::loading)};
   const Toast toast = export_toast(file, written, skipped);
   CHECK(toast.kind == Toast::Kind::warning);
   CHECK(sentences(toast.message.body));
   CHECK(toast.message.body.contains(QStringLiteral("a.csv")));
   CHECK(toast.message.body.contains(QStringLiteral("could not confirm")));
-  CHECK(toast.message.details == skipped_line(skipped[0]));  // it is written
+  // It is written, so all that is told of a written file is told.
+  CHECK(toast.message.body.contains(QStringLiteral("/home/u/out")));
+  CHECK(toast.message.body.contains(QStringLiteral("1 station")));
+  const QStringList lines = toast.message.details.split(u'\n');
+  REQUIRE(lines.size() == 2);
+  CHECK(lines[0] == skipped_line(skipped[0]));
+  CHECK(lines[1].contains(QStringLiteral("12")));
 }
 
 TEST_CASE("the toast of a cancelled export", "[app][export][messages]") {
@@ -305,6 +314,8 @@ TEST_CASE("the toast of a failed export", "[app][export][messages]") {
   CHECK(full.kind == Toast::Kind::error);
   CHECK(sentences(full.message.body));
   CHECK(full.message.body.contains(QStringLiteral("a.csv")));
+  CHECK(full.message.body.contains(QString::fromStdString(
+      std::make_error_code(std::errc::no_space_on_device).message())));
   const Toast memory = failed(fetch::Thrown::out_of_memory);
   CHECK(memory.kind == Toast::Kind::error);
   CHECK(memory.message.body.contains(QStringLiteral("not enough memory")));

@@ -42,6 +42,7 @@
 #include "mov/io/error.hpp"
 #include "mov/io/export_format.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
@@ -598,16 +599,16 @@ Loaded load(const ConvertCommand& c, const io::FileDetection& detection,
 
 // ---- the output -------------------------------------------------------------
 
-/// An existing target must be a regular file: the atomic write would
-/// replace a symbolic link, and cannot write into a FIFO, a device or a
-/// directory.
+/// An existing target must be a regular file, or a symbolic link to one (the
+/// atomic write replaces what a link names): it cannot write into a FIFO, a
+/// device or a directory.
 std::expected<void, UsageError> check_target(const Output& output) {
   const auto* file = std::get_if<FileOutput>(&output);
   if (file == nullptr) {
     return {};
   }
   std::error_code ec;
-  const auto status = std::filesystem::symlink_status(file->path, ec);
+  const auto status = std::filesystem::status(file->path, ec);
   if (ec or status.type() == std::filesystem::file_type::not_found or
       status.type() == std::filesystem::file_type::regular) {
     return {};  // a target that cannot be inspected fails at the write
@@ -618,12 +619,8 @@ std::expected<void, UsageError> check_target(const Output& output) {
                     printable_path(file->path))};
 }
 
-/// What a writer leaves: its warnings, or why it did not write.
-using Written = std::expected<std::vector<io::Warning>, io::Error>;
-
-Written no_warnings(std::expected<void, io::Error>&& r) {
-  return std::move(r).transform([] { return std::vector<io::Warning>{}; });
-}
+/// What a writer tells about the file, or why it did not write.
+using Written = std::expected<io::FileWritten, io::Error>;
 
 /// The IMEDS writer has no daily form; load_station_file refuses the
 /// combination first, so this is the io-level refusal behind it.
@@ -676,9 +673,10 @@ Written write_series(const FileOutput& output, const core::StationTable& table,
     case OutputFormat::imeds:
       return io::write_imeds(output.path, table, "MetOceanViewer", stop);
     case OutputFormat::csv:
-      return no_warnings(io::write_csv(output.path, table, stop));
+      return io::file_written(io::write_csv(output.path, table, stop));
     case OutputFormat::json:
-      return no_warnings(io::write_series_json(output.path, table, {}, stop));
+      return io::file_written(
+          io::write_series_json(output.path, table, {}, stop));
   }
   std::unreachable();  // the switch is total
 }
@@ -695,9 +693,10 @@ Written write_series(const FileOutput& output,
     case OutputFormat::imeds:
       return std::unexpected{no_daily_imeds()};
     case OutputFormat::csv:
-      return no_warnings(io::write_csv(output.path, stations, stop));
+      return io::file_written(io::write_csv(output.path, stations, stop));
     case OutputFormat::json:
-      return no_warnings(io::write_series_json(output.path, stations, stop));
+      return io::file_written(
+          io::write_series_json(output.path, stations, stop));
   }
   std::unreachable();  // the switch is total
 }
@@ -716,12 +715,16 @@ CommandResult write_file(const FileOutput& output, const Series& series,
       return CommandResult{.outcome = RunOutcome::interrupted};
     }
     context.reporter.report(describe(written.error(), output.path));
-    // A failed directory sync after the rename: the file is in place.
-    return CommandResult{.outcome = RunOutcome::failed,
-                         .committed = io::target_replaced(written.error())};
+    return CommandResult{.outcome = RunOutcome::failed};
   }
-  for (const io::Warning& warning : *written) {
+  for (const io::Warning& warning : written->warnings) {
     context.reporter.report(describe(warning, output.path));
+  }
+  if (written->not_durable) {
+    // The file is in place, and may not survive a crash.
+    context.reporter.report(
+        describe(io::Error{*written->not_durable}, output.path));
+    return CommandResult{.outcome = RunOutcome::failed, .committed = true};
   }
   return CommandResult{.outcome = RunOutcome::ok, .committed = true};
 }

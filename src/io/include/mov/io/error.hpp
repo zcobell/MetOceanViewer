@@ -285,14 +285,14 @@ using Error =
   return file != nullptr and file->op == FileOp::fsync_dir;
 }
 
-/// Whether an atomic write failed because another program has the target
-/// open: Windows then refuses the rename (ERROR_SHARING_VIOLATION or
-/// ERROR_ACCESS_DENIED, both of which compare equal to permission_denied). A
-/// target the user may not replace is not one: it fails before anything is
-/// written (FileOp::open or create). A directory of the target's name is
-/// refused alike, and counts here. Always false elsewhere, where an open file
-/// can be replaced.
-[[nodiscard]] inline bool target_in_use(const Error& error) noexcept {
+/// Whether Windows refused to put a finished file in the target's place
+/// (ERROR_SHARING_VIOLATION or ERROR_ACCESS_DENIED, both of which compare equal
+/// to permission_denied): another program has the target open, or its access
+/// list lets this user add files to the folder but not replace that one. The
+/// two cannot be told apart. A read-only target or a directory is neither: it
+/// fails before anything is written (FileOp::open). Always false elsewhere,
+/// where an open file can be replaced.
+[[nodiscard]] inline bool target_refused(const Error& error) noexcept {
 #if defined(_WIN32)
   const auto* file = std::get_if<FileError>(&error);
   return file != nullptr and file->op == FileOp::rename and

@@ -3,6 +3,7 @@
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -19,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/stop_token.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/text_file.hpp"
@@ -357,11 +359,16 @@ TEST_CASE("an injected fault carries the code it was given", "[io][atomic]") {
   const ScratchDir dir;
   const auto target = dir / "out.txt";
   const auto no_space = std::make_error_code(std::errc::no_space_on_device);
-  const auto result = mov::io::detail::write_text_atomic(
-      target, writing("x"),
-      FaultInjector{.fail_at = AtomicStage::close, .code = no_space});
-  REQUIRE(not result.has_value());
-  CHECK(file_error_of(result.error()).ec == std::errc::no_space_on_device);
+  // A full disk shows at any of these.
+  for (const AtomicStage stage :
+       {AtomicStage::body, AtomicStage::close, AtomicStage::fsync_file}) {
+    const auto result = mov::io::detail::write_text_atomic(
+        target, writing("x"),
+        FaultInjector{.fail_at = stage, .code = no_space});
+    REQUIRE(not result.has_value());
+    CHECK(file_error_of(result.error()).ec == std::errc::no_space_on_device);
+    CHECK(entry_names(dir.path()).empty());
+  }
 }
 
 // A file system that has no directory fsync (EINVAL, ENOTSUP, EOPNOTSUPP) has
@@ -471,22 +478,108 @@ TEST_CASE("temporary file names are unique, hidden and next to the target",
         std::filesystem::path{".mov-000000000000001f.tmp"});
 }
 
-TEST_CASE("a target that is a directory fails the rename and leaves no temp",
+TEST_CASE("a target that is a directory is refused before anything is written",
           "[io][atomic]") {
   const ScratchDir dir;
   const auto target = dir / "occupied";
   std::filesystem::create_directory(target);
   write_bytes(target / "inside.txt", "keep");
 
-  const auto result = mov::io::write_file_atomic(target, writing("new"));
+  bool asked = false;
+  const auto result = mov::io::write_file_atomic(
+      target, [&asked](std::ostream&) -> TextBodyResult {
+        asked = true;
+        return {};
+      });
   REQUIRE(not result.has_value());
-  const FileError error = file_error_of(result.error());
-  CHECK(error.op == FileOp::rename);
-  CHECK(error.path == target);
-  CHECK(static_cast<bool>(error.ec));
+  CHECK_FALSE(asked);
+  CHECK(file_error_of(result.error()) ==
+        FileError{.op = FileOp::open,
+                  .path = target,
+                  .ec = std::make_error_code(std::errc::is_a_directory)});
   CHECK(std::filesystem::is_directory(target));
   CHECK(read_bytes(target / "inside.txt") == "keep");
   CHECK(entry_names(dir.path()) == std::vector<std::string>{"occupied"});
+}
+
+// ---- symbolic links ---------------------------------------------------------
+
+namespace {
+
+/// Skips where the user may not make links (Windows without developer mode).
+void link_to(const std::filesystem::path& to,
+             const std::filesystem::path& link) {
+  std::error_code ec;
+  std::filesystem::create_symlink(to, link, ec);
+  if (ec) {
+    SKIP("cannot create a symbolic link here: " << ec.message());
+  }
+  if (not std::filesystem::is_symlink(link)) {
+    SKIP("no symbolic link was made, without an error (Wine)");
+  }
+}
+
+}  // namespace
+
+TEST_CASE("a symbolic link stays, and what it names is written",
+          "[io][atomic]") {
+  const ScratchDir dir;
+  const auto real_dir = dir / "real";
+  std::filesystem::create_directory(real_dir);
+  const auto link = dir / "link.txt";
+  // Named from the link's folder; the target may not be there yet.
+  link_to(std::filesystem::path{"real"} / "out.txt", link);
+  for (const std::string_view text : {"created", "replaced"}) {
+    CAPTURE(text);
+    REQUIRE(mov::io::write_file_atomic(link, writing(text)).has_value());
+    CHECK(std::filesystem::is_symlink(link));
+    CHECK_FALSE(std::filesystem::is_symlink(real_dir / "out.txt"));
+    CHECK(read_bytes(real_dir / "out.txt") == text);
+  }
+  // Through a second link, and an absolute one.
+  link_to(link, dir / "second.txt");
+  REQUIRE(mov::io::write_file_atomic(dir / "second.txt", writing("again"))
+              .has_value());
+  CHECK(read_bytes(real_dir / "out.txt") == "again");
+  CHECK(entry_names(real_dir) == std::vector<std::string>{"out.txt"});
+  CHECK(entry_names(dir.path()) ==
+        std::vector<std::string>{"link.txt", "real", "second.txt"});
+}
+
+TEST_CASE("an error behind a symbolic link names the link", "[io][atomic]") {
+  const ScratchDir dir;
+  const auto link = dir / "link.txt";
+  link_to("real.txt", link);
+  write_bytes(dir / "real.txt", "old");
+  const auto failed = mov::io::detail::write_text_atomic(
+      link, writing("new"), FaultInjector{.fail_at = AtomicStage::rename});
+  REQUIRE(not failed.has_value());
+  CHECK(file_error_of(failed.error()) ==
+        FileError{.op = FileOp::rename, .path = link, .ec = io_error});
+  CHECK(read_bytes(dir / "real.txt") == "old");
+  CHECK(entry_names(dir.path()) ==
+        std::vector<std::string>{"link.txt", "real.txt"});
+}
+
+TEST_CASE("links that go round, or lead to a directory, are refused",
+          "[io][atomic]") {
+  const ScratchDir dir;
+  link_to("b", dir / "a");
+  link_to("a", dir / "b");
+  const auto round = mov::io::write_file_atomic(dir / "a", writing("x"));
+  REQUIRE(not round.has_value());
+  CHECK(file_error_of(round.error()) ==
+        FileError{.op = FileOp::open,
+                  .path = dir / "a",
+                  .ec = std::make_error_code(
+                      std::errc::too_many_symbolic_link_levels)});
+  std::filesystem::create_directory(dir / "folder");
+  link_to("folder", dir / "to_folder");
+  const auto folder =
+      mov::io::write_file_atomic(dir / "to_folder", writing("x"));
+  REQUIRE(not folder.has_value());
+  CHECK(file_error_of(folder.error()).ec == std::errc::is_a_directory);
+  CHECK(entry_names(dir / "folder").empty());
 }
 
 TEST_CASE("a missing directory fails the create", "[io][atomic]") {
@@ -562,6 +655,145 @@ TEST_CASE("the new file keeps the permission bits of the one it replaces",
           fs::perms::others_all)) == wanted);
 }
 
+#if !defined(_WIN32)
+
+namespace {
+
+using std::filesystem::perms;
+constexpr perms private_mode = perms::owner_read | perms::owner_write;
+
+/// A target of `mode` with the content "old".
+void make_target(const std::filesystem::path& target, perms mode) {
+  write_bytes(target, "old");
+  std::filesystem::permissions(target, mode,
+                               std::filesystem::perm_options::replace);
+}
+
+[[nodiscard]] perms mode_of(const std::filesystem::path& path) {
+  return std::filesystem::status(path).permissions() & perms::mask;
+}
+
+}  // namespace
+
+TEST_CASE("a file system without modes has none to keep",
+          "[io][atomic][posix]") {
+  for (const std::errc unsupported :
+       {std::errc::not_supported, std::errc::operation_not_supported}) {
+    const ScratchDir dir;
+    const auto target = dir / "out.txt";
+    make_target(target, private_mode);
+    CHECK(mov::io::detail::write_text_atomic(
+              target, writing("new"),
+              FaultInjector{.fail_at = AtomicStage::permissions,
+                            .code = std::make_error_code(unsupported)})
+              .has_value());
+    CHECK(read_bytes(target) == "new");
+  }
+}
+
+TEST_CASE("a mode that cannot be set is an error where it would change",
+          "[io][atomic][posix]") {
+  const ScratchDir dir;
+  const auto target = dir / "out.txt";
+  const FaultInjector refused{
+      .fail_at = AtomicStage::permissions,
+      .code = std::make_error_code(std::errc::operation_not_permitted)};
+  // A private file must not become one that others can read.
+  make_target(target, private_mode);
+  const auto failed =
+      mov::io::detail::write_text_atomic(target, writing("new"), refused);
+  REQUIRE(not failed.has_value());
+  CHECK(file_error_of(failed.error()) == FileError{.op = FileOp::permissions,
+                                                   .path = target,
+                                                   .ec = refused.code});
+  CHECK(read_bytes(target) == "old");
+  CHECK(mode_of(target) == private_mode);
+  CHECK(entry_names(dir.path()) == std::vector<std::string>{"out.txt"});
+
+  // The mode a new file gets anyway: nothing to set.
+  const auto usual = dir / "usual.txt";
+  write_bytes(usual, "old");
+  CHECK(mov::io::detail::write_text_atomic(usual, writing("new"), refused)
+            .has_value());
+  CHECK(read_bytes(usual) == "new");
+}
+
+TEST_CASE("a target its owner may write but not read is replaced",
+          "[io][atomic][posix]") {
+  const ScratchDir dir;
+  const auto target = dir / "drop.txt";
+  make_target(target, perms::owner_write);
+  REQUIRE(mov::io::write_file_atomic(target, writing("new")).has_value());
+  CHECK(mode_of(target) == perms::owner_write);
+  std::filesystem::permissions(target, private_mode);
+  CHECK(read_bytes(target) == "new");
+}
+
+#endif
+
+// ---- the stop ---------------------------------------------------------------
+
+TEST_CASE("a stop at the last poll, right before the rename, is heard",
+          "[io][atomic]") {
+  const ScratchDir dir;
+  const auto target = dir / "out.txt";
+  write_bytes(target, "old");
+  int polls = 0;
+  const auto stop_at = [&polls](int last) {
+    polls = 0;
+    return mov::core::StopToken{[&polls, last] { return ++polls == last; }};
+  };
+  // One poll before the fsync and one after it.
+  const auto unsynced = mov::io::detail::write_text_atomic(
+      target, writing("new"), FaultInjector{.fail_at = AtomicStage::fsync_file},
+      stop_at(0));
+  CHECK_FALSE(unsynced.has_value());
+  CHECK(polls == 1);
+  const auto unrenamed = mov::io::detail::write_text_atomic(
+      target, writing("new"), FaultInjector{.fail_at = AtomicStage::rename},
+      stop_at(0));
+  CHECK_FALSE(unrenamed.has_value());
+  CHECK(polls == 2);
+  for (const int at : {1, 2}) {
+    CAPTURE(at);
+    const auto stopped = mov::io::detail::write_text_atomic(
+        target, writing("new"), {}, stop_at(at));
+    REQUIRE(not stopped.has_value());
+    CHECK(std::holds_alternative<mov::io::Cancelled>(stopped.error()));
+    CHECK(read_bytes(target) == "old");
+    CHECK(entry_names(dir.path()) == std::vector<std::string>{"out.txt"});
+  }
+}
+
+// ---- what a crash leaves ----------------------------------------------------
+
+TEST_CASE("an abandoned write is removed after a day, and nothing else",
+          "[io][atomic]") {
+  namespace fs = std::filesystem;
+  const ScratchDir dir;
+  const auto age = [](const fs::path& path, std::chrono::hours hours) {
+    fs::last_write_time(path, fs::file_time_type::clock::now() - hours);
+  };
+  const auto old_temp = dir / ".mov-0123456789abcdef.tmp";
+  const auto recent = dir / ".mov-fedcba9876543210.tmp";
+  const auto foreign = dir / ".mov-ABCDEFABCDEFABCD.tmp";
+  const auto folder = dir / ".mov-00000000000000aa.tmp";
+  for (const auto& path : {old_temp, recent, foreign, dir / "a.csv"}) {
+    write_bytes(path, "x");
+    age(path, std::chrono::hours{25});
+  }
+  age(recent, std::chrono::hours{23});
+  fs::create_directory(folder);
+  age(folder, std::chrono::hours{25});
+  mov::io::remove_abandoned_writes(dir / "b.csv");
+  CHECK(entry_names(dir.path()) ==
+        std::vector<std::string>{folder.filename().string(),
+                                 foreign.filename().string(),
+                                 recent.filename().string(), "a.csv"});
+  // A folder that is not there has nothing to remove.
+  mov::io::remove_abandoned_writes(dir / "gone" / "b.csv");
+}
+
 TEST_CASE("TempFileGuard removes the file unless released", "[io][atomic]") {
   const ScratchDir dir;
   const auto doomed = dir / "doomed.tmp";
@@ -601,15 +833,14 @@ TEST_CASE("commit_temp fails for a temporary file that is not there",
   const auto result =
       mov::io::detail::commit_temp(dir / "final.txt", dir / "missing.tmp", {});
   REQUIRE(not result.has_value());
-  CHECK(result.error().op == FileOp::fsync);
-  CHECK(static_cast<bool>(result.error().ec));
+  CHECK(file_error_of(result.error()).op == FileOp::fsync);
+  CHECK(static_cast<bool>(file_error_of(result.error()).ec));
 }
 
 TEST_CASE("check_target_replaceable passes what a rename can replace",
           "[io][atomic]") {
   const ScratchDir dir;
   CHECK(mov::io::detail::check_target_replaceable(dir / "absent").has_value());
-  CHECK(mov::io::detail::check_target_replaceable(dir.path()).has_value());
   write_bytes(dir / "file", "x");
   CHECK(mov::io::detail::check_target_replaceable(dir / "file").has_value());
 }
@@ -633,7 +864,7 @@ TEST_CASE(
 }
 
 #if defined(_WIN32)
-TEST_CASE("a target another program has open is in use, and stays",
+TEST_CASE("a target another program has open is refused, and stays",
           "[io][atomic][windows]") {
   const ScratchDir dir;
   const auto target = dir / "open.csv";
@@ -647,26 +878,26 @@ TEST_CASE("a target another program has open is in use, and stays",
   REQUIRE(::CloseHandle(open_elsewhere) != 0);
   REQUIRE(not result.has_value());
   CHECK(file_error_of(result.error()).op == FileOp::rename);
-  CHECK(mov::io::target_in_use(result.error()));
+  CHECK(mov::io::target_refused(result.error()));
   CHECK(read_bytes(target) == "old");
   CHECK(entry_names(dir.path()) == std::vector<std::string>{"open.csv"});
 }
 #endif
 
-TEST_CASE("only a refused rename is a target in use", "[io][atomic]") {
+TEST_CASE("only a refused rename is a target refused", "[io][atomic]") {
   const auto error = [](FileOp op, std::errc code) {
     return Error{
         FileError{.op = op, .path = "a.csv", .ec = std::make_error_code(code)}};
   };
   // A read-only target is told apart before anything is written.
-  CHECK_FALSE(mov::io::target_in_use(
+  CHECK_FALSE(mov::io::target_refused(
       error(FileOp::open, std::errc::permission_denied)));
-  CHECK_FALSE(
-      mov::io::target_in_use(error(FileOp::rename, std::errc::is_a_directory)));
-  CHECK_FALSE(mov::io::target_in_use(Error{mov::io::Cancelled{}}));
+  CHECK_FALSE(mov::io::target_refused(
+      error(FileOp::rename, std::errc::is_a_directory)));
+  CHECK_FALSE(mov::io::target_refused(Error{mov::io::Cancelled{}}));
 #if !defined(_WIN32)
   // Elsewhere an open file can be replaced: the refusal has another cause.
-  CHECK_FALSE(mov::io::target_in_use(
+  CHECK_FALSE(mov::io::target_refused(
       error(FileOp::rename, std::errc::permission_denied)));
 #endif
 }

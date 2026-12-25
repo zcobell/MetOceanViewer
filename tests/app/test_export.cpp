@@ -7,6 +7,8 @@
 // written. The pool and the netCDF queue are held where a test needs an order
 // of events; it waits only through drive_until.
 
+#include <QDir>
+#include <QFileInfo>
 #include <QList>
 #include <QModelIndex>
 #include <QObject>
@@ -26,6 +28,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -45,6 +48,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/csv_export.hpp"
@@ -55,6 +59,7 @@
 #include "mov/providers/serial_queue.hpp"
 #include "mov/test/global_pool.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/message_capture.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -75,6 +80,7 @@ using mov::app::station_snapshot;
 using mov::app::Toast;
 using mov::test::entry_names;
 using mov::test::GlobalPool;
+using mov::test::MessageCapture;
 using mov::test::must;
 using mov::test::read_bytes;
 using mov::test::ScratchDir;
@@ -129,23 +135,56 @@ class DeafRead {
   mov::providers::Posted<app::QueuedRead<bool>> read_;
 };
 
-/// A gauge of `count` samples: three series.
-[[nodiscard]] ChartContent long_gauge(std::size_t count) {
-  std::vector<SeriesSpec> specs = gauge_specs();
-  for (SeriesSpec& spec : specs) {
-    spec.count = count;
+/// Where a test meets an export's tasks: at poll `at` of their stop token, from
+/// 0, the task waits for go_on(). Its polls are counted either way.
+class Meeting {
+ public:
+  explicit Meeting(std::optional<int> at) : at_{at} {}
+
+  /// ExportServices::watch_stop.
+  [[nodiscard]] auto watch() const {
+    return [state = state_, at = at_](core::StopToken real) {
+      return core::StopToken{[state, at, real = std::move(real)] {
+        if (state->polls++ == at) {
+          state->arrived = true;
+          while (not state->go_on) {
+            std::this_thread::yield();
+          }
+        }
+        return real.stop_requested();
+      }};
+    };
   }
-  return content_from(specs);
-}
+  [[nodiscard]] int polls() const { return state_->polls; }
+  [[nodiscard]] bool arrived() const { return state_->arrived; }
+  void go_on() const { state_->go_on = true; }
+
+ private:
+  struct State {
+    std::atomic<int> polls{0};
+    std::atomic<bool> arrived{false};
+    std::atomic<bool> go_on{false};
+  };
+  std::optional<int> at_;
+  std::shared_ptr<State> state_ = std::make_shared<State>();
+};
 
 /// An Export of a chart of Pensacola's three days, with the services it uses.
 struct Rig {
-  explicit Rig(ChartContent content = content_from(gauge_specs())) {
+  explicit Rig(ChartContent content = content_from(gauge_specs()),
+               std::optional<int> meet_at = std::nullopt)
+      : meeting{meet_at} {
     layers.install<mov::test::app::Coops>(
         mov::test::app::layer_of<mov::test::app::Coops>(
             mov::test::app::coops_stations()));
     chart.set_content(std::move(content), app::Reset{});
   }
+  Rig(const Rig&) = delete;
+  Rig& operator=(const Rig&) = delete;
+  Rig(Rig&&) = delete;
+  Rig& operator=(Rig&&) = delete;
+  /// The queue waits for its task, which may wait for the test.
+  ~Rig() { meeting.go_on(); }
 
   [[nodiscard]] Export& file() const { return *exporter; }
   /// Presses Export and accepts the save dialog with `target`.
@@ -204,6 +243,7 @@ struct Rig {
   app::StationLayers layers;
   app::ProjectLayerListModel projects;
   NotificationListModel toasts{time};
+  Meeting meeting;
   app::NetcdfQueue queue;
   Chart chart{time, time};
   std::unique_ptr<Export> exporter =
@@ -213,14 +253,22 @@ struct Rig {
           .netcdf = queue,
           .toasts = toasts,
           .clock = time,
-          .timers = time});
+          .timers = time,
+          .watch_stop = meeting.watch()});
 };
 
-/// Whether a writer's temporary file is in `dir`: the write is under way.
-[[nodiscard]] bool writing_in(const ScratchDir& dir) {
-  return std::ranges::any_of(entry_names(dir.path()), [](const auto& name) {
-    return name.ends_with(".tmp");
-  });
+/// How often the tasks of an export of `format` ask their stop token.
+[[nodiscard]] int polls_of(Format format) {
+  const ScratchDir dir;
+  Rig rig;
+  rig.save(format, dir / "target");
+  rig.finish();
+  REQUIRE(rig.kind() == Toast::Kind::success);
+  return rig.meeting.polls();
+}
+
+[[nodiscard]] bool pool_idle() {
+  return QThreadPool::globalInstance()->activeThreadCount() == 0;
 }
 
 [[nodiscard]] core::StationTable read_nc(const std::filesystem::path& file) {
@@ -415,10 +463,16 @@ TEST_CASE("a format that cannot hold the chart says why", "[app][export]") {
   CHECK(rig.file()
             .propose(Format::Imeds, Series::Shown, Range::Fetched)
             .isEmpty());
-  // Nothing was taken, so nothing is written.
-  rig.file().saveTo(url_of(dir / "a.imeds"));
+  // Nothing was taken, so nothing is written, and that is told.
+  {
+    const MessageCapture messages;
+    rig.file().saveTo(url_of(dir / "a.imeds"));
+    CHECK(messages.any_contains("without a proposal"));
+  }
   CHECK_FALSE(rig.file().busy());
   CHECK(entry_names(dir.path()).empty());
+  REQUIRE(rig.rows() == 1);
+  CHECK(rig.kind() == Toast::Kind::error);
 
   // It follows the chart.
   rig.chart.setVisible(gauge::predicted, false);
@@ -441,6 +495,37 @@ TEST_CASE("the proposed file is a URL in the last export's folder",
   rig.file().saveTo(url_of(dir / "a.csv"));
   rig.finish();
   CHECK(propose() == url_of(dir / "noaa_coops-8729840-20261219-20261222.csv"));
+
+  // A file that was not written does not move it.
+  rig.file().saveTo(url_of(dir / "gone" / "a.csv"));
+  rig.finish();
+  CHECK(propose() == url_of(dir / "noaa_coops-8729840-20261219-20261222.csv"));
+}
+
+TEST_CASE("a folder that is gone is not proposed again", "[app][export]") {
+  const ScratchDir dir;
+  const std::filesystem::path folder = dir / "drive";
+  std::filesystem::create_directory(folder);
+  Rig rig;
+  rig.save(Format::Csv, folder / "a.csv");
+  rig.finish();
+  std::filesystem::remove_all(folder);
+  const QUrl proposed =
+      rig.file().propose(Format::Csv, Series::Shown, Range::Fetched);
+  CHECK(QFileInfo{proposed.toLocalFile()}.absolutePath() == QDir::homePath());
+}
+
+TEST_CASE("an export removes what a crash left of an earlier one",
+          "[app][export]") {
+  const ScratchDir dir;
+  const std::filesystem::path left = dir / ".mov-0123456789abcdef.tmp";
+  write_bytes(left, "half a file");
+  std::filesystem::last_write_time(
+      left, std::filesystem::file_time_type::clock::now() - 48h);
+  Rig rig;
+  rig.save(GENERATE(Format::Csv, Format::StationNetcdf), dir / "target");
+  rig.finish();
+  CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
 }
 
 TEST_CASE("a dismissed save dialog writes nothing", "[app][export]") {
@@ -455,7 +540,6 @@ TEST_CASE("a dismissed save dialog writes nothing", "[app][export]") {
   CHECK_FALSE(series.expired());  // the proposal has it
   rig.file().dropProposal();
   CHECK(series.expired());
-  rig.file().saveTo(url_of(dir / "a.csv"));
   CHECK_FALSE(rig.file().busy());
   CHECK(entry_names(dir.path()).empty());
   CHECK(rig.rows() == 0);
@@ -469,7 +553,6 @@ TEST_CASE("one export at a time", "[app][export]") {
   rig.save(Format::Csv, dir / "a.csv");
   CHECK(
       rig.file().propose(Format::Csv, Series::Shown, Range::Fetched).isEmpty());
-  rig.file().saveTo(url_of(dir / "b.csv"));
   pool.release();
   rig.finish();
   CHECK(entry_names(dir.path()) == std::vector<std::string>{"a.csv"});
@@ -549,6 +632,7 @@ void check_cancelled(Rig& rig, const ScratchDir& dir) {
   REQUIRE(rig.rows() == 1);
   CHECK(rig.title() == QStringLiteral("Export cancelled"));
   CHECK(rig.kind() == Toast::Kind::info);
+  CHECK(rig.actions().isEmpty());
   CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
   CHECK(read_bytes(dir / "target") == "old");
   rig.chart.set_content(content_from(gauge_specs()), app::Reset{});
@@ -570,22 +654,80 @@ TEST_CASE("cancel before the pool runs the export", "[app][export]") {
   rig.time.advance(Export::progress_delay);
   REQUIRE(rig.rows() == 1);
   rig.toasts.act(0, 0);
-  CHECK(rig.rows() == 0);
-  CHECK(rig.file().busy());  // until the task has seen it
+  // Until the task has seen it.
+  CHECK(rig.file().busy());
+  const auto cancelling = [&rig] {
+    return rig.rows() == 1 and rig.title() == QStringLiteral("Cancelling…") and
+           rig.kind() == Toast::Kind::info and rig.actions().isEmpty();
+  };
+  CHECK(cancelling());
+  // A second press, and a new export meanwhile, change nothing.
+  rig.file().act(Export::cancel_action, {.value = 1});
+  rig.file().cancel();
+  CHECK(cancelling());
+  CHECK(
+      rig.file().propose(Format::Csv, Series::Shown, Range::Fetched).isEmpty());
+  // It stays as long as that takes.
+  rig.time.advance(NotificationListModel::lifetime * 2);
+  CHECK(cancelling());
   pool.release();
   check_cancelled(rig, dir);
 }
 
-TEST_CASE("cancel while the file is written", "[app][export]") {
+TEST_CASE("cancel without the progress toast", "[app][export]") {
   const ScratchDir dir;
   write_bytes(dir / "target", "old");
-  Rig rig{long_gauge(400'000)};  // over a million rows
-  const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
-  rig.save(format, dir / "target", Series::All);
+  GlobalPool pool{1};
+  Rig rig;
+  rig.file().cancel();  // nothing to cancel
+  CHECK(rig.rows() == 0);
+  pool.hold(1);
+  rig.save(Format::Csv, dir / "target");
+  rig.file().cancel();
+  REQUIRE(rig.rows() == 1);
+  CHECK(rig.title() == QStringLiteral("Cancelling…"));
+  // Closed, it does not come back: only the end does.
+  rig.toasts.dismiss(0);
+  rig.file().cancel();
   rig.time.advance(Export::progress_delay);
-  REQUIRE(mov::test::drive_until([&] { return writing_in(dir); }, 60s));
-  rig.toasts.act(0, 0);
+  CHECK(rig.rows() == 0);
+  pool.release();
   check_cancelled(rig, dir);
+}
+
+TEST_CASE("cancel at every poll of the export, the last one included",
+          "[app][export]") {
+  const Format format =
+      GENERATE(Format::Csv, Format::Imeds, Format::StationNetcdf);
+  std::vector<SeriesSpec> specs = gauge_specs();
+  if (format == Format::Imeds) {
+    specs.resize(1);
+  }
+  const int polls = [&] {
+    const ScratchDir dir;
+    Rig rig{content_from(specs)};
+    rig.save(format, dir / "target");
+    rig.finish();
+    REQUIRE(rig.kind() == Toast::Kind::success);
+    return rig.meeting.polls();
+  }();
+  // Before and after shaping, a chunk, and around the fsync.
+  REQUIRE(polls >= 5);
+  for (int at = 0; at < polls; ++at) {
+    CAPTURE(polls, at);
+    const ScratchDir dir;
+    write_bytes(dir / "target", "old");
+    Rig rig{content_from(specs), at};
+    rig.save(format, dir / "target");
+    REQUIRE(mov::test::drive_until([&] { return rig.meeting.arrived(); }, 30s));
+    if (at == polls - 1) {
+      // Written beside the target, whole: only the rename is left.
+      CHECK(entry_names(dir.path()).size() == 2);
+    }
+    rig.file().cancel();
+    rig.meeting.go_on();
+    check_cancelled(rig, dir);
+  }
 }
 
 TEST_CASE("cancel while the netCDF queue is busy with a read",
@@ -595,15 +737,16 @@ TEST_CASE("cancel while the netCDF queue is busy with a read",
   Rig rig;
   DeafRead read{rig.queue};
   rig.save(Format::StationNetcdf, dir / "target");
-  // Shaped: the pool is done with it.
-  REQUIRE(mov::test::drive_until(
-      [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
-      30s));
+  // Shaped: the pool is done with it, and some turns later the write is queued.
+  REQUIRE(mov::test::drive_until(pool_idle, 30s));
+  REQUIRE(mov::test::drive_until([n = 0]() mutable { return ++n > 20; }, 30s));
+  CHECK(rig.file().busy());
   rig.time.advance(Export::progress_delay);
   REQUIRE(rig.rows() == 1);
   rig.toasts.act(0, 0);
-  read.release();
+  // It does not wait for the read.
   check_cancelled(rig, dir);
+  read.release();
 }
 
 TEST_CASE("a queue that drops the write leaves nothing locked",
@@ -665,6 +808,15 @@ TEST_CASE("an export that cannot be written says why", "[app][export]") {
   const ScratchDir dir;
   Rig rig;
   const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
+  // The system's reason, whichever writer met it.
+  const auto told = [&rig](std::errc cause) {
+    REQUIRE(rig.rows() == 1);
+    CHECK(rig.kind() == Toast::Kind::error);
+    INFO(rig.body().toStdString());
+    CHECK(rig.body().contains(
+        QString::fromStdString(std::make_error_code(cause).message())));
+    CHECK_FALSE(rig.file().busy());
+  };
 
   SECTION("a read-only target") {
     write_bytes(dir / "target", "old");
@@ -677,11 +829,20 @@ TEST_CASE("an export that cannot be written says why", "[app][export]") {
     CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
     std::filesystem::permissions(dir / "target",
                                  std::filesystem::perms::owner_all);
+    told(std::errc::permission_denied);
   }
   SECTION("a folder that is not there") {
     rig.save(format, dir.path() / "gone" / "target");
     rig.finish();
     CHECK(entry_names(dir.path()).empty());
+    told(std::errc::no_such_file_or_directory);
+  }
+  SECTION("a folder of that name") {
+    std::filesystem::create_directory(dir / "target");
+    rig.save(format, dir / "target");
+    rig.finish();
+    CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
+    told(std::errc::is_a_directory);
   }
   SECTION("not a file of this computer") {
     REQUIRE(not rig.file()
@@ -689,29 +850,34 @@ TEST_CASE("an export that cannot be written says why", "[app][export]") {
                     .isEmpty());
     rig.file().saveTo(QUrl{QStringLiteral("https://example.org/a.csv")});
     CHECK_FALSE(rig.file().busy());
+    REQUIRE(rig.rows() == 1);
+    CHECK(rig.kind() == Toast::Kind::error);
+    CHECK(rig.body().contains(QStringLiteral("this computer")));
   }
-  REQUIRE(rig.rows() == 1);
-  CHECK(rig.kind() == Toast::Kind::error);
-  CHECK_FALSE(rig.body().isEmpty());
-  CHECK_FALSE(rig.file().busy());
 }
 
 // ---- Teardown ---------------------------------------------------------------
 
 TEST_CASE("Export destroyed while its file is written", "[app][export]") {
-  const ScratchDir dir;
-  write_bytes(dir / "target", "old");
   const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
-  {
-    Rig rig{long_gauge(400'000)};
-    rig.save(format, dir / "target", Series::All);
-    REQUIRE(mov::test::drive_until([&] { return writing_in(dir); }, 60s));
-    rig.exporter.reset();  // then the queue, with the rig
-    CHECK(rig.rows() == 0);
+  const int polls = polls_of(format);
+  for (int at = 0; at < polls; ++at) {
+    CAPTURE(polls, at);
+    const ScratchDir dir;
+    write_bytes(dir / "target", "old");
+    {
+      Rig rig{content_from(gauge_specs()), at};
+      rig.save(format, dir / "target");
+      REQUIRE(
+          mov::test::drive_until([&] { return rig.meeting.arrived(); }, 30s));
+      rig.exporter.reset();
+      CHECK(rig.rows() == 0);
+      rig.meeting.go_on();
+    }  // then the queue, which waits for its task
+    REQUIRE(mov::test::drive_until(pool_idle, 30s));
+    CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
+    CHECK(read_bytes(dir / "target") == "old");
   }
-  REQUIRE(mov::test::drive_until([&] { return not writing_in(dir); }, 60s));
-  CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
-  CHECK(read_bytes(dir / "target") == "old");
 }
 
 TEST_CASE("Export destroyed before its file is written", "[app][export]") {
@@ -724,9 +890,7 @@ TEST_CASE("Export destroyed before its file is written", "[app][export]") {
     rig.save(format, dir / "target");
     rig.exporter.reset();
     pool.release();
-    REQUIRE(mov::test::drive_until(
-        [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
-        30s));
+    REQUIRE(mov::test::drive_until(pool_idle, 30s));
   }
   mov::test::flush_deferred_deletes();
   CHECK(entry_names(dir.path()).empty());

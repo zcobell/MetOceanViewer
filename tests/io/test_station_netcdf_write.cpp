@@ -27,6 +27,7 @@
 #include "mov/io/error.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "mov/io/warning.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "station_nc_support.hpp"
 
@@ -509,7 +510,9 @@ TEST_CASE("validate_station_netcdf: the writer's verdict without a file",
                         {{t(0)}}, {{.station = unnamed, .axis = 0}});
   const auto preview = mov::io::validate_station_netcdf(t2, {});
   REQUIRE(preview.has_value());
-  CHECK(preview == write(dir / "p.nc", t2));
+  const auto written = write(dir / "p.nc", t2);
+  REQUIRE(written.has_value());
+  CHECK(preview == written->warnings);
   CHECK(format_error_of(mov::io::validate_station_netcdf(StationTable{}, {}))
             .code == FormatErrc::empty_collection);
 }
@@ -683,6 +686,17 @@ TEST_CASE("the write is atomic: a failure leaves the old file (B6, B19)",
       ++entries;
     }
     CHECK(entries == 1);  // no temporary file left
+  }
+  SECTION("a sync of the directory that fails keeps the warnings") {
+    const auto written = mov::io::detail::write_station_netcdf(
+        path, c.table, c.options, station_nc::canonical_now(),
+        {.fail_at = AtomicStage::fsync_dir});
+    REQUIRE(written.has_value());
+    CHECK(mov::test::must(written->not_durable).op ==
+          mov::io::FileOp::fsync_dir);
+    CHECK(written->warnings ==
+          must_write(dir / "b.nc", c.table, c.options).warnings);
+    CHECK(mov::test::read_bytes(path) == mov::test::read_bytes(dir / "b.nc"));
   }
   SECTION("a precondition fails before anything is created") {
     CHECK(not write(path, StationTable{}).has_value());

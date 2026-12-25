@@ -58,8 +58,10 @@ using NcBodyFunction = std::function<std::expected<void, Error>(NewFile&)>;
 using AttNumbers = std::variant<std::vector<std::int64_t>, std::vector<double>>;
 
 /// write_netcdf_atomic with its stages exposed to a FaultInjector (tests),
-/// and a stop token checked after the file is closed, before the rename: a
-/// stop requested by then is Cancelled, with the target as it was.
+/// and a stop token, checked between the chunks in which the finished file
+/// goes to the disk and as write_file_atomic checks it: a stop requested before
+/// the rename is Cancelled, with the target as it was. The body asks the token
+/// itself.
 [[nodiscard]] std::expected<void, Error> write_netcdf_atomic_impl(
     const std::filesystem::path& target, const ReadLimits& limits,
     const NcBodyFunction& body, const io::detail::FaultInjector& fault = {},
@@ -360,11 +362,10 @@ class File : private detail::Dataset {
 };
 
 /// The new file inside write_netcdf_atomic: the only way to write netCDF.
-/// Its body gets it by reference; it can be neither copied nor moved, so it
-/// cannot outlive the write. The atomic writer closes it; destroyed open (the
-/// body failed or threw) it ends define mode and aborts, which netCDF-C does
-/// without deleting anything itself (TempFileGuard removes the temporary
-/// file).
+/// It is in memory, whole, until its bytes are written. The body gets it by
+/// reference; it can be neither copied nor moved, so it cannot outlive the
+/// write. The atomic writer closes it; destroyed open (the body failed or
+/// threw) it ends define mode and aborts, which touches no file.
 class NewFile : private detail::Dataset {
  public:
   NewFile(const NewFile&) = delete;
@@ -447,19 +448,29 @@ class NewFile : private detail::Dataset {
       const detail::NcBodyFunction& body,
       const io::detail::FaultInjector& fault, const core::StopToken& stop);
 
-  NewFile(int ncid, std::filesystem::path target,
-          const ReadLimits& limits) noexcept
-      : Dataset{ncid, std::move(target), limits} {}
+  /// A file netCDF-C has open: its id, and its name to HDF5.
+  struct Created {
+    int ncid;
+    std::string name;
+  };
 
-  /// NC_NETCDF4 | NC_NOCLOBBER at `temp`: the new netCDF id. Errors name
-  /// `target`.
-  [[nodiscard]] static std::expected<int, NcError> create(
-      const std::filesystem::path& temp, const std::filesystem::path& target);
-  /// The atomic writer's stage 3: nc_sync (which ends define mode), then
+  NewFile(Created made, std::filesystem::path target,
+          const ReadLimits& limits) noexcept
+      : Dataset{made.ncid, std::move(target), limits},
+        name_{std::move(made.name)} {}
+
+  /// The bytes of the file `body` defines and writes; errors name `target`.
+  [[nodiscard]] static std::expected<std::string, Error> build(
+      const std::filesystem::path& target, const ReadLimits& limits,
+      const detail::NcBodyFunction& body);
+  /// NC_NETCDF4 | NC_DISKLESS: a file in memory. Errors name `target`.
+  [[nodiscard]] static std::expected<Created, NcError> create(
+      const std::filesystem::path& target);
+  /// The file's bytes: nc_sync (which ends define mode), the copy, then
   /// nc_close. A failed sync has released nothing, so the file is aborted; a
   /// failed close is never followed by an abort (see File); the id is given
-  /// up.
-  [[nodiscard]] std::expected<void, NcError> finish();
+  /// up. In memory both fail only when there is none left.
+  [[nodiscard]] std::expected<std::string, NcError> finish();
   /// Ends define mode (status ignored), then nc_abort: with define mode
   /// over, netCDF-C's abort deletes no file (its own copy of a long path is
   /// truncated, netCDF-C 4.9.3 libhdf5/hdf5file.c NC4_abort).
@@ -482,6 +493,8 @@ class NewFile : private detail::Dataset {
       const std::function<int(int, int)>& set_fill);
   [[nodiscard]] std::expected<void, NcError> put_char_rows_impl(
       NcNameRef name, std::span<const std::string_view> rows);
+
+  std::string name_;
 };
 
 /// The body of write_netcdf_atomic: it defines and writes the file through
@@ -497,14 +510,13 @@ concept AtomicNcBody =
             std::remove_cvref_t<std::invoke_result_t<Body, NewFile&>>>::type,
         Error>;
 
-/// Replaces `target` with the netCDF-4 file `body` writes, atomically:
-/// a unique temporary file beside the target, created with NC_NOCLOBBER;
-/// the body; sync and close; fsync; rename over the target; fsync of the
-/// directory (detail/atomic_file.hpp). On any failure the target is as it
-/// was and no temporary file is left: a failed body is followed by an abort
-/// and the body's error is returned unchanged; a sync or close error is an
-/// NcError. An existing target without owner write permission is
-/// `permission_denied`. `limits` bounds the attributes the body writes.
+/// Replaces `target` with the netCDF-4 file `body` writes, atomically: the file
+/// is built in memory, then its bytes are written as write_file_atomic writes
+/// any others, with its errors (a full disk is ENOSPC). So the memory must hold
+/// the compressed file twice for a moment. On any failure the target is as it
+/// was and no temporary file is left; the body's error is returned unchanged,
+/// and an NcError is netCDF-C's. `limits` bounds the attributes the body
+/// writes.
 ///
 /// THREADING: not thread-safe; the caller serializes all calls into mov::io
 /// netCDF functions.

@@ -28,7 +28,12 @@ namespace mov::io::nc::detail {
 /// formatter of attribute names in errors.
 [[nodiscard]] std::string att_object(const AttTarget& on, NcNameRef att);
 
-/// The path as netCDF-C's nc_open and nc_create expect it: the native bytes
+/// Copies the bytes of the file that HDF5 holds open under `name` into `image`:
+/// the file as it would be on disk. Flush it first (nc_sync). Returns a
+/// netCDF-C status, for nc_call.
+[[nodiscard]] int open_file_image(const std::string& name, std::string& image);
+
+/// The path as netCDF-C's nc_open expects it: the native bytes
 /// on POSIX; on Windows, text in the active code page (netCDF-C 4.9.3 reads
 /// it so: libdispatch/dpathmgr.c, ansi2utf8), with an 8.3 short name as the
 /// fallback for a path that code page cannot represent.

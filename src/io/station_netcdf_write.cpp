@@ -1042,7 +1042,7 @@ std::expected<std::vector<Warning>, Error> validate_table(
   return plan_write(table, options, limits, daily).transform(warnings_of);
 }
 
-std::expected<std::vector<Warning>, Error> write_table(
+std::expected<FileWritten, Error> write_table(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const MaybeDaily& daily, const WriteControl& control) {
@@ -1056,10 +1056,7 @@ std::expected<std::vector<Warning>, Error> write_table(
         return write_body(file, *plan, table, options, now, control.stop);
       },
       control.fault, control.stop);
-  if (not written) {
-    return std::unexpected{std::move(written).error()};
-  }
-  return warnings_of(*plan);
+  return file_written(std::move(written), warnings_of(*plan));
 }
 
 }  // namespace station_nc
@@ -1070,7 +1067,7 @@ std::expected<std::vector<Warning>, Error> validate_station_netcdf(
   return station_nc::validate_table(table, options, limits, std::nullopt);
 }
 
-std::expected<std::vector<Warning>, Error> write_station_netcdf(
+std::expected<FileWritten, Error> write_station_netcdf(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const FaultInjector& fault) {
@@ -1097,7 +1094,7 @@ std::expected<std::vector<Warning>, Error> validate_station_netcdf(
   return detail::validate_station_netcdf(table, options, {});
 }
 
-std::expected<std::vector<Warning>, Error> write_station_netcdf(
+std::expected<FileWritten, Error> write_station_netcdf(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const StopToken& stop) {

@@ -55,8 +55,8 @@ Fetched ──▶ derive_display ──▶ shared_ptr<const Displayed> ──▶
       GraphsView, hidden axes,   ReadoutCard (TextLabel / NumberLabel only)
       LineSeries pool, markers)
 
-Export: press ─▶ ExportSnapshot ─▶ plan_export (GUI, no sample read) ─▶ FileDialog ─▶ app::Export
-  data:  pool: prepare_export + write (station netCDF: NetcdfQueue::write) ─▶ GUI: toast, unlock
+Export: press ─▶ app::Export: ExportSnapshot, plan_export (GUI, no sample read) ─▶ FileDialog
+  data:  pool: prepare_export, write (station netCDF: written by NetcdfQueue) ─▶ GUI: toast, unlock
   image: pool: chart_picture ─▶ PNG: pool paints and encodes │ PDF: GUI paints QPdfWriter
          ─▶ pool: atomic write ─▶ GUI: toast, unlock
 ```
@@ -108,8 +108,8 @@ component, overlays, dialogs and the painter.
 | K12 | Value labels | Our `NumberLabel` overlay draws the value labels from the start, with both Qt Graphs axes hidden, so the plot area is exactly the margins we set (P3). Stacked panes share one label gutter as wide as the widest label (§7.1). Decided (Q4). |
 | K13 | Images | PNG and PDF are painted by `ui::ChartPainter` from one `ChartPicture`, a pure function computed on the pool. There is no `grabToImage`, no pixel-ratio change and no wait for a render (§6.4). Decided (Q22). |
 | K14 | Column grid | Column edges sit at absolute multiples of `q = ceil(span / n)` ms, so a pan at a fixed zoom keeps every column's summary (no shimmer). `ColumnGrid::make` is total (§5.3). |
-| K15 | Export types | `view::ExportRequest` is a variant of `DataExport` and `ImageExport`; what it is asked of is an `ExportSnapshot`, a variant of the Details chart and the compare chart. `view::plan_export` checks the request in a pinned order, without reading a sample, and returns an `ExportPlan`, which only it can make and which holds the series it chose. `app::Export` accepts only a plan (§6.4). |
-| K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task (pool; station netCDF on the queue). Export owns its stop flag; every task finishes with a value (a cancel is the `Cancelled` error value). The lock is released in one place, `Export::finish`. Export's destructor raises the stop (§4, §6.4). |
+| K15 | Export types | `view::ExportRequest` is a variant of `DataExport` and `ImageExport`; what it is asked of is an `ExportSnapshot`, a variant of the Details chart and the compare chart. `view::plan_export` checks the request in a pinned order, without reading a sample, and returns an `ExportPlan`, which only it can make and which holds the series it chose. `app::Export` plans at the press and writes only a plan (§6.4). |
+| K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task on the pool; a station netCDF is shaped there and written by a second task, on the queue. Export owns its stop flag; a running task finishes with a value (a cancel is the `Cancelled` error value), and a write still queued is dropped (`TaskStop::drop_if_queued`). The lock is released in one place, `Export::finish`. Export's destructor raises the stop (§4, §6.4). |
 | K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members that are not ready, sit out or have no samples are skipped and listed in the done toast (Q24) (§6.4). |
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display generation. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
 | K19 | One owner each | `Chart` owns the visibility; the chips and compare rows read and write it through `Chart`. `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
@@ -245,7 +245,7 @@ installed there; what a header does not show, C1 measured (§2.4).
 | `cli::assemble` keys its schema by quantity and keeps the first series' metadata, so two members with different datums are labelled with the first one's; "a station has a quantity twice" is only an `assert` | `src/cli/series_output.cpp:150-163, 238`; `src/core/include/mov/core/station_table.hpp:110-116` |
 | `AssembleError = variant<TableError, UnitConflict>`; `in_system` has an instant and a daily overload | `src/cli/include/mov/cli/series_output.hpp:85, 112-115` |
 | The writers: `write_csv` (long format, datum per row from the variable's meta), `write_imeds` (exactly one column; the header line names the file's one datum and unit, and no line names the quantity), `write_station_netcdf`; `ExportFormat` (with `series_json`) and `accepts_daily` | `src/io/include/mov/io/csv_export.hpp:18-49`; `imeds.hpp:98-139`; `station_netcdf.hpp:185-188`; `export_format.hpp:17-36` |
-| `target_replaced(error)`: the rename was done and only the directory sync failed | `src/io/include/mov/io/error.hpp:275-283` |
+| `target_replaced(error)`: the rename was done and only the directory sync failed (since C21 the series writers give `FileWritten::not_durable` for it) | `src/io/include/mov/io/error.hpp`, `file_written.hpp` |
 | `core::StopToken` wraps a predicate, so two flags compose in one token | `src/core/include/mov/core/stop_token.hpp:17-30` |
 | `NetcdfQueue` has `detect` and `read`, no write; teardown cancels it first, and a read blocked in netCDF-C makes the join unbounded | `src/app/include/mov/app/netcdf_queue.hpp:55-85`; `app_services.hpp:60-80` |
 | `run_guarded` is a plain `QtConcurrent::run` with no stop source; a continuation after a cancelled future does not run | `src/providers/include/mov/providers/guarded.hpp`; `qfuture_impl.h` |
@@ -582,14 +582,20 @@ app::ChartSurface ──drawingChanged()────▶ LineLayer.qml ─┬─ 
   - `Details`' display generation already does so (`details.cpp:159-176`);
   - `CompareFetch` keys results by `MemberId` and its display generation (§6.3);
   - the Table view by its open count.
-- **Exports never use `future.cancel()` or `TaskStop` for a user cancel** (K16). Export's stop
-  flag is read by the writers between chunks and before the rename, so a cancel leaves the
-  target as it was. The task then finishes with `Cancelled`, and the lock is released. The
-  queue's own `cancel_all` can still cancel the task's future, and a continuation of a cancelled
-  future does not run, so Export hears the queue's task through a `QFutureWatcher`. The
-  station netCDF writer polls only between variables, so one variable of 6 × 525,600 values
-  cannot be cancelled until it ends. A cancelled netCDF export that waits on the queue ends at
-  its turn, so a read that hangs before it keeps Export locked.
+- **A user cancel never cancels a running export's future** (K16): a cancelled future has no
+  value, so nobody could say what became of the file. Export's stop flag is read by the writers
+  between chunks and right before the rename, after the fsync, so a cancel leaves the target as it
+  was. The task then finishes with `Cancelled`, and the lock is released. A station netCDF write
+  that still waits on the queue has touched nothing: `TaskStop::drop_if_queued` takes it out, so
+  the cancel does not wait for the reads before it. A dropped task, and one that `cancel_all`
+  stops, has a cancelled future, whose continuation would not run, so Export hears the queue's
+  task through a `QFutureWatcher`.
+- **What a cancel can wait for.** The fsync, on a slow disk; and one variable of a station netCDF,
+  since the writer polls only between variables while it builds the file.
+- **A station netCDF write holds the queue to its end,** the fsync included: 0.8 to 6.9 s for six
+  series with a year of minutes each (release, dev host; up to 6.2 s of it in the fsync). Add data
+  waits as long. Only building the file needs the queue, so the bytes could be written on the pool
+  if that wait is ever felt.
 - **Teardown.** Export's destructor raises its stop flag. Tasks capture values and the flag's
   `shared_ptr`, never `this`. In GD §3.4's teardown list this is step 0. A write blocked on a
   hung network mount is accepted, as the queue's read is (step 3).
@@ -1480,10 +1486,10 @@ during the export does not touch the snapshot.
 
 **The plan.** `view::plan_export(const ExportRequest&, const ExportSnapshot&) ->
 expected<ExportPlan, ExportProblem>` runs on the GUI thread. It reads metadata and the ends of the
-time axes, never a sample, so there is no separate summary type. The export dialog calls it for
-each format to disable one and word why, and Export calls it again on the snapshot at press.
-`ExportPlan` has a private constructor, so `app::Export` cannot be handed an unchecked request. It
-holds:
+time axes, never a sample, so there is no separate summary type. The export dialog asks
+`Export::refusal()`, which plans and words why not, for each format to disable one; Export plans
+again at the press. `ExportPlan` has a private constructor and `Export::start()` takes one, so no
+unchecked request is written. It holds:
 - `task()`, a `variant<DataPlan, ImagePlan>`. A `DataPlan` has the format, its tables with the
   chosen series in them, and the range to keep. It shares the series, so nothing goes back to the
   snapshot by index;
@@ -1563,7 +1569,7 @@ The tables:
 - **IMEDS and station netCDF** always make one table, so they refuse at checks 3 and 5 to 11. A
   table takes the first station's unit; `io::assemble` converts the others.
 
-**Shaping and writing** run as one task, from the plan:
+**Shaping and writing** start from the plan, as one task, or two for a station netCDF:
 - `view::prepare_export(const DataPlan&) -> PreparedExport`, which cannot fail, makes, per
   table, `io::StationColumns` from the chosen series (display units, as the user sees them), then
   runs `io::assemble`. `RangeChoice::window` slices with `core::slice`. `PreparedExport` is
@@ -1588,9 +1594,18 @@ The tables:
   `NetcdfQueue::write(table, path, now, stop)`, new, which runs `write_station_netcdf` on the
   queue. It converts to canonical units itself and reports `unit_converted`.
 - The stop token reads both Export's flag and, on the queue, the task's own stop. Every task
-  returns `Written`, `expected<vector<io::Warning>, WriteError>` with
-  `WriteError = variant<io::Error, fetch::Thrown>` (`mov/app/write_error.hpp`). C23 adds
-  `ImageExportError` where an image can fail.
+  returns `Written`, `expected<io::FileWritten, WriteError>` with
+  `WriteError = variant<io::Error, fetch::Thrown>` (`mov/app/write_error.hpp`). `io::FileWritten`
+  has the writer's warnings and, for a file that is there but whose folder could not be synced,
+  that error (`not_durable`), so neither loses the other. An image's own error does not belong in
+  `WriteError`, which `NetcdfQueue` also returns: C23 gives Export an outcome type of its own for
+  `finish` and `export_toast`.
+- A file is written beside its target under a temporary name, then renamed over it (CD §4.4). A
+  link at the target stays, and what it names is written. What this costs, and we accept: the
+  target gets a new inode, so hard links to the old file keep the old content; its permission bits
+  are kept, but not its owner, ACLs or extended attributes; the folder must be writable, with room
+  for both files. A crash can leave a temporary file: the next export into that folder removes
+  those older than a day.
 
 **Images (K13).**
 1. At press, `ui` snapshots the chart's `PictureInputs` (§6.1) and its palette. The palette
@@ -1621,23 +1636,30 @@ The tables:
 - **One at a time.** While an export runs, Export is disabled.
 - **At the press,** `propose()` takes the snapshot and the plan and gives the URL for the save
   dialog, in the folder of this session's last export (first the documents folder). `saveTo()`
-  writes that plan, `dropProposal()` lets go of it.
+  writes that plan, `dropProposal()` lets go of it. There is one proposal, so one save dialog at a
+  time. `saveTo()` without one, a fault of the caller, writes nothing, logs a warning and shows an
+  error toast.
 - **Progress.** After 1 s a toast shows "Exporting…" with Cancel (D110's pattern,
-  `TimerSource`). It has no bar, since the writers do not say how far they are. Cancel raises the
-  flag; one that comes after the rename changes nothing, and the toast says the file is written.
+  `TimerSource`). It has no bar, since the writers do not say how far they are.
+- **Cancel** (`Export::cancel()`, also the toast's action) raises the flag and turns the toast into
+  "Cancelling…", without an action, until the export has ended: the lock stays until then. One that
+  comes after the last poll, right before the rename, is too late, and the toast says the file is
+  written. A second one does nothing.
 - **The one end** (`finish`) releases the lock and turns the toast into the result:
   - done: the file name and folder, with the writer's warnings worded in its details (`rows_omitted`,
     `value_reads_as_missing`, `unit_converted`; Phase 2 open item 8, Q19) and the
-    skipped members ("D Shell Beach: still loading; not exported", Q24);
+    skipped members ("D Shell Beach: still loading; not exported", Q24). Its folder is where the
+    next one is proposed, if it is still there;
   - cancelled: "Export cancelled", with the target as it was;
   - failed: an error toast.
 - **Wording.** `mov/app/export_words.hpp` words an `ExportProblem` with the request's format, a
   skipped member and the toast of each end; an `io::Error` has `to_message`'s words. Two cases get
   their own sentence:
-  - `io::target_replaced(error)`: "Saved <file>; the system could not confirm that it reached the
-    disk.", a warning;
-  - `io::target_in_use(error)`, a rename refused on Windows because the target is open: "The file
-    <file> is open in another program. Close it there and export again."
+  - `FileWritten::not_durable`: the toast of a written file with "The system could not confirm that
+    it reached the disk.", a warning;
+  - `io::target_refused(error)`, a rename that Windows refuses, which does not say why: "<file>
+    could not be replaced. It may be open in another program, or you may not be allowed to change
+    it."
 - **Paths.** The chooser's `QUrl` becomes a path through `toLocalFile().toStdU16String()`.
 - **File names.** `ExportPlan::file_name()` proposes `<stem>-<YYYYMMDD>-<YYYYMMDD>.<ext>`
   (compare: `compare-<n>-stations-…`, with the number exported, and `compare-1-station-…` for one).
@@ -2048,7 +2070,7 @@ readout, line end), as GM proposed (Q6).
 | `view`: compare, export (built, C10) | `as_member`, `station_of`, `start_member`, `relist_member` and `adopt_member` over every choice; `member_series` per measure and `SitsOut`; `plan_export` for each problem, and the pinned order (a request with two problems reports the first); over every set of up to three members, refused exactly when `io::assemble`, the writer or the CSV's precondition would, else the same table, sample by sample; compare tables grouped by column key; a mixed-datum compare CSV as whole text, station netCDF and IMEDS samples read back; two stations of one name in IMEDS; two labels of one token; skipped members with their reasons; `file_stem` for every `StationRef` kind and over hostile names; the names' days | every preset; 90 % gate |
 | `io` | `assemble` and `in_system` moved with their tests; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
 | Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: equal to the oracle, bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held; `fuzz_file_stem` (bytes → a project station's id and name): a legal, short, valid UTF-8 name | `fuzz` preset |
-| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `drawingChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, on a Missing row inside an unbroken line, and after now; the keyboard past the last observation, into the prediction and back; the now line in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` slots, cap, refusals, adopt and relist; `CompareFetch` with `FakeTransport` and `ManualTime`: members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel before and during the write (target unchanged, lock released, toast "cancelled"), Export destroyed mid-write (target unchanged, no temp file left), a read-only target, skipped members listed, warnings and `target_replaced` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
+| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `drawingChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, on a Missing row inside an unbroken line, and after now; the keyboard past the last observation, into the prediction and back; the now line in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` slots, cap, refusals, adopt and relist; `CompareFetch` with `FakeTransport` and `ManualTime`: members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel at every poll of the stop token and while the write is queued (target unchanged, lock released, toast "cancelled"), Export destroyed at every poll (target unchanged, no temp file left), a read-only target, a missing folder, a folder as target, a link, skipped members listed, warnings and `not_durable` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
 | QML | `QuickHarness` with the real `LineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; the zoom pill's text and Reset; the pill's wording per case (one day, whole days, two years); the layout and flight cases of §7.1 (C32); the header with five buttons and a long name; the Compare button's badge and both ways; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; plain text over each | `qt` |
 | GUI | Xvfb and Mesa with Qt Graphs: a line's color at a sample; the background at a gap wider than a column; a stroke through one narrower; markers; the crosshair pixel; the now line, with no observed pixel after it; no line pixel under the zoom pill or "Now"; dark theme; high-contrast width; residual pane stacked; Overlay and Stacked; compare rings and letters on the map; PNG export decoded (size, a line pixel); PDF export: the plot is paths (no image object in the file), page size by locale, the title's text present; the plain-text check over the chart; screenshots saved for review (D85) | `gui` |
 | Bench | `tools/bench/chart_bench` on `PlotSeries` and `view::decimate`; refill and `gui` p50/p95; the adversaries; 6 × 87,600 (a 6-minute year) in overlay and 6 stacked panes; 2,000 idle + 5 active lines (P1); reported, not judged | run by hand, Release |
@@ -2091,7 +2113,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `CursorPath`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_frame_models.hpp`, `chart_panes.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_keys.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_path.cpp`, `test_compare_slot_constexpr.cpp` |
 | C14 | Details feeds the chart: `Details::chart`; the `ChartContent` in `Displayed`, made by `worded` with its zone table; `content_policy` (§6.2); `SeriesListModel` a view of the `Chart`; a closed panel's chart empty; CO-OPS' two replies past now recorded (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`, `series_list_model.hpp`, `selection_fetch.hpp` | `tests/app/test_details_chart.cpp`, `test_content_policy.cpp`, `test_details.cpp`; `tests/io/test_coops_data.cpp` |
 | C10 | `MemberChoice`, `Measure`, `SitsOut`, `member_series`; the export types, `ExportSnapshot`, `plan_export` (pinned order), `ExportPlan` with its `file_name`, `prepare_export`, `file_stem`; `fuzz_file_stem` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | `tests/view/test_compare.cpp`, `test_export*.cpp`, `fuzz_file_stem.cpp` |
-| C21 | `app::Export` for data: `station_snapshot`, a plan taken at the press, one export at a time, the stop flag, the one end; `NetcdfQueue::write`; `export_words` (refusals, skipped members, the toast of each end); `io::target_in_use`; a progress toast without a bar; teardown step 0 (§6.4). A compare snapshot is C29's, images are C23's | `mov/app/export.hpp`, `export_words.hpp`, `write_error.hpp`, `netcdf_queue.hpp`, `app_state.hpp`; `mov/io/error.hpp` | `tests/app/test_export.cpp`, `test_export_words.cpp`, `test_netcdf_queue.cpp`; `tests/io/test_atomic_file.cpp` |
+| C21 | `app::Export` for data: `station_snapshot`, a plan taken at the press, one export at a time, the stop flag, the one end; `NetcdfQueue::write`; `export_words` (refusals, skipped members, the toast of each end); `io::target_refused`; `io::FileWritten`; a station netCDF built in memory and written as bytes (CD §4.4); a link at the target followed; `TaskStop::drop_if_queued`; a progress toast without a bar; teardown step 0 (§6.4). A compare snapshot is C29's, images are C23's | `mov/app/export.hpp`, `export_words.hpp`, `write_error.hpp`, `netcdf_queue.hpp`, `toast.hpp`, `app_state.hpp`; `mov/io/error.hpp`, `file_written.hpp`; `src/io/atomic_file.cpp`, `src/io/netcdf/write.cpp`, `image.cpp`; `mov/providers/serial_queue.hpp` | `tests/app/test_export.cpp`, `test_export_words.cpp`, `test_netcdf_queue.cpp`; `tests/io/test_atomic_file.cpp`, `test_nc_write.cpp`; `tests/providers/test_serial_queue.cpp` |
 | C17 | `ChartView` in Details: `ChartPane` (title, `ValueLabels`, `GridLines`, `LineLayer`), `TimeAxis`, one gutter; `SeriesSwatch`; `ChartPalette` behind `Tokens.palette`, `Tokens.seriesColor(swatch, letter)`, the chart's sizes, line colors at 3:1 | `src/ui/qml/chart/*.qml`, `src/ui/qml/design/ChartPalette.qml`, `Tokens.qml`, `DetailsPanel.qml` | `tests/ui/test_chart_view.cpp`, `test_tokens.cpp`, `test_details_panel.cpp`; GUI `test_chart_view_pixels.cpp`, `test_main_window.cpp` (`[chart_window]`, pictures over recorded data) |
 
 **To do:**
@@ -2103,14 +2125,14 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair and now line | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
-| C22 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
+| C22 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled. What to check with both the native and Qt's own dialog: when a suffix is added to the name typed, whether the question about overwriting names the file that is written. On the owner's Mac: whether macOS asks for access when the temporary file is made beside the chosen one | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
 | C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, adopt, relist, candidate, the panel's mode state. No network | `mov/app/compare_set.hpp` | §8 `app` rows for the set | ben-deane (lead), architecture-clarity-reviewer, uncle-bob-martin | C10 | M (2) |
 | C25 | `CompareFetch` over `StationFetch`: range once, seed, member ids and generations, states, deferred destruction, a memory budget and a limit on derivations at once (§5.1), `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch; the stall clock measured against the request gate (§6.3, Q31) | bryce-lelbach (lead), ben-deane, neckbeard-nate | C12, C24 | M (3) |
 | C26 | `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, announcements | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
 | C28 | Compare marks: the compare source, rings and letter sprites, highlight | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
-| C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members) | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
+| C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members). `Export::refusal()` gives the sentence only; the dialog also needs the skipped members behind it, which `app::Message` holds as details | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
 | C30 | A project station can join the compare set, from memory and with no fetch. Details already shows its series (G13), so its own chart comes with C14 | `src/app/compare_set.cpp`, `compare_fetch.cpp` | app | architecture-clarity-reviewer (lead), ben-deane | C14, C25 | S (1) |
 | C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `MapLayout.qml`, `Shell.qml`, `Main.qml`, `StationMap.qml`, `MapControls.qml`, `ScaleBar.qml`, `ToastArea.qml`, `design/Toast.qml`, `mov/view/camera_view.hpp`, `mov/app/map_camera.hpp`, `map_pointer.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |
 | C31 | Phase integration: screenshots, C15's and C23's numbers recorded, an accessibility sweep, the §12 check, then the phase-end reviews (architecture-clarity-reviewer on the whole diff, documentation-reviewer and prose-editor on `docs/` and public headers) | — | the full gate | (as listed) | all, G16 | M (2) |
@@ -2170,7 +2192,7 @@ after C19; it delays C31 by up to 4.5 days if the verdict comes late.
 | DST and odd offsets in ticks | `view` cases per zone shape (§8), seconds-precision offsets, fuzzed `ZoneOffsets::make` |
 | Floating-point edge cases stall the GUI thread | `PlotRange` invariant, ticks by index, `checked_count`, `saturated_int64`, `fuzz_value_ticks` |
 | Compare export mislabels datums | K17's grouping, `DatumConflict` in `assemble`, a read-back test |
-| An export sticks (lock or toast) after a cancel | K16: no future cancel, one continuation, tests for each path |
+| An export sticks (lock or toast) after a cancel | K16: a running write ends in a value, a queued one is dropped, a watcher hears both, one end (`finish`), tests at every poll |
 | `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, measured through `end()` in C23; Q25 |
 | Packages miss a Qt Graphs dependency | C2 can start now: the self-test chart and the smoke test |
 | Compare is large and touches the fetch | `StationFetch` is built (C11); its own path with slack |
@@ -2272,9 +2294,11 @@ applied. C5's, C9's, C11's and C21's are done.
 | Document | Change | WP |
 |---|---|---|
 | `docs/core-design.md` §2.10 | The recipe is built as `view`'s min/max index and `decimate`; there is no `Bucket` pyramid; step 4's "a column with `has_gap()` ends the polyline" became runs, duration joins and the cap; step 5 is `visible_range` | C5, done |
+| `docs/core-design.md` §4.4 | The netCDF file is built in memory; links are followed; the stages' order | C21, done |
 | `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17, done |
 | `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21, done |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
+| `docs/gui-design.md` §4.6 | Exports raise toasts; the `progress` role; a toast that becomes another is announced again | C21, done |
 | `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18, C27 |
 | `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |
@@ -2284,3 +2308,8 @@ applied. C5's, C9's, C11's and C21's are done.
 | `docs/packaging.md` | Qt Graphs and its dependencies in the packages, their licenses, the self-test chart | C2 |
 | `tools/bench/chart_bench/README.md` | The shipped kernel, `ColumnGrid`, the new scenarios | C15 |
 | `CLAUDE.md` Build | Qt Graphs in both the `qt` and `gui` tests; the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6, C16 |
+
+**Left for later (C21's review):** `view::prepare_export` copies every sample once for
+`io::assemble`, which takes `StationColumns` that own their columns and moves them. For six series
+with a year of minutes each that is about 125 MB for as long as the shaping takes. Columns that
+borrow their series would save it, at the price of a second `assemble`.

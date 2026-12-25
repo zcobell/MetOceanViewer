@@ -44,8 +44,8 @@ class NotificationListModel final : public QAbstractListModel {
     BodyRole,
     DetailsRole,
     ActionsRole,  ///< the actions' labels, a QStringList (empty: none)
-    /// The work's fraction done, 0 to 1, for a toast with progress; no
-    /// value for the others.
+    /// The work's fraction done, 0 to 1, where its extent is known; no
+    /// value otherwise.
     ProgressRole,
   };
 
@@ -64,8 +64,8 @@ class NotificationListModel final : public QAbstractListModel {
   /// identical waiting toast).
   void post(Toast toast);
   /// Replaces the toast about `toast`'s origin (its source and request),
-  /// shown or waiting, in place: a progress toast that moves on, or that
-  /// becomes its done toast. A shown toast without progress leaves
+  /// shown or waiting, in place: one about work under way that moves on, or
+  /// that becomes its done toast. A shown toast without work leaves
   /// `lifetime` after the update (an error stays). Whether there was one:
   /// with none (the user closed it), nothing changes. `toast` must have an
   /// origin.
@@ -100,7 +100,7 @@ class NotificationListModel final : public QAbstractListModel {
   [[nodiscard]] std::optional<std::size_t> checked_row(int row) const noexcept;
   void show(Toast toast);
   /// The timer that takes shown toast `id` away: none for an error or a
-  /// toast with progress, which stay.
+  /// toast about work under way, which stay.
   [[nodiscard]] std::unique_ptr<Timer> expiry_of(std::uint64_t id,
                                                  const Toast& toast);
   void remove_row(std::size_t row);

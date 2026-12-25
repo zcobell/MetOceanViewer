@@ -66,10 +66,17 @@ class TaskStop {
  public:
   TaskStop() noexcept = default;
   void cancel() const;
+  /// cancel() for a task that has not started, and nothing for one that has:
+  /// for a caller that must know what a running task did, which a cancelled
+  /// future does not tell. Whether it took the task out.
+  bool drop_if_queued() const;
 
  private:
   friend class SerialQueue;
   struct Core;
+  /// Takes the task out of the queue; for one that runs, cancels its future if
+  /// `running_too`. Whether it took it out.
+  bool stop(bool running_too) const;
   TaskStop(std::weak_ptr<Core> core, std::uint64_t id) noexcept
       : core_{std::move(core)}, id_{id} {}
 
@@ -92,12 +99,12 @@ struct Posted {
 /// goes after the high tasks already queued). Each task gets a future of
 /// its own, finished on the queue's thread, and a TaskStop.
 ///
-/// Only the owner stops work: TaskStop::cancel(), clear(), cancel_all()
+/// Only the owner stops work: a TaskStop, clear(), cancel_all()
 /// and, by choosing OnDestroy::cancel, its destruction. Otherwise the queue
 /// cancels only a task posted while it is being destroyed.
 ///
 /// Threads:
-/// - post(), clear(), cancel_all() and TaskStop::cancel() may be called
+/// - post(), clear(), cancel_all() and a TaskStop's calls may be made
 ///   from any thread, a task's included.
 /// - The queue's thread lives as long as the queue. Qt does not report a
 ///   failure to start it (an OS limit): the queue then never runs a task,

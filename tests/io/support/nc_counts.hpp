@@ -3,9 +3,9 @@
 
 // Counts of netCDF-C opens and closes, kept by the `--wrap` shims of
 // nc_wrap.cpp (Linux: the test executable is linked with
-// -Wl,--wrap= nc_open, nc_create, nc_close, nc_abort, nc_sync and remove).
-// Elsewhere (no MOV_TEST_NC_WRAP) nothing counts and the tests that need the
-// counts skip.
+// -Wl,--wrap= nc_open, nc_create, nc__create, nc_close, nc_abort, nc_sync and
+// remove). Elsewhere (no MOV_TEST_NC_WRAP) nothing counts and the tests that
+// need the counts skip.
 
 #pragma once
 
@@ -20,11 +20,11 @@ inline constexpr bool available = false;
 #endif
 
 struct Counts {
-  std::int64_t opened{0};        // nc_open and nc_create that succeeded
-  std::int64_t closed{0};        // nc_close that succeeded, nc_abort of a
-                                 // valid id (it always releases the id)
-  std::int64_t close_calls{0};   // every nc_close, failed ones included
-  std::int64_t abort_calls{0};   // every nc_abort
+  std::int64_t opened{0};       // nc_open and nc_create (either) that succeeded
+  std::int64_t closed{0};       // nc_close that succeeded, nc_abort of a
+                                // valid id (it always releases the id)
+  std::int64_t close_calls{0};  // every nc_close, failed ones included
+  std::int64_t abort_calls{0};  // every nc_abort
   std::int64_t remove_calls{0};  // remove() called from static code
                                  // (netCDF-C, HDF5)
   int fail_next_closes{0};       // the next n nc_close calls close the file but

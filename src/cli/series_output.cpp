@@ -20,6 +20,7 @@
 #include "mov/io/csv_export.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/series_json.hpp"
@@ -30,10 +31,6 @@ namespace mov::cli {
 namespace {
 
 using Daily = std::vector<io::DailyAtStation>;
-
-Written no_warnings(std::expected<void, io::Error>&& r) {
-  return std::move(r).transform([] { return std::vector<io::Warning>{}; });
-}
 
 /// IMEDS has no daily form (decision 34): its rows are instants.
 io::Error no_daily_imeds() {
@@ -82,10 +79,10 @@ Written write_file(const FileOutput& output, const io::InstantSeries& data,
     case OutputFormat::imeds:
       return io::write_imeds(output.path, data.table, "MetOceanViewer", stop);
     case OutputFormat::csv:
-      return no_warnings(io::write_csv(output.path, data.table, stop));
+      return io::file_written(io::write_csv(output.path, data.table, stop));
     case OutputFormat::json:
-      return no_warnings(io::write_series_json(output.path, data.table,
-                                               data.sublocations, stop));
+      return io::file_written(io::write_series_json(output.path, data.table,
+                                                    data.sublocations, stop));
   }
   std::unreachable();  // the switch is total
 }
@@ -99,9 +96,10 @@ Written write_file(const FileOutput& output,
     case OutputFormat::imeds:
       return std::unexpected{no_daily_imeds()};
     case OutputFormat::csv:
-      return no_warnings(io::write_csv(output.path, stations, stop));
+      return io::file_written(io::write_csv(output.path, stations, stop));
     case OutputFormat::json:
-      return no_warnings(io::write_series_json(output.path, stations, stop));
+      return io::file_written(
+          io::write_series_json(output.path, stations, stop));
   }
   std::unreachable();  // the switch is total
 }

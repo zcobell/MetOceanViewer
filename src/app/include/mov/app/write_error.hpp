@@ -8,19 +8,21 @@
 
 #include <expected>
 #include <variant>
-#include <vector>
 
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
-#include "mov/io/warning.hpp"
+#include "mov/io/file_written.hpp"
 
 namespace mov::app {
 
-/// Why a file was not written: the writer's error (io::Cancelled for a stop),
-/// or what threw.
+/// Why a data file was not written: the writer's error (io::Cancelled for a
+/// stop), or what threw. The same type as ReadError (read_error.hpp), whose
+/// to_message is titled for a read: of a write, take its body only. Not for an
+/// image, whose painter fails in ways io::Error has no words for: that outcome
+/// is a type of Export's own (docs/chart-design.md §6.4).
 using WriteError = std::variant<io::Error, fetch::Thrown>;
 
-/// What the writer noticed about a file it wrote, or why it wrote none.
-using Written = std::expected<std::vector<io::Warning>, WriteError>;
+/// What the writer tells about the file it wrote, or why it wrote none.
+using Written = std::expected<io::FileWritten, WriteError>;
 
 }  // namespace mov::app

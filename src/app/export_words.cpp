@@ -23,6 +23,7 @@
 #include "mov/core/units.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/series_table.hpp"
 #include "mov/io/warning.hpp"
 #include "mov/view/compare.hpp"
@@ -107,7 +108,7 @@ namespace {
   using enum view::NothingReason;
   switch (why) {
     case nothing_there:
-      return QStringLiteral("There is no data on the chart.");
+      return QStringLiteral("The chart has no data.");
     case all_hidden:
       return std::holds_alternative<view::ImageExport>(request)
                  ? QStringLiteral("Every series is hidden. Show one first.")
@@ -115,13 +116,13 @@ namespace {
                        "Every series is hidden. Show one, or export all "
                        "series.");
     case members_left_out:
-      return QStringLiteral("None of the stations has the data to export.");
+      return QStringLiteral("None of the stations has data ready to export.");
     case no_window:
       return QStringLiteral("The chart shows no time range.");
     case no_samples:
       break;
   }
-  return QStringLiteral("There is no data in the range.");
+  return QStringLiteral("The chart has no data in this range.");
 }
 
 /// The body of a problem of `request`: what is in the way, then what to do.
@@ -266,7 +267,7 @@ class ProblemWords {
 }
 
 [[nodiscard]] Toast written_toast(
-    const std::filesystem::path& file, std::span<const io::Warning> warnings,
+    const std::filesystem::path& file, const io::FileWritten& written,
     std::span<const view::SkippedMember> skipped) {
   QString body =
       QStringLiteral("Saved %1 in %2.").arg(name_of(file), folder_of(file));
@@ -277,28 +278,41 @@ class ProblemWords {
                 : QStringLiteral(" %1 stations were left out.")
                       .arg(static_cast<qulonglong>(skipped.size()));
   }
+  if (written.not_durable) {
+    body += QStringLiteral(
+        " The system could not confirm that it reached the disk.");
+  }
   QStringList details = skipped_lines(skipped);
-  for (const io::Warning& warning : warnings) {
+  for (const io::Warning& warning : written.warnings) {
     details.push_back(QString::fromStdString(fetch::describe(warning)));
   }
-  return toast(Toast::Kind::success,
-               {.title = QStringLiteral("Export finished"),
-                .body = std::move(body),
-                .details = details.join(u'\n')});
+  return toast(
+      written.not_durable ? Toast::Kind::warning : Toast::Kind::success,
+      {.title = QStringLiteral("Export finished"),
+       .body = std::move(body),
+       .details = details.join(u'\n')});
+}
+
+[[nodiscard]] Toast failed_toast(QString why) {
+  return toast(Toast::Kind::error,
+               {.title = QStringLiteral("The export failed"),
+                .body = std::move(why),
+                .details = {}});
 }
 
 [[nodiscard]] Toast failed_toast(const std::filesystem::path& file,
                                  const WriteError& error) {
   const auto* const from_io = std::get_if<io::Error>(&error);
-  const bool in_use = from_io != nullptr and io::target_in_use(*from_io);
-  return toast(Toast::Kind::error,
-               {.title = QStringLiteral("The export failed"),
-                .body = in_use ? QStringLiteral(
-                                     "The file %1 is open in another program. "
-                                     "Close it there and export again.")
-                                     .arg(name_of(file))
-                               : to_message(error).body,
-                .details = {}});
+  if (from_io != nullptr and io::target_refused(*from_io)) {
+    return failed_toast(
+        QStringLiteral("The file %1 could not be replaced. It may be open in "
+                       "another program, or you may not be allowed to change "
+                       "it.")
+            .arg(name_of(file)));
+  }
+  // The body only: a WriteError is a ReadError to to_message, whose title is
+  // a read's.
+  return failed_toast(to_message(error).body);
 }
 
 }  // namespace
@@ -345,16 +359,17 @@ Toast export_toast(const std::filesystem::path& file, const Written& written,
              QStringLiteral("Nothing was written to %1.").arg(name_of(file)),
          .details = {}});
   }
-  if (error != nullptr and io::target_replaced(*error)) {
-    return toast(
-        Toast::Kind::warning,
-        {.title = QStringLiteral("Export finished"),
-         .body = QStringLiteral("Saved %1; the system could not confirm that "
-                                "it reached the disk.")
-                     .arg(name_of(file)),
-         .details = skipped_lines(skipped).join(u'\n')});
-  }
   return failed_toast(file, written.error());
+}
+
+Toast not_a_file_toast() {
+  return failed_toast(QStringLiteral(
+      "MetOceanViewer can save only to a folder of this computer."));
+}
+
+Toast no_proposal_toast() {
+  return failed_toast(QStringLiteral(
+      "MetOceanViewer no longer knows what to save. Export the chart again."));
 }
 
 }  // namespace mov::app

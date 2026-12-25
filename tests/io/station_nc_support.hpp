@@ -135,7 +135,7 @@ inline const Sample missing{};
 }
 
 /// write_station_netcdf at a fixed creation time.
-[[nodiscard]] inline std::expected<std::vector<io::Warning>, io::Error> write(
+[[nodiscard]] inline std::expected<io::FileWritten, io::Error> write(
     const std::filesystem::path& path, const StationTable& t,
     const io::StationNcWriteOptions& options = {}) {
   return io::write_station_netcdf(path, t, options,
@@ -157,7 +157,7 @@ inline Written must_write(const std::filesystem::path& path,
   INFO((written ? std::string{} : what(written.error())));
   REQUIRE(written.has_value());
   return {.layout = io::choose_layout(t),
-          .warnings = written.value_or(std::vector<io::Warning>{})};
+          .warnings = written.value_or(io::FileWritten{}).warnings};
 }
 
 /// read_station_netcdf of every station.

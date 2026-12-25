@@ -86,10 +86,11 @@ class NetcdfQueue {
 
   /// io::write_station_netcdf of `table` (never null) to `file` on the queue,
   /// in turn with the reads; `now` is the file's creation time. Its stop is
-  /// `stop` or the task's own. A write that saw `stop` ends in a value,
-  /// io::Cancelled; one stopped by its TaskStop or by cancel_all finishes
-  /// cancelled, without one, though it may have replaced the file by then. So a
-  /// caller that must know what became of the file stops it with `stop`.
+  /// `stop` or the task's own, first asked before the table is looked at. A
+  /// write that saw `stop` ends in a value, io::Cancelled; one stopped by
+  /// TaskStop::cancel or by cancel_all finishes cancelled, without one, though
+  /// it may have replaced the file by then. So a caller that must know what
+  /// became of the file stops it with `stop`, then TaskStop::drop_if_queued.
   [[nodiscard]] providers::Posted<Written> write(
       std::shared_ptr<const core::StationTable> table,
       std::filesystem::path file, std::chrono::sys_seconds now,

@@ -29,12 +29,13 @@ import QtQuick.Templates as T
 //
 // It never removes itself: its owner (the toast area, over
 // NotificationListModel) does, on dismissRequested and actionRequested.
-// Escape inside it asks to dismiss it. It announces itself once, when it
-// is created: assertively for an error, politely otherwise. Created means
-// shown, so its owner must not recreate the Toast of a toast already on
-// screen (no model reset, no recycling ListView). An
-// AlertMessage to screen readers, named by its title and described by its
-// body; its buttons are its children.
+// Escape inside it asks to dismiss it. It announces itself when it is
+// created, and again when its kind or title changes (a progress toast that
+// becomes the finished one; not each step of its body): assertively for an
+// error, politely otherwise. Created means shown, so its owner must not
+// recreate the Toast of a toast already on screen (no model reset, no
+// recycling ListView). An AlertMessage to screen readers, named by its title
+// and described by its body; its buttons are its children.
 T.Control {
     id: control
 
@@ -111,8 +112,19 @@ T.Control {
         readonly property bool buttonsUnder: look.stacked && control.actions.length > 0
         // The room of each line of the stacked text.
         readonly property real stackedRoom: look.lineRoom - (look.buttonsUnder ? 0 : buttons.width + head.gap)
-        // What a screen reader says when the toast appears.
+        // What a screen reader says when the toast appears or becomes another.
         readonly property string announcement: control.body === "" ? control.title : qsTr("%1. %2").arg(control.title).arg(control.body)
+        // Not while the first values come: they are announced once, together.
+        property bool complete: false
+
+        function announce() {
+            control.Accessible.announce(look.announcement, control.kind === Toast.Error ? Accessible.AnnouncementPoliteness.Assertive : Accessible.AnnouncementPoliteness.Polite);
+        }
+        // Once for all that changes in this turn.
+        function changed() {
+            if (look.complete)
+                Qt.callLater(look.announce);
+        }
     }
 
     implicitWidth: Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, control.implicitContentWidth + control.leftPadding + control.rightPadding)
@@ -127,7 +139,12 @@ T.Control {
 
     Keys.onEscapePressed: control.dismissRequested()
 
-    Component.onCompleted: control.Accessible.announce(look.announcement, control.kind === Toast.Error ? Accessible.AnnouncementPoliteness.Assertive : Accessible.AnnouncementPoliteness.Polite)
+    onKindChanged: look.changed()
+    onTitleChanged: look.changed()
+    Component.onCompleted: {
+        look.complete = true;
+        look.announce();
+    }
 
     contentItem: Column {
         spacing: 0

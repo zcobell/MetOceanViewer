@@ -29,11 +29,16 @@ namespace mov::app {
 /// - written: success, with a line of details for each member left out and
 ///   each of the writer's warnings;
 /// - written, but the system did not confirm that it reached the disk
-///   (io::target_replaced): a warning;
+///   (io::FileWritten::not_durable): the same as a warning that says so;
 /// - cancelled: info;
 /// - any other error: an error, which stays until dismissed.
 [[nodiscard]] Toast export_toast(const std::filesystem::path& file,
                                  const Written& written,
                                  std::span<const view::SkippedMember> skipped);
+
+/// The error toast of a save dialog that named no file of this computer.
+[[nodiscard]] Toast not_a_file_toast();
+/// The error toast of a file accepted for an export nobody proposed.
+[[nodiscard]] Toast no_proposal_toast();
 
 }  // namespace mov::app

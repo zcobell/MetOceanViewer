@@ -132,11 +132,12 @@ QVariant NotificationListModel::data(const QModelIndex& index, int role) const {
       return labels;
     }
     case ProgressRole:
-      if (not toast.progress or toast.progress->total == 0) {
+      if (not toast.work or not toast.work->progress) {
         return {};
       }
-      return static_cast<double>(toast.progress->done) /
-             static_cast<double>(toast.progress->total);
+      assert(toast.work->progress->total != 0);
+      return static_cast<double>(toast.work->progress->done) /
+             static_cast<double>(toast.work->progress->total);
     default:
       return {};
   }
@@ -175,7 +176,7 @@ bool NotificationListModel::update(Toast toast) {
 
 std::unique_ptr<Timer> NotificationListModel::expiry_of(std::uint64_t id,
                                                         const Toast& toast) {
-  if (toast.kind == Toast::Kind::error or toast.progress) {
+  if (toast.kind == Toast::Kind::error or toast.work) {
     return nullptr;
   }
   std::unique_ptr<Timer> expiry =

@@ -328,7 +328,8 @@ TEST_CASE("a progress toast stays, updates in place, then leaves as done",
   RecordingSource source;
   Toast reading = toast_from(source, 4, Kind::info, QStringLiteral("Reading"),
                              retry_action());
-  reading.progress = mov::app::ToastProgress{.done = 1, .total = 4};
+  reading.work = mov::app::ToastWork{
+      .progress = mov::app::ToastProgress{.done = 1, .total = 4}};
   model.post(reading);
   REQUIRE(rows(model) == 1);
   const auto progress = [&model] {
@@ -348,7 +349,8 @@ TEST_CASE("a progress toast stays, updates in place, then leaves as done",
   int inserted = 0;
   QObject::connect(&model, &QAbstractItemModel::rowsInserted,
                    [&inserted] { ++inserted; });
-  reading.progress = mov::app::ToastProgress{.done = 3, .total = 4};
+  reading.work = mov::app::ToastWork{
+      .progress = mov::app::ToastProgress{.done = 3, .total = 4}};
   CHECK(model.update(reading));
   CHECK(changed == 1);
   CHECK(inserted == 0);
@@ -400,7 +402,7 @@ TEST_CASE("a toast of work whose extent is unknown stays, without a fraction",
   RecordingSource source;
   Toast exporting = toast_from(source, 1, Kind::info,
                                QStringLiteral("Exporting"), retry_action());
-  exporting.progress = mov::app::ToastProgress{.done = 0, .total = 0};
+  exporting.work = mov::app::ToastWork{};
   model.post(exporting);
   time.advance(NotificationListModel::lifetime * 3);
   REQUIRE(rows(model) == 1);

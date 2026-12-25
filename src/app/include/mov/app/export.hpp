@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <variant>
@@ -24,7 +25,9 @@
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
 #include "mov/core/station_table.hpp"
-#include "mov/io/warning.hpp"
+#include "mov/core/stop_token.hpp"
+#include "mov/io/file_written.hpp"
+#include "mov/providers/serial_queue.hpp"
 #include "mov/view/export.hpp"
 
 namespace mov::app {
@@ -49,6 +52,10 @@ struct ExportServices {
   NotificationListModel& toasts;
   const Clock& clock;
   TimerSource& timers;
+  /// For tests: given the token an export's tasks poll, the one they poll
+  /// instead, on the pool and on the netCDF queue. So a test can meet a task
+  /// at any of its polls.
+  std::function<core::StopToken(core::StopToken)> watch_stop = {};
 };
 
 /// Saves the Details chart's series as a file (docs/chart-design.md §6.4), one
@@ -60,12 +67,20 @@ struct ExportServices {
 ///   saveTo(file)     the save dialog was accepted, or
 ///   dropProposal()   it was dismissed
 ///
+/// One save dialog at a time: a propose() while one is open replaces what that
+/// one will write.
+///
 /// - What is written is the chart as it was at propose(): what the user does
 ///   while the save dialog is open, or while the file is written, does not
 ///   reach it.
 /// - The file dialog has asked before it named an existing file, so saveTo
-///   replaces it. The writers write beside it and rename, so until then, and
-///   after a cancel or an error, it is as it was.
+///   replaces it (what a symbolic link names, not the link). The writers write
+///   beside it and rename, so until then, and after a cancel or an error, it is
+///   as it was. The price of the rename: the file is a new one, so a hard link
+///   keeps the old content, a colleague's file becomes the user's own (its
+///   permission bits are kept), and a FIFO becomes a regular file.
+/// - What a crash left of an earlier export in that folder is removed after a
+///   day (io::remove_abandoned_writes).
 /// - The samples are shaped on the global pool. CSV and IMEDS are written in
 ///   the same task; a station netCDF file is then written on the netCDF queue,
 ///   behind the reads already there.
@@ -73,11 +88,12 @@ struct ExportServices {
 ///   which becomes the toast it ends in (export_toast). A quick one shows that
 ///   one only.
 /// - Cancel raises a flag that the writers poll between chunks (station netCDF:
-///   between variables) and before the rename. Nothing is cancelled through a
-///   future or the queue's TaskStop: a stop that comes after the rename would
-///   then report a file that was written as cancelled. So busy() lasts until
-///   the task has seen the flag, for a netCDF file behind a long read until
-///   that read ends.
+///   also between variables), and for the last time right before the rename: a
+///   cancel by then leaves the target as it was. busy() lasts until the task
+///   has seen the flag, and nothing interrupts an fsync. A task that runs is
+///   never cancelled through its future: a stop that came after the rename
+///   would then report a file that was written as cancelled. A netCDF write
+///   still queued behind a read is taken out at once.
 /// - The destructor raises the flag too and waits for nothing: the tasks hold
 ///   values and the flag, never this object.
 ///
@@ -123,13 +139,17 @@ class Export : public ToastSource {
   /// with nothing taken, while busy and for what refusal() refuses.
   [[nodiscard]] Q_INVOKABLE QUrl propose(Format format, Series series,
                                          Range range);
-  /// Writes the proposal to `file`; nothing without one. Only a local file: any
-  /// other URL ends in an error toast.
+  /// Writes the proposal to `file`. Only a local file: any other URL ends in an
+  /// error toast, and so does a call without a proposal, which is a bug of the
+  /// caller's.
   Q_INVOKABLE void saveTo(const QUrl& file);
   /// Lets go of the proposal and the series it shares.
   Q_INVOKABLE void dropProposal();
+  /// Stops the export under way (see the class comment); nothing without one,
+  /// and nothing the second time. A toast says so until the export has ended.
+  Q_INVOKABLE void cancel();
 
-  /// The progress toast's Cancel.
+  /// The progress toast's Cancel: cancel().
   void act(ActionId id, RequestGeneration generation) override;
 
  Q_SIGNALS:
@@ -142,26 +162,28 @@ class Export : public ToastSource {
   using ShapedNetcdf = std::shared_ptr<const core::StationTable>;
   /// What the pool's task did: wrote the file, or made the queue's table.
   using PoolStage =
-      std::expected<std::variant<std::vector<io::Warning>, ShapedNetcdf>,
-                    WriteError>;
+      std::expected<std::variant<io::FileWritten, ShapedNetcdf>, WriteError>;
 
   /// The export under way.
   struct Running {
     std::filesystem::path file;
     std::vector<view::SkippedMember> skipped;
     StopFlag stop;
-    /// Its progress toast was shown and not cancelled (the user may have
-    /// closed it).
-    bool toast_shown = false;
+    /// `stop` as the tasks ask it.
+    core::StopToken token;
+    /// Of the netCDF queue's write, once posted.
+    providers::TaskStop queued = {};
   };
 
   [[nodiscard]] static PoolStage shape_and_write(
       const view::DataPlan& plan, const std::filesystem::path& file,
-      const StopFlag& stop);
+      const core::StopToken& stop);
   [[nodiscard]] std::expected<view::ExportPlan, view::ExportProblem> plan(
-      const view::DataExport& request) const;
+      const view::ExportRequest& request) const;
   void start(const view::ExportPlan& plan, std::filesystem::path file);
   void show_progress();
+  /// Shows `toast` as the export's, in place of the one it has.
+  void show(Toast toast, std::vector<ToastAction> actions);
   void on_pool_stage(PoolStage stage);
   void write_netcdf(ShapedNetcdf table);
   /// The one end of an export, however it ends: releases it, shows its toast.
@@ -170,7 +192,7 @@ class Export : public ToastSource {
   ExportServices services_;
   /// The plan taken at propose(); none while busy.
   std::optional<view::ExportPlan> proposal_;
-  /// Where propose() puts its file.
+  /// Of the last file written; where propose() puts its file.
   QString folder_;
   std::optional<Running> running_;
   /// Counts the exports: the toasts' request.

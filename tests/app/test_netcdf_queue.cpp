@@ -18,6 +18,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -265,7 +266,12 @@ TEST_CASE("the netCDF queue writes a station file", "[app][netcdf_queue]") {
       queue.write(small_table(), dir.path() / "gone" / "a.nc", made_at, {})
           .result);
   REQUIRE(not failed.has_value());
-  CHECK(std::holds_alternative<io::Error>(failed.error()));
+  CHECK(
+      failed.error() ==
+      ReadError{io::Error{io::FileError{
+          .op = io::FileOp::create,
+          .path = dir.path() / "gone" / "a.nc",
+          .ec = std::make_error_code(std::errc::no_such_file_or_directory)}}});
 }
 
 TEST_CASE("a write on the queue hears its caller's stop and its own",
@@ -281,6 +287,15 @@ TEST_CASE("a write on the queue hears its caller's stop and its own",
                    .result);
   REQUIRE(not stopped.has_value());
   CHECK(stopped.error() == ReadError{io::Error{io::Cancelled{}}});
+  // Asked before anything else: not even a table nobody can write is looked at.
+  const auto unread =
+      finished(queue
+                   .write(std::make_shared<const mov::core::StationTable>(),
+                          dir / "a.nc", made_at,
+                          mov::core::StopToken{[] { return true; }})
+                   .result);
+  REQUIRE(not unread.has_value());
+  CHECK(unread.error() == ReadError{io::Error{io::Cancelled{}}});
 
   // The queue's, at its first poll of the caller's: before the rename.
   auto cancel = std::make_shared<std::atomic<bool>>(false);

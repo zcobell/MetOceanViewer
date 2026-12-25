@@ -39,6 +39,7 @@
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/warning.hpp"
@@ -184,12 +185,14 @@ validate_station_netcdf(const core::StationTable& table,
 /// generic quantities keep theirs (udunits spelling; no `units` when there
 /// is none).
 ///
-/// `stop` is checked between the data variables and before the rename: a
-/// stop is Cancelled, the file abandoned and the target as it was.
+/// The file is built in memory (nc::write_netcdf_atomic). `stop` is checked
+/// between the data variables, between the chunks in which the file goes to
+/// the disk, and before the rename: a stop is Cancelled, with the target as it
+/// was.
 ///
 /// Errors: validate_station_netcdf's, then FileError and NcError from the
 /// atomic write, and Cancelled. Warnings: validate_station_netcdf's.
-[[nodiscard]] std::expected<std::vector<Warning>, Error> write_station_netcdf(
+[[nodiscard]] std::expected<FileWritten, Error> write_station_netcdf(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const StopToken& stop = {});
@@ -477,7 +480,7 @@ validate_station_netcdf(std::span<const DailyAtStation> stations,
 ///    in `coordinates`.
 /// Errors and warnings: the daily validate_station_netcdf's, then FileError
 /// and NcError from the atomic write; `stop` as for a table.
-[[nodiscard]] std::expected<std::vector<Warning>, Error> write_station_netcdf(
+[[nodiscard]] std::expected<FileWritten, Error> write_station_netcdf(
     const std::filesystem::path& path, std::span<const DailyAtStation> stations,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const StopToken& stop = {});
@@ -557,7 +560,7 @@ validate_station_netcdf(const core::StationTable& table,
 
 /// write_station_netcdf with the stages of the atomic write exposed to a
 /// FaultInjector (tests: a failure at any stage leaves the old file).
-[[nodiscard]] std::expected<std::vector<Warning>, Error> write_station_netcdf(
+[[nodiscard]] std::expected<FileWritten, Error> write_station_netcdf(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const FaultInjector& fault);
