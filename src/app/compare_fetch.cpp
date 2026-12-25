@@ -552,20 +552,18 @@ void CompareFetch::pump_displays() {
 }
 
 bool CompareFetch::make_next_display() {
-  const auto due_of = [this](MemberId id) -> DisplayDue* {
+  for (const MemberId id : ids()) {
     Entry* const member = entry(id);
-    return member != nullptr ? std::get_if<DisplayDue>(&member->display)
-                             : nullptr;
-  };
-  const std::vector<MemberId> all = ids();
-  const auto next = std::ranges::find_if(
-      all, [&](MemberId id) { return due_of(id) != nullptr; });
-  if (next == all.end()) {
-    return false;
+    DisplayDue* const due = member != nullptr
+                                ? std::get_if<DisplayDue>(&member->display)
+                                : nullptr;
+    if (due != nullptr) {
+      // It can land inside the call.
+      make_display(id, *member, std::move(*due));
+      return true;
+    }
   }
-  // It can land inside the call.
-  make_display(*next, *entry(*next), std::move(*due_of(*next)));
-  return true;
+  return false;
 }
 
 void CompareFetch::make_display(MemberId id, Entry& entry, DisplayDue due) {
