@@ -40,8 +40,10 @@ namespace {
 /// The expanded chart with its table open.
 class TableRig : public ExpandedRig {
  public:
-  explicit TableRig(app::ChartContent content = whole_gauge())
-      : ExpandedRig{std::move(content)} {
+  explicit TableRig(app::ChartContent content = whole_gauge(),
+                    mov::test::expanded_chart::Window size =
+                        mov::test::expanded_chart::Window::usual)
+      : ExpandedRig{std::move(content), chart::t0 + 73h, size} {
     REQUIRE(harness().show());
     open();
     choose("Table");
@@ -66,22 +68,29 @@ class TableRig : public ExpandedRig {
     FAIL("No segment " << label);
     return *bar;
   }
+  /// Waits for `rows` of them, and for the place in them.
+  void merged_to(int rows) {
+    REQUIRE(mov::test::drive_until([&] { return count() == rows; }, 5s));
+    settle();
+    placed();
+    settle();
+  }
   /// Waits for rows, and lays them out.
   void merged() {
     REQUIRE(mov::test::drive_until([this] { return count() > 0; }, 5s));
     settle();
-    to_first_row();
+    placed();
   }
   /// Waits for the rows of a narrower window, `most` or fewer.
   void merged(int most) {
     REQUIRE(mov::test::drive_until(
         [&] { return count() > 0 and count() <= most; }, 5s));
     settle();
-    to_first_row();
+    placed();
     static_cast<void>(grab());
   }
-  /// Other rows scroll to the first one on the event loop's next turn.
-  void to_first_row() {
+  /// Other rows have their place on the event loop's next turn.
+  void placed() {
     bool turned = false;
     QMetaObject::invokeMethod(
         &list(), [&turned] { turned = true; }, Qt::QueuedConnection);
@@ -102,6 +111,8 @@ class TableRig : public ExpandedRig {
   [[nodiscard]] int top() {
     return static_cast<int>(list().property("contentY").toDouble() / 28.0);
   }
+  /// Its time.
+  [[nodiscard]] QString top_time() { return row(top()).front(); }
   /// The texts of a row that shows.
   [[nodiscard]] QStringList row(int row) {
     const QQuickItem* const item = item_named(
@@ -128,6 +139,9 @@ class TableRig : public ExpandedRig {
     }
     return out;
   }
+  [[nodiscard]] QString hint() {
+    return shown("legendHint").front()->property("text").toString();
+  }
   void press(int key) {
     harness().press_key(static_cast<Qt::Key>(key));
     static_cast<void>(grab());
@@ -145,19 +159,16 @@ TEST_CASE("The table takes the chart's place and gives it back",
                                    "m above MLLW", "m above MLLW", "m"});
   CHECK(rig.count() == 721);
   CHECK(rig.row(0) ==
-        QStringList{"Dec 19, 00:00 CST", "0.050", "0.000", "0.050"});
+        QStringList{"Dec 19, 00:00 CST", "0.050", "0.0000", "0.0500"});
   CHECK(rig.view().opacity() == 0.0);
   CHECK_FALSE(rig.view().isEnabled());
-  const auto hint = [&rig] {
-    return rig.shown("legendHint").front()->property("text").toString();
-  };
-  CHECK(hint().startsWith(QStringLiteral("↑ ↓ move")));
+  CHECK(rig.hint().startsWith(QStringLiteral("↑ ↓ move")));
 
   rig.choose("Chart");
   CHECK(rig.shown("chartTable").isEmpty());
   CHECK(rig.view().opacity() == 1.0);
   CHECK(rig.view().isEnabled());
-  CHECK(hint().startsWith(QStringLiteral("Drag to pan")));
+  CHECK(rig.hint().startsWith(QStringLiteral("Drag to pan")));
 
   // Opened again it is the chart, whatever was left.
   rig.choose("Table");
@@ -222,8 +233,8 @@ TEST_CASE("The table's keys move a row and read it out",
       mov::test::drive_until([&] { return not spoken.heard().empty(); }, 5s));
   REQUIRE(spoken.heard().size() == 1);
   CHECK(spoken.heard().front().message.toStdString() ==
-        "Dec 19, 00:12 CST: Observed 0.058 m, Predicted 0.006 m, "
-        "Residual 0.052 m");
+        "Dec 19, 00:12 CST: Observed 0.058 m, Predicted 0.0064 m, "
+        "Residual 0.0516 m");
 
   const auto in_view = [&rig] {
     const QRectF row = ExpandedRig::in_window(
@@ -308,16 +319,20 @@ TEST_CASE("Columns that do not fit scroll with their heads",
   const double head = left("tableColumn1");
   const double cell = left("tableCell1");
   CHECK(head == cell);
+  CHECK(rig.hint().contains(QStringLiteral("← → scroll the columns")));
+  // They are at their least width.
   rig.press(Qt::Key_Right);
-  CHECK(left("tableColumn1") == head - 144.0);
-  CHECK(left("tableCell1") == cell - 144.0);
+  CHECK(left("tableColumn1") == head - 112.0);
+  CHECK(left("tableCell1") == cell - 112.0);
   for (int i = 0; i < 20; ++i) {
     rig.press(Qt::Key_Right);
   }
-  // The last one ends with the table.
+  // The last one ends where the scroll indicator begins.
   const QRectF last = ExpandedRig::in_window(
       *ExpandedRig::all(rig.table(), "tableColumn8").front());
-  CHECK(last.right() == ExpandedRig::in_window(rig.table()).right());
+  CHECK(last.right() == ExpandedRig::in_window(
+                            *item_named(rig.harness(), "tableScrollIndicator"))
+                            .left());
   for (int i = 0; i < 20; ++i) {
     rig.press(Qt::Key_Left);
   }
@@ -369,4 +384,138 @@ TEST_CASE("The keyboard's crosshair does not stay under the table",
   // So one Escape closes.
   rig.harness().press_key(Qt::Key_Escape);
   CHECK(mov::test::wait_until_closed(rig.dialog()));
+}
+
+TEST_CASE("In the smallest window three columns fit beside the indicator",
+          "[ui][expanded_chart][chart_table]") {
+  TableRig rig{whole_gauge(), mov::test::expanded_chart::Window::least};
+  const QRectF last = ExpandedRig::in_window(
+      *ExpandedRig::all(rig.table(), "tableColumn2").front());
+  CHECK(last.width() < 144.0);
+  CHECK(last.right() <= ExpandedRig::in_window(
+                            *item_named(rig.harness(), "tableScrollIndicator"))
+                            .left());
+  for (const char* const name : {"tableCell0", "tableCell1", "tableCell2"}) {
+    CAPTURE(name);
+    CHECK_FALSE(ExpandedRig::all(rig.table(), name)
+                    .front()
+                    ->property("truncated")
+                    .toBool());
+  }
+  CHECK_FALSE(rig.hint().contains(QStringLiteral("← →")));
+  rig.table().forceActiveFocus(Qt::TabFocusReason);
+  rig.press(Qt::Key_Right);
+  CHECK(rig.list().property("contentX").toDouble() == 0.0);
+}
+
+TEST_CASE("The table's keys zoom the window and say it",
+          "[ui][expanded_chart][chart_table]") {
+  TableRig rig;
+  rig.table().forceActiveFocus(Qt::TabFocusReason);
+  const auto description = [&rig] {
+    return mov::test::accessible_description(rig.table());
+  };
+  const auto zoomed = [&rig] {
+    return rig.chart().viewport()->window() != rig.chart().viewport()->span();
+  };
+  CHECK(description() == rig.chart().description());
+  const QString whole = description();
+  const mov::test::Announcements spoken;
+  rig.press(Qt::Key_Plus);
+  rig.settle();
+  rig.merged(361);
+  // About the middle: 36 of 72 hours.
+  CHECK(rig.row(0).front() == QStringLiteral("Dec 19, 18:00 CST"));
+  CHECK(description() != whole);
+  rig.advance(app::ChartSurface::announce_time);
+  REQUIRE(spoken.heard().size() == 1);
+  CHECK(spoken.heard().front().message == rig.surface().window().full_text);
+  rig.press(Qt::Key_Minus);
+  CHECK_FALSE(zoomed());
+  rig.press(Qt::Key_Equal);
+  CHECK(zoomed());
+  rig.press(Qt::Key_0);
+  CHECK_FALSE(zoomed());
+  // A shortcut's.
+  rig.harness().press_key(Qt::Key_Plus, Qt::ControlModifier);
+  CHECK_FALSE(zoomed());
+}
+
+TEST_CASE("The pointer's crosshair does not stay under the table",
+          "[ui][expanded_chart][chart_table]") {
+  TableRig rig;
+  rig.choose("Chart");
+  const QPointF on_plots = ExpandedRig::in_window(rig.view()).center();
+  rig.harness().hover(on_plots);
+  rig.settle();
+  REQUIRE(rig.surface().cursor().shown);
+  // From the keyboard: the pointer rests on the plots.
+  rig.segment("Chart").forceActiveFocus(Qt::TabFocusReason);
+  rig.harness().press_key(Qt::Key_Right);
+  rig.settle();
+  REQUIRE_FALSE(rig.view().isEnabled());
+  CHECK_FALSE(rig.surface().cursor().shown);
+
+  // Gone from the plots meanwhile, it has none when they come back.
+  rig.harness().hover(QPointF{5.0, 5.0});
+  rig.harness().press_key(Qt::Key_Left);
+  rig.settle();
+  REQUIRE(rig.view().isEnabled());
+  CHECK_FALSE(rig.surface().cursor().shown);
+}
+
+TEST_CASE("The reader keeps their time when the rows change",
+          "[ui][expanded_chart][chart_table]") {
+  // Six-minute observations of three days, and an hourly prediction that
+  // starts a day before them and ends a day after.
+  const auto content = [] {
+    auto specs = chart::gauge_specs();
+    specs.resize(2);
+    specs[1].begin = specs[0].begin - 24h;
+    specs[1].step = 1h;
+    specs[1].count = 121;
+    return mov::test::chart_view::all_shown(specs);
+  };
+  TableRig rig{content()};
+  const int all = rig.count();
+  REQUIRE(all == 721 + 48);
+  rig.table().forceActiveFocus(Qt::TabFocusReason);
+  rig.press(Qt::Key_End);
+  for (int i = 0; i < 300; ++i) {
+    rig.press(Qt::Key_Up);
+  }
+  REQUIRE(rig.current() == all - 301);
+  const QString current = rig.row(rig.current()).front();
+
+  SECTION("a series hidden takes rows before it") {
+    const QString top = rig.top_time();
+    rig.chart().setVisible(chart::gauge::predicted, false);
+    rig.merged_to(721);
+    CHECK(rig.current() == all - 301 - 24);
+    CHECK(rig.row(rig.current()).front() == current);
+    CHECK(rig.top_time() == top);
+  }
+  SECTION("a wheel has moved the rows, not the current one") {
+    REQUIRE(rig.list().setProperty("contentY", 100 * 28.0));
+    rig.settle();
+    const QString top = rig.top_time();
+    rig.chart().setVisible(chart::gauge::predicted, false);
+    rig.merged_to(721);
+    CHECK(rig.top() == 100 - 24);
+    CHECK(rig.top_time() == top);
+    CHECK(rig.current() == all - 301 - 24);
+  }
+  SECTION("content replaced over the same window") {
+    const int top = rig.top();
+    rig.chart().set_content(content(), app::Keep{});
+    REQUIRE(rig.count() == 0);
+    rig.merged_to(all);
+    CHECK(rig.current() == all - 301);
+    CHECK(rig.top() == top);
+  }
+  SECTION("a window without the time") {
+    rig.chart().zoomAt(0.0, 0.1);  // the first twelve hours: all before it
+    rig.merged_to(12);
+    CHECK(rig.current() == 11);
+  }
 }

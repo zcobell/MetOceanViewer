@@ -12,15 +12,24 @@ import MetOceanViewer.Design
 // column per shown series, a row per time, its head above the rows that scroll.
 //
 // One tab stop. ↑ ↓, Page Up, Page Down, Home and End move the current row,
-// which is read out once the key has rested; ← → scroll columns that do not
-// fit. Other times start at their first row; a series shown or hidden leaves the
-// rows where they are when it brings or takes no time of its own.
+// which is read out once the key has rested; + − and 0 zoom the window; ← →
+// scroll the columns when they do not fit, down to their least width. When the rows change, the reader stays at the time they were at.
 Item {
     id: table
 
     required property Chart chart
+    // It says the window that the keys gave (ZoomKeys).
+    required property ChartSurface surface
 
-    readonly property real columnsWidth: Tokens.tableTimeWidth + values.columns.length * Tokens.tableColumnWidth
+    // ← → have something to scroll.
+    readonly property bool columnsScroll: table.columnsWidth + scrollMark.implicitWidth > table.width
+    readonly property int columnCount: values.columns.length
+    readonly property real columnWidth: {
+        const room = table.width - scrollMark.implicitWidth - Tokens.tableTimeWidth;
+        const even = Math.floor(room / Math.max(1, table.columnCount));
+        return Math.max(Tokens.tableColumnMinWidth, Math.min(even, Tokens.tableColumnWidth));
+    }
+    readonly property real columnsWidth: Tokens.tableTimeWidth + table.columnCount * table.columnWidth
 
     function moveTo(row: int) {
         if (list.count === 0)
@@ -35,11 +44,23 @@ Item {
     }
 
     function scrollColumns(by: int) {
-        list.contentX = Math.max(0, Math.min(list.contentX + by * Tokens.tableColumnWidth, list.contentWidth - list.width));
+        list.contentX = Math.max(0, Math.min(list.contentX + by * table.columnWidth, list.contentWidth - list.width));
+    }
+
+    ZoomKeys {
+        id: zoom
+
+        chart: table.chart
+        surface: table.surface
     }
 
     focusPolicy: Qt.TabFocus
     Keys.onPressed: event => {
+        // One with Ctrl, Alt or Meta is a shortcut's.
+        if ((event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) !== 0) {
+            event.accepted = false;
+            return;
+        }
         const page = Math.max(1, Math.floor(list.height / Tokens.tableRowHeight) - 1);
         event.accepted = true;
         switch (event.key) {
@@ -60,24 +81,71 @@ Item {
         case Qt.Key_Right:
             return table.scrollColumns(1);
         }
-        event.accepted = false;
+        event.accepted = zoom.press(event.key);
     }
 
     Accessible.role: Accessible.List
     Accessible.focusable: true
+    // The window, and what is hidden.
+    Accessible.description: table.chart.description
+
+    Connections {
+        target: table.surface
+
+        // The window. The chart under this one has not the focus, and is still.
+        function onAnnounced(text: string) {
+            if (table.activeFocus)
+                table.Accessible.announce(text);
+        }
+    }
 
     ChartTableModel {
         id: values
 
         chart: table.chart
-        // Other times: from the first row.
+        onModelAboutToBeReset: place.keep()
         onModelReset: {
-            list.currentIndex = 0;
-            Qt.callLater(list.positionViewAtBeginning);
+            place.due = true;
+            // The list hears of the new rows after this.
+            Qt.callLater(place.take);
         }
     }
 
-    // A held key is read out where it ends.
+    // Where the reader is, as times: other rows are shown from the same times
+    // on. Kept while there are none, as new content empties the table first.
+    QtObject {
+        id: place
+
+        // Of the current row and of the first one in view, which a wheel moves
+        // alone. Not a number before there are rows.
+        property real currentTime: NaN
+        property real topTime: NaN
+        property bool currentInView: true
+        // The list is not at its place among the last rows yet.
+        property bool due: false
+
+        function keep() {
+            if (place.due || list.count === 0)
+                return;
+            const top = list.contentY - list.originY;
+            const currentTop = list.currentIndex * Tokens.tableRowHeight;
+            place.currentTime = values.timeAt(list.currentIndex);
+            place.topTime = values.timeAt(Math.ceil(top / Tokens.tableRowHeight));
+            place.currentInView = currentTop >= top && currentTop + Tokens.tableRowHeight <= top + list.height;
+        }
+
+        function take() {
+            if (list.count === 0)
+                return;
+            place.due = false;
+            list.currentIndex = values.rowFrom(place.currentTime);
+            list.positionViewAtIndex(values.rowFrom(place.topTime), ListView.Beginning);
+            if (place.currentInView)
+                list.positionViewAtIndex(list.currentIndex, ListView.Contain);
+        }
+    }
+
+    // A held key is read out where it ends: after ChartSurface::announce_time.
     Timer {
         id: rested
 
@@ -90,7 +158,7 @@ Item {
     }
 
     component Cell: NumberLabel {
-        width: Tokens.tableColumnWidth
+        width: table.columnWidth
         rightPadding: Tokens.space3
         horizontalAlignment: Text.AlignRight
         elide: Text.ElideRight
@@ -108,7 +176,7 @@ Item {
         readonly property bool current: ListView.isCurrentItem && table.activeFocus
 
         objectName: `tableRow${row.index}`
-        width: Math.max(list.width, table.columnsWidth)
+        width: list.contentWidth
         height: Tokens.tableRowHeight
         Accessible.role: Accessible.ListItem
         Accessible.name: row.spoken
@@ -118,7 +186,7 @@ Item {
             anchors.fill: parent
             // Room for its ring, which the list would cut off.
             anchors.margins: Tokens.focusRingWidth
-            anchors.rightMargin: Tokens.focusRingWidth + Tokens.scrollIndicatorWidth
+            anchors.rightMargin: Tokens.focusRingWidth + scrollMark.implicitWidth
             highlighted: row.current
             ringShown: row.current && QuietFocus.isRinged(table)
         }
@@ -141,7 +209,7 @@ Item {
                 readonly property bool isValue: modelData.valueState === ReadoutListModel.Value
 
                 objectName: `tableCell${index}`
-                x: Tokens.tableTimeWidth + index * Tokens.tableColumnWidth
+                x: Tokens.tableTimeWidth + index * table.columnWidth
                 // No anchor: a cell loses its parent before it goes.
                 y: (Tokens.tableRowHeight - height) / 2
                 text: modelData.text
@@ -184,8 +252,8 @@ Item {
                 required property chartTableColumn modelData
 
                 objectName: `tableColumn${column.index}`
-                x: Tokens.tableTimeWidth + column.index * Tokens.tableColumnWidth - list.contentX
-                width: Tokens.tableColumnWidth
+                x: Tokens.tableTimeWidth + column.index * table.columnWidth - list.contentX
+                width: table.columnWidth
                 y: Tokens.tableHeadHeight - height - Tokens.space2
 
                 Item {
@@ -239,7 +307,7 @@ Item {
         anchors.top: head.bottom
         anchors.bottom: parent.bottom
         width: parent.width
-        contentWidth: Math.max(list.width, table.columnsWidth)
+        contentWidth: Math.max(list.width, table.columnsWidth + scrollMark.implicitWidth)
         flickableDirection: Flickable.AutoFlickIfNeeded
         boundsBehavior: Flickable.StopAtBounds
         clip: true
@@ -248,28 +316,18 @@ Item {
         model: values
         delegate: SampleRow {}
 
-        T.ScrollIndicator.vertical: T.ScrollIndicator {
-            objectName: "tableScrollIndicator"
-            implicitWidth: Tokens.scrollIndicatorWidth
-            padding: 0
-            minimumSize: 0.05
-            visible: list.contentHeight > list.height
-            Accessible.ignored: true
+        T.ScrollIndicator.vertical: ScrollMark {
+            id: scrollMark
 
-            contentItem: Rectangle {
-                implicitWidth: Tokens.scrollIndicatorWidth
-                implicitHeight: Tokens.scrollIndicatorWidth
-                radius: width / 2
-                color: Tokens.textTertiary
-            }
+            objectName: "tableScrollIndicator"
         }
     }
 
     TextLabel {
         objectName: "tableNothingShown"
         anchors.centerIn: list
-        visible: values.ready && list.count === 0
-        text: values.columns.length === 0 ? qsTr("Every series is hidden") : qsTr("No values here")
+        visible: values.emptyText !== ""
+        text: values.emptyText
         color: Tokens.textSecondary
         font.pixelSize: Tokens.captionSize
     }

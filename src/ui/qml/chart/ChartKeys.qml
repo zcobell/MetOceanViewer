@@ -24,7 +24,14 @@ QtObject {
         if ((modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) !== 0)
             return false;
         const byTick = (modifiers & Qt.ShiftModifier) !== 0;
-        return keys.moveCrosshair(key, byTick) || keys.moveWindow(key) || keys.scrollPanes(key);
+        return keys.moveCrosshair(key, byTick) || keys.zoom.press(key) || keys.moveWindow(key) || keys.scrollPanes(key);
+    }
+
+    // About the crosshair, else about the middle.
+    readonly property ZoomKeys zoom: ZoomKeys {
+        chart: keys.chart
+        surface: keys.surface
+        about: keys.surface.cursor.shown ? keys.surface.cursor.x / keys.plotWidth : 0.5
     }
 
     // By the least height of a pane, as far as there are any. Where they all
@@ -55,16 +62,6 @@ QtObject {
 
     function moveWindow(key: int): bool {
         switch (key) {
-        case Qt.Key_Plus:
-        case Qt.Key_Equal:
-            keys.zoomBy(0.5);
-            break;
-        case Qt.Key_Minus:
-            keys.zoomBy(2);
-            break;
-        case Qt.Key_0:
-            keys.chart.resetZoom();
-            break;
         case Qt.Key_PageUp:
             keys.chart.panBy(-0.5);
             break;
@@ -84,12 +81,5 @@ QtObject {
         keys.chart.describeNow();
         keys.surface.announceWindow();
         return true;
-    }
-
-    // About the crosshair, else about the middle. By the step of the map's
-    // keys, in one go.
-    function zoomBy(factor: real) {
-        const cursor = keys.surface.cursor;
-        keys.chart.zoomAt(cursor.shown ? cursor.x / keys.plotWidth : 0.5, factor);
     }
 }

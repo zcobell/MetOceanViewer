@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "mov/app/chart_content.hpp"
@@ -51,7 +52,8 @@ struct ChartTableColumn {
 /// What a series has at a row's time.
 struct ChartTableCell {
   Q_GADGET
-  /// "0.589", "Missing", "Dry", or "—" without a sample at that time.
+  /// "0.589", "Missing", "Dry", or "—": no sample at that time, or none that
+  /// could have been observed yet (sample_state).
   Q_PROPERTY(QString text MEMBER text FINAL)
   /// A ReadoutListModel::State.
   Q_PROPERTY(int valueState MEMBER state FINAL)
@@ -67,11 +69,14 @@ struct ChartTableCell {
 /// The samples of a chart's window as a table (docs/chart-design.md §7.2): a
 /// column per shown series, a row per time that any of them has a sample at.
 /// Every sample counts, the Missing rows that the chart's line runs across
-/// too.
+/// too. A value has the digits of its series (view::ShownSeries::notation),
+/// and a time its year when the chart's span needs it: neither depends on the
+/// window or on what else is shown.
 ///
 /// The rows' times are merged on the pool, anew for another window, visibility
 /// or content; the table stays as it was until they come, but for other
-/// content, which empties it at once. The same times keep their rows: there is
+/// content, which empties it at once, and for a merge that fails, which leaves
+/// no rows and says so (`emptyText`). The same times keep their rows: there is
 /// no reset, and a view stays where it is. A cell is looked up when it is asked
 /// for, so the rows cost their times and no more.
 ///
@@ -84,14 +89,15 @@ class ChartTableModel : public QAbstractListModel {
                  chartChanged FINAL)
   Q_PROPERTY(QList<mov::app::ChartTableColumn> columns READ columns NOTIFY
                  columnsChanged FINAL)
-  /// The rows have come for the chart's content: that there are none is
-  /// known, too.
-  Q_PROPERTY(bool ready READ ready NOTIFY readyChanged FINAL)
+  /// Why there are no rows, in words; empty while there are some, and while the
+  /// first ones of a content are awaited.
+  Q_PROPERTY(QString emptyText READ emptyText NOTIFY emptyTextChanged FINAL)
 
  public:
   enum Role : int {
-    /// "Dec 21, 20:54 CST", with the year where the window needs it. QML's name
-    /// is `timeText`.
+    /// "Dec 21, 20:54 CST", with the year where the span needs it. QML's name
+    /// is
+    /// `timeText`.
     TimeRole = Qt::UserRole,
     /// A QList<ChartTableCell>, one per column.
     CellsRole,
@@ -100,7 +106,12 @@ class ChartTableModel : public QAbstractListModel {
     SpokenRole,
   };
 
+  /// core::merged_times, or a test's.
+  using Merge =
+      core::TimeAxis (*)(std::span<const std::span<const core::Time>>);
+
   explicit ChartTableModel(QObject* parent = nullptr);
+  explicit ChartTableModel(Merge merge_times, QObject* parent = nullptr);
   ChartTableModel(const ChartTableModel&) = delete;
   ChartTableModel& operator=(const ChartTableModel&) = delete;
   ChartTableModel(ChartTableModel&&) = delete;
@@ -112,17 +123,26 @@ class ChartTableModel : public QAbstractListModel {
   [[nodiscard]] const QList<ChartTableColumn>& columns() const noexcept {
     return table_.heads;
   }
-  [[nodiscard]] bool ready() const noexcept { return ready_; }
+  [[nodiscard]] const QString& emptyText() const noexcept {
+    return empty_text_;
+  }
 
   [[nodiscard]] int rowCount(const QModelIndex& parent) const override;
   [[nodiscard]] QVariant data(const QModelIndex& index,
                               int role) const override;
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
+  /// The time of a row in milliseconds since the epoch, as QML has numbers; NaN
+  /// for no row. With rowFrom a view keeps its place when the rows change.
+  [[nodiscard]] Q_INVOKABLE double timeAt(int row) const;
+  /// The first row at or after `at`, or the last one when all are before it;
+  /// the first for NaN, -1 without rows.
+  [[nodiscard]] Q_INVOKABLE int rowFrom(double at) const;
+
  Q_SIGNALS:
   void chartChanged();
   void columnsChanged();
-  void readyChanged();
+  void emptyTextChanged();
 
  private:
   /// A shown series of the chart's content.
@@ -136,29 +156,29 @@ class ChartTableModel : public QAbstractListModel {
     /// One per column.
     QList<ChartTableColumn> heads;
     core::TimeAxis times;
-    bool names_year = false;
   };
 
   /// Merges the times for the chart as it is now. One merge at a time: while
   /// one is under way this waits for it, drops its rows and goes on with what
   /// the chart is then, so a pan does not fill the pool.
   void merge();
-  /// Shows `next`, made from the content that the chart has.
-  void show(Table next, bool ready);
+  /// Shows `next`, made from the content that the chart has, and `empty_text`
+  /// where it has no rows.
+  void show(Table next, const QString& empty_text);
   /// No rows until the next merge, and none of an earlier one.
   void drop_rows();
-  /// The columns of `chart` over `window`, and no times yet.
-  [[nodiscard]] static Table table_over(const Chart& chart,
-                                        core::TimeRange window);
+  /// The columns of `chart`, and no times yet.
+  [[nodiscard]] static Table table_of(const Chart& chart);
   void say_rows_changed(const QList<int>& roles);
   [[nodiscard]] QList<ChartTableCell> cells(const Chart& chart,
                                             core::Time at) const;
-  [[nodiscard]] QString time_text(const Chart& chart, core::Time at) const;
+  [[nodiscard]] static QString time_text(const Chart& chart, core::Time at);
   [[nodiscard]] QString spoken(const Chart& chart, core::Time at) const;
 
   QPointer<Chart> chart_;
+  Merge merge_times_;
   Table table_;
-  bool ready_ = false;
+  QString empty_text_;
   bool merging_ = false;
   /// Of the last merge asked for: the only one whose times are shown.
   std::uint64_t merge_key_ = 0;

@@ -82,12 +82,18 @@ DialogFrame {
     component Body: Item {
         id: content
 
+        function tableHint(): string {
+            const columns = (table.item as ChartTable)?.columnsScroll ? qsTr("↑ ↓ move from time to time, ← → scroll the columns, + − zoom, 0 resets.") : qsTr("↑ ↓ move from time to time, + − zoom, 0 resets.");
+            return `${columns} ${qsTr("A dash: no value at that time.")}`;
+        }
+
         // The one that shows, the chart or the table.
         readonly property Item view: own.showsTable ? table.item as Item : chartView
         readonly property string chartHint: chartView.panesScroll ? qsTr("Drag to pan, wheel to zoom. ← → step the crosshair, ↑ ↓ scroll, 0 resets.") : qsTr("Drag to pan, wheel to zoom. ← → step the crosshair, 0 resets.")
 
         // Wherever the focus is in the dialog, Close included: its own Escape
-        // closes it.
+        // closes it. It does not fire while the export dialog is open: Qt keeps a
+        // shortcut from firing under a modal popup.
         Shortcut {
             sequence: "Esc"
             enabled: dialog.chart.expanded.cursor.keyed
@@ -102,7 +108,7 @@ DialogFrame {
             width: Tokens.legendWidth - 2 * Tokens.space4
             chart: dialog.chart
             surface: dialog.chart.expanded
-            hint: own.showsTable ? qsTr("↑ ↓ move from time to time. The overview below sets the window.") : content.chartHint
+            hint: own.showsTable ? content.tableHint() : content.chartHint
         }
 
         Rectangle {
@@ -112,8 +118,10 @@ DialogFrame {
             color: Tokens.divider
         }
 
-        // It stays under the table, unseen and out of reach: the overview and the
-        // legend show what its surface drew last, and stand where it says.
+        // It stays under the table, unseen and out of reach. Transparent, neither
+        // invisible nor `paused`: both make its surface inactive, and an inactive
+        // surface draws no frame for the legend and the overview, which show the
+        // last one and stand where this view says.
         ChartView {
             id: chartView
 
@@ -135,6 +143,8 @@ DialogFrame {
             hasOverview: true
             enabled: !own.showsTable
             opacity: own.showsTable ? 0 : 1
+            // A window that still runs is held.
+            onEnabledChanged: chartView.stop()
             Accessible.name: dialog.chartName
         }
 
@@ -146,6 +156,7 @@ DialogFrame {
             sourceComponent: ChartTable {
                 objectName: "chartTable"
                 chart: dialog.chart
+                surface: dialog.chart.expanded
                 Accessible.name: qsTr("%1, as a table").arg(dialog.chartName)
             }
         }

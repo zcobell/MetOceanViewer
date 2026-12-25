@@ -5,6 +5,7 @@
 
 #include <QLocale>
 #include <QString>
+#include <QStringList>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -31,10 +32,6 @@
 /// which it is, by the zone's name or by the offset
 /// (ZoneOffsets::names_tell_apart).
 namespace mov::app::chart_words {
-
-/// The digits of a value away from any pane, in the description and the table:
-/// those of a pane of the Details panel's height that shows just `values`.
-[[nodiscard]] view::LabelNotation notation_over(core::ValueRange values);
 
 /// `value` as the notation writes it: "0.589", "1.25e-13".
 [[nodiscard]] QString number(const QLocale& locale, double value,
@@ -90,6 +87,10 @@ enum class Year : bool { left_out, named };
 [[nodiscard]] QString nothing_observed_yet();
 [[nodiscard]] QString no_values_in_range();
 [[nodiscard]] QString no_values_here();
+/// What the table says without a row when no series is shown, and when its rows
+/// could not be made.
+[[nodiscard]] QString every_series_hidden();
+[[nodiscard]] QString no_table();
 /// "Now": the label of the line at now.
 [[nodiscard]] QString now();
 
@@ -105,6 +106,10 @@ enum class Year : bool { left_out, named };
 /// The same in a sentence: "Observed 0.589 m", "Observed missing".
 [[nodiscard]] QString spoken(const QString& label, ReadoutState state,
                              const QString& value);
+
+/// What is read at a time, in a sentence: "Dec 21, 20:54 CST: Observed
+/// 0.589 m, Predicted missing"; the time alone when nothing is.
+[[nodiscard]] QString spoken_at(const QString& time, const QStringList& read);
 
 /// Chart::description (view::chart_facts in words): "Observed from -0.12 m to
 /// 1.25 m. Hidden: Residual. Dec 20, 2026, 12:00 CST to ...". Empty for a

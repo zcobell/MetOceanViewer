@@ -2576,7 +2576,7 @@ controls not restyled.
 | | `ToolTip` | `T.ToolTip` | `ToolTip` |
 | | `Card` (solid) | `T.Pane` | `Pane` |
 | | `ProgressBar` (determinate, indeterminate; G13) | `T.ProgressBar` | `ProgressBar` |
-| | `ScrollMark` (C23), attached to a `Flickable` | `T.ScrollIndicator` | none |
+| | `ScrollMark` (C23), attached to a `Flickable` or beside it | `T.ScrollIndicator` | none |
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
 | | `ChoiceList`, `ChoiceRow` (C22) | `FocusScope`, `T.AbstractButton` | `Grouping` of `RadioButton` |

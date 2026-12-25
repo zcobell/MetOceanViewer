@@ -1054,6 +1054,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
 // - expanded-zoomed-{light,dark}.png: zoomed with a handle of the overview;
 // - expanded-focus.png: the keyboard on it, with its ring and crosshair;
 // - expanded-table-{light,dark}.png: that window as a table;
+//   expanded-table-small.png: in the smallest window;
 // - expanded-panes-{light,dark}.png: a third pane, of a made-up temperature:
 //   no station sends three axes in one fetch;
 // - expanded-small{,-scrolled}.png: that in the smallest window, where the
@@ -1124,6 +1125,11 @@ TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
   table->forceActiveFocus(Qt::TabFocusReason);
   REQUIRE(rows->setProperty("currentIndex", 4));
   both("expanded-table-light.png", "expanded-table-dark.png");
+  window.resize(960, 600);
+  static_cast<void>(wait_for_settled_frames(window, 10s));
+  rig.shoot("expanded-table-small.png");
+  window.resize(1280, 800);
+  static_cast<void>(wait_for_settled_frames(window, 10s));
   REQUIRE(QMetaObject::invokeMethod(choice, "activated", Q_ARG(int, 0)));
 
   namespace chart_data = mov::test::chart;

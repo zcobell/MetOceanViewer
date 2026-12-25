@@ -236,9 +236,10 @@ class Bucket {
 
 // ---- Times ------------------------------------------------------------------
 
-/// The times in any of `axes`, each once and in order: their union, for axes
-/// that are strictly increasing. O(k^2 n) for k axes of n times: k is the few
-/// series of a station or a chart.
+/// The times in any of `axes`, each once and in order: their union.
+/// Precondition: each axis is strictly increasing, as a TimeSeries' times()
+/// and any part of them are. O(k u) for k axes with a union of u times: k is
+/// the few series of a station or a chart.
 [[nodiscard]] TimeAxis merged_times(
     std::span<const std::span<const Time>> axes);
 

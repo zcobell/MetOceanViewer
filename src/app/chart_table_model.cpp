@@ -16,9 +16,11 @@
 #include <QThreadPool>
 #include <QVariant>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -41,10 +43,11 @@
 #include "mov/fetch/thrown.hpp"
 #include "mov/providers/guarded.hpp"
 #include "mov/providers/take_finished.hpp"
-#include "mov/view/decimate.hpp"
+#include "mov/view/plot_series.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/value_axis.hpp"
 #include "mov/view/viewport.hpp"
+#include "mov/view/zone_offsets.hpp"
 
 namespace mov::app {
 namespace {
@@ -55,13 +58,14 @@ using MergeResult = std::expected<core::TimeAxis, fetch::Thrown>;
 
 /// The times in `window` at which any of the series has a sample, on the
 /// global pool. A pool head: never cancelled, its result dropped instead
-/// (docs/chart-design.md §5.8).
-[[nodiscard]] QFuture<MergeResult> merge_on_pool(SeriesList series,
-                                                 core::TimeRange window) {
+/// (docs/chart-design.md §4).
+[[nodiscard]] QFuture<MergeResult> merge_on_pool(
+    ChartTableModel::Merge merge_times, SeriesList series,
+    core::TimeRange window) {
   return providers::run_guarded(
       *QThreadPool::globalInstance(),
-      [series = std::move(series), window]() -> MergeResult {
-        return core::merged_times(core::to_vector(
+      [merge_times, series = std::move(series), window]() -> MergeResult {
+        return merge_times(core::to_vector(
             series |
             std::views::transform(
                 [window](const std::shared_ptr<const view::ShownSeries>& s) {
@@ -81,14 +85,12 @@ struct Cell {
   std::optional<double> value;
 };
 [[nodiscard]] Cell cell_at(const view::ShownSeries& series, Time at, Time now) {
-  const std::span<const Time> times = series.series().times();
-  const auto found = std::ranges::lower_bound(times, at);
-  if (found == times.end() or *found != at) {
+  const auto found =
+      view::nearest_time(series.series().times(), at, Time::duration::zero());
+  if (not found) {
     return {.state = ReadoutState::no_sample, .value = std::nullopt};
   }
-  const core::Sample sample =
-      series.series()
-          .samples()[static_cast<std::size_t>(found - times.begin())];
+  const core::Sample sample = series.series().samples()[*found];
   return {.state = sample_state(sample, at, series.role(), now),
           .value = sample.value()};
 }
@@ -96,7 +98,10 @@ struct Cell {
 }  // namespace
 
 ChartTableModel::ChartTableModel(QObject* parent)
-    : QAbstractListModel{parent} {}
+    : ChartTableModel{&core::merged_times, parent} {}
+
+ChartTableModel::ChartTableModel(Merge merge_times, QObject* parent)
+    : QAbstractListModel{parent}, merge_times_{merge_times} {}
 
 ChartTableModel::~ChartTableModel() = default;
 
@@ -155,25 +160,46 @@ QHash<int, QByteArray> ChartTableModel::roleNames() const {
   return {{TimeRole, "timeText"}, {CellsRole, "cells"}, {SpokenRole, "spoken"}};
 }
 
+double ChartTableModel::timeAt(int row) const {
+  return row >= 0 and row < rowCount({})
+             ? static_cast<double>(table_.times[static_cast<std::size_t>(row)]
+                                       .time_since_epoch()
+                                       .count())
+             : std::numeric_limits<double>::quiet_NaN();
+}
+
+int ChartTableModel::rowFrom(double at) const {
+  if (table_.times.empty() or std::isnan(at)) {
+    return table_.times.empty() ? -1 : 0;
+  }
+  const auto found =
+      std::ranges::lower_bound(table_.times, at, {}, [](Time time) {
+        return static_cast<double>(time.time_since_epoch().count());
+      });
+  return std::min(static_cast<int>(found - table_.times.begin()),
+                  rowCount({}) - 1);
+}
+
 void ChartTableModel::merge() {
   const std::uint64_t key = ++merge_key_;
   const Chart* const chart = chart_;
   if (chart == nullptr) {
-    show({}, false);
+    show({}, {});
     return;
   }
   const std::optional<view::Viewport>& viewport = chart->viewport();
   if (not viewport) {
-    show({}, true);
+    show({}, chart_words::no_values_here());
     return;
   }
   if (merging_) {
     return;
   }
   merging_ = true;
-  Table next = table_over(*chart, viewport->window());
+  Table next = table_of(*chart);
   const ChartContent& content = chart->content();
-  merge_on_pool(core::to_vector(next.columns |
+  merge_on_pool(merge_times_,
+                core::to_vector(next.columns |
                                 std::views::transform([&](const Column& c) {
                                   return content.series()[c.series].series;
                                 })),
@@ -186,35 +212,34 @@ void ChartTableModel::merge() {
           if (chart_) {
             merge();
           }
-        } else if (times) {  // else no memory: the table stays as it is
+        } else if (times) {
           next.times = *std::move(times);
-          show(std::move(next), true);
+          const QString empty_text = next.columns.empty()
+                                         ? chart_words::every_series_hidden()
+                                         : chart_words::no_values_here();
+          show(std::move(next), empty_text);
+        } else {
+          qWarning("chart table: merging the times failed (%s)",
+                   times.error() == fetch::Thrown::out_of_memory
+                       ? "out of memory"
+                       : "a bug");
+          show(std::move(next), chart_words::no_table());
         }
       });
 }
 
 void ChartTableModel::drop_rows() {
   ++merge_key_;
-  show({}, false);
+  show({}, {});
 }
 
-ChartTableModel::Table ChartTableModel::table_over(const Chart& chart,
-                                                   core::TimeRange window) {
+ChartTableModel::Table ChartTableModel::table_of(const Chart& chart) {
   const ChartContent& content = chart.content();
-  Table out{.columns = {},
-            .heads = {},
-            .times = {},
-            .names_year = chart_words::year_for(window, content.zone()) ==
-                          chart_words::Year::named};
+  Table out;
   for (std::size_t i = 0; i < content.series().size(); ++i) {
     if (chart.visibility()[i]) {
       const ChartSeries& s = content.series()[i];
-      const auto range = view::visible_range(s.series->plot(), window);
-      out.columns.push_back(
-          {.series = i,
-           .notation = range ? chart_words::notation_over(*range)
-                             : view::LabelNotation{
-                                   view::FixedNotation{.decimals = 0}}});
+      out.columns.push_back({.series = i, .notation = s.series->notation()});
       out.heads.push_back(
           {.label = s.label,
            .unit = QString::fromStdString(
@@ -224,22 +249,10 @@ ChartTableModel::Table ChartTableModel::table_over(const Chart& chart,
            .predicted = s.series->role() == view::SeriesRole::predicted});
     }
   }
-  // The values of one unit line up, as in the readout.
-  const auto unit = [&](const Column& c) {
-    return content.series()[c.series].series->series().meta().unit();
-  };
-  const std::vector<Column> own = out.columns;
-  for (Column& column : out.columns) {
-    for (const Column& other : own) {
-      if (unit(other) == unit(column)) {
-        column.notation = view::refined(column.notation, other.notation);
-      }
-    }
-  }
   return out;
 }
 
-void ChartTableModel::show(Table next, bool ready) {
+void ChartTableModel::show(Table next, const QString& empty_text) {
   // The same times keep their rows, and the view its place in them.
   const bool same_rows = next.times == table_.times;
   const bool columns_changed = next.heads != table_.heads;
@@ -256,8 +269,9 @@ void ChartTableModel::show(Table next, bool ready) {
   if (same_rows) {
     say_rows_changed({TimeRole, CellsRole, SpokenRole});
   }
-  if (std::exchange(ready_, ready) != ready) {
-    Q_EMIT readyChanged();
+  const QString text = table_.times.empty() ? empty_text : QString{};
+  if (std::exchange(empty_text_, text) != text) {
+    Q_EMIT emptyTextChanged();
   }
 }
 
@@ -284,10 +298,14 @@ QList<ChartTableCell> ChartTableModel::cells(const Chart& chart,
   return out;
 }
 
-QString ChartTableModel::time_text(const Chart& chart, Time at) const {
-  return chart_words::moment(QLocale{}, at, chart.content().zone(),
-                             table_.names_year ? chart_words::Year::named
-                                               : chart_words::Year::left_out);
+QString ChartTableModel::time_text(const Chart& chart, Time at) {
+  const view::ZoneOffsets& zone = chart.content().zone();
+  const std::optional<view::Viewport>& viewport = chart.viewport();
+  // As the crosshair has it (make_readout). Rows come of a window.
+  return chart_words::moment(QLocale{}, at, zone,
+                             viewport
+                                 ? chart_words::year_for(viewport->span(), zone)
+                                 : chart_words::Year::named);
 }
 
 QString ChartTableModel::spoken(const Chart& chart, Time at) const {
@@ -302,8 +320,7 @@ QString ChartTableModel::spoken(const Chart& chart, Time at) const {
                                            s.series->series().meta().unit())
                    : QString{});
   }
-  return QStringLiteral("%1: %2").arg(time_text(chart, at),
-                                      read.join(QStringLiteral(", ")));
+  return chart_words::spoken_at(time_text(chart, at), read);
 }
 
 }  // namespace mov::app

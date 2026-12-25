@@ -322,6 +322,7 @@ QtObject {
     // the head.
     readonly property int tableTimeWidth: 184
     readonly property int tableColumnWidth: 144
+    readonly property int tableColumnMinWidth: 112
     readonly property int tableRowHeight: 28
     readonly property int tableHeadHeight: 48
     // A series' swatch beside its name.

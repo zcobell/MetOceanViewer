@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -14,6 +15,7 @@
 #include <numeric>
 #include <optional>
 #include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -552,6 +554,32 @@ TEST_CASE("merged_times has each time of any axis once", "[core][series_ops]") {
   CHECK(merged_times(Axes{late, six, six}) == axis_of({0, 6, 12, 18, 30}));
   CHECK(merged_times(Axes{six}) == six);
   CHECK(merged_times(Axes{}).empty());
+}
+
+TEST_CASE("merged_times is the union of any three axes", "[core][series_ops]") {
+  // Every triple of subsets of five times: empty, equal, disjoint, interleaved.
+  std::vector<TimeAxis> subsets;
+  for (unsigned members = 0; members < 32U; ++members) {
+    TimeAxis& axis = subsets.emplace_back();
+    for (unsigned i = 0; i < 5U; ++i) {
+      if ((members >> i & 1U) != 0U) {
+        axis.push_back(at_ms(static_cast<std::int64_t>(i) * 6));
+      }
+    }
+  }
+  std::size_t wrong = 0;
+  for (const TimeAxis& a : subsets) {
+    for (const TimeAxis& b : subsets) {
+      for (const TimeAxis& c : subsets) {
+        std::set<Time> all{a.begin(), a.end()};
+        all.insert(b.begin(), b.end());
+        all.insert(c.begin(), c.end());
+        const std::array<std::span<const Time>, 3> axes{a, b, c};
+        wrong += std::ranges::equal(merged_times(axes), all) ? 0U : 1U;
+      }
+    }
+  }
+  CHECK(wrong == 0);
 }
 
 TEST_CASE("residual merge-join edge cases", "[core][series_ops][residual]") {

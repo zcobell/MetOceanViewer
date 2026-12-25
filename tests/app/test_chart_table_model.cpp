@@ -13,8 +13,11 @@
 #include <QThreadPool>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <memory>
+#include <new>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -25,6 +28,7 @@
 #include "mov/app/chart_table_model.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/global_pool.hpp"
@@ -45,15 +49,20 @@ namespace {
 
 /// A model over a chart whose clock the test moves.
 struct Rig {
-  explicit Rig(app::ChartContent content, core::Time now = t0 + 96h)
-      : time{now} {
+  explicit Rig(app::ChartContent content, core::Time now = t0 + 96h,
+               ChartTableModel::Merge merge = &core::merged_times)
+      : time{now}, model{merge} {
     chart.set_content(std::move(content), app::Reset{});
     model.setChart(&chart);
   }
 
   /// The rows of the last merge.
   Rig& merged() {
-    REQUIRE(mov::test::drive_until([this] { return model.ready(); }, 5s));
+    REQUIRE(mov::test::drive_until(
+        [this] {
+          return model.rowCount({}) > 0 or not model.emptyText().isEmpty();
+        },
+        5s));
     return *this;
   }
   /// The same after `change`, which leaves the table as it was meanwhile. The
@@ -114,9 +123,10 @@ TEST_CASE("the table has a row per time and a column per shown series",
   pool.hold(1);
   Rig rig{two_steps()};
   CHECK(rig.model.rowCount({}) == 0);
-  CHECK_FALSE(rig.model.ready());
+  CHECK(rig.model.emptyText().isEmpty());
   pool.release();
   rig.merged();
+  CHECK(rig.model.emptyText().isEmpty());
 
   REQUIRE(rig.model.columns().size() == 2);
   CHECK(rig.model.columns()[0].label == QStringLiteral("Observed"));
@@ -132,11 +142,11 @@ TEST_CASE("the table has a row per time and a column per shown series",
   // Only a sample of just that time is in a cell, Missing ones as such.
   CHECK(rows ==
         std::vector<std::string>{
-            "Dec 19, 00:00 CST | 0.000 | 0.500",
-            "Dec 19, 00:06 CST | Missing | —", "Dec 19, 00:10 CST | — | 0.750",
-            "Dec 19, 00:12 CST | Dry | —", "Dec 19, 00:18 CST | 0.750 | —",
-            "Dec 19, 00:20 CST | — | 1.000", "Dec 19, 00:24 CST | 1.000 | —",
-            "Dec 19, 00:30 CST | 1.250 | 1.250"});
+            "Dec 19, 00:00 CST | 0.00 | 0.50",
+            "Dec 19, 00:06 CST | Missing | —", "Dec 19, 00:10 CST | — | 0.75",
+            "Dec 19, 00:12 CST | Dry | —", "Dec 19, 00:18 CST | 0.75 | —",
+            "Dec 19, 00:20 CST | — | 1.00", "Dec 19, 00:24 CST | 1.00 | —",
+            "Dec 19, 00:30 CST | 1.25 | 1.25"});
   CHECK(rig.cells(0)[0].state == State::Value);
   CHECK(rig.cells(1)[0].state == State::Missing);
   CHECK(rig.cells(1)[1].state == State::NoSample);
@@ -144,7 +154,7 @@ TEST_CASE("the table has a row per time and a column per shown series",
   CHECK(rig.text(1, ChartTableModel::SpokenRole).toStdString() ==
         "Dec 19, 00:06 CST: Observed missing, Predicted no value");
   CHECK(rig.text(7, ChartTableModel::SpokenRole).toStdString() ==
-        "Dec 19, 00:30 CST: Observed 1.250 m, Predicted 1.250 m");
+        "Dec 19, 00:30 CST: Observed 1.25 m, Predicted 1.25 m");
 }
 
 TEST_CASE("the table follows the window and what is hidden",
@@ -172,7 +182,7 @@ TEST_CASE("the table follows the window and what is hidden",
   rig.after([&] { rig.chart.setVisible(gauge::predicted, false); });
   CHECK(rig.model.columns().isEmpty());
   CHECK(rig.model.rowCount({}) == 0);
-  CHECK(rig.model.ready());
+  CHECK(rig.model.emptyText() == QStringLiteral("Every series is hidden"));
 }
 
 TEST_CASE("only the last merge asked for is shown",
@@ -187,7 +197,6 @@ TEST_CASE("only the last merge asked for is shown",
   rig.chart.zoomAt(0.0, 0.5);
   // The table stays as it was until its rows come.
   CHECK(rig.model.rowCount({}) == 721);
-  CHECK(rig.model.ready());
   pool.release();
   REQUIRE(mov::test::drive_until([&] { return resets.count > 0; }, 5s));
   REQUIRE(rig.model.rowCount({}) < 100);
@@ -207,7 +216,7 @@ TEST_CASE(
   rig.chart.set_content(two_steps(), app::Reset{});
   CHECK(rig.model.rowCount({}) == 0);
   CHECK(rig.model.columns().isEmpty());
-  CHECK_FALSE(rig.model.ready());
+  CHECK(rig.model.emptyText().isEmpty());
   pool.release();
   rig.merged();
   CHECK(rig.model.rowCount({}) == 8);
@@ -216,7 +225,7 @@ TEST_CASE(
   // No content has no rows, and that is known.
   rig.chart.set_content(app::ChartContent{}, app::Reset{});
   CHECK(rig.model.rowCount({}) == 0);
-  CHECK(rig.model.ready());
+  CHECK(rig.model.emptyText() == QStringLiteral("No values here"));
 }
 
 TEST_CASE("a model that goes, or whose chart does, leaves a merge to end alone",
@@ -277,4 +286,90 @@ TEST_CASE("a series shown among the same times leaves the rows be",
   CHECK(rig.model.columns().size() == 3);
   CHECK(rig.cells(0).size() == 3);
   CHECK(resets.count == 0);
+}
+
+TEST_CASE("a value has the digits of its series, whatever the window and boxes",
+          "[app][chart][chart_table]") {
+  // A flood: its axis would do with one decimal, and the prediction beside it
+  // has one more than the gauge.
+  const auto flood = [](double second) -> SampleAt {
+    return [second](std::size_t i) {
+      return core::finite_or_missing(i == 1 ? second : 23.5);
+    };
+  };
+  Rig rig{content_from({{.step = 1h, .count = 40, .sample = flood(12.34)},
+                        {.role = view::SeriesRole::predicted,
+                         .quantity = core::Quantity::water_level_prediction,
+                         .step = 1h,
+                         .count = 40,
+                         .sample = flood(12.345)}})};
+  rig.merged();
+  CHECK(rig.row(1).toStdString() == "Dec 19, 01:00 CST | 12.34 | 12.345");
+  CHECK(rig.row(2).toStdString() == "Dec 19, 02:00 CST | 23.50 | 23.500");
+  // A window of equal values alone, and the finer series hidden.
+  rig.after([&] { rig.chart.zoomAt(1.0, 0.5); });
+  CHECK(rig.row(0).toStdString() == "Dec 19, 20:00 CST | 23.50 | 23.500");
+  rig.after([&] { rig.chart.setVisible(gauge::predicted, false); });
+  CHECK(rig.row(0).toStdString() == "Dec 19, 20:00 CST | 23.50");
+}
+
+TEST_CASE("a time has its year when the chart's span needs it",
+          "[app][chart][chart_table]") {
+  // Dec 19 to Jan 8, zoomed to its first days.
+  Rig rig{content_from({{.step = 24h,
+                         .count = 21,
+                         .sample = values(std::vector<double>(21, 1.0))}})};
+  rig.merged();
+  CHECK(rig.text(0, ChartTableModel::TimeRole).toStdString() ==
+        "Dec 19, 2026, 00:00 CST");
+  rig.after([&] { rig.chart.zoomAt(0.0, 0.25); });
+  CHECK(rig.model.rowCount({}) <= 10);
+  CHECK(rig.text(0, ChartTableModel::TimeRole).toStdString() ==
+        "Dec 19, 2026, 00:00 CST");
+}
+
+TEST_CASE("a merge that fails leaves no rows and says so",
+          "[app][chart][chart_table]") {
+  // The first window's merge is fine, a narrower one's is not.
+  Rig rig{content_from(gauge_specs()), t0 + 96h,
+          [](std::span<const std::span<const core::Time>> axes) {
+            if (axes.front().size() < 721) {
+              throw std::bad_alloc{};
+            }
+            return core::merged_times(axes);
+          }};
+  rig.merged();
+  REQUIRE(rig.model.rowCount({}) == 721);
+  rig.after([&] { rig.chart.zoomAt(0.0, 0.5); });
+  CHECK(rig.model.rowCount({}) == 0);
+  CHECK(rig.model.columns().size() == 2);
+  CHECK(rig.model.emptyText() == QStringLiteral("The table could not be made"));
+  // The next window is tried again.
+  rig.after([&] { rig.chart.resetZoom(); });
+  CHECK(rig.model.rowCount({}) == 721);
+  CHECK(rig.model.emptyText().isEmpty());
+}
+
+TEST_CASE("a time has its row, or the next one, or the last",
+          "[app][chart][chart_table]") {
+  GlobalPool pool{1};
+  pool.hold(1);
+  Rig rig{two_steps()};
+  CHECK(std::isnan(rig.model.timeAt(0)));
+  CHECK(rig.model.rowFrom(0.0) == -1);
+  pool.release();
+  rig.merged();
+  const auto ms = [](core::Time at) {
+    return static_cast<double>(at.time_since_epoch().count());
+  };
+  CHECK(rig.model.timeAt(2) == ms(t0 + 10min));
+  CHECK(std::isnan(rig.model.timeAt(-1)));
+  CHECK(std::isnan(rig.model.timeAt(8)));
+  for (int row = 0; row < rig.model.rowCount({}); ++row) {
+    CHECK(rig.model.rowFrom(rig.model.timeAt(row)) == row);
+  }
+  CHECK(rig.model.rowFrom(ms(t0 - 1h)) == 0);
+  CHECK(rig.model.rowFrom(ms(t0 + 7min)) == 2);
+  CHECK(rig.model.rowFrom(ms(t0 + 1h)) == 7);
+  CHECK(rig.model.rowFrom(std::nan("")) == 0);
 }

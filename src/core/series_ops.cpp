@@ -54,6 +54,7 @@ Bucket summarize(const TimeSeries& s) {
 TimeAxis merged_times(std::span<const std::span<const Time>> axes) {
   return std::ranges::fold_left(
       axes, TimeAxis{}, [](const TimeAxis& merged, std::span<const Time> axis) {
+        assert(not detail::first_not_increasing(axis));
         TimeAxis next;
         next.reserve(merged.size() + axis.size());
         std::ranges::set_union(merged, axis, std::back_inserter(next));

@@ -23,22 +23,43 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/min_max_index.hpp"
+#include "mov/view/plot_series.hpp"
 #include "mov/view/time_steps.hpp"
+#include "mov/view/value_axis.hpp"
+#include "mov/view/value_digits.hpp"
 
 namespace mov::view {
 
 namespace {
 
+/// What a conversion from `from` to `to` multiplies by; 1 without one.
+[[nodiscard]] double scale_between(const std::optional<core::Unit>& from,
+                                   const std::optional<core::Unit>& to) {
+  if (not from or not to) {
+    return 1.0;
+  }
+  return core::conversion(*from, *to).value_or(core::Affine{}).scale;
+}
+
 /// `input` shown in `units`, converted when its unit converts;
 /// `other_index` counts the other series before it. The conversion takes a
 /// copy, so that the input is there when it fails: moving it in after asking
-/// whether it converts was not measurably faster (bench_view.cpp).
+/// whether it converts was not measurably faster (bench_view.cpp). The digits
+/// are the input's, which a conversion hides.
 ShownSeries shown(SeriesInput input, core::UnitSystem units,
                   std::size_t other_index) {
+  const SeriesRole role = series_role(input.role);
+  const ValueDigits digits = digits_of(input.series);
   auto converted = core::convert(input.series, units);
-  return ShownSeries::make(
-      converted ? *std::move(converted) : std::move(input.series),
-      series_role(input.role), other_index);
+  if (not converted) {
+    return ShownSeries::make(std::move(input.series), role, other_index,
+                             digits);
+  }
+  const double scale =
+      scale_between(input.series.meta().unit(), converted->meta().unit());
+  return ShownSeries::make(*std::move(converted), role, other_index,
+                           scaled(digits, scale));
 }
 
 const ShownSeries* find_role(std::span<const ShownSeries> series,
@@ -97,7 +118,25 @@ std::vector<StatTile> single_tiles(const ShownSeries& series) {
 
 ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
                               std::size_t other_index) {
-  return ShownSeries{std::move(series), role, series_color(role, other_index)};
+  const ValueDigits digits = digits_of(series);
+  return make(std::move(series), role, other_index, digits);
+}
+
+ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
+                              std::size_t other_index, ValueDigits digits) {
+  return ShownSeries{std::move(series), role, series_color(role, other_index),
+                     digits};
+}
+
+LabelNotation ShownSeries::notation() const {
+  const std::span<const double> values = plot_.values();
+  return notation_of(digits_,
+                     plot_.index()
+                         .query(core::Window{.lo = 0, .hi = values.size()})
+                         .transform([values](const Extrema& e) {
+                           return core::ValueRange{.min = values[e.min],
+                                                   .max = values[e.max]};
+                         }));
 }
 
 DisplayedSeries display_series(std::vector<SeriesInput> inputs,
@@ -132,7 +171,8 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   const std::ptrdiff_t predicted_at = predicted - out.series.data();
   if (residual) {
     out.series.push_back(
-        ShownSeries::make(*std::move(residual), SeriesRole::residual, 0));
+        ShownSeries::make(*std::move(residual), SeriesRole::residual, 0,
+                          finer(observed->digits(), predicted->digits())));
   } else {
     out.residual_error = residual.error();
   }

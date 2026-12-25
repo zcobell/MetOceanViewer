@@ -31,6 +31,7 @@
 #include "mov/view/tick_space.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/value_axis.hpp"
+#include "mov/view/value_digits.hpp"
 #include "mov/view/zone_offsets.hpp"
 
 namespace mov::app::chart_words {
@@ -126,7 +127,7 @@ struct WallClock {
   if (not values) {
     return QStringLiteral("%1 has no value here.").arg(s.label);
   }
-  const view::LabelNotation notation = notation_over(*values);
+  const view::LabelNotation notation = view::notation_over(*values);
   const std::optional<core::Unit> unit = s.series->series().meta().unit();
   return QStringLiteral("%1 from %2 to %3.")
       .arg(s.label, quantity(locale, values->min, notation, unit),
@@ -153,12 +154,6 @@ struct WallClock {
 }
 
 }  // namespace
-
-view::LabelNotation notation_over(core::ValueRange values) {
-  constexpr view::TickSpace panel{.extent_px = 140.0, .min_spacing_px = 24.0};
-  return view::value_notation(view::value_ticks(
-      view::autoscale(values).value_or(view::PlotRange::initial()), panel));
-}
 
 QString number(const QLocale& locale, double value,
                view::LabelNotation notation) {
@@ -298,6 +293,12 @@ QString no_values_in_range() {
 
 QString no_values_here() { return QStringLiteral("No values here"); }
 
+QString every_series_hidden() {
+  return QStringLiteral("Every series is hidden");
+}
+
+QString no_table() { return QStringLiteral("The table could not be made"); }
+
 QString now() { return QStringLiteral("Now"); }
 
 QString value_at(const QLocale& locale, const QString& value, core::Time at,
@@ -344,6 +345,12 @@ QString spoken(const QString& label, ReadoutState state, const QString& value) {
       break;
   }
   return QStringLiteral("%1 no value").arg(label);
+}
+
+QString spoken_at(const QString& time, const QStringList& read) {
+  return read.isEmpty() ? time
+                        : QStringLiteral("%1: %2").arg(
+                              time, read.join(QStringLiteral(", ")));
 }
 
 QString description(const QLocale& locale, const ChartContent& content,

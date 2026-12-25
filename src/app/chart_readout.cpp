@@ -219,10 +219,7 @@ struct Read {
           .keyed = crosshair.keyed,
           .x = crosshair.x,
           .time_text = time,
-          .description = read.isEmpty()
-                             ? time
-                             : QStringLiteral("%1: %2").arg(
-                                   time, read.join(QStringLiteral(", ")))};
+          .description = chart_words::spoken_at(time, read)};
 }
 
 }  // namespace
