@@ -91,7 +91,7 @@ target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qm
 # One link per QML import (QtQuick, QtQml.Models, QtQuick.Controls,
 # QtQuick.Templates, QtLocation, QtPositioning, MetOceanViewer.Design), so
 # qmlcachegen and qmllint see their type information. QtQuick.Shapes needs none:
-# it comes with Qt Quick, and its library has no public CMake package.
+# it comes with Qt Quick, and Qt marks its library's CMake target (Qt6::QuickShapes) internal.
 # mov::app: the types app_types.hpp registers, and the metatypes the registrar
 # reads them from.
 target_link_libraries(

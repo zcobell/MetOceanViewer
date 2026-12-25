@@ -235,11 +235,23 @@ class PlotShot {
     return image_.valid(at) ? image_.pixelColor(at) : paper_;
   }
 
+  /// How far a line may lie from its place, along x and along y: the renderer's
+  /// 0.25 px, or, where the plot's corner is between two device pixels, the
+  /// half of one by which Qt moves the lines then (LineLayer.qml).
+  [[nodiscard]] double off_x() const { return off(plot_.x()); }
+  [[nodiscard]] double off_y() const { return off(plot_.y()); }
+
   /// Logical px per pixel.
   [[nodiscard]] double step() const noexcept { return 1.0 / ratio_; }
   [[nodiscard]] QColor paper() const { return paper_; }
 
  private:
+  [[nodiscard]] double off(double corner) const {
+    const double pixels = corner * ratio_;
+    return std::abs(pixels - std::round(pixels)) < 0.01 ? 0.25
+                                                        : (0.5 * step()) + 0.1;
+  }
+
   /// Over whole pixels, from the one that holds `from`: `origin` is the plot's
   /// place in the window. Between pixels, a centre would be off by up to half
   /// of one.

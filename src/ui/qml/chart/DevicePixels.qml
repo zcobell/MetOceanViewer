@@ -12,6 +12,11 @@ import QtQuick
 // Places count from the plot's corner, so they are on device pixels in the
 // window only if that corner is: ChartView rounds its gutter with `up` for
 // that, and the view itself has to stand on one.
+//
+// `whole` is for something else: the size of an item with a `layer`. Qt gives
+// the layer's texture, and the place it is shown at, whole logical sizes, so
+// the item is drawn pixel for pixel only at a size that is whole in logical
+// and in device pixels.
 QtObject {
     // `length` in whole device pixels: at least it (for room), or nearest to
     // it and at least one (for a line's thickness).
@@ -29,10 +34,10 @@ QtObject {
     }
 
     // The fewest logical pixels, no fraction, that hold `length` and are whole
-    // device pixels too: what an item with a `layer` needs to be drawn pixel
-    // for pixel, since Qt gives the layer's texture and the place it is shown
-    // whole logical sizes. At 1.5 that is an even number. A ratio for which no
-    // number up to 120 more does is left with the length rounded up.
+    // device pixels too: at 1.5 an even number, at 1.25 a multiple of 4. The
+    // ratios of the systems we run on are multiples of 1/120 (Wayland's unit),
+    // so one of any 120 numbers in a row does. For another ratio the length is
+    // rounded up.
     function whole(length: real, ratio: real): int {
         const first = Math.ceil(length);
         for (let n = first; n < first + 120; ++n) {

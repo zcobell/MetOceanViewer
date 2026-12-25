@@ -4,19 +4,22 @@
 #include "mov/ui/chart/line_feeder.hpp"
 
 #include <QList>
-#include <QModelIndex>
 #include <QObject>
 #include <QPointF>
 #include <QVariant>
 #include <algorithm>
 #include <cstddef>
-#include <functional>
+#include <iterator>
+#include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
+#include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_models.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/ui/chart/line_geometry.hpp"
 
 namespace mov::ui {
@@ -24,10 +27,52 @@ namespace {
 
 using Row = app::ChartListModel::Row;
 
-/// `role` of the pane in `row`.
-template <class T>
-[[nodiscard]] T pane_value(const app::PaneListModel& panes, int row, int role) {
-  return panes.data(panes.index(row), role).template value<T>();
+/// What to draw of one frame: the axes, and the series from the lowest to the
+/// topmost. It points into the surface's frame.
+struct Plot {
+  PlotAxes axes;
+  std::vector<const app::SeriesLines*> series;
+};
+
+/// The observed series last, on top of the others.
+[[nodiscard]] Plot plot_of(PlotAxes axes,
+                           std::vector<const app::SeriesLines*> series) {
+  std::ranges::stable_partition(
+      series, [](const app::SeriesLines* s) { return not s->series.observed; });
+  return {.axes = axes, .series = std::move(series)};
+}
+
+/// The pane in `row`; nullopt when there is none.
+[[nodiscard]] std::optional<Plot> pane_plot(const app::ChartSurface& surface,
+                                            int row) {
+  const std::optional<app::Drawing>& drawing = surface.drawing();
+  if (not drawing or row < 0 or row >= std::ssize(drawing->panes)) {
+    return std::nullopt;
+  }
+  const app::PaneDrawing& pane = drawing->panes[static_cast<std::size_t>(row)];
+  auto series =
+      core::to_vector(pane.series | std::views::transform([&](std::size_t i) {
+                        return &drawing->series[i];
+                      }));
+  const app::ChartWindow& window = surface.window();
+  return plot_of({.start_ms = window.start_ms,
+                  .end_ms = window.end_ms,
+                  .min_value = pane.range.min(),
+                  .max_value = pane.range.max()},
+                 std::move(series));
+}
+
+[[nodiscard]] Plot overview_plot(const app::ChartSurface& surface) {
+  const app::Overview& overview = surface.overview_drawing();
+  auto series = core::to_vector(
+      overview.series |
+      std::views::transform([](const app::SeriesLines& s) { return &s; }));
+  const app::ChartWindow& window = surface.window();
+  return plot_of({.start_ms = window.span_start_ms,
+                  .end_ms = window.span_end_ms,
+                  .min_value = overview.axis.min_value,
+                  .max_value = overview.axis.max_value},
+                 std::move(series));
 }
 
 /// The part of `lines` that can be seen, as places on the plot.
@@ -43,19 +88,23 @@ template <class T>
   return visible;
 }
 
-/// A row for each of `samples` in the window: view::decimate also gives those
+/// A row for each marker in the window: view::decimate also gives those
 /// up to a column past it.
 void add_markers(std::vector<Row>& rows, const PlotAxes& axes,
-                 const app::PaneSeries& series, const QList<QPointF>& samples) {
-  for (const QPointF& sample : samples) {
+                 const app::SeriesLines& drawn) {
+  for (const QPointF& sample : drawn.markers) {
     const QPointF at = place(axes, sample);
     if (at.x() >= 0.0 and at.x() <= 1.0) {
-      rows.push_back(
-          {.key = 0, .cells = {at.x(), at.y(), series.swatch, series.letter}});
+      rows.push_back({.key = 0,
+                      .cells = {at.x(), at.y(), drawn.series.swatch,
+                                drawn.series.letter}});
     }
   }
 }
 
+/// The model's new rows. The two models take theirs one after the other: a slot
+/// on the lines' signals can still read the old markers. Nothing reads the two
+/// together.
 void show(app::ChartListModel& model, std::vector<Row> rows) {
   model.stage(std::move(rows));
   model.commit();
@@ -87,14 +136,19 @@ void LineFeeder::setSurface(app::ChartSurface* surface) {
   if (surface_) {
     // One signal per kind of pane, so a pan does not read the overview.
     connect(surface_, &app::ChartSurface::drawingChanged, this, [this] {
-      if (pane_ != overview_pane) {
+      if (not overview_) {
         feed();
       }
     });
     connect(surface_, &app::ChartSurface::overviewChanged, this, [this] {
-      if (pane_ == overview_pane) {
+      if (overview_) {
         feed();
       }
+    });
+    // surface_ is null by then.
+    connect(surface_, &QObject::destroyed, this, [this] {
+      feed();
+      Q_EMIT surfaceChanged();
     });
   }
   feed();
@@ -108,45 +162,16 @@ void LineFeeder::setPane(int pane) {
   }
 }
 
+void LineFeeder::setOverview(bool overview) {
+  if (std::exchange(overview_, overview) != overview) {
+    feed();
+    Q_EMIT overviewChanged();
+  }
+}
+
 void LineFeeder::componentComplete() {
   complete_ = true;
   feed();
-}
-
-PlotAxes LineFeeder::axes(app::ChartSurface& surface) const {
-  const app::ChartWindow& window = surface.window();
-  if (pane_ == overview_pane) {
-    const app::OverviewAxis& strip = surface.overview();
-    return {.start_ms = window.span_start_ms,
-            .end_ms = window.span_end_ms,
-            .min_value = strip.min_value,
-            .max_value = strip.max_value};
-  }
-  using Panes = app::PaneListModel;
-  const Panes& panes = *surface.panes();
-  return {.start_ms = window.start_ms,
-          .end_ms = window.end_ms,
-          .min_value = pane_value<double>(panes, pane_, Panes::MinValueRole),
-          .max_value = pane_value<double>(panes, pane_, Panes::MaxValueRole)};
-}
-
-QList<app::PaneSeries> LineFeeder::series(app::ChartSurface& surface) const {
-  // The overview's series are the first pane's of the overlay layout, which
-  // the stacked one spreads over several: every pane's, then, as the others
-  // have no overview lines.
-  const bool overview = pane_ == overview_pane;
-  const app::PaneListModel& panes = *surface.panes();
-  QList<app::PaneSeries> series;
-  for (int row = 0; row < panes.rowCount({}); ++row) {
-    if (overview or row == pane_) {
-      series += pane_value<QList<app::PaneSeries>>(
-          panes, row, app::PaneListModel::SeriesRole);
-    }
-  }
-  // The observed series last, on top of the others.
-  std::ranges::stable_partition(series, std::logical_not{},
-                                &app::PaneSeries::observed);
-  return series;
 }
 
 void LineFeeder::feed() {
@@ -156,24 +181,22 @@ void LineFeeder::feed() {
   std::vector<Row> lines;
   std::vector<Row> markers;
   int count = 0;
-  if (app::ChartSurface* const surface = surface_) {
+  if (const app::ChartSurface* const surface = surface_) {
     ++frames_;
-    const bool overview = pane_ == overview_pane;
-    const PlotAxes plot = axes(*surface);
-    const QList<app::PaneSeries> shown = series(*surface);
-    for (const app::PaneSeries& s : shown) {
-      const QList<QList<QPointF>> seen =
-          polylines(plot, overview ? surface->overview_lines(s.index)
-                                   : surface->lines(s.index));
-      if (not seen.isEmpty()) {
-        count += static_cast<int>(seen.size());
-        lines.push_back({.key = static_cast<std::size_t>(s.index),
-                         .cells = {QVariant::fromValue(seen), s.swatch,
-                                   s.letter, s.observed, s.predicted}});
+    const std::optional<Plot> plot =
+        overview_ ? overview_plot(*surface) : pane_plot(*surface, pane_);
+    if (plot) {
+      for (const app::SeriesLines* const drawn : plot->series) {
+        const app::PaneSeries& s = drawn->series;
+        const QList<QList<QPointF>> seen = polylines(plot->axes, drawn->lines);
+        if (not seen.isEmpty()) {
+          count += static_cast<int>(seen.size());
+          lines.push_back({.key = static_cast<std::size_t>(s.index),
+                           .cells = {QVariant::fromValue(seen), s.swatch,
+                                     s.letter, s.observed, s.predicted}});
+        }
+        add_markers(markers, plot->axes, *drawn);
       }
-      add_markers(markers, plot, s,
-                  overview ? surface->overviewMarkers(s.index)
-                           : surface->markers(s.index));
     }
   }
   show(lines_, std::move(lines));

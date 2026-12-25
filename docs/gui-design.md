@@ -3377,10 +3377,12 @@ built: §5.1, with provisional calls P1–P8 for the owner.
 **GH1 — chart benchmark on real hardware (D69), gate before Phase 5.** S (1.5) plus the
 owner's runs.
 - The prototype's chart benchmark becomes a tracked tool, `tools/bench/chart_bench/`: Qt
-  Graphs fed by M4 decimation, five series of a year at 1-minute data, zooming. It is built
-  with the Qt presets.
+  Graphs fed by M4 decimation, five series of a year at 1-minute data, zooming. It is off by
+  default (`MOV_BUILD_CHART_BENCH`), as it needs Qt Graphs.
 - The owner runs it natively on one machine per OS. A 95th-percentile frame time above about
   33 ms on an integrated GPU swaps the line renderer (D67).
+- Since D128 the chart's lines are a `Shape`, which the tool does not draw until C15: until then
+  GH1 is `[lines-cost]` (`docs/chart-design.md` §2.5).
 - Reviewers: neckbeard-nate (lead), jason-turner.
 
 **GH2 — frost and map run on real hardware.** S (0.5) plus the owner's runs, after G7a and

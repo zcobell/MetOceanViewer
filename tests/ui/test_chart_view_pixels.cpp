@@ -6,8 +6,8 @@
 // gridline and the data line meet, and a line steps over its time tick. The
 // labels, gridlines and marks are items, the lines a Shape's. A wrong scale
 // shows most near the ends of the axes, so both tests look there. Label gui;
-// tagged [chart_pixels], so mov_ui_tests_chart_dpr1_5 and _dpr2 run it again
-// at those device pixel ratios. All lengths are logical px.
+// tagged [chart_pixels], so mov_ui_tests_chart_dpr1_25, _dpr1_5 and _dpr2 run
+// it again at those device pixel ratios. All lengths are logical px.
 
 #include <QColor>
 #include <QDir>

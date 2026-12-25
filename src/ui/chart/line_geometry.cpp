@@ -7,9 +7,10 @@
 #include <QPointF>
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <iterator>
 #include <optional>
+
+#include "mov/view/value_axis.hpp"
 
 namespace mov::ui {
 namespace {
@@ -18,16 +19,6 @@ namespace {
 /// leave no digits to cut its segment with, or be infinite. A segment to a
 /// place this far up looks vertical, as it would to the true one.
 constexpr double farthest = 1e9;
-
-/// (value - min) / (max - min), as view::PlotRange::fraction_of has it: the
-/// differences may pass the largest double.
-[[nodiscard]] double fraction(double value, double min, double max) noexcept {
-  const double width = max - min;
-  const double from_min = value - min;
-  return std::isfinite(width) and std::isfinite(from_min)
-             ? from_min / width
-             : ((value / 2.0) - (min / 2.0)) / ((max / 2.0) - (min / 2.0));
-}
 
 struct Segment {
   QPointF from;
@@ -63,8 +54,9 @@ struct Segment {
 }  // namespace
 
 QPointF place(const PlotAxes& axes, QPointF sample) noexcept {
-  return {fraction(sample.x(), axes.start_ms, axes.end_ms),
-          std::clamp(fraction(sample.y(), axes.min_value, axes.max_value),
+  return {view::fraction_between(sample.x(), axes.start_ms, axes.end_ms),
+          std::clamp(view::fraction_between(sample.y(), axes.min_value,
+                                            axes.max_value),
                      -farthest, farthest)};
 }
 

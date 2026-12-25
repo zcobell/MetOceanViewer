@@ -17,6 +17,7 @@
 #include "mov/view/column_grid.hpp"
 #include "mov/view/min_max_index.hpp"
 #include "mov/view/plot_series.hpp"
+#include "mov/view/time_steps.hpp"
 
 namespace mov::view {
 
@@ -75,8 +76,9 @@ Duration capped_limit(std::span<const Cut> cuts, Duration join_below) {
 /// Collects a series' points polyline by polyline.
 class Pen {
  public:
-  Pen(const PlotSeries& series, std::size_t points, std::size_t polylines)
-      : times_{series.times()}, index_{&series.index()} {
+  Pen(const PlotSeries& series, Duration column, std::size_t points,
+      std::size_t polylines)
+      : times_{series.times()}, index_{&series.index()}, column_{column} {
     out_.points.reserve(points);
     out_.ends.reserve(polylines);
     out_.markers.reserve(polylines);
@@ -85,6 +87,12 @@ class Pen {
   /// Sample i, on the current polyline.
   void sample(std::size_t i) {
     out_.points.push_back({.t = times_[i], .v = index_->values()[i]});
+  }
+
+  /// Sample i, outside the grid, to which the current polyline goes on.
+  void neighbour(std::size_t i) {
+    sample(i);
+    goes_on_ = true;
   }
 
   /// The samples [lo, hi) of one column on the current polyline: the first,
@@ -107,15 +115,22 @@ class Pen {
     }
   }
 
-  /// Ends the current polyline: a line, a marker when it has one point, or
-  /// nothing when it has none.
+  /// Ends the current polyline: a line, unless it has only one point, and a
+  /// marker, if it is shorter than a column.
   void lift() {
     const std::size_t start = out_.ends.empty() ? 0 : out_.ends.back();
     const std::size_t count = out_.points.size() - start;
+    const bool goes_on = std::exchange(goes_on_, false);
+    if (count == 0) {
+      return;
+    }
+    const PlotPoint first = out_.points[start];
+    if (not goes_on and step_between(first.t, out_.points.back().t) < column_) {
+      out_.markers.push_back(first);
+    }
     if (count == 1) {
-      out_.markers.push_back(out_.points.back());
       out_.points.pop_back();
-    } else if (count > 1) {
+    } else {
       out_.ends.push_back(out_.points.size());
     }
   }
@@ -125,7 +140,9 @@ class Pen {
  private:
   std::span<const core::Time> times_;
   const MinMaxIndex* index_;
+  Duration column_;
   Decimated out_;
+  bool goes_on_ = false;
 };
 
 }  // namespace
@@ -141,10 +158,10 @@ Decimated decimate(const PlotSeries& series, const ColumnGrid& grid) {
     std::erase_if(cuts, [limit](const Cut& c) { return c.width < limit; });
   }
 
-  Pen pen{series, std::min(4 * grid.size(), shown.hi - shown.lo) + 2,
+  Pen pen{series, q, std::min(4 * grid.size(), shown.hi - shown.lo) + 2,
           cuts.size() + 1};
   if (runs.joined_before(shown.lo, limit)) {
-    pen.sample(shown.lo - 1);
+    pen.neighbour(shown.lo - 1);
   }
   // Two sorted sequences of boundaries, the columns' edges and the cuts,
   // merged: each piece between two of them is one column of one polyline.
@@ -160,7 +177,7 @@ Decimated decimate(const PlotSeries& series, const ColumnGrid& grid) {
     from = edge;
   }
   if (runs.joined_before(shown.hi, limit)) {
-    pen.sample(shown.hi);
+    pen.neighbour(shown.hi);
   }
   pen.lift();
   return std::move(pen).take();

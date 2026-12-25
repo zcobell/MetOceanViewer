@@ -183,6 +183,7 @@ install_qt() {
   local stamp="${qt_prefix}/.mov-qt-install"
   local wanted
   wanted="${qt_version} ${qt_arch} $(printf '%s\n' "${qt_modules[@]}" | sort | tr '\n' ' ')"
+  local -a installed=() modules=("${qt_modules[@]}")
   # One installer at a time; a second caller waits, then sees the stamp.
   exec 9>"${qt_root}/.mov-qt-install.lock"
   flock 9
@@ -192,12 +193,20 @@ install_qt() {
     exec 9>&-
     return
   fi
-  echo "run.sh: installing Qt ${qt_version} (${qt_arch}: ${qt_modules[*]}) into ${qt_root}" >&2
+  # aqt replaces what it installs and leaves the rest, so the modules of the
+  # same Qt that another branch has installed stay, and stay in the stamp.
+  if [[ -f "${stamp}" ]]; then
+    read -r -a installed <"${stamp}" || true
+    if [[ "${installed[*]:0:2}" == "${qt_version} ${qt_arch}" ]]; then
+      mapfile -t modules < <(printf '%s\n' "${modules[@]}" "${installed[@]:2}" | sort -u)
+    fi
+  fi
+  echo "run.sh: installing Qt ${qt_version} (${qt_arch}: ${modules[*]}) into ${qt_root}" >&2
   # --workdir /tmp: aqt writes aqtinstall.log into its working directory.
   docker run "${docker_args[@]}" --workdir /tmp "${image}" \
     aqt install-qt linux desktop "${qt_version}" "${qt_arch}" \
-    --outputdir "${qt_root}" --modules "${qt_modules[@]}"
-  printf '%s' "${wanted}" >"${stamp}"
+    --outputdir "${qt_root}" --modules "${modules[@]}"
+  printf '%s' "${qt_version} ${qt_arch} ${modules[*]}" >"${stamp}"
   exec 9>&-
 }
 

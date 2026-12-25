@@ -285,8 +285,7 @@
         "BUILD_TESTING": "ON",
         "MOV_ENABLE_HARDENING": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
-        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON",
-        "MOV_BUILD_CHART_BENCH": "OFF"
+        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       },
       "condition": {
         "type": "equals",
@@ -307,8 +306,7 @@
         "BUILD_TESTING": "ON",
         "MOV_ENABLE_HARDENING": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
-        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON",
-        "MOV_BUILD_CHART_BENCH": "OFF"
+        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       }
     },
     {
@@ -325,7 +323,6 @@
         "MOV_ENABLE_HARDENING": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON",
-        "MOV_BUILD_CHART_BENCH": "OFF",
         "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "ProgramDatabase"
       }
     }

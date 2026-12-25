@@ -441,7 +441,7 @@ struct Scene {
       std::ranges::for_each(lines, add_points);
     }
     add_points(s.markers(series));
-    add_points(s.overviewMarkers(series));
+    add_points(s.overview_markers(series));
   }
   return out.join(QLatin1Char('\n'));
 }

@@ -6,12 +6,15 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import MetOceanViewer
+import MetOceanViewer.Design
 
 // The lines and lone points of one pane of a chart, and nothing else: no
 // axis, grid, label or crosshair, and no input (docs/chart-design.md §3.2,
 // K6). It draws what `surface` shows, by itself, on each of its frames. The
 // layer is the plot: a point lies at the pixel that the surface's ticks and
-// crosshair have for its time and value.
+// crosshair have for its time and value. So the layer's top left corner has to
+// stand on a whole device pixel: Qt moves the lines to the nearest one, up to
+// half of one from their ticks.
 //
 // The properties are the interface. How the lines are drawn is this file's and
 // src/ui/chart/'s alone.
@@ -19,25 +22,13 @@ Item {
     id: lines
 
     required property ChartSurface surface
-    // The row in surface.panes; -1 draws the surface's overview.
-    required property int pane
-
-    // From Tokens, so that the layer reads none itself. A change applies at
-    // once, without a new frame.
-    required property real lineWidth
-    required property real secondaryLineWidth
-    required property list<real> predictedDash
-    required property real pointSize
-    required property list<color> seriesColors
-    required property list<color> slotColors
+    // What to draw of it: the pane in this row of surface.panes, and nothing
+    // for a row that is not there, or its overview.
+    property int pane: -1
+    property bool overview: false
 
     // How many lines are drawn now: a series has one more than its gaps.
     readonly property int drawnLines: feeder.lineCount
-
-    // The color of an app::PaneSeries.
-    function inkOf(letter: string, swatch: int): color {
-        return letter === "" ? lines.seriesColors[swatch] : lines.slotColors[swatch];
-    }
 
     LineFeeder {
         id: feeder
@@ -45,6 +36,7 @@ Item {
         objectName: "feeder"
         surface: lines.surface
         pane: lines.pane
+        overview: lines.overview
     }
 
     // The plot's edges cut the lines.
@@ -56,12 +48,12 @@ Item {
         // texture that takes four samples a pixel. Its texels must be the
         // screen's pixels: it would be stretched otherwise, and the lines with
         // it (DevicePixels.whole). A platform without multisampling draws the
-        // lines with steps.
+        // lines with steps. Without lines there is no texture.
         Item {
             objectName: "canvas"
             width: DevicePixels.whole(lines.width, Screen.devicePixelRatio)
             height: DevicePixels.whole(lines.height, Screen.devicePixelRatio)
-            layer.enabled: true
+            layer.enabled: feeder.lineCount > 0
             layer.samples: 4
 
             Repeater {
@@ -78,6 +70,12 @@ Item {
 
                     // The places count upwards from the plot's bottom.
                     y: lines.height
+                    // Qt draws only the dashes that are in the item's bounds,
+                    // unless they are empty, and every line here is above them.
+                    // The height would be the path's own otherwise: 1 px or
+                    // more once a line leaves the plot downwards, and all its
+                    // dashes gone.
+                    height: 0
                     // The other renderer has smooth edges of its own, and takes
                     // about ten times as long for a year of samples.
                     preferredRendererType: Shape.GeometryRenderer
@@ -85,10 +83,10 @@ Item {
                     ShapePath {
                         scale: Qt.size(lines.width, -lines.height)
                         fillColor: "transparent"
-                        strokeColor: lines.inkOf(series.letter, series.swatch)
-                        strokeWidth: series.observed ? lines.lineWidth : lines.secondaryLineWidth
+                        strokeColor: Tokens.seriesColor(series.swatch, series.letter)
+                        strokeWidth: series.observed ? Tokens.chartLineWidth : Tokens.chartSecondaryLineWidth
                         strokeStyle: series.predicted ? ShapePath.DashLine : ShapePath.SolidLine
-                        dashPattern: lines.predictedDash
+                        dashPattern: Tokens.predictedDash
                         // A square or round cap would reach half a line width
                         // into a gap.
                         capStyle: ShapePath.FlatCap
@@ -116,10 +114,10 @@ Item {
 
             x: across * lines.width - width / 2
             y: (1 - up) * lines.height - height / 2
-            width: lines.pointSize
-            height: lines.pointSize
-            radius: lines.pointSize / 2
-            color: lines.inkOf(letter, swatch)
+            width: Tokens.chartPointSize
+            height: Tokens.chartPointSize
+            radius: Tokens.chartPointSize / 2
+            color: Tokens.seriesColor(swatch, letter)
         }
     }
 }

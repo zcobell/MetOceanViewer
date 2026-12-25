@@ -7,19 +7,25 @@
 // test_line_layer_pixels.cpp (label gui).
 
 #include <QAbstractItemModel>
+#include <QByteArray>
 #include <QColor>
+#include <QHash>
 #include <QImage>
 #include <QList>
+#include <QMetaObject>
 #include <QObject>
 #include <QPointF>
 #include <QQmlEngine>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QString>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -349,6 +355,104 @@ TEST_CASE("Lone samples are markers, which stay as they move", "[ui][lines]") {
   CHECK(feeder.markers()->rowCount({}) == 0);
 }
 
+TEST_CASE("A layer without lines has no texture", "[ui][lines]") {
+  // Four samples a pixel: 9 MB for a card's first pane at a ratio of 2.
+  LineRig rig{gauge()};
+  const auto textured = [&rig](const char* layer) {
+    const auto* const canvas =
+        rig.view()
+            .layer(QString::fromLatin1(layer))
+            .findChild<QQuickItem*>(QStringLiteral("canvas"));
+    REQUIRE(canvas != nullptr);
+    return QQmlProperty::read(canvas, QStringLiteral("layer.enabled")).toBool();
+  };
+  CHECK(textured("pane0"));
+  CHECK(textured("overview"));
+  rig.chart().set_content({}, app::Reset{});
+  rig.turn();
+  CHECK_FALSE(textured("overview"));
+}
+
+TEST_CASE("A texture's size is whole in logical and in device pixels",
+          "[ui][lines]") {
+  mov::test::QuickHarness harness;
+  static_cast<void>(mov::test::require_loaded(
+      harness.load_source("import QtQuick\nimport MetOceanViewer\nItem {}\n")));
+  auto* const pixels = harness.engine().singletonInstance<QObject*>(
+      QStringLiteral("MetOceanViewer"), QStringLiteral("DevicePixels"));
+  REQUIRE(pixels != nullptr);
+  struct Row {
+    double length;
+    double ratio;
+    int whole;
+  };
+  for (const Row& row :
+       {Row{.length = 440.0, .ratio = 1.0, .whole = 440},
+        Row{.length = 440.2, .ratio = 1.0, .whole = 441},
+        Row{.length = 441.0, .ratio = 1.25, .whole = 444},
+        Row{.length = 441.0, .ratio = 1.5, .whole = 442},
+        Row{.length = 441.0, .ratio = 1.75, .whole = 444},
+        Row{.length = 436.7, .ratio = 2.0, .whole = 437},
+        // Wayland's: 120 of these are 121 device pixels.
+        Row{.length = 1.0, .ratio = 121.0 / 120.0, .whole = 120},
+        Row{.length = 121.0, .ratio = 121.0 / 120.0, .whole = 240},
+        // No number near it does.
+        Row{.length = 10.5, .ratio = std::numbers::sqrt2, .whole = 11},
+        Row{.length = 0.0, .ratio = 1.5, .whole = 0}}) {
+    CAPTURE(row.length, row.ratio);
+    int whole = -1;
+    REQUIRE(QMetaObject::invokeMethod(pixels, "whole", Q_RETURN_ARG(int, whole),
+                                      Q_ARG(double, row.length),
+                                      Q_ARG(double, row.ratio)));
+    CHECK(whole == row.whole);
+  }
+}
+
+TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
+  using Lines = ui::LineListModel;
+  using Markers = ui::LineMarkerListModel;
+  using Names = QHash<int, QByteArray>;
+  CHECK(Lines{}.roleNames() == Names{{Lines::PolylinesRole, "polylines"},
+                                     {Lines::SwatchRole, "swatch"},
+                                     {Lines::LetterRole, "letter"},
+                                     {Lines::ObservedRole, "observed"},
+                                     {Lines::PredictedRole, "predicted"}});
+  CHECK(Markers{}.roleNames() == Names{{Markers::AcrossRole, "across"},
+                                       {Markers::UpRole, "up"},
+                                       {Markers::SwatchRole, "swatch"},
+                                       {Markers::LetterRole, "letter"}});
+
+  // Station C's three hours, a sample in the middle of an outage.
+  const chart::SeriesSpec spec = lines::with_outages(
+      {.count = 31},
+      [](std::size_t i) { return i > 10 and i < 20 and i != 15; });
+  app::ChartSeries series =
+      chart::chart_series(spec, chart::station("8729840"));
+  series.color = mov::test::must(view::CompareSlot::make(2));
+  std::vector<app::ChartSeries> all;
+  all.push_back(std::move(series));
+  LineRig rig{chart::content_of(std::move(all))};
+  ui::LineFeeder& feeder = LineView::feeder(rig.view().pane(0));
+  const auto line = [&](int role) {
+    return feeder.lines()->data(feeder.lines()->index(0), role);
+  };
+  CHECK(line(Lines::PolylinesRole).value<QList<QList<QPointF>>>().size() == 2);
+  CHECK(line(Lines::SwatchRole).toInt() == 2);
+  CHECK(line(Lines::LetterRole).toString() == QStringLiteral("C"));
+  CHECK(line(Lines::ObservedRole).toBool());
+  CHECK_FALSE(line(Lines::PredictedRole).toBool());
+  REQUIRE(feeder.markers()->rowCount({}) == 1);
+  const auto marker = [&](int role) {
+    return feeder.markers()->data(feeder.markers()->index(0), role);
+  };
+  // The window ends 1 ms after the last sample.
+  CHECK(std::abs(marker(Markers::AcrossRole).toDouble() - 0.5) < 1e-6);
+  CHECK(marker(Markers::UpRole).toDouble() > 0.0);
+  CHECK(marker(Markers::UpRole).toDouble() < 1.0);
+  CHECK(marker(Markers::SwatchRole).toInt() == 2);
+  CHECK(marker(Markers::LetterRole).toString() == QStringLiteral("C"));
+}
+
 TEST_CASE("The layer takes no input and shows no text", "[ui][lines]") {
   LineRig rig{gauge()};
   LineView& view = rig.view();
@@ -364,19 +468,30 @@ TEST_CASE("A feeder outlives its surface", "[ui][lines]") {
   chart->set_content(gauge(), app::Reset{});
   ui::LineFeeder feeder;
   feeder.setSurface(chart->panel());
+  feeder.setPane(0);
   {
     const LineView view{*chart};  // which makes the surface draw
     time.advance(0ms);
     CHECK(feeder.lineCount() == 0);  // its pane may still come
     feeder.componentComplete();
     CHECK(feeder.lineCount() == 2);
-    feeder.setPane(5);  // no such pane
+    for (const int none : {5, -1}) {  // -1: a delegate on its way out
+      feeder.setPane(none);
+      CHECK(feeder.lineCount() == 0);
+    }
+    feeder.setOverview(true);  // whatever the pane
+    CHECK(feeder.lineCount() == 2);
+    feeder.setOverview(false);
     CHECK(feeder.lineCount() == 0);
     feeder.setPane(0);
     CHECK(feeder.lineCount() == 2);
   }
+  int told = 0;
+  QObject::connect(&feeder, &ui::LineFeeder::surfaceChanged, &feeder,
+                   [&told] { ++told; });
   chart.reset();
   CHECK(feeder.surface() == nullptr);
-  feeder.setPane(1);
+  CHECK(told == 1);
   CHECK(feeder.lineCount() == 0);
+  CHECK(feeder.lines()->rowCount({}) == 0);
 }

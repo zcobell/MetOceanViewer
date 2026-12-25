@@ -38,8 +38,8 @@ class LineListModel : public app::ChartListModel {
   ~LineListModel() override;
 };
 
-/// The samples no line shows (app::ChartSurface::markers) of every series in a
-/// pane, for LineLayer's other Repeater.
+/// The markers (app::SeriesLines) of every series in a pane, for LineLayer's
+/// other Repeater.
 class LineMarkerListModel : public app::ChartListModel {
   Q_OBJECT
 
@@ -75,17 +75,18 @@ class LineFeeder : public QObject, public QQmlParserStatus {
   Q_INTERFACES(QQmlParserStatus)
   Q_PROPERTY(mov::app::ChartSurface* surface READ surface WRITE setSurface
                  NOTIFY surfaceChanged FINAL)
-  /// A row of the surface's panes, or overview_pane for its overview. A row
-  /// that is not there has no lines.
+  /// A row of the surface's panes. A row that is not there has no lines: -1 is
+  /// what a delegate has on its way out.
   Q_PROPERTY(int pane READ pane WRITE setPane NOTIFY paneChanged FINAL)
+  /// Read the surface's overview, not a pane.
+  Q_PROPERTY(bool overview READ overview WRITE setOverview NOTIFY
+                 overviewChanged FINAL)
   Q_PROPERTY(mov::ui::LineListModel* lines READ lines CONSTANT FINAL)
   Q_PROPERTY(mov::ui::LineMarkerListModel* markers READ markers CONSTANT FINAL)
   /// The unbroken lines of all of `lines`.
   Q_PROPERTY(int lineCount READ lineCount NOTIFY lineCountChanged FINAL)
 
  public:
-  static constexpr int overview_pane = -1;
-
   explicit LineFeeder(QObject* parent = nullptr);
   LineFeeder(const LineFeeder&) = delete;
   LineFeeder& operator=(const LineFeeder&) = delete;
@@ -97,6 +98,8 @@ class LineFeeder : public QObject, public QQmlParserStatus {
   void setSurface(app::ChartSurface* surface);
   [[nodiscard]] int pane() const noexcept { return pane_; }
   void setPane(int pane);
+  [[nodiscard]] bool overview() const noexcept { return overview_; }
+  void setOverview(bool overview);
   [[nodiscard]] LineListModel* lines() noexcept { return &lines_; }
   [[nodiscard]] LineMarkerListModel* markers() noexcept { return &markers_; }
   [[nodiscard]] int lineCount() const noexcept { return line_count_; }
@@ -111,19 +114,16 @@ class LineFeeder : public QObject, public QQmlParserStatus {
  Q_SIGNALS:
   void surfaceChanged();
   void paneChanged();
+  void overviewChanged();
   void lineCountChanged();
 
  private:
-  /// The pane's axes and its series. A pane that is not there has no series,
-  /// and its axes mean nothing.
-  [[nodiscard]] PlotAxes axes(app::ChartSurface& surface) const;
-  [[nodiscard]] QList<app::PaneSeries> series(app::ChartSurface& surface) const;
-
   /// The surface's frame into the models, once this object is complete.
   void feed();
 
   QPointer<app::ChartSurface> surface_;
-  int pane_ = 0;
+  int pane_ = -1;
+  bool overview_ = false;
   bool complete_ = false;
   LineListModel lines_;
   LineMarkerListModel markers_;

@@ -4,10 +4,10 @@
 // Where the chart's lines are on the screen, on the GPU renderer that the
 // application uses: a sample is at the pixel the view-model has for it, a gap
 // shows, a far neighbour does not bend the line, and the widths are the
-// tokens'. Label gui; tagged [chart_pixels], so mov_ui_tests_chart_dpr1_5 and
-// _dpr2 run them again at those device pixel ratios. All lengths are logical
-// px. Also the pictures for review, in build/<preset>/tests/ui/screenshots/
-// line-layer-<theme>[@<ratio>x].png.
+// tokens'. Label gui; tagged [chart_pixels], so mov_ui_tests_chart_dpr1_25,
+// _dpr1_5 and _dpr2 run them again at those device pixel ratios. All lengths
+// are logical px. Also the pictures for review, in
+// build/<preset>/tests/ui/screenshots/ line-layer-<theme>[@<ratio>x].png.
 
 #include <QColor>
 #include <QDir>
@@ -28,6 +28,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <numbers>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -90,7 +91,7 @@ void check_steps(LineRig& rig) {
     const QPointF middle = at((step * 50) + 25);
     const Stroke level = shot.down(middle.x(), ink);
     CAPTURE(step, middle.x(), middle.y(), level.centre, level.width);
-    CHECK(std::abs(level.centre - middle.y()) <= 0.25);
+    CHECK(std::abs(level.centre - middle.y()) <= shot.off_y());
     CHECK(std::abs(level.width - 2.0) <= 0.25);
 
     // The riser between two steps, halfway up.
@@ -100,7 +101,7 @@ void check_steps(LineRig& rig) {
     const Stroke riser =
         shot.along((before.y() + after.y()) / 2.0, x - 8.0, x + 8.0, ink);
     CAPTURE(x, riser.centre, riser.width);
-    CHECK(std::abs(riser.centre - x) <= 0.25);
+    CHECK(std::abs(riser.centre - x) <= shot.off_x());
     risers_off += riser.centre - x;
   }
   CHECK(std::abs(risers_off / 13.0) <= 0.15);
@@ -128,6 +129,16 @@ TEST_CASE("A plot of any size shows its lines unstretched",
   check_steps(rig);
 }
 
+TEST_CASE("A plot on a device pixel has its lines in place to a quarter pixel",
+          "[ui][lines][chart_pixels]") {
+  // 8 px are 10 and 12 device pixels at 1.25 and 1.5, where the probe's own 11
+  // are not whole.
+  LineRig rig{chart::content_from({lines::steps()}),
+              {{QStringLiteral("plotTop"), 8.0}}};
+  REQUIRE(lines::shoot(rig.view(), rig.view().pane(0)).off_y() == 0.25);
+  check_steps(rig);
+}
+
 TEST_CASE("The lines follow the plot's height without a new frame",
           "[ui][lines][chart_pixels]") {
   LineRig rig{chart::content_from({lines::steps()})};
@@ -138,10 +149,10 @@ TEST_CASE("The lines follow the plot's height without a new frame",
     CAPTURE(height);
     REQUIRE(view.harness().root().setProperty(
         "paneHeights", QVariant::fromValue(QList<double>{height, 96.0, 96.0})));
-    const Stroke level =
-        lines::shoot(view, view.pane(0)).down(dot.x(), view.token("observed"));
+    const PlotShot shot = lines::shoot(view, view.pane(0));
+    const Stroke level = shot.down(dot.x(), view.token("observed"));
     CAPTURE(dot.y(), level.centre, level.width);
-    CHECK(std::abs(level.centre - (dot.y() * height / 140.0)) <= 0.25);
+    CHECK(std::abs(level.centre - (dot.y() * height / 140.0)) <= shot.off_y());
     CHECK(std::abs(level.width - 2.0) <= 0.25);
   }
   CHECK(rig.surface().take_costs().drawings == 0);
@@ -204,29 +215,53 @@ TEST_CASE("A zoomed line is where the view-model has its samples",
     }
     ++looked_at;
     CAPTURE(fraction, dot.x(), dot.y());
-    CHECK(std::abs(shot.down(dot.x(), ink).centre - dot.y()) <= 0.25);
+    CHECK(std::abs(shot.down(dot.x(), ink).centre - dot.y()) <= shot.off_y());
   }
   CHECK(looked_at >= 5);
 }
 
+namespace {
+
+/// The probe's plot, 440 px wide, over a series with a fixed number of samples
+/// in each device pixel.
+class DensePlot {
+ public:
+  explicit DensePlot(std::size_t samples_per_pixel)
+      : per_px_{static_cast<double>(samples_per_pixel) *
+                QGuiApplication::primaryScreen()->devicePixelRatio()} {}
+
+  /// The first sample of the device pixel at `x`.
+  [[nodiscard]] std::size_t sample_at(double x) const {
+    return static_cast<std::size_t>(std::lround(x * per_px_));
+  }
+
+  /// `spec`'s samples, a logical pixel's in six minutes.
+  [[nodiscard]] app::ChartContent content(chart::SeriesSpec spec) const {
+    spec.step = std::chrono::milliseconds{std::llround(360'000.0 / per_px_)};
+    spec.count = sample_at(440.0);
+    return chart::content_from(
+        {std::move(spec)}, chart::range(chart::t0, chart::t0 + (440 * 6min)));
+  }
+
+ private:
+  double per_px_;
+};
+
+}  // namespace
+
 TEST_CASE("A gap of one column shows, a narrower one is joined",
           "[ui][lines][chart_pixels]") {
-  // One-minute samples over 440 columns of six minutes (880 of three at a
-  // ratio of 2), which begin at the window's start: a gap as long as a column
-  // that begins with one is one device pixel wide. Caps would cover it.
-  const double ratio = QGuiApplication::primaryScreen()->devicePixelRatio();
-  const auto column = static_cast<std::size_t>(std::lround(6.0 / ratio));
-  constexpr std::size_t wide = 600;
-  constexpr std::size_t narrow = 1'200;
-  auto spec = lines::with_outages(
-      level(view::SeriesRole::observed, 1.0), [column](std::size_t i) {
+  // Six samples a device pixel, which are the columns: a gap as long as a
+  // column that begins with one is one device pixel wide. Caps would cover it.
+  constexpr std::size_t column = 6;
+  const DensePlot plot{column};
+  const std::size_t wide = plot.sample_at(100.0);
+  const std::size_t narrow = plot.sample_at(200.0);
+  LineRig rig{plot.content(lines::with_outages(
+      level(view::SeriesRole::observed, 1.0), [=](std::size_t i) {
         return (i > wide and i < wide + column) or
                (i > narrow and i < narrow + column - 1);
-      });
-  spec.step = 1min;
-  spec.count = 2'640;
-  LineRig rig{chart::content_from(
-      {spec}, chart::range(chart::t0, chart::t0 + 2'640min))};
+      }))};
   LineView& view = rig.view();
   REQUIRE(view.pane(0).property("drawnLines").toInt() == 2);
   const QColor ink = view.token("observed");
@@ -242,6 +277,93 @@ TEST_CASE("A gap of one column shows, a narrower one is joined",
   CHECK(inked(100.0, 0) < 0.2);
   CHECK(inked(100.0, 1) > 0.8);
   CHECK(inked(200.0, 0) > 0.8);
+}
+
+TEST_CASE("A gap of three pixels shows in dense data",
+          "[ui][lines][chart_pixels]") {
+  // The strokes at the gap's ends are nearly upright, and half their width of 2
+  // px lies in the gap: one of a single column has ink all over
+  // (docs/chart-design.md section 5.2).
+  const DensePlot plot{100};
+  const std::size_t from = plot.sample_at(200.0);
+  const std::size_t to = plot.sample_at(203.0);
+  chart::SeriesSpec noisy = level(view::SeriesRole::observed, 0.0);
+  noisy.sample = [](std::size_t i) {
+    return core::finite_or_missing(static_cast<double>((i * 7919) % 101));
+  };
+  LineRig rig{plot.content(lines::with_outages(
+      noisy, [=](std::size_t i) { return i >= from and i < to; }))};
+  LineView& view = rig.view();
+  REQUIRE(view.pane(0).property("drawnLines").toInt() == 2);
+  const PlotShot shot = lines::shoot(view, view.pane(0));
+  const QColor ink = view.token("observed");
+  const double beside = shot.down(195.0, ink).width;
+  const double inside = shot.down(201.5, ink).width;
+  CAPTURE(beside, inside);
+  CHECK(beside > 100.0);
+  CHECK(inside < 0.15 * beside);
+}
+
+TEST_CASE("A stretch too short for a line is seen",
+          "[ui][lines][chart_pixels]") {
+  // 30 days with two samples of one value every 18 hours: 0.06 px each.
+  chart::SeriesSpec spec =
+      lines::with_outages(level(view::SeriesRole::observed, 1.0),
+                          [](std::size_t i) { return i % 180 >= 2; });
+  spec.count = 7'200;
+  LineRig rig{chart::content_from({spec})};
+  LineView& view = rig.view();
+  REQUIRE(view.pane(0).property("drawnLines").toInt() == 40);
+  const PlotShot shot = lines::shoot(view, view.pane(0));
+  const QColor ink = view.token("observed");
+  const app::Drawing& drawing = mov::test::must(rig.surface().drawing());
+  for (const QList<QPointF>& line : drawing.series[0].lines) {
+    const QPointF at = drawing.place(drawing.panes[0], line.front());
+    double most = 0.0;
+    for (int i = -2; i <= 2; ++i) {
+      most =
+          std::max(most, shot.share({at.x() + (i * shot.step()), at.y()}, ink));
+    }
+    CAPTURE(at.x(), at.y(), most);
+    CHECK(most > 0.7);
+  }
+}
+
+TEST_CASE("A dashed line keeps its dashes wherever a zoomed tide is panned",
+          "[ui][lines][chart_pixels]") {
+  // Six hours of a tide of hourly predictions. At many of these places the
+  // line leaves the plot downwards at one edge.
+  chart::SeriesSpec tide = level(view::SeriesRole::predicted, 0.0);
+  tide.sample = [](std::size_t i) {
+    return core::finite_or_missing(
+        std::sin(static_cast<double>(i) * 2.0 * std::numbers::pi / 12.42));
+  };
+  tide.step = 60min;
+  tide.count = 240;
+  LineRig rig{chart::content_from({tide})};
+  LineView& view = rig.view();
+  rig.chart().zoomAt(0.5, 6.0 / 239.0);
+  rig.turn();
+  const QColor ink = view.token("predicted");
+  int below = 0;
+  for (int pan = 0; pan < 60; ++pan) {
+    rig.chart().panBy(0.13);
+    rig.turn();
+    const app::Drawing& drawing = mov::test::must(rig.surface().drawing());
+    const QList<QPointF>& line = drawing.series[0].lines.front();
+    below += static_cast<int>(
+        drawing.place(drawing.panes[0], line.front()).y() > 140.0 or
+        drawing.place(drawing.panes[0], line.back()).y() > 140.0);
+    const PlotShot shot = lines::shoot(view, view.pane(0));
+    int inked = 0;
+    for (int x = 0; x < 440; ++x) {
+      inked += static_cast<int>(shot.down(x + 0.5, ink).width > 0.5);
+    }
+    CAPTURE(pan, inked);
+    // Dashes of 4 and gaps of 3: over half of the columns.
+    CHECK(inked > 440 * 2 / 5);
+  }
+  CHECK(below >= 5);
 }
 
 TEST_CASE("A far neighbour does not bend the line",
@@ -279,7 +401,7 @@ TEST_CASE("A far neighbour does not bend the line",
   for (const double x : {1.0, 80.0, 150.0, 330.0, 439.0}) {
     const Stroke stroke = shot.near({x, y}, ink);
     CAPTURE(x, y, stroke.centre, stroke.width);
-    CHECK(std::abs(stroke.centre - y) <= 0.25);
+    CHECK(std::abs(stroke.centre - y) <= shot.off_y());
     CHECK(std::abs(stroke.width - 1.5) <= 0.25);
   }
 }

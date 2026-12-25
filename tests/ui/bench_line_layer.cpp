@@ -26,6 +26,7 @@
 #include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -147,32 +148,37 @@ class Times {
 }
 
 /// The longest pass between two signals of a window's render thread since it
-/// was last asked: a pan may take a frame more than the one counted, and that
-/// one has nothing to do.
+/// was last asked: a pan takes a frame more than the one counted, and that one
+/// has nothing to do. It may still run when this goes, so the slots own what
+/// they write.
 class LongestPass {
  public:
   template <class Begin, class End>
   LongestPass(QQuickWindow& window, Begin begin, End end) {
-    clock_.start();
+    passes_->clock.start();
     QObject::connect(
-        &window, begin, &context_, [this] { from_ = clock_.nsecsElapsed(); },
+        &window, begin, &context_,
+        [p = passes_] { p->from = p->clock.nsecsElapsed(); },
         Qt::DirectConnection);
     QObject::connect(
         &window, end, &context_,
-        [this] {
-          longest_ =
-              std::max<std::int64_t>(longest_, clock_.nsecsElapsed() - from_);
+        [p = passes_] {
+          p->longest = std::max<std::int64_t>(
+              p->longest, p->clock.nsecsElapsed() - p->from);
         },
         Qt::DirectConnection);
   }
   [[nodiscard]] double take_ms() {
-    return ms(std::chrono::nanoseconds{longest_.exchange(0)});
+    return ms(std::chrono::nanoseconds{passes_->longest.exchange(0)});
   }
 
  private:
-  QElapsedTimer clock_;
-  std::atomic<std::int64_t> from_ = 0;
-  std::atomic<std::int64_t> longest_ = 0;
+  struct Passes {
+    QElapsedTimer clock;
+    std::atomic<std::int64_t> from = 0;
+    std::atomic<std::int64_t> longest = 0;
+  };
+  std::shared_ptr<Passes> passes_ = std::make_shared<Passes>();
   QObject context_;
 };
 
@@ -214,10 +220,10 @@ TEST_CASE("Cost of a pan of the chart's lines", "[lines-cost][.][benchmark]") {
     rig.turn();
     QQuickWindow& window = rig.view().harness().window();
     mov::test::FrameCounter swaps{window};
-    LongestPass sync{window, &QQuickWindow::beforeSynchronizing,
+    LongestPass copy{window, &QQuickWindow::beforeSynchronizing,
                      &QQuickWindow::afterSynchronizing};
-    LongestPass render{window, &QQuickWindow::beforeRendering,
-                       &QQuickWindow::afterRendering};
+    LongestPass recording{window, &QQuickWindow::beforeRendering,
+                          &QQuickWindow::afterRendering};
     REQUIRE(swaps.drive(3));
 
     std::vector<QQuickItem*> shapes;
@@ -235,16 +241,18 @@ TEST_CASE("Cost of a pan of the chart's lines", "[lines-cost][.][benchmark]") {
     }
 
     // Drawing (make_drawing), feeding (every slot of the frame: the feeders'
-    // and the shapes' paths), the shapes' triangles, the scene graph's
-    // synchronization, for which the GUI thread waits, and their sum; then the
-    // rendering, which is the render thread's and the GPU's.
+    // and the shapes' paths), the shapes' triangles, the copy of them to the
+    // scene graph, for which the GUI thread waits, and their sum; then the
+    // recording of the frame's commands, the render thread's. Not in here: the
+    // GUI thread's wait until that copy begins (the frame before may not be
+    // done) and the GPU's time. Qt's log has both (chart-design §2.5).
     constexpr std::array names{"drawing", "feeding", "triangles",
-                               "sync",    "GUI",     "render"};
+                               "copy",    "GUI",     "recording"};
     std::array<Times, names.size()> times;
     for (int i = 0; i < warm_up + frames; ++i) {
       static_cast<void>(rig.surface().take_costs());
-      static_cast<void>(sync.take_ms());
-      static_cast<void>(render.take_ms());
+      static_cast<void>(copy.take_ms());
+      static_cast<void>(recording.take_ms());
       rig.chart().panBy(i % 2 == 0 ? 0.004 : -0.004);
       rig.turn();
       const app::SurfaceCosts costs = rig.surface().take_costs();
@@ -258,14 +266,14 @@ TEST_CASE("Cost of a pan of the chart's lines", "[lines-cost][.][benchmark]") {
       if (i < warm_up) {
         continue;
       }
-      const double synced = sync.take_ms();
+      const double copied = copy.take_ms();
       const std::array stages{
           ms(costs.drawing),
           ms(costs.publishing),
           triangles,
-          synced,
-          ms(costs.drawing) + ms(costs.publishing) + triangles + synced,
-          render.take_ms()};
+          copied,
+          ms(costs.drawing) + ms(costs.publishing) + triangles + copied,
+          recording.take_ms()};
       for (std::size_t k = 0; k < stages.size(); ++k) {
         times[k].add(stages[k]);
       }

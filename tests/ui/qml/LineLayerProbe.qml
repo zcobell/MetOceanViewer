@@ -7,18 +7,20 @@ import QtQuick
 import MetOceanViewer
 import MetOceanViewer.Design
 
-// A chart's lines as the chart's view will lay them out (C17): a LineLayer per
-// pane of the panel's surface, one under the other, with their styles from
-// Tokens, and the overview's under them. Nothing else is drawn, so every pixel
-// that is not the card's color is a line's or a marker's
+// A chart's lines without the rest of ChartView: a LineLayer per pane of the
+// panel's surface, one under the other, and the overview's under them. Nothing
+// else is drawn, so every pixel that is not the card's color is a line's or a
+// marker's
 // (tests/ui/line_layer_rig.hpp).
 Item {
     id: probe
 
     required property Chart chart
     property real plotWidth: 440
-    // The label gutter left of the plots.
+    // The label gutter left of the plots, and the first plot's top: not on a
+    // device pixel at 1.25 and 1.5.
     property real gutter: 40
+    property real plotTop: 11
     readonly property ChartSurface surface: probe.chart.panel
     // A change of these alone resizes the layers without a new frame.
     property list<real> paneHeights: [140, 96, 96]
@@ -29,16 +31,10 @@ Item {
     component Lines: LineLayer {
         surface: probe.surface
         width: probe.plotWidth
-        lineWidth: Tokens.chartLineWidth
-        secondaryLineWidth: Tokens.chartSecondaryLineWidth
-        predictedDash: Tokens.predictedDash
-        pointSize: Tokens.chartPointSize
-        seriesColors: Tokens.seriesColors
-        slotColors: Tokens.compareSlots
     }
 
     width: probe.gutter + probe.plotWidth + 8
-    height: 10 + 140 + 96 + 96 + probe.overviewHeight + 4 * 10
+    height: probe.plotTop + 140 + 96 + 96 + probe.overviewHeight + 4 * 10
 
     Component.onCompleted: {
         probe.surface.setGeometry({
@@ -66,7 +62,7 @@ Item {
 
     Column {
         x: probe.gutter
-        y: 10
+        y: probe.plotTop
         spacing: 10
 
         Repeater {
@@ -86,7 +82,7 @@ Item {
         objectName: "overview"
         x: probe.gutter
         y: probe.height - height - 10
-        pane: -1
+        overview: true
         height: probe.overviewHeight
     }
 }
