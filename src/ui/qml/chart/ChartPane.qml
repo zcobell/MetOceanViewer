@@ -7,8 +7,8 @@ import MetOceanViewer.Design
 
 // One pane of a chart (docs/chart-design.md §7.1): a title row, if it has one,
 // over the plot, with the value labels left of it. From the bottom up the plot
-// has the gridlines, then the lines (LineLayer), then what an empty pane says.
-// The crosshair and its dots come above them all, on `plotArea`.
+// has the gridlines, the line at now, the lines (LineLayer), then what an empty
+// pane says, and the crosshair above them all.
 //
 // The model's roles (PaneListModel) are the required properties of its
 // delegate, ChartView's.
@@ -25,6 +25,8 @@ Item {
 
     // Not where a heading over the chart already names the pane.
     required property bool titled
+    // Whether the label "Now" stands at the top of the plot.
+    required property bool labelsNow
     // Left of the plot, and the plot's width: the same for every pane.
     required property real gutter
     required property real plotWidth
@@ -88,6 +90,15 @@ Item {
         valueTicks: pane.valueTicks
     }
 
+    NowLine {
+        x: pane.plotArea.x
+        y: pane.plotArea.y
+        width: pane.plotArea.width
+        height: pane.plotArea.height
+        surface: pane.surface
+        labelled: pane.labelsNow
+    }
+
     LineLayer {
         objectName: "lines"
         x: pane.plotArea.x
@@ -108,5 +119,14 @@ Item {
         text: pane.emptyText
         color: Tokens.textSecondary
         font.pixelSize: Tokens.captionSize
+    }
+
+    Crosshair {
+        x: pane.plotArea.x
+        y: pane.plotArea.y
+        width: pane.plotArea.width
+        height: pane.plotArea.height
+        surface: pane.surface
+        pane: pane.row
     }
 }

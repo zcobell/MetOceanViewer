@@ -4,10 +4,9 @@
 import QtQuick
 import QtQuick.Templates as T
 
-// A button's hover and press feedback (internal to the design module): the
-// button's foreground color (its text's or icon's) laid over its fill, at
-// Tokens.hoverOpacity while hovered and Tokens.pressedOpacity while
-// pressed. It fills the button's background; the background sets its
+// A button's hover and press feedback: the button's foreground color (its
+// text's or icon's) laid over its fill, at Tokens.hoverOpacity while hovered
+// and Tokens.pressedOpacity while pressed. It fills the button's background; the background sets its
 // color to that foreground and its radius to its own.
 Rectangle {
     id: layer

@@ -77,6 +77,15 @@ struct SurfaceGeometryForeign {
   QML_STRUCTURED_VALUE
 };
 
+/// How large the time labels are drawn (ChartSurface::placeTimeLabels),
+/// likewise.
+struct TimeLabelSizesForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::TimeLabelSizes)
+  QML_VALUE_TYPE(timeLabelSizes)
+  QML_STRUCTURED_VALUE
+};
+
 // The parts of a frame. QML reads them, never makes one.
 
 struct TimeLabelSamplesForeign {
@@ -89,6 +98,12 @@ struct TimeLabelPlaceForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::TimeLabelPlace)
   QML_VALUE_TYPE(timeLabelPlace)
+};
+
+struct TimeLabelPlacesForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::TimeLabelPlaces)
+  QML_VALUE_TYPE(timeLabelPlaces)
 };
 
 struct ChartWindowForeign {
@@ -113,13 +128,6 @@ struct OverviewAxisForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::OverviewAxis)
   QML_VALUE_TYPE(overviewAxis)
-};
-
-/// A series a pane draws (PaneListModel's `series`).
-struct PaneSeriesForeign {
-  Q_GADGET
-  QML_FOREIGN(mov::app::PaneSeries)
-  QML_VALUE_TYPE(paneSeries)
 };
 
 }  // namespace mov::ui::qml

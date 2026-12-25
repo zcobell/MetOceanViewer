@@ -10,8 +10,13 @@ import MetOceanViewer.Design
 // The Details panel's chart (docs/chart-design.md §7.1): the panes of
 // `surface` in a column on one time axis, their value labels in one gutter.
 // Its height follows from the panes; its user gives it a width and an
-// accessible name. The panel's alone are the panes' heights and the heading
-// that stands over the chart (ChartPane.titled); the rest is any chart's.
+// accessible name.
+//
+// The panel's alone, for the expanded chart (§7.2) to have otherwise: the panes'
+// heights, the heading over the chart (ChartPane.titled), the readout card, the
+// pill inside the first plot, and what follows from its place there: the room
+// it has free of lines, and "Now" on the time axis while zoomed. Any chart's are
+// the focus, the keys, the gutter, the labels' spacings and the turns below.
 //
 // Surface and view work in turns. The view gives the surface its size
 // (`room`); the surface answers with a frame, whose labels may ask for a wider
@@ -35,7 +40,9 @@ Item {
             timeLabelSpacingPx: view.spacingOf(view.surface.tickSamples.times, timeFont),
             dayLabelSpacingPx: view.spacingOf(view.surface.tickSamples.days, dateFont),
             monthLabelSpacingPx: view.spacingOf(view.surface.tickSamples.months, dateFont),
-            minValueSpacingPx: Tokens.chartValueSpacing
+            minValueSpacingPx: Tokens.chartValueSpacing,
+            zoomPillPx: Tokens.chartPillRoom,
+            nowLabelPx: Tokens.chartNowRoom
         })
 
     function plotHeight(row: int): real {
@@ -70,12 +77,32 @@ Item {
         // A frame has come for the plots as they stand. Until then there is
         // nothing to show, nor is it known that there is nothing.
         property bool settled: false
+
+        readonly property bool zoomed: !view.surface.window.atFullSpan
+        readonly property ChartPane firstPane: panes.count > 0 ? panes.itemAt(0) as ChartPane : null
+    }
+
+    ChartKeys {
+        id: keys
+
+        chart: view.chart
+        surface: view.surface
+        plotWidth: view.plotWidth
     }
 
     implicitHeight: column.implicitHeight
     onRoomChanged: view.surface.setGeometry(view.room)
 
+    // One tab stop: Tab or a press on the plots. The press's focus shows no ring.
+    focusPolicy: Qt.TabFocus
+    Keys.onPressed: event => {
+        event.accepted = keys.press(event.key, event.modifiers);
+        if (event.accepted)
+            gestures.stop();
+    }
+
     Accessible.role: Accessible.Chart
+    Accessible.focusable: true
     Accessible.description: view.chart.description
 
     // A surface draws only while someone looks at it.
@@ -101,6 +128,11 @@ Item {
             own.contentIsNew = false;
             own.settled = own.settled || own.gutter === own.framedGutter;
             own.framedGutter = own.gutter;
+        }
+        // Where the user has gone meanwhile, that is what is read out.
+        function onAnnounced(text: string) {
+            if (view.activeFocus)
+                view.Accessible.announce(text);
         }
     }
 
@@ -132,6 +164,8 @@ Item {
         // At least the first pane's height, so that the card does not jump
         // when its series are hidden or not drawn yet.
         Item {
+            // The readout card may reach over the time axis.
+            z: 1
             implicitWidth: column.width
             implicitHeight: Math.max(Tokens.chartHeight, stack.implicitHeight)
 
@@ -157,6 +191,7 @@ Item {
                         // series, shown or not: no other pane goes without
                         // its own title.
                         titled: !leadsContent
+                        labelsNow: index === 0 && !own.zoomed
                         gutter: own.gutter
                         plotWidth: view.plotWidth
                         plotHeight: view.plotHeight(row)
@@ -172,6 +207,48 @@ Item {
                 color: Tokens.textSecondary
                 font.pixelSize: Tokens.captionSize
             }
+
+            ChartGestures {
+                id: gestures
+
+                objectName: "chartGestures"
+                x: own.gutter
+                width: view.plotWidth
+                height: stack.height
+                chart: view.chart
+                surface: view.surface
+                covered: pill.hovered
+                onPressed: QuietFocus.give(view, Qt.MouseFocusReason)
+            }
+
+            // Over the first plot.
+            Item {
+                x: own.gutter
+                y: own.firstPane ? own.firstPane.plotArea.y : 0
+
+                ZoomPill {
+                    id: pill
+
+                    objectName: "zoomPill"
+                    x: view.plotWidth - width
+                    y: Tokens.chartPillInset
+                    visible: own.zoomed
+                    shownWindow: view.surface.window
+                    maximumWidth: view.plotWidth
+                    onClicked: {
+                        gestures.stop();
+                        view.chart.resetZoom();
+                    }
+                }
+
+                ReadoutCard {
+                    objectName: "readoutCard"
+                    // Under the pill, which stays in reach.
+                    y: own.zoomed ? Tokens.chartPillRoom : Tokens.chartPillInset
+                    surface: view.surface
+                    plotWidth: view.plotWidth
+                }
+            }
         }
 
         TimeAxis {
@@ -182,6 +259,7 @@ Item {
             surface: view.surface
             gutter: own.gutter
             plotWidth: view.plotWidth
+            labelsNow: own.zoomed
             // Its name follows the same signal as onDrawingChanged above, in no
             // promised order.
             onZoneWidthChanged: {
@@ -200,6 +278,17 @@ Item {
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
             wrapMode: Text.Wrap
+        }
+    }
+
+    // Clear of the labels, which stand at the view's edges.
+    Item {
+        anchors.fill: parent
+        anchors.margins: -Tokens.space1
+
+        FocusRing {
+            visible: view.activeFocus && QuietFocus.item !== view
+            radius: Tokens.radiusSmall
         }
     }
 }

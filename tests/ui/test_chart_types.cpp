@@ -111,7 +111,6 @@ TEST_CASE("QML reads a chart through its registered types",
         QStringLiteral("Water level|m above MLLW|"));
   CHECK(probe.property("valueLabels").toInt() ==
         static_cast<int>(drawing.panes.front().ticks.size()));
-  CHECK(probe.property("drawnSeries").toInt() == 0);
   // The pane's delegate was made while the frame was published: its nested
   // views have each row once.
   CHECK(probe.property("nestedTicks").toInt() ==

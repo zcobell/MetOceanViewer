@@ -116,8 +116,8 @@ TEST_CASE("The controls stand aside when the card needs their corner",
     double card;
     double least_window;
   };
-  for (const Case& c : {Case{.card = one_pane_card, .least_window = 842},
-                        Case{.card = two_pane_card, .least_window = 971}}) {
+  for (const Case& c : {Case{.card = one_pane_card, .least_window = 847},
+                        Case{.card = two_pane_card, .least_window = 977}}) {
     INFO("card " << c.card);
     rig.open(c.card);
     rig.window(1280, c.least_window);
@@ -168,9 +168,9 @@ TEST_CASE("Resizing the window moves the controls at one height",
   REQUIRE(rig.moves() == 1);
   rig.window(1280, 1000);
   CHECK_FALSE(rig.flag("controlsAside"));
-  rig.window(1280, 842);
+  rig.window(1280, 847);
   CHECK_FALSE(rig.flag("controlsAside"));
-  rig.window(1280, 841);
+  rig.window(1280, 846);
   CHECK(rig.flag("controlsAside"));
   CHECK(rig.moves() == 3);
 }

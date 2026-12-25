@@ -17,11 +17,9 @@
 #include <QAccessible>
 #include <QAccessibleInterface>
 #include <QByteArray>
-#include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QMetaEnum>
-#include <QMouseEvent>
 #include <QObject>
 #include <QPointF>
 #include <QQmlComponent>
@@ -39,11 +37,13 @@
 #include <exception>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "mov/test/plain_text.hpp"
+#include "mov/test/pointer.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 
@@ -214,37 +214,29 @@ class QuickHarness {
         &target, QEvent::KeyRelease, key, modifiers, text));
   }
 
-  /// A press and release of `button` at `position`, in window coordinates.
-  void click(QPointF position, Qt::MouseButton button = Qt::LeftButton,
-             Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-    send_mouse(QEvent::MouseButtonPress, position, button, button, modifiers);
-    send_mouse(QEvent::MouseButtonRelease, position, button, Qt::NoButton,
-               modifiers);
+  /// The user's mouse, touchpad and touch screen over the window. The calls
+  /// below are the common ones, with an item for its centre.
+  [[nodiscard]] Pointer& pointer() {
+    if (not pointer_) {
+      throw std::logic_error{"QuickHarness::pointer: nothing is loaded"};
+    }
+    return *pointer_;
   }
 
-  /// A left click at the centre of `item`.
-  void click(const QQuickItem& item) { click(centre_of(item)); }
-
-  /// The pointer moves to `position`, in window coordinates, no button
-  /// down: what is under it is hovered, what was under it no longer.
-  void hover(QPointF position) {
-    send_mouse(QEvent::MouseMove, position, Qt::NoButton, Qt::NoButton);
-  }
-
-  /// The pointer moves to the centre of `item`, no button down.
+  void hover(QPointF position) { pointer().hover(position); }
   void hover(const QQuickItem& item) { hover(centre_of(item)); }
 
-  /// The left button goes down at the centre of `item` and stays down.
-  void press(const QQuickItem& item) {
-    send_mouse(QEvent::MouseButtonPress, centre_of(item), Qt::LeftButton,
-               Qt::LeftButton);
+  void click(QPointF position, Qt::MouseButton button = Qt::LeftButton,
+             Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    pointer().click(position, button, modifiers);
   }
+  void click(const QQuickItem& item) { click(centre_of(item)); }
 
-  /// The left button comes up at the centre of `item`.
-  void release(const QQuickItem& item) {
-    send_mouse(QEvent::MouseButtonRelease, centre_of(item), Qt::LeftButton,
-               Qt::NoButton);
-  }
+  /// The left button goes down, and comes up.
+  void press(QPointF position) { pointer().press(position); }
+  void press(const QQuickItem& item) { press(centre_of(item)); }
+  void release(QPointF position) { pointer().release(position); }
+  void release(const QQuickItem& item) { release(centre_of(item)); }
 
   /// The loaded component's text items that are not plain text, one line
   /// each (mov::test::non_plain_text_items).
@@ -315,20 +307,12 @@ class QuickHarness {
                          "Window")};
     }
     root_ = std::move(created);
+    pointer_.emplace(*window_);
     return root_.get();
   }
 
   [[nodiscard]] static QPointF centre_of(const QQuickItem& item) {
     return item.mapToScene(QPointF{item.width() / 2.0, item.height() / 2.0});
-  }
-
-  void send_mouse(QEvent::Type type, QPointF position, Qt::MouseButton button,
-                  Qt::MouseButtons buttons,
-                  Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-    QQuickWindow& target = window();
-    QMouseEvent event(type, position, position, target.mapToGlobal(position),
-                      button, buttons, modifiers);
-    QCoreApplication::sendEvent(&target, &event);
   }
 
   [[nodiscard]] static QQuickItem* find_visual(const QQuickItem& item,
@@ -382,9 +366,11 @@ class QuickHarness {
   }
 
   // Destroyed in reverse order: the root, the window made for an Item, the
-  // warning guard, then the engine.
+  // pointer, whose devices the window knows, the warning guard, then the
+  // engine.
   QQmlEngine engine_;
   QmlWarnings warnings_{engine_};
+  std::optional<Pointer> pointer_;
   std::unique_ptr<QQuickWindow> owned_window_;
   std::unique_ptr<QObject> root_;
   QQuickWindow* window_ = nullptr;  // owned_window_, or the root if a Window

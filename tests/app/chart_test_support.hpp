@@ -416,20 +416,13 @@ struct Scene {
       << s.tickSamples().months;
   out << QStringLiteral("now %1 %2").arg(s.now().shown).arg(number(s.now().x));
   add_model(*s.ticks());
-  add_model(*s.panes(), {app::PaneListModel::ValueTicksRole,
-                         app::PaneListModel::SeriesRole});
+  add_model(*s.panes(), {app::PaneListModel::ValueTicksRole});
   add_model(*s.readout());
   for (int row = 0; row < s.panes()->rowCount({}); ++row) {
     const QModelIndex pane = s.panes()->index(row);
     add_model(*s.panes()
                    ->data(pane, app::PaneListModel::ValueTicksRole)
                    .value<app::ValueTickListModel*>());
-    for (const app::PaneSeries& series :
-         s.panes()
-             ->data(pane, app::PaneListModel::SeriesRole)
-             .value<QList<app::PaneSeries>>()) {
-      out << QStringLiteral("series %1").arg(series.index);
-    }
   }
   const auto add_points = [&](const QList<QPointF>& points) {
     out << QString::number(points.size());

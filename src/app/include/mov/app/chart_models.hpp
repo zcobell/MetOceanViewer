@@ -162,15 +162,9 @@ class PaneListModel : public ChartListModel {
     /// series can leave another pane at the top. QML's name is
     /// `leadsContent`.
     LeadsContentRole,
-    /// The value axis' ends, in the unit. QML's names are `minValue` and
-    /// `maxValue`.
-    MinValueRole,
-    MaxValueRole,
     /// The pane's ValueTickListModel*. The same object as long as the pane
     /// stays. QML's name is `valueTicks`.
     ValueTicksRole,
-    /// The series drawn in it: a list of PaneSeries.
-    SeriesRole,
     /// What a pane with nothing drawn in the window says in its middle
     /// (PaneDrawing::empty_text); else empty. QML's name is `emptyText`.
     EmptyTextRole,
@@ -181,7 +175,7 @@ class PaneListModel : public ChartListModel {
 
   /// `value_ticks` holds one model per pane key.
   [[nodiscard]] static std::vector<Row> rows(
-      std::span<const PaneDrawing> panes, std::span<const ChartSeries> series,
+      std::span<const PaneDrawing> panes,
       std::span<ValueTickListModel* const> value_ticks);
 };
 

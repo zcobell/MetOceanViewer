@@ -1186,6 +1186,13 @@ C17, `chart/ChartView`.
   as the part shown. The chart slot is a `Loader` of `ChartView`, made with the data and
   gone with them: loading, errors and "no data" are the panel's other parts, never the
   chart's. A chip's swatch (`SeriesSwatch`) is dashed where the chart dashes the line.
+- **The chart under the hand (C18; `docs/chart-design.md` §7.1, §7.5).** A hover shows the
+  crosshair and its readout card; a drag pans, Ctrl or ⌘ with the wheel or a pinch zooms, and the
+  wheel alone scrolls the card. While zoomed a pill in the first pane, "Showing Dec 21, 06:00 to
+  Dec 22, 02:00 · Reset", gives the fetched range back; the Range field keeps naming that range.
+  A line marks now while it lies in the window. The chart is one tab stop; its keys are listed
+  under "On the chart" in the Keyboard shortcuts dialog. The frame clips its scrolled content a
+  little outside it, so no focus ring is cut off.
 
 ### 4.8 Search, favorites, recents
 
@@ -2385,7 +2392,7 @@ every change, so the first frame has a view (and counts) without a pan.
     not a press) shows a `FocusRing` just inside the map's edge (an Item has no
     `focusReason`: `pressFocused` marks a press's focus). The Keyboard shortcuts dialog lists
     the map's keys under "On the map" (`ShortcutsDialog.mapKeys`, kept in step with
-    `mapKey` by hand: they are not commands).
+    `mapKey` by hand: they are not commands), and the chart's likewise (`chartKeys`).
   - **Camera.** `MapCamera` takes `setPosition(center, zoomLevel)` with each view report;
     a new position restarts the settle, as a new view does, and the position is stored
     in `state/camera` when the view settles, and by the camera's destructor for a move
@@ -2596,8 +2603,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
 - **Shared pieces.** Each control's ring is a `FocusRing` in its background, or around its
   indicator, with `visible` bound to `visualFocus`. `TextField` has no `visualFocus` of
   its own, so it declares one from `focusReason` (Tab, Backtab, shortcut). The hover and
-  press feedback of `Button`, `IconButton` and `Chip` is `StateLayer`, internal to the
-  module: the foreground color over the fill at `hoverOpacity` or `pressedOpacity`. Labels,
+  press feedback of `Button`, `IconButton` and `Chip`, and of the chart's zoom pill, is
+  `StateLayer`: the foreground color over the fill at `hoverOpacity` or `pressedOpacity`. Labels,
   icons and placeholders inside a control are `Accessible.ignored`; the control carries the
   name. A disabled control is drawn at `disabledOpacity`. Return and the keypad's Enter
   call `click()`, since Qt's buttons take only Space.
@@ -2620,8 +2627,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   checkable button the `CheckBox` role; `Toggle` sets `Switch` and `IconButton` `Button`
   (a checked one is a pressed button). Qt does not report a partially checked
   `T.CheckBox` as mixed; `CheckBox` sets `Accessible.checkStateMixed`.
-- **Shared internals.** `StateLayer` and `IndicatorLabel` (the text beside a check box's
-  or a switch's indicator) are `QT_QML_INTERNAL_TYPE`. The controls' tests share
+- **Shared internals.** `IndicatorLabel` (the text beside a check box's or a switch's
+  indicator) is `QT_QML_INTERNAL_TYPE`. The controls' tests share
   `tests/ui/control_checklist.hpp`: Tab order and ring, Space and Enter, the disabled
   state, outlines in high contrast, hover and press. `QuickHarness` sends hover, press
   and release for the last.
@@ -2817,8 +2824,8 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   first and wraps, down to `Tokens.toastBodyMinWidth`. Then the toast is
   stacked: the body goes under the title, and the buttons of a toast with actions under
   both. The title elides only past that; the buttons always show.
-- **Shared pieces.** `RaisedSurface` (internal) is the face, outline and shadow of `Card`,
-  `Toast` and `ModalHost`. Tokens added: `toastHeight` (48; the pill's ends are half
+- **Shared pieces.** `RaisedSurface` is the face, outline and shadow of `Card`, `Toast`,
+  `ModalHost` and the chart's readout card. Tokens added: `toastHeight` (48; the pill's ends are half
   circles of it) and `toastTextMaxWidth` (360; the title elides, the body wraps past
   it). The contrast test adds the toast icons (`textAccent`, `positive`, `warning`,
   `danger`) at 3:1 on `surfaceSolid`. Test helpers added to `control_checklist.hpp`:
