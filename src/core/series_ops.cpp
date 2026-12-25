@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -48,6 +49,17 @@ Bucket summarize(std::span<const Time> times, std::span<const Sample> samples) {
 
 Bucket summarize(const TimeSeries& s) {
   return summarize(s.times(), s.samples());
+}
+
+TimeAxis merged_times(std::span<const std::span<const Time>> axes) {
+  return std::ranges::fold_left(
+      axes, TimeAxis{}, [](const TimeAxis& merged, std::span<const Time> axis) {
+        assert(not detail::first_not_increasing(axis));
+        TimeAxis next;
+        next.reserve(merged.size() + axis.size());
+        std::ranges::set_union(merged, axis, std::back_inserter(next));
+        return next;
+      });
 }
 
 std::optional<Extent> extent(const TimeSeries& s) {

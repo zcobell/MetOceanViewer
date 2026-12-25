@@ -10,7 +10,8 @@ import QtQuick.Templates as T
 //     Flickable { T.ScrollIndicator.vertical: ScrollMark {} }
 //
 // Attached so, it is placed at the Flickable's right edge and follows its
-// position. It takes no press and is ignored by screen readers. Keep its
+// position. One that stands beside the Flickable is given its size and position.
+// It takes no press and is ignored by screen readers. Keep its
 // strip, `implicitWidth`, clear of the content.
 T.ScrollIndicator {
     id: control
@@ -18,6 +19,8 @@ T.ScrollIndicator {
     implicitWidth: Tokens.scrollIndicatorWidth + Tokens.space1
     padding: 0
     rightPadding: Tokens.space1
+    // Of a year of rows there is still something to see.
+    minimumSize: 0.05
     Accessible.ignored: true
 
     contentItem: Rectangle {

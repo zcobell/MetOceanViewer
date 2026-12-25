@@ -46,6 +46,7 @@ mov_add_module(
         time_ticks.cpp
         usgs_series_menu.cpp
         value_axis.cpp
+        value_digits.cpp
         view_scale.cpp
         viewport.cpp
         visible_range.cpp

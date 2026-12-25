@@ -33,6 +33,7 @@
 #include "mov/view/tick_space.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/value_axis.hpp"
+#include "mov/view/value_digits.hpp"
 #include "mov/view/zone_offsets.hpp"
 
 namespace mov::app::chart_words {
@@ -122,21 +123,13 @@ struct WallClock {
   return first and at - *first < std::chrono::minutes{1};
 }
 
-/// The digits of a value in the description: those of a pane of the Details
-/// panel's height that shows just this range.
-[[nodiscard]] view::LabelNotation described_notation(core::ValueRange values) {
-  constexpr view::TickSpace panel{.extent_px = 140.0, .min_spacing_px = 24.0};
-  return view::value_notation(view::value_ticks(
-      view::autoscale(values).value_or(view::PlotRange::initial()), panel));
-}
-
 [[nodiscard]] QString shown_text(
     const QLocale& locale, const ChartSeries& s,
     const std::optional<core::ValueRange>& values) {
   if (not values) {
     return QStringLiteral("%1 has no value here.").arg(name(s));
   }
-  const view::LabelNotation notation = described_notation(*values);
+  const view::LabelNotation notation = view::notation_over(*values);
   const std::optional<core::Unit> unit = s.series->series().meta().unit();
   return QStringLiteral("%1 from %2 to %3.")
       .arg(name(s), quantity(locale, values->min, notation, unit),
@@ -316,6 +309,12 @@ QString no_values_in_range() {
 
 QString no_values_here() { return QStringLiteral("No values here"); }
 
+QString every_series_hidden() {
+  return QStringLiteral("Every series is hidden");
+}
+
+QString no_table() { return QStringLiteral("The table could not be made"); }
+
 QString now() { return QStringLiteral("Now"); }
 
 QString value_at(const QLocale& locale, const QString& value, core::Time at,
@@ -362,6 +361,12 @@ QString spoken(const QString& name, ReadoutState state, const QString& value) {
       break;
   }
   return QStringLiteral("%1 no value").arg(name);
+}
+
+QString spoken_at(const QString& time, const QStringList& read) {
+  return read.isEmpty() ? time
+                        : QStringLiteral("%1: %2").arg(
+                              time, read.join(QStringLiteral(", ")));
 }
 
 QString description(const QLocale& locale, const ChartContent& content,

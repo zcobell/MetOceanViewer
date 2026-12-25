@@ -35,17 +35,11 @@ namespace mov::io {
 
 namespace {
 
-/// The sorted union of the columns' times: a left fold of set_union,
-/// O(k^2 n) for k columns of n times (k is a station's few columns).
+/// The times of any column.
 core::TimeAxis union_axis(std::span<const core::TimeSeries> columns) {
-  return std::ranges::fold_left(
-      columns, core::TimeAxis{},
-      [](const core::TimeAxis& axis, const core::TimeSeries& s) {
-        core::TimeAxis merged;
-        merged.reserve(axis.size() + s.times().size());
-        std::ranges::set_union(axis, s.times(), std::back_inserter(merged));
-        return merged;
-      });
+  return core::merged_times(core::to_vector(
+      columns | std::views::transform(
+                    [](const core::TimeSeries& s) { return s.times(); })));
 }
 
 /// The series' samples into `out`, a column on `axis` (a superset of its

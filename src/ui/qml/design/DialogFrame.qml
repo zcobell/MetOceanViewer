@@ -39,7 +39,9 @@ ModalHost {
     property real bodyPadding: Tokens.space6
     // The body: the dialog's children.
     default property alias body: bodyPane.contentData
-    // Controls in the header, laid out left to right, the last beside Close.
+    // Controls in the header, laid out left to right, the last beside Close. Tab
+    // goes through them in that order, then to Close and the body. None, or none
+    // that is visible, take no room.
     property alias headerControls: controlRow.data
     // The footer's buttons, laid out left to right at its right end.
     property alias buttons: buttonRow.data

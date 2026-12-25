@@ -11,7 +11,8 @@ import MetOceanViewer.Design
 // as they are (docs/chart-design.md §7.2): the first pane's lines, the dates,
 // and the window as a band. A drag of the band pans, one of a handle moves that
 // end of the window, and a press beside the band brings its middle there, to be
-// dragged on. For the pointer alone: the chart's keys do the same.
+// dragged on. For the pointer alone: the chart's keys do the same, and the
+// table's zoom.
 //
 // It draws what the last frame of `surface` has: a ChartView with `hasOverview`
 // shows that surface, which makes the frames. A pan moves the band and draws

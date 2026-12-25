@@ -319,6 +319,13 @@ QtObject {
     readonly property int brushBorderWidth: tokens.highContrast ? 3 : 2
     // Of the card's color, over what of the overview is not in the window.
     readonly property real overviewShadeOpacity: 0.62
+    // The expanded chart's table: the column of times, a series', a row and
+    // the head.
+    readonly property int tableTimeWidth: 184
+    readonly property int tableColumnWidth: 144
+    readonly property int tableColumnMinWidth: 112
+    readonly property int tableRowHeight: 28
+    readonly property int tableHeadHeight: 48
     // A series' swatch beside its name.
     readonly property int swatchWidth: 12
     readonly property int swatchHeight: 3

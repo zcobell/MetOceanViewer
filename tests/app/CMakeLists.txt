@@ -31,6 +31,7 @@ mov_add_test(
         test_chart_picture.cpp
         test_chart_readout.cpp
         test_chart_surface.cpp
+        test_chart_table_model.cpp
         test_chart_words.cpp
         test_clock.cpp
         test_compare_chart_feed.cpp

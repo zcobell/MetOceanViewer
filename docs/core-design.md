@@ -406,6 +406,8 @@ three (pinned with 2, 3, 6 → 7) with its own `VerticalErrc`.
   `values()` is `stats ? count : 0`, so "no stats but some values" cannot be written.
   `extent` is nullopt iff the series is empty; `join` of extents is an exact semilattice
   (any grouping), so the many-series overload may use `transform_reduce`.
+- `merged_times(axes)` is the union of a few strictly increasing axes, a left fold of
+  `set_union`: the time axis of a table of series (`io`'s export, the chart's table).
 - **`residual`** (EX #3) has its own `ResidualErrc`, in check order: `quantities_differ`
   (allowed: equal quantities, a generic pair with one token, or `water_level` observed
   with `water_level_prediction` predicted, in that order; the registry has no other such
