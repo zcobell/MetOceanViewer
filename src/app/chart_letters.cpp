@@ -6,6 +6,7 @@
 #include <QList>
 #include <QPointF>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <optional>
@@ -72,6 +73,18 @@ struct Span {
   return end;
 }
 
+/// Where the leader of a line that ends at `end` begins: there, or at the
+/// pane's edge where the line leaves the pane first. None for one that ends
+/// well before the plot does or well outside the pane.
+[[nodiscard]] std::optional<QPointF> leader_of(const Drawing& drawing,
+                                               const PaneDrawing& pane,
+                                               QPointF end) {
+  const double y = std::clamp(end.y(), 0.0, pane.height_px);
+  const bool joined = drawing.width_px - end.x() <= view::letter_column_px and
+                      std::abs(end.y() - y) <= view::letter_disc_px;
+  return joined ? std::optional{QPointF{end.x(), y}} : std::nullopt;
+}
+
 /// The letters of pane `row`, each at its line's end.
 [[nodiscard]] std::vector<LineLetter> letters_in(const Drawing& drawing,
                                                  std::size_t row) {
@@ -85,14 +98,12 @@ struct Span {
     }
     if (const auto end = end_of(drawn, window)) {
       const QPointF at = drawing.place(pane, *end);
-      const bool joined = drawing.width_px - at.x() <= view::letter_column_px;
-      letters.push_back(
-          {.series = index,
-           .pane = row,
-           .swatch = drawn.series.swatch,
-           .letter = drawn.series.letter,
-           .y = at.y(),
-           .leader_from = joined ? std::optional{at} : std::nullopt});
+      letters.push_back({.series = index,
+                         .pane = row,
+                         .swatch = drawn.series.swatch,
+                         .letter = drawn.series.letter,
+                         .y = at.y(),
+                         .leader_from = leader_of(drawing, pane, at)});
     }
   }
   return letters;

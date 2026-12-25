@@ -112,7 +112,7 @@ overlays, dialogs and the painter.
 | K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task on the pool; a station netCDF is shaped there and written by a second task, on the queue. Export owns its stop flag; a running task finishes with a value (a cancel is the `Cancelled` error value), and a write still queued is dropped (`TaskStop::drop_if_queued`). The lock is released in one place, `Export::finish`. Export's destructor raises the stop (§4, §6.4). |
 | K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members that are not ready, sit out or have no samples are skipped and listed in the done toast (Q24) (§6.4). |
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display key. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
-| K19 | One owner each | `Chart` owns the visibility of its series, and Details' chips read and write it there. In compare the member owns it, since a member can have no line; the feed passes it to its `Chart` (§6.3). `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
+| K19 | One owner each | `Chart` owns the visibility of its series, and Details' chips read and write it there. In compare the member owns it, since a member can have no line; the feed passes it to its `Chart` (§6.3). `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are reset or restored; Details and the compare feed choose the policy (§6.1). |
 | K20 | Now | When now lies inside the window, a thin vertical line marks it. Observed and Residual end at the last observation; Predicted goes on (§7.1). Decided (Q32). |
 | K21 | Missing under the cursor | The readout says what the line does. Where the line is unbroken it shows the line's nearest value, and that value's time when it is not the sample under the crosshair ("1.25 m at 12:40"). It says "Missing" only where the line is broken, so an outage never reads as a neighbour's value, except one that D127 draws through (§5.7). |
 | K22 | The card and the map controls | When the open Details card needs the height, the map controls and the scale bar stand to its left and the card runs down to the attribution. The rule cannot flicker: it uses the tallest the card has asked to be since Details opened (§7.1). Decided (Q30); the rule replaces a fixed 780 px and is new (N1). |
@@ -973,7 +973,7 @@ arrow key starts at the window's middle.
   the offset at the start from `offsetData` and the `transitions(from, to)` over the span ± 1
   day. When `hasTransitions()` is false, it builds one entry. Each period's abbreviation comes
   from Qt; when Qt gives none, or a numeric one, it is `UTC−05:00`, since Windows may not give
-  "CDT". It is built for the chart's K8 span (`view::chart_span`), and `covers()` is that span
+  "CDT". It is built for the content's span (§6.1), and `covers()` is that span
   ± 1 day. It is total: an invalid zone is UTC, and a span longer than 5,000 years, whose changes
   no table holds, has the setting at its start throughout. The content takes the table alone: the
   chart asks nothing else of the zone.
@@ -1226,32 +1226,40 @@ arrow key starts at the window's middle.
 
 **`app::Chart`** (QObject, GUI thread; built):
 - **Content:** `ChartContent` is a value with a checked factory, `make(Fields{vector<ChartSeries>
-  series; view::ZoneOffsets zone; optional<TimeRange> requested}) ->
+  series; view::ZoneOffsets zone; optional<TimeRange> span}) ->
   expected<ChartContent, ZoneDoesNotCover>`. It holds the panes of all its series in each
-  `PaneLayout` (overlay: `axis_groups`; stacked: `member_panes`) and its span (K8). Which layout is
-  drawn is the surface's choice. A project station has no requested range.
+  `PaneLayout` (overlay: `axis_groups`; stacked: `member_panes`) and the span that it is given:
+  `view::chart_span` in Details (K8), the comparison's window in compare (§6.3). Samples can lie
+  outside it, and neither the window nor the keyboard reaches them. Which layout is drawn is the
+  surface's choice.
   `ChartSeries{shared_ptr<const view::ShownSeries> series; StationRef owner;
   variant<view::SeriesColor, view::CompareSlot> color; QString label; bool starts_visible}`: the
   pointer aliases into its owner's `Displayed::shared()`, so nothing is copied, and
   `starts_visible` is the feed's choice, since the residual starts hidden in Details and shown in
   compare's Residual measure. `set_content(ChartContent, ContentPolicy)` takes a `ContentPolicy
-  = variant<Keep, Reset, Restore{ChartState}>`, with `ChartState{view::Viewport; vector<bool>
+  = variant<Reset, Restore{ChartState}>`, with `ChartState{view::Viewport; vector<bool>
   visible; optional<Time> keyed}` from `Chart::state()`. The policy decides the window and the
   visibility together:
 
   | Policy | Window | Visibility |
   |---|---|---|
-  | `Keep` | `clamped_into` the new span | as it was, for each series that was there (`same_series`: station, role, quantity and label); else its first one |
   | `Reset` | the whole span | each series' first one |
   | `Restore` | the state's, `clamped_into` the span | the state's |
 
+  A feed works the policy out with a pure function, from the chart as the user left it and what it
+  was of: `content_policy` in Details (§6.2), `compare_policy` in compare (§6.3). Neither asks
+  whether the chart was cleared in between. Both make the content with `content_in_zone`, which has
+  the one step from series, zone and span to a zone table that covers them. The table is made with
+  each content: a zone followed from the system can become another one.
   `Restore` also puts the keyboard's crosshair back in the panel, at the nearest sample, unless
   the pointer has taken it meanwhile. The expanded chart's is not kept: that view closes for a
   fetch (§7.2).
-- **Visibility:** one `vector<bool>`, the only copy. `setVisible(i, bool)` and
+- **Visibility:** one `vector<bool>`, the flags that it draws by. In Details they are the only
+  ones; in compare the set's are first, and the feed keeps the two equal (§6.3). `setVisible(i,
+  bool)`, `set_visibility` for all at once and
   `visibilityChanged()`, which names no series: a slot before may have set other content, where
   the index would be another series or none. `SeriesListModel` (the chips) is a view of a `Chart`:
-  it holds nothing. Compare's rows show the member's flag, which the feed gives the `Chart` (§6.3).
+  it holds nothing. Compare's rows show the member's flag.
 - **Window:** one `view::Viewport`, shared by the surfaces. `Q_INVOKABLE`
   `zoomAt(fraction, factor)`, `panBy(fraction)`, `panToStart()`, `panToEnd()`, `resetZoom()`, and
   by times, for the overview brush, `panStartTo(start)`, `setWindowStart(start)`, `setWindowEnd(end)`.
@@ -1422,9 +1430,6 @@ Built (C14): `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`.
   - A station selected again after another is a new chart, whether or not the other's data came.
   - The range is the Range field's setting, not its instants. The NDBC parameter is the column
     shown, so choosing the default column by name changes nothing. A project station has no range.
-  - `Keep` would do for units and zone, where the content is still on the chart, with the same
-    result. `Restore` also holds across a fetch, which clears the chart (and `Keep` over an empty
-    chart is a `Reset`), so Details needs one rule only. `Keep` is for compare.
 - `Cancelled` shows the last `Ready` again (GD §4.3), in its old units or zone if these changed
   meanwhile, and displays it anew at once.
 - A project station takes the same path (`Details::show_project`), so its chart needs nothing
@@ -1594,6 +1599,9 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   project station, until C30), `Failed`, `Stalled` and `Cancelled`. `row(state, measure)` says what
   the row shows, with what it needs: the state, but for a `Ready` the line (`Drawn`), `NoValues` or
   why it sits out (`SitsOut`), and `NoValues` for a station that answered that it has no data.
+  `Elsewhere{values}` is a line without a value in the time that the comparison covers, with the
+  time that its values do cover. `row_of(id, measure)` says it for a member now, over `covered()`,
+  and the feed and the list both ask that.
 - **Cancel** ends the member in each of the first three states (`can_cancel`), and is told. A
   cancelled member is fetched again only by its Retry or by `refresh`, not by a new range or a new
   catalog. **Retry** goes by the state alone, by one rule with Details (`can_retry`): `Failed`, a
@@ -1638,29 +1646,40 @@ member_series(Measure, const DisplayedSeries&);
 the measure. It sets the chart's content from the members' lines: of each `Ready` member the series
 that `row` draws, in slot order, in its slot's color, named after its station.
 - **A prediction that stands in for observations says so** in its name, "Shell Beach (predicted)",
-  under the measure Observed alone. The list's row says it as well (C27).
+  under the measure Observed alone. `view::is_stand_in(measure, series)` is the one rule; the list's
+  row (C27) and the export's names (C29) ask it too.
 - **Panes.** Overlay makes one pane per axis group, and Stacked one pane per member
   (`member_panes`). The switch is `ChartSurface::stacked` of the expanded surface; the feed has no
   part in it, and the panel always overlays.
-- **Window.** A member that lands, leaves or is hidden, another measure, the units and the zone use
-  `Keep`, so a zoomed window stays, clamped. An empty chart has no window to keep, so the feed takes
-  the chart's `state()` when the last line goes and gives it back (`Restore`) with the next one: a
-  refresh, which clears the chart until the first member lands, leaves the window as the user had
-  it. Another range, as it was asked for, and an emptied set show the whole span, as in Details
-  (§6.2).
-- **Who is shown.** The set's flag is the one, since a member has it before it has a line, and the
-  chart's are copies. A box in the list writes to the set, and the feed passes it to the `Chart`. A
-  box in the chart's legend writes to the `Chart`, as in Details, and the feed passes it to the set
-  (it hears `visibilityChanged`). So the legend and `ChartView` need not know of a set, and no box
-  disagrees with another.
-- **One zone table** (`ZoneOffsets`) for all lines: the display zone's over the chart's span, which
-  is the hull of the members' spans. It is kept while it covers the chart, and built again when a
-  member reaches past it. A fetched series is cut to the range asked for, so today only another
-  range does that; a project station's (C30) can.
+- **Span.** `CompareFetch::covered()` decides it by the members' stations, not by the lines at hand.
+  With at least one member that is fetched (`CompareSet::any_fetched`) the chart spans the set's
+  range, always: a project station has all of its file's data, which can lie years from it, and a
+  2008 storm beside a gauge's last day would press both into slivers. A member without a value there
+  has no line, and its row is `Elsewhere`. With project stations only, the chart spans the hull of
+  their data, as Details shows them; the set's range is nobody's then, and the Range field is
+  disabled with the reason (C27).
+- **Window.** `compare_policy(last, of, series)`, a pure function, decides it from the chart's
+  last state and the time that was of: the range as it was asked for, and its instants. The same
+  range gives `Restore`, so a zoomed window stays, clamped, when a member lands or leaves, with
+  another measure, other units or another zone, and over a refresh, which clears the chart until the
+  first member lands. So do the same instants under another name. A range over other instants, a
+  change between a range and files' data, and an emptied set give the whole span (`Reset`), as in
+  Details (§6.2). It makes no difference which lines were cleared in between: a project station
+  keeps its line over a new range (C30).
+- **Who is shown.** The set's flag is the one, since a member has it before it has a line. A box in
+  the list writes to the set, and the feed passes it to the `Chart`. A box in the chart's legend
+  writes to the `Chart`, as in Details, and the feed passes it to the set (it hears
+  `visibilityChanged`). So the legend and `ChartView` need not know of a set, and no box disagrees
+  with another. When the set speaks, the chart takes all of its flags in one step
+  (`Chart::set_visibility`), and the feed does not hear the chart meanwhile: one at a time, the way
+  back would undo a member's change that is still being told of.
+- **One zone table** (`ZoneOffsets`) for all lines: the display zone's over the chart's span, made
+  with each content.
 - **One system of units.** After a change of units the members' displays land one after the other,
   two at a time. The chart waits for the last of them: in two units, the lines of one quantity
-  would stand in two panes for a moment. A member that lands meanwhile, or another measure, waits
-  too. The zone changes at once.
+  would stand in two panes for a moment. A member that lands meanwhile waits too. Another measure
+  does not: the lines of the one before go at once, and the chart is empty until the last display
+  lands, so it never shows another measure than its control says. The zone changes at once.
 - **Datum and letter in words.** In compare the readout writes a value with its datum,
   "0.589 m MLLW", since the panes do not name each station's. The crosshair's sentence and the
   chart's description put the letter before the name: "A Pensacola 0.589 m MLLW".
@@ -1675,6 +1694,24 @@ that `row` draws, in slot order, in its slot's color, named after its station.
 
 The compare panel shows this chart. Expand in Compare mode opens the same chart in
 `ExpandedChart`.
+
+**What happens to a member, and who does what:**
+
+| What happens | Set | Fetch | Feed and chart |
+|---|---|---|---|
+| it is added | `added` | `Waiting`; starts on the next turn | no line yet; the first fetched one beside files' stations makes the span the set's range |
+| it lands | — | `Ready`, `stateChanged` | its line; the window stays |
+| it fails, stalls or is cancelled | — | `stateChanged` | no line |
+| it is hidden in the list | `shownChanged` | — | all of the set's flags; the content stays |
+| it is hidden in the legend | the feed calls `set_shown`: `shownChanged` | — | the flag first, then the set |
+| it leaves | `highlightedChanged` if it was, then `removed` | stops it; no signal | its line goes |
+| the last one leaves | the same | has no range any more | cleared, and its window forgotten |
+| another measure | — | — | new lines, or none while units change, then `measureChanged` |
+| other units | — | displays again, two at a time | waits for the last |
+| another zone | — | displays again | at once, by its own table |
+| a range is asked for | — | `SettlingRange`, `rangeChanged` | nothing |
+| it settles on other instants | — | all `Waiting`, `rangeChanged`, then a `stateChanged` each | cleared in `rangeChanged`, but for files' stations; the whole span if other instants were asked for, else as it was left |
+| a catalog lands | `choiceChanged` where it changed one | next turn, only if the request differs | the names read again |
 
 ### 6.4 Export (K9, K13, K15–K17)
 
@@ -2350,6 +2387,10 @@ The layout is A2's (§0.4).
     six) has no letters; the panel's lowest pane is 96.
   - A thin leader in the slot color joins the line's end to its disc. A line that ends more than
     24 px before the right edge gets no leader, only its disc.
+  - The pane is scaled to the values in the window, so a line that runs on past the window can leave
+    the pane before its right edge. Its leader then begins at the pane's edge. A line that ends more
+    than a disc outside, as one does that crosses the window wholly outside the pane, has its disc
+    at the edge, where the line went, and no leader.
   - A hidden member, or one of which nothing is seen in the window, has no letter there. A line
     that crosses a window without a value in it is seen, and has its letter.
   - `app::line_letters` makes them from a `Drawing`, and `ChartSurface::letters`

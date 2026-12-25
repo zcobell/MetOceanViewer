@@ -29,8 +29,9 @@
 
 namespace mov::test::app {
 
-/// Details' rig with a compare set and its fetches. It checks, at every
-/// stateChanged and rangeChanged, that the set is not telling.
+/// Details' rig with a compare set and its fetches. It notes in
+/// told_inside_set whether a stateChanged or rangeChanged came while the set
+/// was telling, which none may.
 struct CompareFetchRig : DetailsRig {
   explicit CompareFetchRig(
       FakeTransport::Script script,
@@ -73,7 +74,7 @@ struct CompareFetchRig : DetailsRig {
   [[nodiscard]] bool shows(
       mov::app::MemberId id,
       view::Measure measure = view::Measure::observed) const {
-    return std::holds_alternative<R>(mov::app::row(state(id), measure));
+    return std::holds_alternative<R>(must(compare->row_of(id, measure)));
   }
   /// Whether `id` is on its way to data.
   [[nodiscard]] bool on_its_way(mov::app::MemberId id) const {

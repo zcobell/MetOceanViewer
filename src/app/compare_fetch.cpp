@@ -33,8 +33,11 @@
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/providers/take_finished.hpp"
+#include "mov/view/chart_span.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/decimate.hpp"
+#include "mov/view/plot_series.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace mov::app {
@@ -43,7 +46,9 @@ namespace {
 
 using namespace std::chrono_literals;
 
-[[nodiscard]] MemberRow row_of(const Displayed& shown, view::Measure measure) {
+[[nodiscard]] MemberRow drawn_or_why(
+    const Displayed& shown, view::Measure measure,
+    const std::optional<core::TimeRange>& range) {
   if (shown.series().series.empty()) {
     return NoValues{};
   }
@@ -51,8 +56,13 @@ using namespace std::chrono_literals;
   if (not drawn) {
     return std::move(drawn).error();
   }
-  if ((*drawn)->plot().times().empty()) {
+  const view::PlotSeries& plot = (*drawn)->plot();
+  const std::optional<core::TimeRange> values = view::values_span(plot);
+  if (not values) {
     return NoValues{};
+  }
+  if (range and not view::visible_range(plot, *range)) {
+    return Elsewhere{.values = *values};
   }
   return Drawn{.series = *std::move(drawn)};
 }
@@ -93,11 +103,12 @@ bool can_cancel(const MemberState& state) {
          std::holds_alternative<Displaying>(state);
 }
 
-MemberRow row(const MemberState& state, view::Measure measure) {
+MemberRow row(const MemberState& state, view::Measure measure,
+              const std::optional<core::TimeRange>& range) {
   return std::visit(
       core::Overloaded{
-          [measure](const Ready& ready) {
-            return row_of(*ready.shown, measure);
+          [&](const Ready& ready) {
+            return drawn_or_why(*ready.shown, measure, range);
           },
           [](const Failed& failed) -> MemberRow {
             if (std::holds_alternative<fetch::NoData>(failed.failure.error)) {
@@ -162,6 +173,20 @@ const MemberState* CompareFetch::state(MemberId id) const {
   // The set is telling of it, and this object has not heard yet.
   static const MemberState joining = Waiting{};
   return &joining;
+}
+
+std::optional<core::TimeRange> CompareFetch::covered() const {
+  const CompareRange* const r = range();
+  return r != nullptr and set_->any_fetched() ? instants_of(*r) : std::nullopt;
+}
+
+std::optional<MemberRow> CompareFetch::row_of(MemberId id,
+                                              view::Measure measure) const {
+  const MemberState* const s = state(id);
+  if (s == nullptr) {
+    return std::nullopt;
+  }
+  return row(*s, measure, covered());
 }
 
 const CompareRange* CompareFetch::range() const {
@@ -552,17 +577,17 @@ void CompareFetch::pump_displays() {
 }
 
 bool CompareFetch::make_next_display() {
-  for (const MemberId id : ids()) {
+  return std::ranges::any_of(ids(), [this](MemberId id) {
     Entry* const member = entry(id);
     DisplayDue* const due =
         member != nullptr ? std::get_if<DisplayDue>(&member->display) : nullptr;
-    if (due != nullptr) {
-      // It can land inside the call.
-      make_display(id, *member, std::move(*due));
-      return true;
+    if (due == nullptr) {
+      return false;
     }
-  }
-  return false;
+    // It can land inside the call.
+    make_display(id, *member, std::move(*due));
+    return true;
+  });
 }
 
 void CompareFetch::make_display(MemberId id, Entry& entry, DisplayDue due) {

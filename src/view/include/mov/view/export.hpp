@@ -179,7 +179,7 @@ struct ReadyMember {
 
 struct CompareMember {
   std::variant<WaitingMember, ReadyMember> state;
-  /// Whether the user shows its row, whatever its state: a member can be
+  /// Whether the user shows its line, whatever its state: a member can be
   /// hidden while it loads, or while it sits out of the measure.
   bool shown;
 };

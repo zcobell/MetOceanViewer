@@ -69,7 +69,7 @@ app::ChartContent make_content(const Scenario& scenario,
   // The zone's table covers the span it is made for.
   return app::ChartContent::make({.series = std::move(series),
                                   .zone = app::zone_offsets(zone, *span),
-                                  .requested = std::nullopt})
+                                  .span = span})
       .value();
 }
 

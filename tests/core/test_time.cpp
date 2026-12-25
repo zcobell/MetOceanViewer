@@ -10,39 +10,11 @@
 #include <string>
 
 #include "mov/core/time.hpp"
-#include "mov/test/env.hpp"
+#include "mov/test/time_zone.hpp"
 
 namespace {
 
-// Sets TZ for the lifetime of the object and restores it afterwards.
-class ScopedTimeZone {
- public:
-  explicit ScopedTimeZone(const char* zone) : previous_{mov::test::env("TZ")} {
-    set(zone);
-  }
-  ScopedTimeZone(const ScopedTimeZone&) = delete;
-  ScopedTimeZone& operator=(const ScopedTimeZone&) = delete;
-  ScopedTimeZone(ScopedTimeZone&&) = delete;
-  ScopedTimeZone& operator=(ScopedTimeZone&&) = delete;
-  ~ScopedTimeZone() { set(previous_ ? previous_->c_str() : nullptr); }
-
- private:
-  static void set(const char* zone) {
-#ifdef _WIN32
-    _putenv_s("TZ", zone ? zone : "");
-    _tzset();
-#else
-    if (zone != nullptr) {
-      ::setenv("TZ", zone, 1);
-    } else {
-      ::unsetenv("TZ");
-    }
-    ::tzset();
-#endif
-  }
-
-  std::optional<std::string> previous_;
-};
+using mov::test::ScopedTimeZone;
 
 }  // namespace
 

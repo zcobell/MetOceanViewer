@@ -32,6 +32,7 @@
 #include "mov/test/manual_time.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/quick_harness.hpp"
+#include "mov/view/chart_span.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
@@ -74,13 +75,14 @@ constexpr core::Time t0{
           *std::move(series), view::SeriesRole::observed, 0));
   const app::ChartColor color =
       slot ? app::ChartColor{*slot} : app::ChartColor{shown->color()};
+  const auto span = view::samples_span(shown->series());
   auto content = app::ChartContent::make(
       {.series = {{.series = std::move(shown),
                    .owner = view::CatalogRef<core::provider::Coops>{.id = *id},
                    .color = color,
                    .label = QStringLiteral("Observed")}},
        .zone = view::ZoneOffsets::utc(),
-       .requested = std::nullopt});
+       .span = span});
   REQUIRE(content.has_value());
   return *std::move(content);
 }

@@ -46,7 +46,7 @@ struct Member {
   MemberId id;
   /// What is asked of it; its station is view::station_of(choice).
   view::MemberChoice choice;
-  /// Whether the user shows its row. It is the member's, not its line's: a
+  /// Whether the user shows its line. It is the member's all the same: a
   /// member can be hidden while it loads or sits out, and stays hidden when
   /// its series land.
   bool shown = true;
