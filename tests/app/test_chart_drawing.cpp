@@ -415,7 +415,11 @@ TEST_CASE("the overview spans everything, on the first pane's axis",
   CHECK(overview.axis.max_value >= 0.546);
   CHECK(overview.axis.max_value < 0.65);
 
-  CHECK(overview_of(content, {false, false, false}).series.empty());
+  // With all hidden the dates stay, as the time axis' ticks do.
+  const app::Overview dates_alone = overview_of(content, {false, false, false});
+  CHECK(dates_alone.series.empty());
+  CHECK(dates_alone.dates.size() == overview.dates.size());
+  CHECK_FALSE(dates_alone.dates.isEmpty());
   CHECK(overview_of(content, {true, true, true}, 0.0).series.empty());
   CHECK(overview_of({}, {}).series.empty());
 }

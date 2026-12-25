@@ -63,6 +63,12 @@ Rectangle {
         subtitle: "NOAA CO-OPS 8729840 · m above MLLW"
         glyph: Icons.waves
         chart: scene.chart
+        chartName: "Water level chart, Pensacola"
+        focusFallback: fallback
+    }
+    Item {
+        id: fallback
+        objectName: "fallback"
     }
 }
 )";

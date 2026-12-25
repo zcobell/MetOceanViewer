@@ -38,12 +38,23 @@ ColumnLayout {
     property bool chartExpanded: false
 
     readonly property bool loading: panel.details.kind === Details.Loading
-    readonly property bool ready: panel.details.kind === Details.Ready
+    readonly property bool ready: panel.details.hasChart
 
     // Settings is wanted at `section`.
     signal settingsRequested(string section)
     // The expanded chart is wanted.
     signal expandRequested
+
+    // Enter on `chart`, which a press may have given the focus without its ring:
+    // the keyboard has it now, here and in the expanded chart. With Ctrl, Alt or
+    // Meta it is a shortcut's.
+    function expandByKey(chart: Item, modifiers: int): bool {
+        if ((modifiers & ~Qt.KeypadModifier) !== 0)
+            return false;
+        QuietFocus.give(chart, Qt.ShortcutFocusReason);
+        panel.expandRequested();
+        return true;
+    }
 
     spacing: Tokens.space4
 
@@ -368,12 +379,18 @@ ColumnLayout {
         active: panel.ready
         Layout.fillWidth: true
         sourceComponent: ChartView {
+            id: detailsChart
+
             objectName: "detailsChart"
             chart: panel.details.chart
             surface: panel.details.chart.panel
             paused: panel.chartExpanded
-            Keys.onReturnPressed: panel.expandRequested()
-            Keys.onEnterPressed: panel.expandRequested()
+            Keys.onReturnPressed: event => {
+                event.accepted = panel.expandByKey(detailsChart, event.modifiers);
+            }
+            Keys.onEnterPressed: event => {
+                event.accepted = panel.expandByKey(detailsChart, event.modifiers);
+            }
             Accessible.name: qsTr("%1 chart, %2").arg(panel.details.seriesTitle).arg(panel.details.stationName)
         }
     }

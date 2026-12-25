@@ -129,6 +129,8 @@ struct DetailsSubject {
 class Details : public QObject {
   Q_OBJECT
   Q_PROPERTY(mov::app::Details::Kind kind READ kind NOTIFY stateChanged FINAL)
+  /// There is a chart to show and to expand: Ready.
+  Q_PROPERTY(bool hasChart READ has_chart NOTIFY stateChanged FINAL)
   // Loading.
   Q_PROPERTY(QString loadingTitle READ loadingTitle NOTIFY headerChanged FINAL)
   /// Whether the step's progress is known (a bar, not a spinner).
@@ -215,6 +217,7 @@ class Details : public QObject {
   Q_INVOKABLE void cancel();
 
   [[nodiscard]] Kind kind() const;
+  [[nodiscard]] bool has_chart() const { return kind() == Kind::Ready; }
   [[nodiscard]] QString loadingTitle() const;
   [[nodiscard]] bool progressKnown() const;
   [[nodiscard]] double progressFraction() const;

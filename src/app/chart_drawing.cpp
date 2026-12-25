@@ -274,29 +274,13 @@ Overview make_overview(const ChartContent& content,
                        const std::vector<bool>& visible,
                        const OverviewSize& size, const QLocale& locale) {
   Overview overview;
-  const ChosenPanes panes = chosen_panes({.content = content,
-                                          .visible = visible,
-                                          .layout = PaneLayout::overlay,
-                                          .max_panes = 1});
-  if (not content.span() or panes.drawn.empty() or not(size.width_px > 0.0)) {
+  if (not content.span() or not(size.width_px > 0.0)) {
     return overview;
   }
-  const std::vector<std::size_t>& shown = panes.drawn.front().shown;
-  const view::ColumnGrid grid = view::ColumnGrid::make(
-      *content.span(), columns(size.width_px, size.device_pixel_ratio));
-  overview.series.resize(content.series().size());
-  for (const std::size_t i : shown) {
-    overview.series[i] = lines_of(
-        content, i, grid, *content.span(),
-        {.width_px = size.width_px, .min_swing_px = size.min_dashed_swing_px});
-  }
-  const view::PlotRange range =
-      view::autoscale(values_in(content, shown, *content.span()))
-          .value_or(view::PlotRange::initial());
-  overview.axis = {.min_value = range.min(), .max_value = range.max()};
+  const core::TimeRange span = *content.span();
+  // The dates are the span's, whatever is shown of it.
   const view::TimeTicks ticks = view::time_ticks(
-      *content.span(),
-      {.extent_px = size.width_px, .spacing = size.time_labels},
+      span, {.extent_px = size.width_px, .spacing = size.time_labels},
       content.zone());
   for (const view::TimeTick& tick : ticks.ticks()) {
     if (tick.label != view::TickLabel::time) {
@@ -305,6 +289,26 @@ Overview make_overview(const ChartContent& content,
            .label = chart_words::tick(locale, tick, content.zone())});
     }
   }
+
+  const ChosenPanes panes = chosen_panes({.content = content,
+                                          .visible = visible,
+                                          .layout = PaneLayout::overlay,
+                                          .max_panes = 1});
+  if (panes.drawn.empty()) {
+    return overview;
+  }
+  const std::vector<std::size_t>& shown = panes.drawn.front().shown;
+  const view::ColumnGrid grid = view::ColumnGrid::make(
+      span, columns(size.width_px, size.device_pixel_ratio));
+  overview.series.resize(content.series().size());
+  for (const std::size_t i : shown) {
+    overview.series[i] = lines_of(
+        content, i, grid, span,
+        {.width_px = size.width_px, .min_swing_px = size.min_dashed_swing_px});
+  }
+  const view::PlotRange range = view::autoscale(values_in(content, shown, span))
+                                    .value_or(view::PlotRange::initial());
+  overview.axis = {.min_value = range.min(), .max_value = range.max()};
   return overview;
 }
 

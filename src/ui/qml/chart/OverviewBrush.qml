@@ -13,8 +13,9 @@ import MetOceanViewer.Design
 // end of the window, and a press beside the band brings its middle there, to be
 // dragged on. For the pointer alone: the chart's keys do the same.
 //
-// `surface` draws the overview as wide as ChartView.overviewWidth says. A pan
-// moves the band and draws nothing anew.
+// It draws what the last frame of `surface` has: a ChartView with `hasOverview`
+// shows that surface, which makes the frames. A pan moves the band and draws
+// nothing anew.
 Item {
     id: brush
 
@@ -67,7 +68,7 @@ Item {
         y: (strip.height - height) / 2
         width: Tokens.brushHandleWidth
         height: Tokens.brushHandleHeight
-        radius: 3
+        radius: Tokens.brushHandleRadius
         color: Tokens.textAccent
     }
 
@@ -123,8 +124,6 @@ Item {
 
             // How near a handle's middle is on it: a target of 24.
             readonly property real reach: Tokens.space3
-            // The pointer, in pixels of the strip.
-            readonly property real at: hand.mouseX - hand.reach
             // What the press took hold of, and how far from its end of the
             // window: the band's is the start.
             property int held: OverviewBrush.Band
@@ -140,16 +139,16 @@ Item {
                 return OverviewBrush.Band;
             }
 
-            // Moves what is held to the hand. By times, not by steps: the band
-            // may be a frame behind.
-            function follow() {
-                const time = own.timeAt(hand.at - hand.hold);
+            // Moves what is held to `x`. By times, not by steps: the band may
+            // be a frame behind.
+            function follow(x: real) {
+                const time = own.timeAt(x - hand.hold);
                 if (hand.held === OverviewBrush.Start)
                     brush.chart.setWindowStart(time);
                 else if (hand.held === OverviewBrush.End)
                     brush.chart.setWindowEnd(time);
                 else
-                    brush.chart.panTo(time);
+                    brush.chart.panStartTo(time);
             }
 
             objectName: "brushHand"
@@ -158,19 +157,22 @@ Item {
             anchors.leftMargin: -hand.reach
             anchors.rightMargin: -hand.reach
             hoverEnabled: true
-            cursorShape: (hand.pressed ? hand.held : hand.partAt(hand.at)) === OverviewBrush.Band ? Qt.ArrowCursor : Qt.SizeHorCursor
-            onPressed: {
+            cursorShape: (hand.pressed ? hand.held : hand.partAt(hand.mouseX - hand.reach)) === OverviewBrush.Band ? Qt.ArrowCursor : Qt.SizeHorCursor
+            // The place is the event's: a finger was nowhere before its press,
+            // and mouseX still has the last one's.
+            onPressed: mouse => {
+                const at = mouse.x - hand.reach;
                 brush.grabbed();
-                hand.held = hand.partAt(hand.at);
-                hand.hold = hand.at - (hand.held === OverviewBrush.End ? own.end : own.start);
-                if (hand.held === OverviewBrush.Band && (hand.at < own.start || hand.at > own.end)) {
+                hand.held = hand.partAt(at);
+                hand.hold = at - (hand.held === OverviewBrush.End ? own.end : own.start);
+                if (hand.held === OverviewBrush.Band && (at < own.start || at > own.end)) {
                     hand.hold = (own.end - own.start) / 2;
-                    hand.follow();
+                    hand.follow(at);
                 }
             }
-            onPositionChanged: {
+            onPositionChanged: mouse => {
                 if (hand.pressed)
-                    hand.follow();
+                    hand.follow(mouse.x - hand.reach);
             }
         }
     }

@@ -305,7 +305,7 @@ TEST_CASE("The chart draws once a frame, whatever moved it",
           .time_since_epoch()
           .count();
     };
-    gauge.panTo(hours(20));
+    gauge.panStartTo(hours(20));
     gauge.setWindowStart(hours(10));
     gauge.setWindowEnd(hours(40));
   }

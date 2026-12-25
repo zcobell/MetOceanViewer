@@ -3,6 +3,7 @@
 
 import QtQuick
 import MetOceanViewer
+import MetOceanViewer.Design
 
 // The keys of a chart that has the focus (docs/chart-design.md §7.5). The
 // Keyboard shortcuts dialog lists them (ShortcutsDialog.chartKeys): keep it in
@@ -14,6 +15,8 @@ QtObject {
     required property Chart chart
     required property ChartSurface surface
     required property real plotWidth
+    // The panes, where they may scroll.
+    required property Flickable panes
 
     // Does what `key` asks; whether it is one of the chart's. One with Ctrl,
     // Alt or Meta is a shortcut's, left to it.
@@ -21,7 +24,17 @@ QtObject {
         if ((modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) !== 0)
             return false;
         const byTick = (modifiers & Qt.ShiftModifier) !== 0;
-        return keys.moveCrosshair(key, byTick) || keys.moveWindow(key);
+        return keys.moveCrosshair(key, byTick) || keys.moveWindow(key) || keys.scrollPanes(key);
+    }
+
+    // By the least height of a pane, as far as there are any. Where they all
+    // show, the keys are another's.
+    function scrollPanes(key: int): bool {
+        if (!keys.panes.interactive || (key !== Qt.Key_Up && key !== Qt.Key_Down))
+            return false;
+        const by = key === Qt.Key_Up ? -Tokens.chartSharedPaneMinHeight : Tokens.chartSharedPaneMinHeight;
+        keys.panes.contentY = Math.max(0, Math.min(keys.panes.contentY + by, keys.panes.contentHeight - keys.panes.height));
+        return true;
     }
 
     function moveCrosshair(key: int, byTick: bool): bool {

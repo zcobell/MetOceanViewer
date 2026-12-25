@@ -47,8 +47,6 @@ Item {
         required property int valueState
         required property string valueText
 
-        readonly property bool hasValue: row.valueState === ReadoutListModel.Value
-
         objectName: "readoutRow"
         visible: row.drawn
         spacing: Tokens.space2
@@ -69,17 +67,14 @@ Item {
             Accessible.ignored: true
         }
 
-        NumberLabel {
+        ReadoutValue {
             objectName: "readoutValue"
             Layout.fillWidth: true
             Layout.leftMargin: card.compact ? 0 : Tokens.space2
             horizontalAlignment: Text.AlignRight
+            valueState: row.valueState
             text: row.valueText
-            // "Missing", "Dry" and the dash are no values.
-            color: row.hasValue ? Tokens.textPrimary : Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
-            font.weight: row.hasValue ? Tokens.weightSemiBold : Tokens.weightMedium
-            Accessible.ignored: true
         }
     }
 

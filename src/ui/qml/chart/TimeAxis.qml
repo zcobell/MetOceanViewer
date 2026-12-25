@@ -145,7 +145,7 @@ Item {
             objectName: "nowAxisLabel"
             x: Math.round(axis.surface.now.x + now.place.shiftPx - width / 2)
             y: axis.labelBottom - height
-            visible: now.place.shown && !axis.flagged(axis.surface.now.x + now.place.shiftPx, width)
+            visible: now.place.shown
             text: qsTr("Now")
             color: Tokens.textPrimary
             font.pixelSize: Tokens.captionSize

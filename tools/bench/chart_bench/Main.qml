@@ -59,6 +59,7 @@ Window {
                 subtitle: "chart_bench"
                 glyph: Icons.waves
                 chart: root.controller.chart
+                chartName: "Benchmark chart"
                 Component.onCompleted: open()
             }
         }

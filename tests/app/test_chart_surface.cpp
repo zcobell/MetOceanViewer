@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -235,6 +236,32 @@ TEST_CASE("an inactive surface computes nothing and catches up when shown",
   rig.panel().setActive(true);
   rig.turn();
   CHECK(rig.panel().take_costs().drawings == 0);
+}
+
+TEST_CASE("a surface that goes inactive drops its crosshair",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  rig.show(content_from(gauge_specs()));
+  app::ChartSurface& panel = rig.panel();
+  const bool keyed = GENERATE(true, false);
+  CAPTURE(keyed);
+  if (keyed) {
+    panel.stepCursor(1);
+  } else {
+    panel.setHover(0.5);
+  }
+  rig.turn();
+  REQUIRE(panel.cursor().shown);
+  REQUIRE(panel.cursor().keyed == keyed);
+  panel.setActive(false);
+  panel.setActive(true);
+  rig.turn();
+  CHECK_FALSE(panel.cursor().shown);
+  CHECK_FALSE(panel.keyed().has_value());
+  // The same place again is a new crosshair.
+  panel.setHover(0.5);
+  rig.turn();
+  CHECK(panel.cursor().shown);
 }
 
 // ---- One frame, one window ----
@@ -1197,8 +1224,7 @@ TEST_CASE("Restore brings the keyboard's crosshair back to a sample",
   rig.panel().stepCursor(100);  // Dec 19, 22:00 CST
   rig.turn();
   const app::ChartState left = mov::test::must(rig.chart.state());
-  REQUIRE(left.keyed.panel.has_value());
-  CHECK_FALSE(left.keyed.expanded.has_value());
+  REQUIRE(left.keyed.has_value());
   rig.show({});
   REQUIRE_FALSE(rig.panel().cursor().shown);
 

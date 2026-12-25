@@ -153,6 +153,8 @@ void ChartSurface::setActive(bool active) {
   active_ = active;
   if (not active_) {
     keys_rest_->stop();
+    clearHover();
+    clearKeyedCursor();
   }
   if (has_work()) {
     arm();
@@ -418,7 +420,8 @@ void ChartSurface::run_turn() {
   }
   // A surface without an overview has none to compute, nor to clear.
   if (stale.overview and
-      (geometry_.overview_width_px > 0.0 or not overview_.series.empty())) {
+      (geometry_.overview_width_px > 0.0 or not overview_.dates.empty() or
+       not overview_.series.empty())) {
     next.overview = timed(costs_.overview, [&] {
       return make_overview(
           chart_->content(), chart_->visibility(),

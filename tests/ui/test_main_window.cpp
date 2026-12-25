@@ -1035,7 +1035,9 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
 // - expanded-focus.png: the keyboard on it, with its ring and crosshair;
 // - expanded-panes-{light,dark}.png: a third pane, of a made-up temperature:
 //   no station sends three axes in one fetch;
-// - expanded-small.png: that in the smallest window, where the panes scroll;
+// - expanded-small{,-scrolled}.png: that in the smallest window, where the
+// panes
+//   scroll over the time axis, at their top and at their end;
 //   expanded-small-two.png: the residual's pane alone beside the first;
 // - expanded-future.png: a week that ends after now, zoomed.
 TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
@@ -1112,7 +1114,16 @@ TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
   chart.expanded()->setHover(0.3);
   both("expanded-panes-light.png", "expanded-panes-dark.png");
   window.resize(960, 600);
+  static_cast<void>(wait_for_settled_frames(window, 10s));
+  chart.expanded()->setHover(0.3);
   rig.shoot("expanded-small.png");
+  // The panel's chart has one of that name too.
+  auto* const panes = view->findChild<QObject*>("panesScroller");
+  REQUIRE(panes != nullptr);
+  REQUIRE(panes->setProperty("contentY",
+                             panes->property("contentHeight").toDouble() -
+                                 panes->property("height").toDouble()));
+  rig.shoot("expanded-small-scrolled.png");
   chart.setVisible(3, false);
   rig.shoot("expanded-small-two.png");
   chart.expanded()->clearHover();

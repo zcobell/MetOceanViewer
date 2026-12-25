@@ -68,9 +68,12 @@ TEST_CASE("The band is where the window is, and shades the rest",
   const QColor ink = token("observed");
   const lines::Stroke inside = shot.down(1.5 * quarter, ink);
   const lines::Stroke outside = shot.down(0.5 * quarter, ink);
+  const lines::Stroke right = shot.down(3.5 * quarter, ink);
   CHECK(inside.width > 1.5);
-  CHECK(outside.width > 0.3);
-  CHECK(outside.width < 0.6 * inside.width);
+  for (const lines::Stroke& shaded : {outside, right}) {
+    CHECK(shaded.width > 0.3);
+    CHECK(shaded.width < 0.6 * inside.width);
+  }
 }
 
 TEST_CASE("Zoomed, no line of the expanded chart runs under Now",

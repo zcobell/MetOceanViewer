@@ -37,15 +37,20 @@ import MetOceanViewer.Design
 // - Add data (§4.9): the window's drop target (AddDataDropArea), the
 //   dialog with the file list (AddDataDialog); the Add data command and
 //   "Add more…" ask Main.qml for the file chooser (addFilesRequested).
+// - The expanded chart (ExpandedChart) over it all, from Details' Expand
+//   button or Enter on its chart. It closes by itself when Details has no
+//   chart any more.
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
 //   the commands
 //   with their keys (ShellActions): what each command does is here.
 //
-// Focus, when what holds it goes away (one rule, four cases): a dismissed
+// Focus, when what holds it goes away (one rule, five cases): a dismissed
 // or expired toast gives it back to the item that had it before, else to
 // the map (`focusFallback`); Details closing with the focus inside, and the
 // first-run card's Dismiss, give it to the map; the panel's hide button
-// gives it to the current rail tab. A dialog gives it back to its opener.
+// gives it to the current rail tab. A dialog gives it back to its opener;
+// the expanded chart, whose opener may have gone with the chart, else to the
+// map.
 //
 // Tab goes through the shell in that order: top row, rail, panel, Details,
 // first-run card, toasts. The items fill the window but only the cards
@@ -464,16 +469,21 @@ Item {
 
         readonly property Details details: shell.appState.details
         // Not while data are fetched, nor without a station.
-        readonly property bool ready: expandedChart.details.kind === Details.Ready
+        readonly property bool ready: expandedChart.details.hasChart
+        readonly property string station: qsTr("%1 %2").arg(expandedChart.details.sourceName).arg(expandedChart.details.stationId)
 
         objectName: "expandedChart"
         title: qsTr("%1 · %2").arg(expandedChart.details.stationName).arg(expandedChart.details.seriesTitle)
-        subtitle: qsTr("%1 %2 · %3").arg(expandedChart.details.sourceName).arg(expandedChart.details.stationId).arg(expandedChart.details.unitLine)
+        subtitle: expandedChart.details.unitLine === "" ? expandedChart.station : qsTr("%1 · %2").arg(expandedChart.station).arg(expandedChart.details.unitLine)
+        chartName: qsTr("%1 chart, %2").arg(expandedChart.details.seriesTitle).arg(expandedChart.details.stationName)
+        focusFallback: shell.focusFallback
         glyph: Tokens.sourceStyle(expandedChart.details.sourceToken, expandedChart.details.sourceSlot).glyph
         chart: expandedChart.details.chart
+        // After this signal's other slots: what opened it is hidden or disabled
+        // by then, and closing sees that it cannot have the focus back.
         onReadyChanged: {
             if (!expandedChart.ready)
-                expandedChart.close();
+                Qt.callLater(expandedChart.close);
         }
     }
 

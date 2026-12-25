@@ -2784,9 +2784,10 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   solid raised surface (`elevationMenu`). It closes on Escape only: a click on the scrim
   neither closes it nor reaches what is under it. Tab and Shift Tab cycle through its own
   controls (Qt makes a popup's item a tab fence). As it opens it remembers the window's
-  active focus item and that item's `focusReason`; once it has closed, by any route, it
-  gives the focus back for the same reason, so the opener's ring shows again after a
-  keyboard open and not after a click. An opener destroyed meanwhile is skipped. On open
+  active focus item and whether that item showed its ring; once it has closed, by any
+  route, it gives the focus back for the same reason, so the opener's ring shows again after
+  a keyboard open and not after a click. An opener that is destroyed, hidden or disabled by
+  then cannot take it: `focusFallback` does, if the caller set one. On open
   the focus is on the dialog itself; a caller that wants a field focused calls its
   `forceActiveFocus()` in `onOpened`. A bare `ModalHost` closes by Escape only, so its
   content supplies a pointer way to close it (a button that calls `close()`).

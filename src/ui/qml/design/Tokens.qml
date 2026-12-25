@@ -314,6 +314,7 @@ QtObject {
     readonly property int overviewHeight: 64
     readonly property int brushHandleWidth: 8
     readonly property int brushHandleHeight: 26
+    readonly property int brushHandleRadius: 3
     readonly property int brushBorderWidth: tokens.highContrast ? 3 : 2
     // Of the card's color, over what of the overview is not in the window.
     readonly property real overviewShadeOpacity: 0.62

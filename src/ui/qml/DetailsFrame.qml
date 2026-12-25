@@ -11,9 +11,9 @@ import MetOceanViewer.Design
 // name, the id and position; then the favorite star (a check box: whether
 // the station is a favorite, Favorites), Download, disabled until it is
 // built, Expand (the chart over the window, once there is one), and Close,
-// which clears the selection. Under the header, `pinned` (the Shell's QueryBar), which never scrolls. Its content
-// is the items declared inside it (a default content slot): the Shell puts
-// the DetailsPanel there. The content scrolls under the header and the
+// which clears the selection. Under the header, `pinned` (the Shell's
+// QueryBar), which never scrolls. Its content is the items declared inside it
+// (a default content slot): the Shell puts the DetailsPanel there. The content scrolls under the header and the
 // pinned item when the frame is shorter than it.
 //
 // When it hides with the focus inside (Close, or the selection cleared
@@ -128,7 +128,7 @@ Card {
                     glyph: Icons.open_in_full
                     objectName: "expandButton"
                     text: qsTr("Expand chart")
-                    enabled: frame.details.kind === Details.Ready
+                    enabled: frame.details.hasChart
                     onClicked: frame.expandRequested()
                 }
 

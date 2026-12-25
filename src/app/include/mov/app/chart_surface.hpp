@@ -81,7 +81,9 @@ class ChartSurface : public QObject {
   Q_OBJECT
   /// Whether anyone looks at it. Starts false; the QML item that shows the
   /// surface sets it, and until then the surface draws nothing. The panel's
-  /// goes inactive while the expanded chart is open.
+  /// goes inactive while the expanded chart is open. A surface that goes
+  /// inactive drops its crosshair, the pointer's and the keyboard's: it belongs
+  /// to whoever looked at the surface, and whoever looks next finds none.
   Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged FINAL)
   /// One pane per station and axis (PaneLayout::stacked), not one per axis:
   /// the expanded chart's switch in compare. Starts false, and is this
@@ -119,6 +121,9 @@ class ChartSurface : public QObject {
   Q_PROPERTY(mov::app::NowMark now READ now NOTIFY nowChanged FINAL)
   Q_PROPERTY(mov::app::ReadoutListModel* readout READ readout CONSTANT FINAL)
 
+  /// max_panel_panes, of either surface.
+  Q_PROPERTY(int maxPanelPanes READ maxPanelPanes CONSTANT FINAL)
+
  public:
   /// The most panes the Details panel has room for (Q8).
   static constexpr std::size_t max_panel_panes = 3;
@@ -138,6 +143,9 @@ class ChartSurface : public QObject {
   ChartSurface& operator=(ChartSurface&&) = delete;
   ~ChartSurface() override;
 
+  [[nodiscard]] static int maxPanelPanes() noexcept {
+    return static_cast<int>(max_panel_panes);
+  }
   [[nodiscard]] bool active() const noexcept { return active_; }
   void setActive(bool active);
   [[nodiscard]] bool stacked() const noexcept {

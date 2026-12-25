@@ -12,11 +12,16 @@ import MetOceanViewer.Design
 // §7.2): each with a check box that shows or hides it, its mark and its value at
 // the crosshair, under the crosshair's time. All of `surface`'s are here, the
 // hidden ones too. A list that is too long scrolls, and follows the focus.
+//
+// It shows what the last frame of `surface` has: a ChartView shows that surface,
+// which makes the frames.
 ColumnLayout {
     id: legend
 
     required property Chart chart
     required property ChartSurface surface
+    // Whether the panes beside it scroll, and the hint says how.
+    required property bool panesScroll
 
     spacing: Tokens.space3
 
@@ -32,8 +37,6 @@ ColumnLayout {
         required property bool seriesVisible
         required property int valueState
         required property string valueText
-
-        readonly property bool hasValue: box.valueState === ReadoutListModel.Value
 
         objectName: `legendSeries${box.index}`
         horizontalPadding: 0
@@ -59,13 +62,10 @@ ColumnLayout {
                 Accessible.ignored: true
             }
 
-            NumberLabel {
+            ReadoutValue {
                 objectName: "legendValue"
+                valueState: box.valueState
                 text: box.valueText
-                // "Missing", "Dry" and the dash are no values.
-                color: box.hasValue ? Tokens.textPrimary : Tokens.textSecondary
-                font.weight: box.hasValue ? Tokens.weightSemiBold : Tokens.weightMedium
-                Accessible.ignored: true
             }
         }
     }
@@ -137,7 +137,7 @@ ColumnLayout {
     TextLabel {
         objectName: "legendHint"
         Layout.fillWidth: true
-        text: qsTr("Drag to pan, wheel to zoom. ← → step the cursor, 0 resets.")
+        text: legend.panesScroll ? qsTr("Drag to pan, wheel to zoom. ← → step the crosshair, ↑ ↓ scroll, 0 resets.") : qsTr("Drag to pan, wheel to zoom. ← → step the crosshair, 0 resets.")
         color: Tokens.textSecondary
         font.pixelSize: Tokens.captionSize
         wrapMode: Text.Wrap
