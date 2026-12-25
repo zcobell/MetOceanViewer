@@ -89,8 +89,9 @@ void NetworkAccess::cool_down(Network& n, fetch::Origin origin,
   n.after_gate();
 }
 
-bool NetworkAccess::held(const Network& n, fetch::Origin origin) {
-  return n.gate_.held(fetch::host_of(origin));
+std::chrono::milliseconds NetworkAccess::held_for(const Network& n,
+                                                  fetch::Host host) {
+  return n.gate_.held_for(host);
 }
 
 void NetworkAccess::heard(Network& n, fetch::Origin origin,

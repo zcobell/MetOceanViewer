@@ -93,7 +93,14 @@ struct Response {
   std::uint64_t bytes{0};
   friend constexpr bool operator==(const Response&, const Response&) = default;
 };
-using Outcome = std::variant<Response, TransportErrc>;
+/// The exchange was never sent: its host keeps quiet, at its server's request
+/// to some fetch, for `pause` more, longer than this fetch waits
+/// (RetryPolicy::max_retry_after).
+struct Withheld {
+  std::chrono::seconds pause;
+  friend constexpr bool operator==(Withheld, Withheld) = default;
+};
+using Outcome = std::variant<Response, TransportErrc, Withheld>;
 
 /// Strict: the first failed unit fails the fetch. Lenient (the CLI's
 /// --partial, a background catalog refresh): a failed unit is a gap and a
@@ -167,7 +174,7 @@ using UnitOutcome = std::variant<Received<Parsed>, Absent>;
 
 namespace event {
 
-/// The transport finished an exchange.
+/// The transport finished an exchange, or it was withheld.
 struct Completed {
   ExchangeId id;
   Outcome outcome;
@@ -204,7 +211,7 @@ struct Send {
 /// Who asked for a pause.
 enum class PauseFrom : std::uint8_t {
   us,      ///< our backoff, or a cool-down no Retry-After came with
-  server,  ///< a Retry-After the retry policy accepts
+  server,  ///< a Retry-After
 };
 /// Start a timer; its WaitElapsed comes back with the id.
 struct Wait {

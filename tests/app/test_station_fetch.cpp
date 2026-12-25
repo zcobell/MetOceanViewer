@@ -1133,6 +1133,46 @@ TEST_CASE("a silent host is told of in two minutes, to everyone who waits",
   check_clean(rig, pointers(members));
 }
 
+TEST_CASE("a host whose answers begin and never end is a silent one",
+          "[app][station_fetch][stall][regression]") {
+  // Bryce S2: each exchange gives one byte and dies. The byte is news to the
+  // station it is for, and to no other: with a sign for everyone, these were
+  // told after 17 to 21 minutes.
+  constexpr int n = 6;
+  Rig rig{hang,
+          {.retry = *fetch::RetryPolicy::make({.base = 1ms, .cap = 1ms})}};
+  const Members members = buoys(rig, n);
+  const core::Time begin = rig.time.now();
+  std::vector<std::chrono::milliseconds> last_byte(n);
+  const auto ended =
+      run_at_pace(rig, members, silence_after, [&](const HttpRequest& r) {
+        const QString url = r.url.toString(QUrl::FullyEncoded);
+        if (rig.fake.transport->receive(url, 1)) {
+          for (int i = 0; i < n; ++i) {
+            const auto of = static_cast<std::size_t>(i);
+            // One told at this very moment has nothing left to hear.
+            if (url.contains(QString::number(42001 + i)) and
+                members[of]->fetch().loading()) {
+              last_byte[of] = rig.time.now() - begin;
+            }
+          }
+        }
+        return silence(r);
+      });
+  for (std::size_t i = 0; i < members.size(); ++i) {
+    CAPTURE(i);
+    CHECK(members[i]->record().last<Stalled>() != nullptr);
+    // The byte is news to its own station at most (the Network tells of bytes
+    // at most once a second of real time, which this test hardly takes).
+    CHECK(ended[i] >= StationFetch::stall_timeout);
+    CHECK(ended[i] <= last_byte[i] + StationFetch::stall_timeout);
+  }
+  // Those whose turn never came: two minutes.
+  CHECK(std::ranges::count(ended, StationFetch::stall_timeout) >= n / 2);
+  CHECK(std::ranges::max(ended) < 2 * StationFetch::stall_timeout);
+  check_clean(rig, pointers(members));
+}
+
 TEST_CASE("the clock starts again when the host answers anyone",
           "[app][station_fetch][stall]") {
   // Two buoys: the second waits at the gate behind the first.
@@ -1146,13 +1186,21 @@ TEST_CASE("the clock starts again when the host answers anyone",
   const QString url = rig.fake.log->requests.front().url.toString();
   REQUIRE(url.contains(QStringLiteral("42001")));
   rig.time.advance(StationFetch::stall_timeout - 1ms);
-  SECTION("bytes of a body, to the one who waits for them") {
-    REQUIRE(rig.fake.transport->receive(url, 1));
+  SECTION("64 KiB of a body, to the one who waits for them") {
+    REQUIRE(rig.fake.transport->receive(url, 65'536));
     CHECK_FALSE(mov::test::drive_until([] { return false; }, 50ms));
     rig.time.advance(StationFetch::stall_timeout - 1ms);
     CHECK(first.fetch().loading());
     CHECK(second.fetch().loading());
     rig.time.advance(1ms);
+  }
+  SECTION("a first byte: the clock of the one who reads it only") {
+    REQUIRE(rig.fake.transport->receive(url, 1));
+    CHECK_FALSE(mov::test::drive_until([] { return false; }, 50ms));
+    rig.time.advance(1ms);
+    CHECK(second.record().last<Stalled>() != nullptr);
+    CHECK(first.fetch().loading());
+    rig.time.advance(StationFetch::stall_timeout - 1ms);
   }
   SECTION("nothing: both stall together") {
     CHECK(first.fetch().loading());
@@ -1168,7 +1216,7 @@ TEST_CASE("the clock stands still in a pause the server asked for",
           "[app][station_fetch][stall]") {
   // The Network's pause runs in real time, the stall clock in the test's:
   // the pause outlasts the test.
-  const std::string asked = GENERATE("119", "120", "121");
+  const std::string asked = GENERATE("119", "120");
   CAPTURE(asked);
   Rig rig{[&asked](const HttpRequest&) {
     return FakeResponse{
@@ -1183,30 +1231,49 @@ TEST_CASE("the clock stands still in a pause the server asked for",
   const auto waits_for_server = [](Member& m) {
     return m.fetch().progress().wait == mov::app::FetchWait::server;
   };
-  if (asked == "121") {
-    // Longer than the policy waits: the one refused fails at once. The host's
-    // pause is its own affair then, and the one behind is not left waiting
-    // for it without a word.
-    REQUIRE(mov::test::drive_until(
-        [&] { return not refused.fetch().loading(); }, 10s));
-    CHECK(refused.record().last<Failed>() != nullptr);
-    rig.time.advance(StationFetch::stall_timeout);
-    CHECK(behind.record().last<Stalled>() != nullptr);
-  } else {
-    REQUIRE(mov::test::drive_until(
-        [&] {
-          rig.time.advance(100ms);
-          return waits_for_server(refused) and waits_for_server(behind);
-        },
-        10s));
-    rig.time.advance(10 * StationFetch::stall_timeout);
-    CHECK(refused.fetch().loading());
-    CHECK(behind.fetch().loading());
-    refused.fetch().cancel();
-    behind.fetch().cancel();
-  }
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        rig.time.advance(100ms);
+        return waits_for_server(refused) and waits_for_server(behind);
+      },
+      10s));
+  rig.time.advance(10 * StationFetch::stall_timeout);
+  CHECK(refused.fetch().loading());
+  CHECK(behind.fetch().loading());
+  refused.fetch().cancel();
+  behind.fetch().cancel();
   CHECK(rig.sent() == 1);
   check_clean(rig, pointers(two));
+}
+
+TEST_CASE("a pause too long to wait for is told to everyone at once",
+          "[app][station_fetch][stall][regression]") {
+  // Bryce S1: those behind the refused one, and those chosen later, were told
+  // after two minutes that the service had stopped sending data.
+  const std::string asked = GENERATE("121", "3600");
+  CAPTURE(asked);
+  Rig rig{[&asked](const HttpRequest&) {
+    return FakeResponse{
+        .what = mov::test::providers::FakeAnswer{
+            .status = 429, .body = "slow down", .retry_after = asked}};
+  }};
+  const Members three = buoys(rig, 3);
+  const auto says_busy = [](Member& m) {
+    // No time passes on the stall clock.
+    REQUIRE(
+        mov::test::drive_until([&] { return not m.fetch().loading(); }, 10s));
+    const Failed* const failed = m.record().last<Failed>();
+    REQUIRE(failed != nullptr);
+    CHECK(std::holds_alternative<fetch::RateLimited>(failed->failure.error));
+  };
+  three[0]->start();
+  three[1]->start();
+  says_busy(*three[0]);
+  says_busy(*three[1]);
+  three[2]->start();
+  says_busy(*three[2]);
+  CHECK(rig.sent() == 1);
+  check_clean(rig, pointers(three));
 }
 
 TEST_CASE("waiting for others is told after a second, and only then",

@@ -479,7 +479,13 @@ class Driver {
   void transport_failure(std::uint8_t arg) {
     constexpr std::uint8_t codes = 9;
     if (const auto id = pick(in_flight_, arg)) {
-      complete(*id, static_cast<TransportErrc>(arg % codes));
+      if (arg % (codes + 1) == codes) {
+        // Never sent: its host's pause is too long.
+        --sends_;
+        complete(*id, Withheld{.pause = std::chrono::seconds{arg}});
+        return;
+      }
+      complete(*id, static_cast<TransportErrc>(arg % (codes + 1)));
     }
   }
 

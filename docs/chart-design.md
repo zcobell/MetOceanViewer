@@ -2563,6 +2563,8 @@ applied. C5's, C9's, C11's and C21's are done.
   With glibc's `MALLOC_MMAP_THRESHOLD_` at 1 MiB, six members with a year of minutes peaked at
   374 MB instead of 623 MB, and the process kept 92 MB instead of 200 MB. `mallopt` at start-up could do the same, once its cost
   in speed is measured in Release.
+- No test has a compared station whose display fails: nothing outside `CompareFetch` can make one
+  fail, so it needs a seam.
 
 **Left for later (C21's review):** `view::prepare_export` copies every sample once for
 `io::assemble`, which takes `StationColumns` that own their columns and moves them. For six series

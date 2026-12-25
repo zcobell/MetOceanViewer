@@ -672,12 +672,14 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
 - **Stall timeout** (S8). One rule for every fetch, the selected station's, a compared one's and a
   catalog refresh: `app::StallClock`, 120 s, which `StationFetch` and `CatalogRefresher` each hold.
   - It starts again at each sign of life (`fetch::Progress::signs`, PD §6.4): the fetch's own
-    progress and, while the fetch waits at the origin gate, any answer or bytes from the host it
-    waits for, to anyone. It also starts again at the USGS stage switch.
+    progress, any byte of its answers included, and, while the fetch waits at the origin gate, an
+    answer or a full 64 KiB of one from the host it waits for, to anyone. It also starts again at
+    the USGS stage switch.
   - Being let through the gate is no sign, nor is a timeout. A silent host is therefore told of
     after 120 s to everyone who waits for it, while six buoys at 25 s a file wait their turns.
   - It stands still only in a pause the server asked for (Retry-After; `Activity::held`), and starts
-    again when that is over.
+    again when that is over. A pause above 120 s is waited out by nobody: each fetch that needs the
+    host fails `RateLimited` at once, with those words, until it is nearly over.
 
   When it runs out it cancels as `restart()` does and emits `Stalled`. The duration comes from
   `TimerSource` (§4.11), so tests drive it. The `Network`'s own limits still apply per exchange

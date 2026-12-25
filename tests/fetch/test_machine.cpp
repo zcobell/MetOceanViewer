@@ -284,7 +284,7 @@ TEST_CASE("a 429 that is not retried still cools the origin down",
     CHECK(sc.all<CoolDown>() ==
           std::vector<CoolDown>{{.origin = Origin::coops_data,
                                  .for_ = seconds{121},
-                                 .from = PauseFrom::us}});
+                                 .from = PauseFrom::server}});
     CHECK(sc.finish().result.error().error ==
           Error{RateLimited{.origin = Origin::coops_data,
                             .retry_after = seconds{121}}});
@@ -334,6 +334,35 @@ TEST_CASE("a send held longer than max_retry_after fails as RateLimited",
   REQUIRE_FALSE(result);
   // Both units failed: the first unit's error.
   CHECK(result.error().unit == std::optional<UnitLabel>{label(1)});
+}
+
+TEST_CASE("an exchange withheld at the gate fails as RateLimited, unsent",
+          "[fetch][machine][cool-down]") {
+  // Another fetch's 429: this machine has no cool-down of its own.
+  const Withheld withheld{.pause = seconds{3600}};
+  const Error error =
+      RateLimited{.origin = Origin::coops_data, .retry_after = seconds{3600}};
+  SECTION("strict: the fetch fails, and never retries") {
+    Script<ToySpec> sc{ToyRequest{.units = 2}, Options{}};
+    sc.complete(sc.sends().at(0).id, withheld);
+    CHECK_FALSE(sc.has<Wait>());
+    CHECK_FALSE(sc.has<CoolDown>());  // the gate knows
+    const auto result = sc.finish().result;
+    REQUIRE_FALSE(result);
+    CHECK(result.error().error == error);
+  }
+  SECTION("lenient: a gap, and no exchange in the statistics") {
+    Script<ToySpec> sc{ToyRequest{.units = 2},
+                       Options{.strictness = Strictness::lenient}};
+    const auto sends = sc.sends();
+    sc.complete(sends[1].id, withheld);
+    accept_all(sc, {sends[0]});
+    sc.merged(concat(sc.merge().in_plan_order));
+    const auto result = sc.finish().result;
+    REQUIRE(result);
+    CHECK(result->trail.stats.exchanges == 1);
+    CHECK(result->trail.stats.retries == 0);
+  }
 }
 
 TEST_CASE("an exhausted rate limit cools down without a retry",
