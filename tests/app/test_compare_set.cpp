@@ -536,6 +536,18 @@ TEST_CASE("a project station joins, and leaves with its layer",
   CHECK(rig.set.slot_of(in_layer(kept)) == slot('C'));
 }
 
+TEST_CASE("a set has a fetched member or project stations only",
+          "[app][compare_set]") {
+  Rig rig;
+  CHECK_FALSE(rig.set.any_fetched());
+  rig.add(in_layer(rig.add_layer("run.imeds")));
+  CHECK_FALSE(rig.set.any_fetched());
+  rig.add(buoy(1));
+  CHECK(rig.set.any_fetched());
+  rig.set.toggle(buoy(1));
+  CHECK_FALSE(rig.set.any_fetched());
+}
+
 TEST_CASE("a station of a layer that is gone is refused",
           "[app][compare_set]") {
   Rig rig;
