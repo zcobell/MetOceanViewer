@@ -612,7 +612,7 @@ class PictureRig {
         30s);
     QObject::disconnect(watch);
     INFO(QMetaEnum::fromType<mov::app::Details::Kind>().valueToKey(
-             static_cast<int>(details.kind()))
+             static_cast<quint64>(details.kind()))
          << ": " << details.messageTitle().toStdString());
     REQUIRE(ready);
   }
