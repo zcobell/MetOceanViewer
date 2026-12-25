@@ -41,6 +41,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 #include "../app/chart_test_support.hpp"
 #include "control_checklist.hpp"
@@ -49,6 +50,9 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
+#include "mov/app/compare_chart_feed.hpp"
+#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -57,14 +61,18 @@
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/toast.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/test/file_text.hpp"
 #include "mov/test/global_pool.hpp"
+#include "mov/test/must.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/session_end.hpp"
+#include "mov/view/station_ref.hpp"
 #include "shell_rig.hpp"
 #include "station_rig.hpp"
 
@@ -169,7 +177,7 @@ void start_export(
   using mov::app::Export;
   REQUIRE_FALSE(
       rig.exporter()
-          .propose(format, Export::Series::Shown, Export::Range::Fetched)
+          .propose(Export::Scope::Station, format, Export::Series::Shown, Export::Range::Fetched)
           .isEmpty());
   rig.exporter().saveTo(
       QUrl::fromLocalFile(QString::fromStdU16String(file.generic_u16string())));
@@ -287,7 +295,7 @@ TEST_CASE("A format the chart does not fit is disabled and says why",
   rig.open();
   using mov::app::Export;
   const QString why = rig.exporter().refusal(
-      Export::Format::Imeds, Export::Series::Shown, Export::Range::Fetched);
+      Export::Scope::Station, Export::Format::Imeds, Export::Series::Shown, Export::Range::Fetched);
   REQUIRE(why.contains(QStringLiteral("one series per station")));
   // As the header does.
   CHECK(why.contains(QStringLiteral("station Pensacola ")));
@@ -535,6 +543,98 @@ TEST_CASE("The export dialog scrolls its choices when they are too long",
   CHECK(inside(rig.item("rangeControl"), choices));
   rig.item("formatList").forceActiveFocus(Qt::TabFocusReason);
   CHECK(inside(rig.format(csv), choices));
+}
+
+// ---- The comparison ----
+
+/// The dialog with a comparison beside the gauge's chart, or without that.
+struct CompareExportRig : ExportRig {
+  explicit CompareExportRig(ShellWindow size = ShellWindow::usual)
+      : ExportRig{size} {
+    // As the Shell gives them.
+    dialog().setProperty("comparison",
+                         QVariant::fromValue(shell.state().compare_chart().chart()));
+    dialog().setProperty("comparisonName", QStringLiteral("2 stations"));
+  }
+  /// Compares `station` and waits for its data, or for its failure.
+  void compare(const mov::view::StationRef& station) {
+    mov::app::CompareSet& set = shell.state().compare_set();
+    set.add(station);
+    const auto slot = must(set.slot_of(station));
+    const auto id = must(set.members()[slot.index()]).id;
+    REQUIRE(drive_until(
+        [&] {
+          const auto* const state = shell.state().compare_fetch().state(id);
+          return state != nullptr and
+                 not std::holds_alternative<mov::app::Waiting>(*state) and
+                 not mov::app::can_cancel(*state);
+        },
+        std::chrono::seconds{30}));
+  }
+  [[nodiscard]] static mov::view::StationRef gauge(const char* id) {
+    using mov::core::provider::Coops;
+    return mov::view::CatalogRef<Coops>{.id = providers::station<Coops>(id)};
+  }
+  [[nodiscard]] QString subtitle() const {
+    return dialog().property("subtitle").toString();
+  }
+  [[nodiscard]] QStringList left_out() const {
+    return dialog().property("leftOut").toStringList();
+  }
+};
+
+TEST_CASE("With a comparison the export dialog asks which of the two",
+          "[ui][export][compare]") {
+  CompareExportRig rig;
+  rig.compare(CompareExportRig::gauge("8729840"));
+  // It opens on what the user looks at.
+  const bool comparing = GENERATE(false, true);
+  CAPTURE(comparing);
+  rig.dialog().setProperty("comparing", comparing);
+  rig.open();
+  CHECK(rig.item("scopeControl").isVisible());
+  CHECK(rig.subtitle() == (comparing ? QStringLiteral("2 stations")
+                                     : QStringLiteral("Pensacola")));
+  // Two series of one station fit no IMEDS file; the comparison has one.
+  CHECK(rig.format(imeds).isEnabled() == comparing);
+  rig.choose("scopeControl", comparing ? 0 : 1);
+  CHECK(rig.format(imeds).isEnabled() != comparing);
+
+  if (comparing) {
+    rig.choose("scopeControl", 1);
+  }
+  const QByteArray csv = rig.written("compare.csv");
+  CHECK(csv.contains("8729840,Pensacola"));
+  CHECK_FALSE(csv.contains("water_level_prediction"));
+}
+
+TEST_CASE("The export dialog names the stations that a file would not have",
+          "[ui][export][compare]") {
+  CompareExportRig rig;
+  rig.compare(CompareExportRig::gauge("8729840"));
+  rig.dialog().setProperty("comparing", true);
+  rig.open();
+  CHECK(rig.left_out().isEmpty());
+  CHECK_FALSE(rig.item("leftOutList").isVisible());
+  // One that its catalog does not list joins while the dialog is open: the
+  // chart does not change, the list does.
+  rig.compare(CompareExportRig::gauge("9999999"));
+  const QStringList lines = rig.left_out();
+  REQUIRE(lines.size() == 1);
+  CHECK(lines.front().contains(QStringLiteral("9999999")));
+  CHECK(rig.item("leftOutList").isVisible());
+  CHECK(text_item(rig.item("leftOutList"), lines.front())->isVisible());
+  CHECK(rig.item("exportButton").isEnabled());
+  // The station's own file leaves nothing out.
+  rig.choose("scopeControl", 0);
+  CHECK(rig.left_out().isEmpty());
+}
+
+TEST_CASE("The export dialog without a comparison asks nothing of it",
+          "[ui][export][compare]") {
+  ExportRig rig;
+  rig.open();
+  CHECK_FALSE(rig.item("scopeControl").isVisible());
 }
 
 // ---- Export ----

@@ -4,6 +4,7 @@
 // chart_picture (mov/app/chart_picture.hpp; docs/chart-design.md §6.1,
 // §6.4): the chart laid out for an image, with every text in its place.
 
+#include <QLineF>
 #include <QLocale>
 #include <QPointF>
 #include <QRectF>
@@ -14,8 +15,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -24,7 +27,9 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_picture.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/dash.hpp"
+#include "mov/view/letter_column.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
@@ -281,6 +286,10 @@ TEST_CASE("a picture's legend has blocks for the pane of a solid prediction",
   };
   CHECK(shapes() ==
         std::vector<Shape>{Shape::block, Shape::block, Shape::line});
+  // An observed line alone is a band too.
+  in.visible = {true, false, true};
+  CHECK(app::chart_picture(in).legend.front().shape == Shape::block);
+  in.visible = {true, true, true};
   in.viewport = in.viewport.zoomed(t0, 0.1);
   CHECK(shapes() ==
         std::vector<Shape>{Shape::line, Shape::dashes, Shape::line});
@@ -306,6 +315,71 @@ TEST_CASE("a picture names its series in the legend",
   member.label = QStringLiteral("Sabine Pass");
   const auto compare = app::chart_picture(inputs(content_of({member}), {true}));
   CHECK(has_text(compare, QStringLiteral("B  Sabine Pass")));
+}
+
+TEST_CASE("a picture's legend adds a series' note to its name",
+          "[app][chart][chart_picture]") {
+  auto member =
+      chart_series(gauge_specs()[gauge::observed], station("8729840"));
+  member.color = mov::test::must(view::CompareSlot::make(1));
+  member.label = QStringLiteral("Sabine Pass");
+  auto in = inputs(content_of({member, member}), {true, true});
+  in.legend_notes = {QStringLiteral("NOAA CO-OPS · 8770570")};
+  const auto picture = app::chart_picture(in);
+  CHECK(has_text(picture,
+                 QStringLiteral("B  Sabine Pass · NOAA CO-OPS · 8770570")));
+  CHECK(has_text(picture, QStringLiteral("B  Sabine Pass")));
+}
+
+TEST_CASE("a picture has a compared station's letter at its line's end",
+          "[app][chart][chart_picture]") {
+  // At twice the size, everything is twice as large, the discs' room too.
+  const double scale = GENERATE(1.0, 2.0);
+  std::vector<app::ChartSeries> members;
+  for (const std::size_t i : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
+    // The first two end a hair apart, the third in the middle of the window.
+    members.push_back(chart_series(
+        {.step = 1h,
+         .count = std::size_t{i == 2 ? 13U : 25U},
+         .sample =
+             [i](std::size_t) {
+               return core::finite_or_missing(
+                   i == 2 ? 5.0 : 0.01 * static_cast<double>(i));
+             }},
+        station(std::to_string(8729840 + i))));
+    members.back().color = mov::test::must(view::CompareSlot::make(i));
+  }
+  const auto picture = app::chart_picture(
+      inputs(content_of(std::move(members)), {true, true, true}, scale));
+  REQUIRE(picture.panes.size() == 1);
+  const QRectF& plot = picture.panes.front().plot;
+  REQUIRE(picture.letters.size() == 3);
+  const double radius = scale * view::letter_disc_px / 2.0;
+  for (const app::PictureLetter& l : picture.letters) {
+    // Right of the plot and on the page.
+    CHECK(l.center.x() - radius > plot.right());
+    CHECK(l.center.x() + radius ==
+          Approx(plot.right() + (scale * view::letter_column_px)));
+    CHECK(l.center.x() + radius < picture.size.width());
+    CHECK(l.center.y() - radius >= plot.top());
+    CHECK(l.center.y() + radius <= plot.bottom());
+  }
+  CHECK(app::letter_of(picture.letters[1].color) == QStringLiteral("B"));
+  CHECK(std::abs(picture.letters[0].center.y() -
+                 picture.letters[1].center.y()) ==
+        Approx(scale * view::letter_spacing_px));
+  // From the line's last point to the disc's edge.
+  const QLineF leader = mov::test::must(picture.letters[0].leader);
+  CHECK(leader.p1() == picture.panes[0].series[0].lines.back().back());
+  CHECK(leader.p2().x() == Approx(picture.letters[0].center.x() - radius));
+  CHECK(leader.p2().y() == Approx(picture.letters[0].center.y()));
+  CHECK_FALSE(picture.letters[2].leader.has_value());
+
+  // One station's chart has none, and its plot the room.
+  const auto alone = app::chart_picture(
+      inputs(content_from(gauge_specs()), {true, true, false}, scale));
+  CHECK(alone.letters.empty());
+  CHECK(alone.panes[0].plot.right() > plot.right());
 }
 
 TEST_CASE("a picture marks now when the window holds it",

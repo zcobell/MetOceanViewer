@@ -66,14 +66,15 @@ namespace {
   const ChartSeries& series = content.series()[index];
   const view::Decimated d = view::decimate(series.series->plot(), grid);
   const PaneSeries pane = pane_series(series, index);
+  const bool dense = not view::dashes_show(
+      series.series->swing(), view::step_between(window.begin(), window.end()),
+      dashes);
   SeriesLines out{
       .lines = {},
       .markers = to_points(d.markers),
       .series = pane,
-      .dashed = pane.predicted and
-                view::dashes_show(
-                    series.series->swing(),
-                    view::step_between(window.begin(), window.end()), dashes)};
+      .dense = dense,
+      .dashed = pane.predicted and not dense};
   out.lines.reserve(static_cast<qsizetype>(d.ends.size()));
   for (std::size_t k = 0; k < d.ends.size(); ++k) {
     out.lines.push_back(to_points(d.line(k)));

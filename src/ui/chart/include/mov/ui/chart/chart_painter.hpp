@@ -26,6 +26,7 @@ struct PictureFaces {
   QString family;
   int title_px;  ///< PictureFont::title, semibold
   int label_px;  ///< PictureFont::strong, semibold, and PictureFont::label
+  int letter_px;  ///< a station's letter on its disc, semibold
 };
 
 /// `font` at `scale` device units per logical pixel.
@@ -47,6 +48,8 @@ struct PictureStyle {
   /// By view::SeriesColor, and by view::CompareSlot.
   QList<QColor> series_colors;
   QList<QColor> compare_slots;
+  /// A station's letter, on its slot's color.
+  QColor letter;
   /// The observed series' line, and the others'.
   double line_width;
   double secondary_line_width;
@@ -81,6 +84,8 @@ class ChartPainter {
  private:
   void rule(QPainter& painter, const app::PictureRule& rule,
             double scale) const;
+  void letter(QPainter& painter, const app::PictureLetter& letter,
+              double scale) const;
   void swatch(QPainter& painter, const app::PictureSwatch& swatch,
               double scale) const;
   [[nodiscard]] QPen line_pen(const app::ChartColor& color, bool observed,

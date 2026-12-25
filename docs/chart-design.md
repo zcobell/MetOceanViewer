@@ -1699,8 +1699,12 @@ request has none of its own, so it cannot name the other one. All values and sha
   and the window;
 - `CompareSnapshot`: the measure, the window, and by slot the members, each with whether its row
   is shown and either its `ExportStation` with its `DisplayedSeries` (`Displayed::shared()`), or
-  its id and name with why it is `NotReady` (loading, failed, stalled, cancelled, not offered,
-  unlisted).
+  its id and name with why it has none: `NotReady` (loading, failed, stalled, cancelled, not
+  offered, unlisted), or `NoSamples` when its station answered that it has no data in the range.
+
+`mov/app/export_source.hpp` (C29) takes them. An `ExportSource` is one thing to export: its chart,
+its snapshot, and an image's words. `Export` has two, by `Export::Scope`: `station_source`, over the
+Details chart, and `comparison_source`, over the compare set, its fetches and its chart's feed.
 
 An `ExportStation` is made from one source, so its identity and what the file says of it cannot be
 of two stations: a catalog's `core::GaugeStation`, a `ProjectStationRef` with its file's
@@ -1860,6 +1864,15 @@ The tables:
 A stage that throws ends the export with a toast, also the one on the GUI thread
 (`fetch::guarded`).
 
+**A comparison as an image** (C29) is the comparison's chart, laid out as the expanded chart shows it
+while that is open, else overlaid. Beside what a station's image has:
+- the title counts the stations, and the line under it names the measure;
+- the legend has each station's letter, name, source and id ("B  Shell Beach · NOAA CO-OPS ·
+  8761305", `PictureInputs::legend_notes`);
+- each line ends in its letter (`ChartPicture::letters`), on a disc and with a leader as on screen
+  (§7.3): in print without color the letter alone tells the lines apart. `line_letters` takes the
+  image's scale, so the discs are as large on paper as in the window.
+
 **On the page:** the station's name; its network or file, and its id; the window in the zone shown;
 the legend; each pane's quantity with its unit and datum; the zone at the time axis; at the foot the
 application, its version and when the image was made, in UTC. A line wider than the page ends in
@@ -1874,11 +1887,12 @@ application, its version and when the image was made, in UTC. A line wider than 
 
 Widths, dashes, colors and the dashes' limit are the window's `Tokens`.
 
-**A solid prediction in print.** Where a predicted line is too dense for dashes (§5.2) it is solid,
-and without color only its gray tells it from the observed one. A line of 1.5 px in the legend shows
+**A dense line in print.** Where a predicted line is too dense for dashes (§5.2) it is solid, and
+without color only its gray tells it from the observed one. A line of 1.5 px in the legend shows
 a gray poorly, so the legend has blocks of color instead for the series of that pane
-(`PictureSwatch::Shape::block`). A name at the line's end would stand in the band that both lines
-make there.
+(`PictureSwatch::Shape::block`). A pane whose observed line is as dense has them too, by the same
+measure (`SeriesLines::dense`): it is a band there. A station's own image has no name at the line's
+end, since it would stand in the band that both lines make there.
 
 **Strokes in pieces.** Qt's raster engine takes a stroke's crossings with itself together: a year of
 tides, observed and predicted, took 10 s as one stroke each. On an image `ChartPainter` strokes 8
@@ -2259,7 +2273,7 @@ The layout is A2's (§0.4).
   nothing covers a line. A flag on the time axis repeats the time under the crosshair. It hides the
   labels it touches and moves none, so they do not jump as it passes.
 - **Panes** share the height. When the first pane is followed by others, it gets two parts and each
-  other one part (drawn: 300 and 150); C29's stacked panes are equal. Each plot is at least 120
+  other one part (drawn: 300 and 150); stacked panes are equal. Each plot is at least 120
   high, and each pane has its title row, the first one too. The zoom pill stands in the first one's
   row, so "Now" keeps its usual place at the top of the plot while zoomed.
 - **More panes than fit** scroll over the time axis, which stays, as do the pill, the focus ring and
@@ -2381,8 +2395,8 @@ The layout is A2's (§0.4).
     on one that is; the letter over all of them, at the top right. So a member looks the same whether
     or not it is selected. A favorite has no mark on the map.
   - **The highlighted member's ring** is filled: it starts at the marker and ends where the others
-    do. It is the last one drawn, over a neighbor's. `MapMarks::set_highlighted(optional<MemberId>)`
-    takes it, and nothing calls it until C26 gives the set its highlighted member (§6.3).
+    do. It is the last one drawn, over a neighbor's. Which
+    one it is, `MapMarks` asks the set (`CompareSet::highlighted()`, §6.3).
 - **Search.** Shift+Enter adds the current row (`StationSearch::addToCompare(row)`).
 - **Announcements:** "Pilots Station East added to compare as E"; "Compare holds 6
   stations"; each member's fetch ending, as GD §4.6. A removed layer is one message that names the
@@ -2390,7 +2404,7 @@ The layout is A2's (§0.4).
 
 ### 7.4 Export dialog
 
-**Built (C22):** `ExportDialog.qml` (a `DialogFrame`) and `ExportFileDialog.qml`, the save dialog.
+**Built (C22, the scope in C29):** `ExportDialog.qml` (a `DialogFrame`) and `ExportFileDialog.qml`, the save dialog.
 The Shell holds the first and opens it from the button in Details and from the Export command (brand menu,
 macOS menu bar); the expanded chart has no button for it yet (§7.2). Both are enabled by `Shell.exportOffered`: a chart is
 `Ready`, or an export is under way. The save dialog is `Main.qml`'s, as Add data's file chooser is:
@@ -2398,14 +2412,21 @@ macOS menu bar); the expanded chart has no button for it yet (§7.2). Both are e
 open; then the command is disabled and the button opens nothing.
 
 The dialog offers:
+- **the scope** (selected station or comparison), while there is a chart of both; with one of them
+  it is that one, and nothing is asked. It opens on the comparison while Compare is shown;
 - **format** (CSV, IMEDS, station netCDF, PNG, PDF), a `ChoiceList` (GD §6.4) with a line on what
   each holds. A refused format is disabled, with `Export::refusal()`'s words in place of that line;
 - **series** (shown or all) and **time range** (whole chart or visible window), kept for the next
   export while the app runs. An image is of the shown series in the visible window: while one is
   chosen, both stand at that and are disabled, and its line in the list says so.
 
+Under the formats stand the compared stations that a file of the chosen format would not have, each
+with the reason (`Export::leftOut()`), in the words of the toast at the end. They do not refuse the
+format unless no station is left.
+
 The formats are asked again when the dialog opens, when a choice changes, and while it is open when
-the chart's content, visibility or window changes. While the user's format is refused, the first
+the chart's content, visibility or window changes, or a compared station does
+(`Export::comparisonChanged`: one that fails changes nothing on the chart). While the user's format is refused, the first
 possible one of data stands in, and theirs comes back when it fits again. So the list does not rest
 on a disabled row, which the keyboard could not leave. An image never stands in: with no data in the
 visible window it would lock the range, which is the way out. Nor does an image that is itself
@@ -2416,13 +2437,10 @@ gives, with the format's name filter; accepted, that one calls `saveTo()`, dismi
 (§6.4). Opened while a file is written, the dialog shows a bar and Cancel export
 (`Export::cancel()`), and Export is disabled. Closing it cancels nothing.
 
-**Still to come:** the scope (C29: this station, or the compare set when Compare is shown), which
-decides the snapshot taken, goes above the formats.
-
 **Its height.** At 960 × 600 the dialog may be 552 px high (a `ModalHost` keeps 24 px at each edge).
 It is 506 px with IMEDS refused in two lines, and 552 with the row of an export under way. So
 that it fits, series and range share a line, which makes it 562 px wide. What is longer, such as
-C29's scope (a row of about 50) or more refusals, scrolls: the choices are a `Flickable` with a
+the scope's row and the stations left out, or more refusals, scrolls: the choices are a `Flickable` with a
 `ScrollMark` (GD §6.4) that follows the keyboard's focus, and the export under way stays in view
 below it.
 
@@ -2613,7 +2631,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C22 | `ExportDialog`, `ExportFileDialog`, the Export button in Details and the command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4); quitting while an export is saved asks first (D129, §6.4): `QuitGuard`, `QuitDialog`, `session_end`. To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`, `QuitDialog.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml`; `mov/app/quit_guard.hpp`; `mov/ui/session_end.hpp`, `src/ui/session_end_mac.mm` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp`, `test_main_window.cpp` (`[quit]`); `tests/app/test_export.cpp` (`[quit]`) |
 | C26 | The set's highlighted member. `CompareChartFeed`: the measure, the window over landings and refreshes, who is shown between set and chart, one zone table, one system of units (§6.3). Letters: `spread_labels`, `line_letters`, `LetterListModel` (§7.3); the datum and the letter in the readout and the description. Nothing in QML yet but the type | `mov/app/compare_chart_feed.hpp`, `chart_letters.hpp`, `compare_set.hpp`, `chart_models.hpp`, `chart_words.hpp`; `mov/view/letter_column.hpp` | `tests/app/test_compare_chart_feed.cpp`, `test_chart_letters.cpp`, `test_compare_set.cpp`, `bench_compare_chart.cpp`; `tests/view/test_letter_column.cpp` |
 | C23 | The chart as PNG and PDF (§6.4): `picture_inputs`, `ImagePage`, `Exported`; `ChartPainter`, `picture_style`, `paint_png`, `paint_pdf`; a footer, cut lines and the legend's blocks in `ChartPicture`; the two formats in the dialog (§7.4) | `mov/app/image_page.hpp`, `chart_picture.hpp`, `export.hpp`; `mov/ui/chart/chart_painter.hpp`, `chart_image.hpp`; `src/ui/qml/ExportDialog.qml` | `tests/app/test_image_page.cpp`, `test_chart_picture.cpp`, `test_export.cpp` (`[image]`); GUI `test_chart_image.cpp` with `pdf_reader.hpp`; `test_export_dialog.cpp` |
-| C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc. Nothing highlights a member before C26 | `mov/app/map_marks.hpp`, `mov/view/compare_feature.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/app/test_map_marks.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
+| C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc | `mov/app/map_marks.hpp`, `mov/view/compare_feature.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/app/test_map_marks.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
 
 **To do:**
 

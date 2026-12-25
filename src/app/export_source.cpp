@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include "mov/app/export_source.hpp"
+
+#include <QString>
+#include <QStringList>
+#include <algorithm>
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
+#include "mov/app/compare_chart_feed.hpp"
+#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_set.hpp"
+#include "mov/app/details.hpp"
+#include "mov/app/displayed.hpp"
+#include "mov/app/image_page.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/provider_layer.hpp"
+#include "mov/app/station_facts.hpp"
+#include "mov/app/station_fetch.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/overloaded.hpp"
+#include "mov/core/station.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/io/station_catalog.hpp"
+#include "mov/view/compare.hpp"
+#include "mov/view/export.hpp"
+#include "mov/view/query_state.hpp"
+#include "mov/view/station_ref.hpp"
+#include "mov/view/viewport.hpp"
+
+namespace mov::app {
+
+namespace {
+
+/// `ref` as its catalog has it, else by its id alone.
+template <io::CatalogProvider P>
+[[nodiscard]] view::ExportStation catalog_station(
+    const StationLayers& catalogs, const view::CatalogRef<P>& ref) {
+  const SharedLayer<P>& layer = catalogs.layer<P>();
+  const auto* const entry = layer ? layer->catalog->find(ref.id) : nullptr;
+  return entry != nullptr ? view::ExportStation{entry->station}
+                          : view::ExportStation{ref};
+}
+
+/// nullopt for a project station whose layer is gone.
+[[nodiscard]] std::optional<view::ExportStation> export_station(
+    StationSources stations, const view::StationRef& ref) {
+  using Found = std::optional<view::ExportStation>;
+  return std::visit(
+      core::Overloaded{
+          [&]<io::CatalogProvider P>(const view::CatalogRef<P>& r) -> Found {
+            return catalog_station(stations.catalogs, r);
+          },
+          [&](const view::ProjectStationRef& r) -> Found {
+            const core::FileStation* const station =
+                stations.projects.station(r);
+            return station != nullptr ? Found{view::ExportStation{r, *station}}
+                                      : std::nullopt;
+          }},
+      ref);
+}
+
+/// `station` as a member in `state`: its data, or why it has none.
+[[nodiscard]] std::variant<view::WaitingMember, view::ReadyMember> member_in(
+    const MemberState& state, const view::ExportStation& station) {
+  using Out = std::variant<view::WaitingMember, view::ReadyMember>;
+  using enum view::NotReady;
+  const auto waiting = [&station](auto why) -> Out {
+    return view::WaitingMember{.station = station.named(), .why = why};
+  };
+  return std::visit(
+      core::Overloaded{
+          [&](const Ready& ready) -> Out {
+            return view::ReadyMember{.station = station,
+                                     .display = ready.shown->shared()};
+          },
+          [&](const Waiting&) { return waiting(loading); },
+          [&](const Fetching&) { return waiting(loading); },
+          [&](const Displaying&) { return waiting(loading); },
+          // Until C30 shows its series.
+          [&](const InMemory&) { return waiting(loading); },
+          [&](const Failed& e) {
+            return std::holds_alternative<fetch::NoData>(e.failure.error)
+                       ? waiting(view::NoSamples{})
+                       : waiting(failed);
+          },
+          [&](const Stalled&) { return waiting(stalled); },
+          [&](const Cancelled&) { return waiting(cancelled); },
+          [&](const NotOffered&) { return waiting(not_offered); },
+          [&](const Unlisted&) { return waiting(unlisted); }},
+      state);
+}
+
+[[nodiscard]] QString measure_word(view::Measure measure) {
+  switch (measure) {
+    case view::Measure::observed:
+      return QStringLiteral("Observed");
+    case view::Measure::predicted:
+      return QStringLiteral("Predicted");
+    case view::Measure::residual:
+      break;
+  }
+  return QStringLiteral("Residual, observed less predicted");
+}
+
+/// The legend names each station and where it is from, so the title only
+/// counts them.
+[[nodiscard]] PictureWords comparison_words(const CompareChartFeed& feed,
+                                            StationSources stations) {
+  const Chart& chart = feed.chart();
+  const auto shown = std::ranges::count(chart.visibility(), true);
+  QStringList notes;
+  for (const ChartSeries& series : chart.content().series()) {
+    notes.push_back(source_line(facts_of(stations, series.owner)));
+  }
+  return {.title = shown == 1 ? QStringLiteral("Comparison of 1 station")
+                              : QStringLiteral("Comparison of %1 stations")
+                                    .arg(shown),
+          .line = measure_word(feed.measure()),
+          .legend_notes = std::move(notes)};
+}
+
+}  // namespace
+
+std::optional<view::StationSnapshot> station_snapshot(const Chart& chart,
+                                                      StationSources stations) {
+  // One chart, one station: every series of Details' has the same owner. Asked
+  // of the content, not of the selection, which may be ahead of it.
+  const std::span<const ChartSeries> series = chart.content().series();
+  if (series.empty()) {
+    return std::nullopt;
+  }
+  std::optional<view::ExportStation> station =
+      export_station(stations, series.front().owner);
+  if (not station) {
+    return std::nullopt;
+  }
+  std::vector<view::ChartedSeries> charted;
+  charted.reserve(series.size());
+  for (std::size_t i = 0; i < series.size(); ++i) {
+    charted.push_back(
+        {.series = series[i].series, .shown = chart.visibility()[i]});
+  }
+  return view::StationSnapshot{
+      .station = *std::move(station),
+      .series = std::move(charted),
+      .window = chart.viewport().transform(&view::Viewport::window)};
+}
+
+view::CompareSnapshot compare_snapshot(const ComparisonSources& comparison,
+                                       StationSources stations) {
+  view::CompareSnapshot snapshot{
+      .measure = comparison.feed.measure(),
+      .members = {},
+      .window =
+          comparison.feed.chart().viewport().transform(&view::Viewport::window)};
+  const CompareSet::Members& members = comparison.set.members();
+  for (std::size_t i = 0; i < members.size(); ++i) {
+    const std::optional<Member>& member = members[i];
+    if (not member) {
+      continue;
+    }
+    // Both are there: the fetches have a state for each member, and the set
+    // drops the stations of a layer with it.
+    const MemberState* const state = comparison.fetch.state(member->id);
+    const auto station =
+        export_station(stations, view::station_of(member->choice));
+    if (state != nullptr and station) {
+      snapshot.members[i] = view::CompareMember{
+          .state = member_in(*state, *station), .shown = member->shown};
+    }
+  }
+  return snapshot;
+}
+
+ExportSource station_source(const Chart& chart, StationSources stations) {
+  return {.chart = chart,
+          .snapshot = [&chart, stations]()
+              -> std::optional<view::ExportSnapshot> {
+            return station_snapshot(chart, stations);
+          },
+          .words =
+              [&chart, stations] {
+                return station_words(facts_of(
+                    stations, chart.content().series().front().owner));
+              }};
+}
+
+ExportSource comparison_source(ComparisonSources comparison,
+                               StationSources stations) {
+  return {.chart = comparison.feed.chart(),
+          .snapshot = [comparison, stations]()
+              -> std::optional<view::ExportSnapshot> {
+            return compare_snapshot(comparison, stations);
+          },
+          .words =
+              [&feed = comparison.feed, stations] {
+                return comparison_words(feed, stations);
+              }};
+}
+
+}  // namespace mov::app

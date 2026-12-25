@@ -41,7 +41,6 @@ namespace {
   return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-/// The provider of a catalog station; nullopt for a project station.
 /// The provider whose first layer `ref`'s reveal waits for: its catalog
 /// provider while that provider has no layer installed; none for a
 /// project station, or when the layer is there (and lacks the station).
@@ -123,6 +122,8 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
                    &MapMarks::update_rings);
   QObject::connect(&set_, &CompareSet::added, this, &MapMarks::update);
   QObject::connect(&set_, &CompareSet::removed, this, &MapMarks::update);
+  QObject::connect(&set_, &CompareSet::highlightedChanged, this,
+                   &MapMarks::update_compared);
   QObject::connect(&sources_.catalogs, &StationLayers::installed, this,
                    &MapMarks::on_installed);
   QObject::connect(&sources_.catalogs, &StationLayers::countsChanged, this,
@@ -171,11 +172,6 @@ void MapMarks::on_installed(core::DataSource source) {
   }
 }
 
-void MapMarks::set_highlighted(std::optional<MemberId> id) {
-  highlighted_ = id;
-  update_compared();
-}
-
 void MapMarks::update_compared() {
   QJsonArray features;
   std::optional<QJsonObject> highlighted;
@@ -189,7 +185,7 @@ void MapMarks::update_compared() {
     if (not slot or not at) {
       continue;
     }
-    const bool is_highlighted = member->id == highlighted_;
+    const bool is_highlighted = member->id == set_.highlighted();
     QJsonObject feature = point_feature(
         *at,
         {{to_qstring(view::compare_feature::letter), letter_of(*slot)},

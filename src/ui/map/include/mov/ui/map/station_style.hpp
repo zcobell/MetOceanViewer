@@ -20,6 +20,7 @@
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/view/letter_column.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
@@ -173,10 +174,11 @@ inline constexpr view::Pixels compare_halo_width = *view::Pixels::make(1);
 inline constexpr view::Pixels compare_marks_width = *view::Pixels::make(
     ring_gap.value() + compare_ring_width.value() + compare_halo_width.value());
 
-/// The letter's sprite: a disc in the slot's color, compare_disc_size across
-/// (the letters at the chart's line ends are as large), in an outline, with
-/// the letter on it.
-inline constexpr view::Pixels compare_disc_size = *view::Pixels::make(15);
+/// The letter's sprite: a disc in the slot's color, compare_disc_size across,
+/// as the letters at the chart's line ends, in an outline, with the letter on
+/// it.
+inline constexpr view::Pixels compare_disc_size =
+    *view::Pixels::make(view::letter_disc_px);
 inline constexpr view::Pixels compare_disc_outline = *view::Pixels::make(1.5);
 inline constexpr view::Pixels compare_letter_size = *view::Pixels::make(11);
 inline constexpr view::Pixels compare_sprite_size = *view::Pixels::make(

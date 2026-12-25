@@ -21,9 +21,11 @@
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
+#include "mov/app/chart_letters.hpp"
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
+#include "mov/view/letter_column.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/time_ticks.hpp"
 
@@ -64,6 +66,7 @@ class Layout {
             .scale = scale_,
             .rules = std::move(rules_),
             .panes = std::move(panes_),
+            .letters = std::move(letters_),
             .legend = std::move(legend_),
             .texts = std::move(texts_)};
   }
@@ -129,6 +132,18 @@ class Layout {
     }
   }
 
+  /// "B  Shell Beach · NOAA CO-OPS · 8761305": a station's letter, the
+  /// series' name and its note, as far as it has them.
+  [[nodiscard]] QString legend_name(std::size_t series) const {
+    const ChartSeries& s = in_.content.series()[series];
+    const QString letter = letter_of(s.color);
+    const QString note =
+        in_.legend_notes.value(static_cast<qsizetype>(series));
+    return (letter.isEmpty() ? QString{} : letter + QStringLiteral("  ")) +
+           s.label +
+           (note.isEmpty() ? QString{} : QStringLiteral(" · ") + note);
+  }
+
   [[nodiscard]] bool has_role(std::size_t series, view::SeriesRole role) const {
     return in_.content.series()[series].series->role() == role;
   }
@@ -143,10 +158,9 @@ class Layout {
         continue;
       }
       const ChartSeries& s = in_.content.series()[i];
-      const QString letter = letter_of(s.color);
-      const QString name = fitted(
-          letter.isEmpty() ? s.label : letter + QStringLiteral("  ") + s.label,
-          PictureFont::label, right_ - left_ - px(swatch_width + gap));
+      const QString name =
+          fitted(legend_name(i), PictureFont::label,
+                 right_ - left_ - px(swatch_width + gap));
       const double width =
           px(swatch_width + gap) + size_of(name, PictureFont::label).width();
       if (x > left_ and x + width > right_) {
@@ -176,11 +190,10 @@ class Layout {
     }
   }
 
-  /// The swatches of a pane whose predicted line is drawn solid.
+  /// The swatches of a pane with a line that is a band.
   void block_swatches(const Drawing& drawing, const PaneDrawing& pane) {
     if (std::ranges::none_of(pane.series, [&](std::size_t i) {
-          return has_role(i, view::SeriesRole::predicted) and
-                 not drawing.series[i].dashed;
+          return drawing.series[i].dense;
         })) {
       return;
     }
@@ -281,8 +294,9 @@ class Layout {
     const double tick_label =
         std::max({labels.time_px, labels.day_px, labels.month_px});
     const double from = left_ + gutter_width(measured, tick_label);
-    const double width = in_.size.width() - from -
-                         std::max(px(picture_margin_px), tick_label / 2.0);
+    const double width =
+        in_.size.width() - from -
+        std::max(px(picture_margin_px) + letter_column(), tick_label / 2.0);
     if (width < px(least_plot)) {
       return;
     }
@@ -295,6 +309,7 @@ class Layout {
       place(drawing, pane, from);
       block_swatches(drawing, pane);
     }
+    line_ends(drawing);
     if (drawing.now_in_window.inside) {
       now_label(drawing);
     }
@@ -390,6 +405,34 @@ class Layout {
     return out;
   }
 
+  /// The room right of the plots for the letters at the lines' ends; none in a
+  /// chart without any.
+  [[nodiscard]] double letter_column() const {
+    const bool compared = std::ranges::any_of(
+        std::views::zip(in_.content.series(), in_.visible),
+        [](const auto& shown) {
+          return std::get<1>(shown) and
+                 not letter_of(std::get<0>(shown).color).isEmpty();
+        });
+    return compared ? px(view::letter_column_px) : 0.0;
+  }
+
+  /// The letters at the lines' ends, each at the column's right edge.
+  void line_ends(const Drawing& drawing) {
+    const double radius = px(view::letter_disc_px) / 2.0;
+    for (const LineLetter& l : line_letters(drawing, scale_)) {
+      const QRectF& plot = panes_[l.pane].plot;
+      const QPointF center{plot.right() + px(view::letter_column_px) - radius,
+                           plot.top() + l.y};
+      letters_.push_back(
+          {.center = center,
+           .leader = l.leader_from.transform([&](QPointF end) {
+             return QLineF{plot.topLeft() + end, center - QPointF{radius, 0.0}};
+           }),
+           .color = in_.content.series()[l.series].color});
+    }
+  }
+
   /// "Now", at the top of the first plot, right of its line or left of it
   /// near the right edge.
   void now_label(const Drawing& drawing) {
@@ -434,6 +477,7 @@ class Layout {
 
   std::vector<PictureRule> rules_;
   std::vector<PicturePane> panes_;
+  std::vector<PictureLetter> letters_;
   std::vector<PictureSwatch> legend_;
   /// Whose each is.
   std::vector<std::size_t> legend_series_;

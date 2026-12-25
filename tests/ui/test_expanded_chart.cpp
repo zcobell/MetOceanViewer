@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "chart_view_rig.hpp"
@@ -37,6 +38,7 @@
 #include "mov/test/must.hpp"
 #include "mov/test/pointer.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace app = mov::app;
@@ -431,6 +433,31 @@ TEST_CASE("The panes share the height, the first one two parts of it",
   CHECK(rig.all("chartNothingShown").size() == 1);
   CHECK(ExpandedRig::in_window(*mov::test::item_in(rig.view(), "timeAxis")) ==
         axis);
+}
+
+TEST_CASE("Stacked panes share the height equally", "[ui][expanded_chart]") {
+  std::vector<app::ChartSeries> members;
+  for (const std::size_t i :
+       {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
+    auto member =
+        chart::chart_series(chart::gauge_specs()[chart::gauge::observed],
+                            chart::station(std::to_string(8729840 + i)));
+    member.color = mov::test::must(mov::view::CompareSlot::make(i));
+    members.push_back(std::move(member));
+  }
+  ExpandedRig rig{chart::content_of(std::move(members))};
+  rig.open();
+  // On axes of their own, or of one: laid over each other first.
+  const auto overlaid = rig.all("lines").size();
+  rig.chart().expanded()->setStacked(true);
+  rig.settle();
+  REQUIRE(rig.all("lines").size() == 3);
+  CHECK(overlaid <= 3);
+  // Whole pixels, so the first may have two more.
+  for (const int row : {1, 2}) {
+    CHECK_THAT(rig.plot(0).height(), WithinAbs(rig.plot(row).height(), 2.0));
+  }
+  CHECK_FALSE(panes_of(rig).possible());
 }
 
 TEST_CASE("Of three panes the first has what the others' least leaves",

@@ -75,8 +75,8 @@ struct PictureSwatch {
   enum class Shape : std::uint8_t {
     line,    ///< across the middle of the box
     dashes,  ///< the same, dashed
-    /// The whole box: for the series of a pane whose predicted line is too
-    /// dense for dashes. There the lines are bands of color, and in print
+    /// The whole box: for the series of a pane that has a line too dense to
+    /// follow (SeriesLines::dense). There lines are bands of color, and in print
     /// without color of gray, whose tone a block shows better than a line.
     block,
   };
@@ -85,6 +85,16 @@ struct PictureSwatch {
   /// As PictureCurves::observed.
   bool observed;
   Shape shape;
+};
+
+/// A compared station's letter on a disc view::letter_disc_px wide, right of
+/// the plot, where its line ends: which line is whose in print without color.
+struct PictureLetter {
+  /// The disc's.
+  QPointF center;
+  /// From the line's end to the disc, unless the line ends too far from it.
+  std::optional<QLineF> leader;
+  ChartColor color;
 };
 
 struct PicturePane {
@@ -100,9 +110,11 @@ struct ChartPicture {
   /// Device units per logical pixel: line widths and marker sizes scale by
   /// it.
   double scale;
-  /// Painted in this order: rules, panes, legend, texts.
+  /// Painted in this order: rules, panes, letters, legend, texts.
   std::vector<PictureRule> rules;
   std::vector<PicturePane> panes;
+  /// None in a pane too low for all of its.
+  std::vector<PictureLetter> letters;
   /// One for each shown series; its name is among the texts.
   std::vector<PictureSwatch> legend;
   std::vector<PictureText> texts;
@@ -140,6 +152,9 @@ struct PictureInputs {
   QString title;
   QStringList title_lines;
   QString footer;
+  /// What the legend adds after each series' name, by series: where a compared
+  /// station is from. A series past its end has none.
+  QStringList legend_notes = {};
   /// A text's width and height in device units. It is called on the thread
   /// that runs chart_picture, a pool thread, so it must own plain values (a
   /// family, a weight and a size per PictureFont) and make its QFont and

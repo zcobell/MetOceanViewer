@@ -8,8 +8,9 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import MetOceanViewer.Design
 
-// The export dialog (docs/chart-design.md §7.4): the Details chart's data as a
-// file, or the chart as an image. It asks for the format, which series and which
+// The export dialog (docs/chart-design.md §7.4): the data of the Details chart
+// or of the comparison as a file, or that chart as an image. It asks for which of
+// the two while there are both, for the format, which series and which
 // time range, then for a place to save it: Export takes the chart as it is at the press
 // (Export::propose) and closes the dialog, and the Shell has Main.qml open the
 // save dialog (saveRequested). A toast tells how it ended.
@@ -22,13 +23,28 @@ import MetOceanViewer.Design
 // Cancel; the next export can be chosen but not started. Closing the dialog
 // cancels nothing.
 //
+// Under the formats it names the compared stations that the file would not have,
+// and why (Export::leftOut).
+//
 // An image is of the chart as shown: series and range are then fixed at that,
-// and disabled. The compare set (C29) is one more choice above the formats.
+// and disabled.
 DialogFrame {
     id: dialog
 
     required property Export exporter
     required property Details details
+    // The comparison's chart, null while no station is compared, and what the
+    // dialog calls the comparison.
+    property Chart comparison: null
+    property string comparisonName: ""
+    // Compare is what the user looks at: its scope is the first choice then.
+    property bool comparing: false
+
+    // The scope chosen, and the one there is: with one alone nothing is asked.
+    property int wantedScope: Export.Station
+    readonly property bool scopeAsked: dialog.comparison !== null && dialog.details.hasChart
+    readonly property int scope: dialog.scopeAsked ? dialog.wantedScope : dialog.comparison !== null ? Export.Comparison : Export.Station
+    readonly property Chart scopeChart: dialog.scope === Export.Comparison ? dialog.comparison : dialog.details.chart
 
     // The user's format, a row of `formats`, which `chosenRow` gives back when
     // it fits again.
@@ -36,10 +52,12 @@ DialogFrame {
     property int series: Export.Shown
     property int range: Export.Fetched
 
-    // Counted up when the chart changed, for `refusals` to ask again.
+    // Counted up when the chart changed, for `refusals` and `leftOut` to ask again.
     property int chartRevision: 0
     // Per format why it cannot hold what is chosen; "" when it can.
     readonly property list<string> refusals: dialog.askRefusals(dialog.chartRevision)
+    // The compared stations that a file of the chosen format would not have.
+    readonly property list<string> leftOut: dialog.askLeftOut(dialog.chartRevision)
     // The row of the format chosen: the user's, or while that one is refused the first of
     // data that is not. So the list does not rest on a disabled row, which the
     // keyboard could not leave. An image never stands in: it would take away
@@ -115,12 +133,16 @@ DialogFrame {
 
     // `revision` is only what makes the binding ask again.
     function askRefusals(revision: int): list<string> {
-        return dialog.formats.map(f => dialog.exporter.refusal(f.format, dialog.series, dialog.range));
+        return dialog.formats.map(f => dialog.exporter.refusal(dialog.scope, f.format, dialog.series, dialog.range));
+    }
+
+    function askLeftOut(revision: int): list<string> {
+        return dialog.exporter.leftOut(dialog.scope, dialog.formats[dialog.chosenRow].format, dialog.series, dialog.range);
     }
 
     function exportNow() {
         const chosen = dialog.formats[dialog.chosenRow];
-        const file = dialog.exporter.propose(chosen.format, dialog.series, dialog.range);
+        const file = dialog.exporter.propose(dialog.scope, chosen.format, dialog.series, dialog.range);
         // The button is enabled only for what is not refused, so this is a
         // fault of the dialog's.
         if (file.toString() === "") {
@@ -133,15 +155,27 @@ DialogFrame {
 
     objectName: "exportDialog"
     title: qsTr("Export")
-    subtitle: dialog.details.stationName
+    subtitle: dialog.scope === Export.Comparison ? dialog.comparisonName : dialog.details.stationName
     glyph: Icons.ios_share
     // The choices scroll from edge to edge.
     bodyPadding: 0
 
-    onAboutToShow: dialog.chartRevision += 1
+    onAboutToShow: {
+        dialog.wantedScope = dialog.comparing ? Export.Comparison : Export.Station;
+        dialog.chartRevision += 1;
+    }
 
     Connections {
-        target: dialog.details.chart
+        target: dialog.exporter
+        enabled: dialog.visible
+
+        function onComparisonChanged() {
+            dialog.chartRevision += 1;
+        }
+    }
+
+    Connections {
+        target: dialog.scopeChart
         // A closed dialog asks when it opens, not at every step of a pan.
         enabled: dialog.visible
 
@@ -217,6 +251,26 @@ DialogFrame {
                 width: scroller.width - 2 * Tokens.space6
                 spacing: Tokens.space4
 
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: dialog.scopeAsked
+                    spacing: Tokens.space2
+
+                    TextLabel {
+                        text: qsTr("Export")
+                        Accessible.ignored: true
+                    }
+
+                    SegmentedControl {
+                        objectName: "scopeControl"
+                        Accessible.name: qsTr("What to export")
+                        // In Export.Scope's order.
+                        model: [qsTr("Selected station"), qsTr("Comparison")]
+                        currentIndex: dialog.scope
+                        onActivated: index => dialog.wantedScope = index
+                    }
+                }
+
                 ChoiceList {
                     id: formatList
 
@@ -240,6 +294,31 @@ DialogFrame {
                             text: modelData.name
                             caption: refusal === "" ? modelData.caption : refusal
                             enabled: refusal === ""
+                        }
+                    }
+                }
+
+                // Above the choices below it: what the user may have to go back
+                // for, before the button.
+                ColumnLayout {
+                    objectName: "leftOutList"
+                    Layout.fillWidth: true
+                    // The formats set the dialog's width, not these.
+                    Layout.preferredWidth: 0
+                    visible: dialog.leftOut.length > 0
+                    spacing: Tokens.space1
+
+                    Repeater {
+                        model: dialog.leftOut
+
+                        TextLabel {
+                            required property string modelData
+
+                            Layout.fillWidth: true
+                            text: modelData
+                            color: Tokens.textSecondary
+                            font.pixelSize: Tokens.labelSize
+                            wrapMode: Text.Wrap
                         }
                     }
                 }

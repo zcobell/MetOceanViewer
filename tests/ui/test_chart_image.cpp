@@ -56,6 +56,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/app/chart_surface.hpp"
 #include "mov/app/image_page.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/datum.hpp"
@@ -222,6 +223,39 @@ const QLocale german{QLocale::German, QLocale::Germany};
   return chart::content_of(std::move(series));
 }
 
+/// A level by slot and hour.
+using Level = std::function<double(std::size_t slot, double hours)>;
+
+/// Tides of about 1.4 m, each slot's a meter above the one before.
+[[nodiscard]] double tides_apart(std::size_t slot, double hours) {
+  return static_cast<double>(slot) + (0.7 * std::sin(hours / 1.977)) +
+         (0.05 * std::sin(hours * 7.0));
+}
+
+/// `count` compared stations with a series of `role` each, every six minutes.
+[[nodiscard]] app::ChartContent compared(std::size_t count, std::size_t days,
+                                         view::SeriesRole role,
+                                         const Level& level) {
+  const std::vector<chart::SeriesSpec> specs = chart::gauge_specs();
+  std::vector<app::ChartSeries> members;
+  for (std::size_t slot = 0; slot < count; ++slot) {
+    chart::SeriesSpec spec =
+        *std::ranges::find(specs, role, &chart::SeriesSpec::role);
+    spec.count = days * 240;
+    spec.sample = [slot, level](std::size_t i) {
+      return core::finite_or_missing(
+          level(slot, static_cast<double>(i) / 10.0));
+    };
+    auto member = chart::chart_series(
+        spec, chart::station("872984" + std::to_string(slot)));
+    member.color = must(view::CompareSlot::make(slot));
+    member.label = QStringLiteral("Station %1").arg(slot);
+    member.starts_visible = true;
+    members.push_back(std::move(member));
+  }
+  return chart::content_of(std::move(members));
+}
+
 /// A chart and an engine with the design's Tokens, and the images of both.
 class ImageRig {
  public:
@@ -248,7 +282,7 @@ class ImageRig {
   }
   [[nodiscard]] app::ChartPicture picture(const app::ImagePage& page) {
     return app::chart_picture(app::picture_inputs(
-        chart_, must(chart_.viewport()), facts_, page, time_.now()));
+        chart_, must(chart_.viewport()), app::station_words(facts_), page, time_.now()));
   }
   /// The file, as Export has it made.
   [[nodiscard]] QByteArray file(ImageFormat format,
@@ -385,6 +419,45 @@ TEST_CASE("a PNG is the chart in the theme shown", "[ui][chart_image]") {
   }
 }
 
+TEST_CASE("an image has the compared stations' letters at their lines' ends",
+          "[ui][chart_image]") {
+  ImageRig rig{compared(3, 2, view::SeriesRole::observed, tides_apart)};
+  for (const bool dark : {false, true}) {
+    CAPTURE(dark);
+    rig.set_token("dark", dark);
+    const app::ImagePage page = rig.page(ImageFormat::png);
+    const app::ChartPicture picture = rig.picture(page);
+    REQUIRE(picture.letters.size() == 3);
+    const QImage image = decoded(made(page.paint(picture, {})));
+    const mov::ui::PictureStyle style = rig.style(PictureTheme::shown);
+    for (std::size_t i = 0; i < 3; ++i) {
+      const app::PictureLetter& l = picture.letters[i];
+      const QColor slot = style.compare_slots[static_cast<qsizetype>(i)];
+      // The disc in the slot's color, left and right of its letter.
+      for (const double side : {-6.0, 6.0}) {
+        const QPointF at = l.center + QPointF{side * picture.scale, 0.0};
+        CHECK(distance(image.pixelColor(at.toPoint()), slot) < 12);
+      }
+      // The letter on it, in its own color.
+      int inked = 0;
+      const int reach = static_cast<int>(5.0 * picture.scale);
+      for (int dy = -reach; dy <= reach; ++dy) {
+        for (int dx = -reach; dx <= reach; ++dx) {
+          const QColor seen =
+              image.pixelColor(l.center.toPoint() + QPoint{dx, dy});
+          inked += distance(seen, style.letter) < 12 ? 1 : 0;
+        }
+      }
+      CHECK(inked > 20);
+    }
+  }
+  // Text in a PDF, so that it can be found.
+  const PdfReader pdf{rig.file(ImageFormat::pdf)};
+  for (const char* const letter : {"A", "B", "C"}) {
+    CHECK(pdf.texts().contains(QString::fromLatin1(letter)));
+  }
+}
+
 TEST_CASE("a PNG has room for every pane", "[ui][chart_image]") {
   ImageRig rig{made_tide(1)};
   int before = 0;
@@ -423,6 +496,7 @@ TEST_CASE("a line stroked in pieces is one line", "[ui][chart_image]") {
                             .scale = 2.0,
                             .rules = {},
                             .panes = {},
+                            .letters = {},
                             .legend = {},
                             .texts = {}};
   QList<QPointF> line;
@@ -506,7 +580,7 @@ TEST_CASE("a picture is laid out and painted the same on the pool",
   const app::ImagePage page = rig.page(ImageFormat::png);
   const app::PictureInputs inputs =
       app::picture_inputs(rig.chart(), must(rig.chart().viewport()),
-                          facts(QStringLiteral("Pensacola")), page, chart::t0);
+                          app::station_words(facts(QStringLiteral("Pensacola"))), page, chart::t0);
   const auto paint_it = [inputs, paint = page.paint] {
     return paint(app::chart_picture(inputs), {});
   };
@@ -693,53 +767,77 @@ TEST_CASE("Pictures of exported charts", "[ui][chart_image][screenshot]") {
                 chart::t0 + (24h * 400)};
   save(QStringLiteral("year.png"), year.file(ImageFormat::png));
   save(QStringLiteral("year.pdf"), year.file(ImageFormat::pdf));
+
+  // Six stations, whose lines end close together; then each in its own pane.
+  const auto tides = [](std::size_t slot, double hours) {
+    const auto n = static_cast<double>(slot);
+    return (0.3 + (0.12 * n)) * std::sin((hours / 1.977) - (0.35 * n));
+  };
+  ImageRig six{compared(6, 5, view::SeriesRole::observed, tides)};
+  const app::PictureWords words{
+      .title = QStringLiteral("Comparison of 6 stations"),
+      .line = QStringLiteral("Observed"),
+      .legend_notes = QStringList(6, QStringLiteral("NOAA CO-OPS · 8729840"))};
+  const auto of_six = [&](ImageFormat format) {
+    const app::ImagePage page = six.page(format);
+    return made(page.paint(
+        app::chart_picture(app::picture_inputs(
+            six.chart(), must(six.chart().viewport()), words, page, chart::t0)),
+        {}));
+  };
+  save(QStringLiteral("compare.png"), of_six(ImageFormat::png));
+  save(QStringLiteral("compare.pdf"), of_six(ImageFormat::pdf));
+  six.chart().expanded()->setActive(true);
+  six.chart().expanded()->setStacked(true);
+  save(QStringLiteral("compare-stacked.png"), of_six(ImageFormat::png));
+  save(QStringLiteral("compare-stacked.pdf"), of_six(ImageFormat::pdf));
+  six.set_token("dark", true);
+  save(QStringLiteral("compare-stacked-dark.png"), of_six(ImageFormat::png));
+  // Bands without dashes: the legend's blocks, for observed lines too.
+  ImageRig dense{compared(6, 365, view::SeriesRole::observed, tides_apart)};
+  save(QStringLiteral("compare-year.png"), dense.file(ImageFormat::png));
 }
 
 TEST_CASE("Six series in one pane as images", "[.][benchmark][chart_image]") {
-  // As a comparison of six stations has them.
   struct Load {
     std::string name;
     std::size_t days;
-    std::function<double(std::size_t slot, double hours)> level;
+    view::SeriesRole role;
+    Level level;
   };
-  const auto tide = [](std::size_t slot, double hours) {
-    return static_cast<double>(slot) + (0.7 * std::sin(hours / 1.977)) +
-           (0.05 * std::sin(hours * 7.0));
-  };
-  const auto noise = [](std::size_t slot, double hours) {
+  const Level noise = [](std::size_t slot, double hours) {
     const double wild =
         std::sin((hours * 12.9898) + static_cast<double>(slot)) * 43758.5453;
     return wild - std::floor(wild);
   };
-  const Load load =
-      GENERATE_COPY(Load{.name = "a year of tides", .days = 365, .level = tide},
-                    Load{.name = "five years of tides",
-                         .days = std::size_t{365} * 5,
-                         .level = tide},
-                    Load{.name = "a year of noise over the whole pane",
-                         .days = 365,
-                         .level = noise});
-  std::vector<app::ChartSeries> series;
-  for (const std::size_t slot :
-       std::views::iota(std::size_t{0}, std::size_t{6})) {
-    chart::SeriesSpec spec = chart::gauge_specs().front();
-    spec.count = load.days * 240;
-    spec.sample = [slot, level = load.level](std::size_t i) {
-      return core::finite_or_missing(
-          level(slot, static_cast<double>(i) / 10.0));
-    };
-    auto member = chart::chart_series(
-        spec, chart::station("872984" + std::to_string(slot)));
-    member.color = must(view::CompareSlot::make(slot));
-    member.label = QStringLiteral("Station %1").arg(slot);
-    series.push_back(std::move(member));
-  }
-  ImageRig rig{chart::content_of(std::move(series))};
+  const Load load = GENERATE_COPY(
+      Load{.name = "a year of tides",
+           .days = 365,
+           .role = view::SeriesRole::observed,
+           .level = tides_apart},
+      Load{.name = "five years of tides",
+           .days = std::size_t{365} * 5,
+           .role = view::SeriesRole::observed,
+           .level = tides_apart},
+      Load{.name = "a year of noise over the whole pane",
+           .days = 365,
+           .role = view::SeriesRole::observed,
+           .level = noise},
+      // As long as they are in dashes, each a single stroke.
+      Load{.name = "29 days of dashed predictions",
+           .days = 29,
+           .role = view::SeriesRole::predicted,
+           .level = tides_apart});
+  ImageRig rig{compared(6, load.days, load.role, load.level)};
   for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
     const std::string name =
         load.name + (format == ImageFormat::png ? ", PNG" : ", PDF");
     const app::ImagePage page = rig.page(format);
     const app::ChartPicture picture = rig.picture(page);
+    REQUIRE(picture.panes.size() == 1);
+    CHECK(std::ranges::all_of(picture.panes.front().series,
+                              &app::PictureCurves::dashed) ==
+          (load.role == view::SeriesRole::predicted));
     WARN(name << ": " << made(page.paint(picture, {})).size() << " bytes");
     BENCHMARK(name + ", laid out") { return rig.picture(page); };
     BENCHMARK(name + ", painted and encoded") {

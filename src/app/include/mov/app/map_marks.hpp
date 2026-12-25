@@ -57,7 +57,7 @@ struct StationMark {
 /// The selected and hovered stations' marks (docs/gui-design.md §5.5), the
 /// two ring sources and the two labels, and the compared stations'
 /// (docs/chart-design.md §7.3), one source. They follow the selection, the
-/// pointer, the compare set, each catalog install (a station may leave or
+/// pointer, the compare set and its highlighted member, each catalog install (a station may leave or
 /// come back) and each change of the project layers.
 ///
 /// Every member is marked, one whose row is hidden too: the mark says that the
@@ -109,13 +109,6 @@ class MapMarks : public QObject {
     return map_description_;
   }
 
-  /// Marks member `id` as the highlighted one, or none. The id of a member
-  /// that has left marks nothing, whoever joins later.
-  ///
-  /// Nothing in the app calls it yet: which member is highlighted is the
-  /// compare set's to say (docs/chart-design.md §6.3), from C26 on.
-  void set_highlighted(std::optional<MemberId> id);
-
  Q_SIGNALS:
   void selectedChanged();
   void hoveredChanged();
@@ -141,7 +134,6 @@ class MapMarks : public QObject {
   const MapPointer& pointer_;
   const CompareSet& set_;
   StationSources sources_;
-  std::optional<MemberId> highlighted_;
   StationMark selected_;
   StationMark hovered_;
   QString compared_ = StationMark::no_features();

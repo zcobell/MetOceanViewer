@@ -74,7 +74,8 @@ struct Span {
 
 /// The letters of pane `row`, each at its line's end.
 [[nodiscard]] std::vector<LineLetter> letters_in(const Drawing& drawing,
-                                                 std::size_t row) {
+                                                 std::size_t row,
+                                                 double scale) {
   const PaneDrawing& pane = drawing.panes[row];
   const Span window = span_of(drawing.viewport.window());
   std::vector<LineLetter> letters;
@@ -85,7 +86,8 @@ struct Span {
     }
     if (const auto end = end_of(drawn, window)) {
       const QPointF at = drawing.place(pane, *end);
-      const bool joined = drawing.width_px - at.x() <= view::letter_column_px;
+      const bool joined =
+          drawing.width_px - at.x() <= view::letter_column_px * scale;
       letters.push_back(
           {.series = index,
            .pane = row,
@@ -100,18 +102,20 @@ struct Span {
 
 }  // namespace
 
-std::vector<LineLetter> line_letters(const Drawing& drawing) {
+std::vector<LineLetter> line_letters(const Drawing& drawing, double scale) {
   std::vector<LineLetter> out;
   for (std::size_t row = 0; row < drawing.panes.size(); ++row) {
-    std::vector<LineLetter> letters = letters_in(drawing, row);
+    std::vector<LineLetter> letters = letters_in(drawing, row, scale);
     std::vector<double> ends;
-    std::ranges::transform(letters, std::back_inserter(ends), &LineLetter::y);
-    const auto places = view::spread_labels(ends, drawing.panes[row].height_px);
+    std::ranges::transform(letters, std::back_inserter(ends),
+                           [scale](const LineLetter& l) { return l.y / scale; });
+    const auto places =
+        view::spread_labels(ends, drawing.panes[row].height_px / scale);
     if (not places) {
       continue;
     }
     for (auto&& [letter, y] : std::views::zip(letters, *places)) {
-      letter.y = y;
+      letter.y = y * scale;
       out.push_back(std::move(letter));
     }
   }

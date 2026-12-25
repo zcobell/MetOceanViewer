@@ -203,7 +203,9 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
           SkippedMember{.slot = *slot, .station = station, .why = why});
     };
     std::visit(core::Overloaded{
-                   [&](const WaitingMember& m) { skip(m.station, m.why); },
+                   [&](const WaitingMember& m) {
+                     std::visit([&](auto why) { skip(m.station, why); }, m.why);
+                   },
                    [&](const ReadyMember& m) {
                      auto series =
                          series_of(m, chart.measure, wanted, chart.window);

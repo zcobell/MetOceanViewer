@@ -55,6 +55,7 @@ mov_add_module(
         display_task.cpp
         displayed.cpp
         export.cpp
+        export_source.cpp
         export_words.cpp
         first_run.cpp
         keychain_thread.cpp
@@ -123,6 +124,7 @@ mov_add_module(
         include/mov/app/details.hpp
         include/mov/app/display_setting.hpp
         include/mov/app/export.hpp
+        include/mov/app/export_source.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp

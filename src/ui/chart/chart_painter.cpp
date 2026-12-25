@@ -21,6 +21,7 @@
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/view/letter_column.hpp"
 
 namespace mov::ui {
 
@@ -113,20 +114,29 @@ void stroke_page(QPainter& painter, QList<QPointF> line) {
 
 }  // namespace
 
-QFont picture_font(const PictureFaces& faces, app::PictureFont font,
-                   double scale) {
-  const int size =
-      font == app::PictureFont::title ? faces.title_px : faces.label_px;
-  QFont out{faces.family};
+namespace {
+
+[[nodiscard]] QFont font_of(const QString& family, int size,
+                            QFont::Weight weight, double scale) {
+  QFont out{family};
   out.setPixelSize(std::max(1, static_cast<int>(std::lround(size * scale))));
-  out.setWeight(font == app::PictureFont::label ? QFont::Normal
-                                                : QFont::DemiBold);
+  out.setWeight(weight);
   // A page is laid out in these metrics and then drawn at another resolution.
   out.setHintingPreference(QFont::PreferNoHinting);
   // Inter sets the ":" of "06:00" and a "-" before a digit in glyphs of their
   // own, for which a PDF has no character: copied and searched, they are gone.
   out.setFeature("calt", 0);
   return out;
+}
+
+}  // namespace
+
+QFont picture_font(const PictureFaces& faces, app::PictureFont font,
+                   double scale) {
+  return font_of(
+      faces.family,
+      font == app::PictureFont::title ? faces.title_px : faces.label_px,
+      font == app::PictureFont::label ? QFont::Normal : QFont::DemiBold, scale);
 }
 
 QSizeF picture_text_size(const PictureFaces& faces, double scale,
@@ -161,6 +171,9 @@ bool ChartPainter::paint(QPainter& painter, const app::ChartPicture& picture,
     }
     painter.restore();
   }
+  for (const app::PictureLetter& l : picture.letters) {
+    letter(painter, l, scale);
+  }
   for (const app::PictureSwatch& s : picture.legend) {
     swatch(painter, s, scale);
   }
@@ -190,6 +203,31 @@ QPen ChartPainter::line_pen(const app::ChartColor& color, bool observed,
     pen.setDashPattern(style_.dash);
   }
   return pen;
+}
+
+void ChartPainter::letter(QPainter& painter, const app::PictureLetter& letter,
+                          double scale) const {
+  const QColor color = color_of(letter.color);
+  if (letter.leader) {
+    painter.setPen(
+        QPen{color, style_.rule_width * scale, Qt::SolidLine, Qt::FlatCap});
+    painter.drawLine(*letter.leader);
+  }
+  const double radius = scale * view::letter_disc_px / 2.0;
+  painter.setPen(Qt::NoPen);
+  painter.setBrush(color);
+  painter.drawEllipse(letter.center, radius, radius);
+  const QFont font = font_of(style_.faces.family, style_.faces.letter_px,
+                             QFont::DemiBold, scale);
+  const QFontMetricsF metrics{font};
+  const QString text = app::letter_of(letter.color);
+  painter.setFont(font);
+  painter.setPen(style_.letter);
+  // A capital stands on the baseline: its middle is the disc's.
+  painter.drawText(
+      letter.center + QPointF{-metrics.horizontalAdvance(text) / 2.0,
+                              metrics.capHeight() / 2.0},
+      text);
 }
 
 void ChartPainter::swatch(QPainter& painter, const app::PictureSwatch& swatch,

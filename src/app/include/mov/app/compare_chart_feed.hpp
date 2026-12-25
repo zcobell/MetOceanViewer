@@ -82,6 +82,7 @@ class CompareChartFeed : public QObject {
 
   /// To show it, zoom it and hide its series. Its content is this object's.
   [[nodiscard]] Chart* chart() noexcept { return &chart_; }
+  [[nodiscard]] const Chart& chart() const noexcept { return chart_; }
 
   [[nodiscard]] view::Measure measure() const noexcept { return measure_; }
   /// Draws another measure of every member. Fetches nothing.

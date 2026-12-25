@@ -165,10 +165,23 @@ enum class NotReady : std::uint8_t {
   unlisted,
 };
 
-/// A member without series yet.
+/// None of the member's chosen series has a sample in the chosen range that
+/// the format writes: any sample for CSV and station netCDF, whose all-Missing
+/// series says that the gauge reported nothing; a value for IMEDS, which
+/// writes no Missing and no Dry. Or the station answered that it has no data
+/// there at all.
+///
+/// The rule is each series': one without such a sample is left out before
+/// anything is checked, so it adds no rows and conflicts with nothing. A
+/// member is left out when none of its series is left.
+struct NoSamples {
+  friend constexpr bool operator==(NoSamples, NoSamples) = default;
+};
+
+/// A member without series: not yet, or its station has none in the range.
 struct WaitingMember {
   NamedStation station;
-  NotReady why;
+  std::variant<NotReady, NoSamples> why;
 };
 /// A member with its series.
 struct ReadyMember {
@@ -200,17 +213,6 @@ using ExportSnapshot = std::variant<StationSnapshot, CompareSnapshot>;
 
 // ---- Members left out ----
 
-/// None of the member's chosen series has a sample in the chosen range that
-/// the format writes: any sample for CSV and station netCDF, whose all-Missing
-/// series says that the gauge reported nothing; a value for IMEDS, which
-/// writes no Missing and no Dry.
-///
-/// The rule is each series': one without such a sample is left out before
-/// anything is checked, so it adds no rows and conflicts with nothing. A
-/// member is left out when none of its series is left.
-struct NoSamples {
-  friend constexpr bool operator==(NoSamples, NoSamples) = default;
-};
 using SkipReason = std::variant<NotReady, SitsOut, NoSamples>;
 
 /// A member that the request asks for and that gives nothing. With

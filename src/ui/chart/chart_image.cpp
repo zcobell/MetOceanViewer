@@ -104,6 +104,7 @@ PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
           .axis = color(palette, "axisLine"),
           .series_colors = colors(palette, "seriesColors"),
           .compare_slots = colors(palette, "compareSlots"),
+          .letter = color(palette, "compareSlotText"),
           .line_width = size("chartLineWidth"),
           .secondary_line_width = size("chartSecondaryLineWidth"),
           .dash = tokens.property("predictedDash").value<QList<double>>(),
@@ -113,7 +114,8 @@ PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
           .now_width = size("nowLineWidth"),
           .faces = {.family = QGuiApplication::font().family(),
                     .title_px = tokens.property("titleSize").toInt(),
-                    .label_px = tokens.property("labelSize").toInt()}};
+                    .label_px = tokens.property("labelSize").toInt(),
+                    .letter_px = tokens.property("overlineSize").toInt()}};
 }
 
 std::expected<QByteArray, app::ExportError> paint_png(
