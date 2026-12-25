@@ -4,18 +4,22 @@
 // StationMapStyle.qml's declarations (docs/gui-design.md §5.2): the plugin
 // stacks layers in the order they are declared, so the circle layers must
 // be view's catalog layer table bottom to top, each glyph layer right above
-// its circle layer, then the hover and selection rings, with the ids
-// StationStyle gives. Loaded without a map: the Style collects its
-// parameters on its own.
+// its circle layer, then the compared stations' marks around the hover and
+// selection rings, with the ids StationStyle gives. Loaded without a map: the
+// Style collects its parameters on its own.
 
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
 #include <QThreadPool>
 #include <QVariant>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -24,8 +28,11 @@
 #include <variant>
 #include <vector>
 
+#include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/compare_set.hpp"
+#include "mov/app/map_marks.hpp"
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -46,6 +53,7 @@
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
+#include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/map/station_style.hpp"
@@ -53,6 +61,7 @@
 #include "mov/view/network_table.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_layer.hpp"
+#include "mov/view/station_ref.hpp"
 
 namespace {
 
@@ -150,7 +159,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   }
 
   // One GeoJSON source per catalog provider, in network order, then the
-  // project layers', then the rings'.
+  // project layers', the compared stations', then the rings'.
   std::vector<Layer> expected_sources;
   std::vector<std::string> expected_images;
   for (const mov::view::NetworkInfo& row : mov::view::network_table) {
@@ -160,9 +169,16 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       expected_images.push_back(ids.glyph->image);
     }
   }
+  for (const char* const theme : {"-light", "-dark"}) {
+    for (const char letter : {'A', 'B', 'C', 'D', 'E', 'F'}) {
+      expected_images.push_back(std::string{"compare-"} + letter + theme);
+    }
+  }
   expected_sources.push_back(
       {.id = std::string{mov::ui::project_style_ids.source},
        .type = "geojson"});
+  expected_sources.push_back(
+      {.id = std::string{mov::ui::compare_source_id}, .type = "geojson"});
   for (const mov::ui::Ring ring :
        {mov::ui::Ring::hover, mov::ui::Ring::selection}) {
     expected_sources.push_back(
@@ -190,15 +206,63 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   }
   expected.push_back(
       {.id = std::string{mov::ui::project_style_ids.layer}, .type = "circle"});
-  // Then the rings, the selection's on top (docs/gui-design.md §5.2,
-  // layers 6 and 7).
+  // Then the compared stations' rings, each over its halo, the hover's and
+  // the selection's ring, and over them all the compared stations' letters
+  // (docs/gui-design.md §5.2, layers 6 to 9).
+  for (const mov::ui::CompareLayer layer :
+       {mov::ui::CompareLayer::halo, mov::ui::CompareLayer::ring}) {
+    expected.push_back(
+        {.id = std::string{mov::ui::style_id(layer)}, .type = "circle"});
+  }
   for (const mov::ui::Ring ring :
        {mov::ui::Ring::hover, mov::ui::Ring::selection}) {
     expected.push_back(
         {.id = std::string{mov::ui::style_ids(ring).layer}, .type = "circle"});
   }
+  expected.push_back(
+      {.id = std::string{mov::ui::style_id(mov::ui::CompareLayer::letter)},
+       .type = "symbol"});
   CHECK(declared == expected);
   CHECK(filters == expected_filters);
+
+  // A theme switch names the letters' other images and replaces the pixels of
+  // none (StationStyle::compareImage).
+  using Sources = std::map<std::string, QString>;
+  const auto letter_images = [style] {
+    Sources found;
+    for (const QObject* const child : style->children()) {
+      const std::string id =
+          child->property("styleId").toString().toStdString();
+      if (child->inherits("QMapLibre::ImageParameter") and
+          id.starts_with("compare-")) {
+        found.emplace(id, child->property("source").toString());
+      }
+    }
+    return found;
+  };
+  const auto shown_theme = [style] {
+    const auto* const layer = style->findChild<const QObject*>(
+        QString::fromUtf8(mov::ui::style_id(mov::ui::CompareLayer::letter)));
+    REQUIRE(layer != nullptr);
+    return layer->property("layout")
+        .toJsonObject()["icon-image"]
+        .toArray()
+        .last()
+        .toString();
+  };
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return std::ranges::none_of(
+            letter_images() | std::views::values,
+            [](const QString& source) { return source.isEmpty(); });
+      },
+      std::chrono::seconds{10}));
+  const Sources drawn = letter_images();
+  CHECK(shown_theme() == "-light");
+  mov::test::set_token_input(harness, "dark", true);
+  CHECK(shown_theme() == "-dark");
+  CHECK_FALSE(mov::test::drive_until([&] { return letter_images() != drawn; },
+                                     std::chrono::milliseconds{100}));
 }
 
 TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
@@ -288,6 +352,14 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
   const QString& installed = state.stationLayers()->source<Ndbc>().geoJson();
   REQUIRE(not installed.isEmpty());
   CHECK(data_of(ndbc_source) == installed);
+  // The compared stations' source is the marks'.
+  const auto pensacola = mov::core::StationId<Ndbc>::make("PNSB1");
+  REQUIRE(pensacola.has_value());
+  const std::string compare{mov::ui::compare_source_id};
+  CHECK(data_of(compare) == empty);
+  state.compare_set().add(mov::view::CatalogRef<Ndbc>{.id = *pensacola});
+  CHECK(data_of(compare) == state.mapMarks()->compared());
+  CHECK(data_of(compare) != empty);
   // The other providers' sources are untouched.
   CHECK(data_of(mov::ui::style_ids(mov::core::DataSource::usgs).source) ==
         empty);

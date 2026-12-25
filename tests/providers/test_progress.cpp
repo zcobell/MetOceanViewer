@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -37,6 +38,8 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/station.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/fetch/origin.hpp"
 #include "mov/fetch/progress.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/providers/chain.hpp"
@@ -44,6 +47,7 @@
 #include "mov/providers/progress.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/test/global_pool.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -459,34 +463,117 @@ TEST_CASE("signs of life: a fetch's own, and its host's while it waits",
   REQUIRE(mov::test::drive_until(
       [&] { return rig.fake.log->requests.size() >= 2; }, 30s));
 
-  // The first bytes, then every 64 KiB.
+  // Any byte is a sign to the fetch that reads it; to its neighbors only a
+  // full 64 KiB is: a host whose answers begin and never end must not keep
+  // them waiting.
   REQUIRE(rig.fake.transport->receive(first, 1));
   CHECK(signs(ahead, 1));
-  CHECK(signs(behind, 1));
   REQUIRE(rig.fake.transport->receive(first, 40'000));
   CHECK(quiet());
-  CHECK(GateRig::signs_of(ahead) == 1);
+  CHECK(GateRig::signs_of(behind) == 0);
   REQUIRE(rig.fake.transport->receive(first, 40'000));
-  CHECK(signs(ahead, 2));
-  CHECK(signs(behind, 2));
+  CHECK(signs(behind, 1));
+  const std::uint64_t own = GateRig::signs_of(ahead);
 
   SECTION("an answer, whatever it says") {
     REQUIRE(rig.fake.transport->complete(
         first,
         FakeResponse{.what = FakeAnswer{.status = 404, .body = "none"}}));
-    CHECK(signs(behind, 3));
-    CHECK(GateRig::signs_of(ahead) >= 3);
+    CHECK(signs(behind, 2));
+    CHECK(GateRig::signs_of(ahead) > own);
   }
   SECTION("a timeout is none") {
     REQUIRE(rig.fake.transport->complete(
         first,
         FakeResponse{.what = mov::fetch::TransportErrc::inactivity_timeout}));
     CHECK(quiet());
-    CHECK(GateRig::signs_of(ahead) == 2);
-    CHECK(GateRig::signs_of(behind) == 2);
+    CHECK(GateRig::signs_of(ahead) == own);
+    CHECK(GateRig::signs_of(behind) == 1);
   }
   // Another host's life says nothing of this one, nor this one's of it.
   CHECK(GateRig::signs_of(elsewhere) == 0);
+}
+
+TEST_CASE("a slow body is alive at every byte, told once a second",
+          "[providers][progress][regression]") {
+  // Bryce M2: a body may pass the throughput floor and still end no 64 KiB
+  // for longer than a stall.
+  GateRig rig;
+  const ProgressView slow = rig.add("41001");
+  const QString url = QStringLiteral("41001");
+  REQUIRE(mov::test::drive_until(
+      [&] { return not rig.fake.log->requests.empty(); }, 30s));
+  const auto begin = std::chrono::steady_clock::now();
+  std::uint64_t bytes = 0;
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        bytes += rig.fake.transport->receive(url, 1) ? 1U : 0U;
+        return GateRig::signs_of(slow) == 2;
+      },
+      30s));
+  CHECK(std::chrono::steady_clock::now() - begin >= 1s);
+  CHECK(bytes > 2);
+  CHECK(bytes < 65'536);
+}
+
+TEST_CASE("a pause too long to wait for ends everyone behind it at once",
+          "[providers][progress][gate][regression]") {
+  // Bryce S1. One second more than the retry policy accepts.
+  GateRig rig{[](const HttpRequest& r) {
+    if (r.origin == mov::fetch::Origin::coops_data) {
+      return FakeResponse{.when = Hang{}};
+    }
+    return FakeResponse{.what = FakeAnswer{.status = 429,
+                                           .body = "slow down",
+                                           .retry_after = "121"}};
+  }};
+  std::map<std::string, std::optional<mov::fetch::Failure>> ended;
+  const auto fetch = [&](const std::string& id,
+                         const FetchOptions& options = {}) {
+    rig.kept.push_back(
+        keep(rig.provider.fetch(
+                 core::ndbc::StdMet{
+                     .station = station<core::provider::Ndbc>(id),
+                     .range = span(at(2019y / 1 / 1), at(2020y / 2 / 1))},
+                 options),
+             rig.context, [&ended, id](QFuture<Result<NdbcValue>> f) {
+               auto result = take_finished(f);
+               ended[id] = result ? std::nullopt
+                                  : std::optional{std::move(result).error()};
+             }));
+  };
+  auto coops = CoopsProvider{*rig.fake.network}.fetch(ten_days());
+  bool coops_ended = false;
+  rig.kept.push_back(keep(std::move(coops), rig.context,
+                          [&](const auto&) { coops_ended = true; }));
+  const auto rate_limited = [&](const std::string& id) {
+    const mov::fetch::Failure failure = mov::test::must(ended.at(id));
+    const auto* limit = std::get_if<mov::fetch::RateLimited>(&failure.error);
+    REQUIRE(limit != nullptr);
+    CHECK(limit->origin == mov::fetch::Origin::ndbc);
+    // What is left of the pause.
+    CHECK(limit->retry_after > 60s);
+    CHECK(limit->retry_after <= 121s);
+  };
+  fetch("41001");
+  fetch("41002");
+  // Lenient too: none of its units can be had.
+  fetch("41003", lenient());
+  REQUIRE(mov::test::drive_until([&] { return ended.size() == 3; }, 30s));
+  rate_limited("41001");
+  rate_limited("41002");
+  rate_limited("41003");
+  // Asked while the pause goes on: no request, the same end.
+  fetch("41004");
+  REQUIRE(mov::test::drive_until([&] { return ended.size() == 4; }, 30s));
+  rate_limited("41004");
+  const auto to_ndbc =
+      std::ranges::count_if(rig.fake.log->requests, [](const HttpRequest& r) {
+        return r.origin == mov::fetch::Origin::ndbc;
+      });
+  CHECK(to_ndbc == 1);
+  // Another host's fetch is not touched.
+  CHECK_FALSE(coops_ended);
 }
 
 TEST_CASE("a watch started late gets the latest progress first",

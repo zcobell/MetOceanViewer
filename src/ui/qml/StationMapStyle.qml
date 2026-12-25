@@ -37,9 +37,11 @@ import MetOceanViewer.Design
 // one circle layer goes above every catalog layer (project_layer_rank,
 // decision 108): one source of every layer's stations, each feature marked
 // with its layer's property, so a layer added or removed changes the data,
-// not the style's parameters. Above every station layer, the hover ring,
-// then the selection ring (§5.5): each a circle layer over a one-feature
-// source that MapMarks gives.
+// not the style's parameters. Above every station layer come the marks, over
+// sources that MapMarks gives: the compared stations' rings, each on its halo
+// (docs/chart-design.md §7.3), the hover ring, the selection ring (§5.5), and
+// the compared stations' letters. ui::CompareLayer says how they lie round one
+// station.
 //
 // Every property a parameter declares is passed to MapLibre, so the
 // templates below declare only the style's own (data, source, minzoom);
@@ -52,7 +54,7 @@ Style {
 
     required property StationLayers stationLayers
     required property MapSettings mapSettings
-    // The hovered and selected stations' ring sources.
+    // The ring sources: the hovered, the selected and the compared stations'.
     required property MapMarks mapMarks
     // The project layers: one source, one circle layer (G13).
     required property ProjectLayerListModel projectLayers
@@ -94,6 +96,28 @@ Style {
         }
     }
     Component {
+        id: letterSprite
+
+        // Of one theme, whichever is shown.
+        GlyphSprite {
+            id: letter
+
+            required property int slot
+            readonly property ChartPalette palette: Tokens.palette(letter.dark, Tokens.highContrast)
+
+            fontFamily: Qt.application.font.family
+            weight: Tokens.weightSemiBold
+            color: letter.palette.compareSlotText
+            discColor: letter.palette.compareSlots[letter.slot]
+            glyphSize: expressions.compareLetterSize
+            outlineColor: letter.palette.surface
+            outlineWidth: expressions.compareDiscOutline
+            pixelSize: expressions.compareSpriteSize
+            devicePixelRatio: root.devicePixelRatio
+            directory: root.mapSettings.spriteDirectory
+        }
+    }
+    Component {
         id: geoJsonSource
 
         SourceParameter {
@@ -121,6 +145,14 @@ Style {
             type: "symbol"
             property string source
             property real minzoom: expressions.glyphMinZoom
+        }
+    }
+    Component {
+        id: letterLayer
+
+        LayerParameter {
+            type: "symbol"
+            property string source
         }
     }
     Component {
@@ -152,6 +184,10 @@ Style {
             data: Qt.binding(() => root.features(root.projectLayers.geoJson))
         });
         root.add(geoJsonSource, {
+            styleId: expressions.compareSourceId(),
+            data: Qt.binding(() => root.mapMarks.compared)
+        });
+        root.add(geoJsonSource, {
             styleId: expressions.ringSourceId(StationStyle.HoverRing),
             data: Qt.binding(() => root.mapMarks.hovered.geojson)
         });
@@ -179,6 +215,23 @@ Style {
                 source: Qt.binding(() => sprite.path)
             });
         }
+
+        // The compared stations' letters, each on its slot's color, in the
+        // light theme and in the dark one: a theme switch shows the other
+        // images and changes no pixels (StationStyle.compareImage).
+        const letterSprites = [false, true].map(dark => expressions.compareLetters.map((letter, slot) => {
+                const sprite = letterSprite.createObject(root, {
+                    name: expressions.compareImage(letter, dark),
+                    glyph: letter,
+                    slot: slot,
+                    dark: dark
+                }) as GlyphSprite;
+                root.add(image, {
+                    styleId: expressions.compareImage(letter, dark),
+                    source: Qt.binding(() => sprite.path)
+                });
+                return sprite;
+            }));
 
         // ---- layers, bottom to top ---------------------------------------
         for (const layer of layers) {
@@ -213,6 +266,19 @@ Style {
             paint: Qt.binding(() => expressions.projectPaint(root.projectLayers.mapLayers, Tokens.projectPalette, Tokens.sourceFallback))
         });
 
+        // The compared stations' rings, then the hover's and the selection's.
+        root.add(circleLayer, {
+            objectName: expressions.compareLayerId(StationStyle.CompareHalo),
+            styleId: expressions.compareLayerId(StationStyle.CompareHalo),
+            source: expressions.compareSourceId(),
+            paint: Qt.binding(() => expressions.compareHaloPaint(Tokens.markerStroke))
+        });
+        root.add(circleLayer, {
+            objectName: expressions.compareLayerId(StationStyle.CompareRing),
+            styleId: expressions.compareLayerId(StationStyle.CompareRing),
+            source: expressions.compareSourceId(),
+            paint: Qt.binding(() => expressions.compareRingPaint(Tokens.compareSlots))
+        });
         for (const ring of [StationStyle.HoverRing, StationStyle.SelectionRing]) {
             root.add(circleLayer, {
                 objectName: expressions.ringLayerId(ring),
@@ -221,6 +287,14 @@ Style {
                 paint: Qt.binding(() => expressions.ringPaint(ring, ring === StationStyle.SelectionRing ? Tokens.selectionRing : Tokens.hoverRing))
             });
         }
+
+        root.add(letterLayer, {
+            objectName: expressions.compareLayerId(StationStyle.CompareLetter),
+            styleId: expressions.compareLayerId(StationStyle.CompareLetter),
+            source: expressions.compareSourceId(),
+            layout: Qt.binding(() => expressions.compareLetterLayout(letterSprites[Tokens.dark ? 1 : 0].map(sprite => sprite.pathDevicePixelRatio), Tokens.dark)),
+            paint: expressions.compareLetterPaint()
+        });
 
         // ---- filters: the shown types (StationLayers.shownTypes) ---------
         root.add(layerFilter, {

@@ -4,6 +4,10 @@
 #include "mov/app/map_marks.hpp"
 
 #include <QByteArray>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLatin1Char>
 #include <QObject>
 #include <QString>
 #include <cstddef>
@@ -12,6 +16,7 @@
 #include <utility>
 #include <variant>
 
+#include "mov/app/compare_set.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -22,7 +27,10 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/compare_feature.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/map_description.hpp"
+#include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -53,60 +61,76 @@ namespace {
       ref);
 }
 
+[[nodiscard]] QString letter_of(view::CompareSlot slot) {
+  return QString{QLatin1Char{slot.letter()}};
+}
+
+[[nodiscard]] QJsonObject point_feature(core::Location at,
+                                        const QJsonObject& properties) {
+  // Qt writes a double in the shortest text that reads back as the same one.
+  return {{QStringLiteral("type"), QStringLiteral("Feature")},
+          {QStringLiteral("geometry"),
+           QJsonObject{{QStringLiteral("type"), QStringLiteral("Point")},
+                       {QStringLiteral("coordinates"),
+                        QJsonArray{at.lon(), at.lat()}}}},
+          {QStringLiteral("properties"), properties}};
+}
+
+[[nodiscard]] QString collection_of(const QJsonArray& features) {
+  if (features.isEmpty()) {
+    return StationMark::no_features();
+  }
+  const QJsonObject collection{
+      {QStringLiteral("type"), QStringLiteral("FeatureCollection")},
+      {QStringLiteral("features"), features}};
+  return QString::fromUtf8(
+      QJsonDocument{collection}.toJson(QJsonDocument::Compact));
+}
+
 }  // namespace
 
 QString StationMark::no_features() {
   return QStringLiteral(R"({"type":"FeatureCollection","features":[]})");
 }
 
-StationMark StationMark::of(core::Location location, QString name) {
-  // QString::number writes C-locale digits; 'g' with 17 digits round-trips.
-  const QString geojson =
-      QStringLiteral(
-          R"({"type":"FeatureCollection","features":[{"type":"Feature",)"
-          R"("geometry":{"type":"Point","coordinates":[%1,%2]},)"
-          R"("properties":{}}]})")
-          .arg(QString::number(location.lon(), 'g', 17),
-               QString::number(location.lat(), 'g', 17));
+StationMark StationMark::of(core::Location location, QString name,
+                            std::optional<view::CompareSlot> slot) {
+  QJsonObject properties;
+  if (slot) {
+    properties.insert(to_qstring(view::compare_feature::letter),
+                      letter_of(*slot));
+  }
   return StationMark{
       .shown = true,
       .at = GeoPoint{.lat = location.lat(), .lon = location.lon()},
       .name = std::move(name),
-      .geojson = geojson};
-}
-
-StationMark mark_of(const StationLayers& layers,
-                    const ProjectLayerListModel& projects,
-                    const view::StationRef& ref) {
-  StationFacts facts = facts_of(layers, projects, ref);
-  if (not facts.at) {
-    return StationMark{};
-  }
-  return StationMark::of(*facts.at, std::move(facts.name));
+      .geojson = collection_of({point_feature(location, properties)})};
 }
 
 MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
-                   const StationLayers& layers,
-                   const ProjectLayerListModel& projects, QObject* parent)
+                   const CompareSet& compared, StationSources sources,
+                   QObject* parent)
     : QObject{parent},
       selection_{selection},
       pointer_{pointer},
-      layers_{layers},
-      projects_{projects} {
+      set_{compared},
+      sources_{sources} {
   QObject::connect(&selection_, &Selection::changed, this, [this] {
     reveal_waits_for_.reset();  // another station: its reveal, if any, follows
-    update();
+    update_rings();
   });
   QObject::connect(&pointer_, &MapPointer::hoveredChanged, this,
-                   &MapMarks::update);
-  QObject::connect(&layers_, &StationLayers::installed, this,
+                   &MapMarks::update_rings);
+  QObject::connect(&set_, &CompareSet::added, this, &MapMarks::update);
+  QObject::connect(&set_, &CompareSet::removed, this, &MapMarks::update);
+  QObject::connect(&sources_.catalogs, &StationLayers::installed, this,
                    &MapMarks::on_installed);
-  QObject::connect(&layers_, &StationLayers::countsChanged, this,
-                   &MapMarks::update);
-  QObject::connect(&projects_, &ProjectLayerListModel::layersChanged, this,
-                   &MapMarks::update);
+  QObject::connect(&sources_.catalogs, &StationLayers::countsChanged, this,
+                   &MapMarks::update_rings);
+  QObject::connect(&sources_.projects, &ProjectLayerListModel::layersChanged,
+                   this, &MapMarks::update);
   // Selection::select emits changed() before revealRequested(), and both
-  // connections are direct, so update() has already made selected_ the
+  // connections are direct, so update_rings() has already made selected_ the
   // revealed station's mark (and ended an earlier wait). A catalog station
   // with no mark waits only while its provider has no layer yet (the
   // startup): a layer that lacks it has nothing to fly to, and a later
@@ -116,7 +140,7 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
     if (selected_.shown) {
       Q_EMIT flyRequested(selected_.at);
     } else if (const auto& ref = selection_.current()) {
-      reveal_waits_for_ = uninstalled_source_of(layers_, *ref);
+      reveal_waits_for_ = uninstalled_source_of(sources_.catalogs, *ref);
     }
   });
   update();
@@ -126,7 +150,14 @@ MapMarks::~MapMarks() = default;
 
 StationMark MapMarks::mark_of(
     const std::optional<view::StationRef>& ref) const {
-  return ref ? app::mark_of(layers_, projects_, *ref) : StationMark{};
+  if (not ref) {
+    return StationMark{};
+  }
+  StationFacts facts = facts_of(sources_, *ref);
+  if (not facts.at) {
+    return StationMark{};
+  }
+  return StationMark::of(*facts.at, std::move(facts.name), set_.slot_of(*ref));
 }
 
 void MapMarks::on_installed(core::DataSource source) {
@@ -140,7 +171,51 @@ void MapMarks::on_installed(core::DataSource source) {
   }
 }
 
+void MapMarks::set_highlighted(std::optional<MemberId> id) {
+  highlighted_ = id;
+  update_compared();
+}
+
+void MapMarks::update_compared() {
+  QJsonArray features;
+  std::optional<QJsonObject> highlighted;
+  for (const std::optional<Member>& member : set_.members()) {
+    if (not member) {
+      continue;
+    }
+    const std::optional<view::CompareSlot> slot = set_.slot_of(member->id);
+    const std::optional<core::Location> at =
+        facts_of(sources_, view::station_of(member->choice)).at;
+    if (not slot or not at) {
+      continue;
+    }
+    const bool is_highlighted = member->id == highlighted_;
+    QJsonObject feature = point_feature(
+        *at,
+        {{to_qstring(view::compare_feature::letter), letter_of(*slot)},
+         {to_qstring(view::compare_feature::highlighted), is_highlighted}});
+    if (is_highlighted) {
+      highlighted = std::move(feature);
+    } else {
+      features.append(std::move(feature));
+    }
+  }
+  if (highlighted) {
+    features.append(*std::move(highlighted));
+  }
+  QString compared = collection_of(features);
+  if (compared != compared_) {
+    compared_ = std::move(compared);
+    Q_EMIT comparedChanged();
+  }
+}
+
 void MapMarks::update() {
+  update_compared();
+  update_rings();
+}
+
+void MapMarks::update_rings() {
   StationMark selected = mark_of(selection_.current());
   const std::optional<view::StationRef>& hovered_ref = pointer_.hovered();
   StationMark hovered = hovered_ref == selection_.current()
@@ -156,7 +231,7 @@ void MapMarks::update() {
   }
   const QByteArray name = selected_.name.toUtf8();
   QString description = to_qstring(view::map_description(
-      layers_.drawn_in_view(),
+      sources_.catalogs.drawn_in_view(),
       selected_.shown
           ? std::optional{std::string_view{
                 name.constData(), static_cast<std::size_t>(name.size())}}

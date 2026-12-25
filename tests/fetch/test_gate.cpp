@@ -174,20 +174,54 @@ TEST_CASE("no class starves behind interactive work without an end",
 TEST_CASE("a host is held only while its server asked for quiet",
           "[fetch][gate]") {
   OriginGate gate{KeyPresence::none};
-  CHECK_FALSE(gate.held(Host::coops));
+  CHECK(gate.held_for(Host::coops) == milliseconds{0});
   CHECK(
       gate.cool_down(Origin::coops_data, milliseconds{9000}, PauseFrom::us, t0)
           .empty());
-  CHECK_FALSE(gate.held(Host::coops));
+  CHECK(gate.held_for(Host::coops) == milliseconds{0});
   CHECK(gate.cool_down(Origin::coops_metadata, milliseconds{5000},
                        PauseFrom::server, t0)
             .empty());
-  CHECK(gate.held(Host::coops));
-  CHECK_FALSE(gate.held(Host::usgs));
+  CHECK(gate.held_for(Host::coops) == milliseconds{5000});
+  CHECK(gate.held_for(Host::usgs) == milliseconds{0});
+  // A shorter one does not end the longer one.
+  CHECK(gate.cool_down(Origin::coops_data, milliseconds{1000},
+                       PauseFrom::server, t0)
+            .empty());
   CHECK(gate.tick(t0 + milliseconds{4999}).empty());
-  CHECK(gate.held(Host::coops));
+  CHECK(gate.held_for(Host::coops) == milliseconds{1});
   CHECK(gate.tick(t0 + milliseconds{5000}).empty());
-  CHECK_FALSE(gate.held(Host::coops));  // our own pause goes on
+  // Our own pause goes on.
+  CHECK(gate.held_for(Host::coops) == milliseconds{0});
+}
+
+TEST_CASE("a class that left the gate leaves no turn behind",
+          "[fetch][gate][regression]") {
+  // Bryce M1: a secondary ticket is passed over until its class is due, and
+  // withdrawn. A new one is no more due than any other that has just come.
+  OriginGate gate{KeyPresence::none, 2};
+  REQUIRE(gate.enqueue(ticket(0, 1, Origin::github), t0).size() == 1);
+  for (std::uint32_t id = 2; id <= 4; ++id) {
+    CHECK(gate.enqueue(ticket(0, id, Origin::github), t0).empty());
+  }
+  CHECK(gate.enqueue(ticket(1, 50, Origin::github, Priority::secondary), t0)
+            .empty());
+  CHECK(gate.release(JobId{.value = 0}, ExchangeId{.value = 1}, t0) ==
+        std::vector<Admit>{admit(0, 2)});
+  CHECK(gate.release(JobId{.value = 0}, ExchangeId{.value = 2}, t0) ==
+        std::vector<Admit>{admit(0, 3)});
+  SECTION("by its ticket") {
+    CHECK(gate.release(JobId{.value = 1}, ExchangeId{.value = 50}, t0).empty());
+  }
+  SECTION("with its job") {
+    CHECK(gate.abort_job(JobId{.value = 1}, t0).empty());
+  }
+  CHECK(gate.enqueue(ticket(2, 60, Origin::github, Priority::secondary), t0)
+            .empty());
+  CHECK(gate.release(JobId{.value = 0}, ExchangeId{.value = 3}, t0) ==
+        std::vector<Admit>{admit(0, 4)});
+  CHECK(gate.release(JobId{.value = 0}, ExchangeId{.value = 4}, t0) ==
+        std::vector<Admit>{admit(2, 60)});
 }
 
 TEST_CASE("the two CO-OPS origins share one host's places", "[fetch][gate]") {

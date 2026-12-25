@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QFileDevice>
 #include <QFileInfo>
+#include <QFont>
 #include <QImage>
 #include <QObject>
 #include <QQuickWindow>
@@ -29,11 +30,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <exception>
 #include <limits>
 #include <memory>
 #include <thread>
+#include <utility>
 
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
@@ -210,6 +213,94 @@ TEST_CASE("render_glyph centres the glyph in the image's logical square",
   REQUIRE(right >= left);
   // The ink's margins differ by at most one pixel.
   CHECK(std::abs(left - (image.width() - 1 - right)) <= 1);
+}
+
+// The letter of a compared station (docs/chart-design.md §7.3).
+TEST_CASE("render_glyph draws a letter on an outlined disc", "[sprite]") {
+  const double ratio = GENERATE(1.0, 1.25, 2.0);
+  const mov::ui::GlyphSpec badge{
+      .glyph = QStringLiteral("A"),
+      .font_family = QStringLiteral("Inter"),
+      .weight = QFont::DemiBold,
+      .color = Qt::white,
+      .pixel_size = 18,
+      .device_pixel_ratio = ratio,
+      .disc = mov::ui::GlyphDisc{.fill = Qt::red,
+                                 .outline = Qt::black,
+                                 .outline_width = 1.5,
+                                 .glyph_size = 11}};
+  const QImage image = mov::ui::render_glyph(badge);
+  const int side = static_cast<int>(std::ceil(18 * ratio));
+  REQUIRE(image.width() == side);
+  REQUIRE(image.height() == side);
+  const auto at = [&](double x, double y) {
+    return image.pixelColor(static_cast<int>(x * ratio),
+                            static_cast<int>(y * ratio));
+  };
+  // The corners are clear, the edge the outline's, the disc inside it red.
+  CHECK(at(0.5, 0.5).alpha() == 0);
+  CHECK(at(17.4, 17.4).alpha() == 0);
+  for (const auto& [x, y] : {std::pair{0.9, 9.0}, std::pair{17.0, 9.0},
+                             std::pair{9.0, 0.9}, std::pair{9.0, 17.0}}) {
+    INFO("the outline at " << x << ", " << y);
+    CHECK(at(x, y).alpha() > 150);
+    CHECK(at(x, y).red() < 100);
+  }
+  CHECK(at(3, 9) == QColor{Qt::red});
+  CHECK(at(15, 9) == QColor{Qt::red});
+  // The letter in the middle of it: its white, and no more than its size.
+  int left = side;
+  int right = -1;
+  int white = 0;
+  for (int y = 0; y < side; ++y) {
+    for (int x = 0; x < side; ++x) {
+      if (image.pixelColor(x, y).green() > 128) {
+        left = std::min(left, x);
+        right = std::max(right, x);
+        ++white;
+      }
+    }
+  }
+  CHECK(white >= 12 * ratio * ratio);
+  CHECK(right - left + 1 <= 11 * ratio);
+  CHECK(std::abs(left - (side - 1 - right)) <= 1);
+
+  // Another letter is another image.
+  mov::ui::GlyphSpec other = badge;
+  other.glyph = QStringLiteral("B");
+  CHECK(mov::ui::render_glyph(other) != image);
+  // A letter with no size draws nothing.
+  mov::ui::GlyphSpec no_size = badge;
+  no_size.disc = mov::ui::GlyphDisc{.fill = Qt::red, .outline = Qt::black};
+  CHECK(mov::ui::render_glyph(no_size).isNull());
+}
+
+TEST_CASE("GlyphSprite draws a disc once it has a color", "[sprite]") {
+  const QTemporaryDir scratch;
+  REQUIRE(scratch.isValid());
+  const PoolDrain drain;
+  mov::ui::GlyphSprite sprite;
+  sprite.setName(QStringLiteral("compare-A"));
+  sprite.setGlyph(QStringLiteral("A"));
+  sprite.setFontFamily(QStringLiteral("Inter"));
+  sprite.setWeight(QFont::DemiBold);
+  sprite.setColor(Qt::white);
+  sprite.setPixelSize(18);
+  sprite.setGlyphSize(11);
+  sprite.setOutlineColor(Qt::black);
+  sprite.setOutlineWidth(1.5);
+  sprite.setDirectory(scratch.path());
+  const auto shown = [&sprite] { return QImage{sprite.path()}; };
+  REQUIRE(mov::test::drive_until(
+      [&sprite] { return not sprite.path().isEmpty(); }, 5s));
+  CHECK(shown().pixelColor(3, 9).alpha() == 0);
+
+  const QString plain = sprite.path();
+  sprite.setDiscColor(Qt::red);
+  REQUIRE(mov::test::drive_until(
+      [&sprite, &plain] { return sprite.path() != plain; }, 5s));
+  CHECK(shown().pixelColor(3, 9) == QColor{Qt::red});
+  CHECK(shown().pixelColor(9, 0).red() < 100);
 }
 
 TEST_CASE("a sprite's file name is its stem and a hash of its pixels",

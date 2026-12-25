@@ -5,9 +5,9 @@
 // docs/chart-design.md §6.3): when members start, and that nothing is told
 // while the set tells; the range, resolved once and settled before it is
 // fetched; the seed from Details; what a row shows; a changed choice; Retry
-// and Cancel; displays, two at a time; members that leave; the request gate;
-// and a hidden [stress] case (ctest mov_app_compare_fetch_stress;
-// MOV_STRESS_SEED replays the actions).
+// and Cancel; displays, two at a time; members that leave; project stations,
+// from memory; the request gate; and a hidden [stress] case (ctest
+// mov_app_compare_fetch_stress; MOV_STRESS_SEED replays the actions).
 
 #include <QObject>
 #include <QString>
@@ -40,6 +40,7 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/selection.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
@@ -75,7 +76,6 @@ using mov::app::Displaying;
 using mov::app::Drawn;
 using mov::app::Failed;
 using mov::app::Fetching;
-using mov::app::InMemory;
 using mov::app::instants_of;
 using mov::app::Member;
 using mov::app::MemberId;
@@ -149,8 +149,11 @@ struct Rig : mov::test::app::DetailsRig {
 
   [[nodiscard]] std::unique_ptr<CompareFetch> make() {
     return std::make_unique<CompareFetch>(
-        mov::app::CompareFetchSources{
-            .set = set, .query = query, .display = display, .details = details},
+        mov::app::CompareFetchSources{.set = set,
+                                      .query = query,
+                                      .display = display,
+                                      .details = details,
+                                      .projects = projects},
         providers.refs(), time, time);
   }
 
@@ -228,6 +231,22 @@ void install_pensacola(Rig& rig, std::string_view capabilities) {
       std::format(
           R"({{"id": "8729840", "name": "Pensacola", "lon": -87.2112, "lat": 30.4044, "coops": {}}})",
           capabilities)))));
+}
+
+/// A range that fits no Time.
+[[nodiscard]] core::QueryRange endless_range() {
+  const core::QueryRange endless = core::Latest{
+      .span = must(core::WindowSpan::make(std::chrono::milliseconds::max()))};
+  REQUIRE(not core::range_at(endless, test_now()));
+  return endless;
+}
+
+/// The first station of a project layer added to `rig`.
+[[nodiscard]] view::ProjectStationRef project_station(
+    Rig& rig, std::string_view fixture = "io/imeds/msl_small.imeds") {
+  return {.layer = mov::test::app::add_project(rig.projects, fixture,
+                                               QStringLiteral("run")),
+          .station = 0};
 }
 
 /// The begin and end dates of the CO-OPS requests from the `first`th on.
@@ -407,10 +426,7 @@ TEST_CASE("nothing lands while the set tells, not even a cache hit",
                      }
                    });
   const MemberId hit = rig.add(pensacola());
-  const MemberId project = rig.add(view::ProjectStationRef{
-      .layer = mov::test::app::add_project(
-          rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("run")),
-      .station = 0});
+  const MemberId project = rig.add(project_station(rig));
   CHECK(taken.empty());
   rig.turn();
   REQUIRE(mov::test::drive_until([&] { return taken.size() == 2; }, 30s));
@@ -466,18 +482,6 @@ TEST_CASE("a USGS member adopts its site's series, then has its data",
   CHECK(site->series.has_value());
   CHECK(rig.ready(id).arrival.request.station ==
         view::station_choice(member->choice));
-}
-
-TEST_CASE("a project station waits for C30, and asks nothing",
-          "[app][compare_fetch]") {
-  Rig rig{answer};
-  const auto layer = mov::test::app::add_project(
-      rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("run"));
-  const MemberId id =
-      rig.landed(view::ProjectStationRef{.layer = layer, .station = 0});
-  CHECK(rig.shows<InMemory>(id));
-  CHECK_FALSE(can_retry(rig.state(id)));
-  CHECK(rig.sent() == 0);
 }
 
 // ---- What a row shows ----
@@ -544,7 +548,6 @@ TEST_CASE("a row says each state it does not draw as it is",
   CHECK(as_is(mov::app::Unlisted{
       .station = {.station = std::get<view::CatalogRef<Coops>>(pensacola()).id,
                   .reason = view::UnlistedReason::not_in_catalog}}));
-  CHECK(as_is(InMemory{.station = {.layer = view::LayerId{1}, .station = 0}}));
   CHECK(as_is(Stalled{}));
   CHECK(as_is(Cancelled{}));
   CHECK(as_is(
@@ -725,9 +728,7 @@ TEST_CASE("a range that fits no time: nothing is asked, and it is said why",
   Rig rig{answer};
   const MemberId id = rig.landed(pensacola());
   const std::size_t before = rig.sent();
-  const core::QueryRange endless = core::Latest{
-      .span = must(core::WindowSpan::make(std::chrono::milliseconds::max()))};
-  REQUIRE_FALSE(core::range_at(endless, test_now()));
+  const core::QueryRange endless = endless_range();
   rig.compare->set_range(endless);
   rig.time.advance(CompareFetch::range_settle);
   CHECK(asked_of(rig.range()) == endless);
@@ -1270,6 +1271,224 @@ TEST_CASE("a zone changed while a display is made is in the display",
   CHECK(rig.ready(id).inputs == rig.inputs());
 }
 
+// ---- Project stations ----
+
+TEST_CASE("a project station's data come from memory", "[app][compare_fetch]") {
+  Rig rig{answer};
+  const view::ProjectStationRef station = project_station(rig);
+  std::vector<std::size_t> seen;
+  QObject::connect(rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+                   [&](MemberId id) { seen.push_back(rig.state(id).index()); });
+  const MemberId id = rig.landed(station);
+  CHECK(seen ==
+        std::vector{MemberState{Displaying{}}.index(), rig.state(id).index()});
+  CHECK(rig.shows<Drawn>(id));
+  const Ready ready = rig.ready(id);
+  CHECK(ready.arrival.station == view::StationRef{station});
+  const mov::app::ProjectLayer* const layer = rig.projects.find(station.layer);
+  REQUIRE(layer != nullptr);
+  CHECK(ready.arrival.raw == mov::app::SeriesSource{mov::app::ProjectSeries{
+                                 .layer = layer->data, .station = 0}});
+  // All of its file, whatever the set's range is.
+  CHECK_FALSE(ready.arrival.requested.has_value());
+  CHECK_FALSE(can_retry(rig.state(id)));
+  CHECK(rig.sent() == 0);
+  CHECK(Network::live_jobs() == 0);
+  CHECK_FALSE(rig.told_inside_set);
+}
+
+TEST_CASE("a project station is Details' display when Details shows it",
+          "[app][compare_fetch]") {
+  Rig rig{answer};
+  const view::ProjectStationRef station = project_station(rig);
+  rig.select(station);
+  REQUIRE(rig.settle());
+  const Ready shown = std::get<Ready>(rig.details.state());
+  // It never goes out of date.
+  rig.time.advance(CompareFetch::seed_age * 2);
+  SECTION("as it is shown") {
+    const MemberId id = rig.add(station);
+    rig.turn();
+    CHECK(rig.ready(id).shown == shown.shown);
+  }
+  SECTION("in the units of now") {
+    GlobalPool pool{1};
+    pool.hold(1);
+    REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
+    const MemberId id = rig.add(station);
+    rig.display.chooseUnits(1);
+    rig.turn();
+    CHECK(rig.shows<Displaying>(id));
+    pool.release();
+    REQUIRE(rig.land());
+    CHECK(rig.ready(id).inputs == rig.inputs());
+  }
+  SECTION("not when Details shows another station of the same layer") {
+    const MemberId id = rig.landed(
+        view::ProjectStationRef{.layer = station.layer, .station = 1});
+    CHECK(rig.ready(id).shown != shown.shown);
+    CHECK(rig.ready(id).arrival.raw != shown.arrival.raw);
+  }
+  SECTION("not when Details shows the same station of another layer") {
+    const MemberId id = rig.landed(project_station(rig));
+    CHECK(rig.ready(id).shown != shown.shown);
+  }
+}
+
+TEST_CASE("a new range and a refresh leave a project station alone",
+          "[app][compare_fetch]") {
+  GlobalPool pool{1};
+  Rig rig{answer};
+  const MemberId gauge = rig.landed(pensacola());
+  SECTION("with its data shown") {
+    const MemberId id = rig.landed(project_station(rig));
+    const auto shown = rig.ready(id).shown;
+    const int changes = rig.changes[id];
+    rig.compare->set_range(settled_range());
+    // Shown while the range is told of, when the gauge no longer is.
+    int told = 0;
+    const auto on_range = QObject::connect(
+        rig.compare.get(), &CompareFetch::rangeChanged, &rig.context, [&] {
+          ++told;
+          CHECK(rig.shows<Waiting>(gauge));
+          CHECK(rig.ready(id).shown == shown);
+        });
+    rig.time.advance(CompareFetch::range_settle);
+    CHECK(told == 1);
+    QObject::disconnect(on_range);
+    CHECK(rig.on_its_way(gauge));
+    CHECK(rig.ready(id).shown == shown);
+    REQUIRE(rig.land());
+    rig.compare->set_range(view::default_range);
+    rig.time.advance(1h);
+    rig.compare->refresh();
+    rig.turn();
+    REQUIRE(rig.land());
+    CHECK(rig.ready(id).shown == shown);
+    CHECK(rig.changes[id] == changes);
+  }
+  SECTION("with its display being made") {
+    pool.hold(1);
+    REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
+    const MemberId id = rig.add(project_station(rig));
+    rig.turn();
+    REQUIRE(rig.shows<Displaying>(id));
+    rig.compare->set_range(settled_range());
+    rig.time.advance(CompareFetch::range_settle);
+    CHECK(rig.shows<Displaying>(id));
+    CHECK(rig.compare->displays_running() == 1);
+    pool.release();
+    REQUIRE(rig.land());
+    CHECK(rig.shows<Drawn>(id));
+    CHECK(rig.changes[id] == 2);
+  }
+  SECTION("a cancelled one comes back by the refresh alone") {
+    const MemberId id = rig.add(project_station(rig));
+    rig.compare->cancel(id);
+    rig.compare->set_range(settled_range());
+    rig.time.advance(CompareFetch::range_settle);
+    REQUIRE(rig.land());
+    CHECK(rig.shows<Drawn>(gauge));
+    CHECK(rig.shows<Cancelled>(id));
+    rig.compare->refresh();
+    rig.turn();
+    REQUIRE(rig.land());
+    CHECK(std::holds_alternative<Ready>(rig.state(id)));
+  }
+  SECTION("but one that joins while a range settles waits with the others") {
+    rig.compare->set_range(settled_range());
+    const MemberId id = rig.add(project_station(rig));
+    rig.turn();
+    CHECK(rig.shows<Waiting>(id));
+    rig.time.advance(CompareFetch::range_settle);
+    REQUIRE(rig.land());
+    CHECK(rig.shows<Drawn>(id));
+  }
+}
+
+TEST_CASE("a project station is shown under a range that fits no time",
+          "[app][compare_fetch]") {
+  Rig rig{answer};
+  const MemberId gauge = rig.landed(pensacola());
+  const MemberId before = rig.landed(project_station(rig));
+  const auto shown = rig.ready(before).shown;
+  rig.compare->set_range(endless_range());
+  rig.time.advance(CompareFetch::range_settle);
+  const MemberId after = rig.landed(project_station(rig));
+  CHECK(rig.shows<NotOffered>(gauge));
+  CHECK(rig.ready(before).shown == shown);
+  CHECK(std::holds_alternative<Ready>(rig.state(after)));
+}
+
+TEST_CASE("units, Cancel and Retry of a project station ask nothing",
+          "[app][compare_fetch]") {
+  Rig rig{answer};
+  const MemberId id =
+      rig.add(project_station(rig, "io/imeds/header_unit_ft.imeds"));
+  rig.compare->cancel(id);
+  rig.turn();
+  CHECK(rig.shows<Cancelled>(id));
+  rig.compare->retry(id);
+  rig.turn();
+  REQUIRE(rig.land());
+  const Ready metric = rig.ready(id);
+  rig.display.chooseUnits(1);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.ready(id).inputs == rig.inputs(); }, 30s));
+  CHECK(metric.shown->text().unit_line.startsWith(QStringLiteral("m")));
+  CHECK(rig.ready(id).shown->text().unit_line.startsWith(QStringLiteral("ft")));
+  CHECK(rig.ready(id).arrival.raw == metric.arrival.raw);
+  CHECK(rig.sent() == 0);
+}
+
+TEST_CASE("a removed layer leaves nothing, and touches nothing else",
+          "[app][compare_fetch]") {
+  GlobalPool pool{1};
+  Rig rig{answer};
+  // As AppState has it.
+  QObject::connect(&rig.projects, &mov::app::ProjectLayerListModel::removed,
+                   &rig.set, &CompareSet::forget_layer);
+  const view::ProjectStationRef station = project_station(rig);
+  const view::ProjectStationRef second{.layer = station.layer, .station = 1};
+  const std::weak_ptr data = rig.projects.layers().front().data;
+  const MemberId gauge = rig.landed(pensacola());
+  const auto beside = rig.ready(gauge).shown;
+  const int changes = rig.changes[gauge];
+  const CompareRange range = rig.range();
+
+  // Before their turn, with their displays being made, or shown.
+  const std::string at = GENERATE("waiting", "displaying", "shown");
+  CAPTURE(at);
+  const bool shown = at == "shown";
+  if (not shown) {
+    pool.hold(1);
+    REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
+  }
+  const std::vector members{rig.add(station), rig.add(second)};
+  if (at != "waiting") {
+    rig.turn();
+  }
+  if (shown) {
+    REQUIRE(rig.land());
+    pool.hold(1);
+  }
+  for (const MemberId id : members) {
+    CHECK(rig.shows<Waiting>(id) == (at == "waiting"));
+    CHECK(rig.shows<Displaying>(id) == (at == "displaying"));
+  }
+  rig.projects.remove(0);
+  for (const MemberId id : members) {
+    CHECK(rig.compare->state(id) == nullptr);
+  }
+  CHECK(rig.ready(gauge).shown == beside);
+  CHECK(rig.changes[gauge] == changes);
+  CHECK(rig.range() == range);
+  pool.release();
+  CHECK(mov::test::drive_until(
+      [&] { return data.expired() and rig.compare->displays_running() == 0; },
+      30s));
+}
+
 // ---- Leaving ----
 
 TEST_CASE("a member that leaves cancels its requests", "[app][compare_fetch]") {
@@ -1475,7 +1694,8 @@ namespace {
 TEST_CASE("compared stations come and go at random points",
           "[.][stress][app][compare_fetch]") {
   // Members added, removed, retried and cancelled, the range, the units and
-  // the zone changed, 0 to 40 ms apart and from the members' own signals, some
+  // the zone changed, a station selected in Details, a project layer removed
+  // and another added, 0 to 40 ms apart and from the members' own signals, some
   // with the clock moved past the stall timeout. Half of the requests are
   // cache hits (the range goes between a settled one and the last day). At the
   // end every member is asked again and has its station's data in the inputs
@@ -1493,11 +1713,28 @@ TEST_CASE("compared stations come and go at random points",
   const auto pick = [&rng](int below) {
     return std::uniform_int_distribution<int>{0, below - 1}(rng);
   };
-  const std::vector<view::StationRef> stations{
+  // As AppState has it.
+  QObject::connect(&rig.projects, &mov::app::ProjectLayerListModel::removed,
+                   &rig.selection, &mov::app::Selection::forget_layer);
+  QObject::connect(&rig.projects, &mov::app::ProjectLayerListModel::removed,
+                   &rig.set, &CompareSet::forget_layer);
+  std::vector<view::StationRef> stations{
       pensacola(), panama_city(),
       river(),     buoy(1),
       buoy(2),     buoy(3),
       buoy(4),     ref<mov::test::app::Usgs>("USGS-01646501")};
+  // Two stations of the one project layer, last.
+  const auto add_layer = [&] {
+    view::ProjectStationRef station = project_station(rig);
+    stations.emplace_back(station);
+    station.station = 1;
+    stations.emplace_back(station);
+  };
+  add_layer();
+  const auto some_station = [&]() -> view::StationRef {
+    return stations[static_cast<std::size_t>(
+        pick(static_cast<int>(stations.size())))];
+  };
   const auto some_member = [&]() -> std::optional<MemberId> {
     std::vector<MemberId> here;
     for (const auto& member : rig.set.members()) {
@@ -1529,8 +1766,7 @@ TEST_CASE("compared stations come and go at random points",
       case 2:
       case 3:
       case 4:
-        rig.set.toggle(stations[static_cast<std::size_t>(
-            pick(static_cast<int>(stations.size())))]);
+        rig.set.toggle(some_station());
         break;
       case 5:
       case 6:
@@ -1561,9 +1797,42 @@ TEST_CASE("compared stations come and go at random points",
       case 13:
         rig.display.chooseUnits(pick(2));
         break;
+      case 14:
+      case 15:
+        rig.selection.select(some_station());
+        break;
+      case 16:
+        rig.projects.remove(0);
+        stations.erase(stations.end() - 2, stations.end());
+        add_layer();
+        break;
       default:
         rig.set_zone(pick(2) == 0 ? "UTC" : "America/Chicago");
         break;
+    }
+  };
+  // A project station shows its own series, whatever Details shows, and is
+  // never in a state of a fetch.
+  const auto check_project = [&](const view::MemberChoice& choice,
+                                 const MemberState& state) {
+    const auto* const project = std::get_if<view::ProjectStation>(&choice);
+    if (project == nullptr) {
+      return;
+    }
+    expect(not std::holds_alternative<Fetching>(state) and
+               not std::holds_alternative<mov::app::Unlisted>(state) and
+               not std::holds_alternative<NotOffered>(state) and
+               not std::holds_alternative<Stalled>(state),
+           "a project station in a state of a fetch");
+    const mov::app::ProjectLayer* const layer =
+        rig.projects.find(project->ref.layer);
+    expect(layer != nullptr, "a member of a removed layer");
+    const auto* const ready = std::get_if<Ready>(&state);
+    if (ready != nullptr and layer != nullptr) {
+      expect(ready->arrival.raw ==
+                 mov::app::SeriesSource{mov::app::ProjectSeries{
+                     .layer = layer->data, .station = project->ref.station}},
+             "another project station's series");
     }
   };
   // At every signal, of every member.
@@ -1579,11 +1848,14 @@ TEST_CASE("compared stations come and go at random points",
       expect(range != nullptr or std::holds_alternative<Waiting>(*state) or
                  std::holds_alternative<Cancelled>(*state),
              "a fetch without a range");
+      check_project(member->choice, *state);
       if (const auto* const ready = std::get_if<Ready>(state)) {
         expect(ready->arrival.station == view::station_of(member->choice),
                "another station's data");
         expect(range != nullptr and
-                   ready->arrival.requested == instants_of(*range),
+                   ready->arrival.requested == (view::is_fetched(member->choice)
+                                                    ? instants_of(*range)
+                                                    : std::nullopt),
                "data of another range");
       }
     }
@@ -1614,7 +1886,7 @@ TEST_CASE("compared stations come and go at random points",
         // One in six acts from here, but not without end.
         if (inside < 2 and pick(6) == 0) {
           ++inside;
-          act(pick(15));
+          act(pick(18));
           --inside;
         }
       });
@@ -1625,7 +1897,7 @@ TEST_CASE("compared stations come and go at random points",
   QTimer timer;
   timer.setSingleShot(true);
   QObject::connect(&timer, &QTimer::timeout, &rig.context, [&] {
-    act(pick(15));
+    act(pick(18));
     if (stalls < 5 and pick(60) == 0) {
       ++stalls;
       rig.time.advance(mov::app::StationFetch::stall_timeout);

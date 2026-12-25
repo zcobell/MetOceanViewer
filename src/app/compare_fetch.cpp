@@ -22,6 +22,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/timer.hpp"
@@ -36,6 +37,7 @@
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
@@ -85,6 +87,11 @@ using namespace std::chrono_literals;
   return arrival.requested and arrival.requested->end() > arrival.fetched;
 }
 
+/// For what cannot happen, should it.
+[[nodiscard]] Failed task_failed() {
+  return {.failure = {.error = fetch::TaskFailed{}, .unit = std::nullopt}};
+}
+
 }  // namespace
 
 bool can_cancel(const MemberState& state) {
@@ -131,6 +138,7 @@ CompareFetch::CompareFetch(CompareFetchSources sources,
       query_{&sources.query},
       display_{&sources.display},
       details_{&sources.details},
+      projects_{&sources.projects},
       providers_{providers},
       clock_{&clock},
       timers_{&timers},
@@ -208,6 +216,8 @@ void CompareFetch::on_removed(MemberId id) {
   // The set may be told to remove it from inside this fetch's own signal.
   left.mapped().fetch->stop();
   left.mapped().fetch->deleteLater();
+  // Often the last owner of a year of minutes, or of a removed layer's file. A
+  // display under way holds its series too, until it lands in on_displayed.
   drop_on_pool(std::pair{std::move(left.mapped().state),
                          std::move(left.mapped().display)});
   if (entries_.empty()) {
@@ -287,7 +297,8 @@ void CompareFetch::settle(SettledBy by) {
     }
     const bool withdrawn = std::holds_alternative<Withdrawn>(member->question);
     if (withdrawn ? by == SettledBy::refresh
-                  : moved or out_of_date(member->state)) {
+                  : (moved and view::is_fetched(set_->find(id)->choice)) or
+                        out_of_date(member->state)) {
       const auto* const old = std::get_if<Ready>(&member->state);
       const StartDue due{.newer_than = old != nullptr and not moved
                                            ? std::optional{old->arrival.fetched}
@@ -421,16 +432,16 @@ view::EditedRequest CompareFetch::adopt(
 }
 
 void CompareFetch::on_outcome(MemberId id, const FetchOutcome& outcome) {
-  std::visit(core::Overloaded{
-                 [&](const Fetched& fetched) { on_fetched(id, fetched); },
-                 [&](const Idle&) {  // unreachable: a member names a station
-                   qWarning("CompareFetch: a member asked for nothing");
-                   set_state(id,
-                             Failed{.failure = {.error = fetch::TaskFailed{},
-                                                .unit = std::nullopt}});
-                 },
-                 [&](const auto& shown_as_is) { set_state(id, shown_as_is); }},
-             outcome);
+  std::visit(
+      core::Overloaded{
+          [&](const Fetched& fetched) { on_fetched(id, fetched); },
+          [&](const InMemory& memory) { show_project(id, memory.station); },
+          [&](const Idle&) {  // unreachable: a member names a station
+            qWarning("CompareFetch: a member asked for nothing");
+            set_state(id, task_failed());
+          },
+          [&](const auto& shown_as_is) { set_state(id, shown_as_is); }},
+      outcome);
 }
 
 void CompareFetch::on_fetched(MemberId id, const Fetched& fetched) {
@@ -444,6 +455,36 @@ void CompareFetch::on_fetched(MemberId id, const Fetched& fetched) {
               .station = view::station_of(set_->find(id)->choice),
               .request = asked->state,
               .requested = asked->range,
+              .fetched = clock_->now()},
+             std::nullopt);
+}
+
+void CompareFetch::show_project(MemberId id,
+                                const view::ProjectStationRef& station) {
+  const auto* const asked = std::get_if<Asked>(&entry(id)->question);
+  if (asked == nullptr) {
+    return;  // unreachable: a halted fetch has no outcome
+  }
+  const ProjectLayer* const layer = projects_->find(station.layer);
+  if (layer == nullptr) {
+    // Unreachable: AppState has CompareSet::forget_layer follow
+    // ProjectLayerListModel::removed, so a layer's members leave with it.
+    qWarning("CompareFetch: a member of no layer");
+    set_state(id, task_failed());
+    return;
+  }
+  const SeriesSource raw =
+      ProjectSeries{.layer = layer->data, .station = station.station};
+  if (const auto* const shown = std::get_if<Ready>(&details_->state());
+      shown != nullptr and shown->arrival.raw == raw) {
+    take_seed(id, *shown);
+    return;
+  }
+  to_display(id,
+             {.raw = raw,
+              .station = station,
+              .request = asked->state,
+              .requested = std::nullopt,
               .fetched = clock_->now()},
              std::nullopt);
 }
@@ -552,17 +593,19 @@ void CompareFetch::pump_displays() {
 }
 
 bool CompareFetch::make_next_display() {
-  for (const MemberId id : ids()) {
-    Entry* const member = entry(id);
-    DisplayDue* const due =
-        member != nullptr ? std::get_if<DisplayDue>(&member->display) : nullptr;
-    if (due != nullptr) {
-      // It can land inside the call.
-      make_display(id, *member, std::move(*due));
-      return true;
-    }
+  const std::vector<MemberId> all = ids();
+  const auto next = std::ranges::find_if(all, [this](MemberId id) {
+    const Entry* const member = entry(id);
+    return member != nullptr and
+           std::holds_alternative<DisplayDue>(member->display);
+  });
+  if (next == all.end()) {
+    return false;
   }
-  return false;
+  Entry& member = entries_.at(*next);
+  // It can land inside the call.
+  make_display(*next, member, std::get<DisplayDue>(std::move(member.display)));
+  return true;
 }
 
 void CompareFetch::make_display(MemberId id, Entry& entry, DisplayDue due) {

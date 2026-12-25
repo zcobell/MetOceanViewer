@@ -36,9 +36,10 @@ struct Progress {
   Units units{};
   Activity activity = Activity::none;
   /// Signs of life so far, only ever more: one for a unit done, an answer
-  /// (whatever its status) and the bytes of a body; and, while an exchange of
-  /// the fetch waits at the gate, one for each answer and body of its host to
-  /// any fetch. A timeout is no sign, nor is being let through.
+  /// (whatever its status) and the bytes of a body, at most one a second for
+  /// those; and, while an exchange of the fetch waits at the gate, one for each
+  /// answer and each full 64 KiB of a body of its host to any fetch. A timeout
+  /// is no sign, nor is being let through.
   std::uint64_t signs = 0;
   friend constexpr bool operator==(Progress, Progress) = default;
 };
