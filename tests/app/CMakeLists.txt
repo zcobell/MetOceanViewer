@@ -36,6 +36,8 @@ mov_add_test(
         test_details_chart.cpp
         test_details_words.cpp
         test_display_setting.cpp
+        test_export.cpp
+        test_export_words.cpp
         test_first_run.cpp
         test_geo_point.cpp
         test_list_row.cpp

@@ -3,7 +3,10 @@
 
 #include "mov/io/detail/atomic_file.hpp"
 
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <expected>
@@ -15,10 +18,14 @@
 #include <ostream>
 #include <random>
 #include <streambuf>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 
 #include "file_handle.hpp"
+#include "mov/core/ascii.hpp"
 
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -154,10 +161,17 @@ std::filesystem::path containing_directory(
   return parent.empty() ? std::filesystem::path{"."} : parent;
 }
 
-// A directory fsync the file system does not implement leaves nothing to do.
-bool directory_fsync_unsupported(std::error_code ec) noexcept {
-  return ec == std::errc::invalid_argument or ec == std::errc::not_supported or
+bool unsupported(std::error_code ec) noexcept {
+  return ec == std::errc::not_supported or
          ec == std::errc::operation_not_supported;
+}
+
+// What the file system does not implement leaves nothing to do: the fsync of
+// a directory, and the mode of a file.
+bool exempt(AtomicStage stage, std::error_code ec) noexcept {
+  return (stage == AtomicStage::fsync_dir and
+          (ec == std::errc::invalid_argument or unsupported(ec))) or
+         (stage == AtomicStage::permissions and unsupported(ec));
 }
 
 // Runs `operation` for `stage` unless the injector fails it first.
@@ -167,9 +181,7 @@ std::expected<void, FileError> run_stage(AtomicStage stage, FileOp op,
                                          const FaultInjector& fault,
                                          const Operation& operation) {
   const std::error_code ec = fault.fails(stage) ? fault.code : operation();
-  const bool exempt =
-      stage == AtomicStage::fsync_dir and directory_fsync_unsupported(ec);
-  if (ec and not exempt) {
+  if (ec and not exempt(stage, ec)) {
     return std::unexpected{file_error(op, target, ec)};
   }
   return {};
@@ -177,22 +189,29 @@ std::expected<void, FileError> run_stage(AtomicStage stage, FileOp op,
 
 // The new file keeps the permission bits of the regular file it replaces.
 std::expected<void, FileError> copy_permissions(
-    const std::filesystem::path& target, const std::filesystem::path& temp) {
+    const std::filesystem::path& target, const std::filesystem::path& temp,
+    const FaultInjector& fault) {
   namespace fs = std::filesystem;
+  constexpr fs::perms bits =
+      fs::perms::owner_all | fs::perms::group_all | fs::perms::others_all;
   std::error_code ec;
   const fs::file_status existing = fs::status(target, ec);
   if (ec or existing.type() != fs::file_type::regular) {
     return {};  // nothing to preserve
   }
-  fs::permissions(
-      temp,
-      existing.permissions() &
-          (fs::perms::owner_all | fs::perms::group_all | fs::perms::others_all),
-      fs::perm_options::replace, ec);
-  if (ec) {
-    return std::unexpected{file_error(FileOp::permissions, target, ec)};
+  const fs::perms wanted = existing.permissions() & bits;
+  // Not only to save a call: a file system may refuse every chmod, and one
+  // that gives each file the same mode has nothing to change.
+  if (const fs::file_status made = fs::status(temp, ec);
+      not ec and (made.permissions() & bits) == wanted) {
+    return {};
   }
-  return {};
+  return run_stage(
+      AtomicStage::permissions, FileOp::permissions, target, fault, [&] {
+        std::error_code failed;
+        fs::permissions(temp, wanted, fs::perm_options::replace, failed);
+        return failed;
+      });
 }
 
 // ---- the text stream -------------------------------------------------------
@@ -364,11 +383,76 @@ std::filesystem::path temp_path_for(
   return target.parent_path() / std::format(".mov-{:016x}.tmp", suffix);
 }
 
+namespace {
+
+// ".mov-<16 hex digits>.tmp" (temp_path_for).
+bool is_temp_name(std::string_view name) {
+  constexpr std::string_view prefix = ".mov-";
+  constexpr std::string_view suffix = ".tmp";
+  constexpr std::size_t digits = 16;
+  return name.size() == prefix.size() + digits + suffix.size() and
+         name.starts_with(prefix) and name.ends_with(suffix) and
+         std::ranges::all_of(name.substr(prefix.size(), digits), [](char c) {
+           return core::ascii::is_digit(c) or (c >= 'a' and c <= 'f');
+         });
+}
+
+}  // namespace
+
+std::expected<std::filesystem::path, FileError> resolve_links(
+    const std::filesystem::path& target) {
+  namespace fs = std::filesystem;
+  // As many as Linux follows.
+  constexpr int max_links = 40;
+  fs::path resolved = target;
+  for (int links = 0; links <= max_links; ++links) {
+    std::error_code ec;
+    if (not fs::is_symlink(fs::symlink_status(resolved, ec))) {
+      return resolved;  // also where nothing can be seen: the write says why
+    }
+    const fs::path next = fs::read_symlink(resolved, ec);
+    if (ec) {
+      return std::unexpected{file_error(FileOp::open, target, ec)};
+    }
+    // Relative to the link's folder; an absolute one replaces it.
+    resolved = resolved.parent_path() / next;
+  }
+  return std::unexpected{file_error(
+      FileOp::open, target,
+      std::make_error_code(std::errc::too_many_symbolic_link_levels))};
+}
+
+void remove_stale_temps(const std::filesystem::path& target,
+                        std::chrono::seconds age) {
+  namespace fs = std::filesystem;
+  const fs::path dir =
+      containing_directory(resolve_links(target).value_or(target));
+  std::error_code ec;
+  const auto cutoff = fs::file_time_type::clock::now() - age;
+  for (fs::directory_iterator it{dir, ec}, end; not ec and it != end;
+       it.increment(ec)) {
+    // u8string: another file's name need not fit the active code page.
+    const std::u8string name = it->path().filename().u8string();
+    std::error_code entry_ec;
+    if (not is_temp_name(std::string{name.begin(), name.end()}) or
+        not it->is_regular_file(entry_ec) or
+        it->last_write_time(entry_ec) > cutoff or entry_ec) {
+      continue;
+    }
+    fs::remove(it->path(), entry_ec);
+  }
+}
+
 std::expected<void, FileError> check_target_replaceable(
     const std::filesystem::path& target) {
   namespace fs = std::filesystem;
   std::error_code ec;
   const fs::file_status existing = fs::status(target, ec);
+  if (fs::is_directory(existing)) {
+    // The rename would refuse it, but only once everything is written.
+    return std::unexpected{file_error(
+        FileOp::open, target, std::make_error_code(std::errc::is_a_directory))};
+  }
   if (ec or existing.type() != fs::file_type::regular) {
     return {};
   }
@@ -382,24 +466,44 @@ std::expected<void, FileError> check_target_replaceable(
 
 namespace {
 
-// Stages 4 to 6.
-std::expected<void, FileError> fsync_rename_fsync(
-    const std::filesystem::path& target, const std::filesystem::path& temp,
-    const FaultInjector& fault) {
+std::expected<void, Error> not_stopped(const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return std::unexpected{Error{Cancelled{}}};
+  }
+  return {};
+}
+
+// Stages 4 to 7; an owner_only file keeps the mode it was created with.
+std::expected<void, Error> commit(const std::filesystem::path& target,
+                                  const std::filesystem::path& temp,
+                                  const FaultInjector& fault,
+                                  const core::StopToken& stop, NewFile mode) {
   return run_stage(AtomicStage::fsync_file, FileOp::fsync, target, fault,
                    [&temp] { return fsync_file_path(temp); })
+      .and_then([&]() -> std::expected<void, FileError> {
+        if (mode == NewFile::owner_only) {
+          return {};
+        }
+        return copy_permissions(target, temp, fault);
+      })
+      .transform_error(lift<Error>)
+      .and_then([&] { return not_stopped(stop); })
       .and_then([&] {
         return run_stage(AtomicStage::rename, FileOp::rename, target, fault,
-                         [&] { return replace_file(temp, target); });
-      })
-      .and_then([&] {
-        return run_stage(
-            AtomicStage::fsync_dir, FileOp::fsync_dir, target, fault,
-            [&] { return fsync_directory_path(containing_directory(target)); });
+                         [&] { return replace_file(temp, target); })
+            .and_then([&] {
+              return run_stage(
+                  AtomicStage::fsync_dir, FileOp::fsync_dir, target, fault,
+                  [&] {
+                    return fsync_directory_path(containing_directory(target));
+                  });
+            })
+            .transform_error(lift<Error>);
       });
 }
 
-std::expected<void, Error> write_atomic(
+// `target` is no symbolic link (resolve_links).
+std::expected<void, Error> write_resolved(
     const std::filesystem::path& target,
     const std::function<TextBodyResult(std::ostream&)>& body,
     const FaultInjector& fault, const core::StopToken& stop, NewFile mode) {
@@ -420,33 +524,43 @@ std::expected<void, Error> write_atomic(
   // Declared before `file`, so the file is closed before it is removed.
   TempFileGuard guard{temp};
   FilePtr file = std::move(*opened);
-  if (auto written = write_body(target, file.get(), body, fault); not written) {
-    return written;
+  auto written =
+      write_body(target, file.get(), body, fault)
+          .and_then([&] { return close_stage(target, file, fault); })
+          .and_then([&] { return not_stopped(stop); })
+          .and_then([&] { return commit(target, temp, fault, stop, mode); });
+  if (written) {
+    guard.release();
   }
-  if (auto closed = close_stage(target, file, fault); not closed) {
-    return closed;
+  return written;
+}
+
+std::expected<void, Error> write_atomic(
+    const std::filesystem::path& target,
+    const std::function<TextBodyResult(std::ostream&)>& body,
+    const FaultInjector& fault, const core::StopToken& stop, NewFile mode) {
+  const auto resolved = resolve_links(target);
+  if (not resolved) {
+    return std::unexpected{Error{resolved.error()}};
   }
-  if (stop.stop_requested()) {
-    return std::unexpected{Error{Cancelled{}}};
-  }
-  auto committed = mode == NewFile::owner_only
-                       ? fsync_rename_fsync(target, temp, fault)
-                       : commit_temp(target, temp, fault);
-  if (not committed) {
-    return std::unexpected{Error{committed.error()}};
-  }
-  guard.release();
-  return {};
+  return write_resolved(*resolved, body, fault, stop, mode)
+      .transform_error([&](Error error) {
+        // The caller knows the file by the name it gave.
+        if (auto* file = std::get_if<FileError>(&error);
+            file != nullptr and file->path == *resolved) {
+          file->path = target;
+        }
+        return error;
+      });
 }
 
 }  // namespace
 
-std::expected<void, FileError> commit_temp(const std::filesystem::path& target,
-                                           const std::filesystem::path& temp,
-                                           const FaultInjector& fault) {
-  return copy_permissions(target, temp).and_then([&] {
-    return fsync_rename_fsync(target, temp, fault);
-  });
+std::expected<void, Error> commit_temp(const std::filesystem::path& target,
+                                       const std::filesystem::path& temp,
+                                       const FaultInjector& fault,
+                                       const core::StopToken& stop) {
+  return commit(target, temp, fault, stop, NewFile::default_mode);
 }
 
 std::expected<void, Error> write_text_atomic(

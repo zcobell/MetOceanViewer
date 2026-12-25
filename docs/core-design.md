@@ -38,7 +38,7 @@ Bug tags: `B#` = plan §1.2, `N#` = LF §14, `A#` = LF §13 ambiguity, `D#` = pl
 | C13 | Time arithmetic | Every file time goes through `checked_time` (a floating-point and an integral overload, both taking the unit as `std::chrono::milliseconds`). It rejects non-finite values, offsets beyond 2^53 ms and overflow. `CfTimeUnits` stores an integer unit in milliseconds; `CfClock` checks the (units, calendar) pair once per variable. |
 | C14 | Ids and names | ADCIRC and D-Flow ids are the 0-based index. A station without a name keeps an empty one: no reader makes one up, a display shows the id, and only the station netCDF writer substitutes `"Station <id>"`. ADCIRC netCDF reads `station_name`. Legacy sources cut names at the first NUL, then collapse white space; bytes that are not UTF-8 become U+FFFD with a warning. v5 CF files keep names exactly; an embedded NUL there is `bad_encoding`. Duplicate ids in lenient sources (IMEDS, foreign and legacy netCDF) get `#2`, `#3` suffixes plus a warning. |
 | C15 | Station netCDF | Reads v5 (L1/L2), foreign CF-DSG (all five layouts: CF 9.3.1–9.3.4 and the scalar station of 9.2) and legacy v4 files. The CRMS dialect is `not_this_format`. Writes v5 only. The `<q>_status` variable is written iff at least one sample of that column is `Dry`. `vertical_datum` is written whenever the meta datum is engaged. |
-| C16 | Atomic writes | Unique temp file created `NC_NOCLOBBER` / `O_EXCL` → body → sync and close → fsync file → rename → fsync dir (§4.4). The netCDF write capability is `nc::NewFile`, which only `write_netcdf_atomic` constructs; a failed body abandons the file (end define mode, then `nc_abort`) and the temp file is removed. A fault can be injected at every stage. |
+| C16 | Atomic writes | Unique temp file created exclusively → body → close → fsync file → rename → fsync dir (§4.4). A netCDF file is built in memory first, so the library never touches the disk. The netCDF write capability is `nc::NewFile`, which only `write_netcdf_atomic` constructs; a failed body abandons the file in memory (end define mode, then `nc_abort`) and the temp file is removed. A fault can be injected at every stage. |
 | C17 | IMEDS write (D15) | Values `{:14.6f}`, coordinates `{:.6f}`, times floored to whole seconds, non-values omitted. |
 | C18 | CSV (D27, §9.1) | Long format, one row per sample, with a `status` column. Text cells starting with `= + - @ \t \r` get a `'` prefix (formula injection). Numeric and time cells, which the writer formats itself, are exempt. |
 | C19 | Projection | `to_location` and `Projector` live in **io** with PROJ as a private dependency (core stays standard-library only). Projection runs at the read boundary. |
@@ -942,8 +942,8 @@ missing interpreter a configure error.
 | Sizes (C12) | `check_slab` runs before any allocation: the rank (`rank_mismatch`), each range against its dimension (`NC_EINVALCOORDS`, `NC_EEDGE`), `checked_product` (`overflow`), then `max_elements` and the result bytes against `max_result_bytes` (`too_large`). `read` and `read_samples` charge the whole slab; `read_blocks` charges each block, so a reader walks a slab of any size with one call. Charges: `read_samples` 16 B per `Sample` plus one block of the raw type; `read_char_rows` 2 B per char (read, then copied) plus `rows × sizeof(std::string)`, and `rows <= max_elements`; `read_strings` `n × sizeof(std::string)` up front, then each string's bytes. The zero-fill of `read<T>`'s result vector is not charged (not measured). |
 | Cancellation | Bulk reads go in blocks of `rows_per_block(slab, limits.slab_elements)` outer indices (a block is larger only when one outer index alone is) and poll the `StopToken` before each (`Cancelled`). The data reads therefore return `io::Error`; everything else `NcError`. |
 | Paths (Windows) | netCDF-C 4.9.3 reads its `char*` path in the **active code page** (`libdispatch/dpathmgr.c`, `NCpath2utf8` in `nc4_H5Fopen` / `nc4_H5Fcreate`), unless the process runs with the UTF-8 code page. `detail::nc_path` (`netcdf/path.cpp`) returns the native bytes on POSIX (tested with a Latin-1 name); on Windows it converts to the ACP with `WC_NO_BEST_FIT_CHARS`, falls back to the 8.3 short name, and otherwise reports `WrapperFault::unrepresentable_path`. The application manifest therefore sets `activeCodePage = UTF-8` and `longPathAware = true` (`docs/packaging.md`, Windows). None of this has run on Windows (§1.4). |
-| Close policy | A failed `nc_close` is **never followed by `nc_abort`**: the NC4 close path frees state in its release phase without nulling it (`libhdf5/hdf5internal.c`), and `NC3_close` frees before it returns a sync error (`libsrc/nc3internal.c`), so an abort after a failed close frees twice (a debug HDF5 asserts, a release one segfaults; the test "a close that fails while netCDF-C releases the file does not crash" reproduces it). The id is given up instead: `close()` reports `NcError{close}` and netCDF-C keeps that file's entry, **one leaked id per failed close**, the accepted cost. Write handles sync first: `NewFile::finish` calls `nc_sync` (in define mode that runs enddef first); a failed sync has released nothing, so the file is abandoned and `NcError{sync}` reported; then `nc_close` with the rule above. |
-| Abandoning a write | In define mode `NC4_abort` copies the path into `char[NC_MAX_NAME + 1]` with `strncpy` (no terminator for paths of 256 bytes or more) and `remove()`s that copy, so a long path can delete a different file. `NewFile::abandon` calls `nc_enddef` first, ignoring its status (netCDF-C clears the define-mode flag before anything that can fail), and only then `nc_abort`, which then deletes nothing; `TempFileGuard` removes the temporary file. The test wraps `remove` and asserts netCDF-C calls none under a 240-byte directory. |
+| Close policy | A failed `nc_close` is **never followed by `nc_abort`**: the NC4 close path frees state in its release phase without nulling it (`libhdf5/hdf5internal.c`), and `NC3_close` frees before it returns a sync error (`libsrc/nc3internal.c`), so an abort after a failed close frees twice (a debug HDF5 asserts, a release one segfaults; the test "a close that fails while netCDF-C releases the file does not crash" reproduces it). The id is given up instead: `close()` reports `NcError{close}` and netCDF-C keeps that file's entry, **one leaked id per failed close**, the accepted cost. Write handles sync first: `NewFile::finish` calls `nc_sync` (in define mode that runs enddef first); a failed sync has released nothing, so the file is abandoned and `NcError{sync}` reported; then the file's bytes are copied out, and `nc_close` with the rule above. The file is in memory (§4.4), so none of these can meet a full disk. |
+| Abandoning a write | In define mode `NC4_abort` copies the path into `char[NC_MAX_NAME + 1]` with `strncpy` (no terminator for paths of 256 bytes or more) and `remove()`s that copy: for a file in memory, a file of its made-up name in the working directory. `NewFile::abandon` calls `nc_enddef` first, ignoring its status (netCDF-C clears the define-mode flag before anything that can fail), and only then `nc_abort`, which then deletes nothing; `TempFileGuard` removes the temporary file. The test wraps `remove` and asserts netCDF-C calls none. |
 | Opening | `File::open` opens only a regular file: a directory is `LibraryStatus{EISDIR}`, anything else `LibraryStatus{EINVAL}` (a FIFO would block `open()`). The path is copied before the call. |
 
 ### 4.2 API
@@ -1009,12 +1009,27 @@ all six types. `NcError`, `NcOp`, `WrapperFault` and `LibraryStatus` are in `err
 
 The mechanism is `detail/atomic_file.hpp`, shared with the text writer
 (`write_file_atomic`): stage 0 `check_target_replaceable`, 1 create, 2 body, 3 close,
-4 `fsync_file`, 5 rename (with the permission copy), 6 `fsync_dir`; stages 4–6 are
-`commit_temp`, and a `FaultInjector{.fail_at, .code, .temp_suffix}` can fail any stage
+4 `fsync_file`, 5 permissions, 6 rename, 7 `fsync_dir`; stages 4–7 are
+`commit_temp`, which polls the stop between 5 and 6, the last moment a stop can leave the target
+as it was. A `FaultInjector{.fail_at, .code, .temp_suffix}` can fail any stage
 (a `body` or `close` fault happens after the real stage ran; the `fsync_dir` exemption
-below applies to injected codes too, which is how it is tested). The netCDF writer does
-stages 1–3 with `nc_create(NC_NETCDF4 | NC_NOCLOBBER)` at the temporary path and
-`NewFile::finish`; errors always name the *target*.
+below applies to injected codes too, which is how it is tested). Errors always name the *target*,
+as the caller spelled it.
+
+**A netCDF file is built in memory** and its bytes are written as a text's are, in 64 KiB chunks
+with a stop poll before each. On a full disk HDF5 cannot let go of a file it failed to write:
+`nc_abort` ended the process, and the space stayed taken. Now no HDF5 handle touches the disk, the
+error is the system's (`ENOSPC`), and one `FaultInjector` serves both formats.
+- `NewFile` is `nc__create(NC_NETCDF4 | NC_DISKLESS)` without `NC_PERSIST`, under a made-up name;
+  `finish()` syncs, copies the bytes with HDF5's `H5Fget_file_image` (`netcdf/image.cpp`, the only
+  HDF5 call of our own) and closes. The file is byte for byte the one `nc_create` writes to a
+  disk, which a test pins.
+- `nc_create_mem` was not usable: netCDF-C 4.9.3 creates its file without the order of creation
+  (`NC4_image_init`), so a reader lists the variables by name, and no program can open the
+  file to edit it (`nc_open(NC_WRITE)` is `NC_ECANTWRITE`).
+- The cost is memory: HDF5's copy, which grows by reallocation, and ours. For six series with a
+  year of minutes each (a 16 MB file) the write's own peak went from 10 to 61 MB; the process of
+  an export has the same peak as before (275 MB) from its second file on, since shaping needs more.
 
 - **Temporary name** `.mov-<16 hex>.tmp` in the target's directory (fixed length, so a
   255-byte target name cannot make it too long); 64 random bits from
@@ -1027,11 +1042,21 @@ stages 1–3 with `nc_create(NC_NETCDF4 | NC_NOCLOBBER)` at the temporary path a
 - **Target checks:** an existing regular file without owner-write permission is
   `permission_denied` (stage 0, `FileOp::open`) and nothing is created; otherwise the new
   file gets the existing file's permission bits before the rename (`FileOp::permissions`
-  on failure). A symbolic link at the target is replaced, not followed.
+  on failure). Nothing is set when the bits already match, and a file system without modes
+  (`ENOTSUP`) has none to keep. A directory is `is_a_directory`, before anything is written.
+- **Links:** a symbolic link at the target stays, and what it names is written, there yet or not,
+  through up to 40 links; the temporary file is beside the file named.
+- **Not kept:** the inode (hard links to the old file keep the old content), the owner, ACLs and
+  extended attributes.
+- **After a crash** the temporary file stays. `remove_abandoned_writes(target)` removes those in
+  the target's folder, by the exact name pattern, that are older than a day; the app calls it
+  before an export, and the key file does the same after a minute.
 - **Directory fsync:** `EINVAL`, `ENOTSUP` and `EOPNOTSUPP` mean the file system has no
   such operation and are **success** (no durability flag; plan §6, open items). Any other
   failure comes *after* the rename: the target is the complete new file, the temporary
-  file is gone, the error says the rename may not survive a crash.
+  file is gone, the error says the rename may not survive a crash. The series writers (station
+  netCDF, IMEDS) return `FileWritten{warnings, not_durable}` for it, `io::file_written` makes one
+  of any write's result, so the warnings are not lost.
 - **macOS:** `fcntl(F_FULLFSYNC)` first; `fsync` only if that fails with `ENOTSUP` /
   `EINVAL` / `ENOTTY`. **Windows:** `FlushFileBuffers` on the temporary file;
   `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` with up to 5 attempts 20 ms apart on

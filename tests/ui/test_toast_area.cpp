@@ -8,6 +8,7 @@
 // narrowest window. The window is always the narrowest the app allows
 // (Tokens.windowMinimumWidth).
 
+#include <QAccessible>
 #include <QByteArray>
 #include <QObject>
 #include <QPointF>
@@ -278,6 +279,41 @@ TEST_CASE("A new toast is announced; the toasts on screen are not again",
   CHECK(heard == std::vector<QString>{QStringLiteral("Catalog updated"),
                                       QStringLiteral("Write failed"),
                                       QStringLiteral("Added 3 files")});
+}
+
+TEST_CASE("A toast that becomes another is announced again, a step is not",
+          "[ui][shell][toasts]") {
+  ManualTime time{start};
+  mov::app::NotificationListModel model{time};
+  RecordingSource source;
+  const Announcements announcements;
+  QuickHarness harness;
+  static_cast<void>(load_area(harness, model));
+  const auto about = [&source](Kind kind, const char* title, const char* body) {
+    mov::app::Toast toast = plain_toast(kind, title);
+    toast.message.body = QString::fromLatin1(body);
+    toast.origin = mov::app::ToastOrigin{
+        .source = &source, .generation = {.value = 1}, .actions = {}};
+    return toast;
+  };
+  model.post(about(Kind::info, "Reading 4 files", "1 of 4 done"));
+  REQUIRE(model.update(about(Kind::info, "Reading 4 files", "2 of 4 done")));
+  const auto some_turns = [] {
+    REQUIRE(drive_until([n = 0]() mutable { return ++n > 20; },
+                        std::chrono::seconds{5}));
+  };
+  some_turns();
+  CHECK(announcements.heard().size() == 1);
+  // The kind, the title and the body at once: one announcement of them all.
+  REQUIRE(model.update(about(Kind::error, "Export failed", "Disk full.")));
+  REQUIRE(drive_until([&] { return announcements.heard().size() > 1; },
+                      std::chrono::seconds{5}));
+  some_turns();
+  REQUIRE(announcements.heard().size() == 2);
+  CHECK(announcements.heard()[1].message ==
+        QStringLiteral("Export failed. Disk full."));
+  CHECK(announcements.heard()[1].politeness ==
+        QAccessible::AnnouncementPoliteness::Assertive);
 }
 
 // However the toast that holds the focus leaves, the focus goes back to the

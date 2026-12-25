@@ -1,24 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// NewFile: defining and writing a new file, and write_netcdf_atomic.
+// NewFile: defining and writing a new file in memory, and write_netcdf_atomic,
+// which puts its bytes on the disk.
 
 #include <netcdf.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <ostream>
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -87,24 +90,24 @@ std::vector<int> ids_of(std::span<const DimInfo> dims) {
 
 }  // namespace
 
-std::expected<int, NcError> NewFile::create(
-    const std::filesystem::path& temp, const std::filesystem::path& target) {
-  const auto error = [&target](NcStatus status) {
-    return std::unexpected{NcError{
-        .status = status, .op = NcOp::create, .object = {}, .file = target}};
-  };
-  const auto native = detail::nc_path(temp);
-  if (not native) {
-    return error(native.error());
-  }
-  int ncid = 0;
-  if (const int status = detail::nc_status([&] {
-        return nc_create(native->c_str(), NC_NETCDF4 | NC_NOCLOBBER, &ncid);
-      });
-      status != NC_NOERR) {
-    return error(LibraryStatus{status});
-  }
-  return ncid;
+std::expected<NewFile::Created, NcError> NewFile::create(
+    const std::filesystem::path& target) {
+  // How HDF5 tells the files it has open apart. A new one each time: an id
+  // that a failed close gave up keeps its name.
+  static std::atomic<std::uint64_t> count{0};
+  // Hints only. HDF5 grows the file by a tenth of the first, so that a large
+  // export is not moved for every 64 KiB; 0 leaves the block size to netCDF-C.
+  constexpr std::size_t expected_bytes = std::size_t{16} << 20U;
+  std::size_t block_bytes = 0;
+  Created made{.ncid = 0,
+               .name = std::format("mov-new-file-{}", count.fetch_add(1))};
+  return detail::nc_call(NcOp::create, {}, target,
+                         [&] {
+                           return nc__create(
+                               made.name.c_str(), NC_NETCDF4 | NC_DISKLESS,
+                               expected_bytes, &block_bytes, &made.ncid);
+                         })
+      .transform([&] { return std::move(made); });
 }
 
 NewFile::~NewFile() { abandon(); }
@@ -117,28 +120,35 @@ void NewFile::abandon() noexcept {
   forget();
   // Out of define mode first (netCDF-C clears the flag before anything that
   // can fail), so nc_abort deletes nothing: in define mode NC4_abort would
-  // remove() its own copy of the path, cut at NC_MAX_NAME bytes.
+  // remove() the file of this name in the working directory.
   static_cast<void>(detail::nc_status([ncid] { return nc_enddef(ncid); }));
   static_cast<void>(detail::nc_status([ncid] { return nc_abort(ncid); }));
 }
 
-std::expected<void, NcError> NewFile::finish() {
+std::expected<std::string, NcError> NewFile::finish() {
   const auto ncid = id(NcOp::close, {});
   if (not ncid) {
     return std::unexpected{ncid.error()};
   }
+  std::string image;
   // A failed sync has released nothing: the file can still be aborted.
-  if (auto synced = detail::nc_call(NcOp::sync, {}, path_,
-                                    [&] { return nc_sync(*ncid); });
-      not synced) {
+  if (auto flushed =
+          detail::nc_call(NcOp::sync, {}, path_, [&] { return nc_sync(*ncid); })
+              .and_then([&] {
+                return detail::nc_call(NcOp::sync, {}, path_, [&] {
+                  return detail::open_file_image(name_, image);
+                });
+              });
+      not flushed) {
     abandon();
-    return synced;
+    return std::unexpected{std::move(flushed).error()};
   }
   // A failed close is never followed by nc_abort (see File): the id is
   // given up and its entry stays in netCDF-C.
   forget();
   return detail::nc_call(NcOp::close, {}, path_,
-                         [&] { return nc_close(*ncid); });
+                         [&] { return nc_close(*ncid); })
+      .transform([&] { return std::move(image); });
 }
 
 std::expected<DimInfo, NcError> NewFile::define_dim(NcNameRef name,
@@ -340,58 +350,56 @@ std::expected<void, NcError> NewFile::end_define() {
   });
 }
 
+std::expected<std::string, Error> NewFile::build(
+    const std::filesystem::path& target, const ReadLimits& limits,
+    const detail::NcBodyFunction& body) {
+  auto made = create(target);
+  if (not made) {
+    return std::unexpected{Error{std::move(made).error()}};
+  }
+  NewFile file{*std::move(made), target, limits};
+  if (auto written = body(file); not written) {
+    file.abandon();
+    return std::unexpected{std::move(written).error()};
+  }
+  return file.finish().transform_error(lift<Error>);
+}
+
 namespace detail {
+
+namespace {
+
+// As the text writers' chunks: how often a stop is asked.
+constexpr std::size_t chunk_bytes = std::size_t{64} << 10U;
+
+io::detail::TextBodyResult write_image(std::string_view image,
+                                       std::ostream& out,
+                                       const core::StopToken& stop) {
+  io::detail::ChunkSink sink{out, stop};
+  while (not image.empty() and sink.write(image.substr(0, chunk_bytes))) {
+    image.remove_prefix(std::min(chunk_bytes, image.size()));
+  }
+  return sink.body_result();
+}
+
+}  // namespace
 
 std::expected<void, Error> write_netcdf_atomic_impl(
     const std::filesystem::path& target, const ReadLimits& limits,
     const NcBodyFunction& body, const io::detail::FaultInjector& fault,
     const core::StopToken& stop) {
-  using io::detail::AtomicStage;
-  const auto file_error = [&target](FileOp op, std::error_code ec) {
-    return std::unexpected{
-        Error{FileError{.op = op, .path = target, .ec = ec}}};
-  };
-  if (auto replaceable = io::detail::check_target_replaceable(target);
-      not replaceable) {
-    return std::unexpected{Error{replaceable.error()}};
-  }
-  const std::filesystem::path temp =
-      io::detail::temp_path_for(target, fault.temp_suffix);
-  if (fault.fails(AtomicStage::create)) {
-    return file_error(FileOp::create, fault.code);
-  }
-  const auto ncid = NewFile::create(temp, target);
-  if (not ncid) {
-    // NC_NOCLOBBER: an existing file at `temp` is someone else's; keep it.
-    return std::unexpected{Error{ncid.error()}};
-  }
-  // Declared before `file`, so the file is abandoned or closed before it is
-  // removed.
-  io::detail::TempFileGuard guard{temp};
-  NewFile file{*ncid, target, limits};
-  if (auto written = body(file); not written) {
-    file.abandon();
-    return written;
-  }
-  if (fault.fails(AtomicStage::body)) {
-    file.abandon();
-    return file_error(FileOp::write, fault.code);
-  }
-  if (auto finished = file.finish(); not finished) {
-    return std::unexpected{Error{finished.error()}};
-  }
-  if (fault.fails(AtomicStage::close)) {
-    return file_error(FileOp::close, fault.code);
-  }
-  if (stop.stop_requested()) {
-    return std::unexpected{Error{Cancelled{}}};
-  }
-  if (auto committed = io::detail::commit_temp(target, temp, fault);
-      not committed) {
-    return std::unexpected{Error{committed.error()}};
-  }
-  guard.release();
-  return {};
+  // HDF5 never sees the disk. When it cannot write (a full disk) it cannot let
+  // go of the file either: nc_abort then ends the process, and a failed
+  // close keeps the deleted file's space.
+  return io::detail::write_text_atomic(
+      target,
+      [&](std::ostream& out) {
+        return NewFile::build(target, limits, body)
+            .and_then([&](const std::string& image) {
+              return write_image(image, out, stop);
+            });
+      },
+      fault, stop);
 }
 
 }  // namespace detail

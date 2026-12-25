@@ -520,14 +520,15 @@ TEST_CASE("convert: an existing target must be a regular file",
   CHECK(fifo.code == 2);
   CHECK(contains(fifo.err, "not a regular file"));
   CHECK(std::filesystem::is_fifo(dir / "fifo.csv"));
-  // A symbolic link, even to a regular file: replacing the link is not
-  // writing the file it names.
+  // A symbolic link to a regular file is that file: the link stays.
   write_bytes(dir / "real.csv", "precious");
   std::filesystem::create_symlink(dir / "real.csv", dir / "link.csv");
   const CliResult link =
       run({"convert", arg(small_imeds), "-o", arg(dir / "link.csv")});
-  CHECK(link.code == 2);
-  CHECK(read_bytes(dir / "real.csv") == "precious");
+  CHECK(link.code == 0);
+  CHECK(std::filesystem::is_symlink(dir / "link.csv"));
+  CHECK(read_bytes(dir / "real.csv") ==
+        run({"convert", arg(small_imeds), "-o", "-", "--format", "csv"}).out);
 #endif
 }
 

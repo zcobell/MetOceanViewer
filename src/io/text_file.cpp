@@ -195,4 +195,8 @@ std::expected<FilePrefix, FileError> read_file_prefix(
   return FilePrefix{.bytes = *std::move(bytes), .whole_file = whole};
 }
 
+void remove_abandoned_writes(const std::filesystem::path& path) {
+  detail::remove_stale_temps(path, std::chrono::days{1});
+}
+
 }  // namespace mov::io

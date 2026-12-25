@@ -82,6 +82,13 @@ AppState::AppState(AppStateServices services)
                {.catalogs = station_layers_, .projects = project_layers_},
                services.clock,
                services.timer_source},
+      export_{{.chart = *details_.chart(),
+               .stations = {.catalogs = station_layers_,
+                            .projects = project_layers_},
+               .netcdf = services.netcdf,
+               .toasts = notifications_,
+               .clock = services.clock,
+               .timers = services.timer_source}},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{

@@ -73,8 +73,9 @@ another MetOceanViewer format.
 (`docs/series-json.md`). When both are given and disagree, or neither names a format, it is
 a usage error. Standard output takes the text formats only. IMEDS holds one quantity, so
 a file with several (ADCIRC velocity or wind) fails there (exit 1); write it as netCDF, CSV
-or JSON instead. An existing `OUT` must be a regular file: a directory, a FIFO, a device or
-a symbolic link is a usage error (use `-o -` to write to a pipe).
+or JSON instead. An existing `OUT` must be a regular file, or a symbolic link to one, which
+stays: the file it names is written. A directory, a FIFO or a device is a usage error (use
+`-o -` to write to a pipe).
 
 **Input options.** Each option applies to some kinds of input. Given for any other kind, it
 is a usage error (exit 2) and is never ignored. A required option that is missing is a usage

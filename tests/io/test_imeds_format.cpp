@@ -456,7 +456,8 @@ TEST_CASE("write_imeds writes format_imeds's bytes and replaces a file",
   const auto written = io::write_imeds(path, table);
   REQUIRE(written.has_value());
   CHECK(test::read_bytes(path) == formatted(table));
-  CHECK(*written == formatted_warnings(table));
+  CHECK(written->warnings == formatted_warnings(table));
+  CHECK_FALSE(written->not_durable.has_value());
   CHECK(test::entry_names(dir.path()) == std::vector<std::string>{"out.imeds"});
 
   // A source other than the default.

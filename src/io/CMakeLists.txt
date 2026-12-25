@@ -5,6 +5,13 @@
 # netCDF-C, PROJ, nlohmann/json and zlib.
 
 find_package(netCDF CONFIG REQUIRED)
+# Under netCDF-C, and asked itself in one place (netcdf/image.cpp).
+find_package(hdf5 CONFIG REQUIRED)
+if(TARGET hdf5::hdf5-shared)
+    set(mov_io_hdf5 hdf5::hdf5-shared)
+else()
+    set(mov_io_hdf5 hdf5::hdf5-static)
+endif()
 # PROJ is a private dependency: no PROJ header is public, and core never
 # sees another CRS (readers project to WGS 84 at the read boundary).
 # vcpkg builds it without network (curl) and TIFF-grid support. No path of the
@@ -32,7 +39,7 @@ find_package(ZLIB REQUIRED)
 find_file(MOV_PROJ_DB proj.db PATHS "${PROJ_DIR}" "${PROJ_DIR}/.." NO_DEFAULT_PATH)
 
 # The netCDF wrapper lives in netcdf/: the only sources that include
-# <netcdf.h> (the netcdf_include_gate test checks it).
+# <netcdf.h> or <hdf5.h> (the netcdf_include_gate test checks it).
 mov_add_module(
     io
     SOURCES
@@ -44,6 +51,7 @@ mov_add_module(
         netcdf/attribute.cpp
         netcdf/blocks.cpp
         netcdf/file.cpp
+        netcdf/image.cpp
         netcdf/library.cpp
         netcdf/masking.cpp
         netcdf/path.cpp
@@ -55,7 +63,7 @@ mov_add_module(
         text_file.cpp
         warning.cpp
     PUBLIC_LINK mov::core
-    PRIVATE_LINK netCDF::netcdf PROJ::proj nlohmann_json::nlohmann_json ZLIB::ZLIB
+    PRIVATE_LINK netCDF::netcdf ${mov_io_hdf5} PROJ::proj nlohmann_json::nlohmann_json ZLIB::ZLIB
 )
 # No implicit json -> T conversions: a value is read only through the
 # non-throwing is_*/get_ptr accessors (docs/harmonics-engine.md §6.2), and

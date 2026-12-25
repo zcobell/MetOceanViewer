@@ -151,7 +151,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(mov_io_netcdf_tests PRIVATE MOV_TEST_NC_WRAP=1)
     target_link_options(
         mov_io_netcdf_tests
-        PRIVATE "LINKER:--wrap=nc_open,--wrap=nc_create,--wrap=nc_close,--wrap=nc_abort,--wrap=nc_sync,--wrap=remove"
+        PRIVATE
+            "LINKER:--wrap=nc_open,--wrap=nc_create,--wrap=nc__create,--wrap=nc_close,--wrap=nc_abort,--wrap=nc_sync,--wrap=remove"
     )
 endif()
 

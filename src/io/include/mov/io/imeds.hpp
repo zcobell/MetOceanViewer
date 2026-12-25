@@ -19,6 +19,7 @@
 #include "mov/core/units.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/warning.hpp"
@@ -136,7 +137,7 @@ struct ImedsFile {
 /// chunks. The checks that can fail run before the file is opened. The
 /// warnings are format_imeds's. `stop` is checked between the chunks and
 /// before the rename: a stop is Cancelled, with the target as it was.
-[[nodiscard]] std::expected<std::vector<Warning>, Error> write_imeds(
+[[nodiscard]] std::expected<FileWritten, Error> write_imeds(
     const std::filesystem::path& path, const core::StationTable& table,
     std::string_view source = "MetOceanViewer", const StopToken& stop = {});
 
@@ -148,7 +149,7 @@ struct ImedsFile {
 std::expected<Read<std::string>, FormatError> format_imeds(
     std::span<const DailyAtStation> stations,
     std::string_view source = "MetOceanViewer") = delete;
-std::expected<std::vector<Warning>, Error> write_imeds(
+std::expected<FileWritten, Error> write_imeds(
     const std::filesystem::path& path, std::span<const DailyAtStation> stations,
     std::string_view source = "MetOceanViewer") = delete;
 
