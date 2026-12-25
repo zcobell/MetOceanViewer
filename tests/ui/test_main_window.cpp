@@ -948,7 +948,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   focused->forceActiveFocus(Qt::TabFocusReason);
   chart.panel()->stepCursor(1);
   rig.shoot("chart-focus.png");
-  chart.panel()->clearCursor();
+  REQUIRE(chart.panel()->clearKeyedCursor());
 
   window.resize(960, 600);
   rig.shoot("chart-small.png");

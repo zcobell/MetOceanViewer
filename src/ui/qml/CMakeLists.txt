@@ -79,7 +79,7 @@ qt_add_qml_module(
         chart/LineLayer.qml
         chart/NowLine.qml
         chart/ReadoutCard.qml
-        chart/SeriesKey.qml
+        chart/SeriesMark.qml
         chart/SeriesSwatch.qml
         chart/TimeAxis.qml
         chart/ValueLabels.qml

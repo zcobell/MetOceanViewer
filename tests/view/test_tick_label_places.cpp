@@ -19,22 +19,22 @@ namespace {
 
 using Places = std::vector<std::optional<double>>;
 
-view::TickLabelBox time_at(double center, double width = 30.0) {
+view::AxisLabelBox time_at(double center, double width = 30.0) {
   return {.center_px = center,
           .width_px = width,
-          .kind = view::TickLabelKind::time};
+          .rank = view::AxisLabelRank::time};
 }
-view::TickLabelBox date_at(double center, double width = 40.0) {
+view::AxisLabelBox date_at(double center, double width = 40.0) {
   return {.center_px = center,
           .width_px = width,
-          .kind = view::TickLabelKind::date};
+          .rank = view::AxisLabelRank::date};
 }
-view::TickLabelBox now_at(double center, double width = 24.0) {
+view::AxisLabelBox now_at(double center, double width = 24.0) {
   return {
-      .center_px = center, .width_px = width, .kind = view::TickLabelKind::now};
+      .center_px = center, .width_px = width, .rank = view::AxisLabelRank::now};
 }
 
-Places places(const std::vector<view::TickLabelBox>& labels,
+Places places(const std::vector<view::AxisLabelBox>& labels,
               double plot = 400.0, double gap = 8.0) {
   return view::place_tick_labels(labels, plot, gap);
 }
@@ -122,14 +122,14 @@ TEST_CASE("placed labels keep their gap and leave none out needlessly",
   constexpr double plot = 440.0;
   constexpr double gap = 8.0;
   for (int run = 0; run < 1000; ++run) {
-    std::vector<view::TickLabelBox> labels;
+    std::vector<view::AxisLabelBox> labels;
     const double apart = step(random);
     double x = first(random);
     while (x <= plot) {
       labels.push_back({.center_px = x,
                         .width_px = width(random),
-                        .kind = is_date(random) ? view::TickLabelKind::date
-                                                : view::TickLabelKind::time});
+                        .rank = is_date(random) ? view::AxisLabelRank::date
+                                                : view::AxisLabelRank::time});
       x += apart;
     }
     if (has_now(random)) {
@@ -160,7 +160,7 @@ TEST_CASE("placed labels keep their gap and leave none out needlessly",
       for (std::size_t j = 0; j < at.size(); ++j) {
         in_the_way = in_the_way or
                      (at[j] and touch(i, j, wanted, at[j].value_or(0.0)) and
-                      labels[j].kind <= labels[i].kind);
+                      labels[j].rank <= labels[i].rank);
       }
       CHECK(in_the_way);
     }

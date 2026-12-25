@@ -34,11 +34,7 @@ QtObject {
                 keys.surface.stepCursor(way);
             return true;
         case Qt.Key_Escape:
-            // Without a crosshair it is someone else's.
-            if (!keys.surface.cursor.shown)
-                return false;
-            keys.surface.clearCursor();
-            return true;
+            return keys.surface.clearKeyedCursor();
         }
         return false;
     }
@@ -70,8 +66,9 @@ QtObject {
         default:
             return false;
         }
-        // Whoever listens hears it at once, not when a drag would have ended.
+        // The description follows at once, not when a drag would have ended.
         keys.chart.describeNow();
+        keys.surface.announceWindow();
         return true;
     }
 

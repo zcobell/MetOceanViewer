@@ -9,7 +9,7 @@ import MetOceanViewer
 import MetOceanViewer.Design
 
 // The values at the crosshair, beside it (docs/chart-design.md §7.1): the time,
-// then each series the panes show. With more than three of them only their keys
+// then each series the panes show. With more than three of them only their marks
 // and values, in two columns. It stands right of the crosshair, or left of it
 // where the plot ends. Its user gives it a y; its parent begins where the plots
 // do.
@@ -23,7 +23,7 @@ Item {
     required property real plotWidth
 
     readonly property chartCursor cursor: card.surface.cursor
-    readonly property bool compact: card.surface.drawnSeries > 3
+    readonly property bool compact: card.surface.drawnSeriesCount > 3
     readonly property real roomAfter: card.plotWidth - card.cursor.x - Tokens.space3
     readonly property real roomBefore: card.cursor.x - Tokens.space3
     // Where neither side has the room, the wider one.
@@ -53,7 +53,7 @@ Item {
         visible: row.drawn
         spacing: Tokens.space2
 
-        SeriesKey {
+        SeriesMark {
             swatch: row.swatch
             letter: row.letter
             predicted: row.predicted

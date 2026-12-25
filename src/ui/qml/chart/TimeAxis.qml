@@ -32,7 +32,11 @@ Item {
         const widths = [];
         for (let i = 0; i < ticks.count; ++i)
             widths.push((ticks.itemAt(i) as TimeLabel).labelWidth);
-        const places = axis.surface.placeTimeLabels(widths, Tokens.space2, axis.labelsNow ? now.implicitWidth : 0);
+        const places = axis.surface.placeTimeLabels({
+            widthsPx: widths,
+            gapPx: Tokens.space2,
+            nowWidthPx: axis.labelsNow ? now.implicitWidth : 0
+        });
         for (let i = 0; i < ticks.count; ++i)
             (ticks.itemAt(i) as TimeLabel).place = places.ticks[i];
         now.place = places.now;

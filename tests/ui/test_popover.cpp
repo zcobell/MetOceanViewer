@@ -8,14 +8,10 @@
 // map) does not scroll.
 
 #include <QByteArray>
-#include <QCoreApplication>
 #include <QMetaObject>
 #include <QObject>
-#include <QPoint>
 #include <QPointF>
 #include <QQuickItem>
-#include <QQuickWindow>
-#include <QWheelEvent>
 #include <catch2/catch_test_macros.hpp>
 
 #include "control_checklist.hpp"
@@ -77,21 +73,6 @@ struct Rig {
     REQUIRE(item != nullptr);
     return item;
   }
-  /// One notch of the wheel at `where` in the window.
-  void wheel_at(QPointF where) const {
-    QQuickWindow* const window = field()->window();
-    constexpr int notch = 120;
-    QWheelEvent event{where,
-                      window->mapToGlobal(where),
-                      QPoint{},
-                      QPoint{0, notch},
-                      Qt::NoButton,
-                      Qt::NoModifier,
-                      Qt::NoScrollPhase,
-                      false};
-    QCoreApplication::sendEvent(window, &event);
-  }
-
   QuickHarness harness;
 };
 
@@ -144,11 +125,14 @@ TEST_CASE("A Popover takes the wheel over its padding", "[ui][controls]") {
   REQUIRE(wait_until_opened(*rig.popover()));
   const QQuickItem* const surface = rig.background();
   // Two pixels in: the padding, where no content is.
-  rig.wheel_at(surface->mapToScene(
-      QPointF{surface->width() - 2, surface->height() - 2}));
+  rig.harness.pointer().wheel(
+      surface->mapToScene(QPointF{surface->width() - 2, surface->height() - 2}),
+      120);
   CHECK(clicks(rig.harness.root()) == 0);
   // Beside it, the wheel is the page's.
-  rig.wheel_at(surface->mapToScene(
-      QPointF{surface->width() + 40, surface->height() + 10}));
+  rig.harness.pointer().wheel(
+      surface->mapToScene(
+          QPointF{surface->width() + 40, surface->height() + 10}),
+      120);
   CHECK(clicks(rig.harness.root()) == 1);
 }

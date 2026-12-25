@@ -12,22 +12,16 @@
 // reaches shortcuts, Qt6::GuiPrivate. Needs a QGuiApplication, on any
 // platform, offscreen included.
 
-#include <private/qeventpoint_p.h>
 #include <qpa/qwindowsysteminterface.h>
 
 #include <QAccessible>
 #include <QAccessibleInterface>
 #include <QByteArray>
-#include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QMetaEnum>
-#include <QMouseEvent>
-#include <QNativeGestureEvent>
 #include <QObject>
-#include <QPoint>
 #include <QPointF>
-#include <QPointingDevice>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -37,18 +31,19 @@
 #include <QStyleHints>
 #include <QUrl>
 #include <QVariantMap>
-#include <QWheelEvent>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <exception>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "mov/test/plain_text.hpp"
+#include "mov/test/pointer.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 
@@ -219,88 +214,29 @@ class QuickHarness {
         &target, QEvent::KeyRelease, key, modifiers, text));
   }
 
-  /// A press and release of `button` at `position`, in window coordinates.
-  void click(QPointF position, Qt::MouseButton button = Qt::LeftButton,
-             Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-    send_mouse(QEvent::MouseButtonPress, position, button, button, modifiers);
-    send_mouse(QEvent::MouseButtonRelease, position, button, Qt::NoButton,
-               modifiers);
+  /// The user's mouse, touchpad and touch screen over the window. The calls
+  /// below are the common ones, with an item for its centre.
+  [[nodiscard]] Pointer& pointer() {
+    if (not pointer_) {
+      throw std::logic_error{"QuickHarness::pointer: nothing is loaded"};
+    }
+    return *pointer_;
   }
 
-  /// A left click at the centre of `item`.
-  void click(const QQuickItem& item) { click(centre_of(item)); }
-
-  /// The pointer moves to `position`, in window coordinates, no button
-  /// down: what is under it is hovered, what was under it no longer.
-  void hover(QPointF position) {
-    send_mouse(QEvent::MouseMove, position, Qt::NoButton, Qt::NoButton);
-  }
-
-  /// The pointer moves to the centre of `item`, no button down.
+  void hover(QPointF position) { pointer().hover(position); }
   void hover(const QQuickItem& item) { hover(centre_of(item)); }
 
-  /// The left button goes down at the centre of `item` and stays down.
-  void press(const QQuickItem& item) {
-    send_mouse(QEvent::MouseButtonPress, centre_of(item), Qt::LeftButton,
-               Qt::LeftButton);
-  }
-
-  /// The left button comes up at the centre of `item`.
-  void release(const QQuickItem& item) {
-    send_mouse(QEvent::MouseButtonRelease, centre_of(item), Qt::LeftButton,
-               Qt::NoButton);
-  }
-
-  /// The left button goes down at `position`, moves there while down, and
-  /// comes up there, in window coordinates: the three parts of a drag. The
-  /// events carry no time, so Qt sees no speed in them.
-  void press(QPointF position) {
-    send_mouse(QEvent::MouseButtonPress, position, Qt::LeftButton,
-               Qt::LeftButton);
-  }
-  void drag_to(QPointF position) {
-    send_mouse(QEvent::MouseMove, position, Qt::NoButton, Qt::LeftButton);
-  }
-  void release(QPointF position) {
-    send_mouse(QEvent::MouseButtonRelease, position, Qt::LeftButton,
-               Qt::NoButton);
-  }
-
-  /// The wheel turns by `angle` at `position` (a notch is 120, up and away
-  /// from the user is positive).
-  void wheel(QPointF position, int angle,
+  void click(QPointF position, Qt::MouseButton button = Qt::LeftButton,
              Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-    QQuickWindow& target = window();
-    QWheelEvent event{position,          QPointF{target.mapToGlobal(position)},
-                      QPoint{},          QPoint{0, angle},
-                      Qt::NoButton,      modifiers,
-                      Qt::NoScrollPhase, false};
-    // A Flickable drops a turn at the time of the one before.
-    wheel_clock_ += 100;
-    event.setTimestamp(wheel_clock_);
-    QCoreApplication::sendEvent(&target, &event);
+    pointer().click(position, button, modifiers);
   }
+  void click(const QQuickItem& item) { click(centre_of(item)); }
 
-  /// Two fingers on `touchpad` spread to `scale` times their distance over
-  /// `position`, as macOS and Wayland report it.
-  void pinch(QPointF position, double scale, const QPointingDevice& touchpad) {
-    pinch(position, position, scale, touchpad);
-  }
-  /// The same with the fingers' middle going from `from` to `to`, which only
-  /// a touch screen's does.
-  void pinch(QPointF from, QPointF to, double scale,
-             const QPointingDevice& touchpad) {
-    QQuickWindow& target = window();
-    const auto send = [&](Qt::NativeGestureType type, QPointF at,
-                          double value) {
-      QNativeGestureEvent event{
-          type, &touchpad, 2, at, at, target.mapToGlobal(at), value, QPointF{}};
-      QCoreApplication::sendEvent(&target, &event);
-    };
-    send(Qt::BeginNativeGesture, from, 0.0);
-    send(Qt::ZoomNativeGesture, to, scale - 1.0);
-    send(Qt::EndNativeGesture, to, 0.0);
-  }
+  /// The left button goes down, and comes up.
+  void press(QPointF position) { pointer().press(position); }
+  void press(const QQuickItem& item) { press(centre_of(item)); }
+  void release(QPointF position) { pointer().release(position); }
+  void release(const QQuickItem& item) { release(centre_of(item)); }
 
   /// The loaded component's text items that are not plain text, one line
   /// each (mov::test::non_plain_text_items).
@@ -371,27 +307,12 @@ class QuickHarness {
                          "Window")};
     }
     root_ = std::move(created);
+    pointer_.emplace(*window_);
     return root_.get();
   }
 
   [[nodiscard]] static QPointF centre_of(const QQuickItem& item) {
     return item.mapToScene(QPointF{item.width() / 2.0, item.height() / 2.0});
-  }
-
-  void send_mouse(QEvent::Type type, QPointF position, Qt::MouseButton button,
-                  Qt::MouseButtons buttons,
-                  Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-    QQuickWindow& target = window();
-    const QPointF global = target.mapToGlobal(position);
-    QMouseEvent event(type, position, position, global, button, buttons,
-                      modifiers);
-    // The platform's events know where the press was: what a drag is
-    // measured from.
-    if (type == QEvent::MouseButtonPress) {
-      pressed_at_ = global;
-    }
-    QMutableEventPoint::setGlobalPressPosition(event.point(0), pressed_at_);
-    QCoreApplication::sendEvent(&target, &event);
   }
 
   [[nodiscard]] static QQuickItem* find_visual(const QQuickItem& item,
@@ -445,13 +366,13 @@ class QuickHarness {
   }
 
   // Destroyed in reverse order: the root, the window made for an Item, the
-  // warning guard, then the engine.
+  // pointer, whose devices the window knows, the warning guard, then the
+  // engine.
   QQmlEngine engine_;
   QmlWarnings warnings_{engine_};
+  std::optional<Pointer> pointer_;
   std::unique_ptr<QQuickWindow> owned_window_;
   std::unique_ptr<QObject> root_;
-  QPointF pressed_at_;
-  quint64 wheel_clock_ = 0;         // ms
   QQuickWindow* window_ = nullptr;  // owned_window_, or the root if a Window
   bool expecting_non_plain_text_ = false;
 };

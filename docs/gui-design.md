@@ -2598,8 +2598,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
 - **Shared pieces.** Each control's ring is a `FocusRing` in its background, or around its
   indicator, with `visible` bound to `visualFocus`. `TextField` has no `visualFocus` of
   its own, so it declares one from `focusReason` (Tab, Backtab, shortcut). The hover and
-  press feedback of `Button`, `IconButton` and `Chip` is `StateLayer`, internal to the
-  module: the foreground color over the fill at `hoverOpacity` or `pressedOpacity`. Labels,
+  press feedback of `Button`, `IconButton` and `Chip`, and of the chart's zoom pill, is
+  `StateLayer`: the foreground color over the fill at `hoverOpacity` or `pressedOpacity`. Labels,
   icons and placeholders inside a control are `Accessible.ignored`; the control carries the
   name. A disabled control is drawn at `disabledOpacity`. Return and the keypad's Enter
   call `click()`, since Qt's buttons take only Space.
@@ -2622,8 +2622,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   checkable button the `CheckBox` role; `Toggle` sets `Switch` and `IconButton` `Button`
   (a checked one is a pressed button). Qt does not report a partially checked
   `T.CheckBox` as mixed; `CheckBox` sets `Accessible.checkStateMixed`.
-- **Shared internals.** `StateLayer` and `IndicatorLabel` (the text beside a check box's
-  or a switch's indicator) are `QT_QML_INTERNAL_TYPE`. The controls' tests share
+- **Shared internals.** `IndicatorLabel` (the text beside a check box's or a switch's
+  indicator) is `QT_QML_INTERNAL_TYPE`. The controls' tests share
   `tests/ui/control_checklist.hpp`: Tab order and ring, Space and Enter, the disabled
   state, outlines in high contrast, hover and press. `QuickHarness` sends hover, press
   and release for the last.
@@ -2819,8 +2819,8 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   first and wraps, down to `Tokens.toastBodyMinWidth`. Then the toast is
   stacked: the body goes under the title, and the buttons of a toast with actions under
   both. The title elides only past that; the buttons always show.
-- **Shared pieces.** `RaisedSurface` (internal) is the face, outline and shadow of `Card`,
-  `Toast` and `ModalHost`. Tokens added: `toastHeight` (48; the pill's ends are half
+- **Shared pieces.** `RaisedSurface` is the face, outline and shadow of `Card`, `Toast`,
+  `ModalHost` and the chart's readout card. Tokens added: `toastHeight` (48; the pill's ends are half
   circles of it) and `toastTextMaxWidth` (360; the title elides, the body wraps past
   it). The contrast test adds the toast icons (`textAccent`, `positive`, `warning`,
   `danger`) at 3:1 on `surfaceSolid`. Test helpers added to `control_checklist.hpp`:

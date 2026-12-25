@@ -73,7 +73,8 @@ namespace {
 
 }  // namespace
 
-TEST_CASE("The crosshair is where the readout reads", "[ui][chart_view]") {
+TEST_CASE("The crosshair is where the readout reads",
+          "[ui][chart_view][chart_pixels]") {
   ChartViewRig rig{whole_gauge()};
   rig.surface().setHover(0.4);
   rig.settle();
@@ -99,7 +100,8 @@ TEST_CASE("The crosshair is where the readout reads", "[ui][chart_view]") {
                    mov::test::token_color(rig.harness(), "observed")) > 0.9);
 }
 
-TEST_CASE("No observation is drawn after the line at now", "[ui][chart_view]") {
+TEST_CASE("No observation is drawn after the line at now",
+          "[ui][chart_view][chart_pixels]") {
   ChartViewRig rig{chart::content_from(
                        up_and_down(), chart::range(chart::t0, chart::t0 + 96h)),
                    chart::t0 + 72h};
@@ -117,7 +119,8 @@ TEST_CASE("No observation is drawn after the line at now", "[ui][chart_view]") {
   CHECK(line_pixels(rig, now + 2.0, 0.0, plot.width(), plot.height()) == 0);
 }
 
-TEST_CASE("No line runs under the pill, nor under Now", "[ui][chart_view]") {
+TEST_CASE("No line runs under the pill, nor under Now",
+          "[ui][chart_view][chart_pixels]") {
   ChartViewRig rig{chart::content_from(
                        up_and_down(), chart::range(chart::t0, chart::t0 + 96h)),
                    chart::t0 + 72h};

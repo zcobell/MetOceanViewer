@@ -873,7 +873,9 @@ and 0, and a zero-width span. They are runtime tests: `floor`, `ceil` and `llrou
 pointer's cursor is a place on the plot, a fraction of the window's width, so a pan or new content
 under a resting pointer leaves the crosshair under it. The keyboard's is the time of a sample of
 the primary series (§5.7): a time stays meaningful when the content changes, where a bare sample
-index could point past the new series' end. `view::CursorPath` moves it.
+index could point past the new series' end. `view::CursorPath` moves it. It is always inside the
+window: once a pan, a zoom or new content leaves it outside, `ChartSurface` drops it, and the next
+arrow key starts at the window's middle.
 
 ### 5.5 Zones and time ticks (K4)
 
@@ -1210,9 +1212,12 @@ index could point past the new series' end. `view::CursorPath` moves it.
     `tickSamples`' texts plus a gap. `zoomPillPx` and `nowLabelPx` are K23's free pixels, 0
     where the pill and the label stand elsewhere;
   - `setHover(double fraction)`, `clearHover()`, `stepCursor(int)`, `stepCursorByTick(int)`,
-    `clearCursor()`;
-  - `placeTimeLabels(widths, gap)`, which changes nothing: where the drawing's time labels stand,
-    given how wide QML draws them (§7.1).
+    `clearKeyedCursor()`, which says whether there was a keyboard's crosshair to clear;
+  - `announceWindow()`, for a key that moved the window. After the keyboard has rested for
+    `announce_time` (150 ms, on the `TimerSource`) the surface emits `announced(text)`: the
+    crosshair's readout, or the window if a key moved that last (§7.5);
+  - `placeTimeLabels(TimeLabelSizes{widthsPx, gapPx, nowWidthPx})`, which changes nothing: where
+    the drawing's time labels and "Now" stand, given how wide QML draws them (§7.1).
 - **Two levels of invalidation:**
   - level 1, for content, visibility, window, layout and geometry: lines, markers, autoscale, value
     ticks, time ticks, then level 2;
@@ -1236,8 +1241,8 @@ index could point past the new series' end. `view::CursorPath` moves it.
   the new one in all others.
 - **Frame** (read-only, notified):
   - `window` (gadget: start and end in ms, the span's, `atFullSpan`, and the zoom pill's text,
-    short and in full), `zoneText` and `omittedPanes` (the titles of the panes past the panel's
-    three);
+    short and in full), `zoneText`, `omittedPanes` (the titles of the panes past the panel's
+    three) and `drawnSeriesCount`;
   - `cursor` (gadget: whether it shows and whether the keyboard moved it, x, its time, and the
     readout as a sentence for the announcement);
   - `now` (gadget: whether it lies inside the window, x; §7.1), with a signal of its own: on
@@ -1252,8 +1257,9 @@ index could point past the new series' end. `view::CursorPath` moves it.
     label, `zeroLine`); rows change in place, so delegates stay. A time tick's row is known by its
     time, so a pan changes x alone, also when a tick leaves at the left;
   - `panes` (`PaneListModel`: title, unit, `leadsContent` (whether it is the content's first pane,
-    which a heading over the chart names), the value axis' ends, value ticks, the series drawn,
-    the words of an empty pane). A pane's value tick model lasts as long as the pane;
+    which a heading over the chart names), value ticks, the words of an empty pane). A pane's
+    value tick model lasts as long as the pane. Its value axis and its series are the feeder's, in
+    `drawing()`;
   - `readout` (`ReadoutListModel`), a row per series of the content, hidden ones too, so the
     legend and the card read one model: label, letter, swatch, whether it is visible and drawn,
     value text and state, and the dot's pane, x and y;
@@ -1830,10 +1836,18 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
   - no gesture ever fetches (D119).
 - **Pointer, as built (C18).** `ChartGestures` lies over the plots and draws nothing;
   `ChartMotion` moves the window on after the hand has let go. It feels like the map's: a wheel
-  turn glides to its zoom (`MapZoomer`'s time constant, 0.08 s), a pinch follows the fingers
-  directly, and a drag let go in motion runs out over 0.5 s and a fifth of its speed's distance in
-  a second (`MapView`'s flick). A press, a key, the pill and new content stop it. The keys do not
-  glide.
+  turn glides to its zoom (`Tokens.glideTimeConstant`, 80 ms, `MapZoomer`'s too), a pinch follows
+  the fingers directly, and a drag let go in motion runs out over 0.5 s and a fifth of its speed's
+  distance in a second (the flick of Qt 6.11.3's `MapView.qml`). A press, a pinch, a key, the pill
+  and new content stop it. The keys do not glide.
+  - A hand that has not moved for `Tokens.handRestTime` (60 ms) is at rest, and the window stays
+    where it lets go. Qt keeps the speed of the last move however long ago it was, so `MapView`
+    flicks then; `StationMap` ends that flick, by the same rule.
+  - On a touch screen a second finger makes a drag a pinch, with no run-on in between. A finger
+    that a pinch leaves behind never makes the window jump: it pans on if it was down first, and
+    does nothing if the two came together (Qt then never offers it to the drag).
+  - Only a moving pointer takes the crosshair from the keyboard. The plots also move under one that
+    rests, when their labels need a wider gutter, and the pill comes and goes under it.
   - The hover is over the whole column of panes, their title rows included, and not over the pill.
   - Qt sends no hover while a button is down, so the drag moves the crosshair itself.
   - A touchpad's pinch has no translation in Qt that can be used (6.11 counts it from the window's
@@ -1999,7 +2013,12 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
     it.
   - First to cut if Phase 5 runs late (Q17).
 - **Escape** first clears a keyboard crosshair, then closes; focus returns to Expand
-  (`ModalHost`).
+  (`ModalHost`). The pointer's crosshair does not count: one Escape closes (§7.5).
+- **One `ChartView` (decided for C19).** `ExpandedChart` uses `ChartView` and copies none of its
+  wiring (focus, keys, announcements, gutter, label room). What is the panel's alone becomes an
+  input of it: the panes' heights, the heading outside, the readout card, and the pill inside the
+  first plot. Here the pill stands in the first pane's title row, so "Now" keeps its usual place
+  at the top of the plot while zoomed. Expand stops a motion: the two views share one window.
 
 ### 7.3 Compare panel and map
 
@@ -2081,8 +2100,9 @@ takes over (§6.4).
 - + and = zoom in about the crosshair, else the centre; − zooms out; 0 resets to the fetched
   range;
 - Page Up and Page Down pan by half the window; Home and End go to the span's ends;
-- Enter in the panel opens the expanded chart (C19); Escape clears the crosshair, and is another's
-  key when there is none.
+- Enter in the panel opens the expanded chart (C19);
+- Escape clears the keyboard's crosshair. Without one it is another's key, also while the pointer
+  has a crosshair, which stays.
 
 `ChartKeys` is the one place that knows them, and the Keyboard shortcuts dialog lists them. A zoom
 key makes the window half or twice as wide, the step of the map's. The zoom pill is a button for
@@ -2094,9 +2114,12 @@ focuses the chart without the ring, as on the map.
 - It is described by `Chart::description`: the series (and the hidden ones), the window in
   the zone, and each shown series' range in it ("Observed from -0.12 m to 1.25 m"). These are
   `chart_facts` worded in `app`.
-- Each keyboard move of the crosshair announces the readout politely ("Sep 11 19:00 CDT:
-  Observed 1.25 m, Predicted 0.98 m"), once it has rested for `Tokens.announceDelay` (150 ms): a
-  held key is announced where it ends. Hover does not announce.
+- What the keyboard did is announced politely once it has rested for 150 ms
+  (`ChartSurface::announce_time`), while the chart has the focus: after a move of the crosshair the
+  readout ("Sep 11 19:00 CDT: Observed 1.25 m, Predicted 0.98 m"), after a key that moved the
+  window the window, with its years and zone. A held key is announced at its first step, as the
+  keyboard waits longer than that before it repeats, and again where it ends. The pointer
+  announces nothing.
 - Every text is a `TextLabel` or `NumberLabel` (S10: house text components only, plain text,
   gated), value labels included. The harness's plain-text check walks the chart.
 - The Table view is the readable alternative to the lines.
@@ -2111,7 +2134,8 @@ focuses the chart without the ring, as on the map.
 | `chartPointSize` | 4 | 5 |
 | `nowLineWidth` | 1 (`textSecondary`) | 2 |
 | `crosshairDotSize` | 9, with a 1 px rim in `surfaceSolid` | 9 |
-| `chartPillHeight`, `chartPillRoom`, `chartNowRoom` | 26, 34, 16 | |
+| `chartPillInset`, `chartPillHeight`, `chartPillRoom`, `chartNowRoom` | 2, 26, 34, 16 | |
+| `glideTimeConstant`, `handRestTime` (ms; the map's too) | 80, 60 | |
 | `letterDiscSize`, `readoutLabelMaxWidth` | 14, 160 | |
 | `chartHeight`, `chartPaneHeight`, `overviewHeight` | 140, 96, 64 | |
 | `chartPaneTitleHeight`, `chartAxisHeight` | 34, 22 | |

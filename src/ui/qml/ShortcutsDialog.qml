@@ -10,15 +10,16 @@ import MetOceanViewer.Design
 // Help's "Keyboard shortcuts" (decision 101): every enabled command with
 // keys, and its keys as the platform writes them. Built from the shell's
 // commands (ShellActions.all), so it lists what the keys do now; a command
-// not built yet is left out with its keys. Then the map's own keys, which
-// work while the map has the focus (Main.qml's mapKey; docs/gui-design.md
-// §5.6): they are no commands, so they are listed here, as mapKey reads them.
+// not built yet is left out with its keys. Then the keys of the map and of the
+// chart, which work while that has the focus (StationMap.qml's mapKey,
+// docs/gui-design.md §5.6; chart/ChartKeys.qml, docs/chart-design.md §7.5): they
+// are no commands, so they are listed here, as those two read them.
 DialogFrame {
     id: dialog
 
     required property ShellActions actions
     // What each of mapKey's keys does, and the keys. Keep it in step with
-    // mapKey in Main.qml.
+    // mapKey in StationMap.qml.
     readonly property var mapKeys: [
         {
             text: qsTr("Pan the map"),

@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -21,13 +20,11 @@
 #include <utility>
 #include <vector>
 
-#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/list_row.hpp"
 #include "mov/core/to_vector.hpp"
-#include "mov/view/series_display.hpp"
 
 namespace mov::app {
 
@@ -147,25 +144,20 @@ std::vector<ChartListModel::Row> ValueTickListModel::rows(
 }
 
 PaneListModel::PaneListModel(QObject* parent)
-    : ChartListModel{{"title", "unit", "leadsContent", "minValue", "maxValue",
-                      "valueTicks", "series", "emptyText"},
-                     parent} {}
+    : ChartListModel{
+          {"title", "unit", "leadsContent", "valueTicks", "emptyText"},
+          parent} {}
 PaneListModel::~PaneListModel() = default;
 
 std::vector<ChartListModel::Row> PaneListModel::rows(
-    std::span<const PaneDrawing> panes, std::span<const ChartSeries> series,
+    std::span<const PaneDrawing> panes,
     std::span<ValueTickListModel* const> value_ticks) {
   return core::to_vector(
       panes | std::views::transform([&](const PaneDrawing& pane) {
-        QList<PaneSeries> drawn;
-        std::ranges::transform(
-            pane.series, std::back_inserter(drawn),
-            [&](std::size_t i) { return pane_series(series[i], i); });
         return Row{.key = pane.key,
                    .cells = {pane.title, pane.unit, pane.leads_content(),
-                             pane.range.min(), pane.range.max(),
                              QVariant::fromValue(value_ticks[pane.key]),
-                             QVariant::fromValue(drawn), pane.empty_text}};
+                             pane.empty_text}};
       }));
 }
 

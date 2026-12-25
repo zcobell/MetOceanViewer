@@ -11,9 +11,10 @@
 /// Where the time axis' labels stand (docs/chart-design.md section 7.1).
 namespace mov::view {
 
-/// What a label of the time axis says. Of two that touch, the one listed first
-/// here stays.
-enum class TickLabelKind : std::uint8_t {
+/// Which of two labels of the time axis stays where they touch: the one listed
+/// first here. The other way round than TickLabel (time_ticks.hpp), which ranks
+/// the ticks among themselves before they are placed, the highest first.
+enum class AxisLabelRank : std::uint8_t {
   now,   ///< "Now", under the line at now
   date,  ///< a day or more (TimeTick::names_date)
   time,  ///< a time of day
@@ -21,11 +22,11 @@ enum class TickLabelKind : std::uint8_t {
 
 /// A label of the time axis, as wide as it is drawn. Pixels count from the
 /// plot's left edge.
-struct TickLabelBox {
+struct AxisLabelBox {
   /// Its tick, or the line at now.
   double center_px;
   double width_px;
-  TickLabelKind kind;
+  AxisLabelRank rank;
 };
 
 /// Where the centre of each label stands, one for one; nullopt for a label
@@ -36,6 +37,6 @@ struct TickLabelBox {
 /// moved one, then the earlier one. A label that is wider than the plot or not
 /// finite is left out. Total.
 [[nodiscard]] std::vector<std::optional<double>> place_tick_labels(
-    std::span<const TickLabelBox> labels, double plot_width_px, double gap_px);
+    std::span<const AxisLabelBox> labels, double plot_width_px, double gap_px);
 
 }  // namespace mov::view

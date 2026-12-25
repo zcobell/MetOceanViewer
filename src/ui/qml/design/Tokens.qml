@@ -298,14 +298,12 @@ QtObject {
     readonly property int nowLineWidth: tokens.highContrast ? 2 : 1
     // What stands at the top of the first plot, and the room it has there
     // free of lines: the zoom pill while zoomed, else the label "Now".
+    readonly property int chartPillInset: 2 // from the plot's top; the readout card's too
     readonly property int chartPillHeight: 26
-    readonly property int chartPillRoom: 34
+    readonly property int chartPillRoom: tokens.chartPillInset + tokens.chartPillHeight + 6
     readonly property int chartNowRoom: 16
     // A series' label in the readout card elides past this width.
     readonly property int readoutLabelMaxWidth: 160
-    // A keyboard's crosshair that has rested this long is read out: longer
-    // than a held key takes to repeat.
-    readonly property int announceDelay: 150
     // The expanded chart's overview strip and the handles of its window.
     readonly property int overviewHeight: 64
     readonly property int brushHandleWidth: 8
@@ -344,6 +342,14 @@ QtObject {
     readonly property int durationShort: 120
     readonly property int durationMedium: 200
     readonly property int durationLong: 300
+    // A wheel's zoom, of the map and of the chart, closes on its target with
+    // this time constant: about two thirds of the way gone after it, all of it
+    // after three.
+    readonly property int glideTimeConstant: 80
+    // A hand that has not moved for this long is at rest: let go, it leaves the
+    // map or the chart where it is, and Qt's speed, the last move's, counts no
+    // more.
+    readonly property int handRestTime: 60
     // One crossing of an indeterminate ProgressBar's runner.
     readonly property int progressRunDuration: 1200
     readonly property int easing: Easing.OutCubic

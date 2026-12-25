@@ -7,37 +7,37 @@ import MetOceanViewer.Design
 // What a series is known by beside its name: its letter on a disc in compare,
 // else its line in little.
 Item {
-    id: key
+    id: mark
 
     // As in the models' rows: Tokens.seriesColor.
     required property int swatch
     required property string letter
     required property bool predicted
 
-    readonly property color ink: Tokens.seriesColor(key.swatch, key.letter)
+    readonly property color ink: Tokens.seriesColor(mark.swatch, mark.letter)
 
-    implicitWidth: key.letter === "" ? line.implicitWidth : Tokens.letterDiscSize
-    implicitHeight: key.letter === "" ? line.implicitHeight : Tokens.letterDiscSize
+    implicitWidth: mark.letter === "" ? line.implicitWidth : Tokens.letterDiscSize
+    implicitHeight: mark.letter === "" ? line.implicitHeight : Tokens.letterDiscSize
     Accessible.ignored: true
 
     SeriesSwatch {
         id: line
 
-        visible: key.letter === ""
-        color: key.ink
-        dashed: key.predicted
+        visible: mark.letter === ""
+        color: mark.ink
+        dashed: mark.predicted
     }
 
     Rectangle {
         objectName: "letterDisc"
-        visible: key.letter !== ""
+        visible: mark.letter !== ""
         anchors.fill: parent
         radius: height / 2
-        color: key.ink
+        color: mark.ink
 
         TextLabel {
             anchors.centerIn: parent
-            text: key.letter
+            text: mark.letter
             color: Tokens.compareSlotText
             font.pixelSize: Tokens.overlineSize
             font.weight: Tokens.weightSemiBold

@@ -9,7 +9,6 @@
 #include <span>
 #include <vector>
 
-#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_models.hpp"
 #include "mov/app/chart_readout.hpp"
@@ -48,10 +47,9 @@ class FrameModels {
   [[nodiscard]] PaneListModel* panes() noexcept { return &panes_; }
   [[nodiscard]] ReadoutListModel* readout() noexcept { return &readout_; }
 
-  /// The rows of `drawing`, of `series`; none for nullptr, no drawing. Makes
-  /// the value tick model of a pane that shows for the first time.
-  [[nodiscard]] DrawingRows rows_of(const Drawing* drawing,
-                                    std::span<const ChartSeries> series);
+  /// The rows of `drawing`; none for nullptr, no drawing. Makes the value tick
+  /// model of a pane that shows for the first time.
+  [[nodiscard]] DrawingRows rows_of(const Drawing* drawing);
 
   /// Says what is about to come or go; the old rows still stand. nullopt
   /// leaves the drawing's models as they are.

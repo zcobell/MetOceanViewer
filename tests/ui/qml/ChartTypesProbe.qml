@@ -31,7 +31,6 @@ Item {
     readonly property string description: probe.chart.description
     property string paneText: ""
     property int valueLabels: 0
-    property int drawnSeries: -1
     property string timeLabels: ""
     property string readoutText: ""
     // Of the views nested in the first pane's delegate.
@@ -58,7 +57,6 @@ Item {
         const pane = panes.itemAt(0) as PaneProbe;
         probe.paneText = pane.title + "|" + pane.unit + "|" + pane.emptyText;
         probe.valueLabels = pane.valueLabels;
-        probe.drawnSeries = pane.firstSeries;
         probe.nestedTicks = pane.timeGridlines;
         probe.nestedValues = pane.valueLabels;
         probe.nestedReadout = pane.dots;
@@ -91,15 +89,11 @@ Item {
         required property string title
         required property string unit
         required property bool leadsContent
-        required property real minValue
-        required property real maxValue
         required property ValueTickListModel valueTicks
-        required property list<paneSeries> series
         required property string emptyText
         readonly property int valueLabels: values.count
         readonly property int timeGridlines: gridlines.count
         readonly property int dots: crosshairDots.count
-        readonly property int firstSeries: pane.series.length > 0 ? pane.series[0].index : -1
 
         Repeater {
             id: values

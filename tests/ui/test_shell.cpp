@@ -57,6 +57,7 @@
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/catalogs.hpp"
 #include "mov/test/must.hpp"
+#include "mov/test/pointer.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
@@ -1079,35 +1080,45 @@ TEST_CASE("Over the chart the card still scrolls, and a drag across pans",
   const auto center = [&harness] {
     return scene_rect(*item_named(harness, "chartGestures")).center();
   };
-  const auto drag = [&harness](QPointF from, QPointF by) {
-    harness.press(from);
-    for (int step = 1; step <= 10; ++step) {
-      harness.drag_to(from + (by * (step / 10.0)));
-    }
-    harness.release(from + by);
-  };
+  mov::test::Pointer& hand = harness.pointer();
+
+  // Down first, so that a turn or a drag either way would move the card.
+  hand.wheel(center(), -120);
+  REQUIRE(
+      drive_until([&] { return scrolled() > 0.0; }, std::chrono::seconds{5}));
+  REQUIRE(drive_until([&] { return not scroller->property("moving").toBool(); },
+                      std::chrono::seconds{5}));
+  const double down = scrolled();
 
   const auto whole = length();
-  harness.wheel(center(), 120, Qt::ControlModifier);
+  hand.wheel(center(), 120, Qt::ControlModifier);
   REQUIRE(
       drive_until([&] { return length() < whole; }, std::chrono::seconds{5}));
-  CHECK(scrolled() == 0.0);
+  CHECK(scrolled() == down);
   chart.zoomAt(0.5, 0.25);
 
+  // Once it pans across, it goes on so, up or down.
   const mov::core::Time before = start();
-  drag(center(), {60.0, 4.0});
+  hand.hover(center());
+  hand.press(center());
+  const QPointF from = center();
+  for (int px = 4; px <= 40; px += 4) {
+    hand.drag_to(from + QPointF{static_cast<double>(px), 0.0});
+  }
+  for (int px = 4; px <= 40; px += 4) {
+    hand.drag_to(from + QPointF{40.0, static_cast<double>(px)});
+  }
+  hand.release(from + QPointF{40.0, 40.0});
   CHECK(start() < before);
-  CHECK(scrolled() == 0.0);
+  CHECK(scrolled() == down);
 
+  // Up or down from the start is the card's.
+  harness.press(center());  // holds the window
+  harness.release(center());
   const mov::core::Time panned = start();
-  drag(center(), {2.0, -30.0});
-  CHECK(scrolled() > 0.0);
-  CHECK(start() == panned);
-
-  const double dragged = scrolled();
-  harness.wheel(center(), 120);
-  REQUIRE(drive_until([&] { return scrolled() < dragged; },
-                      std::chrono::seconds{5}));
+  hand.drag(center(), {2.0, 30.0});
+  REQUIRE(
+      drive_until([&] { return scrolled() < down; }, std::chrono::seconds{5}));
   CHECK(start() == panned);
 }
 

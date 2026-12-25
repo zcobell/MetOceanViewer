@@ -124,6 +124,7 @@ ChartSurface::ChartSurface(Chart& chart, TimerSource& timers,
     : chart_{&chart},
       max_panes_{max_panes},
       next_turn_{timers.make_timer([this] { run_turn(); })},
+      keys_rest_{timers.make_timer([this] { announce(); })},
       tick_samples_{chart_words::widest_ticks(QLocale{}, std::nullopt,
                                               view::ZoneOffsets::utc())} {
   connect(chart_, &Chart::contentChanged, this, [this] {
@@ -132,8 +133,10 @@ ChartSurface::ChartSurface(Chart& chart, TimerSource& timers,
   });
   connect(chart_, &Chart::visibilityChanged, this,
           [this] { on_series_changed({.drawing = true, .overview = true}); });
-  connect(chart_, &Chart::viewportChanged, this,
-          [this] { invalidate({.drawing = true, .overview = false}); });
+  connect(chart_, &Chart::viewportChanged, this, [this] {
+    drop_unseen_keyed();
+    invalidate({.drawing = true, .overview = false});
+  });
   connect(chart_, &Chart::nowChanged, this, [this] { invalidate({}); });
 }
 
@@ -146,6 +149,9 @@ void ChartSurface::setActive(bool active) {
     return;
   }
   active_ = active;
+  if (not active_) {
+    keys_rest_->stop();
+  }
   if (has_work()) {
     arm();
   } else {
@@ -175,31 +181,30 @@ void ChartSurface::setGeometry(const SurfaceGeometry& geometry) {
                    geometry_.device_pixel_ratio != before.device_pixel_ratio});
 }
 
-TimeLabelPlaces ChartSurface::placeTimeLabels(const QList<double>& widthsPx,
-                                              double gapPx,
-                                              double nowWidthPx) const {
+TimeLabelPlaces ChartSurface::placeTimeLabels(
+    const TimeLabelSizes& sizes) const {
   if (not drawing_) {
     return {};
   }
   const std::vector<TimeTickMark>& ticks = drawing_->ticks;
-  std::vector<view::TickLabelBox> labels;
+  std::vector<view::AxisLabelBox> labels;
   labels.reserve(ticks.size() + 1);
   for (std::size_t i = 0; i < ticks.size(); ++i) {
-    const bool measured = std::cmp_less(i, widthsPx.size());
-    labels.push_back({.center_px = ticks[i].x,
-                      .width_px = measured
-                                      ? widthsPx[static_cast<qsizetype>(i)]
-                                      : std::numeric_limits<double>::infinity(),
-                      .kind = ticks[i].names_date ? view::TickLabelKind::date
-                                                  : view::TickLabelKind::time});
+    const bool measured = std::cmp_less(i, sizes.widths_px.size());
+    labels.push_back(
+        {.center_px = ticks[i].x,
+         .width_px = measured ? sizes.widths_px[static_cast<qsizetype>(i)]
+                              : std::numeric_limits<double>::infinity(),
+         .rank = ticks[i].names_date ? view::AxisLabelRank::date
+                                     : view::AxisLabelRank::time});
   }
-  if (readout_.now.shown and nowWidthPx > 0.0) {
+  if (readout_.now.shown and sizes.now_width_px > 0.0) {
     labels.push_back({.center_px = readout_.now.x,
-                      .width_px = nowWidthPx,
-                      .kind = view::TickLabelKind::now});
+                      .width_px = sizes.now_width_px,
+                      .rank = view::AxisLabelRank::now});
   }
   const std::vector<std::optional<double>> centers =
-      view::place_tick_labels(labels, drawing_->width_px, gapPx);
+      view::place_tick_labels(labels, drawing_->width_px, sizes.gap_px);
   const auto place = [&](std::size_t i) {
     const double at = labels[i].center_px;
     return TimeLabelPlace{.shown = centers[i].has_value(),
@@ -230,11 +235,19 @@ void ChartSurface::setHover(double fraction) {
 void ChartSurface::clearHover() {
   pointer_.reset();
   if (std::holds_alternative<view::PointerAt>(cursor_)) {
-    clearCursor();
+    set_cursor(view::NoCursor{});
   }
 }
 
-void ChartSurface::clearCursor() { set_cursor(view::NoCursor{}); }
+bool ChartSurface::clearKeyedCursor() {
+  if (not std::holds_alternative<view::KeyedAt>(cursor_)) {
+    return false;
+  }
+  set_cursor(view::NoCursor{});
+  return true;
+}
+
+void ChartSurface::announceWindow() { rest_then_announce(Keyed::window); }
 
 void ChartSurface::stepCursor(int samples) {
   step(SampleSteps{.count = samples});
@@ -269,7 +282,11 @@ void ChartSurface::step(const KeyStep& step) {
   if (not at) {
     return;
   }
-  set_cursor(view::KeyedAt{.at = *at});
+  const view::Cursor next = view::KeyedAt{.at = *at};
+  if (next != cursor_) {
+    rest_then_announce(Keyed::crosshair);
+  }
+  set_cursor(next);
   if (not viewport->window().contains(*at)) {
     chart_->bring_into_window(*at);
     chart_->describeNow();
@@ -290,8 +307,39 @@ void ChartSurface::on_series_changed(Stale what) {
         viewport ? anchored(panes_drawn(), *viewport, keyed->at) : std::nullopt;
     cursor_ = at ? view::Cursor{view::KeyedAt{.at = *at}}
                  : view::Cursor{view::NoCursor{}};
+    drop_unseen_keyed();
   }
   invalidate(what);
+}
+
+void ChartSurface::drop_unseen_keyed() {
+  const std::optional<Time> at = keyed();
+  const auto& viewport = chart_->viewport();
+  if (at and not(viewport and viewport->window().contains(*at))) {
+    cursor_ = view::NoCursor{};
+  }
+}
+
+void ChartSurface::rest_then_announce(Keyed what) {
+  keyed_last_ = what;
+  keys_rest_->start(announce_time);
+}
+
+void ChartSurface::announce() {
+  switch (keyed_last_) {
+    case Keyed::window:
+      // There is none without samples.
+      if (not window_.full_text.isEmpty()) {
+        Q_EMIT announced(window_.full_text);
+      }
+      return;
+    case Keyed::crosshair:
+      // Unless the pointer or Escape has it by now.
+      if (readout_.cursor.keyed) {
+        Q_EMIT announced(readout_.cursor.description);
+      }
+      return;
+  }
 }
 
 void ChartSurface::invalidate(Stale what) {
@@ -340,8 +388,7 @@ ChartSurface::Next::Redrawn ChartSurface::redraw(Time now) {
                                 .locale = locale});
     out.window = window_values(*viewport, content.zone(), locale);
   }
-  out.rows =
-      models_.rows_of(out.drawing ? &*out.drawing : nullptr, content.series());
+  out.rows = models_.rows_of(out.drawing ? &*out.drawing : nullptr);
   return out;
 }
 
@@ -461,7 +508,7 @@ QStringList ChartSurface::omittedPanes() const {
   return drawing_ ? drawing_->omitted_panes : QStringList{};
 }
 
-int ChartSurface::drawnSeries() const {
+int ChartSurface::drawnSeriesCount() const {
   return static_cast<int>(
       std::ranges::count_if(readout_.rows, &ReadoutRow::drawn));
 }
