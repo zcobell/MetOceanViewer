@@ -20,8 +20,9 @@
 namespace mov::view {
 
 /// What a tick's label names, and its rank: where two ticks are too close,
-/// the higher one stays. The wording is app's: "14:00", "Nov 3",
-/// "Nov 2024", "2024".
+/// the higher one stays, the last listed here. (AxisLabelRank, for labels as
+/// wide as they are drawn, lists the one that stays first.) The wording is
+/// app's: "14:00", "Nov 3", "Nov 2024", "2024".
 enum class TickLabel : std::uint8_t { time, day, month, year };
 
 /// A step of the clock: ticks where the local time of day is a multiple of

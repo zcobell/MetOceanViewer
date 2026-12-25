@@ -89,7 +89,10 @@ class BenchController : public QObject {
   [[nodiscard]] app::ChartSurface* surface() const {
     return wholeChart() ? chart_.panel() : chart_.expanded();
   }
-  [[nodiscard]] bool wholeChart() const { return parts() == Parts::chart; }
+  /// Always for use by hand: the lines alone have no gestures.
+  [[nodiscard]] bool wholeChart() const {
+    return options_.interactive or parts() == Parts::chart;
+  }
   [[nodiscard]] int chartWidth() const { return scenario().width.value_or(0); }
   [[nodiscard]] bool interactive() const { return options_.interactive; }
   [[nodiscard]] bool blink() const { return blink_; }

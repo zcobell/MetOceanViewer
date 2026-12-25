@@ -46,10 +46,6 @@ Item {
     focusPolicy: Qt.TabFocus
     // A press, or a panel closing after a click, gives the map its focus
     // quietly (QuietFocus): then no focus ring, as on a control.
-    onActiveFocusChanged: {
-        if (!mapView.activeFocus && QuietFocus.item === mapView)
-            QuietFocus.item = null;
-    }
 
     Accessible.role: Accessible.Graphic
     Accessible.name: qsTr("Map")
@@ -133,6 +129,38 @@ Item {
         for (const handler of mapView.map.data) {
             if (handler instanceof WheelHandler)
                 handler.enabled = false;
+        }
+    }
+
+    // Runs while a drag moves the map.
+    Timer {
+        id: handMoves
+
+        objectName: "mapHandMoves"
+        interval: Tokens.handRestTime
+    }
+
+    // MapView flicks when a drag is let go, with the speed of the hand's last
+    // move, however long ago that was. A hand that has come to rest leaves the
+    // map where it put it, as on the chart (chart/ChartGestures.qml). MapView
+    // names neither its handlers nor the flick. But the end of a pinch starts a
+    // flick anew, at the pinch's speed, which is zero while there is none:
+    // sending that signal once more ends the drag's flick before its first
+    // frame.
+    function keepWhereHandRests() {
+        let pinch = null;
+        for (const handler of mapView.map.data) {
+            if (handler instanceof PinchHandler)
+                pinch = handler;
+        }
+        for (const handler of mapView.map.data) {
+            if (!(handler instanceof DragHandler) || !handler.xAxis.enabled)
+                continue;
+            handler.translationChanged.connect(() => handMoves.restart());
+            handler.activeChanged.connect(() => {
+                if (!handler.active && !handMoves.running && !pinch.active)
+                    pinch.activeChanged();
+            });
         }
     }
 
@@ -421,6 +449,7 @@ Item {
     Component.onCompleted: {
         mapView.yieldDragsToItems();
         mapView.replaceWheelZoom();
+        mapView.keepWhereHandRests();
         mapView.showBasemap();
         if (mapView.map.mapReady)
             mapView.reportView();

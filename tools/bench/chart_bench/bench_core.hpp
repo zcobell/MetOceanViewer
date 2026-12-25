@@ -124,7 +124,7 @@ struct Options {
   /// driver's report.
   std::optional<DeviceType> declared_device;
   bool gpu_timestamps;  ///< measure GPU time (D69 is not judged then)
-  bool interactive;     ///< the first scenario for use by hand
+  bool interactive;     ///< the first scenario's chart for use by hand
   friend bool operator==(const Options&, const Options&) = default;
 };
 

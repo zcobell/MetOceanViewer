@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtLocation
+import MetOceanViewer.Design
 
 // Zooms `map` smoothly about a point (the wheel's, or the middle for the
 // buttons and keys): each frame closes part of the way to the target zoom
@@ -14,9 +15,8 @@ QtObject {
     id: zoomer
 
     required property Map map
-    // The time constant of the glide, in seconds: after it, about two
-    // thirds of the way are gone, and the zoom settles in about three.
-    property real timeConstant: 0.08
+    // The time constant of the glide, in seconds.
+    property real timeConstant: Tokens.glideTimeConstant / 1000
 
     // The zoom level the glide heads for.
     property real target: 0

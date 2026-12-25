@@ -22,7 +22,7 @@ namespace {
 
 // The centre nearest its tick at which the label is inside the plot; nullopt
 // where there is none. The first comparison is false for a NaN too.
-std::optional<double> inside(const TickLabelBox& label, double plot_width_px) {
+std::optional<double> inside(const AxisLabelBox& label, double plot_width_px) {
   if (not(label.width_px <= plot_width_px) or
       not core::is_finite(label.center_px)) {
     return std::nullopt;
@@ -34,10 +34,10 @@ std::optional<double> inside(const TickLabelBox& label, double plot_width_px) {
 }  // namespace
 
 std::vector<std::optional<double>> place_tick_labels(
-    std::span<const TickLabelBox> labels, double plot_width_px, double gap_px) {
+    std::span<const AxisLabelBox> labels, double plot_width_px, double gap_px) {
   const auto wanted =
       core::to_vector(labels | std::views::transform(
-                                   [plot_width_px](const TickLabelBox& label) {
+                                   [plot_width_px](const AxisLabelBox& label) {
                                      return inside(label, plot_width_px);
                                    }));
 
@@ -45,7 +45,7 @@ std::vector<std::optional<double>> place_tick_labels(
   auto order = core::to_vector(std::views::iota(std::size_t{0}, labels.size()));
   std::ranges::sort(order, std::ranges::less{}, [&](std::size_t i) {
     const bool moved = wanted[i] != labels[i].center_px;
-    return std::tuple{not labels[i].names_date, moved, i};
+    return std::tuple{labels[i].rank, moved, i};
   });
 
   std::vector<std::optional<double>> placed(labels.size());

@@ -270,8 +270,9 @@ tools/bench/chart_bench/README.md.
   --device-type T        integrated or discrete: what the GPU is, when the
                          driver does not say (OpenGL never does)
   --gpu-timestamps       also measure GPU time
-  --interactive          show the first scenario for use by hand: wheel to
-                         zoom, drag to pan. Prints each second's frames
+  --interactive          show the first scenario's chart for use by hand, as
+                         in the application: drag, pinch, Ctrl (Cmd) with the
+                         wheel, keys. Prints each second's frames
   -h, --help             this text
 
 --pointer, --cold-cache, --samples and --gpu-timestamps change the time of a

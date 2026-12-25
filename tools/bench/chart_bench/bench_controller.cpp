@@ -394,8 +394,8 @@ void BenchController::begin_run() {
   load_start_ = Clock::now();
   chart_.set_content(content_, app::Reset{});
   if (options_.interactive) {
-    std::cerr << "chart_bench: interactive; wheel to zoom, drag to pan, close "
-                 "the window to quit\n";
+    std::cerr << "chart_bench: interactive; drag to pan, pinch or Ctrl (Cmd) "
+                 "with the wheel to zoom, close the window to quit\n";
     second_start_ = load_start_;
     set_phase(Phase::interactive);
     return;

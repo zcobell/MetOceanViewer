@@ -36,21 +36,21 @@ void trigger(QObject& command) {
   REQUIRE(QMetaObject::invokeMethod(&command, "trigger"));
 }
 
+/// Appends the texts in `item`, in visual order.
+void append_texts(const QQuickItem& item, QStringList& texts) {
+  if (is_text_item(item)) {
+    texts.push_back(item.property("text").toString());
+  }
+  for (const QQuickItem* const child : item.childItems()) {
+    append_texts(*child, texts);
+  }
+}
+
 /// The texts the keyboard shortcuts list shows: a row's, what its keys do
 /// then the keys, and a heading's.
 QStringList shortcut_list(const QuickHarness& harness) {
-  const QQuickItem* const list = item_named(harness, "shortcutList");
   QStringList texts;
-  for (const QQuickItem* const row : list->childItems()) {
-    if (is_text_item(*row)) {
-      texts.push_back(row->property("text").toString());
-    }
-    for (const QObject* const text : row->findChildren<QObject*>()) {
-      if (is_text_item(*text)) {
-        texts.push_back(text->property("text").toString());
-      }
-    }
-  }
+  append_texts(*item_named(harness, "shortcutList"), texts);
   return texts;
 }
 
@@ -389,7 +389,7 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
 
   SECTION(
       "Keyboard shortcuts lists every enabled command with keys, then "
-      "the map's keys") {
+      "the map's keys and the chart's") {
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
@@ -397,17 +397,44 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
     const auto keys_of = [&rig](const char* name) {
       return command(rig, name)->property("keysText").toString();
     };
+    INFO(shortcut_list(harness).join(u'|').toStdString());
     CHECK(shortcut_list(harness) ==
-          QStringList{QStringLiteral("Add data…"), keys_of("addData"),
-                      QStringLiteral("Search stations"), keys_of("search"),
-                      QStringLiteral("Settings"), keys_of("settings"),
-                      QStringLiteral("Quit"), keys_of("quit"),
+          QStringList{QStringLiteral("Add data…"),
+                      keys_of("addData"),
+                      QStringLiteral("Search stations"),
+                      keys_of("search"),
+                      QStringLiteral("Settings"),
+                      keys_of("settings"),
+                      QStringLiteral("Quit"),
+                      keys_of("quit"),
                       QStringLiteral("On the map"),
                       QStringLiteral("Pan the map"),
-                      QStringLiteral("Arrow keys"), QStringLiteral("Zoom in"),
-                      QStringLiteral("+"), QStringLiteral("Zoom out"),
-                      QStringLiteral("-"), QStringLiteral("Reset the view"),
-                      QStringLiteral("Home")});
+                      QStringLiteral("Arrow keys"),
+                      QStringLiteral("Zoom in"),
+                      QStringLiteral("+"),
+                      QStringLiteral("Zoom out"),
+                      QStringLiteral("-"),
+                      QStringLiteral("Reset the view"),
+                      QStringLiteral("Home"),
+                      QStringLiteral("On the chart"),
+                      QStringLiteral("Move the crosshair"),
+                      QStringLiteral("← →"),
+                      QStringLiteral("Move it by a time step"),
+                      QStringLiteral("Shift+← →"),
+                      QStringLiteral("Remove it"),
+                      QStringLiteral("Esc"),
+                      QStringLiteral("Zoom in or out"),
+                      QStringLiteral("+ -"),
+                      QStringLiteral("Show the whole range"),
+                      QStringLiteral("0"),
+                      QStringLiteral("Pan by half the window"),
+                      QStringLiteral("Page Up, Page Down"),
+                      QStringLiteral("Go to the start or end"),
+                      QStringLiteral("Home, End")});
+    // It fits the smallest window (decision 100).
+    const QObject& dialog = *popup_named(harness, "shortcutsDialog");
+    CHECK(dialog.property("implicitWidth").toDouble() <= 960 - 32);
+    CHECK(dialog.property("implicitHeight").toDouble() <= 600 - 32);
   }
 }
 

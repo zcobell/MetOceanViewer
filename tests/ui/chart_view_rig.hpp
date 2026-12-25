@@ -5,8 +5,8 @@
 
 // The Details panel's chart (src/ui/qml/chart/ChartView.qml) on a card of its
 // own, over an app::Chart whose time the test moves: what stands where in it.
-// Shared by test_chart_view.cpp (label qt) and test_chart_view_pixels.cpp
-// (label gui).
+// Shared by test_chart_view.cpp and test_chart_interaction.cpp (label qt) and
+// their two *_pixels.cpp (label gui).
 
 #include <QByteArray>
 #include <QImage>
@@ -61,7 +61,7 @@ Rectangle {
 class ChartViewRig {
  public:
   explicit ChartViewRig(app::ChartContent content,
-                        core::Time now = chart::t0 + 72h)
+                        core::Time now = chart::t0 + 73h)
       : time_{now} {
     chart_.set_content(std::move(content), app::Reset{});
     static_cast<void>(require_loaded(harness_.load_source(
@@ -102,6 +102,12 @@ class ChartViewRig {
     }
     FAIL("The chart asks for a frame on every turn");
     return drawings;
+  }
+
+  /// The clock goes on, and the view follows.
+  void advance(std::chrono::milliseconds by) {
+    time_.advance(by);
+    static_cast<void>(settle());
   }
 
   [[nodiscard]] QImage grab() { return harness_.window().grabWindow(); }

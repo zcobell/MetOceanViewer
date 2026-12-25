@@ -19,14 +19,22 @@ namespace {
 
 using Places = std::vector<std::optional<double>>;
 
-view::TickLabelBox time_at(double center, double width = 30.0) {
-  return {.center_px = center, .width_px = width, .names_date = false};
+view::AxisLabelBox time_at(double center, double width = 30.0) {
+  return {.center_px = center,
+          .width_px = width,
+          .rank = view::AxisLabelRank::time};
 }
-view::TickLabelBox date_at(double center, double width = 40.0) {
-  return {.center_px = center, .width_px = width, .names_date = true};
+view::AxisLabelBox date_at(double center, double width = 40.0) {
+  return {.center_px = center,
+          .width_px = width,
+          .rank = view::AxisLabelRank::date};
+}
+view::AxisLabelBox now_at(double center, double width = 24.0) {
+  return {
+      .center_px = center, .width_px = width, .rank = view::AxisLabelRank::now};
 }
 
-Places places(const std::vector<view::TickLabelBox>& labels,
+Places places(const std::vector<view::AxisLabelBox>& labels,
               double plot = 400.0, double gap = 8.0) {
   return view::place_tick_labels(labels, plot, gap);
 }
@@ -70,6 +78,25 @@ TEST_CASE("of two moved labels that touch one stays", "[view][tick_labels]") {
   CHECK(places({time_at(0), date_at(50)}, 50.0) == Places{std::nullopt, 30.0});
 }
 
+TEST_CASE("Now takes the place of any label it would touch",
+          "[view][tick_labels]") {
+  // A date under its tick, and one that had moved.
+  CHECK(places({date_at(100), time_at(200), date_at(300), now_at(120)}) ==
+        Places{std::nullopt, 200.0, 300.0, 120.0});
+  CHECK(places({date_at(100), time_at(200), now_at(230)}) ==
+        Places{100.0, std::nullopt, 230.0});
+  // Two of them, when it stands between.
+  CHECK(places({time_at(100), time_at(140), now_at(120)}) ==
+        Places{std::nullopt, std::nullopt, 120.0});
+  // One that touches neither leaves both.
+  CHECK(places({time_at(100), time_at(180), now_at(140)}) ==
+        Places{100.0, 180.0, 140.0});
+  // It moves inside the plot too, and stays there before a label under its
+  // tick.
+  CHECK(places({date_at(12), time_at(380), now_at(398)}) ==
+        Places{20.0, std::nullopt, 388.0});
+}
+
 TEST_CASE("a label without a place in the plot is left out",
           "[view][tick_labels]") {
   constexpr double nan = std::numeric_limits<double>::quiet_NaN();
@@ -90,17 +117,23 @@ TEST_CASE("placed labels keep their gap and leave none out needlessly",
   std::uniform_real_distribution<double> width{15.0, 80.0};
   std::uniform_real_distribution<double> first{0.0, 30.0};
   std::bernoulli_distribution is_date{0.3};
+  std::bernoulli_distribution has_now{0.5};
+  std::uniform_real_distribution<double> anywhere{0.0, 440.0};
   constexpr double plot = 440.0;
   constexpr double gap = 8.0;
   for (int run = 0; run < 1000; ++run) {
-    std::vector<view::TickLabelBox> labels;
+    std::vector<view::AxisLabelBox> labels;
     const double apart = step(random);
     double x = first(random);
     while (x <= plot) {
       labels.push_back({.center_px = x,
                         .width_px = width(random),
-                        .names_date = is_date(random)});
+                        .rank = is_date(random) ? view::AxisLabelRank::date
+                                                : view::AxisLabelRank::time});
       x += apart;
+    }
+    if (has_now(random)) {
+      labels.push_back(now_at(anywhere(random)));
     }
     const Places at = places(labels, plot, gap);
     REQUIRE(at.size() == labels.size());
@@ -119,15 +152,15 @@ TEST_CASE("placed labels keep their gap and leave none out needlessly",
         }
         continue;
       }
-      // Left out: one that stays is in its way, and that one is no time of day
-      // if this is a date.
+      // Left out: one that stays is in its way, and that one is of no later
+      // kind.
       const double wanted =
           std::fmin(std::fmax(labels[i].center_px, half), plot - half);
       bool in_the_way = false;
       for (std::size_t j = 0; j < at.size(); ++j) {
         in_the_way = in_the_way or
                      (at[j] and touch(i, j, wanted, at[j].value_or(0.0)) and
-                      (labels[j].names_date or not labels[i].names_date));
+                      labels[j].rank <= labels[i].rank);
       }
       CHECK(in_the_way);
     }

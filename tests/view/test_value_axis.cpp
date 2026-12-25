@@ -370,7 +370,6 @@ TEST_CASE("autoscale handles the smallest magnitudes", "[view][value_axis]") {
 }
 
 TEST_CASE("fraction_between divides without overflow", "[view][value_axis]") {
-  constexpr double largest = std::numeric_limits<double>::max();
   CHECK(view::fraction_between(3.0, 2.0, 6.0) == 0.25);
   CHECK(view::fraction_between(-2.0, 2.0, 6.0) == -1.0);
   CHECK(view::fraction_between(0.0, -largest, largest) == 0.5);

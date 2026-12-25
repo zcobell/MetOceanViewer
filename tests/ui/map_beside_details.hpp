@@ -17,9 +17,9 @@
 namespace mov::test {
 
 /// The Details card's heights with one pane and with two (§7.1: with its top
-/// at 74 it ends at y 602 and 731), and a short one, as while it loads.
-inline constexpr double one_pane_card = 528;
-inline constexpr double two_pane_card = 657;
+/// at 74 it ends at y 607 and 737), and a short one, as while it loads.
+inline constexpr double one_pane_card = 533;
+inline constexpr double two_pane_card = 663;
 inline constexpr double short_card = 320;
 
 /// `item`'s rectangle in the window.

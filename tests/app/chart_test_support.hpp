@@ -173,9 +173,6 @@ inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
   return [](std::size_t) { return core::Sample{core::Missing{}}; };
 }
 
-/// The specs of a gauge's three days (gauge::observed and so on), the
-/// residual hidden at first. A sawtooth: 125 samples, 12.5 hours, up from
-/// 0.05 m to 0.546 m, the prediction from 0 m to 0.3968 m.
 /// Hourly predictions of a tide of 12.42 hours, whose dashes are seen in a plot
 /// of 440 px while its window is no longer than 364 hours (view::dashes_show).
 [[nodiscard]] inline SeriesSpec hourly_tide(std::size_t days) {
@@ -189,6 +186,9 @@ inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
           }};
 }
 
+/// The specs of a gauge's three days (gauge::observed and so on), the
+/// residual hidden at first. A sawtooth: 125 samples, 12.5 hours, up from
+/// 0.05 m to 0.546 m, the prediction from 0 m to 0.3968 m.
 [[nodiscard]] inline std::vector<SeriesSpec> gauge_specs() {
   const auto wave = [](double size, double lift) {
     return [size, lift](std::size_t i) {
@@ -431,20 +431,13 @@ struct Scene {
       << s.tickSamples().months;
   out << QStringLiteral("now %1 %2").arg(s.now().shown).arg(number(s.now().x));
   add_model(*s.ticks());
-  add_model(*s.panes(), {app::PaneListModel::ValueTicksRole,
-                         app::PaneListModel::SeriesRole});
+  add_model(*s.panes(), {app::PaneListModel::ValueTicksRole});
   add_model(*s.readout());
   for (int row = 0; row < s.panes()->rowCount({}); ++row) {
     const QModelIndex pane = s.panes()->index(row);
     add_model(*s.panes()
                    ->data(pane, app::PaneListModel::ValueTicksRole)
                    .value<app::ValueTickListModel*>());
-    for (const app::PaneSeries& series :
-         s.panes()
-             ->data(pane, app::PaneListModel::SeriesRole)
-             .value<QList<app::PaneSeries>>()) {
-      out << QStringLiteral("series %1").arg(series.index);
-    }
   }
   const auto add_points = [&](const QList<QPointF>& points) {
     out << QString::number(points.size());

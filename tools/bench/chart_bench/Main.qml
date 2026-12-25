@@ -20,35 +20,7 @@ Window {
     color: Tokens.surfaceSolid
     visible: false
 
-    // For --interactive, behind the chart: a drag pans it, the wheel zooms.
-    Item {
-        anchors.fill: parent
-        enabled: root.controller.interactive
-
-        DragHandler {
-            id: drag
-
-            property real last: 0
-
-            target: null
-            onActiveChanged: drag.last = 0
-            onActiveTranslationChanged: {
-                root.controller.chart.panBy((drag.last - drag.activeTranslation.x) / scene.width);
-                drag.last = drag.activeTranslation.x;
-            }
-        }
-        HoverHandler {
-            onPointChanged: root.controller.surface.setHover(point.position.x / scene.width)
-        }
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: event => root.controller.chart.zoomAt(event.x / scene.width, Math.pow(0.8, event.angleDelta.y / 120))
-        }
-    }
-
     Loader {
-        id: scene
-
         width: root.controller.chartWidth > 0 ? root.controller.chartWidth : root.width
         sourceComponent: root.controller.wholeChart ? whole : lines
     }

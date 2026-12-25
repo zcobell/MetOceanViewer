@@ -67,8 +67,8 @@ Then, with `./` before the name on macOS and Linux (`--device-type discrete` for
 | 2 | `chart_bench --scenario year --scenario outages --scenario dense --parts lines --cold-cache --frames 200 --runs 1 > gh1-cold.jsonl` | 1 to 2 min | the file |
 | 3 | `chart_bench --scenario year --parts lines --gpu-timestamps > gh1-gpu4.jsonl` | 1 min | the file |
 | 4 | `chart_bench --scenario year --parts lines --gpu-timestamps --samples 1 > gh1-gpu1.jsonl` | 1 min | the file. 3 less 4 is the price of smooth edges |
-| 5 | `chart_bench --scenario compare --parts chart --interactive` | a minute by hand | drag and zoom with the mouse, then with the trackpad. Copy a few lines from the screen: `moves` and `drawings` a frame, and the frame's p95. Does it feel smooth? |
-| 6 | `chart_bench --scenario dashes --parts chart --interactive` | a minute by hand | by eye: are the lines' edges smooth? Do the dashes stay with their line in a slow drag, or crawl? Zoom in until a line leaves the plot: do its dashes stay? Zoom out: they turn solid at once, at about 65 days in the window. Too early or too late? |
+| 5 | `chart_bench --scenario compare --interactive` | a minute by hand | zoom in with Ctrl (⌘ on macOS) and the wheel, or a pinch, and drag: with the mouse, then with the trackpad. Copy a few lines from the screen: `moves` and `drawings` a frame, and the frame's p95. Does it feel smooth? |
+| 6 | `chart_bench --scenario dashes --interactive` | a minute by hand | by eye: are the lines' edges smooth? Do the dashes stay with their line in a slow drag, or crawl? Zoom in until a line leaves the plot: do its dashes stay? Zoom out: they turn solid at once, at about 65 days in the window. Too early or too late? |
 | 7 | the application, below | a minute by hand | Qt's times of a frame while you drag the chart, and while you drag the map |
 
 Number 7 is the whole window, with the map behind the chart. Qt logs its frames, rounded to whole ms.
@@ -80,7 +80,8 @@ QSG_RHI_PROFILE=1 QT_LOGGING_RULES="qt.scenegraph.time.renderloop.debug=true" \
 ```
 
 (On Linux the program is `../../../src/ui/metoceanviewer`; on Windows set the two variables first.)
-Select a station, choose a year of 6-minute data, and drag for some ten seconds each.
+Select a station, choose a year of 6-minute data, and zoom in a little: the whole range cannot be
+dragged. Then drag for some ten seconds each.
 
 Add for each machine: the model, the display with its resolution and refresh rate, and whether it
 ran on battery. Paste the files into the working session, or attach them where GH1 is tracked.

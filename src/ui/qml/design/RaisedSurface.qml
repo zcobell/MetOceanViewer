@@ -6,12 +6,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 
-// A raised surface (internal to the design module): a rounded face with an
-// outline, casting the shadow of an elevation token. The background of
-// Card, Toast, ModalHost, Menu and PickerField's list; it fills the
-// control's background. Every surface laid over the map has one: it takes
-// each press and wheel that reaches it past its controls, so the map under
-// it does not zoom (Main.qml keeps the map from panning under it).
+// A raised surface: a rounded face with an outline, casting the shadow of an
+// elevation token. The background of Card, Toast, ModalHost, Menu and
+// PickerField's list, whose background it fills, and of what stands over a
+// chart (ReadoutCard, ZoomPill). Every surface laid over the map has one: it
+// takes each press and wheel that reaches it past its controls, so the map
+// under it does not zoom (Main.qml keeps the map from panning under it). One
+// that lets them through is not enabled.
 Item {
     id: surface
 
