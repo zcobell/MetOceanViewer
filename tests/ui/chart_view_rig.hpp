@@ -58,27 +58,39 @@ Rectangle {
 }
 )";
 
+/// What a ChartViewRig loads, given the `chart`, and what it looks at there.
+struct Scene {
+  QByteArray source;
+  /// The ChartView's objectName.
+  const char* view;
+  /// Whether that shows Chart::expanded, not Chart::panel.
+  bool expanded;
+};
+
 class ChartViewRig {
  public:
   explicit ChartViewRig(app::ChartContent content,
                         core::Time now = chart::t0 + 73h)
-      : time_{now} {
+      : ChartViewRig{
+            std::move(content), now,
+            Scene{.source = card, .view = "chartView", .expanded = false}} {}
+  ChartViewRig(app::ChartContent content, core::Time now, const Scene& scene)
+      : time_{now}, view_{scene.view}, expanded_{scene.expanded} {
     chart_.set_content(std::move(content), app::Reset{});
     static_cast<void>(require_loaded(harness_.load_source(
-        card, {{QStringLiteral("chart"),
-                QVariant::fromValue(static_cast<QObject*>(&chart_))}})));
+        scene.source,
+        {{QStringLiteral("chart"),
+          QVariant::fromValue(static_cast<QObject*>(&chart_))}})));
     REQUIRE(harness_.expose());
     settle();
   }
 
   [[nodiscard]] app::Chart& chart() noexcept { return chart_; }
   [[nodiscard]] app::ChartSurface& surface() noexcept {
-    return *chart_.panel();
+    return expanded_ ? *chart_.expanded() : *chart_.panel();
   }
   [[nodiscard]] QuickHarness& harness() noexcept { return harness_; }
-  [[nodiscard]] QQuickItem& view() {
-    return *item_named(harness_, "chartView");
-  }
+  [[nodiscard]] QQuickItem& view() { return *item_named(harness_, view_); }
 
   /// One turn of the surface, and the view laid out over its frame. Returns
   /// how many frames were drawn: 0 when there was nothing to do.
@@ -137,8 +149,8 @@ class ChartViewRig {
     return place(*item_in(pane(row), "lines"));
   }
   [[nodiscard]] QQuickItem& pane(int row) {
-    return *item_named(
-        harness_, QStringLiteral("pane%1").arg(row).toLatin1().constData());
+    return *item_in(view(),
+                    QStringLiteral("pane%1").arg(row).toLatin1().constData());
   }
 
  private:
@@ -158,6 +170,8 @@ class ChartViewRig {
   ManualTime time_;
   app::Chart chart_{time_, time_};
   QuickHarness harness_;
+  const char* view_;
+  bool expanded_;
 };
 
 /// Content of `specs` with every series shown.

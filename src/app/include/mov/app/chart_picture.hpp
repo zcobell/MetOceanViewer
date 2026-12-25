@@ -52,23 +52,39 @@ struct PictureText {
   friend bool operator==(const PictureText&, const PictureText&) = default;
 };
 
-/// A straight line: the grid, the axis, its ticks, the line at now.
+/// A straight line: the grid, the axis, the line at now.
 struct PictureRule {
   QLineF line;
   PictureInk ink;
   friend bool operator==(const PictureRule&, const PictureRule&) = default;
 };
 
-/// A series' curves in a pane, or its swatch in the legend.
+/// A series' curves in a pane.
 struct PictureCurves {
   ChartColor color;
   /// The observed series, drawn wider than the others.
   bool observed;
-  /// The predicted series: always in the legend, and in a pane while its dashes
-  /// can be seen (SeriesLines::dashed).
+  /// The predicted series, while its dashes can be seen (SeriesLines::dashed).
   bool dashed;
   QList<QList<QPointF>> lines;
   QList<QPointF> markers;
+};
+
+/// A series' mark in the legend, beside its name.
+struct PictureSwatch {
+  enum class Shape : std::uint8_t {
+    line,    ///< across the middle of the box
+    dashes,  ///< the same, dashed
+    /// The whole box: for the series of a pane whose predicted line is too
+    /// dense for dashes. There the lines are bands of color, and in print
+    /// without color of gray, whose tone a block shows better than a line.
+    block,
+  };
+  QRectF box;
+  ChartColor color;
+  /// As PictureCurves::observed.
+  bool observed;
+  Shape shape;
 };
 
 struct PicturePane {
@@ -78,6 +94,8 @@ struct PicturePane {
 };
 
 struct ChartPicture {
+  /// PictureInputs::title, whole: a document's title.
+  QString title;
   QSizeF size;
   /// Device units per logical pixel: line widths and marker sizes scale by
   /// it.
@@ -85,10 +103,16 @@ struct ChartPicture {
   /// Painted in this order: rules, panes, legend, texts.
   std::vector<PictureRule> rules;
   std::vector<PicturePane> panes;
-  /// Each legend entry's swatch, one line; its label is among the texts.
-  std::vector<PictureCurves> legend;
+  /// One for each shown series; its name is among the texts.
+  std::vector<PictureSwatch> legend;
   std::vector<PictureText> texts;
 };
+
+/// Logical pixels to the inch.
+inline constexpr double logical_dpi = 96.0;
+/// What a picture leaves free at its edges, in logical pixels: a sixth of an
+/// inch, and a part of the half inch around a PDF's chart (ui::pdf_page).
+inline constexpr double picture_margin_px = 16.0;
 
 /// All of a chart that its picture depends on, as values: safe to hand to
 /// the pool. It shares the series.
@@ -102,13 +126,20 @@ struct PictureInputs {
   view::Viewport viewport;
   /// When it was asked for: where the line at now stands.
   core::Time now;
-  /// The picture's size in device units, and their number per inch (96 is
-  /// one per logical pixel).
+  /// The picture's size in device units. Rows of the legend past the first
+  /// make it higher, up to max_height, so that the panes keep their room.
   QSizeF size;
+  double max_height;
+  /// Device units per inch: logical_dpi is one per logical pixel.
   double dpi;
-  /// The title, and the lines of the title block under it.
+  /// The least width of a dashed line's swing time (view::DashScale), in
+  /// logical pixels.
+  double min_dashed_swing_px;
+  /// The title, and the lines of the title block under it; then the line at
+  /// the picture's foot. One wider than the picture ends in "…".
   QString title;
   QStringList title_lines;
+  QString footer;
   /// A text's width and height in device units. It is called on the thread
   /// that runs chart_picture, a pool thread, so it must own plain values (a
   /// family, a weight and a size per PictureFont) and make its QFont and
@@ -118,11 +149,11 @@ struct PictureInputs {
   QLocale locale;
 };
 
-/// Lays the chart out: the title block, the legend, the panes and the time
-/// axis. As in the expanded chart, stacked panes are equally tall, and of
-/// several overlaid ones the first is twice as tall as each other one. The
-/// lines are decimated at the picture's own width. A size with no room for the
-/// panes gives a picture without curves. Total.
+/// Lays the chart out: the title block, the legend, the panes, the time axis
+/// and the footer. As in the expanded chart, stacked panes are equally tall,
+/// and of several overlaid ones the first is twice as tall as each other one.
+/// The lines are decimated at the picture's own width. A size with no room for
+/// the panes gives a picture without curves. Total.
 [[nodiscard]] ChartPicture chart_picture(const PictureInputs& in);
 
 }  // namespace mov::app

@@ -81,6 +81,7 @@ TEST_CASE("judge_d69 judges D69's data set with outages, the whole chart",
     return judge_d69(input).verdict;
   };
   STATIC_REQUIRE(with_parts(Parts::lines) == Verdict::not_applicable);
+  STATIC_REQUIRE(with_parts(Parts::expanded) == Verdict::not_applicable);
   constexpr auto other_api = [] {
     D69Input input = judged;
     input.app_api = false;
@@ -245,6 +246,7 @@ TEST_CASE("to_string names every enumerator", "[chart_bench][options]") {
   STATIC_REQUIRE(to_string(Gaps::alternate) == "alternate");
   STATIC_REQUIRE(to_string(Parts::chart) == "chart");
   STATIC_REQUIRE(to_string(Parts::lines) == "lines");
+  STATIC_REQUIRE(to_string(Parts::expanded) == "expanded");
   STATIC_REQUIRE(to_string(GraphicsApi::direct3d11) == "d3d11");
   STATIC_REQUIRE(to_int(ExitCode::ok) == 0);
   STATIC_REQUIRE(to_int(ExitCode::stalled) == 3);

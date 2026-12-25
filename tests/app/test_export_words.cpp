@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "mov/app/export_words.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
@@ -349,6 +350,22 @@ TEST_CASE("the toast of a failed export", "[app][export][messages]") {
   CHECK(memory.kind == Toast::Kind::error);
   CHECK(memory.message.body.contains(QStringLiteral("not enough memory")));
   CHECK(memory.message.title == full.message.title);
+}
+
+TEST_CASE("the toast of an image that could not be made",
+          "[app][export][image][messages]") {
+  using enum mov::app::ImageExportError;
+  std::vector<QString> bodies;
+  for (const auto error : {no_room, paint_begin_failed, encode_failed}) {
+    CAPTURE(static_cast<int>(error));
+    const Toast toast = export_toast(file, std::unexpected{error}, {});
+    CHECK(toast.kind == Toast::Kind::error);
+    CHECK(sentences(toast.message.body));
+    CHECK_FALSE(std::ranges::contains(bodies, toast.message.body));
+    bodies.push_back(toast.message.body);
+  }
+  // What can be done about it.
+  CHECK(bodies.front().contains(QStringLiteral("Hide some series")));
 }
 
 TEST_CASE("a rename refused because the target is open",

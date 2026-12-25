@@ -42,22 +42,16 @@ namespace mov::app {
 
 class ChartSurface;
 
-/// Where the keyboard's crosshair stands on each surface; nullopt for none.
-/// The pointer's is a place on the screen, not a part of what is shown.
-struct KeyedCrosshairs {
-  std::optional<core::Time> panel;
-  std::optional<core::Time> expanded;
-  friend bool operator==(const KeyedCrosshairs&,
-                         const KeyedCrosshairs&) = default;
-};
-
 /// What of a chart outlives its content: the window shown, which series are
 /// visible and the keyboard's crosshair. Details takes it before a fetch
 /// clears the chart, to show the next display as the user left the last.
 struct ChartState {
   view::Viewport viewport;
   std::vector<bool> visible;
-  KeyedCrosshairs keyed{};
+  /// Where the keyboard's crosshair stands in the panel; nullopt for none. The
+  /// pointer's is a place on the screen, not a part of what is shown, and the
+  /// expanded chart's goes when that closes, as it does for a fetch.
+  std::optional<core::Time> keyed{};
   friend bool operator==(const ChartState&, const ChartState&) = default;
 };
 
@@ -72,8 +66,8 @@ struct Keep {};
 struct Reset {};
 /// Content shown before, as it was left: `state`'s window, clamped into the
 /// span, its visibility (each series' first one if their number differs) and
-/// its keyboard's crosshairs, at the nearest sample, unless the pointer has
-/// taken one meanwhile.
+/// its keyboard's crosshair in the panel, at the nearest sample, unless the
+/// pointer has taken it meanwhile.
 struct Restore {
   ChartState state;
 };
@@ -82,14 +76,14 @@ using ContentPolicy = std::variant<Keep, Reset, Restore>;
 
 /// A chart (docs/chart-design.md §6.1, K5, K19): the one owner of its
 /// content, of the visibility of its series and of the window shown. Its two
-/// surfaces, the panel's and the expanded chart's, draw it; whoever lists
-/// its series (the Details chips, the legend) reads and writes their
-/// visibility here.
+/// surfaces, the panel's and the expanded chart's, draw it. Whoever lists its
+/// series (the Details chips, the expanded chart's legend) reads and writes
+/// their visibility here.
 ///
-/// In compare it does not own the visibility: whether a member is shown is
-/// the CompareSet's, since a member has it before it has a line, and the flags
-/// here are copies. CompareChartFeed passes a change of either on to the
-/// other, so what lists this chart's series may still write here.
+/// In compare a member's flag is the CompareSet's, since a member has it
+/// before it has a line, and the flags here are copies. CompareChartFeed
+/// passes a change of either on to the other, so what lists this chart's
+/// series may still write here (docs/chart-design.md §6.3).
 ///
 /// Every setter changes all of its state first and then emits, so a slot
 /// always sees a whole chart and may call any setter. set_content may run at
@@ -143,7 +137,7 @@ class Chart : public QObject {
   [[nodiscard]] const std::optional<view::Viewport>& viewport() const noexcept {
     return viewport_;
   }
-  /// The window, the visibility and the keyboard's crosshairs, for Restore;
+  /// The window, the visibility and the keyboard's crosshair, for Restore;
   /// nullopt without a window.
   [[nodiscard]] std::optional<ChartState> state() const;
   /// The clock's reading.
@@ -172,6 +166,16 @@ class Chart : public QObject {
   /// The window at the span's start, or its end, as wide as it is.
   Q_INVOKABLE void panToStart();
   Q_INVOKABLE void panToEnd();
+  /// The window as wide as it is with its start at a time, or with another
+  /// start or end and the other kept: the overview's band and its handles. In
+  /// milliseconds since the epoch, as ChartWindow has them. Times and not
+  /// steps, since a surface's window may be a turn behind this one: what the
+  /// hand asks for twice moves the window once. A time outside the span is the
+  /// span's end there, and no window gets narrower than the least one
+  /// (view::Viewport::with_start).
+  Q_INVOKABLE void panStartTo(qint64 start_ms);
+  Q_INVOKABLE void setWindowStart(qint64 start_ms);
+  Q_INVOKABLE void setWindowEnd(qint64 end_ms);
   /// The whole span again.
   Q_INVOKABLE void resetZoom();
   /// Brings `at` into the window: half a window its way, or centred on it

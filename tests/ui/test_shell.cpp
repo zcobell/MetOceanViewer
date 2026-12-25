@@ -25,6 +25,7 @@
 #include <QVariant>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -45,6 +46,7 @@
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
+#include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/side_panel_state.hpp"
@@ -211,8 +213,8 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
   SECTION("the Details frame comes after the panel") {
     select_a_station(rig);
     const QStringList names = tab_through(rig.harness, count + 4);
-    // Its header: the favorite star, then Close (Download waits for a chart,
-    // and Expand is not built yet).
+    // Its header: the favorite star, then Close (Export and Expand wait for a
+    // chart).
     const auto details_at = order.indexOf(QStringLiteral("Add data…")) + 1;
     CHECK(names.at(details_at) == QStringLiteral("Favorite"));
     CHECK(names.at(details_at + 1) == QStringLiteral("Close details"));
@@ -1142,6 +1144,112 @@ TEST_CASE("The first-run card waits for the controls beside Details",
   }
   rig.state().selection()->clear();
   CHECK(card->isVisible());
+}
+
+namespace {
+
+/// Details with a chart, and the expanded chart over it (docs/chart-design.md
+/// §7.2).
+class ExpandRig {
+ public:
+  ExpandRig()
+      : shell_{dir_.path(), ShellWindow::usual, mov::test::providers::answer} {
+    shell_.state().stationLayers()->install<Coops>(four_coops_layer());
+    CHECK_FALSE(button().isEnabled());
+    open_chart(shell_, "8729840");
+  }
+
+  [[nodiscard]] QuickHarness& harness() { return shell_.harness; }
+  [[nodiscard]] mov::app::AppState& state() { return shell_.state(); }
+  [[nodiscard]] const mov::app::Chart& chart() {
+    return *state().details()->chart();
+  }
+  [[nodiscard]] QQuickItem& button() {
+    return *item_named(harness(), "expandButton");
+  }
+  [[nodiscard]] QQuickItem& panel() {
+    return *item_named(harness(), "detailsChart");
+  }
+  [[nodiscard]] const QObject& dialog() {
+    return *popup_named(harness(), "expandedChart");
+  }
+  /// Tabs to `item` and presses Return.
+  void open_from(const QQuickItem& item) {
+    mov::test::tab_to(harness(), item);
+    harness().press_key(Qt::Key_Return);
+    REQUIRE(wait_until_opened(dialog()));
+  }
+
+ private:
+  ScratchDir dir_;
+  ShellRig shell_;
+};
+
+}  // namespace
+
+TEST_CASE("Details' chart expands from its button and with Enter",
+          "[ui][shell]") {
+  ExpandRig rig;
+  REQUIRE(rig.button().isEnabled());
+  const bool by_enter = GENERATE(true, false);
+  CAPTURE(by_enter);
+  const QQuickItem& opener = by_enter ? rig.panel() : rig.button();
+  rig.open_from(opener);
+  CHECK(rig.chart().expanded()->active());
+  CHECK_FALSE(rig.chart().panel()->active());
+  rig.harness().press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(rig.dialog()));
+  CHECK(opener.hasActiveFocus());
+  CHECK(rig.chart().panel()->active());
+}
+
+TEST_CASE("The expanded chart is titled as the station's", "[ui][shell]") {
+  ExpandRig rig;
+  const QObject& dialog = rig.dialog();
+  CHECK(dialog.property("title").toString() ==
+        QStringLiteral("Pensacola · Water level"));
+  CHECK(dialog.property("subtitle").toString() ==
+        QStringLiteral("NOAA CO-OPS 8729840 · ") +
+            rig.state().details()->unitLine());
+  CHECK(dialog.property("glyph").toString() ==
+        mov::test::icon_glyph(rig.harness(), "waves"));
+  // As the panel's.
+  CHECK(dialog.property("chartName").toString() ==
+        QStringLiteral("Water level chart, Pensacola"));
+}
+
+TEST_CASE("Enter on the chart is the keyboard's, and with Ctrl a shortcut's",
+          "[ui][shell]") {
+  ExpandRig rig;
+  // A press gives it the focus without the ring.
+  rig.harness().click(rig.panel().mapToScene(QPointF{250.0, 60.0}));
+  REQUIRE(rig.panel().hasActiveFocus());
+  REQUIRE_FALSE(focus_ring_shown(rig.panel()));
+  rig.harness().press_key(Qt::Key_Return, Qt::ControlModifier);
+  CHECK_FALSE(rig.dialog().property("visible").toBool());
+  rig.harness().press_key(Qt::Key_Enter, Qt::KeypadModifier);
+  REQUIRE(wait_until_opened(rig.dialog()));
+  CHECK(focus_ring_shown(*item_named(rig.harness(), "expandedChartView")));
+  rig.harness().press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(rig.dialog()));
+  CHECK(rig.panel().hasActiveFocus());
+  CHECK(focus_ring_shown(rig.panel()));
+}
+
+TEST_CASE("Without a chart the expanded one closes, and the map has the focus",
+          "[ui][shell]") {
+  ExpandRig rig;
+  const bool by_enter = GENERATE(true, false);
+  const bool deselected = GENERATE(true, false);
+  CAPTURE(by_enter, deselected);
+  rig.open_from(by_enter ? rig.panel() : rig.button());
+  if (deselected) {
+    rig.state().selection()->clear();
+  } else {
+    rig.state().query()->chooseRange(1);
+  }
+  REQUIRE(wait_until_closed(rig.dialog()));
+  CHECK(item_named(rig.harness(), "fallback")->hasActiveFocus());
 }
 
 // Beside the controls aside, a toast has the room left of them: clear of

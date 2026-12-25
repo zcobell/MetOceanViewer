@@ -17,6 +17,8 @@ QtObject {
             "\ue161": "\udbb8\udd61",
             "\ue2c8": "\udbb8\udec8",
             "\ue312": "\udbb8\udf12",
+            "\ue3f4": "\udbb8\udff4",
+            "\ue415": "\udbb9\udc15",
             "\ue502": "\udbb9\udd02",
             "\ue518": "\udbb9\udd18",
             "\ue51c": "\udbb9\udd1c",
@@ -65,6 +67,7 @@ QtObject {
     readonly property string folder_open: "\ue2c8"
     readonly property string help: "\ue8fd"
     readonly property string history: "\ue8b3"
+    readonly property string image: "\ue3f4"
     readonly property string info: "\ue88e"
     readonly property string ios_share: "\ue6b8"
     readonly property string keyboard: "\ue312"
@@ -77,6 +80,7 @@ QtObject {
     readonly property string menu_book: "\uea19"
     readonly property string note_add: "\ue89c"
     readonly property string open_in_full: "\uf1ce"
+    readonly property string picture_as_pdf: "\ue415"
     readonly property string progress_activity: "\ue9d0"
     readonly property string recenter: "\uf4c0"
     readonly property string refresh: "\ue5d5"

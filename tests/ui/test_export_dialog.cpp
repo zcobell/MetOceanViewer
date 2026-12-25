@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -41,10 +42,13 @@
 #include <string>
 #include <string_view>
 
+#include "../app/chart_test_support.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
+#include "mov/app/chart_surface.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -71,7 +75,7 @@ namespace {
 constexpr std::chrono::seconds patience{5};
 
 /// The rows of the format list, as the dialog shows them.
-enum FormatRow : int { csv, imeds, station_netcdf };
+enum FormatRow : int { csv, imeds, station_netcdf, png, pdf };
 /// The gauge's series.
 enum SeriesRow : int { observed, predicted, residual };
 
@@ -109,12 +113,14 @@ struct ExportRig {
   }
   [[nodiscard]] QQuickItem& format(FormatRow row) const {
     const QList<QQuickItem*> all = container_items(item("formatList"));
-    REQUIRE(all.size() == 3);
+    REQUIRE(all.size() == 5);
     // The rows' heights follow their captions a frame before their places do.
     REQUIRE(drive_until(
         [&all] {
-          return all[1]->y() >= all[0]->y() + all[0]->height() and
-                 all[2]->y() >= all[1]->y() + all[1]->height();
+          return std::ranges::adjacent_find(
+                     all, [](const QQuickItem* above, const QQuickItem* below) {
+                       return below->y() < above->y() + above->height();
+                     }) == all.end();
         },
         patience));
     return *all[row];
@@ -178,6 +184,16 @@ bool inside(const QQuickItem& item, const QQuickItem& outer) {
   return rect(outer).adjusted(-0.5, -0.5, 0.5, 0.5).contains(rect(item));
 }
 
+/// Where the dialog's footer begins, in the window.
+[[nodiscard]] double footer_top(const ExportRig& rig) {
+  return item_in(*part(rig.dialog(), "contentItem"), "footer")
+      ->mapToScene(QPointF{})
+      .y();
+}
+[[nodiscard]] double bottom_of(const QQuickItem& item) {
+  return item.mapToScene(QPointF{0.0, item.height()}).y();
+}
+
 }  // namespace
 
 // ---- What opens it ----
@@ -236,13 +252,15 @@ TEST_CASE("The export dialog's accessibility tree", "[ui][export]") {
   rig.open();
   const std::string tree = rig.harness().accessibility_tree().toStdString();
   const std::string expected =
-      "  Dialog \"Export data\" focused\n"
+      "  Dialog \"Export\" focused\n"
       "    StaticText \"Pensacola\"\n"
       "    Button \"Close\"\n"
       "    Grouping \"Format\"\n"
       "      RadioButton \"CSV\" checked\n"
       "      RadioButton \"IMEDS\" disabled\n"
       "      RadioButton \"Station netCDF\"\n"
+      "      RadioButton \"PNG image\"\n"
+      "      RadioButton \"PDF\"\n"
       "    Grouping \"Series\"\n"
       "      RadioButton \"Shown\" checked\n"
       "      RadioButton \"All\"\n"
@@ -278,7 +296,7 @@ TEST_CASE("A format the chart does not fit is disabled and says why",
   CHECK(text_item(refused, why)->isVisible());
   CHECK(accessible_description(refused) == why);
   // The others say what they hold.
-  for (const FormatRow row : {csv, station_netcdf}) {
+  for (const FormatRow row : {csv, station_netcdf, png, pdf}) {
     CHECK(rig.format(row).isEnabled());
     CHECK_FALSE(rig.caption(row).isEmpty());
     CHECK(rig.caption(row) != why);
@@ -317,6 +335,11 @@ TEST_CASE("The formats are asked again as the choices and the chart change",
     CHECK_FALSE(rig.format(imeds).isEnabled());
     CHECK(rig.caption(imeds) ==
           QStringLiteral("The chart has no data in this range."));
+    // An empty chart can still be a picture. None stands in for the data: the
+    // range would be locked.
+    CHECK(rig.format(png).isEnabled());
+    CHECK(rig.chosen_format() == csv);
+    REQUIRE(rig.item("rangeControl").isEnabled());
     rig.choose("rangeControl", 0);
     CHECK(rig.format(imeds).isEnabled());
   }
@@ -371,7 +394,7 @@ TEST_CASE("With every series hidden no format can be chosen until All is",
   rig.series().setVisible(observed, false);
   rig.series().setVisible(predicted, false);
   rig.open();
-  for (const FormatRow row : {csv, imeds, station_netcdf}) {
+  for (const FormatRow row : {csv, imeds, station_netcdf, png, pdf}) {
     CHECK_FALSE(rig.format(row).isEnabled());
     CHECK(
         rig.caption(row).startsWith(QStringLiteral("Every series is hidden.")));
@@ -382,31 +405,136 @@ TEST_CASE("With every series hidden no format can be chosen until All is",
   CHECK(rig.item("exportButton").isEnabled());
 }
 
-TEST_CASE("The export dialog fits the narrowest window at its longest",
-          "[ui][export]") {
-  ExportRig rig{ShellWindow::narrowest};
-  // Every format refused in the longest words a gauge's chart can get, and an
-  // export under way.
+// An image is of what is shown: the dialog says so, and gives the data's
+// choices back.
+TEST_CASE("An image has no choice of series and range", "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  rig.choose("seriesControl", 1);
+  const auto choice = [&rig](const char* name) {
+    return rig.item(name).property("currentIndex").toInt();
+  };
+  rig.harness().click(rig.format(png));
+  REQUIRE(rig.chosen_format() == png);
+  for (const char* const name : {"seriesControl", "rangeControl"}) {
+    INFO(name);
+    CHECK_FALSE(rig.item(name).isEnabled());
+  }
+  CHECK(choice("seriesControl") == 0);  // Shown
+  CHECK(choice("rangeControl") == 1);   // Visible window
+  rig.harness().click(rig.format(csv));
+  CHECK(rig.item("seriesControl").isEnabled());
+  CHECK(choice("seriesControl") == 1);
+  CHECK(choice("rangeControl") == 0);
+}
+
+TEST_CASE("An image refused leaves the choice of series", "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  rig.harness().click(rig.format(png));
+  REQUIRE(rig.chosen_format() == png);
   rig.series().setVisible(observed, false);
   rig.series().setVisible(predicted, false);
-  GlobalPool pool{1};
-  pool.hold(1);
+  CHECK_FALSE(rig.item("exportButton").isEnabled());
+  REQUIRE(rig.item("seriesControl").isEnabled());
+  rig.choose("seriesControl", 1);
+  CHECK(rig.chosen_format() == csv);
+  CHECK(rig.item("exportButton").isEnabled());
   rig.series().setVisible(observed, true);
-  start_export(rig, rig.dir.path() / "a.csv");
-  rig.series().setVisible(observed, false);
+  CHECK(rig.chosen_format() == png);
+}
+
+// The first station of a file can be without a row: a chart with a series and
+// no time axis.
+TEST_CASE("A chart without data offers no image", "[ui][export]") {
+  namespace chart = mov::test::chart;
+  ExportRig rig;
+  rig.chart().set_content(chart::content_of({chart::chart_series(
+                              {.count = 0}, chart::station("8729840"))}),
+                          mov::app::Reset{});
+  REQUIRE_FALSE(rig.chart().viewport().has_value());
+  rig.open();
+  for (const FormatRow row : {png, pdf}) {
+    CHECK_FALSE(rig.format(row).isEnabled());
+    CHECK(rig.caption(row).contains(QStringLiteral("no data")));
+  }
+}
+
+TEST_CASE("An image's file is one", "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  const FormatRow row = GENERATE(png, pdf);
+  rig.harness().click(rig.format(row));
+  rig.harness().click(rig.item("exportButton"));
+  REQUIRE(wait_until_closed(rig.dialog()));
+  const std::filesystem::path file = rig.dir.path() / "chart";
+  rig.exporter().saveTo(
+      QUrl::fromLocalFile(QString::fromStdU16String(file.u16string())));
+  REQUIRE(drive_until([&] { return not rig.exporter().busy(); },
+                      std::chrono::seconds{30}));
+  const std::string bytes = read_bytes(file);
+  CHECK(bytes.starts_with(row == png ? "\x89PNG\r\n" : "%PDF-1."));
+}
+
+TEST_CASE("The export dialog fits the narrowest window", "[ui][export]") {
+  ExportRig rig{ShellWindow::narrowest};
+  // IMEDS is refused, in its longest words for one gauge.
+  GlobalPool pool{1};
+  const bool saving = GENERATE(false, true);
+  CAPTURE(saving);
+  if (saving) {
+    pool.hold(1);
+    start_export(rig, rig.dir.path() / "a.csv");
+  }
   rig.open();
   static_cast<void>(rig.format(csv));  // the rows are laid out
+  const QQuickItem& choices = rig.item("exportChoices");
+  CAPTURE(rig.dialog().property("height").toDouble(),
+          choices.property("contentHeight").toDouble(), choices.height());
+  // Nothing to scroll.
+  CHECK_FALSE(choices.property("interactive").toBool());
+  CHECK(rig.dialog().property("height").toDouble() <=
+        rig.harness().window().height() - 48.0);
+  for (const char* const name :
+       {"formatList", "seriesControl", "rangeControl"}) {
+    INFO(name);
+    CHECK(inside(rig.item(name), rig.item("exportBody")));
+    CHECK(bottom_of(rig.item(name)) < footer_top(rig));
+  }
+}
+
+TEST_CASE("The export dialog scrolls its choices when they are too long",
+          "[ui][export]") {
+  ExportRig rig{ShellWindow::narrowest};
+  // As a longer refusal does, or one more row.
+  rig.harness().window().setHeight(520);
+  // An export under way.
+  GlobalPool pool{1};
+  pool.hold(1);
+  start_export(rig, rig.dir.path() / "a.csv");
+  rig.open();
+  static_cast<void>(rig.format(csv));
   const QQuickItem& window = *rig.harness().window().contentItem();
-  const QQuickItem& body = rig.item("exportBody");
+  const QQuickItem& choices = rig.item("exportChoices");
+  CAPTURE(rig.dialog().property("height").toDouble(),
+          choices.property("contentHeight").toDouble(), choices.height());
   CHECK(inside(*item_in(*part(rig.dialog(), "contentItem"), "closeButton"),
                window));
-  for (const char* const name : {"formatList", "seriesControl", "rangeControl",
-                                 "savingRow", "cancelExportButton"}) {
-    INFO(name);
-    CHECK(inside(rig.item(name), body));
-  }
   CHECK(inside(rig.item("exportButton"), window));
   CHECK(inside(rig.item("exportButton"), *part(rig.dialog(), "background")));
+  // The export under way and its Cancel are under the choices, above the
+  // footer.
+  for (const char* const name : {"savingRow", "cancelExportButton"}) {
+    INFO(name);
+    CHECK(rig.item(name).mapToScene(QPointF{}).y() >= bottom_of(choices));
+    CHECK(bottom_of(rig.item(name)) < footer_top(rig));
+  }
+  // What does not fit scrolls, with the keyboard's focus too.
+  REQUIRE(choices.property("interactive").toBool());
+  rig.item("rangeControl").forceActiveFocus(Qt::TabFocusReason);
+  CHECK(inside(rig.item("rangeControl"), choices));
+  rig.item("formatList").forceActiveFocus(Qt::TabFocusReason);
+  CHECK(inside(rig.format(csv), choices));
 }
 
 // ---- Export ----
@@ -419,7 +547,9 @@ TEST_CASE("Export asks for a file of the chosen format and closes",
   };
   for (const Case& c : {Case{.row = csv, .suffix = ".csv"},
                         Case{.row = imeds, .suffix = ".imeds"},
-                        Case{.row = station_netcdf, .suffix = ".nc"}}) {
+                        Case{.row = station_netcdf, .suffix = ".nc"},
+                        Case{.row = png, .suffix = ".png"},
+                        Case{.row = pdf, .suffix = ".pdf"}}) {
     DYNAMIC_SECTION(c.suffix) {
       ExportRig rig;
       rig.series().setVisible(predicted, false);
@@ -722,6 +852,48 @@ TEST_CASE("The quit question opens above the export dialog, which stays",
   REQUIRE(wait_until_closed(rig.question()));
   CHECK(is_open(rig.dialog()));
   CHECK(rig.exporter().saving());
+}
+
+TEST_CASE("The quit question opens above the expanded chart, which stays",
+          "[ui][export][quit]") {
+  QuitRig rig;
+  const QObject& expanded = *popup_named(rig.harness(), "expandedChart");
+  open_from_keyboard(rig.harness(), rig.item("expandButton"), expanded);
+  const mov::app::ChartSurface& surface = *rig.chart().expanded();
+  const auto keyed = [&surface] { return surface.cursor().keyed; };
+  rig.harness().press_key(Qt::Key_Right);
+  REQUIRE(drive_until(keyed, patience));
+  rig.ask();
+  CHECK(rig.item("keepSavingButton").hasActiveFocus());
+  const bool escape = GENERATE(true, false);
+  CAPTURE(escape);
+  // Escape is the question's, whatever the chart under it would do with it.
+  if (escape) {
+    rig.harness().press_key(Qt::Key_Escape);
+  } else {
+    rig.harness().click(rig.item("keepSavingButton"));
+  }
+  REQUIRE(wait_until_closed(rig.question()));
+  CHECK(is_open(expanded));
+  CHECK(rig.exporter().saving());
+  CHECK(keyed());
+  CHECK(rig.item("expandedChartView").hasActiveFocus());
+  CHECK(focus_ring_shown(rig.item("expandedChartView")));
+}
+
+TEST_CASE("The quit question keeps the focus as the chart under it closes",
+          "[ui][export][quit]") {
+  QuitRig rig;
+  const QObject& expanded = *popup_named(rig.harness(), "expandedChart");
+  open_from_keyboard(rig.harness(), rig.item("expandButton"), expanded);
+  rig.ask();
+  rig.shell.state().selection()->clear();
+  REQUIRE(wait_until_closed(expanded));
+  CHECK(is_open(rig.question()));
+  CHECK(rig.item("keepSavingButton").hasActiveFocus());
+  rig.harness().press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(rig.question()));
+  CHECK(rig.item("fallback").hasActiveFocus());
 }
 
 // The button that had the focus went with the export, while the question was

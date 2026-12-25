@@ -119,7 +119,7 @@ namespace {
     case members_left_out:
       return QStringLiteral("None of the stations has data ready to export.");
     case no_window:
-      return QStringLiteral("The chart shows no time range.");
+      return QStringLiteral("The chart has no data, and so no time range.");
     case no_samples:
       break;
   }
@@ -326,6 +326,22 @@ class ProblemWords {
                 .details = {}});
 }
 
+[[nodiscard]] QString image_words(ImageExportError error) {
+  using enum ImageExportError;
+  switch (error) {
+    case no_room:
+      return QStringLiteral(
+          "The page has no room for so many charts and series. Hide some "
+          "series, or export a PNG image, which grows with them.");
+    case paint_begin_failed:
+      return QStringLiteral(
+          "The image could not be made. There may not be enough memory.");
+    case encode_failed:
+      break;
+  }
+  return QStringLiteral("The image could not be turned into a file.");
+}
+
 [[nodiscard]] Toast failed_toast(const std::filesystem::path& file,
                                  const WriteError& error) {
   const auto* const from_io = std::get_if<io::Error>(&error);
@@ -376,12 +392,17 @@ Toast exporting_toast() { return work_toast(QStringLiteral("Exporting…")); }
 
 Toast cancelling_toast() { return work_toast(QStringLiteral("Cancelling…")); }
 
-Toast export_toast(const std::filesystem::path& file, const Written& written,
+Toast export_toast(const std::filesystem::path& file, const Exported& written,
                    std::span<const view::SkippedMember> skipped) {
   if (written) {
     return written_toast(file, *written, skipped);
   }
-  const auto* const error = std::get_if<io::Error>(&written.error());
+  if (const auto* const image = std::get_if<ImageExportError>(&written.error());
+      image != nullptr) {
+    return failed_toast(image_words(*image));
+  }
+  const auto& write_error = std::get<WriteError>(written.error());
+  const auto* const error = std::get_if<io::Error>(&write_error);
   if (error != nullptr and std::holds_alternative<io::Cancelled>(*error)) {
     return toast(
         Toast::Kind::info,
@@ -390,7 +411,7 @@ Toast export_toast(const std::filesystem::path& file, const Written& written,
              QStringLiteral("Nothing was written to %1.").arg(name_of(file)),
          .details = {}});
   }
-  return failed_toast(file, written.error());
+  return failed_toast(file, write_error);
 }
 
 Toast not_a_file_toast() {

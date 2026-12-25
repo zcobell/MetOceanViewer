@@ -138,4 +138,10 @@ struct OverviewAxisForeign {
   QML_VALUE_TYPE(overviewAxis)
 };
 
+struct OverviewDateForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::OverviewDate)
+  QML_VALUE_TYPE(overviewDate)
+};
+
 }  // namespace mov::ui::qml

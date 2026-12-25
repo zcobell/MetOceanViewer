@@ -307,10 +307,17 @@ QtObject {
     readonly property int chartNowRoom: 16
     // A series' label in the readout card elides past this width.
     readonly property int readoutLabelMaxWidth: 160
-    // The expanded chart's overview strip and the handles of its window.
+    // The expanded chart: the column of its series, the least height of a pane
+    // that shares the chart's, the overview strip and the handles of its window.
+    readonly property int legendWidth: 272
+    readonly property int chartSharedPaneMinHeight: 120
     readonly property int overviewHeight: 64
     readonly property int brushHandleWidth: 8
     readonly property int brushHandleHeight: 26
+    readonly property int brushHandleRadius: 3
+    readonly property int brushBorderWidth: tokens.highContrast ? 3 : 2
+    // Of the card's color, over what of the overview is not in the window.
+    readonly property real overviewShadeOpacity: 0.62
     // A series' swatch beside its name.
     readonly property int swatchWidth: 12
     readonly property int swatchHeight: 3

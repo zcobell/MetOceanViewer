@@ -85,22 +85,22 @@ using core::Time;
   return geometry;
 }
 
-/// The size to draw at. While zoomed the pill stands at the top of the first
-/// pane, else the label "Now" if now is in the window.
+/// The size to draw at. At the top of the first pane stand the pill while
+/// zoomed and the label "Now" while now is in the window, one behind the other.
 [[nodiscard]] DrawingSize drawing_size(const SurfaceGeometry& geometry,
                                        const view::Viewport& viewport,
                                        Time now) {
   const double now_px = now_and_window(viewport.window(), now).inside
                             ? geometry.now_label_px
                             : 0.0;
-  return {
-      .width_px = geometry.width_px,
-      .device_pixel_ratio = geometry.device_pixel_ratio,
-      .pane_heights_px = geometry.pane_heights_px,
-      .time_labels = geometry.time_labels,
-      .min_value_spacing_px = geometry.min_value_spacing_px,
-      .free_top_px = viewport.at_full_span() ? now_px : geometry.zoom_pill_px,
-      .min_dashed_swing_px = geometry.min_dashed_swing_px};
+  const double pill_px = viewport.at_full_span() ? 0.0 : geometry.zoom_pill_px;
+  return {.width_px = geometry.width_px,
+          .device_pixel_ratio = geometry.device_pixel_ratio,
+          .pane_heights_px = geometry.pane_heights_px,
+          .time_labels = geometry.time_labels,
+          .min_value_spacing_px = geometry.min_value_spacing_px,
+          .free_top_px = std::max(now_px, pill_px),
+          .min_dashed_swing_px = geometry.min_dashed_swing_px};
 }
 
 /// Runs `work` and adds the time it took to `total`.
@@ -153,6 +153,8 @@ void ChartSurface::setActive(bool active) {
   active_ = active;
   if (not active_) {
     keys_rest_->stop();
+    clearHover();
+    clearKeyedCursor();
   }
   if (has_work()) {
     arm();
@@ -177,10 +179,12 @@ void ChartSurface::setGeometry(const SurfaceGeometry& geometry) {
   if (geometry_ == before) {
     return;
   }
-  invalidate(
-      {.drawing = true,
-       .overview = geometry_.overview_width_px != before.overview_width_px or
-                   geometry_.device_pixel_ratio != before.device_pixel_ratio});
+  invalidate({.drawing = true,
+              .overview =
+                  geometry_.overview_width_px != before.overview_width_px or
+                  geometry_.device_pixel_ratio != before.device_pixel_ratio or
+                  geometry_.time_labels != before.time_labels or
+                  geometry_.min_dashed_swing_px != before.min_dashed_swing_px});
 }
 
 TimeLabelPlaces ChartSurface::placeTimeLabels(
@@ -416,12 +420,16 @@ void ChartSurface::run_turn() {
   }
   // A surface without an overview has none to compute, nor to clear.
   if (stale.overview and
-      (geometry_.overview_width_px > 0.0 or not overview_.series.empty())) {
+      (geometry_.overview_width_px > 0.0 or not overview_.dates.empty() or
+       not overview_.series.empty())) {
     next.overview = timed(costs_.overview, [&] {
-      return make_overview(chart_->content(), chart_->visibility(),
-                           {.width_px = geometry_.overview_width_px,
-                            .min_swing_px = geometry_.min_dashed_swing_px},
-                           geometry_.device_pixel_ratio);
+      return make_overview(
+          chart_->content(), chart_->visibility(),
+          {.width_px = geometry_.overview_width_px,
+           .device_pixel_ratio = geometry_.device_pixel_ratio,
+           .time_labels = geometry_.time_labels,
+           .min_dashed_swing_px = geometry_.min_dashed_swing_px},
+          QLocale{});
     });
     ++costs_.overviews;
   }

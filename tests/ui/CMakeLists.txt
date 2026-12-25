@@ -125,6 +125,7 @@ mov_add_test(
         test_picker_field.cpp
         test_popover.cpp
         test_progress_bar.cpp
+        test_scroll_mark.cpp
         test_query_bar.cpp
         test_rail.cpp
         test_segmented_control.cpp
@@ -146,6 +147,7 @@ mov_add_test(
         test_map_layout.cpp
         test_chart_interaction.cpp
         test_chart_view.cpp
+        test_expanded_chart.cpp
         test_frame_timers.cpp
         test_line_geometry.cpp
         test_line_layer.cpp
@@ -198,8 +200,10 @@ mov_add_test(
         test_main_window.cpp
         test_map_layers.cpp
         test_map_keys.cpp
+        test_chart_image.cpp
         test_chart_interaction_pixels.cpp
         test_chart_view_pixels.cpp
+        test_expanded_chart_pixels.cpp
         test_line_layer_pixels.cpp
         bench_catalog_refresh.cpp
         bench_map_layers.cpp

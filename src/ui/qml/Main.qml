@@ -113,7 +113,7 @@ Basic.ApplicationWindow {
             // does.
             const old = window.mapView;
             const hadFocus = old?.activeFocus ?? false;
-            const quiet = old !== null && QuietFocus.item === old;
+            const ringed = QuietFocus.isRinged(old);
             const camera = window.appState.mapCamera;
             const center = camera.openingCenter();
             const zoom = camera.openingZoomLevel();
@@ -133,10 +133,8 @@ Basic.ApplicationWindow {
             mapLoader.active = true;
             // The focus as it was: quiet after a press, with its ring after
             // a key.
-            if (hadFocus && quiet)
-                QuietFocus.give(window.mapView, Qt.OtherFocusReason);
-            else if (hadFocus)
-                window.mapView.forceActiveFocus(Qt.TabFocusReason);
+            if (hadFocus)
+                QuietFocus.give(window.mapView, ringed ? Qt.TabFocusReason : Qt.OtherFocusReason);
         }
 
         Component.onCompleted: mapLoader.follow()

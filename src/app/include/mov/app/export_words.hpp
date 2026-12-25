@@ -41,9 +41,10 @@ namespace mov::app {
 /// - written, but the system did not confirm that it reached the disk
 ///   (io::FileWritten::not_durable): the same as a warning that says so;
 /// - cancelled: info;
-/// - any other error: an error, which stays until dismissed.
+/// - any other error, an image's own included: an error, which stays until
+///   dismissed.
 [[nodiscard]] Toast export_toast(const std::filesystem::path& file,
-                                 const Written& written,
+                                 const Exported& written,
                                  std::span<const view::SkippedMember> skipped);
 
 /// The error toast of a save dialog that named no file of this computer.

@@ -299,6 +299,15 @@ TEST_CASE("The chart draws once a frame, whatever moved it",
   for (int move = 1; move <= 8; ++move) {
     gauge.panBy(0.01);
     surface.setHover(0.1 * move);
+    // As the overview's brush does.
+    const auto hours = [move](int h) {
+      return (chart::t0 + std::chrono::hours{h + move})
+          .time_since_epoch()
+          .count();
+    };
+    gauge.panStartTo(hours(20));
+    gauge.setWindowStart(hours(10));
+    gauge.setWindowEnd(hours(40));
   }
   static_cast<void>(harness.window().grabWindow());
   const app::SurfaceCosts costs = surface.take_costs();

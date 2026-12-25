@@ -208,7 +208,7 @@ Item {
         objectName: "mapFocusRing"
         anchors.fill: parent
         anchors.margins: Tokens.focusRingWidth
-        visible: mapView.activeFocus && QuietFocus.item !== mapView
+        visible: QuietFocus.isRinged(mapView)
 
         FocusRing {}
     }

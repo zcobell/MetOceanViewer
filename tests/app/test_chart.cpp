@@ -222,6 +222,33 @@ TEST_CASE("zoom, pan and reset stay inside the span", "[app][chart]") {
   CHECK(window_of(chart).begin() == span.begin());
 }
 
+TEST_CASE("the window's place and ends are set by their times",
+          "[app][chart]") {
+  ManualTime time{after_the_data};
+  app::Chart chart{time, time};
+  const auto ms = [](core::Time t) { return t.time_since_epoch().count(); };
+  chart.panStartTo(0);  // nothing to move
+  chart.set_content(content_from(gauge_specs(), range(t0, t0 + 80h)),
+                    app::Reset{});
+  const SignalCount moved{chart, &app::Chart::viewportChanged};
+
+  chart.setWindowEnd(ms(t0 + 20h));
+  CHECK(window_of(chart) == range(t0, t0 + 20h));
+  chart.setWindowStart(ms(t0 + 10h));
+  CHECK(window_of(chart) == range(t0 + 10h, t0 + 20h));
+  chart.panStartTo(ms(t0 + 40h));
+  CHECK(window_of(chart) == range(t0 + 40h, t0 + 50h));
+  CHECK(moved.count == 3);
+  chart.panStartTo(ms(t0 + 40h));  // asked for again: there already
+  CHECK(moved.count == 3);
+
+  // Past the ends of the span, however far.
+  chart.panStartTo(std::numeric_limits<qint64>::max());
+  CHECK(window_of(chart) == range(t0 + 70h, t0 + 80h));
+  chart.panStartTo(std::numeric_limits<qint64>::min());
+  CHECK(window_of(chart) == range(t0, t0 + 10h));
+}
+
 TEST_CASE("bring_into_window pans half a window, or centres", "[app][chart]") {
   ManualTime time{after_the_data};
   app::Chart chart{time, time};

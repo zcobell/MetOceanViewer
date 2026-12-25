@@ -52,6 +52,7 @@
 #include "mov/core/units.hpp"
 #include "mov/test/time_range_strings.hpp"
 #include "mov/view/chart_span.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/viewport.hpp"
@@ -318,11 +319,6 @@ class ModelMirror : public QObject {
   const QAbstractItemModel* model_;
   QList<Row> rows_;
 };
-
-/// A plot of `width` logical pixels, for the dashes' rule.
-[[nodiscard]] inline view::DashScale dash_scale(double width) {
-  return {.width_px = width, .min_swing_px = view::min_dashed_swing_px};
-}
 
 /// The same size for make_drawing, nothing kept free.
 [[nodiscard]] inline app::DrawingSize panel_size() {

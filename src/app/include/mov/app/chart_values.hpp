@@ -42,8 +42,9 @@ struct SurfaceGeometry {
   /// The same between two value labels: a label's height plus a gap.
   Q_PROPERTY(double minValueSpacingPx MEMBER min_value_spacing_px FINAL)
   /// What the first pane keeps free of lines at its top (K23): under the
-  /// zoom pill while zoomed, else under the "Now" label while now is in the
-  /// window. 0 where these stand elsewhere (the expanded chart).
+  /// zoom pill while zoomed, and under the "Now" label while now is in the
+  /// window; the larger where both are. 0 for one that stands elsewhere, as the
+  /// pill does in the expanded chart.
   Q_PROPERTY(double zoomPillPx MEMBER zoom_pill_px FINAL)
   Q_PROPERTY(double nowLabelPx MEMBER now_label_px FINAL)
   /// The overview strip's width; 0 for a surface without one.
@@ -239,6 +240,21 @@ struct OverviewAxis {
   double max_value = 1.0;
 
   friend bool operator==(const OverviewAxis&, const OverviewAxis&) = default;
+};
+
+/// A date under the overview.
+struct OverviewDate {
+  Q_GADGET
+  /// Pixels from the overview's left edge.
+  Q_PROPERTY(double x MEMBER x FINAL)
+  /// "Dec 21", "Dec 2026" or "2026".
+  Q_PROPERTY(QString label MEMBER label FINAL)
+
+ public:
+  double x = 0.0;
+  QString label;
+
+  friend bool operator==(const OverviewDate&, const OverviewDate&) = default;
 };
 
 /// One series drawn in a pane, for the pane's LineLayer.

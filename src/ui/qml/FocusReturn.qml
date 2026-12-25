@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 import QtQuick
-import QtQuick.Templates as T
+import MetOceanViewer.Design
 
 // Gives the focus back when it drops out of `area` (docs/gui-design.md
 // §6.6, the shell's focus rule): an item in the area had the active focus,
@@ -35,7 +35,7 @@ QtObject {
     function moved(focused: Item) {
         if (focused && ItemTree.encloses(keeper.area, focused)) {
             keeper.focusInArea = true;
-            keeper.byKeyboard = (focused as T.Control)?.visualFocus ?? false;
+            keeper.byKeyboard = QuietFocus.isRinged(focused);
             return;
         }
         const dropped = !focused || ItemTree.encloses(focused, keeper.area);
