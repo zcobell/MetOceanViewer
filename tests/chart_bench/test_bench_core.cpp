@@ -227,25 +227,25 @@ TEST_CASE("summarize sorts and summarizes", "[chart_bench][stats]") {
 TEST_CASE("analyze attributes the slow frames to their stages",
           "[chart_bench][stats]") {
   CHECK(not analyze({}).has_value());
-  // 19 frames of 16.7 ms whose stages take 1 ms, and one of 300 ms whose
-  // stages take 50 ms: the slow frames' medians are that frame's.
-  std::vector<FrameRecord> frames(19, frame(16.7, 1.0));
+  // 18 frames of 16.7 ms whose stages take 1 ms, and two of 300 ms whose
+  // stages take 50 ms: the slow frames' medians are those two's.
+  std::vector<FrameRecord> frames(18, frame(16.7, 1.0));
+  frames.push_back(frame(300.0, 50.0));
   frames.push_back(frame(300.0, 50.0));
   frames.back().gpu_ms = 4.0;
   const FrameAnalysis a = required(analyze(frames));
   CHECK(a.interval.count == 20);
   CHECK(a.interval.p50 == 16.7);
-  CHECK(a.interval.p95 == 16.7);
+  CHECK(a.interval.p95 == 300.0);
   CHECK(a.interval.max == 300.0);
-  // The p95 interval is 16.7: every frame is at or above it.
   for (const StageStats& stage : a.stages) {
-    CHECK(stage == StageStats{.p50 = 1.0, .p95 = 1.0, .slow_p50 = 1.0});
+    CHECK(stage == StageStats{.p50 = 1.0, .p95 = 50.0, .slow_p50 = 50.0});
   }
   CHECK(a.gpu == StageStats{.p50 = 4.0, .p95 = 4.0, .slow_p50 = 4.0});
   CHECK(named(count_fields, a.counts, "lines") ==
         StageStats{.p50 = 5.0, .p95 = 5.0, .slow_p50 = 5.0});
   CHECK(named(count_fields, a.counts, "drawings").p50 == 1.0);
-  CHECK(a.disturbed_frames == 1);
+  CHECK(a.disturbed_frames == 2);
 
   // With more slow frames, the slow median is theirs.
   std::vector<FrameRecord> half(10, frame(16.7, 1.0));
@@ -259,6 +259,26 @@ TEST_CASE("analyze attributes the slow frames to their stages",
   CHECK(present.p50 == 1.0);
   CHECK(not b.gpu.has_value());
   CHECK(b.disturbed_frames == 0);
+}
+
+TEST_CASE("One slow frame in twenty is above the p95, which all then reach",
+          "[chart_bench][stats]") {
+  std::vector<FrameRecord> frames(19, frame(16.7, 1.0));
+  frames.push_back(frame(300.0, 50.0));
+  const FrameAnalysis a = required(analyze(frames));
+  CHECK(a.interval.p95 == 16.7);
+  CHECK(a.stages.front() ==
+        StageStats{.p50 = 1.0, .p95 = 1.0, .slow_p50 = 1.0});
+}
+
+TEST_CASE("The GPU's times count though no slow frame has one",
+          "[chart_bench][stats]") {
+  std::vector<FrameRecord> frames(18, frame(16.7, 1.0));
+  frames.front().gpu_ms = 3.0;
+  frames.push_back(frame(50.0, 30.0));
+  frames.push_back(frame(50.0, 30.0));
+  CHECK(required(analyze(frames)).gpu ==
+        StageStats{.p50 = 3.0, .p95 = 3.0, .slow_p50 = std::nullopt});
 }
 
 TEST_CASE("infer_refresh_hz reads the period from vsync'd intervals",

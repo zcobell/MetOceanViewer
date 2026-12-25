@@ -125,7 +125,7 @@ function(expect_line line kind scenario parts)
         foreach(
             count
             IN
-            ITEMS moves drawings readouts lines points
+            ITEMS moves drawings readouts lines points dashed
         )
             expect_type("${line}" NUMBER per_frame ${count} ${member})
         endforeach()
@@ -205,6 +205,8 @@ run_bench(
 list(GET lines 0 line)
 expect_line("${line}" run tiny lines)
 expect_value("${line}" 1000 options pointer_hz)
+# Many moves of the pointer, one drawing.
+expect_value("${line}" 1 per_frame drawings p50)
 expect_value("${line}" 1 options line_samples)
 expect_value("${line}" ON options cold_cache)
 expect_value("${line}" ON options gpu_timestamps)

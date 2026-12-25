@@ -11,7 +11,6 @@
 #include <QLatin1StringView>
 #include <QList>
 #include <QMetaObject>
-#include <QPointF>
 #include <QQmlProperty>
 #include <QQuickGraphicsConfiguration>
 #include <QQuickItem>
@@ -21,11 +20,15 @@
 #include <QTimeZone>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <iostream>
+#include <numeric>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -203,12 +206,19 @@ void BenchController::on_polished() {
   gui_.polished = Clock::now();
   gui_.costs = surface()->take_costs();
   if (const std::optional<app::Drawing>& drawing = surface()->drawing()) {
-    for (const app::SeriesLines& series : drawing->series) {
-      gui_.lines += static_cast<std::size_t>(series.lines.size());
-      for (const QList<QPointF>& line : series.lines) {
-        gui_.points += static_cast<std::size_t>(line.size());
-      }
-    }
+    const std::vector<app::SeriesLines>& all = drawing->series;
+    const auto size = [](const auto& list) {
+      return static_cast<std::size_t>(list.size());
+    };
+    gui_.lines = std::transform_reduce(
+        all.begin(), all.end(), std::size_t{0}, std::plus{},
+        [&](const app::SeriesLines& series) { return size(series.lines); });
+    gui_.points = std::ranges::fold_left(
+        all | std::views::transform(&app::SeriesLines::lines) |
+            std::views::join | std::views::transform(size),
+        std::size_t{0}, std::plus{});
+    gui_.dashed = static_cast<std::size_t>(
+        std::ranges::count_if(all, &app::SeriesLines::dashed));
   }
 }
 
@@ -285,7 +295,8 @@ FrameRecord BenchController::record_of(const RawFrame& frame,
           .drawings = costs.drawings,
           .readouts = costs.readouts,
           .lines = gui.lines,
-          .points = gui.points};
+          .points = gui.points,
+          .dashed = gui.dashed};
 }
 
 void BenchController::on_measured_frame(const RawFrame& frame) {
@@ -337,13 +348,16 @@ void BenchController::move_pointer() {
 
 void BenchController::show_pose() {
   ++gui_.moves;
-  // Past the last pose (frames still in flight) the tour stays put.
+  show_window();
+  surface()->setHover(hover_fraction(std::fmod(position_ / length_, 1.0)));
+}
+
+void BenchController::show_window() {
   const WindowShare window = window_at(scenario(), position_, length_);
   chart_.resetZoom();
   if (window.width < 1.0) {
     chart_.zoomAt(window.begin / (1.0 - window.width), window.width);
   }
-  surface()->setHover(hover_fraction(position_ / length_));
 }
 
 void BenchController::empty_caches() {
@@ -394,6 +408,7 @@ void BenchController::begin_run() {
   load_start_ = Clock::now();
   chart_.set_content(content_, app::Reset{});
   if (options_.interactive) {
+    show_window();
     std::cerr << "chart_bench: interactive; drag to pan, pinch or Ctrl (Cmd) "
                  "with the wheel to zoom, close the window to quit\n";
     second_start_ = load_start_;
@@ -488,8 +503,8 @@ void BenchController::print_second() {
     return;
   }
   second_start_ = now;
-  // Frames nobody asked for say nothing: only those that moved the chart.
-  std::erase_if(records_, [](const FrameRecord& r) { return r.readouts == 0; });
+  // Only those that drew the lines: a hover alone moves the crosshair.
+  std::erase_if(records_, [](const FrameRecord& r) { return r.drawings == 0; });
   if (not records_.empty()) {
     print_summary(measured(records_, false),
                   QStringLiteral("%1 frames").arg(records_.size()));

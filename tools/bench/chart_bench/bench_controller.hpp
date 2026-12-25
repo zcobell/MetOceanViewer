@@ -38,8 +38,9 @@ namespace mov::bench {
 /// content (first-frame time), play the script of the window and the crosshair
 /// unmeasured (warm-up), then measured, and print the run's JSON line; after
 /// the runs, it prints the pooled summary with D69's verdict. Quits with
-/// ExitCode::ok when done. Interactive, it shows the first scenario, leaves
-/// the chart to the user and prints what each second's frames took.
+/// ExitCode::ok when done. Interactive, it shows the first scenario's first
+/// window, leaves the chart to the user and prints what each second's drawings
+/// took.
 ///
 /// A frame, in the order things happen (FrameRecord), on the GUI thread but
 /// where noted: the script or the pointer moves the chart; the polish begins,
@@ -89,10 +90,7 @@ class BenchController : public QObject {
   [[nodiscard]] app::ChartSurface* surface() const {
     return wholeChart() ? chart_.panel() : chart_.expanded();
   }
-  /// Always for use by hand: the lines alone have no gestures.
-  [[nodiscard]] bool wholeChart() const {
-    return options_.interactive or parts() == Parts::chart;
-  }
+  [[nodiscard]] bool wholeChart() const { return parts() == Parts::chart; }
   [[nodiscard]] int chartWidth() const { return scenario().width.value_or(0); }
   [[nodiscard]] bool interactive() const { return options_.interactive; }
   [[nodiscard]] bool blink() const { return blink_; }
@@ -125,6 +123,7 @@ class BenchController : public QObject {
     std::size_t moves = 0;
     std::size_t lines = 0;
     std::size_t points = 0;
+    std::size_t dashed = 0;
   };
   /// A frame as the render thread saw it.
   struct RawFrame {
@@ -163,15 +162,16 @@ class BenchController : public QObject {
   void fail(const Failure& failure, ExitCode code);
   void end(ExitCode code);
   void set_phase(Phase phase);
-  /// Moves the chart to where the script is.
+  /// Moves the chart, and the crosshair, to where the script is.
   void show_pose();
+  void show_window();
   /// The script's steps that a pointer of options_.pointer_hz would have
   /// made by now.
   void move_pointer();
   void empty_caches();
   /// Gives the lines' textures options_.samples. False if there are none.
   [[nodiscard]] bool set_line_samples();
-  /// Interactive: a line for people once a second, if the pointer moved.
+  /// Interactive: a line for people once a second, if lines were drawn.
   void print_second();
   [[nodiscard]] static FrameRecord record_of(const RawFrame& frame,
                                              Clock::time_point last_swap);

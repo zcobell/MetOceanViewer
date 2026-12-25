@@ -11,8 +11,10 @@
 #include <cstddef>
 #include <expected>
 #include <format>
+#include <iterator>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/to_vector.hpp"
 #include "scenario.hpp"
 
 namespace mov::bench {
@@ -233,10 +236,10 @@ Options default_options() {
   return Options{
       .scenarios = {scenarios.begin(), scenarios.begin() + default_scenarios},
       .parts = {Parts::chart, Parts::lines},
-      .frames = 600,
-      .warmup_frames = 120,
-      .runs = 3,
-      .size = {.width = 1280, .height = 720},
+      .frames = gh1_plan.frames,
+      .warmup_frames = gh1_plan.warmup_frames,
+      .runs = gh1_plan.runs,
+      .size = gh1_plan.size,
       .pointer_hz = std::nullopt,
       .cold_cache = false,
       .samples = std::nullopt,
@@ -270,9 +273,10 @@ tools/bench/chart_bench/README.md.
   --device-type T        integrated or discrete: what the GPU is, when the
                          driver does not say (OpenGL never does)
   --gpu-timestamps       also measure GPU time
-  --interactive          show the first scenario's chart for use by hand, as
-                         in the application: drag, pinch, Ctrl (Cmd) with the
-                         wheel, keys. Prints each second's frames
+  --interactive          show the first scenario for use by hand, as in the
+                         application: drag, pinch, Ctrl (Cmd) with the wheel,
+                         keys (--parts lines: drag and wheel only). Prints a
+                         line for each second in which the lines were drawn
   -h, --help             this text
 
 --pointer, --cold-cache, --samples and --gpu-timestamps change the time of a
@@ -341,68 +345,69 @@ std::optional<Summary> summarize(std::vector<double> samples) {
 
 namespace {
 
-// The statistics of `value` over the frames; nullopt if no frame has one.
-template <typename Value>
-[[nodiscard]] std::optional<StageStats> stats_of(
-    std::span<const FrameRecord> frames, double slow_interval_ms, Value value) {
-  std::vector<double> all;
-  std::vector<double> slow;
-  all.reserve(frames.size());
-  for (const FrameRecord& frame : frames) {
-    if (const std::optional<double> v = value(frame)) {
-      all.push_back(*v);
-      if (frame.interval_ms >= slow_interval_ms) {
-        slow.push_back(*v);
-      }
-    }
-  }
-  if (all.empty() or slow.empty()) {
-    return std::nullopt;
-  }
+// The statistics of the values of all frames, not empty, and of the slow ones.
+[[nodiscard]] StageStats stats_of(std::vector<double> all,
+                                  std::vector<double> slow) {
   std::ranges::sort(all);
   std::ranges::sort(slow);
-  return StageStats{.p50 = percentile(all, 0.50),
-                    .p95 = percentile(all, 0.95),
-                    .slow_p50 = percentile(slow, 0.50)};
+  return {.p50 = percentile(all, 0.50),
+          .p95 = percentile(all, 0.95),
+          .slow_p50 = slow.empty() ? std::nullopt
+                                   : std::optional{percentile(slow, 0.50)}};
 }
 
-// The statistics of each field.
+// The statistics of each field. Precondition: there are frames.
 template <typename T, std::size_t N>
 [[nodiscard]] std::array<StageStats, N> stats_of_each(
-    std::span<const FrameRecord> frames, double slow_interval_ms,
+    std::span<const FrameRecord> frames, std::span<const FrameRecord> slow,
     const std::array<Field<T>, N>& fields) {
   std::array<StageStats, N> out{};
   std::ranges::transform(fields, out.begin(), [&](const Field<T>& field) {
-    // Every frame has them.
-    return stats_of(frames, slow_interval_ms,
-                    [&](const FrameRecord& frame) -> std::optional<double> {
-                      return static_cast<double>(frame.*(field.member));
-                    })
-        .value_or(StageStats{});
+    const auto values = [&field](std::span<const FrameRecord> of) {
+      return core::to_vector(
+          of | std::views::transform([&field](const FrameRecord& frame) {
+            return static_cast<double>(frame.*(field.member));
+          }));
+    };
+    return stats_of(values(frames), values(slow));
   });
+  return out;
+}
+
+// The GPU's times that there are.
+[[nodiscard]] std::vector<double> gpu_times(
+    std::span<const FrameRecord> frames) {
+  std::vector<double> out;
+  for (const FrameRecord& frame : frames) {
+    if (frame.gpu_ms) {
+      out.push_back(*frame.gpu_ms);
+    }
+  }
   return out;
 }
 
 }  // namespace
 
 std::optional<FrameAnalysis> analyze(std::span<const FrameRecord> frames) {
-  std::vector<double> intervals;
-  intervals.reserve(frames.size());
-  for (const FrameRecord& frame : frames) {
-    intervals.push_back(frame.interval_ms);
-  }
-  const auto interval = summarize(std::move(intervals));
+  const auto interval = summarize(core::to_vector(
+      frames | std::views::transform(&FrameRecord::interval_ms)));
   if (not interval) {
     return std::nullopt;
   }
-  // The slow frames: at or above the p95 interval, at least one frame.
-  const double slow = interval->p95;
+  // At or above the p95 interval: one frame at least.
+  std::vector<FrameRecord> slow;
+  std::ranges::copy_if(frames, std::back_inserter(slow),
+                       [at_least = interval->p95](const FrameRecord& frame) {
+                         return frame.interval_ms >= at_least;
+                       });
+  std::vector<double> gpu = gpu_times(frames);
   return FrameAnalysis{
       .interval = *interval,
       .stages = stats_of_each(frames, slow, stage_fields),
       .counts = stats_of_each(frames, slow, count_fields),
-      .gpu = stats_of(frames, slow,
-                      [](const FrameRecord& frame) { return frame.gpu_ms; }),
+      .gpu = gpu.empty()
+                 ? std::nullopt
+                 : std::optional{stats_of(std::move(gpu), gpu_times(slow))},
       .disturbed_frames = static_cast<std::size_t>(
           std::ranges::count_if(frames, [](const FrameRecord& frame) {
             return frame.interval_ms > disturbed_interval_ms;

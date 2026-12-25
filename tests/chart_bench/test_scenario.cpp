@@ -9,12 +9,14 @@
 #include <cstdint>
 #include <functional>
 #include <numeric>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <vector>
 
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/dash.hpp"
 #include "mov/view/series_display.hpp"
@@ -87,6 +89,19 @@ TEST_CASE("The parts of a gauge add up", "[chart_bench][data]") {
   CHECK(make_series(card, 0).role() == view::SeriesRole::observed);
   CHECK(make_series(card, 1).role() == view::SeriesRole::predicted);
   CHECK(make_series(card, 2).role() == view::SeriesRole::residual);
+  const auto values = [&card](std::size_t index) {
+    const view::ShownSeries series = make_series(card, index);
+    return core::to_vector(series.series().samples() |
+                           std::views::transform([](core::Sample s) {
+                             return s.value().value_or(99.0);
+                           }));
+  };
+  const std::vector<double> predicted = values(1);
+  std::vector<double> sum = values(2);
+  std::ranges::transform(sum, predicted, sum.begin(), std::plus{});
+  CHECK(std::ranges::equal(values(0), sum, [](double observed, double both) {
+    return observed == Approx(both).margin(1e-9);
+  }));
   CHECK(make_series(scenario("predicted"), 4).role() ==
         view::SeriesRole::predicted);
 }
@@ -95,9 +110,9 @@ TEST_CASE("The predictions of a year are solid, and those of 60 days dashed",
           "[chart_bench][data]") {
   const auto dashed = [](std::string_view name, double width_px) {
     const Scenario& s = scenario(name);
-    return view::dashes_show(make_series(s, 0).swing(), s.pan.value(),
-                             {.width_px = width_px,
-                              .min_swing_px = view::min_dashed_swing_px});
+    return view::dashes_show(
+        make_series(s, 0).swing(), s.pan.value(),
+        {.width_px = width_px, .min_swing_px = view::min_dashed_swing_px});
   };
   CHECK_FALSE(dashed("predicted", 1280.0));
   // Alone, and with the value labels beside them.
@@ -177,6 +192,10 @@ TEST_CASE("A pan moves by 0.4 % of its window a frame, there and back",
   CHECK(pan_window(251.0, width).begin == Approx(0.498));
   CHECK(pan_window(500.0, width).begin == Approx(0.0).margin(1e-9));
   CHECK(pan_window(10.0, 1.0) == WindowShare{.begin = 0.0, .width = 1.0});
+  CHECK(there_and_back(0.25, 1.0) == 0.25);
+  CHECK(there_and_back(1.0, 1.0) == 1.0);
+  CHECK(there_and_back(1.75, 1.0) == 0.25);
+  CHECK(there_and_back(2.25, 1.0) == 0.25);
 }
 
 TEST_CASE("Every scenario's window stays inside the span",
@@ -190,6 +209,9 @@ TEST_CASE("Every scenario's window stays inside the span",
       REQUIRE(window.begin + window.width <= 1.0 + 1e-12);
     }
   }
+  // The tour starts again, for a pointer that does not wait for the frames.
+  CHECK(window_at(d69_scenario, 750.0, 600.0) ==
+        window_at(d69_scenario, 150.0, 600.0));
   // All of a year, but for the room to pan in, and 5 days of it.
   CHECK(window_at(scenario("year"), 0.0, 1.0).width == 0.98);
   CHECK(window_at(scenario("five-days"), 0.0, 1.0).width ==

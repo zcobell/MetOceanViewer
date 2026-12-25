@@ -46,9 +46,9 @@ class Outages {
  public:
   Outages(std::size_t index, std::size_t points)
       : engine_{1'000U + static_cast<std::uint32_t>(index)},
-        period_{std::max<std::size_t>(1, points / outages_per_year(points))},
-        mean_length_{std::max<std::size_t>(
-            1, points / 100 / outages_per_year(points))} {}
+        period_{std::max<std::size_t>(1, points / bursts_in(points))},
+        mean_length_{
+            std::max<std::size_t>(1, points / 100 / bursts_in(points))} {}
 
   // Whether sample i (asked in order) is missing.
   [[nodiscard]] bool missing(std::size_t i) {
@@ -63,7 +63,8 @@ class Outages {
   }
 
  private:
-  [[nodiscard]] static std::size_t outages_per_year(std::size_t points) {
+  // 200 in a year of minutes; at least one.
+  [[nodiscard]] static std::size_t bursts_in(std::size_t points) {
     return std::max<std::size_t>(1, points / 2'628);
   }
 
@@ -115,9 +116,10 @@ class Outages {
 view::ShownSeries make_series(const Scenario& scenario, std::size_t index) {
   constexpr double two_pi = 2.0 * std::numbers::pi;
   const view::SeriesRole role = role_of(scenario.content, index);
-  const auto k =
-      static_cast<double>(scenario.content == Content::gauge ? 0 : index);
-  std::mt19937 engine{42U + static_cast<std::uint32_t>(index)};
+  // A gauge's three series are of one station, so of one weather.
+  const std::size_t station = scenario.content == Content::gauge ? 0 : index;
+  const auto k = static_cast<double>(station);
+  std::mt19937 engine{42U + static_cast<std::uint32_t>(station)};
   Outages outages{index, scenario.samples};
   core::TimeAxis times;
   std::vector<core::Sample> samples;
@@ -174,17 +176,17 @@ WindowShare pan_window(double frames, double width) {
   if (not(room > 0.0)) {
     return {.begin = 0.0, .width = 1.0};
   }
-  const double there_and_back =
-      std::fmod(std::max(frames, 0.0) * share_a_frame * width, 2.0 * room);
-  return {.begin = there_and_back < room ? there_and_back
-                                         : 2.0 * room - there_and_back,
-          .width = width};
+  return {
+      .begin = std::min(
+          there_and_back(std::max(frames, 0.0) * share_a_frame * width, room),
+          room),
+      .width = width};
 }
 
 WindowShare window_at(const Scenario& scenario, double position,
                       double length) {
   if (not scenario.pan) {
-    return tour_window(position / length);
+    return tour_window(std::fmod(position / length, 1.0));
   }
   // Panning needs a window smaller than the span.
   constexpr double most = 0.98;

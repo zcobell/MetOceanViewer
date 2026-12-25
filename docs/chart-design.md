@@ -581,8 +581,8 @@ applies at once, without a new frame.
   - with a warm and a cold cache (cold: a buffer larger than the last-level cache streamed
     before each timed frame), and in a pan sweep (the window moved by a fraction of a column a
     frame);
-  - at 6 series, with the adversaries (every second sample Dry, a cadence change, uneven times) and a
-    crosshair sweep;
+  - at 6 series, with the adversaries (every second sample Dry, outages) and a crosshair sweep; a
+    cadence change and uneven times are no slower (§2.3);
   - as the median and p95 of a run on an otherwise idle node.
 
   The judged run is the owner's, on GH1 hardware (Q27). **2 ms** is a quarter of a 120 Hz

@@ -176,7 +176,7 @@ inline constexpr std::array scenarios{
              .pan = std::chrono::days{365},
              .width = 472},
     Scenario{.name = "tiny",
-             .what = "2 short series with outages, for the smoke test",
+             .what = "2 short series, an outage or two; for the smoke test",
              .series = 2,
              .step = std::chrono::minutes{6},
              .samples = 2'000,
@@ -227,11 +227,21 @@ struct WindowShare {
 /// 1/120 of it (a year to three days) and back, its center swinging across.
 [[nodiscard]] WindowShare tour_window(double phase);
 
+/// Where something is that goes from 0 to `room` and back, again and again,
+/// after a way of `gone`. Preconditions: gone >= 0, room > 0.
+[[nodiscard]] constexpr double there_and_back(double gone, double room) {
+  const double turns = gone / (2.0 * room);
+  const double within =
+      turns - static_cast<double>(static_cast<std::int64_t>(turns));
+  return 2.0 * room * std::min(within, 1.0 - within);
+}
+
 /// A steady pan's window, `width` wide, after `frames` frames at 60 Hz: 0.4 %
 /// of itself a frame, there and back again.
 [[nodiscard]] WindowShare pan_window(double frames, double width);
 
-/// The scenario's window `position` frames into a script of `length`.
+/// The scenario's window `position` frames into a script of `length`. Past its
+/// end the tour starts again, and a steady pan goes on.
 [[nodiscard]] WindowShare window_at(const Scenario& scenario, double position,
                                     double length);
 
@@ -239,11 +249,8 @@ struct WindowShare {
 /// plot: three sweeps across and back, so that the readout changes each frame.
 [[nodiscard]] constexpr double hover_fraction(double phase) {
   const double t = std::clamp(phase, 0.0, 1.0);
-  const double sweeps = 3.0 * t;
-  const double within =
-      sweeps - static_cast<double>(static_cast<std::int64_t>(sweeps));
-  const double triangle = within < 0.5 ? 2.0 * within : 2.0 - 2.0 * within;
-  return 0.05 + 0.9 * triangle;
+  constexpr double sweeps = 3.0;
+  return 0.05 + there_and_back(2.0 * 0.9 * sweeps * t, 0.9);
 }
 
 }  // namespace mov::bench

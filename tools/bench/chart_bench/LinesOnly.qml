@@ -12,7 +12,11 @@ import MetOceanViewer.Design
 Item {
     id: view
 
+    required property Chart chart
     required property ChartSurface surface
+    // For use by hand: the gestures are the whole chart's (ChartView), so these
+    // lines have a drag and a wheel of their own.
+    required property bool interactive
 
     readonly property int paneHeight: DevicePixels.whole(view.height / Math.max(1, panes.count), Screen.devicePixelRatio)
     // The labels' room is the axes', which the surface computes though nothing
@@ -36,6 +40,26 @@ Item {
         value: view.visible
     }
     Component.onDestruction: view.surface.active = false
+
+    DragHandler {
+        id: drag
+
+        property real last: 0
+
+        enabled: view.interactive
+        target: null
+        onActiveChanged: drag.last = 0
+        onActiveTranslationChanged: {
+            view.chart.panBy((drag.last - drag.activeTranslation.x) / view.width);
+            drag.last = drag.activeTranslation.x;
+        }
+    }
+
+    WheelHandler {
+        enabled: view.interactive
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => view.chart.zoomAt(event.x / view.width, Math.pow(1.0015, -event.angleDelta.y))
+    }
 
     Column {
         Repeater {

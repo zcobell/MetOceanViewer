@@ -39,6 +39,8 @@ Window {
         id: lines
 
         LinesOnly {
+            chart: root.controller.chart
+            interactive: root.controller.interactive
             surface: root.controller.surface
             height: root.height
         }

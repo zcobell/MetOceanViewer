@@ -128,9 +128,11 @@ namespace {
   if (not stage) {
     return QJsonValue::Null;
   }
-  return QJsonObject{{"p50", rounded(stage->p50)},
-                     {"p95", rounded(stage->p95)},
-                     {"slow_p50", rounded(stage->slow_p50)}};
+  return QJsonObject{
+      {"p50", rounded(stage->p50)},
+      {"p95", rounded(stage->p95)},
+      {"slow_p50", stage->slow_p50 ? QJsonValue{rounded(*stage->slow_p50)}
+                                   : QJsonValue::Null}};
 }
 
 [[nodiscard]] QJsonObject to_json(const Scenario& scenario) {
@@ -249,6 +251,14 @@ template <typename T, std::size_t N>
       .special_run = options.gpu_timestamps or options.cold_cache or
                      options.pointer_hz.has_value() or
                      options.samples.has_value(),
+      .plan = {.frames = options.frames,
+               .warmup_frames = options.warmup_frames,
+               .runs = options.runs,
+               .size = {.width = m.window.width(),
+                        .height = m.window.height()}},
+      .pixel_ratio = m.window.effectiveDevicePixelRatio(),
+      .optimized = is_optimized(MOV_CHART_BENCH_BUILD_TYPE),
+      .hardened = MOV_CHART_BENCH_HARDENING != 0,
       .p95_interval_ms = m.analysis ? m.analysis->interval.p95 : 0.0};
 }
 
@@ -356,7 +366,8 @@ void print_summary(const Measured& m, const QString& what) {
                                  to_string(m.parts), what.toStdString());
   if (m.analysis) {
     const Judgement judgement = judge_d69(d69_input(m));
-    line += std::format(" frame p50 {:.1f}, p95 {:.1f} ms;",
+    line += std::format(" pixel ratio {:g}; frame p50 {:.1f}, p95 {:.1f} ms;",
+                        m.window.effectiveDevicePixelRatio(),
                         m.analysis->interval.p50, m.analysis->interval.p95);
     for (std::size_t i = 0; i < stage_fields.size(); ++i) {
       line += std::format(" {} {:.1f}/{:.1f}", stage_fields[i].name,

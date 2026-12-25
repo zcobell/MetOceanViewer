@@ -25,6 +25,10 @@ constexpr D69Input judged{.scenario = d69_scenario,
                           .screen_hz = 60.0,
                           .disturbed = false,
                           .special_run = false,
+                          .plan = gh1_plan,
+                          .pixel_ratio = 2.0,
+                          .optimized = true,
+                          .hardened = false,
                           .p95_interval_ms = 20.0};
 
 constexpr D69Input with_p95(double ms) {
@@ -135,6 +139,37 @@ TEST_CASE("judge_d69 leaves a disturbed or special run unconfirmed",
   };
   STATIC_REQUIRE(disturbed() == Verdict::unconfirmed);
   STATIC_REQUIRE(special() == Verdict::unconfirmed);
+}
+
+TEST_CASE("judge_d69 leaves a run that is not GH1's unconfirmed",
+          "[chart_bench][d69]") {
+  constexpr auto with = [](auto change) {
+    D69Input input = judged;
+    change(input);
+    return judge_d69(input).verdict;
+  };
+  constexpr Verdict no = Verdict::unconfirmed;
+  STATIC_REQUIRE(with([](D69Input& i) { i.plan.size.width = 200; }) == no);
+  STATIC_REQUIRE(with([](D69Input& i) { i.plan.size.height = 719; }) == no);
+  STATIC_REQUIRE(with([](D69Input& i) { i.plan.frames = 3; }) == no);
+  STATIC_REQUIRE(with([](D69Input& i) { i.plan.warmup_frames = 0; }) == no);
+  STATIC_REQUIRE(with([](D69Input& i) { i.plan.runs = 1; }) == no);
+  STATIC_REQUIRE(with([](D69Input& i) { i.pixel_ratio = 1.0; }) == no);
+  STATIC_REQUIRE(with([](D69Input& i) { i.pixel_ratio = 1.5; }) == no);
+  STATIC_REQUIRE(with([](D69Input& i) { i.optimized = false; }) == no);
+  STATIC_REQUIRE(with([](D69Input& i) { i.hardened = true; }) == no);
+  // More of it is as good.
+  STATIC_REQUIRE(with([](D69Input& i) { i.plan.frames = 6'000; }) ==
+                 Verdict::pass);
+  STATIC_REQUIRE(with([](D69Input& i) { i.pixel_ratio = 3.0; }) ==
+                 Verdict::pass);
+}
+
+TEST_CASE("is_optimized knows CMake's configurations", "[chart_bench][d69]") {
+  STATIC_REQUIRE(is_optimized("Release"));
+  STATIC_REQUIRE(is_optimized("RelWithDebInfo"));
+  STATIC_REQUIRE(not is_optimized("Debug"));
+  STATIC_REQUIRE(not is_optimized(""));
 }
 
 TEST_CASE("d69_rule states the rule's constants", "[chart_bench][d69]") {
