@@ -73,7 +73,8 @@ using core::Time;
        {&geometry.width_px, &geometry.time_labels.time_px,
         &geometry.time_labels.day_px, &geometry.time_labels.month_px,
         &geometry.min_value_spacing_px, &geometry.zoom_pill_px,
-        &geometry.now_label_px, &geometry.overview_width_px}) {
+        &geometry.now_label_px, &geometry.overview_width_px,
+        &geometry.min_dashed_swing_px}) {
     *px = length_or_zero(*px);
   }
   std::ranges::transform(geometry.pane_heights_px,
@@ -98,7 +99,8 @@ using core::Time;
       .pane_heights_px = geometry.pane_heights_px,
       .time_labels = geometry.time_labels,
       .min_value_spacing_px = geometry.min_value_spacing_px,
-      .free_top_px = viewport.at_full_span() ? now_px : geometry.zoom_pill_px};
+      .free_top_px = viewport.at_full_span() ? now_px : geometry.zoom_pill_px,
+      .min_dashed_swing_px = geometry.min_dashed_swing_px};
 }
 
 /// Runs `work` and adds the time it took to `total`.
@@ -417,7 +419,8 @@ void ChartSurface::run_turn() {
       (geometry_.overview_width_px > 0.0 or not overview_.series.empty())) {
     next.overview = timed(costs_.overview, [&] {
       return make_overview(chart_->content(), chart_->visibility(),
-                           geometry_.overview_width_px,
+                           {.width_px = geometry_.overview_width_px,
+                            .min_swing_px = geometry_.min_dashed_swing_px},
                            geometry_.device_pixel_ratio);
     });
     ++costs_.overviews;

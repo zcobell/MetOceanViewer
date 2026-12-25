@@ -362,10 +362,12 @@ TEST_CASE("The chart's lines are wider in high contrast", "[ui][tokens]") {
         QList<double>{4.0, 3.0});
 }
 
-TEST_CASE("The dash rule's limit is five line widths", "[ui][tokens]") {
-  const Tokens tokens;
-  CHECK(5.0 * tokens.value("chartSecondaryLineWidth").toDouble() ==
+TEST_CASE("The limit of the dashes follows the line's width", "[ui][tokens]") {
+  Tokens tokens;
+  CHECK(tokens.value("chartMinDashedSwing").toDouble() ==
         mov::view::min_dashed_swing_px);
+  tokens.set("highContrast", true);
+  CHECK(tokens.value("chartMinDashedSwing").toDouble() == 12.5);
 }
 
 TEST_CASE("The chart's sizes are the approved drawings'", "[ui][tokens]") {

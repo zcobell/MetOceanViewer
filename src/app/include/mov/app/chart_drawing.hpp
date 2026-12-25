@@ -196,11 +196,11 @@ struct Overview {
   OverviewAxis axis;
 };
 
-/// The overview `width_px` wide; no lines at 0. It depends on the content,
-/// the visibility and the width, not on the window.
+/// The overview in `plot`; no lines at a width of 0. It does not depend on the
+/// window.
 [[nodiscard]] Overview make_overview(const ChartContent& content,
                                      const std::vector<bool>& visible,
-                                     double width_px,
+                                     view::DashScale plot,
                                      double device_pixel_ratio);
 
 }  // namespace mov::app

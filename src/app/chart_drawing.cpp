@@ -267,23 +267,22 @@ Drawing make_drawing(const DrawingInputs& in) {
 }
 
 Overview make_overview(const ChartContent& content,
-                       const std::vector<bool>& visible, double width_px,
+                       const std::vector<bool>& visible, view::DashScale plot,
                        double device_pixel_ratio) {
   Overview overview;
   const ChosenPanes panes = chosen_panes({.content = content,
                                           .visible = visible,
                                           .layout = PaneLayout::overlay,
                                           .max_panes = 1});
-  if (not content.span() or panes.drawn.empty() or not(width_px > 0.0)) {
+  if (not content.span() or panes.drawn.empty() or not(plot.width_px > 0.0)) {
     return overview;
   }
   const std::vector<std::size_t>& shown = panes.drawn.front().shown;
   const view::ColumnGrid grid = view::ColumnGrid::make(
-      *content.span(), columns(width_px, device_pixel_ratio));
+      *content.span(), columns(plot.width_px, device_pixel_ratio));
   overview.series.resize(content.series().size());
   for (const std::size_t i : shown) {
-    overview.series[i] =
-        lines_of(content, i, grid, *content.span(), {.width_px = width_px});
+    overview.series[i] = lines_of(content, i, grid, *content.span(), plot);
   }
   const view::PlotRange range =
       view::autoscale(values_in(content, shown, *content.span()))

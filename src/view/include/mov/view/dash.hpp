@@ -27,11 +27,11 @@ using SwingTime = std::chrono::duration<double, std::milli>;
 [[nodiscard]] std::optional<SwingTime> swing_time(const PlotSeries& series);
 
 /// The closest strokes up and down whose dashes are still a line, in logical
-/// pixels: five of Tokens.chartSecondaryLineWidth (tests/ui/test_tokens.cpp
-/// pins it). Chosen by eye. A mixed tide's smaller swings are closer together
-/// than this average, here by about a dash's gap (4.5 px), and once they are
-/// closer than that the eye joins the dashes across the strokes, into rows.
-/// High contrast has the same limit, though its gaps are longer (7.5 px).
+/// pixels: Tokens.chartMinDashedSwing, five line widths, without high contrast
+/// (tests/ui/test_tokens.cpp pins it). Chosen by eye. A mixed tide's smaller
+/// swings are closer together than this average, here by about a dash's gap
+/// (4.5 px), and once they are closer than that the eye joins the dashes across
+/// the strokes, into rows.
 inline constexpr double min_dashed_swing_px = 7.5;
 
 /// A plot's width and its min_dashed_swing_px, in one unit.

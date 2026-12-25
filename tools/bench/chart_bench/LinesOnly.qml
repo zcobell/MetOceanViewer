@@ -24,7 +24,8 @@ Item {
             timeLabelSpacingPx: 60,
             dayLabelSpacingPx: 60,
             monthLabelSpacingPx: 60,
-            minValueSpacingPx: Tokens.chartValueSpacing
+            minValueSpacingPx: Tokens.chartValueSpacing,
+            minDashedSwingPx: Tokens.chartMinDashedSwing
         })
 
     onRoomChanged: view.surface.setGeometry(view.room)

@@ -836,10 +836,11 @@ strokes, into rows.
   shows. So a pan never changes it, nor does the value axis, and zooming changes it once. A pinch
   held at that very zoom could, back and forth: it has no hysteresis, since a drawing depends on its
   inputs alone.
-- The overview has its own scale, so it can be solid above a dashed pane. An exported image answers
+- The overview has its own width, so it can be solid above a dashed pane. An exported image answers
   as a chart of its width in logical pixels, at any resolution. `SeriesLines::dashed` has the answer;
   the swatches do not ask.
-- High contrast has wider lines and longer dashes (gaps of 7.5 px), and the same limit.
+- In high contrast the lines and their dashes are larger, and the limit with them: 12.5 px, five line
+  widths as before (`Tokens.chartMinDashedSwing`).
 - Without its dashes a prediction is told from the observed line by its color, its width and its
   name in the readout, but not in a grayscale print.
 
