@@ -580,19 +580,8 @@ TEST_CASE("a pane's row stays while it has a series, and goes alone",
   REQUIRE(rig.panel().panes()->rowCount({}) == 1);
   CHECK(rig.pane(0, Pane::TitleRole) == QStringLiteral("Water level"));
   CHECK(rig.pane(0, Pane::UnitRole) == QStringLiteral("m above MLLW"));
-  const auto series =
-      rig.pane(0, Pane::SeriesRole).value<QList<app::PaneSeries>>();
-  REQUIRE(series.size() == 2);
-  CHECK(series.at(0) == app::PaneSeries{.index = gauge::observed,
-                                        .swatch = 0,
-                                        .letter = {},
-                                        .observed = true,
-                                        .predicted = false});
-  CHECK(series.at(1) == app::PaneSeries{.index = gauge::predicted,
-                                        .swatch = 1,
-                                        .letter = {},
-                                        .observed = false,
-                                        .predicted = true});
+  CHECK(rig.drawing().panes.front().series ==
+        std::vector<std::size_t>{gauge::observed, gauge::predicted});
 
   ModelMirror mirror{*rig.panel().panes()};
   rig.chart.setVisible(gauge::residual, true);
@@ -609,8 +598,8 @@ TEST_CASE("a pane's row stays while it has a series, and goes alone",
   rig.chart.setVisible(gauge::observed, false);
   rig.turn();
   CHECK(mirror.removed == 0);
-  CHECK(rig.pane(0, Pane::SeriesRole).value<QList<app::PaneSeries>>().size() ==
-        1);
+  CHECK(rig.drawing().panes.front().series ==
+        std::vector<std::size_t>{gauge::predicted});
 
   // Without its last one the first pane goes, and only that row does.
   mirror.forget();
@@ -628,10 +617,21 @@ TEST_CASE("a pane's row stays while it has a series, and goes alone",
 
 // ---- Time labels ----
 
+namespace {
+
+[[nodiscard]] app::TimeLabelSizes sized(QList<double> widths_px,
+                                        double now_width_px = 0.0) {
+  return {.widths_px = std::move(widths_px),
+          .gap_px = 8.0,
+          .now_width_px = now_width_px};
+}
+
+}  // namespace
+
 TEST_CASE("a surface places the time labels of its drawing",
           "[app][chart][chart_surface]") {
   Rig rig;
-  CHECK(rig.panel().placeTimeLabels({}, 8.0).isEmpty());
+  CHECK(rig.panel().placeTimeLabels(sized({})).ticks.isEmpty());
   // Three days, the last sample on the last midnight.
   auto specs = gauge_specs();
   specs.resize(1);
@@ -640,7 +640,10 @@ TEST_CASE("a surface places the time labels of its drawing",
   const qsizetype count = rig.panel().ticks()->rowCount({});
   REQUIRE(count >= 4);
   const auto places =
-      rig.panel().placeTimeLabels(QList<double>(count, 40.0), 8.0);
+      rig.panel()
+          .placeTimeLabels(
+              {.widths_px = QList<double>(count, 40.0), .gap_px = 8.0})
+          .ticks;
   REQUIRE(places.size() == count);
   CHECK(places.front() == app::TimeLabelPlace{.shown = true, .shift_px = 20.0});
   CHECK(places.at(1) == app::TimeLabelPlace{.shown = true, .shift_px = 0.0});
@@ -648,10 +651,49 @@ TEST_CASE("a surface places the time labels of its drawing",
   CHECK(places.back().shown);
   CHECK(places.back().shift_px == Approx(-20.0).margin(0.001));
   // A label that was not measured has no place.
-  const auto fewer = rig.panel().placeTimeLabels({40.0}, 8.0);
+  const auto fewer = rig.panel().placeTimeLabels(sized({40.0})).ticks;
   REQUIRE(fewer.size() == count);
   CHECK(fewer.front().shown);
   CHECK_FALSE(fewer.at(1).shown);
+}
+
+TEST_CASE("a surface places the label Now among its time labels",
+          "[app][chart][chart_surface]") {
+  // Three days and one to come: now is at 330 of 440 px.
+  Rig rig{t0 + 72h};
+  rig.show(content_from(gauge_specs(), range(t0, t0 + 96h)));
+  REQUIRE(rig.panel().now().x == Approx(330.0));
+  const qsizetype count = rig.panel().ticks()->rowCount({});
+  const QList<double> widths(count, 40.0);
+  const auto alone = rig.panel().placeTimeLabels(sized(widths));
+  CHECK_FALSE(alone.now.shown);
+
+  // As wide as this it touches each label within 60 px.
+  const auto with_now = rig.panel().placeTimeLabels(sized(widths, 64.0));
+  CHECK(with_now.now == app::TimeLabelPlace{.shown = true, .shift_px = 0.0});
+  REQUIRE(with_now.ticks.size() == count);
+  int displaced = 0;
+  for (int i = 0; i < count; ++i) {
+    const double x =
+        rig.panel()
+            .ticks()
+            ->data(rig.panel().ticks()->index(i), app::TimeTickListModel::XRole)
+            .toDouble();
+    const bool touched = std::abs(x - 330.0) < 60.0;
+    displaced += touched ? 1 : 0;
+    CHECK(with_now.ticks.at(i).shown ==
+          (alone.ticks.at(i).shown and not touched));
+  }
+  CHECK(displaced > 0);
+
+  // Not where now is out of the window.
+  rig.chart.zoomAt(0.0, 0.25);
+  rig.turn();
+  CHECK_FALSE(
+      rig.panel()
+          .placeTimeLabels(sized(
+              QList<double>(rig.panel().ticks()->rowCount({}), 40.0), 64.0))
+          .now.shown);
 }
 
 TEST_CASE("the panel shows three panes and names the rest",
@@ -676,8 +718,10 @@ TEST_CASE("the panel shows three panes and names the rest",
   // Not drawn here, so not in the card; still visible in the legend.
   CHECK(rig.row(3, Row::VisibleRole) == true);
   CHECK(rig.row(3, Row::DrawnRole) == false);
+  CHECK(rig.panel().drawnSeriesCount() == 3);
 
   CHECK(rig.chart.expanded()->panes()->rowCount({}) == 4);
+  CHECK(rig.chart.expanded()->drawnSeriesCount() == 4);
   CHECK(rig.chart.expanded()->omittedPanes().isEmpty());
 }
 
@@ -809,18 +853,18 @@ TEST_CASE("an empty pane keeps its last range", "[app][chart][chart_surface]") {
   rig.show(content_from(
       {{.count = 11, .sample = values({5, 6, 7, 8, 9, 10, 9, 8, 7, 6, 5})}},
       range(t0, t0 + 24h)));
-  const double high = rig.pane(0, Pane::MaxValueRole).toDouble();
+  const double high = rig.drawing().panes.at(0).range.max();
   CHECK(high == Approx(10.25));
   rig.chart.zoomAt(1.0, 0.25);
   rig.turn();
   // The zoom pill's room raises the maximum; the range is the last one.
-  CHECK(rig.pane(0, Pane::MinValueRole).toDouble() == Approx(4.75));
+  CHECK(rig.drawing().panes.at(0).range.min() == Approx(4.75));
   CHECK(rig.drawing().panes.front().fitted.max() == Approx(10.25));
 
   // Not another content's: that starts at [0, 1].
   rig.show(content_from({{.count = 1, .sample = values({missing})}},
                         range(t0, t0 + 24h)));
-  CHECK(rig.pane(0, Pane::MaxValueRole).toDouble() == 1.0);
+  CHECK(rig.drawing().panes.at(0).range.max() == 1.0);
 }
 
 TEST_CASE("the first pane leaves room for the pill and for Now",
@@ -896,9 +940,164 @@ TEST_CASE("the keyboard's crosshair", "[app][chart][chart_surface]") {
   CHECK(time_text() == QStringLiteral("Dec 19, 01:00 CST"));
   rig.panel().stepCursor(-100);
   CHECK(time_text() == QStringLiteral("Dec 19, 00:00 CST"));
-  rig.panel().clearCursor();
+  CHECK(rig.panel().clearKeyedCursor());
   rig.turn();
   CHECK_FALSE(rig.panel().cursor().shown);
+  // Escape is another's now, and so it is over the pointer's crosshair.
+  CHECK_FALSE(rig.panel().clearKeyedCursor());
+  rig.panel().setHover(0.5);
+  CHECK_FALSE(rig.panel().clearKeyedCursor());
+  rig.turn();
+  CHECK(rig.panel().cursor().shown);
+}
+
+TEST_CASE("a keyboard crosshair that the window leaves is gone",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  rig.show(
+      content_from({{.step = 1h, .count = 101}}, range(t0, t0 + 100h + 1ms)));
+  rig.chart.zoomAt(0.0, 0.1);
+  rig.panel().stepCursor(1);
+  rig.turn();
+  REQUIRE(rig.panel().cursor().time_text ==
+          QStringLiteral("Dec 19, 05:00 CST"));
+  // Still in the window: it stays at its time.
+  rig.chart.panBy(0.4);
+  rig.turn();
+  CHECK(rig.panel().cursor().shown);
+  CHECK(rig.panel().keyed() == t0 + 5h);
+
+  rig.chart.panBy(2.0);
+  rig.turn();
+  CHECK_FALSE(rig.panel().cursor().shown);
+  CHECK_FALSE(rig.panel().clearKeyedCursor());
+  // It does not come back with the window, and a step starts at the middle.
+  rig.chart.panToStart();
+  rig.turn();
+  CHECK_FALSE(rig.panel().cursor().shown);
+  rig.chart.panBy(2.0);
+  rig.panel().stepCursor(1);
+  rig.turn();
+  CHECK(rig.panel().cursor().time_text == QStringLiteral("Dec 20, 01:00 CST"));
+}
+
+// ---- What the keyboard says ----
+
+namespace {
+
+constexpr auto rest_time = app::ChartSurface::announce_time;
+
+/// What a surface announced.
+struct Announced {
+  explicit Announced(const app::ChartSurface& surface) {
+    QObject::connect(&surface, &app::ChartSurface::announced, &context,
+                     [this](const QString& text) { heard << text; });
+  }
+  QObject context;
+  QStringList heard;
+};
+
+}  // namespace
+
+TEST_CASE("the keyboard's readout is announced once it rests",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  rig.show(content_from({{.count = 241}}));
+  const Announced announced{rig.panel()};
+  // Held: its first step, the wait, then its repeats up to the last.
+  rig.panel().stepCursor(1);
+  rig.time.advance(rest_time - 1ms);
+  CHECK(announced.heard.isEmpty());
+  rig.time.advance(1ms);
+  CHECK(announced.heard == QStringList{rig.panel().cursor().description});
+  for (int i = 0; i < 20; ++i) {
+    rig.panel().stepCursor(1);
+    rig.time.advance(30ms);
+  }
+  CHECK(announced.heard.size() == 1);
+  rig.time.advance(rest_time);
+  REQUIRE(announced.heard.size() == 2);
+  CHECK(announced.heard.back() == rig.panel().cursor().description);
+  // Nothing follows: not at the hand's zoom, which gives the values another
+  // digit, nor where the keyboard finds no more samples.
+  const QString digits = rig.panel().cursor().description;
+  rig.chart.zoomAt(0.5, 0.2);
+  rig.turn();
+  REQUIRE(rig.panel().cursor().keyed);
+  REQUIRE(rig.panel().cursor().description != digits);
+  rig.time.advance(1s);
+  CHECK(announced.heard.size() == 2);
+
+  SECTION("the pointer takes it before the rest") {
+    rig.panel().stepCursor(1);
+    rig.turn();
+    rig.panel().setHover(0.3);
+    rig.time.advance(1s);
+    CHECK(announced.heard.size() == 2);
+  }
+  SECTION("the pointer's own says nothing") {
+    for (int i = 0; i < 5; ++i) {
+      rig.panel().setHover(0.1 * i);
+      rig.time.advance(1s);
+    }
+    CHECK(announced.heard.size() == 2);
+  }
+  SECTION("Escape before the rest") {
+    rig.panel().stepCursor(1);
+    rig.turn();
+    CHECK(rig.panel().clearKeyedCursor());
+    rig.time.advance(1s);
+    CHECK(announced.heard.size() == 2);
+  }
+  SECTION("hidden before the rest") {
+    rig.panel().stepCursor(1);
+    rig.turn();
+    rig.panel().setActive(false);
+    rig.time.advance(1s);
+    CHECK(announced.heard.size() == 2);
+  }
+  SECTION("at the last sample a held key says no more") {
+    rig.chart.resetZoom();
+    rig.panel().stepCursor(1000);
+    rig.time.advance(rest_time);
+    REQUIRE(announced.heard.size() == 3);
+    rig.panel().stepCursor(1);
+    rig.time.advance(1s);
+    CHECK(announced.heard.size() == 3);
+  }
+}
+
+TEST_CASE("the window that a key moved is announced once the keys rest",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  rig.show(content_from(gauge_specs()));
+  const Announced announced{rig.panel()};
+  // With a crosshair, whose digits change with the zoom: one text, the
+  // window's.
+  rig.panel().stepCursor(1);
+  rig.time.advance(1s);
+  REQUIRE(announced.heard.size() == 1);
+  for (int i = 0; i < 3; ++i) {
+    rig.chart.zoomAt(0.5, 0.25);
+    rig.panel().announceWindow();
+    rig.time.advance(30ms);
+  }
+  CHECK(announced.heard.size() == 1);
+  rig.time.advance(rest_time);
+  REQUIRE(announced.heard.size() == 2);
+  CHECK(announced.heard.back() == rig.panel().window().full_text);
+
+  // The last key counts: a step after it.
+  rig.panel().announceWindow();
+  rig.panel().stepCursor(1);
+  rig.time.advance(1s);
+  REQUIRE(announced.heard.size() == 3);
+  CHECK(announced.heard.back() == rig.panel().cursor().description);
+
+  // A drag or a wheel says nothing.
+  rig.chart.resetZoom();
+  rig.time.advance(1s);
+  CHECK(announced.heard.size() == 3);
 }
 
 TEST_CASE("the pointer and the keyboard share one crosshair",

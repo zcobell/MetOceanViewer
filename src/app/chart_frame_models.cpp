@@ -9,14 +9,12 @@
 #include <utility>
 #include <vector>
 
-#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_models.hpp"
 
 namespace mov::app {
 
-FrameModels::DrawingRows FrameModels::rows_of(
-    const Drawing* drawing, std::span<const ChartSeries> series) {
+FrameModels::DrawingRows FrameModels::rows_of(const Drawing* drawing) {
   DrawingRows rows;
   if (drawing == nullptr) {
     return rows;
@@ -26,7 +24,7 @@ FrameModels::DrawingRows FrameModels::rows_of(
                                 .rows = ValueTickListModel::rows(pane.ticks)});
   }
   rows.ticks = TimeTickListModel::rows(drawing->ticks);
-  rows.panes = PaneListModel::rows(drawing->panes, series, value_ticks_);
+  rows.panes = PaneListModel::rows(drawing->panes, value_ticks_);
   return rows;
 }
 

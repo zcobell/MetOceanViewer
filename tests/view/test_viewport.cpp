@@ -194,6 +194,24 @@ TEST_CASE("zoom stops at the minimum width and the span", "[view][viewport]") {
   check_invariants(long_span.zoomed(middle, 1e-300));
 }
 
+TEST_CASE("small steps in and as many out end at the whole span",
+          "[view][viewport]") {
+  const core::Time anchor = t0 + (12 * day);
+  view::Viewport v = month();
+  for (int i = 0; i < 50; ++i) {
+    v = v.zoomed(anchor, 0.97);
+  }
+  REQUIRE_FALSE(v.at_full_span());
+  for (int i = 0; i < 50; ++i) {
+    v = v.zoomed(anchor, 1.0 / 0.97);
+  }
+  CHECK(v.at_full_span());
+  // Half in, and out to 0.99995 of the span.
+  CHECK(month().zoomed(anchor, 0.5).zoomed(anchor, 1.9999).at_full_span());
+  // The first of a pinch's steps in is taken, small as it is.
+  CHECK_FALSE(month().zoomed(anchor, 0.99995).at_full_span());
+}
+
 TEST_CASE("a factor that is not finite and positive changes nothing",
           "[view][viewport]") {
   const view::Viewport v = month().zoomed(t0 + (10 * day), 0.5);
