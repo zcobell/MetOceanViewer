@@ -47,7 +47,7 @@ mov_add_module(
         mapbox_probe.cpp
         startup.cpp
         self_test.cpp
-    PUBLIC_LINK mov::app Qt6::Gui Qt6::Qml
+    PUBLIC_LINK mov::app mov_ui_chart Qt6::Gui Qt6::Qml
     PRIVATE_LINK
         mov::core
         mov::io

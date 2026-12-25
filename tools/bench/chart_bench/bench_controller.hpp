@@ -5,9 +5,12 @@
 
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <QEvent>
 #include <QObject>
 #include <QPointer>
+#include <QQuickWindow>
 #include <QString>
+#include <QTimeZone>
 #include <QTimer>
 #include <chrono>
 #include <cstddef>
@@ -16,44 +19,41 @@
 #include <vector>
 
 #include "bench_core.hpp"
-#include "chart_data.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
+#include "mov/app/chart_surface.hpp"
+#include "mov/app/clock.hpp"
+#include "mov/app/timer.hpp"
+#include "mov/ui/chart/frame_timers.hpp"
+#include "report.hpp"
+#include "scenario.hpp"
 #include "stall_monitor.hpp"
-
-class QQuickWindow;
+#include "turn_timers.hpp"
 
 namespace mov::bench {
 
-/// What the graphics API says about the GPU (QRhi::driverInfo), read on the
-/// render thread once the scene graph exists.
-struct DeviceInfo {
-  QString backend;                 ///< QRhi::backendName(): OpenGL, Metal, ...
-  std::optional<GraphicsApi> api;  ///< the backend as a GraphicsApi
-  QString name;                    ///< the adapter or renderer name
-  DeviceType reported;             ///< as the driver reports it
-  DeviceType type;                 ///< classify_device(reported, name)
-  std::uint64_t vendor_id;
-  std::uint64_t device_id;
-  QString driver;  ///< GL_VERSION on OpenGL; empty elsewhere
-};
-
-/// Runs the benchmark in one window. For each scenario it generates the
-/// data; for each of the parts, it runs `runs` times: load the data at the
-/// full year (first-frame time), play the scripted zoom, pan and crosshair
+/// Runs the benchmark in one window, on the application's own app::Chart with
+/// the application's timers (ui::FrameTimerSource). For each scenario it
+/// generates the data; for each of the parts, it runs `runs` times: set the
+/// content (first-frame time), play the script of the window and the crosshair
 /// unmeasured (warm-up), then measured, and print the run's JSON line; after
 /// the runs, it prints the pooled summary with D69's verdict. Quits with
-/// ExitCode::ok when done.
+/// ExitCode::ok when done. Interactive, it shows the first scenario, leaves
+/// the chart to the user and prints what each second's frames took.
 ///
-/// Every frame is timed in stages (FrameRecord): the GUI thread from the
-/// animation tick to the sync, within it the refill and the ticks, and the
-/// render thread's wait for a frame slot, its sync and recording, and its
-/// submit and present. Qt emits, in both render loops: beforeFrameBegin,
-/// beforeSynchronizing, afterRendering, frameSwapped, afterFrameEnd.
+/// A frame, in the order things happen (FrameRecord), on the GUI thread but
+/// where noted: the script or the pointer moves the chart; the polish begins,
+/// with the chart's turn (TurnTimers) and then the lines' triangles, and ends
+/// with afterAnimating; the GUI thread is blocked while the render thread
+/// waits for its turn, then copies the scene (beforeSynchronizing to
+/// afterSynchronizing); the render thread records (beforeRendering to
+/// afterRendering) and presents (frameSwapped, afterFrameEnd).
 ///
 /// Threads: the object lives on the GUI thread. With the threaded render
-/// loop, the render thread runs the hooks; it touches `render_` only, and
-/// reads and resets `tick_` and the chart's costs in beforeSynchronizing,
-/// while the GUI thread is blocked in the sync. The finished frame goes to
-/// the GUI thread with a queued call.
+/// loop, the render thread runs the hooks from beforeSynchronizing on; it
+/// touches `render_` only, and takes `gui_` over in beforeSynchronizing, while
+/// the GUI thread is blocked. The finished frame goes to the GUI thread with a
+/// queued call.
 ///
 /// Watchdogs: a QTimer re-armed on every frame ends a run that makes no
 /// progress for 60 s (exit 3, with the partial statistics); a StallMonitor
@@ -62,13 +62,20 @@ class BenchController : public QObject {
   Q_OBJECT
   QML_ELEMENT
   QML_UNCREATABLE("Created by the benchmark")
-  Q_PROPERTY(mov::bench::ChartData* data READ data CONSTANT FINAL)
-  Q_PROPERTY(bool animating READ animating NOTIFY phaseChanged FINAL)
+  Q_PROPERTY(mov::app::Chart* chart READ chart CONSTANT FINAL)
+  /// The drawing the parts under way show.
+  Q_PROPERTY(
+      mov::app::ChartSurface* surface READ surface NOTIFY sceneChanged FINAL)
+  /// Parts::chart, not Parts::lines.
+  Q_PROPERTY(bool wholeChart READ wholeChart NOTIFY sceneChanged FINAL)
+  /// In logical pixels; 0 for the window's width.
+  Q_PROPERTY(int chartWidth READ chartWidth NOTIFY sceneChanged FINAL)
   Q_PROPERTY(bool interactive READ interactive CONSTANT FINAL)
   Q_PROPERTY(bool blink READ blink NOTIFY blinkChanged FINAL)
 
  public:
-  explicit BenchController(Options options, QObject* parent = nullptr);
+  /// Times on the chart are in `zone`.
+  BenchController(Options options, QTimeZone zone);
 
   /// Hooks `window`'s frames, sizes it and shows it. The benchmark starts
   /// at the window's first frame. Call once, before the window is shown;
@@ -78,39 +85,65 @@ class BenchController : public QObject {
   /// How the benchmark ended, once it has: main() returns it.
   [[nodiscard]] std::optional<ExitCode> exit_code() const { return exit_code_; }
 
-  [[nodiscard]] ChartData* data() { return &data_; }
-  [[nodiscard]] bool animating() const;
+  [[nodiscard]] app::Chart* chart() noexcept { return &chart_; }
+  [[nodiscard]] app::ChartSurface* surface() const {
+    return wholeChart() ? chart_.panel() : chart_.expanded();
+  }
+  [[nodiscard]] bool wholeChart() const { return parts() == Parts::chart; }
+  [[nodiscard]] int chartWidth() const { return scenario().width.value_or(0); }
   [[nodiscard]] bool interactive() const { return options_.interactive; }
   [[nodiscard]] bool blink() const { return blink_; }
 
-  /// One animation tick (QML's FrameAnimation): the next pose of the
-  /// scripted camera and crosshair, and a blink that keeps frames coming
-  /// while loading.
-  Q_INVOKABLE void advance();
+  /// Counts the pointer's moves (interactive).
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
  Q_SIGNALS:
-  void phaseChanged();
+  void sceneChanged();
   void blinkChanged();
 
  private:
-  enum class Phase : std::uint8_t { idle, loading, warmup, measuring, done };
+  enum class Phase : std::uint8_t {
+    idle,
+    loading,
+    warmup,
+    measuring,
+    interactive,
+    done,
+  };
+
   using Clock = std::chrono::steady_clock;
 
-  /// One frame as the render thread saw it.
+  /// The GUI thread's part of a frame.
+  struct GuiFrame {
+    std::optional<Turns> turns;
+    /// The end of the polish.
+    Clock::time_point polished;
+    app::SurfaceCosts costs;
+    std::size_t moves = 0;
+    std::size_t lines = 0;
+    std::size_t points = 0;
+  };
+  /// A frame as the render thread saw it.
   struct RawFrame {
+    GuiFrame gui;
     Clock::time_point frame_begin;
     Clock::time_point sync_start;
+    Clock::time_point synced;
+    Clock::time_point render_start;
     Clock::time_point rendered;
     Clock::time_point swapped;
     Clock::time_point frame_end;
-    std::optional<Clock::time_point> tick;  ///< the GUI tick it synced
-    ChartCosts costs;
     std::optional<double> gpu_ms;
     bool threaded = false;  ///< synced off the GUI thread
   };
 
-  void hook_render_thread(QQuickWindow& window);
-  void on_device(const DeviceInfo& device);
+  /// Whether the script has frames to draw.
+  [[nodiscard]] bool animating() const;
+  /// Once a frame while there are any: the script's next step, unless a
+  /// pointer makes them, and a blink that asks for the next frame.
+  void advance();
+  void hook_frames(QQuickWindow& window);
+  void on_polished();
   void on_frame(const RawFrame& frame);
   void on_loading_frame(const RawFrame& frame);
   void on_measured_frame(const RawFrame& frame);
@@ -120,21 +153,43 @@ class BenchController : public QObject {
   void begin_scenario();
   void begin_parts();
   void begin_run();
-  void begin_measuring();
+  /// The script from its start, warming up or measured.
+  void play(Phase phase);
   void finish_run();
   void finish_parts();
+  void fail(const Failure& failure, ExitCode code);
   void end(ExitCode code);
   void set_phase(Phase phase);
-  void show_pose(std::size_t frame, std::size_t total);
-  void print_error(const QString& error, const QString& detail);
+  /// Moves the chart to where the script is.
+  void show_pose();
+  /// The script's steps that a pointer of options_.pointer_hz would have
+  /// made by now.
+  void move_pointer();
+  void empty_caches();
+  /// Gives the lines' textures options_.samples. False if there are none.
+  [[nodiscard]] bool set_line_samples();
+  /// Interactive: a line for people once a second, if the pointer moved.
+  void print_second();
+  [[nodiscard]] static FrameRecord record_of(const RawFrame& frame,
+                                             Clock::time_point last_swap);
+  [[nodiscard]] Measured measured(const std::vector<FrameRecord>& records,
+                                  bool hidden) const;
   [[nodiscard]] const Scenario& scenario() const;
   [[nodiscard]] Parts parts() const;
   [[nodiscard]] Checkpoint checkpoint() const;
-  [[nodiscard]] D69Input d69_input(
-      bool disturbed, const std::optional<Summary>& interval) const;
 
   Options options_;
-  ChartData data_;
+  QTimeZone zone_;
+
+  // The chart, as ui's CompositionRoot sets one up. Its turns write gui_.
+  GuiFrame gui_;
+  app::SteadyWallClock clock_;
+  app::QtTimerSource qt_timers_;
+  ui::FrameTimerSource frame_timers_{qt_timers_};
+  TurnTimers timers_{frame_timers_, gui_.turns};
+  app::Chart chart_{clock_, timers_};
+  app::ChartContent content_;
+
   QPointer<QQuickWindow> window_;
   QTimer watchdog_;
   std::optional<StallMonitor> monitor_;  // not when interactive
@@ -142,27 +197,32 @@ class BenchController : public QObject {
   bool started_ = false;
   bool blink_ = false;
   std::optional<ExitCode> exit_code_;
-  std::optional<DeviceInfo> device_;
-  std::optional<bool> threaded_;
+  Rendering rendering_;
+  /// What empty_caches() reads.
+  std::vector<std::uint64_t> sweep_;
 
   std::size_t scenario_index_ = 0;
   std::size_t parts_index_ = 0;
-  std::size_t run_ = 0;    // 0-based within the scenario and parts
-  std::size_t frame_ = 0;  // animation ticks into the current phase
+  std::size_t run_ = 0;  // 0-based within the scenario and parts
+  /// How far into the script the chart is, in frames at 60 Hz, and how far it
+  /// goes.
+  double position_ = 0.0;
+  double length_ = 1.0;
+  QTimer pointer_;
+  Clock::time_point script_start_;
+  std::int64_t pointer_steps_ = 0;
+
   double generate_ms_ = 0.0;
   Clock::time_point load_start_;
   std::size_t frames_after_load_ = 0;
   double first_frame_ms_ = 0.0;
   std::optional<Clock::time_point> last_swap_;
   bool hidden_ = false;  // the window was not exposed during the run
-  std::vector<FrameRecord> records_;  // this run's
+  std::vector<FrameRecord> records_;  // this run's, or this second's
   std::vector<FrameRecord> pooled_;   // this scenario and parts' runs'
-  bool parts_disturbed_ = false;
-  bool parts_hidden_ = false;  // a run of the parts was not all exposed
+  bool parts_hidden_ = false;         // a run of the parts was not all exposed
+  Clock::time_point second_start_;
 
-  // Written by advance() on the GUI thread; read and reset in
-  // beforeSynchronizing (see the class comment).
-  std::optional<Clock::time_point> tick_;
   // Render thread only.
   RawFrame render_;
 };

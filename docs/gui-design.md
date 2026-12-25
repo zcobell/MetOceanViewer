@@ -467,6 +467,7 @@ AppServices  (owner; seen only by run_application)
   NetcdfQueue(SerialQueue), Network(QnamTransport), Coops/Usgs/NdbcProvider,
   CatalogStore, UpdateCheck
 MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's MapboxCheckChoice)
+FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
   Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details, Export,
@@ -1478,6 +1479,8 @@ app has one "now".
 
 **`app::TimerSource`** creates single-shot timers:
 - **`QtTimerSource`** uses `QTimer`;
+- **`ui::FrameTimerSource`**, over it, is the chart's (`AppStateServices::chart_timers`): its zero
+  delays end in the window's next frame (`docs/chart-design.md` §6.1);
 - **`mov::test::ManualTime`** (`tests/support`, linked as `mov::test_manual_time`), for tests,
   is both the `Clock` and the `TimerSource`. Its timers fire when the test advances it, and
   time never goes back, even when a callback advances it again.
@@ -3388,13 +3391,12 @@ built: §5.1, with provisional calls P1–P8 for the owner.
 
 **GH1 — chart benchmark on real hardware (D69), gate before Phase 5.** S (1.5) plus the
 owner's runs.
-- The prototype's chart benchmark becomes a tracked tool, `tools/bench/chart_bench/`: Qt
-  Graphs fed by M4 decimation, five series of a year at 1-minute data, zooming. It is off by
-  default (`MOV_BUILD_CHART_BENCH`), as it needs Qt Graphs.
-- The owner runs it natively on one machine per OS. A 95th-percentile frame time above about
-  33 ms on an integrated GPU swaps the line renderer (D67).
-- Since D128 the chart's lines are a `Shape`, which the tool does not draw until C15: until then
-  GH1 is `[lines-cost]` (`docs/chart-design.md` §2.5).
+- The prototype's chart benchmark becomes a tracked tool, `tools/bench/chart_bench/`. Since C15 it
+  measures the application's own chart: five series of a year at 1-minute data, zooming, and
+  others. Every preset with Qt but the packages' builds it (`MOV_BUILD_CHART_BENCH`).
+- The owner runs it natively on one machine per OS, as its README says step by step. A
+  95th-percentile frame time above about 33 ms on an integrated GPU swaps the line renderer
+  (`docs/chart-design.md` §2.5, C-R).
 - Reviewers: neckbeard-nate (lead), jason-turner.
 
 **GH2 — frost and map run on real hardware.** S (0.5) plus the owner's runs, after G7a and

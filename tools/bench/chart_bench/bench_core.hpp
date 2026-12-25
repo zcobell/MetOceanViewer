@@ -3,9 +3,9 @@
 
 #pragma once
 
-// The Qt-free part of the chart benchmark (GH1, D69): command line, synthetic
-// data, the scripted camera, frame statistics and D69's rule. The Qt part
-// (main.cpp, bench_controller.cpp) drives a window with these.
+// The chart benchmark's command line, frame statistics and D69's rule (GH1).
+// Without Qt, as scenario.hpp. The Qt part (main.cpp, bench_controller.cpp)
+// drives a window with these.
 
 #include <algorithm>
 #include <array>
@@ -21,7 +21,7 @@
 #include <variant>
 #include <vector>
 
-#include "m4.hpp"
+#include "scenario.hpp"
 
 namespace mov::bench {
 
@@ -29,7 +29,7 @@ namespace mov::bench {
 /// exits with 3; a stall prints a JSON line first, an abort does not.
 enum class ExitCode : std::uint8_t {
   ok = 0,
-  setup_failed = 1,  ///< no window, no time zone, a scene graph error
+  setup_failed = 1,  ///< no window or time zone, a scene graph error
   usage = 2,
   stalled = 3,
   interrupted = 4,  ///< the window was closed before the end
@@ -41,29 +41,15 @@ enum class ExitCode : std::uint8_t {
 
 // What is measured
 
-/// Without or with outages (about 1 % of the samples missing, in bursts).
-enum class Gaps : std::uint8_t { none, outages };
-
-/// A data set: `series` series of `points` sample times each, every one
-/// spanning the year 2025 at an even step.
-struct Scenario {
-  std::size_t series;
-  std::size_t points;
-  Gaps gaps;
-  friend constexpr bool operator==(const Scenario&, const Scenario&) = default;
+/// What the window holds.
+enum class Parts : std::uint8_t {
+  /// The Details panel's whole chart (ChartView.qml): lines, axes, labels and
+  /// crosshair, as high as the panel has it.
+  chart,
+  /// The lines alone (LineLayer.qml), as high as the window: what is left of
+  /// a frame without the axes, over the most pixels.
+  lines,
 };
-
-/// The chart has five line series (five colors).
-inline constexpr std::size_t max_series = 5;
-
-/// What the chart draws: everything, only the lines (no time ticks, grid,
-/// crosshair or overview), or only those overlays (no lines). The parts
-/// attribute a slow `all` to Qt Graphs or to the overlays.
-enum class Parts : std::uint8_t { all, lines, overlays };
-
-/// Decimation columns: one per device pixel (what the screen shows) or per
-/// logical pixel (a quarter of the points at a pixel ratio of 2).
-enum class Columns : std::uint8_t { device, logical };
 
 /// The graphics API Qt Quick renders with. `app` is the one the app uses on
 /// this platform (app_graphics_api).
@@ -128,13 +114,17 @@ struct Options {
   std::size_t warmup_frames;  ///< unmeasured frames before them
   std::size_t runs;           ///< runs per scenario and parts
   WindowSize size;
-  Columns columns;
+  /// The pointer's moves a second. nullopt: one step of the script a frame.
+  std::optional<int> pointer_hz;
+  bool cold_cache;  ///< empties the CPU's caches before each frame
+  /// The samples a pixel of the lines' texture; nullopt for the app's own.
+  std::optional<int> samples;
   GraphicsApi graphics_api;
   /// What the user says the GPU is (--device-type); decides over the
   /// driver's report.
   std::optional<DeviceType> declared_device;
   bool gpu_timestamps;  ///< measure GPU time (D69 is not judged then)
-  bool interactive;     ///< show the first scenario for use by hand; no runs
+  bool interactive;     ///< the first scenario for use by hand
   friend bool operator==(const Options&, const Options&) = default;
 };
 
@@ -145,79 +135,25 @@ struct ShowHelp {
 
 using Command = std::variant<Options, ShowHelp>;
 
-/// D69's data set (with outages), the same without, then the prototype's (3
-/// series of 87,600 points, for comparison with its numbers); parts `all` and
-/// `lines`; 600 measured frames after 120 of warm-up, three runs each;
-/// 1280 × 720; device-pixel columns; the app's graphics API.
+/// The first default_scenarios of `scenarios`, each with the chart and with
+/// the lines; 600 measured frames after 120 of warm-up, three runs each;
+/// 1280 × 720; the app's graphics API.
 [[nodiscard]] Options default_options();
-
-/// "<series>x<points>" or "<series>x<points>:gaps", for example "5x525600";
-/// 1 to 5 series, 2 to 10,000,000 points.
-[[nodiscard]] std::expected<Scenario, std::string> parse_scenario(
-    std::string_view text);
 
 /// The arguments after the program name. The message of an error names the
 /// argument at fault.
 [[nodiscard]] std::expected<Command, std::string> parse_command_line(
     std::span<const std::string_view> args);
 
-[[nodiscard]] constexpr std::string_view usage() {
-  return R"(Usage: chart_bench [options]
-
-Qt Graphs fed with M4-decimated data, zoomed and panned by script (GH1, D69).
-Prints one JSON line per run and one per scenario and parts (their pooled
-summary and D69's verdict) on stdout, and a line for each on stderr. See
-tools/bench/chart_bench/README.md.
-
-  --scenario SxP[:gaps]  S series (1-5) of P points over one year, with
-                         outages (:gaps) or without; repeatable. Default:
-                         5x525600:gaps (D69's), 5x525600, 3x87600
-  --parts P              all, lines (no overlays) or overlays (no lines);
-                         repeatable. Default: all, lines
-  --frames N             measured frames per run (default 600)
-  --warmup N             unmeasured frames before them (default 120)
-  --runs N               runs per scenario and parts (default 3)
-  --size WxH             window size in logical pixels (default 1280x720)
-  --columns C            decimate per device (default) or logical pixel
-  --graphics-api API     app (default: the app's, Metal on macOS and OpenGL
-                         elsewhere), opengl, d3d11, d3d12, metal or vulkan
-  --device-type T        integrated or discrete: what the GPU is, when the
-                         driver does not say (OpenGL never does)
-  --gpu-timestamps       also measure GPU time (then D69 is not judged)
-  --interactive          show the first scenario for use by hand: wheel to
-                         zoom, drag to pan; no measurement
-  -h, --help             this text
-)";
-}
-
-[[nodiscard]] constexpr std::string_view to_string(Gaps gaps) {
-  switch (gaps) {
-    case Gaps::none:
-      return "none";
-    case Gaps::outages:
-      return "outages";
-  }
-  std::unreachable();
-}
+/// What --help prints.
+[[nodiscard]] std::string usage();
 
 [[nodiscard]] constexpr std::string_view to_string(Parts parts) {
   switch (parts) {
-    case Parts::all:
-      return "all";
+    case Parts::chart:
+      return "chart";
     case Parts::lines:
       return "lines";
-    case Parts::overlays:
-      return "overlays";
-  }
-  std::unreachable();
-}
-
-[[nodiscard]] constexpr std::string_view to_string(Columns columns) {
-  switch (columns) {
-    case Columns::device:
-      return "device";
-    case Columns::logical:
-      return "logical";
   }
   std::unreachable();
 }
@@ -258,36 +194,6 @@ tools/bench/chart_bench/README.md.
   std::unreachable();
 }
 
-// Data and the scripted camera
-
-/// 2025-01-01T00:00:00Z.
-inline constexpr double year_start_ms = 1'735'689'600'000.0;
-inline constexpr double year_ms = 365.0 * 86'400'000.0;
-
-/// Series number `index` of a scenario: `points` sample times (at least 2)
-/// from year_start_ms, evenly spaced over the year. Tides, a random-walk
-/// surge and noise from a fixed seed, so every platform draws the same data.
-/// With outages, about 1 % of the samples are missing in bursts (some 200
-/// runs a year); the values of the samples kept are the same as without.
-[[nodiscard]] Series make_series(std::size_t index, std::size_t points,
-                                 Gaps gaps);
-
-/// The view at `phase` (0 to 1, clamped) of the scripted zoom and pan over
-/// `full`: from the whole range down to 1/120 of it (a year to three days)
-/// and back, its center swinging across the range. Always inside `full`.
-[[nodiscard]] TimeWindow camera_pose(double phase, TimeWindow full);
-
-/// The crosshair's x at `phase` (0 to 1, clamped) as a fraction of the plot
-/// width: three sweeps across and back, so the readout changes every frame.
-[[nodiscard]] constexpr double hover_fraction(double phase) {
-  const double t = std::clamp(phase, 0.0, 1.0);
-  const double sweeps = 3.0 * t;
-  const double within =
-      sweeps - static_cast<double>(static_cast<std::int64_t>(sweeps));
-  const double triangle = within < 0.5 ? 2.0 * within : 2.0 - 2.0 * within;
-  return 0.05 + 0.9 * triangle;
-}
-
 // Statistics
 
 struct Summary {
@@ -312,28 +218,35 @@ struct Summary {
 /// window hidden, the machine asleep).
 inline constexpr double disturbed_interval_ms = 250.0;
 
-/// One measured frame, its stages in milliseconds. Threaded render loop:
-/// the GUI thread animates, evaluates bindings and polishes (gui_ms, which
-/// includes refill_ms and ticks_ms), then is blocked while the render thread
-/// synchronizes; the render thread waits for a frame slot (frame_wait_ms),
-/// synchronizes and records (render_cpu_ms), then submits and presents
-/// (present_ms, where a vsync wait shows).
+/// One measured frame: its interval, its stages in milliseconds and what was in
+/// it. Under the threaded render loop the GUI thread draws, polishes and is
+/// then blocked until the render thread has taken the scene over (wait, copy);
+/// the render thread goes on to record and present. `gui` is all of the GUI
+/// thread's own work: drawing, feeding, polish and copy (K3 judges it).
 struct FrameRecord {
-  double interval_ms;            ///< from the previous frame's swap
-  std::optional<double> gui_ms;  ///< animation tick to sync start
-  double refill_ms;              ///< decimating and refilling the lines
-  double ticks_ms;               ///< computing the time ticks
-  double frame_wait_ms;          ///< beforeFrameBegin to beforeSynchronizing
-  double render_cpu_ms;          ///< beforeSynchronizing to afterRendering
-  double present_ms;             ///< afterRendering to afterFrameEnd
-  /// GPU time of an earlier, completed frame (timestamps on only).
+  double interval_ms = 0.0;   ///< from the previous frame's swap
+  double gui_ms = 0.0;        ///< the first drawing's start to the polish's
+                              ///< end, and the copy
+  double drawing_ms = 0.0;    ///< ChartSurface: lines, ticks, words, readout
+  double feeding_ms = 0.0;    ///< publishing them: every slot, the paths
+  double polish_ms = 0.0;     ///< the rest of the polish: the lines' triangles
+  double wait_ms = 0.0;       ///< blocked until the render thread begins
+  double copy_ms = 0.0;       ///< blocked while it copies the scene
+  double recording_ms = 0.0;  ///< render thread: the frame's commands
+  double present_ms = 0.0;    ///< submit and swap, where a wait for vsync shows
+  /// Of an earlier, completed frame (timestamps on only).
   std::optional<double> gpu_ms;
-  std::size_t lines_drawn;  ///< line series with points (one per run)
+  std::size_t moves = 0;     ///< the script's steps, or the pointer's events
+  std::size_t drawings = 0;  ///< computed for this frame: one at most, unless
+                             ///< the chart's layout asks again
+  std::size_t readouts = 0;
+  std::size_t lines = 0;
+  std::size_t points = 0;
 };
 
-/// A stage over the frames of a run: its median and 95th percentile, and its
-/// median over the slow frames (interval at or above the run's p95), which
-/// says which stage the slow frames spend their time in.
+/// A stage or a count over the frames of a run: its median and 95th
+/// percentile, and its median over the slow frames (interval at or above the
+/// run's p95), which says what the slow frames spend their time in.
 struct StageStats {
   double p50;
   double p95;
@@ -342,16 +255,36 @@ struct StageStats {
                                    const StageStats&) = default;
 };
 
+/// A member of FrameRecord under its name in the report.
+template <class T>
+struct Field {
+  std::string_view name;
+  T FrameRecord::* member;
+};
+
+inline constexpr std::array stage_fields{
+    Field<double>{.name = "gui", .member = &FrameRecord::gui_ms},
+    Field<double>{.name = "drawing", .member = &FrameRecord::drawing_ms},
+    Field<double>{.name = "feeding", .member = &FrameRecord::feeding_ms},
+    Field<double>{.name = "polish", .member = &FrameRecord::polish_ms},
+    Field<double>{.name = "wait", .member = &FrameRecord::wait_ms},
+    Field<double>{.name = "copy", .member = &FrameRecord::copy_ms},
+    Field<double>{.name = "recording", .member = &FrameRecord::recording_ms},
+    Field<double>{.name = "present", .member = &FrameRecord::present_ms}};
+
+inline constexpr std::array count_fields{
+    Field<std::size_t>{.name = "moves", .member = &FrameRecord::moves},
+    Field<std::size_t>{.name = "drawings", .member = &FrameRecord::drawings},
+    Field<std::size_t>{.name = "readouts", .member = &FrameRecord::readouts},
+    Field<std::size_t>{.name = "lines", .member = &FrameRecord::lines},
+    Field<std::size_t>{.name = "points", .member = &FrameRecord::points}};
+
 struct FrameAnalysis {
   Summary interval;
-  std::optional<StageStats> gui;
-  StageStats refill;
-  StageStats ticks;
-  StageStats frame_wait;
-  StageStats render_cpu;
-  StageStats present;
+  /// One for one with stage_fields and count_fields.
+  std::array<StageStats, stage_fields.size()> stages;
+  std::array<StageStats, count_fields.size()> counts;
   std::optional<StageStats> gpu;
-  StageStats lines_drawn;
   std::size_t disturbed_frames;  ///< intervals above disturbed_interval_ms
 };
 
@@ -444,8 +377,8 @@ namespace detail {
 /// D69's rule as data (the owner's rulings of 2026-12-15 included). D69 asks
 /// for a 95th-percentile frame time of at most "about 33 ms" (30 frames per
 /// second) for five series of a year at 1-minute data on an integrated GPU:
-/// - the data has realistic outages, each run drawn as its own line (the
-///   no-gap data set is reported for comparison, not judged);
+/// - the data has realistic outages (d69_scenario; every other scenario is
+///   reported, not judged);
 /// - the budget is the chart's alone: the benchmark window holds only the
 ///   chart (the whole window's frame time is GH2's and G16's);
 /// - with vsync, intervals are whole numbers of the display's period: at
@@ -455,9 +388,7 @@ namespace detail {
 ///   other rate leaves the verdict unconfirmed;
 /// - an unknown device type is unconfirmed unless --device-type says.
 struct D69Rule {
-  std::size_t series;
-  std::size_t points;
-  Gaps gaps;
+  Scenario scenario;
   double limit_ms;
   std::array<double, 2> refresh_hz;
   double refresh_tolerance_hz;
@@ -466,42 +397,31 @@ struct D69Rule {
 
 inline constexpr std::string_view d69_limit_text = "36.7";
 
-inline constexpr D69Rule d69{.series = 5,
-                             .points = 525'600,
-                             .gaps = Gaps::outages,
+inline constexpr D69Rule d69{.scenario = d69_scenario,
                              .limit_ms = 36.7,
                              .refresh_hz = {60.0, 120.0},
                              .refresh_tolerance_hz = 1.0,
                              .judged_device = DeviceType::integrated};
 
-/// The data set D69 is judged on: with outages.
-inline constexpr Scenario d69_scenario{
-    .series = d69.series, .points = d69.points, .gaps = d69.gaps};
-/// The same without outages, for comparison.
-inline constexpr Scenario d69_no_gap_scenario{
-    .series = d69.series, .points = d69.points, .gaps = Gaps::none};
-/// The prototype's first data set, for comparison with its numbers.
-inline constexpr Scenario prototype_scenario{
-    .series = 3, .points = 87'600, .gaps = Gaps::none};
-
 /// The rule in one sentence, for the report.
 [[nodiscard]] constexpr std::string_view d69_rule() {
   return "D69: a 95th-percentile frame interval above about 33 ms (judged "
          "as > 36.7 ms, between the 30 and 24 fps steps) of the chart alone, "
-         "5 series x 525600 points with outages (one line per run), drawn "
+         "5 series x 525600 samples with outages, drawn "
          "with the app's graphics API on an integrated GPU (declared with "
          "--device-type if the driver does not say) and a display at 60 or "
-         "120 Hz +/- 1 (variable refresh included), swaps the line renderer "
-         "(D67)";
+         "120 Hz +/- 1 (variable refresh included), gives the lines another "
+         "renderer (docs/chart-design.md, C-R)";
 }
 
 static_assert(1000.0 / 30.0 < d69.limit_ms and d69.limit_ms < 1000.0 / 24.0,
               "the limit sits between the 30 and 24 fps steps");
 static_assert(detail::decimal_value(d69_limit_text) == d69.limit_ms);
 static_assert(d69_rule().contains(d69_limit_text));
-static_assert(detail::mentions(d69_rule(), d69.points));
-static_assert(d69_rule().contains("5 series"));
-static_assert(d69.gaps == Gaps::outages and d69_rule().contains("outages"));
+static_assert(detail::mentions(d69_rule(), d69.scenario.samples));
+static_assert(d69.scenario.series == 5 and d69_rule().contains("5 series"));
+static_assert(d69.scenario.gaps == Gaps::outages and
+              d69_rule().contains("outages"));
 static_assert(d69.refresh_tolerance_hz == 1.0 and d69_rule().contains("+/- 1"));
 static_assert(detail::mentions(d69_rule(), 60) and
               detail::mentions(d69_rule(), 120));
@@ -533,7 +453,9 @@ struct D69Input {
   bool app_api;  ///< rendered with the app's graphics API
   double screen_hz;
   bool disturbed;
-  bool gpu_timestamps;
+  /// GPU timestamps, emptied caches, a pointer of its own rate or other
+  /// samples a pixel: each changes the time of a frame.
+  bool special_run;
   double p95_interval_ms;
 };
 
@@ -555,11 +477,11 @@ struct Judgement {
 }
 
 /// D69's verdict on one run or one scenario's pooled runs. In order:
-/// not-applicable unless it is D69's data set (with outages), the whole
-/// chart, the app's graphics API and a GPU of the judged type (the declared
-/// type decides over the driver's; a software renderer is never judged);
-/// unconfirmed for an unknown type, a display off 60 and 120 Hz, GPU
-/// timestamps on or a disturbed run; else pass or fail.
+/// not-applicable unless it is D69's scenario, the whole chart, the app's
+/// graphics API and a GPU of the judged type (the declared type decides over
+/// the driver's; a software renderer is never judged); unconfirmed for an
+/// unknown type, a display off 60 and 120 Hz, a special or a disturbed run;
+/// else pass or fail.
 [[nodiscard]] constexpr Judgement judge_d69(const D69Input& input,
                                             const D69Rule& rule = d69) {
   const bool exceeds = input.p95_interval_ms > rule.limit_ms;
@@ -567,19 +489,13 @@ struct Judgement {
     return Judgement{
         .verdict = verdict, .exceeds_limit = exceeds, .reason = reason};
   };
-  if (input.scenario.series != rule.series or
-      input.scenario.points != rule.points) {
+  if (input.scenario != rule.scenario) {
     return judged(Verdict::not_applicable,
-                  "D69 is judged on 5 series x 525600 points only");
+                  "D69 is judged on the scenario d69 only");
   }
-  if (input.scenario.gaps != rule.gaps) {
+  if (input.parts != Parts::chart) {
     return judged(Verdict::not_applicable,
-                  "D69 is judged with outages; this data set is for "
-                  "comparison");
-  }
-  if (input.parts != Parts::all) {
-    return judged(Verdict::not_applicable,
-                  "only the whole chart is judged; the parts attribute it");
+                  "only the whole chart is judged, not its lines alone");
   }
   if (not input.app_api) {
     return judged(Verdict::not_applicable,
@@ -605,9 +521,10 @@ struct Judgement {
                   "the display is not at 60 or 120 Hz: set it to 60 Hz and "
                   "run again");
   }
-  if (input.gpu_timestamps) {
+  if (input.special_run) {
     return judged(Verdict::unconfirmed,
-                  "GPU timestamps were on: judge a run without them");
+                  "--gpu-timestamps, --cold-cache, --pointer or --samples "
+                  "was given: judge a run without them");
   }
   if (input.disturbed) {
     return judged(Verdict::unconfirmed,

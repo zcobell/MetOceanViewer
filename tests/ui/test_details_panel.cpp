@@ -125,6 +125,7 @@ struct Rig {
                   fetch,
                   {.catalogs = layers, .projects = projects},
                   time,
+                  time,
                   time};
 };
 

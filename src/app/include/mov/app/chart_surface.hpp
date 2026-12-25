@@ -61,7 +61,9 @@ struct SurfaceCosts {
 /// crosshair's setters) computes nothing. It marks what it invalidates and
 /// arms a zero timer, which computes one frame on the next turn of the event
 /// loop, whatever the number of inputs. An input that a slot gives while a
-/// frame is published goes into the turn after. There are two levels:
+/// frame is published goes into the turn after. In the application the timer
+/// is ui::FrameTimerSource's, so a turn is one of the window's frames. There
+/// are two levels:
 /// 1. the drawing: content, visibility, window, layout, geometry, or now
 ///    crossing an end of the window. It is followed by the readout;
 /// 2. the readout: crosshair and the minute's tick. The lines and ticks stay

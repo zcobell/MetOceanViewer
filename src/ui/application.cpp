@@ -39,10 +39,12 @@ namespace mov::ui {
 CompositionRoot::CompositionRoot(app::AppServicesOptions options,
                                  const MapboxCheckChoice& mapbox_check)
     : services_{std::move(options)},
+      chart_timers_{services_.timer_source()},
       mapbox_check_{make_mapbox_check(mapbox_check)},
       state_{app::AppStateServices{
           .clock = services_.clock(),
           .timer_source = services_.timer_source(),
+          .chart_timers = chart_timers_,
           .zones = services_.zones(),
           .settings_report = services_.settings_report(),
           .settings_store = services_.settings_store(),
@@ -91,6 +93,7 @@ std::expected<QQuickWindow*, QString> CompositionRoot::load_main_window(
     return std::unexpected{
         QStringLiteral("the main window's root is not a Window")};
   }
+  chart_timers_.follow(*window);
   return window;
 }
 

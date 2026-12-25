@@ -153,7 +153,7 @@ NetworkRunner::NetworkRunner(RunnerConfig config, QObject* parent)
 // queued (a write stops on the flag) and captures nothing of ours.
 NetworkRunner::~NetworkRunner() = default;
 
-void NetworkRunner::start(const NetworkAction& action, const Reporter& reporter,
+void NetworkRunner::start(NetworkAction action, const Reporter& reporter,
                           std::function<void(CommandResult)> done) {
   // A Ctrl-C before the run started (before the wake-up was armed, or
   // while the start was queued) is not lost.
@@ -198,16 +198,16 @@ void NetworkRunner::start(const NetworkAction& action, const Reporter& reporter,
   context.has_key = key->has_value();
   network_->set_usgs_key(*std::move(key));
   context.network = network_.get();
-  session_ =
-      std::visit(core::Overloaded{[&](const FetchCommand& f) {
-                                    return detail::fetch_session(
-                                        std::move(context), f, std::move(done));
-                                  },
-                                  [&](const StationsCommand& s) {
-                                    return detail::stations_session(
-                                        std::move(context), s, std::move(done));
-                                  }},
-                 action);
+  session_ = std::visit(
+      core::Overloaded{[&](FetchCommand& f) {
+                         return detail::fetch_session(
+                             std::move(context), std::move(f), std::move(done));
+                       },
+                       [&](StationsCommand& s) {
+                         return detail::stations_session(
+                             std::move(context), std::move(s), std::move(done));
+                       }},
+      action);
   session_->begin();
 }
 
@@ -218,9 +218,9 @@ void NetworkRunner::interrupt() {
 }
 
 StartNetwork NetworkRunner::starter() {
-  return [this](const NetworkAction& action, const Reporter& reporter,
+  return [this](NetworkAction action, const Reporter& reporter,
                 std::function<void(CommandResult)> done) {
-    start(action, reporter, std::move(done));
+    start(std::move(action), reporter, std::move(done));
   };
 }
 

@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "bench_core.hpp"
+#include "scenario.hpp"
 
 namespace {
 
@@ -17,13 +18,13 @@ using namespace mov::bench;
 
 // A run D69 judges, passing; each test changes one thing.
 constexpr D69Input judged{.scenario = d69_scenario,
-                          .parts = Parts::all,
+                          .parts = Parts::chart,
                           .device = DeviceType::integrated,
                           .declared = std::nullopt,
                           .app_api = true,
                           .screen_hz = 60.0,
                           .disturbed = false,
-                          .gpu_timestamps = false,
+                          .special_run = false,
                           .p95_interval_ms = 20.0};
 
 constexpr D69Input with_p95(double ms) {
@@ -61,24 +62,21 @@ TEST_CASE("judge_d69 passes and fails on the limit", "[chart_bench][d69]") {
 
 TEST_CASE("judge_d69 judges D69's data set with outages, the whole chart",
           "[chart_bench][d69]") {
-  STATIC_REQUIRE(d69_scenario.gaps == Gaps::outages);
-  constexpr auto with_scenario = [](Scenario scenario) {
+  STATIC_REQUIRE(d69.scenario == scenarios.front());
+  constexpr auto with_scenario = [](const Scenario& scenario) {
     D69Input input = with_p95(50.0);
     input.scenario = scenario;
     return judge_d69(input);
   };
-  STATIC_REQUIRE(with_scenario(d69_no_gap_scenario).verdict ==
+  STATIC_REQUIRE(with_scenario(scenarios[1]).verdict ==
                  Verdict::not_applicable);
-  STATIC_REQUIRE(with_scenario(d69_no_gap_scenario).exceeds_limit);
-  STATIC_REQUIRE(with_scenario(prototype_scenario).verdict ==
-                 Verdict::not_applicable);
+  STATIC_REQUIRE(with_scenario(scenarios[1]).exceeds_limit);
   constexpr auto with_parts = [](Parts parts) {
     D69Input input = judged;
     input.parts = parts;
     return judge_d69(input).verdict;
   };
   STATIC_REQUIRE(with_parts(Parts::lines) == Verdict::not_applicable);
-  STATIC_REQUIRE(with_parts(Parts::overlays) == Verdict::not_applicable);
   constexpr auto other_api = [] {
     D69Input input = judged;
     input.app_api = false;
@@ -123,20 +121,20 @@ TEST_CASE("judge_d69 judges at 60 or 120 Hz only", "[chart_bench][d69]") {
   STATIC_REQUIRE(verdict_at(0.0) == Verdict::unconfirmed);
 }
 
-TEST_CASE("judge_d69 leaves a disturbed or timestamped run unconfirmed",
+TEST_CASE("judge_d69 leaves a disturbed or special run unconfirmed",
           "[chart_bench][d69]") {
   constexpr auto disturbed = [] {
     D69Input input = judged;
     input.disturbed = true;
     return judge_d69(input).verdict;
   };
-  constexpr auto timestamped = [] {
+  constexpr auto special = [] {
     D69Input input = judged;
-    input.gpu_timestamps = true;
+    input.special_run = true;
     return judge_d69(input).verdict;
   };
   STATIC_REQUIRE(disturbed() == Verdict::unconfirmed);
-  STATIC_REQUIRE(timestamped() == Verdict::unconfirmed);
+  STATIC_REQUIRE(special() == Verdict::unconfirmed);
 }
 
 TEST_CASE("d69_rule states the rule's constants", "[chart_bench][d69]") {
@@ -144,7 +142,7 @@ TEST_CASE("d69_rule states the rule's constants", "[chart_bench][d69]") {
   STATIC_REQUIRE(d69_rule().contains("outages"));
   STATIC_REQUIRE(d69_rule().contains("chart alone"));
   STATIC_REQUIRE(d69_rule().contains("--device-type"));
-  STATIC_REQUIRE(detail::mentions(d69_rule(), d69.points));
+  STATIC_REQUIRE(detail::mentions(d69_rule(), d69.scenario.samples));
   STATIC_REQUIRE(detail::mentions("x 525600 y", 525'600));
   STATIC_REQUIRE(not detail::mentions("x 52560 y", 525'600));
   STATIC_REQUIRE(detail::mentions("0", 0));
@@ -207,12 +205,13 @@ TEST_CASE("to_string names every enumerator", "[chart_bench][options]") {
   STATIC_REQUIRE(to_string(DeviceType::cpu) == "cpu");
   STATIC_REQUIRE(to_string(Gaps::none) == "none");
   STATIC_REQUIRE(to_string(Gaps::outages) == "outages");
-  STATIC_REQUIRE(to_string(Parts::overlays) == "overlays");
-  STATIC_REQUIRE(to_string(Columns::logical) == "logical");
+  STATIC_REQUIRE(to_string(Gaps::six_hourly) == "six-hourly");
+  STATIC_REQUIRE(to_string(Gaps::daily) == "daily");
+  STATIC_REQUIRE(to_string(Gaps::alternate) == "alternate");
+  STATIC_REQUIRE(to_string(Parts::chart) == "chart");
+  STATIC_REQUIRE(to_string(Parts::lines) == "lines");
   STATIC_REQUIRE(to_string(GraphicsApi::direct3d11) == "d3d11");
   STATIC_REQUIRE(to_int(ExitCode::ok) == 0);
   STATIC_REQUIRE(to_int(ExitCode::stalled) == 3);
   STATIC_REQUIRE(to_int(ExitCode::interrupted) == 4);
-  STATIC_REQUIRE(usage().contains("--scenario SxP"));
-  STATIC_REQUIRE(usage().contains("--device-type"));
 }
