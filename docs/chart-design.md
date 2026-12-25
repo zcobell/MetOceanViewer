@@ -362,6 +362,13 @@ the expanded chart could be, or the Details card's three over 441 × 720:
   second.
 - Not in the table: how long the GUI thread waits for the render thread before the copy, and the
   GPU's time, the four samples' among it. GH1 has both (§2.5).
+- **The expanded chart in a window of 1,280 × 800** (C19; `--size 1280x800 --parts expanded`,
+  2026-12-25, one run of 60 frames, load average about 12): panning a year of minutes, six series,
+  takes the GUI thread 12.2 / 13.4 ms (drawing 5.0 / 5.7, feeding 3.7 / 4.1, triangles 2.5 / 2.9,
+  copy 0.9 / 1.2), and a year of predictions 6.1 / 7.0. The Details card's chart took 14.4 / 16.0
+  and 6.6 / 10.1 in the same job. With a pointer of 1,000 Hz a frame had 86 moves and one drawing.
+  The bench sets the window through `Chart::zoomAt`; the brush sets it through `panStartTo`, and
+  from there on a pan is the same. The overview is not drawn again in either (§7.2).
 - C16 measured the same layer at 140 px of height, and Qt Graphs beside it. Its pans took 1.2 to
   12.6 ms on the `Shape`, and 7.3 to 308 ms on Qt Graphs.
 
