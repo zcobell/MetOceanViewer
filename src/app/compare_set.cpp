@@ -120,6 +120,12 @@ std::optional<view::CompareSlot> CompareSet::slot_of(
   });
 }
 
+bool CompareSet::any_fetched() const {
+  return std::ranges::any_of(members_, [](const auto& member) {
+    return member and view::is_fetched(member->choice);
+  });
+}
+
 std::expected<view::CompareSlot, AddRefused> CompareSet::place_for(
     const view::StationRef& station) const {
   if (layer_is_gone(sources_.projects, station)) {

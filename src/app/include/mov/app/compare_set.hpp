@@ -108,6 +108,10 @@ class CompareSet : public QObject {
       MemberId id) const noexcept;
   [[nodiscard]] std::optional<view::CompareSlot> slot_of(
       const view::StationRef& station) const;
+  /// Whether the set has a member whose data are asked of a network
+  /// (view::is_fetched). Without one the set's range is nobody's: the set is
+  /// empty, or has project stations only.
+  [[nodiscard]] bool any_fetched() const;
   /// What add() would do with `station` now: the slot it would take, the
   /// lowest free one, or why it would be refused. A member is refused as one
   /// also when the set is full.

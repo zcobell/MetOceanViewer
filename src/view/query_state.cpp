@@ -116,6 +116,10 @@ StationRef station_of(const MemberChoice& member) {
       member);
 }
 
+bool is_fetched(const MemberChoice& member) {
+  return not std::holds_alternative<ProjectStation>(member);
+}
+
 MemberChoice start_member(const StationRef& station,
                           const io::CoopsCatalog* coops) {
   return std::visit(
