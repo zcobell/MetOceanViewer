@@ -124,6 +124,11 @@ using MemberChoice = detail::WithoutNoStation<StationChoice>::type;
 /// The station the member is.
 [[nodiscard]] StationRef station_of(const MemberChoice& member);
 
+/// Whether the member's data are asked of its network, over the set's range.
+/// False for a project station alone: its data are its file's, all of them.
+/// The member's station decides it, so it holds for the whole of its stay.
+[[nodiscard]] bool is_fetched(const MemberChoice& member);
+
 /// The range a session starts at: the latest 24 hours (the first preset;
 /// v4 started at the last day).
 inline constexpr core::QueryRange default_range =

@@ -366,6 +366,8 @@ TEST_CASE("a compare member's choice always names its station",
       CHECK(view::station_choice(member) == choice);
       CHECK(view::as_member(choice) == member);
       CHECK(view::station_of(member) == station);
+      CHECK(view::is_fetched(member) ==
+            not std::holds_alternative<view::ProjectStationRef>(station));
 
       const view::MemberChoice relisted = view::relist_member(member, second);
       CHECK(view::station_of(relisted) == station);
