@@ -33,6 +33,7 @@ mov_add_module(
         chart_content.cpp
         chart_drawing.cpp
         chart_frame_models.cpp
+        image_page.cpp
         chart_keys.cpp
         chart_models.cpp
         chart_panes.cpp

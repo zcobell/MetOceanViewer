@@ -26,7 +26,7 @@ Dialogs.FileDialog {
         chooser.open();
     }
 
-    title: qsTr("Export data")
+    title: qsTr("Export")
     fileMode: Dialogs.FileDialog.SaveFile
 
     onAccepted: chooser.exporter.saveTo(chooser.selectedFile)
