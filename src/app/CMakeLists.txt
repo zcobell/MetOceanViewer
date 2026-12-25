@@ -47,6 +47,7 @@ mov_add_module(
         compare_chart_feed.cpp
         compare_fetch.cpp
         compare_panel.cpp
+        compare_range_field.cpp
         compare_set.cpp
         compared_marks.cpp
         details.cpp
@@ -78,6 +79,7 @@ mov_add_module(
         provider_layer.cpp
         qt_keychain.cpp
         query.cpp
+        range_field.cpp
         quit_guard.cpp
         refresh_toasts.cpp
         release_check.cpp
@@ -120,6 +122,7 @@ mov_add_module(
         include/mov/app/compare_chart_feed.hpp
         include/mov/app/compare_fetch.hpp
         include/mov/app/compare_panel.hpp
+        include/mov/app/compare_range_field.hpp
         include/mov/app/compare_set.hpp
         include/mov/app/details.hpp
         include/mov/app/display_setting.hpp
@@ -137,6 +140,7 @@ mov_add_module(
         include/mov/app/notification_list_model.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
+        include/mov/app/range_field.hpp
         include/mov/app/quit_guard.hpp
         include/mov/app/release_check.hpp
         include/mov/app/saved_stations.hpp

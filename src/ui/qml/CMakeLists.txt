@@ -54,6 +54,7 @@ qt_add_qml_module(
         ProjectRow.qml
         QueryBar.qml
         QuitDialog.qml
+        RangeButton.qml
         RangePopover.qml
         ReleaseNotesDialog.qml
         ScaleBar.qml

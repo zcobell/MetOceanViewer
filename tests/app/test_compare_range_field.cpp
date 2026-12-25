@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The Range field of Compare mode (mov/app/compare_range_field.hpp;
+// docs/chart-design.md §7.3): the set's one range, the days at least one
+// member can have data on, and an empty set, which has none to edit.
+// The field's words and arithmetic are test_query.cpp's.
+
+#include <QObject>
+#include <QString>
+#include <QVariant>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <string>
+#include <variant>
+
+#include "catalog_test_support.hpp"
+#include "compare_fetch_rig.hpp"
+#include "details_rig.hpp"
+#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_range_field.hpp"
+#include "mov/app/range_field.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/time.hpp"
+#include "mov/test/must.hpp"
+#include "mov/test/providers/station_answers.hpp"
+#include "mov/view/range_preset.hpp"
+#include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
+
+namespace {
+
+using mov::app::CompareFetch;
+using mov::app::CompareRangeField;
+using mov::app::Fetching;
+using mov::app::RangeField;
+using mov::app::SettlingRange;
+using mov::test::app::Ndbc;
+using mov::test::app::pensacola;
+using mov::test::app::ref;
+using mov::test::app::river;
+using mov::test::app::test_now;
+using mov::test::providers::answer;
+namespace core = mov::core;
+namespace view = mov::view;
+using namespace std::chrono_literals;
+
+const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
+
+[[nodiscard]] qint64 ms(core::Time t) {
+  return static_cast<qint64>(t.time_since_epoch().count());
+}
+
+struct Rig : mov::test::app::CompareFetchRig {
+  Rig() : CompareFetchRig{answer} {
+    QObject::connect(&field, &RangeField::rangeChanged, &context,
+                     [this] { ++told; });
+    QObject::connect(&field, &RangeField::rangeNotesChanged, &context,
+                     [this] { ++notes; });
+  }
+
+  int told = 0;
+  int notes = 0;
+  CompareRangeField field{set, *compare, query, time, display};
+};
+
+}  // namespace
+
+TEST_CASE("an empty set shows the Query's range, and has none to edit",
+          "[app][compare_range]") {
+  Rig rig;
+  CHECK(rig.field.rangeNote() == "Add a station to compare first");
+  CHECK(rig.field.rangeText() == rig.query.rangeText());
+  rig.query.chooseRange(1);
+  CHECK(rig.told == 1);
+  CHECK(rig.field.rangeText() == rig.query.rangeText());
+
+  const auto id = rig.landed(river());
+  CHECK(rig.field.rangeNote().isEmpty());
+  // The set's own from now on.
+  rig.query.chooseRange(2);
+  CHECK(rig.field.rangeIndex() == 1);
+
+  rig.told = 0;
+  rig.set.remove(id);
+  CHECK(rig.told == 1);
+  CHECK(rig.field.rangeIndex() == 2);
+  CHECK_FALSE(rig.field.rangeNote().isEmpty());
+}
+
+TEST_CASE("a preset and a custom range are the whole set's",
+          "[app][compare_range]") {
+  Rig rig;
+  const auto a = rig.landed(river());
+  const auto b = rig.landed(buoy(1));
+  const std::size_t sent = rig.sent();
+
+  // The one there is no edit.
+  rig.field.chooseRange(rig.field.rangeIndex());
+  CHECK_FALSE(std::holds_alternative<SettlingRange>(rig.range()));
+
+  rig.field.chooseRange(1);
+  CHECK(rig.field.rangeIndex() == 1);
+  CHECK(std::holds_alternative<SettlingRange>(rig.range()));
+  CHECK(rig.sent() == sent);
+
+  const core::Time begin = test_now() - 50h;
+  const core::Time end = test_now() - 26h;
+  CHECK(rig.field.setCustomRange(ms(begin), ms(end)) ==
+        RangeField::RangeOutcome::Accepted);
+  CHECK(rig.field.rangeStartMs() == QVariant{ms(begin)});
+  CHECK(rig.field.rangeEndMs() == QVariant{ms(end)});
+  rig.time.advance(CompareFetch::range_settle);
+  CHECK(rig.on_its_way(a));
+  CHECK(rig.on_its_way(b));
+  // The Query's is the selected station's, and stays.
+  CHECK(rig.query.rangeIndex() ==
+        static_cast<int>(view::range_row(rig.query.request().range)));
+  CHECK(rig.query.rangeText() != rig.field.rangeText());
+  REQUIRE(rig.land());
+}
+
+TEST_CASE("the same custom range asks again for who has no data",
+          "[app][compare_range]") {
+  Rig rig;
+  const auto id = rig.landed(river());
+  const qint64 begin = ms(test_now() - 50h);
+  const qint64 end = ms(test_now() - 26h);
+  REQUIRE(rig.field.setCustomRange(begin, end) ==
+          RangeField::RangeOutcome::Accepted);
+  rig.time.advance(CompareFetch::range_settle);
+  rig.compare->cancel(id);
+  const auto late = rig.add(pensacola());
+  rig.turn();
+  REQUIRE(rig.land());
+  REQUIRE(rig.field.setCustomRange(begin, end) ==
+          RangeField::RangeOutcome::Accepted);
+  CHECK(std::holds_alternative<SettlingRange>(rig.range()));
+  rig.time.advance(CompareFetch::range_settle);
+  CHECK_FALSE(rig.on_its_way(late));
+}
+
+TEST_CASE("a day is offered when one member can have data on it",
+          "[app][compare_range]") {
+  Rig rig;
+  rig.add(buoy(1));
+  CHECK(rig.field.earliestDay() == QVariant{0});  // 1970-01-01
+  CHECK(rig.field.historyNote() == "NDBC data begin in 1970");
+  CHECK(rig.field.latestDay() == rig.field.today());
+  CHECK(rig.field.futureNote() == "After today");
+
+  // Its predictions reach past today, and its history has no first day.
+  rig.notes = 0;
+  const auto gauge = rig.add(pensacola());
+  CHECK(rig.notes == 1);
+  CHECK_FALSE(rig.field.earliestDay().isValid());
+  CHECK(rig.field.historyNote().isEmpty());
+  CHECK(rig.field.latestDay() > rig.field.today());
+  CHECK(rig.field.boundProblem(ms(test_now() + 72h)).isEmpty());
+
+  rig.set.remove(gauge);
+  CHECK(rig.field.latestDay() == rig.field.today());
+  CHECK(rig.field.boundProblem(ms(test_now() + 72h)) == "After today");
+}
+
+TEST_CASE("a file's stations have no range to ask for",
+          "[app][compare_range]") {
+  Rig rig;
+  const view::ProjectStationRef station{
+      .layer = mov::test::app::add_project(
+          rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("run")),
+      .station = 0};
+  rig.add(station);
+  CHECK(rig.field.rangeNote() == "The data come from a file");
+  // Beside a gauge the range is what the chart shows, on any day the file can
+  // have data on.
+  rig.add(buoy(1));
+  CHECK(rig.field.rangeNote().isEmpty());
+  CHECK_FALSE(rig.field.earliestDay().isValid());
+  CHECK(rig.field.boundProblem(ms(test_now() + 72h)).isEmpty());
+  CHECK_FALSE(rig.field.cut_at_today(
+      view::station_choice(mov::test::must(rig.set.members()[0]).choice)));
+  rig.set.toggle(buoy(1));
+  CHECK_FALSE(rig.field.rangeNote().isEmpty());
+}

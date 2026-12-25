@@ -35,7 +35,7 @@ ColumnLayout {
         function onStationChanged() {
             parameter.dismiss();
             datum.dismiss();
-            popover.dismiss();
+            range.dismiss();
         }
     }
 
@@ -84,31 +84,11 @@ ColumnLayout {
             onActivated: row => bar.query.chooseDatum(row)
         }
 
-        FieldButton {
+        RangeButton {
             id: range
 
-            objectName: "rangeField"
-            // Its dates only, and no wider than this: Parameter needs the
-            // room. The tooltip has the times.
-            readonly property real shownWidth: Math.min(implicitWidth, 212)
-            Layout.minimumWidth: shownWidth
-            Layout.maximumWidth: shownWidth
-            label: qsTr("Range")
-            glyph: Icons.calendar_today
-            text: bar.query.rangeText
-            fullText: bar.query.rangeDescription
-            unavailableReason: bar.query.rangeNote
-            onOpenRequested: popover.open()
-
-            RangePopover {
-                id: popover
-
-                objectName: "rangePopover"
-                query: bar.query
-                display: bar.display
-                y: range.height + Tokens.space1
-                x: range.width - popover.width
-            }
+            range: bar.query
+            displaySetting: bar.display
         }
     }
 

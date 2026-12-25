@@ -35,6 +35,7 @@ Item {
     readonly property stationMark selectedMark: probe.mapMarks.selected
     readonly property bool selectedMarkShown: probe.selectedMark.shown
     readonly property Query query: probe.appState.query
+    readonly property RangeField range: probe.query
     readonly property list<string> rangeNames: probe.query.rangeNames
     readonly property MenuListModel productMenu: probe.query.productMenu
     readonly property int productMenuTotal: probe.productMenu.total
@@ -67,6 +68,10 @@ Item {
 
     function chooseDark() {
         probe.appearance.theme = Appearance.Dark;
+    }
+
+    function noRange(): bool {
+        return probe.range.setCustomRange(0, 0) === RangeField.EmptyOrInverted;
     }
 
     function compare() {

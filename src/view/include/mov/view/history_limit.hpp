@@ -134,6 +134,17 @@ struct DayLimits {
                                    const DayLimits&) = default;
 };
 
+/// The days that at least one of two stations can have data on, as of one
+/// today: what a range for several stations may touch (the compare set's).
+[[nodiscard]] constexpr DayLimits either(const DayLimits& a,
+                                         const DayLimits& b) noexcept {
+  return {.earliest = a.earliest and b.earliest
+                          ? std::optional{std::min(*a.earliest, *b.earliest)}
+                          : std::nullopt,
+          .today = a.today,
+          .horizon = a.horizon == Horizon::predictions ? a.horizon : b.horizon};
+}
+
 enum class DayProblem : std::uint8_t {
   before_history,     ///< before the provider's data (history_note says why)
   after_today,        ///< after today, and the product has no predictions

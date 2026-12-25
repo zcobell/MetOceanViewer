@@ -525,7 +525,7 @@ TEST_CASE("a range goes past today only with predictions", "[app][query]") {
     const Signals s{q};
     int noted = 0;
     const QObject context;  // after it `noted` is gone, and q signals on
-    QObject::connect(&q, &Query::rangeLimitNoteChanged, &context,
+    QObject::connect(&q, &Query::rangeNotesChanged, &context,
                      [&noted] { ++noted; });
     q.chooseProduct(row_of(*q.productMenu(), label));
     CHECK(noted > 0);
@@ -611,7 +611,7 @@ TEST_CASE("a range outside what the provider has is refused, or said",
     REQUIRE(q.setCustomRange(-400 * day, day) == Query::RangeOutcome::Accepted);
     CHECK(q.rangeLimitNote().isEmpty());
     int notified = 0;
-    QObject::connect(&q, &Query::rangeLimitNoteChanged,
+    QObject::connect(&q, &Query::rangeNotesChanged,
                      [&notified] { ++notified; });
     rig.selection.select(ref<Ndbc>("42040"));
     CHECK(q.rangeLimitNote() == "NDBC data begin in 1970");

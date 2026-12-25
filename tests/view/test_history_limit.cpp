@@ -110,3 +110,25 @@ TEST_CASE("why the earlier days are disabled", "[view][history]") {
                                                   std::chrono::March / 4}}) ==
         "X data begin on 2001-03-04");
 }
+
+TEST_CASE("the days that either of two stations can have data on",
+          "[view][history]") {
+  constexpr sys_days first{year{1970} / std::chrono::January / 1};
+  constexpr view::DayLimits buoy{
+      .earliest = first, .today = today, .horizon = view::Horizon::today};
+  constexpr view::DayLimits month{.earliest = today - days{31},
+                                  .today = today,
+                                  .horizon = view::Horizon::predictions};
+  constexpr view::DayLimits gauge{.earliest = std::nullopt,
+                                  .today = today,
+                                  .horizon = view::Horizon::today};
+  // The longer history, and predictions when one has them.
+  constexpr view::DayLimits both{
+      .earliest = first, .today = today, .horizon = view::Horizon::predictions};
+  STATIC_REQUIRE(view::either(buoy, month) == both);
+  STATIC_REQUIRE(view::either(month, buoy) == both);
+  // No first day at all wins.
+  STATIC_REQUIRE(view::either(buoy, gauge) == gauge);
+  STATIC_REQUIRE(view::either(gauge, buoy) == gauge);
+  STATIC_REQUIRE(view::either(buoy, buoy) == buoy);
+}
