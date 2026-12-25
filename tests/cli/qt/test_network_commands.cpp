@@ -25,7 +25,6 @@
 #include <format>
 #include <fstream>
 #include <initializer_list>
-#include <iterator>
 #include <new>
 #include <ranges>
 #include <stdexcept>
@@ -45,6 +44,7 @@
 #include "mov/core/units.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/test/file_text.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/providers/cassette.hpp"
 #include "mov/test/providers/fake_transport.hpp"
@@ -69,18 +69,14 @@ core::Time utc(std::string_view text) {
   return core::parse_utc_datetime(text).value();
 }
 
-std::string slurp(const std::filesystem::path& path) {
-  std::ifstream in{path, std::ios::binary};
-  return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
-}
-
 void spit(const std::filesystem::path& path, std::string_view text) {
   std::ofstream out{path, std::ios::binary};
   out << text;
 }
 
 QByteArray fixture_bytes(const std::string& path) {
-  return QByteArray::fromStdString(slurp(mov::test::fixture(path)));
+  return QByteArray::fromStdString(
+      mov::test::file_text(mov::test::fixture(path)));
 }
 
 std::string coops_catalog() {
@@ -210,7 +206,7 @@ TEST_CASE("fetch coops: a water level to CSV", "[cli][qt][fetch]") {
   CHECK(r.err.find("error") == std::string::npos);
   CHECK(r.err.find("warning: station 8729840: ") != std::string::npos);
   CHECK(cassette.unmatched().empty());
-  const std::string csv = slurp(out);
+  const std::string csv = mov::test::file_text(out);
   CHECK(csv.starts_with("station_id,station_name,time_utc,quantity,value"));
   CHECK(csv.find("8729840,Pensacola,2026-10-01T00:54:00.000Z,water_level,") !=
         std::string::npos);
@@ -241,7 +237,7 @@ TEST_CASE("fetch: a strict failure leaves the target as it was",
   CHECK(r.code == 1);
   CHECK(r.err.find("metocean-data: error: station 8729840: ") !=
         std::string::npos);
-  CHECK(slurp(out) == "old\n");
+  CHECK(mov::test::file_text(out) == "old\n");
 }
 
 TEST_CASE("fetch --partial: what succeeded is written, exit 4",
@@ -276,7 +272,7 @@ TEST_CASE("fetch --partial: what succeeded is written, exit 4",
   INFO(partial.err);
   CHECK(partial.code == 4);
   CHECK(partial.err.find("warning: station 8729841") != std::string::npos);
-  const std::string csv = slurp(out);
+  const std::string csv = mov::test::file_text(out);
   CHECK(csv.find("8729840") != std::string::npos);
   CHECK(csv.find("8729841") == std::string::npos);
 }
@@ -504,7 +500,8 @@ TEST_CASE("stations build, then fetch ndbc from that catalog",
                                catalog.string()});
   INFO(built.err);
   REQUIRE(built.code == 0);
-  CHECK(slurp(catalog).find("\"id\":\"41002\"") != std::string::npos);
+  CHECK(mov::test::file_text(catalog).find("\"id\":\"41002\"") !=
+        std::string::npos);
 
   const auto cassette = Cassette::load("ndbc_latest_month");
   const auto r = QtCli{cassette.script(), dir.path()}
@@ -632,8 +629,8 @@ TEST_CASE("--record-cassette: what the tests replay", "[cli][qt][fetch]") {
   INFO(r.err);
   REQUIRE(r.code == 0);
   const QJsonObject root =
-      QJsonDocument::fromJson(
-          QByteArray::fromStdString(slurp(recorded / "exchanges.json")))
+      QJsonDocument::fromJson(QByteArray::fromStdString(mov::test::file_text(
+                                  recorded / "exchanges.json")))
           .object();
   const QJsonArray exchanges = root.value("exchanges").toArray();
   REQUIRE(exchanges.size() == 1);
@@ -648,8 +645,8 @@ TEST_CASE("--record-cassette: what the tests replay", "[cli][qt][fetch]") {
   CHECK(file.starts_with("body1-"));
   CHECK(file.size() == std::string_view{"body1-0123456789abcdef.json"}.size());
   CHECK(file.ends_with(".json"));
-  CHECK(slurp(recorded / file) ==
-        slurp(mov::test::fixture(
+  CHECK(mov::test::file_text(recorded / file) ==
+        mov::test::file_text(mov::test::fixture(
             "providers/cassettes/coops_water_level/body1.json")));
 }
 
@@ -724,7 +721,7 @@ TEST_CASE("--record-cassette: nothing is saved for a usage error",
            "--catalog", coops_catalog(), "-o", "-", "--format", "csv",
            "--record-cassette", recorded.string()});
   CHECK(r.code == 2);
-  CHECK(slurp(recorded / "exchanges.json") == "{}");
+  CHECK(mov::test::file_text(recorded / "exchanges.json") == "{}");
 }
 
 TEST_CASE("--record-cassette: a strict failure saves what came, once",
@@ -842,7 +839,7 @@ TEST_CASE("fetch --units english: a JSON file names feet",
             (dir.path() / "feet.json").string(), "--units", "english"}));
   INFO(json.err);
   CHECK(json.code == 0);
-  const std::string text = slurp(dir.path() / "feet.json");
+  const std::string text = mov::test::file_text(dir.path() / "feet.json");
   CHECK(text.find("\"unit\":\"ft\"") != std::string::npos);
   CHECK(text.find("\"unit\":\"m\"") == std::string::npos);
 }
@@ -1030,7 +1027,7 @@ TEST_CASE("fetch --units --partial: a station not converted is left out",
     CHECK(r.err.find("\"code\":\"unit_not_converted\"") != std::string::npos);
     CHECK(r.err.find("\"subject\":\"USGS-01646501\"") != std::string::npos);
     CHECK(r.err.find("\"severity\":\"error\"") == std::string::npos);
-    const std::string csv = slurp(out);
+    const std::string csv = mov::test::file_text(out);
     CHECK(csv.find("USGS-01646500,") != std::string::npos);
     CHECK(csv.find("USGS-01646501") == std::string::npos);
     CHECK(csv.find(",m3/s,") != std::string::npos);

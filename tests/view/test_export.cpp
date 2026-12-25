@@ -15,8 +15,6 @@
 #include <expected>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <ios>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -44,6 +42,7 @@
 #include "mov/io/imeds.hpp"
 #include "mov/io/series_table.hpp"
 #include "mov/io/station_netcdf.hpp"
+#include "mov/test/file_text.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/compare.hpp"
@@ -131,11 +130,6 @@ std::vector<core::TimeSeries> tide_gauge() {
 
 std::vector<core::TimeSeries> level_on(VerticalDatum datum) {
   return {hourly(observed_at(datum), {1.0, 2.0, 3.0})};
-}
-
-std::string file_text(const std::filesystem::path& path) {
-  std::ifstream in{path, std::ios::binary};
-  return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
 }
 
 }  // namespace
@@ -768,7 +762,7 @@ TEST_CASE("a compare CSV has every member's samples, unit and datum",
   REQUIRE(planned.has_value());
   const auto path = dir / planned->file_name();
   REQUIRE(io::write_csv(path, tables_of(data_of(planned))).has_value());
-  CHECK(file_text(path) ==
+  CHECK(mov::test::file_text(path) ==
         "station_id,station_name,time_utc,quantity,value,status,unit,datum\r\n"
         "8761724,Grand Isle,2026-10-01T00:00:00.000Z,water_level,1.250000,"
         "value,m,MLLW\r\n"

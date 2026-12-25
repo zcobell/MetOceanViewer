@@ -25,11 +25,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <fstream>
-#include <iterator>
 #include <memory>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -48,6 +47,7 @@
 #include "mov/io/part.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/wire/coops.hpp"
+#include "mov/test/file_text.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/series_display.hpp"
@@ -526,10 +526,7 @@ namespace {
 /// A recorded CO-OPS answer (tests/fixtures/ui/chart/provenance.txt).
 [[nodiscard]] core::TimeSeries recorded(std::string_view name,
                                         const io::wire::coops::Series& series) {
-  std::ifstream in{mov::test::fixture(name), std::ios::binary};
-  REQUIRE(in.good());
-  const std::vector<char> bytes{std::istreambuf_iterator<char>{in},
-                                std::istreambuf_iterator<char>{}};
+  const std::string bytes = mov::test::file_text(mov::test::fixture(name));
   const auto body = io::gunzip(std::as_bytes(std::span{bytes}), 1U << 20U);
   REQUIRE(body.has_value());
   auto reply =
