@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QObject>
+#include <array>
+#include <compare>
+#include <cstdint>
+#include <expected>
+#include <optional>
+
+#include "mov/app/query.hpp"
+#include "mov/app/station_facts.hpp"
+#include "mov/core/provider/usgs.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/view/compare_slot.hpp"
+#include "mov/view/layer_id.hpp"
+#include "mov/view/query_state.hpp"
+#include "mov/view/station_ref.hpp"
+
+namespace mov::app {
+
+/// One stay of a station in the compare set. Only a CompareSet makes one, and
+/// it never makes the same one twice: a station that leaves and comes back,
+/// into the same slot even, is another member.
+///
+/// It tells the stay, not what was asked: the member's choice can change
+/// during it (CompareSet::choiceChanged). So a late result is the member's
+/// only when its MemberId and its fetch's generation, or its request, both
+/// match.
+class MemberId {
+ public:
+  friend constexpr auto operator<=>(MemberId, MemberId) = default;
+
+ private:
+  friend class CompareSet;
+  explicit constexpr MemberId(std::uint64_t value) noexcept : value_{value} {}
+
+  std::uint64_t value_;
+};
+
+/// A station of the compare set.
+struct Member {
+  MemberId id;
+  /// What is asked of it; its station is view::station_of(choice).
+  view::MemberChoice choice;
+  /// Whether the user shows its row. It is the member's, not its line's: a
+  /// member can be hidden while it loads or sits out, and stays hidden when
+  /// its series land.
+  bool shown = true;
+  friend bool operator==(const Member&, const Member&) = default;
+};
+
+/// Why CompareSet::add added nothing.
+enum class AddRefused : std::uint8_t {
+  layer_gone,      ///< a project station whose layer was removed
+  already_member,  ///< the station is in the set
+  full,            ///< every slot is taken
+};
+
+/// The compare set (docs/chart-design.md §6.3, decision 88): up to six
+/// stations, each in a slot A to F that it keeps until it leaves. It lives
+/// for the run. It fetches nothing and knows of no panel: ComparePanel shows
+/// it.
+///
+/// - A member's choice is the one it had when it was added: the Query's for
+///   the selected station (the user's product and datum), else its network's
+///   defaults. Later edits of the Query do not reach it. Only a newly
+///   installed catalog (choiceChanged) and adopt() change it.
+/// - A member whose station leaves its catalog stays, as the selection does.
+///   One of a removed project layer leaves with it (forget_layer).
+///
+/// **State before signals.** Every change is made before the first signal of
+/// it: when a layer goes, all its members have left when the first `removed`
+/// comes; when a catalog lands, every choice is the new one when the first
+/// `choiceChanged` comes.
+///
+/// **No listener of the set's signals adds or removes a member** (qFatal), so
+/// each signal is still true when the last listener hears it. adopt() and
+/// set_shown() are allowed there: a fetch started on `added` can land, and
+/// adopt, at once.
+///
+/// GUI thread.
+class CompareSet : public QObject {
+  Q_OBJECT
+
+ public:
+  /// The members by CompareSlot::index, as in view::CompareSnapshot.
+  using Members = std::array<std::optional<Member>, view::CompareSlot::count>;
+
+  /// Each reference must outlive the object.
+  CompareSet(const Query& query, StationSources sources,
+             QObject* parent = nullptr);
+  CompareSet(const CompareSet&) = delete;
+  CompareSet& operator=(const CompareSet&) = delete;
+  CompareSet(CompareSet&&) = delete;
+  CompareSet& operator=(CompareSet&&) = delete;
+  ~CompareSet() override;
+
+  [[nodiscard]] const Members& members() const noexcept { return members_; }
+  /// The member `id`, or null once it has left. Good until the set changes.
+  [[nodiscard]] const Member* find(MemberId id) const noexcept;
+  /// The slot of the member `id`, or of the member that `station` is.
+  [[nodiscard]] std::optional<view::CompareSlot> slot_of(
+      MemberId id) const noexcept;
+  [[nodiscard]] std::optional<view::CompareSlot> slot_of(
+      const view::StationRef& station) const;
+  /// What add() would do with `station` now: the slot it would take, the
+  /// lowest free one, or why it would be refused. A member is refused as one
+  /// also when the set is full.
+  [[nodiscard]] std::expected<view::CompareSlot, AddRefused> place_for(
+      const view::StationRef& station) const;
+
+  /// Adds `station`, shown, in the slot place_for() names, and emits `added`;
+  /// or changes nothing and emits `addRefused`.
+  void add(const view::StationRef& station);
+  /// Adds `station`, or removes it when it is a member.
+  void toggle(const view::StationRef& station);
+  /// Removes member `id`; nothing once it has left.
+  void remove(MemberId id);
+  /// Project layer `layer` was removed: its stations leave
+  /// (ProjectLayerListModel::removed).
+  void forget_layer(view::LayerId layer);
+  /// Shows or hides member `id`; nothing once it has left.
+  void set_shown(MemberId id, bool shown);
+
+  /// Gives member `id` the series of its site `station`, which its fetch has
+  /// asked for first (view::SeriesFirst). `now` is the instant the fetch read
+  /// for its sink: the menu tells by its day which series are recent. The
+  /// member with its menu, for the request to make of it; null, and nothing
+  /// changed, when it has left or is not that site. Emits nothing: its fetch
+  /// calls it, and a signal would lead back to that fetch.
+  ///
+  /// For USGS, the one network that is asked in two stages; another one would
+  /// need its own.
+  [[nodiscard]] const Member* adopt(
+      MemberId id, const core::StationId<core::provider::Usgs>& station,
+      core::usgs::SiteSeries site, core::Time now);
+
+  /// Whether one of this object's signals is running: no member may be added
+  /// or removed now.
+  [[nodiscard]] bool notifying() const noexcept { return notifying_ > 0; }
+
+ Q_SIGNALS:
+  /// `member` joined, in `slot`.
+  void added(const mov::app::Member& member, mov::view::CompareSlot slot);
+  /// `member`, as it was, left `slot`. A removed layer's station has no name
+  /// any more (facts_of), so what is said of a layer names the layer, once.
+  void removed(const mov::app::Member& member, mov::view::CompareSlot slot);
+  /// `station` was not added.
+  void addRefused(const mov::view::StationRef& station,
+                  mov::app::AddRefused why);
+  void shownChanged(mov::app::MemberId id);
+  /// A new catalog changed the member's choice, its menus included. What is
+  /// asked may be the same (a datum more in the menu): compare
+  /// view::edited_request at the instant of the request that was sent, as
+  /// SelectionFetch does, before fetching again.
+  void choiceChanged(mov::app::MemberId id);
+
+ private:
+  void on_catalog_installed();
+  /// Ends the process inside one of the set's signals (the class comment).
+  void require_not_notifying() const;
+  /// Runs `emit`, which emits one signal, counted in notifying_.
+  template <class Emit>
+  void notify(Emit emit);
+  /// Takes out every member that `leaves`, then tells of each.
+  template <class Leaves>
+  void take_out(Leaves leaves);
+  /// What `station` joins with.
+  [[nodiscard]] view::MemberChoice choice_for(
+      const view::StationRef& station) const;
+
+  const Query* query_;
+  StationSources sources_;
+  Members members_;
+  std::uint64_t next_id_ = 1;
+  /// The set's signals running (nested ones count each).
+  std::uint32_t notifying_ = 0;
+};
+
+}  // namespace mov::app
