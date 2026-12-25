@@ -5,7 +5,9 @@
 
 // Reads back what QPdfWriter wrote of one page, for the tests: no PDF library
 // is in the toolchain, and Qt's own (Qt Pdf) is not installed. It knows the
-// form of Qt's files only.
+// form of Qt's files only. It checks the table of objects, the streams' lengths
+// and the fonts' programs, not their glyphs; `qpdf --check` does more where it
+// is installed (test_chart_image.cpp).
 
 #include <QByteArray>
 #include <QHash>
@@ -17,6 +19,7 @@
 #include <QStringList>
 #include <QtCore/QtTypes>
 #include <QtEndian>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <ranges>
 
@@ -30,6 +33,7 @@ class PdfReader {
       : file_{QString::fromLatin1(bytes)} {
     REQUIRE(bytes.startsWith("%PDF-1."));
     REQUIRE(bytes.trimmed().endsWith("%%EOF"));
+    check_table();
     const QString page = object_with(QStringLiteral("/Type /Page\n"));
     content_ = stream_of(reference(page, QStringLiteral("Contents")));
     read_fonts();
@@ -55,14 +59,16 @@ class PdfReader {
   /// The whole file, a character a byte.
   [[nodiscard]] const QString& file() const { return file_; }
 
-  /// Each font's name, and whether its glyphs are in the file.
+  /// Each font's name, and whether its program is in the file: TrueType, with
+  /// a table of glyphs.
   struct Font {
     QString name;
     bool embedded;
   };
   [[nodiscard]] const QList<Font>& fonts() const { return fonts_; }
 
-  /// The page's texts, one for each that was painted, as a reader copies them.
+  /// The page's texts, one for each that was painted, as a reader copies them,
+  /// but for the spaces.
   [[nodiscard]] QStringList texts() const {
     QStringList out;
     static const QRegularExpression block{
@@ -79,7 +85,8 @@ class PdfReader {
                                    QStringLiteral("<?>"));
         }
       }
-      // Qt gives a space's glyph as the tab, which has the same one.
+      // Inter has one glyph for the space and the tab, and Qt names the tab:
+      // some readers copy that.
       out.push_back(line.replace(u'\t', u' '));
     }
     return out;
@@ -95,6 +102,37 @@ class PdfReader {
     INFO(pattern.toStdString());
     REQUIRE(found.hasMatch());
     return found;
+  }
+  /// startxref names the table, and each entry its object.
+  void check_table() const {
+    const qsizetype table =
+        match(QStringLiteral(R"(\nstartxref\n(\d+) ?\n%%EOF)"), file_)
+            .captured(1)
+            .toLongLong();
+    REQUIRE(table < file_.size());
+    const auto parts = match(QStringLiteral(R"(^xref\n0 (\d+)\n(.*?)trailer)"),
+                             file_.sliced(table));
+    const QStringList entries =
+        parts.captured(2).split(u'\n', Qt::SkipEmptyParts);
+    REQUIRE(entries.size() == parts.captured(1).toLongLong());
+    for (qsizetype i = 1; i < entries.size(); ++i) {
+      INFO("object " << i);
+      REQUIRE(file_.sliced(entries[i].first(10).toLongLong())
+                  .startsWith(QStringLiteral("%1 0 obj\n").arg(i)));
+    }
+  }
+  /// A number, or the object that holds it.
+  [[nodiscard]] qsizetype length_of(const QString& dictionary) const {
+    const auto found =
+        match(QStringLiteral(R"(/Length (\d+)( 0 R)?)"), dictionary);
+    return (found.captured(2).isEmpty() ? found.captured(1)
+                                        : object(found.captured(1)).trimmed())
+        .toLongLong();
+  }
+  [[nodiscard]] static bool is_true_type(const QString& program) {
+    return program.startsWith(QString::fromLatin1("\0\1\0\0", 4)) and
+           program.first(std::min(program.size(), qsizetype{512}))
+               .contains(QStringLiteral("glyf"));
   }
   [[nodiscard]] QString info(const QString& key) const {
     // "(þÿ" and UTF-16BE.
@@ -130,6 +168,7 @@ class PdfReader {
     const auto parts = match(
         QStringLiteral(R"((.*?)\nstream\n(.*)\nendstream)"), object(number));
     QByteArray data = parts.captured(2).toLatin1();
+    REQUIRE(data.size() == length_of(parts.captured(1)));
     if (parts.captured(1).contains(QStringLiteral("FlateDecode"))) {
       // qUncompress wants the size first, as a guess.
       QByteArray size(4, '\0');
@@ -151,7 +190,8 @@ class PdfReader {
       fonts_.push_back(
           {.name =
                match(QStringLiteral(R"(/BaseFont /(\S+))"), type0).captured(1),
-           .embedded = descriptor.contains(QStringLiteral("/FontFile2 "))});
+           .embedded = is_true_type(
+               stream_of(reference(descriptor, QStringLiteral("FontFile2"))))});
       characters_[font.captured(1)] = characters_of(
           stream_of(reference(type0, QStringLiteral("ToUnicode"))));
     }

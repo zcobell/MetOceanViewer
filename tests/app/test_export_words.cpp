@@ -17,8 +17,8 @@
 #include <system_error>
 #include <vector>
 
-#include "mov/app/chart_image.hpp"
 #include "mov/app/export_words.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"

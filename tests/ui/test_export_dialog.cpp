@@ -38,10 +38,12 @@
 #include <filesystem>
 #include <string>
 
+#include "../app/chart_test_support.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -389,6 +391,22 @@ TEST_CASE("An image refused leaves the choice of series", "[ui][export]") {
   CHECK(rig.item("exportButton").isEnabled());
   rig.series().setVisible(observed, true);
   CHECK(rig.chosen_format() == png);
+}
+
+// The first station of a file can be without a row: a chart with a series and
+// no time axis.
+TEST_CASE("A chart without data offers no image", "[ui][export]") {
+  namespace chart = mov::test::chart;
+  ExportRig rig;
+  rig.chart().set_content(chart::content_of({chart::chart_series(
+                              {.count = 0}, chart::station("8729840"))}),
+                          mov::app::Reset{});
+  REQUIRE_FALSE(rig.chart().viewport().has_value());
+  rig.open();
+  for (const FormatRow row : {png, pdf}) {
+    CHECK_FALSE(rig.format(row).isEnabled());
+    CHECK(rig.caption(row).contains(QStringLiteral("no data")));
+  }
 }
 
 TEST_CASE("An image's file is one", "[ui][export]") {

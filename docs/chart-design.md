@@ -845,12 +845,12 @@ less than a dash's gap apart (4.5 px), and the eye joins the dashes across them,
   pinch held at the very limit could change it back and forth: it has no hysteresis, since a drawing
   depends on its inputs alone.
 - The overview has its own width, so it can be solid above a dashed pane. An exported image answers
-  as a chart of its width in logical pixels, at any resolution. `SeriesLines::dashed` has the answer;
-  the swatches do not ask.
+  as a chart of its width in logical pixels, at any resolution. `SeriesLines::dashed` has the
+  answer; on the screen the swatches do not ask, in a picture they do (§6.4).
 - In high contrast the lines and their dashes are larger, and the limit with them: 12.5 px, five line
   widths as before (`Tokens.chartMinDashedSwing`).
 - Without its dashes a prediction is told from the observed line by its color, its width and its
-  name in the readout, but not in a grayscale print.
+  name in the readout. Without color, as in a grayscale print, its legend has blocks (§6.4).
 
 ### 5.3 Column grid and M4 decimation
 
@@ -1734,8 +1734,9 @@ The tables:
   for both files. A crash can leave a temporary file: the next export into that folder removes
   those older than a day.
 
-**Images (K13, built).** `mov/app/chart_image.hpp` is `app`'s side, `mov/ui/chart/chart_image.hpp`
-and `chart_painter.hpp` are `ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes.
+**Images (K13, built).** A picture is what is laid out, an image the file made of it.
+`mov/app/image_page.hpp` is `app`'s side, `mov/ui/chart/chart_image.hpp` and `chart_painter.hpp` are
+`ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes.
 1. At the press Export asks `ui` for an `ImagePage` (`ExportServices::image_page`, with the format
    and the number of panes): the page's size and resolution, the dashes' least swing, how wide a
    text is, and a function that paints a picture into a file's bytes. All are plain values.
@@ -1748,12 +1749,13 @@ and `chart_painter.hpp` are `ui`'s. `app` never sees `QImage` or `QPdfWriter`, o
    `plan_export` refuses with `no_window`.
 3. **PNG:** the same task paints it on an opaque `QImage` and encodes it: 960 logical pixels wide
    and 540 high, with 150 more for each pane past the second, at 2 pixels to a logical one, in the
-   theme and the contrast shown. The size is the image's own, not the window's: the panel's chart is
+   theme and the contrast shown. A second row of the legend makes it higher too, and 8,192 is the
+   most, for some 50 panes. The size is the image's own, not the window's: the panel's chart is
    472 px wide, too narrow for a title and a legend, and one chart gives one file on every screen.
 4. **PDF:** the GUI thread paints it on a `QPdfWriter`, through `end()`: one landscape page, Letter
-   where the locale measures as the United States do, else A4, half an inch free on every side,
-   300 dpi. Lines are paths, texts are text with Inter embedded, and nothing is transparent. The
-   colors are the light theme's.
+   in the territories where CLDR says so (the United States, Canada, Mexico, Puerto Rico and ten
+   more), else A4, half an inch free on every side, 300 dpi. Lines are paths, texts are text with
+   Inter embedded, and nothing is transparent. The colors are the light theme's.
 5. The pool writes the bytes with the same atomic write.
 
 A stage that throws ends the export with a toast, also the one on the GUI thread
@@ -1763,6 +1765,15 @@ A stage that throws ends the export with a toast, also the one on the GUI thread
 the legend; each pane's quantity with its unit and datum; the zone at the time axis; at the foot the
 application, its version and when the image was made, in UTC. A line wider than the page ends in
 "…".
+
+**Other than on screen,** and meant so:
+- lines down at the time ticks: on paper there is no crosshair to read a time by;
+- value labels at least two label heights apart, since the picture's texts have other sizes than
+  the window's (`Tokens.chartValueSpacing`);
+- blocks in the legend, as follows;
+- the time steps are those of 960 logical pixels, or of the page, whatever the window's width.
+
+Widths, dashes, colors and the dashes' limit are the window's `Tokens`.
 
 **A solid prediction in print.** Where a predicted line is too dense for dashes (§5.2) it is solid,
 and without color only its gray tells it from the observed one. A line of 1.5 px in the legend shows
@@ -1781,8 +1792,10 @@ since the engine rounds the ends of a single line. On a PDF's page a line is in 
 for the reader's engine, and its points are at quarters of a dot (0.06 pt): the numbers of the paths
 are most of the file and most of the time in `end()`. A dashed line is one stroke on both.
 
-**Inter's `calt` is off** in pictures. It sets the ":" of "06:00" in a glyph for which a PDF names no
-character, and the text copied from the page had "0600".
+**Inter's `calt` is off** in pictures. It sets the ":" of "06:00" in a glyph for which a PDF names
+no character, and the text copied from the page had "0600". A space has the tab's glyph, so some
+readers copy a tab for it. Inter has Latin, Greek and Cyrillic; other scripts come from the
+machine's fonts, embedded too, and are boxes where it has none.
 
 **Measured** (Release build, on the shared build machine; hidden benchmark in
 `tests/ui/test_chart_image.cpp`), six series of six-minute samples in one pane:
@@ -1859,18 +1872,18 @@ over a year are 86 kB.
   The days are the UTC days of the first and last sample written, as the files' times are UTC; an
   image has its window's. They are left out when there are none or a year is outside 0000–9999.
   Only a plan has a name, so a refused format has none.
-- **The stem.** `view::file_stem(const ExportStation&)` is one total function for file names and
-  the PDF title. A catalog station gives `<provider token>-<id>`. A project station gives
-  `project-<name>`, with `-<id>` when the id is not the name; a `ProjectStationRef` alone has no
-  name, so the function takes the `ExportStation`. Characters that a file system refuses, that a
-  URL reads as syntax (`#`, `%`: the dialog takes a URL) or that cannot be seen (controls,
-  bidirectional overrides, a no-break space) become `_`; each part is cut at 64 bytes, between
-  characters, and loses spaces and dots at its ends. Where that changed something `-n<k>` follows,
-  the station's number in its layer from 1, so "A/B" and "A:B" of one file get two names. Two layers
-  can still give one name, and the save dialog asks before it overwrites. A catalog id has no number
-  to add: a new network must be added to `file_stem`'s list, which asks whether its ids stay as they
-  are. The prefix keeps every stem off Windows' reserved names
-  (CON, NUL).
+- **The stem.** `view::file_stem(const ExportStation&)` is one total function for file names. (A
+  PDF's title is the station's name, as on the page.) A catalog station gives `<provider
+  token>-<id>`. A project station gives `project-<name>`, with `-<id>` when the id is not the name;
+  a `ProjectStationRef` alone has no name, so the function takes the `ExportStation`. Characters
+  that a file system refuses, that a URL reads as syntax (`#`, `%`: the dialog takes a URL) or that
+  cannot be seen (controls, bidirectional overrides, a no-break space) become `_`; each part is cut
+  at 64 bytes, between characters, and loses spaces and dots at its ends. Where that changed
+  something `-n<k>` follows, the station's number in its layer from 1, so "A/B" and "A:B" of one
+  file get two names. Two layers can still give one name, and the save dialog asks before it
+  overwrites. A catalog id has no number to add: a new network must be added to `file_stem`'s list,
+  which asks whether its ids stay as they are. The prefix keeps every stem off Windows' reserved
+  names (CON, NUL).
 
 ---
 
@@ -2275,6 +2288,9 @@ writes the proposed name.
    access to the folder, whether the export works after Allow, and what the toast says after
    Don't Allow. `tccutil reset All <bundle id>` makes macOS ask again.
 5. While the save panel is open, File > Export… in the menu bar must be disabled.
+6. Export a year of a gauge as PDF and as PNG. Open the PDF in Preview: one page, Letter or A4 as
+   the system's region has it; a search finds "NOAA"; it prints. Note whether the window
+   pauses to be seen as the file is saved. The PNG must open at 960 points' width.
 
 **To try on a Mac: quitting while an export is saved** (D129). Each needs an export that takes some
 seconds: a year of a gauge with several series as station netCDF, to a slow USB drive if need be.
@@ -2419,7 +2435,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
 | C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
 | C22 | `ExportDialog`, `ExportFileDialog`, Download and the Export command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4); quitting while an export is saved asks first (D129, §6.4): `QuitGuard`, `QuitDialog`, `session_end`. To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`, `QuitDialog.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml`; `mov/app/quit_guard.hpp`; `mov/ui/session_end.hpp`, `src/ui/session_end_mac.mm` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp`, `test_main_window.cpp` (`[quit]`); `tests/app/test_export.cpp` (`[quit]`) |
-| C23 | The chart as PNG and PDF (§6.4): `picture_inputs`, `ImagePage`, `Exported`; `ChartPainter`, `picture_style`, `paint_png`, `paint_pdf`; a footer, cut lines and the legend's blocks in `ChartPicture`; the two formats in the dialog (§7.4) | `mov/app/chart_image.hpp`, `chart_picture.hpp`, `export.hpp`; `mov/ui/chart/chart_painter.hpp`, `chart_image.hpp`; `src/ui/qml/ExportDialog.qml` | `tests/app/test_chart_image.cpp`, `test_chart_picture.cpp`, `test_export.cpp` (`[image]`); GUI `test_chart_image.cpp` with `pdf_reader.hpp`; `test_export_dialog.cpp` |
+| C23 | The chart as PNG and PDF (§6.4): `picture_inputs`, `ImagePage`, `Exported`; `ChartPainter`, `picture_style`, `paint_png`, `paint_pdf`; a footer, cut lines and the legend's blocks in `ChartPicture`; the two formats in the dialog (§7.4) | `mov/app/image_page.hpp`, `chart_picture.hpp`, `export.hpp`; `mov/ui/chart/chart_painter.hpp`, `chart_image.hpp`; `src/ui/qml/ExportDialog.qml` | `tests/app/test_image_page.cpp`, `test_chart_picture.cpp`, `test_export.cpp` (`[image]`); GUI `test_chart_image.cpp` with `pdf_reader.hpp`; `test_export_dialog.cpp` |
 
 **To do:**
 
@@ -2432,7 +2448,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, highlight, opening a member's Details, closing the card (§7.3), announcements, a removed layer's in one message | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
 | C28 | Compare marks: the compare source, rings and letter sprites, the highlighted member's ring | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
-| C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members). `Export::refusal()` gives the sentence only; the dialog also needs the skipped members behind it, which `app::Message` holds as details | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
+| C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members). `Export::refusal()` gives the sentence only; the dialog also needs the skipped members behind it, which `app::Message` holds as details. If the comparison is an image too (§6.4's page and `CompareSnapshot` allow it), `image_page.*` and `chart_picture.*`: a letter at each line's end, blocks also for dense observed lines, and a benchmark of six dashed predictions over 29 days (0.8 s, each one stroke) | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
 | C30 | The fetch half of project stations in compare: `CompareFetch` serves one from memory, with no fetch. The set takes them since C24. Details already shows its series (G13), so its own chart comes with C14 | `src/app/compare_fetch.cpp` | app | architecture-clarity-reviewer (lead), ben-deane | C14, C25 | S (1) |
 | C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `MapLayout.qml`, `Shell.qml`, `Main.qml`, `StationMap.qml`, `MapControls.qml`, `ScaleBar.qml`, `ToastArea.qml`, `design/Toast.qml`, `mov/view/camera_view.hpp`, `mov/app/map_camera.hpp`, `map_pointer.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |
 | C31 | Phase integration: screenshots, C15's and C23's numbers recorded, an accessibility sweep, the §12 check, then the phase-end reviews (architecture-clarity-reviewer on the whole diff, documentation-reviewer and prose-editor on `docs/` and public headers) | — | the full gate | (as listed) | all, G16 | M (2) |
@@ -2608,11 +2624,15 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
 | `docs/rearchitecture-plan.md` §6 | Decision 123: Qt Graphs' size is accepted; decision 128: the `Shape` instead | with G18's 118 to 121; C16, done |
 | `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68) | C17, C23, done |
+| `docs/gui-design.md` §3.4 | The images' own pool in the teardown list | C23, done |
 | `docs/packaging.md` | `QtQuick.Shapes` in the packages, the self-test's line | C2, done |
 | `tools/bench/chart_bench/README.md` | The shipped kernel, the new scenarios, GH1 step by step | C15, done |
 | `docs/gui-design.md` §4.11, GH1 | `ui::FrameTimerSource`; the bench on the `Shape` | C15, done |
 | `src/ui/qml/chart/` (`LineLayer`, `GridLines`, `TimeAxis`, `ChartView`) | They read the screen's device pixel ratio, and Qt sizes a layer's texture by the window's. The two differ under Wayland's fractional scaling, where a line may then be a device pixel off (read, not run; the AppImage uses X11). Qt 6.11's `Window.devicePixelRatio` in all four at once | open |
 | `CLAUDE.md` Build | the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6 |
+
+**Known, not ours (C23's review):** Qt does not escape the byte 0D in a PDF's title, so a name with
+"č" (U+010D) shows with another letter in a reader's title bar. The page is right.
 
 **Left for later (C21's review):** `view::prepare_export` copies every sample once for
 `io::assemble`, which takes `StationColumns` that own their columns and moves them. For six series

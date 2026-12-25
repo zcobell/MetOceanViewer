@@ -40,7 +40,8 @@ struct SeriesLines {
   /// Which series it is, and its color and style.
   PaneSeries series;
   /// Drawn with dashes: the predicted series, while they can be seen
-  /// (view::dashes_show). Its swatches are dashed at every zoom.
+  /// (view::dashes_show). On the screen its swatches are dashed at every zoom;
+  /// a picture's are blocks when it is not (PictureSwatch::Shape::block).
   bool dashed;
 };
 

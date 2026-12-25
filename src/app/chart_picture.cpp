@@ -33,7 +33,6 @@ namespace {
 using Align = PictureText::Align;
 
 // Lengths in logical pixels; the picture's scale turns them into its units.
-constexpr double page_margin = 16.0;
 constexpr double gap = 6.0;
 constexpr double swatch_width = 24.0;
 constexpr double swatch_height = 9.0;
@@ -48,10 +47,12 @@ class Layout {
  public:
   explicit Layout(const PictureInputs& in)
       : in_{in},
-        scale_{std::isfinite(in.dpi) and in.dpi > 0.0 ? in.dpi / 96.0 : 1.0},
-        left_{px(page_margin)},
-        right_{in.size.width() - px(page_margin)},
-        y_{px(page_margin)} {}
+        scale_{std::isfinite(in.dpi) and in.dpi > 0.0 ? in.dpi / logical_dpi
+                                                      : 1.0},
+        left_{px(picture_margin_px)},
+        right_{in.size.width() - px(picture_margin_px)},
+        y_{px(picture_margin_px)},
+        height_{in.size.height()} {}
 
   [[nodiscard]] ChartPicture run() && {
     title_block();
@@ -59,7 +60,7 @@ class Layout {
     panes();
     footer();
     return {.title = in_.title,
-            .size = in_.size,
+            .size = {in_.size.width(), height_},
             .scale = scale_,
             .rules = std::move(rules_),
             .panes = std::move(panes_),
@@ -123,8 +124,7 @@ class Layout {
 
   void footer() {
     if (not in_.footer.isEmpty()) {
-      y_ =
-          in_.size.height() - px(page_margin) - line_height(PictureFont::label);
+      y_ = height_ - px(picture_margin_px) - line_height(PictureFont::label);
       text_line(in_.footer, PictureFont::label, PictureInk::text_secondary);
     }
   }
@@ -152,6 +152,8 @@ class Layout {
       if (x > left_ and x + width > right_) {
         x = left_;
         y_ += height + px(gap);
+        height_ = std::max(
+            height_, std::min(height_ + height + px(gap), in_.max_height));
       }
       const double middle = y_ + (height / 2.0);
       legend_.push_back({.box = {x, middle - (px(swatch_height) / 2.0),
@@ -208,8 +210,8 @@ class Layout {
       return {};
     }
     const auto n = static_cast<double>(count);
-    const double axis = line_height(PictureFont::label) + px(page_margin);
-    const double room = in_.size.height() - y_ - axis - footer_height() -
+    const double axis = line_height(PictureFont::label) + px(picture_margin_px);
+    const double room = height_ - y_ - axis - footer_height() -
                         (n * (above_plot() + below_plot()));
     const double first =
         count == 1 or in_.layout == PaneLayout::stacked ? 1.0 : 2.0;
@@ -244,8 +246,8 @@ class Layout {
     return width;
   }
 
-  /// The room of the widest time label of each kind, as a surface has it: over
-  /// the whole span, so the image has the steps of the chart it is of.
+  /// The room of the widest time label of each kind, over the whole span, so
+  /// that the steps depend on the picture's width and not on the window's days.
   [[nodiscard]] view::TimeLabelSpacing time_labels() const {
     const TimeLabelSamples samples = chart_words::widest_ticks(
         in_.locale, in_.content.span(), in_.content.zone());
@@ -279,8 +281,8 @@ class Layout {
     const double tick_label =
         std::max({labels.time_px, labels.day_px, labels.month_px});
     const double from = left_ + gutter_width(measured, tick_label);
-    const double width =
-        in_.size.width() - from - std::max(px(page_margin), tick_label / 2.0);
+    const double width = in_.size.width() - from -
+                         std::max(px(picture_margin_px), tick_label / 2.0);
     if (width < px(least_plot)) {
       return;
     }
@@ -428,6 +430,7 @@ class Layout {
   double right_;
   /// Where the next thing goes.
   double y_;
+  double height_;
 
   std::vector<PictureRule> rules_;
   std::vector<PicturePane> panes_;

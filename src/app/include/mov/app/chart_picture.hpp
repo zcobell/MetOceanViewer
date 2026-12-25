@@ -52,7 +52,7 @@ struct PictureText {
   friend bool operator==(const PictureText&, const PictureText&) = default;
 };
 
-/// A straight line: the grid, the axis, its ticks, the line at now.
+/// A straight line: the grid, the axis, the line at now.
 struct PictureRule {
   QLineF line;
   PictureInk ink;
@@ -108,6 +108,12 @@ struct ChartPicture {
   std::vector<PictureText> texts;
 };
 
+/// Logical pixels to the inch.
+inline constexpr double logical_dpi = 96.0;
+/// What a picture leaves free at its edges, in logical pixels: a sixth of an
+/// inch, and a part of the half inch around a PDF's chart (ui::pdf_page).
+inline constexpr double picture_margin_px = 16.0;
+
 /// All of a chart that its picture depends on, as values: safe to hand to
 /// the pool. It shares the series.
 struct PictureInputs {
@@ -120,9 +126,11 @@ struct PictureInputs {
   view::Viewport viewport;
   /// When it was asked for: where the line at now stands.
   core::Time now;
-  /// The picture's size in device units, and their number per inch (96 is
-  /// one per logical pixel).
+  /// The picture's size in device units. Rows of the legend past the first
+  /// make it higher, up to max_height, so that the panes keep their room.
   QSizeF size;
+  double max_height;
+  /// Device units per inch: logical_dpi is one per logical pixel.
   double dpi;
   /// The least width of a dashed line's swing time (view::DashScale), in
   /// logical pixels.

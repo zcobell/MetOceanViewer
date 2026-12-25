@@ -44,9 +44,9 @@
 #include "chart_test_support.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
-#include "mov/app/chart_image.hpp"
 #include "mov/app/chart_picture.hpp"
 #include "mov/app/export.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -190,6 +190,7 @@ class FakePage {
       asked_panes = panes;
       return app::ImagePage{
           .size = size,
+          .max_height = size.height(),
           .dpi = 96.0,
           .min_dashed_swing_px = view::min_dashed_swing_px,
           .text_size =
@@ -213,7 +214,10 @@ class FakePage {
               return std::unexpected{*fails};
             }
             return bytes_of(picture);
-          }};
+          },
+          .paint_on = format == view::ImageFormat::pdf
+                          ? app::PaintThread::gui
+                          : app::PaintThread::pool};
     };
   }
   [[nodiscard]] static QByteArray bytes_of(const app::ChartPicture& picture) {

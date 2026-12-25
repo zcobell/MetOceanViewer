@@ -449,8 +449,8 @@ using PreparedExport = std::variant<CsvTables, ImedsTable, StationNetcdfTable>;
 
 // ---- File names ----
 
-/// The station's part of a file name, and of a PDF's title: total, and legal
-/// as a name on Windows, macOS and Linux.
+/// The station's part of a file name: total, and legal on Windows, macOS and
+/// Linux.
 ///
 /// - A catalog station: `<provider token>-<id>` ("noaa_coops-8761724").
 /// - A project station: `project-<name>`, then `-<id>` when the id is not the

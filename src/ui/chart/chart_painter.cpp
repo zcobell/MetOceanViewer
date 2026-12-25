@@ -217,7 +217,8 @@ bool ChartPainter::curves(QPainter& painter, const app::PictureCurves& curves,
     if (medium_ == PictureMedium::page and not curves.dashed) {
       stroke_page(painter, line);
     } else if (curves.dashed) {
-      // One stroke: the dashes run on from bend to bend.
+      // One stroke, since each would begin the pattern anew. Its cost is small:
+      // a line is in dashes only while it swings slowly (view::dashes_show).
       painter.drawPolyline(line);
     } else if (not stroke_pixels(painter, line, stop)) {
       return false;

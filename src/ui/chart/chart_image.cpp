@@ -6,7 +6,6 @@
 #include <QBuffer>
 #include <QByteArray>
 #include <QColor>
-#include <QCoreApplication>
 #include <QFont>
 #include <QGuiApplication>
 #include <QIODevice>
@@ -25,14 +24,16 @@
 #include <QSizeF>
 #include <QString>
 #include <QVariant>
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <expected>
 #include <utility>
 
-#include "mov/app/chart_image.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
 #include "mov/view/export.hpp"
 
@@ -40,19 +41,35 @@ namespace mov::ui {
 
 namespace {
 
-/// chart_picture's logical pixels to the inch.
-constexpr double logical_dpi = 96.0;
 constexpr double inches_per_meter = 39.37007874015748;
 
 constexpr double png_scale = 2.0;
+/// Wide enough for a title and a legend, which the panel's chart (472) is not,
+/// and the same on every screen.
 constexpr double png_width = 960.0;
-/// The height for one or two panes, and for each further one.
+/// 16 to 9 for one or two panes, a slide's shape, and for each further pane
+/// what keeps it legible.
 constexpr double png_height = 540.0;
 constexpr double png_pane_height = 150.0;
+/// The most, for some 50 panes. Past 17,476 Qt's own reader would refuse the
+/// file: 256 MB in memory (QImageReader::allocationLimit).
+constexpr double png_max_height = 8192.0;
 
 constexpr int pdf_dpi = 300;
-/// In points: with chart_picture's own margin, half an inch.
-constexpr double pdf_margin = 24.0;
+constexpr double points_per_inch = 72.0;
+/// In points: what the picture's own margin lacks of half an inch.
+constexpr double pdf_margin =
+    (0.5 - (app::picture_margin_px / app::logical_dpi)) * points_per_inch;
+
+/// The territories that print on US Letter: Unicode CLDR 48,
+/// common/supplemental/supplementalData.xml, <paperSize type="US-Letter">. All
+/// others print on A4.
+constexpr std::array letter_territories{
+    QLocale::Belize,       QLocale::Canada,     QLocale::Chile,
+    QLocale::Colombia,     QLocale::CostaRica,  QLocale::Guatemala,
+    QLocale::Mexico,       QLocale::Nicaragua,  QLocale::Panama,
+    QLocale::Philippines,  QLocale::PuertoRico, QLocale::ElSalvador,
+    QLocale::UnitedStates, QLocale::Venezuela};
 
 [[nodiscard]] QColor color(const QObject& palette, const char* name) {
   return palette.property(name).value<QColor>();
@@ -107,7 +124,7 @@ std::expected<QByteArray, app::ExportError> paint_png(
     return std::unexpected{app::ImageExportError::paint_begin_failed};
   }
   const int dots_per_meter = static_cast<int>(
-      std::lround(picture.scale * logical_dpi * inches_per_meter));
+      std::lround(picture.scale * app::logical_dpi * inches_per_meter));
   image.setDotsPerMeterX(dots_per_meter);
   image.setDotsPerMeterY(dots_per_meter);
   image.fill(style.surface);
@@ -130,8 +147,8 @@ std::expected<QByteArray, app::ExportError> paint_png(
 }
 
 QPageLayout pdf_page(const QLocale& locale) {
-  // Not ImperialUKSystem: the United Kingdom prints on A4.
-  const bool letter = locale.measurementSystem() == QLocale::ImperialUSSystem;
+  const bool letter =
+      std::ranges::contains(letter_territories, locale.territory());
   return {QPageSize{letter ? QPageSize::Letter : QPageSize::A4},
           QPageLayout::Landscape,
           QMarginsF{pdf_margin, pdf_margin, pdf_margin, pdf_margin},
@@ -148,11 +165,10 @@ std::expected<QByteArray, app::ExportError> paint_pdf(
   }
   QPdfWriter writer{&buffer};
   writer.setResolution(
-      static_cast<int>(std::lround(picture.scale * logical_dpi)));
+      static_cast<int>(std::lround(picture.scale * app::logical_dpi)));
   writer.setPageLayout(page);
   writer.setTitle(picture.title);
-  writer.setCreator(QStringLiteral("MetOceanViewer %1")
-                        .arg(QCoreApplication::applicationVersion()));
+  writer.setCreator(app::made_by());
   QPainter painter;
   if (not painter.begin(&writer)) {
     return std::unexpected{app::ImageExportError::paint_begin_failed};
@@ -169,33 +185,39 @@ std::expected<QByteArray, app::ExportError> paint_pdf(
 
 app::ImagePage image_page(QQmlEngine& engine, view::ImageFormat format,
                           std::size_t panes, const QLocale& locale) {
-  const auto page_of = [](const PictureStyle& style, QSizeF size, double dpi,
-                          auto paint) {
-    return app::ImagePage{.size = size,
-                          .dpi = dpi,
-                          .min_dashed_swing_px = style.min_dashed_swing,
-                          .text_size =
-                              [faces = style.faces, scale = dpi / logical_dpi](
-                                  const QString& text, app::PictureFont font) {
-                                return picture_text_size(faces, scale, text,
-                                                         font);
-                              },
-                          .paint = std::move(paint)};
+  const auto page_of = [](const PictureStyle& style, QSizeF size,
+                          double max_height, double dpi,
+                          app::PaintThread paint_on, auto paint) {
+    return app::ImagePage{
+        .size = size,
+        .max_height = max_height,
+        .dpi = dpi,
+        .min_dashed_swing_px = style.min_dashed_swing,
+        .text_size =
+            [faces = style.faces, scale = dpi / app::logical_dpi](
+                const QString& text, app::PictureFont font) {
+              return picture_text_size(faces, scale, text, font);
+            },
+        .paint = std::move(paint),
+        .paint_on = paint_on};
   };
   if (format == view::ImageFormat::png) {
-    const double height =
-        png_height +
-        (panes > 2 ? png_pane_height * static_cast<double>(panes - 2) : 0.0);
+    const double further =
+        panes > 2 ? png_pane_height * static_cast<double>(panes - 2) : 0.0;
+    const double height = std::min(png_height + further, png_max_height);
     const PictureStyle style = picture_style(engine, PictureTheme::shown);
     return page_of(
-        style, QSizeF{png_width, height} * png_scale, png_scale * logical_dpi,
+        style, QSizeF{png_width, height} * png_scale,
+        png_max_height * png_scale, png_scale * app::logical_dpi,
+        app::PaintThread::pool,
         [style](const app::ChartPicture& picture, const core::StopToken& stop) {
           return paint_png(picture, style, stop);
         });
   }
   const PictureStyle style = picture_style(engine, PictureTheme::light);
   const QPageLayout page = pdf_page(locale);
-  return page_of(style, page.paintRectPixels(pdf_dpi).size(), pdf_dpi,
+  const QSizeF size = page.paintRectPixels(pdf_dpi).size();
+  return page_of(style, size, size.height(), pdf_dpi, app::PaintThread::gui,
                  [style, page](const app::ChartPicture& picture,
                                const core::StopToken& stop) {
                    return paint_pdf(picture, style, page, stop);

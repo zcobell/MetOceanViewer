@@ -27,7 +27,7 @@
 #include "fake_tile_cache_clearer.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_refresher.hpp"
-#include "mov/app/chart_image.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"

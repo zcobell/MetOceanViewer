@@ -7,9 +7,9 @@
 #include <filesystem>
 #include <span>
 
-#include "mov/app/chart_image.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/toast.hpp"
+#include "mov/app/write_error.hpp"
 #include "mov/view/export.hpp"
 
 /// What the user reads about an export (docs/chart-design.md §6.4). Names from

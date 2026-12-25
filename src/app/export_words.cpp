@@ -12,7 +12,6 @@
 #include <utility>
 #include <variant>
 
-#include "mov/app/chart_image.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/to_message.hpp"
 #include "mov/app/toast.hpp"

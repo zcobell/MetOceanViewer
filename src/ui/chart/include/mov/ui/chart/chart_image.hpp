@@ -10,8 +10,8 @@
 #include <cstdint>
 #include <expected>
 
-#include "mov/app/chart_image.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
 #include "mov/view/export.hpp"
@@ -38,14 +38,15 @@ enum class PictureTheme : std::uint8_t { shown, light };
     const app::ChartPicture& picture, const PictureStyle& style,
     const core::StopToken& stop);
 
-/// A PDF's page: landscape, half an inch free around the chart. Letter where
-/// `locale` measures as the United States do, else A4.
+/// A PDF's page: landscape, half an inch free around the chart with the
+/// picture's own margin. Letter in the territories that print on it (CLDR's
+/// list), else A4.
 [[nodiscard]] QPageLayout pdf_page(const QLocale& locale);
 
 /// A PDF of `picture`, one `page`: lines as paths, texts as text in embedded
 /// fonts, no transparency. The picture's size is page's paint rectangle at the
-/// picture's resolution. GUI thread: QPdfWriter is not among the devices that
-/// Qt lets another one paint on. app::export_cancelled() once `stop` ended it.
+/// picture's resolution. GUI thread (app::PaintThread::gui).
+/// app::export_cancelled() once `stop` ended it.
 [[nodiscard]] std::expected<QByteArray, app::ExportError> paint_pdf(
     const app::ChartPicture& picture, const PictureStyle& style,
     const QPageLayout& page, const core::StopToken& stop);

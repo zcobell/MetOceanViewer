@@ -19,9 +19,9 @@
 #include <variant>
 #include <vector>
 
-#include "mov/app/chart_image.hpp"
 #include "mov/app/chart_picture.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
@@ -96,8 +96,8 @@ struct ExportServices {
 /// - The samples are shaped on the global pool. CSV and IMEDS are written in
 ///   the same task; a station netCDF file is then written on the netCDF queue,
 ///   behind the reads already there.
-/// - An image is of the visible series and window, in the theme as shown at
-///   propose() (ImagePageSource). It is laid out on its own pool. A PNG is
+/// - An image is of the visible series and window, as ImagePageSource gives
+///   the page at propose(). It is laid out on its own pool. A PNG is
 ///   painted and written in the same task. A PDF is painted on the GUI thread,
 ///   in one go, and written on the pool.
 /// - An export still under way after progress_delay shows a toast with Cancel,
@@ -184,9 +184,9 @@ class Export : public ToastSource {
   using StopFlag = std::shared_ptr<std::atomic<bool>>;
   /// An image to make: the picture to lay out and what paints it.
   struct ImageTask {
-    view::ImageFormat format;
     PictureInputs inputs;
-    decltype(ImagePage::paint) paint;
+    ImagePainter paint;
+    PaintThread paint_on;
   };
   /// What propose() took.
   struct Proposal {
@@ -199,7 +199,7 @@ class Export : public ToastSource {
   /// A PDF's picture on its way from the pool to the GUI thread.
   struct LaidOutPdf {
     ChartPicture picture;
-    decltype(ImagePage::paint) paint;
+    ImagePainter paint;
   };
   /// What a task of the pool did: wrote the file, or made the table for the
   /// queue or the picture for the GUI thread.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/app/chart_image.hpp"
+#include "mov/app/image_page.hpp"
 
 #include <QCoreApplication>
 #include <QLocale>
@@ -25,7 +25,7 @@ namespace mov::app {
 namespace {
 
 /// Details' one station has nothing to stack.
-constexpr PaneLayout layout = PaneLayout::overlay;
+constexpr PaneLayout details_layout = PaneLayout::overlay;
 
 /// Text from outside.
 [[nodiscard]] QString shown(const QString& text) {
@@ -43,18 +43,23 @@ constexpr PaneLayout layout = PaneLayout::overlay;
 /// "MetOceanViewer 5.0.0 · made Dec 25, 2026, 09:12 UTC". In UTC, since the
 /// chart's zone table need not reach as far as now.
 [[nodiscard]] QString made_line(const QLocale& locale, core::Time made) {
-  return QStringLiteral("MetOceanViewer %1 · made %2")
-      .arg(QCoreApplication::applicationVersion(),
+  return QStringLiteral("%1 · made %2")
+      .arg(made_by(),
            chart_words::moment(locale, made, view::ZoneOffsets::utc(),
                                chart_words::Year::named));
 }
 
 }  // namespace
 
+QString made_by() {
+  return QStringLiteral("MetOceanViewer %1")
+      .arg(QCoreApplication::applicationVersion());
+}
+
 std::size_t picture_panes(const Chart& chart) {
   return chosen_panes({.content = chart.content(),
                        .visible = chart.visibility(),
-                       .layout = layout,
+                       .layout = details_layout,
                        .max_panes = std::nullopt})
       .drawn.size();
 }
@@ -65,10 +70,11 @@ PictureInputs picture_inputs(const Chart& chart, const view::Viewport& viewport,
   const QLocale locale;
   return {.content = chart.content(),
           .visible = chart.visibility(),
-          .layout = layout,
+          .layout = details_layout,
           .viewport = viewport,
           .now = made,
           .size = page.size,
+          .max_height = page.max_height,
           .dpi = page.dpi,
           .min_dashed_swing_px = page.min_dashed_swing_px,
           .title = shown(station.name),

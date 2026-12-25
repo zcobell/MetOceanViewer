@@ -16,16 +16,21 @@
 #include <QImage>
 #include <QList>
 #include <QLocale>
+#include <QPageLayout>
+#include <QPageSize>
 #include <QPainter>
 #include <QPen>
 #include <QPointF>
+#include <QProcess>
 #include <QQmlEngine>
 #include <QRectF>
 #include <QRegularExpression>
 #include <QSize>
 #include <QSizeF>
+#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryFile>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <catch2/benchmark/catch_benchmark.hpp>
@@ -50,8 +55,8 @@
 #include "../app/chart_test_support.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
-#include "mov/app/chart_image.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/coops.hpp"
@@ -169,6 +174,37 @@ const QLocale german{QLocale::German, QLocale::Germany};
          .starts_visible = true});
   }
   return chart::content_of(std::move(series));
+}
+
+/// The points of the first curve in a PDF's `content`, whose strokes begin in
+/// `color` once the pane clips. Each stroke after the first must begin with the
+/// two points its predecessor ends in; they come once.
+[[nodiscard]] QList<QPointF> first_curve(const QString& content,
+                                         const QRegularExpression& color) {
+  const auto start =
+      color.match(content, content.indexOf(QStringLiteral("W* n\n")));
+  REQUIRE(start.hasMatch());
+  const qsizetype begin = start.capturedEnd();
+  const QString paths = content.sliced(
+      begin, content.indexOf(QStringLiteral(" SCN\n"), begin) - begin);
+  static const QRegularExpression step{
+      QStringLiteral(R"(([\d.]+) ([\d.]+) ([ml])\n)")};
+  QList<QPointF> out;
+  qsizetype repeated = 0;
+  for (const auto& found : step.globalMatch(paths)) {
+    const QPointF point{found.captured(1).toDouble(),
+                        found.captured(2).toDouble()};
+    if (found.captured(3) == u'm') {
+      repeated = out.isEmpty() ? 0 : 2;
+    }
+    if (repeated > 0) {
+      CHECK(point == out[out.size() - repeated]);
+      --repeated;
+    } else {
+      out.push_back(point);
+    }
+  }
+  return out;
 }
 
 /// So many series of quantities that share no axis.
@@ -506,12 +542,58 @@ TEST_CASE("a PDF is one landscape page that says what it is",
   CHECK(texts.back().startsWith(QStringLiteral("MetOceanViewer ")));
   CHECK(texts.back().endsWith(QStringLiteral("made Dec 27, 2026, 14:00 UTC")));
 
-  // A4 where paper is.
+  // The chart's own margin and the page's are half an inch.
+  const app::ImagePage page = rig.page(ImageFormat::pdf);
+  const app::ChartPicture picture = rig.picture(page);
+  double left = page.size.width();
+  for (const app::PictureText& text : picture.texts) {
+    if (text.align == app::PictureText::Align::left) {
+      left = std::min(left, text.at.x());
+    }
+  }
+  CHECK((left / page.dpi) +
+            mov::ui::pdf_page(american).margins(QPageLayout::Inch).left() ==
+        Approx(0.5).margin(0.005));
+}
+
+TEST_CASE("a PDF's page is the one its readers print on", "[ui][chart_image]") {
+  const auto page = [](const char* locale) {
+    return mov::ui::pdf_page(QLocale{QString::fromLatin1(locale)});
+  };
+  for (const char* const locale :
+       {"en_US", "es_PR", "en_CA", "fr_CA", "es_MX", "en_PH"}) {
+    INFO(locale);
+    CHECK(page(locale).pageSize().id() == QPageSize::Letter);
+  }
+  for (const char* const locale : {"en_GB", "de_DE", "es_AR", "ja_JP", "C"}) {
+    INFO(locale);
+    CHECK(page(locale).pageSize().id() == QPageSize::A4);
+  }
+  CHECK(page("en_GB").orientation() == QPageLayout::Landscape);
+  ImageRig rig{made_tide(1)};
   const PdfReader a4{rig.file(ImageFormat::pdf, german)};
   CHECK(a4.page_size() == QSizeF{842.0, 595.0});
-  const PdfReader british{rig.file(
-      ImageFormat::pdf, QLocale{QLocale::English, QLocale::UnitedKingdom})};
-  CHECK(british.page_size() == a4.page_size());
+}
+
+TEST_CASE("qpdf finds no fault in a PDF", "[ui][chart_image]") {
+  const QString qpdf = QStandardPaths::findExecutable(QStringLiteral("qpdf"));
+  if (qpdf.isEmpty()) {
+    SKIP("qpdf is not installed (the dev image has it)");
+  }
+  ImageRig rig{made_tide(3)};
+  QTemporaryFile file;
+  REQUIRE(file.open());
+  const QByteArray bytes = rig.file(ImageFormat::pdf);
+  REQUIRE(file.write(bytes) == bytes.size());
+  file.close();
+  QProcess check;
+  check.setProcessChannelMode(QProcess::MergedChannels);
+  check.start(qpdf, {QStringLiteral("--check"), file.fileName()});
+  REQUIRE(mov::test::drive_until(
+      [&check] { return check.state() == QProcess::NotRunning; }, 30s));
+  INFO(check.readAll().toStdString());
+  CHECK(check.exitStatus() == QProcess::NormalExit);
+  CHECK(check.exitCode() == 0);
 }
 
 TEST_CASE("a PDF carries its fonts, and nothing transparent",
@@ -558,13 +640,19 @@ TEST_CASE("a PDF's lines are paths, in light colors", "[ui][chart_image]") {
   CHECK(pdf.content().contains(stroked_with(light.series_colors[1])));
   CHECK_FALSE(pdf.content().contains(stroked_with(dark.series_colors[0])));
 
-  // Every point of the picture's lines is a step of a path.
-  qsizetype points = 0;
-  for (const app::PictureCurves& curves : picture.panes.front().series) {
-    points += curves.lines.front().size();
+  // The observed line's strokes, laid end to end, are its points at quarters
+  // of a dot.
+  const QList<QPointF>& line =
+      picture.panes.front().series.front().lines.front();
+  REQUIRE(line.size() == 240);
+  const QList<QPointF> stroked =
+      first_curve(pdf.content(), stroked_with(light.series_colors[0]));
+  REQUIRE(stroked.size() == line.size());
+  for (qsizetype i = 0; i < line.size(); ++i) {
+    CHECK(std::abs(stroked[i].x() - line[i].x()) <= 0.126);
+    CHECK(std::abs(stroked[i].y() - line[i].y()) <= 0.126);
+    CHECK(stroked[i].x() * 4.0 == std::round(stroked[i].x() * 4.0));
   }
-  CHECK(points >= 480);
-  CHECK(pdf.content().count(QStringLiteral(" l\n")) >= points - 2);
   // The predicted line and its swatch are the only dashes: 4 and 3 widths of
   // 1.5 px, at 3.125 dots each.
   static const QRegularExpression dash{
@@ -573,7 +661,7 @@ TEST_CASE("a PDF's lines are paths, in light colors", "[ui][chart_image]") {
   CHECK(pdf.content().count(u'[') == 2 + pdf.content().count("[]0"));
 }
 
-TEST_CASE("a PDF has no room for any number of panes", "[ui][chart_image]") {
+TEST_CASE("a PDF's page holds 8 panes, not 24", "[ui][chart_image]") {
   ImageRig rig{made_tide(1)};
   // Export says so (ImageExportError::no_room).
   rig.chart().set_content(panes_of_their_own(24), app::Reset{});

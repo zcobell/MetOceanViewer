@@ -48,6 +48,7 @@ using Shape = app::PictureSwatch::Shape;
           .viewport = viewport,
           .now = t0 + 96h,
           .size = QSizeF{1000.0 * scale, 700.0 * scale},
+          .max_height = 700.0 * scale,
           .dpi = 96.0 * scale,
           .min_dashed_swing_px = view::min_dashed_swing_px,
           .title = QStringLiteral("Port Neches"),
@@ -416,4 +417,31 @@ TEST_CASE("a picture is total", "[app][chart][chart_picture]") {
   // Every series hidden: the title alone, no pane and no axis.
   in.visible = {false, false, false};
   CHECK(app::chart_picture(in).panes.empty());
+}
+
+TEST_CASE("a legend of many rows makes a picture higher, up to its limit",
+          "[app][chart][image]") {
+  std::vector<app::ChartSeries> series;
+  for (std::size_t i = 0; i < 20; ++i) {
+    auto one = chart_series({.count = 24}, station("8729840"));
+    one.label = QStringLiteral("a name of a series, number %1").arg(i, 40);
+    series.push_back(std::move(one));
+  }
+  auto in = inputs(content_of(std::move(series)), std::vector<bool>(20, true));
+  const auto fixed = app::chart_picture(in);
+  CHECK(fixed.size == in.size);
+  in.max_height = 5000.0;
+  const auto higher = app::chart_picture(in);
+  // Two of 70 letters and more do not fit in one row of 1,000.
+  CHECK(higher.size == QSizeF{1000.0, 700.0 + (19.0 * (14.0 + 6.0))});
+  REQUIRE(higher.panes.size() == 1);
+  // The pane has the room it has under one row, and the footer is at the foot.
+  in.visible.assign(20, false);
+  in.visible.front() = true;
+  CHECK(higher.panes.front().plot.height() ==
+        Approx(app::chart_picture(in).panes.front().plot.height()));
+  CHECK(higher.texts.back().at.y() > higher.size.height() - 40.0);
+  in.visible.assign(20, true);
+  in.max_height = 750.0;
+  CHECK(app::chart_picture(in).size.height() == 750.0);
 }

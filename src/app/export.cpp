@@ -31,9 +31,9 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
-#include "mov/app/chart_image.hpp"
 #include "mov/app/chart_picture.hpp"
 #include "mov/app/export_words.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -267,9 +267,9 @@ Export::ImageTask Export::image_task(const view::ImagePlan& plan) const {
       // One chart, one station, as in station_snapshot.
       facts_of(services_.stations, chart.content().series().front().owner),
       page, services_.clock.now());
-  return {.format = plan.format(),
-          .inputs = std::move(inputs),
-          .paint = std::move(page.paint)};
+  return {.inputs = std::move(inputs),
+          .paint = std::move(page.paint),
+          .paint_on = page.paint_on};
 }
 
 void Export::dropProposal() { proposal_.reset(); }
@@ -377,7 +377,7 @@ Export::PoolStage Export::lay_out_and_write(const ImageTask& image,
   if (stop.stop_requested()) {
     return cancelled();
   }
-  if (image.format == view::ImageFormat::pdf) {
+  if (image.paint_on == PaintThread::gui) {
     return LaidOutPdf{.picture = std::move(picture), .paint = image.paint};
   }
   const auto bytes = image.paint(picture, stop);
