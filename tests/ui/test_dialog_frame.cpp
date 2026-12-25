@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
+#include <QRectF>
 #include <QString>
 #include <algorithm>
 #include <array>
@@ -41,6 +42,18 @@ const QByteArray full_dialog = R"(
       Button { objectName: "cancel"; text: "Cancel"; onClicked: dialog.close() },
       Button { objectName: "save"; variant: Button.Primary; text: "Save" }
     ]
+  }
+)";
+
+const QByteArray dialog_with_controls = R"(
+  DialogFrame {
+    objectName: "dialog"
+    title: "Water level"
+    headerControls: [
+      Button { objectName: "first"; text: "Table" },
+      IconButton { objectName: "second"; glyph: Icons.download; text: "Export" }
+    ]
+    Button { objectName: "content"; text: "Body" }
   }
 )";
 
@@ -148,6 +161,42 @@ TEST_CASE(
     CHECK(color_of(*tile) == token_color(harness, "accentSoft"));
     CHECK(color_of(*icon) == token_color(harness, "textAccent"));
   }
+}
+
+TEST_CASE("DialogFrame's header controls stand between the title and Close",
+          "[ui][controls]") {
+  QuickHarness harness;
+  const QObject* const dialog = open_dialog(harness, dialog_with_controls);
+  const QQuickItem* const header = item_named(harness, "header");
+  const auto place = [&](const QQuickItem& item) {
+    return item.mapRectToItem(header,
+                              QRectF{0.0, 0.0, item.width(), item.height()});
+  };
+  const QQuickItem* const title =
+      text_item(*dialog, QStringLiteral("Water level"));
+  const QRectF first = place(*item_named(harness, "first"));
+  const QRectF second = place(*item_named(harness, "second"));
+  const QRectF close = place(*item_named(harness, "closeButton"));
+  const double gap = token(harness, "space2").toDouble();
+  CHECK(second.left() == first.right() + gap);
+  CHECK(close.left() == second.right() + gap);
+  CHECK(place(*title).right() + token(harness, "space3").toDouble() ==
+        first.left());
+  CHECK(first.center().y() == close.center().y());
+  // The dialog is wide enough for them all.
+  CHECK_FALSE(title->property("truncated").toBool());
+  // So Tab and a screen reader go, too.
+  for (const char* const name : {"first", "second", "closeButton", "content"}) {
+    tab(harness);
+    CHECK(item_named(harness, name)->hasActiveFocus());
+  }
+  CHECK(harness.accessibility_tree().toStdString() ==
+        "Window \"\"\n"
+        "  Dialog \"Water level\" focused\n"
+        "    Button \"Table\"\n"
+        "    Button \"Export\"\n"
+        "    Button \"Close\"\n"
+        "    Button \"Body\" focused\n");
 }
 
 TEST_CASE("DialogFrame draws no subtitle, icon or footer it was not given",

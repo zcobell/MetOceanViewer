@@ -20,6 +20,8 @@ ColumnLayout {
 
     required property Chart chart
     required property ChartSurface surface
+    // What it lists.
+    required property string heading
     // Whether the panes beside it scroll, and the hint says how.
     required property bool panesScroll
 
@@ -76,7 +78,7 @@ ColumnLayout {
 
         SectionHeading {
             Layout.fillWidth: true
-            text: qsTr("Series")
+            text: legend.heading
         }
 
         NumberLabel {

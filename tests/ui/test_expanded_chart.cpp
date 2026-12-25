@@ -435,7 +435,15 @@ TEST_CASE("The panes share the height, the first one two parts of it",
         axis);
 }
 
-TEST_CASE("Stacked panes share the height equally", "[ui][expanded_chart]") {
+TEST_CASE("One station's chart has no layout to choose",
+          "[ui][expanded_chart]") {
+  ExpandedRig rig{whole_gauge()};
+  rig.open();
+  CHECK_FALSE(item_named(rig.harness(), "layoutControl")->isVisible());
+}
+
+TEST_CASE("Compared stations are laid over each other or stacked",
+          "[ui][expanded_chart]") {
   std::vector<app::ChartSeries> members;
   for (const std::size_t i :
        {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
@@ -446,18 +454,33 @@ TEST_CASE("Stacked panes share the height equally", "[ui][expanded_chart]") {
     members.push_back(std::move(member));
   }
   ExpandedRig rig{chart::content_of(std::move(members))};
+  rig.dialog().setProperty("comparing", true);
   rig.open();
-  // On axes of their own, or of one: laid over each other first.
-  const auto overlaid = rig.all("lines").size();
-  rig.chart().expanded()->setStacked(true);
-  rig.settle();
+  QQuickItem& layout = *item_named(rig.harness(), "layoutControl");
+  const auto choose = [&](int index) {
+    rig.harness().click(*mov::test::container_items(layout).at(index));
+    rig.settle();
+  };
+  REQUIRE(layout.isVisible());
+  CHECK(layout.property("currentIndex").toInt() == 0);
+  REQUIRE(rig.all("lines").size() == 1);  // they share an axis
+  choose(1);
+  CHECK(rig.chart().expanded()->stacked());
   REQUIRE(rig.all("lines").size() == 3);
-  CHECK(overlaid <= 3);
   // Whole pixels, so the first may have two more.
   for (const int row : {1, 2}) {
     CHECK_THAT(rig.plot(0).height(), WithinAbs(rig.plot(row).height(), 2.0));
   }
   CHECK_FALSE(panes_of(rig).possible());
+
+  // The choice outlives the dialog.
+  shut(rig);
+  rig.open();
+  CHECK(layout.property("currentIndex").toInt() == 1);
+  CHECK(rig.all("lines").size() == 3);
+  choose(0);
+  CHECK_FALSE(rig.chart().expanded()->stacked());
+  CHECK(rig.all("lines").size() == 1);
 }
 
 TEST_CASE("Of three panes the first has what the others' least leaves",
