@@ -96,7 +96,8 @@ TEST_CASE("The predictions of a year are solid, and those of 60 days dashed",
   const auto dashed = [](std::string_view name, double width_px) {
     const Scenario& s = scenario(name);
     return view::dashes_show(make_series(s, 0).swing(), s.pan.value(),
-                             {.width_px = width_px});
+                             {.width_px = width_px,
+                              .min_swing_px = view::min_dashed_swing_px});
   };
   CHECK_FALSE(dashed("predicted", 1280.0));
   // Alone, and with the value labels beside them.

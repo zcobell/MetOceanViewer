@@ -41,7 +41,7 @@ struct SeriesLines {
   PaneSeries series;
   /// Drawn with dashes: the predicted series, while they can be seen
   /// (view::dashes_show). Its swatches are dashed at every zoom.
-  bool dashed = false;
+  bool dashed;
 };
 
 /// Series `index` of a content, as its pane draws it.
@@ -168,8 +168,8 @@ struct DrawingSize {
   /// Kept free of lines at the top of the first pane, for what stands there
   /// (K23).
   double free_top_px;
-  /// The closest strokes of a dashed line (view::dashes_show).
-  double min_dashed_swing_px = view::min_dashed_swing_px;
+  /// The least width of a dashed line's swing time (view::DashScale).
+  double min_dashed_swing_px;
 };
 
 struct DrawingInputs {

@@ -24,6 +24,7 @@
 #include "chart_test_support.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/value_axis.hpp"
 
 namespace app = mov::app;
@@ -294,7 +295,7 @@ TEST_CASE("each series' lines say whose they are",
                     {.role = view::SeriesRole::observed}});
   const auto drawing = Scene{content}.draw();
   const app::Overview overview =
-      app::make_overview(content, {true, true}, {.width_px = 440.0}, 1.0);
+      app::make_overview(content, {true, true}, dash_scale(440.0), 1.0);
   REQUIRE(drawing.series.size() == 2);
   REQUIRE(overview.series.size() == 2);
   for (std::size_t i = 0; i < 2; ++i) {
@@ -325,18 +326,30 @@ TEST_CASE("a predicted line is dashed while its dashes can be seen",
   CHECK_FALSE(dashed());
   scene.show(range(t0 + 240h, t0 + 240h + 354h));
   CHECK(dashed());
+  // Two minutes from the limit, a rule that asked what the window shows would
+  // change its mind in a pan.
+  const auto limit = std::chrono::floor<std::chrono::minutes>(
+      mov::test::must(scene.content.series()[0].series->swing()) *
+      (scene.size.width_px / scene.size.min_dashed_swing_px));
+  for (const bool below : {true, false}) {
+    scene.show(range(t0 + 240h, t0 + 240h + limit + (below ? -2min : 2min)));
+    for (int pan = 0; pan < 100; ++pan) {
+      scene.viewport =
+          mov::test::must(scene.viewport).panned(pan % 2 == 0 ? 7h : 11min);
+      REQUIRE(dashed() == below);
+    }
+  }
   // As wide as three panels, the longer window has room for them.
   scene.show(range(t0 + 240h, t0 + 240h + 374h));
   scene.size.width_px = 1320.0;
   CHECK(dashed());
 
   const app::Overview overview =
-      app::make_overview(scene.content, {true, true}, {.width_px = 440.0}, 1.0);
+      app::make_overview(scene.content, {true, true}, dash_scale(440.0), 1.0);
   CHECK_FALSE(overview.series[0].dashed);
-  CHECK(
-      app::make_overview(scene.content, {true, true}, {.width_px = 4400.0}, 1.0)
-          .series[0]
-          .dashed);
+  CHECK(app::make_overview(scene.content, {true, true}, dash_scale(4400.0), 1.0)
+            .series[0]
+            .dashed);
 }
 
 TEST_CASE("one sample is a marker, and none is nothing",
@@ -377,7 +390,7 @@ TEST_CASE("the overview spans everything, on the first pane's axis",
           "[app][chart][chart_drawing]") {
   const auto content = content_from(gauge_specs());
   const auto overview =
-      app::make_overview(content, {true, true, true}, {.width_px = 400.0}, 1.0);
+      app::make_overview(content, {true, true, true}, dash_scale(400.0), 1.0);
   REQUIRE(overview.series.size() == 3);
   CHECK(overview.series[0].lines.size() == 1);
   CHECK(overview.series[1].lines.size() == 1);
@@ -390,10 +403,10 @@ TEST_CASE("the overview spans everything, on the first pane's axis",
   CHECK(overview.axis.max_value >= 0.546);
   CHECK(overview.axis.max_value < 0.65);
 
-  CHECK(app::make_overview(content, {false, false, false}, {.width_px = 400.0},
-                           1.0)
+  CHECK(
+      app::make_overview(content, {false, false, false}, dash_scale(400.0), 1.0)
+          .series.empty());
+  CHECK(app::make_overview(content, {true, true, true}, dash_scale(0.0), 1.0)
             .series.empty());
-  CHECK(app::make_overview(content, {true, true, true}, {.width_px = 0.0}, 1.0)
-            .series.empty());
-  CHECK(app::make_overview({}, {}, {.width_px = 400.0}, 1.0).series.empty());
+  CHECK(app::make_overview({}, {}, dash_scale(400.0), 1.0).series.empty());
 }

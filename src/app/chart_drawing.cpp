@@ -31,6 +31,7 @@
 #include "mov/view/decimate.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/tick_space.hpp"
+#include "mov/view/time_steps.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/value_axis.hpp"
 
@@ -64,12 +65,15 @@ namespace {
                                    view::DashScale dashes) {
   const ChartSeries& series = content.series()[index];
   const view::Decimated d = view::decimate(series.series->plot(), grid);
-  SeriesLines out{.lines = {},
-                  .markers = to_points(d.markers),
-                  .series = pane_series(series, index)};
-  out.dashed = out.series.predicted and
-               view::dashes_show(series.series->swing(),
-                                 window.end() - window.begin(), dashes);
+  const PaneSeries pane = pane_series(series, index);
+  SeriesLines out{
+      .lines = {},
+      .markers = to_points(d.markers),
+      .series = pane,
+      .dashed = pane.predicted and
+                view::dashes_show(
+                    series.series->swing(),
+                    view::step_between(window.begin(), window.end()), dashes)};
   out.lines.reserve(static_cast<qsizetype>(d.ends.size()));
   for (std::size_t k = 0; k < d.ends.size(); ++k) {
     out.lines.push_back(to_points(d.line(k)));

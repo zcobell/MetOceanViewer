@@ -823,19 +823,21 @@ column can then hold a drawn gap, and there are at most 3 polylines.
 **Dashes** (`mov/view/dash.hpp`). The predicted series is dashed while its dashes can be seen, and a
 solid line when its ups and downs are too close: a year of tides in 1,280 px is a band, where dashes
 tell nothing and cost the most of all (§2.3). `dashes_show` decides, per series and drawing: the
-strokes up and down must be 7.5 px or more apart on average. That limit was chosen by eye, from
-tides of one and of three constituents drawn at 3 to 10.5 px a swing. Below it the smaller swings of
-a mixed tide are closer together than a dash's gap (4.5 px), and the eye joins the dashes across the
-strokes, into rows.
+series' swing time, in which its line travels its whole range once, must be 7.5 px wide or wider.
+That limit was chosen by eye, from tides of one and of three constituents drawn at 3 to 10.5 px a
+swing. Below it the smaller strokes of a mixed tide, which are closer together than a swing time, are
+less than a dash's gap apart (4.5 px), and the eye joins the dashes across them, into rows.
 
-- `swing_time(PlotSeries)`, once a series, is its time from first to last value over the number of
-  times its ups and downs add up to its whole range: 6.2 hours for a tide of one constituent, about
-  10 for one with springs and neaps. A tide of 10 hours turns solid beyond some 70 days in 1,280 px
-  and some 24 in the card.
+- `swing_time(PlotSeries)`, once a series: the time its line covers over its total variation in
+  units of its range. It is 6.2 hours for a tide of one constituent, about 10 for one with springs
+  and neaps. A tide of 10 hours turns solid beyond some 70 days in 1,280 px and some 24 in the card.
+  Gaps do not count, but for a series whose every value stands alone, which zoomed out is drawn as
+  one line.
 - **No flicker.** The rule asks the time axis' scale (px a swing), and nothing of what the window
-  shows. So a pan never changes it, nor does the value axis, and zooming changes it once. A pinch
-  held at that very zoom could, back and forth: it has no hysteresis, since a drawing depends on its
-  inputs alone.
+  shows. So a pan does not change it, nor does the value axis, and zooming changes it once. A pan can
+  once per zoom: when a wider value label comes in, the gutter grows and the plot is narrower. A
+  pinch held at the very limit could change it back and forth: it has no hysteresis, since a drawing
+  depends on its inputs alone.
 - The overview has its own width, so it can be solid above a dashed pane. An exported image answers
   as a chart of its width in logical pixels, at any resolution. `SeriesLines::dashed` has the answer;
   the swatches do not ask.

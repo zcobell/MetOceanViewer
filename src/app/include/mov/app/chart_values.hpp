@@ -48,7 +48,7 @@ struct SurfaceGeometry {
   Q_PROPERTY(double nowLabelPx MEMBER now_label_px FINAL)
   /// The overview strip's width; 0 for a surface without one.
   Q_PROPERTY(double overviewWidthPx MEMBER overview_width_px FINAL)
-  /// The closest strokes up and down of a dashed line (view::DashScale), in
+  /// The least width of a dashed line's swing time (view::DashScale), in
   /// the panes and the overview.
   Q_PROPERTY(double minDashedSwingPx MEMBER min_dashed_swing_px FINAL)
 

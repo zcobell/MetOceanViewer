@@ -8,31 +8,65 @@
 #include <functional>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 
+#include "mov/core/series_ops.hpp"
 #include "mov/view/plot_series.hpp"
 
 namespace mov::view {
 
+namespace {
+
+/// What a stretch of a line covers: its time, and its ups and downs in ranges
+/// of the series.
+struct Sweep {
+  SwingTime time;
+  double swings;
+};
+
+}  // namespace
+
 std::optional<SwingTime> swing_time(const PlotSeries& series) {
-  const std::span<const double> values = series.values();
-  if (values.size() < 2) {
+  const core::Window whole{.lo = 0, .hi = series.size()};
+  const auto extremes = series.index().query(whole);
+  if (not extremes) {
     return std::nullopt;
   }
+  const std::span<const double> values = series.values();
   // In parts of the range, which itself may be more than a double holds.
-  const auto [low, high] = std::ranges::minmax(values);
-  const double half_range = (high / 2.0) - (low / 2.0);
+  const double half_range =
+      (values[extremes->max] / 2.0) - (values[extremes->min] / 2.0);
   if (not(half_range > 0.0)) {
     return std::nullopt;
   }
-  const double swings = std::transform_reduce(
-      values.begin() + 1, values.end(), values.begin(), 0.0, std::plus{},
-      [half_range](double to, double from) {
-        return std::abs((to / 2.0) - (from / 2.0)) / half_range;
+  // Of a window that is not empty.
+  const auto sweep_of = [&](core::Window w) -> Sweep {
+    const auto line = values.subspan(w.lo, w.hi - w.lo);
+    const auto times = series.times();
+    return {.time = SwingTime{times[w.hi - 1].time_since_epoch()} -
+                    SwingTime{times[w.lo].time_since_epoch()},
+            .swings = std::transform_reduce(
+                line.begin() + 1, line.end(), line.begin(), 0.0, std::plus{},
+                [half_range](double to, double from) {
+                  return std::abs((to / 2.0) - (from / 2.0)) / half_range;
+                })};
+  };
+  Sweep drawn = std::ranges::fold_left(
+      series.runs() | std::views::transform(sweep_of),
+      Sweep{.time = SwingTime::zero(), .swings = 0.0},
+      [](Sweep a, Sweep b) -> Sweep {
+        return {.time = a.time + b.time, .swings = a.swings + b.swings};
       });
-  const SwingTime length = SwingTime{series.times().back().time_since_epoch()} -
-                           SwingTime{series.times().front().time_since_epoch()};
-  return length / swings;
+  if (drawn.time == SwingTime::zero()) {
+    // Every value stands alone. Zoomed out, the line is drawn through the gaps
+    // between them (view::decimate).
+    drawn = sweep_of(whole);
+  }
+  if (not(drawn.swings > 0.0)) {
+    return std::nullopt;
+  }
+  return drawn.time / drawn.swings;
 }
 
 }  // namespace mov::view

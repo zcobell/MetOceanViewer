@@ -319,6 +319,11 @@ class ModelMirror : public QObject {
   QList<Row> rows_;
 };
 
+/// A plot of `width` logical pixels, for the dashes' rule.
+[[nodiscard]] inline view::DashScale dash_scale(double width) {
+  return {.width_px = width, .min_swing_px = view::min_dashed_swing_px};
+}
+
 /// The same size for make_drawing, nothing kept free.
 [[nodiscard]] inline app::DrawingSize panel_size() {
   return {.width_px = 440.0,
@@ -326,7 +331,8 @@ class ModelMirror : public QObject {
           .pane_heights_px = {140.0, 96.0, 96.0},
           .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
           .min_value_spacing_px = 24.0,
-          .free_top_px = 0.0};
+          .free_top_px = 0.0,
+          .min_dashed_swing_px = view::min_dashed_swing_px};
 }
 
 [[nodiscard]] inline QLocale english() {
