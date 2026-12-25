@@ -494,9 +494,8 @@ TEST_CASE("a paint told to stop makes no file", "[ui][chart_image]") {
       int asked = 0;
       const auto stopped = page.paint(
           picture, core::StopToken{[&asked, at] { return asked++ == at; }});
-      REQUIRE_FALSE(stopped.has_value());
       CHECK(asked == at + 1);
-      CHECK(stopped.error() == app::export_cancelled());
+      CHECK((stopped == std::unexpected{app::export_cancelled()}));
     }
   }
 }

@@ -556,7 +556,7 @@ TEST_CASE("a station without a row has no image", "[app][export][image]") {
   // As the empty station of tests/fixtures/io/imeds/empty_station.imeds.
   SeriesSpec spec = gauge_specs().front();
   spec.count = 0;
-  Rig rig{content_from({spec})};
+  const Rig rig{content_from({spec})};
   REQUIRE_FALSE(rig.chart.viewport().has_value());
   const Format format = GENERATE(Format::Png, Format::Pdf);
   CHECK(rig.file()
