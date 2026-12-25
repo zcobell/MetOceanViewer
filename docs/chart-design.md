@@ -545,9 +545,10 @@ applies at once, without a new frame.
   - `qt_free_sources`, `qml_plain_text` (overlays use `TextLabel` and `NumberLabel`),
     `no_blocking_calls`, `all_qmllint`, clang-tidy;
   - coverage: 90 % on `src/core` and `src/view`, 80 % on `src/app`.
-- **Packaging (C2)** puts `QtQuick.Shapes` and `libQt6QuickShapes` in all three packages, and
-  measures them. `--self-test=render` gains a bare `Shape` with one line in a multisampled layer,
-  so the smoke test fails on a missing module. `tools/fetch_qt_licenses.py` needs no new module.
+- **Packaging (C2, done).** Qt's deployment finds `QtQuick.Shapes` by the QML import; its 0.7 MB
+  are 0.2 of the AppImage's 79 MB. `--self-test=render` draws one line with the real `LineLayer`,
+  so the smoke test fails on a missing module. The module is Qt Declarative's:
+  `tools/fetch_qt_licenses.py` needs no new one.
 
 ---
 
@@ -2202,12 +2203,12 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C17 | `ChartView` in Details: `ChartPane` (title, `ValueLabels`, `GridLines`, `LineLayer`), `TimeAxis`, one gutter; `SeriesSwatch`; `ChartPalette` behind `Tokens.palette`, `Tokens.seriesColor(swatch, letter)`, the chart's sizes, line colors at 3:1 | `src/ui/qml/chart/*.qml`, `src/ui/qml/design/ChartPalette.qml`, `Tokens.qml`, `DetailsPanel.qml` | `tests/ui/test_chart_view.cpp`, `test_tokens.cpp`, `test_details_panel.cpp`; GUI `test_chart_view_pixels.cpp`, `test_main_window.cpp` (`[chart_window]`, pictures over recorded data) |
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, toggle, `shown`, adopt, relist, removed layers. `ComparePanel`: rows, the mode, the candidate; `AppState::comparePanel`, registered for QML (§6.3). `choice_catalog`, shared with the `Query`. No network | `mov/app/compare_set.hpp`, `compare_panel.hpp`, `choice_catalog.hpp`; `src/ui/qml_types/app_types.hpp` | `tests/app/test_compare_set.cpp`, `test_compare_panel.cpp`; `tests/ui/test_app_types.cpp` |
 | C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
+| C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
 
 **To do:**
 
 | WP | What | Files | Tests | Reviewers | Depends | Size |
 |---|---|---|---|---|---|---|
-| C2 | The chart in the packages (§3.3): `QtQuick.Shapes`, `--self-test=render` with a bare `Shape`; measures the packages | `packaging/`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair and now line | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
@@ -2229,7 +2230,7 @@ G18 merged by day 5.5):
 
 | WP | Start–finish | WP | Start–finish | WP | Start–finish |
 |---|---|---|---|---|---|
-| C2 | 0–1.5 | C16 | 5.5–7.5 | C25 | 6–9 |
+| C2 | built | C16 | 5.5–7.5 | C25 | 6–9 |
 | C5 | 0–2 | C17 | 7.5–10 | C26 | 9–11 |
 | C6 | 0–2.5 | C18 | 10–13 | C27 | 11–14 |
 | C8 | 0–1.5 | C19 | 13–16 | C28 | 6–8 |
@@ -2239,7 +2240,7 @@ G18 merged by day 5.5):
 | C14 | 5.5–7 | C23 | 12–15 | C32 | 5.5–7 |
 | C15 | built | C24 | built | | |
 
-About 55 agent-days, without C-P and C-R. C2, C5, C6 and C8 can start now, and C32 as soon as
+About 55 agent-days, without C-P and C-R. C5, C6 and C8 can start now, and C32 as soon as
 G18 is merged.
 
 **Main critical path**, 20 days:
@@ -2280,7 +2281,7 @@ project stations with a reason of their own, or Compare would list stations it n
 | Compare export mislabels datums | K17's grouping, `DatumConflict` in `assemble`, a read-back test |
 | An export sticks (lock or toast) after a cancel | K16: a running write ends in a value, a queued one is dropped, a watcher hears both, one end (`finish`), tests at every poll |
 | `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, measured through `end()` in C23; Q25 |
-| Packages miss `QtQuick.Shapes` | C2: the self-test chart and the smoke test |
+| Packages miss `QtQuick.Shapes` | The line in `--self-test=render`, which the smoke test runs (C2) |
 | Compare is large and touches the fetch | `StationFetch` is built (C11); its own path with slack |
 | A compare member queued at the request gate ends `Stalled` | C25 measures it; Q31 |
 | Compare colors overlap the provider and project colors | letters everywhere (Q6) |
@@ -2391,7 +2392,7 @@ applied. C5's, C9's, C11's and C21's are done.
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
 | `docs/rearchitecture-plan.md` §6 | Decision 123: Qt Graphs' size is accepted; decision 128: the `Shape` instead | with G18's 118 to 121; C16, done |
 | `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68) | C17 (done but for the picture), C23 |
-| `docs/packaging.md` | `QtQuick.Shapes` in the packages, the self-test chart | C2 |
+| `docs/packaging.md` | `QtQuick.Shapes` in the packages, the self-test's line | C2, done |
 | `tools/bench/chart_bench/README.md` | The shipped kernel, the new scenarios, GH1 step by step | C15, done |
 | `docs/gui-design.md` §4.11, GH1 | `ui::FrameTimerSource`; the bench on the `Shape` | C15, done |
 | `src/ui/qml/chart/` (`LineLayer`, `GridLines`, `TimeAxis`, `ChartView`) | They read the screen's device pixel ratio, and Qt sizes a layer's texture by the window's. The two differ under Wayland's fractional scaling, where a line may then be a device pixel off (read, not run; the AppImage uses X11). Qt 6.11's `Window.devicePixelRatio` in all four at once | open |

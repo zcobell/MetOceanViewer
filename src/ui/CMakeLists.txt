@@ -45,6 +45,7 @@ mov_add_module(
         keychain_self_test.cpp
         maplibre_tile_cache.cpp
         mapbox_probe.cpp
+        render_self_test.cpp
         startup.cpp
         self_test.cpp
     PUBLIC_LINK mov::app mov_ui_chart Qt6::Gui Qt6::Qml

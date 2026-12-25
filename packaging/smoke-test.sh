@@ -3,14 +3,14 @@
 # Copyright (c) 2026 Zach Cobell
 #
 # Smoke test of a package: unpacks or installs it the way a user would, then
-# runs the packaged application's self-tests (src/ui/self_test.cpp):
+# runs the packaged application's self-tests (src/ui/*self_test.cpp):
 # --self-test (the maplibre plugin, QML imports, the SVG icon plugin, TLS,
 # SQLite, the bundled fonts, the packaged proj.db, netCDF; no window or GL)
-# and --self-test=render (one map frame drawn with GL; MOV_SMOKE_RENDER=0
-# skips it where there is no GL). It checks that the package carries the
-# license notices (the application's and the bundled fonts'). The AppImage
-# also runs --self-test=keychain on a private Secret Service and must not
-# need libsecret (QtKeychain dlopen()s it). Then it runs
+# and --self-test=render (one map frame and a chart's line drawn with GL;
+# MOV_SMOKE_RENDER=0 skips it where there is no GL). It checks that the
+# package carries the license notices (the application's and the bundled
+# fonts'). The AppImage also runs --self-test=keychain on a private Secret
+# Service and must not need libsecret (QtKeychain dlopen()s it). Then it runs
 # the packaged command-line tool, metocean-data, offline: --version, an
 # unknown command (its exit status must come through), the compiled-in NDBC
 # catalog, and a convert that needs the packaged proj.db.

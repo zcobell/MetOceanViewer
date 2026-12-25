@@ -38,7 +38,7 @@ them it is skipped with a notice and the packages are unsigned (see
 | Qt's license texts | `packaging/licenses/qt/`, fetched by `tools/fetch_qt_licenses.py` |
 | Fonts, their license texts | `src/ui/qml/design/fonts/` (resources of the binary; `SOURCES.txt` pins them), `packaging/licenses/fonts/`; the icon subset by `tools/subset_icons.py` |
 | The Mapbox logo, its license text | `src/ui/qml/images/mapbox-logo.svg` (a resource of the binary), `packaging/licenses/mapbox/` |
-| Self-test, smoke test | `src/ui/self_test.cpp` (`--self-test`), `packaging/smoke-test.sh` |
+| Self-test, smoke test | `src/ui/self_test.cpp`, `render_self_test.cpp`, `keychain_self_test.cpp` (`--self-test`), `packaging/smoke-test.sh` |
 | CI | `.github/workflows/package.yml` |
 | AppImage build image | `tools/dev/appimage/Dockerfile` |
 
@@ -117,10 +117,12 @@ line per check and exits non-zero if one fails:
 - the netCDF-C version.
 
 `--self-test=render` runs those checks, then loads the main window with a
-local one-color style and passes when a map frame shows the color (at most
-30 s). It needs a display and GL: Xvfb with Mesa on Linux, the runner's
-session on macOS, and Qt's `opengl32sw.dll` on Windows (`QT_OPENGL=software`;
-the runners have no OpenGL driver).
+local one-color style and, in a window of its own, a chart's line, drawn by
+the application's `LineLayer`. It passes when a map frame shows the color and
+the other window a line (at most 30 s), so it fails on a package without
+`QtQuick.Shapes`. It needs a display and GL: Xvfb with Mesa on Linux, the
+runner's session on macOS, and Qt's `opengl32sw.dll` on Windows
+(`QT_OPENGL=software`; the runners have no OpenGL driver).
 
 `--self-test=keychain` runs the checks of `--self-test`, then writes a test
 key to the platform keychain under the service
@@ -404,6 +406,10 @@ Verified on 2026-10-07 with the AppImage built here. `--self-test` and
 
 Also on 24.04, `QT_QPA_PLATFORM=wayland` is rewritten and the self-test passes.
 The CI job repeats the 24.04 runs and the bare 22.04 run.
+
+Size on 2026-12-24: 79 MB, 251 MB unpacked. `QtQuick.Shapes`, which draws the
+chart's lines, is 0.7 MB of the latter and about 0.2 MB of the former. There is
+no Qt Graphs, Qt Quick 3D or Qt Shader Tools in it.
 
 **linuxdeploy.** `packaging/linux/appimage.cmake` is CPack's External
 generator script. CPack stages the install tree with the prefix `/usr`, and
