@@ -64,6 +64,15 @@ void remember_shown_types(StationLayers& layers, SettingsStore& settings) {
   QObject::connect(&layers, &StationLayers::shownChanged, &layers, save);
 }
 
+/// A removed project layer's stations can be neither selected nor compared.
+void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
+                           CompareSet& compared) {
+  QObject::connect(&layers, &ProjectLayerListModel::removed, &selection,
+                   &Selection::forget_layer);
+  QObject::connect(&layers, &ProjectLayerListModel::removed, &compared,
+                   &CompareSet::forget_layer);
+}
+
 }  // namespace
 
 AppState::AppState(AppStateServices services)
@@ -156,11 +165,7 @@ AppState::AppState(AppStateServices services)
   remember_open_groups(*station_layers_.network_tree(),
                        services.settings_store);
   remember_shown_types(station_layers_, services.settings_store);
-  // A removed project layer's stations can be neither selected nor compared.
-  QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
-                   &selection_, &Selection::forget_layer);
-  QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
-                   &compare_set_, &CompareSet::forget_layer);
+  forget_removed_layers(project_layers_, selection_, compare_set_);
   // The in-view counts follow the camera once it settles (§5.4).
   QObject::connect(&map_camera_, &MapCamera::settled, &station_layers_, [this] {
     if (const auto& view = map_camera_.settled_view()) {
