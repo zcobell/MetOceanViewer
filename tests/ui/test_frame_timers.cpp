@@ -13,11 +13,13 @@
 #include <QQuickWindow>
 #include <QString>
 #include <QVariant>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "../app/chart_test_support.hpp"
 #include "control_checklist.hpp"
@@ -25,6 +27,8 @@
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/message_capture.hpp"
+#include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/chart/frame_timers.hpp"
 
@@ -142,6 +146,45 @@ TEST_CASE("A start from the callback ends in the same frame",
   timer->start(0ms);
   static_cast<void>(framed.frame());
   CHECK(fired == 3);
+}
+
+TEST_CASE("A callback that never settles leaves the rest to the next frame",
+          "[ui][frame_timers]") {
+  Framed framed;
+  int fired = 0;
+  std::unique_ptr<app::Timer> timer;
+  timer = framed.timers().make_timer([&] {
+    ++fired;
+    timer->start(0ms);
+  });
+
+  const mov::test::MessageCapture messages;
+  timer->start(0ms);
+  static_cast<void>(framed.frame());
+  CHECK(fired == 8);
+  CHECK(timer->active());
+  // The event loop turns between the frames, which go on.
+  REQUIRE(mov::test::drive_until([&] { return fired >= 24; }, 5s));
+  CHECK(fired % 8 == 0);
+  timer->stop();
+  CHECK(std::ranges::count_if(messages.messages(), [](const std::string& m) {
+          return m.contains("start each other again");
+        }) == 1);
+}
+
+TEST_CASE("Frames that follow each other have eight rounds each",
+          "[ui][frame_timers]") {
+  Framed framed;
+  int fired = 0;
+  const auto timer = framed.timers().make_timer([&] { ++fired; });
+  const mov::test::MessageCapture messages;
+  // Without a turn of the event loop between them.
+  for (int i = 0; i < 20; ++i) {
+    timer->start(0ms);
+    static_cast<void>(framed.frame());
+  }
+  CHECK(fired == 20);
+  CHECK_FALSE(messages.any_contains("start each other again"));
 }
 
 TEST_CASE("A frame's callback may destroy timers", "[ui][frame_timers]") {

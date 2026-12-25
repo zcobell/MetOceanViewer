@@ -21,7 +21,10 @@ class FramePacer;
 /// computes once a frame however many inputs came: a mouse of 1000 Hz moves
 /// eight to sixteen times between two frames, and with a plain zero timer
 /// each of these moves would be drawn, all but the last of them for nobody.
-/// The frame that ends the delay shows what the callback changed.
+/// The frame that ends the delay shows what the callback changed. A zero delay
+/// that the callback starts ends in that frame too, up to eight times; further
+/// ones are left to the next frame, with a warning, so that a chart that never
+/// settles does not hold up the event loop.
 ///
 /// Other delays are `timers`' own. So is a zero delay while there are no
 /// frames: before follow(), and with the window hidden, minimized or gone. If

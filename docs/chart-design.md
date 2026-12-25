@@ -1291,7 +1291,8 @@ arrow key starts at the window's middle.
   goes on until nothing asks for more, so a wider gutter and the drawing for it are in that same
   frame. `afterAnimating` comes after the polish: the lines would be a frame late. Without frames
   (a hidden or minimized window) the delay is a plain zero, and at most 100 ms where a window that
-  counts as shown draws none. Moves are not merged in QML.
+  counts as shown draws none. Moves are not merged in QML. A chart that never settled would hold up
+  the event loop, so after eight turns the rest is the next frame's, with a warning.
 - **A change of height alone** decimates again for the same lines. That is not worth keeping them
   for: the panes have fixed heights in the card, a resize of the window is no pan, and whatever
   asks for a height within a frame is answered by that frame's one or two drawings.
