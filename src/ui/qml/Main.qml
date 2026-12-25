@@ -40,6 +40,21 @@ Basic.ApplicationWindow {
     title: Application.displayName
     color: Tokens.surfaceSunken
 
+    // Every way to quit closes the window first: its button; Qt.quit() (the
+    // brand menu, Ctrl+Q), and on macOS the application menu's and the Dock's
+    // Quit, whose quit event Qt turns into a close. So here is where an export
+    // being saved is asked about (decision 129).
+    onClosing: close => {
+        close.accepted = window.appState.quitGuard.requestQuit();
+        if (close.accepted)
+            return;
+        // The question is in this window, which may be out of sight.
+        if (window.visibility === Window.Minimized)
+            window.showNormal();
+        window.raise();
+        window.requestActivate();
+    }
+
     // The tokens' inputs, bound once here (docs/gui-design.md §6.1).
     Binding {
         target: Tokens
@@ -254,6 +269,8 @@ Basic.ApplicationWindow {
         actions.keysInMenuBar: Qt.platform.os === "osx"
         onQuitRequested: Qt.quit()
         onAddFilesRequested: fileChooser.open()
+        choosingExportFile: exportFileDialog.visible
+        onSaveFileRequested: (file, nameFilter) => exportFileDialog.choose(file, nameFilter)
         // Shell.openLink checked it: a page of the project.
         onLinkRequested: link => Qt.openUrlExternally(link)
     }
@@ -264,6 +281,7 @@ Basic.ApplicationWindow {
 
         sourceComponent: MacMenuBar {
             actions: shell.actions
+            dialogOpen: shell.dialogOpen
         }
     }
 
@@ -326,5 +344,13 @@ Basic.ApplicationWindow {
         // From view's file kinds table (view::add_name_filters).
         nameFilters: window.appState.addData.nameFilters
         onAccepted: window.appState.addData.addFiles(fileChooser.selectedFiles)
+    }
+
+    // The export's (Shell.saveFileRequested).
+    ExportFileDialog {
+        id: exportFileDialog
+
+        objectName: "exportFileDialog"
+        exporter: window.appState.exporter
     }
 }

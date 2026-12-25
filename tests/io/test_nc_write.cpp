@@ -8,6 +8,7 @@
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <cerrno>
 #include <concepts>
 #include <cstdint>
 #include <expected>
@@ -29,6 +30,7 @@
 #include <csignal>
 #endif
 
+#include "internal.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/netcdf/file.hpp"
@@ -54,6 +56,7 @@ using mov::io::nc::Slab;
 using mov::io::nc::VarInfo;
 using mov::io::nc::VarOptions;
 using mov::io::nc::write_netcdf_atomic;
+using mov::io::nc::detail::open_file_image;
 using mov::io::nc::detail::write_netcdf_atomic_impl;
 using mov::test::entry_names;
 using mov::test::read_bytes;
@@ -130,6 +133,38 @@ bool can_create_in(const std::filesystem::path& dir) {
 
 template <class F>
 concept CanDefine = requires(F& f) { f.define_dim("n", 1); };
+
+Error out_of_memory(const std::filesystem::path& target) {
+  return Error{
+      FileError{.op = FileOp::write,
+                .path = target,
+                .ec = std::make_error_code(std::errc::not_enough_memory)}};
+}
+
+// Closes the file the last write gave up. The shims' failure was no real one,
+// so it is whole; left open, a debug HDF5 may abort when the process exits.
+void close_given_up_file() {
+  REQUIRE(nc_close(counts::counts().last_created) == NC_NOERR);
+}
+
+// The process's working directory while it lives.
+class WorkingDirectory {
+ public:
+  explicit WorkingDirectory(const std::filesystem::path& dir) {
+    std::filesystem::current_path(dir);
+  }
+  WorkingDirectory(const WorkingDirectory&) = delete;
+  WorkingDirectory& operator=(const WorkingDirectory&) = delete;
+  WorkingDirectory(WorkingDirectory&&) = delete;
+  WorkingDirectory& operator=(WorkingDirectory&&) = delete;
+  ~WorkingDirectory() {
+    std::error_code ignored;
+    std::filesystem::current_path(before_, ignored);
+  }
+
+ private:
+  std::filesystem::path before_ = std::filesystem::current_path();
+};
 
 // Must not be called.
 std::expected<void, Error> fail_test(NewFile&) {
@@ -476,16 +511,13 @@ TEST_CASE("a close that fails is reported and never followed by an abort",
   const auto before = counts::counts();
   counts::counts().fail_next_closes = 1;
   const auto result = write_netcdf_atomic(target, ReadLimits{}, station_file);
-  CHECK(error_of(result) == Error{NcError{.status = LibraryStatus{nc_ehdferr},
-                                          .op = NcOp::close,
-                                          .object = {},
-                                          .file = target}});
+  CHECK(error_of(result) == out_of_memory(target));
   CHECK(read_bytes(target) == "old content");
   CHECK(entry_names(dir.path()) == std::vector<std::string>{"out.nc"});
   CHECK(counts::counts().abort_calls == before.abort_calls);
 }
 
-TEST_CASE("a sync that fails is reported and the file aborted",
+TEST_CASE("a sync that fails is reported and the file given up",
           "[io][netcdf][linux]") {
   if constexpr (not counts::available) {
     SKIP("needs the --wrap shims (Linux)");
@@ -496,14 +528,93 @@ TEST_CASE("a sync that fails is reported and the file aborted",
   const auto before = counts::counts();
   counts::counts().fail_next_syncs = 1;
   const auto result = write_netcdf_atomic(target, ReadLimits{}, station_file);
-  CHECK(error_of(result) == Error{NcError{.status = LibraryStatus{nc_ehdferr},
-                                          .op = NcOp::sync,
-                                          .object = {},
-                                          .file = target}});
+  CHECK(error_of(result) == out_of_memory(target));
   CHECK(read_bytes(target) == "old content");
   CHECK(entry_names(dir.path()) == std::vector<std::string>{"out.nc"});
-  CHECK(counts::counts().abort_calls == before.abort_calls + 1);
+  CHECK(counts::counts().abort_calls == before.abort_calls);
   CHECK(counts::counts().close_calls == before.close_calls);
+  close_given_up_file();
+}
+
+TEST_CASE("a file the library fails to make is out of memory",
+          "[io][netcdf][linux]") {
+  if constexpr (not counts::available) {
+    SKIP("needs the --wrap shims (Linux)");
+  }
+  const ScratchDir dir;
+  const auto target = dir / "out.nc";
+  counts::counts().fail_next_creates = 1;
+  CHECK(error_of(write_netcdf_atomic(target, ReadLimits{}, fail_test)) ==
+        out_of_memory(target));
+  CHECK(entry_names(dir.path()).empty());
+}
+
+// After a failed allocation inside HDF5 the file cannot be let go of: nc_abort
+// follows a null pointer. After any other failure the file is whole, and
+// aborting it frees its memory.
+TEST_CASE("a write that ran out of memory is not aborted, any other is",
+          "[io][netcdf][linux]") {
+  if constexpr (not counts::available) {
+    SKIP("needs the --wrap shims (Linux)");
+  }
+  const ScratchDir dir;
+  const auto target = dir / "out.nc";
+  const auto fail_with = [&](int status) {
+    return error_of(write_netcdf_atomic(
+        target, ReadLimits{},
+        [status](NewFile& f) -> std::expected<void, NcError> {
+          REQUIRE(f.define_dim("n", 3).has_value());
+          return std::unexpected{NcError{.status = LibraryStatus{status},
+                                         .op = NcOp::put_var,
+                                         .object = "zeta",
+                                         .file = f.path()}};
+        }));
+  };
+  const auto before = counts::counts();
+  for (const int status : {EACCES, NC_ENOMEM, nc_ehdferr}) {
+    CAPTURE(status);
+    CHECK(fail_with(status) == out_of_memory(target));
+    CHECK(counts::counts().abort_calls == before.abort_calls);
+    close_given_up_file();
+  }
+  CHECK(fail_with(NC_ENAMEINUSE) ==
+        Error{NcError{.status = LibraryStatus{NC_ENAMEINUSE},
+                      .op = NcOp::put_var,
+                      .object = "zeta",
+                      .file = target}});
+  CHECK(counts::counts().abort_calls == before.abort_calls + 1);
+  CHECK(entry_names(dir.path()).empty());
+}
+
+// HDF5 tells its open files apart by name only here, and netCDF-C opens a
+// relative name as it is given.
+TEST_CASE("the bytes of a file are taken only when one open file has its name",
+          "[io][netcdf]") {
+  const ScratchDir dir;
+  const WorkingDirectory here{dir.path()};
+  const std::string name = "mov-new-file-of-the-test";
+  const auto make = [&name](int mode) {
+    int ncid = 0;
+    REQUIRE(nc_create(name.c_str(), NC_NETCDF4 | mode, &ncid) == NC_NOERR);
+    REQUIRE(nc_enddef(ncid) == NC_NOERR);
+    REQUIRE(nc_sync(ncid) == NC_NOERR);
+    return ncid;
+  };
+  REQUIRE(nc_close(make(NC_CLOBBER)) == NC_NOERR);
+  std::string image;
+  CHECK(open_file_image(name, image) == NC_EDISKLESS);  // none
+
+  const int built = make(NC_DISKLESS);
+  CHECK(open_file_image(name, image) == NC_NOERR);
+  CHECK_FALSE(image.empty());
+
+  int other = 0;
+  REQUIRE(nc_open(name.c_str(), NC_NOWRITE, &other) == NC_NOERR);
+  image.clear();
+  CHECK(open_file_image(name, image) == NC_EDISKLESS);  // two
+  CHECK(image.empty());
+  CHECK(nc_close(other) == NC_NOERR);
+  CHECK(nc_close(built) == NC_NOERR);
 }
 
 TEST_CASE("an abandoned write in define mode makes netCDF-C delete nothing",

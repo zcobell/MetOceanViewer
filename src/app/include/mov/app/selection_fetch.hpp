@@ -53,7 +53,7 @@ class SelectionFetch : public QObject {
   Q_OBJECT
 
  public:
-  /// Without progress for this long a fetch ends Stalled (S8).
+  /// Without a sign of life for this long a fetch ends Stalled (S8).
   static constexpr std::chrono::seconds stall_timeout =
       StationFetch::stall_timeout;
 
@@ -93,11 +93,9 @@ class SelectionFetch : public QObject {
  Q_SIGNALS:
   /// A request was sent: loading, progress unknown.
   void started(mov::app::FetchGeneration generation);
-  /// The fetch's progress (D82) in step `step`: units done of total, per
-  /// step. Within a step it never decreases; the next step starts again
-  /// from its own start.
+  /// The fetch's progress (D82) changed.
   void progressed(mov::app::FetchGeneration generation,
-                  mov::app::FetchStep step, mov::fetch::Progress progress);
+                  const mov::app::FetchProgress& progress);
   /// What the fetch ended in, with the generation of its started (Idle,
   /// InMemory, Unlisted and NotOffered have none, nor has a Cancelled restart
   /// that was due but not begun). Not emitted when a later change stops the

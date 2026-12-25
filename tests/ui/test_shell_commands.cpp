@@ -23,9 +23,14 @@
 
 #include "control_checklist.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/provider/station_type.hpp"
+#include "mov/test/providers/station_answers.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "shell_rig.hpp"
+#include "station_rig.hpp"
 
 using namespace mov::test;
 
@@ -91,6 +96,22 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
     CHECK(found->property("keys").toString() == QString::fromLatin1(c.keys));
     CHECK(found->property("enabled").toBool() == c.enabled);
   }
+}
+
+// chart-design §7.4: with a chart to export, or an export to cancel, and no
+// save dialog open.
+TEST_CASE("Export is enabled while there is a chart to export", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::usual, mov::test::providers::answer};
+  rig.state().stationLayers()->install<mov::core::provider::Coops>(
+      four_coops_layer());
+  const QObject& run = *command(rig, "exportData");
+  const auto enabled = [&run] { return run.property("enabled").toBool(); };
+  CHECK_FALSE(enabled());
+  open_chart(rig, "8729840");
+  CHECK(enabled());
+  rig.state().selection()->clear();
+  CHECK_FALSE(enabled());
 }
 
 TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
@@ -278,8 +299,11 @@ TEST_CASE("Each key runs its command once, with or without the menu bar",
     REQUIRE(actions.setProperty("keysInMenuBar", true));
     REQUIRE(rig.shell().setProperty("withMenuBar", true));
     REQUIRE(rig.harness.find(QStringLiteral("macMenuBar")) != nullptr);
-    // The items show the keys: they are the Action's own shortcut.
-    CHECK(search->property("shortcut").toString() == QStringLiteral("Ctrl+K"));
+    // The items have the keys, which are their Actions' shortcuts.
+    CHECK_FALSE(search->property("keyShortcut")
+                    .value<QObject*>()
+                    ->property("enabled")
+                    .toBool());
   }
 
   rig.harness.press_key(Qt::Key_K, Qt::ControlModifier);
@@ -305,7 +329,7 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
                      "    Separator \"\"\n"
                      "    MenuItem \"Add data…\"\n"
                      "    MenuItem \"Import legacy session (.mvs)…\" disabled\n"
-                     "    MenuItem \"Export\" disabled\n"
+                     "    MenuItem \"Export…\" disabled\n"
                      "    Separator \"\"\n"
                      "    MenuItem \"Settings\"\n"
                      "    Separator \"\"\n"
@@ -373,6 +397,53 @@ TEST_CASE("The macOS menu bar holds the brand menu's commands", "[ui][shell]") {
   // Every command but Search, which is the search field's.
   CHECK(static_cast<std::size_t>(in_bar.size()) == commands.size() - 1);
   CHECK_FALSE(in_bar.contains(QStringLiteral("search")));
+}
+
+// Its native entries can be reached while a dialog is open, which the commands'
+// keys cannot.
+TEST_CASE("The macOS menu bar's entries wait for an open dialog, but for Quit",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  const ShellRig rig{dir.path()};
+  const QuickHarness& harness = rig.harness;
+  REQUIRE(rig.shell().setProperty("withMenuBar", true));
+  // Each of its menus' entries, by what it says.
+  std::map<QString, const QQuickItem*> entries;
+  const QQmlListReference menus{item_named(harness, "macMenuBar"), "menus"};
+  for (qsizetype i = 0; i < menus.count(); ++i) {
+    const int count = menus.at(i)->property("count").toInt();
+    for (int row = 0; row < count; ++row) {
+      QQuickItem* entry = nullptr;
+      REQUIRE(QMetaObject::invokeMethod(menus.at(i), "itemAt",
+                                        Q_RETURN_ARG(QQuickItem*, entry),
+                                        Q_ARG(int, row)));
+      entries.emplace(entry->property("text").toString(), entry);
+    }
+  }
+  const auto enabled = [&entries](const QString& text) {
+    return entries.at(text)->isEnabled();
+  };
+  const QString settings = QStringLiteral("Settings");
+  const QString export_data = QStringLiteral("Export…");
+  const QString quit = QStringLiteral("Quit");
+  CHECK(enabled(settings));
+  CHECK_FALSE(enabled(export_data));  // no chart
+
+  for (const char* const name :
+       {"expandedChart", "addDataDialog", "exportDialog", "quitDialog",
+        "aboutDialog", "settingsDialog", "releaseNotesDialog",
+        "shortcutsDialog"}) {
+    INFO(name);
+    QObject* const dialog = popup_named(harness, name);
+    REQUIRE(QMetaObject::invokeMethod(dialog, "open"));
+    REQUIRE(wait_until_opened(*dialog));
+    CHECK_FALSE(enabled(settings));
+    CHECK(enabled(quit));
+    REQUIRE(QMetaObject::invokeMethod(dialog, "close"));
+    REQUIRE(wait_until_closed(*dialog));
+    CHECK(enabled(settings));
+    CHECK_FALSE(enabled(export_data));
+  }
 }
 
 TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {

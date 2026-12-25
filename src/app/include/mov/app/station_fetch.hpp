@@ -12,9 +12,11 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <variant>
 
 #include "mov/app/clock.hpp"
+#include "mov/app/stall_clock.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -22,6 +24,8 @@
 #include "mov/core/time.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/policy.hpp"
+#include "mov/fetch/progress.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/providers/chain.hpp"
 #include "mov/providers/data_providers.hpp"
@@ -95,7 +99,7 @@ struct Failed {
   friend bool operator==(const Failed&, const Failed&) = default;
 };
 
-/// No progress for stall_timeout: the fetch was stopped.
+/// No sign of life for stall_timeout (StallClock): the fetch was stopped.
 struct Stalled {
   friend constexpr bool operator==(Stalled, Stalled) = default;
 };
@@ -107,6 +111,19 @@ struct Cancelled {
 
 using FetchOutcome = std::variant<Idle, InMemory, Unlisted, NotOffered, Fetched,
                                   Failed, Stalled, Cancelled>;
+
+/// Whether a state offers Retry: it ended without data, for whatever reason.
+/// One rule for Details and the compared stations. A station that answered that
+/// it has no data (fetch::NoData) offers it too: they may have come since.
+template <class... States>
+[[nodiscard]] constexpr bool can_retry(const std::variant<States...>& state) {
+  static_assert((std::is_same_v<States, Failed> or ...) and
+                (std::is_same_v<States, Stalled> or ...) and
+                (std::is_same_v<States, Cancelled> or ...));
+  return std::holds_alternative<Failed>(state) or
+         std::holds_alternative<Stalled>(state) or
+         std::holds_alternative<Cancelled>(state);
+}
 
 /// Which fetch a signal belongs to: started, progressed and outcome of one
 /// fetch carry the same generation. Each stop moves generation() on, so
@@ -126,6 +143,26 @@ struct FetchStep {
   std::uint8_t number = 1;  ///< from 1
   std::uint8_t count = 1;
   friend constexpr bool operator==(FetchStep, FetchStep) = default;
+};
+
+/// What a fetch has been waiting for since StationFetch::wait_told_after:
+/// something to tell, unlike the short waits between a fetch's own requests
+/// (fetch::HostPolicy::min_spacing).
+enum class FetchWait : std::uint8_t {
+  none,
+  others,  ///< its turn, behind other requests to the same service
+  server,  ///< the end of a pause the service asked for
+};
+
+/// How far a fetch is.
+struct FetchProgress {
+  FetchStep step;
+  /// The step's requests done of known; nullopt until it has planned them.
+  /// Within a step they never decrease.
+  std::optional<fetch::Units> units;
+  FetchWait wait = FetchWait::none;
+  friend constexpr bool operator==(const FetchProgress&,
+                                   const FetchProgress&) = default;
 };
 
 /// The data providers a station's fetch asks (AppServices' handles): one
@@ -182,10 +219,11 @@ using AdoptSeries = std::function<view::EditedRequest(
 ///   start() from inside an emission makes the next generation's signals
 ///   reach the later slots first: a listener among several drops a signal
 ///   whose generation is below the last one it saw.
-/// - The stall timer (stall_timeout, from the TimerSource) restarts at
-///   every progress change and at the USGS stage switch; when it fires the
-///   fetch stops and ends Stalled. No deadline is set in the fetch's
-///   options: the Network's per-exchange limits still apply.
+/// - A fetch with no sign of life for stall_timeout is stopped and ends
+///   Stalled (StallClock). The clock starts anew with the second step of a
+///   USGS site. No deadline is set in the fetch's options.
+/// - progressed comes only when there is something new to tell: a request
+///   done, or a wait for others that has lasted wait_told_after.
 /// - A stage of an older generation drops its result and counts it
 ///   (stale_dropped, staleDropped). A cancelled chain never runs its
 ///   stage, but a head that has already finished at keep() (a job that
@@ -212,11 +250,15 @@ class StationFetch : public QObject {
  public:
   /// Without progress for this long a fetch ends Stalled (S8).
   static constexpr std::chrono::seconds stall_timeout{120};
+  /// How long a fetch waits for others before it says so. PROVISIONAL.
+  static constexpr std::chrono::seconds wait_told_after{1};
 
   /// The providers and `clock` must outlive the object (a timer may
   /// outlive its source). `adopt` is not empty (qFatal otherwise).
-  StationFetch(FetchProviders providers, AdoptSeries adopt, const Clock& clock,
-               TimerSource& timers, QObject* parent = nullptr);
+  /// `priority` is its requests' at the gate.
+  StationFetch(FetchProviders providers, fetch::Priority priority,
+               AdoptSeries adopt, const Clock& clock, TimerSource& timers,
+               QObject* parent = nullptr);
   StationFetch(const StationFetch&) = delete;
   StationFetch& operator=(const StationFetch&) = delete;
   StationFetch(StationFetch&&) = delete;
@@ -248,6 +290,8 @@ class StationFetch : public QObject {
   [[nodiscard]] std::size_t stale_dropped() const noexcept {
     return stale_dropped_;
   }
+  /// How far it is, as last told; before the first progressed, the step alone.
+  [[nodiscard]] const FetchProgress& progress() const noexcept { return told_; }
   /// The request last made, by start() or by the sink after the USGS
   /// series; nullopt before the first start().
   [[nodiscard]] const std::optional<SentRequest>& sent() const noexcept {
@@ -260,11 +304,9 @@ class StationFetch : public QObject {
  Q_SIGNALS:
   /// A request was sent: loading, progress unknown.
   void started(mov::app::FetchGeneration generation);
-  /// The fetch's progress (D82) in step `step`: units done of total, per
-  /// step. Within a step it never decreases; the next step starts again
-  /// from its own start.
+  /// The fetch's progress (D82) changed.
   void progressed(mov::app::FetchGeneration generation,
-                  mov::app::FetchStep step, mov::fetch::Progress progress);
+                  const mov::app::FetchProgress& progress);
   /// What the fetch ended in, once per generation, with the generation of
   /// its started. Idle, InMemory, Unlisted and NotOffered made by start()
   /// have no started; after a USGS series stage, the sink's request can end
@@ -300,9 +342,11 @@ class StationFetch : public QObject {
   void on_series(std::expected<FetchedSiteSeries, fetch::Failure> fetched);
   /// `step` is the data's step: 2 of 2 after the series, else 1 of 1.
   void start_data(const core::ProviderRequest& request, FetchStep step);
-  /// Arms the stall timer and, unless loading already, emits started.
+  /// Starts the stall clock and, unless loading already, emits started.
   /// False when a slot of started() stopped the fetch.
-  [[nodiscard]] bool begin_stage();
+  [[nodiscard]] bool begin_stage(FetchStep step);
+  /// The fetch, or its stage, is over: no timer of it runs on.
+  void end_stage();
   template <class Value>
   void on_data(providers::Result<Value> result);
   /// Keeps `head`'s stage (step `step`), which hands the result to
@@ -311,12 +355,17 @@ class StationFetch : public QObject {
   void keep_stage(providers::Head<T> head, FetchStep step, F on_result);
   void on_progress(FetchGeneration generation, FetchStep step,
                    fetch::Progress progress);
+  /// Tells `progress`, unless it says what was told last.
+  void tell(const FetchProgress& progress);
+  void on_wait_told();
   void on_stall();
+  [[nodiscard]] providers::FetchOptions options() const;
   /// Stops the fetch and ends it with `result`.
   void stop_with(const FetchOutcome& result);
   void finish(FetchGeneration generation, const FetchOutcome& result);
 
   FetchProviders providers_;
+  fetch::Priority priority_;
   AdoptSeries adopt_;
   const Clock* clock_;
   /// The fetch in flight, whichever stage (§3.4 rule 2).
@@ -332,7 +381,13 @@ class StationFetch : public QObject {
   /// Signals and sink calls running (nested ones count each).
   std::uint32_t notifying_ = 0;
   std::optional<SentRequest> sent_;
-  std::unique_ptr<Timer> stall_timer_;
+  StallClock stall_;
+  /// Runs from a wait's beginning until it is told.
+  std::unique_ptr<Timer> wait_timer_;
+  /// What the fetch waits for, told or not yet.
+  FetchWait waits_for_ = FetchWait::none;
+  /// The current stage's progress as last told.
+  FetchProgress told_;
 };
 
 }  // namespace mov::app

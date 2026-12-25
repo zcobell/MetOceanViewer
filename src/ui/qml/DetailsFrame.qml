@@ -9,12 +9,13 @@ import MetOceanViewer.Design
 // while a station is selected. Its header is the selected station's
 // (Details): the provider's badge, the provider and station type, the
 // name, the id and position; then the favorite star (a check box: whether
-// the station is a favorite, Favorites), Download, disabled until it is
-// built, Expand (the chart over the window, once there is one), and Close,
-// which clears the selection. Under the header, `pinned` (the Shell's
-// QueryBar), which never scrolls. Its content is the items declared inside it
-// (a default content slot): the Shell puts the DetailsPanel there. The content scrolls under the header and the
-// pinned item when the frame is shorter than it.
+// the station is a favorite, Favorites), Export, which asks for the
+// export dialog, Expand, which asks for the chart over the window, once there
+// is one, and Close, which clears the selection. Under the header, `pinned`
+// (the Shell's QueryBar), which never scrolls. Its content is the items
+// declared inside it (a default content slot): the Shell puts the DetailsPanel
+// there. The content scrolls under the header and the pinned item when the
+// frame is shorter than it.
 //
 // When it hides with the focus inside (Close, or the selection cleared
 // elsewhere), the focus goes to `focusFallback`, the map (FocusReturn).
@@ -28,6 +29,9 @@ Card {
     required property Details details
     // The star's favorites; without them the star is disabled.
     property Favorites favorites: null
+    // There is something to export, or an export to cancel: its button is
+    // enabled.
+    property bool exportOffered: false
     // Where the focus goes when the frame hides with it.
     property Item focusFallback: null
     // The content, under the header.
@@ -37,6 +41,8 @@ Card {
 
     // Expand was pressed.
     signal expandRequested
+    // The export button was pressed: the Shell opens the export dialog.
+    signal exportRequested
 
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
@@ -119,14 +125,16 @@ Card {
                 }
 
                 IconButton {
+                    objectName: "downloadDataButton"
                     glyph: Icons.download
-                    text: qsTr("Download data")
-                    enabled: false
+                    text: qsTr("Export data")
+                    enabled: frame.exportOffered
+                    onClicked: frame.exportRequested()
                 }
 
                 IconButton {
-                    glyph: Icons.open_in_full
                     objectName: "expandButton"
+                    glyph: Icons.open_in_full
                     text: qsTr("Expand chart")
                     enabled: frame.details.hasChart
                     onClicked: frame.expandRequested()

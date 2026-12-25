@@ -42,12 +42,14 @@ mov_add_module(
         chart_words.cpp
         clock.cpp
         choice_catalog.cpp
+        compare_fetch.cpp
         compare_panel.cpp
         compare_set.cpp
         details.cpp
         details_chart.cpp
         details_words.cpp
         display_setting.cpp
+        display_task.cpp
         displayed.cpp
         export.cpp
         export_words.cpp
@@ -72,6 +74,7 @@ mov_add_module(
         provider_layer.cpp
         qt_keychain.cpp
         query.cpp
+        quit_guard.cpp
         refresh_toasts.cpp
         release_check.cpp
         saved_stations.cpp
@@ -88,6 +91,7 @@ mov_add_module(
         settings_writer.cpp
         side_panel_state.cpp
         station_facts.cpp
+        stall_clock.cpp
         station_fetch.cpp
         station_layers.cpp
         station_search.cpp
@@ -109,6 +113,7 @@ mov_add_module(
         include/mov/app/chart_models.hpp
         include/mov/app/chart_surface.hpp
         include/mov/app/chart_values.hpp
+        include/mov/app/compare_fetch.hpp
         include/mov/app/compare_panel.hpp
         include/mov/app/compare_set.hpp
         include/mov/app/details.hpp
@@ -127,6 +132,7 @@ mov_add_module(
         include/mov/app/notification_list_model.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
+        include/mov/app/quit_guard.hpp
         include/mov/app/release_check.hpp
         include/mov/app/saved_stations.hpp
         include/mov/app/selection.hpp

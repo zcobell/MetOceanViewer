@@ -21,6 +21,7 @@
 #include <QTimer>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -42,6 +44,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
@@ -49,6 +52,7 @@
 #include "mov/test/global_pool.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/message_capture.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -74,6 +78,7 @@ using mov::app::Unlisted;
 using mov::providers::Network;
 using mov::providers::NetworkOptions;
 using mov::test::GlobalPool;
+using mov::test::must;
 using mov::test::app::Coops;
 using mov::test::app::coops_stations;
 using mov::test::app::Ndbc;
@@ -85,6 +90,7 @@ using mov::test::providers::bytes_of;
 using mov::test::providers::FakeLog;
 using mov::test::providers::FakeResponse;
 using mov::test::providers::FakeTransport;
+using mov::test::providers::hang;
 using mov::test::providers::Hang;
 using mov::test::providers::HttpRequest;
 using mov::test::providers::is_coops;
@@ -132,19 +138,21 @@ struct Record {
                      });
     QObject::connect(
         &fetch, &StationFetch::progressed,
-        [this, &fetch](FetchGeneration g, FetchStep step, fetch::Progress p) {
+        [this, &fetch](FetchGeneration g, const mov::app::FetchProgress& p) {
           expect(fetch.notifying(), "progressed: not notifying");
           expect(started_generation == g, "progressed: not its fetch's");
-          expect(step.number >= 1 and step.number <= step.count,
+          expect(p.step.number >= 1 and p.step.number <= p.step.count,
                  "progressed: no such step");
-          if (not progress.empty() and progress.back().first == step and
+          if (not progress.empty() and progress.back().step == p.step and
               progress_generation == g) {
-            expect(p.done >= progress.back().second.done and
-                       p.total >= progress.back().second.total,
+            expect(p != progress.back(), "progressed: nothing new");
+            const auto units = p.units.value_or(fetch::Units{});
+            const auto before = progress.back().units.value_or(fetch::Units{});
+            expect(units.done >= before.done and units.total >= before.total,
                    "progressed: went back within a step");
           }
           progress_generation = g;
-          progress.emplace_back(step, p);
+          progress.push_back(p);
         });
     QObject::connect(
         &fetch, &StationFetch::outcome,
@@ -183,7 +191,7 @@ struct Record {
   std::optional<view::StationRef> station;
   int started = 0;
   std::optional<FetchGeneration> started_generation;
-  std::vector<std::pair<FetchStep, fetch::Progress>> progress;
+  std::vector<mov::app::FetchProgress> progress;
   FetchGeneration progress_generation;
   std::vector<FetchOutcome> outcomes;
   FetchGeneration last_generation;
@@ -235,7 +243,7 @@ class Member {
   Member(Rig& rig, const view::StationRef& station)
       : rig_{&rig},
         fetch_{new StationFetch{
-            rig.providers(),
+            rig.providers(), fetch::Priority::interactive,
             [this](const UsgsId& id, core::usgs::SiteSeries series,
                    core::Time now) {
               return adopt(id, std::move(series), now);
@@ -411,9 +419,9 @@ TEST_CASE("a station's request is fetched: started, progress, one outcome",
     CHECK(std::holds_alternative<core::ObsVsPred>(value->value.data));
     CHECK(rig.sent() == 2);
     REQUIRE(not member.record().progress.empty());
-    const auto& [step, last] = member.record().progress.back();
-    CHECK(step == FetchStep{.number = 1, .count = 1});
-    CHECK(last.done == last.total);
+    const mov::app::FetchProgress& last = member.record().progress.back();
+    CHECK(last.step == FetchStep{.number = 1, .count = 1});
+    CHECK(must(last.units).done == must(last.units).total);
     CHECK(member.record().last_generation == member.fetch().generation());
     CHECK(rig.time.active_timers() == 0);  // the stall timer stopped
     check_clean(rig, {&member});
@@ -467,7 +475,7 @@ TEST_CASE("USGS: the site's series go to the sink, then its request's data",
   CHECK(rig.sent() == 3);  // the series, the data's metadata, the data
   const auto has_step = [&](std::uint8_t number) {
     return std::ranges::any_of(member.record().progress, [&](const auto& e) {
-      return e.first == FetchStep{.number = number, .count = 2};
+      return e.step == FetchStep{.number = number, .count = 2};
     });
   };
   CHECK(has_step(1));
@@ -505,7 +513,7 @@ TEST_CASE("USGS: what the sink returns decides the second stage",
   SECTION("a sink that does not adopt: Idle, with a warning") {
     Rig rig{answer};
     StationFetch fetch{
-        rig.providers(),
+        rig.providers(), fetch::Priority::interactive,
         [](const UsgsId& id, const core::usgs::SiteSeries& /*series*/,
            core::Time /*now*/) -> view::EditedRequest {
           return view::SeriesFirst{.station = id};
@@ -551,7 +559,7 @@ TEST_CASE("USGS: what the sink returns decides the second stage",
     REQUIRE(member.record().outcomes.size() == 1);
     CHECK(fetched_value<mov::providers::NdbcValue>(member.record()) != nullptr);
     // The buoy's request was one step, made by start().
-    CHECK(member.record().progress.back().first ==
+    CHECK(member.record().progress.back().step ==
           FetchStep{.number = 1, .count = 1});
     const SentRequest sent = member.sent();
     CHECK(sent.request == member.request_at(test_now()));
@@ -562,7 +570,7 @@ TEST_CASE("USGS: what the sink returns decides the second stage",
 TEST_CASE("a request that sends nothing ends at once", "[app][station_fetch]") {
   Rig rig{answer};
   StationFetch fetch{
-      rig.providers(),
+      rig.providers(), fetch::Priority::interactive,
       [](const UsgsId& id, const core::usgs::SiteSeries& /*series*/,
          core::Time /*now*/) -> view::EditedRequest {
         return view::SeriesFirst{.station = id};
@@ -987,6 +995,272 @@ TEST_CASE("a fetch dropped from its stall's outcome is deleted later",
   CHECK(member.record().last<Stalled>() != nullptr);
   CHECK(all_aborted(rig));
   check_clean(rig, {&member});
+}
+
+// ---- The stall clock and the request gate (Q31) ----
+
+namespace {
+
+using Members = std::vector<std::unique_ptr<Member>>;
+
+/// `n` buoys, 42001 and on.
+[[nodiscard]] Members buoys(Rig& rig, int n) {
+  Members out;
+  out.reserve(static_cast<std::size_t>(n));
+  for (int i = 1; i <= n; ++i) {
+    out.push_back(
+        std::make_unique<Member>(rig, ref<Ndbc>(std::to_string(42000 + i))));
+  }
+  return out;
+}
+
+/// `n` gauges over 70 days, which take several requests each.
+[[nodiscard]] Members gauges(Rig& rig, int n) {
+  Members out;
+  out.reserve(static_cast<std::size_t>(n));
+  for (int i = 0; i < n; ++i) {
+    out.push_back(std::make_unique<Member>(rig, pensacola()));
+    out.back()->choose_range(
+        core::Between{.range = mov::test::providers::span(test_now() - 24h * 70,
+                                                          test_now() - 24h)});
+  }
+  return out;
+}
+
+[[nodiscard]] std::vector<Member*> pointers(const Members& members) {
+  return core::to_vector(
+      members |
+      std::views::transform([](const auto& member) { return member.get(); }));
+}
+
+/// Lets a host live or not: starts `members` together, and each time `each`
+/// has passed gives every exchange under way what `respond` says. Until all
+/// have ended; how long after the start each did, in their order.
+template <class Respond>
+[[nodiscard]] std::vector<std::chrono::milliseconds> run_at_pace(
+    Rig& rig, const Members& members, std::chrono::seconds each,
+    Respond respond) {
+  const core::Time begin = rig.time.now();
+  std::vector<std::chrono::milliseconds> ended(members.size());
+  for (std::size_t i = 0; i < members.size(); ++i) {
+    QObject::connect(
+        &members[i]->fetch(), &StationFetch::outcome,
+        [&ended, &rig, begin, i] { ended[i] = rig.time.now() - begin; });
+  }
+  for (const auto& member : members) {
+    member->start();
+  }
+  const auto loading = [&] {
+    return std::ranges::any_of(
+        members, [](const auto& m) { return m->fetch().loading(); });
+  };
+  const auto answered = [&rig] {
+    return rig.fake.log->count(FakeLog::Kind::completed);
+  };
+  while (loading()) {
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.fake.transport->hanging() > 0 or not loading(); },
+        10s));
+    rig.time.advance(each);
+    std::size_t expected = answered();
+    // Those under way now: what they let through waits for the next round.
+    const std::vector<HttpRequest> under_way = rig.fake.log->requests;
+    for (const HttpRequest& r : under_way) {
+      if (rig.fake.transport->complete(r.url.toString(QUrl::FullyEncoded),
+                                       respond(r))) {
+        ++expected;
+      }
+    }
+    REQUIRE(
+        mov::test::drive_until([&] { return answered() >= expected; }, 10s));
+  }
+  return ended;
+}
+
+/// The Network's 30 s without a byte (QnamTransport).
+FakeResponse silence(const HttpRequest& /*r*/) {
+  return FakeResponse{.what = fetch::TransportErrc::inactivity_timeout};
+}
+constexpr std::chrono::seconds silence_after{30};
+
+/// Retries that follow at once: the pace is the test's.
+[[nodiscard]] NetworkOptions quick_retries() {
+  return {.retry = *fetch::RetryPolicy::make(
+              {.max_attempts = 8, .base = 1ms, .cap = 1ms})};
+}
+
+}  // namespace
+
+TEST_CASE("waiting for a host that answers others is no stall",
+          "[app][station_fetch][stall]") {
+  Rig rig{hang};
+  Members members;
+  std::chrono::seconds each{};
+  SECTION("six buoys, one request at a time, 25 s each") {
+    members = buoys(rig, 6);
+    each = 25s;
+  }
+  SECTION("seven gauges, two requests at a time, 40 s each") {
+    members = gauges(rig, 7);
+    each = 40s;
+  }
+  const auto ended =
+      run_at_pace(rig, members, each, mov::test::providers::any_buoy);
+  for (const auto& member : members) {
+    CHECK(member->record().last<Fetched>() != nullptr);
+  }
+  // The case is one where the last waited longer than the timeout.
+  CHECK(std::ranges::max(ended) > StationFetch::stall_timeout);
+  check_clean(rig, pointers(members));
+}
+
+TEST_CASE("a silent host is told of in two minutes, to everyone who waits",
+          "[app][station_fetch][stall]") {
+  // One request after another dies without a byte. Being let through is no
+  // sign of life, nor is another's timeout.
+  const int n = GENERATE(1, 2, 3, 6);
+  const bool of_gauges = GENERATE(false, true);
+  CAPTURE(n, of_gauges);
+  Rig rig{hang, quick_retries()};
+  const Members members = of_gauges ? gauges(rig, n) : buoys(rig, n);
+  const auto ended = run_at_pace(rig, members, silence_after, silence);
+  CHECK(std::ranges::all_of(ended, [](std::chrono::milliseconds at) {
+    return at == StationFetch::stall_timeout;
+  }));
+  for (const auto& member : members) {
+    CHECK(member->record().last<Stalled>() != nullptr);
+  }
+  check_clean(rig, pointers(members));
+}
+
+TEST_CASE("the clock starts again when the host answers anyone",
+          "[app][station_fetch][stall]") {
+  // Two buoys: the second waits at the gate behind the first.
+  Rig rig{hang};
+  const Members two = buoys(rig, 2);
+  Member& first = *two[0];
+  Member& second = *two[1];
+  first.start();
+  second.start();
+  REQUIRE(rig.hanging());
+  const QString url = rig.fake.log->requests.front().url.toString();
+  REQUIRE(url.contains(QStringLiteral("42001")));
+  rig.time.advance(StationFetch::stall_timeout - 1ms);
+  SECTION("bytes of a body, to the one who waits for them") {
+    REQUIRE(rig.fake.transport->receive(url, 1));
+    CHECK_FALSE(mov::test::drive_until([] { return false; }, 50ms));
+    rig.time.advance(StationFetch::stall_timeout - 1ms);
+    CHECK(first.fetch().loading());
+    CHECK(second.fetch().loading());
+    rig.time.advance(1ms);
+  }
+  SECTION("nothing: both stall together") {
+    CHECK(first.fetch().loading());
+    CHECK(second.fetch().loading());
+    rig.time.advance(1ms);
+  }
+  CHECK(first.record().last<Stalled>() != nullptr);
+  CHECK(second.record().last<Stalled>() != nullptr);
+  check_clean(rig, pointers(two));
+}
+
+TEST_CASE("the clock stands still in a pause the server asked for",
+          "[app][station_fetch][stall]") {
+  // The Network's pause runs in real time, the stall clock in the test's:
+  // the pause outlasts the test.
+  const std::string asked = GENERATE("119", "120", "121");
+  CAPTURE(asked);
+  Rig rig{[&asked](const HttpRequest&) {
+    return FakeResponse{
+        .what = mov::test::providers::FakeAnswer{
+            .status = 429, .body = "slow down", .retry_after = asked}};
+  }};
+  const Members two = buoys(rig, 2);
+  Member& refused = *two[0];
+  Member& behind = *two[1];
+  refused.start();
+  behind.start();
+  const auto waits_for_server = [](Member& m) {
+    return m.fetch().progress().wait == mov::app::FetchWait::server;
+  };
+  if (asked == "121") {
+    // Longer than the policy waits: the one refused fails at once. The host's
+    // pause is its own affair then, and the one behind is not left waiting
+    // for it without a word.
+    REQUIRE(mov::test::drive_until(
+        [&] { return not refused.fetch().loading(); }, 10s));
+    CHECK(refused.record().last<Failed>() != nullptr);
+    rig.time.advance(StationFetch::stall_timeout);
+    CHECK(behind.record().last<Stalled>() != nullptr);
+  } else {
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          rig.time.advance(100ms);
+          return waits_for_server(refused) and waits_for_server(behind);
+        },
+        10s));
+    rig.time.advance(10 * StationFetch::stall_timeout);
+    CHECK(refused.fetch().loading());
+    CHECK(behind.fetch().loading());
+    refused.fetch().cancel();
+    behind.fetch().cancel();
+  }
+  CHECK(rig.sent() == 1);
+  check_clean(rig, pointers(two));
+}
+
+TEST_CASE("waiting for others is told after a second, and only then",
+          "[app][station_fetch]") {
+  using mov::app::FetchWait;
+  Rig rig{hang};
+  const Members two = buoys(rig, 2);
+  Member& first = *two[0];
+  Member& second = *two[1];
+  first.start();
+  second.start();
+  REQUIRE(rig.hanging());
+  REQUIRE(mov::test::drive_until(
+      [&] { return second.fetch().progress().units.has_value(); }, 10s));
+  rig.time.advance(StationFetch::wait_told_after - 1ms);
+  CHECK(second.fetch().progress().wait == FetchWait::none);
+  rig.time.advance(1ms);
+  CHECK(second.fetch().progress().wait == FetchWait::others);
+  CHECK(first.fetch().progress().wait == FetchWait::none);
+  // Its turn comes: the wait is over at once.
+  first.fetch().cancel();
+  REQUIRE(mov::test::drive_until(
+      [&] { return second.fetch().progress().wait == FetchWait::none; }, 10s));
+  second.fetch().cancel();
+  check_clean(rig, pointers(two));
+}
+
+TEST_CASE("the spacing between a fetch's own requests is no wait to tell",
+          "[app][station_fetch]") {
+  // A gauge's requests go 200 ms apart, so it waits at the gate before each.
+  Rig rig{answer};
+  const Members one = gauges(rig, 1);
+  Member& gauge = *one.front();
+  gauge.start();
+  // Each of them takes almost the time after which a wait is told.
+  std::size_t answered = 0;
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        const std::size_t now = rig.fake.log->count(FakeLog::Kind::completed);
+        if (std::exchange(answered, now) != now) {
+          rig.time.advance(StationFetch::wait_told_after - 100ms);
+        }
+        return not gauge.fetch().loading();
+      },
+      30s));
+  CHECK(gauge.record().last<Fetched>() != nullptr);
+  const auto& progress = gauge.record().progress;
+  CHECK(progress.size() >= 3);
+  CHECK(std::ranges::all_of(progress, [](const auto& p) {
+    return p.wait == mov::app::FetchWait::none;
+  }));
+  // One telling a request, and the plan's.
+  CHECK(progress.size() <= rig.sent() + 1);
+  check_clean(rig, {&gauge});
 }
 
 namespace {

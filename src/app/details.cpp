@@ -5,7 +5,6 @@
 
 #include <QFuture>
 #include <QString>
-#include <QThreadPool>
 #include <QTimeZone>
 #include <QtCore/QtGlobal>
 #include <algorithm>
@@ -22,14 +21,13 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/details_chart.hpp"
 #include "mov/app/details_words.hpp"
+#include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/message.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/station.hpp"
-#include "mov/fetch/thrown.hpp"
-#include "mov/providers/guarded.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/series_display.hpp"
@@ -50,15 +48,6 @@ namespace {
 [[nodiscard]] ChartSubject subject_of(const Ready& ready) {
   return chart_subject(ready.arrival.station, ready.arrival.request,
                        ready.shown->series());
-}
-
-/// Drops `old`, usually the last owner of a display, on the pool: freeing a
-/// year of minutes takes up to 4.5 ms (docs/chart-design.md §5.1). Call it once
-/// nothing on this thread still shares what `old` holds.
-template <class T>
-void drop_on_pool(T old) {
-  QThreadPool::globalInstance()->start(
-      [old = std::move(old)]() mutable { const T gone = std::move(old); });
 }
 
 }  // namespace
@@ -107,15 +96,15 @@ void Details::cancel() { fetch_->cancel(); }
 
 void Details::on_started(FetchGeneration generation) {
   fetching_ = generation;
-  set_state(Loading{.step = {}, .progress = std::nullopt});
+  set_state(Loading{});
 }
 
-void Details::on_progressed(FetchGeneration generation, FetchStep step,
-                            fetch::Progress progress) {
+void Details::on_progressed(FetchGeneration generation,
+                            const FetchProgress& progress) {
   if (generation != fetching_ or not std::holds_alternative<Loading>(state_)) {
     return;
   }
-  set_state(Loading{.step = step, .progress = progress});
+  set_state(Loading{.progress = progress});
 }
 
 void Details::on_outcome(FetchGeneration /*generation*/,
@@ -154,7 +143,7 @@ void Details::on_selection_changed() {
   // station under way. Its last data are forgotten first and freed last:
   // the state and the chart share them until then.
   std::optional<LastReady> gone = std::exchange(last_, std::nullopt);
-  set_state(Loading{.step = {}, .progress = std::nullopt});
+  set_state(Loading{});
   drop_on_pool(std::move(gone));
   Q_EMIT headerChanged();
 }
@@ -214,33 +203,22 @@ void Details::display(Arrival arrival,
   const DisplayInputs inputs = inputs_now();
   const Derivation wanted{.source = arrival.raw,
                           .inputs = derivation_inputs(inputs)};
-  SeriesPlan plan = series_plan(wanted, held, under_way_);
-  if (std::holds_alternative<AwaitSeries>(plan)) {
+  std::optional<SeriesFrom> from = series_plan(wanted, held, under_way_);
+  if (not from) {
     return;  // its landing sees the new zone
   }
   const auto key = ++display_generation_;
   under_way_ = wanted;
-  if (std::holds_alternative<DeriveSeries>(plan)) {
+  if (std::holds_alternative<Derivation>(*from)) {
     ++series_derived_;
   }
-  using Result = std::expected<Displayed, fetch::Thrown>;
   // Nothing may follow the then(): see the declaration.
-  providers::run_guarded(
-      *QThreadPool::globalInstance(),
-      [wanted, plan = std::move(plan),
-       context = DisplayContext{.owner = arrival.station,
-                                .requested = arrival.requested,
-                                .zone = display_->time_zone()}]() -> Result {
-        const auto* share = std::get_if<ShareSeries>(&plan);
-        return share != nullptr ? worded(share->series, context)
-                                : derive_display(wanted, context);
-      },
-      [](fetch::Thrown thrown) noexcept -> Result {
-        return std::unexpected{thrown};
-      })
+  display_on_pool(*std::move(from), {.owner = arrival.station,
+                                     .requested = arrival.requested,
+                                     .zone = display_->time_zone()})
       .then(this, [this, key, arrival = std::move(arrival),
-                   inputs](QFuture<Result> f) mutable {
-        Result shown = providers::take_finished(f);
+                   inputs](QFuture<DisplayResult> f) mutable {
+        DisplayResult shown = providers::take_finished(f);
         if (key != display_generation_) {  // superseded
           drop_on_pool(std::pair{std::move(arrival), std::move(shown)});
           return;
@@ -361,52 +339,34 @@ QString Details::loadingTitle() const {
 namespace {
 
 /// The loading step's request counts, when they are known (a total above 0).
-const fetch::Progress* known_progress(const DetailsState& state) {
+std::optional<fetch::Units> known_units(const DetailsState& state) {
   const auto* loading = std::get_if<Loading>(&state);
-  if (loading == nullptr or not loading->progress or
-      loading->progress->total == 0) {
-    return nullptr;
+  if (loading == nullptr or not loading->progress.units or
+      loading->progress.units->total == 0) {
+    return std::nullopt;
   }
-  return &*loading->progress;
+  return loading->progress.units;
 }
 
 }  // namespace
 
-bool Details::progressKnown() const {
-  return known_progress(state_) != nullptr;
-}
+bool Details::progressKnown() const { return known_units(state_).has_value(); }
 
 double Details::progressFraction() const {
-  const fetch::Progress* const progress = known_progress(state_);
-  if (progress == nullptr) {
+  const std::optional<fetch::Units> units = known_units(state_);
+  if (not units) {
     return 0.0;
   }
-  const auto& loading = std::get<Loading>(state_);
-  const double count = std::max(1, int{loading.step.count});
-  const double step_done = static_cast<double>(progress->done) /
-                           static_cast<double>(progress->total);
-  return std::clamp((loading.step.number - 1 + step_done) / count, 0.0, 1.0);
+  const FetchStep step = std::get<Loading>(state_).progress.step;
+  const double count = std::max(1, int{step.count});
+  const double step_done =
+      static_cast<double>(units->done) / static_cast<double>(units->total);
+  return std::clamp((step.number - 1 + step_done) / count, 0.0, 1.0);
 }
 
 QString Details::progressText() const {
   const auto* loading = std::get_if<Loading>(&state_);
-  if (loading == nullptr) {
-    return {};
-  }
-  QString text;
-  if (loading->step.count > 1) {
-    text = QStringLiteral("Step %1 of %2")
-               .arg(int{loading->step.number})
-               .arg(int{loading->step.count});
-  }
-  const fetch::Progress* const progress = known_progress(state_);
-  if (progress == nullptr) {
-    return text.isEmpty() ? QStringLiteral("Starting") : text;
-  }
-  const QString requests = QStringLiteral("%1 of %2 requests")
-                               .arg(progress->done)
-                               .arg(progress->total);
-  return text.isEmpty() ? requests : text + QStringLiteral(" · ") + requests;
+  return loading != nullptr ? progress_words(loading->progress) : QString{};
 }
 
 std::optional<Message> Details::message() const {
@@ -456,11 +416,7 @@ QString Details::messageDetails() const {
   return m ? m->details : QString{};
 }
 
-bool Details::canRetry() const {
-  return std::holds_alternative<Failed>(state_) or
-         std::holds_alternative<Stalled>(state_) or
-         std::holds_alternative<Cancelled>(state_);
-}
+bool Details::canRetry() const { return can_retry(state_); }
 
 StationFacts Details::header() const {
   const auto& current = selection_->current();

@@ -310,7 +310,7 @@ class Driver {
       world_.on_merge(s, *this);
     } else if constexpr (std::is_same_v<T, Abort>) {
       on_abort(s);
-    } else if constexpr (std::is_same_v<T, Progress>) {
+    } else if constexpr (std::is_same_v<T, Units>) {
       on_progress(s);
     } else if constexpr (is_finish_v<T>) {
       on_finish(s, deadline);
@@ -365,10 +365,10 @@ class Driver {
     }
   }
 
-  void on_progress(const Progress& p) {
+  void on_progress(const Units& p) {
     if (p.done < last_progress_.done or p.total < last_progress_.total or
         p.done > p.total) {
-      fail("Progress went back or past its total");
+      fail("the units went back or past its total");
     }
     last_progress_ = p;
   }
@@ -612,7 +612,7 @@ class Driver {
   bool finished_ = false;
   bool succeeded_ = false;
   std::uint32_t sends_ = 0;
-  Progress last_progress_{.done = 0, .total = 0};
+  Units last_progress_{.done = 0, .total = 0};
   std::string violation_;
 };
 

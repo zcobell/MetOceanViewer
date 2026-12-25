@@ -25,10 +25,8 @@ namespace mov::fetch::test {
 
 class GateDriver {
  public:
-  explicit GateDriver(KeyPresence key, std::uint8_t background_after)
-      : gate_{key, background_after},
-        key_{key},
-        background_after_{background_after} {}
+  explicit GateDriver(KeyPresence key, std::uint8_t turn_after)
+      : gate_{key, turn_after}, key_{key}, turn_after_{turn_after} {}
 
   void act(std::uint8_t op, std::uint8_t arg) {
     constexpr std::uint8_t ops = 7;
@@ -99,11 +97,11 @@ class GateDriver {
   }
 
   void enqueue(std::uint8_t arg) {
-    const Ticket t{.job = JobId{.value = arg % 4U},
-                   .exchange = ExchangeId{.value = next_id_++},
-                   .origin = every_origin[(arg >> 2U) % every_origin.size()],
-                   .priority = ((arg >> 5U) & 1U) != 0 ? Priority::background
-                                                       : Priority::interactive};
+    const Ticket t{
+        .job = JobId{.value = arg % 4U},
+        .exchange = ExchangeId{.value = next_id_++},
+        .origin = every_origin[(arg >> 2U) % every_origin.size()],
+        .priority = every_priority[(arg >> 5U) % every_priority.size()]};
     queued_.emplace(
         Key{.job = t.job, .exchange = t.exchange},
         Queued{.origin = t.origin, .priority = t.priority, .order = order_++});
@@ -165,7 +163,13 @@ class GateDriver {
     const std::chrono::milliseconds pause{std::int64_t{arg} * 100};
     auto& until = cool_until_[host_of(o)];
     until = std::max(until, now_ + pause);
-    check(gate_.cool_down(o, pause, now_));
+    const bool asked = (arg & 1U) != 0;
+    if (asked) {
+      auto& held = held_until_[host_of(o)];
+      held = std::max(held, now_ + pause);
+    }
+    check(gate_.cool_down(o, pause, asked ? PauseFrom::server : PauseFrom::us,
+                          now_));
   }
 
   void tick(std::uint8_t arg) {
@@ -256,25 +260,27 @@ class GateDriver {
     }
   }
 
-  /// Interactive first, but background progresses; jobs take turns: every
+  /// The urgent first, but every class progresses; jobs take turns: every
   /// job waiting in the class when a job went goes before that job goes
   /// again (unless it left the queue meanwhile).
   void fairness(const Key& k, const Queued& q) {
     const Host h = host_of(q.origin);
-    const bool background_waits =
-        std::ranges::any_of(queued_, [&](const auto& e) {
-          return host_of(e.second.origin) == h and
-                 e.second.priority == Priority::background;
-        });
-    auto& streak = streak_[h];
-    if (q.priority == Priority::interactive) {
-      streak = background_waits ? streak + 1 : 0;
-      if (streak > background_after_) {
-        fail("background starved behind interactive work");
+    const std::uint32_t before = passed_over_[{h, q.priority}];
+    for (const Priority p : every_priority) {
+      const bool waiting = std::ranges::any_of(queued_, [&](const auto& e) {
+        return host_of(e.second.origin) == h and e.second.priority == p;
+      });
+      std::uint32_t& passed = passed_over_[{h, p}];
+      if (p <= q.priority or not waiting) {
+        passed = p < q.priority ? passed : 0;
+        continue;
       }
-    } else {
-      streak = 0;
+      // One more than its turn: the class between may be due as well.
+      if (++passed > turn_after_ + 1U) {
+        fail("a class starved behind more urgent ones");
+      }
     }
+    most_urgent_first(h, q.priority, before);
     const Class c{h, q.priority};
     Turns& t = turns_[c];
     if (const auto prev = t.waiting.find(k.job); prev != t.waiting.end()) {
@@ -301,6 +307,17 @@ class GateDriver {
     }
   }
 
+  /// A less urgent ticket goes before a waiting urgent one only when its class
+  /// was passed over turn_after times.
+  void most_urgent_first(Host h, Priority went, std::uint32_t passed) {
+    const bool urgent_waits = std::ranges::any_of(queued_, [&](const auto& e) {
+      return host_of(e.second.origin) == h and e.second.priority < went;
+    });
+    if (urgent_waits and passed < turn_after_) {
+      fail("a less urgent class went out of turn");
+    }
+  }
+
   /// After any call, nothing the rules allow is left waiting.
   void nothing_left_waiting() {
     for (const Host h : every_host) {
@@ -316,6 +333,9 @@ class GateDriver {
       if (waiting and room and cooled and spaced) {
         fail("a ticket the rules allow was left waiting");
       }
+      if (gate_.held(h) != (now_ < held_until_[h])) {
+        fail("the gate holds a host its server did not ask for, or not");
+      }
       if (gate_.in_flight(h) != in_flight_by_host_[h]) {
         fail("the gate's in-flight count disagrees");
       }
@@ -330,7 +350,7 @@ class GateDriver {
 
   OriginGate gate_;
   KeyPresence key_;
-  std::uint8_t background_after_;
+  std::uint8_t turn_after_;
   core::Time now_{std::chrono::sys_days{std::chrono::year{2026} /
                                         std::chrono::October / 1}};
   std::uint32_t next_id_ = 0;
@@ -341,8 +361,9 @@ class GateDriver {
   std::map<Key, Origin> origin_of_;
   std::map<Host, std::size_t> in_flight_by_host_;
   std::map<Host, core::Time> cool_until_;
+  std::map<Host, core::Time> held_until_;
   std::map<Host, core::Time> last_start_;
-  std::map<Host, std::uint32_t> streak_;
+  std::map<Class, std::uint32_t> passed_over_;
   std::map<Class, Turns> turns_;
   std::map<std::pair<Class, JobId>, std::uint64_t> epoch_;
   std::size_t admitted_ = 0;

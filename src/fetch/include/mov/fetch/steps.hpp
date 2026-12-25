@@ -201,10 +201,17 @@ struct Send {
   Priority priority;
   friend bool operator==(const Send&, const Send&) = default;
 };
+/// Who asked for a pause.
+enum class PauseFrom : std::uint8_t {
+  us,      ///< our backoff, or a cool-down no Retry-After came with
+  server,  ///< a Retry-After the retry policy accepts
+};
 /// Start a timer; its WaitElapsed comes back with the id.
 struct Wait {
   TimerId id;
   std::chrono::milliseconds delay;
+  /// Whose pause it waits out; nullopt for the fetch's deadline.
+  std::optional<PauseFrom> pause;
   friend constexpr bool operator==(Wait, Wait) = default;
 };
 /// The origin answered 429 (or had no requests left): every job's gate
@@ -212,6 +219,7 @@ struct Wait {
 struct CoolDown {
   Origin origin;
   std::chrono::milliseconds for_;
+  PauseFrom from;
   friend constexpr bool operator==(CoolDown, CoolDown) = default;
 };
 /// Parse the body of exchange `id` (sent to `target`) on the pool.
@@ -238,15 +246,10 @@ struct Abort {
   friend bool operator==(const Abort&, const Abort&) = default;
 };
 /// Units done of units known; the total grows when a unit adds successors.
-/// `received_bytes` is the body bytes received so far over every exchange
-/// of the fetch, monotone: the machine leaves it 0, and the provider
-/// layer's job fills it in from its transport (docs/providers-design.md
-/// §6.4), so a watchdog can tell a long download from a stall.
-struct Progress {
-  std::uint32_t done;
-  std::uint32_t total;
-  std::uint64_t received_bytes = 0;
-  friend constexpr bool operator==(Progress, Progress) = default;
+struct Units {
+  std::uint32_t done = 0;
+  std::uint32_t total = 0;
+  friend constexpr bool operator==(Units, Units) = default;
 };
 /// The fetch's result. Nothing follows it.
 template <class V>
@@ -335,7 +338,16 @@ template <FetchSpec S>
 using Step = std::variant<Send<typename S::Target>, Wait, CoolDown,
                           Parse<typename S::Target>,
                           Merge<typename S::Request, typename S::Part>, Abort,
-                          Progress, Finish<typename S::Value>>;
+                          Units, Finish<typename S::Value>>;
+
+/// Until when an origin cools down, and who asked for it.
+struct Cooling {
+  core::Time until;
+  PauseFrom from;
+  friend constexpr bool operator==(Cooling, Cooling) = default;
+};
+/// The origins cooling down (by origin).
+using CoolingOrigins = std::array<std::optional<Cooling>, every_origin.size()>;
 
 /// How a machine runs.
 struct Options {
@@ -349,9 +361,9 @@ struct Options {
   /// The most units a plan may grow to (initial units and successors); more
   /// fails the fetch with UnitLimit.
   std::uint32_t max_units = 10'000;
-  /// Origins already cooling down at start, until when (by origin): a later
-  /// stage inherits the earlier stage's cool-downs.
-  std::array<std::optional<core::Time>, every_origin.size()> cooling{};
+  /// Origins already cooling down at start: a later stage inherits the
+  /// earlier stage's cool-downs.
+  CoolingOrigins cooling{};
 };
 
 }  // namespace mov::fetch

@@ -25,7 +25,6 @@
 #include <variant>
 
 #include "file_handle.hpp"
-#include "mov/core/ascii.hpp"
 
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -383,21 +382,18 @@ std::filesystem::path temp_path_for(
   return target.parent_path() / std::format(".mov-{:016x}.tmp", suffix);
 }
 
-namespace {
-
-// ".mov-<16 hex digits>.tmp" (temp_path_for).
-bool is_temp_name(std::string_view name) {
-  constexpr std::string_view prefix = ".mov-";
-  constexpr std::string_view suffix = ".tmp";
-  constexpr std::size_t digits = 16;
-  return name.size() == prefix.size() + digits + suffix.size() and
-         name.starts_with(prefix) and name.ends_with(suffix) and
-         std::ranges::all_of(name.substr(prefix.size(), digits), [](char c) {
-           return core::ascii::is_digit(c) or (c >= 'a' and c <= 'f');
-         });
+bool is_temp_name(const std::filesystem::path::string_type& name) {
+  // One character a digit; everything else is itself.
+  constexpr std::string_view pattern = ".mov-0000000000000000.tmp";
+  using Unit = std::filesystem::path::value_type;  // char, or wchar_t
+  return std::ranges::equal(name, pattern, [](Unit c, char p) {
+    if (p != '0') {
+      return c == static_cast<Unit>(p);
+    }
+    return (c >= Unit{'0'} and c <= Unit{'9'}) or
+           (c >= Unit{'a'} and c <= Unit{'f'});
+  });
 }
-
-}  // namespace
 
 std::expected<std::filesystem::path, FileError> resolve_links(
     const std::filesystem::path& target) {
@@ -422,8 +418,10 @@ std::expected<std::filesystem::path, FileError> resolve_links(
       std::make_error_code(std::errc::too_many_symbolic_link_levels))};
 }
 
-void remove_stale_temps(const std::filesystem::path& target,
-                        std::chrono::seconds age) {
+namespace {
+
+void sweep_stale_temps(const std::filesystem::path& target,
+                       std::chrono::seconds age) {
   namespace fs = std::filesystem;
   const fs::path dir =
       containing_directory(resolve_links(target).value_or(target));
@@ -431,15 +429,26 @@ void remove_stale_temps(const std::filesystem::path& target,
   const auto cutoff = fs::file_time_type::clock::now() - age;
   for (fs::directory_iterator it{dir, ec}, end; not ec and it != end;
        it.increment(ec)) {
-    // u8string: another file's name need not fit the active code page.
-    const std::u8string name = it->path().filename().u8string();
     std::error_code entry_ec;
-    if (not is_temp_name(std::string{name.begin(), name.end()}) or
+    if (not is_temp_name(it->path().filename().native()) or
         not it->is_regular_file(entry_ec) or
         it->last_write_time(entry_ec) > cutoff or entry_ec) {
       continue;
     }
     fs::remove(it->path(), entry_ec);
+  }
+}
+
+}  // namespace
+
+void remove_stale_temps(const std::filesystem::path& target,
+                        std::chrono::seconds age) noexcept {
+  try {
+    sweep_stale_temps(target, age);
+  } catch (...) {
+    // The files stay for the next sweep; the write this one precedes must not
+    // hear of it.
+    return;
   }
 }
 

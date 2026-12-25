@@ -171,7 +171,7 @@ Windows.
 ## Qt and GUI tests
 
 Qt test executables (`mov_add_test(<name> QT|GUI ...)`) have their own
-`main()` with one `QGuiApplication`, and run as one ctest test each:
+`main()` with one `QGuiApplication`, and run as one ctest test each, or a few (`PARTS`):
 
 - Label `qt` runs on Qt's `offscreen` platform and needs no display or GL, so
   CI runs it on all three OSes: `mov_ui_qt_tests` (app identity and version;
@@ -179,15 +179,18 @@ Qt test executables (`mov_add_test(<name> QT|GUI ...)`) have their own
   `qml_format` (qmlformat-clean QML, checked here because the pre-commit job
   has no Qt).
 - Label `gui` renders, so it runs under Xvfb rather than `offscreen`: MapLibre
-  draws through OpenGL, which Mesa provides in software. On Linux the test's
-  `TEST_LAUNCHER` is `xvfb-run` (24-bit screen), so a plain `ctest` works in
-  the container and in CI; `RESOURCE_LOCK xvfb` serializes GUI tests.
-  `ctest -LE gui` skips them where there is no display or GL (CI's macOS and
-  Windows jobs, for now).
+  draws through OpenGL, which Mesa provides in software. On Linux each
+  test runs under an `xvfb-run` of its own (`mov_add_gui_run`; 24-bit screen),
+  so a plain `ctest` works in the container and in CI and runs them side by
+  side. On a real desktop, where they would take each other's keyboard focus,
+  they take turns (`RESOURCE_LOCK display`). `ctest -LE gui` skips them where
+  there is no display or GL (CI's macOS and Windows jobs, for now).
 
-`mov_ui_tests` points the map at a local background-only style
-(`tests/fixtures/ui/background-style.json`) and checks that a map-area pixel
-takes its colour, with no network involved. A second case, tagged
+`mov_ui_tests` runs as `mov_ui_tests_<tag>`, one per tag in its `PARTS`, and
+`mov_ui_tests_rest`; together they run every case once. All of it by hand:
+`xvfb-run -a build/dev-qt/tests/ui/mov_ui_tests`. One case points the map
+at a local background-only style (`tests/fixtures/ui/background-style.json`)
+and checks that a map-area pixel takes its colour, with no network involved. A second case, tagged
 `[screenshot]`, loads the default OpenFreeMap basemap, waits (at most 20 s)
 until the frames stop changing and saves a screenshot for humans; it never
 fails on the basemap.

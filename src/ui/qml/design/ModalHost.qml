@@ -10,9 +10,10 @@ import QtQuick.Templates as T
 // Shift Tab cycle through its own controls only. Escape closes it, and
 // closing it, however it happens, gives the focus back to the item that
 // had it when it opened, for the same reason (so the ring shows again
-// after a keyboard open). If that item cannot take it, being gone, hidden or
-// disabled, `focusFallback` gets it. A dialog with a visible title, a Close
-// button and footer buttons is a DialogFrame, which is a ModalHost.
+// after a keyboard open), or to `focusFallback` when that item is gone,
+// hidden or disabled by then. A popup that opened over it keeps the focus. A
+// dialog with a visible title, a Close button and footer buttons is a
+// DialogFrame, which is a ModalHost.
 //
 // On open the focus is on the dialog itself; to focus a field instead,
 // call its forceActiveFocus() in onOpened. A bare ModalHost closes by
@@ -29,9 +30,6 @@ T.Dialog {
     // Every modal is named for screen readers.
     required title
 
-    // Gets the focus where the item that had it cannot have it back.
-    property Item focusFallback: null
-
     implicitWidth: Math.max(host.implicitBackgroundWidth + host.leftInset + host.rightInset, host.implicitContentWidth + host.leftPadding + host.rightPadding, host.implicitHeaderWidth, host.implicitFooterWidth)
     implicitHeight: Math.max(host.implicitBackgroundHeight + host.topInset + host.bottomInset, host.implicitContentHeight + host.topPadding + host.bottomPadding + host.implicitHeaderHeight + host.implicitFooterHeight)
     anchors.centerIn: T.Overlay.overlay
@@ -46,6 +44,9 @@ T.Dialog {
     margins: Tokens.space6
     padding: 0
 
+    // Takes the focus when the item it came from cannot; null for none.
+    property Item focusFallback: null
+
     // Where the focus goes back to: set as the host opens, cleared as it
     // closes. An Item property, so it turns null if the item is destroyed
     // meanwhile.
@@ -54,8 +55,22 @@ T.Dialog {
 
         property Item item: null
         property int reason: Qt.OtherFocusReason
+        // Another popup over this one had the focus as this one closed.
+        property bool covered: false
     }
 
+    // The focus is in another popup: a question that opened over this one.
+    function isCovered(): bool {
+        const overlay = T.Overlay.overlay;
+        if (host.activeFocus || !overlay)
+            return false;
+        let item = overlay.Window.activeFocusItem;
+        while (item && item !== overlay)
+            item = item.parent;
+        return item === overlay;
+    }
+
+    onAboutToHide: opener.covered = host.isCovered()
     onAboutToShow: {
         const anchor = host.parent;
         const focused = anchor ? anchor.Window.activeFocusItem : null;
@@ -68,7 +83,7 @@ T.Dialog {
     onClosed: {
         const item = opener.item?.visible && opener.item.enabled ? opener.item : host.focusFallback;
         opener.item = null;
-        if (!item)
+        if (!item || opener.covered)
             return;
         QuietFocus.give(item, opener.reason);
         // Qt may have given it the focus already, for another reason; the

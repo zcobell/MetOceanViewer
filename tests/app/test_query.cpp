@@ -60,13 +60,19 @@ QString qs(std::string_view s) {
 /// Counts a Query's signals.
 struct Signals {
   explicit Signals(const Query& query) {
-    QObject::connect(&query, &Query::requestEdited, [this] { ++request; });
-    QObject::connect(&query, &Query::displayChanged, [this] { ++display; });
-    QObject::connect(&query, &Query::rangeChanged, [this] { ++range; });
-    QObject::connect(&query, &Query::menusChanged, [this] { ++menus; });
-    QObject::connect(&query, &Query::choiceChanged, [this] { ++choice; });
-    QObject::connect(&query, &Query::fetchAsked, [this] { ++fetch; });
-    QObject::connect(&query, &Query::stationChanged, [this] { ++station; });
+    QObject::connect(&query, &Query::requestEdited, &context,
+                     [this] { ++request; });
+    QObject::connect(&query, &Query::displayChanged, &context,
+                     [this] { ++display; });
+    QObject::connect(&query, &Query::rangeChanged, &context,
+                     [this] { ++range; });
+    QObject::connect(&query, &Query::menusChanged, &context,
+                     [this] { ++menus; });
+    QObject::connect(&query, &Query::choiceChanged, &context,
+                     [this] { ++choice; });
+    QObject::connect(&query, &Query::fetchAsked, &context, [this] { ++fetch; });
+    QObject::connect(&query, &Query::stationChanged, &context,
+                     [this] { ++station; });
   }
   int request = 0;
   int display = 0;
@@ -75,6 +81,8 @@ struct Signals {
   int choice = 0;
   int fetch = 0;
   int station = 0;
+  /// The connections end with the counters: a Query may outlive them.
+  QObject context;
 };
 
 /// A gauge with predictions and tidal datums, a met station, an air-gap
@@ -516,7 +524,9 @@ TEST_CASE("a range goes past today only with predictions", "[app][query]") {
     // The range carried over is kept, with the reason.
     const Signals s{q};
     int noted = 0;
-    QObject::connect(&q, &Query::rangeLimitNoteChanged, [&noted] { ++noted; });
+    const QObject context;  // after it `noted` is gone, and q signals on
+    QObject::connect(&q, &Query::rangeLimitNoteChanged, &context,
+                     [&noted] { ++noted; });
     q.chooseProduct(row_of(*q.productMenu(), label));
     CHECK(noted > 0);
     CHECK(s.range == 0);

@@ -39,14 +39,14 @@
 namespace mov::test {
 
 /// The Shell as Main.qml places it, with counters for what it asks of
-/// Main.qml (`quits`, `documentationRequests`, `addFilesRequests`), for
-/// the triggers of the
-/// commands not built yet (`disabledTriggers`) and of Search
-/// (`searchTriggers`); `fallback` stands in for the map. `withMenuBar`
-/// adds the macOS menu bar, as Main.qml does on macOS. `asideMoves` counts
-/// how often the map's controls went beside Details or back. The map keeps
-/// `mapBottomInset` at the bottom for its attribution. `narrowest` makes
-/// the window the narrowest the app allows.
+/// Main.qml (`quits`, `linkRequests`, `addFilesRequests`,
+/// `saveFileRequests`), for the triggers of the commands not built yet
+/// (`disabledTriggers`) and of Search (`searchTriggers`); `fallback` stands in
+/// for the map. `withMenuBar` adds the macOS menu bar, as Main.qml does on
+/// macOS. `asideMoves` counts how often the map's controls went beside Details
+/// or back. The map keeps `mapBottomInset` at the bottom for its attribution.
+/// `narrowest` makes the window the narrowest the app allows. The export's save
+/// dialog, wired as in Main.qml, opens only `withSaveDialog`.
 inline const QByteArray shell_in_window = R"(
 import QtQuick
 import MetOceanViewer
@@ -60,6 +60,10 @@ Shell {
     property int disabledTriggers: 0
     property int searchTriggers: 0
     property int asideMoves: 0
+    property int saveFileRequests: 0
+    property url lastSaveFile
+    property string lastSaveFilter
+    property bool withSaveDialog: false
     property bool withMenuBar: false
     property bool narrowest: false
     width: shell.narrowest ? Tokens.windowMinimumWidth : 1280
@@ -71,6 +75,19 @@ Shell {
     onLinkRequested: link => {
         shell.linkRequests += 1;
         shell.lastLink = link;
+    }
+    choosingExportFile: saveDialog.visible
+    onSaveFileRequested: (file, nameFilter) => {
+        shell.saveFileRequests += 1;
+        shell.lastSaveFile = file;
+        shell.lastSaveFilter = nameFilter;
+        if (shell.withSaveDialog)
+            saveDialog.choose(file, nameFilter);
+    }
+    ExportFileDialog {
+        id: saveDialog
+        objectName: "exportFileDialog"
+        exporter: shell.appState.exporter
     }
     Component.onCompleted: {
         for (const name of ["newSession", "openSession", "saveSession", "saveSessionAs"])
@@ -92,6 +109,7 @@ Shell {
         sourceComponent: MacMenuBar {
             objectName: "macMenuBar"
             actions: shell.actions
+            dialogOpen: shell.dialogOpen
         }
     }
 }
@@ -136,7 +154,7 @@ struct ShellRig {
   explicit ShellRig(const std::filesystem::path& dir,
                     ShellWindow size = ShellWindow::usual,
                     ShellAnswers answers = not_found())
-      : root{shell_options(dir, std::move(answers)), ui::NoMapboxCheck{}} {
+      : root{shell_options(dir, std::move(answers)), mov::ui::NoMapboxCheck{}} {
     static_cast<void>(require_loaded(harness.load_source(
         shell_in_window,
         {{QStringLiteral("appState"),
@@ -151,7 +169,7 @@ struct ShellRig {
     return shell().property(name).toInt();
   }
 
-  ui::CompositionRoot root;
+  mov::ui::CompositionRoot root;
   QuickHarness harness;
 };
 
@@ -224,7 +242,8 @@ inline QString name_of(const std::map<QString, QObject*>& commands,
 }
 
 /// The names of the commands `menu`'s rows run, top to bottom: a
-/// CommandRow's `command`, a MenuItem's `action`. Separators run none.
+/// CommandRow's or a menu bar item's `command`, a MenuItem's `action`.
+/// Separators run none.
 inline QStringList menu_commands(QObject& menu,
                                  const std::map<QString, QObject*>& commands) {
   QStringList names;

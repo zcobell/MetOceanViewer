@@ -35,6 +35,8 @@ qt_add_qml_module(
         DataPanel.qml
         DetailsFrame.qml
         DetailsPanel.qml
+        ExportDialog.qml
+        ExportFileDialog.qml
         FirstRunCard.qml
         FocusReturn.qml
         HelpMenu.qml
@@ -51,6 +53,7 @@ qt_add_qml_module(
         NetworkTreeRow.qml
         ProjectRow.qml
         QueryBar.qml
+        QuitDialog.qml
         RangePopover.qml
         ReleaseNotesDialog.qml
         ScaleBar.qml

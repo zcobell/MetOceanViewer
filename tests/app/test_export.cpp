@@ -42,6 +42,7 @@
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/quit_guard.hpp"
 #include "mov/app/read_error.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/toast.hpp"
@@ -674,6 +675,30 @@ TEST_CASE("cancel before the pool runs the export", "[app][export]") {
   check_cancelled(rig, dir);
 }
 
+// What tells an export that is saved from one that is being cancelled.
+TEST_CASE("saving is told as it changes", "[app][export]") {
+  const ScratchDir dir;
+  Rig rig{content_from(gauge_specs()), 0};
+  std::vector<bool> told;
+  QObject::connect(&rig.file(), &Export::savingChanged,
+                   [&] { told.push_back(rig.file().saving()); });
+  CHECK_FALSE(rig.file().saving());
+  rig.save(Format::Csv, dir / "target");
+  CHECK(told == std::vector<bool>{true});
+  SECTION("saved") {
+    rig.meeting.go_on();
+    rig.finish();
+  }
+  SECTION("cancelled: told at once, not again at the end") {
+    rig.file().cancel();
+    CHECK(rig.file().busy());
+    CHECK(told == std::vector<bool>{true, false});
+    rig.meeting.go_on();
+    rig.finish();
+  }
+  CHECK(told == std::vector<bool>{true, false});
+}
+
 TEST_CASE("cancel without the progress toast", "[app][export]") {
   const ScratchDir dir;
   write_bytes(dir / "target", "old");
@@ -854,6 +879,157 @@ TEST_CASE("an export that cannot be written says why", "[app][export]") {
     CHECK(rig.kind() == Toast::Kind::error);
     CHECK(rig.body().contains(QStringLiteral("this computer")));
   }
+}
+
+// ---- Quitting (mov/app/quit_guard.hpp) --------------------------------------
+
+namespace {
+
+/// The guard over a Rig's Export, counting what it says.
+struct GuardRig : Rig {
+  using Rig::Rig;
+
+  app::QuitGuard guard{file()};
+  int asked = 0;
+  int agreed = 0;
+  // Each time it agreed, it had nothing left to ask.
+  bool agreed_freely = true;
+  QMetaObject::Connection asking =
+      QObject::connect(&guard, &app::QuitGuard::askingChanged, &guard,
+                       [this] { asked += guard.asking() ? 1 : 0; });
+  QMetaObject::Connection quits =
+      QObject::connect(&guard, &app::QuitGuard::quitAgreed, &guard, [this] {
+        ++agreed;
+        agreed_freely = agreed_freely and guard.requestQuit();
+      });
+};
+
+}  // namespace
+
+TEST_CASE("quitting asks nothing when no export is being saved",
+          "[app][export][quit]") {
+  const ScratchDir dir;
+  GuardRig rig;
+  CHECK(rig.guard.requestQuit());
+  // The save dialog is open: nothing is being saved yet.
+  REQUIRE_FALSE(
+      rig.file().propose(Format::Csv, Series::Shown, Range::Fetched).isEmpty());
+  CHECK(rig.guard.requestQuit());
+  rig.file().saveTo(url_of(dir / "target"));
+  rig.finish();
+  CHECK(rig.guard.requestQuit());
+  // Answers to no question.
+  rig.guard.keepSaving();
+  rig.guard.quitAnyway();
+  CHECK(rig.asked == 0);
+  CHECK(rig.agreed == 0);
+}
+
+TEST_CASE("quitting while an export is being saved asks",
+          "[app][export][quit]") {
+  const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
+  const ScratchDir dir;
+  write_bytes(dir / "target", "old");
+  GuardRig rig{content_from(gauge_specs()), 0};
+  rig.save(format, dir / "target");
+  CHECK_FALSE(rig.guard.requestQuit());
+  CHECK(rig.guard.asking());
+  // Asked to quit again meanwhile: the same question.
+  CHECK_FALSE(rig.guard.requestQuit());
+  CHECK(rig.asked == 1);
+  CHECK(rig.agreed == 0);
+
+  SECTION("keep saving") {
+    rig.guard.keepSaving();
+    CHECK_FALSE(rig.guard.asking());
+    CHECK(rig.file().saving());
+    // The next one asks again.
+    CHECK_FALSE(rig.guard.requestQuit());
+    CHECK(rig.asked == 2);
+    rig.guard.keepSaving();
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK(rig.kind() == Toast::Kind::success);
+    CHECK(read_bytes(dir / "target") != "old");
+    CHECK(rig.agreed == 0);
+  }
+  SECTION("quit") {
+    rig.guard.quitAnyway();
+    CHECK_FALSE(rig.guard.asking());
+    CHECK(rig.agreed == 1);
+    CHECK(rig.agreed_freely);
+    // The export has not heard it yet, and nobody waits for that.
+    CHECK(rig.file().busy());
+    CHECK(rig.guard.requestQuit());
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK(read_bytes(dir / "target") == "old");
+    CHECK(entry_names(dir.path()) == std::vector<std::string>{"target"});
+    CHECK(rig.agreed == 1);
+  }
+  SECTION("the export ends well") {
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK_FALSE(rig.guard.asking());
+    CHECK(rig.agreed == 1);
+    CHECK(rig.agreed_freely);
+    CHECK(rig.guard.requestQuit());
+    CHECK(read_bytes(dir / "target") != "old");
+  }
+  SECTION("the export is cancelled elsewhere, as the session ends") {
+    rig.file().cancel();
+    CHECK(rig.guard.requestQuit());
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK_FALSE(rig.guard.asking());
+    CHECK(rig.agreed == 0);
+    CHECK(read_bytes(dir / "target") == "old");
+  }
+}
+
+TEST_CASE("an export that fails while the quit is asked about keeps the app",
+          "[app][export][quit]") {
+  const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
+  const ScratchDir dir;
+  GuardRig rig{content_from(gauge_specs()), 0};
+  rig.save(format, dir.path() / "gone" / "target");
+  REQUIRE_FALSE(rig.guard.requestQuit());
+  rig.meeting.go_on();
+  rig.finish();
+  CHECK_FALSE(rig.guard.asking());
+  CHECK(rig.agreed == 0);
+  CHECK(rig.kind() == Toast::Kind::error);
+}
+
+// Its toast has something to say, which nobody would read (D129, provisional).
+TEST_CASE("an export that ends with a remark keeps the app",
+          "[app][export][quit]") {
+  const Format format = GENERATE(Format::Imeds, Format::StationNetcdf);
+  const ScratchDir dir;
+  std::vector<SeriesSpec> specs = gauge_specs();
+  specs.resize(1);
+  specs[0].unit = core::LengthUnit::foot;  // written in m
+  GuardRig rig{content_from(specs), 0};
+  rig.save(format, dir / "target");
+  REQUIRE_FALSE(rig.guard.requestQuit());
+  rig.meeting.go_on();
+  rig.finish();
+  CHECK(rig.kind() == Toast::Kind::success);
+  CHECK_FALSE(rig.details().isEmpty());
+  CHECK_FALSE(rig.guard.asking());
+  CHECK(rig.agreed == 0);
+}
+
+TEST_CASE("quitting asks nothing once the export was cancelled",
+          "[app][export][quit]") {
+  const ScratchDir dir;
+  GuardRig rig{content_from(gauge_specs()), 0};
+  rig.save(Format::Csv, dir / "target");
+  rig.file().cancel();
+  REQUIRE(rig.file().busy());
+  CHECK_FALSE(rig.file().saving());
+  CHECK(rig.guard.requestQuit());
+  CHECK(rig.asked == 0);
 }
 
 // ---- Teardown ---------------------------------------------------------------

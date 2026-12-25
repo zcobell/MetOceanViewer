@@ -794,6 +794,28 @@ TEST_CASE("an abandoned write is removed after a day, and nothing else",
   mov::io::remove_abandoned_writes(dir / "gone" / "b.csv");
 }
 
+// A name need not be text: NTFS takes an unpaired surrogate, on which
+// path::u8string throws, and POSIX any byte. Such a file in the folder must not
+// stop the sweep, nor the write after it.
+TEST_CASE("a file name that is no text does not match a temporary file's",
+          "[io][atomic]") {
+  using mov::io::detail::is_temp_name;
+  CHECK(is_temp_name(".mov-0123456789abcdef.tmp"));
+  CHECK_FALSE(is_temp_name(".mov-0123456789abcdeF.tmp"));
+  CHECK_FALSE(is_temp_name(".mov-0123456789abcde.tmp"));
+  CHECK_FALSE(is_temp_name("a.csv"));
+  CHECK_FALSE(is_temp_name(""));
+#if defined(_WIN32)
+  CHECK_FALSE(is_temp_name(L"a\xD800.csv"));
+  // As long as a temporary file's name, and other than ASCII in its digits.
+  CHECK_FALSE(is_temp_name(L".mov-0123456789abcde\xD800.tmp"));
+  CHECK_FALSE(is_temp_name(L".mov-0123456789abcde\u0131.tmp"));
+#else
+  CHECK_FALSE(is_temp_name("a\xff.csv"));
+  CHECK_FALSE(is_temp_name(".mov-0123456789abcde\xff.tmp"));
+#endif
+}
+
 TEST_CASE("TempFileGuard removes the file unless released", "[io][atomic]") {
   const ScratchDir dir;
   const auto doomed = dir / "doomed.tmp";

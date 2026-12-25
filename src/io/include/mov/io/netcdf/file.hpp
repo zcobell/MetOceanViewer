@@ -467,9 +467,9 @@ class NewFile : private detail::Dataset {
   [[nodiscard]] static std::expected<Created, NcError> create(
       const std::filesystem::path& target);
   /// The file's bytes: nc_sync (which ends define mode), the copy, then
-  /// nc_close. A failed sync has released nothing, so the file is aborted; a
-  /// failed close is never followed by an abort (see File); the id is given
-  /// up. In memory both fail only when there is none left.
+  /// nc_close. After a failed sync or copy the file is still open, and
+  /// build() abandons it or gives it up; a failed close is never followed by an
+  /// abort (see File): the id is given up here.
   [[nodiscard]] std::expected<std::string, NcError> finish();
   /// Ends define mode (status ignored), then nc_abort: with define mode
   /// over, netCDF-C's abort deletes no file (its own copy of a long path is
@@ -514,8 +514,11 @@ concept AtomicNcBody =
 /// is built in memory, then its bytes are written as write_file_atomic writes
 /// any others, with its errors (a full disk is ENOSPC). So the memory must hold
 /// the compressed file twice for a moment. On any failure the target is as it
-/// was and no temporary file is left; the body's error is returned unchanged,
-/// and an NcError is netCDF-C's. `limits` bounds the attributes the body
+/// was and no temporary file is left. The body returns the first error it
+/// meets, and that one is returned unchanged, but for a netCDF-C status that in
+/// memory is taken to mean that there was none left (any failure of HDF5's is):
+/// it becomes FileError{write, not_enough_memory}, which names neither the call
+/// nor the variable. `limits` bounds the attributes the body
 /// writes.
 ///
 /// THREADING: not thread-safe; the caller serializes all calls into mov::io

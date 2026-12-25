@@ -12,6 +12,7 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
@@ -29,6 +30,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/quit_guard.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/secret_store.hpp"
@@ -129,6 +131,7 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::Details* details READ details CONSTANT FINAL)
   /// `export` is a word of QML's language.
   Q_PROPERTY(mov::app::Export* exporter READ exporter CONSTANT FINAL)
+  Q_PROPERTY(mov::app::QuitGuard* quitGuard READ quitGuard CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::FirstRun* firstRun READ firstRun CONSTANT FINAL)
@@ -176,6 +179,7 @@ class AppState : public QObject {
   [[nodiscard]] MapScale* mapScale() noexcept { return &map_scale_; }
   [[nodiscard]] Details* details() noexcept { return &details_; }
   [[nodiscard]] Export* exporter() noexcept { return &export_; }
+  [[nodiscard]] QuitGuard* quitGuard() noexcept { return &quit_guard_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
   }
@@ -204,6 +208,10 @@ class AppState : public QObject {
   }
   /// The compared stations; ComparePanel shows them to QML.
   [[nodiscard]] CompareSet& compare_set() noexcept { return compare_set_; }
+  /// The compared stations' data.
+  [[nodiscard]] CompareFetch& compare_fetch() noexcept {
+    return compare_fetch_;
+  }
   /// The composition starts it when the window is first exposed (§4.5).
   [[nodiscard]] CatalogStartup& catalog_startup() noexcept {
     return catalog_startup_;
@@ -228,7 +236,9 @@ class AppState : public QObject {
   MapScale map_scale_;
   SelectionFetch selection_fetch_;
   Details details_;
+  CompareFetch compare_fetch_;
   Export export_;
+  QuitGuard quit_guard_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
   FirstRun first_run_;

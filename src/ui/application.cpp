@@ -32,6 +32,7 @@
 #include "mov/ui/fonts.hpp"
 #include "mov/ui/mapbox_probe.hpp"
 #include "mov/ui/self_test.hpp"
+#include "mov/ui/session_end.hpp"
 #include "mov/ui/startup.hpp"
 
 namespace mov::ui {
@@ -67,6 +68,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options,
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);
   follow_system_color_scheme(*QGuiApplication::styleHints(),
                              *state_.appearance());
+  cancel_export_at_session_end(*qGuiApp, *state_.exporter());
 }
 
 CompositionRoot::~CompositionRoot() = default;
