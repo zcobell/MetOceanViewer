@@ -19,6 +19,8 @@ QtObject {
 
     // The native menu bar handles the commands' keys (macOS; Command.qml).
     property bool keysInMenuBar: false
+    // There is a chart to export, or an export to cancel (Shell.qml).
+    property bool canExport: false
 
     // Every command, in the brand menu's order: what the keyboard
     // shortcuts list shows (tests/ui/test_shell.cpp checks it is whole).
@@ -73,12 +75,12 @@ QtObject {
         keysInMenuBar: actions.keysInMenuBar
         enabled: false
     }
-    // Phase 5.
+    // Opens the export dialog (chart-design §7.4), as Download in Details does.
     readonly property Command exportData: Command {
-        text: qsTr("Export")
+        text: qsTr("Export…")
         glyph: Icons.ios_share
         keysInMenuBar: actions.keysInMenuBar
-        enabled: false
+        enabled: actions.canExport
     }
 
     readonly property Command search: Command {

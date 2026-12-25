@@ -23,9 +23,14 @@
 
 #include "control_checklist.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/provider/station_type.hpp"
+#include "mov/test/providers/station_answers.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "shell_rig.hpp"
+#include "station_rig.hpp"
 
 using namespace mov::test;
 
@@ -91,6 +96,22 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
     CHECK(found->property("keys").toString() == QString::fromLatin1(c.keys));
     CHECK(found->property("enabled").toBool() == c.enabled);
   }
+}
+
+// chart-design §7.4: with a chart to export, or an export to cancel, and no
+// save dialog open.
+TEST_CASE("Export is enabled while there is a chart to export", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::usual, mov::test::providers::answer};
+  rig.state().stationLayers()->install<mov::core::provider::Coops>(
+      four_coops_layer());
+  const QObject& run = *command(rig, "exportData");
+  const auto enabled = [&run] { return run.property("enabled").toBool(); };
+  CHECK_FALSE(enabled());
+  open_chart(rig, "8729840");
+  CHECK(enabled());
+  rig.state().selection()->clear();
+  CHECK_FALSE(enabled());
 }
 
 TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
@@ -305,7 +326,7 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
                      "    Separator \"\"\n"
                      "    MenuItem \"Add data…\"\n"
                      "    MenuItem \"Import legacy session (.mvs)…\" disabled\n"
-                     "    MenuItem \"Export\" disabled\n"
+                     "    MenuItem \"Export…\" disabled\n"
                      "    Separator \"\"\n"
                      "    MenuItem \"Settings\"\n"
                      "    Separator \"\"\n"

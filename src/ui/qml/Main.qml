@@ -256,6 +256,8 @@ Basic.ApplicationWindow {
         actions.keysInMenuBar: Qt.platform.os === "osx"
         onQuitRequested: Qt.quit()
         onAddFilesRequested: fileChooser.open()
+        choosingFile: exportFileDialog.visible
+        onSaveFileRequested: (file, nameFilter) => exportFileDialog.choose(file, nameFilter)
         // Shell.openLink checked it: a page of the project.
         onLinkRequested: link => Qt.openUrlExternally(link)
     }
@@ -328,5 +330,13 @@ Basic.ApplicationWindow {
         // From view's file kinds table (view::add_name_filters).
         nameFilters: window.appState.addData.nameFilters
         onAccepted: window.appState.addData.addFiles(fileChooser.selectedFiles)
+    }
+
+    // The export's (Shell.saveFileRequested).
+    ExportFileDialog {
+        id: exportFileDialog
+
+        objectName: "exportFileDialog"
+        exporter: window.appState.exporter
     }
 }

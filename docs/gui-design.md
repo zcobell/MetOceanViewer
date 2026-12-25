@@ -1135,7 +1135,9 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 
 **`Details`** shows:
 - **Header:** provider and station type, name, id and position, a favorite star (an
-  outline, filled for a favorite; §4.8), and a close button. Download and expand are disabled until Phase 5.
+  outline, filled for a favorite; §4.8), Download (the export dialog,
+  `docs/chart-design.md` §7.4; enabled with a chart to export, or an export to cancel), expand
+  (disabled until C19) and a close button.
 - **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
 - **Footer:** count, interval and fetch age.
 - **Chart:** the series over time (`docs/chart-design.md` §7.1).
@@ -1176,8 +1178,8 @@ C17, `chart/ChartView`.
   `predicted`;
   `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats` (`StatListModel`)
   and, since C14, `chart` (`Chart`).
-- **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download
-  and Expand disabled until Phase 5); its content scrolls under it when the Shell's cap is shorter. The
+- **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download,
+  which asks the Shell for the export dialog; Expand, disabled until C19); its content scrolls under it when the Shell's cap is shorter. The
   panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
   as the part shown. The chart slot is a `Loader` of `ChartView`, made with the data and
   gone with them: loading, errors and "no data" are the panel's other parts, never the
@@ -2558,6 +2560,7 @@ controls not restyled.
 | | `ProgressBar` (determinate, indeterminate; G13) | `T.ProgressBar` | `ProgressBar` |
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
+| | `ChoiceList`, `ChoiceRow` (C22) | `FocusScope`, `T.AbstractButton` | `Grouping` of `RadioButton` |
 | | `PickerField` | `T.ComboBox` | `ComboBox` |
 | | `FieldButton`, `MenuField` (G18) | `T.AbstractButton`, `FieldButton` | `ComboBox`; a list of `ListItem`s |
 | | `DateField` (G18) | `TextField` | `EditableText` |
@@ -2676,11 +2679,18 @@ As built (G4b; the composite group):
   over a disabled button; Left and Right swap in a right-to-left layout. An arrow moves the
   focus (`TabFocusReason`, so the ring shows), then the index. When `currentIndex` is set
   while the focus is in the group, the focus follows it to the new current button (Qt
-  refuses to drop the tab stop of the focused button, which would leave two). Only a
-  `RailTab` can be disabled alone: a `SegmentedControl`'s model holds labels only, so it
+  refuses to drop the tab stop of the focused button, which would leave two). A
+  `RailTab` can be disabled alone; a `SegmentedControl`'s model holds labels only, so it
   is disabled whole. `activated(index)` is the
   user's choice only (a click, Space, Enter, an arrow): a model is written there, not in
   `onCurrentIndexChanged`, which also fires while the bar is built.
+- **`ChoiceList` and `ChoiceRow` (C22)** are for options that need explaining: stacked, each an
+  icon, a text and a caption that wraps. A row can be disabled alone; its caption then says why,
+  and only its icon and text are dimmed, so the reason stays readable. Screen readers hear the
+  caption as the row's description. Focus and arrow keys are a `ChoiceBar`'s, but not its base:
+  a `T.TabBar` centers members of unequal height on one line. The list shows `currentIndex` and
+  never sets it; its owner takes `activated`. A disabled current row leaves the list without a tab
+  stop, so the owner makes another row current (`ExportDialog.format`).
 - **API.**
 
   ```qml
@@ -2906,7 +2916,8 @@ The approved mockup, described:
 - **Top row:**
   - **Brand card:** the app name, plus a menu button with New, Open, Open recent, Save,
     Save as, Add data, Import legacy `.mvs`, Export, Settings, Check for updates, About and
-    Quit. The session items and Export are disabled until Phases 5 and 6. D78 removes the
+    Quit. The session items are disabled until Phase 6, and Export while there is
+    no chart to export and no export to cancel. D78 removes the
     unsaved-changes dot.
   - **Station search field** in the middle, showing its Ctrl K hint.
   - **Global actions** at the right edge: theme, help, settings.
@@ -2933,7 +2944,7 @@ The approved mockup, described:
   time (decision 120).
 - **Bottom:** toasts in the center; map controls, scale bar and attribution at the right
   edge.
-- **Overlays:** Settings, Add data and About in `DialogFrame`, over a scrim.
+- **Overlays:** Settings, Add data, Export and About in `DialogFrame`, over a scrim.
 - **First-run card**, until dismissed: what the app does, the drop hint, and the note that
   the update check is on, with a link to the setting (D76).
 - **Shortcuts** (D63; Ctrl is Command on macOS):
@@ -2965,7 +2976,8 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   window shortcuts, inert while a modal popup holds the focus. `BrandMenu` and
   `MacMenuBar` hold the same commands; the tests load `MacMenuBar` on every OS and check.
   Disabled until their phase: the session commands and Import legacy session (Phase 6),
-  Export (Phase 5), Add data and its Ctrl ⇧ O (G13), Check for updates (G12). Settings
+  Add data and its Ctrl ⇧ O (G13), Check for updates (G12). Export is enabled with a chart to
+  export, or an export to cancel (`ShellActions.canExport`). Settings
   opens a placeholder `SettingsDialog` until G12, through one function,
   `Shell.openSettings(section)`; the dialog forgets the section on close. Dialogs open
   through `Qt.callLater`, so a menu row lets its menu close first and the dialog gives the

@@ -45,6 +45,8 @@ qt_add_qml_module(
         CheckBox.qml
         ChoiceBar.qml
         ChoiceButton.qml
+        ChoiceList.qml
+        ChoiceRow.qml
         Chip.qml
         DateField.qml
         DialogFrame.qml

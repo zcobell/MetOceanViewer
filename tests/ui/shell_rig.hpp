@@ -39,14 +39,16 @@
 namespace mov::test {
 
 /// The Shell as Main.qml places it, with counters for what it asks of
-/// Main.qml (`quits`, `documentationRequests`, `addFilesRequests`), for
+/// Main.qml (`quits`, `documentationRequests`, `addFilesRequests`,
+/// `saveFileRequests`), for
 /// the triggers of the
 /// commands not built yet (`disabledTriggers`) and of Search
 /// (`searchTriggers`); `fallback` stands in for the map. `withMenuBar`
 /// adds the macOS menu bar, as Main.qml does on macOS. `asideMoves` counts
 /// how often the map's controls went beside Details or back. The map keeps
 /// `mapBottomInset` at the bottom for its attribution. `narrowest` makes
-/// the window the narrowest the app allows.
+/// the window the narrowest the app allows. The export's save dialog, wired
+/// as in Main.qml, opens only `withSaveDialog`.
 inline const QByteArray shell_in_window = R"(
 import QtQuick
 import MetOceanViewer
@@ -60,6 +62,10 @@ Shell {
     property int disabledTriggers: 0
     property int searchTriggers: 0
     property int asideMoves: 0
+    property int saveFileRequests: 0
+    property url lastSaveFile
+    property string lastSaveFilter
+    property bool withSaveDialog: false
     property bool withMenuBar: false
     property bool narrowest: false
     width: shell.narrowest ? Tokens.windowMinimumWidth : 1280
@@ -71,6 +77,19 @@ Shell {
     onLinkRequested: link => {
         shell.linkRequests += 1;
         shell.lastLink = link;
+    }
+    choosingFile: saveDialog.visible
+    onSaveFileRequested: (file, nameFilter) => {
+        shell.saveFileRequests += 1;
+        shell.lastSaveFile = file;
+        shell.lastSaveFilter = nameFilter;
+        if (shell.withSaveDialog)
+            saveDialog.choose(file, nameFilter);
+    }
+    ExportFileDialog {
+        id: saveDialog
+        objectName: "exportFileDialog"
+        exporter: shell.appState.exporter
     }
     Component.onCompleted: {
         for (const name of ["newSession", "openSession", "saveSession", "saveSessionAs"])

@@ -1,7 +1,7 @@
 # MetOceanViewer v5 — Phase 5 design: charts and export
 
-Status: **revision 3.1** (2026-12-23). C1, C3 to C14, C16, C17 and C24 are built and merged on
-`phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
+Status: **revision 3.1** (2026-12-23). C1, C3 to C14, C16, C17, C21, C22 and C24 are built
+(`phase5`); §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
 D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
 What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
 drew it at real sizes; the owner approved the drawings and the choices it adds (D125, §11.3).
@@ -223,7 +223,7 @@ installed there; the rows with a `.cpp` file were read in Qt's source.
 | Fact | Where |
 |---|---|
 | The chart slot is a `Loader` of `ChartPlaceholder`, given `series`, `displayZone` and `unitSystem` from `Query` | `src/ui/qml/DetailsPanel.qml:277-287`; `ChartPlaceholder.qml:14-17` |
-| Download and Expand exist, disabled | `src/ui/qml/DetailsFrame.qml:125-135` |
+| Download and Expand exist, disabled (Download is enabled since C22) | `src/ui/qml/DetailsFrame.qml:125-135` |
 | GD §11 item 8: the chart's zone and units should come from the `Ready` display, not from `Query` | `docs/gui-design.md:3071-3074` |
 | `SeriesListModel` keeps its own visibility (`setVisible(row)`) | `src/app/include/mov/app/series_list_model.hpp:65-70` |
 | `view::ShownSeries{series, role, color, visible}` has a defaulted `operator==`; `DisplayedSeries::interval` is **the first series'** median step | `src/view/include/mov/view/series_display.hpp:75-84, 138-140` |
@@ -2149,16 +2149,59 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
 
 ### 7.4 Export dialog
 
-`ExportDialog.qml` (`DialogFrame`) opens from Download, from the expanded chart's Export and
-from the brand menu's Export (enabled in Phase 5). It offers:
-- scope (this station, or the compare set when Compare is shown), which decides the snapshot taken;
-- format (CSV, IMEDS, station netCDF, PNG, PDF), with a refused format disabled and worded
-  through `Export::refusal()`, asked again when the chart's content, visibility or window changes;
-- for data formats, series (shown or all) and range (fetched or visible window).
+**Built (C22):** `ExportDialog.qml` (a `DialogFrame`) and `ExportFileDialog.qml`, the save dialog.
+The Shell holds the first and opens it from Download and from the Export command (brand menu,
+macOS menu bar); C19's Export opens the same one. Both are enabled by `Shell.canExport`: a chart is
+`Ready`, or an export is under way. The save dialog is `Main.qml`'s, as Add data's file chooser is:
+`Shell.saveFileRequested(file, nameFilter)` asks for it. `Shell.choosingFile` says that it is open;
+then the command is disabled and Download opens nothing.
 
-Export calls `Export::propose()` and opens `FileDialog` in save mode with the file it gives;
-`accepted` calls `saveTo()`, `rejected` `dropProposal()`. The dialog closes at once and the toast
-takes over (§6.4).
+The dialog offers:
+- **format** (CSV, IMEDS, station netCDF), a `ChoiceList` (GD §6.4) with a line on what each holds.
+  A refused format is disabled, with `Export::refusal()`'s words in place of that line;
+- **series** (shown or all) and **time range** (full record or visible window), kept for the next
+  export while the app runs.
+
+The formats are asked again when the dialog opens, when a choice changes, and while it is open when
+the chart's content, visibility or window changes. While the user's format is refused, the first
+possible one stands in, and theirs comes back when it fits again. So the list never rests on a
+disabled row, which the keyboard could not leave.
+
+Export calls `Export::propose()`, closes the dialog, and asks for the save dialog on the file it
+gives; accepted, that one calls `saveTo()`, dismissed `dropProposal()`. Then the toast takes over
+(§6.4). Opened while a file is written, the dialog shows a bar and Cancel export
+(`Export::cancel()`), and Export is disabled. Closing it cancels nothing.
+
+**Still to come:** PNG and PDF (C23) are more rows of `ExportDialog.formats`, for which series and
+range do not apply; the scope (C29: this station, or the compare set when Compare is shown), which
+decides the snapshot taken, goes above the formats.
+
+**The name in the overwrite question.** `ExportFileDialog` sets no `defaultSuffix`, only the name
+filter. With one, `QtQuick.Dialogs` adds the suffix after the dialog has closed, so a user who types
+"water" would replace `water.csv` without a question wherever the dialog asks about the name as
+typed. By dialog (Qt 6.11.3):
+
+| Dialog | Without a suffix in the name typed | Known from |
+|---|---|---|
+| Qt's own | asks about, and writes, the name as typed | a test (`test_export_dialog.cpp`, `[save]`) |
+| GTK's and the desktop portal's (Linux) | the same | Qt's source: neither helper adds a suffix |
+| macOS | the filter's suffix is added, then the question | Qt's source; not run |
+| Windows | the filter's suffix is added, then the question | Qt's source; not run |
+
+Qt's own dialog leaves its name field empty for a proposed file that does not exist yet; Save still
+writes the proposed name.
+
+**To try on a Mac** (and steps 1 to 3 on Windows):
+1. Open a station, Download, CSV, Export… The save panel opens in Documents with a name such as
+   `noaa_coops-8729840-20261219-20261222.csv`. Save it.
+2. Export again, type `water` without a suffix, and Save. The file must be `water.csv`.
+3. Export again, type `water` again. The panel must ask whether to replace `water.csv`, by that
+   name; Cancel must leave the file as it is. Repeat steps 2 and 3 with IMEDS and station netCDF.
+4. For Documents, Desktop, Downloads, an iCloud Drive folder and a USB drive: export there. The app
+   writes a hidden temporary file beside the chosen one and renames it. Note whether macOS asks for
+   access to the folder, whether the export works after Allow, and what the toast says after
+   Don't Allow. `tccutil reset All <bundle id>` makes macOS ask again.
+5. While the save panel is open, File > Export… in the menu bar must be disabled.
 
 ### 7.5 Keyboard, accessibility, tokens
 
@@ -2290,6 +2333,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, toggle, `shown`, adopt, relist, removed layers. `ComparePanel`: rows, the mode, the candidate; `AppState::comparePanel`, registered for QML (§6.3). `choice_catalog`, shared with the `Query`. No network | `mov/app/compare_set.hpp`, `compare_panel.hpp`, `choice_catalog.hpp`; `src/ui/qml_types/app_types.hpp` | `tests/app/test_compare_set.cpp`, `test_compare_panel.cpp`; `tests/ui/test_app_types.cpp` |
 | C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
 | C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
+| C22 | `ExportDialog`, `ExportFileDialog`, Download and the Export command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4). To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp` |
 
 **To do:**
 
@@ -2298,7 +2342,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` (`ChartGestures`, `ChartKeys`, `ChartMotion`, `Crosshair`, `NowLine`, `ReadoutCard`, `ZoomPill`), `tick_label_places.*`, `chart_surface.*`, `ShortcutsDialog.qml` | `tests/ui/test_chart_interaction.cpp`, `test_shell.cpp` (the wheel and a drag over the card), `test_shell_commands.cpp`; GUI `test_chart_interaction_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
-| C22 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled. What to check with both the native and Qt's own dialog: when a suffix is added to the name typed, whether the question about overwriting names the file that is written. On the owner's Mac: whether macOS asks for access when the temporary file is made beside the chosen one | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
 | C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C25 | `CompareFetch` over `StationFetch`: range once, seed, results by member id and fetch generation, a changed choice fetched again only for another request, states (a project station's row says that Compare has no data for it yet, until C30), deferred destruction, a memory budget and a limit on derivations at once (§5.1), `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch; the stall clock measured against the request gate (§6.3, Q31) | bryce-lelbach (lead), ben-deane, neckbeard-nate | C12, C24 | M (3) |
 | C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
@@ -2322,7 +2365,7 @@ G18 merged by day 5.5):
 | C8 | 0–1.5 | C19 | 13–16 | C28 | 6–8 |
 | C10 | built | C20 | 16–18 | C29 | 16–18 |
 | C12 | built | C21 | 7–10 | C30 | 9–10 |
-| C13 | 2.5–5.5 | C22 | 10–12 | C31 | 18–20 |
+| C13 | 2.5–5.5 | C22 | built | C31 | 18–20 |
 | C14 | 5.5–7 | C23 | 12–15 | C32 | 5.5–7 |
 | C15 | built | C24 | built | | |
 
@@ -2462,7 +2505,7 @@ Decided by the main session under D112 on 2026-12-23; the owner is to confirm.
 ## 12. Sync items for other documents
 
 The package named applies each item when it lands; C31 checks that every item has been
-applied. C5's, C9's, C11's and C21's are done.
+applied. C5's, C9's, C11's, C21's and C22's are done.
 
 | Document | Change | WP |
 |---|---|---|
@@ -2472,6 +2515,7 @@ applied. C5's, C9's, C11's and C21's are done.
 | `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21, done |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
 | `docs/gui-design.md` §4.6 | Exports raise toasts; the `progress` role; a toast that becomes another is announced again | C21, done |
+| `docs/gui-design.md` §4.7, §6.4, §6.6 | Download and the Export command enabled; `ChoiceList` | C22, done |
 | `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18 (done), C27 |
 | `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |

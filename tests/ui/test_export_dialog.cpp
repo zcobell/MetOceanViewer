@@ -1,0 +1,695 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The export dialog (src/ui/qml/ExportDialog.qml; docs/chart-design.md §7.4)
+// in the Shell, over the recorded chart of a gauge: Download and the Export
+// command open it; the formats the chart does not fit are disabled and say
+// why, asked again as the choices and the chart change; Export asks Main.qml
+// for a file; while one is written it can be cancelled there. Then Main.qml's
+// save dialog (ExportFileDialog.qml) with Qt's own dialog, the one the
+// offscreen platform has: which name it asks about before it replaces a file.
+
+#include <QByteArray>
+#include <QColor>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QImage>
+#include <QList>
+#include <QMetaObject>
+#include <QObject>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QRectF>
+#include <QString>
+#include <QUrl>
+#include <QVariant>
+#include <algorithm>
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <filesystem>
+#include <string>
+
+#include "control_checklist.hpp"
+#include "mov/app/app_state.hpp"
+#include "mov/app/appearance.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/details.hpp"
+#include "mov/app/export.hpp"
+#include "mov/app/notification_list_model.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/series_list_model.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/provider/station_type.hpp"
+#include "mov/test/file_text.hpp"
+#include "mov/test/global_pool.hpp"
+#include "mov/test/providers/station_answers.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/quick_harness.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "shell_rig.hpp"
+#include "station_rig.hpp"
+
+using namespace mov::test;
+
+namespace {
+
+constexpr std::chrono::seconds patience{5};
+
+/// The rows of the format list, as the dialog shows them.
+enum FormatRow : int { csv, imeds, station_netcdf };
+/// The gauge's series.
+enum SeriesRow : int { observed, predicted, residual };
+
+/// The gauge's chart, observed and predicted shown, the residual hidden, and
+/// the dialog over it.
+struct ExportRig {
+  explicit ExportRig(ShellWindow size = ShellWindow::usual)
+      : shell{dir.path(), size, providers::answer} {
+    shell.state().stationLayers()->install<mov::core::provider::Coops>(four_coops_layer(
+        R"({"id":"8729840","name":"Pensacola","lon":-87.2112,"lat":30.4044,"coops":{"observed":["six_minute"],"predictions":"any_interval"}})"));
+    open_chart(shell, "8729840");
+    REQUIRE(series().rowCount({}) == 3);
+  }
+
+  [[nodiscard]] QuickHarness& harness() { return shell.harness; }
+  [[nodiscard]] mov::app::Export& exporter() {
+    return *shell.state().exporter();
+  }
+  [[nodiscard]] mov::app::Chart& chart() {
+    return *shell.state().details()->chart();
+  }
+  [[nodiscard]] mov::app::SeriesListModel& series() {
+    return *shell.state().details()->series();
+  }
+  [[nodiscard]] QObject& dialog() const {
+    return *popup_named(shell.harness, "exportDialog");
+  }
+  [[nodiscard]] QQuickItem& item(const char* name) const {
+    return *item_named(shell.harness, name);
+  }
+  /// Opens the dialog as a click on Download does.
+  void open() {
+    harness().click(item("downloadDataButton"));
+    REQUIRE(wait_until_opened(dialog()));
+  }
+  [[nodiscard]] QQuickItem& format(FormatRow row) {
+    const QList<QQuickItem*> all = container_items(item("formatList"));
+    REQUIRE(all.size() == 3);
+    // The rows' heights follow their captions a frame before their places do.
+    REQUIRE(drive_until(
+        [&all] {
+          return all[1]->y() >= all[0]->y() + all[0]->height() and
+                 all[2]->y() >= all[1]->y() + all[1]->height();
+        },
+        patience));
+    return *all[row];
+  }
+  [[nodiscard]] int chosen_format() {
+    return item("formatList").property("currentIndex").toInt();
+  }
+  /// The caption of a format's row: what it holds, or why it cannot.
+  [[nodiscard]] QString caption(FormatRow row) {
+    return format(row).property("caption").toString();
+  }
+  /// Clicks option `index` of the segmented control `name`.
+  void choose(const char* name, int index) {
+    harness().click(*container_items(item(name)).at(index));
+  }
+  [[nodiscard]] QUrl asked_file() const {
+    return shell.shell().property("lastSaveFile").toUrl();
+  }
+  [[nodiscard]] QString asked_filter() const {
+    return shell.shell().property("lastSaveFilter").toString();
+  }
+
+  ScratchDir dir;
+  ShellRig shell;
+};
+
+/// Starts an export of the chart to `file`. Its first task runs on the global
+/// pool, so while a GlobalPool holds that it stays under way.
+void start_export(ExportRig& rig, const std::filesystem::path& file) {
+  using mov::app::Export;
+  REQUIRE_FALSE(rig.exporter()
+                    .propose(Export::Format::Csv, Export::Series::Shown,
+                             Export::Range::Fetched)
+                    .isEmpty());
+  rig.exporter().saveTo(
+      QUrl::fromLocalFile(QString::fromStdU16String(file.generic_u16string())));
+  REQUIRE(rig.exporter().busy());
+}
+
+/// `item` (with its ancestors up to the window) is all inside `outer`.
+bool inside(const QQuickItem& item, const QQuickItem& outer) {
+  const auto rect = [](const QQuickItem& i) {
+    return i.mapRectToScene(QRectF{0, 0, i.width(), i.height()});
+  };
+  return rect(outer).adjusted(-0.5, -0.5, 0.5, 0.5).contains(rect(item));
+}
+
+}  // namespace
+
+// ---- What opens it ----
+
+TEST_CASE("Download opens the export dialog and gets the focus back",
+          "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  CHECK(rig.dialog().property("subtitle").toString() ==
+        rig.shell.state().details()->stationName());
+  check_drawn_in_window(rig.harness(), rig.dialog());
+  rig.harness().press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(rig.dialog()));
+  CHECK(rig.item("downloadDataButton").hasActiveFocus());
+  CHECK(rig.shell.counter("saveFileRequests") == 0);
+}
+
+TEST_CASE("The Export command opens the export dialog", "[ui][export]") {
+  ExportRig rig;
+  REQUIRE(
+      QMetaObject::invokeMethod(command(rig.shell, "exportData"), "trigger"));
+  CHECK(wait_until_opened(rig.dialog()));
+}
+
+TEST_CASE("Download waits for a chart", "[ui][export]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};  // every request ends in a 404
+  rig.state().stationLayers()->install<mov::core::provider::Coops>(
+      four_coops_layer());
+  select_a_station(rig);
+  const QQuickItem* const download = item_named(rig.harness, "downloadDataButton");
+  REQUIRE(drive_until([&] { return download->isVisible(); }, patience));
+  CHECK_FALSE(download->isEnabled());
+}
+
+// One save dialog at a time (Export::propose). On macOS the menu bar can be
+// reached while one is open, and elsewhere the window may be. Download stays
+// enabled: disabled, it would lose the focus.
+TEST_CASE("Nothing opens the export dialog while a save dialog is open",
+          "[ui][export]") {
+  ExportRig rig;
+  CHECK(rig.item("downloadDataButton").isEnabled());
+  REQUIRE(rig.shell.shell().setProperty("choosingFile", true));
+  CHECK_FALSE(command(rig.shell, "exportData")->property("enabled").toBool());
+  rig.harness().click(rig.item("downloadDataButton"));
+  CHECK_FALSE(rig.dialog().property("visible").toBool());
+  CHECK(rig.item("downloadDataButton").hasActiveFocus());
+}
+
+// ---- The choices ----
+
+TEST_CASE("The export dialog's accessibility tree", "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  const std::string tree = rig.harness().accessibility_tree().toStdString();
+  const std::string expected =
+      "  Dialog \"Export data\" focused\n"
+      "    StaticText \"Pensacola\"\n"
+      "    Button \"Close\"\n"
+      "    Grouping \"Format\"\n"
+      "      RadioButton \"CSV\" checked\n"
+      "      RadioButton \"IMEDS\" disabled\n"
+      "      RadioButton \"Station netCDF\"\n"
+      "    Grouping \"Series\"\n"
+      "      RadioButton \"Shown\" checked\n"
+      "      RadioButton \"All\"\n"
+      "    Grouping \"Time range\"\n"
+      "      RadioButton \"Full record\" checked\n"
+      "      RadioButton \"Visible window\"\n"
+      "    Button \"Export…\"\n";
+  INFO(tree);
+  CHECK(tree.contains(expected));
+}
+
+TEST_CASE("Tab goes through the export dialog and round", "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  CHECK(tab_through(rig.harness(), 6) ==
+        QStringList{QStringLiteral("Close"), QStringLiteral("CSV"),
+                    QStringLiteral("Shown"), QStringLiteral("Full record"),
+                    QStringLiteral("Export…"), QStringLiteral("Close")});
+}
+
+TEST_CASE("A format the chart does not fit is disabled and says why",
+          "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  using mov::app::Export;
+  const QString why = rig.exporter().refusal(
+      Export::Format::Imeds, Export::Series::Shown, Export::Range::Fetched);
+  REQUIRE(why.contains(QStringLiteral("one series per station")));
+  QQuickItem& refused = rig.format(imeds);
+  CHECK_FALSE(refused.isEnabled());
+  CHECK(text_item(refused, why)->isVisible());
+  CHECK(accessible_description(refused) == why);
+  // The others say what they hold.
+  for (const FormatRow row : {csv, station_netcdf}) {
+    CHECK(rig.format(row).isEnabled());
+    CHECK_FALSE(rig.caption(row).isEmpty());
+    CHECK(rig.caption(row) != why);
+  }
+  CHECK(rig.item("exportButton").isEnabled());
+}
+
+TEST_CASE("The formats are asked again as the choices and the chart change",
+          "[ui][export]") {
+  ExportRig rig;
+  rig.series().setVisible(predicted, false);
+  rig.open();
+  REQUIRE(rig.format(imeds).isEnabled());
+
+  SECTION("series") {
+    rig.choose("seriesControl", 1);
+    CHECK_FALSE(rig.format(imeds).isEnabled());
+    rig.choose("seriesControl", 0);
+    CHECK(rig.format(imeds).isEnabled());
+  }
+  SECTION("visibility") {
+    rig.series().setVisible(predicted, true);
+    CHECK_FALSE(rig.format(imeds).isEnabled());
+  }
+  SECTION("content") {
+    rig.shell.state().selection()->clear();
+    CHECK_FALSE(rig.format(imeds).isEnabled());
+    CHECK(rig.caption(csv) == QStringLiteral("The chart has no data."));
+  }
+  SECTION("range and window") {
+    // A window after the last observation: nothing observed is in it.
+    rig.choose("rangeControl", 1);
+    CHECK(rig.format(imeds).isEnabled());
+    rig.chart().zoomAt(1.0, 0.01);
+    rig.chart().panToEnd();
+    CHECK_FALSE(rig.format(imeds).isEnabled());
+    CHECK(rig.caption(imeds) ==
+          QStringLiteral("The chart has no data in this range."));
+    rig.choose("rangeControl", 0);
+    CHECK(rig.format(imeds).isEnabled());
+  }
+}
+
+TEST_CASE("The chart is asked as it is when the dialog opens again",
+          "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  REQUIRE_FALSE(rig.format(imeds).isEnabled());
+  rig.harness().press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(rig.dialog()));
+  rig.series().setVisible(predicted, false);
+  rig.open();
+  CHECK(rig.format(imeds).isEnabled());
+}
+
+// The list never rests on a disabled row, where the keyboard could not leave
+// it: another format stands in while the wanted one is refused.
+TEST_CASE("A chosen format that is refused gives way, and comes back",
+          "[ui][export]") {
+  ExportRig rig;
+  rig.series().setVisible(predicted, false);
+  rig.open();
+  rig.harness().click(rig.format(imeds));
+  REQUIRE(rig.chosen_format() == imeds);
+  rig.choose("seriesControl", 1);
+  CHECK(rig.chosen_format() == csv);
+  rig.choose("seriesControl", 0);
+  CHECK(rig.chosen_format() == imeds);
+}
+
+TEST_CASE("With every series hidden no format can be chosen until All is",
+          "[ui][export]") {
+  ExportRig rig;
+  rig.series().setVisible(observed, false);
+  rig.series().setVisible(predicted, false);
+  rig.open();
+  for (const FormatRow row : {csv, imeds, station_netcdf}) {
+    CHECK_FALSE(rig.format(row).isEnabled());
+    CHECK(
+        rig.caption(row).startsWith(QStringLiteral("Every series is hidden.")));
+  }
+  CHECK_FALSE(rig.item("exportButton").isEnabled());
+  rig.choose("seriesControl", 1);
+  CHECK(rig.format(csv).isEnabled());
+  CHECK(rig.item("exportButton").isEnabled());
+}
+
+TEST_CASE("The export dialog fits the narrowest window at its longest",
+          "[ui][export]") {
+  ExportRig rig{ShellWindow::narrowest};
+  // Every format refused in the longest words a gauge's chart can get, and an
+  // export under way.
+  rig.series().setVisible(observed, false);
+  rig.series().setVisible(predicted, false);
+  GlobalPool pool{1};
+  pool.hold(1);
+  rig.series().setVisible(observed, true);
+  start_export(rig, rig.dir.path() / "a.csv");
+  rig.series().setVisible(observed, false);
+  rig.open();
+  static_cast<void>(rig.format(csv));  // the rows are laid out
+  const QQuickItem& window = *rig.harness().window().contentItem();
+  const QQuickItem& body = rig.item("exportBody");
+  CHECK(inside(rig.item("closeButton"), window));
+  for (const char* const name : {"formatList", "seriesControl", "rangeControl",
+                                 "savingRow", "cancelExportButton"}) {
+    INFO(name);
+    CHECK(inside(rig.item(name), body));
+  }
+  CHECK(inside(rig.item("exportButton"), window));
+  CHECK(inside(rig.item("exportButton"), *part(rig.dialog(), "background")));
+}
+
+// ---- Export ----
+
+TEST_CASE("Export asks for a file of the chosen format and closes",
+          "[ui][export]") {
+  struct Case {
+    FormatRow row;
+    const char* suffix;
+  };
+  for (const Case& c : {Case{.row = csv, .suffix = ".csv"},
+                        Case{.row = imeds, .suffix = ".imeds"},
+                        Case{.row = station_netcdf, .suffix = ".nc"}}) {
+    DYNAMIC_SECTION(c.suffix) {
+      ExportRig rig;
+      rig.series().setVisible(predicted, false);
+      rig.open();
+      rig.harness().click(rig.format(c.row));
+      rig.harness().click(rig.item("exportButton"));
+      REQUIRE(wait_until_closed(rig.dialog()));
+      CHECK(rig.shell.counter("saveFileRequests") == 1);
+      CHECK(rig.asked_file().isLocalFile());
+      CHECK(rig.asked_file().path().endsWith(QLatin1String{c.suffix}));
+      // The dialog's filter is the same suffix: macOS and Windows add it to a
+      // name typed without one.
+      CHECK(rig.asked_filter().endsWith(
+          QStringLiteral("(*%1)").arg(QLatin1String{c.suffix})));
+      CHECK(rig.item("downloadDataButton").hasActiveFocus());
+    }
+  }
+}
+
+TEST_CASE("The series and the range chosen are what is written",
+          "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  const auto written = [&rig](const char* name) {
+    rig.harness().click(rig.item("exportButton"));
+    REQUIRE(wait_until_closed(rig.dialog()));
+    const QString file =
+        QDir{QString::fromStdU16String(rig.dir.path().generic_u16string())}
+            .filePath(QString::fromLatin1(name));
+    rig.exporter().saveTo(QUrl::fromLocalFile(file));
+    REQUIRE(drive_until([&] { return not rig.exporter().busy(); },
+                        std::chrono::seconds{30}));
+    QFile read{file};
+    REQUIRE(read.open(QIODevice::ReadOnly));
+    return read.readAll();
+  };
+  const auto lines = [](const QByteArray& text) { return text.count('\n'); };
+  const QByteArray shown = written("shown.csv");
+  CHECK(shown.contains("water_level"));
+  CHECK_FALSE(shown.contains("difference"));
+
+  rig.open();
+  rig.choose("seriesControl", 1);
+  const QByteArray all = written("all.csv");
+  // The hidden residual, by its quantity's name.
+  CHECK(all.contains("difference"));
+  CHECK(lines(all) > lines(shown));
+
+  // The dialog keeps the choices for the next export. The window, 60 minutes
+  // at its narrowest, starts 9 minutes after the first of the three samples,
+  // which are 6 minutes apart: only the last is in it.
+  rig.chart().zoomAt(0.0, 0.001);
+  rig.chart().panToStart();
+  rig.chart().panBy(0.15);
+  rig.open();
+  CHECK(rig.item("seriesControl").property("currentIndex").toInt() == 1);
+  rig.choose("rangeControl", 1);
+  const QByteArray window = written("window.csv");
+  CHECK(window.contains("difference"));
+  CHECK(lines(all) == 1 + 3 * 3);
+  CHECK(lines(window) == 1 + 3 * 1);
+}
+
+// ---- While a file is written ----
+
+TEST_CASE("The dialog cancels the export under way", "[ui][export]") {
+  ExportRig rig;
+  GlobalPool pool{1};
+  pool.hold(1);
+  const std::filesystem::path file = rig.dir.path() / "a.csv";
+  start_export(rig, file);
+  CHECK(rig.item("downloadDataButton").isEnabled());
+  rig.open();
+  const QQuickItem& saving = rig.item("savingRow");
+  CHECK(saving.isVisible());
+  CHECK_FALSE(rig.item("exportButton").isEnabled());
+  // Its bar and its button, to screen readers.
+  const std::string tree = rig.harness().accessibility_tree().toStdString();
+  INFO(tree);
+  CHECK(
+      tree.contains("    ProgressBar \"Saving an export\"\n"
+                    "    Button \"Cancel export\"\n"));
+
+  rig.harness().click(rig.item("cancelExportButton"));
+  // Stopping: a second press would do nothing.
+  CHECK_FALSE(rig.item("cancelExportButton").isEnabled());
+  pool.release();
+  REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
+  CHECK_FALSE(std::filesystem::exists(file));
+  CHECK_FALSE(saving.isVisible());
+  CHECK(is_open(rig.dialog()));
+  CHECK(rig.item("exportButton").isEnabled());
+  // The button that had the focus is gone.
+  CHECK(rig.format(csv).hasActiveFocus());
+}
+
+TEST_CASE("The next export under way can be cancelled after a cancelled one",
+          "[ui][export]") {
+  ExportRig rig;
+  for (const char* const name : {"a.csv", "b.csv"}) {
+    INFO(name);
+    GlobalPool pool{1};
+    pool.hold(1);
+    start_export(rig, rig.dir.path() / name);
+    if (not is_open(rig.dialog())) {
+      rig.open();
+    }
+    REQUIRE(rig.item("cancelExportButton").isEnabled());
+    rig.harness().click(rig.item("cancelExportButton"));
+    pool.release();
+    REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
+  }
+}
+
+TEST_CASE("An export under way can be cancelled after its station is closed",
+          "[ui][export]") {
+  ExportRig rig;
+  GlobalPool pool{1};
+  pool.hold(1);
+  start_export(rig, rig.dir.path() / "a.csv");
+  rig.shell.state().selection()->clear();
+  REQUIRE(command(rig.shell, "exportData")->property("enabled").toBool());
+  REQUIRE(
+      QMetaObject::invokeMethod(command(rig.shell, "exportData"), "trigger"));
+  REQUIRE(wait_until_opened(rig.dialog()));
+  CHECK(rig.item("cancelExportButton").isEnabled());
+}
+
+// ---- The save dialog ----
+
+namespace {
+
+/// Qt's own save dialog, opened by an export of the chart.
+struct SaveRig : ExportRig {
+  SaveRig() {
+    // Qt's dialog is Qt's: its labels are not our plain ones.
+    harness().expect_non_plain_text();
+    REQUIRE(shell.shell().setProperty("withSaveDialog", true));
+    // The next file is proposed beside the last one: in `dir`, not in the
+    // user's documents.
+    start_export(*this, dir.path() / "first.csv");
+    finish();
+  }
+
+  void finish() {
+    REQUIRE(drive_until([this] { return not exporter().busy(); },
+                        std::chrono::seconds{30}));
+  }
+
+  /// Exports the chart as CSV, up to the save dialog.
+  void export_csv() {
+    open();
+    harness().click(item("exportButton"));
+    REQUIRE(drive_until([&] { return saving(); }, patience));
+  }
+  [[nodiscard]] QObject& save_dialog() {
+    return *popup_named(harness(), "exportFileDialog");
+  }
+  [[nodiscard]] bool saving() {
+    return save_dialog().property("visible").toBool();
+  }
+  /// An item of Qt's dialog.
+  [[nodiscard]] QQuickItem& qt_item(const char* name) {
+    auto* const found =
+        harness().window().findChild<QQuickItem*>(QString::fromLatin1(name));
+    INFO(name);
+    REQUIRE(found != nullptr);
+    return *found;
+  }
+  /// Types `name` over the proposed one, then presses Save.
+  void save_as(const QString& name) {
+    QQuickItem& field = qt_item("fileNameTextField");
+    REQUIRE(field.setProperty("text", name));
+    REQUIRE(QMetaObject::invokeMethod(&field, "textEdited"));
+    REQUIRE(QMetaObject::invokeMethod(&field, "editingFinished"));
+    press("Save");
+  }
+  /// Presses the first visible button of Qt's dialogs that says `text`.
+  void press(const char* text) {
+    const QList<QQuickItem*> items =
+        harness().window().findChildren<QQuickItem*>();
+    const auto found = std::ranges::find_if(items, [&](QQuickItem* item) {
+      return item->inherits("QQuickAbstractButton") and item->isVisible() and
+             item->property("text").toString().remove(u'&') ==
+                 QLatin1String{text};
+    });
+    INFO("button " << text);
+    REQUIRE(found != items.end());
+    REQUIRE(QMetaObject::invokeMethod(*found, "click"));
+  }
+  /// Qt's question before it replaces a file; empty when it asks none.
+  [[nodiscard]] QString question() {
+    const auto* const dialog = harness().window().findChild<QObject*>(
+        QStringLiteral("confirmationDialog"));
+    if (dialog == nullptr or not dialog->property("visible").toBool()) {
+      return {};
+    }
+    const auto labels = part(*dialog, "contentItem")->childItems();
+    REQUIRE_FALSE(labels.isEmpty());
+    return labels.front()->property("text").toString();
+  }
+};
+
+void write_file(const std::filesystem::path& path, const QByteArray& text) {
+  QFile file{path};
+  REQUIRE(file.open(QIODevice::WriteOnly));
+  REQUIRE(file.write(text) == text.size());
+}
+
+}  // namespace
+
+TEST_CASE("Dismissing the save dialog writes nothing", "[ui][export][save]") {
+  SaveRig rig;
+  const int toasts = rig.shell.state().notifications()->rowCount({});
+  rig.export_csv();
+  rig.press("Cancel");
+  REQUIRE(drive_until([&] { return not rig.saving(); }, patience));
+  CHECK_FALSE(rig.exporter().busy());
+  REQUIRE(wait_until_closed(rig.dialog()));
+  CHECK(rig.item("downloadDataButton").hasActiveFocus());
+  // No error: a saveTo without a proposal would post one.
+  CHECK(rig.shell.state().notifications()->rowCount({}) == toasts);
+  // And the proposal is gone.
+  rig.exporter().saveTo(rig.asked_file());
+  CHECK_FALSE(rig.exporter().busy());
+}
+
+// Qt's dialog, and GTK's and the desktop portal's on Linux, ask about the name
+// as typed, so ExportFileDialog adds no suffix to it afterwards: "water" would
+// become "water.csv", which nobody was asked about.
+TEST_CASE("The file written is the one that Qt's dialog asked about",
+          "[ui][export][save]") {
+  SaveRig rig;
+  const std::filesystem::path with_suffix = rig.dir.path() / "water.csv";
+  write_file(with_suffix, "keep me");
+  rig.export_csv();
+
+  SECTION("a name without a suffix is written as typed, with no question") {
+    rig.save_as(QStringLiteral("water"));
+    CHECK(rig.question().isEmpty());
+    REQUIRE(drive_until([&] { return not rig.saving(); }, patience));
+    rig.finish();
+    CHECK(file_text(with_suffix) == "keep me");
+    CHECK(file_text(rig.dir.path() / "water").contains("water_level"));
+  }
+
+  SECTION("an existing name is asked about by that name") {
+    rig.save_as(QStringLiteral("water.csv"));
+    REQUIRE(
+        drive_until([&] { return not rig.question().isEmpty(); }, patience));
+    CHECK(rig.question() == QStringLiteral("water.csv already exists."));
+    CHECK(file_text(with_suffix) == "keep me");
+    SECTION("No keeps it") {
+      rig.press("No");
+      REQUIRE(drive_until([&] { return rig.question().isEmpty(); }, patience));
+      CHECK(rig.saving());
+      rig.press("Cancel");
+      REQUIRE(drive_until([&] { return not rig.saving(); }, patience));
+      CHECK_FALSE(rig.exporter().busy());
+      CHECK(file_text(with_suffix) == "keep me");
+    }
+    SECTION("Yes replaces it") {
+      rig.press("Yes");
+      REQUIRE(drive_until([&] { return not rig.saving(); }, patience));
+      rig.finish();
+      CHECK(file_text(with_suffix).contains("water_level"));
+    }
+  }
+}
+
+TEST_CASE("The save dialog writes the proposed file when it is accepted as is",
+          "[ui][export][save]") {
+  SaveRig rig;
+  rig.export_csv();
+  const QString proposed = rig.asked_file().toLocalFile();
+  REQUIRE_FALSE(QFile::exists(proposed));
+  rig.press("Save");
+  REQUIRE(drive_until([&] { return not rig.saving(); }, patience));
+  rig.finish();
+  CHECK(QFile::exists(proposed));
+}
+
+// For review, not a test: run it by its tag.
+TEST_CASE("The export dialog's pictures", "[.][export-screenshot]") {
+  const auto save = [](QuickHarness& harness, const QString& name) {
+    // The transitions' time, and the saving bar's to come into view.
+    QElapsedTimer since;
+    since.start();
+    REQUIRE(drive_until([&] { return since.elapsed() > 900; }, patience));
+    const QDir dir{QStringLiteral(MOV_SCREENSHOT_DIR)};
+    REQUIRE(dir.mkpath(QStringLiteral(".")));
+    const QString path = dir.filePath(name);
+    REQUIRE(harness.window().grabWindow().save(path));
+    WARN("Screenshot: " << path.toStdString());
+  };
+  for (const ShellWindow size : {ShellWindow::usual, ShellWindow::narrowest}) {
+    ExportRig rig{size};
+    const QString window = size == ShellWindow::usual ? QStringLiteral("1280")
+                                                      : QStringLiteral("960");
+    for (const bool dark : {false, true}) {
+      rig.shell.state().appearance()->setTheme(
+          dark ? mov::app::Appearance::Theme::Dark
+               : mov::app::Appearance::Theme::Light);
+      const QString theme =
+          dark ? QStringLiteral("dark") : QStringLiteral("light");
+      set_token_input(rig.harness(), "dark", dark);
+      rig.open();
+      save(rig.harness(),
+           QStringLiteral("export-refused-%1-%2.png").arg(window, theme));
+      {
+        GlobalPool pool{1};
+        pool.hold(1);
+        start_export(rig, rig.dir.path() / "a.csv");
+        save(rig.harness(),
+             QStringLiteral("export-saving-%1-%2.png").arg(window, theme));
+        rig.exporter().cancel();
+      }
+      REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
+      rig.harness().press_key(Qt::Key_Escape);
+      REQUIRE(wait_until_closed(rig.dialog()));
+    }
+  }
+}
