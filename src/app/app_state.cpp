@@ -11,6 +11,7 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/network_tree_list_model.hpp"
+#include "mov/app/notification_list_model.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_toasts.hpp"
@@ -26,6 +27,20 @@
 namespace mov::app {
 
 namespace {
+
+/// Tells what the startup's read of the settings file found, and every write
+/// that fails.
+void tell_settings_faults(const SettingsReport& report,
+                          const SettingsWriter& writer,
+                          NotificationListModel& notifications) {
+  if (auto toast = settings_report_toast(report)) {
+    notifications.post(*std::move(toast));
+  }
+  QObject::connect(&writer, &SettingsWriter::writeFailed, &notifications,
+                   [&notifications](const SettingsWriteError& error) {
+                     notifications.post(settings_write_toast(error));
+                   });
+}
 
 /// Opens the groups of the Data tab that the user left open, and remembers
 /// every change (decision 113).
@@ -147,13 +162,8 @@ AppState::AppState(AppStateServices services)
       usgs_key_{services.secrets, services.network, services.timer_source},
       add_data_{services.netcdf, project_layers_, notifications_,
                 services.timer_source} {
-  if (auto toast = settings_report_toast(services.settings_report)) {
-    notifications_.post(*std::move(toast));
-  }
-  QObject::connect(&services.settings_writer, &SettingsWriter::writeFailed,
-                   &notifications_, [this](const SettingsWriteError& error) {
-                     notifications_.post(settings_write_toast(error));
-                   });
+  tell_settings_faults(services.settings_report, services.settings_writer,
+                       notifications_);
   remember_open_groups(*station_layers_.network_tree(),
                        services.settings_store);
   remember_shown_types(station_layers_, services.settings_store);
