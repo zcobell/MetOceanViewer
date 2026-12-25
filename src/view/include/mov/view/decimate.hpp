@@ -25,15 +25,14 @@ struct PlotPoint {
   friend constexpr bool operator==(PlotPoint, PlotPoint) = default;
 };
 
-/// The most polylines a series draws in one frame, lines and markers
-/// together (K2): each line costs the renderer an object (P1), each marker
-/// an item (P6).
+/// The most polylines a series draws in one frame (K2): each is a line, a
+/// marker or both, and each marker costs the renderer an item.
 inline constexpr std::size_t max_polylines = 256;
 
 /// What to draw of one series: its lines in CSR form, line k being
 /// points[ends[k - 1]] to points[ends[k] - 1] with ends[-1] taken as 0, and
-/// the polylines of a single sample, which no line can show. In time order;
-/// a line has at least two points.
+/// a marker for each polyline too short to be seen as a line. In time order; a
+/// line has at least two points.
 struct Decimated {
   std::vector<PlotPoint> points;
   std::vector<std::size_t> ends;
@@ -74,11 +73,17 @@ struct Decimated {
 /// across an end of the grid is held to the same width as those inside, but
 /// the cap does not count it.
 ///
+/// Markers. A polyline shorter than a column is drawn less than a pixel wide,
+/// and one of flat data would not be seen: its first sample is a marker. It is
+/// a line too when it has more than one, for its height. A polyline that goes
+/// on past the grid gets no marker. The rule goes by the column duration, not
+/// by the columns, so a pan makes no marker come or go inside the grid.
+///
 /// The grid's end columns may reach up to a column beyond the window it was
 /// made from, and so may the points: the caller clips to its plot area.
 ///
-/// Total. At most 4 grid.size() + 2 points and max_polylines polylines
-/// (ends.size() + markers.size()) for every input. For N samples, r runs and
+/// Total. At most 4 grid.size() + 2 points, max_polylines lines and
+/// max_polylines markers for every input. For N samples, r runs and
 /// p polylines before the cap, p being at most grid.size() (3 for a window
 /// of more than 2^63 ms): O(grid.size() (block_size + log N) + p log r)
 /// after sample_edges. It allocates at most six vectors, each once and at a

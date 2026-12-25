@@ -369,6 +369,16 @@ TEST_CASE("autoscale handles the smallest magnitudes", "[view][value_axis]") {
   }
 }
 
+TEST_CASE("fraction_between divides without overflow", "[view][value_axis]") {
+  constexpr double largest = std::numeric_limits<double>::max();
+  CHECK(view::fraction_between(3.0, 2.0, 6.0) == 0.25);
+  CHECK(view::fraction_between(-2.0, 2.0, 6.0) == -1.0);
+  CHECK(view::fraction_between(0.0, -largest, largest) == 0.5);
+  CHECK(view::fraction_between(largest, 0.0, 1e-300) ==
+        std::numeric_limits<double>::infinity());
+  CHECK(std::isnan(view::fraction_between(std::nan(""), 0.0, 1.0)));
+}
+
 TEST_CASE("fraction_of places a value on the axis", "[view][value_axis]") {
   const view::PlotRange r = view::PlotRange::initial();
   CHECK(r.fraction_of(0.0) == 0.0);

@@ -1,5 +1,11 @@
 # chart_bench: the chart benchmark on real hardware (GH1, D69)
 
+**This program measures Qt Graphs, which the application no longer uses
+(decision 128). Do not run GH1 with it before C15 has ported it to the `Shape`
+that draws the chart's lines now. Until then GH1 is the application's own
+`[lines-cost]`: `docs/chart-design.md` §2.5 has the command and what to read.**
+The rest of this page is as it was written, before the change.
+
 Phase 5's charts use Qt Graphs for the lines and the value axis, fed with data
 that we decimate ourselves (M4: first, minimum, maximum and last sample of each
 pixel column), with our own overlays for time ticks, grid, crosshair and
@@ -54,7 +60,8 @@ real one, with its chart model.
 Build natively, as in `tools/dev/README.md` ("Native build" and "Running the
 app"). You need a C++23 compiler, CMake and Ninja, vcpkg at the baseline in
 `vcpkg-configuration.json` with `VCPKG_ROOT` set, and Qt 6.11.3 with the
-modules in `QT_MODULES` (`tools/versions.env`; `qtgraphs` is one of them),
+modules in `QT_MODULES` (`tools/versions.env`) and three that only this tool
+needs, `qtgraphs`, `qtquick3d` and `qtshadertools`,
 with `QT_ROOT_DIR` set to it. The first configure with Qt builds MapLibre once
 (5 to 40 minutes), as for the app. The `ci-*` presets are RelWithDebInfo, a
 release build; the configure lines below turn the standard library's

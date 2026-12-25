@@ -55,10 +55,15 @@ namespace {
   return points;
 }
 
-[[nodiscard]] SeriesLines lines_of(const view::PlotSeries& series,
+/// Series `index` of `content` over the grid's columns.
+[[nodiscard]] SeriesLines lines_of(const ChartContent& content,
+                                   std::size_t index,
                                    const view::ColumnGrid& grid) {
-  const view::Decimated d = view::decimate(series, grid);
-  SeriesLines out{.lines = {}, .markers = to_points(d.markers)};
+  const ChartSeries& series = content.series()[index];
+  const view::Decimated d = view::decimate(series.series->plot(), grid);
+  SeriesLines out{.lines = {},
+                  .markers = to_points(d.markers),
+                  .series = pane_series(series, index)};
   out.lines.reserve(static_cast<qsizetype>(d.ends.size()));
   for (std::size_t k = 0; k < d.ends.size(); ++k) {
     out.lines.push_back(to_points(d.line(k)));
@@ -189,6 +194,15 @@ namespace {
 
 }  // namespace
 
+PaneSeries pane_series(const ChartSeries& series, std::size_t index) {
+  const view::SeriesRole role = series.series->role();
+  return {.index = static_cast<int>(index),
+          .swatch = swatch_of(series.color),
+          .letter = letter_of(series.color),
+          .observed = role == view::SeriesRole::observed,
+          .predicted = role == view::SeriesRole::predicted};
+}
+
 NowAndWindow now_and_window(core::TimeRange window, core::Time now) noexcept {
   return {.inside = window.contains(now), .ends_later = now < window.end()};
 }
@@ -232,7 +246,7 @@ Drawing make_drawing(const DrawingInputs& in) {
   for (std::size_t row = 0; row < panes.drawn.size(); ++row) {
     if (width > 0.0) {
       for (const std::size_t i : panes.drawn[row].shown) {
-        drawing.series[i] = lines_of(content.series()[i].series->plot(), grid);
+        drawing.series[i] = lines_of(content, i, grid);
       }
     }
     drawing.panes.push_back(
@@ -260,7 +274,7 @@ Overview make_overview(const ChartContent& content,
       *content.span(), columns(width_px, device_pixel_ratio));
   overview.series.resize(content.series().size());
   for (const std::size_t i : shown) {
-    overview.series[i] = lines_of(content.series()[i].series->plot(), grid);
+    overview.series[i] = lines_of(content, i, grid);
   }
   const view::PlotRange range =
       view::autoscale(values_in(content, shown, *content.span()))

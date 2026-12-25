@@ -104,10 +104,9 @@ endif()
 # composition root, the platform's color scheme, the application font in
 # QML, the design system (tokens and their contrast, the text controls, the
 # house controls of docs/gui-design.md §6.4, one file each), the About
-# dialog and Qt Graphs on the software renderer (test_graphs_software.cpp,
-# docs/chart-design.md C1), and the chart's line layer and view on it. On
-# Qt Quick's software renderer (quick_main.cpp), so no GL; no map is loaded. The harness's key path is
-# Qt's platform input API (Qt6::GuiPrivate).
+# dialog, and the chart's line layer and view. On Qt Quick's software renderer
+# (quick_main.cpp), so no GL; no map is loaded. The harness's key path is Qt's
+# platform input API (Qt6::GuiPrivate).
 mov_add_test(
     mov_ui_quick_tests
     QT
@@ -159,7 +158,6 @@ mov_add_test(
         test_map_pointer_area.cpp
         test_map_controls.cpp
         test_map_layout.cpp
-        test_graphs_software.cpp
         test_chart_view.cpp
         test_line_geometry.cpp
         test_line_layer.cpp
@@ -173,7 +171,6 @@ mov_add_test(
         mov::test_providers
         Qt6::Quick
         Qt6::GuiPrivate
-        Qt6::Graphs
 )
 # The network tree's screenshots (test_network_tree.cpp), for review.
 target_compile_definitions(mov_ui_quick_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
@@ -197,14 +194,11 @@ if(WIN32)
     )
 endif()
 
-# Label gui: rendering, the screenshot for humans, and the Qt Graphs facts
-# the chart rests on (test_graphs_facts.cpp, in the QML harness, with the
-# test QML module's probes), the pixels of the chart's lines
-# (test_line_layer_pixels.cpp) and of its axes with them
-# (test_chart_view_pixels.cpp). bench_catalog_refresh.cpp,
-# bench_map_layers.cpp, bench_line_layer.cpp and test_graphs_facts.cpp's
-# "[benchmark]" cases are
-# hidden benchmarks ("[.][benchmark]"), run by name.
+# Label gui: rendering, the screenshot for humans, the pixels of the chart's
+# lines (test_line_layer_pixels.cpp) and of its axes with them
+# (test_chart_view_pixels.cpp). bench_catalog_refresh.cpp, bench_map_layers.cpp
+# and bench_line_layer.cpp are hidden benchmarks ("[.][benchmark]"), run by
+# name.
 mov_add_test(
     mov_ui_tests
     GUI
@@ -213,7 +207,6 @@ mov_add_test(
         test_main_window.cpp
         test_map_layers.cpp
         test_map_keys.cpp
-        test_graphs_facts.cpp
         test_chart_view_pixels.cpp
         test_line_layer_pixels.cpp
         bench_line_layer.cpp
@@ -232,7 +225,6 @@ mov_add_test(
         Qt6::Location
         Qt6::Network
         Qt6::Sql
-        Qt6::Graphs
         Qt6::GuiPrivate
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
@@ -243,23 +235,24 @@ if(MOV_ENABLE_COVERAGE)
     set(ui_tests_timeout 1200)
 endif()
 set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT ${ui_tests_timeout})
-# The Qt Graphs facts and the chart's lines ("[graphs]") at a device pixel
-# ratio of 2 (a Retina display), and the chart's axes with its lines
-# ("[chart_view]") at 1.5 (Windows at 150 %), where a logical pixel is not a
-# whole number of the device's. The pixel reads are in logical px.
-add_test(NAME mov_ui_tests_graphs_dpr2 COMMAND mov_ui_tests "[graphs]")
+# The chart's pixels ("[chart_pixels]") at a device pixel ratio of 2 (a Retina
+# display), and of 1.25 and 1.5 (Windows at 125 and 150 %), where a logical
+# pixel is not a whole number of the device's. The pixel reads are in logical px.
+add_test(NAME mov_ui_tests_chart_dpr2 COMMAND mov_ui_tests "[chart_pixels]")
+add_test(NAME mov_ui_tests_chart_dpr1_25 COMMAND mov_ui_tests "[chart_pixels]")
+add_test(NAME mov_ui_tests_chart_dpr1_5 COMMAND mov_ui_tests "[chart_pixels]")
 set_tests_properties(
-    mov_ui_tests_graphs_dpr2
-    PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=2"
+    mov_ui_tests_chart_dpr2
+    mov_ui_tests_chart_dpr1_25
+    mov_ui_tests_chart_dpr1_5
+    PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 300
 )
-add_test(NAME mov_ui_tests_chart_view_dpr1_5 COMMAND mov_ui_tests "[chart_view]")
-set_tests_properties(
-    mov_ui_tests_chart_view_dpr1_5
-    PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=1.5"
-)
+set_property(TEST mov_ui_tests_chart_dpr2 PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=2")
+set_property(TEST mov_ui_tests_chart_dpr1_25 PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.25")
+set_property(TEST mov_ui_tests_chart_dpr1_5 PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.5")
 if(WIN32)
     set_property(
-        TEST mov_ui_tests_graphs_dpr2 mov_ui_tests_chart_view_dpr1_5
+        TEST mov_ui_tests_chart_dpr2 mov_ui_tests_chart_dpr1_25 mov_ui_tests_chart_dpr1_5
         APPEND
         PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     )

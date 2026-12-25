@@ -106,7 +106,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 
 | What | Phase |
 |---|---|
-| Charts (Qt Graphs with our overlays, D67), the expanded chart (D58), export (PNG, vector PDF D68, CSV, IMEDS, netCDF) | 5 |
+| Charts (a `Shape` for the lines and our overlays, D67, D128), the expanded chart (D58), export (PNG, vector PDF D68, CSV, IMEDS, netCDF) | 5 |
 | Several stations compared at once (D59) | 5, after GM |
 | Options pane of Add data, ADCIRC, D-Flow FM, generic netCDF, HWM files | 6 |
 | Pairing (D51, D71), datum shift by hand (D52), skill statistics (D53), HWM layer and classes (D54), project colors overridden (D56) | 6 |
@@ -259,7 +259,7 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
   QtKeychain links Qt DBus on Linux, which the link rule below allows.
 - **Link rule.** `Layering.cmake` gains a per-layer list of forbidden Qt modules, matched
   like the existing tokens: `MOV_LAYER_app_QT_FORBIDDEN Gui Qml QmlIntegration Quick
-  QuickControls2 QuickTemplates2 Location Positioning Widgets Graphs`. Each pattern is
+  QuickControls2 QuickTemplates2 Location Positioning Widgets`. Each pattern is
   anchored to a whole module name (`^Qt6?::Qml$`, `Qt6Qml(\.|$)`, …), so `Qml` never matches
   `QmlIntegration` by prefix. A case in `tests/cmake/layering` links `Qt6::Qml` into an `app`
   target and must fail the configure.
@@ -3389,10 +3389,12 @@ built: §5.1, with provisional calls P1–P8 for the owner.
 **GH1 — chart benchmark on real hardware (D69), gate before Phase 5.** S (1.5) plus the
 owner's runs.
 - The prototype's chart benchmark becomes a tracked tool, `tools/bench/chart_bench/`: Qt
-  Graphs fed by M4 decimation, five series of a year at 1-minute data, zooming. It is built
-  with the Qt presets.
+  Graphs fed by M4 decimation, five series of a year at 1-minute data, zooming. It is off by
+  default (`MOV_BUILD_CHART_BENCH`), as it needs Qt Graphs.
 - The owner runs it natively on one machine per OS. A 95th-percentile frame time above about
   33 ms on an integrated GPU swaps the line renderer (D67).
+- Since D128 the chart's lines are a `Shape`, which the tool does not draw until C15: until then
+  GH1 is `[lines-cost]` (`docs/chart-design.md` §2.5).
 - Reviewers: neckbeard-nate (lead), jason-turner.
 
 **GH2 — frost and map run on real hardware.** S (0.5) plus the owner's runs, after G7a and

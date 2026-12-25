@@ -237,10 +237,16 @@ struct Subject {
 
   mov::view::Decimated out;
   std::vector<PlotPoint> polyline;
+  const auto inside = [&grid](const PlotPoint& point) {
+    return grid.edge(0) <= point.t and point.t < grid.edge(grid.size());
+  };
   const auto end_polyline = [&] {
-    if (polyline.size() == 1) {
+    if (not polyline.empty() and std::ranges::all_of(polyline, inside) and
+        mov::view::step_between(polyline.front().t, polyline.back().t) <
+            grid.column_duration()) {
       out.markers.push_back(polyline.front());
-    } else if (polyline.size() > 1) {
+    }
+    if (polyline.size() > 1) {
       out.points.insert(out.points.end(), polyline.begin(), polyline.end());
       out.ends.push_back(out.points.size());
     }
@@ -319,18 +325,19 @@ struct Subject {
   if (d.points.size() > most_points) {
     return "more than 4 columns + 2 points";
   }
-  const std::size_t polylines = d.ends.size() + d.markers.size();
-  if (polylines > 256) {
-    return "more than 256 polylines";
+  if (d.ends.size() > 256 or d.markers.size() > 256) {
+    return "more than 256 lines or markers";
   }
   // Each reserved once, at these sizes: a vector that grew by doubling has
   // more, for nearly every size. The vectors that decimate keeps to itself
   // (the edges, the gaps and their widths) are not seen here.
   const core::Window in_view = samples_in(p, grid);
+  const std::size_t most_polylines =
+      std::max<std::size_t>(d.ends.size() + d.markers.size(), 1);
   if (d.points.capacity() >
           std::min(4 * grid.size(), in_view.hi - in_view.lo) + 2 or
-      d.ends.capacity() > std::max<std::size_t>(polylines, 1) or
-      d.markers.capacity() > std::max<std::size_t>(polylines, 1)) {
+      d.ends.capacity() > most_polylines or
+      d.markers.capacity() > most_polylines) {
     return "a vector grew past its reservation";
   }
   if (d.points.size() != (d.ends.empty() ? 0 : d.ends.back())) {
