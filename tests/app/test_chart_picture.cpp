@@ -182,6 +182,37 @@ TEST_CASE("a zoomed picture's curves stand on its axes",
   CHECK(text(QStringLiteral("10")).y() < text(QStringLiteral("8")).y());
 }
 
+TEST_CASE("a picture's points stay within reach of their pane",
+          "[app][chart][chart_picture]") {
+  // The 5th hour's sample is just outside the window, whose own values the
+  // pane is fitted to.
+  const double far = GENERATE(1e300, -1e300, 1.7e308);
+  CAPTURE(far);
+  const auto picture_with = [](double fifth) {
+    auto in = inputs(
+        content_from({{.step = 1h,
+                       .count = 25,
+                       .sample =
+                           [fifth](std::size_t i) {
+                             return core::finite_or_missing(
+                                 i == 5 ? fifth : static_cast<double>(i));
+                           }}}),
+        {true});
+    in.viewport = in.viewport.zoomed(t0 + 12h, 0.5);
+    return app::chart_picture(in);
+  };
+  const auto picture = picture_with(far);
+  const app::PicturePane& pane = picture.panes.front();
+  const auto& line = pane.series.front().lines.front();
+  REQUIRE(line.size() == 15);
+  CHECK(line.front().y() ==
+        Approx(far > 0.0 ? pane.plot.top() - 1e6 : pane.plot.bottom() + 1e6));
+  // The others stand where they do beside a common neighbor.
+  const auto common = picture_with(5.0);
+  CHECK(line.sliced(1) ==
+        common.panes.front().series.front().lines.front().sliced(1));
+}
+
 TEST_CASE("a picture's time labels never touch",
           "[app][chart][chart_picture]") {
   // At every zoom around a repeated hour told apart by offsets, whose labels

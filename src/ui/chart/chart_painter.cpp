@@ -27,7 +27,8 @@ namespace mov::ui {
 namespace {
 
 /// The most points of one stroke. The raster engine takes a stroke's crossings
-/// with itself together: a year of tides took 5 s in one, and 0.2 s in these.
+/// with itself together: a year of tides took 5 s in one. docs/chart-design.md
+/// §6.4 has the times in these.
 constexpr qsizetype stroke_points = 8;
 
 /// Whether the segment is so near the vertical that a line of its kind needs

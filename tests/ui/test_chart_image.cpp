@@ -23,6 +23,7 @@
 #include <QPointF>
 #include <QProcess>
 #include <QQmlEngine>
+#include <QRect>
 #include <QRectF>
 #include <QRegularExpression>
 #include <QSize>
@@ -401,6 +402,35 @@ TEST_CASE("a PNG has room for every pane", "[ui][chart_image]") {
     CHECK(image.height() > before);
     before = image.height();
   }
+}
+
+TEST_CASE("a value absurdly far outside the window does not fill the pane",
+          "[ui][chart_image]") {
+  // Hourly for a day, the 5th hour's sample just outside the window.
+  const double far = GENERATE(1e155, 1e300, -1e300);
+  CAPTURE(far);
+  std::vector<chart::SeriesSpec> specs = chart::gauge_specs();
+  specs.resize(1);
+  specs.front().step = 1h;
+  specs.front().count = 25;
+  specs.front().sample = [far](std::size_t i) {
+    return core::finite_or_missing(i == 5 ? far : static_cast<double>(i));
+  };
+  ImageRig rig{chart::content_from(specs)};
+  rig.chart().zoomAt(0.5, 0.5);
+  const app::ImagePage page = rig.page(ImageFormat::png);
+  const app::ChartPicture picture = rig.picture(page);
+  const QRect pane = picture.panes.front().plot.toRect();
+  const QImage image = decoded(made(page.paint(picture, {})));
+  const QColor color = rig.style(PictureTheme::shown).series_colors[0];
+  int inked = 0;
+  for (int y = pane.top(); y <= pane.bottom(); ++y) {
+    for (int x = pane.left(); x <= pane.right(); ++x) {
+      inked += distance(image.pixelColor(x, y), color) < 12 ? 1 : 0;
+    }
+  }
+  CHECK(inked > pane.width());
+  CHECK(inked < pane.width() * pane.height() / 20);
 }
 
 TEST_CASE("a line stroked in pieces is one line", "[ui][chart_image]") {

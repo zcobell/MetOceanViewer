@@ -378,6 +378,10 @@ class Layout {
     }
   }
 
+  /// The farthest that a point stands above or below its pane, in pixels: far
+  /// enough that a line to it is as good as upright inside.
+  static constexpr double farthest = 1e6;
+
   [[nodiscard]] static QList<QPointF> page_points(const QList<QPointF>& points,
                                                   const Drawing& drawing,
                                                   const PaneDrawing& pane,
@@ -385,7 +389,11 @@ class Layout {
     QList<QPointF> out;
     out.reserve(points.size());
     std::ranges::transform(points, std::back_inserter(out), [&](QPointF p) {
-      return plot_corner + drawing.place(pane, p);
+      QPointF at = drawing.place(pane, p);
+      // A sample just outside the window has any value: the raster engine
+      // fills the pane for one some 1e155 px away.
+      at.setY(std::clamp(at.y(), -farthest, pane.height_px + farthest));
+      return plot_corner + at;
     });
     return out;
   }
