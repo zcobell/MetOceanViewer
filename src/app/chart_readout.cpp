@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <variant>
@@ -199,14 +200,13 @@ struct Read {
     const ChartContent& content, const std::vector<bool>& visible) {
   std::vector<ReadoutRow> rows;
   rows.reserve(content.series().size());
-  for (std::size_t i = 0; i < content.series().size(); ++i) {
-    const ChartSeries& s = content.series()[i];
+  for (const auto& [s, shown] : std::views::zip(content.series(), visible)) {
     rows.push_back(
         {.label = s.label,
          .swatch = swatch_of(s.color),
          .letter = letter_of(s.color),
          .predicted = s.series->role() == view::SeriesRole::predicted,
-         .visible = visible[i],
+         .visible = shown,
          .drawn = false,
          .state = ReadoutState::none,
          .text = {},
@@ -224,10 +224,10 @@ struct Read {
       locale, crosshair.at, content.zone(),
       chart_words::year_for(drawing.viewport.span(), content.zone()));
   QStringList read;
-  for (std::size_t i = 0; i < rows.size(); ++i) {
-    if (rows[i].drawn) {
-      read << chart_words::spoken(chart_words::name(content.series()[i]),
-                                  rows[i].state, rows[i].text);
+  for (const auto& [row, series] : std::views::zip(rows, content.series())) {
+    if (row.drawn) {
+      read << chart_words::spoken(chart_words::name(series), row.state,
+                                  row.text);
     }
   }
   return {.shown = true,

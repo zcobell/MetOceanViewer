@@ -291,6 +291,8 @@ QtObject {
     // (dash and gap in line widths).
     readonly property real chartLineWidth: tokens.highContrast ? 3 : 2
     readonly property real chartSecondaryLineWidth: tokens.highContrast ? 2.5 : 1.5
+    // The highlighted station's line in compare: wider than any other.
+    readonly property real chartHighlightLineWidth: tokens.highContrast ? 5 : 3.5
     readonly property list<real> predictedDash: [4, 3]
     // Such a line is solid where its strokes up and down are closer than this
     // on average (view::dashes_show).
@@ -322,8 +324,12 @@ QtObject {
     // A series' swatch beside its name.
     readonly property int swatchWidth: 12
     readonly property int swatchHeight: 3
-    // The disc under a station's letter in compare.
-    readonly property int letterDiscSize: 14
+    // The disc under a station's letter in compare, the column right of the
+    // plots that is kept for those at the lines' ends (both view's:
+    // mov/view/letter_column.hpp), and the line from an end to its disc.
+    readonly property int letterDiscSize: 15
+    readonly property int letterColumnWidth: 24
+    readonly property int letterLeaderWidth: tokens.highContrast ? 2 : 1
 
     // ---- elevation (MultiEffect shadows) -----------------------------------
 

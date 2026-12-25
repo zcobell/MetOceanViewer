@@ -741,6 +741,33 @@ TEST_CASE(
   CHECK(later.chart()->visibility() == std::vector{false, false});
 }
 
+TEST_CASE("the set's highlighted member stands out on the chart",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  rig.add(pensacola());
+  const MemberId b = rig.add(panama_city());
+  int told = 0;
+  QObject::connect(rig.chart, &app::Chart::highlightedChanged, &rig.context,
+                   [&told] { ++told; });
+  // Before it has a line, and over a content that lands.
+  rig.set.highlight(b);
+  CHECK(rig.chart->highlightedLetter() == QStringLiteral("B"));
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.chart->highlightedLetter() == QStringLiteral("B"));
+  CHECK(told == 1);
+  CompareChartFeed late{
+      {.set = rig.set,
+       .fetch = *rig.compare,
+       .display = rig.display,
+       .stations = {.catalogs = rig.layers, .projects = rig.projects}},
+      rig.time,
+      rig.time};
+  CHECK(late.chart()->highlightedLetter() == QStringLiteral("B"));
+  rig.set.remove(b);
+  CHECK(rig.chart->highlightedLetter().isEmpty());
+}
+
 // ---- The readout ----
 
 TEST_CASE("a compared value is read with its letter and its datum",
@@ -772,7 +799,7 @@ TEST_CASE("AppState's compare chart follows its set", "[app][compare_chart]") {
       mov::test::app::layer_of<Coops>(mov::test::app::coops_stations()));
   rig.state->compare_set().add(pensacola());
   rig.time.advance(0ms);
-  const app::Chart& chart = *rig.state->compare_chart().chart();
+  const app::Chart& chart = *rig.state->compare_feed().chart();
   REQUIRE(mov::test::drive_until(
       [&] { return not chart.content().series().empty(); }, 30s));
   CHECK(chart.content().series()[0].label == QStringLiteral("Pensacola"));

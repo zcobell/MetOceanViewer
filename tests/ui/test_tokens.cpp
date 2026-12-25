@@ -36,6 +36,7 @@
 #include "mov/ui/fonts.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/dash.hpp"
+#include "mov/view/letter_column.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/series_display.hpp"
@@ -411,13 +412,23 @@ TEST_CASE("The chart's lines are wider in high contrast", "[ui][tokens]") {
   Tokens tokens;
   CHECK(tokens.value("chartLineWidth").toDouble() == 2.0);
   CHECK(tokens.value("chartSecondaryLineWidth").toDouble() == 1.5);
+  CHECK(tokens.value("chartHighlightLineWidth").toDouble() == 3.5);
   CHECK(tokens.value("chartPointSize").toInt() == 4);
   tokens.set("highContrast", true);
   CHECK(tokens.value("chartLineWidth").toDouble() == 3.0);
   CHECK(tokens.value("chartSecondaryLineWidth").toDouble() == 2.5);
+  CHECK(tokens.value("chartHighlightLineWidth").toDouble() == 5.0);
   CHECK(tokens.value("chartPointSize").toInt() == 5);
   CHECK(tokens.value("predictedDash").value<QList<double>>() ==
         QList<double>{4.0, 3.0});
+}
+
+TEST_CASE("The letters' column is the one their places are worked out for",
+          "[ui][tokens]") {
+  const Tokens tokens;
+  CHECK(tokens.value("letterDiscSize").toDouble() == mov::view::letter_disc_px);
+  CHECK(tokens.value("letterColumnWidth").toDouble() ==
+        mov::view::letter_column_px);
 }
 
 TEST_CASE("The limit of the dashes follows the line's width", "[ui][tokens]") {

@@ -81,6 +81,7 @@ qt_add_qml_module(
         chart/DevicePixels.qml
         chart/ExpandedChart.qml
         chart/GridLines.qml
+        chart/LetterColumn.qml
         chart/LineLayer.qml
         chart/NowLine.qml
         chart/OverviewBrush.qml

@@ -222,7 +222,7 @@ class AppState : public QObject {
     return compare_fetch_;
   }
   /// The compared stations' chart.
-  [[nodiscard]] CompareChartFeed& compare_chart() noexcept {
+  [[nodiscard]] CompareChartFeed& compare_feed() noexcept {
     return compare_chart_;
   }
   /// The composition starts it when the window is first exposed (§4.5).

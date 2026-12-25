@@ -12,6 +12,7 @@
 #include <expected>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -39,10 +40,13 @@ namespace {
 template <std::predicate<const std::optional<Member>&> Wanted>
 [[nodiscard]] std::optional<view::CompareSlot> first_slot(
     const CompareSet::Members& members, Wanted wanted) {
-  const auto found = std::ranges::find_if(members, std::move(wanted));
-  // None found: the end's index is no slot.
-  return view::CompareSlot::make(
-      static_cast<std::size_t>(std::distance(members.begin(), found)));
+  for (const auto& [slot, member] :
+       std::views::zip(view::CompareSlot::all, members)) {
+    if (wanted(member)) {
+      return slot;
+    }
+  }
+  return std::nullopt;
 }
 
 /// The member `id` among `members` (const or not); null when it has left.
@@ -188,11 +192,10 @@ template <class Leaves>
 void CompareSet::take_out(Leaves leaves) {
   require_not_notifying();
   std::vector<std::pair<Member, view::CompareSlot>> left;
-  for (std::size_t i = 0; i < members_.size(); ++i) {
-    std::optional<Member>& member = members_[i];
-    const auto slot = view::CompareSlot::make(i);
-    if (slot and member and leaves(*member)) {
-      left.emplace_back(*std::move(member), *slot);
+  for (auto&& [slot, member] :
+       std::views::zip(view::CompareSlot::all, members_)) {
+    if (member and leaves(*member)) {
+      left.emplace_back(*std::move(member), slot);
       member.reset();
     }
   }

@@ -90,6 +90,8 @@ CompareChartFeed::CompareChartFeed(CompareChartSources sources,
                    &CompareChartFeed::follow);
   QObject::connect(&sources_.set, &CompareSet::shownChanged, this,
                    &CompareChartFeed::show_in_chart);
+  QObject::connect(&sources_.set, &CompareSet::highlightedChanged, this,
+                   &CompareChartFeed::highlight_in_chart);
   QObject::connect(&sources_.fetch, &CompareFetch::stateChanged, this,
                    &CompareChartFeed::follow);
   QObject::connect(&sources_.fetch, &CompareFetch::rangeChanged, this,
@@ -101,6 +103,7 @@ CompareChartFeed::CompareChartFeed(CompareChartSources sources,
   QObject::connect(&chart_, &Chart::visibilityChanged, this,
                    &CompareChartFeed::show_in_set);
   follow();
+  highlight_in_chart();
 }
 
 CompareChartFeed::~CompareChartFeed() = default;
@@ -169,13 +172,12 @@ std::vector<ChartSeries> CompareChartFeed::lines() const {
 
 std::vector<ChartSeries> CompareChartFeed::drawn_lines() const {
   std::vector<ChartSeries> out;
-  for (std::size_t i = 0; i < view::CompareSlot::count; ++i) {
-    const auto slot = view::CompareSlot::make(i);
-    const std::optional<Member>& member = sources_.set.members()[i];
-    if (not slot or not member) {
+  for (const auto& [slot, member] :
+       std::views::zip(view::CompareSlot::all, sources_.set.members())) {
+    if (not member) {
       continue;
     }
-    if (auto line = line_of(*slot, *member)) {
+    if (auto line = line_of(slot, *member)) {
       out.push_back(*std::move(line));
     }
   }
@@ -240,10 +242,10 @@ const Member* CompareChartFeed::member_of(const ChartSeries& line) const {
 
 void CompareChartFeed::show_in_chart() {
   std::vector<bool> flags = chart_.visibility();
-  const std::span<const ChartSeries> shown = chart_.content().series();
-  for (std::size_t i = 0; i < shown.size(); ++i) {
-    if (const Member* const member = member_of(shown[i])) {
-      flags[i] = member->shown;
+  for (auto&& [line, flag] :
+       std::views::zip(chart_.content().series(), flags)) {
+    if (const Member* const member = member_of(line)) {
+      flag = member->shown;
     }
   }
   const bool before = std::exchange(chart_follows_, true);
@@ -257,16 +259,21 @@ void CompareChartFeed::show_in_set() {
   }
   // All of them first: whoever hears of one may give the chart other lines.
   std::vector<std::pair<MemberId, bool>> changed;
-  const std::span<const ChartSeries> shown = chart_.content().series();
-  for (std::size_t i = 0; i < shown.size(); ++i) {
-    const Member* const member = member_of(shown[i]);
-    if (member != nullptr and member->shown != chart_.visibility()[i]) {
-      changed.emplace_back(member->id, chart_.visibility()[i]);
+  for (const auto& [line, visible] :
+       std::views::zip(chart_.content().series(), chart_.visibility())) {
+    const Member* const member = member_of(line);
+    if (member != nullptr and member->shown != visible) {
+      changed.emplace_back(member->id, visible);
     }
   }
   for (const auto& [id, is_shown] : changed) {
     sources_.set.set_shown(id, is_shown);
   }
+}
+
+void CompareChartFeed::highlight_in_chart() {
+  const std::optional<MemberId> id = sources_.set.highlighted();
+  chart_.set_highlighted(id ? sources_.set.slot_of(*id) : std::nullopt);
 }
 
 }  // namespace mov::app
