@@ -15,9 +15,12 @@
 #include "mov/app/chart_picture.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/write_error.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/file_written.hpp"
 #include "mov/view/export.hpp"
+#include "mov/view/viewport.hpp"
 
 /// The Details chart as an image (docs/chart-design.md §6.4, K13): what is on
 /// the page, and what Export needs of ui, which has the fonts, the colors and
@@ -36,8 +39,13 @@ enum class ImageExportError : std::uint8_t {
   encode_failed,
 };
 
-/// Why an export wrote no file: a writer's error, or an image's own.
+/// Why an export wrote no file: a writer's error, a cancel among them, or an
+/// image's own.
 using ExportError = std::variant<WriteError, ImageExportError>;
+/// The error of an export that was told to stop.
+[[nodiscard]] inline ExportError export_cancelled() {
+  return WriteError{io::Error{io::Cancelled{}}};
+}
 /// What an export ends in. A Written converts to it.
 using Exported = std::expected<io::FileWritten, ExportError>;
 
@@ -49,11 +57,11 @@ struct ImagePage {
   double dpi;
   double min_dashed_swing_px;
   std::function<QSizeF(const QString&, PictureFont)> text_size;
-  /// The file's bytes. A PNG's is called on a pool thread, a PDF's on the GUI
-  /// thread: QPdfWriter is none of the devices that Qt lets another one paint
-  /// on.
-  std::function<std::expected<QByteArray, ImageExportError>(
-      const ChartPicture&)>
+  /// The file's bytes, or export_cancelled() once the token asks it to stop. A
+  /// PNG's is called on a pool thread, a PDF's on the GUI thread: QPdfWriter is
+  /// none of the devices that Qt lets another one paint on.
+  std::function<std::expected<QByteArray, ExportError>(const ChartPicture&,
+                                                       const core::StopToken&)>
       paint;
 };
 
@@ -65,10 +73,11 @@ using ImagePageSource =
 /// How many panes a picture of `chart` as it is now has.
 [[nodiscard]] std::size_t picture_panes(const Chart& chart);
 
-/// The picture to lay out of `chart` as it is now, made at `made`, with the
-/// station and the window over it and the application below it. Precondition:
-/// the chart has a window and a series (view::plan_export gave a plan).
+/// The picture to lay out of `chart` as it is now in `viewport`, made at
+/// `made`, with the station and the window over it and the application below
+/// it.
 [[nodiscard]] PictureInputs picture_inputs(const Chart& chart,
+                                           const view::Viewport& viewport,
                                            const StationFacts& station,
                                            const ImagePage& page,
                                            core::Time made);

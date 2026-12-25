@@ -28,20 +28,86 @@ namespace {
 
 /// The most points of one stroke. The raster engine takes a stroke's crossings
 /// with itself together: a year of tides took 5 s in one, and 0.2 s in these.
-constexpr qsizetype stroke_points = 16;
+constexpr qsizetype stroke_points = 8;
 
-/// Strokes `line` in pieces of `most` points. Each begins with the last segment
-/// of the one before, so that every bend is joined; the colors are opaque, so
-/// what is painted twice does not show.
-void stroke(QPainter& painter, const QList<QPointF>& line, qsizetype most) {
-  qsizetype from = 0;
-  for (;;) {
+/// Whether the segment is so near the vertical that a line of its kind needs
+/// no joins: where two such meet, the ends of their strokes lie on each other
+/// to a fraction of a pixel.
+[[nodiscard]] bool upright(QPointF from, QPointF to) {
+  constexpr double least_slope = 8.0;
+  const QPointF step = to - from;
+  return std::abs(step.y()) > least_slope * std::abs(step.x());
+}
+
+/// `from` to `to`, half a pixel longer at either end: the raster engine rounds
+/// the ends of a line drawn by itself, which can cost a peak its top row and
+/// leave a speck between two lines.
+[[nodiscard]] QLineF longer(QPointF from, QPointF to) {
+  constexpr double more = 0.5;
+  const QPointF step = to - from;
+  const double length = std::hypot(step.x(), step.y());
+  // Never 0: the segment is upright.
+  const QPointF end = step * (more / length);
+  return {from - end, to + end};
+}
+
+/// Strokes `line` on pixels: in pieces of a few segments, each with a segment
+/// more at either end, so that every bend is joined. The colors are opaque, so
+/// what is painted twice shows only in the smoothed pixels at the edge, a
+/// little darker. Where the line is all but vertical, as it is wherever it
+/// swings several times within a pixel's width, the segments are drawn one by
+/// one, unjoined, which the raster engine has a much quicker way for. False
+/// when `stop` ended it.
+[[nodiscard]] bool stroke_pixels(QPainter& painter, const QList<QPointF>& line,
+                                 const core::StopToken& stop) {
+  constexpr qsizetype most_upright = 64;
+  const qsizetype last = line.size() - 1;
+  QList<QLineF> segments;
+  segments.reserve(most_upright);
+  for (qsizetype from = 0; from < last;) {
+    if (stop.stop_requested()) {
+      return false;
+    }
+    const bool single = upright(line[from], line[from + 1]);
+    const qsizetype end =
+        std::min(last, from + (single ? most_upright : stroke_points));
+    qsizetype to = from + 1;
+    while (to < end and upright(line[to], line[to + 1]) == single) {
+      ++to;
+    }
+    if (single) {
+      segments.clear();
+      for (qsizetype i = from; i < to; ++i) {
+        segments.append(longer(line[i], line[i + 1]));
+      }
+      painter.drawLines(segments);
+    } else {
+      const qsizetype first = std::max(from - 1, qsizetype{0});
+      painter.drawPolyline(
+          line.constData() + first,
+          static_cast<int>(std::min(to + 1, last) - first + 1));
+    }
+    from = to;
+  }
+  return true;
+}
+
+/// Strokes `line` on a page, in pieces too, for the reader's raster engine. Its
+/// points are at quarters of a dot, 0.06 pt apart: the numbers of a path are
+/// most of the file and of the time to write it.
+void stroke_page(QPainter& painter, QList<QPointF> line) {
+  constexpr qsizetype most = 16;
+  constexpr double steps = 4.0;
+  for (QPointF& point : line) {
+    point = {std::round(point.x() * steps) / steps,
+             std::round(point.y() * steps) / steps};
+  }
+  for (qsizetype from = 0;; from += most - 2) {
     const qsizetype count = std::min(most, line.size() - from);
     painter.drawPolyline(line.constData() + from, static_cast<int>(count));
     if (from + count >= line.size()) {
       return;
     }
-    from += count - 2;
   }
 }
 
@@ -69,10 +135,11 @@ QSizeF picture_text_size(const PictureFaces& faces, double scale,
   return {metrics.horizontalAdvance(text), metrics.height()};
 }
 
-ChartPainter::ChartPainter(PictureStyle style) : style_{std::move(style)} {}
+ChartPainter::ChartPainter(PictureStyle style, PictureMedium medium)
+    : style_{std::move(style)}, medium_{medium} {}
 
-void ChartPainter::paint(QPainter& painter,
-                         const app::ChartPicture& picture) const {
+bool ChartPainter::paint(QPainter& painter, const app::ChartPicture& picture,
+                         const core::StopToken& stop) const {
   const double scale = picture.scale;
   painter.save();
   // Straight lines along the pixels, crisp.
@@ -86,7 +153,11 @@ void ChartPainter::paint(QPainter& painter,
     painter.save();
     painter.setClipRect(pane.plot);
     for (const app::PictureCurves& series : pane.series) {
-      curves(painter, series, scale);
+      if (not curves(painter, series, scale, stop)) {
+        painter.restore();
+        painter.restore();
+        return false;
+      }
     }
     painter.restore();
   }
@@ -97,6 +168,7 @@ void ChartPainter::paint(QPainter& painter,
     text(painter, t, scale);
   }
   painter.restore();
+  return true;
 }
 
 void ChartPainter::rule(QPainter& painter, const app::PictureRule& rule,
@@ -134,12 +206,22 @@ void ChartPainter::swatch(QPainter& painter, const app::PictureSwatch& swatch,
       QLineF{swatch.box.left(), middle, swatch.box.right(), middle});
 }
 
-void ChartPainter::curves(QPainter& painter, const app::PictureCurves& curves,
-                          double scale) const {
+bool ChartPainter::curves(QPainter& painter, const app::PictureCurves& curves,
+                          double scale, const core::StopToken& stop) const {
   painter.setPen(line_pen(curves.color, curves.observed, curves.dashed, scale));
   painter.setBrush(Qt::NoBrush);
   for (const QList<QPointF>& line : curves.lines) {
-    stroke(painter, line, curves.dashed ? line.size() : stroke_points);
+    if (stop.stop_requested()) {
+      return false;
+    }
+    if (medium_ == PictureMedium::page and not curves.dashed) {
+      stroke_page(painter, line);
+    } else if (curves.dashed) {
+      // One stroke: the dashes run on from bend to bend.
+      painter.drawPolyline(line);
+    } else if (not stroke_pixels(painter, line, stop)) {
+      return false;
+    }
   }
   painter.setPen(Qt::NoPen);
   painter.setBrush(color_of(curves.color));
@@ -147,6 +229,7 @@ void ChartPainter::curves(QPainter& painter, const app::PictureCurves& curves,
   for (const QPointF& point : curves.markers) {
     painter.drawEllipse(point, radius, radius);
   }
+  return true;
 }
 
 void ChartPainter::text(QPainter& painter, const app::PictureText& text,

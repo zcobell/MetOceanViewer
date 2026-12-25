@@ -9,8 +9,10 @@
 #include <QPen>
 #include <QSizeF>
 #include <QString>
+#include <cstdint>
 
 #include "mov/app/chart_picture.hpp"
+#include "mov/core/stop_token.hpp"
 
 class QPainter;
 
@@ -57,15 +59,24 @@ struct PictureStyle {
   PictureFaces faces;
 };
 
-/// Paints pictures in one style. Every color is opaque and nothing is blended,
-/// so a PDF has no transparency.
+/// What a picture is painted on. The curves are the same to the eye; how they
+/// are stroked differs (chart_painter.cpp).
+enum class PictureMedium : std::uint8_t {
+  pixels,  ///< QImage: in the strokes its raster engine is quick with
+  page,    ///< QPdfWriter: as paths of short numbers
+};
+
+/// Paints pictures in one style on one medium. Every color is opaque and
+/// nothing is blended, so a PDF has no transparency.
 class ChartPainter {
  public:
-  explicit ChartPainter(PictureStyle style);
+  ChartPainter(PictureStyle style, PictureMedium medium);
 
   /// Paints `picture` with its corner at the painter's origin. The background
-  /// is the caller's.
-  void paint(QPainter& painter, const app::ChartPicture& picture) const;
+  /// is the caller's. False when `stop` ended it, the picture unfinished: it is
+  /// asked every few strokes of the curves.
+  [[nodiscard]] bool paint(QPainter& painter, const app::ChartPicture& picture,
+                           const core::StopToken& stop) const;
 
  private:
   void rule(QPainter& painter, const app::PictureRule& rule,
@@ -74,14 +85,15 @@ class ChartPainter {
               double scale) const;
   [[nodiscard]] QPen line_pen(const app::ChartColor& color, bool observed,
                               bool dashed, double scale) const;
-  void curves(QPainter& painter, const app::PictureCurves& curves,
-              double scale) const;
+  [[nodiscard]] bool curves(QPainter& painter, const app::PictureCurves& curves,
+                            double scale, const core::StopToken& stop) const;
   void text(QPainter& painter, const app::PictureText& text,
             double scale) const;
   [[nodiscard]] QColor color_of(app::PictureInk ink) const;
   [[nodiscard]] QColor color_of(const app::ChartColor& color) const;
 
   PictureStyle style_;
+  PictureMedium medium_;
 };
 
 }  // namespace mov::ui

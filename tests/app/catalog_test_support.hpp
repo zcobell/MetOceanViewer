@@ -11,6 +11,7 @@
 
 #include <QByteArray>
 #include <QPromise>
+#include <QThreadPool>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
@@ -218,6 +219,7 @@ struct AppStateRig {
             .netcdf = netcdf,
             .image_page = [](mov::view::ImageFormat,
                              std::size_t) { return mov::app::ImagePage{}; },
+            .image_pool = image_pool,
             .home_country = std::nullopt})} {}
 
   mov::test::ScratchDir dir;
@@ -238,6 +240,7 @@ struct AppStateRig {
   const mov::app::SettingsWriter writer{settings, time, dir / "settings.ini",
                                         mov::view::UserSettings{}};
   mov::app::NetcdfQueue netcdf;
+  QThreadPool image_pool;
   /// Reset it to destroy the view-models before the Network.
   std::unique_ptr<mov::app::AppState> state;
 };

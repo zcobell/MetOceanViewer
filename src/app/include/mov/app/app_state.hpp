@@ -53,6 +53,8 @@
 #include "mov/providers/update_check.hpp"
 #include "mov/view/country.hpp"
 
+class QThreadPool;
+
 namespace mov::app {
 
 /// What AppState may pass to the view-models it builds: references into
@@ -97,6 +99,8 @@ struct AppStateServices {
   /// The page and the painter of an exported image: ui's, over QImage and
   /// QPdfWriter.
   ImagePageSource image_page;
+  /// Where images are painted (ExportServices::image_pool).
+  QThreadPool& image_pool;
   /// The home country (system_country): first in the Data tab (decision
   /// 113), and the one whose networks a first run shows (decision 122).
   std::optional<view::CountryCode> home_country;

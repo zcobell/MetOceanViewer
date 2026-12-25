@@ -31,11 +31,13 @@
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -56,6 +58,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
@@ -208,14 +211,14 @@ class ImageRig {
                                locale);
   }
   [[nodiscard]] app::ChartPicture picture(const app::ImagePage& page) {
-    return app::chart_picture(
-        app::picture_inputs(chart_, facts_, page, time_.now()));
+    return app::chart_picture(app::picture_inputs(
+        chart_, must(chart_.viewport()), facts_, page, time_.now()));
   }
   /// The file, as Export has it made.
   [[nodiscard]] QByteArray file(ImageFormat format,
                                 const QLocale& locale = american) {
     const app::ImagePage its_page = page(format, locale);
-    const auto bytes = its_page.paint(picture(its_page));
+    const auto bytes = its_page.paint(picture(its_page), {});
     REQUIRE(bytes.has_value());
     return *bytes;
   }
@@ -228,7 +231,7 @@ class ImageRig {
 };
 
 [[nodiscard]] QByteArray made(
-    const std::expected<QByteArray, app::ImageExportError>& bytes) {
+    const std::expected<QByteArray, app::ExportError>& bytes) {
   REQUIRE(bytes.has_value());
   return *bytes;
 }
@@ -313,7 +316,7 @@ TEST_CASE("a PNG is the chart in the theme shown", "[ui][chart_image]") {
     rig.set_token("dark", dark);
     const app::ImagePage page = rig.page(ImageFormat::png);
     const app::ChartPicture picture = rig.picture(page);
-    const auto bytes = page.paint(picture);
+    const auto bytes = page.paint(picture, {});
     REQUIRE(bytes.has_value());
     const QImage image = decoded(*bytes);
     // Two pixels to a logical one, and it says so.
@@ -358,74 +361,121 @@ TEST_CASE("a PNG has room for every pane", "[ui][chart_image]") {
     const app::ChartPicture picture = rig.picture(page);
     REQUIRE(picture.panes.size() == panes);
     CHECK(picture.panes.back().plot.height() > 100.0 * picture.scale / 2.0);
-    const QImage image = decoded(made(page.paint(picture)));
+    const QImage image = decoded(made(page.paint(picture, {})));
     CHECK(image.height() > before);
     before = image.height();
   }
 }
 
 TEST_CASE("a line stroked in pieces is one line", "[ui][chart_image]") {
-  // Bends at every point, over several pieces.
+  // Bends at every point, over several pieces: gentle ones, which are joined,
+  // ones so sharp that the segments are drawn singly, and both in turn.
+  struct Case {
+    std::string name;
+    std::vector<double> steps;
+    bool dashed = false;
+  };
+  const Case c = GENERATE(
+      Case{.name = "gentle", .steps = {40.5}},
+      Case{.name = "steep", .steps = {2.5}},
+      Case{.name = "in turn", .steps = {2.5, 2.5, 2.5, 40.5, 9.5, 2.5, 40.5}},
+      // One stroke: its dashes run on over the bends.
+      Case{.name = "dashed", .steps = {40.5}, .dashed = true});
+  CAPTURE(c.name);
   app::ChartPicture picture{.title = {},
-                            .size = {900.0, 200.0},
+                            .size = {4200.0, 200.0},
                             .scale = 2.0,
                             .rules = {},
                             .panes = {},
                             .legend = {},
                             .texts = {}};
   QList<QPointF> line;
-  for (int i = 0; i < 100; ++i) {
-    line.push_back({10.5 + (8.5 * i), i % 2 == 0 ? 40.0 : 160.0});
+  double x = 10.5;
+  for (std::size_t i = 0; i < 100; ++i) {
+    line.push_back({x, i % 2 == 0 ? 60.3 : 120.6});
+    x += c.steps[i % c.steps.size()];
+  }
+  // Straight on for a while, bend by bend.
+  for (int i = 0; i < 6; ++i) {
+    x += 1.0;
+    line.push_back({x, 60.3 + (13.7 * i)});
   }
   picture.panes.push_back({.plot = QRectF{QPointF{}, picture.size},
                            .series = {{.color = view::SeriesColor{0},
                                        .observed = true,
-                                       .dashed = false,
+                                       .dashed = c.dashed,
                                        .lines = {line},
                                        .markers = {}}}});
   ImageRig rig{made_tide(1)};
   const mov::ui::PictureStyle style = rig.style(PictureTheme::shown);
-  const QImage pieces = decoded(made(mov::ui::paint_png(picture, style)));
+  const QImage pieces = decoded(made(mov::ui::paint_png(picture, style, {})));
 
   QImage whole{pieces.size(), QImage::Format_RGB32};
   whole.fill(style.surface);
   QPainter painter{&whole};
   painter.setRenderHint(QPainter::Antialiasing);
-  painter.setPen(QPen{style.series_colors[0], 2.0 * style.line_width,
-                      Qt::SolidLine, Qt::FlatCap, Qt::BevelJoin});
+  QPen pen{style.series_colors[0], 2.0 * style.line_width, Qt::SolidLine,
+           Qt::FlatCap, Qt::BevelJoin};
+  if (c.dashed) {
+    pen.setDashPattern(style.dash);
+  }
+  painter.setPen(pen);
   painter.drawPolyline(line.constData(), static_cast<int>(line.size()));
   painter.end();
 
   int stroked = 0;
-  int missing = 0;
-  int outside = 0;
+  int most = 0;
   for (int y = 0; y < whole.height(); ++y) {
-    for (int x = 0; x < whole.width(); ++x) {
-      const QColor wanted = whole.pixelColor(x, y);
-      const QColor got = pieces.pixelColor(x, y);
-      if (distance(wanted, style.series_colors[0]) < 4) {
-        ++stroked;
-        missing += distance(got, wanted) > 8 ? 1 : 0;
-      } else if (wanted == style.surface) {
-        outside += distance(got, wanted) > 8 ? 1 : 0;
-      }
+    for (int column = 0; column < whole.width(); ++column) {
+      const QColor wanted = whole.pixelColor(column, y);
+      const QColor got = pieces.pixelColor(column, y);
+      stroked += wanted == style.surface ? 0 : 1;
+      most = std::max(most, distance(got, wanted));
     }
   }
   CHECK(stroked > 5000);
-  CHECK(missing == 0);
-  CHECK(outside == 0);
+  // Where two strokes meet, their smoothed edges are blended one after the
+  // other, and a single one is half a pixel longer. A gap or a missing join
+  // would be most of the color's 242.
+  CHECK(most <= (c.dashed ? 0 : 128));
+}
+
+TEST_CASE("a paint told to stop makes no file", "[ui][chart_image]") {
+  ImageRig rig{made_tide(365)};
+  for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
+    const app::ImagePage page = rig.page(format);
+    const app::ChartPicture picture = rig.picture(page);
+    int polls = 0;
+    REQUIRE(page.paint(picture, core::StopToken{[&polls] {
+                         ++polls;
+                         return false;
+                       }})
+                .has_value());
+    // A PNG's within a curve too: a year of tides is hundreds of strokes.
+    REQUIRE(polls >= (format == ImageFormat::png ? 100 : 1));
+    for (const int at : {0, polls / 2, polls - 1}) {
+      CAPTURE(polls, at);
+      int asked = 0;
+      const auto stopped = page.paint(
+          picture, core::StopToken{[&asked, at] { return asked++ == at; }});
+      REQUIRE_FALSE(stopped.has_value());
+      CHECK(asked == at + 1);
+      CHECK(stopped.error() == app::export_cancelled());
+    }
+  }
 }
 
 TEST_CASE("a picture is laid out and painted the same on the pool",
           "[ui][chart_image]") {
   ImageRig rig{made_tide(3)};
   const app::ImagePage page = rig.page(ImageFormat::png);
-  const app::PictureInputs inputs = app::picture_inputs(
-      rig.chart(), facts(QStringLiteral("Pensacola")), page, chart::t0);
+  const app::PictureInputs inputs =
+      app::picture_inputs(rig.chart(), must(rig.chart().viewport()),
+                          facts(QStringLiteral("Pensacola")), page, chart::t0);
   const auto paint_it = [inputs, paint = page.paint] {
-    return paint(app::chart_picture(inputs));
+    return paint(app::chart_picture(inputs), {});
   };
-  QFuture<std::expected<QByteArray, app::ImageExportError>> pooled =
+  QFuture<std::expected<QByteArray, app::ExportError>> pooled =
       QtConcurrent::run(paint_it);
   REQUIRE(mov::test::drive_until([&] { return pooled.isFinished(); }, 30s));
   CHECK(made(mov::providers::take_finished(pooled)) == made(paint_it()));
@@ -499,7 +549,7 @@ TEST_CASE("a PDF's lines are paths, in light colors", "[ui][chart_image]") {
   // own margin.
   CHECK(page.dpi == 300.0);
   CHECK(page.size == QSizeF{3100.0, 2350.0});
-  const PdfReader pdf{made(page.paint(picture))};
+  const PdfReader pdf{made(page.paint(picture, {}))};
 
   const auto light = rig.style(PictureTheme::light);
   const auto dark = rig.style(PictureTheme::shown);
@@ -558,18 +608,38 @@ TEST_CASE("Pictures of exported charts", "[ui][chart_image][screenshot]") {
   save(QStringLiteral("year.pdf"), year.file(ImageFormat::pdf));
 }
 
-TEST_CASE("Six series over a year as images", "[.][benchmark][chart_image]") {
-  // As a comparison of six stations has them: in one pane.
+TEST_CASE("Six series in one pane as images", "[.][benchmark][chart_image]") {
+  // As a comparison of six stations has them.
+  struct Load {
+    std::string name;
+    std::size_t days;
+    std::function<double(std::size_t slot, double hours)> level;
+  };
+  const auto tide = [](std::size_t slot, double hours) {
+    return static_cast<double>(slot) + (0.7 * std::sin(hours / 1.977)) +
+           (0.05 * std::sin(hours * 7.0));
+  };
+  const auto noise = [](std::size_t slot, double hours) {
+    const double wild =
+        std::sin((hours * 12.9898) + static_cast<double>(slot)) * 43758.5453;
+    return wild - std::floor(wild);
+  };
+  const Load load =
+      GENERATE_COPY(Load{.name = "a year of tides", .days = 365, .level = tide},
+                    Load{.name = "five years of tides",
+                         .days = std::size_t{365} * 5,
+                         .level = tide},
+                    Load{.name = "a year of noise over the whole pane",
+                         .days = 365,
+                         .level = noise});
   std::vector<app::ChartSeries> series;
   for (const std::size_t slot :
        std::views::iota(std::size_t{0}, std::size_t{6})) {
     chart::SeriesSpec spec = chart::gauge_specs().front();
-    spec.count = std::size_t{365} * 240;
-    spec.sample = [slot](std::size_t i) {
-      const double hours = static_cast<double>(i) / 10.0;
-      return core::finite_or_missing(static_cast<double>(slot) +
-                                     (0.7 * std::sin(hours / 1.977)) +
-                                     (0.05 * std::sin(hours * 7.0)));
+    spec.count = load.days * 240;
+    spec.sample = [slot, level = load.level](std::size_t i) {
+      return core::finite_or_missing(
+          level(slot, static_cast<double>(i) / 10.0));
     };
     auto member = chart::chart_series(
         spec, chart::station("872984" + std::to_string(slot)));
@@ -579,11 +649,14 @@ TEST_CASE("Six series over a year as images", "[.][benchmark][chart_image]") {
   }
   ImageRig rig{chart::content_of(std::move(series))};
   for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
-    const std::string name = format == ImageFormat::png ? "PNG" : "PDF";
+    const std::string name =
+        load.name + (format == ImageFormat::png ? ", PNG" : ", PDF");
     const app::ImagePage page = rig.page(format);
     const app::ChartPicture picture = rig.picture(page);
-    WARN(name << ": " << made(page.paint(picture)).size() << " bytes");
+    WARN(name << ": " << made(page.paint(picture, {})).size() << " bytes");
     BENCHMARK(name + ", laid out") { return rig.picture(page); };
-    BENCHMARK(name + ", painted and encoded") { return page.paint(picture); };
+    BENCHMARK(name + ", painted and encoded") {
+      return page.paint(picture, {});
+    };
   }
 }

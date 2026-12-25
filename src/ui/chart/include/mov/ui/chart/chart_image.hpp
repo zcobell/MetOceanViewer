@@ -12,6 +12,7 @@
 
 #include "mov/app/chart_image.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
 #include "mov/view/export.hpp"
 
@@ -31,9 +32,11 @@ enum class PictureTheme : std::uint8_t { shown, light };
                                          PictureTheme theme);
 
 /// A PNG of `picture`, opaque, with its resolution in it, so that a document
-/// shows it at its logical size. Any thread.
-[[nodiscard]] std::expected<QByteArray, app::ImageExportError> paint_png(
-    const app::ChartPicture& picture, const PictureStyle& style);
+/// shows it at its logical size. Any thread. app::export_cancelled() once
+/// `stop` ended it.
+[[nodiscard]] std::expected<QByteArray, app::ExportError> paint_png(
+    const app::ChartPicture& picture, const PictureStyle& style,
+    const core::StopToken& stop);
 
 /// A PDF's page: landscape, half an inch free around the chart. Letter where
 /// `locale` measures as the United States do, else A4.
@@ -42,10 +45,10 @@ enum class PictureTheme : std::uint8_t { shown, light };
 /// A PDF of `picture`, one `page`: lines as paths, texts as text in embedded
 /// fonts, no transparency. The picture's size is page's paint rectangle at the
 /// picture's resolution. GUI thread: QPdfWriter is not among the devices that
-/// Qt lets another one paint on.
-[[nodiscard]] std::expected<QByteArray, app::ImageExportError> paint_pdf(
+/// Qt lets another one paint on. app::export_cancelled() once `stop` ended it.
+[[nodiscard]] std::expected<QByteArray, app::ExportError> paint_pdf(
     const app::ChartPicture& picture, const PictureStyle& style,
-    const QPageLayout& page);
+    const QPageLayout& page, const core::StopToken& stop);
 
 /// app::ImagePageSource's answer. A PNG is 960 logical pixels wide in twice as
 /// many, whatever the window's size and screen, and as tall as `panes` need; a

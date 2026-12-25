@@ -407,7 +407,10 @@ states the order; this is the same list:
 0. **Export raises its stop** (`AppState`'s, in its destructor), and waits for nothing. The user
    was asked before, as the window closed (decision 129, `docs/chart-design.md` §6.4). A file
    being written on the pool or the netCDF queue stops at the writer's next poll, and the file it
-   was to replace stays as it was (`docs/chart-design.md` §4).
+   was to replace stays as it was (`docs/chart-design.md` §4). An image is made on a pool of its
+   own, `CompositionRoot::image_pool_`, a member declared before `state_`: it joins right after
+   `AppState` is gone, so its task, which uses fonts, ends before `~QGuiApplication` removes them.
+   A paint asks for the stop every few strokes.
 1. **Both queues' shutdowns start, in the destructor's body,** so neither waits behind the
    other's join. The netCDF queue cancels every task (`NetcdfQueue::cancel_all()`); the
    running read stops at its next poll. The settings writer (`SettingsWriter::shut_down()`)

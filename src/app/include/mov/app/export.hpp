@@ -32,6 +32,8 @@
 #include "mov/providers/serial_queue.hpp"
 #include "mov/view/export.hpp"
 
+class QThreadPool;
+
 namespace mov::app {
 
 class Chart;
@@ -53,6 +55,11 @@ struct ExportServices {
   NetcdfQueue& netcdf;
   /// The pages of images, and their painter.
   ImagePageSource image_page;
+  /// Where images are laid out, painted and written. Not the global pool: they
+  /// use fonts, which are gone before that one is joined at quit. It goes after
+  /// Export, whose destructor tells the task to stop, and before the
+  /// application.
+  QThreadPool& image_pool;
   NotificationListModel& toasts;
   const Clock& clock;
   TimerSource& timers;
@@ -90,7 +97,7 @@ struct ExportServices {
 ///   the same task; a station netCDF file is then written on the netCDF queue,
 ///   behind the reads already there.
 /// - An image is of the visible series and window, in the theme as shown at
-///   propose() (ImagePageSource). It is laid out on the global pool. A PNG is
+///   propose() (ImagePageSource). It is laid out on its own pool. A PNG is
 ///   painted and written in the same task. A PDF is painted on the GUI thread,
 ///   in one go, and written on the pool.
 /// - An export still under way after progress_delay shows a toast with Cancel,
@@ -219,14 +226,13 @@ class Export : public ToastSource {
       const core::StopToken& stop);
   [[nodiscard]] std::expected<view::ExportPlan, view::ExportProblem> plan(
       const view::ExportRequest& request) const;
-  /// The chart as it is now, to be painted. Precondition: view::plan_export
-  /// gave a plan, so there is a series and a window.
-  [[nodiscard]] ImageTask image_task(view::ImageFormat format) const;
+  /// The chart as it is now, to be painted. `plan` is of its state now.
+  [[nodiscard]] ImageTask image_task(const view::ImagePlan& plan) const;
   void start(Proposal proposal, std::filesystem::path file);
-  /// Runs `task` on the global pool, then on_pool_stage. The pool may be done
+  /// Runs `task` on `pool`, then on_pool_stage. The pool may be done
   /// before the continuation is attached: then the export goes on, and may end,
   /// inside this call, so nothing may follow it.
-  void run_on_pool(std::function<PoolStage()> task);
+  void run_on(QThreadPool& pool, std::function<PoolStage()> task);
   void show_progress();
   /// Shows `toast` as the export's, in place of the one it has.
   void show(Toast toast, std::vector<ToastAction> actions);

@@ -766,12 +766,15 @@ struct ExportPlanner {
 
   static std::expected<ExportPlan, ExportProblem> plan(
       const ImageExport& request, Selection chosen, const Window& window) {
-    const auto ends = window.transform([](const core::TimeRange& w) {
-      return TimeEnds{.first = w.begin(),
-                      .last = w.end() - core::Time::duration{1}};
-    });
+    if (not window) {
+      return std::unexpected{
+          NothingToExport{.why = NothingReason::no_window,
+                          .skipped = std::move(chosen.skipped)}};
+    }
+    const TimeEnds ends{.first = window->begin(),
+                        .last = window->end() - core::Time::duration{1}};
     return ExportPlan{
-        ImagePlan{request.format}, std::move(chosen.skipped),
+        ImagePlan{request.format, *window}, std::move(chosen.skipped),
         proposed_name(chosen.contributors, ends, extension(request.format))};
   }
 };

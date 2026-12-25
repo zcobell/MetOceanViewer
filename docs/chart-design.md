@@ -615,8 +615,11 @@ applies at once, without a new frame.
   the cancel does not wait for the reads before it. A dropped task, and one that `cancel_all`
   stops, has a cancelled future, whose continuation would not run, so Export hears the queue's
   task through a `QFutureWatcher`.
-- **What a cancel can wait for.** The fsync, on a slow disk; and one variable of a station netCDF,
-  since the writer polls only between variables while it builds the file.
+- **What a cancel can wait for.** The fsync, on a slow disk; one variable of a station netCDF,
+  since the writer polls only between variables while it builds the file; and of an image the
+  layout (3 ms), the PNG's encoding (a part of the 0.2 s in §6.4's table), and one dashed line,
+  which is one stroke (131 ms for 29 days of a tide). Otherwise a PNG's paint asks every few strokes. A PDF's paint holds the
+  GUI thread, so a Cancel meanwhile waits for its end.
 - **A station netCDF write holds the queue to its end,** the fsync included: 0.8 to 6.9 s for six
   series with a year of minutes each (release, dev host; up to 6.2 s of it in the fsync). Add data
   waits as long. Only building the file needs the queue, so the bytes could be written on the pool
@@ -1739,7 +1742,10 @@ and `chart_painter.hpp` are `ui`'s. `app` never sees `QImage` or `QPdfWriter`, o
    `ui::picture_style` reads the colors from `Tokens.palette` and the sizes from `Tokens` through
    the engine; none is copied into C++. `app::picture_inputs` adds the chart as it is and the words
    on the page.
-2. The pool runs `chart_picture`. A picture without panes ends the export (`no_room`).
+2. Export's image pool (`ExportServices::image_pool`, not the global one: GD §3.4) runs
+   `chart_picture`. A picture without panes ends the export (`no_room`). A chart without a window,
+   as of a file's station without a row, never gets here: an `ImagePlan` holds the window, so
+   `plan_export` refuses with `no_window`.
 3. **PNG:** the same task paints it on an opaque `QImage` and encodes it: 960 logical pixels wide
    and 540 high, with 150 more for each pane past the second, at 2 pixels to a logical one, in the
    theme and the contrast shown. The size is the image's own, not the window's: the panel's chart is
@@ -1749,6 +1755,9 @@ and `chart_painter.hpp` are `ui`'s. `app` never sees `QImage` or `QPdfWriter`, o
    300 dpi. Lines are paths, texts are text with Inter embedded, and nothing is transparent. The
    colors are the light theme's.
 5. The pool writes the bytes with the same atomic write.
+
+A stage that throws ends the export with a toast, also the one on the GUI thread
+(`fetch::guarded`).
 
 **On the page:** the station's name; its network or file, and its id; the window in the zone shown;
 the legend; each pane's quantity with its unit and datum; the zone at the time axis; at the foot the
@@ -1762,23 +1771,31 @@ a gray poorly, so the legend has blocks of color instead for the series of that 
 make there.
 
 **Strokes in pieces.** Qt's raster engine takes a stroke's crossings with itself together: a year of
-tides, observed and predicted, took 10 s as one stroke each. `ChartPainter` strokes 16 points at a
-time, each piece beginning with the last segment of the one before, so that no bend is open.
+tides, observed and predicted, took 10 s as one stroke each. On an image `ChartPainter` strokes 8
+points at a time, the pieces overlapping by a segment or two, so that no bend is open. A line that
+swings several times within a pixel's width is nearly vertical there, and what is steeper than
+8 to 1 is drawn segment by segment, without joins, which the engine has a quicker way for: six noisy
+series over the whole pane took 14 s in pieces of 16 points, 7 s in pieces of 8, and take 0.9 s
+so. Such a segment is half a device pixel longer at either end, a quarter of a logical one,
+since the engine rounds the ends of a single line. On a PDF's page a line is in pieces of 16 points,
+for the reader's engine, and its points are at quarters of a dot (0.06 pt): the numbers of the paths
+are most of the file and most of the time in `end()`. A dashed line is one stroke on both.
 
 **Inter's `calt` is off** in pictures. It sets the ":" of "06:00" in a glyph for which a PDF names no
 character, and the text copied from the page had "0600".
 
 **Measured** (Release build, on the shared build machine; hidden benchmark in
-`tests/ui/test_chart_image.cpp`), six series of six-minute samples over a year in one pane:
+`tests/ui/test_chart_image.cpp`), six series of six-minute samples in one pane:
 
-| | Laid out, pool | Painted and encoded | File |
-|---|---|---|---|
-| PNG | 1.9 ms | 345 ms, pool | 102 kB |
-| PDF | 2.2 ms | 132 ms, GUI thread | 501 kB |
+| Series | PNG, painted and encoded on the pool | PDF, painted on the GUI thread |
+|---|---|---|
+| a year of tides, 1 m apart | 193 ms, 121 kB | 89 ms, 220 kB |
+| five years of the same | 263 ms, 111 kB | 119 ms, 293 kB |
+| a year of noise, each over the whole pane | 916 ms, 122 kB | 106 ms, 346 kB |
 
-The PDF is over Q25's 100 ms: the window pauses once, right after the file is chosen. It stays on
-`QPdfWriter`. A gauge's observed and predicted lines are 40 kB over three days and 169 kB
-over a year.
+The layout, on the pool, takes 2 to 5 ms. The PDF is about at Q25's 100 ms: the window pauses once,
+right after the file is chosen. It stays on `QPdfWriter`. A gauge's observed and predicted lines
+over a year are 86 kB.
 
 **Errors.** `ImageExportError` is `no_room`, `paint_begin_failed` or `encode_failed`. Export ends in
 `Exported`, `expected<io::FileWritten, ExportError>` with
@@ -2477,7 +2494,7 @@ project stations with a reason of their own, or Compare would list stations it n
 | Floating-point edge cases stall the GUI thread | `PlotRange` invariant, ticks by index, `checked_count`, `saturated_int64`, `fuzz_value_ticks` |
 | Compare export mislabels datums | K17's grouping, `DatumConflict` in `assemble`, a read-back test |
 | An export sticks (lock or toast) after a cancel | K16: a running write ends in a value, a queued one is dropped, a watcher hears both, one end (`finish`), tests at every poll |
-| `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, 132 ms through `end()` for six series over a year (§6.4); Q25 |
+| `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, 89 ms through `end()` for six series over a year, 119 ms at worst (§6.4); Q25 |
 | Packages miss `QtQuick.Shapes` | `--self-test` loads every QML module, `--self-test=render` draws a line; the smoke test runs both (C2) |
 | Compare is large and touches the fetch | `StationFetch` is built (C11); its own path with slack |
 | A compare member queued at the request gate ends `Stalled` | C25 measures it; Q31 |

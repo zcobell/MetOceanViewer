@@ -7,7 +7,6 @@
 #include <QLocale>
 #include <QString>
 #include <QStringList>
-#include <cassert>
 #include <cstddef>
 #include <optional>
 
@@ -60,23 +59,22 @@ std::size_t picture_panes(const Chart& chart) {
       .drawn.size();
 }
 
-PictureInputs picture_inputs(const Chart& chart, const StationFacts& station,
-                             const ImagePage& page, core::Time made) {
-  assert(chart.viewport());
+PictureInputs picture_inputs(const Chart& chart, const view::Viewport& viewport,
+                             const StationFacts& station, const ImagePage& page,
+                             core::Time made) {
   const QLocale locale;
   return {.content = chart.content(),
           .visible = chart.visibility(),
           .layout = layout,
-          .viewport = *chart.viewport(),
+          .viewport = viewport,
           .now = made,
           .size = page.size,
           .dpi = page.dpi,
           .min_dashed_swing_px = page.min_dashed_swing_px,
           .title = shown(station.name),
           .title_lines = {source_line(station),
-                          chart_words::window_in_full(
-                              locale, chart.viewport()->window(),
-                              chart.content().zone())},
+                          chart_words::window_in_full(locale, viewport.window(),
+                                                      chart.content().zone())},
           .footer = made_line(locale, made),
           .text_size = page.text_size,
           .locale = locale};

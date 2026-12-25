@@ -150,6 +150,9 @@ template <io::CatalogProvider P>
 [[nodiscard]] Written write_bytes(const std::filesystem::path& file,
                                   const QByteArray& bytes,
                                   const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return cancelled();
+  }
   io::remove_abandoned_writes(file);
   return written_or(io::file_written(io::write_file_atomic(
       file,
@@ -242,7 +245,7 @@ QUrl Export::propose(Format format, Series series, Range range) {
                   -> std::variant<view::DataPlan, ImageTask> { return data; },
               [this](const view::ImagePlan& image)
                   -> std::variant<view::DataPlan, ImageTask> {
-                return image_task(image.format());
+                return image_task(image);
               }},
           planned->task()),
       .skipped = {planned->skipped().begin(), planned->skipped().end()}};
@@ -253,15 +256,18 @@ QUrl Export::propose(Format format, Series series, Range range) {
       folder.filePath(QString::fromStdString(planned->file_name())));
 }
 
-Export::ImageTask Export::image_task(view::ImageFormat format) const {
+Export::ImageTask Export::image_task(const view::ImagePlan& plan) const {
   const Chart& chart = services_.chart;
-  ImagePage page = services_.image_page(format, picture_panes(chart));
+  ImagePage page = services_.image_page(plan.format(), picture_panes(chart));
   PictureInputs inputs = picture_inputs(
       chart,
+      // The plan's window is the chart's, read a moment ago.
+      chart.viewport().value_or(
+          view::Viewport::make(plan.window(), std::nullopt)),
       // One chart, one station, as in station_snapshot.
       facts_of(services_.stations, chart.content().series().front().owner),
       page, services_.clock.now());
-  return {.format = format,
+  return {.format = plan.format(),
           .inputs = std::move(inputs),
           .paint = std::move(page.paint)};
 }
@@ -298,21 +304,25 @@ void Export::start(Proposal proposal, std::filesystem::path file) {
   ++generation_;
   progress_timer_->start(progress_delay);
   Q_EMIT busyChanged();
-  run_on_pool([task = std::move(proposal.task), file = std::move(file),
-               token = std::move(token)]() -> PoolStage {
-    return std::visit(
-        core::Overloaded{[&](const view::DataPlan& data) {
-                           return shape_and_write(data, file, token);
-                         },
-                         [&](const ImageTask& image) {
-                           return lay_out_and_write(image, file, token);
-                         }},
-        task);
-  });
+  QThreadPool& pool = std::holds_alternative<ImageTask>(proposal.task)
+                          ? services_.image_pool
+                          : *QThreadPool::globalInstance();
+  run_on(pool,
+         [task = std::move(proposal.task), file = std::move(file),
+          token = std::move(token)]() -> PoolStage {
+           return std::visit(
+               core::Overloaded{[&](const view::DataPlan& data) {
+                                  return shape_and_write(data, file, token);
+                                },
+                                [&](const ImageTask& image) {
+                                  return lay_out_and_write(image, file, token);
+                                }},
+               task);
+         });
 }
 
-void Export::run_on_pool(std::function<PoolStage()> task) {
-  providers::run_guarded(*QThreadPool::globalInstance(), std::move(task),
+void Export::run_on(QThreadPool& pool, std::function<PoolStage()> task) {
+  providers::run_guarded(pool, std::move(task),
                          [](fetch::Thrown thrown) noexcept -> PoolStage {
                            return std::unexpected{WriteError{thrown}};
                          })
@@ -370,7 +380,7 @@ Export::PoolStage Export::lay_out_and_write(const ImageTask& image,
   if (image.format == view::ImageFormat::pdf) {
     return LaidOutPdf{.picture = std::move(picture), .paint = image.paint};
   }
-  const auto bytes = image.paint(picture);
+  const auto bytes = image.paint(picture, stop);
   if (not bytes) {
     return std::unexpected{bytes.error()};
   }
@@ -396,15 +406,23 @@ void Export::paint_pdf(const LaidOutPdf& pdf) {
     finish(cancelled());
     return;
   }
-  auto bytes = pdf.paint(pdf.picture);
+  // Without the token: a Cancel is an event of this thread, and waits.
+  auto paint = [&pdf] { return pdf.paint(pdf.picture, {}); };
+  // As on the pool, a throw is an end too, not an export that never ends.
+  auto on_throw = [](fetch::Thrown thrown) noexcept
+      -> std::expected<QByteArray, ExportError> {
+    return std::unexpected{WriteError{thrown}};
+  };
+  auto bytes = fetch::guarded(paint, on_throw);
   if (not bytes) {
-    finish(std::unexpected{bytes.error()});
+    finish(std::unexpected{std::move(bytes).error()});
     return;
   }
-  run_on_pool([bytes = *std::move(bytes), file = running_->file,
-               token = running_->token]() -> PoolStage {
-    return write_bytes(file, bytes, token);
-  });
+  run_on(services_.image_pool,
+         [bytes = *std::move(bytes), file = running_->file,
+          token = running_->token]() -> PoolStage {
+           return write_bytes(file, bytes, token);
+         });
 }
 
 void Export::write_netcdf(ShapedNetcdf table) {

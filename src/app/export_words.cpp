@@ -119,7 +119,7 @@ namespace {
     case members_left_out:
       return QStringLiteral("None of the stations has data ready to export.");
     case no_window:
-      return QStringLiteral("The chart shows no time range.");
+      return QStringLiteral("The chart has no data, and so no time range.");
     case no_samples:
       break;
   }

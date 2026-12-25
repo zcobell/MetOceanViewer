@@ -71,6 +71,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options,
               [this](view::ImageFormat format, std::size_t panes) {
                 return image_page(engine_, format, panes, QLocale{});
               },
+          .image_pool = image_pool_,
           .home_country = services_.home_country(),
       }} {
   // QML refers to the state; it never owns it.

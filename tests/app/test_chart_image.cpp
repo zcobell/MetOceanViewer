@@ -28,6 +28,8 @@ namespace app = mov::app;
 namespace core = mov::core;
 using namespace mov::test::chart;
 
+using mov::test::must;
+
 namespace {
 
 [[nodiscard]] app::StationFacts pensacola() {
@@ -61,7 +63,8 @@ TEST_CASE("an image says what it is of, when, and what made it",
           "[app][chart][image]") {
   const ChartRig rig;
   const core::Time made = t0 + (24h * 6) + 3h + 12min;
-  const auto in = app::picture_inputs(rig.chart, pensacola(), page(), made);
+  const auto in = app::picture_inputs(rig.chart, must(rig.chart.viewport()),
+                                      pensacola(), page(), made);
   CHECK(in.title == QStringLiteral("Pensacola"));
   // The zone is the chart's; the days are the window's.
   CHECK(in.title_lines ==
@@ -80,9 +83,10 @@ TEST_CASE("an image is of the chart as it is", "[app][chart][image]") {
   rig.chart.setVisible(gauge::residual, true);
   rig.chart.zoomAt(0.5, 0.5);
   CHECK(app::picture_panes(rig.chart) == 2);
-  const auto in = app::picture_inputs(rig.chart, pensacola(), page(), t0);
+  const auto in = app::picture_inputs(rig.chart, must(rig.chart.viewport()),
+                                      pensacola(), page(), t0);
   CHECK(in.visible == std::vector<bool>{true, false, true});
-  CHECK(in.viewport == mov::test::must(rig.chart.viewport()));
+  CHECK(in.viewport == must(rig.chart.viewport()));
   REQUIRE(in.content.series().size() == 3);
   CHECK(in.content.series()[0].series ==
         rig.chart.content().series()[0].series);
@@ -100,7 +104,8 @@ TEST_CASE("an image's texts from outside are printable",
   station.name = QStringLiteral("a\u202eb\nc");
   station.id = station.name;
   station.label = QStringLiteral("x\ty.nc");
-  const auto in = app::picture_inputs(rig.chart, station, page(), t0);
+  const auto in = app::picture_inputs(rig.chart, must(rig.chart.viewport()),
+                                      station, page(), t0);
   CHECK(in.title == QStringLiteral("a\\u{202E}b\\x0Ac"));
   // Named by its id, which is not said twice.
   CHECK(in.title_lines.front() == QStringLiteral("x\\x09y.nc"));

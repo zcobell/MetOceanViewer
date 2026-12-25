@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -78,6 +79,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
+  QThreadPool image_pool;
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
                             .chart_timers = time,
@@ -96,6 +98,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
                             .image_page = {},
+                            .image_pool = image_pool,
                             .home_country = std::nullopt}};
   mov::test::PointSink sink;
   QuickHarness harness;

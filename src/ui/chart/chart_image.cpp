@@ -99,8 +99,9 @@ PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
                     .label_px = tokens.property("labelSize").toInt()}};
 }
 
-std::expected<QByteArray, app::ImageExportError> paint_png(
-    const app::ChartPicture& picture, const PictureStyle& style) {
+std::expected<QByteArray, app::ExportError> paint_png(
+    const app::ChartPicture& picture, const PictureStyle& style,
+    const core::StopToken& stop) {
   QImage image{picture.size.toSize(), QImage::Format_RGB32};
   if (image.isNull()) {
     return std::unexpected{app::ImageExportError::paint_begin_failed};
@@ -115,7 +116,10 @@ std::expected<QByteArray, app::ImageExportError> paint_png(
     if (not painter.begin(&image)) {
       return std::unexpected{app::ImageExportError::paint_begin_failed};
     }
-    ChartPainter{style}.paint(painter, picture);
+    if (not ChartPainter{style, PictureMedium::pixels}.paint(painter, picture,
+                                                             stop)) {
+      return std::unexpected{app::export_cancelled()};
+    }
   }
   QByteArray bytes;
   QBuffer buffer{&bytes};
@@ -134,9 +138,9 @@ QPageLayout pdf_page(const QLocale& locale) {
           QPageLayout::Point};
 }
 
-std::expected<QByteArray, app::ImageExportError> paint_pdf(
+std::expected<QByteArray, app::ExportError> paint_pdf(
     const app::ChartPicture& picture, const PictureStyle& style,
-    const QPageLayout& page) {
+    const QPageLayout& page, const core::StopToken& stop) {
   QByteArray bytes;
   QBuffer buffer{&bytes};
   if (not buffer.open(QIODevice::WriteOnly)) {
@@ -153,7 +157,10 @@ std::expected<QByteArray, app::ImageExportError> paint_pdf(
   if (not painter.begin(&writer)) {
     return std::unexpected{app::ImageExportError::paint_begin_failed};
   }
-  ChartPainter{style}.paint(painter, picture);
+  if (not ChartPainter{style, PictureMedium::page}.paint(painter, picture,
+                                                         stop)) {
+    return std::unexpected{app::export_cancelled()};
+  }
   if (not painter.end()) {
     return std::unexpected{app::ImageExportError::encode_failed};
   }
@@ -180,17 +187,18 @@ app::ImagePage image_page(QQmlEngine& engine, view::ImageFormat format,
         png_height +
         (panes > 2 ? png_pane_height * static_cast<double>(panes - 2) : 0.0);
     const PictureStyle style = picture_style(engine, PictureTheme::shown);
-    return page_of(style, QSizeF{png_width, height} * png_scale,
-                   png_scale * logical_dpi,
-                   [style](const app::ChartPicture& picture) {
-                     return paint_png(picture, style);
-                   });
+    return page_of(
+        style, QSizeF{png_width, height} * png_scale, png_scale * logical_dpi,
+        [style](const app::ChartPicture& picture, const core::StopToken& stop) {
+          return paint_png(picture, style, stop);
+        });
   }
   const PictureStyle style = picture_style(engine, PictureTheme::light);
   const QPageLayout page = pdf_page(locale);
   return page_of(style, page.paintRectPixels(pdf_dpi).size(), pdf_dpi,
-                 [style, page](const app::ChartPicture& picture) {
-                   return paint_pdf(picture, style, page);
+                 [style, page](const app::ChartPicture& picture,
+                               const core::StopToken& stop) {
+                   return paint_pdf(picture, style, page, stop);
                  });
 }
 
