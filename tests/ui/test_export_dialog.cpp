@@ -5,12 +5,18 @@
 // in the Shell, over the recorded chart of a gauge: Download and the Export
 // command open it; the formats the chart does not fit are disabled and say
 // why, asked again as the choices and the chart change; Export asks Main.qml
-// for a file; while one is written it can be cancelled there. Then Main.qml's
-// save dialog (ExportFileDialog.qml) with Qt's own dialog, the one the
-// offscreen platform has: which name it asks about before it replaces a file.
+// for a file; while one is written it can be cancelled there. The question
+// before a quit while a file is written (QuitDialog.qml), and the end of the
+// session (mov/ui/session_end.hpp). Then Main.qml's save dialog
+// (ExportFileDialog.qml) with Qt's own dialog, the one the offscreen platform
+// has: which name it asks about before it replaces a file.
+
+#include <private/qguiapplication_p.h>
+#include <private/qobject_p.h>
 
 #include <QByteArray>
 #include <QColor>
+#include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -38,9 +44,11 @@
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/quit_guard.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/toast.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/test/file_text.hpp"
 #include "mov/test/global_pool.hpp"
@@ -94,7 +102,7 @@ struct ExportRig {
     harness().click(item("downloadDataButton"));
     REQUIRE(wait_until_opened(dialog()));
   }
-  [[nodiscard]] QQuickItem& format(FormatRow row) {
+  [[nodiscard]] QQuickItem& format(FormatRow row) const {
     const QList<QQuickItem*> all = container_items(item("formatList"));
     REQUIRE(all.size() == 3);
     // The rows' heights follow their captions a frame before their places do.
@@ -106,11 +114,11 @@ struct ExportRig {
         patience));
     return *all[row];
   }
-  [[nodiscard]] int chosen_format() {
+  [[nodiscard]] int chosen_format() const {
     return item("formatList").property("currentIndex").toInt();
   }
   /// The caption of a format's row: what it holds, or why it cannot.
-  [[nodiscard]] QString caption(FormatRow row) {
+  [[nodiscard]] QString caption(FormatRow row) const {
     return format(row).property("caption").toString();
   }
   /// Clicks option `index` of the segmented control `name`.
@@ -167,7 +175,7 @@ TEST_CASE("Download opens the export dialog and gets the focus back",
 }
 
 TEST_CASE("The Export command opens the export dialog", "[ui][export]") {
-  ExportRig rig;
+  const ExportRig rig;
   REQUIRE(
       QMetaObject::invokeMethod(command(rig.shell, "exportData"), "trigger"));
   CHECK(wait_until_opened(rig.dialog()));
@@ -179,7 +187,8 @@ TEST_CASE("Download waits for a chart", "[ui][export]") {
   rig.state().stationLayers()->install<mov::core::provider::Coops>(
       four_coops_layer());
   select_a_station(rig);
-  const QQuickItem* const download = item_named(rig.harness, "downloadDataButton");
+  const QQuickItem* const download =
+      item_named(rig.harness, "downloadDataButton");
   REQUIRE(drive_until([&] { return download->isVisible(); }, patience));
   CHECK_FALSE(download->isEnabled());
 }
@@ -349,7 +358,8 @@ TEST_CASE("The export dialog fits the narrowest window at its longest",
   static_cast<void>(rig.format(csv));  // the rows are laid out
   const QQuickItem& window = *rig.harness().window().contentItem();
   const QQuickItem& body = rig.item("exportBody");
-  CHECK(inside(rig.item("closeButton"), window));
+  CHECK(inside(*item_in(*part(rig.dialog(), "contentItem"), "closeButton"),
+               window));
   for (const char* const name : {"formatList", "seriesControl", "rangeControl",
                                  "savingRow", "cancelExportButton"}) {
     INFO(name);
@@ -496,6 +506,147 @@ TEST_CASE("An export under way can be cancelled after its station is closed",
       QMetaObject::invokeMethod(command(rig.shell, "exportData"), "trigger"));
   REQUIRE(wait_until_opened(rig.dialog()));
   CHECK(rig.item("cancelExportButton").isEnabled());
+}
+
+// ---- Quitting while a file is written (QuitDialog; decision 129) ----
+
+namespace {
+
+/// An export under way, and the main window asked to close over it.
+struct QuitRig : ExportRig {
+  explicit QuitRig(const std::filesystem::path& name = "a.csv")
+      : file{dir.path() / name} {
+    pool.hold(1);
+    start_export(*this, file);
+  }
+
+  [[nodiscard]] mov::app::QuitGuard& guard() {
+    return *shell.state().quitGuard();
+  }
+  [[nodiscard]] QObject& question() {
+    return *popup_named(harness(), "quitDialog");
+  }
+  void ask() {
+    REQUIRE_FALSE(guard().mayQuit());
+    REQUIRE(wait_until_opened(question()));
+  }
+  void finish() {
+    pool.release();
+    REQUIRE(drive_until([this] { return not exporter().busy(); },
+                        std::chrono::seconds{30}));
+  }
+  [[nodiscard]] int quits() const { return shell.counter("quits"); }
+
+  std::filesystem::path file;
+  GlobalPool pool{1};
+};
+
+}  // namespace
+
+TEST_CASE("The quit question's accessibility tree and focus",
+          "[ui][export][quit]") {
+  QuitRig rig;
+  rig.ask();
+  const std::string tree = rig.harness().accessibility_tree().toStdString();
+  INFO(tree);
+  CHECK(tree.contains(
+      "  Dialog \"An export is still being saved. Quit anyway?\" focused\n"
+      "    Button \"Close\"\n"
+      "    StaticText \"Quitting cancels the export: nothing is written, and "
+      "a file it was to replace stays as it was.\"\n"
+      "    Button \"Quit\"\n"
+      "    Button \"Keep saving\" focused\n"));
+  CHECK(tab_through(rig.harness(), 3) ==
+        QStringList{QStringLiteral("Close"), QStringLiteral("Quit"),
+                    QStringLiteral("Keep saving")});
+}
+
+TEST_CASE("Keep saving, Enter and Escape keep the app and the export",
+          "[ui][export][quit]") {
+  QuitRig rig;
+  rig.ask();
+  SECTION("Keep saving") { rig.harness().click(rig.item("keepSavingButton")); }
+  SECTION("Enter") {
+    rig.harness().press_key(Qt::Key_Return);
+    CHECK(wait_until_closed(rig.question()));
+  }
+  SECTION("Escape") {
+    rig.harness().press_key(Qt::Key_Escape);
+    CHECK(wait_until_closed(rig.question()));
+  }
+  SECTION("Close") {
+    rig.harness().click(
+        *item_in(*part(rig.question(), "contentItem"), "closeButton"));
+  }
+  REQUIRE(wait_until_closed(rig.question()));
+  CHECK_FALSE(rig.guard().asking());
+  CHECK(rig.exporter().saving());
+  rig.finish();
+  CHECK(std::filesystem::exists(rig.file));
+  CHECK(rig.quits() == 0);
+}
+
+TEST_CASE("Quit cancels the export and quits", "[ui][export][quit]") {
+  QuitRig rig;
+  rig.ask();
+  rig.harness().click(rig.item("quitAnywayButton"));
+  CHECK(rig.quits() == 1);
+  CHECK(rig.guard().mayQuit());
+  REQUIRE(wait_until_closed(rig.question()));
+  rig.finish();
+  CHECK_FALSE(std::filesystem::exists(rig.file));
+  CHECK(rig.quits() == 1);
+}
+
+TEST_CASE("An export that ends answers the quit question",
+          "[ui][export][quit]") {
+  SECTION("saved: the app quits") {
+    QuitRig rig;
+    rig.ask();
+    rig.finish();
+    CHECK(rig.quits() == 1);
+    CHECK(std::filesystem::exists(rig.file));
+    REQUIRE(wait_until_closed(rig.question()));
+  }
+  SECTION("failed: the app stays, and the toast says why") {
+    QuitRig rig{std::filesystem::path{"gone"} / "a.csv"};
+    rig.ask();
+    rig.finish();
+    CHECK(rig.quits() == 0);
+    REQUIRE(wait_until_closed(rig.question()));
+    const auto& toasts = *rig.shell.state().notifications();
+    REQUIRE(toasts.rowCount({}) == 1);
+    CHECK(
+        toasts.data(toasts.index(0), mov::app::NotificationListModel::KindRole)
+            .value<mov::app::Toast::Kind>() == mov::app::Toast::Kind::error);
+  }
+}
+
+TEST_CASE("The quit question opens above the export dialog, which stays",
+          "[ui][export][quit]") {
+  QuitRig rig;
+  rig.open();
+  rig.ask();
+  rig.harness().press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(rig.question()));
+  CHECK(is_open(rig.dialog()));
+  CHECK(rig.exporter().saving());
+}
+
+// commitData is what Qt's platform plugins call when the session ends.
+TEST_CASE("The end of the session cancels the export and asks nothing",
+          "[ui][export][quit]") {
+  QuitRig rig;
+  auto* const application = dynamic_cast<QGuiApplicationPrivate*>(
+      QObjectPrivate::get(QCoreApplication::instance()));
+  REQUIRE(application != nullptr);
+  application->commitData();
+  CHECK_FALSE(rig.exporter().saving());
+  CHECK(rig.guard().mayQuit());
+  CHECK_FALSE(rig.guard().asking());
+  rig.finish();
+  CHECK_FALSE(std::filesystem::exists(rig.file));
+  CHECK(rig.quits() == 0);
 }
 
 // ---- The save dialog ----
@@ -690,6 +841,18 @@ TEST_CASE("The export dialog's pictures", "[.][export-screenshot]") {
       REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
       rig.harness().press_key(Qt::Key_Escape);
       REQUIRE(wait_until_closed(rig.dialog()));
+      {
+        GlobalPool pool{1};
+        pool.hold(1);
+        start_export(rig, rig.dir.path() / "b.csv");
+        REQUIRE_FALSE(rig.shell.state().quitGuard()->mayQuit());
+        save(rig.harness(),
+             QStringLiteral("quit-%1-%2.png").arg(window, theme));
+        rig.harness().press_key(Qt::Key_Escape);
+        rig.exporter().cancel();
+      }
+      REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
+      REQUIRE(wait_until_closed(*popup_named(rig.harness(), "quitDialog")));
     }
   }
 }

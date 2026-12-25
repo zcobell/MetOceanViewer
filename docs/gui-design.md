@@ -404,7 +404,8 @@ still has (PD §6.4).
 **Teardown order** (after `exec()` returns; the engine, then `AppState`, then
 `AppServices`, §4.1). `AppServices`' header (`src/app/include/mov/app/app_services.hpp`)
 states the order; this is the same list:
-0. **Export raises its stop** (`AppState`'s, in its destructor), and waits for nothing: a file
+0. **Export raises its stop** (`AppState`'s, in its destructor), and waits for nothing. The user
+   was asked before, as the window closed (decision 129, `docs/chart-design.md` §6.4). A file
    being written on the pool or the netCDF queue stops at the writer's next poll, and the file it
    was to replace stays as it was (`docs/chart-design.md` §4).
 1. **Both queues' shutdowns start, in the destructor's body,** so neither waits behind the
@@ -2917,8 +2918,8 @@ The approved mockup, described:
   - **Brand card:** the app name, plus a menu button with New, Open, Open recent, Save,
     Save as, Add data, Import legacy `.mvs`, Export, Settings, Check for updates, About and
     Quit. The session items are disabled until Phase 6, and Export while there is
-    no chart to export and no export to cancel. D78 removes the
-    unsaved-changes dot.
+    no chart to export and no export to cancel. Quit asks first while an export is
+    being saved (decision 129). D78 removes the unsaved-changes dot.
   - **Station search field** in the middle, showing its Ctrl K hint.
   - **Global actions** at the right edge: theme, help, settings.
 - **macOS** also gets a native menu bar with the same items (D75): a Controls `MenuBar`

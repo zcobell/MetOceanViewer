@@ -1,6 +1,6 @@
 # MetOceanViewer v5 — Phase 5 design: charts and export
 
-Status: **revision 3.1** (2026-12-23). C1, C3 to C14, C16, C17, C21, C22 and C24 are built
+Status: **revision 3.1** (2026-12-23). C1 to C18, C21, C22 and C24 are built
 (`phase5`); §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
 D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
 What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
@@ -87,6 +87,7 @@ overlays, dialogs and the painter.
 | 123 | Amended by D128: Qt Graphs and its libraries (about 16.5 MB on Linux) are not in the packages. C-R stays the fallback if GH1 fails, now of the Shape | §2.5, §3.3 |
 | 124 | This page's open questions are decided as recommended (2026-12-23) | §11.1 |
 | 125 | The chart is built as drawn (§7.0), with revision 3.1's choices N1 to N7 (2026-12-23) | §7, §11.3 |
+| 129 | Quitting while an export is saved asks first | §6.4 |
 | 107, 110 | Qt's FileDialog; a slow action shows a progress toast after about a second | §6.4, §7.4 |
 
 ### 0.3 This page's decisions
@@ -620,8 +621,10 @@ applies at once, without a new frame.
   series with a year of minutes each (release, dev host; up to 6.2 s of it in the fsync). Add data
   waits as long. Only building the file needs the queue, so the bytes could be written on the pool
   if that wait is ever felt.
-- **Teardown.** Export's destructor raises its stop flag. Tasks capture values and the flag's
-  `shared_ptr`, never `this`. In GD §3.4's teardown list this is step 0. A write blocked on a
+- **Teardown.** The application quits over a running export only when the user said so (D129,
+  §6.4) or the session ends. Export's destructor raises its stop flag, whether or not it was
+  cancelled before. Tasks capture values and the flag's `shared_ptr`, never `this`. In GD §3.4's
+  teardown list this is step 0. A write blocked on a
   hung network mount is accepted, as the queue's read is (step 3).
 - **No wait anywhere.** The file chooser is the asynchronous `FileDialog` (D107), a progress
   toast's Cancel raises the flag, and no test sleeps.
@@ -1774,6 +1777,30 @@ The tables:
     next one is proposed, if it is still there;
   - cancelled: "Export cancelled", with the target as it was;
   - failed: an error toast.
+- **Quitting** (D129, `mov/app/quit_guard.hpp`). While an export is being saved the application asks
+  first: "An export is still being saved. Quit anyway?" (`QuitDialog.qml`). Nothing is asked before
+  the save dialog was accepted, nor once the export was told to stop.
+  - *One place.* Every quit closes the main window first: its button, and `Qt.quit()` (brand menu,
+    Ctrl+Q), whose quit event Qt turns into closing the windows; on macOS the application menu's and
+    the Dock's Quit send the same event. `Main.qml`'s `onClosing` asks `QuitGuard::mayQuit()`; if it
+    says no, the close is refused, which stops the quit, and the question opens. No event loop is
+    nested.
+  - *Keep saving* (the default; also Escape and Close) goes on as before. *Quit* cancels the export
+    and quits at once; the old file stays, unless the rename had been done already.
+  - *The export ends while the question is open* (provisional): saved, the application quits; not
+    saved, the question closes and the toast says why.
+  - *The end of the session* must not wait for an answer. `mov/ui/session_end.hpp` cancels the
+    export on Qt's `commitDataRequest`, before the windows are closed, so nothing is asked:
+
+    | Platform | Log out or shutdown | Known from |
+    |---|---|---|
+    | Windows | Qt makes the request when Windows asks (`WM_QUERYENDSESSION`): cancelled | Qt's source; not run |
+    | Linux, X11 with a session manager | Qt makes the request: cancelled | Qt's source; the handler in a test |
+    | Linux, Wayland or no session manager | Qt says nothing. A process that is ended leaves the old file and a temporary one, removed later. A desktop that closes the windows instead cannot be told from the user: the question shows | Qt's source; not run |
+    | macOS | Qt makes the request at every quit; the system's quit event has a reason for a log out, restart or shutdown (`session_end_mac.mm`): cancelled | Qt's source and Apple's header; never compiled here |
+
+    If another application then refuses the log out, the session goes on with the export cancelled,
+    and its toast says so.
 - **Wording.** `mov/app/export_words.hpp` words an `ExportProblem` with the request's format, a
   skipped member and the toast of each end; an `io::Error` has `to_message`'s words. Two cases get
   their own sentence:
@@ -2203,6 +2230,18 @@ writes the proposed name.
    Don't Allow. `tccutil reset All <bundle id>` makes macOS ask again.
 5. While the save panel is open, File > Export… in the menu bar must be disabled.
 
+**To try on a Mac: quitting while an export is saved** (D129). Each needs an export that takes some
+seconds: a year of a gauge with several series as station netCDF, to a slow USB drive if need be.
+1. Quit in each way while "Exporting…" shows: the window's red button, Quit in the brand menu,
+   Command+Q, Quit in the application menu, Quit in the Dock icon's menu. Each time the question
+   must open in the window and the application stay; Escape and Keep saving close it, and the file is
+   written.
+2. The same with the window minimized (Command+Q and the Dock): the window must come back.
+3. Quit in the question: the application ends, and a file of that name from before is unchanged.
+4. Leave the question open until the export is done: the application quits, and the file is there.
+5. Log out, and once restart, while an export runs: no question, the log out goes through, and the
+   old file is unchanged. With the export done, a log out works as before.
+
 ### 7.5 Keyboard, accessibility, tokens
 
 **Keys.** A pane column is one tab stop, with the focus ring on its frame:
@@ -2333,7 +2372,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, toggle, `shown`, adopt, relist, removed layers. `ComparePanel`: rows, the mode, the candidate; `AppState::comparePanel`, registered for QML (§6.3). `choice_catalog`, shared with the `Query`. No network | `mov/app/compare_set.hpp`, `compare_panel.hpp`, `choice_catalog.hpp`; `src/ui/qml_types/app_types.hpp` | `tests/app/test_compare_set.cpp`, `test_compare_panel.cpp`; `tests/ui/test_app_types.cpp` |
 | C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
 | C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
-| C22 | `ExportDialog`, `ExportFileDialog`, Download and the Export command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4). To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp` |
+| C22 | `ExportDialog`, `ExportFileDialog`, Download and the Export command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4); quitting while an export is saved asks first (D129, §6.4): `QuitGuard`, `QuitDialog`, `session_end`. To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`, `QuitDialog.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml`; `mov/app/quit_guard.hpp`; `mov/ui/session_end.hpp`, `src/ui/session_end_mac.mm` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp`, `test_main_window.cpp` (`[quit]`); `tests/app/test_export.cpp` (`[quit]`) |
 
 **To do:**
 
@@ -2512,7 +2551,8 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `docs/core-design.md` §2.10 | The recipe is built as `view`'s min/max index and `decimate`; there is no `Bucket` pyramid; step 4's "a column with `has_gap()` ends the polyline" became runs, duration joins and the cap; step 5 is `visible_range` | C5, done |
 | `docs/core-design.md` §4.4 | The netCDF file is built in memory; links are followed; the stages' order | C21, done |
 | `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17, done |
-| `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21, done |
+| `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop; what is asked before it (D129) | C21, C22, done |
+| `docs/rearchitecture-plan.md` §6 | Decision 129: quitting while an export is saved asks first | C22, done |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
 | `docs/gui-design.md` §4.6 | Exports raise toasts; the `progress` role; a toast that becomes another is announced again | C21, done |
 | `docs/gui-design.md` §4.7, §6.4, §6.6 | Download and the Export command enabled; `ChoiceList` | C22, done |

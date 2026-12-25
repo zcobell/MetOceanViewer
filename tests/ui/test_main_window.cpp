@@ -5,8 +5,10 @@
 // Linux they run under xvfb-run with Mesa (tests/CMakeLists.txt).
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QFileInfo>
 #include <QImage>
 #include <QLatin1String>
@@ -44,12 +46,14 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/quit_guard.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
 #include "mov/app/saved_stations.hpp"
@@ -63,6 +67,7 @@
 #include "mov/core/time.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/plain_text.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -76,6 +81,8 @@
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/station_ref.hpp"
 #include "recorded_answers.hpp"
+#include "shell_rig.hpp"
+#include "station_rig.hpp"
 
 using namespace std::chrono_literals;
 
@@ -1119,4 +1126,62 @@ TEST_CASE("Screenshot of Settings › Map with Mapbox picked and no token",
   }
   WARN("Screenshot: "
        << save_screenshot(window, "settings-mapbox.png").toStdString());
+}
+
+// Main.qml's onClosing (decision 129). What the question does with the answers
+// is in test_export_dialog.cpp ("[quit]"); here the window and the quit event
+// the platforms send, for Qt.quit() and, on macOS, the Dock too.
+TEST_CASE("The main window does not close over an export being saved",
+          "[quit]") {
+  mov::test::require_maplibre_provider();
+  using mov::app::Export;
+
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::test::shell_options(dir.path(), mov::test::providers::answer),
+      mov::ui::NoMapboxCheck{}};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  const QString style =
+      QUrl::fromLocalFile(
+          QString::fromStdString(
+              mov::test::fixture("ui/background-style.json").generic_string()))
+          .toString();
+  QQuickWindow& window = load_main_window(
+      root, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
+  mov::app::AppState& state = root.state();
+  state.stationLayers()->install<mov::core::provider::Coops>(
+      mov::test::four_coops_layer());
+  state.selection()->select(coops("8729840"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return state.details()->kind() == mov::app::Details::Kind::Ready; },
+      30s));
+
+  mov::test::GlobalPool pool{1};
+  pool.hold(1);
+  REQUIRE_FALSE(state.exporter()
+                    ->propose(Export::Format::Csv, Export::Series::Shown,
+                              Export::Range::Fetched)
+                    .isEmpty());
+  state.exporter()->saveTo(
+      QUrl::fromLocalFile(QFileInfo{dir.path() / "a.csv"}.absoluteFilePath()));
+  REQUIRE(state.exporter()->saving());
+
+  CHECK_FALSE(window.close());
+  CHECK(window.isVisible());
+  CHECK(state.quitGuard()->asking());
+  state.quitGuard()->keepSaving();
+
+  QEvent quit{QEvent::Quit};
+  QCoreApplication::sendEvent(QCoreApplication::instance(), &quit);
+  CHECK_FALSE(quit.isAccepted());
+  CHECK(window.isVisible());
+  CHECK(state.quitGuard()->asking());
+
+  state.quitGuard()->quitAnyway();
+  CHECK(window.close());
+  CHECK_FALSE(window.isVisible());
+  pool.release();
+  REQUIRE(mov::test::drive_until([&] { return not state.exporter()->busy(); },
+                                 30s));
+  CHECK_FALSE(std::filesystem::exists(dir.path() / "a.csv"));
 }

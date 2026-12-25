@@ -155,7 +155,7 @@ struct ShellRig {
   explicit ShellRig(const std::filesystem::path& dir,
                     ShellWindow size = ShellWindow::usual,
                     ShellAnswers answers = not_found())
-      : root{shell_options(dir, std::move(answers)), ui::NoMapboxCheck{}} {
+      : root{shell_options(dir, std::move(answers)), mov::ui::NoMapboxCheck{}} {
     static_cast<void>(require_loaded(harness.load_source(
         shell_in_window,
         {{QStringLiteral("appState"),
@@ -170,7 +170,7 @@ struct ShellRig {
     return shell().property(name).toInt();
   }
 
-  ui::CompositionRoot root;
+  mov::ui::CompositionRoot root;
   QuickHarness harness;
 };
 

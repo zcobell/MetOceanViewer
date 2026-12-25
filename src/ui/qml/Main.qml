@@ -40,6 +40,21 @@ Basic.ApplicationWindow {
     title: Application.displayName
     color: Tokens.surfaceSunken
 
+    // Every way to quit closes the window first: its button; Qt.quit() (the
+    // brand menu, Ctrl+Q), and on macOS the application menu's and the Dock's
+    // Quit, whose quit event Qt turns into a close. So here is where an export
+    // being saved is asked about (decision 129).
+    onClosing: close => {
+        close.accepted = window.appState.quitGuard.mayQuit();
+        if (close.accepted)
+            return;
+        // The question is in this window, which may be out of sight.
+        if (window.visibility === Window.Minimized)
+            window.showNormal();
+        window.raise();
+        window.requestActivate();
+    }
+
     // The tokens' inputs, bound once here (docs/gui-design.md §6.1).
     Binding {
         target: Tokens

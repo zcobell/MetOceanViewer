@@ -40,6 +40,8 @@ import MetOceanViewer.Design
 // - Export (chart-design §7.4): the dialog (ExportDialog), opened by Download
 //   in Details and by the Export command; it asks Main.qml for the save dialog
 //   (saveFileRequested).
+// - The question before a quit while an export is saved (QuitDialog; decision
+//   129), which Main.qml's window asks for as it closes.
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
 //   the commands
 //   with their keys (ShellActions): what each command does is here.
@@ -95,7 +97,7 @@ Item {
     // window.
     readonly property Item popupOverlay: T.Overlay.overlay
 
-    // The Quit command: Main.qml quits.
+    // The Quit command, or the answer to QuitDialog: Main.qml quits.
     signal quitRequested
     // Add data's file chooser: Main.qml opens the platform's, whose files
     // go to AppState.addData.
@@ -492,6 +494,18 @@ Item {
         exporter: shell.appState.exporter
         details: shell.appState.details
         onSaveRequested: (file, nameFilter) => shell.saveFileRequested(file, nameFilter)
+    }
+
+    // Above any dialog that is open: it opens last.
+    QuitDialog {
+        guard: shell.appState.quitGuard
+    }
+    Connections {
+        target: shell.appState.quitGuard
+
+        function onQuitAgreed() {
+            shell.quitRequested();
+        }
     }
 
     AboutDialog {

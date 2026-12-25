@@ -113,6 +113,9 @@ class Export : public ToastSource {
   Q_ENUM(Series)
   enum class Range : quint8 { Fetched, Window };
   Q_ENUM(Range)
+  /// How an export ended: its file was written, or not, after a cancel or an
+  /// error.
+  enum class End : quint8 { Saved, NotSaved };
 
   /// How long an export runs before its progress toast shows.
   static constexpr std::chrono::milliseconds progress_delay{1000};
@@ -127,6 +130,8 @@ class Export : public ToastSource {
   ~Export() override;
 
   [[nodiscard]] bool busy() const noexcept { return running_.has_value(); }
+  /// Busy, and not told to stop.
+  [[nodiscard]] bool saving() const noexcept;
 
   /// Why the chart as it is now cannot be exported so, in a sentence or two;
   /// empty when it can. It reads no sample. Ask again when the chart's
@@ -154,6 +159,8 @@ class Export : public ToastSource {
 
  Q_SIGNALS:
   void busyChanged();
+  /// An export has ended: busy() is false, and its toast is shown.
+  void ended(mov::app::Export::End end);
 
  private:
   /// Read by the task, raised by Cancel and the destructor.

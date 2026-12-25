@@ -331,13 +331,18 @@ void Export::write_netcdf(ShapedNetcdf table) {
 void Export::finish(const Written& written) {
   assert(running_);
   progress_timer_->stop();
-  const Running ended = *std::move(running_);
+  const Running run = *std::move(running_);
   running_.reset();
   if (written) {
-    folder_ = QString::fromStdU16String(ended.file.parent_path().u16string());
+    folder_ = QString::fromStdU16String(run.file.parent_path().u16string());
   }
-  show(export_toast(ended.file, written, ended.skipped), {});
+  show(export_toast(run.file, written, run.skipped), {});
   Q_EMIT busyChanged();
+  Q_EMIT ended(written ? End::Saved : End::NotSaved);
+}
+
+bool Export::saving() const noexcept {
+  return running_ and not running_->stop->load();
 }
 
 void Export::cancel() {
