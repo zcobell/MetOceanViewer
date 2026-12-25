@@ -35,6 +35,7 @@
 #include <string>
 #include <utility>
 
+#include "../app/chart_test_support.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
@@ -317,6 +318,30 @@ TEST_CASE("The main window's tokens follow the user's theme") {
   CHECK(tokens->property("dark").toBool());
   CHECK(sunken() != light);
   CHECK(window->color() == sunken());
+}
+
+// The composition root's FrameTimerSource follows the window: what the chart
+// draws is in the window's next frame, with no turn of the event loop between.
+TEST_CASE("The main window's frames draw its chart") {
+  namespace chart = mov::test::chart;
+  mov::test::require_maplibre_provider();
+
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
+  QQuickWindow& window = load_main_window(root);
+  mov::app::Chart& gauge = *root.state().details()->chart();
+  mov::app::ChartSurface& surface = *gauge.panel();
+  gauge.set_content(chart::content_from(chart::gauge_specs()),
+                    mov::app::Reset{});
+  surface.setGeometry(chart::panel_geometry());
+  surface.setActive(true);
+  CHECK_FALSE(surface.drawing().has_value());
+
+  static_cast<void>(window.grabWindow());
+  CHECK(surface.drawing().has_value());
+  CHECK(surface.take_costs().drawings == 1);
 }
 
 // Decision S10 over the whole window, the map and the closed About dialog
@@ -612,7 +637,7 @@ class PictureRig {
         30s);
     QObject::disconnect(watch);
     INFO(QMetaEnum::fromType<mov::app::Details::Kind>().valueToKey(
-             static_cast<int>(details.kind()))
+             static_cast<quint64>(details.kind()))
          << ": " << details.messageTitle().toStdString());
     REQUIRE(ready);
   }

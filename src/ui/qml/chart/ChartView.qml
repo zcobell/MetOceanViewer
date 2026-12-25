@@ -42,7 +42,8 @@ Item {
             monthLabelSpacingPx: view.spacingOf(view.surface.tickSamples.months, dateFont),
             minValueSpacingPx: Tokens.chartValueSpacing,
             zoomPillPx: Tokens.chartPillRoom,
-            nowLabelPx: Tokens.chartNowRoom
+            nowLabelPx: Tokens.chartNowRoom,
+            minDashedSwingPx: Tokens.chartMinDashedSwing
         })
 
     function plotHeight(row: int): real {

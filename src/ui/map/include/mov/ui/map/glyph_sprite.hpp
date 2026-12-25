@@ -60,7 +60,7 @@ class GlyphSprite : public QObject {
                  inputsChanged FINAL)
   /// The PNG of the latest inputs; empty until the first is written.
   Q_PROPERTY(QString path READ path NOTIFY pathChanged FINAL)
-  /// The device pixel ratio of the sprite at `path` (1 until the first).
+  /// The device pixel ratio of the sprite at `path`; 0 until the first.
   Q_PROPERTY(double pathDevicePixelRatio READ pathDevicePixelRatio NOTIFY
                  pathChanged FINAL)
 
@@ -119,7 +119,7 @@ class GlyphSprite : public QObject {
   bool dark_ = false;
   QString directory_;
   QString path_;
-  double path_ratio_ = 1;
+  double path_ratio_ = 0;
   bool scheduled_ = false;
   std::uint64_t generation_ = 0;
   int drawn_ = 0;

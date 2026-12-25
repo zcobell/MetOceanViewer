@@ -197,9 +197,10 @@ class Details : public QObject {
   /// How often fetchAge is worded again while Ready.
   static constexpr std::chrono::seconds age_refresh{30};
 
-  /// Every argument must outlive the object.
+  /// Every argument must outlive the object. `chart_timers` are the chart's
+  /// (Chart), `timers` all the others.
   Details(DetailsSubject subject, SelectionFetch& fetch, StationSources sources,
-          const Clock& clock, TimerSource& timers);
+          const Clock& clock, TimerSource& timers, TimerSource& chart_timers);
   Details(const Details&) = delete;
   Details& operator=(const Details&) = delete;
   Details(Details&&) = delete;

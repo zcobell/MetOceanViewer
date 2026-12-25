@@ -4,8 +4,9 @@
 // libFuzzer target: parse_command_line, the chart benchmark's only parser of
 // outside input, must never crash, and
 //  - it accepts, or names the argument at fault: an error is never empty;
-//  - what it accepts keeps its bounds (1 to 5 series, at least 2 points,
-//    at least one scenario, parts and frame, a window of 200 px or more).
+//  - what it accepts keeps its bounds (at least one scenario, parts, run and
+//    frame, a window of 200 px or more, a pointer of 1 to 1000 Hz, 1 to 16
+//    samples a pixel).
 // The input is split on NUL bytes into arguments.
 
 #include <cstddef>
@@ -33,10 +34,10 @@ void check(const bench::Options& options) {
       options.size.height < 200) {
     fail();
   }
-  for (const bench::Scenario& s : options.scenarios) {
-    if (s.series < 1 or s.series > bench::max_series or s.points < 2) {
-      fail();
-    }
+  const int pointer_hz = options.pointer_hz.value_or(1);
+  const int samples = options.samples.value_or(1);
+  if (pointer_hz < 1 or pointer_hz > 1'000 or samples < 1 or samples > 16) {
+    fail();
   }
 }
 

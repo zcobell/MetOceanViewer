@@ -3,54 +3,44 @@
 
 #include "bench_controller.hpp"
 
+#include <rhi/qrhi.h>
+
 #include <QCoreApplication>
-#include <QGuiApplication>
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QEvent>
 #include <QJsonObject>
-#include <QJsonValue>
+#include <QLatin1StringView>
+#include <QList>
 #include <QMetaObject>
+#include <QQmlProperty>
 #include <QQuickGraphicsConfiguration>
+#include <QQuickItem>
 #include <QQuickWindow>
-#include <QScreen>
 #include <QString>
-#include <QSysInfo>
 #include <QThread>
-#include <QtGlobal>
+#include <QTimeZone>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <iostream>
+#include <numeric>
 #include <optional>
-#include <span>
+#include <ranges>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
-#if QT_CONFIG(opengl)
-#include <QOpenGLContext>
-#include <QOpenGLFunctions>
-#endif
-#include <rhi/qrhi.h>
-
 #include "bench_core.hpp"
-#include "chart_data.hpp"
+#include "chart_content.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_drawing.hpp"
+#include "mov/app/chart_surface.hpp"
+#include "report.hpp"
+#include "scenario.hpp"
 #include "stall_monitor.hpp"
-#include "system_info.hpp"
-
-#ifndef MOV_CHART_BENCH_BUILD_TYPE
-#define MOV_CHART_BENCH_BUILD_TYPE "unknown"
-#endif
-#ifndef MOV_CHART_BENCH_COMPILER
-#define MOV_CHART_BENCH_COMPILER "unknown"
-#endif
-#ifndef MOV_CHART_BENCH_HARDENING
-#define MOV_CHART_BENCH_HARDENING 0
-#endif
 
 namespace mov::bench {
 
@@ -62,254 +52,45 @@ using Clock = std::chrono::steady_clock;
 // the GUI thread stuck for longer ends the process (StallMonitor).
 constexpr std::chrono::seconds stall_timeout{60};
 constexpr std::chrono::seconds gui_stall_timeout{90};
-constexpr int json_format = 2;
+// More than any CPU's last-level cache.
+constexpr std::size_t sweep_bytes = std::size_t{224} * 1024 * 1024;
 
-[[nodiscard]] double to_ms(Clock::duration d) {
+[[nodiscard]] double to_ms(std::chrono::nanoseconds d) {
   return std::chrono::duration<double, std::milli>(d).count();
 }
 
-// Two decimals: the report is read by people.
-[[nodiscard]] double rounded(double value) {
-  return std::round(value * 100.0) / 100.0;
+[[nodiscard]] QString counted(const char* what, std::size_t i,
+                              std::size_t count) {
+  return QStringLiteral("%1 %2/%3")
+      .arg(QLatin1StringView{what})
+      .arg(i)
+      .arg(count);
 }
 
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-[[nodiscard]] QString hex(std::uint64_t id) {
-  return QStringLiteral("0x%1").arg(static_cast<qulonglong>(id), 4, 16,
-                                    QLatin1Char('0'));
-}
-
-[[nodiscard]] DeviceType to_device_type(QRhiDriverInfo::DeviceType type) {
-  switch (type) {
-    case QRhiDriverInfo::UnknownDevice:
-      return DeviceType::unknown;
-    case QRhiDriverInfo::IntegratedDevice:
-      return DeviceType::integrated;
-    case QRhiDriverInfo::DiscreteDevice:
-      return DeviceType::discrete;
-    case QRhiDriverInfo::ExternalDevice:
-      return DeviceType::external;
-    case QRhiDriverInfo::VirtualDevice:
-      return DeviceType::virtual_device;
-    case QRhiDriverInfo::CpuDevice:
-      return DeviceType::cpu;
-  }
-  return DeviceType::unknown;
-}
-
-[[nodiscard]] std::optional<GraphicsApi> to_graphics_api(
-    QRhi::Implementation backend) {
-  switch (backend) {
-    case QRhi::OpenGLES2:
-      return GraphicsApi::opengl;
-    case QRhi::D3D11:
-      return GraphicsApi::direct3d11;
-    case QRhi::D3D12:
-      return GraphicsApi::direct3d12;
-    case QRhi::Metal:
-      return GraphicsApi::metal;
-    case QRhi::Vulkan:
-      return GraphicsApi::vulkan;
-    case QRhi::Null:
-      return std::nullopt;
-  }
-  return std::nullopt;
-}
-
-// GL_VERSION of the current context (the render thread's, during
-// sceneGraphInitialized on OpenGL): the driver's version, e.g. Mesa's.
-[[nodiscard]] QString opengl_version() {
-#if QT_CONFIG(opengl)
-  if (QOpenGLContext* const context = QOpenGLContext::currentContext();
-      context != nullptr) {
-    const GLubyte* const version =
-        context->functions()->glGetString(GL_VERSION);
-    if (version != nullptr) {
-      // GL returns its strings as unsigned char.
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-      return QString::fromLatin1(reinterpret_cast<const char*>(version));
+// The textures the lines are drawn into (LineLayer.qml), under `item`.
+void collect_canvases(const QQuickItem& item, std::vector<QQuickItem*>& out) {
+  const QList<QQuickItem*> children = item.childItems();
+  for (QQuickItem* const child : children) {
+    if (child->objectName() == QLatin1StringView{"canvas"}) {
+      out.push_back(child);
     }
+    collect_canvases(*child, out);
   }
-#endif
-  return {};
-}
-
-[[nodiscard]] DeviceInfo read_device(QRhi& rhi) {
-  const QRhiDriverInfo info = rhi.driverInfo();
-  const DeviceType reported = to_device_type(info.deviceType);
-  return DeviceInfo{
-      .backend = QString::fromLatin1(rhi.backendName()),
-      .api = to_graphics_api(rhi.backend()),
-      .name = QString::fromUtf8(info.deviceName),
-      .reported = reported,
-      .type = classify_device(
-          reported,
-          std::string_view{info.deviceName.constData(),
-                           static_cast<std::size_t>(info.deviceName.size())}),
-      .vendor_id = info.vendorId,
-      .device_id = info.deviceId,
-      .driver =
-          rhi.backend() == QRhi::OpenGLES2 ? opengl_version() : QString{}};
-}
-
-[[nodiscard]] QJsonValue to_json(const std::optional<Summary>& summary) {
-  if (not summary) {
-    return QJsonValue::Null;
-  }
-  return QJsonObject{{"count", static_cast<qint64>(summary->count)},
-                     {"mean", rounded(summary->mean)},
-                     {"p50", rounded(summary->p50)},
-                     {"p95", rounded(summary->p95)},
-                     {"p99", rounded(summary->p99)},
-                     {"max", rounded(summary->max)}};
-}
-
-[[nodiscard]] QJsonValue to_json(const std::optional<StageStats>& stage) {
-  if (not stage) {
-    return QJsonValue::Null;
-  }
-  return QJsonObject{{"p50", rounded(stage->p50)},
-                     {"p95", rounded(stage->p95)},
-                     {"slow_p50", rounded(stage->slow_p50)}};
-}
-
-[[nodiscard]] QJsonObject to_json(Scenario scenario) {
-  return QJsonObject{
-      {"series", static_cast<qint64>(scenario.series)},
-      {"points", static_cast<qint64>(scenario.points)},
-      {"gaps", to_qstring(to_string(scenario.gaps))},
-      {"step_s",
-       rounded(year_ms / static_cast<double>(scenario.points) / 1000.0)}};
-}
-
-// The stages of the frames: where the time of a frame goes.
-[[nodiscard]] QJsonObject stages_json(const std::optional<FrameAnalysis>& a) {
-  if (not a) {
-    return {};
-  }
-  return QJsonObject{{"gui", to_json(a->gui)},
-                     {"refill", to_json(a->refill)},
-                     {"ticks", to_json(a->ticks)},
-                     {"frame_wait", to_json(a->frame_wait)},
-                     {"render_cpu", to_json(a->render_cpu)},
-                     {"present", to_json(a->present)},
-                     {"gpu_earlier_frame", to_json(a->gpu)}};
-}
-
-[[nodiscard]] QJsonObject system_json() {
-  return QJsonObject{
-      {"os", QJsonObject{{"name", QSysInfo::prettyProductName()},
-                         {"kernel", QSysInfo::kernelType() + QLatin1Char(' ') +
-                                        QSysInfo::kernelVersion()},
-                         {"cpu_arch", QSysInfo::currentCpuArchitecture()}}},
-      {"cpu", QJsonObject{{"model", cpu_model()},
-                          {"cores", QThread::idealThreadCount()}}},
-      {"qt", QJsonObject{{"runtime", QString::fromLatin1(qVersion())},
-                         {"built_with", QStringLiteral(QT_VERSION_STR)}}},
-      {"build",
-       QJsonObject{{"type", QStringLiteral(MOV_CHART_BENCH_BUILD_TYPE)},
-                   {"compiler", QStringLiteral(MOV_CHART_BENCH_COMPILER)},
-                   {"hardening", MOV_CHART_BENCH_HARDENING != 0}}}};
-}
-
-[[nodiscard]] QJsonObject graphics_json(const std::optional<DeviceInfo>& device,
-                                        const Options& options,
-                                        std::optional<bool> threaded) {
-  const auto text = [](auto value) { return to_qstring(to_string(value)); };
-  QJsonObject graphics{
-      {"app_api", text(app_graphics_api(this_platform()))},
-      {"requested_api", text(resolve(options.graphics_api, this_platform()))},
-      {"declared_device_type", options.declared_device
-                                   ? QJsonValue{text(*options.declared_device)}
-                                   : QJsonValue::Null},
-      {"gpu_timestamps", options.gpu_timestamps},
-      {"render_loop", not threaded ? QJsonValue::Null
-                      : *threaded  ? QJsonValue{QStringLiteral("threaded")}
-                                   : QJsonValue{QStringLiteral("basic")}}};
-  if (device) {
-    graphics.insert("api", device->backend);
-    graphics.insert("device", device->name);
-    graphics.insert("device_type", text(device->type));
-    graphics.insert("reported_device_type", text(device->reported));
-    graphics.insert("vendor_id", hex(device->vendor_id));
-    graphics.insert("device_id", hex(device->device_id));
-    graphics.insert("driver", device->driver.isEmpty()
-                                  ? QJsonValue::Null
-                                  : QJsonValue{device->driver});
-  }
-  return graphics;
-}
-
-[[nodiscard]] double screen_hz(const QQuickWindow& window) {
-  const QScreen* const screen = window.screen();
-  return screen != nullptr ? screen->refreshRate() : 0.0;
-}
-
-[[nodiscard]] QJsonObject window_json(const QQuickWindow& window,
-                                      bool exposed) {
-  return QJsonObject{{"width", window.width()},
-                     {"height", window.height()},
-                     {"device_pixel_ratio", window.effectiveDevicePixelRatio()},
-                     {"refresh_hz", rounded(screen_hz(window))},
-                     {"exposed", exposed}};
-}
-
-[[nodiscard]] QJsonObject refresh_json(double screen,
-                                       const std::optional<Summary>& interval) {
-  const std::optional<double> inferred =
-      interval ? infer_refresh_hz(interval->p50, screen) : std::nullopt;
-  const bool keeps =
-      inferred and std::abs(*inferred - screen) <= d69.refresh_tolerance_hz;
-  return QJsonObject{{"screen_hz", rounded(screen)},
-                     {"inferred_hz", inferred ? QJsonValue{rounded(*inferred)}
-                                              : QJsonValue::Null},
-                     {"keeps_period", keeps}};
-}
-
-[[nodiscard]] QJsonObject d69_json(const D69Input& input) {
-  const Judgement judgement = judge_d69(input);
-  QJsonArray refresh;
-  for (const double hz : d69.refresh_hz) {
-    refresh.append(hz);
-  }
-  return QJsonObject{{"rule", to_qstring(d69_rule())},
-                     {"limit_ms", d69.limit_ms},
-                     {"judged_gaps", to_qstring(to_string(d69.gaps))},
-                     {"budget", QStringLiteral("chart")},
-                     {"refresh_hz", refresh},
-                     {"refresh_tolerance_hz", d69.refresh_tolerance_hz},
-                     {"p95_ms", rounded(input.p95_interval_ms)},
-                     {"exceeds_limit", judgement.exceeds_limit},
-                     {"verdict", to_qstring(to_string(judgement.verdict))},
-                     {"reason", to_qstring(judgement.reason)}};
-}
-
-void print_line(const QJsonObject& object) {
-  std::cout
-      << QJsonDocument{object}.toJson(QJsonDocument::Compact).toStdString()
-      << '\n'
-      << std::flush;
-}
-
-[[nodiscard]] QJsonObject line_head(const QString& kind) {
-  QJsonObject line = system_json();
-  line.insert("tool", QStringLiteral("chart_bench"));
-  line.insert("format", json_format);
-  line.insert("kind", kind);
-  return line;
 }
 
 }  // namespace
 
-BenchController::BenchController(Options options, QObject* parent)
-    : QObject{parent}, options_{std::move(options)} {
+BenchController::BenchController(Options options, QTimeZone zone)
+    : options_{std::move(options)}, zone_{std::move(zone)} {
   watchdog_.setSingleShot(true);
   watchdog_.setInterval(stall_timeout);
   connect(&watchdog_, &QTimer::timeout, this, &BenchController::on_stall);
-  data_.set_columns(options_.columns);
+  pointer_.setTimerType(Qt::PreciseTimer);
+  pointer_.setInterval(std::chrono::milliseconds{1});
+  connect(&pointer_, &QTimer::timeout, this, &BenchController::move_pointer);
+  if (options_.cold_cache) {
+    sweep_.assign(sweep_bytes / sizeof(std::uint64_t), 1);
+  }
 }
 
 bool BenchController::animating() const {
@@ -319,20 +100,23 @@ bool BenchController::animating() const {
 
 void BenchController::start(QQuickWindow& window) {
   window_ = &window;
+  frame_timers_.follow(window);
   if (options_.gpu_timestamps) {
     QQuickGraphicsConfiguration config = window.graphicsConfiguration();
     config.setTimestamps(true);
     window.setGraphicsConfiguration(config);
   }
   window.resize(options_.size.width, options_.size.height);
-  hook_render_thread(window);
+  hook_frames(window);
   connect(&window, &QQuickWindow::sceneGraphError, this,
           [this](QQuickWindow::SceneGraphError, const QString& message) {
             on_scene_graph_error(message);
           });
   connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
           &BenchController::on_about_to_quit);
-  if (not options_.interactive) {
+  if (options_.interactive) {
+    window.installEventFilter(this);
+  } else {
     monitor_.emplace(gui_stall_timeout);
     watchdog_.start();
   }
@@ -341,20 +125,22 @@ void BenchController::start(QQuickWindow& window) {
   window.requestActivate();
 }
 
-void BenchController::hook_render_thread(QQuickWindow& window) {
-  // These run on the render thread (DirectConnection; on the GUI thread with
-  // the basic render loop). The controller outlives the window, so `this`
-  // is valid whenever the window emits.
+void BenchController::hook_frames(QQuickWindow& window) {
+  // The first is the GUI thread's; the others run on the render thread
+  // (DirectConnection; on the GUI thread with the basic render loop). The
+  // controller outlives the window, so `this` is valid whenever the window
+  // emits.
   QQuickWindow* const w = &window;
   const auto direct = Qt::DirectConnection;
+  connect(w, &QQuickWindow::afterAnimating, this, &BenchController::on_polished,
+          direct);
   connect(
       w, &QQuickWindow::sceneGraphInitialized, this,
       [this, w] {
-        if (QRhi* const rhi = w->rhi(); rhi != nullptr) {
-          QMetaObject::invokeMethod(
-              this, [this, device = read_device(*rhi)] { on_device(device); },
-              Qt::QueuedConnection);
-        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, device = read_device(*w)] { rendering_.device = device; },
+            Qt::QueuedConnection);
       },
       direct);
   connect(
@@ -363,13 +149,26 @@ void BenchController::hook_render_thread(QQuickWindow& window) {
   connect(
       w, &QQuickWindow::beforeSynchronizing, this,
       [this, w] {
-        // The GUI thread is blocked in the sync: its side is read here.
+        // The GUI thread is blocked: its side is read here.
         render_.sync_start = Clock::now();
-        render_.tick = std::exchange(tick_, std::nullopt);
-        render_.costs = data_.take_costs();
+        render_.gui = std::exchange(gui_, {});
         render_.threaded = QThread::currentThread() != w->thread();
       },
       direct);
+  connect(
+      w, &QQuickWindow::afterSynchronizing, this,
+      [this] {
+        render_.synced = Clock::now();
+        // The GUI thread goes on while this frame is rendered, as it does
+        // between the steps of an animation. Not one: without a display to
+        // wait for, Qt times those itself, and draws frames between them.
+        QMetaObject::invokeMethod(this, &BenchController::advance,
+                                  Qt::QueuedConnection);
+      },
+      direct);
+  connect(
+      w, &QQuickWindow::beforeRendering, this,
+      [this] { render_.render_start = Clock::now(); }, direct);
   connect(
       w, &QQuickWindow::afterRendering, this,
       [this, w] {
@@ -403,7 +202,25 @@ void BenchController::hook_render_thread(QQuickWindow& window) {
       direct);
 }
 
-void BenchController::on_device(const DeviceInfo& device) { device_ = device; }
+void BenchController::on_polished() {
+  gui_.polished = Clock::now();
+  gui_.costs = surface()->take_costs();
+  if (const std::optional<app::Drawing>& drawing = surface()->drawing()) {
+    const std::vector<app::SeriesLines>& all = drawing->series;
+    const auto size = [](const auto& list) {
+      return static_cast<std::size_t>(list.size());
+    };
+    gui_.lines = std::transform_reduce(
+        all.begin(), all.end(), std::size_t{0}, std::plus{},
+        [&](const app::SeriesLines& series) { return size(series.lines); });
+    gui_.points = std::ranges::fold_left(
+        all | std::views::transform(&app::SeriesLines::lines) |
+            std::views::join | std::views::transform(size),
+        std::size_t{0}, std::plus{});
+    gui_.dashed = static_cast<std::size_t>(
+        std::ranges::count_if(all, &app::SeriesLines::dashed));
+  }
+}
 
 Checkpoint BenchController::checkpoint() const {
   return {.scenario = static_cast<std::uint32_t>(scenario_index_),
@@ -412,7 +229,7 @@ Checkpoint BenchController::checkpoint() const {
 }
 
 void BenchController::on_frame(const RawFrame& frame) {
-  threaded_ = frame.threaded;
+  rendering_.threaded = frame.threaded;
   if (exit_code_) {
     return;
   }
@@ -423,8 +240,7 @@ void BenchController::on_frame(const RawFrame& frame) {
   switch (phase_) {
     case Phase::idle:
       // The window's first frame: everything below is ready.
-      if (not started_) {
-        started_ = true;
+      if (not std::exchange(started_, true)) {
         begin_scenario();
       }
       return;
@@ -432,6 +248,7 @@ void BenchController::on_frame(const RawFrame& frame) {
       on_loading_frame(frame);
       return;
     case Phase::measuring:
+    case Phase::interactive:
       on_measured_frame(frame);
       return;
     case Phase::warmup:
@@ -441,18 +258,45 @@ void BenchController::on_frame(const RawFrame& frame) {
 }
 
 void BenchController::on_loading_frame(const RawFrame& frame) {
-  // The second frame whose sync began after the load: Qt Graphs rebuilds a
-  // line's QQuickShapePath asynchronously (QQuickShape::setAsynchronous,
-  // qtgraphs pointrenderer.cpp:644 in 6.11), so the first may lack it.
-  if (frame.sync_start > load_start_ and ++frames_after_load_ == 2) {
-    first_frame_ms_ = to_ms(frame.swapped - load_start_);
-    frame_ = 0;
-    if (options_.warmup_frames == 0) {
-      begin_measuring();
-    } else {
-      set_phase(Phase::warmup);
-    }
+  if (frame.sync_start <= load_start_) {
+    return;
   }
+  // The first frame made its lines: the second has their samples.
+  if (++frames_after_load_ == 1) {
+    first_frame_ms_ = to_ms(frame.swapped - load_start_);
+    if (options_.samples and not set_line_samples()) {
+      fail({.error = QStringLiteral("no-lines"),
+            .detail = QStringLiteral("LineLayer.qml has no item \"canvas\"")},
+           ExitCode::setup_failed);
+    }
+    return;
+  }
+  play(options_.warmup_frames == 0 ? Phase::measuring : Phase::warmup);
+}
+
+FrameRecord BenchController::record_of(const RawFrame& frame,
+                                       Clock::time_point last_swap) {
+  const GuiFrame& gui = frame.gui;
+  const app::SurfaceCosts& costs = gui.costs;
+  const double copy = to_ms(frame.synced - frame.sync_start);
+  // Without a turn there was nothing to draw nor to polish.
+  const std::optional<Turns>& turns = gui.turns;
+  return {.interval_ms = to_ms(frame.swapped - last_swap),
+          .gui_ms = copy + (turns ? to_ms(gui.polished - turns->began) : 0.0),
+          .drawing_ms = to_ms(costs.drawing + costs.overview + costs.readout),
+          .feeding_ms = to_ms(costs.publishing),
+          .polish_ms = turns ? to_ms(gui.polished - turns->ended) : 0.0,
+          .wait_ms = to_ms(frame.sync_start - gui.polished),
+          .copy_ms = copy,
+          .recording_ms = to_ms(frame.rendered - frame.render_start),
+          .present_ms = to_ms(frame.frame_end - frame.rendered),
+          .gpu_ms = frame.gpu_ms,
+          .moves = gui.moves,
+          .drawings = costs.drawings,
+          .readouts = costs.readouts,
+          .lines = gui.lines,
+          .points = gui.points,
+          .dashed = gui.dashed};
 }
 
 void BenchController::on_measured_frame(const RawFrame& frame) {
@@ -460,45 +304,76 @@ void BenchController::on_measured_frame(const RawFrame& frame) {
     hidden_ = true;
   }
   if (last_swap_) {
-    records_.push_back(FrameRecord{
-        .interval_ms = to_ms(frame.swapped - *last_swap_),
-        .gui_ms = frame.tick
-                      ? std::optional{to_ms(frame.sync_start - *frame.tick)}
-                      : std::nullopt,
-        .refill_ms = to_ms(frame.costs.refill),
-        .ticks_ms = to_ms(frame.costs.ticks),
-        .frame_wait_ms = to_ms(frame.sync_start - frame.frame_begin),
-        .render_cpu_ms = to_ms(frame.rendered - frame.sync_start),
-        .present_ms = to_ms(frame.frame_end - frame.rendered),
-        .gpu_ms = frame.gpu_ms,
-        .lines_drawn = frame.costs.lines_drawn});
+    records_.push_back(record_of(frame, *last_swap_));
   }
   last_swap_ = frame.swapped;
-  if (records_.size() >= options_.frames) {
+  if (phase_ == Phase::interactive) {
+    print_second();
+  } else if (records_.size() >= options_.frames) {
     finish_run();
   }
 }
 
 void BenchController::advance() {
-  tick_ = Clock::now();
+  if (not animating()) {
+    return;
+  }
   blink_ = not blink_;
   Q_EMIT blinkChanged();
-  if (phase_ == Phase::warmup) {
-    ++frame_;
-    show_pose(frame_, options_.warmup_frames);
-    if (frame_ >= options_.warmup_frames) {
-      begin_measuring();
-    }
-  } else if (phase_ == Phase::measuring) {
-    // Past the last pose (frames still in flight) the view stays put.
-    frame_ = std::min(frame_ + 1, options_.frames);
-    show_pose(frame_, options_.frames);
+  if (phase_ != Phase::warmup and phase_ != Phase::measuring) {
+    return;
+  }
+  if (options_.cold_cache) {
+    empty_caches();
+  }
+  if (not options_.pointer_hz) {
+    position_ += 1.0;
+    show_pose();
+  }
+  if (phase_ == Phase::warmup and position_ >= length_) {
+    play(Phase::measuring);
   }
 }
 
-void BenchController::show_pose(std::size_t frame, std::size_t total) {
-  const double phase = static_cast<double>(frame) / static_cast<double>(total);
-  data_.set_view(camera_pose(phase, data_.full()), hover_fraction(phase));
+void BenchController::move_pointer() {
+  const std::chrono::duration<double> since = Clock::now() - script_start_;
+  const int hz = options_.pointer_hz.value_or(0);
+  // One by one: a slow frame has the moves made meanwhile waiting.
+  for (const auto due = static_cast<std::int64_t>(since.count() * hz);
+       pointer_steps_ < due; ++pointer_steps_) {
+    position_ += 60.0 / hz;
+    show_pose();
+  }
+}
+
+void BenchController::show_pose() {
+  ++gui_.moves;
+  show_window();
+  surface()->setHover(hover_fraction(std::fmod(position_ / length_, 1.0)));
+}
+
+void BenchController::show_window() {
+  const WindowShare window = window_at(scenario(), position_, length_);
+  chart_.resetZoom();
+  if (window.width < 1.0) {
+    chart_.zoomAt(window.begin / (1.0 - window.width), window.width);
+  }
+}
+
+void BenchController::empty_caches() {
+  for (std::uint64_t& word : sweep_) {
+    word += 1;
+  }
+}
+
+bool BenchController::set_line_samples() {
+  std::vector<QQuickItem*> canvases;
+  collect_canvases(*window_->contentItem(), canvases);
+  return not canvases.empty() and
+         std::ranges::all_of(canvases, [this](QQuickItem* canvas) {
+           return QQmlProperty::write(canvas, QStringLiteral("layer.samples"),
+                                      *options_.samples);
+         });
 }
 
 const Scenario& BenchController::scenario() const {
@@ -509,103 +384,81 @@ Parts BenchController::parts() const { return options_.parts.at(parts_index_); }
 
 void BenchController::begin_scenario() {
   const auto start = Clock::now();
-  std::vector<Series> series;
-  series.reserve(scenario().series);
-  for (std::size_t k = 0; k < scenario().series; ++k) {
-    series.push_back(make_series(k, scenario().points, scenario().gaps));
-  }
+  content_ = make_content(scenario(), zone_);
   generate_ms_ = to_ms(Clock::now() - start);
-  const TimeWindow full{.first_ms = year_start_ms,
-                        .last_ms = year_start_ms + year_ms};
-  data_.set_series(std::move(series), full);
   parts_index_ = 0;
-  if (options_.interactive) {
-    data_.set_parts(parts());
-    data_.set_view(full, std::nullopt);
-    std::cerr << "chart_bench: interactive; wheel to zoom, drag to pan, close "
-                 "the window to quit\n";
-    return;
-  }
   begin_parts();
 }
 
 void BenchController::begin_parts() {
-  data_.set_parts(parts());
   run_ = 0;
   pooled_.clear();
-  parts_disturbed_ = false;
   parts_hidden_ = false;
+  // Not the last scenario's lines in this one's scene.
+  chart_.set_content({}, app::Reset{});
+  Q_EMIT sceneChanged();
+  surface()->setStacked(scenario().stacked);
   begin_run();
 }
 
 void BenchController::begin_run() {
-  static_cast<void>(data_.take_costs());
   frames_after_load_ = 0;
   hidden_ = false;
-  set_phase(Phase::loading);
-  // The refill happens inside set_view, so the clock starts first.
+  // The content's drawing is the next frame's, so the clock starts first.
   load_start_ = Clock::now();
-  data_.set_view(data_.full(), std::nullopt);
+  chart_.set_content(content_, app::Reset{});
+  if (options_.interactive) {
+    show_window();
+    std::cerr << "chart_bench: interactive; drag to pan, pinch or Ctrl (Cmd) "
+                 "with the wheel to zoom, close the window to quit\n";
+    second_start_ = load_start_;
+    set_phase(Phase::interactive);
+    return;
+  }
+  set_phase(Phase::loading);
 }
 
-void BenchController::begin_measuring() {
+void BenchController::play(Phase phase) {
   records_.clear();
   last_swap_.reset();
-  frame_ = 0;
-  set_phase(Phase::measuring);
+  position_ = 0.0;
+  length_ = static_cast<double>(phase == Phase::warmup ? options_.warmup_frames
+                                                       : options_.frames);
+  script_start_ = Clock::now();
+  pointer_steps_ = 0;
+  if (options_.pointer_hz) {
+    pointer_.start();
+  }
+  set_phase(phase);
+}
+
+Measured BenchController::measured(const std::vector<FrameRecord>& records,
+                                   bool hidden) const {
+  const auto analysis = analyze(records);
+  return {.options = options_,
+          .scenario = scenario(),
+          .parts = parts(),
+          .rendering = rendering_,
+          .window = *window_,
+          .analysis = analysis,
+          .exposed = not hidden,
+          .disturbed = hidden or (analysis and analysis->disturbed_frames > 0)};
 }
 
 void BenchController::finish_run() {
-  const auto analysis = analyze(records_);
-  const bool disturbed =
-      hidden_ or (analysis and analysis->disturbed_frames > 0);
-  parts_disturbed_ = parts_disturbed_ or disturbed;
+  pointer_.stop();
   parts_hidden_ = parts_hidden_ or hidden_;
   pooled_.insert(pooled_.end(), records_.begin(), records_.end());
-  const std::optional<Summary> interval =
-      analysis ? std::optional{analysis->interval} : std::nullopt;
-  const double screen = screen_hz(*window_);
-  const D69Input input = d69_input(disturbed, interval);
 
-  QJsonObject line = line_head(QStringLiteral("run"));
-  line.insert("scenario", to_json(scenario()));
-  line.insert("parts", to_qstring(to_string(parts())));
+  const Measured run = measured(records_, hidden_);
+  QJsonObject line = measured_json(QStringLiteral("run"), run);
   line.insert("run", static_cast<qint64>(run_ + 1));
-  line.insert("runs", static_cast<qint64>(options_.runs));
-  // The first run of a data set times creating its lines; the others only
-  // a refill.
-  line.insert("cold", run_ == 0 and parts_index_ == 0);
-  line.insert("frames", static_cast<qint64>(options_.frames));
-  line.insert("warmup_frames", static_cast<qint64>(options_.warmup_frames));
-  line.insert("graphics", graphics_json(device_, options_, threaded_));
-  line.insert("window", window_json(*window_, not hidden_));
-  line.insert("columns",
-              QJsonObject{{"mode", to_qstring(to_string(options_.columns))},
-                          {"count", static_cast<qint64>(data_.columns())}});
-  line.insert("refresh", refresh_json(screen, interval));
+  // The first run of a scene makes its lines; the others fill them again.
+  line.insert("cold", run_ == 0);
   line.insert("generate_ms", rounded(generate_ms_));
   line.insert("first_frame_ms", rounded(first_frame_ms_));
-  line.insert("frame_interval_ms", to_json(interval));
-  line.insert("stages_ms", stages_json(analysis));
-  line.insert(
-      "lines_drawn",
-      to_json(analysis ? std::optional{analysis->lines_drawn} : std::nullopt));
-  line.insert("disturbed_frames",
-              static_cast<qint64>(analysis ? analysis->disturbed_frames : 0));
-  line.insert("disturbed", disturbed);
-  const QJsonObject verdict = d69_json(input);
-  line.insert("d69", verdict);
   print_line(line);
-
-  std::cerr << std::format(
-      "chart_bench: {}x{} {} {} run {}/{}: frame interval p95 {} ms (mean "
-      "{}); first frame {} ms; D69 {} ({})\n",
-      scenario().series, scenario().points, to_string(scenario().gaps),
-      to_string(parts()), run_ + 1, options_.runs,
-      interval ? rounded(interval->p95) : 0.0,
-      interval ? rounded(interval->mean) : 0.0, rounded(first_frame_ms_),
-      verdict.value("verdict").toString().toStdString(),
-      verdict.value("reason").toString().toStdString());
+  print_summary(run, counted("run", run_ + 1, options_.runs));
 
   if (++run_ < options_.runs) {
     begin_run();
@@ -615,118 +468,102 @@ void BenchController::finish_run() {
 }
 
 void BenchController::finish_parts() {
-  const auto analysis = analyze(pooled_);
-  const std::optional<Summary> interval =
-      analysis ? std::optional{analysis->interval} : std::nullopt;
-  const D69Input input = d69_input(parts_disturbed_, interval);
-  QJsonObject line = line_head(QStringLiteral("summary"));
-  line.insert("scenario", to_json(scenario()));
-  line.insert("parts", to_qstring(to_string(parts())));
-  line.insert("runs", static_cast<qint64>(options_.runs));
-  line.insert("graphics", graphics_json(device_, options_, threaded_));
-  line.insert("window", window_json(*window_, not parts_hidden_));
-  line.insert("frame_interval_ms", to_json(interval));
-  line.insert("stages_ms", stages_json(analysis));
-  line.insert(
-      "lines_drawn",
-      to_json(analysis ? std::optional{analysis->lines_drawn} : std::nullopt));
-  line.insert("disturbed", parts_disturbed_);
-  const QJsonObject verdict = d69_json(input);
-  line.insert("d69", verdict);
-  print_line(line);
-  std::cerr << std::format(
-      "chart_bench: {}x{} {} {} pooled over {} runs: frame interval p95 {} "
-      "ms; D69 {} ({})\n",
-      scenario().series, scenario().points, to_string(scenario().gaps),
-      to_string(parts()), options_.runs,
-      interval ? rounded(interval->p95) : 0.0,
-      verdict.value("verdict").toString().toStdString(),
-      verdict.value("reason").toString().toStdString());
+  const Measured all = measured(pooled_, parts_hidden_);
+  print_line(measured_json(QStringLiteral("summary"), all));
+  print_summary(all, QStringLiteral("all runs"));
 
-  if (++parts_index_ < options_.parts.size()) {
+  if (parts_index_ + 1 < options_.parts.size()) {
+    ++parts_index_;
     begin_parts();
-  } else if (++scenario_index_ < options_.scenarios.size()) {
+  } else if (scenario_index_ + 1 < options_.scenarios.size()) {
+    ++scenario_index_;
     begin_scenario();
   } else {
     end(ExitCode::ok);
   }
 }
 
-D69Input BenchController::d69_input(
-    bool disturbed, const std::optional<Summary>& interval) const {
-  return D69Input{
-      .scenario = scenario(),
-      .parts = parts(),
-      .device = device_ ? device_->type : DeviceType::unknown,
-      .declared = options_.declared_device,
-      .app_api = device_ and device_->api == app_graphics_api(this_platform()),
-      .screen_hz = window_ != nullptr ? screen_hz(*window_) : 0.0,
-      .disturbed = disturbed,
-      .gpu_timestamps = options_.gpu_timestamps,
-      .p95_interval_ms = interval ? interval->p95 : 0.0};
+bool BenchController::eventFilter(QObject* watched, QEvent* event) {
+  switch (event->type()) {
+    case QEvent::MouseMove:
+    case QEvent::Wheel:
+    case QEvent::NativeGesture:
+    case QEvent::TouchUpdate:
+      ++gui_.moves;
+      break;
+    default:
+      break;
+  }
+  return QObject::eventFilter(watched, event);
 }
 
-void BenchController::print_error(const QString& error, const QString& detail) {
-  QJsonObject line = line_head(QStringLiteral("error"));
-  line.insert("error", error);
-  if (not detail.isEmpty()) {
-    line.insert("detail", detail);
+void BenchController::print_second() {
+  const auto now = Clock::now();
+  if (now - second_start_ < std::chrono::seconds{1}) {
+    return;
   }
-  if (scenario_index_ < options_.scenarios.size()) {
-    line.insert("scenario", to_json(scenario()));
-    line.insert("parts", to_qstring(to_string(parts())));
+  second_start_ = now;
+  // Only those that drew the lines: a hover alone moves the crosshair.
+  std::erase_if(records_, [](const FrameRecord& r) { return r.drawings == 0; });
+  if (not records_.empty()) {
+    print_summary(measured(records_, false),
+                  QStringLiteral("%1 frames").arg(records_.size()));
+  }
+  records_.clear();
+  // The next interval would hold the pause.
+  last_swap_.reset();
+}
+
+void BenchController::fail(const Failure& failure, ExitCode code) {
+  QJsonObject line = failure_json(failure, rendering_, options_);
+  if (started_) {
+    line.insert("scenario", QString::fromUtf8(scenario().name));
     line.insert("run", static_cast<qint64>(run_ + 1));
   }
-  line.insert("graphics", graphics_json(device_, options_, threaded_));
   // What the run had measured so far.
-  const auto analysis = analyze(records_);
   line.insert("frames_measured", static_cast<qint64>(records_.size()));
-  line.insert(
-      "frame_interval_ms",
-      to_json(analysis ? std::optional{analysis->interval} : std::nullopt));
-  line.insert("stages_ms", stages_json(analysis));
+  if (const auto analysis = analyze(records_)) {
+    line.insert("stages_ms", stages_json(*analysis));
+  }
   print_line(line);
+  std::cerr << std::format("chart_bench: {} {}\n", failure.error.toStdString(),
+                           failure.detail.toStdString());
+  end(code);
 }
 
 void BenchController::on_stall() {
-  print_error(QStringLiteral("stalled"),
-              QStringLiteral("no frame for %1 s").arg(stall_timeout.count()));
-  std::cerr << std::format("chart_bench: no frame for {} s; giving up\n",
-                           stall_timeout.count());
-  end(ExitCode::stalled);
+  fail({.error = QStringLiteral("stalled"),
+        .detail =
+            QStringLiteral("no frame for %1 s").arg(stall_timeout.count())},
+       ExitCode::stalled);
 }
 
 void BenchController::on_scene_graph_error(const QString& message) {
-  print_error(QStringLiteral("scene-graph"), message);
-  std::cerr << "chart_bench: scene graph error: " << message.toStdString()
-            << '\n';
-  end(ExitCode::setup_failed);
+  fail({.error = QStringLiteral("scene-graph"), .detail = message},
+       ExitCode::setup_failed);
 }
 
 void BenchController::on_about_to_quit() {
-  if (exit_code_ or options_.interactive) {
-    return;
-  }
   // The window was closed (or the session ended) before the end.
-  print_error(QStringLiteral("interrupted"), {});
-  std::cerr << "chart_bench: interrupted before the end\n";
-  exit_code_ = ExitCode::interrupted;
+  if (not exit_code_ and not options_.interactive) {
+    fail({.error = QStringLiteral("interrupted"), .detail = {}},
+         ExitCode::interrupted);
+  }
 }
 
 void BenchController::end(ExitCode code) {
   exit_code_ = code;
   set_phase(Phase::done);
   watchdog_.stop();
+  pointer_.stop();
   QCoreApplication::exit(to_int(code));
 }
 
 void BenchController::set_phase(Phase phase) {
-  if (phase_ != phase) {
-    const bool was_animating = animating();
-    phase_ = phase;
-    if (was_animating != animating()) {
-      Q_EMIT phaseChanged();
-    }
+  const bool was_animating = animating();
+  phase_ = phase;
+  if (not was_animating) {
+    advance();  // the first step; each frame then asks for the next
   }
 }
 

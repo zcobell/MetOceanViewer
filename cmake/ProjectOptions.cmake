@@ -5,11 +5,12 @@
 # intended way to set them; the defaults suit a plain consumer build.
 macro(mov_declare_options)
     option(MOV_ENABLE_QT "Find Qt 6 and build the Qt-dependent layers (providers, app, ui)" OFF)
-    # A developer tool, never installed. Off: Qt Graphs is not in QT_MODULES.
+    # A developer tool, never installed. On with Qt, so that every Qt preset
+    # compiles it and runs its smoke test; the package presets turn it off.
     option(
         MOV_BUILD_CHART_BENCH
-        "Build the chart benchmark tools/bench/chart_bench (needs MOV_ENABLE_QT and Qt Graphs)"
-        OFF
+        "Build the chart benchmark tools/bench/chart_bench (needs MOV_ENABLE_QT)"
+        ${MOV_ENABLE_QT}
     )
     option(MOV_WARNINGS_AS_ERRORS "Treat compiler warnings in first-party code as errors" OFF)
     option(

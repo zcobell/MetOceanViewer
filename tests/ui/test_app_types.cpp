@@ -80,6 +80,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   mov::app::NetcdfQueue netcdf;
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
+                            .chart_timers = time,
                             .zones = zones,
                             .settings_report = report,
                             .settings_store = store,

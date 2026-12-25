@@ -17,10 +17,10 @@ namespace mov::bench {
 
 std::string stall_line(Checkpoint where, std::chrono::milliseconds limit) {
   return std::format(
-      R"({{"tool":"chart_bench","format":2,"kind":"error","error":"stalled",)"
+      R"({{"tool":"chart_bench","format":{},"kind":"error","error":"stalled",)"
       R"("thread":"gui","scenario_index":{},"run":{},"frames":{},)"
       R"("no_progress_s":{}}})",
-      where.scenario, where.run + 1, where.frames,
+      json_format, where.scenario, where.run + 1, where.frames,
       std::chrono::duration_cast<std::chrono::seconds>(limit).count());
 }
 

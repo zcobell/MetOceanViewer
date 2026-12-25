@@ -54,7 +54,7 @@ namespace {
 
 Details::Details(DetailsSubject subject, SelectionFetch& fetch,
                  StationSources sources, const Clock& clock,
-                 TimerSource& timers)
+                 TimerSource& timers, TimerSource& chart_timers)
     : selection_{&subject.selection},
       query_{&subject.query},
       display_{&subject.display},
@@ -62,7 +62,7 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
       layers_{&sources.catalogs},
       projects_{&sources.projects},
       clock_{&clock},
-      chart_{clock, timers},
+      chart_{clock, chart_timers},
       series_{chart_},
       age_timer_{timers.make_timer([this] {
         Q_EMIT fetchAgeChanged();

@@ -73,11 +73,11 @@ TEST_CASE("the readout says what is under the crosshair",
   CHECK(value.cursor.time_text == QStringLiteral("Dec 19, 00:10 CST"));
 
   // Never the neighbour's value inside an outage.
-  const app::Readout missing = scene.read_at(t0 + 85min);
-  CHECK(missing.rows[0].text == QStringLiteral("Missing"));
-  CHECK(missing.rows[0].state == ReadoutState::missing);
-  CHECK_FALSE(missing.rows[0].dot);
-  CHECK(missing.cursor.description ==
+  const app::Readout outage = scene.read_at(t0 + 85min);
+  CHECK(outage.rows[0].text == QStringLiteral("Missing"));
+  CHECK(outage.rows[0].state == ReadoutState::missing);
+  CHECK_FALSE(outage.rows[0].dot);
+  CHECK(outage.cursor.description ==
         QStringLiteral("Dec 19, 01:25 CST: Observed missing"));
   const app::Readout dry = scene.read_at(t0 + 125min);
   CHECK(dry.rows[0].state == ReadoutState::dry);

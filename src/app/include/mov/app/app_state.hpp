@@ -60,6 +60,9 @@ namespace mov::app {
 struct AppStateServices {
   Clock& clock;
   TimerSource& timer_source;
+  /// The chart's (Details): a zero delay of theirs ends before the window's
+  /// next frame.
+  TimerSource& chart_timers;
   /// The platform's time zones, for the query and Settings.
   const ZoneSource& zones;
   /// What the startup read of the settings file found, told in a toast.

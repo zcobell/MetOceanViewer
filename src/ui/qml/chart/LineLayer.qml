@@ -66,7 +66,7 @@ Item {
                     required property int swatch
                     required property string letter
                     required property bool observed
-                    required property bool predicted
+                    required property bool dashed
 
                     // The places count upwards from the plot's bottom.
                     y: lines.height
@@ -85,7 +85,7 @@ Item {
                         fillColor: "transparent"
                         strokeColor: Tokens.seriesColor(series.swatch, series.letter)
                         strokeWidth: series.observed ? Tokens.chartLineWidth : Tokens.chartSecondaryLineWidth
-                        strokeStyle: series.predicted ? ShapePath.DashLine : ShapePath.SolidLine
+                        strokeStyle: series.dashed ? ShapePath.DashLine : ShapePath.SolidLine
                         dashPattern: Tokens.predictedDash
                         // A square or round cap would reach half a line width
                         // into a gap.

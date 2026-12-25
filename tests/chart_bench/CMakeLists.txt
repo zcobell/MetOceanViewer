@@ -5,9 +5,9 @@
 # every preset; the program itself where it is built (MOV_BUILD_CHART_BENCH).
 mov_add_test(
     mov_chart_bench_tests
-    SOURCES test_m4.cpp test_bench_core.cpp test_stall_monitor.cpp
+    SOURCES test_bench_core.cpp test_scenario.cpp test_stall_monitor.cpp
     CONSTEXPR_SOURCES test_bench_core_constexpr.cpp
-    LIBRARIES mov::chart_bench_core
+    LIBRARIES mov::chart_bench_core mov::view mov::core
 )
 # The command line is the tool's only parser of outside input.
 mov_add_fuzz_test(
@@ -37,12 +37,9 @@ set_tests_properties(
 # Label qt: what needs no window. --help and a usage error exit before Qt
 # starts; qmlformat checks the tool's QML as qml_format does src/ui's.
 add_test(NAME chart_bench_help COMMAND chart_bench --help)
-add_test(NAME chart_bench_usage_error COMMAND chart_bench --scenario 9x10)
-set_tests_properties(chart_bench_help PROPERTIES PASS_REGULAR_EXPRESSION "--scenario SxP")
-set_tests_properties(
-    chart_bench_usage_error
-    PROPERTIES PASS_REGULAR_EXPRESSION "chart_bench: --scenario: expected <series>x<points>"
-)
+add_test(NAME chart_bench_usage_error COMMAND chart_bench --scenario nine)
+set_tests_properties(chart_bench_help PROPERTIES PASS_REGULAR_EXPRESSION "--scenario NAME")
+set_tests_properties(chart_bench_usage_error PROPERTIES PASS_REGULAR_EXPRESSION "chart_bench: --scenario: no scenario")
 add_test(
     NAME chart_bench_qml_format
     COMMAND
