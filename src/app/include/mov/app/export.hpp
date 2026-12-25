@@ -19,6 +19,8 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/chart_image.hpp"
+#include "mov/app/chart_picture.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/timer.hpp"
@@ -49,6 +51,8 @@ struct ExportServices {
   const Chart& chart;
   StationSources stations;
   NetcdfQueue& netcdf;
+  /// The pages of images, and their painter.
+  ImagePageSource image_page;
   NotificationListModel& toasts;
   const Clock& clock;
   TimerSource& timers;
@@ -58,8 +62,9 @@ struct ExportServices {
   std::function<core::StopToken(core::StopToken)> watch_stop = {};
 };
 
-/// Saves the Details chart's series as a file (docs/chart-design.md §6.4), one
-/// export at a time. For its dialog, in this order:
+/// Saves the Details chart's series as a file, or the chart as an image
+/// (docs/chart-design.md §6.4), one export at a time. For its dialog, in this
+/// order:
 ///
 ///   refusal(...)     for each format: why it cannot hold the chart, or ""
 ///   propose(...)     at the press: takes the snapshot and the plan, and gives
@@ -84,6 +89,10 @@ struct ExportServices {
 /// - The samples are shaped on the global pool. CSV and IMEDS are written in
 ///   the same task; a station netCDF file is then written on the netCDF queue,
 ///   behind the reads already there.
+/// - An image is of the visible series and window, in the theme as shown at
+///   propose() (ImagePageSource). It is laid out on the global pool. A PNG is
+///   painted and written in the same task. A PDF is painted on the GUI thread,
+///   in one go, and written on the pool.
 /// - An export still under way after progress_delay shows a toast with Cancel,
 ///   which becomes the toast it ends in (export_toast). A quick one shows that
 ///   one only.
@@ -105,9 +114,10 @@ class Export : public ToastSource {
   Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
 
  public:
-  /// view::DataFormat, view::SeriesChoice and view::RangeChoice for QML, each
-  /// in its order.
-  enum class Format : quint8 { Csv, Imeds, StationNetcdf };
+  /// view::DataFormat and then view::ImageFormat, view::SeriesChoice and
+  /// view::RangeChoice for QML, each in its order. An image has no choice of
+  /// series and range: propose() and refusal() ignore them for one.
+  enum class Format : quint8 { Csv, Imeds, StationNetcdf, Png, Pdf };
   Q_ENUM(Format)
   enum class Series : quint8 { Shown, All };
   Q_ENUM(Series)
@@ -165,11 +175,30 @@ class Export : public ToastSource {
  private:
   /// Read by the task, raised by Cancel and the destructor.
   using StopFlag = std::shared_ptr<std::atomic<bool>>;
+  /// An image to make: the picture to lay out and what paints it.
+  struct ImageTask {
+    view::ImageFormat format;
+    PictureInputs inputs;
+    decltype(ImagePage::paint) paint;
+  };
+  /// What propose() took.
+  struct Proposal {
+    std::variant<view::DataPlan, ImageTask> task;
+    std::vector<view::SkippedMember> skipped;
+  };
+
   /// A station netCDF table on its way from the pool to the queue. Never null.
   using ShapedNetcdf = std::shared_ptr<const core::StationTable>;
-  /// What the pool's task did: wrote the file, or made the queue's table.
+  /// A PDF's picture on its way from the pool to the GUI thread.
+  struct LaidOutPdf {
+    ChartPicture picture;
+    decltype(ImagePage::paint) paint;
+  };
+  /// What a task of the pool did: wrote the file, or made the table for the
+  /// queue or the picture for the GUI thread.
   using PoolStage =
-      std::expected<std::variant<io::FileWritten, ShapedNetcdf>, WriteError>;
+      std::expected<std::variant<io::FileWritten, ShapedNetcdf, LaidOutPdf>,
+                    ExportError>;
 
   /// The export under way.
   struct Running {
@@ -185,20 +214,31 @@ class Export : public ToastSource {
   [[nodiscard]] static PoolStage shape_and_write(
       const view::DataPlan& plan, const std::filesystem::path& file,
       const core::StopToken& stop);
+  [[nodiscard]] static PoolStage lay_out_and_write(
+      const ImageTask& image, const std::filesystem::path& file,
+      const core::StopToken& stop);
   [[nodiscard]] std::expected<view::ExportPlan, view::ExportProblem> plan(
       const view::ExportRequest& request) const;
-  void start(const view::ExportPlan& plan, std::filesystem::path file);
+  /// The chart as it is now, to be painted. Precondition: view::plan_export
+  /// gave a plan, so there is a series and a window.
+  [[nodiscard]] ImageTask image_task(view::ImageFormat format) const;
+  void start(Proposal proposal, std::filesystem::path file);
+  /// Runs `task` on the global pool, then on_pool_stage. The pool may be done
+  /// before the continuation is attached: then the export goes on, and may end,
+  /// inside this call, so nothing may follow it.
+  void run_on_pool(std::function<PoolStage()> task);
   void show_progress();
   /// Shows `toast` as the export's, in place of the one it has.
   void show(Toast toast, std::vector<ToastAction> actions);
   void on_pool_stage(PoolStage stage);
   void write_netcdf(ShapedNetcdf table);
+  void paint_pdf(const LaidOutPdf& pdf);
   /// The one end of an export, however it ends: releases it, shows its toast.
-  void finish(const Written& written);
+  void finish(const Exported& written);
 
   ExportServices services_;
-  /// The plan taken at propose(); none while busy.
-  std::optional<view::ExportPlan> proposal_;
+  /// Taken at propose(); none while busy.
+  std::optional<Proposal> proposal_;
   /// Of the last file written; where propose() puts its file.
   QString folder_;
   std::optional<Running> running_;

@@ -1351,8 +1351,8 @@ arrow key starts at the window's middle.
 
 **`app::chart_picture(PictureInputs) -> ChartPicture`** is a pure function, run on the pool.
 `PictureInputs` holds the content (which shares its series), the visibility, the layout, the
-window, now, the image's size in device units, the DPI, the title block's lines, the locale, and a
-function that measures a text, since `app` has no fonts. That function runs on the pool: `ui`'s
+window, now, the image's size in device units, the DPI, the dashes' least swing, the title block's
+lines and the footer, the locale, and a function that measures a text, since `app` has no fonts. That function runs on the pool: `ui`'s
 owns plain values (family, weight and size per `PictureFont`) and makes its `QFont` and
 `QFontMetricsF` there. Captured ones would share data with the GUI thread's. `ChartPicture` is
 plain Qt Core values: panes with rectangles, polylines and markers in page coordinates (decimated
@@ -1723,8 +1723,7 @@ The tables:
   `WriteError = variant<io::Error, fetch::Thrown>` (`mov/app/write_error.hpp`). `io::FileWritten`
   has the writer's warnings and, for a file that is there but whose folder could not be synced,
   that error (`not_durable`), so neither loses the other. An image's own error does not belong in
-  `WriteError`, which `NetcdfQueue` also returns: C23 gives Export an outcome type of its own for
-  `finish` and `export_toast`.
+  `WriteError`, which `NetcdfQueue` also returns: Export ends in `Exported` (below).
 - A file is written beside its target under a temporary name, then renamed over it (CD §4.4). A
   link at the target stays, and what it names is written. What this costs, and we accept: the
   target gets a new inode, so hard links to the old file keep the old content; its permission bits
@@ -1732,30 +1731,58 @@ The tables:
   for both files. A crash can leave a temporary file: the next export into that folder removes
   those older than a day.
 
-**Images (K13).**
-1. At press, `ui` snapshots the chart's `PictureInputs` (§6.1) and its palette. The palette
-   comes from `Tokens.palette(dark, highContrast)`, a function that takes an explicit theme,
-   read through the engine; no palette is copied into C++.
-2. Export runs `chart_picture` on the pool.
-3. **PNG:** a ui-supplied producer, `move_only_function<expected<QByteArray,
-   ImageExportError>(const ChartPicture&, core::StopToken)>`, runs on the pool. It paints
-   with `ChartPainter` on a `QImage` (thread-safe per §2.1) at the chart's size × max(DPR, 2),
-   in the theme as shown, and encodes PNG into a `QBuffer`.
-4. **PDF:** the picture's continuation on the GUI thread paints with `ChartPainter` on a
-   `QPdfWriter` over a `QBuffer`, through `end()`:
-   - landscape, Letter where `QLocale::measurementSystem()` is imperial, else A4, at 300 dpi;
-   - a title block: station or set, provider, range in the zone, datum, units, the app's name
-     and version, the time made;
-   - lines as paths and text as text, with Inter embedded;
-   - always the light palette.
+**Images (K13, built).** `mov/app/chart_image.hpp` is `app`'s side, `mov/ui/chart/chart_image.hpp`
+and `chart_painter.hpp` are `ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes.
+1. At the press Export asks `ui` for an `ImagePage` (`ExportServices::image_page`, with the format
+   and the number of panes): the page's size and resolution, the dashes' least swing, how wide a
+   text is, and a function that paints a picture into a file's bytes. All are plain values.
+   `ui::picture_style` reads the colors from `Tokens.palette` and the sizes from `Tokens` through
+   the engine; none is copied into C++. `app::picture_inputs` adds the chart as it is and the words
+   on the page.
+2. The pool runs `chart_picture`. A picture without panes ends the export (`no_room`).
+3. **PNG:** the same task paints it on an opaque `QImage` and encodes it: 960 logical pixels wide
+   and 540 high, with 150 more for each pane past the second, at 2 pixels to a logical one, in the
+   theme and the contrast shown. The size is the image's own, not the window's: the panel's chart is
+   472 px wide, too narrow for a title and a legend, and one chart gives one file on every screen.
+4. **PDF:** the GUI thread paints it on a `QPdfWriter`, through `end()`: one landscape page, Letter
+   where the locale measures as the United States do, else A4, half an inch free on every side,
+   300 dpi. Lines are paths, texts are text with Inter embedded, and nothing is transparent. The
+   colors are the light theme's.
+5. The pool writes the bytes with the same atomic write.
 
-   C23 measures it through `end()`. Above 100 ms, QPrinter (PdfFormat, which may paint off
-   the GUI thread) would be the alternative, but it adds QtPrintSupport. We stay on
-   `QPdfWriter` and report the number (Q25).
-5. The bytes are written on the pool by the same atomic write.
+**On the page:** the station's name; its network or file, and its id; the window in the zone shown;
+the legend; each pane's quantity with its unit and datum; the zone at the time axis; at the foot the
+application, its version and when the image was made, in UTC. A line wider than the page ends in
+"…".
 
-`app` never sees `QImage` or `QPdfWriter`: it runs the producer and receives bytes.
-`ImageExportError` is `paint_begin_failed` or `encode_failed`.
+**A solid prediction in print.** Where a predicted line is too dense for dashes (§5.2) it is solid,
+and without color only its gray tells it from the observed one. A line of 1.5 px in the legend shows
+a gray poorly, so the legend has blocks of color instead for the series of that pane
+(`PictureSwatch::Shape::block`). A name at the line's end would stand in the band that both lines
+make there.
+
+**Strokes in pieces.** Qt's raster engine takes a stroke's crossings with itself together: a year of
+tides, observed and predicted, took 10 s as one stroke each. `ChartPainter` strokes 16 points at a
+time, each piece beginning with the last segment of the one before, so that no bend is open.
+
+**Inter's `calt` is off** in pictures. It sets the ":" of "06:00" in a glyph for which a PDF names no
+character, and the text copied from the page had "0600".
+
+**Measured** (Release build, on the shared build machine; hidden benchmark in
+`tests/ui/test_chart_image.cpp`), six series of six-minute samples over a year in one pane:
+
+| | Laid out, pool | Painted and encoded | File |
+|---|---|---|---|
+| PNG | 1.9 ms | 345 ms, pool | 102 kB |
+| PDF | 2.2 ms | 132 ms, GUI thread | 501 kB |
+
+The PDF is over Q25's 100 ms: the window pauses once, right after the file is chosen. It stays on
+`QPdfWriter`. A gauge's observed and predicted lines are 40 kB over three days and 169 kB
+over a year.
+
+**Errors.** `ImageExportError` is `no_room`, `paint_begin_failed` or `encode_failed`. Export ends in
+`Exported`, `expected<io::FileWritten, ExportError>` with
+`ExportError = variant<WriteError, ImageExportError>`.
 
 **Lifecycle.** Export goes through these steps:
 - **One at a time.** While an export runs, Export is disabled.
@@ -2184,23 +2211,25 @@ macOS menu bar); C19's Export opens the same one. Both are enabled by `Shell.can
 then the command is disabled and Download opens nothing.
 
 The dialog offers:
-- **format** (CSV, IMEDS, station netCDF), a `ChoiceList` (GD §6.4) with a line on what each holds.
-  A refused format is disabled, with `Export::refusal()`'s words in place of that line;
+- **format** (CSV, IMEDS, station netCDF, PNG, PDF), a `ChoiceList` (GD §6.4) with a line on what
+  each holds. A refused format is disabled, with `Export::refusal()`'s words in place of that line;
 - **series** (shown or all) and **time range** (full record or visible window), kept for the next
-  export while the app runs.
+  export while the app runs. An image is of the shown series in the visible window: while one is
+  chosen, both stand at that and are disabled.
 
 The formats are asked again when the dialog opens, when a choice changes, and while it is open when
 the chart's content, visibility or window changes. While the user's format is refused, the first
-possible one stands in, and theirs comes back when it fits again. So the list never rests on a
-disabled row, which the keyboard could not leave.
+possible one of data stands in, and theirs comes back when it fits again. So the list does not rest
+on a disabled row, which the keyboard could not leave. An image never stands in: with no data in the
+visible window it would lock the range, which is the way out. Nor does an image that is itself
+refused lock them.
 
 Export calls `Export::propose()`, closes the dialog, and asks for the save dialog on the file it
 gives; accepted, that one calls `saveTo()`, dismissed `dropProposal()`. Then the toast takes over
 (§6.4). Opened while a file is written, the dialog shows a bar and Cancel export
 (`Export::cancel()`), and Export is disabled. Closing it cancels nothing.
 
-**Still to come:** PNG and PDF (C23) are more rows of `ExportDialog.formats`, for which series and
-range do not apply; the scope (C29: this station, or the compare set when Compare is shown), which
+**Still to come:** the scope (C29: this station, or the compare set when Compare is shown), which
 decides the snapshot taken, goes above the formats.
 
 **The name in the overwrite question.** `ExportFileDialog` sets no `defaultSuffix`, only the name
@@ -2373,6 +2402,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
 | C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
 | C22 | `ExportDialog`, `ExportFileDialog`, Download and the Export command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4); quitting while an export is saved asks first (D129, §6.4): `QuitGuard`, `QuitDialog`, `session_end`. To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`, `QuitDialog.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml`; `mov/app/quit_guard.hpp`; `mov/ui/session_end.hpp`, `src/ui/session_end_mac.mm` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp`, `test_main_window.cpp` (`[quit]`); `tests/app/test_export.cpp` (`[quit]`) |
+| C23 | The chart as PNG and PDF (§6.4): `picture_inputs`, `ImagePage`, `Exported`; `ChartPainter`, `picture_style`, `paint_png`, `paint_pdf`; a footer, cut lines and the legend's blocks in `ChartPicture`; the two formats in the dialog (§7.4) | `mov/app/chart_image.hpp`, `chart_picture.hpp`, `export.hpp`; `mov/ui/chart/chart_painter.hpp`, `chart_image.hpp`; `src/ui/qml/ExportDialog.qml` | `tests/app/test_chart_image.cpp`, `test_chart_picture.cpp`, `test_export.cpp` (`[image]`); GUI `test_chart_image.cpp` with `pdf_reader.hpp`; `test_export_dialog.cpp` |
 
 **To do:**
 
@@ -2381,7 +2411,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` (`ChartGestures`, `ChartKeys`, `ChartMotion`, `Crosshair`, `NowLine`, `ReadoutCard`, `ZoomPill`), `tick_label_places.*`, `chart_surface.*`, `ShortcutsDialog.qml` | `tests/ui/test_chart_interaction.cpp`, `test_shell.cpp` (the wheel and a drag over the card), `test_shell_commands.cpp`; GUI `test_chart_interaction_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
-| C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C25 | `CompareFetch` over `StationFetch`: range once, seed, results by member id and fetch generation, a changed choice fetched again only for another request, states (a project station's row says that Compare has no data for it yet, until C30), deferred destruction, a memory budget and a limit on derivations at once (§5.1), `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch; the stall clock measured against the request gate (§6.3, Q31) | bryce-lelbach (lead), ben-deane, neckbeard-nate | C12, C24 | M (3) |
 | C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, highlight, opening a member's Details, closing the card (§7.3), announcements, a removed layer's in one message | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
@@ -2448,7 +2477,7 @@ project stations with a reason of their own, or Compare would list stations it n
 | Floating-point edge cases stall the GUI thread | `PlotRange` invariant, ticks by index, `checked_count`, `saturated_int64`, `fuzz_value_ticks` |
 | Compare export mislabels datums | K17's grouping, `DatumConflict` in `assemble`, a read-back test |
 | An export sticks (lock or toast) after a cancel | K16: a running write ends in a value, a queued one is dropped, a watcher hears both, one end (`finish`), tests at every poll |
-| `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, measured through `end()` in C23; Q25 |
+| `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, 132 ms through `end()` for six series over a year (§6.4); Q25 |
 | Packages miss `QtQuick.Shapes` | `--self-test` loads every QML module, `--self-test=render` draws a line; the smoke test runs both (C2) |
 | Compare is large and touches the fetch | `StationFetch` is built (C11); its own path with slack |
 | A compare member queued at the request gate ends `Stalled` | C25 measures it; Q31 |
@@ -2561,7 +2590,7 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
 | `docs/rearchitecture-plan.md` §6 | Decision 123: Qt Graphs' size is accepted; decision 128: the `Shape` instead | with G18's 118 to 121; C16, done |
-| `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68) | C17 (done but for the picture), C23 |
+| `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68) | C17, C23, done |
 | `docs/packaging.md` | `QtQuick.Shapes` in the packages, the self-test's line | C2, done |
 | `tools/bench/chart_bench/README.md` | The shipped kernel, the new scenarios, GH1 step by step | C15, done |
 | `docs/gui-design.md` §4.11, GH1 | `ui::FrameTimerSource`; the bench on the `Shape` | C15, done |

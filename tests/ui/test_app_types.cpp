@@ -95,6 +95,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
                             .secrets = secrets,
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
+                            .image_page = {},
                             .home_country = std::nullopt}};
   mov::test::PointSink sink;
   QuickHarness harness;

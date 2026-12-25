@@ -102,6 +102,7 @@ AppState::AppState(AppStateServices services)
                .stations = {.catalogs = station_layers_,
                             .projects = project_layers_},
                .netcdf = services.netcdf,
+               .image_page = std::move(services.image_page),
                .toasts = notifications_,
                .clock = services.clock,
                .timers = services.timer_source}},

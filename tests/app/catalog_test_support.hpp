@@ -13,6 +13,7 @@
 #include <QPromise>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -25,6 +26,7 @@
 #include "fake_tile_cache_clearer.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_refresher.hpp"
+#include "mov/app/chart_image.hpp"
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -50,6 +52,7 @@
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/view/export.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -195,25 +198,27 @@ struct AppStateRig {
         fake{mov::test::providers::fake_network(
             std::move(script),
             mov::providers::NetworkOptions{.clock_start = now})},
-        state{std::make_unique<mov::app::AppState>(
-            mov::app::AppStateServices{.clock = time,
-                                       .timer_source = time,
-                                       .chart_timers = time,
-                                       .zones = zones,
-                                       .settings_report = report,
-                                       .settings_store = settings,
-                                       .settings_writer = writer,
-                                       .catalogs = store,
-                                       .map_cache_dir = map_cache_dir,
-                                       .tile_cache_clearer = clearer,
-                                       .network = *fake.network,
-                                       .providers = providers.refs(),
-                                       .usgs_key_step = std::move(key_step),
-                                       .update_check = update_check,
-                                       .secrets = secrets,
-                                       .mapbox_check = mapbox_check,
-                                       .netcdf = netcdf,
-                                       .home_country = std::nullopt})} {}
+        state{std::make_unique<mov::app::AppState>(mov::app::AppStateServices{
+            .clock = time,
+            .timer_source = time,
+            .chart_timers = time,
+            .zones = zones,
+            .settings_report = report,
+            .settings_store = settings,
+            .settings_writer = writer,
+            .catalogs = store,
+            .map_cache_dir = map_cache_dir,
+            .tile_cache_clearer = clearer,
+            .network = *fake.network,
+            .providers = providers.refs(),
+            .usgs_key_step = std::move(key_step),
+            .update_check = update_check,
+            .secrets = secrets,
+            .mapbox_check = mapbox_check,
+            .netcdf = netcdf,
+            .image_page = [](mov::view::ImageFormat,
+                             std::size_t) { return mov::app::ImagePage{}; },
+            .home_country = std::nullopt})} {}
 
   mov::test::ScratchDir dir;
   mov::test::ManualTime time;

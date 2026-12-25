@@ -274,7 +274,8 @@ legacy dialects; the writer emits only the new one.
 - Hide the lines behind a thin boundary (`LineLayer.qml`). If the `Shape` is too slow on
   real hardware, a custom `QQuickItem` line renderer
   (`QSGGeometry` line strips) can replace it without touching the rest of the app.
-- Export to PNG and PDF (PDF via `QPdfWriter`).
+- Export to PNG and PDF, both painted from one picture of the chart (`QImage`,
+  `QPdfWriter`; decision 68).
 
 ### 2.6 UI layout
 

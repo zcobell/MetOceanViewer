@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -66,7 +67,7 @@ namespace {
 constexpr std::chrono::seconds patience{5};
 
 /// The rows of the format list, as the dialog shows them.
-enum FormatRow : int { csv, imeds, station_netcdf };
+enum FormatRow : int { csv, imeds, station_netcdf, png, pdf };
 /// The gauge's series.
 enum SeriesRow : int { observed, predicted, residual };
 
@@ -104,12 +105,14 @@ struct ExportRig {
   }
   [[nodiscard]] QQuickItem& format(FormatRow row) const {
     const QList<QQuickItem*> all = container_items(item("formatList"));
-    REQUIRE(all.size() == 3);
+    REQUIRE(all.size() == 5);
     // The rows' heights follow their captions a frame before their places do.
     REQUIRE(drive_until(
         [&all] {
-          return all[1]->y() >= all[0]->y() + all[0]->height() and
-                 all[2]->y() >= all[1]->y() + all[1]->height();
+          return std::ranges::adjacent_find(
+                     all, [](const QQuickItem* above, const QQuickItem* below) {
+                       return below->y() < above->y() + above->height();
+                     }) == all.end();
         },
         patience));
     return *all[row];
@@ -221,6 +224,8 @@ TEST_CASE("The export dialog's accessibility tree", "[ui][export]") {
       "      RadioButton \"CSV\" checked\n"
       "      RadioButton \"IMEDS\" disabled\n"
       "      RadioButton \"Station netCDF\"\n"
+      "      RadioButton \"PNG image\"\n"
+      "      RadioButton \"PDF\"\n"
       "    Grouping \"Series\"\n"
       "      RadioButton \"Shown\" checked\n"
       "      RadioButton \"All\"\n"
@@ -254,7 +259,7 @@ TEST_CASE("A format the chart does not fit is disabled and says why",
   CHECK(text_item(refused, why)->isVisible());
   CHECK(accessible_description(refused) == why);
   // The others say what they hold.
-  for (const FormatRow row : {csv, station_netcdf}) {
+  for (const FormatRow row : {csv, station_netcdf, png, pdf}) {
     CHECK(rig.format(row).isEnabled());
     CHECK_FALSE(rig.caption(row).isEmpty());
     CHECK(rig.caption(row) != why);
@@ -293,6 +298,11 @@ TEST_CASE("The formats are asked again as the choices and the chart change",
     CHECK_FALSE(rig.format(imeds).isEnabled());
     CHECK(rig.caption(imeds) ==
           QStringLiteral("The chart has no data in this range."));
+    // An empty chart can still be a picture. None stands in for the data: the
+    // range would be locked.
+    CHECK(rig.format(png).isEnabled());
+    CHECK(rig.chosen_format() == csv);
+    REQUIRE(rig.item("rangeControl").isEnabled());
     rig.choose("rangeControl", 0);
     CHECK(rig.format(imeds).isEnabled());
   }
@@ -331,7 +341,7 @@ TEST_CASE("With every series hidden no format can be chosen until All is",
   rig.series().setVisible(observed, false);
   rig.series().setVisible(predicted, false);
   rig.open();
-  for (const FormatRow row : {csv, imeds, station_netcdf}) {
+  for (const FormatRow row : {csv, imeds, station_netcdf, png, pdf}) {
     CHECK_FALSE(rig.format(row).isEnabled());
     CHECK(
         rig.caption(row).startsWith(QStringLiteral("Every series is hidden.")));
@@ -340,6 +350,61 @@ TEST_CASE("With every series hidden no format can be chosen until All is",
   rig.choose("seriesControl", 1);
   CHECK(rig.format(csv).isEnabled());
   CHECK(rig.item("exportButton").isEnabled());
+}
+
+// An image is of what is shown: the dialog says so, and gives the data's
+// choices back.
+TEST_CASE("An image has no choice of series and range", "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  rig.choose("seriesControl", 1);
+  const auto choice = [&rig](const char* name) {
+    return rig.item(name).property("currentIndex").toInt();
+  };
+  rig.harness().click(rig.format(png));
+  REQUIRE(rig.chosen_format() == png);
+  for (const char* const name : {"seriesControl", "rangeControl"}) {
+    INFO(name);
+    CHECK_FALSE(rig.item(name).isEnabled());
+  }
+  CHECK(choice("seriesControl") == 0);  // Shown
+  CHECK(choice("rangeControl") == 1);   // Visible window
+  rig.harness().click(rig.format(csv));
+  CHECK(rig.item("seriesControl").isEnabled());
+  CHECK(choice("seriesControl") == 1);
+  CHECK(choice("rangeControl") == 0);
+}
+
+TEST_CASE("An image refused leaves the choice of series", "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  rig.harness().click(rig.format(png));
+  REQUIRE(rig.chosen_format() == png);
+  rig.series().setVisible(observed, false);
+  rig.series().setVisible(predicted, false);
+  CHECK_FALSE(rig.item("exportButton").isEnabled());
+  REQUIRE(rig.item("seriesControl").isEnabled());
+  rig.choose("seriesControl", 1);
+  CHECK(rig.chosen_format() == csv);
+  CHECK(rig.item("exportButton").isEnabled());
+  rig.series().setVisible(observed, true);
+  CHECK(rig.chosen_format() == png);
+}
+
+TEST_CASE("An image's file is one", "[ui][export]") {
+  ExportRig rig;
+  rig.open();
+  const FormatRow row = GENERATE(png, pdf);
+  rig.harness().click(rig.format(row));
+  rig.harness().click(rig.item("exportButton"));
+  REQUIRE(wait_until_closed(rig.dialog()));
+  const std::filesystem::path file = rig.dir.path() / "chart";
+  rig.exporter().saveTo(
+      QUrl::fromLocalFile(QString::fromStdU16String(file.u16string())));
+  REQUIRE(drive_until([&] { return not rig.exporter().busy(); },
+                      std::chrono::seconds{30}));
+  const std::string bytes = read_bytes(file);
+  CHECK(bytes.starts_with(row == png ? "\x89PNG\r\n" : "%PDF-1."));
 }
 
 TEST_CASE("The export dialog fits the narrowest window at its longest",
@@ -379,7 +444,9 @@ TEST_CASE("Export asks for a file of the chosen format and closes",
   };
   for (const Case& c : {Case{.row = csv, .suffix = ".csv"},
                         Case{.row = imeds, .suffix = ".imeds"},
-                        Case{.row = station_netcdf, .suffix = ".nc"}}) {
+                        Case{.row = station_netcdf, .suffix = ".nc"},
+                        Case{.row = png, .suffix = ".png"},
+                        Case{.row = pdf, .suffix = ".pdf"}}) {
     DYNAMIC_SECTION(c.suffix) {
       ExportRig rig;
       rig.series().setVisible(predicted, false);

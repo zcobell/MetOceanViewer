@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -23,7 +24,6 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
-#include "mov/view/dash.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/time_ticks.hpp"
 
@@ -36,6 +36,7 @@ using Align = PictureText::Align;
 constexpr double page_margin = 16.0;
 constexpr double gap = 6.0;
 constexpr double swatch_width = 24.0;
+constexpr double swatch_height = 9.0;
 constexpr double entry_gap = 18.0;
 constexpr double label_gap = 16.0;
 /// A plot narrower or lower than this is not worth drawing.
@@ -56,7 +57,9 @@ class Layout {
     title_block();
     legend();
     panes();
-    return {.size = in_.size,
+    footer();
+    return {.title = in_.title,
+            .size = in_.size,
             .scale = scale_,
             .rules = std::move(rules_),
             .panes = std::move(panes_),
@@ -73,6 +76,26 @@ class Layout {
     return size_of(QStringLiteral("0"), font).height();
   }
 
+  /// `text`, or as much of its start as fits in `room` with "…" after it. A
+  /// file can name its stations at any length.
+  [[nodiscard]] QString fitted(const QString& text, PictureFont font,
+                               double room) const {
+    if (text.isEmpty() or size_of(text, font).width() <= room) {
+      return text;
+    }
+    const auto cut = [&text](qsizetype length) {
+      // Not between the halves of a surrogate pair.
+      const bool split = length > 0 and text[length - 1].isHighSurrogate();
+      return text.first(split ? length - 1 : length).trimmed() + u'…';
+    };
+    const auto lengths = std::views::iota(qsizetype{0}, text.size());
+    const auto too_long =
+        std::ranges::partition_point(lengths, [&](qsizetype length) {
+          return size_of(cut(length), font).width() <= room;
+        });
+    return cut(std::max(qsizetype{0}, *too_long - 1));
+  }
+
   /// A line of text at the left margin.
   void text_line(const QString& text, PictureFont font, PictureInk ink) {
     const double height = line_height(font);
@@ -80,7 +103,7 @@ class Layout {
                       .align = Align::left,
                       .font = font,
                       .ink = ink,
-                      .text = text});
+                      .text = fitted(text, font, right_ - left_)});
     y_ += height;
   }
 
@@ -92,16 +115,26 @@ class Layout {
     y_ += px(gap);
   }
 
-  [[nodiscard]] PictureCurves curves_of(std::size_t series) const {
-    const ChartSeries& s = in_.content.series()[series];
-    return {.color = s.color,
-            .observed = s.series->role() == view::SeriesRole::observed,
-            .dashed = s.series->role() == view::SeriesRole::predicted,
-            .lines = {},
-            .markers = {}};
+  /// The room the footer takes from the panes.
+  [[nodiscard]] double footer_height() const {
+    return in_.footer.isEmpty() ? 0.0
+                                : line_height(PictureFont::label) + px(gap);
   }
 
-  /// The shown series in rows of swatch and name.
+  void footer() {
+    if (not in_.footer.isEmpty()) {
+      y_ =
+          in_.size.height() - px(page_margin) - line_height(PictureFont::label);
+      text_line(in_.footer, PictureFont::label, PictureInk::text_secondary);
+    }
+  }
+
+  [[nodiscard]] bool has_role(std::size_t series, view::SeriesRole role) const {
+    return in_.content.series()[series].series->role() == role;
+  }
+
+  /// The shown series in rows of swatch and name. A predicted one is in dashes
+  /// until its pane is drawn (block_swatches).
   void legend() {
     const double height = line_height(PictureFont::label);
     double x = left_;
@@ -111,8 +144,9 @@ class Layout {
       }
       const ChartSeries& s = in_.content.series()[i];
       const QString letter = letter_of(s.color);
-      const QString name =
-          letter.isEmpty() ? s.label : letter + QStringLiteral("  ") + s.label;
+      const QString name = fitted(
+          letter.isEmpty() ? s.label : letter + QStringLiteral("  ") + s.label,
+          PictureFont::label, right_ - left_ - px(swatch_width + gap));
       const double width =
           px(swatch_width + gap) + size_of(name, PictureFont::label).width();
       if (x > left_ and x + width > right_) {
@@ -120,9 +154,14 @@ class Layout {
         y_ += height + px(gap);
       }
       const double middle = y_ + (height / 2.0);
-      PictureCurves swatch = curves_of(i);
-      swatch.lines = {{{x, middle}, {x + px(swatch_width), middle}}};
-      legend_.push_back(std::move(swatch));
+      legend_.push_back({.box = {x, middle - (px(swatch_height) / 2.0),
+                                 px(swatch_width), px(swatch_height)},
+                         .color = s.color,
+                         .observed = has_role(i, view::SeriesRole::observed),
+                         .shape = has_role(i, view::SeriesRole::predicted)
+                                      ? PictureSwatch::Shape::dashes
+                                      : PictureSwatch::Shape::line});
+      legend_series_.push_back(i);
       texts_.push_back({.at = {x + px(swatch_width + gap), middle},
                         .align = Align::left,
                         .font = PictureFont::label,
@@ -132,6 +171,22 @@ class Layout {
     }
     if (not legend_.empty()) {
       y_ += height + px(gap);
+    }
+  }
+
+  /// The swatches of a pane whose predicted line is drawn solid.
+  void block_swatches(const Drawing& drawing, const PaneDrawing& pane) {
+    if (std::ranges::none_of(pane.series, [&](std::size_t i) {
+          return has_role(i, view::SeriesRole::predicted) and
+                 not drawing.series[i].dashed;
+        })) {
+      return;
+    }
+    for (const auto& [swatch, series] :
+         std::views::zip(legend_, legend_series_)) {
+      if (std::ranges::contains(pane.series, series)) {
+        swatch.shape = PictureSwatch::Shape::block;
+      }
     }
   }
 
@@ -154,8 +209,8 @@ class Layout {
     }
     const auto n = static_cast<double>(count);
     const double axis = line_height(PictureFont::label) + px(page_margin);
-    const double room =
-        in_.size.height() - y_ - axis - (n * (above_plot() + below_plot()));
+    const double room = in_.size.height() - y_ - axis - footer_height() -
+                        (n * (above_plot() + below_plot()));
     const double first =
         count == 1 or in_.layout == PaneLayout::stacked ? 1.0 : 2.0;
     const double part = room / (first + n - 1.0);
@@ -213,7 +268,7 @@ class Layout {
                      .time_labels = {},
                      .min_value_spacing_px = 2.0 * label_height,
                      .free_top_px = now_room,
-                     .min_dashed_swing_px = px(view::min_dashed_swing_px)};
+                     .min_dashed_swing_px = px(in_.min_dashed_swing_px)};
     if (count == 0 or size.pane_heights_px.back() < px(least_plot)) {
       return;
     }
@@ -236,6 +291,7 @@ class Layout {
     const Drawing drawing = draw(size);
     for (const PaneDrawing& pane : drawing.panes) {
       place(drawing, pane, from);
+      block_swatches(drawing, pane);
     }
     if (drawing.now_in_window.inside) {
       now_label(drawing);
@@ -269,8 +325,11 @@ class Layout {
 
     PicturePane out{.plot = plot, .series = {}};
     for (const std::size_t i : pane.series) {
-      PictureCurves curves = curves_of(i);
-      curves.dashed = drawing.series[i].dashed;
+      PictureCurves curves{.color = in_.content.series()[i].color,
+                           .observed = has_role(i, view::SeriesRole::observed),
+                           .dashed = drawing.series[i].dashed,
+                           .lines = {},
+                           .markers = {}};
       const auto to_page = [&](const QList<QPointF>& points) {
         return page_points(points, drawing, pane, plot.topLeft());
       };
@@ -372,7 +431,9 @@ class Layout {
 
   std::vector<PictureRule> rules_;
   std::vector<PicturePane> panes_;
-  std::vector<PictureCurves> legend_;
+  std::vector<PictureSwatch> legend_;
+  /// Whose each is.
+  std::vector<std::size_t> legend_series_;
   std::vector<PictureText> texts_;
 };
 

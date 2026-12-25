@@ -5,6 +5,7 @@
 
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QLocale>
 #include <QNetworkInformation>
 #include <QObject>
 #include <QQmlApplicationEngine>
@@ -16,6 +17,7 @@
 #include <QVariant>
 #include <QVariantMap>
 #include <QtLogging>
+#include <cstddef>
 #include <cstdlib>
 #include <expected>
 #include <iostream>
@@ -28,12 +30,14 @@
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/ui/app_identity.hpp"
+#include "mov/ui/chart/chart_image.hpp"
 #include "mov/ui/color_scheme.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/ui/mapbox_probe.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/ui/session_end.hpp"
 #include "mov/ui/startup.hpp"
+#include "mov/view/export.hpp"
 
 namespace mov::ui {
 
@@ -62,6 +66,11 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options,
           .secrets = services_.secrets(),
           .mapbox_check = *mapbox_check_,
           .netcdf = services_.netcdf(),
+          // The engine is made after the state, and before anyone exports.
+          .image_page =
+              [this](view::ImageFormat format, std::size_t panes) {
+                return image_page(engine_, format, panes, QLocale{});
+              },
           .home_country = services_.home_country(),
       }} {
   // QML refers to the state; it never owns it.

@@ -11,6 +11,7 @@
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/chart_image.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
@@ -93,6 +94,9 @@ struct AppStateServices {
   /// Add data's detections and netCDF reads, and an export's netCDF write
   /// (§3.4).
   NetcdfQueue& netcdf;
+  /// The page and the painter of an exported image: ui's, over QImage and
+  /// QPdfWriter.
+  ImagePageSource image_page;
   /// The home country (system_country): first in the Data tab (decision
   /// 113), and the one whose networks a first run shows (decision 122).
   std::optional<view::CountryCode> home_country;

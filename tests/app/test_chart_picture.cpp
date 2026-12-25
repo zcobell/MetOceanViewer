@@ -24,6 +24,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_picture.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
@@ -33,6 +34,8 @@ using Catch::Approx;
 using namespace mov::test::chart;
 
 namespace {
+
+using Shape = app::PictureSwatch::Shape;
 
 [[nodiscard]] app::PictureInputs inputs(app::ChartContent content,
                                         std::vector<bool> visible,
@@ -46,8 +49,10 @@ namespace {
           .now = t0 + 96h,
           .size = QSizeF{1000.0 * scale, 700.0 * scale},
           .dpi = 96.0 * scale,
+          .min_dashed_swing_px = view::min_dashed_swing_px,
           .title = QStringLiteral("Port Neches"),
           .title_lines = {QStringLiteral("NOAA CO-OPS 8770475")},
+          .footer = QStringLiteral("MetOceanViewer"),
           .text_size =
               [scale](const QString& text, app::PictureFont) {
                 return QSizeF{7.0 * scale * static_cast<double>(text.size()),
@@ -244,14 +249,40 @@ TEST_CASE("a picture dashes a predicted line at any resolution as a chart does",
   const auto dashed = [&in] {
     const auto picture = app::chart_picture(in);
     REQUIRE(picture.panes.size() == 1);
-    // The swatch is dashed at every zoom.
-    CHECK(picture.legend.front().dashed);
-    return picture.panes.front().series.front().dashed;
+    const bool in_pane = picture.panes.front().series.front().dashed;
+    // The swatch shows what the pane does.
+    CHECK(picture.legend.front().shape ==
+          (in_pane ? Shape::dashes : Shape::block));
+    return in_pane;
   };
   // About 900 px of 1,440 hours: 4 a swing, then 16.
   CHECK_FALSE(dashed());
   in.viewport = in.viewport.zoomed(t0, 0.25);
   CHECK(dashed());
+}
+
+TEST_CASE("a picture's legend has blocks for the pane of a solid prediction",
+          "[app][chart][chart_picture]") {
+  // Sixty days: the observed line and the predicted one are bands there. The
+  // residual, in a pane of its own, is a line.
+  auto observed = hourly_tide(60);
+  observed.role = view::SeriesRole::observed;
+  observed.quantity = core::Quantity::water_level;
+  auto residual = gauge_specs()[gauge::residual];
+  residual.count = 60 * 240;
+  auto in = inputs(content_from({observed, hourly_tide(60), residual}),
+                   {true, true, true});
+  const auto shapes = [&in] {
+    const auto picture = app::chart_picture(in);
+    REQUIRE(picture.legend.size() == 3);
+    return std::vector<Shape>{picture.legend[0].shape, picture.legend[1].shape,
+                              picture.legend[2].shape};
+  };
+  CHECK(shapes() ==
+        std::vector<Shape>{Shape::block, Shape::block, Shape::line});
+  in.viewport = in.viewport.zoomed(t0, 0.1);
+  CHECK(shapes() ==
+        std::vector<Shape>{Shape::line, Shape::dashes, Shape::line});
 }
 
 TEST_CASE("a picture names its series in the legend",
@@ -261,7 +292,8 @@ TEST_CASE("a picture names its series in the legend",
   REQUIRE(picture.legend.size() == 2);  // the hidden one is not in it
   CHECK(picture.legend[0].color == app::ChartColor{view::SeriesColor{0}});
   CHECK(picture.legend[0].observed);
-  CHECK(picture.legend[1].dashed);
+  CHECK(picture.legend[0].shape == Shape::line);
+  CHECK(picture.legend[1].shape == Shape::dashes);
   CHECK(has_text(picture, QStringLiteral("Observed")));
   CHECK(has_text(picture, QStringLiteral("Predicted")));
   CHECK_FALSE(has_text(picture, QStringLiteral("Residual")));
@@ -326,6 +358,47 @@ TEST_CASE("a picture's stacked panes are equally tall",
         Approx(picture.panes[0].plot.height()));
   CHECK(picture.panes[2].plot.height() ==
         Approx(picture.panes[0].plot.height()));
+}
+
+TEST_CASE("a picture's footer stands at its foot, clear of the chart",
+          "[app][chart][chart_picture]") {
+  auto in = inputs(content_from(gauge_specs()), {true, true, true});
+  const auto picture = app::chart_picture(in);
+  const app::PictureText& footer = picture.texts.back();
+  REQUIRE(footer.text == QStringLiteral("MetOceanViewer"));
+  CHECK(box(footer).bottom() < picture.size.height());
+  CHECK(box(footer).top() > picture.size.height() - 40.0);
+  // Without one the panes have its room.
+  in.footer = QString{};
+  CHECK(app::chart_picture(in).panes.back().plot.bottom() >
+        picture.panes.back().plot.bottom());
+}
+
+TEST_CASE("a picture cuts a text that is wider than it",
+          "[app][chart][chart_picture]") {
+  auto in = inputs(content_from(gauge_specs()), {true, true, false});
+  const auto title_of = [&in](const QString& title) {
+    in.title = title;
+    const auto picture = app::chart_picture(in);
+    CHECK(picture.title == title);  // a document's: whole
+    CHECK(box(picture.texts.front()).right() <= picture.size.width() - 16.0);
+    return picture.texts.front().text;
+  };
+  // 968 px between the margins, 7 px a letter.
+  CHECK(title_of(QString(138, u'a')) == QString(138, u'a'));
+  CHECK(title_of(QString(139, u'a')) == QString(137, u'a') + u'…');
+  // Between characters, not inside one, and no space before the mark.
+  CHECK(title_of(QString(136, u'a') + QStringLiteral("🌊🌊")) ==
+        QString(136, u'a') + u'…');
+  CHECK(title_of(QString(136, u'a') + QStringLiteral(" bbbb")) ==
+        QString(136, u'a') + u'…');
+  // A series' name in the legend too.
+  auto member = chart_series(gauge_specs()[0], station("8729840"));
+  member.label = QString(500, u'b');
+  const auto picture = app::chart_picture(inputs(content_of({member}), {true}));
+  for (const app::PictureText& text : picture.texts) {
+    CHECK(box(text).right() <= picture.size.width());
+  }
 }
 
 TEST_CASE("a picture is total", "[app][chart][chart_picture]") {

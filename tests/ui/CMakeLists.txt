@@ -211,6 +211,7 @@ mov_add_test(
         test_main_window.cpp
         test_map_layers.cpp
         test_map_keys.cpp
+        test_chart_image.cpp
         test_chart_interaction_pixels.cpp
         test_chart_view_pixels.cpp
         test_line_layer_pixels.cpp

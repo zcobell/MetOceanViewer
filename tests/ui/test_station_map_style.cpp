@@ -106,6 +106,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
                             .secrets = secrets,
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
+                            .image_page = {},
                             .home_country = std::nullopt}};
   mov::test::QuickHarness harness;
   // A pointer, not a reference: GCC's -Wdangling-reference cannot see that
@@ -235,6 +236,7 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
                             .secrets = secrets,
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
+                            .image_page = {},
                             .home_country = std::nullopt}};
   mov::test::QuickHarness harness;
   const QObject* const style = &mov::test::require_loaded(harness.load(

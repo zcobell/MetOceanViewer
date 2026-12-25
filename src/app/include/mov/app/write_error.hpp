@@ -19,7 +19,7 @@ namespace mov::app {
 /// stop), or what threw. The same type as ReadError (read_error.hpp), whose
 /// to_message is titled for a read: of a write, take its body only. Not for an
 /// image, whose painter fails in ways io::Error has no words for: that outcome
-/// is a type of Export's own (docs/chart-design.md §6.4).
+/// is ExportError (mov/app/chart_image.hpp).
 using WriteError = std::variant<io::Error, fetch::Thrown>;
 
 /// What the writer tells about the file it wrote, or why it wrote none.

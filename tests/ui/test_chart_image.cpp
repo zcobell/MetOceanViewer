@@ -1,0 +1,589 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The chart as a PNG and as a PDF (mov/ui/chart/chart_image.hpp,
+// chart_painter.hpp; docs/chart-design.md §6.4), read back: the PNG decoded,
+// the PDF's page, title, texts, fonts and paths (pdf_reader.hpp). And the
+// pictures for review, in build/<preset>/tests/ui/screenshots/chart-image-*.
+// The hidden benchmark "[chart_image]" times six series over a year.
+
+#include <QByteArray>
+#include <QColor>
+#include <QDir>
+#include <QFile>
+#include <QFuture>
+#include <QIODevice>
+#include <QImage>
+#include <QList>
+#include <QLocale>
+#include <QPainter>
+#include <QPen>
+#include <QPointF>
+#include <QQmlEngine>
+#include <QRectF>
+#include <QRegularExpression>
+#include <QSize>
+#include <QSizeF>
+#include <QString>
+#include <QStringList>
+#include <QtConcurrent/QtConcurrentRun>
+#include <algorithm>
+#include <catch2/benchmark/catch_benchmark.hpp>
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <numbers>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "../app/chart_test_support.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
+#include "mov/app/chart_image.hpp"
+#include "mov/app/chart_picture.hpp"
+#include "mov/app/station_facts.hpp"
+#include "mov/core/datum.hpp"
+#include "mov/core/provider/coops.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/core/unit_system.hpp"
+#include "mov/io/part.hpp"
+#include "mov/io/read.hpp"
+#include "mov/io/wire/coops.hpp"
+#include "mov/providers/take_finished.hpp"
+#include "mov/test/design.hpp"
+#include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/quick_harness.hpp"
+#include "mov/ui/chart/chart_image.hpp"
+#include "mov/ui/chart/chart_painter.hpp"
+#include "mov/view/compare_slot.hpp"
+#include "mov/view/export.hpp"
+#include "mov/view/series_display.hpp"
+#include "pdf_reader.hpp"
+#include "recorded_answers.hpp"
+
+namespace app = mov::app;
+namespace chart = mov::test::chart;
+namespace core = mov::core;
+namespace view = mov::view;
+using Catch::Approx;
+using mov::test::must;
+using mov::test::PdfReader;
+using mov::ui::PictureTheme;
+using view::ImageFormat;
+using namespace std::chrono_literals;
+
+namespace {
+
+const QLocale american{QLocale::English, QLocale::UnitedStates};
+const QLocale german{QLocale::German, QLocale::Germany};
+
+[[nodiscard]] app::StationFacts facts(const QString& name) {
+  return {.name = name,
+          .id = QStringLiteral("8729840"),
+          .source = app::CatalogSource{core::DataSource::noaa_coops},
+          .token = QStringLiteral("noaa_coops"),
+          .label = QStringLiteral("NOAA CO-OPS"),
+          .type = QStringLiteral("Water level"),
+          .at = std::nullopt};
+}
+
+/// A made tide of `days`, every six minutes: observed with a surge and some
+/// noise, and predicted.
+[[nodiscard]] app::ChartContent made_tide(std::size_t days) {
+  const auto level = [](double surge) {
+    return [surge](std::size_t i) {
+      constexpr double turn = 2.0 * std::numbers::pi;
+      const double hours = static_cast<double>(i) / 10.0;
+      return core::finite_or_missing(
+          0.3 + (0.5 * std::sin(hours * turn / 12.42)) +
+          (0.2 * std::sin(hours * turn / 25.82)) +
+          (surge * (0.08 + (0.15 * std::sin(hours / 90.0)) +
+                    (0.02 * std::sin(hours * 9.0)))));
+    };
+  };
+  std::vector<chart::SeriesSpec> specs = chart::gauge_specs();
+  specs.resize(2);
+  specs[chart::gauge::observed].sample = level(1.0);
+  specs[chart::gauge::predicted].sample = level(0.0);
+  for (chart::SeriesSpec& spec : specs) {
+    spec.count = days * 240;
+  }
+  return chart::content_from(
+      specs, chart::range(chart::t0,
+                          chart::t0 + (24h * static_cast<std::int64_t>(days))));
+}
+
+/// Pensacola as recorded, 19 to 29 December 2026: observed until the 23rd,
+/// predicted to the end, and the residual.
+[[nodiscard]] app::ChartContent recorded_gauge() {
+  namespace coops = mov::io::wire::coops;
+  const auto read = [](const std::string& name, const coops::Series& series) {
+    auto reply =
+        coops::read_data(mov::test::ui::recorded("chart/" + name).toStdString(),
+                         "application/json", series, {});
+    REQUIRE(reply.has_value());
+    auto* const part = std::get_if<mov::io::Read<mov::io::Part>>(&*reply);
+    REQUIRE(part != nullptr);
+    return part->value.columns().begin()->second;
+  };
+  const auto datum = core::coops::Datum::mllw;
+  view::DisplayedSeries shown = view::display_series(
+      {{.series =
+            read("coops_8729840_observed.json.gz",
+                 coops::Observation{.series = core::coops::Observed::six_minute,
+                                    .datum = datum}),
+        .role = view::InputRole::observed},
+       {.series = read(
+            "coops_8729840_predicted.json.gz",
+            coops::Prediction{.interval = core::coops::PredictionInterval::six,
+                              .datum = datum}),
+        .role = view::InputRole::predicted}},
+      core::UnitSystem::metric);
+  std::vector<app::ChartSeries> series;
+  for (view::ShownSeries& s : shown.series) {
+    auto label = QString::fromStdString(view::series_label(s));
+    const view::SeriesColor color = s.color();
+    series.push_back(
+        {.series = std::make_shared<const view::ShownSeries>(std::move(s)),
+         .owner = chart::station("8729840"),
+         .color = color,
+         .label = std::move(label),
+         .starts_visible = true});
+  }
+  return chart::content_of(std::move(series));
+}
+
+/// So many series of quantities that share no axis.
+[[nodiscard]] app::ChartContent panes_of_their_own(std::size_t count) {
+  std::vector<app::ChartSeries> series;
+  for (std::size_t i = 0; i < count; ++i) {
+    const std::string token = "quantity_" + std::to_string(i);
+    series.push_back(
+        chart::chart_series({.role = view::SeriesRole::other,
+                             .quantity = must(core::GenericQuantity::parse(
+                                 {.token = token, .standard_name = {}})),
+                             .other_index = i},
+                            chart::station("8729840")));
+  }
+  return chart::content_of(std::move(series));
+}
+
+/// A chart and an engine with the design's Tokens, and the images of both.
+class ImageRig {
+ public:
+  explicit ImageRig(app::ChartContent content,
+                    const QString& name = QStringLiteral("Pensacola"),
+                    core::Time now = chart::t0 + 200h)
+      : time_{now}, facts_{facts(name)} {
+    mov::test::load_design_module(harness_);
+    chart_.set_content(std::move(content), app::Reset{});
+  }
+
+  [[nodiscard]] app::Chart& chart() { return chart_; }
+  [[nodiscard]] QQmlEngine& engine() { return harness_.engine(); }
+  void set_token(const char* name, bool value) {
+    REQUIRE(mov::test::design_tokens(harness_).setProperty(name, value));
+  }
+  [[nodiscard]] mov::ui::PictureStyle style(PictureTheme theme) {
+    return mov::ui::picture_style(engine(), theme);
+  }
+  [[nodiscard]] app::ImagePage page(ImageFormat format,
+                                    const QLocale& locale = american) {
+    return mov::ui::image_page(engine(), format, app::picture_panes(chart_),
+                               locale);
+  }
+  [[nodiscard]] app::ChartPicture picture(const app::ImagePage& page) {
+    return app::chart_picture(
+        app::picture_inputs(chart_, facts_, page, time_.now()));
+  }
+  /// The file, as Export has it made.
+  [[nodiscard]] QByteArray file(ImageFormat format,
+                                const QLocale& locale = american) {
+    const app::ImagePage its_page = page(format, locale);
+    const auto bytes = its_page.paint(picture(its_page));
+    REQUIRE(bytes.has_value());
+    return *bytes;
+  }
+
+ private:
+  mov::test::QuickHarness harness_;
+  mov::test::ManualTime time_;
+  app::StationFacts facts_;
+  app::Chart chart_{time_, time_};
+};
+
+[[nodiscard]] QByteArray made(
+    const std::expected<QByteArray, app::ImageExportError>& bytes) {
+  REQUIRE(bytes.has_value());
+  return *bytes;
+}
+
+[[nodiscard]] QImage decoded(const QByteArray& png) {
+  QImage image;
+  REQUIRE(image.loadFromData(png, "PNG"));
+  return image;
+}
+
+/// How far `a` is from `b`, in its farthest channel.
+[[nodiscard]] int distance(const QColor& a, const QColor& b) {
+  return std::max({std::abs(a.red() - b.red()), std::abs(a.green() - b.green()),
+                   std::abs(a.blue() - b.blue())});
+}
+
+/// "0.050980392 0.427450984 0.811764717 SCN": the color as QPdfWriter strokes
+/// with it, to three digits.
+[[nodiscard]] QRegularExpression stroked_with(const QColor& color) {
+  const auto part = [](double value) {
+    return QString::number(std::floor(value * 1000.0) / 1000.0, 'f', 3)
+               .replace(u'.', QStringLiteral("\\.")) +
+           QStringLiteral("\\d*");
+  };
+  return QRegularExpression{QStringLiteral("(^|\\n)%1 %2 %3 SCN\\n")
+                                .arg(part(static_cast<double>(color.redF())),
+                                     part(static_cast<double>(color.greenF())),
+                                     part(static_cast<double>(color.blueF())))};
+}
+
+}  // namespace
+
+// ---- The style --------------------------------------------------------------
+
+TEST_CASE("a picture is painted in the design's colors and sizes",
+          "[ui][chart_image]") {
+  ImageRig rig{made_tide(1)};
+  const auto surface = [&rig](PictureTheme theme) {
+    return rig.style(theme).surface;
+  };
+  CHECK(surface(PictureTheme::shown) == QColor{Qt::white});
+  rig.set_token("dark", true);
+  CHECK(surface(PictureTheme::shown).lightness() < 40);
+  CHECK(surface(PictureTheme::light) == QColor{Qt::white});
+
+  const auto check_whole = [](const mov::ui::PictureStyle& style) {
+    std::vector<QColor> colors{style.surface, style.text_primary,
+                               style.text_secondary, style.grid, style.axis};
+    colors.insert(colors.end(), style.series_colors.begin(),
+                  style.series_colors.end());
+    colors.insert(colors.end(), style.compare_slots.begin(),
+                  style.compare_slots.end());
+    CHECK(style.series_colors.size() == 7);
+    CHECK(std::cmp_equal(style.compare_slots.size(), view::CompareSlot::count));
+    CHECK(std::ranges::all_of(colors, [](const QColor& color) {
+      return color.isValid() and color.alpha() == 255;
+    }));
+    for (const double size :
+         {style.line_width, style.secondary_line_width, style.min_dashed_swing,
+          style.point_size, style.rule_width, style.now_width,
+          static_cast<double>(style.faces.title_px),
+          static_cast<double>(style.faces.label_px)}) {
+      CHECK(size > 0.0);
+    }
+    CHECK(style.dash == QList<double>{4.0, 3.0});
+    CHECK(style.faces.family == QStringLiteral("Inter"));
+    return style.line_width;
+  };
+  const double usual = check_whole(rig.style(PictureTheme::shown));
+  // On paper too the lines are the window's.
+  rig.set_token("highContrast", true);
+  CHECK(check_whole(rig.style(PictureTheme::shown)) > usual);
+  CHECK(check_whole(rig.style(PictureTheme::light)) > usual);
+}
+
+// ---- PNG --------------------------------------------------------------------
+
+TEST_CASE("a PNG is the chart in the theme shown", "[ui][chart_image]") {
+  ImageRig rig{made_tide(1)};
+  for (const bool dark : {false, true}) {
+    CAPTURE(dark);
+    rig.set_token("dark", dark);
+    const app::ImagePage page = rig.page(ImageFormat::png);
+    const app::ChartPicture picture = rig.picture(page);
+    const auto bytes = page.paint(picture);
+    REQUIRE(bytes.has_value());
+    const QImage image = decoded(*bytes);
+    // Two pixels to a logical one, and it says so.
+    CHECK(image.size() == QSize{1920, 1080});
+    CHECK(image.dotsPerMeterX() == Approx(192.0 / 0.0254).margin(1.0));
+    CHECK_FALSE(image.hasAlphaChannel());
+
+    const mov::ui::PictureStyle style = rig.style(PictureTheme::shown);
+    CHECK(image.pixelColor(0, 0) == style.surface);
+    REQUIRE(picture.panes.size() == 1);
+    // The observed line is its color at each of its points; the predicted one
+    // in its dashes only.
+    const auto on_line = [&](const app::PictureCurves& curves,
+                             const QColor& color) {
+      const QList<QPointF>& line = curves.lines.front();
+      const auto hits = std::ranges::count_if(line, [&](QPointF at) {
+        return image.rect().contains(at.toPoint()) and
+               distance(image.pixelColor(at.toPoint()), color) < 12;
+      });
+      return static_cast<double>(hits) / static_cast<double>(line.size());
+    };
+    const auto& series = picture.panes.front().series;
+    REQUIRE(series.size() == 2);
+    CHECK_FALSE(series[0].dashed);
+    CHECK(on_line(series[0], style.series_colors[0]) > 0.9);
+    CHECK(series[1].dashed);
+    const double dashes = on_line(series[1], style.series_colors[1]);
+    CHECK(dashes > 0.35);
+    CHECK(dashes < 0.8);
+  }
+}
+
+TEST_CASE("a PNG has room for every pane", "[ui][chart_image]") {
+  ImageRig rig{made_tide(1)};
+  int before = 0;
+  for (const std::size_t panes :
+       {std::size_t{1}, std::size_t{3}, std::size_t{12}}) {
+    rig.chart().set_content(panes_of_their_own(panes), app::Reset{});
+    CAPTURE(panes);
+    CHECK(app::picture_panes(rig.chart()) == panes);
+    const app::ImagePage page = rig.page(ImageFormat::png);
+    const app::ChartPicture picture = rig.picture(page);
+    REQUIRE(picture.panes.size() == panes);
+    CHECK(picture.panes.back().plot.height() > 100.0 * picture.scale / 2.0);
+    const QImage image = decoded(made(page.paint(picture)));
+    CHECK(image.height() > before);
+    before = image.height();
+  }
+}
+
+TEST_CASE("a line stroked in pieces is one line", "[ui][chart_image]") {
+  // Bends at every point, over several pieces.
+  app::ChartPicture picture{.title = {},
+                            .size = {900.0, 200.0},
+                            .scale = 2.0,
+                            .rules = {},
+                            .panes = {},
+                            .legend = {},
+                            .texts = {}};
+  QList<QPointF> line;
+  for (int i = 0; i < 100; ++i) {
+    line.push_back({10.5 + (8.5 * i), i % 2 == 0 ? 40.0 : 160.0});
+  }
+  picture.panes.push_back({.plot = QRectF{QPointF{}, picture.size},
+                           .series = {{.color = view::SeriesColor{0},
+                                       .observed = true,
+                                       .dashed = false,
+                                       .lines = {line},
+                                       .markers = {}}}});
+  ImageRig rig{made_tide(1)};
+  const mov::ui::PictureStyle style = rig.style(PictureTheme::shown);
+  const QImage pieces = decoded(made(mov::ui::paint_png(picture, style)));
+
+  QImage whole{pieces.size(), QImage::Format_RGB32};
+  whole.fill(style.surface);
+  QPainter painter{&whole};
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(QPen{style.series_colors[0], 2.0 * style.line_width,
+                      Qt::SolidLine, Qt::FlatCap, Qt::BevelJoin});
+  painter.drawPolyline(line.constData(), static_cast<int>(line.size()));
+  painter.end();
+
+  int stroked = 0;
+  int missing = 0;
+  int outside = 0;
+  for (int y = 0; y < whole.height(); ++y) {
+    for (int x = 0; x < whole.width(); ++x) {
+      const QColor wanted = whole.pixelColor(x, y);
+      const QColor got = pieces.pixelColor(x, y);
+      if (distance(wanted, style.series_colors[0]) < 4) {
+        ++stroked;
+        missing += distance(got, wanted) > 8 ? 1 : 0;
+      } else if (wanted == style.surface) {
+        outside += distance(got, wanted) > 8 ? 1 : 0;
+      }
+    }
+  }
+  CHECK(stroked > 5000);
+  CHECK(missing == 0);
+  CHECK(outside == 0);
+}
+
+TEST_CASE("a picture is laid out and painted the same on the pool",
+          "[ui][chart_image]") {
+  ImageRig rig{made_tide(3)};
+  const app::ImagePage page = rig.page(ImageFormat::png);
+  const app::PictureInputs inputs = app::picture_inputs(
+      rig.chart(), facts(QStringLiteral("Pensacola")), page, chart::t0);
+  const auto paint_it = [inputs, paint = page.paint] {
+    return paint(app::chart_picture(inputs));
+  };
+  QFuture<std::expected<QByteArray, app::ImageExportError>> pooled =
+      QtConcurrent::run(paint_it);
+  REQUIRE(mov::test::drive_until([&] { return pooled.isFinished(); }, 30s));
+  CHECK(made(mov::providers::take_finished(pooled)) == made(paint_it()));
+}
+
+// ---- PDF --------------------------------------------------------------------
+
+TEST_CASE("a PDF is one landscape page that says what it is",
+          "[ui][chart_image]") {
+  ImageRig rig{made_tide(1)};
+  const PdfReader pdf{rig.file(ImageFormat::pdf)};
+  CHECK(pdf.pages() == 1);
+  CHECK(pdf.page_size() == QSizeF{792.0, 612.0});
+  CHECK(pdf.title() == QStringLiteral("Pensacola"));
+  CHECK(pdf.creator().startsWith(QStringLiteral("MetOceanViewer")));
+
+  const QStringList texts = pdf.texts();
+  INFO(texts.join(u'\n').toStdString());
+  for (const QString& wanted :
+       {QStringLiteral("Pensacola"), QStringLiteral("NOAA CO-OPS · 8729840"),
+        QStringLiteral("Dec 19, 2026, 00:00 CST to Dec 20, 2026, 00:00 CST"),
+        QStringLiteral("Observed"), QStringLiteral("Predicted"),
+        QStringLiteral("Water level (m above MLLW)"), QStringLiteral("CST"),
+        QStringLiteral("-0.4"), QStringLiteral("06:00")}) {
+    INFO(wanted.toStdString());
+    CHECK(texts.contains(wanted));
+  }
+  CHECK(texts.back().startsWith(QStringLiteral("MetOceanViewer ")));
+  CHECK(texts.back().endsWith(QStringLiteral("made Dec 27, 2026, 14:00 UTC")));
+
+  // A4 where paper is.
+  const PdfReader a4{rig.file(ImageFormat::pdf, german)};
+  CHECK(a4.page_size() == QSizeF{842.0, 595.0});
+  const PdfReader british{rig.file(
+      ImageFormat::pdf, QLocale{QLocale::English, QLocale::UnitedKingdom})};
+  CHECK(british.page_size() == a4.page_size());
+}
+
+TEST_CASE("a PDF carries its fonts, and nothing transparent",
+          "[ui][chart_image]") {
+  ImageRig rig{made_tide(1)};
+  const PdfReader pdf{rig.file(ImageFormat::pdf)};
+  REQUIRE(pdf.fonts().size() == 2);  // regular and semibold
+  for (const PdfReader::Font& font : pdf.fonts()) {
+    INFO(font.name.toStdString());
+    CHECK(font.name.startsWith(QStringLiteral("Inter")));
+    CHECK(font.embedded);
+  }
+  static const QRegularExpression opacity{
+      QStringLiteral(R"(/(?:ca|CA) (\S+))")};
+  int states = 0;
+  for (const auto& found : opacity.globalMatch(pdf.file())) {
+    CHECK(found.captured(1).toDouble() == 1.0);
+    ++states;
+  }
+  CHECK(states > 0);
+  static const QRegularExpression mask{QStringLiteral("/SMask (\\S\\w*)")};
+  for (const auto& found : mask.globalMatch(pdf.file())) {
+    CHECK(found.captured(1) == QStringLiteral("/None"));
+  }
+  // Nor pixels.
+  CHECK_FALSE(pdf.file().contains(QStringLiteral("/Subtype /Image")));
+}
+
+TEST_CASE("a PDF's lines are paths, in light colors", "[ui][chart_image]") {
+  ImageRig rig{made_tide(1)};
+  rig.set_token("dark", true);
+  const app::ImagePage page = rig.page(ImageFormat::pdf);
+  const app::ChartPicture picture = rig.picture(page);
+  // At 300 dots per inch, half an inch free on every side with the layout's
+  // own margin.
+  CHECK(page.dpi == 300.0);
+  CHECK(page.size == QSizeF{3100.0, 2350.0});
+  const PdfReader pdf{made(page.paint(picture))};
+
+  const auto light = rig.style(PictureTheme::light);
+  const auto dark = rig.style(PictureTheme::shown);
+  REQUIRE(light.series_colors[0] != dark.series_colors[0]);
+  CHECK(pdf.content().contains(stroked_with(light.series_colors[0])));
+  CHECK(pdf.content().contains(stroked_with(light.series_colors[1])));
+  CHECK_FALSE(pdf.content().contains(stroked_with(dark.series_colors[0])));
+
+  // Every point of the picture's lines is a step of a path.
+  qsizetype points = 0;
+  for (const app::PictureCurves& curves : picture.panes.front().series) {
+    points += curves.lines.front().size();
+  }
+  CHECK(points >= 480);
+  CHECK(pdf.content().count(QStringLiteral(" l\n")) >= points - 2);
+  // The predicted line and its swatch are the only dashes: 4 and 3 widths of
+  // 1.5 px, at 3.125 dots each.
+  static const QRegularExpression dash{
+      QStringLiteral(R"(\[18\.75\d* 14\.06\d* \]0 +d\n)")};
+  CHECK(pdf.content().count(dash) == 2);
+  CHECK(pdf.content().count(u'[') == 2 + pdf.content().count("[]0"));
+}
+
+TEST_CASE("a PDF has no room for any number of panes", "[ui][chart_image]") {
+  ImageRig rig{made_tide(1)};
+  // Export says so (ImageExportError::no_room).
+  rig.chart().set_content(panes_of_their_own(24), app::Reset{});
+  CHECK(rig.picture(rig.page(ImageFormat::pdf)).panes.empty());
+  rig.chart().set_content(panes_of_their_own(8), app::Reset{});
+  CHECK(rig.picture(rig.page(ImageFormat::pdf)).panes.size() == 8);
+}
+
+// ---- For review -------------------------------------------------------------
+
+TEST_CASE("Pictures of exported charts", "[ui][chart_image][screenshot]") {
+  const QDir dir(QStringLiteral(MOV_SCREENSHOT_DIR));
+  REQUIRE(dir.mkpath(QStringLiteral(".")));
+  const auto save = [&dir](const QString& name, const QByteArray& bytes) {
+    QFile file{dir.filePath(QStringLiteral("chart-image-") + name)};
+    REQUIRE(file.open(QIODevice::WriteOnly));
+    REQUIRE(file.write(bytes) == bytes.size());
+    WARN("Picture: " << file.fileName().toStdString());
+  };
+  ImageRig gauge{recorded_gauge(), QStringLiteral("Pensacola"),
+                 mov::test::ui::gauge_time};
+  gauge.chart().setVisible(chart::gauge::residual, true);
+  save(QStringLiteral("light.png"), gauge.file(ImageFormat::png));
+  save(QStringLiteral("page.pdf"), gauge.file(ImageFormat::pdf));
+  gauge.set_token("dark", true);
+  save(QStringLiteral("dark.png"), gauge.file(ImageFormat::png));
+
+  // A prediction too dense for dashes.
+  ImageRig year{made_tide(365), QStringLiteral("A made tide"),
+                chart::t0 + (24h * 400)};
+  save(QStringLiteral("year.png"), year.file(ImageFormat::png));
+  save(QStringLiteral("year.pdf"), year.file(ImageFormat::pdf));
+}
+
+TEST_CASE("Six series over a year as images", "[.][benchmark][chart_image]") {
+  // As a comparison of six stations has them: in one pane.
+  std::vector<app::ChartSeries> series;
+  for (const std::size_t slot :
+       std::views::iota(std::size_t{0}, std::size_t{6})) {
+    chart::SeriesSpec spec = chart::gauge_specs().front();
+    spec.count = std::size_t{365} * 240;
+    spec.sample = [slot](std::size_t i) {
+      const double hours = static_cast<double>(i) / 10.0;
+      return core::finite_or_missing(static_cast<double>(slot) +
+                                     (0.7 * std::sin(hours / 1.977)) +
+                                     (0.05 * std::sin(hours * 7.0)));
+    };
+    auto member = chart::chart_series(
+        spec, chart::station("872984" + std::to_string(slot)));
+    member.color = must(view::CompareSlot::make(slot));
+    member.label = QStringLiteral("Station %1").arg(slot);
+    series.push_back(std::move(member));
+  }
+  ImageRig rig{chart::content_of(std::move(series))};
+  for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
+    const std::string name = format == ImageFormat::png ? "PNG" : "PDF";
+    const app::ImagePage page = rig.page(format);
+    const app::ChartPicture picture = rig.picture(page);
+    WARN(name << ": " << made(page.paint(picture)).size() << " bytes");
+    BENCHMARK(name + ", laid out") { return rig.picture(page); };
+    BENCHMARK(name + ", painted and encoded") { return page.paint(picture); };
+  }
+}
