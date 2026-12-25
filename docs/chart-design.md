@@ -1530,13 +1530,20 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   members, which the set forbids inside its own signals. The set's listeners may not call
   `set_range`, `refresh`, `retry` or `cancel`, which tell (asserted).
 - **State before signals.** What happens to several members happens to all of them before the first
-  is told of. So at every signal each `Ready` member's data are of the range that `range()` gives.
+  is told of. So at every signal the data of each `Ready` member that is fetched are of the range
+  that `range()` gives.
 - **Range.** The set's own, resolved once: when the first member's fetch starts, from the Query's
   range, then by `set_range` and `refresh`. A Retry and a later member reuse the instants. An empty
   set has no range, so C27 disables the Range field then. Zooming the compare chart fetches nothing
   (D119). `CompareRange` is `SettlingRange{asked, shown}` or `SettledRange{asked, at}`. `shown` is
   what the members have data of meanwhile. `at` is an `expected`: a range that fits no Time makes
-  every member `NotOffered`.
+  every member that is fetched `NotOffered`.
+- **A project station (C30, built)** is not fetched. Its turn ends in `StationFetch`'s `InMemory`,
+  as in Details, and its member takes the file's series from the layer: Details' own `Displayed`
+  when Details shows the station, else a display of its own, one of the two at a time. It goes
+  `Waiting`, `Displaying`, `Ready`, never `Fetching`. Its data are the whole file's, whatever the
+  set's range (`Arrival::requested` is `nullopt`), so a new range and a refresh leave it alone. Its
+  layer's data live as long as the member shows them, and are let go when the layer is removed.
 - **A dragged range** is told at once and fetched when it has stood for 400 ms (`range_settle`,
   PROVISIONAL). The steps of a drag or a picker send one batch, and a member that joins meanwhile
   waits for the range to settle.
@@ -1587,10 +1594,10 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
 - **Leaving** stops the fetch at once and deletes it on a later turn. Nothing is told here:
   `CompareSet::removed` tells it.
 - **States.** `MemberState` is a variant: `Waiting` (nothing asked yet), `Fetching{FetchProgress}`,
-  `Displaying` (the data are here), then Details' `Ready`, `Unlisted`, `NotOffered`, `InMemory` (a
-  project station, until C30), `Failed`, `Stalled` and `Cancelled`. `row(state, measure)` says what
-  the row shows, with what it needs: the state, but for a `Ready` the line (`Drawn`), `NoValues` or
-  why it sits out (`SitsOut`), and `NoValues` for a station that answered that it has no data.
+  `Displaying` (the data are here), then Details' `Ready`, `Unlisted`, `NotOffered`, `Failed`,
+  `Stalled` and `Cancelled`. `row(state, measure)` says what the row shows, with what it needs: the
+  state, but for a `Ready` the line (`Drawn`), `NoValues` or why it sits out (`SitsOut`), and
+  `NoValues` for a station that answered that it has no data.
 - **Cancel** ends the member in each of the first three states (`can_cancel`), and is told. A
   cancelled member is fetched again only by its Retry or by `refresh`, not by a new range or a new
   catalog. **Retry** goes by the state alone, by one rule with Details (`can_retry`): `Failed`, a
@@ -2500,11 +2507,12 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C21 | `app::Export` for data: `station_snapshot`, a plan taken at the press, one export at a time, the stop flag, the one end; `NetcdfQueue::write`; `export_words` (refusals, skipped members, the toast of each end); `io::target_refused`; `io::FileWritten`; a station netCDF built in memory and written as bytes (CD §4.4); a link at the target followed; `TaskStop::drop_if_queued`; a progress toast without a bar; teardown step 0 (§6.4). A compare snapshot is C29's, images are C23's | `mov/app/export.hpp`, `export_words.hpp`, `write_error.hpp`, `netcdf_queue.hpp`, `toast.hpp`, `app_state.hpp`; `mov/io/error.hpp`, `file_written.hpp`; `src/io/atomic_file.cpp`, `src/io/netcdf/write.cpp`, `image.cpp`; `mov/providers/serial_queue.hpp` | `tests/app/test_export.cpp`, `test_export_words.cpp`, `test_netcdf_queue.cpp`; `tests/io/test_atomic_file.cpp`, `test_nc_write.cpp`; `tests/providers/test_serial_queue.cpp` |
 | C17 | `ChartView` in Details: `ChartPane` (title, `ValueLabels`, `GridLines`, `LineLayer`), `TimeAxis`, one gutter; `SeriesSwatch`; `ChartPalette` behind `Tokens.palette`, `Tokens.seriesColor(swatch, letter)`, the chart's sizes, line colors at 3:1 | `src/ui/qml/chart/*.qml`, `src/ui/qml/design/ChartPalette.qml`, `Tokens.qml`, `DetailsPanel.qml` | `tests/ui/test_chart_view.cpp`, `test_tokens.cpp`, `test_details_panel.cpp`; GUI `test_chart_view_pixels.cpp`, `test_main_window.cpp` (`[chart_window]`, pictures over recorded data) |
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, toggle, `shown`, adopt, relist, removed layers. `ComparePanel`: rows, the mode, the candidate; `AppState::comparePanel`, registered for QML (§6.3). `choice_catalog`, shared with the `Query`. No network | `mov/app/compare_set.hpp`, `compare_panel.hpp`, `choice_catalog.hpp`; `src/ui/qml_types/app_types.hpp` | `tests/app/test_compare_set.cpp`, `test_compare_panel.cpp`; `tests/ui/test_app_types.cpp` |
-| C25 | `CompareFetch`: the range once and settled, starts on the next turn, the seed, states and `row`, a changed choice, Retry and Cancel, two displays at a time (§6.3). `display_task.hpp`, shared with Details. `StallClock`: one rule for every fetch, by the signs of life of a fetch and of the host it waits for (Q31). `fetch::Priority::secondary`. Project stations are `InMemory` until C30 | `mov/app/compare_fetch.hpp`, `display_task.hpp`, `stall_clock.hpp`; `mov/fetch/progress.hpp`, `gate.hpp`, `mov/providers/detail/job.hpp` | `tests/app/test_compare_fetch.cpp` (`[stress]`: `mov_app_compare_fetch_stress`), `test_station_fetch.cpp`; `tests/providers/test_progress.cpp`, `tests/fetch/test_gate.cpp` |
+| C25 | `CompareFetch`: the range once and settled, starts on the next turn, the seed, states and `row`, a changed choice, Retry and Cancel, two displays at a time (§6.3). `display_task.hpp`, shared with Details. `StallClock`: one rule for every fetch, by the signs of life of a fetch and of the host it waits for (Q31). `fetch::Priority::secondary` | `mov/app/compare_fetch.hpp`, `display_task.hpp`, `stall_clock.hpp`; `mov/fetch/progress.hpp`, `gate.hpp`, `mov/providers/detail/job.hpp` | `tests/app/test_compare_fetch.cpp` (`[stress]`: `mov_app_compare_fetch_stress`), `test_station_fetch.cpp`; `tests/providers/test_progress.cpp`, `tests/fetch/test_gate.cpp` |
 | C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
 | C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
 | C22 | `ExportDialog`, `ExportFileDialog`, the Export button in Details and the command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4); quitting while an export is saved asks first (D129, §6.4): `QuitGuard`, `QuitDialog`, `session_end`. To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`, `QuitDialog.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml`; `mov/app/quit_guard.hpp`; `mov/ui/session_end.hpp`, `src/ui/session_end_mac.mm` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp`, `test_main_window.cpp` (`[quit]`); `tests/app/test_export.cpp` (`[quit]`) |
 | C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc. Nothing highlights a member before C26 | `mov/app/map_marks.hpp`, `mov/view/compare_feature.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/app/test_map_marks.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
+| C30 | Project stations in compare: `CompareFetch` shows one from its layer's data, or shares Details' display, with no fetch; a new range and a refresh leave it alone (§6.3) | `mov/app/compare_fetch.hpp` | `tests/app/test_compare_fetch.cpp` (also in its `[stress]` case) |
 
 **To do:**
 
@@ -2517,7 +2525,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, highlight, opening a member's Details, closing the card (§7.3), announcements, a removed layer's in one message | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
 | C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members). `Export::refusal()` gives the sentence only; the dialog also needs the skipped members behind it, which `app::Message` holds as details | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
-| C30 | The fetch half of project stations in compare: `CompareFetch` serves one from memory, with no fetch. The set takes them since C24. Details already shows its series (G13), so its own chart comes with C14 | `src/app/compare_fetch.cpp` | app | architecture-clarity-reviewer (lead), ben-deane | C14, C25 | S (1) |
 | C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `MapLayout.qml`, `Shell.qml`, `Main.qml`, `StationMap.qml`, `MapControls.qml`, `ScaleBar.qml`, `ToastArea.qml`, `design/Toast.qml`, `mov/view/camera_view.hpp`, `mov/app/map_camera.hpp`, `map_pointer.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |
 | C31 | Phase integration: screenshots, C15's and C23's numbers recorded, an accessibility sweep, the §12 check, then the phase-end reviews (architecture-clarity-reviewer on the whole diff, documentation-reviewer and prose-editor on `docs/` and public headers) | — | the full gate | (as listed) | all, G16 | M (2) |
 | C-P | Pool decimation, only if K3's trigger fires (§4) | `chart_surface.*` | app: one task in flight, latest wins, stale frame shown | bryce-lelbach (lead), neckbeard-nate | C18 and the trigger | M (2) |
@@ -2533,7 +2540,7 @@ G18 merged by day 5.5):
 | C6 | 0–2.5 | C18 | 10–13 | C27 | 11–14 |
 | C8 | 0–1.5 | C19 | built | C28 | 6–8 |
 | C10 | built | C20 | 16–18 | C29 | 16–18 |
-| C12 | built | C21 | 7–10 | C30 | 9–10 |
+| C12 | built | C21 | 7–10 | C30 | built |
 | C13 | 2.5–5.5 | C22 | built | C31 | 18–20 |
 | C14 | 5.5–7 | C23 | 12–15 | C32 | 5.5–7 |
 | C15 | built | C24 | built | | |
@@ -2556,9 +2563,7 @@ the number of agents sets the length.
 C-P, if triggered, starts after C18 (day 13) and is off the path. C-R starts on the verdict,
 after C19; it delays C31 by up to 2.5 days if the verdict comes late.
 
-**Cut order** if the phase runs late: C20 (Table view), then C30 (to Phase 6), then C28
-(members are told apart by the panel only). If C30 is cut, `CompareSet::place_for` must refuse
-project stations with a reason of their own, or Compare would list stations it never shows data for.
+**Cut order** if the phase runs late: C20 (Table view).
 
 ---
 
@@ -2709,6 +2714,11 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
   in speed is measured in Release.
 - No test has a compared station whose display fails: nothing outside `CompareFetch` can make one
   fail, so it needs a seam.
+
+**For C26 and C27 (from C30):** a project station's data can lie years from the set's range (a storm
+of 2008 beside the latest 24 hours). The hull of the members' spans then covers the years between,
+with each member a sliver at one end. Which window the chart opens at, and what a row says when its
+member has nothing in the set's range, is not decided.
 
 **Left for later (C21's review):** `view::prepare_export` copies every sample once for
 `io::assemble`, which takes `StationColumns` that own their columns and moves them. For six series

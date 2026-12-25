@@ -20,6 +20,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/timer.hpp"
@@ -30,6 +31,7 @@
 #include "mov/view/compare.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
@@ -49,11 +51,10 @@ struct Displaying {
 };
 
 /// Where a member's data are. The rest are Details' states, without Empty: a
-/// member always names a station. InMemory is a project station, whose series
-/// Compare does not show yet (C30).
-using MemberState =
-    std::variant<Waiting, Fetching, Displaying, Ready, Unlisted, NotOffered,
-                 InMemory, Failed, Stalled, Cancelled>;
+/// member always names a station. A project station is never Fetching: its data
+/// are in memory.
+using MemberState = std::variant<Waiting, Fetching, Displaying, Ready, Unlisted,
+                                 NotOffered, Failed, Stalled, Cancelled>;
 
 /// Whether CompareFetch::cancel does anything: the member is on its way to
 /// data. (can_retry, station_fetch.hpp, says whether retry does.)
@@ -73,7 +74,7 @@ struct NoValues {
 /// (fetch::NoData), which can_retry goes by.
 using MemberRow =
     std::variant<Waiting, Fetching, Displaying, Drawn, NoValues, view::SitsOut,
-                 Unlisted, NotOffered, InMemory, Failed, Stalled, Cancelled>;
+                 Unlisted, NotOffered, Failed, Stalled, Cancelled>;
 
 [[nodiscard]] MemberRow row(const MemberState& state, view::Measure measure);
 
@@ -86,11 +87,11 @@ struct SettlingRange {
   std::optional<core::TimeRange> shown;
   friend bool operator==(const SettlingRange&, const SettlingRange&) = default;
 };
-/// The range every member is fetched over.
+/// The range every member is fetched over; a project station is not fetched.
 struct SettledRange {
   core::QueryRange asked;
-  /// Its instants. One that fits no Time has none: every member is
-  /// NotOffered.
+  /// Its instants. One that fits no Time has none: every member that is
+  /// fetched is NotOffered.
   std::expected<core::TimeRange, core::RangeOutOfBounds> at;
   friend bool operator==(const SettledRange&, const SettledRange&) = default;
 };
@@ -108,6 +109,7 @@ struct CompareFetchSources {
   const Query& query;
   const DisplaySetting& display;
   const Details& details;
+  const ProjectLayerListModel& projects;
 };
 
 /// The data of the compare set's members (docs/chart-design.md §6.3): one
@@ -123,9 +125,14 @@ struct CompareFetchSources {
 /// object's set_range, refresh, retry or cancel, which tell (asserted).
 ///
 /// **State before signals.** Whatever happens to several members happens to
-/// all of them before the first is told of. At every signal each Ready member's
-/// data are of instants_of(range()).
+/// all of them before the first is told of. At every signal the data of each
+/// Ready member that is fetched are of instants_of(range()).
 ///
+/// - **A project station** is never fetched: its data are its file's, all of
+///   them, whatever the range (its Arrival::requested is nullopt). It starts in
+///   the same turn as the others, so it too waits for a range to settle, and
+///   then takes Details' display of it or has one made. Once it has started, a
+///   new range or a refresh leaves it alone, unless it failed or was cancelled.
 /// - **Range.** One for the set, resolved to instants once: when the first
 ///   member's fetch starts, from the Query's range (or a seed's), and again
 ///   by set_range() and refresh(). Every member is asked for those instants,
@@ -273,6 +280,7 @@ class CompareFetch : public QObject {
   void on_choice_changed(MemberId id);
   void on_outcome(MemberId id, const FetchOutcome& outcome);
   void on_fetched(MemberId id, const Fetched& fetched);
+  void show_project(MemberId id, const view::ProjectStationRef& station);
   void on_display_changed();
 
   /// The one place where fetches start: what was put off to this turn.
@@ -280,6 +288,9 @@ class CompareFetch : public QObject {
   /// The range when nothing keeps a fetch from starting, else null.
   [[nodiscard]] const SettledRange* settled() const;
   void settle(SettledBy by);
+  /// Whether other instants bring other data: not once a project station was
+  /// asked for.
+  [[nodiscard]] static bool goes_by_range(const Question& question);
   /// Whether a member in `state` is fetched anew over the same instants.
   [[nodiscard]] static bool out_of_date(const MemberState& state);
   /// The range the first members start with.
@@ -337,6 +348,7 @@ class CompareFetch : public QObject {
   const Query* query_;
   const DisplaySetting* display_;
   const Details* details_;
+  const ProjectLayerListModel* projects_;
   FetchProviders providers_;
   const Clock* clock_;
   TimerSource* timers_;  ///< for the fetches of members to come
