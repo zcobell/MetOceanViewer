@@ -120,12 +120,19 @@ QColor map_area_pixel(QQuickWindow& window) {
   return image.pixelColor(image.width() / 2, image.height() / 2);
 }
 
-// Waits until the window's frames have stopped changing for 1.5 s (the
-// basemap's tiles, labels and fades are in), for at most `timeout`. Returns
-// whether they settled.
-bool wait_for_settled_frames(QQuickWindow& window,
-                             const std::chrono::milliseconds timeout) {
-  constexpr auto quiet = 1500ms;
+// How long the frames must have stood still for a picture.
+// After the map moved, changed its size or its style: its tiles and labels
+// come over the network, one by one.
+constexpr auto map_quiet = 1500ms;
+// After a change of the cards alone: longer than any of their transitions
+// (at most Tokens.durationLong, 300 ms).
+constexpr auto cards_quiet = 500ms;
+
+// Waits until the window's frames have stopped changing for `quiet`, for at
+// most `timeout`. Returns whether they settled.
+bool wait_for_settled_frames(
+    QQuickWindow& window, const std::chrono::milliseconds timeout,
+    const std::chrono::milliseconds quiet = map_quiet) {
   QImage last;
   QElapsedTimer unchanged;
   unchanged.start();
@@ -575,8 +582,9 @@ constexpr int last_3_days = 1;
 
 // Saves a shot once the frames have settled (at most 10 s: the map does
 // not move between these shots, and offline it stays empty).
-void shoot(QQuickWindow& window, const char* name) {
-  if (not wait_for_settled_frames(window, 10s)) {
+void shoot(QQuickWindow& window, const char* name,
+           const std::chrono::milliseconds quiet = map_quiet) {
+  if (not wait_for_settled_frames(window, 10s, quiet)) {
     WARN("The map was still changing after 10 s");
   }
   WARN("Screenshot: " << save_screenshot(window, name).toStdString());
@@ -616,7 +624,10 @@ class PictureRig {
     REQUIRE(found != nullptr);
     return *found;
   }
-  void shoot(const char* name) { ::shoot(*window_, name); }
+  void shoot(const char* name,
+             const std::chrono::milliseconds quiet = map_quiet) {
+    ::shoot(*window_, name, quiet);
+  }
 
   // Makes an edit that starts a fetch, and waits for its data. The card shows
   // the old data until the fetch starts, a turn later.
@@ -774,7 +785,7 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
   const auto first_result = static_cast<int>(
       rows.count(mov::app::StationListModel::Section::Favorites));
   REQUIRE(list->setProperty("currentIndex", first_result));
-  shoot(window, "search-typed.png");
+  shoot(window, "search-typed.png", cards_quiet);
   state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
   shoot(window, "search-typed-dark.png");
   state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
@@ -806,7 +817,7 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
   shoot(window, "details-star-off.png");
   state.favorites()->toggleSelected();
   REQUIRE(state.favorites()->selectedIsFavorite());
-  shoot(window, "details-star-on.png");
+  shoot(window, "details-star-on.png", cards_quiet);
 }
 
 // Saves, beside main-window.png, the Details bar (decisions 118 to 120;
@@ -867,11 +878,11 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
   constexpr qint64 day = 86'400'000;
   rig.fetch_range(now - 10 * day, now - 3 * day);
-  shoot(window, "details-bar-custom.png");
+  shoot(window, "details-bar-custom.png", cards_quiet);
   rig.fetch_range(now - 2 * day, now + 5 * day);
-  shoot(window, "details-bar-future.png");
+  shoot(window, "details-bar-future.png", cards_quiet);
   REQUIRE(open("rangeField", "rangePopover") == range);
-  shoot(window, "details-range-future.png");
+  shoot(window, "details-range-future.png", cards_quiet);
   close(range);
   rig.fetch([&] { state.query()->chooseRange(0); });
 
@@ -909,7 +920,7 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
                                     Q_ARG(QString, QStringLiteral("units"))));
   REQUIRE(mov::test::drive_until(
       [settings] { return settings->property("opened").toBool(); }, 5s));
-  shoot(window, "settings-units.png");
+  shoot(window, "settings-units.png", cards_quiet);
   close(settings);
 
   rig.select(coops("8729840"));
@@ -947,7 +958,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   rig.set_theme(Theme::Dark);
   rig.shoot("chart-gauge-dark.png");
   REQUIRE(rig.tokens().setProperty("highContrast", true));
-  rig.shoot("chart-gauge-contrast-dark.png");
+  rig.shoot("chart-gauge-contrast-dark.png", cards_quiet);
   rig.set_theme(Theme::Light);
   rig.shoot("chart-gauge-contrast.png");
   REQUIRE(rig.tokens().setProperty("highContrast", false));
@@ -955,16 +966,16 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   // The hand on the chart: the crosshair, zoomed, and both.
   mov::app::Chart& chart = *state.details()->chart();
   chart.panel()->setHover(0.72);
-  rig.shoot("chart-crosshair-light.png");
+  rig.shoot("chart-crosshair-light.png", cards_quiet);
   rig.set_theme(Theme::Dark);
   rig.shoot("chart-crosshair-dark.png");
   chart.panel()->clearHover();
   chart.zoomAt(0.7, 0.3);
-  rig.shoot("chart-zoomed-dark.png");
+  rig.shoot("chart-zoomed-dark.png", cards_quiet);
   rig.set_theme(Theme::Light);
   rig.shoot("chart-zoomed-light.png");
   chart.panel()->setHover(0.45);
-  rig.shoot("chart-zoomed-crosshair.png");
+  rig.shoot("chart-zoomed-crosshair.png", cards_quiet);
   chart.panel()->clearHover();
   chart.resetZoom();
   auto* const focused =
@@ -972,7 +983,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   REQUIRE(focused != nullptr);
   focused->forceActiveFocus(Qt::TabFocusReason);
   chart.panel()->stepCursor(1);
-  rig.shoot("chart-focus.png");
+  rig.shoot("chart-focus.png", cards_quiet);
   REQUIRE(chart.panel()->clearKeyedCursor());
 
   window.resize(960, 600);
@@ -986,7 +997,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   REQUIRE(scrolled->setProperty(
       "contentY",
       scrolled->property("contentHeight").toDouble() - scrolled->height()));
-  rig.shoot("chart-small-scrolled.png");
+  rig.shoot("chart-small-scrolled.png", cards_quiet);
 
   window.resize(1280, 1000);
   mov::app::SeriesListModel& series = *state.details()->series();
@@ -1006,14 +1017,14 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
                      std::chrono::milliseconds{1};
   constexpr qint64 day = 86'400'000;
   rig.fetch_range(now - 3 * day, now + 4 * day);
-  rig.shoot("chart-future-light.png");
+  rig.shoot("chart-future-light.png", cards_quiet);
   rig.set_theme(Theme::Dark);
   rig.shoot("chart-future-dark.png");
   chart.panel()->setHover(0.6);
-  rig.shoot("chart-future-crosshair.png");
+  rig.shoot("chart-future-crosshair.png", cards_quiet);
   chart.panel()->clearHover();
   chart.zoomAt(0.43, 0.3);
-  rig.shoot("chart-future-zoomed.png");
+  rig.shoot("chart-future-zoomed.png", cards_quiet);
   rig.set_theme(Theme::Light);
 }
 
@@ -1044,7 +1055,7 @@ TEST_CASE("Screenshots of the chart over a buoy and a river",
                state.details()->seriesTitle() != wind;
       },
       30s));
-  rig.shoot("chart-waves.png");
+  rig.shoot("chart-waves.png", cards_quiet);
   const auto river =
       mov::core::StationId<mov::core::provider::Usgs>::make("USGS-01646500");
   REQUIRE(river.has_value());
