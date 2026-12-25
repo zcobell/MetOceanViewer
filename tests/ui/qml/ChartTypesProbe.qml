@@ -29,7 +29,6 @@ Item {
     readonly property list<string> omittedPanes: probe.surface.omittedPanes
     readonly property string zoneText: probe.surface.zoneText
     readonly property string description: probe.chart.description
-    property int markerCount: -1
     property string paneText: ""
     property int valueLabels: 0
     property int drawnSeries: -1
@@ -56,7 +55,6 @@ Item {
 
     // Reads the frame as the chart's items will.
     function readFrame() {
-        probe.markerCount = probe.surface.markers(0).length;
         const pane = panes.itemAt(0) as PaneProbe;
         probe.paneText = pane.title + "|" + pane.unit + "|" + pane.emptyText;
         probe.valueLabels = pane.valueLabels;

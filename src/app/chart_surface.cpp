@@ -449,7 +449,7 @@ QList<QList<QPointF>> ChartSurface::overview_lines(int index) const {
   return at_or_none(overview_.series, index).lines;
 }
 
-QList<QPointF> ChartSurface::overviewMarkers(int index) const {
+QList<QPointF> ChartSurface::overview_markers(int index) const {
   return at_or_none(overview_.series, index).markers;
 }
 

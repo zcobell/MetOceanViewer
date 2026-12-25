@@ -1,28 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The chart's line layer (LineLayer.qml, GraphsLineFeeder) on Qt Quick's
-// software renderer: what it draws of a surface's frames, when it calls Qt
-// Graphs, and that its lines last. Where exactly the pixels are:
+// The chart's line layer (LineLayer.qml, LineFeeder) on Qt Quick's software
+// renderer: what it draws of a surface's frames, what a frame changes, and that
+// its lines last. Where exactly the pixels are:
 // test_line_layer_pixels.cpp (label gui).
 
 #include <QAbstractItemModel>
+#include <QByteArray>
 #include <QColor>
+#include <QHash>
 #include <QImage>
 #include <QList>
+#include <QMetaObject>
 #include <QObject>
 #include <QPointF>
 #include <QQmlEngine>
-#include <QQmlListReference>
+#include <QQmlProperty>
 #include <QQuickItem>
-#include <QRectF>
 #include <QString>
 #include <QVariant>
-#include <QtGraphs/QAbstractSeries>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -39,7 +42,7 @@
 #include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
-#include "mov/ui/chart/graphs_line_feeder.hpp"
+#include "mov/ui/chart/line_feeder.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
 
@@ -78,25 +81,25 @@ namespace {
   return chart::content_from(specs);
 }
 
-/// Counts what the lines of `layer` tell their view: that they changed, which
-/// makes it draw again.
-class LineUpdates {
+/// Counts the signals of a model: rows made or gone, and cells changed.
+class ModelChanges {
  public:
-  explicit LineUpdates(const QQuickItem& layer) {
-    const auto* const graphs =
-        layer.findChild<QQuickItem*>(QStringLiteral("graphs"));
-    REQUIRE(graphs != nullptr);
-    const auto lines = graphs->findChildren<QAbstractSeries*>();
-    REQUIRE_FALSE(lines.isEmpty());
-    for (QAbstractSeries* const line : lines) {
-      QObject::connect(line, &QAbstractSeries::update, &context_,
-                       [this] { ++count_; });
-    }
+  explicit ModelChanges(const QAbstractItemModel& model) {
+    const auto rows = [this] { ++rows_; };
+    const auto on = [&](auto signal, auto count) {
+      QObject::connect(&model, signal, &context_, count);
+    };
+    on(&QAbstractItemModel::modelReset, rows);
+    on(&QAbstractItemModel::rowsInserted, rows);
+    on(&QAbstractItemModel::rowsRemoved, rows);
+    on(&QAbstractItemModel::dataChanged, [this] { ++cells_; });
   }
-  [[nodiscard]] int count() const noexcept { return count_; }
+  [[nodiscard]] int rows() const noexcept { return rows_; }
+  [[nodiscard]] int cells() const noexcept { return cells_; }
 
  private:
-  int count_ = 0;
+  int rows_ = 0;
+  int cells_ = 0;
   QObject context_;
 };
 
@@ -135,29 +138,13 @@ TEST_CASE("A layer draws the lines of its pane", "[ui][lines]") {
   }
 }
 
-TEST_CASE("The plot area is the layer without its margins", "[ui][lines]") {
-  LineRig rig{gauge()};
-  const QQuickItem& layer = rig.view().pane(0);
-  CHECK(layer.property("plotArea").toRectF() ==
-        QRectF{40.0, 0.0, 440.0, 140.0});
-  const auto* const graphs =
-      layer.findChild<QQuickItem*>(QStringLiteral("graphs"));
-  REQUIRE(graphs != nullptr);
-  CHECK(graphs->property("plotArea").toRectF() ==
-        layer.property("plotArea").toRectF());
-}
-
-TEST_CASE("A frame with the same lines makes no Qt Graphs call",
-          "[ui][lines]") {
+TEST_CASE("A frame with the same lines changes none", "[ui][lines]") {
   LineRig rig{gappy_gauge()};
-  const QQuickItem& layer = rig.view().pane(0);
-  ui::GraphsLineFeeder& feeder = LineView::feeder(layer);
-  const ui::FeedCosts first = feeder.take_costs();
-  const auto drawn = static_cast<std::uint32_t>(feeder.drawnLines());
-  REQUIRE(drawn > 40);
-  CHECK(first.made == drawn);
-  CHECK(first.filled == drawn);
-  const LineUpdates updates{layer};
+  ui::LineFeeder& feeder = LineView::feeder(rig.view().pane(0));
+  REQUIRE(feeder.lineCount() > 40);
+  REQUIRE(feeder.lines()->rowCount({}) == 2);
+  const ModelChanges changes{*feeder.lines()};
+  const std::uint32_t frames = feeder.frames_read();
 
   SECTION("a new drawing of the same lines") {
     // Fewer value ticks: level 1 runs again.
@@ -170,36 +157,32 @@ TEST_CASE("A frame with the same lines makes no Qt Graphs call",
     rig.surface().setGeometry(geometry);
     rig.turn();
     CHECK(rig.surface().take_costs().drawings == 1);
-    const ui::FeedCosts again = feeder.take_costs();
-    CHECK(again.frames >= 1);
-    CHECK(again.graphs_calls() == 0);
-    CHECK(updates.count() == 0);
+    CHECK(feeder.frames_read() > frames);
+    CHECK(changes.cells() == 0);
   }
   SECTION("a hover: not even a frame") {
     rig.surface().setHover(0.4);
     rig.turn();
-    CHECK(feeder.take_costs().frames == 0);
-    CHECK(updates.count() == 0);
+    CHECK(feeder.frames_read() == frames);
   }
-  SECTION("a pan: the overview keeps its lines") {
+  SECTION("a pan: the series keep their items, the overview its lines") {
     rig.chart().zoomAt(0.5, 0.5);
     rig.turn();
-    CHECK(feeder.take_costs().filled > 0);
-    CHECK(updates.count() > 0);
-    ui::GraphsLineFeeder& overview =
+    CHECK(changes.cells() > 0);
+    const int zoomed = changes.cells();
+    const ui::LineFeeder& overview =
         LineView::feeder(rig.view().layer(QStringLiteral("overview")));
-    static_cast<void>(overview.take_costs());
+    const std::uint32_t overview_frames = overview.frames_read();
     rig.chart().panBy(0.1);
     rig.turn();
-    CHECK(overview.take_costs().frames == 0);
-    CHECK(feeder.take_costs().filled > 0);
+    CHECK(changes.cells() > zoomed);
+    CHECK(overview.frames_read() == overview_frames);
   }
+  CHECK(changes.rows() == 0);
 }
 
 TEST_CASE("A used layer draws what a new one does", "[ui][lines]") {
-  // Qt Graphs keeps a shape path per line and hands them out anew on each
-  // polish: a path no line gets keeps drawing what it had. So whatever a layer
-  // went through, its picture is a new layer's.
+  // Whatever a layer went through, nothing of it is left in the picture.
   LineRig rig{gappy_gauge()};
   const auto same_as_new = [&rig](const char* after) {
     INFO("after " << after);
@@ -230,60 +213,40 @@ TEST_CASE("A used layer draws what a new one does", "[ui][lines]") {
   same_as_new("new content");
 }
 
-TEST_CASE("The pool grows to the most lines shown and no further",
-          "[ui][lines]") {
-  LineRig rig{gappy_gauge()};
-  ui::GraphsLineFeeder& feeder = LineView::feeder(rig.view().pane(0));
-  static_cast<void>(feeder.take_costs());
-  for (int i = 0; i < 3; ++i) {
-    rig.chart().zoomAt(0.5, 0.2);
-    rig.turn();
-    rig.chart().resetZoom();
-    rig.turn();
-  }
-  CHECK(feeder.take_costs().made == 0);
-}
-
 TEST_CASE("The lines last when JavaScript's garbage is collected",
           "[ui][lines]") {
   LineRig rig{gappy_gauge()};
   LineView& view = rig.view();
-  auto* const graphs =
-      view.pane(0).findChild<QQuickItem*>(QStringLiteral("graphs"));
-  REQUIRE(graphs != nullptr);
   const QImage before = view.grab();
-  const int drawn = view.pane(0).property("drawnLines").toInt();
   for (int i = 0; i < 3; ++i) {
     view.harness().engine().collectGarbage();
     mov::test::flush_deferred_deletes();
   }
-  CHECK(QQmlListReference{graphs, "seriesList"}.count() == drawn);
   CHECK(view.grab() == before);
+  rig.chart().zoomAt(0.5, 0.5);
+  rig.turn();
+  CHECK(view.grab() == LineView{rig.chart()}.grab());
 }
 
 TEST_CASE("A theme or contrast change needs no new frame", "[ui][lines]") {
   const auto level = [](std::size_t) { return core::finite_or_missing(1.0); };
   LineRig rig{chart::content_from({{.sample = level}})};
   LineView& view = rig.view();
-  ui::GraphsLineFeeder& feeder = LineView::feeder(view.pane(0));
+  const ui::LineFeeder& feeder = LineView::feeder(view.pane(0));
   const QPointF dot = lines::dot_at(rig, 0.5);
   const auto ink = [&] {
     return lines::shoot(view, view.pane(0)).pixel(dot.x(), dot.y());
   };
-  static_cast<void>(feeder.take_costs());
+  const std::uint32_t frames = feeder.frames_read();
   const QColor light = view.token("observed");
   CHECK(ink() == light);
-  // The color alone, which Qt Graphs would not redraw for.
   view.set_token("dark", true);
   const QColor dark = view.token("observed");
   REQUIRE(light != dark);
   CHECK(ink() == dark);
   view.set_token("highContrast", true);
   CHECK(ink() == view.token("observed"));
-  const ui::FeedCosts costs = feeder.take_costs();
-  CHECK(costs.frames == 0);
-  CHECK(costs.filled == 0);
-  CHECK(costs.restyled > 0);
+  CHECK(feeder.frames_read() == frames);
   LineView fresh{rig.chart()};
   fresh.set_token("dark", true);
   fresh.set_token("highContrast", true);
@@ -370,7 +333,7 @@ TEST_CASE("Lone samples are markers, which stay as they move", "[ui][lines]") {
       })})};
   LineView& view = rig.view();
   const QQuickItem& layer = view.pane(0);
-  ui::GraphsLineFeeder& feeder = LineView::feeder(layer);
+  ui::LineFeeder& feeder = LineView::feeder(layer);
   CHECK(layer.property("drawnLines").toInt() == 8);
   REQUIRE(feeder.markers()->rowCount({}) == 7);
   const QPointF dot = lines::dot_of_sample(rig, 360);
@@ -380,15 +343,11 @@ TEST_CASE("Lone samples are markers, which stay as they move", "[ui][lines]") {
   // A pan that brings in no other sample keeps their items.
   rig.chart().zoomAt(0.5, 0.5);
   rig.turn();
-  int made_or_gone = 0;
-  const auto count = [&made_or_gone] { ++made_or_gone; };
-  const auto* const model = feeder.markers();
-  QObject::connect(model, &QAbstractItemModel::modelReset, model, count);
-  QObject::connect(model, &QAbstractItemModel::rowsInserted, model, count);
-  QObject::connect(model, &QAbstractItemModel::rowsRemoved, model, count);
+  const ModelChanges changes{*feeder.markers()};
   rig.chart().panBy(0.01);
   rig.turn();
-  CHECK(made_or_gone == 0);
+  CHECK(changes.cells() > 0);
+  CHECK(changes.rows() == 0);
   // None is drawn outside the window.
   rig.chart().zoomAt(0.0, 0.001);
   rig.chart().panToStart();
@@ -396,44 +355,143 @@ TEST_CASE("Lone samples are markers, which stay as they move", "[ui][lines]") {
   CHECK(feeder.markers()->rowCount({}) == 0);
 }
 
+TEST_CASE("A layer without lines has no texture", "[ui][lines]") {
+  // Four samples a pixel: 9 MB for a card's first pane at a ratio of 2.
+  LineRig rig{gauge()};
+  const auto textured = [&rig](const char* layer) {
+    const auto* const canvas =
+        rig.view()
+            .layer(QString::fromLatin1(layer))
+            .findChild<QQuickItem*>(QStringLiteral("canvas"));
+    REQUIRE(canvas != nullptr);
+    return QQmlProperty::read(canvas, QStringLiteral("layer.enabled")).toBool();
+  };
+  CHECK(textured("pane0"));
+  CHECK(textured("overview"));
+  rig.chart().set_content({}, app::Reset{});
+  rig.turn();
+  CHECK_FALSE(textured("overview"));
+}
+
+TEST_CASE("A texture's size is whole in logical and in device pixels",
+          "[ui][lines]") {
+  mov::test::QuickHarness harness;
+  static_cast<void>(mov::test::require_loaded(
+      harness.load_source("import QtQuick\nimport MetOceanViewer\nItem {}\n")));
+  auto* const pixels = harness.engine().singletonInstance<QObject*>(
+      QStringLiteral("MetOceanViewer"), QStringLiteral("DevicePixels"));
+  REQUIRE(pixels != nullptr);
+  struct Row {
+    double length;
+    double ratio;
+    int whole;
+  };
+  for (const Row& row :
+       {Row{.length = 440.0, .ratio = 1.0, .whole = 440},
+        Row{.length = 440.2, .ratio = 1.0, .whole = 441},
+        Row{.length = 441.0, .ratio = 1.25, .whole = 444},
+        Row{.length = 441.0, .ratio = 1.5, .whole = 442},
+        Row{.length = 441.0, .ratio = 1.75, .whole = 444},
+        Row{.length = 436.7, .ratio = 2.0, .whole = 437},
+        // Wayland's: 120 of these are 121 device pixels.
+        Row{.length = 1.0, .ratio = 121.0 / 120.0, .whole = 120},
+        Row{.length = 121.0, .ratio = 121.0 / 120.0, .whole = 240},
+        // No number near it does.
+        Row{.length = 10.5, .ratio = std::numbers::sqrt2, .whole = 11},
+        Row{.length = 0.0, .ratio = 1.5, .whole = 0}}) {
+    CAPTURE(row.length, row.ratio);
+    int whole = -1;
+    REQUIRE(QMetaObject::invokeMethod(pixels, "whole", Q_RETURN_ARG(int, whole),
+                                      Q_ARG(double, row.length),
+                                      Q_ARG(double, row.ratio)));
+    CHECK(whole == row.whole);
+  }
+}
+
+TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
+  using Lines = ui::LineListModel;
+  using Markers = ui::LineMarkerListModel;
+  using Names = QHash<int, QByteArray>;
+  CHECK(Lines{}.roleNames() == Names{{Lines::PolylinesRole, "polylines"},
+                                     {Lines::SwatchRole, "swatch"},
+                                     {Lines::LetterRole, "letter"},
+                                     {Lines::ObservedRole, "observed"},
+                                     {Lines::PredictedRole, "predicted"}});
+  CHECK(Markers{}.roleNames() == Names{{Markers::AcrossRole, "across"},
+                                       {Markers::UpRole, "up"},
+                                       {Markers::SwatchRole, "swatch"},
+                                       {Markers::LetterRole, "letter"}});
+
+  // Station C's three hours, a sample in the middle of an outage.
+  const chart::SeriesSpec spec = lines::with_outages(
+      {.count = 31},
+      [](std::size_t i) { return i > 10 and i < 20 and i != 15; });
+  app::ChartSeries series =
+      chart::chart_series(spec, chart::station("8729840"));
+  series.color = mov::test::must(view::CompareSlot::make(2));
+  std::vector<app::ChartSeries> all;
+  all.push_back(std::move(series));
+  LineRig rig{chart::content_of(std::move(all))};
+  ui::LineFeeder& feeder = LineView::feeder(rig.view().pane(0));
+  const auto line = [&](int role) {
+    return feeder.lines()->data(feeder.lines()->index(0), role);
+  };
+  CHECK(line(Lines::PolylinesRole).value<QList<QList<QPointF>>>().size() == 2);
+  CHECK(line(Lines::SwatchRole).toInt() == 2);
+  CHECK(line(Lines::LetterRole).toString() == QStringLiteral("C"));
+  CHECK(line(Lines::ObservedRole).toBool());
+  CHECK_FALSE(line(Lines::PredictedRole).toBool());
+  REQUIRE(feeder.markers()->rowCount({}) == 1);
+  const auto marker = [&](int role) {
+    return feeder.markers()->data(feeder.markers()->index(0), role);
+  };
+  // The window ends 1 ms after the last sample.
+  CHECK(std::abs(marker(Markers::AcrossRole).toDouble() - 0.5) < 1e-6);
+  CHECK(marker(Markers::UpRole).toDouble() > 0.0);
+  CHECK(marker(Markers::UpRole).toDouble() < 1.0);
+  CHECK(marker(Markers::SwatchRole).toInt() == 2);
+  CHECK(marker(Markers::LetterRole).toString() == QStringLiteral("C"));
+}
+
 TEST_CASE("The layer takes no input and shows no text", "[ui][lines]") {
   LineRig rig{gauge()};
   LineView& view = rig.view();
   view.harness().click(view.pane(0));
   CHECK(view.harness().root().property("clicks").toInt() == 1);
-  // Qt Graphs' axis renderer makes empty text items even for hidden axes: a
-  // screen reader must not meet them.
   CHECK_FALSE(view.harness().accessibility_tree().contains(u"StaticText"));
 }
 
-TEST_CASE("A feeder outlives its view and its surface", "[ui][lines]") {
+TEST_CASE("A feeder outlives its surface", "[ui][lines]") {
   mov::test::ManualTime time{chart::t0};
   std::optional<app::Chart> chart;
   chart.emplace(time, time);
   chart->set_content(gauge(), app::Reset{});
-  ui::GraphsLineFeeder feeder;
+  ui::LineFeeder feeder;
   feeder.setSurface(chart->panel());
-  feeder.componentComplete();  // without a view it only waits
-  CHECK(feeder.drawnLines() == 0);
+  feeder.setPane(0);
   {
-    LineView view{*chart};
+    const LineView view{*chart};  // which makes the surface draw
     time.advance(0ms);
-    auto* const graphs =
-        view.pane(0).findChild<QQuickItem*>(QStringLiteral("graphs"));
-    REQUIRE(graphs != nullptr);
-    feeder.setView(graphs);
-    CHECK(feeder.drawnLines() == 2);
-    feeder.setPane(5);  // no such pane
-    CHECK(feeder.drawnLines() == 0);
+    CHECK(feeder.lineCount() == 0);  // its pane may still come
+    feeder.componentComplete();
+    CHECK(feeder.lineCount() == 2);
+    for (const int none : {5, -1}) {  // -1: a delegate on its way out
+      feeder.setPane(none);
+      CHECK(feeder.lineCount() == 0);
+    }
+    feeder.setOverview(true);  // whatever the pane
+    CHECK(feeder.lineCount() == 2);
+    feeder.setOverview(false);
+    CHECK(feeder.lineCount() == 0);
     feeder.setPane(0);
+    CHECK(feeder.lineCount() == 2);
   }
-  CHECK(feeder.view() == nullptr);
-  ui::LineStyle wider = feeder.style();
-  wider.line_width = 3.0;
-  feeder.setStyle(wider);
-  chart->setVisible(0, false);
-  time.advance(0ms);
+  int told = 0;
+  QObject::connect(&feeder, &ui::LineFeeder::surfaceChanged, &feeder,
+                   [&told] { ++told; });
   chart.reset();
   CHECK(feeder.surface() == nullptr);
-  feeder.setPane(1);
+  CHECK(told == 1);
+  CHECK(feeder.lineCount() == 0);
+  CHECK(feeder.lines()->rowCount({}) == 0);
 }

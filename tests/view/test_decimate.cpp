@@ -157,7 +157,11 @@ std::vector<std::int64_t> drawn_gaps(const view::Decimated& d) {
     polylines.emplace_back(line.front().t, line.back().t);
   }
   for (const PlotPoint& m : d.markers) {
-    polylines.emplace_back(m.t, m.t);
+    // A line of its own may start there.
+    if (not std::ranges::contains(polylines, m.t,
+                                  &std::pair<core::Time, core::Time>::first)) {
+      polylines.emplace_back(m.t, m.t);
+    }
   }
   std::ranges::sort(polylines);
   std::vector<std::int64_t> out;
@@ -424,6 +428,25 @@ TEST_CASE("one sample is a marker", "[view][decimate]") {
                            grid(window(0, 100), 10));
   CHECK(cut.markers.empty());
   CHECK((lines_of(cut) == Lines{{point(50, 4.0), point(150, 5.0)}}));
+}
+
+TEST_CASE("a polyline shorter than a column is a line and a marker",
+          "[view][decimate]") {
+  // Columns of 10 ms with edges at its multiples. Flat runs of two samples: 9
+  // ms long in one column, 9 ms across an edge, and 10 ms long.
+  Builder b;
+  b.value(100, 1.0).value(109, 1.0).dry(110);
+  b.value(205, 1.0).value(214, 1.0).dry(215);
+  b.value(300, 1.0).value(310, 1.0).dry(311);
+  b.value(400, 1.0);
+  const auto d = checked(b, grid(window(0, 500), 50));
+  CHECK((lines_of(d) == Lines{{point(100, 1), point(109, 1)},
+                              {point(205, 1), point(214, 1)},
+                              {point(300, 1), point(310, 1)}}));
+  CHECK((d.markers == Points{point(100, 1), point(205, 1), point(400, 1)}));
+  // The window's end inside a run, which may be longer than can be seen: none.
+  const auto cut = checked(b, grid(window(0, 210), 21));
+  CHECK((cut.markers == Points{point(100, 1)}));
 }
 
 TEST_CASE("the bound of 4 points a column and 2 is reached",

@@ -21,9 +21,9 @@
 #include "mov/core/stop_token.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/series_table.hpp"
-#include "mov/io/warning.hpp"
 
 namespace mov::cli {
 
@@ -31,11 +31,11 @@ namespace mov::cli {
 using SeriesData =
     std::variant<io::InstantSeries, std::vector<io::DailyAtStation>>;
 
-/// A writer's warnings, or why it did not write.
-using Written = std::expected<std::vector<io::Warning>, io::Error>;
+/// What a writer tells about the file it wrote, or why it did not write.
+using Written = std::expected<io::FileWritten, io::Error>;
 
-/// The data streamed into its file by the io writer: on any error but
-/// io::target_replaced() the target is untouched. `stop` is checked between the
+/// The data streamed into its file by the io writer: on any error the target
+/// is untouched. `stop` is checked between the
 /// writer's chunks and before the rename (a stop is io::Cancelled). `now` is
 /// what a station netCDF file records as its creation. IMEDS of daily values is
 /// FormatError unsupported_cadence.

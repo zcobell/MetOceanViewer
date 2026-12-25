@@ -155,20 +155,12 @@ PaneListModel::~PaneListModel() = default;
 std::vector<ChartListModel::Row> PaneListModel::rows(
     std::span<const PaneDrawing> panes, std::span<const ChartSeries> series,
     std::span<ValueTickListModel* const> value_ticks) {
-  const auto pane_series = [&](std::size_t index) {
-    const ChartSeries& s = series[index];
-    const view::SeriesRole role = s.series->role();
-    return PaneSeries{.index = static_cast<int>(index),
-                      .swatch = swatch_of(s.color),
-                      .letter = letter_of(s.color),
-                      .observed = role == view::SeriesRole::observed,
-                      .predicted = role == view::SeriesRole::predicted};
-  };
   return core::to_vector(
       panes | std::views::transform([&](const PaneDrawing& pane) {
         QList<PaneSeries> drawn;
-        std::ranges::transform(pane.series, std::back_inserter(drawn),
-                               pane_series);
+        std::ranges::transform(
+            pane.series, std::back_inserter(drawn),
+            [&](std::size_t i) { return pane_series(series[i], i); });
         return Row{.key = pane.key,
                    .cells = {pane.title, pane.unit, pane.leads_content(),
                              pane.range.min(), pane.range.max(),

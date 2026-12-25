@@ -10,25 +10,23 @@
 
 #include <QObject>
 
-#include "mov/ui/chart/graphs_line_feeder.hpp"
+#include "mov/ui/chart/line_feeder.hpp"
 
 namespace mov::ui::qml {
 
-struct GraphsLineFeederForeign {
+struct LineFeederForeign {
   Q_GADGET
-  QML_FOREIGN(mov::ui::GraphsLineFeeder)
-  QML_NAMED_ELEMENT(GraphsLineFeeder)
+  QML_FOREIGN(mov::ui::LineFeeder)
+  QML_NAMED_ELEMENT(LineFeeder)
 };
 
-/// GraphsLineFeeder's `style`, written as a JavaScript object.
-struct LineStyleForeign {
+/// LineFeeder's `lines` and `markers`.
+struct LineListModelForeign {
   Q_GADGET
-  QML_FOREIGN(mov::ui::LineStyle)
-  QML_VALUE_TYPE(lineStyle)
-  QML_STRUCTURED_VALUE
+  QML_FOREIGN(mov::ui::LineListModel)
+  QML_NAMED_ELEMENT(LineListModel)
+  QML_UNCREATABLE("Created by its feeder")
 };
-
-/// GraphsLineFeeder's `markers`.
 struct LineMarkerListModelForeign {
   Q_GADGET
   QML_FOREIGN(mov::ui::LineMarkerListModel)

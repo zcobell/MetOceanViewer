@@ -33,9 +33,16 @@ namespace mov::app {
 struct SeriesLines {
   /// One list per unbroken line (view::decimate), each of two points or more.
   QList<QList<QPointF>> lines;
-  /// Samples with a gap on both sides, which no line can show.
+  /// A sample of each stretch between two gaps that is too short to be seen as
+  /// a line: most have just the one.
   QList<QPointF> markers;
+  /// Which series it is, and its color and style.
+  PaneSeries series;
 };
+
+/// Series `index` of a content, as its pane draws it.
+[[nodiscard]] PaneSeries pane_series(const ChartSeries& series,
+                                     std::size_t index);
 
 /// A value tick: its label and gridline.
 struct ValueTickMark {

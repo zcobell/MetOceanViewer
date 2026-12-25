@@ -191,6 +191,27 @@ TEST_CASE("TaskStop cancels its running task, which sees it through its token",
   CHECK(ran.names() == std::vector<std::string>{"last"});
 }
 
+TEST_CASE("TaskStop drops a queued task, and leaves it once it runs",
+          "[providers][serial_queue]") {
+  SerialQueue queue{OnDestroy::drain, test_thread};
+  Ran ran;
+  Gate gate;
+  Posted<bool> held = gate.hold(queue);
+  const Posted<std::string> a = queue.post(Priority::normal, named(ran, "a"));
+  CHECK(a.stop.drop_if_queued());
+  CHECK(a.result.isFinished());
+  CHECK(a.result.isCanceled());
+  CHECK_FALSE(a.stop.drop_if_queued());  // gone
+  // The running one goes on, and ends in its value.
+  CHECK_FALSE(held.stop.drop_if_queued());
+  CHECK_FALSE(held.result.isCanceled());
+  gate.released = true;
+  await(held.result);
+  CHECK(take_finished(held.result));
+  CHECK(ran.names().empty());
+  CHECK_FALSE(TaskStop{}.drop_if_queued());
+}
+
 TEST_CASE("TaskStop leaves a finished task, and others, alone",
           "[providers][serial_queue]") {
   Ran ran;

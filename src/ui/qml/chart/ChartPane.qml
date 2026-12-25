@@ -107,12 +107,6 @@ Item {
         height: pane.plotArea.height
         surface: pane.surface
         pane: pane.row
-        lineWidth: Tokens.chartLineWidth
-        secondaryLineWidth: Tokens.chartSecondaryLineWidth
-        predictedDash: Tokens.predictedDash
-        pointSize: Tokens.chartPointSize
-        seriesColors: Tokens.seriesColors
-        slotColors: Tokens.compareSlots
     }
 
     TextLabel {

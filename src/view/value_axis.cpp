@@ -122,16 +122,20 @@ bool wide_enough(double lo, double hi) noexcept {
 
 }  // namespace
 
-double PlotRange::fraction_of(double value) const noexcept {
-  const double width = max_ - min_;
-  const double from_min = value - min_;
-  if (core::is_finite(width) and core::is_finite(from_min)) {
-    return from_min / width;
+double fraction_between(double value, double low, double high) noexcept {
+  const double width = high - low;
+  const double from_low = value - low;
+  if (core::is_finite(width) and core::is_finite(from_low)) {
+    return from_low / width;
   }
   // A difference past the largest double (the range from the lowest double
   // to the largest, or a value far beyond the range): halve first. Values
   // that large halve exactly, and each half-difference is finite.
-  return ((value / 2.0) - (min_ / 2.0)) / ((max_ / 2.0) - (min_ / 2.0));
+  return ((value / 2.0) - (low / 2.0)) / ((high / 2.0) - (low / 2.0));
+}
+
+double PlotRange::fraction_of(double value) const noexcept {
+  return fraction_between(value, min_, max_);
 }
 
 std::optional<PlotRange> PlotRange::holding(core::ValueRange visible) noexcept {

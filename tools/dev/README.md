@@ -39,8 +39,9 @@ rebuilds it (about 3 minutes) whenever one of them changes, and also tags it
 Qt (`QT_VERSION`, `QT_MODULES`) is installed with aqtinstall on demand: when
 `MOV_DEV_QT=1` or an argument names a Qt preset (one ending in `-qt`, such
 as `dev-qt`, or `tidy`). A stamp file in the Qt prefix records version, arch
-and modules; a change in
-`tools/versions.env` reinstalls, and a lock serializes concurrent installs.
+and modules; another version in `tools/versions.env`, or a module the prefix
+lacks, reinstalls. Modules no longer listed stay, so that worktrees on
+different branches can share the prefix. A lock serializes concurrent installs.
 `run.sh` exports `QT_ROOT_DIR`, which the Qt presets put on `CMAKE_PREFIX_PATH`.
 
 Persistent state stays on the host:

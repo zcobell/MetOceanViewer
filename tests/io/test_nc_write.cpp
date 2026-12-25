@@ -4,7 +4,8 @@
 // write_netcdf_atomic and NewFile, the write capability: the old file stays
 // until the new one is complete, and text is written by its byte length.
 
-#include <algorithm>
+#include <netcdf.h>
+
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <concepts>
@@ -18,8 +19,15 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <variant>
 #include <vector>
+
+#if defined(__linux__)
+#include <sys/resource.h>
+
+#include <csignal>
+#endif
 
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
@@ -290,8 +298,7 @@ TEST_CASE("a fault at every stage leaves the target as it was",
   CHECK(entry_names(dir.path()) == std::vector<std::string>{"out.nc"});
 }
 
-TEST_CASE("the temporary file is created exclusively (NC_NOCLOBBER)",
-          "[io][netcdf]") {
+TEST_CASE("the temporary file is created exclusively", "[io][netcdf]") {
   const ScratchDir dir;
   const auto target = dir / "out.nc";
   const FaultInjector fixed{.temp_suffix = 0xABCDEF};
@@ -299,12 +306,123 @@ TEST_CASE("the temporary file is created exclusively (NC_NOCLOBBER)",
   write_bytes(temp, "someone else's");
   const auto result =
       write_netcdf_atomic_impl(target, ReadLimits{}, fail_test, fixed);
-  const NcError error =
-      mov::test::nc::must(mov::test::nc::nc_error_of(error_of(result)));
-  CHECK(error.op == NcOp::create);
-  CHECK(error.file == target);
+  CHECK(error_of(result) ==
+        Error{FileError{.op = FileOp::create,
+                        .path = target,
+                        .ec = std::make_error_code(std::errc::file_exists)}});
   CHECK(read_bytes(temp) == "someone else's");
   CHECK(not std::filesystem::exists(target));
+}
+
+TEST_CASE("a missing directory and a full disk are the system's errors",
+          "[io][netcdf]") {
+  const ScratchDir dir;
+  const auto lost = dir / "gone" / "out.nc";
+  CHECK(error_of(write_netcdf_atomic(lost, ReadLimits{}, fail_test)) ==
+        Error{FileError{
+            .op = FileOp::create,
+            .path = lost,
+            .ec = std::make_error_code(std::errc::no_such_file_or_directory)}});
+  const auto no_space = std::make_error_code(std::errc::no_space_on_device);
+  const auto target = dir / "out.nc";
+  for (const auto& [stage, op] :
+       {std::pair{AtomicStage::body, FileOp::write},
+        std::pair{AtomicStage::close, FileOp::close},
+        std::pair{AtomicStage::fsync_file, FileOp::fsync}}) {
+    CAPTURE(static_cast<int>(stage));
+    CHECK(error_of(write_netcdf_atomic_impl(
+              target, ReadLimits{}, station_file,
+              FaultInjector{.fail_at = stage, .code = no_space})) ==
+          Error{FileError{.op = op, .path = target, .ec = no_space}});
+    CHECK(entry_names(dir.path()).empty());
+  }
+}
+
+#if defined(__linux__)
+
+namespace {
+
+/// No file of the process may grow past `bytes` while it lives: write(2) then
+/// fails with EFBIG, as it does with ENOSPC on a full disk.
+class FileSizeLimit {
+ public:
+  explicit FileSizeLimit(rlim_t bytes) {
+    REQUIRE(::getrlimit(RLIMIT_FSIZE, &before_) == 0);
+    // The signal that comes with it would end the process.
+    handler_ = std::signal(SIGXFSZ, SIG_IGN);
+    const rlimit limited{.rlim_cur = bytes, .rlim_max = before_.rlim_max};
+    REQUIRE(::setrlimit(RLIMIT_FSIZE, &limited) == 0);
+  }
+  FileSizeLimit(const FileSizeLimit&) = delete;
+  FileSizeLimit& operator=(const FileSizeLimit&) = delete;
+  FileSizeLimit(FileSizeLimit&&) = delete;
+  FileSizeLimit& operator=(FileSizeLimit&&) = delete;
+  ~FileSizeLimit() {
+    ::setrlimit(RLIMIT_FSIZE, &before_);
+    static_cast<void>(std::signal(SIGXFSZ, handler_));
+  }
+
+ private:
+  rlimit before_{};
+  void (*handler_)(int) = SIG_DFL;
+};
+
+}  // namespace
+
+// HDF5 on the disk could not let go of a file it had failed to write: the abort
+// ended the process.
+TEST_CASE("a disk that takes no more fails the write, not the process",
+          "[io][netcdf][regression][linux]") {
+  const ScratchDir dir;
+  const auto target = dir / "out.nc";
+  write_bytes(target, "old content");
+  for (const rlim_t room : {rlim_t{0}, rlim_t{1000}, rlim_t{5000}}) {
+    CAPTURE(room);
+    const auto result = [&] {
+      const FileSizeLimit limit{room};
+      return write_netcdf_atomic(target, ReadLimits{}, station_file);
+    }();
+    const Error error = error_of(result);
+    const auto* const file = std::get_if<FileError>(&error);
+    REQUIRE(file != nullptr);
+    CHECK(file->ec == std::errc::file_too_large);
+    CHECK(read_bytes(target) == "old content");
+    CHECK(entry_names(dir.path()) == std::vector<std::string>{"out.nc"});
+  }
+  // And the next one is written.
+  CHECK(write_netcdf_atomic(target, ReadLimits{}, station_file).has_value());
+}
+
+#endif
+
+TEST_CASE("a file built in memory is the one nc_create writes",
+          "[io][netcdf]") {
+  const ScratchDir dir;
+  const auto target = dir / "out.nc";
+  REQUIRE(write_netcdf_atomic(target, ReadLimits{}, [](NewFile& f) {
+            const DimInfo n = f.define_dim("n", 3).value();
+            const std::array<DimInfo, 1> dims{n};
+            REQUIRE(f.define_var<double>("zeta", dims, {}).has_value());
+            REQUIRE(f.define_var<double>("alpha", dims, {}).has_value());
+            return std::expected<void, Error>{};
+          }).has_value());
+  const auto on_disk = dir / "disk.nc";
+  int ncid = 0;
+  int dim = 0;
+  int var = 0;
+  REQUIRE(nc_create(on_disk.string().c_str(), NC_NETCDF4, &ncid) == NC_NOERR);
+  REQUIRE(nc_def_dim(ncid, "n", 3, &dim) == NC_NOERR);
+  REQUIRE(nc_def_var(ncid, "zeta", NC_DOUBLE, 1, &dim, &var) == NC_NOERR);
+  REQUIRE(nc_def_var(ncid, "alpha", NC_DOUBLE, 1, &dim, &var) == NC_NOERR);
+  REQUIRE(nc_close(ncid) == NC_NOERR);
+  CHECK(read_bytes(target) == read_bytes(on_disk));
+  // In the order defined, not by name, and open to other programs' edits: a
+  // file of nc_create_mem is neither.
+  REQUIRE(nc_open(target.string().c_str(), NC_WRITE, &ncid) == NC_NOERR);
+  int zeta = -1;
+  CHECK(nc_inq_varid(ncid, "zeta", &zeta) == NC_NOERR);
+  CHECK(zeta == 0);
+  CHECK(nc_close(ncid) == NC_NOERR);
 }
 
 TEST_CASE("a read-only target is not replaced", "[io][netcdf][posix]") {
@@ -338,9 +456,11 @@ TEST_CASE("an unwritable directory is an error, not a partial file (B6)",
   }
   const auto result =
       write_netcdf_atomic(locked / "out.nc", ReadLimits{}, station_file);
-  const NcError error =
-      mov::test::nc::must(mov::test::nc::nc_error_of(error_of(result)));
-  CHECK(error.op == NcOp::create);
+  CHECK(error_of(result) ==
+        Error{FileError{
+            .op = FileOp::create,
+            .path = locked / "out.nc",
+            .ec = std::make_error_code(std::errc::permission_denied)}});
   CHECK(read_bytes(locked / "out.nc") == "old content");
   CHECK(entry_names(locked) == std::vector<std::string>{"out.nc"});
 }
@@ -391,29 +511,21 @@ TEST_CASE("an abandoned write in define mode makes netCDF-C delete nothing",
   if constexpr (not counts::available) {
     SKIP("needs the --wrap shims (Linux)");
   }
-  // In define mode NC4_abort remove()s its copy of the path, cut at
-  // NC_MAX_NAME (256) bytes: under a 240-byte directory that copy names
-  // something else. The wrapper ends define mode before aborting, so
-  // netCDF-C removes nothing and TempFileGuard removes the temporary file.
+  // In define mode NC4_abort remove()s the file of its name, which for a file
+  // in memory is another's, in the working directory. The wrapper ends define
+  // mode before aborting.
   const ScratchDir dir;
-  std::filesystem::path deep = dir.path();
-  while (deep.native().size() < 240) {
-    deep /=
-        std::string(std::min<std::size_t>(40, 240 - deep.native().size()), 'd');
-  }
-  std::filesystem::create_directories(deep);
-  const auto target = deep / "out.nc";
-  REQUIRE(deep.native().size() >= 240);
   const auto before = counts::counts();
-  const auto result = write_netcdf_atomic(
-      target, ReadLimits{}, [](NewFile& f) -> std::expected<void, Error> {
-        REQUIRE(f.define_dim("n", 3).has_value());
-        return std::unexpected{Error{mov::io::Cancelled{}}};
-      });
+  const auto result =
+      write_netcdf_atomic(dir / "out.nc", ReadLimits{},
+                          [](NewFile& f) -> std::expected<void, Error> {
+                            REQUIRE(f.define_dim("n", 3).has_value());
+                            return std::unexpected{Error{mov::io::Cancelled{}}};
+                          });
   CHECK(std::holds_alternative<mov::io::Cancelled>(error_of(result)));
   CHECK(counts::counts().remove_calls == before.remove_calls);
   CHECK(counts::counts().abort_calls == before.abort_calls + 1);
-  CHECK(entry_names(deep).empty());
+  CHECK(entry_names(dir.path()).empty());
 }
 
 TEST_CASE("NewFile is the only way to write", "[io][netcdf]") {

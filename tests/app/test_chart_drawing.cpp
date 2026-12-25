@@ -286,6 +286,27 @@ TEST_CASE("a line runs on to the sample past the window",
   CHECK(at.y() == pane.y_of(line[1].y()));
 }
 
+TEST_CASE("each series' lines say whose they are",
+          "[app][chart][chart_drawing]") {
+  const app::ChartContent content =
+      content_from({{.role = view::SeriesRole::predicted,
+                     .quantity = core::Quantity::water_level_prediction},
+                    {.role = view::SeriesRole::observed}});
+  const auto drawing = Scene{content}.draw();
+  const app::Overview overview =
+      app::make_overview(content, {true, true}, 440.0, 1.0);
+  REQUIRE(drawing.series.size() == 2);
+  REQUIRE(overview.series.size() == 2);
+  for (std::size_t i = 0; i < 2; ++i) {
+    const app::PaneSeries whose = app::pane_series(content.series()[i], i);
+    CHECK(std::cmp_equal(whose.index, i));
+    CHECK(whose.predicted == (i == 0));
+    CHECK(whose.observed == (i == 1));
+    CHECK(drawing.series[i].series == whose);
+    CHECK(overview.series[i].series == whose);
+  }
+}
+
 TEST_CASE("one sample is a marker, and none is nothing",
           "[app][chart][chart_drawing]") {
   const auto one =

@@ -196,10 +196,7 @@ Item {
                         objectName: `pane${index}`
                         width: stack.width
                         surface: view.surface
-                        // A pane on its way out has the index -1, which to
-                        // LineLayer is the overview. A row past the last has
-                        // no lines.
-                        row: index < 0 ? panes.count : index
+                        row: index
                         // The card's heading names the content's first
                         // series, shown or not: no other pane goes without
                         // its own title.

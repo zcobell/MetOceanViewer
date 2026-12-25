@@ -227,7 +227,7 @@ std::expected<std::vector<Warning>, Error> validate_station_netcdf(
   });
 }
 
-std::expected<std::vector<Warning>, Error> write_station_netcdf(
+std::expected<FileWritten, Error> write_station_netcdf(
     const std::filesystem::path& path, std::span<const DailyAtStation> stations,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const StopToken& stop) {

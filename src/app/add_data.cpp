@@ -812,7 +812,10 @@ Toast AddData::progress_toast() {
                       .generation = RequestGeneration{batch_},
                       .actions = {ToastAction{.label = QStringLiteral("Cancel"),
                                               .id = cancel_batch}}},
-      .progress = ToastProgress{.done = done, .total = total}};
+      .work = ToastWork{.progress = total == 0
+                                        ? std::nullopt
+                                        : std::optional{ToastProgress{
+                                              .done = done, .total = total}}}};
 }
 
 void AddData::withdraw_progress() {

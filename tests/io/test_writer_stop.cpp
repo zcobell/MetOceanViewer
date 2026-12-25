@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The series writers' stop token: checked between the chunks of a text
-// writer, between the data variables of the station netCDF writer, and
-// before every rename. A stop is Cancelled with the target as it was and no
-// temporary file left; a stop that comes after the rename changes nothing.
+// The series writers' stop token: checked between the chunks that go to the
+// disk, between the data variables of the station netCDF writer, and
+// right before every rename. A stop is Cancelled with the target as it was and
+// no temporary file left; a stop that comes after the rename changes nothing.
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -22,6 +22,7 @@
 #include "mov/core/stop_token.hpp"
 #include "mov/io/csv_export.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/netcdf_library.hpp"
 #include "mov/io/read_limits.hpp"
@@ -58,8 +59,7 @@ mov::core::StationTable large_table(std::string_view datum = "MSL") {
   return std::move(read->value.table);
 }
 
-Written drop_warnings(
-    std::expected<std::vector<mov::io::Warning>, mov::io::Error>&& r) {
+Written drop_warnings(std::expected<mov::io::FileWritten, mov::io::Error>&& r) {
   return std::move(r).transform([](const auto&) {});
 }
 

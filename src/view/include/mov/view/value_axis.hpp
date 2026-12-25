@@ -26,6 +26,14 @@ namespace mov::view {
 
 class PlotRange;
 
+/// (value - low) / (high - low) for finite low < high: where a value lies on an
+/// axis. No difference overflows for a finite value (one that would is taken
+/// halved), so the result is infinite only where the fraction itself passes the
+/// largest double. NaN gives NaN. The value ticks, the crosshair's dots and the
+/// chart's lines all go by it.
+[[nodiscard]] double fraction_between(double value, double low,
+                                      double high) noexcept;
+
 /// The value range a pane shows for what is visible in its window: the
 /// join of its shown series' visible ranges (view::visible_range), padded
 /// by 5 % of its width on each side and kept finite (data at +-1e308 is
@@ -69,10 +77,7 @@ class PlotRange {
   }
 
   /// Where `value` lies on the axis: exactly 0 at min and 1 at max, in
-  /// [0, 1] between them, outside it beyond them. No difference overflows
-  /// for a finite value (one that would is taken halved), so the result is
-  /// infinite only where the fraction itself passes the largest double (a
-  /// value far outside a narrow range). NaN gives NaN.
+  /// [0, 1] between them, outside it beyond them (fraction_between).
   [[nodiscard]] double fraction_of(double value) const noexcept;
 
   friend constexpr bool operator==(PlotRange, PlotRange) = default;

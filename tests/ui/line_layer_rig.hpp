@@ -43,7 +43,7 @@
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
-#include "mov/ui/chart/graphs_line_feeder.hpp"
+#include "mov/ui/chart/line_feeder.hpp"
 
 namespace mov::test::lines {
 
@@ -76,16 +76,16 @@ class LineView {
   }
 
   /// A layer's feeder.
-  [[nodiscard]] static ui::GraphsLineFeeder& feeder(const QQuickItem& layer) {
+  [[nodiscard]] static ui::LineFeeder& feeder(const QQuickItem& layer) {
     auto* const found =
-        layer.findChild<ui::GraphsLineFeeder*>(QStringLiteral("feeder"));
+        layer.findChild<ui::LineFeeder*>(QStringLiteral("feeder"));
     REQUIRE(found != nullptr);
     return *found;
   }
 
-  /// A layer's plot area in the window.
+  /// A layer, which is its plot, in the window.
   [[nodiscard]] static QRectF plot(const QQuickItem& layer) {
-    return layer.mapRectToScene(layer.property("plotArea").toRectF());
+    return layer.mapRectToScene(layer.boundingRect());
   }
 
   /// The window as drawn now.
@@ -189,16 +189,14 @@ class PlotShot {
   /// The ink of `ink` down the column of pixels at `x`. It reads another
   /// line's color as some of it: near() looks at one line of several.
   [[nodiscard]] Stroke down(double x, QColor ink) const {
-    return walk(plot_.height(), ink, [&](double y) { return pixel(x, y); });
+    return walk(0.0, plot_.height(), plot_.y(), ink,
+                [&](double y) { return pixel(x, y); });
   }
 
   /// down(), only within `reach` px of `at.y()`.
   [[nodiscard]] Stroke near(QPointF at, QColor ink, double reach = 8.0) const {
-    const double top = at.y() - reach;
-    Stroke s = walk(2.0 * reach, ink,
-                    [&](double y) { return pixel(at.x(), top + y); });
-    s.centre += top;
-    return s;
+    return walk(at.y() - reach, at.y() + reach, plot_.y(), ink,
+                [&](double y) { return pixel(at.x(), y); });
   }
 
   /// How much `ink` covers of the pixel that holds this point of the plot.
@@ -209,10 +207,8 @@ class PlotShot {
   /// The ink along the row of pixels at `y`, between two x.
   [[nodiscard]] Stroke along(double y, double from, double to,
                              QColor ink) const {
-    Stroke s =
-        walk(to - from, ink, [&](double x) { return pixel(from + x, y); });
-    s.centre += from;
-    return s;
+    return walk(from, to, plot_.x(), ink,
+                [&](double x) { return pixel(x, y); });
   }
 
   /// From the top of the first row of pixels with some of `ink` to the bottom
@@ -239,18 +235,35 @@ class PlotShot {
     return image_.valid(at) ? image_.pixelColor(at) : paper_;
   }
 
+  /// How far a line may lie from its place, along x and along y: the renderer's
+  /// 0.25 px, or, where the plot's corner is between two device pixels, the
+  /// half of one by which Qt moves the lines then (LineLayer.qml).
+  [[nodiscard]] double off_x() const { return off(plot_.x()); }
+  [[nodiscard]] double off_y() const { return off(plot_.y()); }
+
   /// Logical px per pixel.
   [[nodiscard]] double step() const noexcept { return 1.0 / ratio_; }
   [[nodiscard]] QColor paper() const { return paper_; }
 
  private:
+  [[nodiscard]] double off(double corner) const {
+    const double pixels = corner * ratio_;
+    return std::abs(pixels - std::round(pixels)) < 0.01 ? 0.25
+                                                        : (0.5 * step()) + 0.1;
+  }
+
+  /// Over whole pixels, from the one that holds `from`: `origin` is the plot's
+  /// place in the window. Between pixels, a centre would be off by up to half
+  /// of one.
   template <class PixelAt>
-  [[nodiscard]] Stroke walk(double length, QColor ink, PixelAt pixel_at) const {
+  [[nodiscard]] Stroke walk(double from, double to, double origin, QColor ink,
+                            PixelAt pixel_at) const {
     Stroke s;
     double moment = 0.0;
-    const int pixels = static_cast<int>(std::floor(length * ratio_));
+    const double first = std::floor((origin + from) * ratio_);
+    const int pixels = static_cast<int>(std::floor((to - from) * ratio_));
     for (int i = 0; i < pixels; ++i) {
-      const double middle = (i + 0.5) * step();
+      const double middle = ((first + i + 0.5) * step()) - origin;
       const double share = coverage(pixel_at(middle), ink, paper_) * step();
       s.width += share;
       moment += share * middle;

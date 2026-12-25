@@ -21,8 +21,9 @@
 /// The list models of a ChartSurface (docs/chart-design.md §6.1).
 namespace mov::app {
 
-/// A list whose rows a ChartSurface replaces as a whole, together with its
-/// other models and properties, in three steps over all of them:
+/// A list whose rows its owner replaces as a whole, in three steps. A
+/// ChartSurface takes each step over all of its models and properties
+/// together:
 ///
 /// 1. `stage(rows)` compares the rows with the ones shown and announces what
 ///    is about to be inserted or removed;
@@ -43,6 +44,9 @@ namespace mov::app {
 /// frame adds or drops one run of neighbouring rows: those rows, then
 /// dataChanged for the cells that differ. Rows that stay keep their
 /// delegates.
+///
+/// An owner whose models are read apart may take the steps on one model after
+/// the other (ui::LineFeeder).
 ///
 /// GUI thread. Not registered: QML sees the models derived from it.
 class ChartListModel : public QAbstractListModel {

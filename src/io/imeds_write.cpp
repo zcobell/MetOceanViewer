@@ -277,14 +277,15 @@ std::expected<Read<std::string>, FormatError> format_imeds(
                            .warnings = warnings_of(*counts)};
 }
 
-std::expected<std::vector<Warning>, Error> write_imeds(
-    const std::filesystem::path& path, const core::StationTable& table,
-    std::string_view source, const StopToken& stop) {
+std::expected<FileWritten, Error> write_imeds(const std::filesystem::path& path,
+                                              const core::StationTable& table,
+                                              std::string_view source,
+                                              const StopToken& stop) {
   const auto counts = scan_imeds(table);
   if (not counts) {
     return std::unexpected{Error{counts.error()}};
   }
-  const auto written = write_file_atomic(
+  auto written = write_file_atomic(
       path,
       [&table, source, &stop](std::ostream& out) {
         detail::ChunkSink sink{out, stop};
@@ -293,10 +294,7 @@ std::expected<std::vector<Warning>, Error> write_imeds(
         return sink.body_result();
       },
       stop);
-  if (not written) {
-    return std::unexpected{written.error()};
-  }
-  return warnings_of(*counts);
+  return file_written(std::move(written), warnings_of(*counts));
 }
 
 }  // namespace mov::io

@@ -26,6 +26,21 @@ namespace mov::app {
 
 namespace {
 
+/// Opens the groups of the Data tab that the user left open, and remembers
+/// every change (decision 113).
+void remember_open_groups(NetworkTreeListModel& tree, SettingsStore& settings) {
+  tree.set_saved_groups(settings.current().remembered.network_groups);
+  tree.set_groups_editor([&settings](view::GroupStates groups) {
+    settings.update([&groups](view::UserSettings& s) {
+      s.remembered.network_groups = std::move(groups);
+    });
+  });
+  QObject::connect(
+      &settings, &SettingsStore::changed, &tree, [&settings, &tree] {
+        tree.set_saved_groups(settings.current().remembered.network_groups);
+      });
+}
+
 /// Shows the station types the user left on, and remembers every change
 /// (`state/networkTypes`, decision 122). A first run (no setting differs
 /// from its default) keeps `layers`' own start, which knows the home
@@ -82,6 +97,13 @@ AppState::AppState(AppStateServices services)
                {.catalogs = station_layers_, .projects = project_layers_},
                services.clock,
                services.timer_source},
+      export_{{.chart = *details_.chart(),
+               .stations = {.catalogs = station_layers_,
+                            .projects = project_layers_},
+               .netcdf = services.netcdf,
+               .toasts = notifications_,
+               .clock = services.clock,
+               .timers = services.timer_source}},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{
@@ -119,20 +141,9 @@ AppState::AppState(AppStateServices services)
                    &notifications_, [this](const SettingsWriteError& error) {
                      notifications_.post(settings_write_toast(error));
                    });
-  // The Data tab's open groups are the user's, remembered (decision 113).
-  NetworkTreeListModel& tree = *station_layers_.network_tree();
-  SettingsStore& settings = services.settings_store;
-  tree.set_saved_groups(settings.current().remembered.network_groups);
-  tree.set_groups_editor([&settings](view::GroupStates groups) {
-    settings.update([&groups](view::UserSettings& s) {
-      s.remembered.network_groups = std::move(groups);
-    });
-  });
-  QObject::connect(
-      &settings, &SettingsStore::changed, &tree, [&settings, &tree] {
-        tree.set_saved_groups(settings.current().remembered.network_groups);
-      });
-  remember_shown_types(station_layers_, settings);
+  remember_open_groups(*station_layers_.network_tree(),
+                       services.settings_store);
+  remember_shown_types(station_layers_, services.settings_store);
   // A removed project layer's stations can be neither selected nor compared.
   QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
                    &selection_, &Selection::forget_layer);

@@ -107,7 +107,6 @@ TEST_CASE("QML reads a chart through its registered types",
   CHECK(drawing.panes.front().height_px == 140.0);  // the JavaScript array
 
   REQUIRE(QMetaObject::invokeMethod(&probe, "readFrame"));
-  CHECK(probe.property("markerCount").toInt() == 0);
   CHECK(probe.property("paneText") ==
         QStringLiteral("Water level|m above MLLW|"));
   CHECK(probe.property("valueLabels").toInt() ==

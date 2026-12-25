@@ -88,17 +88,22 @@ concept AtomicTextBody =
 /// copy the permissions, rename it over the target, fsync the directory) is in
 /// detail/atomic_file.hpp.
 ///
+/// A symbolic link at `path` stays, and the file it names is replaced (or
+/// created). The rename makes a new file, which has a cost: a hard link to the
+/// old one keeps the old content, the new file's owner is whoever writes it,
+/// and a FIFO or a device at `path` becomes a regular file.
+///
 /// If `body` returns an error, that error is returned unchanged and the
 /// target is untouched. The stream is binary; a stream in a failed state after
 /// the body is a `FileOp::write` error with the cause from the C library
 /// (`ENOSPC`, say). `body` may also throw: the temporary file is removed and
 /// the exception propagates. An existing target without owner write permission
-/// is `permission_denied`; otherwise the new file has the permission bits of
-/// the old one. A symbolic link at `path` is replaced, not followed.
+/// is `permission_denied`, and a directory `is_a_directory`; otherwise the new
+/// file has the permission bits of the old one.
 ///
-/// `stop` is checked after the body, before the rename: a stop requested by
-/// then is Cancelled and the target is as it was. (A body that streams checks
-/// it between its chunks as well; see csv_export.cpp.)
+/// `stop` is checked after the body and right before the rename: a stop
+/// requested by then is Cancelled and the target is as it was. (A body that
+/// streams checks it between its chunks as well; see csv_export.cpp.)
 template <AtomicTextBody Body>
 [[nodiscard]] std::expected<void, Error> write_file_atomic(
     const std::filesystem::path& path, Body&& body,
@@ -111,5 +116,9 @@ template <AtomicTextBody Body>
       },
       {}, stop);
 }
+
+/// Removes the temporary files that crashed atomic writes left beside `path`
+/// more than a day ago. Best effort; it reads the whole folder.
+void remove_abandoned_writes(const std::filesystem::path& path);
 
 }  // namespace mov::io

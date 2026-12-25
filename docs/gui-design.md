@@ -106,7 +106,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 
 | What | Phase |
 |---|---|
-| Charts (Qt Graphs with our overlays, D67), the expanded chart (D58), export (PNG, vector PDF D68, CSV, IMEDS, netCDF) | 5 |
+| Charts (a `Shape` for the lines and our overlays, D67, D128), the expanded chart (D58), export (PNG, vector PDF D68, CSV, IMEDS, netCDF) | 5 |
 | Several stations compared at once (D59) | 5, after GM |
 | Options pane of Add data, ADCIRC, D-Flow FM, generic netCDF, HWM files | 6 |
 | Pairing (D51, D71), datum shift by hand (D52), skill statistics (D53), HWM layer and classes (D54), project colors overridden (D56) | 6 |
@@ -259,7 +259,7 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
   QtKeychain links Qt DBus on Linux, which the link rule below allows.
 - **Link rule.** `Layering.cmake` gains a per-layer list of forbidden Qt modules, matched
   like the existing tokens: `MOV_LAYER_app_QT_FORBIDDEN Gui Qml QmlIntegration Quick
-  QuickControls2 QuickTemplates2 Location Positioning Widgets Graphs`. Each pattern is
+  QuickControls2 QuickTemplates2 Location Positioning Widgets`. Each pattern is
   anchored to a whole module name (`^Qt6?::Qml$`, `Qt6Qml(\.|$)`, …), so `Qml` never matches
   `QmlIntegration` by prefix. A case in `tests/cmake/layering` links `Qt6::Qml` into an `app`
   target and must fail the configure.
@@ -325,7 +325,7 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
 |---|---|
 | GUI thread | all `app` state, every view-model, the `Network` and every provider `fetch` (PD §6.4), QML |
 | global pool | payload builds, display derivation of fetched series, search (if G11's measurement says so), sprite encoding and writes, catalog reads and settles inside providers |
-| netCDF queue (`SerialQueue`) | `io::detect_file` and every netCDF read; netCDF-C is not thread-safe (`src/io/include/mov/io/netcdf/file.hpp:8`) |
+| netCDF queue (`SerialQueue`) | `io::detect_file`, every netCDF read and an export's netCDF write; netCDF-C is not thread-safe (`src/io/include/mov/io/netcdf/file.hpp:8`) |
 | settings queue (`SerialQueue`) | `QSettings` writes and `sync()` |
 | keychain thread (a `QThread` with its own event loop, one per process) | every QtKeychain job and the plain-text fallback's file I/O (§4.12) |
 | render thread | MapLibre (style changes applied during sync), shaders, watchdog timestamps (§6.5) |
@@ -373,7 +373,9 @@ still has (PD §6.4).
 - `TaskStop::cancel()` stops that one task, under the queue's mutex: a task still queued is
   taken out and its future finishes cancelled at once, without waiting for the worker; the
   running task is cancelled only if it is that task, and sees it at its next poll; a
-  finished task, or a queue that is gone, is left alone. `result.cancel()` also reaches the
+  finished task, or a queue that is gone, is left alone. `drop_if_queued()` takes the task out
+  only while it is queued, and says whether it did: for a task whose value must not be lost once
+  it runs (an export's write). `result.cancel()` also reaches the
   token, but a queued task then waits for the worker to drop it.
 - The queue keeps its own pending tasks, in a deque under its mutex. One worker runnable,
   made once, on the queue's one-thread pool (threads never expire) takes the next task when
@@ -402,6 +404,9 @@ still has (PD §6.4).
 **Teardown order** (after `exec()` returns; the engine, then `AppState`, then
 `AppServices`, §4.1). `AppServices`' header (`src/app/include/mov/app/app_services.hpp`)
 states the order; this is the same list:
+0. **Export raises its stop** (`AppState`'s, in its destructor), and waits for nothing: a file
+   being written on the pool or the netCDF queue stops at the writer's next poll, and the file it
+   was to replace stays as it was (`docs/chart-design.md` §4).
 1. **Both queues' shutdowns start, in the destructor's body,** so neither waits behind the
    other's join. The netCDF queue cancels every task (`NetcdfQueue::cancel_all()`); the
    running read stops at its next poll. The settings writer (`SettingsWriter::shut_down()`)
@@ -464,7 +469,7 @@ AppServices  (owner; seen only by run_application)
 MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's MapboxCheckChoice)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
-  Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details,
+  Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details, Export,
   StationSearch, Favorites, Recents,
   NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
   CatalogStartup
@@ -932,19 +937,24 @@ measures on a GPU. Moving the inflate off the GUI thread is a follow-up (§10).
 Errors stay values up to `app`. `app::to_message` (`mov/app/to_message.hpp`) builds
 `Message{title, body, details}` (`mov/app/message.hpp`) from `fetch::describe` (PD §6.9),
 `io::Error`, a netCDF queue's `ReadError`, `RefreshProblem`, `QueryProblem` and the settings
-file's errors. For a span of rejected settings it returns `optional<Message>`: none when the
-span is empty. QML shows messages as plain text only.
+file's errors. An export's words are `mov/app/export_words.hpp`'s. For a span of rejected
+settings it returns `optional<Message>`: none when the span is empty. QML shows messages as plain text only.
 
 `NotificationListModel` holds toasts, shown bottom center. Its rows are the visible toasts
-(roles `kind`, `title`, `body`, `details`, `actions`); QML calls `dismiss(row)` and
+(roles `kind`, `title`, `body`, `details`, `actions`, `progress`); QML calls `dismiss(row)` and
 `act(row, action)`, which check the indices.
+- **Work under way:** `Toast::work`, a `ToastWork{optional<ToastProgress>}`, marks a toast that
+  tells of something still running: it stays until its source ends it. `ToastProgress{done,
+  total}` is there only when the extent is known; an export's is not, so its toast has no bar.
 - **Kinds:** info, success, warning, error.
 - **Lifetime:** errors stay until dismissed; the others leave after 6 s (from `TimerSource`).
 - **Limit:** at most three are visible; a fourth waits.
 - **Coalescing:** a toast with the kind, title and body of one still waiting replaces it in
   place, so a repeated failure queues one toast, not a row of the same one. The newer
   toast's origin answers its actions. Visible toasts are left alone.
-- **Announcement:** each new toast is announced (`Accessible.announce`).
+- **Announcement:** each new toast is announced (`Accessible.announce`), and again when its kind
+  or title changes ("Exporting…" that became "Export failed"). A new body or a step of the
+  progress is not.
 
 A toast names where it comes from once: `Toast{kind, message, optional<ToastOrigin>}`, with
 `ToastOrigin{QPointer<ToastSource> source, RequestGeneration generation,
@@ -960,8 +970,9 @@ signal carries the source; the model does not use `sender()`).
 - A toast without an origin (the settings toasts) has no actions and is never withdrawn.
 
 A selection fetch never raises a toast (S9). Its only Retry is the panel's. Toasts cover the
-user-requested catalog refresh, Add data results, an available update, a failed settings
-write and a startup settings problem.
+user-requested catalog refresh, Add data results, an export (its progress after 1 s, its cancel and
+its end; `docs/chart-design.md` §6.4), an available update, a failed settings write and a startup
+settings problem.
 
 ### 4.7 Query and Details
 
@@ -2793,8 +2804,9 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   (`Secondary` first, `Quiet` after), a Details `IconButton` when `details` is not empty,
   which shows them under the toast (checked to screen readers while shown), and a Close
   `IconButton`. It never removes itself: Close and Escape signal `dismissRequested`, an
-  action `actionRequested(index)`. It announces itself once, when created
-  (`Accessible.announce`), assertively for an error: the toast area need not. Created
+  action `actionRequested(index)`. It announces itself when created, and again when its
+  kind or title changes (`Accessible.announce`), assertively for an error: the toast area need
+  not. Created
   means shown, so the area must not recreate the delegate of a toast already on screen
   (no model reset, no recycling `ListView`). Its `kind` enum (`Toast.Info`, `.Success`,
   `.Warning`, `.Error`) has `app::Toast::Kind`'s order, which a test pins, so the
@@ -3042,7 +3054,7 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   panel, narrower in a narrow window, and hides (not dismissed) while Details, or the map's
   controls beside it, leave it no room, returning when Details closes.
 - **Toast area.** A `Column` over a `Repeater`, not a `ListView`: a row that comes or goes
-  never remakes the delegates on screen, so a toast is announced once. Each `Toast` binds
+  never remakes the delegates on screen, so no toast is announced for being moved. Each `Toast` binds
   its row's roles as `required` properties and dismisses and acts through
   `NotificationListModel`. The Shell caps each toast clear of the map's controls column
   (`Tokens.mapControlsWidth`) on both sides, or centers it left of the controls beside Details
@@ -3384,10 +3396,12 @@ built: §5.1, with provisional calls P1–P8 for the owner.
 **GH1 — chart benchmark on real hardware (D69), gate before Phase 5.** S (1.5) plus the
 owner's runs.
 - The prototype's chart benchmark becomes a tracked tool, `tools/bench/chart_bench/`: Qt
-  Graphs fed by M4 decimation, five series of a year at 1-minute data, zooming. It is built
-  with the Qt presets.
+  Graphs fed by M4 decimation, five series of a year at 1-minute data, zooming. It is off by
+  default (`MOV_BUILD_CHART_BENCH`), as it needs Qt Graphs.
 - The owner runs it natively on one machine per OS. A 95th-percentile frame time above about
   33 ms on an integrated GPU swaps the line renderer (D67).
+- Since D128 the chart's lines are a `Shape`, which the tool does not draw until C15: until then
+  GH1 is `[lines-cost]` (`docs/chart-design.md` §2.5).
 - Reviewers: neckbeard-nate (lead), jason-turner.
 
 **GH2 — frost and map run on real hardware.** S (0.5) plus the owner's runs, after G7a and

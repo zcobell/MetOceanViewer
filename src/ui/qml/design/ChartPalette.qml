@@ -20,8 +20,7 @@ QtObject {
     readonly property color textSecondary: palette.dark ? "#9ba4b3" : "#5b6475"
     readonly property color textTertiary: palette.dark ? "#7a8494" : "#808898"
 
-    // Opaque: Qt Graphs mis-blends a translucent grid (decision 67), and a
-    // gridline crosses others.
+    // Opaque, since a gridline crosses others.
     readonly property color gridLine: palette.highContrast ? palette.axisLine : palette.dark ? "#30353f" : "#dde1e7"
     readonly property color axisLine: palette.dark ? "#3d434e" : "#c9ced6"
 

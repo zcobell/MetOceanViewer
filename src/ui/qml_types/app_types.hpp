@@ -36,6 +36,7 @@
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
@@ -204,6 +205,15 @@ struct DetailsForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Details)
   QML_NAMED_ELEMENT(Details)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Saving the Details chart's data (AppState::exporter). QML names its choices
+/// `Export.Csv`, `Export.Shown`, `Export.Window` and so on.
+struct ExportForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::Export)
+  QML_NAMED_ELEMENT(Export)
   QML_UNCREATABLE("Created by the composition")
 };
 

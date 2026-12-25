@@ -177,15 +177,15 @@ class ChartSurface : public QObject {
   /// not there. A copy that shares the points, so it stays as it is when the
   /// next frame comes. They differ from drawingChanged on.
   ///
-  /// This is the line feeder's way to them. The lines are not Q_INVOKABLE:
-  /// qmllint and qmlcachegen 6.11.3 crash on QML that calls a method returning
-  /// a list of lists. The markers are a Repeater's model.
+  /// The line feeder reads drawing() and overview_drawing() instead. None is
+  /// for QML: qmllint and qmlcachegen 6.11.3 crash on QML that calls a method
+  /// returning a list of lists.
   [[nodiscard]] QList<QList<QPointF>> lines(int index) const;
-  [[nodiscard]] Q_INVOKABLE QList<QPointF> markers(int index) const;
+  [[nodiscard]] QList<QPointF> markers(int index) const;
   /// The same over the whole span, for the overview. They differ from
   /// overviewChanged on.
   [[nodiscard]] QList<QList<QPointF>> overview_lines(int index) const;
-  [[nodiscard]] Q_INVOKABLE QList<QPointF> overviewMarkers(int index) const;
+  [[nodiscard]] QList<QPointF> overview_markers(int index) const;
 
   [[nodiscard]] const ChartWindow& window() const noexcept { return window_; }
   [[nodiscard]] QString zoneText() const;
@@ -207,11 +207,14 @@ class ChartSurface : public QObject {
     return models_.readout();
   }
 
-  /// This frame's drawing, for the tests and the benchmark; nullopt when the
-  /// chart has nothing to draw. The next frame replaces it: a reference into
-  /// it is good until this returns to the event loop.
+  /// This frame's drawing and overview, for the line feeder; no drawing when
+  /// the chart has nothing to draw. The next frame replaces them: a reference
+  /// into one is good until this returns to the event loop.
   [[nodiscard]] const std::optional<Drawing>& drawing() const noexcept {
     return drawing_;
+  }
+  [[nodiscard]] const Overview& overview_drawing() const noexcept {
+    return overview_;
   }
 
   /// What was computed since the last call, and starts counting anew.
@@ -224,7 +227,7 @@ class ChartSurface : public QObject {
   /// markers() of any series, which are to be refilled. A frame that only
   /// moves the crosshair or the line at now does not send it.
   void drawingChanged();
-  /// overview(), overview_lines() and overviewMarkers() differ. Apart from
+  /// overview(), overview_lines() and overview_markers() differ. Apart from
   /// drawingChanged, because a pan or a zoom changes the drawing in every
   /// frame and the overview never: its lines are not to be refilled then.
   void overviewChanged();

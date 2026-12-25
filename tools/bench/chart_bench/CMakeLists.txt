@@ -9,8 +9,8 @@
 #                          monitor); built in every preset so its tests run
 #                          everywhere
 #   chart_bench            the benchmark, also the QML module ChartBench;
-#                          with MOV_BUILD_CHART_BENCH (default: MOV_ENABLE_QT;
-#                          off in the package presets)
+#                          with MOV_BUILD_CHART_BENCH (default: off). It
+#                          needs Qt Graphs, which the application does not
 
 add_library(mov_chart_bench_core STATIC m4.cpp bench_core.cpp stall_monitor.cpp)
 add_library(mov::chart_bench_core ALIAS mov_chart_bench_core)

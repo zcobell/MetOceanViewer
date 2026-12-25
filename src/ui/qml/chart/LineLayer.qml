@@ -4,122 +4,120 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtGraphs
+import QtQuick.Shapes
 import MetOceanViewer
+import MetOceanViewer.Design
 
 // The lines and lone points of one pane of a chart, and nothing else: no
 // axis, grid, label or crosshair, and no input (docs/chart-design.md §3.2,
-// K6). It draws what `surface` shows, by itself, on each of its frames.
+// K6). It draws what `surface` shows, by itself, on each of its frames. The
+// layer is the plot: a point lies at the pixel that the surface's ticks and
+// crosshair have for its time and value. So the layer's top left corner has to
+// stand on a whole device pixel: Qt moves the lines to the nearest one, up to
+// half of one from their ticks.
 //
-// This file and src/ui/chart/ are the only ones that know Qt Graphs. A
-// renderer that replaces it changes the inside of this file; the properties
-// down to `drawnLines` are the interface it must keep. A point lies at the
-// pixel of `plotArea` that the surface's ticks and crosshair have for its time
-// and value.
+// The properties are the interface. How the lines are drawn is this file's and
+// src/ui/chart/'s alone.
 Item {
-    id: layer
+    id: lines
 
     required property ChartSurface surface
-    // The row in surface.panes; -1 draws the surface's overview.
-    required property int pane
+    // What to draw of it: the pane in this row of surface.panes, and nothing
+    // for a row that is not there, or its overview.
+    property int pane: -1
+    property bool overview: false
 
-    // From Tokens, so that the layer reads none itself. A change applies at
-    // once, without a new frame.
-    required property real lineWidth
-    required property real secondaryLineWidth
-    required property list<real> predictedDash
-    required property real pointSize
-    required property list<color> seriesColors
-    required property list<color> slotColors
+    // How many lines are drawn now: a series has one more than its gaps.
+    readonly property int drawnLines: feeder.lineCount
 
-    // What the layer keeps free around the plot.
-    property real leftMargin: 0
-    property real topMargin: 0
-    property real rightMargin: 0
-    property real bottomMargin: 0
-
-    // Where the lines are drawn, in the layer's coordinates.
-    readonly property rect plotArea: Qt.rect(layer.leftMargin, layer.topMargin, Math.max(0, layer.width - layer.leftMargin - layer.rightMargin), Math.max(0, layer.height - layer.topMargin - layer.bottomMargin))
-    // How many lines that is now: a series has one more than its gaps.
-    readonly property int drawnLines: feeder.drawnLines
-
-    GraphsLineFeeder {
+    LineFeeder {
         id: feeder
 
         objectName: "feeder"
-        surface: layer.surface
-        pane: layer.pane
-        view: graphs
-        style: ({
-                lineWidth: layer.lineWidth,
-                secondaryLineWidth: layer.secondaryLineWidth,
-                predictedDash: layer.predictedDash,
-                seriesColors: layer.seriesColors,
-                slotColors: layer.slotColors
-            })
+        surface: lines.surface
+        pane: lines.pane
+        overview: lines.overview
     }
 
-    GraphsView {
-        id: graphs
-
-        objectName: "graphs"
-        anchors.fill: parent
-        // It would take the left button and the hovers, which are the chart's.
-        enabled: false
-        marginLeft: layer.leftMargin
-        marginTop: layer.topMargin
-        marginRight: layer.rightMargin
-        marginBottom: layer.bottomMargin
-        clipPlotArea: true
-        zoomStyle: GraphsView.ZoomStyle.None
-        panStyle: GraphsView.PanStyle.None
-        zoomAreaEnabled: false
-        theme: GraphsTheme {
-            backgroundVisible: false
-            plotAreaBackgroundVisible: false
-            gridVisible: false
-        }
-        // Fractions of the plot (GraphsLineFeeder). A visible axis would take
-        // 60 px of it (P3), and a hidden one still draws its line.
-        axisX: ValueAxis {
-            min: 0
-            max: 1
-            visible: false
-            lineVisible: false
-            labelsVisible: false
-        }
-        axisY: ValueAxis {
-            min: 0
-            max: 1
-            visible: false
-            lineVisible: false
-            labelsVisible: false
-        }
-    }
-
+    // The plot's edges cut the lines.
     Item {
-        id: plot
+        anchors.fill: parent
+        clip: true
 
-        x: layer.plotArea.x
-        y: layer.plotArea.y
-        width: layer.plotArea.width
-        height: layer.plotArea.height
+        // The shapes' triangles have hard edges, so they are drawn into a
+        // texture that takes four samples a pixel. Its texels must be the
+        // screen's pixels: it would be stretched otherwise, and the lines with
+        // it (DevicePixels.whole). A platform without multisampling draws the
+        // lines with steps. Without lines there is no texture.
+        Item {
+            objectName: "canvas"
+            width: DevicePixels.whole(lines.width, Screen.devicePixelRatio)
+            height: DevicePixels.whole(lines.height, Screen.devicePixelRatio)
+            layer.enabled: feeder.lineCount > 0
+            layer.samples: 4
 
-        Repeater {
-            model: feeder.markers
+            Repeater {
+                model: feeder.lines
 
-            Rectangle {
-                required property real across
-                required property real up
-                required property color ink
+                Shape {
+                    id: series
 
-                x: across * plot.width - width / 2
-                y: (1 - up) * plot.height - height / 2
-                width: layer.pointSize
-                height: layer.pointSize
-                radius: layer.pointSize / 2
-                color: ink
+                    required property var polylines
+                    required property int swatch
+                    required property string letter
+                    required property bool observed
+                    required property bool predicted
+
+                    // The places count upwards from the plot's bottom.
+                    y: lines.height
+                    // Qt draws only the dashes that are in the item's bounds,
+                    // unless they are empty, and every line here is above them.
+                    // The height would be the path's own otherwise: 1 px or
+                    // more once a line leaves the plot downwards, and all its
+                    // dashes gone.
+                    height: 0
+                    // The other renderer has smooth edges of its own, and takes
+                    // about ten times as long for a year of samples.
+                    preferredRendererType: Shape.GeometryRenderer
+
+                    ShapePath {
+                        scale: Qt.size(lines.width, -lines.height)
+                        fillColor: "transparent"
+                        strokeColor: Tokens.seriesColor(series.swatch, series.letter)
+                        strokeWidth: series.observed ? Tokens.chartLineWidth : Tokens.chartSecondaryLineWidth
+                        strokeStyle: series.predicted ? ShapePath.DashLine : ShapePath.SolidLine
+                        dashPattern: Tokens.predictedDash
+                        // A square or round cap would reach half a line width
+                        // into a gap.
+                        capStyle: ShapePath.FlatCap
+                        // Round joins of this renderer make a dense line three
+                        // times as thick as it should be.
+                        joinStyle: ShapePath.BevelJoin
+
+                        PathMultiline {
+                            paths: series.polylines
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    Repeater {
+        model: feeder.markers
+
+        Rectangle {
+            required property real across
+            required property real up
+            required property int swatch
+            required property string letter
+
+            x: across * lines.width - width / 2
+            y: (1 - up) * lines.height - height / 2
+            width: Tokens.chartPointSize
+            height: Tokens.chartPointSize
+            radius: Tokens.chartPointSize / 2
+            color: Tokens.seriesColor(swatch, letter)
         }
     }
 }
