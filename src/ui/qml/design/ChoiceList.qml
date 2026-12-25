@@ -20,8 +20,11 @@ import QtQuick.Templates as T
 // It shows currentIndex and never sets it: the user's choice (a click, Space,
 // Enter, an arrow) is `activated`, and its owner's to take.
 //
+// Its rows are declared directly in it, or by a Repeater there: a ChoiceRow
+// looks for its list there, and one inside another item chooses nothing.
+//
 // The list is one tab stop, its current row; the arrow keys choose the previous
-// or next enabled row, wrapping around. A disabled current row takes no focus,
+// or next enabled row, wrapping around, as a ChoiceBar's do. A disabled current row takes no focus,
 // so while another row is enabled, make that one current. Give the list its
 // width: the captions wrap in it, and its height follows.
 //
@@ -45,15 +48,12 @@ FocusScope {
 
     // Chooses the row `step` enabled rows on (-1 or 1), focus first.
     function move(step: int) {
-        for (let offset = 1; offset < control.count; ++offset) {
-            const index = (control.currentIndex + step * offset + control.count) % control.count;
-            if (control.rows[index].enabled) {
-                // Keyboard focus, so the ring shows.
-                control.rows[index].forceActiveFocus(Qt.TabFocusReason);
-                control.activated(index);
-                return;
-            }
-        }
+        const index = ChoiceOrder.next(control, step);
+        if (index < 0)
+            return;
+        // Keyboard focus, so the ring shows.
+        control.itemAt(index).forceActiveFocus(Qt.TabFocusReason);
+        control.activated(index);
     }
 
     implicitWidth: column.implicitWidth
@@ -73,8 +73,8 @@ FocusScope {
             current.forceActiveFocus(Qt.OtherFocusReason);
     }
 
-    Keys.onLeftPressed: control.move(-1)
-    Keys.onRightPressed: control.move(1)
+    Keys.onLeftPressed: control.move(control.LayoutMirroring.enabled ? 1 : -1)
+    Keys.onRightPressed: control.move(control.LayoutMirroring.enabled ? -1 : 1)
     Keys.onUpPressed: control.move(-1)
     Keys.onDownPressed: control.move(1)
 

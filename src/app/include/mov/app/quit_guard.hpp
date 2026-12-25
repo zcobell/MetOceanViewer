@@ -10,16 +10,21 @@
 namespace mov::app {
 
 /// Whether the application may quit (decision 129): while an export is being
-/// saved it asks first. The main window asks mayQuit() each time it is to
+/// saved it asks first. The main window calls requestQuit() each time it is to
 /// close, which every way to quit goes through; the Shell's dialog shows the
 /// question while asking().
+///
+/// An agreed quit goes round once more: quitAgreed, Shell.quitRequested,
+/// Qt.quit(), which closes the window, which calls requestQuit() again; by then
+/// nothing is left to ask about.
 ///
 /// - An export told to stop has nothing left to save: no question. So a quit
 ///   that was agreed to needs no state of its own, and neither does the end of
 ///   the session, where ui cancels the export (mov/ui/session_end.hpp).
-/// - An export that ends while the question is open answers it. Saved, the
-///   application goes on to quit, as the user asked; not saved, it stays open,
-///   and the export's toast says why.
+/// - An export that ends while the question is open answers it. Saved with
+///   nothing to add, the application goes on to quit, as the user asked. Not
+///   saved, or saved with a remark (Export::End), it stays open, for the
+///   export's toast to be read.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `QuitGuard`.
 /// Not final: QML's registration derives from it.
@@ -34,9 +39,9 @@ class QuitGuard : public QObject {
 
   [[nodiscard]] bool asking() const noexcept { return asking_; }
 
-  /// The application is about to quit. False when it must not yet: the
-  /// question is open now.
-  [[nodiscard]] Q_INVOKABLE bool mayQuit();
+  /// The application is about to quit: whether it may. If not, this has opened
+  /// the question.
+  [[nodiscard]] Q_INVOKABLE bool requestQuit();
   /// The answers. Without a question they do nothing, so a dialog may give
   /// keepSaving() however it closes.
   Q_INVOKABLE void keepSaving();
@@ -45,7 +50,7 @@ class QuitGuard : public QObject {
 
  Q_SIGNALS:
   void askingChanged();
-  /// Quit now: mayQuit() is true.
+  /// Quit now: requestQuit() is true.
   void quitAgreed();
 
  private:

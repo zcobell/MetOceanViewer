@@ -10,7 +10,8 @@ import QtQuick.Templates as T
 // Shift Tab cycle through its own controls only. Escape closes it, and
 // closing it, however it happens, gives the focus back to the item that
 // had it when it opened, for the same reason (so the ring shows again
-// after a keyboard open). A dialog with a visible title, a Close button
+// after a keyboard open), or to `focusFallback` when that item is gone or
+// hidden by then. A dialog with a visible title, a Close button
 // and footer buttons is a DialogFrame, which is a ModalHost; the expanded
 // chart is a ModalHost with the chart as its content:
 //
@@ -45,6 +46,9 @@ T.Dialog {
     margins: Tokens.space6
     padding: 0
 
+    // Takes the focus when the item it came from cannot; null for none.
+    property Item focusFallback: null
+
     // Where the focus goes back to: set as the host opens, cleared as it
     // closes. An Item property, so it turns null if the item is destroyed
     // meanwhile.
@@ -62,7 +66,7 @@ T.Dialog {
         opener.reason = focused instanceof T.Control ? (focused as T.Control).focusReason : Qt.OtherFocusReason;
     }
     onClosed: {
-        const item = opener.item;
+        const item = opener.item?.visible ? opener.item : host.focusFallback;
         opener.item = null;
         if (!item)
             return;

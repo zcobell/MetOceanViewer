@@ -18,24 +18,32 @@
 #include <QThread>
 #include <QUrl>
 #include <QUrlQuery>
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/ndbc.hpp"
 #include "mov/core/station.hpp"
+#include "mov/fetch/progress.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/providers/chain.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/progress.hpp"
 #include "mov/providers/take_finished.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -44,9 +52,15 @@ namespace {
 
 namespace cc = mov::core::coops;
 namespace core = mov::core;
+using mov::fetch::Activity;
 using mov::fetch::Progress;
+using mov::fetch::Units;
 using namespace mov::providers;
 using namespace mov::test::providers;
+
+FakeResponse hang(const HttpRequest& /*r*/) {
+  return FakeResponse{.when = Hang{}};
+}
 
 /// Ten days of one-minute water level: three requests of at most four days
 /// (core::coops::max_window).
@@ -116,15 +130,36 @@ FetchOptions lenient() {
   return FetchOptions{.strictness = mov::fetch::Strictness::lenient};
 }
 
-/// What a watch delivered, and on which thread.
+/// Whether `p` tells other units than `last`, the progress told before: its
+/// activity comes and goes with the host's spacing, and signs of life are
+/// tests of their own.
+bool tells_units(std::optional<Progress>& last, const Progress& p) {
+  const std::optional<Progress> before = std::exchange(last, p);
+  if (not before) {
+    return true;
+  }
+  CHECK(*before != p);  // never the same twice
+  CHECK(p.signs >= before->signs);
+  return before->units != p.units;
+}
+
+/// The units of the latest progress.
+std::optional<Units> units_of(const ProgressView& view) {
+  return view.latest().transform([](const Progress& p) { return p.units; });
+}
+
+/// What a watch delivered of the units, and on which thread.
 struct Seen {
-  std::vector<Progress> changes;
+  std::vector<Units> changes;
+  std::optional<Progress> last;
   bool off_thread = false;
 
   [[nodiscard]] auto recorder() {
-    return [this](Progress p) {
+    return [this](const Progress& p) {
       off_thread = off_thread or QThread::currentThread() != thread;
-      changes.push_back(p);
+      if (tells_units(last, p)) {
+        changes.push_back(p.units);
+      }
     };
   }
   QThread* thread = QThread::currentThread();
@@ -137,7 +172,7 @@ class ScriptedHead {
  public:
   ScriptedHead() {
     promise_.start();
-    feed_->publish(Progress{.done = 0, .total = 2});
+    feed_->publish(Progress{.units = {.done = 0, .total = 2}});
   }
 
   [[nodiscard]] Head<int> head() {
@@ -148,8 +183,8 @@ class ScriptedHead {
   /// Two changes, then the result, in one turn: the stage (its context on
   /// this thread) runs inside finish(), before the changes' queued calls.
   void report_and_finish() {
-    feed_->publish(Progress{.done = 1, .total = 2});
-    feed_->publish(Progress{.done = 2, .total = 2});
+    feed_->publish(Progress{.units = {.done = 1, .total = 2}});
+    feed_->publish(Progress{.units = {.done = 2, .total = 2}});
     finish();
   }
 
@@ -164,9 +199,13 @@ class ScriptedHead {
       std::make_shared<detail::ProgressFeed>();
 };
 
-/// A progress callback that appends `done` to `order`.
+/// A progress callback that appends `done` to `order` when the units change.
 auto recorder_of(std::vector<std::string>& order) {
-  return [&order](Progress p) { order.push_back(std::format("{}", p.done)); };
+  return [&order, last = std::optional<Progress>{}](Progress p) mutable {
+    if (tells_units(last, p)) {
+      order.push_back(std::format("{}", p.units.done));
+    }
+  };
 }
 
 /// Runs the loop until the cancelled job has shut down and is deleted.
@@ -206,7 +245,7 @@ TEST_CASE("a watch delivers each change of a fetch's progress, in order",
   Head<Result<CoopsValue>> head = provider.fetch(ten_days());
   const ProgressView view = head.progress();
   // The fetch reported {0, 3} as it started, inside fetch().
-  CHECK(view.latest() == Progress{.done = 0, .total = 3});
+  CHECK(units_of(view) == Units{.done = 0, .total = 3});
   const ProgressWatch watch = view.watch(context, seen.recorder());
   CHECK(watch.active());
   const KeptChain chain =
@@ -218,7 +257,7 @@ TEST_CASE("a watch delivers each change of a fetch's progress, in order",
   CHECK(seen.changes.empty());
   REQUIRE(
       mov::test::drive_until([&] { return seen.changes.size() == 1; }, 30s));
-  CHECK(seen.changes.back() == Progress{.done = 0, .total = 3});
+  CHECK(seen.changes.back() == Units{.done = 0, .total = 3});
 
   // Each answer is one change, delivered before the next answer.
   for (std::size_t i = 0; i < 3; ++i) {
@@ -226,17 +265,228 @@ TEST_CASE("a watch delivers each change of a fetch's progress, in order",
     REQUIRE(mov::test::drive_until([&] { return seen.changes.size() == i + 2; },
                                    30s));
     CHECK(seen.changes.back() ==
-          Progress{.done = static_cast<std::uint32_t>(i + 1), .total = 3});
+          Units{.done = static_cast<std::uint32_t>(i + 1), .total = 3});
   }
   REQUIRE(mov::test::drive_until([&] { return ok.has_value(); }, 30s));
   CHECK(ok == true);
-  CHECK(view.latest() == Progress{.done = 3, .total = 3});
+  CHECK(units_of(view) == Units{.done = 3, .total = 3});
   CHECK(not seen.off_thread);
   mov::test::flush_deferred_deletes();
   CHECK(Network::live_jobs() == 0);
   // Nothing more comes once the fetch is over.
   REQUIRE(not mov::test::drive_until([&] { return seen.changes.size() > 4; },
                                      50ms));
+}
+
+namespace {
+
+/// NDBC's fetches over a transport the test answers, NDBC taking one request
+/// at a time; each kept until the test ends.
+struct GateRig {
+  explicit GateRig(FakeTransport::Script script = hang,
+                   NetworkOptions options = {.cache_bytes = 0})
+      : fake{fake_network(std::move(script), std::move(options))} {}
+
+  /// Fetches buoy `id`'s January 2020, one file.
+  ProgressView add(std::string_view id) {
+    auto head = provider.fetch(core::ndbc::StdMet{
+        .station = station<core::provider::Ndbc>(id),
+        .range = span(at(2020y / 1 / 1), at(2020y / 2 / 1))});
+    ProgressView view = head.progress();
+    kept.push_back(keep(std::move(head), context, [](const auto&) {}));
+    return view;
+  }
+  [[nodiscard]] static bool reaches(const ProgressView& view, Activity a) {
+    return mov::test::drive_until([&] { return activity_of(view) == a; }, 30s);
+  }
+  [[nodiscard]] static std::optional<Activity> activity_of(
+      const ProgressView& view) {
+    return view.latest().transform(
+        [](const Progress& p) { return p.activity; });
+  }
+  [[nodiscard]] static std::uint64_t signs_of(const ProgressView& view) {
+    return view.latest().value_or(Progress{}).signs;
+  }
+
+  FakeNetwork fake;
+  NdbcProvider provider{*fake.network};
+  QObject context;
+  std::vector<KeptChain> kept;
+};
+
+}  // namespace
+
+TEST_CASE("the activities of a fetch combine to the most hopeful",
+          "[providers][progress]") {
+  using enum Activity;
+  using mov::fetch::combine;
+  constexpr std::array all{none, held, waiting, active};
+  for (const Activity a : all) {
+    CHECK(combine(a, none) == a);
+    CHECK(combine(none, a) == a);
+    CHECK(combine(a, a) == a);
+    for (const Activity b : all) {
+      CHECK(combine(a, b) == combine(b, a));
+      for (const Activity c : all) {
+        CHECK(combine(combine(a, b), c) == combine(a, combine(b, c)));
+      }
+    }
+  }
+  CHECK(combine(held, waiting) == waiting);
+  CHECK(combine(waiting, active) == active);
+}
+
+TEST_CASE("a fetch behind another at the request gate waits",
+          "[providers][progress][gate]") {
+  GateRig rig;
+  const ProgressView ahead = rig.add("41001");
+  const ProgressView behind = rig.add("41002");
+  // Alone at the host: let through, and never told that it waits.
+  CHECK(GateRig::activity_of(ahead) == Activity::active);
+  CHECK(GateRig::activity_of(behind) == Activity::waiting);
+  CHECK(rig.fake.log->requests.size() == 1);
+  rig.kept.front().cancel();
+  CHECK(GateRig::reaches(behind, Activity::active));
+  CHECK(GateRig::signs_of(behind) == 0);  // to be let through is no sign
+}
+
+TEST_CASE("one request under way and others at the gate: active",
+          "[providers][progress][gate]") {
+  // Three requests of one fetch; CO-OPS takes two.
+  auto fake = fake_network(hang, NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  auto head = provider.fetch(ten_days());
+  const ProgressView view = head.progress();
+  std::vector<Activity> seen;
+  KeptChain chain = keep(
+      std::move(head), context, [](const auto&) {},
+      [&](const Progress& p) { seen.push_back(p.activity); });
+  REQUIRE(mov::test::drive_until([&] { return fake.log->requests.size() == 2; },
+                                 30s));
+  CHECK_FALSE(mov::test::drive_until([] { return false; }, 50ms));
+  CHECK(std::ranges::all_of(seen,
+                            [](Activity a) { return a == Activity::active; }));
+  chain.cancel();
+}
+
+TEST_CASE("a pause of its own is active, one the server asked for is held",
+          "[providers][progress][gate]") {
+  const bool server_asked = GENERATE(false, true);
+  CAPTURE(server_asked);
+  // Backoff may be drawn short; a pause that lasts is needed here.
+  GateRig rig{[server_asked](const HttpRequest&) {
+                FakeAnswer refusal{.status = 503, .body = "busy"};
+                if (server_asked) {
+                  refusal.status = 429;
+                  refusal.retry_after = "60";
+                }
+                return FakeResponse{.what = refusal};
+              },
+              NetworkOptions{.retry = *mov::fetch::RetryPolicy::make(
+                                 {.base = std::chrono::minutes{30},
+                                  .cap = std::chrono::hours{1}}),
+                             .cache_bytes = 0}};
+  const ProgressView refused = rig.add("41001");
+  const ProgressView behind = rig.add("41002");
+  REQUIRE(mov::test::drive_until([&] { return GateRig::signs_of(refused) > 0; },
+                                 30s));
+  if (server_asked) {
+    CHECK(GateRig::reaches(refused, Activity::held));
+    CHECK(GateRig::reaches(behind, Activity::held));
+    CHECK(rig.fake.log->requests.size() == 1);
+  } else {
+    // Its own backoff, which its clock counts; a refusal is an answer.
+    CHECK(not mov::test::drive_until(
+        [&] { return GateRig::activity_of(refused) != Activity::active; },
+        100ms));
+    CHECK(GateRig::activity_of(refused) == Activity::active);
+  }
+}
+
+TEST_CASE("an answer to be parsed keeps a fetch active",
+          "[providers][progress]") {
+  mov::test::GlobalPool pool{1};
+  pool.hold(1);
+  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 30s));
+  auto fake = fake_network(hang, NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  bool ended = false;
+  auto head = provider.fetch(ten_days());
+  const ProgressView view = head.progress();
+  std::vector<Activity> seen;
+  const KeptChain chain = keep(
+      std::move(head), context, [&](const auto&) { ended = true; },
+      [&](const Progress& p) { seen.push_back(p.activity); });
+  for (std::size_t i = 0; i < 3; ++i) {
+    REQUIRE(mov::test::drive_until(
+        [&] { return fake.log->requests.size() > i; }, 30s));
+    REQUIRE(answer(fake, i));
+  }
+  // Every answer is here and nothing is parsed: no exchange is left.
+  REQUIRE(mov::test::drive_until(
+      [&] { return fake.log->live == 0 and GateRig::signs_of(view) >= 3; },
+      30s));
+  CHECK_FALSE(mov::test::drive_until([] { return false; }, 50ms));
+  CHECK(GateRig::activity_of(view) == Activity::active);
+  pool.release();
+  REQUIRE(mov::test::drive_until([&] { return ended; }, 30s));
+  // Nothing is left to do once the result is here, and not before.
+  REQUIRE_FALSE(seen.empty());
+  CHECK(seen.back() == Activity::none);
+  seen.pop_back();
+  CHECK(std::ranges::all_of(seen,
+                            [](Activity a) { return a == Activity::active; }));
+}
+
+TEST_CASE("signs of life: a fetch's own, and its host's while it waits",
+          "[providers][progress][gate]") {
+  GateRig rig;
+  const ProgressView ahead = rig.add("41001");
+  const ProgressView behind = rig.add("41002");
+  auto coops = CoopsProvider{*rig.fake.network}.fetch(ten_days());
+  const ProgressView elsewhere = coops.progress();
+  rig.kept.push_back(keep(std::move(coops), rig.context, [](const auto&) {}));
+  const QString first = QStringLiteral("41001");
+  const auto signs = [&](const ProgressView& view, std::uint64_t n) {
+    return mov::test::drive_until([&] { return GateRig::signs_of(view) == n; },
+                                  30s);
+  };
+  const auto quiet = [] {
+    return not mov::test::drive_until([] { return false; }, 50ms);
+  };
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.fake.log->requests.size() >= 2; }, 30s));
+
+  // The first bytes, then every 64 KiB.
+  REQUIRE(rig.fake.transport->receive(first, 1));
+  CHECK(signs(ahead, 1));
+  CHECK(signs(behind, 1));
+  REQUIRE(rig.fake.transport->receive(first, 40'000));
+  CHECK(quiet());
+  CHECK(GateRig::signs_of(ahead) == 1);
+  REQUIRE(rig.fake.transport->receive(first, 40'000));
+  CHECK(signs(ahead, 2));
+  CHECK(signs(behind, 2));
+
+  SECTION("an answer, whatever it says") {
+    REQUIRE(rig.fake.transport->complete(
+        first,
+        FakeResponse{.what = FakeAnswer{.status = 404, .body = "none"}}));
+    CHECK(signs(behind, 3));
+    CHECK(GateRig::signs_of(ahead) >= 3);
+  }
+  SECTION("a timeout is none") {
+    REQUIRE(rig.fake.transport->complete(
+        first,
+        FakeResponse{.what = mov::fetch::TransportErrc::inactivity_timeout}));
+    CHECK(quiet());
+    CHECK(GateRig::signs_of(ahead) == 2);
+    CHECK(GateRig::signs_of(behind) == 2);
+  }
+  // Another host's life says nothing of this one, nor this one's of it.
+  CHECK(GateRig::signs_of(elsewhere) == 0);
 }
 
 TEST_CASE("a watch started late gets the latest progress first",
@@ -252,13 +502,13 @@ TEST_CASE("a watch started late gets the latest progress first",
       keep(std::move(head), context, [](const QFuture<Result<CoopsValue>>&) {});
   REQUIRE(answer(fake, 0));
   REQUIRE(mov::test::drive_until(
-      [&] { return view.latest() == Progress{.done = 1, .total = 3}; }, 30s));
+      [&] { return units_of(view) == Units{.done = 1, .total = 3}; }, 30s));
 
   Seen seen;
   const ProgressWatch watch = view.watch(context, seen.recorder());
   REQUIRE(
       mov::test::drive_until([&] { return not seen.changes.empty(); }, 30s));
-  CHECK(seen.changes == std::vector{Progress{.done = 1, .total = 3}});
+  CHECK(seen.changes == std::vector{Units{.done = 1, .total = 3}});
   chain.cancel();
   CHECK(no_job_left());
 }
@@ -332,7 +582,7 @@ TEST_CASE("a cancelled fetch reports no more, and its watch outlives it",
   REQUIRE(not mov::test::drive_until([&] { return seen.changes.size() > 1; },
                                      100ms));
   CHECK(not ran);
-  CHECK(view.latest() == Progress{.done = 0, .total = 3});
+  CHECK(units_of(view) == Units{.done = 0, .total = 3});
 }
 
 TEST_CASE("a callback may destroy its own watch", "[providers][progress]") {
@@ -432,8 +682,8 @@ TEST_CASE(
       scripted.head(), context,
       [&](const QFuture<int>&) { order.emplace_back("stage"); },
       [&](Progress p) {
-        order.push_back(std::format("{}", p.done));
-        if (p.done == 2) {
+        order.push_back(std::format("{}", p.units.done));
+        if (p.units.done == 2) {
           chain.cancel();  // inside the stage: the told last change
         }
       });
@@ -454,8 +704,8 @@ TEST_CASE(
       scripted.head(), *context,
       [&](const QFuture<int>&) { order.emplace_back("stage"); },
       [&](Progress p) {
-        order.push_back(std::format("{}", p.done));
-        if (p.done == 2) {
+        order.push_back(std::format("{}", p.units.done));
+        if (p.units.done == 2) {
           context.reset();
         }
       });
@@ -564,7 +814,7 @@ TEST_CASE("keep with a progress callback: every change, then the result",
   const KeptChain chain = keep(
       provider.fetch(ten_days()), context,
       [&](const QFuture<Result<CoopsValue>>&) { order.emplace_back("stage"); },
-      [&](Progress p) { order.push_back(std::format("{}", p.done)); });
+      recorder_of(order));
   for (std::size_t i = 0; i < 2; ++i) {
     REQUIRE(answer(fake, i));
     REQUIRE(mov::test::drive_until([&] { return order.size() == i + 2; }, 30s));
@@ -629,58 +879,4 @@ TEST_CASE("a cache hit's head reports nothing", "[providers][progress]") {
   const auto served = finish(std::move(hit));
   REQUIRE(served);
   CHECK(fake.log->requests.size() == 1);
-}
-
-TEST_CASE("the body bytes a fetch receives reach its progress, every 64 KiB",
-          "[providers][progress]") {
-  // A watchdog restarts on any change (app::CatalogRefresher's stall): a
-  // long download must show activity before its request is done.
-  auto fake = fake_network(
-      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
-      NetworkOptions{.cache_bytes = 0});
-  CoopsProvider provider{*fake.network};
-  QObject context;
-  Seen seen;
-  const Head<Result<CoopsValue>> head = provider.fetch(ten_days());
-  const ProgressView view = head.progress();
-  const ProgressWatch watch = view.watch(context, seen.recorder());
-  REQUIRE(mov::test::drive_until([&] { return not fake.log->requests.empty(); },
-                                 30s));
-  const QString first =
-      fake.log->requests.front().url.toString(QUrl::FullyEncoded);
-
-  // Under a step: nothing new.
-  REQUIRE(fake.transport->receive(first, 40'000));
-  CHECK(not mov::test::drive_until([] { return false; }, 50ms));
-  CHECK(view.latest() == Progress{.done = 0, .total = 3});
-  // Past 65,536 bytes: published, with the units as they were.
-  REQUIRE(fake.transport->receive(first, 40'000));
-  REQUIRE(mov::test::drive_until(
-      [&] {
-        return view.latest() ==
-               Progress{.done = 0, .total = 3, .received_bytes = 80'000};
-      },
-      30s));
-  // The units' next change carries the bytes along.
-  REQUIRE(fake.transport->complete(
-      first,
-      FakeResponse{
-          .what = FakeAnswer{.body = coops_body(fake.log->requests.front())}}));
-  REQUIRE(mov::test::drive_until(
-      [&] {
-        return seen.changes.size() >= 3 and
-               seen.changes.back() ==
-                   Progress{.done = 1, .total = 3, .received_bytes = 80'000};
-      },
-      30s));
-  CHECK(seen.changes == std::vector<Progress>{
-                            {.done = 0, .total = 3},
-                            {.done = 0, .total = 3, .received_bytes = 80'000},
-                            {.done = 1, .total = 3, .received_bytes = 80'000}});
-  CHECK(not seen.off_thread);
-  // A completed exchange reports nothing more.
-  CHECK(not fake.transport->receive(first, 1'000'000));
-  fake.network.reset();
-  mov::test::flush_deferred_deletes();
-  CHECK(Network::live_jobs() == 0);
 }

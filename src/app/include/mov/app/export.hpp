@@ -119,6 +119,9 @@ class Export : public ToastSource {
   Q_OBJECT
   /// A file is being written: propose() refuses, so disable Export.
   Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
+  /// Busy, and not told to stop. Busy without it, the export is being
+  /// cancelled.
+  Q_PROPERTY(bool saving READ saving NOTIFY savingChanged FINAL)
 
  public:
   /// view::DataFormat and then view::ImageFormat, view::SeriesChoice and
@@ -130,9 +133,10 @@ class Export : public ToastSource {
   Q_ENUM(Series)
   enum class Range : quint8 { Fetched, Window };
   Q_ENUM(Range)
-  /// How an export ended: its file was written, or not, after a cancel or an
-  /// error.
-  enum class End : quint8 { Saved, NotSaved };
+  /// How an export ended: its file was written with nothing to add; written,
+  /// and its toast has a remark (a warning of the writer's, a station left out,
+  /// a disk that did not confirm); or not written, after a cancel or an error.
+  enum class End : quint8 { Saved, SavedWithRemarks, NotSaved };
 
   /// How long an export runs before its progress toast shows.
   static constexpr std::chrono::milliseconds progress_delay{1000};
@@ -147,7 +151,6 @@ class Export : public ToastSource {
   ~Export() override;
 
   [[nodiscard]] bool busy() const noexcept { return running_.has_value(); }
-  /// Busy, and not told to stop.
   [[nodiscard]] bool saving() const noexcept;
 
   /// Why the chart as it is now cannot be exported so, in a sentence or two;
@@ -176,6 +179,7 @@ class Export : public ToastSource {
 
  Q_SIGNALS:
   void busyChanged();
+  void savingChanged();
   /// An export has ended: busy() is false, and its toast is shown.
   void ended(mov::app::Export::End end);
 

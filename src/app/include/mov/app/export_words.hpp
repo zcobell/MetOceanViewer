@@ -19,11 +19,21 @@ namespace mov::app {
 
 /// Why `request` has no plan. The body is a sentence or two, for a dialog's
 /// refused format; the details list the compare members that give nothing.
-[[nodiscard]] Message to_message(const view::ExportProblem& problem,
-                                 const view::ExportRequest& request);
+/// `stations` are the ones asked about: each is called by its name, as the
+/// headers do, and by its id when it has none or shares it with another, or
+/// when it is not among them.
+[[nodiscard]] Message to_message(
+    const view::ExportProblem& problem, const view::ExportRequest& request,
+    std::span<const view::NamedStation> stations = {});
 
 /// "D Shell Beach: still loading; not exported".
 [[nodiscard]] QString skipped_line(const view::SkippedMember& member);
+
+/// The toasts of an export under way, without an origin: while it is saved,
+/// and once it was told to stop. They have no progress, which the writers do
+/// not report.
+[[nodiscard]] Toast exporting_toast();
+[[nodiscard]] Toast cancelling_toast();
 
 /// The toast an export to `file` ends in, without an origin:
 /// - written: success, with a line of details for each member left out and

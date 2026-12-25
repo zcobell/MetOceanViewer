@@ -70,8 +70,8 @@ class Then {
                    CoolDown, Parse<typename S1::Target>,
                    Parse<typename S2::Target>,
                    Merge<typename S1::Request, typename S1::Part>,
-                   Merge<typename S2::Request, typename S2::Part>, Abort,
-                   Progress, Finish<Value>>;
+                   Merge<typename S2::Request, typename S2::Part>, Abort, Units,
+                   Finish<Value>>;
   using Steps = std::vector<Step>;
   static_assert(detail::unique_alternatives<Event> and
                     detail::unique_alternatives<Step>,
@@ -167,7 +167,7 @@ class Then {
                      [&](Finish<typename S1::Value>& f) {
                        end_first(std::move(f), now, out);
                      },
-                     [&](Progress& p) {
+                     [&](Units& p) {
                        first_total_ = p.total;
                        out.emplace_back(p);
                      },
@@ -179,21 +179,21 @@ class Then {
   /// Stage 2's steps, with progress after stage 1's and the trail joined.
   void forward_second(std::vector<fetch::Step<S2>> steps, Steps& out) {
     for (auto& step : steps) {
-      std::visit(
-          core::Overloaded{
-              [&](Finish<Value>& f) {
-                if (f.result) {
-                  f.result->trail = first_trail_ + std::move(f.result->trail);
-                }
-                finished_ = true;
-                out.emplace_back(std::move(f));
-              },
-              [&](Progress& p) {
-                out.emplace_back(Progress{.done = first_total_ + p.done,
-                                          .total = first_total_ + p.total});
-              },
-              [&](auto& other) { out.emplace_back(std::move(other)); }},
-          step);
+      std::visit(core::Overloaded{
+                     [&](Finish<Value>& f) {
+                       if (f.result) {
+                         f.result->trail =
+                             first_trail_ + std::move(f.result->trail);
+                       }
+                       finished_ = true;
+                       out.emplace_back(std::move(f));
+                     },
+                     [&](Units& p) {
+                       out.emplace_back(Units{.done = first_total_ + p.done,
+                                              .total = first_total_ + p.total});
+                     },
+                     [&](auto& other) { out.emplace_back(std::move(other)); }},
+                 step);
     }
   }
 

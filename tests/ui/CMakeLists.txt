@@ -37,23 +37,8 @@ mov_add_test(mov_ui_live_tests LIVE QT SOURCES main.cpp test_mapbox_live.cpp LIB
 # map frame.
 add_test(NAME metoceanviewer_self_test COMMAND metoceanviewer --self-test)
 add_test(NAME metoceanviewer_self_test_detects_missing_proj_db COMMAND metoceanviewer --self-test)
-# The render test needs a display: on Linux, xvfb-run (24-bit screen for GL).
-set(render_launcher "")
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_program(MOV_XVFB_RUN xvfb-run)
-    if(MOV_XVFB_RUN)
-        set(render_launcher "${MOV_XVFB_RUN}" --auto-servernum "--server-args=-screen 0 1600x1000x24")
-    endif()
-endif()
-add_test(
-    NAME metoceanviewer_self_test_render
-    COMMAND ${render_launcher} $<TARGET_FILE:metoceanviewer> --self-test=render
-)
-set(self_tests
-    metoceanviewer_self_test
-    metoceanviewer_self_test_detects_missing_proj_db
-    metoceanviewer_self_test_render
-)
+mov_add_gui_run(metoceanviewer_self_test_render COMMAND $<TARGET_FILE:metoceanviewer> --self-test=render)
+set(self_tests metoceanviewer_self_test metoceanviewer_self_test_detects_missing_proj_db)
 set_tests_properties(${self_tests} PROPERTIES TIMEOUT 120)
 set_tests_properties(
     metoceanviewer_self_test
@@ -71,7 +56,6 @@ set_tests_properties(
     metoceanviewer_self_test_detects_missing_proj_db
     PROPERTIES PASS_REGULAR_EXPRESSION "FAIL PROJ database: no usable proj.db; looked in"
 )
-set_tests_properties(metoceanviewer_self_test_render PROPERTIES LABELS gui RESOURCE_LOCK xvfb)
 # --self-test=keychain against a private Secret Service (Linux; the
 # packaging smoke test runs the same against the AppImage).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -203,9 +187,12 @@ endif()
 # (test_chart_view_pixels.cpp). bench_catalog_refresh.cpp and
 # bench_map_layers.cpp are hidden benchmarks ("[.][benchmark]"), run by name;
 # the chart's is tools/bench/chart_bench.
+# In parts of about a minute or less: the review pictures (of the chart, then
+# the others), the map's stillness, its layers, its keys, and the rest.
 mov_add_test(
     mov_ui_tests
     GUI
+    PARTS chart_window screenshot map-still map-layers map-keys
     SOURCES
         main.cpp
         test_main_window.cpp
@@ -233,35 +220,23 @@ mov_add_test(
         Qt6::GuiPrivate
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
-# Each map-layer case loads the window and the bundled catalogs again: about
-# 20 s a case in the coverage build, whose run takes some 500 s.
-set(ui_tests_timeout 600)
+# For the slowest part, the pictures: 86 s with the others beside it on six
+# cores. The coverage build is about twice as slow.
+get_target_property(ui_tests mov_ui_tests MOV_CTEST_NAMES)
+set(ui_tests_timeout 300)
 if(MOV_ENABLE_COVERAGE)
-    set(ui_tests_timeout 1200)
+    set(ui_tests_timeout 600)
 endif()
-set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT ${ui_tests_timeout})
+set_tests_properties(${ui_tests} PROPERTIES TIMEOUT ${ui_tests_timeout})
 # The chart's pixels ("[chart_pixels]") at a device pixel ratio of 2 (a Retina
 # display), and of 1.25 and 1.5 (Windows at 125 and 150 %), where a logical
 # pixel is not a whole number of the device's. The pixel reads are in logical px.
-add_test(NAME mov_ui_tests_chart_dpr2 COMMAND mov_ui_tests "[chart_pixels]")
-add_test(NAME mov_ui_tests_chart_dpr1_25 COMMAND mov_ui_tests "[chart_pixels]")
-add_test(NAME mov_ui_tests_chart_dpr1_5 COMMAND mov_ui_tests "[chart_pixels]")
-set_tests_properties(
-    mov_ui_tests_chart_dpr2
-    mov_ui_tests_chart_dpr1_25
-    mov_ui_tests_chart_dpr1_5
-    PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 300
-)
-set_property(TEST mov_ui_tests_chart_dpr2 PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=2")
-set_property(TEST mov_ui_tests_chart_dpr1_25 PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.25")
-set_property(TEST mov_ui_tests_chart_dpr1_5 PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.5")
-if(WIN32)
-    set_property(
-        TEST mov_ui_tests_chart_dpr2 mov_ui_tests_chart_dpr1_25 mov_ui_tests_chart_dpr1_5
-        APPEND
-        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
-    )
-endif()
+foreach(ratio IN ITEMS 2 1.25 1.5)
+    string(REPLACE "." "_" suffix ${ratio})
+    set(test mov_ui_tests_chart_dpr${suffix})
+    mov_add_gui_run(${test} COMMAND $<TARGET_FILE:mov_ui_tests> "[chart_pixels]")
+    set_tests_properties(${test} PROPERTIES TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=${ratio}")
+endforeach()
 target_compile_definitions(mov_ui_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 
 # QML formatting (qmlformat), and the check rejecting what it exists to reject.

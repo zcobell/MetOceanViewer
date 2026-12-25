@@ -87,7 +87,7 @@ TEST_CASE("USGS: resolution binds into the data stage", "[fetch][then]") {
   const auto sends = all<Send<UsgsDataSpec::Target>>(steps);
   REQUIRE(sends.size() == 2);
   CHECK(sends[0].id.value > resolve[0].id.value);
-  CHECK(all<Progress>(steps).front() == Progress{.done = 1, .total = 3});
+  CHECK(all<Units>(steps).front() == Units{.done = 1, .total = 3});
   // A late event of stage 1 is ignored.
   CHECK(m.on(event::Completed{.id = resolve[0].id,
                               .outcome = Response{.status = 200}},
@@ -99,7 +99,7 @@ TEST_CASE("USGS: resolution binds into the data stage", "[fetch][then]") {
              t0, Jitter::from_bits(0)));
     steps = m.on(data(s.id, s.id.value), t0, Jitter::from_bits(0));
   }
-  CHECK(all<Progress>(steps).back() == Progress{.done = 3, .total = 3});
+  CHECK(all<Units>(steps).back() == Units{.done = 3, .total = 3});
   const auto data_merge =
       all<Merge<UsgsDataSpec::Request, UsgsDataSpec::Part>>(steps);
   REQUIRE(data_merge.size() == 1);

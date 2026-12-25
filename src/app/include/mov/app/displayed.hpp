@@ -161,20 +161,18 @@ struct DerivedSeries {
 
 /// The series at hand are the display's: word them.
 struct ShareSeries {
+  /// Never null.
   std::shared_ptr<const view::DisplayedSeries> series;
 };
-/// The display under way will have them: start nothing. When it lands, it
-/// is worded in the zone of that moment.
-struct AwaitSeries {};
-/// Nobody has them: derive_series.
-struct DeriveSeries {};
-/// Where a display gets its series.
-using SeriesPlan = std::variant<ShareSeries, AwaitSeries, DeriveSeries>;
+/// Where a display gets its series: those at hand, or derived anew.
+using SeriesFrom = std::variant<ShareSeries, Derivation>;
 
 /// How to get `wanted`'s series, given those `held` (shown, or just landed),
 /// if any, and the derivation whose series the display under way will have,
-/// if one is. The one place that decides that series are not derived twice.
-[[nodiscard]] SeriesPlan series_plan(
+/// if one is. Nullopt when that one will have them: start nothing; when it
+/// lands, it is worded in the zone of that moment. The one place that decides
+/// that series are not derived twice.
+[[nodiscard]] std::optional<SeriesFrom> series_plan(
     const Derivation& wanted, const std::optional<DerivedSeries>& held,
     const std::optional<Derivation>& under_way);
 

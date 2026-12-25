@@ -202,6 +202,8 @@ tools/dev/run.sh pre-commit run --all-files
   and their tests. `coverage`'s 90 % floor covers each Qt-free layer
   (src/view too); `coverage-qt` adds 80 % for src/providers and src/app. Qt tests use
   `mov_add_test(<name> QT ...)` (label `qt`, offscreen, every CI OS) or
-  `mov_add_test(<name> GUI ...)` (label `gui`, renders; `xvfb-run` on Linux).
+  `mov_add_test(<name> GUI ...)` (label `gui`, renders; `xvfb-run` on Linux);
+  `PARTS <tag>...` splits a GUI program into ctest entries by Catch2 tag, so
+  `mov_ui_tests` runs as `mov_ui_tests_<tag>` and `mov_ui_tests_rest`.
 - New files need the two-line `SPDX-License-Identifier: GPL-3.0-or-later` /
   `Copyright (c) <year> Zach Cobell` header (`tools/check_license_header.py`).

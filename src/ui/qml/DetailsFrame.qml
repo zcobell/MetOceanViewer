@@ -9,7 +9,7 @@ import MetOceanViewer.Design
 // while a station is selected. Its header is the selected station's
 // (Details): the provider's badge, the provider and station type, the
 // name, the id and position; then the favorite star (a check box: whether
-// the station is a favorite, Favorites), Download, which asks for the
+// the station is a favorite, Favorites), Export, which asks for the
 // export dialog, Expand (C19), disabled until then, and Close, which clears
 // the selection. Under the header, `pinned` (the Shell's QueryBar), which
 // never scrolls. Its content is the items declared inside it (a default
@@ -28,8 +28,9 @@ Card {
     required property Details details
     // The star's favorites; without them the star is disabled.
     property Favorites favorites: null
-    // Download is enabled.
-    property bool canExport: false
+    // There is something to export, or an export to cancel: its button is
+    // enabled.
+    property bool exportOffered: false
     // Where the focus goes when the frame hides with it.
     property Item focusFallback: null
     // The content, under the header.
@@ -37,7 +38,7 @@ Card {
     // Pinned under the header, above the content: the Details bar.
     property alias pinned: pinnedSlot.data
 
-    // Download was pressed: the Shell opens the export dialog.
+    // The export button was pressed: the Shell opens the export dialog.
     signal exportRequested
 
     implicitWidth: Tokens.detailsPanelWidth
@@ -123,8 +124,8 @@ Card {
                 IconButton {
                     objectName: "downloadDataButton"
                     glyph: Icons.download
-                    text: qsTr("Download data")
-                    enabled: frame.canExport
+                    text: qsTr("Export data")
+                    enabled: frame.exportOffered
                     onClicked: frame.exportRequested()
                 }
 

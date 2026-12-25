@@ -468,7 +468,7 @@ class FetchSession final : public Session {
       return;
     }
     results_.resize(stations_.size());
-    station_progress_.assign(stations_.size(), fetch::Progress{});
+    station_progress_.assign(stations_.size(), fetch::Units{});
     launch_more();
   }
 
@@ -574,7 +574,9 @@ class FetchSession final : public Session {
           [this, i](QFuture<Result> f) {
             on_station(i, providers::take_finished(f));
           },
-          [this, i](fetch::Progress latest) { on_progress(i, latest); });
+          [this, i](const fetch::Progress& latest) {
+            on_progress(i, latest.units);
+          });
       if (const auto it = pending_.find(i); it != pending_.end()) {
         it->second = std::move(chained);
       }
@@ -590,14 +592,14 @@ class FetchSession final : public Session {
   /// finished. A finished station keeps its last count; one that makes no
   /// request reports none and adds nothing. keep() always delivers the last
   /// count before the station's result, and nothing after it or a cancel.
-  void on_progress(std::size_t station_index, fetch::Progress latest) {
+  void on_progress(std::size_t station_index, fetch::Units latest) {
     if (running()) {
       record_progress(station_index, latest);
     }
   }
 
-  void record_progress(std::size_t station_index, fetch::Progress latest) {
-    fetch::Progress& previous = station_progress_[station_index];
+  void record_progress(std::size_t station_index, fetch::Units latest) {
+    fetch::Units& previous = station_progress_[station_index];
     sum_ = RequestCount{.done = sum_.done - previous.done + latest.done,
                         .total = sum_.total - previous.total + latest.total};
     previous = latest;
@@ -701,7 +703,7 @@ class FetchSession final : public Session {
   std::size_t next_{0};
   // Each station's last reported progress (sized with results_), their sum,
   // and the sum last printed.
-  std::vector<fetch::Progress> station_progress_;
+  std::vector<fetch::Units> station_progress_;
   RequestCount sum_;
   RequestCount printed_;
 };

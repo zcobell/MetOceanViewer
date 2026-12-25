@@ -43,12 +43,14 @@ mov_add_module(
         chart_words.cpp
         clock.cpp
         choice_catalog.cpp
+        compare_fetch.cpp
         compare_panel.cpp
         compare_set.cpp
         details.cpp
         details_chart.cpp
         details_words.cpp
         display_setting.cpp
+        display_task.cpp
         displayed.cpp
         export.cpp
         export_words.cpp
@@ -90,6 +92,7 @@ mov_add_module(
         settings_writer.cpp
         side_panel_state.cpp
         station_facts.cpp
+        stall_clock.cpp
         station_fetch.cpp
         station_layers.cpp
         station_search.cpp
@@ -111,6 +114,7 @@ mov_add_module(
         include/mov/app/chart_models.hpp
         include/mov/app/chart_surface.hpp
         include/mov/app/chart_values.hpp
+        include/mov/app/compare_fetch.hpp
         include/mov/app/compare_panel.hpp
         include/mov/app/compare_set.hpp
         include/mov/app/details.hpp

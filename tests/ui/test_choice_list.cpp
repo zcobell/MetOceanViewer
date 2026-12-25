@@ -104,6 +104,27 @@ TEST_CASE("ChoiceList is one tab stop; Down and Up move within it",
                                  Qt::Key_Up);
 }
 
+TEST_CASE("ChoiceList's Right and Left move as Down and Up do",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, formats_then_button));
+  check_one_tab_stop_with_arrows(harness, *formats(harness), rows(harness),
+                                 *item_named(harness, "after"), Qt::Key_Right,
+                                 Qt::Key_Left);
+}
+
+TEST_CASE("In a right-to-left layout, Left moves down a ChoiceList",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  LayoutMirroring.enabled: true
+  LayoutMirroring.childrenInherit: true
+)" + formats_then_button));
+  check_one_tab_stop_with_arrows(harness, *formats(harness), rows(harness),
+                                 *item_named(harness, "after"), Qt::Key_Left,
+                                 Qt::Key_Right);
+}
+
 TEST_CASE("Space, Enter and a click choose a ChoiceRow", "[ui][controls]") {
   QuickHarness harness;
   const QObject* const root = load_controls(harness, formats_then_button);

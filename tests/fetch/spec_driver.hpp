@@ -186,7 +186,7 @@ class SpecDriver {
   template <class Other>
   std::optional<typename Plan::Event> on_step(Other& /*step*/,
                                               std::optional<Result>& /*r*/) {
-    return std::nullopt;  // CoolDown, Abort, Progress
+    return std::nullopt;  // CoolDown, Abort, Units
   }
 
   Answer answer_;

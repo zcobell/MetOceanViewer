@@ -1130,9 +1130,12 @@ style A). The mockups are not in the repository.
      "An export is still being saved. Quit anyway?", with "Keep saving" (the default, and Escape)
      and "Quit". Every way to quit asks; Quit cancels the export, and the old file stays as it was.
      The end of the session (log out, shutdown) is not held up: there the export is cancelled.
-     *Provisional (main session; the owner is to confirm):* an export that ends well while the
-     question is open lets the app quit, as the user asked; one that fails closes the question, and
-     the app stays open with the failure's toast (`docs/chart-design.md` §6.4).
+     *Provisional (main session; the owner is to confirm):* an export that ends well, with
+     nothing to add, while the question is open lets the app quit, as the user asked. One that
+     fails, or is saved with a remark in its toast (a station left out, a converted unit, a disk
+     that did not confirm; always for IMEDS, which holds no station ids), closes the question, and
+     the app stays open with the toast (`docs/chart-design.md` §6.4). On macOS a quit whose reason
+     the app does not know asks, rather than cancel the export.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

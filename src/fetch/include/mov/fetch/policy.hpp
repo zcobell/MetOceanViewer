@@ -137,10 +137,17 @@ enum class Verdict : std::uint8_t {
 /// Whether the USGS API key is attached: a keyed client may press harder.
 enum class KeyPresence : std::uint8_t { none, present };
 
-/// Interactive work goes first: the gate admits a host's background
-/// exchange (a catalog refresh, the update check) only while no interactive
-/// one waits there.
-enum class Priority : std::uint8_t { interactive, background };
+/// Who goes first where a host's exchanges wait (OriginGate), the most urgent
+/// first.
+enum class Priority : std::uint8_t {
+  interactive,  ///< what the user looks at: the selected station
+  secondary,    ///< shown beside it: the compared stations
+  background,   ///< nobody waits for it: a catalog refresh, the update check
+};
+
+/// Every priority, in enumerator order.
+inline constexpr std::array<Priority, 3> every_priority{
+    Priority::interactive, Priority::secondary, Priority::background};
 
 /// A server the origins live on: admission is per host (OriginGate), so
 /// the two CO-OPS origins, which share api.tidesandcurrents.noaa.gov, share

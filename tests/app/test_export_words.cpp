@@ -187,6 +187,35 @@ TEST_CASE("each reason a format cannot hold a chart is worded",
   }
 }
 
+TEST_CASE("a refusal calls a station by its name, as the headers do",
+          "[app][export][messages]") {
+  const ExportProblem conflict =
+      view::ImedsOneQuantity{.station = key("872"),
+                             .found = wind,
+                             .first_station = key("871"),
+                             .expected = water_level};
+  const auto body = [](const ExportProblem& problem,
+                       const std::vector<view::NamedStation>& stations) {
+    return to_message(problem, as(DataFormat::imeds), stations).body;
+  };
+  CHECK(body(conflict, {named("871", "Pensacola"), named("872", "Shell Beach")})
+            .contains(QStringLiteral("station Pensacola has water level, and "
+                                     "station Shell Beach has wind speed")));
+  // By its id without a name, and with another's.
+  CHECK(body(conflict, {named("871", "Pensacola"), named("872", "")})
+            .contains(QStringLiteral("station Pensacola has water level, and "
+                                     "station 872 has")));
+  CHECK(body(conflict, {named("871", "Bay"), named("872", "Bay")})
+            .contains(QStringLiteral("station 871 has water level, and "
+                                     "station 872 has")));
+  // One name is the trouble here: the ids tell them apart.
+  const QString one_name = body(
+      view::ImedsOneName{
+          .name = "Bay_1", .first = key("871"), .second = key("872")},
+      {named("871", "Bay 1"), named("872", "Bay_1")});
+  CHECK(one_name.contains(QStringLiteral("stations 871 and 872")));
+}
+
 TEST_CASE("an image that shows nothing is worded without the data's choices",
           "[app][export][messages]") {
   const ExportProblem hidden =

@@ -39,6 +39,7 @@
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QtGlobal>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -50,6 +51,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -62,6 +64,9 @@
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/gate.hpp"
 #include "mov/fetch/machine.hpp"
+#include "mov/fetch/origin.hpp"
+#include "mov/fetch/policy.hpp"
+#include "mov/fetch/progress.hpp"
 #include "mov/fetch/retry.hpp"
 #include "mov/fetch/spec/plan.hpp"
 #include "mov/fetch/spec/wire.hpp"
@@ -90,7 +95,12 @@ struct NetworkAccess {
   static void enqueue(Network& n, fetch::Ticket ticket);
   static void release(Network& n, fetch::JobId job, fetch::ExchangeId id);
   static void cool_down(Network& n, fetch::Origin origin,
-                        std::chrono::milliseconds pause);
+                        std::chrono::milliseconds pause, fetch::PauseFrom from);
+  /// Whether `origin`'s host stands in a pause its server asked for.
+  [[nodiscard]] static bool held(const Network& n, fetch::Origin origin);
+  /// `listener` heard from `origin`'s host (an answer, or bytes of a body): a
+  /// sign of life for every other job that waits for that host at the gate.
+  static void heard(Network& n, fetch::Origin origin, fetch::JobId listener);
   [[nodiscard]] static HttpRequest request(const Network& n,
                                            const fetch::WireRequest& wire,
                                            fetch::Origin origin);
@@ -128,6 +138,10 @@ class JobBase : public QObject {
 
   /// The gate let exchange `id` start.
   virtual void admitted(fetch::ExchangeId id) = 0;
+  /// Another job heard from `host`.
+  virtual void host_heard(fetch::Host host) = 0;
+  /// The gate was called: a host may be held now, or no longer.
+  virtual void gate_changed() = 0;
   /// The Network is going away: abort everything, cancel the promise.
   virtual void shut_down() noexcept = 0;
 
@@ -136,6 +150,7 @@ class JobBase : public QObject {
 
  protected:
   [[nodiscard]] Network& network() noexcept { return network_; }
+  [[nodiscard]] const Network& network() const noexcept { return network_; }
 
  private:
   Network& network_;
@@ -200,12 +215,15 @@ class Job final : public JobBase {
 
   /// Starts the machine and performs its first steps.
   void begin(typename Plan::Request request, fetch::Options options) {
+    stepping_ = true;
     promise_.start();
     watcher_.setFuture(promise_.future());
     auto started =
         Plan::start(std::move(request), options, NetworkAccess::now(network()));
     machine_.emplace(std::move(started.machine));
     perform_all(started.steps);
+    stepping_ = false;
+    tell_activity();
   }
 
   void admitted(fetch::ExchangeId id) override {
@@ -217,13 +235,28 @@ class Job final : public JobBase {
     }
     HttpRequest request = std::move(it->second);
     pending_.erase(it);
+    const fetch::Origin origin = request.origin;
     exchanges_.emplace(
         id.value,
-        NetworkAccess::start(
-            network(), std::move(request), this,
-            [this, id](Completion c) { on_completed(id, std::move(c)); },
-            [this](std::uint64_t bytes) { on_received(bytes); }));
+        InFlight{
+            .exchange = NetworkAccess::start(
+                network(), std::move(request), this,
+                [this, id](Completion c) { on_completed(id, std::move(c)); },
+                [this, id](std::uint64_t bytes) { on_received(id, bytes); }),
+            .origin = origin});
+    tell_activity();
   }
+
+  void host_heard(fetch::Host host) override {
+    if (std::ranges::any_of(pending_ | std::views::values,
+                            [host](const HttpRequest& r) {
+                              return fetch::host_of(r.origin) == host;
+                            })) {
+      tell_sign_of_life();
+    }
+  }
+
+  void gate_changed() override { tell_activity(); }
 
   void shut_down() noexcept override {
     exchanges_.clear();
@@ -241,6 +274,13 @@ class Job final : public JobBase {
   using Specs = typename Plan::Specs;
   using Event = typename Plan::Event;
   using FinalSpec = std::tuple_element_t<std::tuple_size_v<Specs> - 1, Specs>;
+
+  /// An exchange under way: its body's bytes so far.
+  struct InFlight {
+    Exchange exchange;
+    fetch::Origin origin;
+    std::uint64_t received = 0;
+  };
 
   // ---- events ---------------------------------------------------------------
 
@@ -264,6 +304,7 @@ class Job final : public JobBase {
 
   void drain() {
     drain_posted_ = false;
+    stepping_ = true;
     while (not events_.empty() and not finished_) {
       Queued q = std::move(events_.front());
       events_.pop_front();
@@ -279,31 +320,82 @@ class Job final : public JobBase {
           NetworkAccess::release(network(), this->id(), *q.completed);
         }
       }
+      tell(activity());
+    }
+    stepping_ = false;
+  }
+
+  /// What the fetch waits for now: the most hopeful of its exchanges, tasks
+  /// and pauses.
+  [[nodiscard]] fetch::Activity activity() const {
+    using fetch::Activity;
+    // An event still to be handled is something to come.
+    Activity all = events_.empty() and exchanges_.empty() and stops_.empty() and
+                           not merge_stop_
+                       ? Activity::none
+                       : Activity::active;
+    for (const HttpRequest& request : pending_ | std::views::values) {
+      all = combine(all, NetworkAccess::held(network(), request.origin)
+                             ? Activity::held
+                             : Activity::waiting);
+    }
+    for (const fetch::PauseFrom from : pauses_ | std::views::values) {
+      all = combine(all, from == fetch::PauseFrom::server ? Activity::held
+                                                          : Activity::active);
+    }
+    return all;
+  }
+
+  /// Publishes the progress, once the units are known; the feed drops one that
+  /// says nothing new.
+  void tell(fetch::Activity now) {
+    latest_.activity = now;
+    if (not finished_ and planned_) {
+      progress_->publish(latest_);
     }
   }
 
-  /// Body bytes arrived on one of the exchanges: published once per
-  /// received_bytes_step crossed, so a large body costs a few hundred
-  /// deliveries, not one per read.
-  void on_received(std::uint64_t bytes) {
-    const std::uint64_t before = received_bytes_ / received_bytes_step;
-    received_bytes_ += bytes;
-    if (received_bytes_ / received_bytes_step != before) {
-      const fetch::Progress units =
-          progress_->latest().value_or(fetch::Progress{.done = 0, .total = 0});
-      progress_->publish(fetch::Progress{.done = units.done,
-                                         .total = units.total,
-                                         .received_bytes = received_bytes_});
+  void tell_activity() {
+    if (not stepping_) {
+      tell(activity());
+    }
+  }
+
+  void tell_sign_of_life() {
+    ++latest_.signs;
+    tell_activity();
+  }
+
+  /// An answer or bytes of a body came from `origin`.
+  void on_heard(fetch::Origin origin) {
+    tell_sign_of_life();
+    NetworkAccess::heard(network(), origin, this->id());
+  }
+
+  void on_received(fetch::ExchangeId id, std::uint64_t bytes) {
+    const auto it = exchanges_.find(id.value);
+    if (it == exchanges_.end()) {
+      return;  // unreachable: an aborted exchange delivers nothing
+    }
+    InFlight& exchange = it->second;
+    const std::uint64_t before = exchange.received;
+    exchange.received += bytes;
+    if ((before == 0 and bytes > 0) or
+        before / sign_of_life_bytes != exchange.received / sign_of_life_bytes) {
+      on_heard(exchange.origin);
     }
   }
 
   void on_completed(fetch::ExchangeId id, Completion c) {
-    exchanges_.erase(id.value);
+    const auto exchange = exchanges_.extract(id.value);
     const fetch::Outcome outcome = outcome_of(c);
     if (auto* answered = std::get_if<Answered>(&c)) {
       bodies_.insert_or_assign(id.value, std::move(*answered));
     }
     post(fetch::event::Completed{.id = id, .outcome = outcome}, id);
+    if (exchange and std::holds_alternative<Answered>(c)) {
+      on_heard(exchange.mapped().origin);
+    }
   }
 
   // ---- steps ----------------------------------------------------------------
@@ -331,13 +423,17 @@ class Job final : public JobBase {
   }
 
   void perform(fetch::Wait& wait) {
+    if (wait.pause) {
+      pauses_.insert_or_assign(wait.id.value, *wait.pause);
+    }
     QTimer::singleShot(wait.delay, this, [this, timer = wait.id] {
+      pauses_.erase(timer.value);
       post(fetch::event::WaitElapsed{.id = timer});
     });
   }
 
   void perform(fetch::CoolDown& cool) {
-    NetworkAccess::cool_down(network(), cool.origin, cool.for_);
+    NetworkAccess::cool_down(network(), cool.origin, cool.for_, cool.from);
   }
 
   template <class T>
@@ -457,14 +553,18 @@ class Job final : public JobBase {
   // Every change reaches the head's ProgressView (progress.hpp), queued to
   // each watcher; the promise's own progress is not used (Qt drops values
   // that follow one another within 40 ms).
-  void perform(const fetch::Progress& progress) {
-    progress_->publish(fetch::Progress{.done = progress.done,
-                                       .total = progress.total,
-                                       .received_bytes = received_bytes_});
+  void perform(const fetch::Units& units) {
+    // The plan itself (0 of n) is no sign of life.
+    if (units.done != latest_.units.done) {
+      ++latest_.signs;
+    }
+    latest_.units = units;
+    planned_ = true;
   }
 
   template <class V>
   void perform(fetch::Finish<V>& finish) {
+    tell(activity());  // the last units, before the result
     finished_ = true;
     if (finish.result and store_ and cache_copy_ and
         complete(finish.result->trail)) {
@@ -521,10 +621,15 @@ class Job final : public JobBase {
   QPromise<Result> promise_;
   QFutureWatcher<Result> watcher_;
   std::shared_ptr<ProgressFeed> progress_ = std::make_shared<ProgressFeed>();
-  /// The body bytes received over every exchange (Progress::received_bytes).
-  std::uint64_t received_bytes_ = 0;
-  /// How often received bytes are published on their own: every 64 KiB.
-  static constexpr std::uint64_t received_bytes_step = std::uint64_t{1} << 16;
+  /// The progress to tell next, as far as it is known (tell()).
+  fetch::Progress latest_{};
+  /// Whether latest_'s units are known.
+  bool planned_ = false;
+  /// Which bytes of a body are a sign of life: its first ones and those that
+  /// end each further 64 KiB, so a large body costs a few hundred deliveries,
+  /// not one per read. The throughput floor (fetch::ExchangeLimits) keeps two
+  /// of them less than a stall apart.
+  static constexpr std::uint64_t sign_of_life_bytes = std::uint64_t{1} << 16;
   struct Queued {
     Event event;
     std::optional<fetch::ExchangeId> completed;
@@ -533,11 +638,16 @@ class Job final : public JobBase {
   std::optional<typename Plan::Machine> machine_;
   std::deque<Queued> events_;
   bool drain_posted_ = false;
+  /// The machine's steps are being performed: what the job waits for is only
+  /// known after the last.
+  bool stepping_ = false;
   bool finished_ = false;
   /// Requests waiting for the gate, by exchange id.
   std::map<std::uint32_t, HttpRequest> pending_;
   /// Exchanges in flight; destroying one aborts it.
-  std::map<std::uint32_t, Exchange> exchanges_;
+  std::map<std::uint32_t, InFlight> exchanges_;
+  /// The pauses running, by timer.
+  std::map<std::uint32_t, fetch::PauseFrom> pauses_;
   /// Responses until their event is handled (and parsed, if asked).
   std::map<std::uint32_t, Answered> bodies_;
   /// Stop flags of the parses in flight, and of the merge.

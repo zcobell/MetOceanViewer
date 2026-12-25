@@ -29,8 +29,9 @@ DialogFrame {
     required property Export exporter
     required property Details details
 
-    // The user's format, which `format` gives back when it fits again.
-    property int wantedFormat: 0
+    // The user's format, a row of `formats`, which `chosenRow` gives back when
+    // it fits again.
+    property int wantedRow: 0
     property int series: Export.Shown
     property int range: Export.Fetched
 
@@ -38,20 +39,23 @@ DialogFrame {
     property int chartRevision: 0
     // Per format why it cannot hold what is chosen; "" when it can.
     readonly property list<string> refusals: dialog.askRefusals(dialog.chartRevision)
-    // The format chosen: the user's, or while that one is refused the first of
+    // The row of the format chosen: the user's, or while that one is refused the first of
     // data that is not. So the list does not rest on a disabled row, which the
     // keyboard could not leave. An image never stands in: it would take away
     // the choice of series and range that the refusal comes from.
-    readonly property int format: {
-        if (dialog.refusals[dialog.wantedFormat] === "")
-            return dialog.wantedFormat;
+    readonly property int chosenRow: {
+        if (dialog.refusals[dialog.wantedRow] === "")
+            return dialog.wantedRow;
         const possible = dialog.refusals.findIndex((why, i) => why === "" && !dialog.formats[i].isImage);
-        return possible < 0 ? dialog.wantedFormat : possible;
+        return possible < 0 ? dialog.wantedRow : possible;
     }
 
     // The chart as an image: its series and range are those shown. Not while it
     // is refused: another series or range can be the way to a file then.
-    readonly property bool imageChosen: dialog.formats[dialog.format].isImage && dialog.refusals[dialog.format] === ""
+    readonly property bool imageChosen: dialog.formats[dialog.chosenRow].isImage && dialog.refusals[dialog.chosenRow] === ""
+
+    // Where the focus goes when what had it is gone.
+    readonly property Item firstField: formatList
 
     // Save the proposal: open the save dialog on `file`, with `nameFilter`.
     signal saveRequested(file: url, nameFilter: string)
@@ -113,11 +117,12 @@ DialogFrame {
     }
 
     function exportNow() {
-        const chosen = dialog.formats[dialog.format];
+        const chosen = dialog.formats[dialog.chosenRow];
         const file = dialog.exporter.propose(chosen.format, dialog.series, dialog.range);
-        // Refused after all: say why.
+        // The button is enabled only for what is not refused, so this is a
+        // fault of the dialog's.
         if (file.toString() === "") {
-            dialog.chartRevision += 1;
+            console.warn(`Export: ${chosen.name} was refused after it was offered`);
             return;
         }
         dialog.close();
@@ -151,7 +156,7 @@ DialogFrame {
         objectName: "exportButton"
         variant: Button.Primary
         text: qsTr("Export…")
-        enabled: !dialog.exporter.busy && dialog.refusals[dialog.format] === ""
+        enabled: !dialog.exporter.busy && dialog.refusals[dialog.chosenRow] === ""
         onClicked: dialog.exportNow()
     }
 
@@ -168,8 +173,8 @@ DialogFrame {
             Layout.fillWidth: true
             Layout.preferredWidth: 440
             Accessible.name: qsTr("Format")
-            currentIndex: dialog.format
-            onActivated: index => dialog.wantedFormat = index
+            currentIndex: dialog.chosenRow
+            onActivated: index => dialog.wantedRow = index
 
             Repeater {
                 model: dialog.formats
@@ -222,7 +227,7 @@ DialogFrame {
                 objectName: "rangeControl"
                 Accessible.name: qsTr("Time range")
                 // In Export.Range's order.
-                model: [qsTr("Full record"), qsTr("Visible window")]
+                model: [qsTr("Whole chart"), qsTr("Visible window")]
                 enabled: !dialog.imageChosen
                 currentIndex: dialog.imageChosen ? Export.Window : dialog.range
                 onActivated: index => dialog.range = index
@@ -231,9 +236,6 @@ DialogFrame {
 
         RowLayout {
             id: saving
-
-            // Cancel was pressed, and the export has not ended yet.
-            property bool stopping: false
 
             objectName: "savingRow"
             Layout.fillWidth: true
@@ -248,7 +250,8 @@ DialogFrame {
                     id: savingText
 
                     Layout.fillWidth: true
-                    text: saving.stopping ? qsTr("Cancelling the export…") : qsTr("Saving an export")
+                    // The toast's words (mov/app/export_words.hpp).
+                    text: dialog.exporter.saving ? qsTr("Exporting…") : qsTr("Cancelling…")
                     color: Tokens.textSecondary
                     font.pixelSize: Tokens.labelSize
                     // The bar carries it.
@@ -267,19 +270,8 @@ DialogFrame {
                 objectName: "cancelExportButton"
                 variant: Button.Quiet
                 text: qsTr("Cancel export")
-                enabled: !saving.stopping
-                onClicked: {
-                    saving.stopping = true;
-                    dialog.exporter.cancel();
-                }
-            }
-
-            Connections {
-                target: dialog.exporter
-
-                function onBusyChanged() {
-                    saving.stopping = false;
-                }
+                enabled: dialog.exporter.saving
+                onClicked: dialog.exporter.cancel()
             }
 
             // Cancel goes with the focus on it.

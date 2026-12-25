@@ -30,6 +30,7 @@ mov_add_test(
         test_chart_surface.cpp
         test_chart_words.cpp
         test_clock.cpp
+        test_compare_fetch.cpp
         test_compare_panel.cpp
         test_compare_set.cpp
         test_content_policy.cpp
@@ -64,6 +65,7 @@ mov_add_test(
         test_settings.cpp
         test_settings_page.cpp
         test_side_panel_state.cpp
+        test_stall_clock.cpp
         test_station_fetch.cpp
         test_station_layers.cpp
         test_station_search.cpp
@@ -91,6 +93,10 @@ if(WIN32)
         PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     )
 endif()
+
+# Some 650 cases, a few of which wait for the request gate's real spacing: about
+# 110 s in a debug build, more under a sanitizer.
+set_tests_properties(mov_app_tests PROPERTIES TIMEOUT 300)
 
 # The hidden [stress] cases of the selection's fetch (test_selection_fetch.cpp;
 # docs/gui-design.md §8), as their own test, so they can be repeated alone:
@@ -120,6 +126,23 @@ set_tests_properties(
 if(WIN32)
     set_property(
         TEST mov_app_station_fetch_stress
+        APPEND
+        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()
+
+# The hidden [stress] case of the compare set's fetches (C25;
+# test_compare_fetch.cpp): members added, removed, retried and cancelled, and
+# the range and the units changed, at random, from their signals too.
+#   ctest --preset dev-qt -R '^mov_app_compare_fetch_stress$' --repeat until-fail:200
+add_test(NAME mov_app_compare_fetch_stress COMMAND mov_app_tests "[stress][compare_fetch]" --warn NoAssertions)
+set_tests_properties(
+    mov_app_compare_fetch_stress
+    PROPERTIES LABELS qt TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+)
+if(WIN32)
+    set_property(
+        TEST mov_app_compare_fetch_stress
         APPEND
         PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     )

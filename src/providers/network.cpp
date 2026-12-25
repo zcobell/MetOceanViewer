@@ -22,6 +22,7 @@
 #include "mov/fetch/gate.hpp"
 #include "mov/fetch/origin.hpp"
 #include "mov/fetch/policy.hpp"
+#include "mov/fetch/steps.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/wire/origin.hpp"
 #include "mov/providers/detail/job.hpp"
@@ -63,7 +64,7 @@ void NetworkAccess::add(Network& n, std::unique_ptr<JobBase> job) {
 void NetworkAccess::retire(Network& n, fetch::JobId job) {
   auto node = n.jobs_.extract(job);
   n.dispatch(n.gate_.abort_job(job, n.now()));
-  n.arm_wake();
+  n.after_gate();
   if (node) {
     // Deleted when the loop next runs: the job is still on the stack.
     node.mapped().release()->deleteLater();
@@ -72,19 +73,33 @@ void NetworkAccess::retire(Network& n, fetch::JobId job) {
 
 void NetworkAccess::enqueue(Network& n, fetch::Ticket ticket) {
   n.dispatch(n.gate_.enqueue(ticket, n.now()));
-  n.arm_wake();
+  n.after_gate();
 }
 
 void NetworkAccess::release(Network& n, fetch::JobId job,
                             fetch::ExchangeId id) {
   n.dispatch(n.gate_.release(job, id, n.now()));
-  n.arm_wake();
+  n.after_gate();
 }
 
 void NetworkAccess::cool_down(Network& n, fetch::Origin origin,
-                              std::chrono::milliseconds pause) {
-  n.dispatch(n.gate_.cool_down(origin, pause, n.now()));
-  n.arm_wake();
+                              std::chrono::milliseconds pause,
+                              fetch::PauseFrom from) {
+  n.dispatch(n.gate_.cool_down(origin, pause, from, n.now()));
+  n.after_gate();
+}
+
+bool NetworkAccess::held(const Network& n, fetch::Origin origin) {
+  return n.gate_.held(fetch::host_of(origin));
+}
+
+void NetworkAccess::heard(Network& n, fetch::Origin origin,
+                          fetch::JobId listener) {
+  for (const auto& [id, job] : n.jobs_) {
+    if (id != listener) {
+      job->host_heard(fetch::host_of(origin));
+    }
+  }
 }
 
 HttpRequest NetworkAccess::request(const Network& n,
@@ -132,7 +147,7 @@ Network::Network(NetworkOptions options, std::unique_ptr<Transport> transport,
   wake_.setSingleShot(true);
   QObject::connect(&wake_, &QTimer::timeout, this, [this] {
     dispatch(gate_.tick(now()));
-    arm_wake();
+    after_gate();
   });
 }
 
@@ -153,7 +168,7 @@ void Network::set_usgs_key(std::optional<ApiKey> key) {
   key_ = std::move(key);
   if (changed) {
     dispatch(gate_.set_key(presence(key_), now()));
-    arm_wake();
+    after_gate();
   }
 }
 
@@ -168,7 +183,10 @@ void Network::dispatch(const std::vector<fetch::Admit>& admits) {
   }
 }
 
-void Network::arm_wake() {
+void Network::after_gate() {
+  for (const auto& entry : jobs_) {
+    entry.second->gate_changed();
+  }
   const auto wake = gate_.next_wake();
   if (not wake) {
     wake_.stop();
