@@ -71,13 +71,16 @@ qt_add_qml_module(
         chart/ChartGestures.qml
         chart/ChartKeys.qml
         chart/ChartMotion.qml
+        chart/ChartLegend.qml
         chart/ChartPane.qml
         chart/ChartView.qml
         chart/Crosshair.qml
         chart/DevicePixels.qml
+        chart/ExpandedChart.qml
         chart/GridLines.qml
         chart/LineLayer.qml
         chart/NowLine.qml
+        chart/OverviewBrush.qml
         chart/ReadoutCard.qml
         chart/SeriesMark.qml
         chart/SeriesSwatch.qml

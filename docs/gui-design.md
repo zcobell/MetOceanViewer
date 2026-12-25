@@ -1134,7 +1134,7 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 
 **`Details`** shows:
 - **Header:** provider and station type, name, id and position, a favorite star (an
-  outline, filled for a favorite; §4.8), and a close button. Download and expand are disabled until Phase 5.
+  outline, filled for a favorite; §4.8), and a close button. Expand opens the chart over the window (docs/chart-design.md §7.2); download is disabled until Phase 5 has built it.
 - **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
 - **Footer:** count, interval and fetch age.
 - **Chart:** the series over time (`docs/chart-design.md` §7.1).
@@ -1175,8 +1175,8 @@ C17, `chart/ChartView`.
   `predicted`;
   `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats` (`StatListModel`)
   and, since C14, `chart` (`Chart`).
-- **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download
-  and Expand disabled until Phase 5); its content scrolls under it when the Shell's cap is shorter. The
+- **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download disabled
+  until Phase 5 has built it; Expand, once there is a chart); its content scrolls under it when the Shell's cap is shorter. The
   panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
   as the part shown. The chart slot is a `Loader` of `ChartView`, made with the data and
   gone with them: loading, errors and "no data" are the panel's other parts, never the

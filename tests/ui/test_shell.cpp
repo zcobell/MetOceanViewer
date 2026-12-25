@@ -264,8 +264,8 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
   SECTION("the Details frame comes after the panel") {
     select_a_station(rig);
     const QStringList names = tab_through(rig.harness, count + 4);
-    // Its header: the favorite star, then Close (Download and Expand are
-    // disabled until Phase 5).
+    // Its header: the favorite star, then Close (Download is not built yet,
+    // and there is no chart to expand).
     const auto details_at = order.indexOf(QStringLiteral("Add data…")) + 1;
     CHECK(names.at(details_at) == QStringLiteral("Favorite"));
     CHECK(names.at(details_at + 1) == QStringLiteral("Close details"));
@@ -1195,6 +1195,51 @@ TEST_CASE("The first-run card waits for the controls beside Details",
   }
   rig.state().selection()->clear();
   CHECK(card->isVisible());
+}
+
+// docs/chart-design.md §7.2.
+TEST_CASE("Details' chart expands, from its button and with Enter",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::usual, mov::test::providers::answer};
+  rig.state().stationLayers()->install<Coops>(four_coops_layer());
+  QuickHarness& harness = rig.harness;
+  const QQuickItem& expand = *item_named(harness, "expandButton");
+  CHECK_FALSE(expand.isEnabled());
+  open_chart(rig, "8729840");
+  REQUIRE(expand.isEnabled());
+  const QObject& expanded = *popup_named(harness, "expandedChart");
+  const mov::app::Chart& chart = *rig.state().details()->chart();
+
+  mov::test::tab_to(harness, expand);
+  harness.press_key(Qt::Key_Return);
+  REQUIRE(wait_until_opened(expanded));
+  CHECK(chart.expanded()->active());
+  CHECK_FALSE(chart.panel()->active());
+  CHECK(expanded.property("title").toString() ==
+        QStringLiteral("Pensacola · Water level"));
+  CHECK(expanded.property("subtitle").toString() ==
+        QStringLiteral("NOAA CO-OPS 8729840 · ") +
+            rig.state().details()->unitLine());
+  harness.press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(expanded));
+  CHECK(expand.hasActiveFocus());
+  CHECK(chart.panel()->active());
+
+  // Enter on the chart, which has the focus again after.
+  const QQuickItem& panel = *item_named(harness, "detailsChart");
+  mov::test::tab_to(harness, panel);
+  harness.press_key(Qt::Key_Return);
+  REQUIRE(wait_until_opened(expanded));
+  harness.press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(expanded));
+  CHECK(panel.hasActiveFocus());
+
+  // Without a chart it closes.
+  harness.press_key(Qt::Key_Enter);
+  REQUIRE(wait_until_opened(expanded));
+  rig.state().selection()->clear();
+  CHECK(wait_until_closed(expanded));
 }
 
 // Beside the controls aside, a toast has the room left of them: clear of

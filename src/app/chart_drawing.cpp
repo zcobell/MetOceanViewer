@@ -259,19 +259,19 @@ Drawing make_drawing(const DrawingInputs& in) {
 }
 
 Overview make_overview(const ChartContent& content,
-                       const std::vector<bool>& visible, double width_px,
-                       double device_pixel_ratio) {
+                       const std::vector<bool>& visible,
+                       const OverviewSize& size, const QLocale& locale) {
   Overview overview;
   const ChosenPanes panes = chosen_panes({.content = content,
                                           .visible = visible,
                                           .layout = PaneLayout::overlay,
                                           .max_panes = 1});
-  if (not content.span() or panes.drawn.empty() or not(width_px > 0.0)) {
+  if (not content.span() or panes.drawn.empty() or not(size.width_px > 0.0)) {
     return overview;
   }
   const std::vector<std::size_t>& shown = panes.drawn.front().shown;
   const view::ColumnGrid grid = view::ColumnGrid::make(
-      *content.span(), columns(width_px, device_pixel_ratio));
+      *content.span(), columns(size.width_px, size.device_pixel_ratio));
   overview.series.resize(content.series().size());
   for (const std::size_t i : shown) {
     overview.series[i] = lines_of(content, i, grid);
@@ -280,6 +280,17 @@ Overview make_overview(const ChartContent& content,
       view::autoscale(values_in(content, shown, *content.span()))
           .value_or(view::PlotRange::initial());
   overview.axis = {.min_value = range.min(), .max_value = range.max()};
+  const view::TimeTicks ticks = view::time_ticks(
+      *content.span(),
+      {.extent_px = size.width_px, .spacing = size.time_labels},
+      content.zone());
+  for (const view::TimeTick& tick : ticks.ticks()) {
+    if (tick.label != view::TickLabel::time) {
+      overview.dates.push_back(
+          {.x = tick.x,
+           .label = chart_words::tick(locale, tick, content.zone())});
+    }
+  }
   return overview;
 }
 

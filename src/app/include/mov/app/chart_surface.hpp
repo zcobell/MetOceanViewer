@@ -102,6 +102,8 @@ class ChartSurface : public QObject {
   Q_PROPERTY(mov::app::PaneListModel* panes READ panes CONSTANT FINAL)
   Q_PROPERTY(mov::app::OverviewAxis overview READ overview NOTIFY
                  overviewChanged FINAL)
+  Q_PROPERTY(QList<mov::app::OverviewDate> overviewDates READ overviewDates
+                 NOTIFY overviewChanged FINAL)
 
   /// What the time labels' spacing is measured on (SurfaceGeometry). It
   /// changes with the content alone, and at most by its zone's repeated hours;
@@ -209,6 +211,9 @@ class ChartSurface : public QObject {
   [[nodiscard]] PaneListModel* panes() noexcept { return models_.panes(); }
   [[nodiscard]] const OverviewAxis& overview() const noexcept {
     return overview_.axis;
+  }
+  [[nodiscard]] const QList<OverviewDate>& overviewDates() const noexcept {
+    return overview_.dates;
   }
   [[nodiscard]] const TimeLabelSamples& tickSamples() const noexcept {
     return tick_samples_;

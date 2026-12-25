@@ -9,9 +9,9 @@ import MetOceanViewer.Design
 // while a station is selected. Its header is the selected station's
 // (Details): the provider's badge, the provider and station type, the
 // name, the id and position; then the favorite star (a check box: whether
-// the station is a favorite, Favorites), Download and Expand (Phase 5),
-// disabled until then, and Close, which clears the selection. Under the
-// header, `pinned` (the Shell's QueryBar), which never scrolls. Its content
+// the station is a favorite, Favorites), Download, disabled until it is
+// built, Expand (the chart over the window, once there is one), and Close,
+// which clears the selection. Under the header, `pinned` (the Shell's QueryBar), which never scrolls. Its content
 // is the items declared inside it (a default content slot): the Shell puts
 // the DetailsPanel there. The content scrolls under the header and the
 // pinned item when the frame is shorter than it.
@@ -34,6 +34,9 @@ Card {
     default property alias content: slot.data
     // Pinned under the header, above the content: the Details bar.
     property alias pinned: pinnedSlot.data
+
+    // Expand was pressed.
+    signal expandRequested
 
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
@@ -123,8 +126,10 @@ Card {
 
                 IconButton {
                     glyph: Icons.open_in_full
+                    objectName: "expandButton"
                     text: qsTr("Expand chart")
-                    enabled: false
+                    enabled: frame.details.kind === Details.Ready
+                    onClicked: frame.expandRequested()
                 }
 
                 IconButton {

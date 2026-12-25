@@ -1407,4 +1407,37 @@ TEST_CASE("the overview follows content, visibility and width only",
   expanded.setGeometry(geometry);
   rig.turn();
   CHECK(changed.count == 2);
+  // Its dates are spaced as wide as they are drawn.
+  geometry.time_labels.day_px = 90.0;
+  expanded.setGeometry(geometry);
+  rig.turn();
+  CHECK(changed.count == 3);
+  CHECK(expanded.overviewDates().size() == 4);
+}
+
+// ---- What stands at the first pane's top ----
+
+TEST_CASE("the first pane keeps Now's room while zoomed if the pill is away",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  auto geometry = panel_geometry();
+  geometry.zoom_pill_px = 0.0;
+  // A day more than there are data, and now inside it.
+  rig.show(content_from(gauge_specs(), range(t0, after_the_data + 24h)));
+  const auto top = [&rig] {
+    const app::PaneDrawing pane = rig.drawing().panes.front();
+    const double highest = 0.546;  // of the gauge
+    return pane.y_of(highest);
+  };
+  rig.chart.zoomAt(1.0, 0.9);
+  rig.panel().setGeometry(geometry);
+  rig.turn();
+  REQUIRE(rig.panel().now().shown);
+  CHECK(top() >= 16.0);
+  // Out of the window it needs none.
+  rig.chart.panToStart();
+  rig.chart.zoomAt(0.0, 0.5);
+  rig.turn();
+  REQUIRE_FALSE(rig.panel().now().shown);
+  CHECK(top() < 16.0);
 }

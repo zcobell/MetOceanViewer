@@ -6,6 +6,7 @@
 // of a chart over one window, as functions over values.
 
 #include <QList>
+#include <QLocale>
 #include <QPointF>
 #include <QString>
 #include <QStringList>
@@ -13,6 +14,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -24,6 +26,7 @@
 #include "chart_test_support.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
+#include "mov/app/chart_values.hpp"
 #include "mov/view/value_axis.hpp"
 
 namespace app = mov::app;
@@ -55,6 +58,17 @@ const QString none_here = QStringLiteral("No values here");
   return {.role = view::SeriesRole::other,
           .quantity = quantity,
           .unit = std::move(unit)};
+}
+
+[[nodiscard]] app::Overview overview_of(const app::ChartContent& content,
+                                        const std::vector<bool>& visible,
+                                        double width_px = 400.0) {
+  return app::make_overview(
+      content, visible,
+      {.width_px = width_px,
+       .device_pixel_ratio = 1.0,
+       .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0}},
+      QLocale::c());
 }
 
 }  // namespace
@@ -293,8 +307,7 @@ TEST_CASE("each series' lines say whose they are",
                      .quantity = core::Quantity::water_level_prediction},
                     {.role = view::SeriesRole::observed}});
   const auto drawing = Scene{content}.draw();
-  const app::Overview overview =
-      app::make_overview(content, {true, true}, 440.0, 1.0);
+  const app::Overview overview = overview_of(content, {true, true}, 440.0);
   REQUIRE(drawing.series.size() == 2);
   REQUIRE(overview.series.size() == 2);
   for (std::size_t i = 0; i < 2; ++i) {
@@ -344,8 +357,7 @@ TEST_CASE("a drawing's points are bounded by its width, not by the samples",
 TEST_CASE("the overview spans everything, on the first pane's axis",
           "[app][chart][chart_drawing]") {
   const auto content = content_from(gauge_specs());
-  const auto overview =
-      app::make_overview(content, {true, true, true}, 400.0, 1.0);
+  const auto overview = overview_of(content, {true, true, true});
   REQUIRE(overview.series.size() == 3);
   CHECK(overview.series[0].lines.size() == 1);
   CHECK(overview.series[1].lines.size() == 1);
@@ -358,9 +370,32 @@ TEST_CASE("the overview spans everything, on the first pane's axis",
   CHECK(overview.axis.max_value >= 0.546);
   CHECK(overview.axis.max_value < 0.65);
 
-  CHECK(app::make_overview(content, {false, false, false}, 400.0, 1.0)
-            .series.empty());
-  CHECK(
-      app::make_overview(content, {true, true, true}, 0.0, 1.0).series.empty());
-  CHECK(app::make_overview({}, {}, 400.0, 1.0).series.empty());
+  CHECK(overview_of(content, {false, false, false}).series.empty());
+  CHECK(overview_of(content, {true, true, true}, 0.0).series.empty());
+  CHECK(overview_of({}, {}).series.empty());
+}
+
+TEST_CASE("the overview has the span's dates under it",
+          "[app][chart][chart_drawing]") {
+  // Dec 19 00:00 to Dec 22 00:00, the last sample's.
+  const auto dates_of = [](const app::ChartContent& content, double width_px) {
+    QStringList out;
+    for (const app::OverviewDate& date :
+         overview_of(content, {true}, width_px).dates) {
+      out << QStringLiteral("%1 at %2")
+                 .arg(date.label)
+                 .arg(std::lround(date.x));
+    }
+    return out;
+  };
+  const auto days = content_from({gauge_specs()[0]});
+  CHECK(dates_of(days, 600.0) == QStringList{"Dec 19 at 0", "Dec 20 at 200",
+                                             "Dec 21 at 400", "Dec 22 at 600"});
+  // Too few pixels for a label each.
+  CHECK(dates_of(days, 90.0).size() == 1);
+  // A morning names no date.
+  auto morning = gauge_specs()[0];
+  morning.begin = t0 + 1h;
+  morning.count = 50;
+  CHECK(dates_of(content_from({morning}), 600.0).isEmpty());
 }

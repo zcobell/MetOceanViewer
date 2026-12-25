@@ -365,6 +365,7 @@ Item {
         details: shell.appState.details
         favorites: shell.appState.favorites
         focusFallback: shell.focusFallback
+        onExpandRequested: expandedChart.open()
         pinned: QueryBar {
             objectName: "queryBar"
             Layout.fillWidth: true
@@ -377,7 +378,9 @@ Item {
             Layout.fillWidth: true
             details: shell.appState.details
             display: shell.appState.displaySetting
+            chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
+            onExpandRequested: expandedChart.open()
         }
     }
 
@@ -454,6 +457,24 @@ Item {
     AddDataDropArea {
         parent: shell.popupOverlay
         addData: shell.appState.addData
+    }
+
+    ExpandedChart {
+        id: expandedChart
+
+        readonly property Details details: shell.appState.details
+        // Not while data are fetched, nor without a station.
+        readonly property bool ready: expandedChart.details.kind === Details.Ready
+
+        objectName: "expandedChart"
+        title: qsTr("%1 · %2").arg(expandedChart.details.stationName).arg(expandedChart.details.seriesTitle)
+        subtitle: qsTr("%1 %2 · %3").arg(expandedChart.details.sourceName).arg(expandedChart.details.stationId).arg(expandedChart.details.unitLine)
+        glyph: Tokens.sourceStyle(expandedChart.details.sourceToken, expandedChart.details.sourceSlot).glyph
+        chart: expandedChart.details.chart
+        onReadyChanged: {
+            if (!expandedChart.ready)
+                expandedChart.close();
+        }
     }
 
     AboutDialog {

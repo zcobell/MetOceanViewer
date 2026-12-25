@@ -156,6 +156,24 @@ void Chart::panToEnd() {
   }
 }
 
+void Chart::panTo(qint64 start_ms) {
+  if (viewport_) {
+    show_window(viewport_->starting_at(Time{Time::duration{start_ms}}));
+  }
+}
+
+void Chart::setWindowStart(qint64 start_ms) {
+  if (viewport_) {
+    show_window(viewport_->with_start(Time{Time::duration{start_ms}}));
+  }
+}
+
+void Chart::setWindowEnd(qint64 end_ms) {
+  if (viewport_) {
+    show_window(viewport_->with_end(Time{Time::duration{end_ms}}));
+  }
+}
+
 void Chart::resetZoom() {
   if (viewport_) {
     show_window(viewport_->reset());

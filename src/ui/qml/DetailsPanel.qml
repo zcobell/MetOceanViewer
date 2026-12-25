@@ -27,17 +27,23 @@ import MetOceanViewer.Design
 // English, and the system's zone, UTC or the named zone set last; each edits
 // the one units and zone setting (DisplaySetting), as Settings › Units & time
 // does. Its "All time zones…" row asks for that page (settingsRequested).
+// Enter on the chart asks for the expanded one (expandRequested).
 ColumnLayout {
     id: panel
 
     required property Details details
     required property DisplaySetting display
 
+    // The expanded chart is open: this one waits.
+    property bool chartExpanded: false
+
     readonly property bool loading: panel.details.kind === Details.Loading
     readonly property bool ready: panel.details.kind === Details.Ready
 
     // Settings is wanted at `section`.
     signal settingsRequested(string section)
+    // The expanded chart is wanted.
+    signal expandRequested
 
     spacing: Tokens.space4
 
@@ -365,6 +371,9 @@ ColumnLayout {
             objectName: "detailsChart"
             chart: panel.details.chart
             surface: panel.details.chart.panel
+            paused: panel.chartExpanded
+            Keys.onReturnPressed: panel.expandRequested()
+            Keys.onEnterPressed: panel.expandRequested()
             Accessible.name: qsTr("%1 chart, %2").arg(panel.details.seriesTitle).arg(panel.details.stationName)
         }
     }

@@ -13,6 +13,7 @@
 #include <QMetaEnum>
 #include <QMetaObject>
 #include <QObject>
+#include <QPointF>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRect>
@@ -27,20 +28,26 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include "../app/chart_test_support.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/first_run.hpp"
@@ -58,11 +65,15 @@
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/plain_text.hpp"
+#include "mov/test/pointer.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qml_warnings.hpp"
@@ -73,6 +84,7 @@
 #include "mov/ui/maplibre_tile_cache.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "recorded_answers.hpp"
 
@@ -612,7 +624,7 @@ class PictureRig {
         30s);
     QObject::disconnect(watch);
     INFO(QMetaEnum::fromType<mov::app::Details::Kind>().valueToKey(
-             static_cast<int>(details.kind()))
+             static_cast<quint64>(details.kind()))
          << ": " << details.messageTitle().toStdString());
     REQUIRE(ready);
   }
@@ -990,6 +1002,107 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   chart.zoomAt(0.43, 0.3);
   rig.shoot("chart-future-zoomed.png");
   rig.set_theme(Theme::Light);
+}
+
+// Saves, as above, the expanded chart over the recorded gauge, with its
+// residual (docs/chart-design.md §7.2):
+// - expanded-{light,dark}.png: the whole range, the pointer on it;
+// - expanded-zoomed-{light,dark}.png: zoomed with a handle of the overview;
+// - expanded-focus.png: the keyboard on it, with its ring and crosshair;
+// - expanded-panes-{light,dark}.png: a third pane, of a made-up temperature:
+//   no station sends three axes in one fetch;
+// - expanded-small.png: that in the smallest window, where the panes scroll;
+//   expanded-small-two.png: the residual's pane alone beside the first;
+// - expanded-future.png: a week that ends after now, zoomed.
+TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
+  PictureRig rig{mov::test::ui::RecordedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  using Theme = mov::app::Appearance::Theme;
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+  state.details()->series()->setVisible(2, true);
+  mov::app::Chart& chart = *state.details()->chart();
+
+  auto* const button = qobject_cast<QQuickItem*>(named(window, "expandButton"));
+  REQUIRE(button != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(button, "click"));
+  REQUIRE(
+      mov::test::drive_until([&] { return chart.expanded()->active(); }, 5s));
+  const auto both = [&](const char* light, const char* dark) {
+    rig.shoot(light);
+    rig.set_theme(Theme::Dark);
+    rig.shoot(dark);
+    rig.set_theme(Theme::Light);
+  };
+  chart.expanded()->setHover(0.72);
+  both("expanded-light.png", "expanded-dark.png");
+  chart.expanded()->clearHover();
+
+  // A hand on the overview's left handle, then on its right one.
+  mov::test::Pointer hand{window};
+  const auto drag_handle = [&](const char* name, double by) {
+    auto* const handle = qobject_cast<QQuickItem*>(named(window, name));
+    REQUIRE(handle != nullptr);
+    const QPointF from = handle->mapToScene(
+        QPointF{handle->width() / 2.0, handle->height() / 2.0});
+    hand.drag(from, QPointF{by, 0.0});
+    static_cast<void>(wait_for_settled_frames(window, 10s));
+  };
+  drag_handle("brushStart", 260.0);
+  drag_handle("brushEnd", -300.0);
+  chart.expanded()->setHover(0.4);
+  both("expanded-zoomed-light.png", "expanded-zoomed-dark.png");
+  chart.expanded()->clearHover();
+  auto* const view =
+      qobject_cast<QQuickItem*>(named(window, "expandedChartView"));
+  REQUIRE(view != nullptr);
+  // The brush gave it the focus without the ring.
+  view->setFocus(false);
+  view->forceActiveFocus(Qt::TabFocusReason);
+  chart.expanded()->stepCursor(1);
+  rig.shoot("expanded-focus.png");
+  REQUIRE(chart.expanded()->clearKeyedCursor());
+
+  namespace chart_data = mov::test::chart;
+  const std::span<const mov::app::ChartSeries> gauge = chart.content().series();
+  std::vector<mov::app::ChartSeries> series{gauge.begin(), gauge.end()};
+  const chart_data::SeriesSpec air{
+      .role = mov::view::SeriesRole::other,
+      .quantity = mov::core::Quantity::air_temperature,
+      .begin = mov::test::ui::gauge_time - 72h,
+      .sample =
+          [](std::size_t i) {
+            constexpr double samples_a_day = 240.0;
+            return mov::core::finite_or_missing(
+                17.0 +
+                (4.0 * std::sin(2.0 * std::numbers::pi *
+                                static_cast<double>(i) / samples_a_day)));
+          },
+      .unit = mov::core::TemperatureUnit::celsius};
+  series.push_back(chart_data::chart_series(air, series.front().owner));
+  chart.set_content(chart_data::content_of(std::move(series)),
+                    mov::app::Keep{});
+  chart.setVisible(3, true);
+  chart.resetZoom();
+  chart.expanded()->setHover(0.3);
+  both("expanded-panes-light.png", "expanded-panes-dark.png");
+  window.resize(960, 600);
+  rig.shoot("expanded-small.png");
+  chart.setVisible(3, false);
+  rig.shoot("expanded-small-two.png");
+  chart.expanded()->clearHover();
+  window.resize(1280, 800);
+
+  const qint64 now = mov::test::ui::gauge_time.time_since_epoch() /
+                     std::chrono::milliseconds{1};
+  constexpr qint64 day = 86'400'000;
+  rig.fetch_range(now - 3 * day, now + 4 * day);
+  REQUIRE(mov::test::drive_until([&] { return not chart.expanded()->active(); },
+                                 5s));
+  REQUIRE(QMetaObject::invokeMethod(button, "click"));
+  chart.zoomAt(0.43, 0.4);
+  rig.shoot("expanded-future.png");
 }
 
 // Saves, as above, over the recorded buoy and river:

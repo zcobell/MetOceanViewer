@@ -71,6 +71,16 @@ class Viewport {
   /// that is not finite changes nothing.
   [[nodiscard]] Viewport panned_by_fraction(double fraction) const noexcept;
 
+  /// The window as wide as it is with its start at `begin`, moved inside the
+  /// span.
+  [[nodiscard]] Viewport starting_at(core::Time begin) const noexcept;
+
+  /// The window with another start, or another end, and the other one kept. A
+  /// time outside the span is its end there, and one too near the kept end, or
+  /// past it, leaves the minimum width.
+  [[nodiscard]] Viewport with_start(core::Time begin) const noexcept;
+  [[nodiscard]] Viewport with_end(core::Time end) const noexcept;
+
   /// The whole span shown.
   [[nodiscard]] Viewport reset() const noexcept;
 

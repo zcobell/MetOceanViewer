@@ -25,6 +25,8 @@ Item {
 
     // Not where a heading over the chart already names the pane.
     required property bool titled
+    // The title row's room for the texts.
+    required property real titleWidth
     // Whether the label "Now" stands at the top of the plot.
     required property bool labelsNow
     // Left of the plot, and the plot's width: the same for every pane.
@@ -56,7 +58,7 @@ Item {
 
         // A file's name for a series can be of any length: the unit stays.
         TextLabel {
-            width: Math.min(implicitWidth, pane.width - unitText.implicitWidth - heading.spacing)
+            width: Math.min(implicitWidth, pane.titleWidth - unitText.implicitWidth - heading.spacing)
             text: pane.title
             font.pixelSize: Tokens.captionSize
             font.weight: Tokens.weightSemiBold

@@ -67,6 +67,10 @@ DialogFrame {
         {
             text: qsTr("Go to the start or end"),
             keys: qsTr("Home, End")
+        },
+        {
+            text: qsTr("Expand it"),
+            keys: qsTr("Enter")
         }
     ]
 

@@ -430,7 +430,9 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       QStringLiteral("Pan by half the window"),
                       QStringLiteral("Page Up, Page Down"),
                       QStringLiteral("Go to the start or end"),
-                      QStringLiteral("Home, End")});
+                      QStringLiteral("Home, End"),
+                      QStringLiteral("Expand it"),
+                      QStringLiteral("Enter")});
     // It fits the smallest window (decision 100).
     const QObject& dialog = *popup_named(harness, "shortcutsDialog");
     CHECK(dialog.property("implicitWidth").toDouble() <= 960 - 32);

@@ -167,6 +167,15 @@ class Chart : public QObject {
   /// The window at the span's start, or its end, as wide as it is.
   Q_INVOKABLE void panToStart();
   Q_INVOKABLE void panToEnd();
+  /// The window as wide as it is with its start at a time, or with another
+  /// start or end and the other kept: the overview's band and its handles. In
+  /// milliseconds since the epoch, as ChartWindow has them. Times and not
+  /// steps, since a surface's window may be a turn behind this one: what the
+  /// hand asks for twice moves the window once. A time outside the span is the
+  /// span's end there.
+  Q_INVOKABLE void panTo(qint64 start_ms);
+  Q_INVOKABLE void setWindowStart(qint64 start_ms);
+  Q_INVOKABLE void setWindowEnd(qint64 end_ms);
   /// The whole span again.
   Q_INVOKABLE void resetZoom();
   /// Brings `at` into the window: half a window its way, or centred on it
