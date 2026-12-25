@@ -7,11 +7,13 @@
 // compare set, its fetches and answers from a FakeTransport.
 
 #include <QObject>
+#include <QString>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <map>
 #include <memory>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -26,6 +28,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
 
 namespace mov::test::app {
 
@@ -52,8 +55,11 @@ struct CompareFetchRig : DetailsRig {
 
   [[nodiscard]] std::unique_ptr<mov::app::CompareFetch> make() {
     return std::make_unique<mov::app::CompareFetch>(
-        mov::app::CompareFetchSources{
-            .set = set, .query = query, .display = display, .details = details},
+        mov::app::CompareFetchSources{.set = set,
+                                      .query = query,
+                                      .display = display,
+                                      .details = details,
+                                      .projects = projects},
         providers.refs(), time, time);
   }
 
@@ -125,5 +131,13 @@ struct CompareFetchRig : DetailsRig {
   bool told_inside_set = false;
   std::unique_ptr<mov::app::CompareFetch> compare;
 };
+
+/// The first station of a project layer added to `rig`: of msl_small, 42
+/// minutes of July 2015.
+[[nodiscard]] inline view::ProjectStationRef project_station(
+    DetailsRig& rig, std::string_view fixture = "io/imeds/msl_small.imeds") {
+  return {.layer = add_project(rig.projects, fixture, QStringLiteral("run")),
+          .station = 0};
+}
 
 }  // namespace mov::test::app

@@ -4,9 +4,11 @@
 #pragma once
 
 #include <QColor>
+#include <QFont>
 #include <QImage>
 #include <QString>
 #include <expected>
+#include <optional>
 
 /// The station sprites (docs/gui-design.md §5.5): images MapLibre draws as
 /// symbols, drawn here and kept as PNG files, because the style's
@@ -23,28 +25,42 @@
 /// sprite's).
 namespace mov::ui {
 
-/// One glyph of the icon font, as a sprite.
+/// A disc under a sprite's glyph: as wide as the sprite, `outline_width` of
+/// it at the edge in `outline`.
+struct GlyphDisc {
+  QColor fill;
+  QColor outline;
+  double outline_width = 0;
+  /// The glyph's font size in logical px; without a disc it is the sprite's
+  /// side.
+  double glyph_size = 0;
+};
+
+/// One glyph, as a sprite: an icon of the icon font, or a letter on a disc.
 struct GlyphSpec {
-  /// The glyph's text: the icon font's codepoint (Icons.water_drop).
+  /// The glyph's text: the icon font's codepoint (Icons.water_drop), or "A".
   QString glyph;
-  /// The icon font (Icons.fontFamily).
+  /// The icon font (Icons.fontFamily), or the text's.
   QString font_family;
+  QFont::Weight weight = QFont::Normal;
   QColor color;
   /// The sprite's side in logical px; the glyph fills it, centred on its
   /// ink.
   double pixel_size = 0;
   /// The screen's: the image is pixel_size × ratio device px wide.
   double device_pixel_ratio = 1;
+  std::optional<GlyphDisc> disc = std::nullopt;
 };
 
 /// The largest side render_glyph draws, in device px.
 inline constexpr int max_sprite_side = 4096;
 
 /// The glyph, filled (the font's FILL axis at 1), centred on its ink in a
-/// transparent square image of ceil(pixel_size × device_pixel_ratio) px,
-/// whose devicePixelRatio is set. A null image when the size or the ratio
-/// is not a positive finite number, the side would exceed max_sprite_side,
-/// or the image cannot be made. GUI thread.
+/// square image of ceil(pixel_size × device_pixel_ratio) px, whose
+/// devicePixelRatio is set, on the spec's disc or on nothing. A null image when
+/// the size, the ratio or a disc's glyph size is not a positive finite number,
+/// the side would exceed max_sprite_side, or the image cannot be made. GUI
+/// thread.
 [[nodiscard]] QImage render_glyph(const GlyphSpec& spec);
 
 /// What store_sprite could not do.

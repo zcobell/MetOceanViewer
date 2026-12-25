@@ -295,7 +295,8 @@ class Machine {
     slot(ref).state = Dropped{};  // answered: no longer abortable
     std::visit(core::Overloaded{
                    [&](const Response& r) { on_response(ref, c.id, r, cx); },
-                   [&](TransportErrc t) { on_transport(ref, t, cx); }},
+                   [&](TransportErrc t) { on_transport(ref, t, cx); },
+                   [&](Withheld w) { on_withheld(ref, w, cx); }},
                c.outcome);
   }
 
@@ -413,6 +414,16 @@ class Machine {
     fail_unit(ref.node, error, cx);
   }
 
+  /// As a cool-down of its own that is too long (send()), which another fetch
+  /// heard of first.
+  void on_withheld(SlotRef ref, Withheld withheld, const Context& cx) {
+    --stats_.exchanges;  // counted when it was queued
+    fail_unit(
+        ref.node,
+        RateLimited{.origin = slot(ref).origin, .retry_after = withheld.pause},
+        cx);
+  }
+
   /// A 429: the origin always cools down for the server's wait (or a
   /// backoff), then the exchange is retried when it may be.
   void on_rate_limited(SlotRef ref,
@@ -489,14 +500,10 @@ class Machine {
     return slot(ref).attempts < options_.retry.max_attempts() and not too_long;
   }
 
-  /// Whose pause a wait is: the server's while the policy accepts what it
-  /// asked. A longer one fails the exchange, and other fetches do not wait
-  /// for it without an end either.
-  [[nodiscard]] PauseFrom pause_from(
-      std::optional<std::chrono::seconds> server_wait) const {
-    return server_wait and *server_wait <= options_.retry.max_retry_after()
-               ? PauseFrom::server
-               : PauseFrom::us;
+  /// Whose pause a wait is.
+  [[nodiscard]] static PauseFrom pause_from(
+      std::optional<std::chrono::seconds> server_wait) {
+    return server_wait ? PauseFrom::server : PauseFrom::us;
   }
 
   void retry_or_fail(SlotRef ref, Error error,

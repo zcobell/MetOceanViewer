@@ -4,15 +4,17 @@
 #pragma once
 
 #include <QColor>
+#include <QFont>
 #include <QObject>
 #include <QString>
 #include <cstdint>
 
 namespace mov::ui {
 
-/// One glyph sprite of the station layers (docs/gui-design.md §5.5), for
-/// QML: its inputs are properties bound to Tokens, Icons and the screen,
-/// and `path` is the PNG file the style's ImageParameter reads.
+/// One glyph sprite of the station layers (docs/gui-design.md §5.5), an icon
+/// or a letter on a disc, for QML: its inputs are properties bound to Tokens,
+/// Icons and the screen, and `path` is the PNG file the style's ImageParameter
+/// reads.
 ///
 ///     GlyphSprite {
 ///         id: usgsGlyph
@@ -48,6 +50,18 @@ class GlyphSprite : public QObject {
   Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY
                  inputsChanged FINAL)
   Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY inputsChanged FINAL)
+  /// The font's weight, a QFont::Weight (Tokens.weightSemiBold).
+  Q_PROPERTY(int weight READ weight WRITE setWeight NOTIFY inputsChanged FINAL)
+  /// A disc under the glyph (GlyphDisc) in discColor; none, whatever the
+  /// next three say, while discColor is not set.
+  Q_PROPERTY(QColor discColor READ discColor WRITE setDiscColor NOTIFY
+                 inputsChanged FINAL)
+  Q_PROPERTY(QColor outlineColor READ outlineColor WRITE setOutlineColor NOTIFY
+                 inputsChanged FINAL)
+  Q_PROPERTY(double outlineWidth READ outlineWidth WRITE setOutlineWidth NOTIFY
+                 inputsChanged FINAL)
+  Q_PROPERTY(double glyphSize READ glyphSize WRITE setGlyphSize NOTIFY
+                 inputsChanged FINAL)
   /// The side in logical px.
   Q_PROPERTY(double pixelSize READ pixelSize WRITE setPixelSize NOTIFY
                  inputsChanged FINAL)
@@ -80,6 +94,16 @@ class GlyphSprite : public QObject {
   void setFontFamily(const QString& family);
   [[nodiscard]] QColor color() const { return color_; }
   void setColor(const QColor& color);
+  [[nodiscard]] int weight() const noexcept { return weight_; }
+  void setWeight(int weight);
+  [[nodiscard]] QColor discColor() const { return disc_color_; }
+  void setDiscColor(const QColor& color);
+  [[nodiscard]] QColor outlineColor() const { return outline_color_; }
+  void setOutlineColor(const QColor& color);
+  [[nodiscard]] double outlineWidth() const noexcept { return outline_width_; }
+  void setOutlineWidth(double width);
+  [[nodiscard]] double glyphSize() const noexcept { return glyph_size_; }
+  void setGlyphSize(double size);
   [[nodiscard]] double pixelSize() const noexcept { return pixel_size_; }
   void setPixelSize(double size);
   [[nodiscard]] double devicePixelRatio() const noexcept { return ratio_; }
@@ -114,6 +138,11 @@ class GlyphSprite : public QObject {
   QString glyph_;
   QString font_family_;
   QColor color_;
+  int weight_ = QFont::Normal;
+  QColor disc_color_;
+  QColor outline_color_;
+  double outline_width_ = 0;
+  double glyph_size_ = 0;
   double pixel_size_ = 0;
   double ratio_ = 1;
   bool dark_ = false;

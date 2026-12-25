@@ -37,7 +37,7 @@ namespace mov::app {
 // With SelectionFetch's outcomes Unlisted, NotOffered, Failed, Stalled and
 // Cancelled, which it shows as they are.
 
-/// Nothing to fetch: no selection, or a project station.
+/// Nothing to show: no selection.
 struct Empty {
   friend constexpr bool operator==(Empty, Empty) = default;
 };
@@ -51,6 +51,11 @@ struct Loading {
 /// Series as they arrived: what they are, of which station, for which
 /// request, and when. Every display of them, in whatever units and zone,
 /// starts from this.
+///
+/// A project station was asked nothing: its series are its file's, all of
+/// them, and never go out of date. `requested` is nullopt for it and for no
+/// other, and says so to a reader; the range in `request` and `fetched` mean
+/// nothing for it.
 struct Arrival {
   /// The fetch's series, or a project station's (from memory).
   SeriesSource raw;
@@ -59,7 +64,7 @@ struct Arrival {
   /// view::edited_request, which ignores the NDBC column.
   view::RequestState request;
   /// The instants `request`'s range was when it was sent; nullopt for a
-  /// project station, which is asked nothing.
+  /// project station.
   std::optional<core::TimeRange> requested;
   /// When the series arrived.
   core::Time fetched;

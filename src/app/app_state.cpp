@@ -12,6 +12,7 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/network_tree_list_model.hpp"
+#include "mov/app/notification_list_model.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_toasts.hpp"
@@ -27,6 +28,20 @@
 namespace mov::app {
 
 namespace {
+
+/// Tells what the startup's read of the settings file found, and every write
+/// that fails.
+void tell_settings_faults(const SettingsReport& report,
+                          const SettingsWriter& writer,
+                          NotificationListModel& notifications) {
+  if (auto toast = settings_report_toast(report)) {
+    notifications.post(*std::move(toast));
+  }
+  QObject::connect(&writer, &SettingsWriter::writeFailed, &notifications,
+                   [&notifications](const SettingsWriteError& error) {
+                     notifications.post(settings_write_toast(error));
+                   });
+}
 
 /// Opens the groups of the Data tab that the user left open, and remembers
 /// every change (decision 113).
@@ -65,6 +80,15 @@ void remember_shown_types(StationLayers& layers, SettingsStore& settings) {
   QObject::connect(&layers, &StationLayers::shownChanged, &layers, save);
 }
 
+/// The in-view counts follow the camera once it settles (§5.4).
+void count_in_view(const MapCamera& camera, StationLayers& layers) {
+  QObject::connect(&camera, &MapCamera::settled, &layers, [&camera, &layers] {
+    if (const auto& view = camera.settled_view()) {
+      layers.set_count_box(view->box);
+    }
+  });
+}
+
 /// A removed project layer's stations can be neither selected nor compared.
 void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                            CompareSet& compared) {
@@ -72,15 +96,6 @@ void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                    &Selection::forget_layer);
   QObject::connect(&layers, &ProjectLayerListModel::removed, &compared,
                    &CompareSet::forget_layer);
-}
-
-/// The in-view counts follow the camera once it settles (§5.4).
-void count_in_view(MapCamera& camera, StationLayers& layers) {
-  QObject::connect(&camera, &MapCamera::settled, &layers, [&camera, &layers] {
-    if (const auto& view = camera.settled_view()) {
-      layers.set_count_box(view->box);
-    }
-  });
 }
 
 }  // namespace
@@ -106,7 +121,10 @@ AppState::AppState(AppStateServices services)
           selection_,
           {.catalogs = station_layers_, .projects = project_layers_}},
       map_pointer_{map_camera_, station_layers_, project_layers_, selection_},
-      map_marks_{selection_, map_pointer_, station_layers_, project_layers_},
+      map_marks_{selection_,
+                 map_pointer_,
+                 compare_set_,
+                 {.catalogs = station_layers_, .projects = project_layers_}},
       map_scale_{display_setting_},
       selection_fetch_{selection_, query_, services.providers, services.clock,
                        services.timer_source},
@@ -121,7 +139,8 @@ AppState::AppState(AppStateServices services)
       compare_fetch_{{.set = compare_set_,
                       .query = query_,
                       .display = display_setting_,
-                      .details = details_},
+                      .details = details_,
+                      .projects = project_layers_},
                      services.providers,
                      services.clock,
                      services.timer_source},
@@ -172,13 +191,8 @@ AppState::AppState(AppStateServices services)
       usgs_key_{services.secrets, services.network, services.timer_source},
       add_data_{services.netcdf, project_layers_, notifications_,
                 services.timer_source} {
-  if (auto toast = settings_report_toast(services.settings_report)) {
-    notifications_.post(*std::move(toast));
-  }
-  QObject::connect(&services.settings_writer, &SettingsWriter::writeFailed,
-                   &notifications_, [this](const SettingsWriteError& error) {
-                     notifications_.post(settings_write_toast(error));
-                   });
+  tell_settings_faults(services.settings_report, services.settings_writer,
+                       notifications_);
   remember_open_groups(*station_layers_.network_tree(),
                        services.settings_store);
   remember_shown_types(station_layers_, services.settings_store);

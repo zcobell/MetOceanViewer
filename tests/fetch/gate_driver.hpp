@@ -128,7 +128,7 @@ class GateDriver {
     const Key k = it->first;
     const Class c{host_of(it->second.origin), it->second.priority};
     queued_.erase(it);
-    note_removed(k, c);
+    note_withdrawn(k, c);
     withdrawn_.insert(k);
     check(gate_.release(k.job, k.exchange, now_));
   }
@@ -146,7 +146,7 @@ class GateDriver {
       return false;
     });
     for (const auto& [k, c] : removed) {
-      note_removed(k, c);
+      note_withdrawn(k, c);
     }
     std::erase_if(in_flight_, [&](const Key& k) {
       if (k.job == job) {
@@ -260,6 +260,17 @@ class GateDriver {
     }
   }
 
+  /// A class whose last ticket was withdrawn has no turn to claim: what comes
+  /// later was not passed over.
+  void note_withdrawn(const Key& k, const Class& c) {
+    note_removed(k, c);
+    if (std::ranges::none_of(queued_, [&](const auto& e) {
+          return Class{host_of(e.second.origin), e.second.priority} == c;
+        })) {
+      passed_over_[c] = 0;
+    }
+  }
+
   /// The urgent first, but every class progresses; jobs take turns: every
   /// job waiting in the class when a job went goes before that job goes
   /// again (unless it left the queue meanwhile).
@@ -333,8 +344,9 @@ class GateDriver {
       if (waiting and room and cooled and spaced) {
         fail("a ticket the rules allow was left waiting");
       }
-      if (gate_.held(h) != (now_ < held_until_[h])) {
-        fail("the gate holds a host its server did not ask for, or not");
+      if (gate_.held_for(h) !=
+          std::max(held_until_[h] - now_, std::chrono::milliseconds{0})) {
+        fail("the gate holds a host for other than its server asked");
       }
       if (gate_.in_flight(h) != in_flight_by_host_[h]) {
         fail("the gate's in-flight count disagrees");

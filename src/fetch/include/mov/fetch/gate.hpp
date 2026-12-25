@@ -100,9 +100,10 @@ class OriginGate {
   /// by a release); nullopt when none is waiting on the clock.
   [[nodiscard]] std::optional<core::Time> next_wake() const;
 
-  /// Whether the host stands in a pause its server asked for (Retry-After):
-  /// nobody hears from it until it is over. As of the latest call.
-  [[nodiscard]] bool held(Host host) const;
+  /// How much is left of a pause the host's server asked for (Retry-After),
+  /// 0 without one: until it is over nobody hears from the host. As of the
+  /// latest call.
+  [[nodiscard]] std::chrono::milliseconds held_for(Host host) const;
 
   /// Exchanges of a host in flight, and waiting.
   [[nodiscard]] std::size_t in_flight(Host host) const;
@@ -132,7 +133,7 @@ class OriginGate {
     /// By priority, the most urgent first.
     std::array<ClassQueue, every_priority.size()> classes;
     /// Per class, the admissions of more urgent ones since its last, while it
-    /// waited.
+    /// waited: 0 for a class without a ticket.
     std::array<std::uint32_t, every_priority.size()> passed_over{};
     std::set<Key> in_flight;
     std::optional<core::Time> last_start;
@@ -141,6 +142,8 @@ class OriginGate {
     core::Time held_until{core::Time::min()};
 
     [[nodiscard]] bool waiting() const;
+    /// Tickets were withdrawn: a class left empty has no turn to claim.
+    void forget_empty_turns();
   };
 
   [[nodiscard]] HostState& state(Host host) {
