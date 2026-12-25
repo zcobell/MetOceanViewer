@@ -64,6 +64,7 @@ Item {
             minValueSpacingPx: Tokens.chartValueSpacing,
             zoomPillPx: view.headingOutside ? Tokens.chartPillRoom : 0,
             nowLabelPx: Tokens.chartNowRoom,
+            minDashedSwingPx: Tokens.chartMinDashedSwing,
             overviewWidthPx: view.overviewWidth
         })
 

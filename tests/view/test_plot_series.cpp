@@ -33,6 +33,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/io/detail/text.hpp"
 #include "mov/io/gzip.hpp"
+#include "mov/test/file_text.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/view/min_max_index.hpp"
 #include "mov/view/plot_series.hpp"
@@ -425,7 +426,7 @@ std::vector<Duration> sparse_gaps(const std::vector<Duration>& steps,
 
 /// A recorded USGS page of continuous values (fixtures/view/plot_series).
 core::TimeSeries usgs_07374000() {
-  const std::vector<char> bytes = mov::test::view::file_bytes(
+  const std::string bytes = mov::test::file_text(
       mov::test::fixture("view/plot_series/usgs_07374000_2008-01.json.gz"));
   const auto text = mov::io::gunzip(std::as_bytes(std::span{bytes}), 1'000'000);
   REQUIRE(text.has_value());

@@ -69,7 +69,7 @@ class NetworkRunner final : public QObject {
   /// Starts the command; `done` is called once, later, from the event
   /// loop (or now, for a usage error found before anything starts). The
   /// reporter must stay valid until then.
-  void start(const NetworkAction& action, const Reporter& reporter,
+  void start(NetworkAction action, const Reporter& reporter,
              std::function<void(CommandResult)> done);
 
   /// The interrupt: every pending fetch is cancelled (cancelChain), and the

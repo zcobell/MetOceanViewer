@@ -8,6 +8,7 @@
 #include <QString>
 #include <QStringList>
 
+#include "mov/view/dash.hpp"
 #include "mov/view/time_ticks.hpp"
 
 /// The values a ChartSurface exchanges with QML (docs/chart-design.md §6.1),
@@ -48,6 +49,9 @@ struct SurfaceGeometry {
   Q_PROPERTY(double nowLabelPx MEMBER now_label_px FINAL)
   /// The overview strip's width; 0 for a surface without one.
   Q_PROPERTY(double overviewWidthPx MEMBER overview_width_px FINAL)
+  /// The least width of a dashed line's swing time (view::DashScale), in
+  /// the panes and the overview.
+  Q_PROPERTY(double minDashedSwingPx MEMBER min_dashed_swing_px FINAL)
 
  public:
   double width_px = 0.0;
@@ -58,6 +62,7 @@ struct SurfaceGeometry {
   double zoom_pill_px = 0.0;
   double now_label_px = 0.0;
   double overview_width_px = 0.0;
+  double min_dashed_swing_px = view::min_dashed_swing_px;
 
   [[nodiscard]] double time_label_spacing_px() const noexcept {
     return time_labels.time_px;
@@ -263,7 +268,8 @@ struct PaneSeries {
   QString letter;
   /// The observed series, drawn wider than the others.
   bool observed = false;
-  /// The predicted series, drawn dashed.
+  /// The predicted series, whose swatch is dashed (and its line:
+  /// SeriesLines::dashed).
   bool predicted = false;
 
   friend bool operator==(const PaneSeries&, const PaneSeries&) = default;

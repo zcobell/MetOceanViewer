@@ -1415,6 +1415,29 @@ TEST_CASE("the overview follows content, visibility and width only",
   CHECK(expanded.overviewDates().size() == 4);
 }
 
+TEST_CASE("the overview's dashes ask its own width, and high contrast's limit",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  app::ChartSurface& expanded = *rig.chart.expanded();
+  auto geometry = expanded_geometry();
+  geometry.overview_width_px = 440.0;
+  expanded.setGeometry(geometry);
+  expanded.setActive(true);
+  rig.show(content_from({hourly_tide(14)}));  // 336 of 364 hours
+  const auto dashed = [&expanded] {
+    return expanded.overview_drawing().series.front().dashed;
+  };
+  CHECK(dashed());
+  geometry.min_dashed_swing_px = 12.5;
+  expanded.setGeometry(geometry);
+  rig.turn();
+  CHECK_FALSE(dashed());
+  geometry.overview_width_px = 880.0;
+  expanded.setGeometry(geometry);
+  rig.turn();
+  CHECK(dashed());
+}
+
 // ---- What stands at the first pane's top ----
 
 TEST_CASE("the first pane keeps Now's room while zoomed if the pill is away",

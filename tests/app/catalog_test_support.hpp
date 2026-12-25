@@ -198,6 +198,7 @@ struct AppStateRig {
         state{std::make_unique<mov::app::AppState>(
             mov::app::AppStateServices{.clock = time,
                                        .timer_source = time,
+                                       .chart_timers = time,
                                        .zones = zones,
                                        .settings_report = report,
                                        .settings_store = settings,

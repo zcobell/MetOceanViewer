@@ -93,7 +93,9 @@ TEST_CASE("Zoomed, no line of the expanded chart runs under Now",
   // is a small part of the ink.
   double under = 0.0;
   double below = 0.0;
-  for (double x = 0.5; x < rig.surface().now().x - 5.0; x += 1.0) {
+  const int columns = static_cast<int>(rig.surface().now().x - 5.5);
+  for (int column = 0; column < columns; ++column) {
+    const double x = column + 0.5;
     under = std::max(under, shot.near({x, 7.5}, ink, 7.0).width);
     below = std::max(below, shot.near({x, 27.0}, ink, 12.0).width);
   }

@@ -238,9 +238,9 @@ TEST_CASE("a map layer gives its expressions for QML", "[station-style]") {
     CHECK(predictions.glyphLayout(every_type, ratio)["visibility"] == "none");
   }
 
-  SECTION("a ratio that is not positive counts as 1") {
-    CHECK(ndbc.glyphLayout(every_type, 0.0) ==
-          ndbc.glyphLayout(every_type, 1.0));
+  SECTION("a glyph without a sprite yet is hidden") {
+    CHECK(ndbc.glyphLayout(every_type, 1.0)["visibility"] == "visible");
+    CHECK(ndbc.glyphLayout(every_type, 0.0)["visibility"] == "none");
   }
 
   SECTION("the glyph fades with its marker") {

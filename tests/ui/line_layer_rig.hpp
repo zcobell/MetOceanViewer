@@ -6,8 +6,8 @@
 // A chart drawn by LineLayers, for the tests of the chart's lines
 // (src/ui/qml/chart/LineLayer.qml, src/ui/chart/): LineLayerProbe.qml over an
 // app::Chart whose time the test moves, and what the tests measure in its
-// pictures. Shared by test_line_layer.cpp (label qt: the software renderer),
-// test_line_layer_pixels.cpp and bench_line_layer.cpp (label gui).
+// pictures. Shared by test_line_layer.cpp (label qt: the software renderer)
+// and test_line_layer_pixels.cpp (label gui).
 
 #include <QColor>
 #include <QImage>

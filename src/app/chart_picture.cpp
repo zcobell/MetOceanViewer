@@ -23,6 +23,7 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/time_ticks.hpp"
 
@@ -95,7 +96,7 @@ class Layout {
     const ChartSeries& s = in_.content.series()[series];
     return {.color = s.color,
             .observed = s.series->role() == view::SeriesRole::observed,
-            .predicted = s.series->role() == view::SeriesRole::predicted,
+            .dashed = s.series->role() == view::SeriesRole::predicted,
             .lines = {},
             .markers = {}};
   }
@@ -211,7 +212,8 @@ class Layout {
                      .pane_heights_px = plot_heights(count),
                      .time_labels = {},
                      .min_value_spacing_px = 2.0 * label_height,
-                     .free_top_px = now_room};
+                     .free_top_px = now_room,
+                     .min_dashed_swing_px = px(view::min_dashed_swing_px)};
     if (count == 0 or size.pane_heights_px.back() < px(least_plot)) {
       return;
     }
@@ -268,6 +270,7 @@ class Layout {
     PicturePane out{.plot = plot, .series = {}};
     for (const std::size_t i : pane.series) {
       PictureCurves curves = curves_of(i);
+      curves.dashed = drawing.series[i].dashed;
       const auto to_page = [&](const QList<QPointF>& points) {
         return page_points(points, drawing, pane, plot.topLeft());
       };

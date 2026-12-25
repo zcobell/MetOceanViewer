@@ -11,6 +11,9 @@
 
 namespace mov::bench {
 
+/// The version of the report's lines (report.hpp's too).
+inline constexpr int json_format = 3;
+
 /// Where the benchmark was when it last made progress.
 struct Checkpoint {
   std::uint32_t scenario;  ///< 0-based

@@ -38,6 +38,9 @@ struct SeriesLines {
   QList<QPointF> markers;
   /// Which series it is, and its color and style.
   PaneSeries series;
+  /// Drawn with dashes: the predicted series, while they can be seen
+  /// (view::dashes_show). Its swatches are dashed at every zoom.
+  bool dashed;
 };
 
 /// Series `index` of a content, as its pane draws it.
@@ -164,6 +167,8 @@ struct DrawingSize {
   /// Kept free of lines at the top of the first pane, for what stands there
   /// (K23).
   double free_top_px;
+  /// The least width of a dashed line's swing time (view::DashScale).
+  double min_dashed_swing_px;
 };
 
 struct DrawingInputs {
@@ -197,6 +202,7 @@ struct OverviewSize {
   double width_px;
   double device_pixel_ratio;
   view::TimeLabelSpacing time_labels;
+  double min_dashed_swing_px;
 };
 
 /// It depends on the content, the visibility and the size, not on the window.

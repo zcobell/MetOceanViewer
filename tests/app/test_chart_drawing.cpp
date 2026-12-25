@@ -27,6 +27,8 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/test/must.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/value_axis.hpp"
 
 namespace app = mov::app;
@@ -67,7 +69,8 @@ const QString none_here = QStringLiteral("No values here");
       content, visible,
       {.width_px = width_px,
        .device_pixel_ratio = 1.0,
-       .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0}},
+       .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
+       .min_dashed_swing_px = view::min_dashed_swing_px},
       QLocale::c());
 }
 
@@ -318,6 +321,48 @@ TEST_CASE("each series' lines say whose they are",
     CHECK(drawing.series[i].series == whose);
     CHECK(overview.series[i].series == whose);
   }
+}
+
+TEST_CASE("a predicted line is dashed while its dashes can be seen",
+          "[app][chart][chart_drawing]") {
+  SeriesSpec observed = hourly_tide(60);
+  observed.role = view::SeriesRole::observed;
+  observed.quantity = core::Quantity::water_level;
+  Scene scene{content_from({hourly_tide(60), observed})};
+  const auto dashed = [&scene] {
+    const auto drawing = scene.draw();
+    // The swatches' flag is the series' own, at every zoom.
+    CHECK(drawing.series[0].series.predicted);
+    CHECK_FALSE(drawing.series[1].dashed);
+    return drawing.series[0].dashed;
+  };
+  CHECK_FALSE(dashed());
+  scene.show(range(t0 + 240h, t0 + 240h + 374h));
+  CHECK_FALSE(dashed());
+  scene.show(range(t0 + 240h, t0 + 240h + 354h));
+  CHECK(dashed());
+  // Two minutes from the limit, a rule that asked what the window shows would
+  // change its mind in a pan.
+  const auto limit = std::chrono::floor<std::chrono::minutes>(
+      mov::test::must(scene.content.series()[0].series->swing()) *
+      (scene.size.width_px / scene.size.min_dashed_swing_px));
+  for (const bool below : {true, false}) {
+    scene.show(range(t0 + 240h, t0 + 240h + limit + (below ? -2min : 2min)));
+    for (int pan = 0; pan < 100; ++pan) {
+      scene.viewport =
+          mov::test::must(scene.viewport).panned(pan % 2 == 0 ? 7h : 11min);
+      REQUIRE(dashed() == below);
+    }
+  }
+  // As wide as three panels, the longer window has room for them.
+  scene.show(range(t0 + 240h, t0 + 240h + 374h));
+  scene.size.width_px = 1320.0;
+  CHECK(dashed());
+
+  const app::Overview overview =
+      overview_of(scene.content, {true, true}, 440.0);
+  CHECK_FALSE(overview.series[0].dashed);
+  CHECK(overview_of(scene.content, {true, true}, 4400.0).series[0].dashed);
 }
 
 TEST_CASE("one sample is a marker, and none is nothing",

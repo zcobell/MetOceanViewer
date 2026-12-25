@@ -66,6 +66,11 @@ namespace {
   return mov::test::must(rig.chart().viewport()).window();
 }
 
+/// Where the whole range ends.
+[[nodiscard]] core::Time span_end(ChartViewRig& rig) {
+  return mov::test::must(rig.chart().viewport()).span().end();
+}
+
 /// The gauge's water level, its residual and a temperature: three panes.
 [[nodiscard]] app::ChartContent three_axes() {
   auto specs = chart::gauge_specs();
@@ -517,6 +522,32 @@ TEST_CASE("The overview stands under the plots, with its dates and the window",
   CHECK_THAT(rig.band().right(), WithinAbs(rig.on_strip(0.75).x(), 0.5));
 }
 
+TEST_CASE("Dashes show in the panes and in the overview at each one's scale",
+          "[ui][expanded_chart]") {
+  // 40 days are too many for dashes in either, 20 are not.
+  ExpandedRig rig{chart::content_from({chart::hourly_tide(40)})};
+  rig.open();
+  const auto dashed = [&rig] {
+    return mov::test::must(rig.surface().drawing()).series.front().dashed;
+  };
+  const auto overview_dashed = [&rig] {
+    return rig.surface().overview_drawing().series.front().dashed;
+  };
+  const auto legend_dashed = [&rig] {
+    return item_named(rig.harness(), "legendSeries0")
+        ->property("predicted")
+        .toBool();
+  };
+  CHECK_FALSE(dashed());
+  CHECK_FALSE(overview_dashed());
+  CHECK(legend_dashed());
+  rig.chart().zoomAt(0.5, 0.5);
+  rig.settle();
+  CHECK(dashed());
+  CHECK_FALSE(overview_dashed());
+  CHECK(legend_dashed());
+}
+
 TEST_CASE("The band pans, and nothing of the overview is drawn again",
           "[ui][expanded_chart]") {
   ExpandedRig rig{whole_gauge()};
@@ -535,7 +566,7 @@ TEST_CASE("The band pans, and nothing of the overview is drawn again",
   hand.press(rig.on_strip(0.6));
   hand.drag_to(rig.on_strip(1.5));
   rig.settle();
-  CHECK(window_of(rig).end() == rig.chart().viewport()->span().end());
+  CHECK(window_of(rig).end() == span_end(rig));
   hand.drag_to(rig.on_strip(0.2));
   hand.release(rig.on_strip(0.2));
   rig.settle();
@@ -549,7 +580,7 @@ TEST_CASE("A handle moves its end of the window", "[ui][expanded_chart]") {
   // From the whole range: the handles are at its ends.
   drag_brush(rig, 0.0, 0.25);
   CHECK(near(window_of(rig).begin(), chart::t0 + 18h));
-  CHECK(window_of(rig).end() == rig.chart().viewport()->span().end());
+  CHECK(window_of(rig).end() == span_end(rig));
   drag_brush(rig, 1.0, -0.25);
   CHECK(near(window_of(rig).begin(), chart::t0 + 18h));
   CHECK(near(window_of(rig).end(), chart::t0 + 54h));
@@ -559,7 +590,7 @@ TEST_CASE("A handle moves its end of the window", "[ui][expanded_chart]") {
   CHECK(window_of(rig).end() - window_of(rig).begin() == 1h);
   // Back out to all of it.
   drag_brush(rig, 0.25 + (1.0 / 72.0) + 0.008, 0.9);
-  CHECK(window_of(rig).end() == rig.chart().viewport()->span().end());
+  CHECK(window_of(rig).end() == span_end(rig));
 }
 
 TEST_CASE("A press beside the band brings the window there",

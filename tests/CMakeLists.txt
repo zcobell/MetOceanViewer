@@ -119,13 +119,15 @@ function(_mov_test_executable name)
     # GCC 14's flow analysis in optimized builds (Release, RelWithDebInfo:
     # the package presets) reports variant and optional storage that
     # Catch2's expression templates inline (fetch::Error, optional<seconds>)
-    # as maybe uninitialized or null. They stay warnings, shown in the log,
-    # but do not fail a test build; src keeps them as errors, and Debug
-    # builds of tests too.
+    # as maybe uninitialized, and at -O3 (Release) also as null after a REQUIRE
+    # of it. These stay warnings, shown in the log, but do not fail a test
+    # build; src keeps them as errors, and Debug builds of tests too.
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         target_compile_options(
             ${name}
-            PRIVATE $<$<NOT:$<CONFIG:Debug>>:-Wno-error=maybe-uninitialized -Wno-error=null-dereference>
+            PRIVATE
+                $<$<NOT:$<CONFIG:Debug>>:-Wno-error=maybe-uninitialized>
+                $<$<CONFIG:Release>:-Wno-error=null-dereference>
         )
     endif()
     # The application's UTF-8 code page and long-path settings, so tests of

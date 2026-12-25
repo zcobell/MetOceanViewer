@@ -14,7 +14,7 @@ TEST_CASE("stall_line says where the benchmark stalled",
           "[chart_bench][stall]") {
   using namespace std::chrono_literals;
   CHECK(stall_line({.scenario = 1, .run = 2, .frames = 40}, 90s) ==
-        R"({"tool":"chart_bench","format":2,"kind":"error","error":"stalled",)"
+        R"({"tool":"chart_bench","format":3,"kind":"error","error":"stalled",)"
         R"("thread":"gui","scenario_index":1,"run":3,"frames":40,)"
         R"("no_progress_s":90})");
 }

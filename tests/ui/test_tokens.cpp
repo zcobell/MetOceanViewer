@@ -34,6 +34,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/series_display.hpp"
@@ -359,6 +360,14 @@ TEST_CASE("The chart's lines are wider in high contrast", "[ui][tokens]") {
   CHECK(tokens.value("chartPointSize").toInt() == 5);
   CHECK(tokens.value("predictedDash").value<QList<double>>() ==
         QList<double>{4.0, 3.0});
+}
+
+TEST_CASE("The limit of the dashes follows the line's width", "[ui][tokens]") {
+  Tokens tokens;
+  CHECK(tokens.value("chartMinDashedSwing").toDouble() ==
+        mov::view::min_dashed_swing_px);
+  tokens.set("highContrast", true);
+  CHECK(tokens.value("chartMinDashedSwing").toDouble() == 12.5);
 }
 
 TEST_CASE("The chart's sizes are the approved drawings'", "[ui][tokens]") {

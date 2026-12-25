@@ -21,10 +21,12 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -50,6 +52,7 @@
 #include "mov/core/units.hpp"
 #include "mov/test/time_range_strings.hpp"
 #include "mov/view/chart_span.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/viewport.hpp"
@@ -169,6 +172,19 @@ inline constexpr int residual = 2;
 inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
 [[nodiscard]] inline SampleAt all_missing() {
   return [](std::size_t) { return core::Sample{core::Missing{}}; };
+}
+
+/// Hourly predictions of a tide of 12.42 hours, whose dashes are seen in a plot
+/// of 440 px while its window is no longer than 364 hours (view::dashes_show).
+[[nodiscard]] inline SeriesSpec hourly_tide(std::size_t days) {
+  return {.role = view::SeriesRole::predicted,
+          .quantity = core::Quantity::water_level_prediction,
+          .step = 60min,
+          .count = days * 24,
+          .sample = [](std::size_t i) {
+            return core::finite_or_missing(std::sin(
+                static_cast<double>(i) * 2.0 * std::numbers::pi / 12.42));
+          }};
 }
 
 /// The specs of a gauge's three days (gauge::observed and so on), the
@@ -311,7 +327,8 @@ class ModelMirror : public QObject {
           .pane_heights_px = {140.0, 96.0, 96.0},
           .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
           .min_value_spacing_px = 24.0,
-          .free_top_px = 0.0};
+          .free_top_px = 0.0,
+          .min_dashed_swing_px = view::min_dashed_swing_px};
 }
 
 [[nodiscard]] inline QLocale english() {
