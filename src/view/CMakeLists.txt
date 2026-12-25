@@ -25,6 +25,7 @@ mov_add_module(
         export.cpp
         history_limit.cpp
         in_view.cpp
+        letter_column.cpp
         map_description.cpp
         network_tree.cpp
         pick.cpp

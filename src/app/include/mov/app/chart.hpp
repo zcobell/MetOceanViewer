@@ -78,8 +78,12 @@ using ContentPolicy = std::variant<Keep, Reset, Restore>;
 /// content, of the visibility of its series and of the window shown. Its two
 /// surfaces, the panel's and the expanded chart's, draw it. Whoever lists its
 /// series (the Details chips, the expanded chart's legend) reads and writes
-/// their visibility here. In compare a member's flag is CompareSet's
-/// (docs/chart-design.md §6.3), and what is written here has to reach it.
+/// their visibility here.
+///
+/// In compare a member's flag is the CompareSet's, since a member has it
+/// before it has a line, and the flags here are copies. CompareChartFeed
+/// passes a change of either on to the other, so what lists this chart's
+/// series may still write here (docs/chart-design.md §6.3).
 ///
 /// Every setter changes all of its state first and then emits, so a slot
 /// always sees a whole chart and may call any setter. set_content may run at

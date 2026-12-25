@@ -161,6 +161,24 @@ std::vector<ChartListModel::Row> PaneListModel::rows(
       }));
 }
 
+LetterListModel::LetterListModel(QObject* parent)
+    : ChartListModel{{"pane", "swatch", "letter", "discY", "leaderShown",
+                      "leaderX", "leaderY"},
+                     parent} {}
+LetterListModel::~LetterListModel() = default;
+
+std::vector<ChartListModel::Row> LetterListModel::rows(
+    std::span<const LineLetter> letters) {
+  return core::to_vector(
+      letters | std::views::transform([](const LineLetter& l) {
+        const QPointF leader = l.leader_from.value_or(QPointF{});
+        return Row{
+            .key = l.series,
+            .cells = {static_cast<int>(l.pane), l.swatch, l.letter, l.y,
+                      l.leader_from.has_value(), leader.x(), leader.y()}};
+      }));
+}
+
 ReadoutListModel::ReadoutListModel(QObject* parent)
     : ChartListModel{
           {"label", "swatch", "letter", "predicted", "seriesVisible", "drawn",

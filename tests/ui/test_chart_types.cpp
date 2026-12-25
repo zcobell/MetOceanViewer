@@ -32,6 +32,7 @@
 #include "mov/test/manual_time.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/quick_harness.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/zone_offsets.hpp"
@@ -47,8 +48,10 @@ namespace {
 constexpr core::Time t0{
     std::chrono::sys_days{std::chrono::year{2026} / 12 / 19}};
 
-/// A day of hourly water levels, 0 to 2.4 m, in UTC.
-[[nodiscard]] app::ChartContent a_day() {
+/// A day of hourly water levels, 0 to 2.4 m, in UTC; in compare, of the
+/// station in `slot`.
+[[nodiscard]] app::ChartContent a_day(
+    std::optional<view::CompareSlot> slot = std::nullopt) {
   core::TimeAxis times;
   std::vector<core::Sample> samples;
   for (std::int64_t i = 0; i <= 24; ++i) {
@@ -69,7 +72,8 @@ constexpr core::Time t0{
   auto shown =
       std::make_shared<const view::ShownSeries>(view::ShownSeries::make(
           *std::move(series), view::SeriesRole::observed, 0));
-  const view::SeriesColor color = shown->color();
+  const app::ChartColor color =
+      slot ? app::ChartColor{*slot} : app::ChartColor{shown->color()};
   auto content = app::ChartContent::make(
       {.series = {{.series = std::move(shown),
                    .owner = view::CatalogRef<core::provider::Coops>{.id = *id},
@@ -132,4 +136,10 @@ TEST_CASE("QML reads a chart through its registered types",
   CHECK(probe.property("description")
             .toString()
             .startsWith(QStringLiteral("Observed from 0.0")));
+
+  CHECK(probe.property("letterCount") == 0);
+  chart.set_content(a_day(mov::test::must(view::CompareSlot::make(1))),
+                    app::Reset{});
+  time.advance(0ms);
+  CHECK(probe.property("letterCount") == 1);
 }

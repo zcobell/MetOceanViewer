@@ -12,6 +12,7 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
@@ -64,8 +65,8 @@ namespace mov::app {
 struct AppStateServices {
   Clock& clock;
   TimerSource& timer_source;
-  /// The chart's (Details): a zero delay of theirs ends before the window's
-  /// next frame.
+  /// The charts' (Details, compare): a zero delay of theirs ends before the
+  /// window's next frame.
   TimerSource& chart_timers;
   /// The platform's time zones, for the query and Settings.
   const ZoneSource& zones;
@@ -220,6 +221,10 @@ class AppState : public QObject {
   [[nodiscard]] CompareFetch& compare_fetch() noexcept {
     return compare_fetch_;
   }
+  /// The compared stations' chart.
+  [[nodiscard]] CompareChartFeed& compare_chart() noexcept {
+    return compare_chart_;
+  }
   /// The composition starts it when the window is first exposed (§4.5).
   [[nodiscard]] CatalogStartup& catalog_startup() noexcept {
     return catalog_startup_;
@@ -245,6 +250,7 @@ class AppState : public QObject {
   SelectionFetch selection_fetch_;
   Details details_;
   CompareFetch compare_fetch_;
+  CompareChartFeed compare_chart_;
   Export export_;
   QuitGuard quit_guard_;
   CatalogRefresher catalog_refresher_;

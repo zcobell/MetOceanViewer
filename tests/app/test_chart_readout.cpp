@@ -19,7 +19,9 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_readout.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
@@ -315,4 +317,25 @@ TEST_CASE("a repeated hour is told apart in the crosshair's time",
         QStringLiteral("Nov 1, 01:30 CST"));
   CHECK(time_text(fall_back + 30min, QTimeZone::utc()) ==
         QStringLiteral("Nov 1, 07:30 UTC"));
+}
+
+TEST_CASE("a compared value names its datum, and its station's letter aloud",
+          "[app][chart][chart_readout]") {
+  auto gauge = chart_series(gauge_specs()[gauge::observed], station("8729840"));
+  gauge.color = must(view::CompareSlot::make(0));
+  gauge.label = QStringLiteral("Pensacola");
+  auto waves = chart_series({.quantity = core::Quantity::wave_height},
+                            station("8729108"));
+  waves.color = must(view::CompareSlot::make(2));
+  waves.label = QStringLiteral("Panama City");
+  const Scene scene{content_of({std::move(gauge), std::move(waves)})};
+  const app::Readout readout = scene.read_at(t0);
+  CHECK(readout.rows[0].label == QStringLiteral("Pensacola"));
+  CHECK(readout.rows[0].letter == QStringLiteral("A"));
+  CHECK(readout.rows[0].text == QStringLiteral("0.05 m MLLW"));
+  // It has none to name.
+  CHECK(readout.rows[1].text == QStringLiteral("0.00 m"));
+  CHECK(readout.cursor.description ==
+        QStringLiteral("Dec 19, 00:00 CST: A Pensacola 0.05 m MLLW, "
+                       "C Panama City 0.00 m"));
 }

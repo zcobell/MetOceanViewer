@@ -18,6 +18,8 @@
 #include "chart_test_support.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/app/zone_offsets.hpp"
+#include "mov/test/must.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/value_axis.hpp"
 #include "mov/view/zone_offsets.hpp"
@@ -262,4 +264,23 @@ TEST_CASE("the chart in words", "[app][chart][chart_words]") {
       QStringLiteral("Observed has no value here. Hidden: Predicted, Residual. "
                      "Dec 22, 2026, 08:00 CST to Dec 22, 2026, 18:00 CST."));
   CHECK(words::description(english(), {}, {}, range(t0, t0 + 1h)).isEmpty());
+}
+
+TEST_CASE("compared stations in words, by letter and datum",
+          "[app][chart][chart_words]") {
+  auto spec = gauge_specs()[gauge::observed];
+  spec.count = 2;
+  spec.sample = values({0.05, 0.55});
+  auto a = chart_series(spec, station("8729840"));
+  a.color = mov::test::must(view::CompareSlot::make(0));
+  a.label = QStringLiteral("Pensacola");
+  auto b = a;
+  b.color = mov::test::must(view::CompareSlot::make(1));
+  b.label = QStringLiteral("Panama City");
+  const auto content = content_of({a, b}, range(t0, t0 + 1h));
+  CHECK(words::description(english(), content, {true, false},
+                           range(t0, t0 + 1h)) ==
+        QStringLiteral("A Pensacola from 0.05 m to 0.55 m MLLW. "
+                       "Hidden: B Panama City. "
+                       "Dec 19, 2026, 00:00 CST to Dec 19, 2026, 01:00 CST."));
 }

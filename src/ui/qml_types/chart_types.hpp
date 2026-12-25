@@ -51,6 +51,14 @@ struct PaneListModelForeign {
   QML_UNCREATABLE("Created by its surface")
 };
 
+/// The stations' letters at the lines' ends (ChartSurface::letters).
+struct LetterListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::LetterListModel)
+  QML_NAMED_ELEMENT(LetterListModel)
+  QML_UNCREATABLE("Created by its surface")
+};
+
 /// One pane's value ticks (PaneListModel's `valueTicks`).
 struct ValueTickListModelForeign {
   Q_GADGET

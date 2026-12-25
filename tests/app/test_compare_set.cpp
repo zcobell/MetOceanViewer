@@ -111,6 +111,13 @@ class Log {
         [this](const StationRef&, AddRefused) { note("addRefused"); });
     QObject::connect(&set, &CompareSet::shownChanged, &context_,
                      [this](MemberId id) { note("shownChanged", id); });
+    QObject::connect(&set, &CompareSet::highlightedChanged, &context_, [this] {
+      if (const auto id = set_->highlighted()) {
+        note("highlighted", *id);
+      } else {
+        note("none highlighted");
+      }
+    });
     QObject::connect(&set, &CompareSet::choiceChanged, &context_,
                      [this](MemberId id) { note("choiceChanged", id); });
   }
@@ -287,6 +294,60 @@ TEST_CASE("a member that has left can be neither removed nor hidden",
 }
 
 // ---- The choice ----
+
+TEST_CASE("one member at most is highlighted", "[app][compare_set]") {
+  Rig rig;
+  rig.add(buoy(1));
+  rig.add(buoy(2));
+  const MemberId a = rig.member('A').id;
+  const MemberId b = rig.member('B').id;
+  CHECK(rig.set.highlighted() == std::nullopt);
+  const Log log{rig.set};
+  rig.set.highlight(a);
+  CHECK(rig.set.highlighted() == a);
+  rig.set.highlight(b);
+  CHECK(rig.set.highlighted() == b);
+  rig.set.highlight(b);  // it is
+  rig.set.set_shown(b, false);
+  CHECK(rig.set.highlighted() == b);
+  rig.set.highlight(std::nullopt);
+  CHECK(rig.set.highlighted() == std::nullopt);
+  CHECK(log.said() == Lines{"highlighted A", "highlighted B", "shownChanged B",
+                            "none highlighted"});
+}
+
+TEST_CASE("a member that leaves is not highlighted when it is told of",
+          "[app][compare_set]") {
+  Rig rig;
+  const mov::view::LayerId layer = rig.add_layer("gone.imeds");
+  rig.add(in_layer(layer, 0));
+  rig.add(in_layer(layer, 1));
+  rig.add(buoy(1));
+  const MemberId second = rig.member('B').id;
+  Log log{rig.set};
+  SECTION("another leaves") {
+    rig.set.highlight(second);
+    rig.remove('C');
+    CHECK(rig.set.highlighted() == second);
+    CHECK(log.said() == Lines{"highlighted B", "removed C"});
+  }
+  SECTION("it leaves with its layer") {
+    rig.set.highlight(second);
+    log.clear();
+    rig.projects.remove(0);
+    rig.set.forget_layer(layer);
+    CHECK(rig.set.highlighted() == std::nullopt);
+    CHECK(log.said() == Lines{"none highlighted", "removed A", "removed B"});
+  }
+  SECTION("one that has left is not highlighted") {
+    rig.remove('B');
+    log.clear();
+    rig.set.highlight(rig.member('C').id);
+    rig.set.highlight(second);
+    CHECK(rig.set.highlighted() == rig.member('C').id);
+    CHECK(log.said() == Lines{"highlighted C"});
+  }
+}
 
 TEST_CASE("the selected station joins with the user's product and datum",
           "[app][compare_set]") {

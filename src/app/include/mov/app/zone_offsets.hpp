@@ -26,8 +26,10 @@ inline constexpr std::chrono::days zone_margin{1};
 /// holds (view::max_zone_transitions, some 5,000 years of daylight saving:
 /// a file with nonsense times) gets the setting at its start throughout.
 ///
-/// It reads the platform's zone rules: run it on the pool, with the
-/// derivation.
+/// It reads the platform's zone rules, which took 0.03 ms for a year: run it
+/// on the pool where the chart's content is made there (worded), since a
+/// file's span can be of any length. CompareChartFeed runs it on the GUI
+/// thread, seldom.
 [[nodiscard]] view::ZoneOffsets zone_offsets(const QTimeZone& zone,
                                              core::TimeRange span);
 
