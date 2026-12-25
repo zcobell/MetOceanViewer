@@ -2148,9 +2148,15 @@ TEST_CASE("Screenshots of the compared stations' marks",
       rig.look_at(QGeoCoordinate{29.95, -89.2}, 10.4);
       shoot(rig, theme + "-in");
       rig.state().selection()->select(shell_beach);
+      const auto bay_waveland = compare::ref<compare::Coops>("8747437");
       rig.state().mapMarks()->set_highlighted(
-          compare::member_of(rig, compare::ref<compare::Coops>("8747437")));
-      shoot(rig, theme + "-in-selected-B-highlighted-C");
+          compare::member_of(rig, bay_waveland));
+      // Both left of the Details panel.
+      rig.look_at(QGeoCoordinate{29.7, -89.0}, 8.6);
+      shoot(rig, theme + "-out-selected-B-highlighted-C");
+      rig.state().selection()->clear();
+      rig.look_at(compare::place_of(rig, bay_waveland), 10.4);
+      shoot(rig, theme + "-in-highlighted-C");
     }
     rig.state().appearance()->setTheme(Theme::Light);
     rig.set_high_contrast(true);
