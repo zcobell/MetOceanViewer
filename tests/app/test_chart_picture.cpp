@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <optional>
@@ -235,6 +236,24 @@ TEST_CASE("a picture says why a pane is empty", "[app][chart][chart_picture]") {
   CHECK(has_text(app::chart_picture(in), QStringLiteral("No values here")));
 }
 
+TEST_CASE("a picture dashes a predicted line at any resolution as a chart does",
+          "[app][chart][chart_picture]") {
+  const double scale = GENERATE(1.0, 3.125);
+  CAPTURE(scale);
+  auto in = inputs(content_from({hourly_tide(60)}), {true}, scale);
+  const auto dashed = [&in] {
+    const auto picture = app::chart_picture(in);
+    REQUIRE(picture.panes.size() == 1);
+    // The swatch is dashed at every zoom.
+    CHECK(picture.legend.front().dashed);
+    return picture.panes.front().series.front().dashed;
+  };
+  // About 900 px of 1,440 hours: 4 a swing, then 16.
+  CHECK_FALSE(dashed());
+  in.viewport = in.viewport.zoomed(t0, 0.25);
+  CHECK(dashed());
+}
+
 TEST_CASE("a picture names its series in the legend",
           "[app][chart][chart_picture]") {
   const auto picture = app::chart_picture(
@@ -242,7 +261,7 @@ TEST_CASE("a picture names its series in the legend",
   REQUIRE(picture.legend.size() == 2);  // the hidden one is not in it
   CHECK(picture.legend[0].color == app::ChartColor{view::SeriesColor{0}});
   CHECK(picture.legend[0].observed);
-  CHECK(picture.legend[1].predicted);
+  CHECK(picture.legend[1].dashed);
   CHECK(has_text(picture, QStringLiteral("Observed")));
   CHECK(has_text(picture, QStringLiteral("Predicted")));
   CHECK_FALSE(has_text(picture, QStringLiteral("Residual")));

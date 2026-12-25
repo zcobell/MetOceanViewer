@@ -64,8 +64,9 @@ struct PictureCurves {
   ChartColor color;
   /// The observed series, drawn wider than the others.
   bool observed;
-  /// The predicted series, drawn dashed.
-  bool predicted;
+  /// The predicted series: always in the legend, and in a pane while its dashes
+  /// can be seen (SeriesLines::dashed).
+  bool dashed;
   QList<QList<QPointF>> lines;
   QList<QPointF> markers;
 };

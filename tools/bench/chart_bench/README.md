@@ -63,12 +63,12 @@ Then, with `./` before the name on macOS and Linux (`--device-type discrete` for
 
 | # | Command | Time | Write down |
 |---|---|---|---|
-| 1 | `chart_bench --device-type integrated > gh1.jsonl` | 9 min | the file. The verdict is on the screen too: the line `d69 chart all runs` |
+| 1 | `chart_bench --device-type integrated > gh1.jsonl` | 10 min | the file. The verdict is on the screen too: the line `d69 chart all runs` |
 | 2 | `chart_bench --scenario year --scenario outages --scenario dense --parts lines --cold-cache --frames 200 --runs 1 > gh1-cold.jsonl` | 1 to 2 min | the file |
 | 3 | `chart_bench --scenario year --parts lines --gpu-timestamps > gh1-gpu4.jsonl` | 1 min | the file |
 | 4 | `chart_bench --scenario year --parts lines --gpu-timestamps --samples 1 > gh1-gpu1.jsonl` | 1 min | the file. 3 less 4 is the price of smooth edges |
 | 5 | `chart_bench --scenario compare --parts chart --interactive` | a minute by hand | drag and zoom with the mouse, then with the trackpad. Copy a few lines from the screen: `moves` and `drawings` a frame, and the frame's p95. Does it feel smooth? |
-| 6 | `chart_bench --scenario predicted --parts chart --interactive` | a minute by hand | by eye: are the lines' edges smooth? Do the dashes stay with their line in a slow drag, or crawl? Zoom in until a line leaves the plot: do its dashes stay? |
+| 6 | `chart_bench --scenario dashes --parts chart --interactive` | a minute by hand | by eye: are the lines' edges smooth? Do the dashes stay with their line in a slow drag, or crawl? Zoom in until a line leaves the plot: do its dashes stay? Zoom out: they turn solid at once, at about 65 days in the window. Too early or too late? |
 | 7 | the application, below | a minute by hand | Qt's times of a frame while you drag the chart, and while you drag the map |
 
 Number 7 is the whole window, with the map behind the chart. Qt logs its frames, rounded to whole ms.
@@ -155,8 +155,8 @@ says what made them slow:
 
 | Stage | Thread | What it is |
 |---|---|---|
-| `gui` | GUI | all of its work for the frame: the next three and `copy`. K3's limit is on this |
-| `drawing` | GUI | computing the frame: decimation, ticks, words, readout. What a move to the pool (C-P) would take away |
+| `gui` | GUI | all of its work for the frame: the next three and `copy`. what D69's frame has to have room for |
+| `drawing` | GUI | computing the frame: decimation, ticks, words, readout. K3's limit, 2 ms, is on this: a move to the pool (C-P) would take it away, and nothing else |
 | `feeding` | GUI | publishing it: the models, the labels, the lines' paths |
 | `polish` | GUI | the rest of the layout, most of it the lines' triangles |
 | `wait` | GUI | blocked until the render thread has done the frame before |

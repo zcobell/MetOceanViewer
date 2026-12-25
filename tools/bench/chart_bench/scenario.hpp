@@ -37,7 +37,8 @@ enum class Gaps : std::uint8_t {
 enum class Content : std::uint8_t {
   /// A station's observations each.
   observed,
-  /// A station's predictions each: dashed lines.
+  /// A station's predictions each: dashed lines, where the dashes can be seen
+  /// (view::dashes_show).
   predicted,
   /// The observed and the predicted level of one gauge and their difference,
   /// in two panes: the Details card's.
@@ -77,7 +78,7 @@ inline constexpr Scenario d69_scenario{
 
 /// Every scenario, in the order they run in. The first `default_scenarios` run
 /// when none is asked for; the last is for the smoke test.
-inline constexpr std::size_t default_scenarios = 7;
+inline constexpr std::size_t default_scenarios = 8;
 inline constexpr std::array scenarios{
     d69_scenario,
     Scenario{.name = "year",
@@ -100,12 +101,19 @@ inline constexpr std::array scenarios{
              .gaps = Gaps::six_hourly,
              .pan = std::chrono::days{30}},
     Scenario{.name = "predicted",
-             .what = "6 series of a year of hourly predictions, dashed",
+             .what = "6 series of a year of hourly predictions, drawn solid",
              .series = 6,
              .step = std::chrono::minutes{60},
              .samples = 8'760,
              .content = Content::predicted,
              .pan = std::chrono::days{365}},
+    Scenario{.name = "dashes",
+             .what = "60 days of it: about the longest window with dashes",
+             .series = 6,
+             .step = std::chrono::minutes{60},
+             .samples = 8'760,
+             .content = Content::predicted,
+             .pan = std::chrono::days{60}},
     Scenario{.name = "compare",
              .what = "6 stations' year of 6-minute samples in one pane",
              .series = 6,

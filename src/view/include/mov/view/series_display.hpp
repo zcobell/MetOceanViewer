@@ -17,6 +17,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/plot_series.hpp"
 
 /// What the Details panel shows of a fetched station's series
@@ -127,6 +128,11 @@ class ShownSeries {
   [[nodiscard]] const PlotSeries& plot() const& noexcept { return plot_; }
   const PlotSeries& plot() const&& = delete;
 
+  /// swing_time(plot()): whether its dashes can be seen (dashes_show).
+  [[nodiscard]] std::optional<SwingTime> swing() const noexcept {
+    return swing_;
+  }
+
   [[nodiscard]] SeriesRole role() const noexcept { return role_; }
   [[nodiscard]] SeriesColor color() const noexcept { return color_; }
   /// Drawn at first: every series but the residual.
@@ -140,12 +146,15 @@ class ShownSeries {
   ShownSeries(core::TimeSeries series, SeriesRole role, SeriesColor color)
       : series_{std::move(series)},
         plot_{PlotSeries::make(series_)},
+        swing_{swing_time(plot_)},
         role_{role},
         color_{color} {}
 
   core::TimeSeries series_;
-  /// Made from series_, which is declared (so initialized) before it.
+  /// Each made from the one before it, which is declared (so initialized)
+  /// first.
   PlotSeries plot_;
+  std::optional<SwingTime> swing_;
   SeriesRole role_;
   SeriesColor color_;
 };

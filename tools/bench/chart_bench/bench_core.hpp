@@ -222,7 +222,7 @@ inline constexpr double disturbed_interval_ms = 250.0;
 /// it. Under the threaded render loop the GUI thread draws, polishes and is
 /// then blocked until the render thread has taken the scene over (wait, copy);
 /// the render thread goes on to record and present. `gui` is all of the GUI
-/// thread's own work: drawing, feeding, polish and copy (K3 judges it).
+/// thread's own work: drawing, feeding, polish and copy. K3 judges the first.
 struct FrameRecord {
   double interval_ms = 0.0;   ///< from the previous frame's swap
   double gui_ms = 0.0;        ///< the first drawing's start to the polish's

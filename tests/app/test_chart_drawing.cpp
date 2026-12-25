@@ -307,6 +307,37 @@ TEST_CASE("each series' lines say whose they are",
   }
 }
 
+TEST_CASE("a predicted line is dashed while its dashes can be seen",
+          "[app][chart][chart_drawing]") {
+  SeriesSpec observed = hourly_tide(60);
+  observed.role = view::SeriesRole::observed;
+  observed.quantity = core::Quantity::water_level;
+  Scene scene{content_from({hourly_tide(60), observed})};
+  const auto dashed = [&scene] {
+    const auto drawing = scene.draw();
+    // The swatches' flag is the series' own, at every zoom.
+    CHECK(drawing.series[0].series.predicted);
+    CHECK_FALSE(drawing.series[1].dashed);
+    return drawing.series[0].dashed;
+  };
+  CHECK_FALSE(dashed());
+  scene.show(range(t0 + 240h, t0 + 240h + 374h));
+  CHECK_FALSE(dashed());
+  scene.show(range(t0 + 240h, t0 + 240h + 354h));
+  CHECK(dashed());
+  // As wide as three panels, the longer window has room for them.
+  scene.show(range(t0 + 240h, t0 + 240h + 374h));
+  scene.size.width_px = 1320.0;
+  CHECK(dashed());
+
+  const app::Overview overview =
+      app::make_overview(scene.content, {true, true}, 440.0, 1.0);
+  CHECK_FALSE(overview.series[0].dashed);
+  CHECK(app::make_overview(scene.content, {true, true}, 4400.0, 1.0)
+            .series[0]
+            .dashed);
+}
+
 TEST_CASE("one sample is a marker, and none is nothing",
           "[app][chart][chart_drawing]") {
   const auto one =

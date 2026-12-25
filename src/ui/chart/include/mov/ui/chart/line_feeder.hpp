@@ -31,7 +31,8 @@ class LineListModel : public app::ChartListModel {
     SwatchRole,
     LetterRole,
     ObservedRole,
-    PredictedRole,
+    /// As in app::SeriesLines.
+    DashedRole,
   };
 
   explicit LineListModel(QObject* parent = nullptr);

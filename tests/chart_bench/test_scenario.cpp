@@ -16,6 +16,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/axis_key.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "scenario.hpp"
@@ -88,6 +89,20 @@ TEST_CASE("The parts of a gauge add up", "[chart_bench][data]") {
   CHECK(make_series(card, 2).role() == view::SeriesRole::residual);
   CHECK(make_series(scenario("predicted"), 4).role() ==
         view::SeriesRole::predicted);
+}
+
+TEST_CASE("The predictions of a year are solid, and those of 60 days dashed",
+          "[chart_bench][data]") {
+  const auto dashed = [](std::string_view name, double width_px) {
+    const Scenario& s = scenario(name);
+    return view::dashes_show(make_series(s, 0).swing(), s.pan.value(),
+                             {.width_px = width_px});
+  };
+  CHECK_FALSE(dashed("predicted", 1280.0));
+  // Alone, and with the value labels beside them.
+  CHECK(dashed("dashes", 1280.0));
+  CHECK(dashed("dashes", 1180.0));
+  CHECK_FALSE(dashed("dashes", 1000.0));
 }
 
 TEST_CASE("The stations of a scenario share a value axis",

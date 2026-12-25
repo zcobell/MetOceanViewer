@@ -95,7 +95,7 @@ overlays, dialogs and the painter.
 |---|---|---|
 | K1 | Drawing index | `view::PlotSeries` holds a series' value samples packed into contiguous arrays (times, doubles), its runs and a min/max index: blocks of 16, nodes `{min, max, imin, imax}`, ties going to the earlier sample. A column's first and last points are its end samples. Phase 5 builds no `Bucket` pyramid; Phase 6's statistics use `core::summarize` on the pool (§5.1). |
 | K2 | Gaps | A line breaks at a Dry sample; across Missing samples when the step between the values on either side is longer than the station's interval there, by more than a quarter; and across absent rows when the step is longer than 3 × the local step. The interval is that of the sustained stretch (12 like steps) the gap lies in, else the shortest of the stretches beside it and the usual interval, the median step between all the values (10 steps or more). The local step is the larger of the medians of the 8 steps on each side, each the lower middle of an even count (§5.1). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that only the gaps wider than the 256th widest are drawn, which can join gaps of up to (n + 1) / 256 columns. A polyline shorter than a column gets a marker (§5.2). Decided (Q2). |
-| K3 | Decimation thread | On the GUI thread, synchronously, at most once per frame of the window, with two invalidation levels (§6.1). It is simple (no generation, no mailbox, no stale frame), and it keeps the lines, ticks and crosshair of one frame on one window: the `Shape` is not asynchronous, so new lines show in the next frame, with the overlays. **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, moves decimation to the pool (C-P). It is judged zoomed out and at 32 samples a column, with a warm and a cold cache; the worst counts (§4). **Decided 2026-12-23 (main session):** C5's numbers (§2.3) are over 2 ms on the dev host, which is Q27's condition for leaving the GUI thread, but they come from a shared, loaded VM. Decimation stays on the GUI thread for now, and the owner's GH1 run decides. C15 measured it in the application's shape: 13.7 ms with six series over a year, half of it `make_drawing`'s. |
+| K3 | Decimation thread | On the GUI thread, synchronously, at most once per frame of the window, with two invalidation levels (§6.1). It is simple (no generation, no mailbox, no stale frame), and it keeps the lines, ticks and crosshair of one frame on one window: the `Shape` is not asynchronous, so new lines show in the next frame, with the overlays. **Trigger:** the drawing (the bench's `drawing` stage: what C-P would move, and not the rest of the GUI thread's frame) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, moves decimation to the pool (C-P). It is judged zoomed out and at 32 samples a column, with a warm and a cold cache; the worst counts (§4). **Decided 2026-12-23 (main session):** C5's numbers (§2.3) are over 2 ms on the dev host, which is Q27's condition for leaving the GUI thread, but they come from a shared, loaded VM. Decimation stays on the GUI thread for now, and the owner's GH1 run decides. C15 measured it in the application: 6.4 ms with six series over a year, of the 13.7 ms that the GUI thread needs for the frame. **Corrected 2026-12-24 (main session):** the trigger had counted the whole frame. |
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
 | K6 | Line-renderer boundary | `LineLayer.qml` draws the lines and markers of one pane and nothing else. Its written interface is in §3.2. The overview is another instance. A renderer swap changes only `LineLayer.qml` and the feeder behind it, so nothing is injected; D128's went that way (§3.2). |
@@ -318,9 +318,10 @@ What holds in every run:
 
 **The whole GUI-thread frame** (C15): `QT_SCALE_FACTOR=2 xvfb-run -a chart_bench --scenario all`
 (2026-12-24, Release, GCC 14, no GPU: Mesa's llvmpipe with two threads, 2.2 GHz Xeon E5-2696 v4,
-load average about 17 on its 20 cores). One run of 100 frames of a steady pan; each cell is the
-median / the p95, in ms. A pan costs the GUI thread its *drawing* (`make_drawing` and the readout),
-its *feeding* (every slot of the frame, the feeder's and the paths' among them), the shapes'
+load average about 17 on its 20 cores; the solid predictions' row and the 60 days' later, at
+about 15). One run of 100 frames of a steady pan; each cell is the median / the p95, in ms. A pan
+costs the GUI thread its *drawing* (`make_drawing` and the readout), its *feeding* (every slot of
+the frame, the feeder's and the paths' among them), the shapes'
 *triangles* with the rest of the polish, and their *copy* to the scene graph, for which it waits.
 The render thread then *records* the frame's commands. Six series over 1,280 × 720 px, as high as
 the expanded chart could be, or the Details card's three over 441 × 720:
@@ -335,21 +336,24 @@ the expanded chart could be, or the Details card's three over 441 × 720:
 | 32 samples a column | 6, 54,157 | 2.5 / 2.8 | 3.1 / 3.4 | 2.9 / 3.2 | 0.8 / 0.9 | **9.2 / 10.2** | 3.4 / 4.1 | 8.5 / 9.0 | 9.1 / 10.1 |
 | 30 days, 30 min lost every 6 h | 726, 51,217 | 2.1 / 2.5 | 3.4 / 4.3 | 2.8 / 3.4 | 0.7 / 0.8 | **9.1 / 11.8** | 3.2 / 3.5 | 8.4 / 9.3 | 9.2 / 10.1 |
 | A year of 6 min | 6, 45,751 | 2.5 / 2.8 | 2.6 / 2.8 | 2.3 / 2.9 | 0.6 / 0.7 | **8.1 / 9.3** | 2.8 / 3.2 | 7.6 / 8.3 | 8.1 / 8.8 |
-| A year of hourly predictions, dashed | 6, 34,093 | 0.9 / 1.1 | 2.1 / 2.3 | 32.8 / 38.2 | 5.4 / 6.2 | **41.4 / 46.6** | 27.0 / 36.6 | 36.2 / 38.5 | 13.7 / 18.3 |
+| A year of hourly predictions, solid (§5.2) | 6, 34,093 | 1.0 / 1.2 | 2.3 / 3.0 | 1.9 / 2.5 | 0.5 / 0.6 | **5.7 / 7.3** | 2.0 / 2.8 | 5.4 / 5.6 | 5.6 / 6.0 |
+| The same dashed, before §5.2's rule | 6, 34,093 | 0.9 / 1.1 | 2.1 / 2.3 | 32.8 / 38.2 | 5.4 / 6.2 | **41.4 / 46.6** | 27.0 / 36.6 | 36.2 / 38.5 | 13.7 / 18.3 |
+| 60 days of them, dashed | 6, 8,652 | 0.4 / 0.5 | 0.7 / 0.8 | 5.4 / 5.7 | 1.0 / 1.1 | **7.6 / 8.0** | 6.3 / 8.6 | 7.4 / 7.8 | 3.4 / 3.7 |
 | D69's tour, 5 series | 22, 42,291 | 1.2 / 5.0 | 2.5 / 3.4 | 2.3 / 2.9 | 0.6 / 0.8 | **6.8 / 11.8** | 2.7 / 3.1 | 6.2 / 10.1 | 7.7 / 14.8 |
 | Card, 30 days of 6 min, 3 series | 3, 7,836 | 0.4 / 0.4 | 0.6 / 0.7 | 0.8 / 0.9 | 0.2 / 0.2 | **2.0 / 2.2** | 0.6 / 0.7 | 1.9 / 2.3 | 2.0 / 2.4 |
 | Card, a year of minutes, 3 series | 3, 10,691 | 1.6 / 1.7 | 0.7 / 0.8 | 3.1 / 3.4 | 0.5 / 0.6 | **5.9 / 6.3** | 2.2 / 2.4 | 6.3 / 8.1 | 4.1 / 4.3 |
 
-- **K3's 2 ms are far off on this host**, 13.7 ms at the median with six series over a year, and
-  half of that is not `make_drawing`'s: C-P would leave about 7 ms on the GUI thread. The Mac
-  decides (Q27).
+- **K3's 2 ms are far off on this host**: the drawing of six series over a year takes 6.4 ms at
+  the median and 7.5 at the p95. C-P would leave the other 7 ms of the frame on the GUI thread. The
+  Mac decides (Q27).
 - **A cold cache makes no difference to the whole frame** (at most 1 ms). Between two drawings the
   application has laid out and rendered a frame, so its data are not in the caches anyway:
   a drawing of a year takes 5 to 7 ms here, and `decimate` alone took 2 to 3 above.
-- **Dashes are the slow part, and cost by a line's length in pixels, not its points.** A year of
-  predictions 720 px high goes up and down some 1,400 times, which takes 33 ms of triangles a frame,
-  and 41 in all: more than D69 allows a frame. In the card, 9 of 14. At that zoom the dashes
-  cannot be told apart. GH1 has the scenario (`predicted`).
+- **Dashes were the slow part: they cost by a line's length in pixels, not its points.** A year of
+  predictions 720 px high goes up and down some 1,400 times. Dashed, its triangles took 33 ms a
+  frame, and the GUI thread 41 in all, more than D69 allows. The dashes could not be told apart, so
+  such a line is solid now (§5.2): 5.7 ms. A window of 60 days, near the longest that keeps its
+  dashes, takes 7.6. At the card's height a year of predictions took 13.7 ms dashed, and takes 5.6.
 - Many lines cost no more than many points: 1,536 lines, K2's cap for six series, take 11 ms.
 - **One drawing a frame** (§6.1): with a pointer of 125 Hz a frame had 31 moves, with 1,000 Hz 259
   (this host draws four frames a second), and one drawing and one readout each time. Before
@@ -388,14 +392,16 @@ design does not wait for the verdict.
 down. They answer:
 
 1. The interval between frames, median and p95, in D69's tour: the verdict.
-2. The GUI thread's stages, its waits among them, with warm and cold caches: K3 (§4).
+2. The GUI thread's stages, its waits among them, with warm and cold caches: K3 judges `drawing`
+   (§4).
 3. The GPU's time at a ratio of 2 with four samples a pixel and with one: the difference is the
    price of smooth edges.
 4. Drawings per frame with a real mouse and a trackpad. One is right (§6.1).
 5. The whole `ChartView` with the map behind it: the application itself, with Qt's log
    (`QSG_RHI_PROFILE=1`, `qt.scenegraph.time.renderloop`), which rounds to whole ms, the GPU's time
    excepted.
-6. By eye: smooth edges, the dashes while panning, and a predicted line that leaves the plot.
+6. By eye: smooth edges, the dashes while panning, the zoom at which they turn into a solid line
+   (§5.2), and a predicted line that leaves the plot.
 
 **One bench.** C16 measured its layer in `tests/ui/bench_line_layer.cpp`, a hidden test case. Its
 pans and its stages are in `chart_bench` now, and the test case is gone: the owner has to run
@@ -564,8 +570,9 @@ applies at once, without a new frame.
 
 - **Decimation on the GUI thread (K3).** A recompute is O(columns × (16 + log n)) per shown
   series for every input, adversaries included (§5.3). The bench measures:
-  - on the dev host: the bench's `drawing` and `gui` (the whole GUI-thread frame: decimation,
-    conversion, the feeder, overlays, bindings, the lines' triangles and their copy), in Release;
+  - on the dev host: the bench's `drawing` (decimation, conversion, ticks, words, readout), which
+    K3 judges, and `gui` (the whole GUI-thread frame: also the feeder, overlays, bindings, the
+    lines' triangles and their copy), in Release;
   - at the expanded width × DPR 2, at two zooms, judged by the worse: zoomed out (the whole
     series in view), where the edge searches and the index's nodes spread over the whole
     series, and at about 32 samples a column, where the scans at the ends are longest but
@@ -581,8 +588,9 @@ applies at once, without a new frame.
   The judged run is the owner's, on GH1 hardware (Q27). **2 ms** is a quarter of a 120 Hz
   frame (8.3 ms); the rest is left for the shapes, the render and the shell.
 
-  The trigger counts all of `gui`, and C-P takes only `drawing` off the GUI thread. The rest, the
-  larger part on the dev host (§2.3), stays: publishing, the lines' triangles and their copy.
+  The trigger looks at `drawing` alone, because C-P takes nothing else off the GUI thread. The rest
+  stays there, on the dev host the larger part (§2.3): publishing, the lines' triangles and their
+  copy. D69 judges the whole frame.
 
   If only a pan is over, the first remedy is cheaper than C-P: the grid is absolute (K14), so a
   pan at a fixed zoom can keep the summaries of every column it does not push out.
@@ -811,6 +819,29 @@ one polyline. That gives at most n + 1 polylines before the cap and at most 256 
 256 lines and 256 markers. The one
 exception is a window of more than 2^63 ms over one or two columns, where `q` saturates: a
 column can then hold a drawn gap, and there are at most 3 polylines.
+
+**Dashes** (`mov/view/dash.hpp`). The predicted series is dashed while its dashes can be seen, and a
+solid line when its ups and downs are too close: a year of tides in 1,280 px is a band, where dashes
+tell nothing and cost the most of all (§2.3). `dashes_show` decides, per series and drawing: the
+strokes up and down must be 7.5 px or more apart on average. That limit was chosen by eye, from
+tides of one and of three constituents drawn at 3 to 10.5 px a swing. Below it the smaller swings of
+a mixed tide are closer together than a dash's gap (4.5 px), and the eye joins the dashes across the
+strokes, into rows.
+
+- `swing_time(PlotSeries)`, once a series, is its time from first to last value over the number of
+  times its ups and downs add up to its whole range: 6.2 hours for a tide of one constituent, about
+  10 for one with springs and neaps. A tide of 10 hours turns solid beyond some 70 days in 1,280 px
+  and some 24 in the card.
+- **No flicker.** The rule asks the time axis' scale (px a swing), and nothing of what the window
+  shows. So a pan never changes it, nor does the value axis, and zooming changes it once. A pinch
+  held at that very zoom could, back and forth: it has no hysteresis, since a drawing depends on its
+  inputs alone.
+- The overview has its own scale, so it can be solid above a dashed pane. An exported image answers
+  as a chart of its width in logical pixels, at any resolution. `SeriesLines::dashed` has the answer;
+  the swatches do not ask.
+- High contrast has wider lines and longer dashes (gaps of 7.5 px), and the same limit.
+- Without its dashes a prediction is told from the observed line by its color, its width and its
+  name in the readout, but not in a grayscale print.
 
 ### 5.3 Column grid and M4 decimation
 
@@ -1839,7 +1870,8 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
 - **Lines:**
   - observed `chartLineWidth` (2), others `chartSecondaryLineWidth` (1.5);
   - the predicted series dashed (`Tokens.predictedDash`, [4, 3]), so it is told from observed
-    without color (P10; Q5). Its swatch is dashed too, in the chip, the readout and the legend;
+    without color (P10; Q5), as long as its dashes can be seen (§5.2). Its swatch is dashed too, in
+    the chip, the readout and the legend, at every zoom;
   - a dimmed line is an opaque tint toward the surface.
 - **`ReadoutCard`** is a small `RaisedSurface` 12 px beside the crosshair, at the top of the first
   pane, that flips sides at the pane's edge: the time in the zone, then a row per shown series
@@ -2272,7 +2304,7 @@ project stations with a reason of their own, or Compare would list stations it n
 | GH1 fails on a target | §2.5: C-R changes only `LineLayer.qml` and the feeder |
 | A platform draws the lines with steps, or a Qt upgrade changes the geometry renderer | the pixel tests (thickness, places, gaps) on each CI OS; the owner's eye in GH1 |
 | Many lines for gappy data | the duration join and the cap of 256 per series; 720 lines pan in 7.5 ms (§2.3); 1,536 take 11 ms, less than a year of minutes |
-| GUI-thread frame too slow on a real machine | K3's measured trigger and C-P; the cost hook makes it visible |
+| GUI-thread frame too slow on a real machine | for the drawing, K3's measured trigger and C-P; for the dashes, §5.2's rule; the cost hook makes it visible |
 | Qt Quick's software renderer draws lines otherwise on macOS or Windows (seen on Linux only) | those chart tests move to the `gui` label there (K10) |
 | An outage reads as a neighbour's value | the readout says "Missing" wherever the gap rule breaks the line (K21), with a test; for what that rule draws through (§5.1) it gives the neighbour's value with its time |
 | The join approximation hides a real short outage | below one column's duration it shows as a vertical stroke; past the cap of 256 polylines, a gap of up to (n + 1) / 256 columns (10 at 2,560) is a slanted one; what the Missing rule takes for an interval is listed in §5.1; the readout shows the first two, and the Table view all three; Q2 |
@@ -2315,7 +2347,7 @@ page recommended. Q28 was overtaken by events.
 | Q5 | Series colors under 3:1 (light `predicted`, the amber)? | D96's rule extended to line colors: OKLab lightness moved until 3:1; the predicted series also dashed | C17 |
 | Q3 | Does the plain wheel zoom the panel chart? | No: Ctrl/⌘ + wheel or a pinch zoom; the plain wheel scrolls the panel. In the expanded chart the plain wheel zooms | C18 |
 | Q31 | Should time spent waiting at the request gate count toward a compare member's stall? | No: if C25 measures a false stall, the clock starts when the request is let through | C25 |
-| Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench's `gui` scenario with GH1? | Yes; until then the dev-host numbers are the guide, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms | C15, C-P |
+| Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench with GH1, for its `drawing` stage? | Yes; until then the dev-host numbers are the guide, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms | C15, C-P |
 | Q24 | Compare members still loading, failed or sitting out at export | Skipped and listed in the done toast; the export still runs | C21, C29 |
 | Q22 | PNG: painted from the chart's picture rather than grabbed from the screen? | Painted by the same painter as the PDF (K13): no pixel-ratio swap, no wait for a frame, identical in both formats; it is not a pixel copy of the screen | C23 |
 | Q14 | Image themes and page | PNG in the theme as shown, at least 2× pixels; PDF in light colors, landscape, Letter or A4 by locale, with a title block | C23 |

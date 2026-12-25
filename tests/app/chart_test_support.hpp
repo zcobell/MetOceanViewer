@@ -21,10 +21,12 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -174,6 +176,19 @@ inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
 /// The specs of a gauge's three days (gauge::observed and so on), the
 /// residual hidden at first. A sawtooth: 125 samples, 12.5 hours, up from
 /// 0.05 m to 0.546 m, the prediction from 0 m to 0.3968 m.
+/// Hourly predictions of a tide of 12.42 hours, whose dashes are seen in a plot
+/// of 440 px while its window is no longer than 364 hours (view::dashes_show).
+[[nodiscard]] inline SeriesSpec hourly_tide(std::size_t days) {
+  return {.role = view::SeriesRole::predicted,
+          .quantity = core::Quantity::water_level_prediction,
+          .step = 60min,
+          .count = days * 24,
+          .sample = [](std::size_t i) {
+            return core::finite_or_missing(std::sin(
+                static_cast<double>(i) * 2.0 * std::numbers::pi / 12.42));
+          }};
+}
+
 [[nodiscard]] inline std::vector<SeriesSpec> gauge_specs() {
   const auto wave = [](double size, double lift) {
     return [size, lift](std::size_t i) {

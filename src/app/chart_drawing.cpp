@@ -27,6 +27,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/column_grid.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/decimate.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/tick_space.hpp"
@@ -55,15 +56,20 @@ namespace {
   return points;
 }
 
-/// Series `index` of `content` over the grid's columns.
+/// Series `index` of `content` over the grid's columns, a plot's width.
 [[nodiscard]] SeriesLines lines_of(const ChartContent& content,
                                    std::size_t index,
-                                   const view::ColumnGrid& grid) {
+                                   const view::ColumnGrid& grid,
+                                   core::TimeRange window,
+                                   view::DashScale dashes) {
   const ChartSeries& series = content.series()[index];
   const view::Decimated d = view::decimate(series.series->plot(), grid);
   SeriesLines out{.lines = {},
                   .markers = to_points(d.markers),
                   .series = pane_series(series, index)};
+  out.dashed = out.series.predicted and
+               view::dashes_show(series.series->swing(),
+                                 window.end() - window.begin(), dashes);
   out.lines.reserve(static_cast<qsizetype>(d.ends.size()));
   for (std::size_t k = 0; k < d.ends.size(); ++k) {
     out.lines.push_back(to_points(d.line(k)));
@@ -246,7 +252,9 @@ Drawing make_drawing(const DrawingInputs& in) {
   for (std::size_t row = 0; row < panes.drawn.size(); ++row) {
     if (width > 0.0) {
       for (const std::size_t i : panes.drawn[row].shown) {
-        drawing.series[i] = lines_of(content, i, grid);
+        drawing.series[i] = lines_of(
+            content, i, grid, window,
+            {.width_px = width, .min_swing_px = in.size.min_dashed_swing_px});
       }
     }
     drawing.panes.push_back(
@@ -274,7 +282,8 @@ Overview make_overview(const ChartContent& content,
       *content.span(), columns(width_px, device_pixel_ratio));
   overview.series.resize(content.series().size());
   for (const std::size_t i : shown) {
-    overview.series[i] = lines_of(content, i, grid);
+    overview.series[i] =
+        lines_of(content, i, grid, *content.span(), {.width_px = width_px});
   }
   const view::PlotRange range =
       view::autoscale(values_in(content, shown, *content.span()))

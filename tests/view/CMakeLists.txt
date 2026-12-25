@@ -22,6 +22,7 @@ mov_add_test(
         test_compare.cpp
         test_coops_choice.cpp
         test_cursor_path.cpp
+        test_dash.cpp
         test_decimate.cpp
         test_display.cpp
         test_export.cpp
@@ -64,6 +65,7 @@ mov_add_test(
         test_column_grid_constexpr.cpp
         test_compare_slot_constexpr.cpp
         test_coops_product_menu_constexpr.cpp
+        test_dash_constexpr.cpp
         test_export_constexpr.cpp
         test_frosting_constexpr.cpp
         test_layer_id_constexpr.cpp

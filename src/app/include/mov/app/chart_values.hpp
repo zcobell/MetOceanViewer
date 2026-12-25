@@ -210,7 +210,8 @@ struct PaneSeries {
   Q_PROPERTY(QString letter MEMBER letter FINAL)
   /// The observed series, drawn wider than the others.
   Q_PROPERTY(bool observed MEMBER observed FINAL)
-  /// The predicted series, drawn dashed.
+  /// The predicted series, whose swatch is dashed (and its line:
+  /// SeriesLines::dashed).
   Q_PROPERTY(bool predicted MEMBER predicted FINAL)
 
  public:

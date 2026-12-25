@@ -19,6 +19,7 @@ mov_add_module(
         compare.cpp
         coops_choice.cpp
         cursor_path.cpp
+        dash.cpp
         decimate.cpp
         display.cpp
         export.cpp
