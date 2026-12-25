@@ -49,6 +49,9 @@ enum class Parts : std::uint8_t {
   /// The lines alone (LineLayer.qml), as high as the window: what is left of
   /// a frame without the axes, over the most pixels.
   lines,
+  /// The expanded chart (ExpandedChart.qml) over the window, with its legend
+  /// and overview.
+  expanded,
 };
 
 /// The graphics API Qt Quick renders with. `app` is the one the app uses on
@@ -167,6 +170,8 @@ using Command = std::variant<Options, ShowHelp>;
       return "chart";
     case Parts::lines:
       return "lines";
+    case Parts::expanded:
+      return "expanded";
   }
   std::unreachable();
 }

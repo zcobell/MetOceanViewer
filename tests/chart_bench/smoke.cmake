@@ -3,7 +3,7 @@
 #
 # cmake -D BENCH=<chart_bench> -P smoke.cmake
 #
-# Runs chart_bench on tiny scenarios and both parts for a few frames, and
+# Runs chart_bench on tiny scenarios and all parts for a few frames, and
 # checks the shape of what it prints: per scenario and parts, a JSON line per
 # run and then the pooled summary, each with every field of the report and the
 # right JSON type, the frame counts asked for, lines that were drawn, no QML
@@ -211,4 +211,20 @@ expect_value("${line}" 1 options line_samples)
 expect_value("${line}" ON options cold_cache)
 expect_value("${line}" ON options gpu_timestamps)
 expect_type("${line}" "OBJECT|NULL" stages_ms gpu_earlier_frame)
+# The expanded chart, whose overview is not drawn for every move either.
+run_bench(
+    lines
+    2
+    --scenario
+    tiny
+    --parts
+    expanded
+    --runs
+    1
+    --pointer
+    1000
+)
+list(GET lines 0 line)
+expect_line("${line}" run tiny expanded)
+expect_value("${line}" 1 per_frame drawings p50)
 message(STATUS "chart_bench_smoke: the report's shape is as expected")

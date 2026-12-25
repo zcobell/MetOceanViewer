@@ -158,7 +158,7 @@ TEST_CASE("parse_command_line reads the names to_string gives",
     CHECK(parse_options({"--graphics-api", to_string(api)}).graphics_api ==
           api);
   }
-  for (const Parts parts : {Parts::chart, Parts::lines}) {
+  for (const Parts parts : {Parts::chart, Parts::lines, Parts::expanded}) {
     CHECK(parse_options({"--parts", to_string(parts)}).parts ==
           std::vector<Parts>{parts});
   }

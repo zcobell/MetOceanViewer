@@ -67,9 +67,10 @@ class BenchController : public QObject {
   /// The drawing the parts under way show.
   Q_PROPERTY(
       mov::app::ChartSurface* surface READ surface NOTIFY sceneChanged FINAL)
-  /// Parts::chart, not Parts::lines.
-  Q_PROPERTY(bool wholeChart READ wholeChart NOTIFY sceneChanged FINAL)
-  /// In logical pixels; 0 for the window's width.
+  /// The name of the Parts under way.
+  Q_PROPERTY(QString parts READ parts_name NOTIFY sceneChanged FINAL)
+  /// In logical pixels; 0 for the window's width. The expanded chart has the
+  /// window's always.
   Q_PROPERTY(int chartWidth READ chartWidth NOTIFY sceneChanged FINAL)
   Q_PROPERTY(bool interactive READ interactive CONSTANT FINAL)
   Q_PROPERTY(bool blink READ blink NOTIFY blinkChanged FINAL)
@@ -88,9 +89,11 @@ class BenchController : public QObject {
 
   [[nodiscard]] app::Chart* chart() noexcept { return &chart_; }
   [[nodiscard]] app::ChartSurface* surface() const {
-    return wholeChart() ? chart_.panel() : chart_.expanded();
+    return parts() == Parts::chart ? chart_.panel() : chart_.expanded();
   }
-  [[nodiscard]] bool wholeChart() const { return parts() == Parts::chart; }
+  [[nodiscard]] QString parts_name() const {
+    return QString::fromUtf8(to_string(parts()));
+  }
   [[nodiscard]] int chartWidth() const { return scenario().width.value_or(0); }
   [[nodiscard]] bool interactive() const { return options_.interactive; }
   [[nodiscard]] bool blink() const { return blink_; }
