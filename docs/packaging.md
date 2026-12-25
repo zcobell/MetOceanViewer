@@ -665,6 +665,11 @@ package-macos`.
    (formerly Trusted Signing), pass identity validation for a Public Trust
    certificate profile, create an app registration with the signer role, and
    add the six `AZURE_*` secrets to the `release` environment.
+   Before a release, run `mov_io_netcdf_tests` once on a real Windows. HDF5
+   does not run under Wine (`tools/dev/README.md`), so there the tests skip, and
+   the code that asks HDF5 for a new file's bytes (`src/io/netcdf/image.cpp`) has
+   never run on Windows. If netCDF and the application had an HDF5 each, it
+   would find no file and every netCDF export would fail.
 4. **The `release` environment and tags.** GitHub creates the environment on
    its first use. Protect it (Settings, Environments, `release`): under
    deployment branches and tags allow only tags matching `v*`, and optionally

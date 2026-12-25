@@ -11,6 +11,7 @@
 #include <catch2/catch_test_case_info.hpp>
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
+#include <cerrno>
 #include <cstddef>
 #include <cstdlib>
 #include <format>
@@ -58,10 +59,16 @@ int __wrap_nc_create(const char* path, int cmode, int* ncidp) {
 
 int __wrap_nc__create(const char* path, int cmode, size_t initialsz,
                       size_t* chunksizehintp, int* ncidp) {
+  auto& c = mov::test::nc_counts::counts();
+  if (c.fail_next_creates > 0) {
+    --c.fail_next_creates;
+    return EACCES;
+  }
   const int status =
       __real_nc__create(path, cmode, initialsz, chunksizehintp, ncidp);
   if (status == NC_NOERR) {
-    ++mov::test::nc_counts::counts().opened;
+    ++c.opened;
+    c.last_created = *ncidp;
   }
   return status;
 }

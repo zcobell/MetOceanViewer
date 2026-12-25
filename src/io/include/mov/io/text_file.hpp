@@ -119,6 +119,6 @@ template <AtomicTextBody Body>
 
 /// Removes the temporary files that crashed atomic writes left beside `path`
 /// more than a day ago. Best effort; it reads the whole folder.
-void remove_abandoned_writes(const std::filesystem::path& path);
+void remove_abandoned_writes(const std::filesystem::path& path) noexcept;
 
 }  // namespace mov::io

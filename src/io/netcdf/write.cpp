@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -22,12 +23,15 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "internal.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/detail/checked_product.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/netcdf/file.hpp"
 #include "nc_call.hpp"
 
@@ -131,7 +135,6 @@ std::expected<std::string, NcError> NewFile::finish() {
     return std::unexpected{ncid.error()};
   }
   std::string image;
-  // A failed sync has released nothing: the file can still be aborted.
   if (auto flushed =
           detail::nc_call(NcOp::sync, {}, path_, [&] { return nc_sync(*ncid); })
               .and_then([&] {
@@ -140,7 +143,6 @@ std::expected<std::string, NcError> NewFile::finish() {
                 });
               });
       not flushed) {
-    abandon();
     return std::unexpected{std::move(flushed).error()};
   }
   // A failed close is never followed by nc_abort (see File): the id is
@@ -350,19 +352,54 @@ std::expected<void, NcError> NewFile::end_define() {
   });
 }
 
+namespace {
+
+/// Whether `error` says that a file built in memory ran out of it. netCDF-C
+/// gives EACCES for any failed H5Fcreate and NC_EHDFERR for whatever else HDF5
+/// could not do, as if there were a disk.
+bool ran_out_of_memory(const Error& error) {
+  const auto* const nc = std::get_if<NcError>(&error);
+  const auto* const library =
+      nc == nullptr ? nullptr : std::get_if<LibraryStatus>(&nc->status);
+  return library != nullptr and
+         (library->code == EACCES or library->code == NC_ENOMEM or
+          library->code == NC_EHDFERR);
+}
+
+/// `error`, or what it means in memory.
+Error in_memory(Error error, const std::filesystem::path& target) {
+  if (not ran_out_of_memory(error)) {
+    return error;
+  }
+  return FileError{.op = FileOp::write,
+                   .path = target,
+                   .ec = std::make_error_code(std::errc::not_enough_memory)};
+}
+
+}  // namespace
+
 std::expected<std::string, Error> NewFile::build(
     const std::filesystem::path& target, const ReadLimits& limits,
     const detail::NcBodyFunction& body) {
   auto made = create(target);
   if (not made) {
-    return std::unexpected{Error{std::move(made).error()}};
+    return std::unexpected{in_memory(std::move(made).error(), target)};
   }
   NewFile file{*std::move(made), target, limits};
-  if (auto written = body(file); not written) {
-    file.abandon();
-    return std::unexpected{std::move(written).error()};
+  auto image = body(file).and_then(
+      [&file] { return file.finish().transform_error(lift<Error>); });
+  if (not image) {
+    if (ran_out_of_memory(image.error())) {
+      // HDF5 has lost part of the file, and nc_abort would follow a null
+      // pointer to it: the id and what memory it has are given up. After any
+      // other error (a stop, a refusal, an argument) the file is whole.
+      file.forget();
+    } else {
+      file.abandon();
+    }
+    return std::unexpected{in_memory(std::move(image).error(), target)};
   }
-  return file.finish().transform_error(lift<Error>);
+  return image;
 }
 
 namespace detail {

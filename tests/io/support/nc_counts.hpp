@@ -31,6 +31,10 @@ struct Counts {
                                  // report NC_EHDFERR
   int fail_next_syncs{0};        // the next n nc_sync calls fail (NC_EHDFERR)
                                  // without syncing
+  int fail_next_creates{0};      // the next n nc__create calls make nothing and
+                                 // report EACCES, as for any failed H5Fcreate
+  int last_created{0};           // the id of the last nc__create, for a test to
+                                 // close what the wrapper gave up
 };
 
 /// The process-wide counts; they stay zero unless `available`.

@@ -35,19 +35,23 @@ bool has_name(hid_t file, const std::string& name) {
 
 int open_file_image(const std::string& name, std::string& image) {
   const ssize_t open = H5Fget_obj_count(H5F_OBJ_ALL, H5F_OBJ_FILE);
-  if (open <= 0) {
+  if (open < 0) {
     return NC_EHDFERR;
+  }
+  if (open == 0) {
+    return NC_EDISKLESS;
   }
   std::vector<hid_t> files(static_cast<std::size_t>(open));
   if (H5Fget_obj_ids(H5F_OBJ_ALL, H5F_OBJ_FILE, files.size(), files.data()) !=
       open) {
     return NC_EHDFERR;
   }
-  const auto file = std::ranges::find_if(
-      files, [&name](hid_t id) { return has_name(id, name); });
-  if (file == files.end()) {
-    return NC_EHDFERR;
+  // Another file open under the same relative name would give its own bytes.
+  const auto named = [&name](hid_t id) { return has_name(id, name); };
+  if (std::ranges::count_if(files, named) != 1) {
+    return NC_EDISKLESS;
   }
+  const auto file = std::ranges::find_if(files, named);
   const ssize_t size = H5Fget_file_image(*file, nullptr, 0);
   if (size <= 0) {
     return NC_EHDFERR;
