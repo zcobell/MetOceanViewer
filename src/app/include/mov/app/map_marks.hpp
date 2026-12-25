@@ -54,28 +54,29 @@ struct StationMark {
   friend bool operator==(const StationMark&, const StationMark&) = default;
 };
 
-/// The selected and hovered stations' marks (docs/gui-design.md §5.5), the
-/// two ring sources and the two labels, and the compared stations'
-/// (docs/chart-design.md §7.3), one source. They follow the selection, the
-/// pointer, the compare set, each catalog install (a station may leave or
-/// come back) and each change of the project layers.
+/// What the map is told of single stations, worked out again when the
+/// selection, the pointer, the compare set or the project layers change, and
+/// at each catalog install (a station may leave or come back):
 ///
-/// Every member is marked, one whose row is hidden too: the mark says that the
-/// station is in the set, and under which letter. A member that no installed
-/// catalog and no project layer holds has no place, so no mark until it has
-/// one.
-/// The hovered mark is not shown while the hovered station is the selected
-/// one, so a station has at most one label. When the selection asks to be
-/// revealed (Selection::revealRequested), flyRequested() carries the
-/// station's position to the map. A catalog station whose provider has no
-/// layer yet (the startup: a favorite or recent chosen before its catalog
-/// loaded, docs/gui-design.md §5.5) waits: that provider's first install
-/// flies to it if it has the station, and ends the wait either way; another
-/// selection ends it too. A station an installed layer lacks does not wait. It
-/// also gives the map its accessible description, the stations drawn in view
-/// and the selected one's name (view::map_description), which follows the
-/// counts too. Registered for QML by ui as the uncreatable type `MapMarks`. GUI
-/// thread. Not final: QML's registration derives from it.
+/// - **The selected and the hovered station** (docs/gui-design.md §5.5): a ring
+///   source and a label each. The hovered one's is not shown while it is the
+///   selected one, so a station has at most one label.
+/// - **The compared stations** (docs/chart-design.md §7.3): one source. Every
+///   member is marked, one whose row, network or project layer is hidden too:
+///   the mark says that the station is in the set, and under which letter. A
+///   member that no installed catalog and no project layer holds has no place,
+///   so no mark until it has one.
+/// - **Where to fly** when the selection asks to be revealed
+///   (Selection::revealRequested): flyRequested(). A catalog station whose
+///   provider has no layer yet (the startup: a favorite or recent chosen before
+///   its catalog loaded, §5.5) waits: that provider's first install flies to it
+///   if it has the station, and ends the wait either way; another selection
+///   ends it too. A station an installed layer lacks does not wait.
+/// - **The map's accessible description**: the stations drawn in view and the
+///   selected one's name (view::map_description). It follows the counts too.
+///
+/// Registered for QML by ui as the uncreatable type `MapMarks`. GUI thread. Not
+/// final: QML's registration derives from it.
 class MapMarks : public QObject {
   Q_OBJECT
   Q_PROPERTY(
@@ -83,8 +84,7 @@ class MapMarks : public QObject {
   Q_PROPERTY(
       mov::app::StationMark hovered READ hovered NOTIFY hoveredChanged FINAL)
   /// The compared stations' source: a GeoJSON FeatureCollection of one point
-  /// a member, with the properties of view::compare_feature. In slot order,
-  /// but the highlighted member's last, which the map draws on top.
+  /// a member, with the properties of view::compare_feature, in slot order.
   Q_PROPERTY(QString compared READ compared NOTIFY comparedChanged FINAL)
   Q_PROPERTY(QString mapDescription READ mapDescription NOTIFY
                  mapDescriptionChanged FINAL)

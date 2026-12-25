@@ -8,13 +8,18 @@
 #include <utility>
 #include <vector>
 
+#include "mov/app/compare_set.hpp"
+#include "mov/app/compared_marks.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/mercator.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/camera_view.hpp"
+#include "mov/view/compare_mark.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/station_payload.hpp"
@@ -22,21 +27,24 @@
 
 namespace mov::app {
 
-MapPointer::MapPointer(const MapCamera& camera, const StationLayers& layers,
-                       const ProjectLayerListModel& projects,
-                       Selection& selection, QObject* parent)
+MapPointer::MapPointer(const MapCamera& camera, StationSources sources,
+                       const CompareSet& compared, Selection& selection,
+                       QObject* parent)
     : QObject{parent},
       camera_{camera},
-      projects_{projects},
-      layers_{layers},
+      sources_{sources},
+      set_{compared},
       selection_{selection} {
   QObject::connect(&camera_, &MapCamera::settled, this,
                    &MapPointer::repick_hover);
-  QObject::connect(&layers_, &StationLayers::shownChanged, this,
+  QObject::connect(&sources_.catalogs, &StationLayers::shownChanged, this,
                    &MapPointer::repick_hover);
-  QObject::connect(&layers_, &StationLayers::installed, this,
+  QObject::connect(&sources_.catalogs, &StationLayers::installed, this,
                    &MapPointer::repick_hover);
-  QObject::connect(&projects_, &ProjectLayerListModel::layersChanged, this,
+  QObject::connect(&sources_.projects, &ProjectLayerListModel::layersChanged,
+                   this, &MapPointer::repick_hover);
+  QObject::connect(&set_, &CompareSet::added, this, &MapPointer::repick_hover);
+  QObject::connect(&set_, &CompareSet::removed, this,
                    &MapPointer::repick_hover);
 }
 
@@ -75,16 +83,26 @@ std::optional<view::StationRef> MapPointer::pick_at(QPointF point) const {
   if (not pointer) {
     return std::nullopt;
   }
+  std::vector<view::CompareLetter> letters;
+  for (ComparedMark& mark : compared_marks(set_, sources_)) {
+    letters.push_back({.station = std::move(mark.station),
+                       .place = core::to_mercator(mark.at),
+                       .level = mark.level});
+  }
+  if (auto lettered = view::pick_letter(letters, *pointer, view->scale)) {
+    return lettered;
+  }
+  const auto& [catalogs, projects] = sources_;
   std::vector<view::PickLayer> layers;
-  layers.reserve(view::catalog_layer_table.size() + projects_.layers().size());
+  layers.reserve(view::catalog_layer_table.size() + projects.layers().size());
   for (const view::CatalogLayerInfo& row : view::catalog_layer_table) {
     if (const view::StationPayload* payload =
-            layers_.payload(view::layer_network(row.layer))) {
+            catalogs.payload(view::layer_network(row.layer))) {
       layers.emplace_back(view::CatalogPickLayer{
-          .payload = *payload, .shown = layers_.shown(), .layer = row.layer});
+          .payload = *payload, .shown = catalogs.shown(), .layer = row.layer});
     }
   }
-  for (const ProjectLayer& project : projects_.layers()) {
+  for (const ProjectLayer& project : projects.layers()) {
     if (project.shown) {
       layers.emplace_back(
           view::ProjectPickLayer{.payload = project.data->payload});

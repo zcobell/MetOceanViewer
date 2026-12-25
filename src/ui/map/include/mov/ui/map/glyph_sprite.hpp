@@ -25,6 +25,19 @@ namespace mov::ui {
 ///     }
 ///     ImageParameter { styleId: "glyph-usgs"; source: usgsGlyph.path }
 ///
+/// **An image name has the same pixels as long as the style lives, at each
+/// size.** A sprite whose colors follow the theme needs an image for each
+/// theme, both in the style from the start, and the layer names the one it
+/// shows (StationMapStyle.qml's letters). The providers' glyphs do with one,
+/// because their color is the same in both themes (test_tokens). The reason,
+/// from MapLibre Native's source (c3485f3a): its atlas finds an image's place
+/// by name and size, and uploads pixels only for the first tile that holds the
+/// place. An image replaced under its name is repaired by a patch, but only
+/// through a tile that is drawn and older than the change, so a tile laid out
+/// after it can keep the old pixels while one that is not drawn holds the
+/// place. Seen once, a letter in the other theme's colors (docs/chart-design.md
+/// §7.3); not proven.
+///
 /// A change of any input draws the sprite again, once per event-loop turn
 /// whatever the number of changes: on the GUI thread (render_glyph), then
 /// store_sprite on the global pool, whose answer comes back to this object

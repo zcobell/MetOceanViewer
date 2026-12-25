@@ -267,7 +267,7 @@ TEST_CASE("The free map is what the card and the controls' place leave",
   CHECK(rig.rect("freeMap") == free);
   rig.set("asks", two_pane_card);
   CHECK(rig.rect("freeMap") == free);
-  CHECK(rig.rect("markRoom") == free.adjusted(16, 16, -16, -16));
+  CHECK(rig.rect("markRoom") == free.adjusted(24, 24, -24, -24));
   // The open panel would leave nothing: it does not count.
   rig.set("panelOpen", true);
   CHECK(rig.rect("freeMap") == free);
@@ -288,16 +288,16 @@ TEST_CASE("What the card and the controls' place cover", "[ui][map_layout]") {
   rig.open(short_card);  // to y 394
   CHECK(rig.covers(1000, 300));
   CHECK_FALSE(rig.covers(1000, 450));
-  // Any of the mark: 16 px from the card's left edge at 744.
-  CHECK(rig.covers(729, 300));
-  CHECK_FALSE(rig.covers(728, 300));
-  CHECK(rig.covers(1000, 409));
-  CHECK_FALSE(rig.covers(1000, 410));
+  // Any of the mark: 24 px from the card's left edge at 744.
+  CHECK(rig.covers(721, 300));
+  CHECK_FALSE(rig.covers(720, 300));
+  CHECK(rig.covers(1000, 417));
+  CHECK_FALSE(rig.covers(1000, 418));
   // The controls' place aside, from 690, before they are there.
   REQUIRE_FALSE(rig.flag("controlsAside"));
   CHECK(rig.covers(700, 700));
-  CHECK(rig.covers(675, 700));
-  CHECK_FALSE(rig.covers(674, 700));
+  CHECK(rig.covers(667, 700));
+  CHECK_FALSE(rig.covers(666, 700));
   CHECK_FALSE(rig.covers(700, 500));
   // As the card grows.
   rig.set("asks", two_pane_card);

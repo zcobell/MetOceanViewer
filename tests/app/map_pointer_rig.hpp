@@ -66,12 +66,13 @@ struct PointerRig {
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
   mov::app::Selection selection;
-  mov::app::MapPointer pointer{camera, layers, projects, selection};
   FakeZones zones{{"UTC"}};
   mov::app::DisplaySetting display{settings, zones, time};
   mov::app::Query query{selection, layers, time, display};
   mov::app::CompareSet compared{query,
                                 {.catalogs = layers, .projects = projects}};
+  mov::app::MapPointer pointer{
+      camera, {.catalogs = layers, .projects = projects}, compared, selection};
   mov::app::MapMarks marks{
       selection, pointer, compared, {.catalogs = layers, .projects = projects}};
 };

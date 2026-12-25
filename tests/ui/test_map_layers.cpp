@@ -113,10 +113,14 @@
 #include "mov/ui/application.hpp"
 #include "mov/ui/map/glyph_sprite.hpp"
 #include "mov/ui/map/sprite_file.hpp"
+#include "mov/ui/map/station_style.hpp"
 #include "mov/ui/mapbox_probe.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/basemap.hpp"
+#include "mov/view/compare_mark.hpp"
+#include "mov/view/marker.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/view/view_scale.hpp"
 
 using namespace std::chrono_literals;
 
@@ -390,6 +394,17 @@ class MapRig {
   void look_at(const QGeoCoordinate& where, double zoom_level) {
     map_->setProperty("zoomLevel", zoom_level);
     map_->setProperty("center", QVariant::fromValue(where));
+  }
+
+  // The same, with `where` at `at` of the window.
+  void look_at(const QGeoCoordinate& where, double zoom_level, QPointF at) {
+    look_at(where, zoom_level);
+    const QPointF middle{map_->width() / 2, map_->height() / 2};
+    QGeoCoordinate centre;
+    REQUIRE(QMetaObject::invokeMethod(
+        map_, "toCoordinate", Q_RETURN_ARG(QGeoCoordinate, centre),
+        Q_ARG(QPointF, middle * 2 - at), Q_ARG(bool, false)));
+    look_at(centre, zoom_level);
   }
 
   // Where `where` is in the window, in logical pixels.
@@ -1491,13 +1506,7 @@ class ClickRig {
   // With Details closed, brings the gauge to `at` and clicks it there.
   void click_gauge_at(QPointF at) {
     rig_.state().selection()->clear();
-    rig_.look_at(gauge_, dot_zoom);
-    const QPointF middle{rig_.map().width() / 2, rig_.map().height() / 2};
-    QGeoCoordinate centre;
-    REQUIRE(QMetaObject::invokeMethod(
-        &rig_.map(), "toCoordinate", Q_RETURN_ARG(QGeoCoordinate, centre),
-        Q_ARG(QPointF, middle * 2 - at), Q_ARG(bool, false)));
-    rig_.look_at(centre, dot_zoom);
+    rig_.look_at(gauge_, dot_zoom, at);
     REQUIRE(shows_at(at));
     rig_.click_at(at);
     REQUIRE(rig_.state().selection()->active());
@@ -1537,8 +1546,8 @@ class ClickRig {
 };
 
 // In the usual window the controls' place aside is at x 690, and a mark is
-// 16 px round.
-constexpr double free_map_edge = 690 - 16;
+// 24 px round (Tokens.mapMarkRadius).
+constexpr double free_map_edge = 690 - 24;
 
 }  // namespace
 
@@ -1580,6 +1589,29 @@ TEST_CASE("A click moves the map only from under the card",
       mov::test::drive_until([&] { return rig.map().height() == 1300; }, 5s));
   click_and_wait_for_data({1000, 1000});
   click.check_stays_at({1000, 1000});
+}
+
+// docs/chart-design.md §7.3: a member's letter reaches farther right than any
+// ring.
+TEST_CASE("The card uncovers all of a compared station's marks",
+          "[map-layers][aside]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  ClickRig click{rig};
+  click.set_card_height(mov::test::short_card);
+  REQUIRE(click.card().x() == 744);
+  click.click_gauge_at({400, 200});
+  rig.state().compare_set().add(
+      mov::test::must(rig.state().selection()->current()));
+  // 18 px left of the card: the marker is clear of it, the letter is not.
+  click.click_gauge_at({726, 200});
+  click.check_comes_to({free_map_edge, 200});
+  const mov::view::PixelOffset letter = mov::view::compare_letter_offset(
+      mov::view::marker_radius(mov::view::MarkerKind::gauge,
+                               *mov::view::StyleZoom::make(16)),
+      0);
+  CHECK(free_map_edge + letter.x + mov::view::compare_sprite_size.value() / 2 <=
+        690);
 }
 
 TEST_CASE("The card uncovers a clicked station when it grows over it",
@@ -1734,30 +1766,53 @@ struct Look {
           .text = rig.token("compareSlotText")};
 }
 
-// The letter the frame shows at the top right of the station at `centre`: the
+// From a station to its letter's centre. The numbers are
+// test_compare_mark.cpp's to check.
+[[nodiscard]] QPointF letter_offset(double marker_radius,
+                                    std::size_t level = 0) {
+  const auto radius = mov::view::Pixels::make(marker_radius);
+  REQUIRE(radius.has_value());
+  const mov::view::PixelOffset offset =
+      mov::view::compare_letter_offset(*radius, level);
+  return {offset.x, offset.y};
+}
+
+// Whether the marker at `centre` (window px) is filled with `colour` left of
+// its middle, between the glyph and the stroke, at the glyph zoom.
+[[nodiscard]] bool filled_with(const QImage& frame, QPointF centre,
+                               const QColor& colour) {
+  const QPointF at = (centre + QPointF{-7.5, 0}) * frame.devicePixelRatio();
+  return near_colour(frame.pixelColor(static_cast<int>(std::floor(at.x())),
+                                      static_cast<int>(std::floor(at.y()))),
+                     colour);
+}
+
+// The letter the frame shows at the top right of the station at `centre`, at
+// its `level` of the letters there: the
 // one whose own sprite in `look` differs least from the frame there, or
 // nullopt when even that one differs by more than a tenth of the range a
 // channel. The map draws at a fraction of a pixel, hence the shifts.
 [[nodiscard]] std::optional<char> letter_at(const QImage& frame, QPointF centre,
                                             double marker_radius,
-                                            const Look& look) {
+                                            const Look& look,
+                                            std::size_t level = 0) {
   const double ratio = frame.devicePixelRatio();
-  const double out = (marker_radius + 5 + 4) / std::numbers::sqrt2;
-  const QPointF at = (centre + QPointF{out, -out}) * ratio;
+  const QPointF at = (centre + letter_offset(marker_radius, level)) * ratio;
   double least = 25.5;
   std::optional<char> best;
   for (const char letter : letters) {
-    const QImage sprite =
-        mov::ui::render_glyph({.glyph = QString{QLatin1Char{letter}},
-                               .font_family = QStringLiteral("Inter"),
-                               .weight = QFont::DemiBold,
-                               .color = look.text,
-                               .pixel_size = 18,
-                               .device_pixel_ratio = ratio,
-                               .disc = mov::ui::GlyphDisc{.fill = look.slot,
-                                                          .outline = look.halo,
-                                                          .outline_width = 1.5,
-                                                          .glyph_size = 11}});
+    const QImage sprite = mov::ui::render_glyph(
+        {.glyph = QString{QLatin1Char{letter}},
+         .font_family = QStringLiteral("Inter"),
+         .weight = QFont::DemiBold,
+         .color = look.text,
+         .pixel_size = mov::view::compare_sprite_size.value(),
+         .device_pixel_ratio = ratio,
+         .disc = mov::ui::GlyphDisc{
+             .fill = look.slot,
+             .outline = look.halo,
+             .outline_width = mov::view::compare_disc_outline.value(),
+             .glyph_size = mov::ui::compare_letter_size.value()}});
     REQUIRE_FALSE(sprite.isNull());
     const QPoint corner{
         static_cast<int>(std::lround(at.x() - sprite.width() / 2.0)),
@@ -1914,19 +1969,33 @@ TEST_CASE("Each compared station has its slot's ring and letter",
     }
   }
 
-  // A leaves: only its marks go.
+  // A leaves: its marks go, and only they.
   const QGeoCoordinate first = compare::place_of(rig, compare::gauge());
   rig.state().compare_set().remove(compare::member_of(rig, compare::gauge()));
   rig.look_at(first, glyph_zoom);
   const compare::Look look = compare::look_of(rig, 0);
   CHECK(rig.wait_for_frame(
       [&](const QImage& frame) {
-        return near_colour(
-                   frame.pixelColor(rig.pixel_of(first) + QPoint{-8, 0}),
-                   rig.token("coops")) and
-               count_near(frame, rig.pixel_of(first), 24, look.slot) == 0;
+        return compare::filled_with(frame, rig.scene_of(first),
+                                    rig.token("coops")) and
+               count_near(frame, rig.pixel_of(first),
+                          static_cast<int>(24 * frame.devicePixelRatio()),
+                          look.slot) == 0;
       },
       "compare-left.png"));
+  for (std::size_t i = 1; i < stations.size(); ++i) {
+    const char letter = compare::letters[i];
+    INFO("member " << letter);
+    const QGeoCoordinate where =
+        compare::place_of(rig, compare::ref<compare::Coops>(stations[i]));
+    rig.look_at(where, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return compare::shows_member(rig, frame, where, compare::dot_radius,
+                                       letter);
+        },
+        "compare-stayed.png"));
+  }
 }
 
 // As a provider's glyph ("A sprite that comes after its tile is drawn all the
@@ -2033,7 +2102,9 @@ TEST_CASE("A compared station keeps its marks when selected and highlighted",
   }
   const QGeoCoordinate where =
       mov::test::must(isolated(ndbc, has("ndbc.buoy"), everyone, clearance_m));
-  rig.look_at(where, glyph_zoom);
+  // Not in the middle of the window, where the X server's pointer is at a pixel
+  // ratio of 1.25: it would hover the station.
+  rig.look_at(where, glyph_zoom, {400, 300});
   const QColor fill = rig.token("ndbc");
   REQUIRE(rig.wait_for_frame(
       [&](const QImage& frame) {
@@ -2063,8 +2134,7 @@ TEST_CASE("A compared station keeps its marks when selected and highlighted",
   // It joins: its ring takes that place, and the selection's goes round it.
   rig.state().compare_set().add(station);
   const auto member_and_selection = [&](const QImage& frame) {
-    return near_colour(frame.pixelColor(rig.pixel_of(where) + QPoint{-8, 0}),
-                       fill) and
+    return compare::filled_with(frame, rig.scene_of(where), fill) and
            compare::shows_member(rig, frame, where, edge, 'A') and
            at(frame, compare::in_outer_ring, selection) and
            at(frame, compare::beyond, light_background);
@@ -2084,9 +2154,7 @@ TEST_CASE("A compared station keeps its marks when selected and highlighted",
   rig.state().mapMarks()->set_highlighted(member);
   CHECK(rig.wait_for_frame(
       [&](const QImage& frame) {
-        return near_colour(
-                   frame.pixelColor(rig.pixel_of(where) + QPoint{-8, 0}),
-                   fill) and
+        return compare::filled_with(frame, rig.scene_of(where), fill) and
                at(frame, 1, look.slot) and
                at(frame, compare::in_ring, look.slot) and
                at(frame, compare::in_outer_ring, selection) and
@@ -2105,6 +2173,124 @@ TEST_CASE("A compared station keeps its marks when selected and highlighted",
                at(frame, compare::in_outer_ring, light_background);
       },
       "compare-order-deselected.png"));
+}
+
+// The CO-OPS gauge and the NDBC station of Dauphin Island have one position.
+TEST_CASE("Two compared stations at one place show both letters",
+          "[map-layers][compare-marks]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  rig.layers().set_shown(every_type);
+  const auto gauge = compare::ref<compare::Coops>("8735180");
+  const auto met = compare::ref<compare::Ndbc>("DILA1");
+  const QGeoCoordinate where = compare::place_of(rig, gauge);
+  REQUIRE(where.distanceTo(compare::place_of(rig, met)) < 10);
+  rig.state().compare_set().add(gauge);
+  rig.state().compare_set().add(met);
+  const auto shows_both = [&](const QImage& frame, double radius) {
+    const QPointF centre = rig.scene_of(where);
+    return compare::letter_at(frame, centre, radius,
+                              compare::look_of(rig, 0)) == 'A' and
+           compare::letter_at(frame, centre, radius, compare::look_of(rig, 1),
+                              1) == 'B';
+  };
+  for (const auto& [zoom, radius] :
+       {std::pair{dot_zoom, compare::dot_radius},
+        std::pair{glyph_zoom, compare::glyph_radius}}) {
+    INFO("zoom level " << zoom);
+    rig.look_at(where, zoom);
+    CHECK(rig.wait_for_frame(
+        [&, r = radius](const QImage& frame) { return shows_both(frame, r); },
+        "compare-one-place.png"));
+  }
+  static_cast<void>(
+      MapRig::save(rig.window().grabWindow(), "compare-one-place-in.png"));
+
+  // Highlighting one covers neither letter.
+  rig.state().mapMarks()->set_highlighted(compare::member_of(rig, gauge));
+  static_cast<void>(rig.wait_for_settled_frames(5s));
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return shows_both(frame, compare::glyph_radius);
+      },
+      "compare-one-place-highlighted.png"));
+
+  // Each letter is its own station's target.
+  const QPointF centre = rig.scene_of(where);
+  rig.click_at(centre + compare::letter_offset(compare::glyph_radius, 1));
+  CHECK(rig.state().selection()->current() == met);
+  rig.click_at(rig.scene_of(where) +
+               compare::letter_offset(compare::glyph_radius, 0));
+  CHECK(rig.state().selection()->current() == gauge);
+}
+
+// MapLibre draws one map tile's features after another's, whatever their order
+// in the source, so these pairs, near each other on both sides of a tile's edge
+// at the dot zoom, tell whether layers order the marks.
+TEST_CASE("The highlighted member's marks lie over a neighbor's",
+          "[map-layers][compare-marks]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  rig.layers().set_shown(every_type);
+  for (const auto& [a, b] :
+       {std::pair{"9414304", "9414797"}, std::pair{"9448009", "9448043"},
+        std::pair{"9751373", "9751419"}, std::pair{"9758053", "9758066"}}) {
+    const std::array pair{compare::ref<compare::Coops>(a),
+                          compare::ref<compare::Coops>(b)};
+    const std::array places{compare::place_of(rig, pair[0]),
+                            compare::place_of(rig, pair[1])};
+    for (const mov::view::StationRef& station : pair) {
+      rig.state().compare_set().add(station);
+    }
+    for (const std::size_t on_top : {std::size_t{0}, std::size_t{1}}) {
+      INFO(a << "/" << b << ", highlighted " << compare::letters[on_top]);
+      const std::size_t under = 1 - on_top;
+      // In the middle, where letter_at finds a letter's pixels as they were
+      // drawn.
+      rig.look_at(places[on_top], dot_zoom);
+      rig.state().mapMarks()->set_highlighted(
+          compare::member_of(rig, pair[on_top]));
+      const compare::Look look =
+          compare::look_of(rig, static_cast<qsizetype>(on_top));
+      const QPointF centre = rig.scene_of(places[on_top]);
+      const QPointF other = rig.scene_of(places[under]);
+      // The middle of the filled ring, where the other's ring crosses it and no
+      // letter lies.
+      std::vector<QPointF> crossing;
+      for (int k = 0; k < 720; ++k) {
+        const double t = k * std::numbers::pi / 360;
+        const QPointF at = centre + QPointF{std::cos(t), std::sin(t)} * 7.5;
+        const auto from = [&at](QPointF p) {
+          return std::hypot(at.x() - p.x(), at.y() - p.y());
+        };
+        if (from(other) > 7.8 and from(other) < 9.2 and
+            from(centre + compare::letter_offset(compare::dot_radius)) > 11 and
+            from(other + compare::letter_offset(compare::dot_radius)) > 11) {
+          crossing.push_back(at);
+        }
+      }
+      REQUIRE_FALSE(crossing.empty());
+      const auto covered = [&](const QImage& frame) {
+        return std::ranges::all_of(crossing, [&](QPointF at) {
+          const QPointF px = at * frame.devicePixelRatio();
+          return near_colour(frame.pixelColor(static_cast<int>(px.x()),
+                                              static_cast<int>(px.y())),
+                             look.slot);
+        });
+      };
+      CHECK(rig.wait_for_frame(covered, "compare-highlighted-ring.png"));
+      CHECK(rig.wait_for_frame(
+          [&](const QImage& frame) {
+            return compare::letter_at(frame, centre, compare::dot_radius,
+                                      look) == compare::letters[on_top];
+          },
+          "compare-highlighted-letter.png"));
+    }
+    rig.state().mapMarks()->set_highlighted(std::nullopt);
+    for (const mov::view::StationRef& station : pair) {
+      rig.state().compare_set().remove(compare::member_of(rig, station));
+    }
+  }
 }
 
 // For a human to look at: six compared stations on OpenFreeMap's light and

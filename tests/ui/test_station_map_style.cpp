@@ -56,6 +56,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/ui/map/glyph_sprite.hpp"
 #include "mov/ui/map/station_style.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
 #include "mov/view/network_table.hpp"
@@ -206,27 +207,39 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   }
   expected.push_back(
       {.id = std::string{mov::ui::project_style_ids.layer}, .type = "circle"});
-  // Then the compared stations' rings, each over its halo, the hover's and
-  // the selection's ring, and over them all the compared stations' letters
+  // Then the compared stations' rings, each over its halo, the highlighted
+  // one's over the others', the hover's and the selection's ring, and over
+  // them all the compared stations' letters, the highlighted one's last
   // (docs/gui-design.md §5.2, layers 6 to 9).
-  for (const mov::ui::CompareLayer layer :
-       {mov::ui::CompareLayer::halo, mov::ui::CompareLayer::ring}) {
-    expected.push_back(
-        {.id = std::string{mov::ui::style_id(layer)}, .type = "circle"});
+  using mov::ui::CompareLayer;
+  for (const bool highlighted : {false, true}) {
+    for (const CompareLayer layer : {CompareLayer::halo, CompareLayer::ring}) {
+      expected.push_back(
+          {.id = std::string{mov::ui::style_id(layer, highlighted)},
+           .type = "circle"});
+    }
   }
   for (const mov::ui::Ring ring :
        {mov::ui::Ring::hover, mov::ui::Ring::selection}) {
     expected.push_back(
         {.id = std::string{mov::ui::style_ids(ring).layer}, .type = "circle"});
   }
-  expected.push_back(
-      {.id = std::string{mov::ui::style_id(mov::ui::CompareLayer::letter)},
-       .type = "symbol"});
+  for (const bool highlighted : {false, true}) {
+    expected.push_back({.id = std::string{mov::ui::style_id(
+                            CompareLayer::letter, highlighted)},
+                        .type = "symbol"});
+  }
+  for (const CompareLayer layer :
+       {CompareLayer::halo, CompareLayer::ring, CompareLayer::letter}) {
+    for (const bool highlighted : {false, true}) {
+      expected_filters.emplace_back(mov::ui::style_id(layer, highlighted));
+    }
+  }
   CHECK(declared == expected);
   CHECK(filters == expected_filters);
 
   // A theme switch names the letters' other images and replaces the pixels of
-  // none (StationStyle::compareImage).
+  // none, and high contrast changes none (GlyphSprite's rule).
   using Sources = std::map<std::string, QString>;
   const auto letter_images = [style] {
     Sources found;
@@ -242,7 +255,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   };
   const auto shown_theme = [style] {
     const auto* const layer = style->findChild<const QObject*>(
-        QString::fromUtf8(mov::ui::style_id(mov::ui::CompareLayer::letter)));
+        QString::fromUtf8(mov::ui::style_id(CompareLayer::letter, false)));
     REQUIRE(layer != nullptr);
     return layer->property("layout")
         .toJsonObject()["icon-image"]
@@ -261,8 +274,24 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   CHECK(shown_theme() == "-light");
   mov::test::set_token_input(harness, "dark", true);
   CHECK(shown_theme() == "-dark");
-  CHECK_FALSE(mov::test::drive_until([&] { return letter_images() != drawn; },
-                                     std::chrono::milliseconds{100}));
+  mov::test::set_token_input(harness, "highContrast", true);
+  // A sprite whose inputs changed is drawn at the next turn of the event loop:
+  // before this call, which was queued after it.
+  bool turned = false;
+  QMetaObject::invokeMethod(
+      &harness.root(), [&turned] { turned = true; }, Qt::QueuedConnection);
+  REQUIRE(mov::test::drive_until([&turned] { return turned; },
+                                 std::chrono::seconds{10}));
+  int letters = 0;
+  for (const auto* const sprite :
+       style->findChildren<const mov::ui::GlyphSprite*>()) {
+    if (sprite->name().startsWith(QStringLiteral("compare-"))) {
+      ++letters;
+      CHECK(sprite->drawn() == 1);
+    }
+  }
+  CHECK(letters == 12);
+  CHECK(letter_images() == drawn);
 }
 
 TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",

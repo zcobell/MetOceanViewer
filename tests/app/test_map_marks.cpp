@@ -28,6 +28,7 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/test/catalogs.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/compare_slot.hpp"
@@ -66,18 +67,20 @@ std::vector<QJsonArray> points_of(const StationMark& mark) {
 struct Mark {
   std::string letter;
   bool highlighted = false;
+  int level = 0;
   double lon = 0;
   double lat = 0;
   friend bool operator==(const Mark&, const Mark&) = default;
 };
 std::ostream& operator<<(std::ostream& out, const Mark& mark) {
-  return out << mark.letter << (mark.highlighted ? "!" : "") << " (" << mark.lon
-             << ", " << mark.lat << ")";
+  return out << mark.letter << (mark.highlighted ? "!" : "") << mark.level
+             << " (" << mark.lon << ", " << mark.lat << ")";
 }
 Mark mark_at(std::string letter, mov::core::Location at,
              bool highlighted = false) {
   return {.letter = std::move(letter),
           .highlighted = highlighted,
+          .level = 0,
           .lon = at.lon(),
           .lat = at.lat()};
 }
@@ -92,8 +95,10 @@ std::vector<Mark> compared_in(const mov::app::MapMarks& marks) {
     const QJsonArray at = feature["geometry"]["coordinates"].toArray();
     const QJsonObject properties = feature["properties"].toObject();
     REQUIRE(properties["highlighted"].isBool());
+    REQUIRE(properties["level"].isDouble());
     out.push_back({.letter = properties["letter"].toString().toStdString(),
                    .highlighted = properties["highlighted"].toBool(),
+                   .level = properties["level"].toInt(),
                    .lon = at[0].toDouble(),
                    .lat = at[1].toDouble()});
   }
@@ -374,8 +379,61 @@ TEST_CASE("a compared project station is marked until its layer goes",
   CHECK(rig.marks.compared() == StationMark::no_features());
 }
 
-TEST_CASE("the highlighted member's mark says so, and is the last drawn",
+TEST_CASE("a compared station's mark follows its catalog",
           "[app][marks][compare]") {
+  PointerRig rig;
+  rig.compared.add(pensacola_buoy());
+  rig.compared.add(pensacola_gauge());
+  const auto refresh = [&rig](const char* stations) {
+    rig.layers.install<Ndbc>(
+        layer_of<Ndbc>(catalog_of<Ndbc>(catalog_text("ndbc", stations))));
+  };
+  // A refresh moves the buoy.
+  refresh(
+      R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.5,"lat":30.1,"ndbc":{"platform_type":"buoy"}})");
+  CHECK(compared_in(rig.marks) ==
+        std::vector{mark_at("A", mov::test::location(30.1, -87.5)),
+                    mark_at("B", pensacola)});
+  // One drops it: it stays in the set, with no mark.
+  refresh(
+      R"({"id":"42040","name":"Mobile South","lon":-88.237,"lat":29.207,"ndbc":{"platform_type":"buoy"}})");
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("B", pensacola)});
+  CHECK(rig.compared.slot_of(pensacola_buoy()).has_value());
+}
+
+// The mark says that the station is in the set, not that its marker shows.
+TEST_CASE("a compared station is marked while its network or layer is hidden",
+          "[app][marks][compare]") {
+  PointerRig rig;
+  const mov::view::LayerId layer = mov::test::app::add_project(
+      rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("run"));
+  rig.compared.add(pensacola_gauge());
+  rig.compared.add(mov::view::ProjectStationRef{.layer = layer, .station = 0});
+  const std::vector<Mark> both = compared_in(rig.marks);
+  REQUIRE(both.size() == 2);
+  rig.layers.set_shown(mov::core::TypeSet{});
+  rig.projects.setShown(0, false);
+  REQUIRE_FALSE(rig.projects.layers()[0].shown);
+  CHECK(compared_in(rig.marks) == both);
+}
+
+TEST_CASE("compared stations at one place have a level each",
+          "[app][marks][compare]") {
+  PointerRig rig;
+  rig.layers.install<Ndbc>(layer_of<Ndbc>(catalog_of<Ndbc>(catalog_text(
+      "ndbc",
+      R"({"id":"PCLF1","name":"Pensacola, FL","lon":-87.2112,"lat":30.4044,"ndbc":{"platform_type":"fixed"}})"))));
+  rig.compared.add(pensacola_gauge());
+  rig.compared.add(ref<Ndbc>("PCLF1"));
+  Mark second = mark_at("B", pensacola);
+  second.level = 1;
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("A", pensacola), second});
+  // Alone there, B has the place's first level.
+  rig.compared.remove(member_of(rig.compared, pensacola_gauge()));
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("B", pensacola)});
+}
+
+TEST_CASE("the highlighted member's mark says so", "[app][marks][compare]") {
   PointerRig rig;
   rig.compared.add(pensacola_gauge());
   rig.compared.add(pensacola_buoy());
@@ -386,7 +444,7 @@ TEST_CASE("the highlighted member's mark says so, and is the last drawn",
 
   rig.marks.set_highlighted(gauge);
   CHECK(compared_in(rig.marks) ==
-        std::vector{mark_at("B", buoy), mark_at("A", pensacola, true)});
+        std::vector{mark_at("A", pensacola, true), mark_at("B", buoy)});
   CHECK(changes == 1);
   rig.marks.set_highlighted(gauge);
   CHECK(changes == 1);

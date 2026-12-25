@@ -7,23 +7,25 @@
 #include <QPointF>
 #include <optional>
 
+#include "mov/app/station_facts.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
+class CompareSet;
 class MapCamera;
-class ProjectLayerListModel;
 class Selection;
-class StationLayers;
 
 /// The pointer over the map (docs/gui-design.md §4.1, §5.3, §5.5). The
 /// map's TapHandler and HoverHandler pass the pointer's position, in the
 /// map item's logical pixels; MapPointer places it on the Mercator plane
 /// with the camera's current view (view::mercator_at) and picks among the
 /// installed catalog layers and the shown types, and the shown project
-/// layers (view::pick, with
-/// view::pick_tolerance). A tap on a station selects it; a tap on empty map
-/// keeps the selection. A hover on a station makes it hovered(). Nothing is
+/// layers (view::pick, with view::pick_tolerance). A compared station's letter
+/// is a target for its station too, and before any marker: it is drawn above
+/// them, beside its own and often on another's (view::pick_letter,
+/// docs/chart-design.md §7.3). A tap on a station selects it; a tap on empty
+/// map keeps the selection. A hover on a station makes it hovered(). Nothing is
 /// picked before the first view. The handlers take only a passive grab, so
 /// what lies over the map decides what reaches it: the shell's cards take
 /// the pointer, and a click or hover on one never picks the marker below
@@ -38,9 +40,9 @@ class MapPointer : public QObject {
   Q_PROPERTY(bool overStation READ overStation NOTIFY hoveredChanged FINAL)
 
  public:
-  /// The four must outlive the pointer.
-  MapPointer(const MapCamera& camera, const StationLayers& layers,
-             const ProjectLayerListModel& projects, Selection& selection,
+  /// Each reference must outlive the pointer.
+  MapPointer(const MapCamera& camera, StationSources sources,
+             const CompareSet& compared, Selection& selection,
              QObject* parent = nullptr);
   MapPointer(const MapPointer&) = delete;
   MapPointer& operator=(const MapPointer&) = delete;
@@ -85,8 +87,8 @@ class MapPointer : public QObject {
   void repick_hover();
 
   const MapCamera& camera_;
-  const ProjectLayerListModel& projects_;
-  const StationLayers& layers_;
+  StationSources sources_;
+  const CompareSet& set_;
   Selection& selection_;
   std::optional<view::StationRef> hovered_;
   /// The pointer's last position over the map, while it is over the map.
