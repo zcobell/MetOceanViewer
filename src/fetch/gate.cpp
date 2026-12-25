@@ -118,7 +118,8 @@ std::vector<Admit> OriginGate::cool_down(Origin origin,
                                          PauseFrom from, core::Time now) {
   const core::Time at = advance(now);
   HostState& s = state(host_of(origin));
-  const core::Time until = at + std::max(pause, std::chrono::milliseconds{0});
+  const core::Time until =
+      at + std::clamp(pause, std::chrono::milliseconds{0}, longest_host_pause);
   s.cool_until = std::max(s.cool_until, until);
   if (from == PauseFrom::server) {
     s.held_until = std::max(s.held_until, until);

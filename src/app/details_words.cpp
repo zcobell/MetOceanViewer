@@ -4,6 +4,9 @@
 #include "mov/app/details_words.hpp"
 
 #include <QString>
+#include <algorithm>
+#include <chrono>
+#include <optional>
 #include <string>
 #include <variant>
 
@@ -14,6 +17,7 @@
 #include "mov/core/provider/query.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/gate.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/io/error.hpp"
 #include "mov/view/query_state.hpp"
@@ -71,6 +75,25 @@ struct Words {
           .next = QStringLiteral("Try again later.")};
 }
 
+/// When the service may be asked again: after `pause`, as it said, but an hour
+/// at most, after which the app asks again whatever it said
+/// (fetch::longest_host_pause).
+[[nodiscard]] QString try_again_in(std::optional<std::chrono::seconds> pause) {
+  using std::chrono::minutes;
+  if (not pause) {
+    return QStringLiteral("Try again in a few minutes.");
+  }
+  const minutes left = std::chrono::ceil<minutes>(
+      std::min<std::chrono::milliseconds>(*pause, fetch::longest_host_pause));
+  if (left <= minutes{1}) {
+    return QStringLiteral("Try again in a minute.");
+  }
+  if (left >= std::chrono::hours{1}) {
+    return QStringLiteral("Try again in an hour.");
+  }
+  return QStringLiteral("Try again in %1 minutes.").arg(left.count());
+}
+
 [[nodiscard]] Words range_words(const QString& p) {
   return {
       .said = QStringLiteral("%1 can't send data for this time range.").arg(p),
@@ -96,12 +119,12 @@ struct Words {
             return transport_words(e.code, p);
           },
           [&](const fetch::HttpError& e) { return http_words(e.status, p); },
-          [&](const fetch::RateLimited&) {
+          [&](const fetch::RateLimited& e) {
             return Words{
                 .said = QStringLiteral("%1 is busy and asked the app to slow "
                                        "down.")
                             .arg(p),
-                .next = QStringLiteral("Try again in a few minutes.")};
+                .next = try_again_in(e.retry_after)};
           },
           [&](const fetch::ServiceError&) {
             return Words{

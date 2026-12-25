@@ -251,9 +251,10 @@ QtObject {
     // The scale bar left of the controls (ScaleBar.qml): a 144 px room for
     // the bar, padded by space1. The toasts stay clear of it too.
     readonly property int mapScaleWidth: 144 + 2 * tokens.space1
-    // A selected station's mark at its largest, its ring included: a gauge's
-    // disc of 11 px, the ring's gap of 2 and its 3 (§5.5).
-    readonly property int mapMarkRadius: 16
+    // How far a station's marks reach at most: a compared one's letter, 14.8 px
+    // up and to the right of a gauge at its largest (view::compare_letter_offset)
+    // and 9 px in radius. A selected member's ring ends at 21.
+    readonly property int mapMarkRadius: 24
     // The least width of the free map beside Details for which the open side
     // panel counts (docs/chart-design.md §7.1).
     readonly property int freeMapMinWidth: 120

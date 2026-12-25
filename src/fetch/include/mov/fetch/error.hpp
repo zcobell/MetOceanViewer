@@ -50,7 +50,9 @@ struct HttpError {
 };
 
 /// The origin kept answering 429, or asked for a wait longer than the
-/// policy's max_retry_after.
+/// policy's max_retry_after, this fetch or another. `retry_after` is what the
+/// server said, or, of a pause that another fetch was told of, what is left of
+/// it (Withheld).
 struct RateLimited {
   Origin origin;
   std::optional<std::chrono::seconds> retry_after;

@@ -1248,7 +1248,7 @@ TEST_CASE("the clock stands still in a pause the server asked for",
 
 TEST_CASE("a pause too long to wait for is told to everyone at once",
           "[app][station_fetch][stall][regression]") {
-  // Bryce S1: those behind the refused one, and those chosen later, were told
+  // Those behind the refused one, and those chosen later, were told
   // after two minutes that the service had stopped sending data.
   const std::string asked = GENERATE("121", "3600");
   CAPTURE(asked);

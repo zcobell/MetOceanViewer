@@ -110,6 +110,7 @@ Style {
             color: letter.palette.compareSlotText
             discColor: letter.palette.compareSlots[letter.slot]
             glyphSize: expressions.compareLetterSize
+            // Tokens.markerStroke, the halo's color, in the letter's own theme.
             outlineColor: letter.palette.surface
             outlineWidth: expressions.compareDiscOutline
             pixelSize: expressions.compareSpriteSize
@@ -128,6 +129,7 @@ Style {
     Component {
         id: image
 
+        // One name, one picture: GlyphSprite's comment (glyph_sprite.hpp).
         ImageParameter {}
     }
     Component {
@@ -218,7 +220,7 @@ Style {
 
         // The compared stations' letters, each on its slot's color, in the
         // light theme and in the dark one: a theme switch shows the other
-        // images and changes no pixels (StationStyle.compareImage).
+        // images and changes no pixels.
         const letterSprites = [false, true].map(dark => expressions.compareLetters.map((letter, slot) => {
                 const sprite = letterSprite.createObject(root, {
                     name: expressions.compareImage(letter, dark),
@@ -266,19 +268,22 @@ Style {
             paint: Qt.binding(() => expressions.projectPaint(root.projectLayers.mapLayers, Tokens.projectPalette, Tokens.sourceFallback))
         });
 
-        // The compared stations' rings, then the hover's and the selection's.
-        root.add(circleLayer, {
-            objectName: expressions.compareLayerId(StationStyle.CompareHalo),
-            styleId: expressions.compareLayerId(StationStyle.CompareHalo),
-            source: expressions.compareSourceId(),
-            paint: Qt.binding(() => expressions.compareHaloPaint(Tokens.markerStroke))
-        });
-        root.add(circleLayer, {
-            objectName: expressions.compareLayerId(StationStyle.CompareRing),
-            styleId: expressions.compareLayerId(StationStyle.CompareRing),
-            source: expressions.compareSourceId(),
-            paint: Qt.binding(() => expressions.compareRingPaint(Tokens.compareSlots))
-        });
+        // The compared stations' rings, the highlighted one's above the others',
+        // then the hover's and the selection's.
+        for (const highlighted of [false, true]) {
+            root.add(circleLayer, {
+                objectName: expressions.compareLayerId(StationStyle.CompareHalo, highlighted),
+                styleId: expressions.compareLayerId(StationStyle.CompareHalo, highlighted),
+                source: expressions.compareSourceId(),
+                paint: Qt.binding(() => expressions.compareHaloPaint(Tokens.markerStroke))
+            });
+            root.add(circleLayer, {
+                objectName: expressions.compareLayerId(StationStyle.CompareRing, highlighted),
+                styleId: expressions.compareLayerId(StationStyle.CompareRing, highlighted),
+                source: expressions.compareSourceId(),
+                paint: Qt.binding(() => expressions.compareRingPaint(Tokens.compareSlots, highlighted))
+            });
+        }
         for (const ring of [StationStyle.HoverRing, StationStyle.SelectionRing]) {
             root.add(circleLayer, {
                 objectName: expressions.ringLayerId(ring),
@@ -287,16 +292,19 @@ Style {
                 paint: Qt.binding(() => expressions.ringPaint(ring, ring === StationStyle.SelectionRing ? Tokens.selectionRing : Tokens.hoverRing))
             });
         }
+        // Then the letters, in the same order.
+        for (const highlighted of [false, true]) {
+            root.add(letterLayer, {
+                objectName: expressions.compareLayerId(StationStyle.CompareLetter, highlighted),
+                styleId: expressions.compareLayerId(StationStyle.CompareLetter, highlighted),
+                source: expressions.compareSourceId(),
+                layout: Qt.binding(() => expressions.compareLetterLayout(letterSprites[Tokens.dark ? 1 : 0].map(sprite => sprite.pathDevicePixelRatio), Tokens.dark)),
+                paint: expressions.compareLetterPaint()
+            });
+        }
 
-        root.add(letterLayer, {
-            objectName: expressions.compareLayerId(StationStyle.CompareLetter),
-            styleId: expressions.compareLayerId(StationStyle.CompareLetter),
-            source: expressions.compareSourceId(),
-            layout: Qt.binding(() => expressions.compareLetterLayout(letterSprites[Tokens.dark ? 1 : 0].map(sprite => sprite.pathDevicePixelRatio), Tokens.dark)),
-            paint: expressions.compareLetterPaint()
-        });
-
-        // ---- filters: the shown types (StationLayers.shownTypes) ---------
+        // ---- filters: the shown types (StationLayers.shownTypes), and which
+        // member is highlighted ------------------------------------------
         root.add(layerFilter, {
             styleId: expressions.projectLayerId(),
             expression: Qt.binding(() => expressions.projectFilter(root.projectLayers.mapLayers))
@@ -311,6 +319,14 @@ Style {
                 root.add(layerFilter, {
                     styleId: layer.glyphLayerId,
                     expression: Qt.binding(filter)
+                });
+            }
+        }
+        for (const mark of [StationStyle.CompareHalo, StationStyle.CompareRing, StationStyle.CompareLetter]) {
+            for (const highlighted of [false, true]) {
+                root.add(layerFilter, {
+                    styleId: expressions.compareLayerId(mark, highlighted),
+                    expression: expressions.compareFilter(highlighted)
                 });
             }
         }

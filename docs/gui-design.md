@@ -536,7 +536,7 @@ marked ★):
 | `MapCamera` | `settled()` (debounced, §5.4); `settled_view()` | `StationLayers` (`set_count_box`, in-view counts) |
 | QML map | `tapAt(point)`, `hoverAt(point)`, `hoverExited()` | `MapPointer` |
 | `MapPointer` | `select(ref)` | `Selection` |
-| `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`), `CompareSet` (`added`, `removed`) | marks recomputed | `MapMarks` → ring sources, labels, the compared stations' source, `flyRequested` (QML) |
+| `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`), `StationLayers` (`countsChanged`), `ProjectLayerListModel` (`layersChanged`), `CompareSet` (`added`, `removed`) | marks recomputed | `MapMarks` → ring sources, labels, the compared stations' source, `flyRequested` (QML) |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
 | `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `Recents` |
 | `Selection` | `revealRequested` (a station chosen from search, favorites or recents) | `MapMarks` (fly-to), `Recents` (first, even when already selected) |
@@ -683,8 +683,11 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   - Being let through the gate is no sign, nor is a timeout. A silent host is therefore told of
     after 120 s to everyone who waits for it, while six buoys at 25 s a file wait their turns.
   - It stands still only in a pause the server asked for (Retry-After; `Activity::held`), and starts
-    again when that is over. A pause above 120 s is waited out by nobody: each fetch that needs the
-    host fails `RateLimited` at once, with those words, until it is nearly over.
+    again when that is over. A pause above `RetryPolicy::max_retry_after` (120 s too, but a limit of its own) is
+    waited out by nobody: each fetch that needs the host fails `RateLimited` at once, until no more
+    than that is left. One that waits out a shorter pause of its own hears of it when that is over.
+    The words say when to try again: in so many minutes, or in an hour, the longest a host is held
+    (PD §5.3).
 
   When it runs out it cancels as `restart()` does and emits `Stalled`. The duration comes from
   `TimerSource` (§4.11), so tests drive it. The `Network`'s own limits still apply per exchange
@@ -1964,7 +1967,7 @@ installed one per frame. That does not help a style reload, which re-adds every 
 batch.
 
 Draw order, bottom to top. Every layer sits above the basemap's labels. `view`'s
-`catalog_layer_table` (`station_layer.hpp`) holds layers 2 to 5, topmost first, with each
+`catalog_layer_table` (`station_layer.hpp`) holds layers 1 to 4, topmost first, with each
 one's marker and the types it may draw, and pick ranks layers by it (§5.3). The map glue
 takes each layer's marker kind and types from it; `StationMapStyle.qml` declares the
 layers in its order, bottom to top, which `test_station_map_style.cpp` checks against the
@@ -1972,15 +1975,15 @@ table.
 
 | # | Layer | Style |
 |---|---|---|
-| 1 | project stations | symbol: hollow rounded square in the layer's palette color |
-| 2 | CO-OPS predictions | circle: `Tokens.coops` outline, no fill |
-| 3 | USGS | circle in `Tokens.usgs`, `Tokens.markerStroke` stroke, opacity from `active`; glyph symbol from zoom 9 (D99) |
-| 4 | NDBC | as USGS, in `Tokens.ndbc` |
-| 5 | CO-OPS gauges | as USGS, in `Tokens.coops` |
-| 6 | compared stations' halos and rings | one source, a feature a member; a circle layer each |
+| 1 | CO-OPS predictions | circle: `Tokens.coops` outline, no fill |
+| 2 | USGS | circle in `Tokens.usgs`, `Tokens.markerStroke` stroke, opacity from `active`; glyph symbol from zoom 9 (D99) |
+| 3 | NDBC | as USGS, in `Tokens.ndbc` |
+| 4 | CO-OPS gauges | as USGS, in `Tokens.coops` |
+| 5 | project stations | circle: a ring in the layer's palette color, no fill (D108) |
+| 6 | compared stations' halos and rings | one source, a feature a member; a circle layer each, and one each for the highlighted member's above them |
 | 7 | hover | one-feature source, ring |
 | 8 | selection | one-feature source, ring in `Tokens.selectionRing` |
-| 9 | compared stations' letters | the same source as 6; symbol, a sprite a slot |
+| 9 | compared stations' letters | the same source as 6; symbol, a sprite for each slot and theme |
 
 **Payload.** `view::build_station_payload(const io::Catalog<P>&)` (one overload per
 provider; the types come from `core::station_types`, once per station) runs on the pool
@@ -2355,12 +2358,13 @@ every change, so the first frame has a view (and counts) without a pan.
   - the path is given to `ImageParameter` from the GUI continuation;
   - drawn at `icon-size` 1/DPR, because `addImage` takes no pixel ratio (§2.1).
 
-  A change of pixel ratio or theme renders a new set. An existing file of the same name is
-  reused.
+  A change of pixel ratio or theme renders a new set of files. An existing file of the same
+  name is reused. The style's image names are not the files': an image whose colors follow the
+  theme has a name for each theme (the rule and its reason are at `GlyphSprite`).
 
   As built (G7a): free functions and `GlyphSprite`, not the `SpriteAtlas` class this page
   first planned: there is no state shared between sprites. One `GlyphSprite` per provider
-  glyph (`ProviderGlyph` in `StationMapStyle.qml`), its inputs bound to `Tokens`, `Icons`
+  glyph (`glyphSprite` in `StationMapStyle.qml`), its inputs bound to `Tokens`, `Icons`
   and `Screen.devicePixelRatio`. A change of inputs draws once per event-loop turn; the
   write's answer comes back through `then(this, ...)` (§3.4). Every drawing makes the
   answers to older ones stale, even one whose inputs cannot be drawn, so `path` only moves

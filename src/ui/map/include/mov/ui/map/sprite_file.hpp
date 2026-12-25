@@ -18,7 +18,8 @@
 /// pixel ratio, then stored on the pool (store_sprite) under a name made
 /// of what it is and a hash of its pixels, so a file of that name already
 /// holds the same image and is reused. A change of pixel ratio or theme
-/// draws new pixels, hence a new file; nothing is ever rewritten in place.
+/// draws new pixels, hence a new file; nothing is ever rewritten in place. The
+/// style's image names are another matter: GlyphSprite.
 ///
 /// Free functions, not the `SpriteAtlas` class the design first planned:
 /// there is no state to share between sprites (GlyphSprite holds one

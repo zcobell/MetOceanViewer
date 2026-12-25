@@ -10,12 +10,18 @@
 #include <QObject>
 #include <QPointF>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
+#include <numbers>
+#include <optional>
 
 #include "map_pointer_rig.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/test/catalogs.hpp"
 #include "mov/test/map_view.hpp"
+#include "mov/test/must.hpp"
 
 namespace {
 
@@ -82,6 +88,71 @@ TEST_CASE("a tap picks only among the shown types", "[app][pointer]") {
   CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
   rig.pointer.tapAt(beside(pensacola, -4));
   CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+}
+
+// docs/chart-design.md §7.3: view::pick_letter's own rules are
+// test_compare_mark.cpp's.
+TEST_CASE("a compared station's letter is a target for its station",
+          "[app][pointer][compare]") {
+  PointerRig rig;
+  rig.show();
+  // Style zoom 8: the letter's centre is 14 px from the station.
+  const double out = 14 / std::numbers::sqrt2;
+  const QPointF gauge_letter = beside(pensacola, out, -out);
+  rig.pointer.tapAt(gauge_letter);
+  CHECK_FALSE(rig.selection.active());  // no member yet
+
+  rig.pointer.hoverAt(gauge_letter);
+  CHECK_FALSE(rig.pointer.overStation());
+  rig.compared.add(ref<Coops>("8729840"));
+  CHECK(rig.pointer.hovered() == ref<Coops>("8729840"));
+  rig.pointer.tapAt(gauge_letter);
+  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+
+  // The letter on another station's marker: the letter's station is meant.
+  rig.layers.install<
+      Ndbc>(mov::test::app::layer_of<
+            Ndbc>(mov::test::app::catalog_of<Ndbc>(mov::test::app::catalog_text(
+      "ndbc",
+      R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.1838,"lat":30.4279,"ndbc":{"platform_type":"buoy"}})"))));
+  const QPointF off =
+      PointerRig::pixel_of(mov::test::location(30.4279, -87.1838)) -
+      gauge_letter;
+  REQUIRE(std::hypot(off.x(), off.y()) < 1);
+  rig.selection.clear();
+  rig.pointer.tapAt(gauge_letter);
+  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+
+  // Out of the set, its letter is gone: the marker is under the pointer.
+  const auto slot =
+      mov::test::must(rig.compared.slot_of(ref<Coops>("8729840")));
+  rig.compared.remove(mov::test::must(rig.compared.members()[slot.index()]).id);
+  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+  rig.pointer.tapAt(gauge_letter);
+  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+}
+
+TEST_CASE("where two letters overlap, the highlighted member's is meant",
+          "[app][pointer][compare]") {
+  PointerRig rig;
+  rig.show();
+  rig.compared.add(ref<Coops>("8729840"));
+  rig.compared.add(ref<Ndbc>("PNSB1"));
+  // The stations are 3 px apart, so are their letters.
+  const double out = 14 / std::numbers::sqrt2;
+  rig.pointer.hoverAt(beside(pensacola, out + 1.5, -out));
+  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));  // the later one's
+
+  const auto gauge =
+      mov::test::must(rig.compared.slot_of(ref<Coops>("8729840")));
+  rig.compared.highlight(
+      mov::test::must(rig.compared.members()[gauge.index()]).id);
+  CHECK(rig.pointer.hovered() == ref<Coops>("8729840"));
+  rig.pointer.tapAt(beside(pensacola, out + 1.5, -out));
+  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+
+  rig.compared.highlight(std::nullopt);
+  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
 }
 
 TEST_CASE("before the map reports a view, the pointer picks nothing",

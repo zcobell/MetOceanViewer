@@ -17,6 +17,7 @@ mov_add_module(
         axis_key.cpp
         chart_facts.cpp
         compare.cpp
+        compare_mark.cpp
         coops_choice.cpp
         cursor_path.cpp
         dash.cpp

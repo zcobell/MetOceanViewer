@@ -1101,7 +1101,7 @@ there is one `Cancelled`.
 |---|---|
 | `TransportError{code, origin}` | the exchange failed below HTTP, after its retries |
 | `HttpError{status, origin}` | a status the exchange cannot use, after its retries; also a CO-OPS 400 whose body states no refusal (§5.3) |
-| `RateLimited{origin, retry_after}` | the origin kept answering 429, or asked for a wait longer than `max_retry_after` |
+| `RateLimited{origin, retry_after}` | the origin kept answering 429, or asked for a wait longer than `max_retry_after`, this fetch or another; `retry_after` is what it said, or what is left of a pause that another was told of |
 | `ServiceError` | the service's own refusal, in a 200 or a CO-OPS 400: io's (`mov/io/wire/service.hpp`), with `ServiceErrc` |
 | `NoData` | every unit came back without data and none failed, or a USGS request matched no series (§5.6). Not `io::wire::NoData`, one body's "no data", which a spec turns into an `Absent` slot |
 | `AmbiguousSeries{candidates}`, `WrongCollection{requested}`, `DuplicateSeries{id}` | USGS resolution (§3.4) |
@@ -1292,6 +1292,24 @@ gate for a host that another fetch heard ask for so long a pause: the job answer
 `Withheld{pause}`, an `Outcome` beside the response and the transport's error, and the
 machine fails its unit, whether it was queued before the pause began or during it.
 
+What a pause does to the fetches that need the host (`PauseFrom` says who asked for it):
+
+| A fetch that | Asked by the server, longer than `max_retry_after` | Asked by the server, shorter | Our own backoff |
+|---|---|---|---|
+| was refused | ends `RateLimited` | waits, then retries; the stall clock stands still | waits, then retries; the clock runs |
+| sends its next request, knowing of the pause | ends `RateLimited` (`Machine::send`) | waits; the clock stands still | waits; the clock runs |
+| is queued, or starts, during the pause | ends `RateLimited` (`Withheld`) | waits; the clock stands still | waits; the clock runs |
+| waits out a shorter pause of its own | the same, once its own is over | waits for the longer one | waits for the longer one |
+| has a request in flight | that request goes on | goes on | goes on |
+
+- A refused fetch also ends when its attempts are used up.
+- `Machine::send` applies the limit whoever asked for the pause, so a retry policy whose own
+  backoff is longer than `max_retry_after` ends there too.
+- **No pause holds a host for more than an hour** (`longest_host_pause`, in the gate; PROVISIONAL).
+  A Retry-After can be a Unix time by mistake, some 56 years, and the host would then stay closed
+  until the app is started again. The fetch that was refused still reports the server's number.
+  After the hour one request asks, and a server that still means it says so again.
+
 **Host limits.** Admission is per server: `host_of(Origin) -> Host`, and
 `policy(Host, KeyPresence) -> HostPolicy{max_in_flight, min_spacing}`, across every job
 and every origin of the host. The two CO-OPS origins are one host
@@ -1404,7 +1422,7 @@ second stage inherits from the first.
 
 | Event | Sent when |
 |---|---|
-| `Completed{ExchangeId, Outcome}` | the transport finished an exchange; `Outcome = variant<Response, TransportErrc>`, `Response{status, retry_after, rate_remaining, bytes}` (the body stays with the job) |
+| `Completed{ExchangeId, Outcome}` | an exchange is over; `Outcome = variant<Response, TransportErrc, Withheld>`: `Response{status, retry_after, rate_remaining, bytes}` (the body stays with the job), the transport's error, or `Withheld{pause}`, never sent (§5.3) |
 | `WaitElapsed{TimerId}` | a timer the machine asked for fired |
 | `Parsed<P>{ExchangeId, expected<io::Read<SlotResult<P>>, Error>}` | a `Parse` step's task ended |
 | `Merged<V>{expected<io::Read<V>, Error>}` | the `Merge` step's task ended |
@@ -1813,7 +1831,11 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
     let through.
   - A Retry-After longer than the policy waits (`RetryPolicy::max_retry_after`, 120 s) fails the
     exchange at once, `RateLimited`, and every exchange queued for that host with it, during the
-    pause too (§5.3): nobody is `held` for an hour, or told that the host fell silent.
+    pause too (§5.3): nobody is `held` for an hour, or told that the host fell silent. (A fetch in a
+    shorter pause of its own ends when that is over, 120 s later at most.)
+  - The price of the 64 KiB: a neighbor can be told that the host is silent while a body still
+    comes, if it comes so slowly that 64 KiB take longer than the stall clock. The transport's floor
+    lets that happen only after a fast start, so it is very unlikely.
 - `CatalogRefresh::progress` is the view of the refresh's build head, taken before the
   settle (§6.7); the settle reports no progress of its own.
 

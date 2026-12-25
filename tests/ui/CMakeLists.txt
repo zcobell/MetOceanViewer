@@ -240,6 +240,13 @@ foreach(ratio IN ITEMS 2 1.25 1.5)
     mov_add_gui_run(${test} COMMAND $<TARGET_FILE:mov_ui_tests> "[chart_pixels]")
     set_tests_properties(${test} PROPERTIES TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=${ratio}")
 endforeach()
+# The compared stations' marks on the map at such ratios.
+foreach(ratio IN ITEMS 2 1.25)
+    string(REPLACE "." "_" suffix ${ratio})
+    set(test mov_ui_tests_compare_marks_dpr${suffix})
+    mov_add_gui_run(${test} COMMAND $<TARGET_FILE:mov_ui_tests> "[compare-marks]")
+    set_tests_properties(${test} PROPERTIES TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=${ratio}")
+endforeach()
 target_compile_definitions(mov_ui_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 
 # QML formatting (qmlformat), and the check rejecting what it exists to reject.

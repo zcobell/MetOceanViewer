@@ -17,5 +17,8 @@ inline constexpr std::string_view letter = "letter";
 /// Whether the member is the highlighted one, true or false; in the compare
 /// source only.
 inline constexpr std::string_view highlighted = "highlighted";
+/// Which place the member's letter has in the column of those at one place
+/// (view::letter_levels), a number from 0; in the compare source only.
+inline constexpr std::string_view level = "level";
 
 }  // namespace mov::view::compare_feature
