@@ -5,6 +5,7 @@
 
 #include <QChar>
 #include <QString>
+#include <QTimeZone>
 #include <algorithm>
 #include <cassert>
 #include <expected>
@@ -14,13 +15,14 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/zone_offsets.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/axis_key.hpp"
-#include "mov/view/chart_span.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/zone_offsets.hpp"
 
 namespace mov::app {
 namespace {
@@ -43,11 +45,6 @@ namespace {
       series | std::views::transform([](const ChartSeries& s) {
         return view::MemberAxis{shown(s).series().meta(), s.owner};
       })));
-}
-
-/// Whether `outer` holds all of `inner`.
-[[nodiscard]] bool holds(core::TimeRange outer, core::TimeRange inner) {
-  return outer.begin() <= inner.begin() and inner.end() <= outer.end();
 }
 
 }  // namespace
@@ -88,18 +85,26 @@ std::vector<bool> kept_visibility(std::span<const ChartSeries> next,
 std::expected<ChartContent, ZoneDoesNotCover> ChartContent::make(Fields f) {
   assert(std::ranges::all_of(
       f.series, [](const ChartSeries& s) { return s.series != nullptr; }));
-  const std::optional<core::TimeRange> span =
-      view::chart_span(f.requested, f.series | std::views::transform(shown));
-  if (span and not holds(f.zone.covers(), *span)) {
-    return std::unexpected{ZoneDoesNotCover{.span = *span}};
+  if (f.span and not f.zone.covers().contains(*f.span)) {
+    return std::unexpected{ZoneDoesNotCover{.span = *f.span}};
   }
   ChartContent content;
   content.overlay_ = overlay_panes(f.series);
   content.stacked_ = stacked_panes(f.series);
   content.series_ = std::move(f.series);
   content.zone_ = std::move(f.zone);
-  content.span_ = span;
+  content.span_ = f.span;
   return content;
+}
+
+ChartContent content_in_zone(std::vector<ChartSeries> series,
+                             const QTimeZone& zone,
+                             const std::optional<core::TimeRange>& span) {
+  return ChartContent::make({.series = std::move(series),
+                             .zone = span ? zone_offsets(zone, *span)
+                                          : view::ZoneOffsets::utc(),
+                             .span = span})
+      .value();
 }
 
 std::optional<core::Time::duration> ChartContent::smallest_step() const {

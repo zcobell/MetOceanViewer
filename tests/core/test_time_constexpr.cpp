@@ -79,6 +79,13 @@ TEST_CASE("TimeRange make and contains", "[core][time][constexpr]") {
   STATIC_REQUIRE(range->contains(at_ms(199)));
   STATIC_REQUIRE_FALSE(range->contains(at_ms(200)));
   STATIC_REQUIRE_FALSE(range->contains(at_ms(99)));
+  // Of another range both ends count, its open one too.
+  STATIC_REQUIRE(range->contains(*range));
+  STATIC_REQUIRE(range->contains(*TimeRange::make(at_ms(150), at_ms(160))));
+  STATIC_REQUIRE_FALSE(
+      range->contains(*TimeRange::make(at_ms(99), at_ms(200))));
+  STATIC_REQUIRE_FALSE(
+      range->contains(*TimeRange::make(at_ms(100), at_ms(201))));
 
   STATIC_REQUIRE(TimeRange::make(at_ms(5), at_ms(5)).error() ==
                  TimeRangeError::empty_or_inverted);

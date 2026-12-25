@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QString>
+#include <QTimeZone>
 #include <chrono>
 #include <cstdint>
 #include <expected>
@@ -45,7 +46,8 @@ struct ChartSeries {
   /// the station's name in compare.
   QString label;
   /// Whether it is drawn before the user says otherwise: in Details every
-  /// series but the residual (ShownSeries::visible), in compare every one.
+  /// series but the residual (ShownSeries::visible), in compare as the set has
+  /// it (Member::shown).
   bool starts_visible = true;
 };
 
@@ -84,16 +86,18 @@ class ChartContent {
   struct Fields {
     std::vector<ChartSeries> series;
     view::ZoneOffsets zone;
-    /// The range that was fetched; nullopt for a project station, whose
-    /// series were not asked for.
-    std::optional<core::TimeRange> requested;
+    /// The time the chart spans; nullopt for none, when there is nothing to
+    /// see. It need not hold every sample: what lies outside is not reached.
+    /// In Details it is view::chart_span, all of a station's data; in compare
+    /// the set's range (CompareChartFeed).
+    std::optional<core::TimeRange> span;
   };
 
   ChartContent() = default;
 
-  /// `f.zone` must cover view::chart_span(f.requested, the series):
-  /// app::zone_offsets over that span does. A refusal is a mistake of the
-  /// caller, never of the user's data. Precondition: no series is null.
+  /// `f.zone` must cover `f.span`: app::zone_offsets over it does. A refusal is
+  /// a mistake of the caller, never of the user's data. Precondition: no series
+  /// is null.
   [[nodiscard]] static std::expected<ChartContent, ZoneDoesNotCover> make(
       Fields f);
 
@@ -109,8 +113,7 @@ class ChartContent {
   }
   const view::ZoneOffsets& zone() const&& = delete;
 
-  /// The time the chart spans (view::chart_span, K8); nullopt when nothing
-  /// was requested and no series has a sample.
+  /// The time the chart spans (Fields::span).
   [[nodiscard]] const std::optional<core::TimeRange>& span() const noexcept {
     return span_;
   }
@@ -135,5 +138,14 @@ class ChartContent {
   std::vector<view::AxisGroup> overlay_;
   std::vector<view::AxisGroup> stacked_;
 };
+
+/// The content of `series` over `span` with its times in `zone`, by a table of
+/// the zone made for it (app::zone_offsets, which says where to run this),
+/// since a zone followed from the system can become another one. It throws
+/// where make would refuse, which a table made for the span never does.
+/// Precondition: no series is null.
+[[nodiscard]] ChartContent content_in_zone(
+    std::vector<ChartSeries> series, const QTimeZone& zone,
+    const std::optional<core::TimeRange>& span);
 
 }  // namespace mov::app

@@ -56,6 +56,7 @@
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/time_range_strings.hpp"
+#include "mov/view/chart_span.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/query_state.hpp"
@@ -74,12 +75,14 @@ using mov::app::CompareRange;
 using mov::app::CompareSet;
 using mov::app::Displaying;
 using mov::app::Drawn;
+using mov::app::Elsewhere;
 using mov::app::Failed;
 using mov::app::Fetching;
 using mov::app::InMemory;
 using mov::app::instants_of;
 using mov::app::Member;
 using mov::app::MemberId;
+using mov::app::MemberRow;
 using mov::app::MemberState;
 using mov::app::NotOffered;
 using mov::app::NoValues;
@@ -436,13 +439,61 @@ TEST_CASE("a member goes through its states, and a row says them",
   CHECK(rig.shows<Drawn>(id));
 }
 
+TEST_CASE("a comparison covers the set's range once a member is fetched",
+          "[app][compare_fetch]") {
+  Rig rig{answer};
+  CHECK_FALSE(rig.compare->covered());
+  const view::ProjectStationRef file{
+      .layer = mov::test::app::add_project(
+          rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("run")),
+      .station = 0};
+  rig.add(file);
+  rig.turn();
+  // All the data there are.
+  CHECK_FALSE(rig.compare->covered());
+  const MemberId gauge = rig.landed(pensacola());
+  CHECK(rig.compare->covered() == instants_of(rig.range()));
+  CHECK(rig.compare->covered());
+  rig.set.remove(gauge);
+  CHECK_FALSE(rig.compare->covered());
+}
+
+TEST_CASE("a member with no value in the set's range is elsewhere",
+          "[app][compare_fetch]") {
+  // A file's data are the whole file's. Here a gauge's stand for them, asked
+  // for its row in ranges that it was not fetched over.
+  Rig rig{answer};
+  const auto id = rig.landed(pensacola());
+  const MemberState state = rig.state(id);
+  const auto drawn =
+      std::get<Drawn>(must(rig.compare->row_of(id, Measure::observed)));
+  const auto values = must(view::values_span(drawn.series->plot()));
+  const auto in = [&](core::Time begin, core::Time end) {
+    return row(state, Measure::observed, between(begin, end).range);
+  };
+  const MemberRow before = in(values.begin() - 48h, values.begin());
+  REQUIRE(std::holds_alternative<Elsewhere>(before));
+  CHECK(std::get<Elsewhere>(before).values == values);
+  CHECK(
+      std::holds_alternative<Elsewhere>(in(values.end(), values.end() + 24h)));
+  // One value is enough.
+  CHECK(std::holds_alternative<Drawn>(
+      in(values.begin() - 48h, values.begin() + 1ms)));
+  // A range that fits no Time leaves nothing outside.
+  CHECK(std::holds_alternative<Drawn>(
+      row(state, Measure::observed, std::nullopt)));
+  // Not to be asked of a station that has left.
+  rig.set.remove(id);
+  CHECK_FALSE(rig.compare->row_of(id, Measure::observed));
+}
+
 TEST_CASE("a row says each state it does not draw as it is",
           "[app][compare_fetch]") {
   const mov::app::FetchProgress progress{
       .step = {}, .units = fetch::Units{.done = 1, .total = 3}};
   const auto as_is = []<class S>(const S& state) {
     const mov::app::MemberRow shown =
-        row(MemberState{state}, Measure::observed);
+        row(MemberState{state}, Measure::observed, settled_range().range);
     const auto* const same = std::get_if<S>(&shown);
     return same != nullptr and *same == state;
   };

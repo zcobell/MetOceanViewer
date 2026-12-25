@@ -46,17 +46,18 @@ using core::Time;
 }
 
 [[nodiscard]] view::CursorPath path_through(const PaneChoice& choice,
-                                            core::TimeRange window) {
+                                            const view::Viewport& viewport) {
   const ChosenPanes panes = chosen_panes(choice);
   std::vector<const view::ShownSeries*> series;
   const auto add = [&](std::size_t i) {
     series.push_back(choice.content.series()[i].series.get());
   };
-  if (const auto primary = primary_among(panes, choice.content, window)) {
+  if (const auto primary =
+          primary_among(panes, choice.content, viewport.window())) {
     add(*primary);
     std::ranges::for_each(panes.drawn.front().shown, add);
   }
-  return view::CursorPath::along(series);
+  return view::CursorPath::along(series, viewport.span());
 }
 
 [[nodiscard]] std::optional<Time> time_of(const view::Cursor& cursor,
@@ -93,7 +94,7 @@ std::optional<std::size_t> primary_series(const PaneChoice& panes,
 std::optional<Time> stepped(const PaneChoice& panes,
                             const view::Viewport& viewport,
                             const view::Cursor& cursor, const KeyStep& step) {
-  const view::CursorPath path = path_through(panes, viewport.window());
+  const view::CursorPath path = path_through(panes, viewport);
   const std::optional<Time> from = time_of(cursor, viewport);
   if (not from) {
     return path.nearest(viewport.time_at(0.5));
@@ -112,7 +113,7 @@ std::optional<Time> stepped(const PaneChoice& panes,
 
 std::optional<Time> anchored(const PaneChoice& panes,
                              const view::Viewport& viewport, Time at) {
-  return path_through(panes, viewport.window()).nearest(at);
+  return path_through(panes, viewport).nearest(at);
 }
 
 }  // namespace mov::app

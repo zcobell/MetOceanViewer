@@ -28,12 +28,14 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/imeds.hpp"
-#include "mov/test/env.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/test/time_zone.hpp"
 #include "table_helpers.hpp"
 
 namespace {
+
+using mov::test::ScopedTimeZone;
 
 namespace core = mov::core;
 namespace io = mov::io;
@@ -72,36 +74,6 @@ std::vector<std::optional<double>> nums(const core::StationTable& t,
 std::size_t rows_of(const core::StationTable& t, std::size_t i) {
   return t.times(core::StationIndex{i}).size();
 }
-
-// Sets TZ for the lifetime of the object and restores it afterwards.
-class ScopedTimeZone {
- public:
-  explicit ScopedTimeZone(const char* zone) : previous_{mov::test::env("TZ")} {
-    set(zone);
-  }
-  ScopedTimeZone(const ScopedTimeZone&) = delete;
-  ScopedTimeZone& operator=(const ScopedTimeZone&) = delete;
-  ScopedTimeZone(ScopedTimeZone&&) = delete;
-  ScopedTimeZone& operator=(ScopedTimeZone&&) = delete;
-  ~ScopedTimeZone() { set(previous_ ? previous_->c_str() : nullptr); }
-
- private:
-  static void set(const char* zone) {
-#ifdef _WIN32
-    _putenv_s("TZ", zone ? zone : "");
-    _tzset();
-#else
-    if (zone != nullptr) {
-      ::setenv("TZ", zone, 1);
-    } else {
-      ::unsetenv("TZ");
-    }
-    ::tzset();
-#endif
-  }
-
-  std::optional<std::string> previous_;
-};
 
 void check_error(const io::ParseError& e, ParseErrc code, std::size_t line,
                  std::optional<std::size_t> column) {

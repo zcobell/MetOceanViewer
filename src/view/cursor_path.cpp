@@ -82,26 +82,28 @@ using core::Time;
 
 }  // namespace
 
-CursorPath CursorPath::along(std::span<const ShownSeries* const> series) {
+CursorPath CursorPath::along(std::span<const ShownSeries* const> series,
+                             core::TimeRange within) {
   CursorPath path;
   std::vector<Leg>& legs = path.legs_;
   for (const ShownSeries* const s : series) {
-    const std::span<const Time> times = s->series().times();
-    if (times.empty()) {
+    const std::optional<Time> first = is_stop(*s, within.begin())
+                                          ? std::optional{within.begin()}
+                                          : stop_after(*s, within.begin());
+    const std::optional<Time> last = stop_before(*s, within.end());
+    if (not first or not last or *last < *first) {
       continue;
     }
-    // A series' first and last samples are stops: no line runs across them.
     if (legs.empty()) {
-      legs.push_back(
-          {.series = s, .first = times.front(), .last = times.back()});
+      legs.push_back({.series = s, .first = *first, .last = *last});
       continue;
     }
-    if (const auto on = stop_after(*s, legs.back().last)) {
-      legs.push_back({.series = s, .first = *on, .last = times.back()});
+    if (const auto on = stop_after(*s, legs.back().last); on and *on <= *last) {
+      legs.push_back({.series = s, .first = *on, .last = *last});
     }
-    if (const auto back = stop_before(*s, legs.front().first)) {
-      legs.insert(legs.begin(),
-                  {.series = s, .first = times.front(), .last = *back});
+    if (const auto back = stop_before(*s, legs.front().first);
+        back and *first <= *back) {
+      legs.insert(legs.begin(), {.series = s, .first = *first, .last = *back});
     }
   }
   return path;

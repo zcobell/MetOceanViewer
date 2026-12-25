@@ -52,7 +52,9 @@ constexpr Time t0{std::chrono::sys_days{std::chrono::year{2026} / 10 / 1}};
 
 [[nodiscard]] view::CursorPath along(
     const std::vector<const view::ShownSeries*>& series) {
-  return view::CursorPath::along(series);
+  const auto always = core::TimeRange::make(Time::min(), Time::max());
+  REQUIRE(always.has_value());
+  return view::CursorPath::along(series, *always);
 }
 
 /// The stops one after another from `from`, itself left out.
@@ -134,8 +136,8 @@ TEST_CASE("the nearest stop is found however far, the earlier on a tie",
   CHECK(path.nearest(t0 + 31min) == t0 + 1h);
   CHECK(path.nearest(Time::min()) == t0);
   CHECK(path.nearest(Time::max()) == t0 + 27h);
-  const auto far = values_at({Time::min(), Time::max()});
-  CHECK(along({&far}).nearest(Time{1ms}) == Time::max());
+  const auto far = values_at({Time::min(), Time::max() - 1ms});
+  CHECK(along({&far}).nearest(Time{1ms}) == Time::max() - 1ms);
 }
 
 TEST_CASE("Missing rows that the line runs across are no stops",
@@ -199,4 +201,24 @@ TEST_CASE("past a series' ends the path goes on along the others, and back",
   const auto none = values_at({});
   CHECK(walk(along({&none, &model}), t0, 1) ==
         std::vector{t0 + 5h, t0 + 6h, t0 + 7h});
+}
+
+TEST_CASE("a cursor path stays inside the chart's span", "[view][chart]") {
+  const auto s = hourly_and_a_gap();
+  const auto other = values_at({t0 - 3h, t0 + 90min, t0 + 25h, t0 + 40h});
+  const std::vector<const view::ShownSeries*> both{&s, &other};
+  const auto within = [&both](Time begin, Time end) {
+    const auto range = core::TimeRange::make(begin, end);
+    REQUIRE(range.has_value());
+    return view::CursorPath::along(both, *range);
+  };
+  // The end is no part of a range.
+  const auto path = within(t0 + 1h, t0 + 27h);
+  CHECK(walk(path, t0 + 1h, 1) == std::vector{t0 + 2h, t0 + 26h});
+  CHECK(path.step(t0 + 1h, -1) == t0 + 1h);
+  CHECK(path.step(t0 + 2h, Time::duration{24h * 365}) == t0 + 26h);
+  // Past the first one's stops there the other's, and none outside.
+  CHECK(walk(within(t0 + 80min, t0 + 25h + 30min), t0 + 80min, 1) ==
+        std::vector{t0 + 90min, t0 + 2h, t0 + 25h});
+  CHECK(within(t0 + 3h, t0 + 4h).empty());
 }

@@ -45,8 +45,7 @@ using SitsOut = std::variant<NoObservations, NoPredictions, ResidualUndefined>;
 ///
 /// - observed: the first observed series; else the first other one (a wind
 ///   speed, a wave height); else the prediction, which is all a gauge-less
-///   prediction station has. A caller that names the line reads its role:
-///   ShownSeries::role() is then `predicted`.
+///   prediction station has: is_stand_in() of it.
 /// - predicted: the prediction, with or without observations beside it.
 /// - residual: the pair's difference (core::residual).
 ///
@@ -55,5 +54,10 @@ using SitsOut = std::variant<NoObservations, NoPredictions, ResidualUndefined>;
 [[nodiscard]] std::expected<std::shared_ptr<const ShownSeries>, SitsOut>
 member_series(Measure measure,
               const std::shared_ptr<const DisplayedSeries>& display);
+
+/// Whether `series`, drawn for `measure`, is a prediction in place of the
+/// observations asked for. Whoever names the line says so, lest it pass for
+/// an observation. Asked for itself, a prediction is no stand-in.
+[[nodiscard]] bool is_stand_in(Measure measure, const ShownSeries& series);
 
 }  // namespace mov::view

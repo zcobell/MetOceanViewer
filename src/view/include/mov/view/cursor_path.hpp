@@ -30,12 +30,14 @@ namespace mov::view {
 /// replaced. A path is made for one key press and refers to the series.
 class CursorPath {
  public:
-  /// Along `series`, the first the one to follow. Precondition: no pointer is
-  /// null, and what they point to outlives the path. O(series log samples).
+  /// Along `series`, the first the one to follow, by their stops inside
+  /// `within`, the chart's span: a series can have samples outside it.
+  /// Precondition: no pointer is null, and what they point to outlives the
+  /// path. O(series log samples).
   [[nodiscard]] static CursorPath along(
-      std::span<const ShownSeries* const> series);
+      std::span<const ShownSeries* const> series, core::TimeRange within);
 
-  /// Without a stop: no series has a sample.
+  /// Without a stop: no series has a sample there.
   [[nodiscard]] bool empty() const noexcept { return legs_.empty(); }
 
   /// The stop nearest `at`, the earlier on a tie; nullopt when empty.

@@ -41,6 +41,7 @@
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/time_range_strings.hpp"
+#include "mov/test/time_zone.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
@@ -51,6 +52,7 @@ namespace {
 using mov::app::ChartSeries;
 using mov::app::CompareChartFeed;
 using mov::app::CompareFetch;
+using mov::app::Drawn;
 using mov::app::Fetching;
 using mov::app::MemberId;
 using mov::app::PaneLayout;
@@ -176,6 +178,14 @@ TEST_CASE("each member with data has a line, in its slot's color",
         must(app::instants_of(rig.range())).end());
 }
 
+TEST_CASE("all six members have a line", "[app][compare_chart]") {
+  Rig rig{any_buoy};
+  for (int n = 1; n <= 6; ++n) {
+    rig.landed(buoy(n));
+  }
+  CHECK(rig.shown() == QStringLiteral("ABCDEF"));
+}
+
 TEST_CASE("members that load change nothing on the chart",
           "[app][compare_chart]") {
   Rig rig{answer};
@@ -214,6 +224,15 @@ TEST_CASE("a feed made late has the lines there are", "[app][compare_chart]") {
       rig.time};
   CHECK(late.chart()->content().series().size() == 1);
   CHECK(late.chart()->visibility() == std::vector{false});
+  // It knows the range they are of too: over it, fetched again, the window
+  // stays.
+  late.chart()->zoomAt(0.5, 0.25);
+  const core::TimeRange zoomed = must(late.chart()->viewport()).window();
+  rig.time.advance(1h);
+  rig.compare->refresh();
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(must(late.chart()->viewport()).window() == zoomed);
 }
 
 TEST_CASE("a catalog that lands names the lines", "[app][compare_chart]") {
@@ -264,6 +283,54 @@ TEST_CASE("another measure draws another series, and fetches nothing",
 
 // ---- The window ----
 
+TEST_CASE("compare_policy: the window stays over the time it was left on",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  rig.landed(pensacola());
+  rig.landed(panama_city());
+  rig.zoom();
+  const app::ChartState left = must(rig.chart->state());
+  std::vector<ChartSeries> next{rig.content().series().begin(),
+                                rig.content().series().end()};
+  next[0].starts_visible = false;
+  const auto policy = [&next](const std::optional<app::LastCompareChart>& last,
+                              const app::ComparedTime& of) {
+    return app::compare_policy(last, of, next);
+  };
+  const auto span = mov::test::providers::span;
+  const app::ComparedTime day{
+      .asked =
+          core::Latest{.span = core::WindowSpan::of<1, std::chrono::days>()},
+      .instants = span(test_now() - 24h, test_now())};
+  const app::LastCompareChart last{.of = day, .state = left};
+
+  const app::ContentPolicy same = policy(last, day);
+  REQUIRE(std::holds_alternative<app::Restore>(same));
+  const app::ChartState& kept = std::get<app::Restore>(same).state;
+  CHECK(kept.viewport == left.viewport);
+  CHECK(kept.keyed == left.keyed);
+  // Who is shown is the set's to say, not the chart's before.
+  CHECK(kept.visible == std::vector{false, true});
+
+  app::ComparedTime later = day;
+  later.instants = span(test_now() - 23h, test_now() + 1h);
+  CHECK(std::holds_alternative<app::Restore>(policy(last, later)));
+  app::ComparedTime by_dates = day;
+  by_dates.asked = core::Between{must(day.instants)};
+  CHECK(std::holds_alternative<app::Restore>(policy(last, by_dates)));
+
+  const auto other = span(test_now() - 48h, test_now());
+  CHECK(std::holds_alternative<app::Reset>(
+      policy(last, {.asked = core::Between{other}, .instants = other})));
+  // Files' data, all of them, and back.
+  CHECK(std::holds_alternative<app::Reset>(policy(last, {})));
+  CHECK(std::holds_alternative<app::Reset>(
+      policy(app::LastCompareChart{.of = {}, .state = left}, day)));
+  CHECK(std::holds_alternative<app::Restore>(
+      policy(app::LastCompareChart{.of = {}, .state = left}, {})));
+  CHECK(std::holds_alternative<app::Reset>(policy(std::nullopt, day)));
+}
+
 TEST_CASE("the window stays as members land, leave and change",
           "[app][compare_chart]") {
   Rig rig{answer};
@@ -289,22 +356,31 @@ TEST_CASE("the same range fetched again leaves the window as it was",
           "[app][compare_chart]") {
   Rig rig{answer};
   const MemberId first = rig.landed(pensacola());
-  const MemberId second = rig.landed(panama_city());
+  rig.landed(panama_city());
+  // Inside the span, and still so when that has moved by six minutes.
   rig.zoom();
-  const core::Time::duration length = rig.window().end() - rig.window().begin();
-  rig.set.set_shown(second, false);
-  rig.time.advance(1h);
+  const auto begin = must(rig.content().span()).begin() + 9min;
+  rig.chart->panStartTo(begin.time_since_epoch().count());
+  const core::TimeRange zoomed = rig.window();
+  REQUIRE(zoomed.begin() == begin);
+  app::ChartSurface& panel = *rig.chart->panel();
+  panel.setGeometry({.width_px = 440.0, .pane_heights_px = {140.0}});
+  panel.setActive(true);
+  rig.turn();
+  panel.stepCursor(1);
+  const core::Time keyed = must(panel.keyed());
+  REQUIRE(rig.window() == zoomed);
+  rig.time.advance(6min);
   rig.compare->refresh();
   CHECK(rig.content().series().empty());
   rig.turn();
   REQUIRE(rig.land());
-  CHECK_FALSE(must(rig.chart->viewport()).at_full_span());
-  CHECK(rig.window().end() - rig.window().begin() == length);
-  CHECK(rig.shown() == QStringLiteral("A"));
+  CHECK(rig.window() == zoomed);
+  CHECK(panel.keyed() == keyed);
 
   // As it does when a member leaves.
   rig.set.remove(first);
-  CHECK(rig.window().end() - rig.window().begin() == length);
+  CHECK(rig.window() == zoomed);
 }
 
 TEST_CASE("another range, and another set, show their whole span",
@@ -341,43 +417,58 @@ TEST_CASE("another range, and another set, show their whole span",
 
 // ---- The zone ----
 
-TEST_CASE("one zone table serves all lines while it covers the chart",
-          "[app][compare_chart]") {
+TEST_CASE("another zone is the chart's at once", "[app][compare_chart]") {
   Rig rig{answer};
   rig.set_zone("America/Chicago");
   rig.landed(pensacola());
-  const auto covered = [&] { return rig.content().zone().covers(); };
-  const core::TimeRange first = covered();
-  CHECK(first.begin() < must(rig.content().span()).begin());
-  rig.landed(panama_city());
-  CHECK(covered() == first);
-
-  // A range the table does not reach, then a part of it.
-  const auto show = [&](core::TimeRange range) {
-    rig.compare->set_range(core::Between{range});
-    rig.time.advance(CompareFetch::range_settle);
-    rig.turn();
-    REQUIRE(rig.land());
-    REQUIRE(must(rig.content().span()).begin() == range.begin());
-  };
-  const auto span = mov::test::providers::span;
-  const core::Time noon = test_now() - 15h;
-  show(span(noon - 240h, noon - 48h));
-  const core::TimeRange older = covered();
-  CHECK(older.begin() < noon - 240h);
-  CHECK(older.end() < first.end());
-  show(span(noon - 120h, noon - 96h));
-  CHECK(covered() == older);
-
-  const core::Time shown = noon - 100h;
+  const core::Time shown = test_now() - 2h;
   CHECK(rig.content().zone().clock_at(shown).abbreviation == "CDT");
   const core::TimeRange zoomed = rig.zoom();
   const int contents = rig.contents;
   rig.set_zone("UTC");
   CHECK(rig.content().zone().clock_at(shown).abbreviation == "UTC");
   CHECK(rig.window() == zoomed);
-  CHECK(rig.contents == contents + 1);  // for the zone, at once
+  CHECK(rig.contents == contents + 1);
 }
+
+TEST_CASE(
+    "the zone table knows a day more than the range, whichever was before",
+    "[app][compare_chart]") {
+  Rig rig{answer};
+  rig.set_zone("America/Chicago");
+  rig.landed(pensacola());
+  const core::Time now = test_now();
+  const auto span = mov::test::providers::span;
+  // Farther back, a part of that, and one that begins inside it and ends later.
+  for (const core::TimeRange range :
+       {span(now - 240h, now - 48h), span(now - 120h, now - 96h),
+        span(now - 100h, now - 2h)}) {
+    rig.compare->set_range(core::Between{range});
+    rig.time.advance(CompareFetch::range_settle);
+    rig.turn();
+    REQUIRE(rig.land());
+    CHECK(rig.content().span() == range);
+    CHECK(rig.content().zone().covers().contains(
+        span(range.begin() - 24h, range.end() + 24h)));
+  }
+}
+
+#ifndef _WIN32
+// Windows takes the system's zone from its settings, not from TZ.
+TEST_CASE("the system's zone changes, and the next lines are read in it",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const auto name = [&rig] {
+    return rig.content().zone().clock_at(test_now() - 2h).abbreviation;
+  };
+  const mov::test::ScopedTimeZone chicago{"America/Chicago"};
+  rig.landed(pensacola());
+  CHECK(name() == "CDT");
+  const mov::test::ScopedTimeZone tokyo{"Asia/Tokyo"};
+  rig.landed(panama_city());
+  CHECK(name() == "JST");
+}
+#endif
 
 // ---- The units ----
 
@@ -433,7 +524,88 @@ TEST_CASE("a member that leaves while the units change takes its line along",
       30s));
 }
 
+TEST_CASE("a member that lands while the units change waits for the others",
+          "[app][compare_chart]") {
+  const GlobalPool pool{1};
+  Rig rig{answer};
+  const MemberId first = rig.landed(pensacola());
+  rig.landed(panama_city());
+  rig.landed(river());
+  rig.set.remove(first);
+  // Its slot is free, and displays are made in slot order: the newcomer's
+  // comes before the others'.
+  const MemberId newcomer = rig.add(pensacola());
+  bool chosen = false;
+  QObject::connect(
+      rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+      [&](MemberId id) {
+        if (id == newcomer and not chosen and rig.shows<app::Displaying>(id)) {
+          chosen = true;
+          rig.display.chooseUnits(1);
+        }
+      });
+  std::vector<QStringList> told;
+  QObject::connect(rig.chart, &app::Chart::contentChanged, &rig.context,
+                   [&] { told.push_back(rig.lines()); });
+  bool alone = false;
+  QObject::connect(rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+                   [&](MemberId id) {
+                     alone |= id == newcomer and rig.shows<Drawn>(id) and
+                              rig.lines().size() == 2;
+                   });
+  rig.turn();
+  REQUIRE(rig.land());
+  REQUIRE(chosen);
+  REQUIRE(mov::test::drive_until([&] { return rig.lines().size() == 3; }, 30s));
+  CHECK(alone);  // it had landed, and had no line yet
+  CHECK(told.size() == 1);
+}
+
+TEST_CASE("another measure while the units change takes the old one's lines",
+          "[app][compare_chart]") {
+  GlobalPool pool{1};
+  Rig rig{answer};
+  rig.landed(pensacola());
+  rig.landed(panama_city());
+  const core::TimeRange zoomed = rig.zoom();
+  std::vector<QStringList> told;
+  QObject::connect(&rig.feed, &CompareChartFeed::measureChanged, &rig.context,
+                   [&] { told.push_back(rig.lines()); });
+  pool.hold(1);
+  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
+  rig.display.chooseUnits(1);
+  CHECK(rig.lines().size() == 2);
+  rig.feed.set_measure(Measure::predicted);
+  CHECK(told == std::vector{QStringList{}});
+  pool.release();
+  REQUIRE(mov::test::drive_until([&] { return rig.lines().size() == 2; }, 30s));
+  CHECK(rig.content().series()[0].series->role() ==
+        view::SeriesRole::predicted);
+  CHECK(rig.content().series()[0].series->series().meta().unit() ==
+        core::Unit{core::LengthUnit::foot});
+  CHECK(rig.window() == zoomed);
+}
+
 // ---- Who is shown ----
+
+TEST_CASE("hiding goes by the member, not by the line's place",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const MemberId a = rig.landed(pensacola());
+  const MemberId b = rig.landed(panama_city());
+  const MemberId c = rig.landed(river());
+  rig.set.remove(a);  // B is line 0 now, and C line 1
+  SECTION("from the set") {
+    rig.set.set_shown(b, false);
+    CHECK(rig.shown() == QStringLiteral("C"));
+  }
+  SECTION("from the chart") {
+    rig.chart->setVisible(1, false);
+    CHECK(rig.set.find(b)->shown);
+    CHECK_FALSE(rig.set.find(c)->shown);
+    CHECK(rig.shown() == QStringLiteral("B"));
+  }
+}
 
 TEST_CASE("a member hidden in the set has a hidden line",
           "[app][compare_chart]") {
@@ -490,6 +662,38 @@ TEST_CASE("a line hidden in the chart hides its member",
   CHECK(rig.shown() == QStringLiteral("AC"));
   rig.chart->setVisible(1, true);
   CHECK(rig.set.find(b)->shown);
+}
+
+TEST_CASE(
+    "a member hidden while another's hiding is told of leaves both hidden",
+    "[app][compare_chart]") {
+  Rig rig{answer};
+  const MemberId a = rig.landed(pensacola());
+  const MemberId b = rig.landed(panama_city());
+  // It hears of a change before the feed below does.
+  QObject::connect(&rig.set, &app::CompareSet::shownChanged, &rig.context,
+                   [&](MemberId id) {
+                     if (id == a) {
+                       rig.set.set_shown(b, false);
+                     }
+                   });
+  CompareChartFeed later{
+      {.set = rig.set,
+       .fetch = *rig.compare,
+       .display = rig.display,
+       .stations = {.catalogs = rig.layers, .projects = rig.projects}},
+      rig.time,
+      rig.time};
+  // The rig's own feed heard first, and would hide the fault.
+  QObject::disconnect(&rig.set, nullptr, &rig.feed, nullptr);
+  int told = 0;
+  QObject::connect(&rig.set, &app::CompareSet::shownChanged, &rig.context,
+                   [&told] { ++told; });
+  rig.set.set_shown(a, false);
+  CHECK(told == 2);
+  CHECK_FALSE(rig.set.find(a)->shown);
+  CHECK_FALSE(rig.set.find(b)->shown);
+  CHECK(later.chart()->visibility() == std::vector{false, false});
 }
 
 // ---- The readout ----

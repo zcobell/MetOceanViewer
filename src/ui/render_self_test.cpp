@@ -171,6 +171,7 @@ class MapCheck {
       std::make_shared<const view::ShownSeries>(view::ShownSeries::make(
           std::move(series).value(), view::SeriesRole::observed, 0));
   const view::SeriesColor color = shown->color();
+  const auto span = core::TimeRange::make(start, start + 3h).value();
   return app::ChartContent::make(
              {.series = {{.series = std::move(shown),
                           .owner =
@@ -179,10 +180,8 @@ class MapCheck {
                           .color = color,
                           .label = {},
                           .starts_visible = true}},
-              .zone = app::zone_offsets(
-                  QTimeZone::utc(),
-                  core::TimeRange::make(start, start + 3h).value()),
-              .requested = std::nullopt})
+              .zone = app::zone_offsets(QTimeZone::utc(), span),
+              .span = span})
       .value();
 }
 

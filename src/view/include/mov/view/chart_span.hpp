@@ -11,6 +11,7 @@
 
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/view/plot_series.hpp"
 #include "mov/view/series_display.hpp"
 
 /// The time a chart spans (docs/chart-design.md section 5.4, K8).
@@ -27,6 +28,16 @@ namespace mov::view {
                                 std::ranges::max(a->end(), b->end()));
 }
 
+/// From `first` to a millisecond past `last`; nullopt for Time's last instant
+/// alone, which no half-open range holds.
+[[nodiscard]] constexpr std::optional<core::TimeRange> span_of(
+    core::Time first, core::Time last) noexcept {
+  const core::Time end =
+      last < core::Time::max() ? last + std::chrono::milliseconds{1} : last;
+  const auto span = core::TimeRange::make(first, end);
+  return span ? std::optional{*span} : std::nullopt;
+}
+
 /// From the series' first time to a millisecond past its last, so the
 /// half-open range holds every sample, Missing and Dry ones included.
 /// nullopt for a series without samples, and for one whose only sample is at
@@ -36,11 +47,17 @@ namespace mov::view {
   if (series.empty()) {
     return std::nullopt;
   }
-  const core::Time last = series.times().back();
-  const core::Time end =
-      last < core::Time::max() ? last + std::chrono::milliseconds{1} : last;
-  const auto span = core::TimeRange::make(series.times().front(), end);
-  return span ? std::optional{*span} : std::nullopt;
+  return span_of(series.times().front(), series.times().back());
+}
+
+/// The same from the first value to the last: a series' Missing rows are no
+/// data to show. nullopt without a value.
+[[nodiscard]] inline std::optional<core::TimeRange> values_span(
+    const PlotSeries& series) noexcept {
+  if (series.times().empty()) {
+    return std::nullopt;
+  }
+  return span_of(series.times().front(), series.times().back());
 }
 
 /// The span of a chart of `shown`: the range that was requested, if one was,

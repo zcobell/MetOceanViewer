@@ -10,12 +10,13 @@
 #include <catch2/matchers/catch_matchers_vector.hpp>
 #include <cmath>
 #include <cstddef>
-#include <functional>
-#include <numeric>
+#include <limits>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <vector>
 
+#include "mov/core/to_vector.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/letter_column.hpp"
 
@@ -31,11 +32,45 @@ using Heights = std::vector<double>;
   return at;
 }
 
-/// The sum of the squared moves.
-[[nodiscard]] double moved(const Heights& wanted, const Heights& at) {
-  return std::transform_reduce(
-      wanted.begin(), wanted.end(), at.begin(), 0.0, std::plus{},
-      [](double a, double b) { return (a - b) * (a - b); });
+/// The places nearest to `wanted` (least squares) that are `apart` px apart in
+/// a pane of `pane` px, by another way than the code's: the min-max formula of
+/// isotonic regression. Less the room of the letters above it, a letter of rank
+/// r stands at the largest over j <= r of the smallest over k >= r of the mean
+/// of ranks j to k, clamped into the pane.
+[[nodiscard]] Heights least_moved(const Heights& wanted, double pane,
+                                  double apart) {
+  std::vector<std::size_t> order =
+      mov::core::to_vector(std::views::iota(std::size_t{0}, wanted.size()));
+  std::ranges::stable_sort(order, {}, [&](std::size_t i) { return wanted[i]; });
+  const auto above = [&](std::size_t rank) {
+    return apart * static_cast<double>(rank);
+  };
+  Heights z;
+  for (std::size_t rank = 0; rank < order.size(); ++rank) {
+    z.push_back(wanted[order[rank]] - above(rank));
+  }
+  const auto mean = [&z](std::size_t j, std::size_t k) {
+    double sum = 0.0;
+    for (std::size_t i = j; i <= k; ++i) {
+      sum += z[i];
+    }
+    return sum / static_cast<double>(k - j + 1);
+  };
+  const double first = view::letter_disc_px / 2.0;
+  const double last = std::max(first, pane - first - above(z.size() - 1));
+  Heights at(wanted.size());
+  for (std::size_t rank = 0; rank < z.size(); ++rank) {
+    double best = -std::numeric_limits<double>::infinity();
+    for (std::size_t j = 0; j <= rank; ++j) {
+      double least = std::numeric_limits<double>::infinity();
+      for (std::size_t k = rank; k < z.size(); ++k) {
+        least = std::min(least, mean(j, k));
+      }
+      best = std::max(best, least);
+    }
+    at[order[rank]] = std::clamp(best, first, last) + above(rank);
+  }
+  return at;
 }
 
 using Catch::Matchers::Approx;
@@ -96,49 +131,37 @@ TEST_CASE("a short pane brings them closer, until they touch",
 TEST_CASE("any letters are in order, apart, inside, and moved the least",
           "[view][letters]") {
   std::mt19937 random{20261225};  // NOLINT(cert-msc51-cpp): repeatable
-  std::uniform_real_distribution<double> pane_of{96.0, 300.0};
   std::uniform_int_distribution<std::size_t> count_of{1, 6};
-  for (int round = 0; round < 2'000; ++round) {
+  for (int round = 0; round < 5'000; ++round) {
+    const std::size_t count = count_of(random);
+    // From discs that touch to more room than they need.
+    std::uniform_real_distribution<double> pane_of{
+        view::letter_disc_px * static_cast<double>(count), 200.0};
     const double pane = pane_of(random);
     std::uniform_real_distribution<double> height{-10.0, pane + 10.0};
-    Heights wanted(count_of(random));
+    Heights wanted(count);
+    // Whole pixels, so that some are equal.
     std::ranges::generate(wanted, [&] { return std::round(height(random)); });
+    CAPTURE(wanted, pane);
     const Heights at = spread(wanted, pane);
 
-    const double apart =
-        wanted.size() == 1
-            ? 0.0
-            : std::min(view::letter_spacing_px,
-                       (pane - view::letter_disc_px) /
-                           static_cast<double>(wanted.size() - 1));
+    const double apart = count == 1
+                             ? 0.0
+                             : std::min(view::letter_spacing_px,
+                                        (pane - view::letter_disc_px) /
+                                            static_cast<double>(count - 1));
     constexpr double slack = 1e-9;
-    const auto allowed = [&](const Heights& places, double room) {
-      for (std::size_t i = 0; i < places.size(); ++i) {
-        if (places[i] < (view::letter_disc_px / 2.0) - room or
-            places[i] > pane - (view::letter_disc_px / 2.0) + room) {
-          return false;
-        }
-        for (std::size_t j = i + 1; j < places.size(); ++j) {
-          const double down = places[j] - places[i];
-          if (wanted[i] <= wanted[j] ? down < apart - room
-                                     : -down < apart - room) {
-            return false;
-          }
-        }
-      }
-      return true;
-    };
-    REQUIRE(allowed(at, slack));
-
-    // The allowed places are a convex set and the cost is convex: where no
-    // allowed place nearby costs less, none does.
-    std::normal_distribution<double> nudge{0.0, 0.5};
-    for (int trial = 0; trial < 30; ++trial) {
-      Heights other = at;
-      std::ranges::for_each(other, [&](double& y) { y += nudge(random); });
-      if (allowed(other, 0.0)) {
-        REQUIRE(moved(wanted, at) <= moved(wanted, other) + 1e-6);
+    for (std::size_t i = 0; i < count; ++i) {
+      REQUIRE(at[i] >= (view::letter_disc_px / 2.0) - slack);
+      REQUIRE(at[i] <= pane - (view::letter_disc_px / 2.0) + slack);
+      for (std::size_t j = i + 1; j < count; ++j) {
+        // Equal ones in the order given.
+        const double down = at[j] - at[i];
+        REQUIRE((wanted[i] <= wanted[j] ? down : -down) >= apart - slack);
       }
     }
+    REQUIRE_THAT(
+        at,
+        Catch::Matchers::Approx(least_moved(wanted, pane, apart)).margin(1e-9));
   }
 }

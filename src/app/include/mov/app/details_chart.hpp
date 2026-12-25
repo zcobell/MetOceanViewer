@@ -79,9 +79,8 @@ struct LastChart {
 /// there before starts as it does on a new chart. A window at its full span
 /// stays at the full span of the new content.
 ///
-/// It gives Restore where Keep would do as well (a new zone over a content
-/// still shown), so the rule does not depend on whether a fetch has cleared
-/// the chart meanwhile.
+/// The rule does not depend on whether a fetch has cleared the chart
+/// meanwhile.
 [[nodiscard]] ContentPolicy content_policy(const std::optional<LastChart>& last,
                                            const ChartSubject& next,
                                            std::span<const ChartSeries> series);

@@ -365,7 +365,7 @@ TEST_CASE("Content that comes in the middle of a drag", "[ui][chart_view]") {
     }
   };
   SECTION("the same in other units: it goes on under the hand") {
-    rig.chart().set_content(whole_gauge(), app::Keep{});
+    chart::show_next(rig.chart(), whole_gauge());
     rig.settle();
     const double start = rig.surface().window().start_ms;
     drag_on();

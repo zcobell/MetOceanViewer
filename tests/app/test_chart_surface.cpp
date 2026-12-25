@@ -74,6 +74,12 @@ struct Rig {
     turn();
     static_cast<void>(panel().take_costs());
   }
+  /// The same with the window and the visibility as they are (show_next).
+  void show_more(app::ChartContent content) {
+    show_next(chart, std::move(content));
+    turn();
+    static_cast<void>(panel().take_costs());
+  }
 
   [[nodiscard]] QVariant pane(int row, int role) const {
     return panel().panes()->data(panel().panes()->index(row), role);
@@ -365,7 +371,7 @@ TEST_CASE("a slot never sees half a frame", "[app][chart][chart_surface]") {
                      .quantity = core::Quantity::air_temperature,
                      .unit = core::TemperatureUnit::celsius});
     check_turn([&] {
-      rig.chart.set_content(content_from(specs), app::Keep{});
+      show_next(rig.chart, content_from(specs));
       surface.setGeometry(geometry);
     });
   }
@@ -431,7 +437,7 @@ TEST_CASE("a view made inside the panes' signals follows every model",
                      .quantity = core::Quantity::air_temperature,
                      .unit = core::TemperatureUnit::celsius});
     rig.chart.zoomAt(0.5, 0.3);
-    rig.show(content_from(specs), app::Keep{});
+    rig.show(content_from(specs));
     CHECK(all_match());
     CHECK(made() == 3);
   }
@@ -1195,15 +1201,15 @@ TEST_CASE("content replaced under a keyboard crosshair",
           QStringLiteral("Dec 19, 22:00 CST"));
 
   SECTION("by a shorter series: at its nearest sample") {
-    rig.show(content_from({{.step = 1h, .count = 5}}, range(t0, t0 + 24h)),
-             app::Keep{});
+    rig.show_more(
+        content_from({{.step = 1h, .count = 5}}, range(t0, t0 + 24h)));
     CHECK(rig.panel().cursor().shown);
     CHECK(rig.panel().cursor().time_text ==
           QStringLiteral("Dec 19, 04:00 CST"));
     CHECK(rig.row(0, Row::StateRole) == Row::Value);
   }
   SECTION("by another cadence: on a sample again") {
-    rig.show(content_from({{.step = 25min, .count = 58}}), app::Keep{});
+    rig.show_more(content_from({{.step = 25min, .count = 58}}));
     CHECK(rig.row(0, Row::StateRole) == Row::Value);
     CHECK(rig.row(0, Row::DotXRole).toDouble() ==
           Approx(rig.panel().cursor().x));
@@ -1269,11 +1275,11 @@ TEST_CASE("another zone rewrites the crosshair's time, not its instant",
   const double x = rig.panel().cursor().x;
   CHECK(rig.panel().cursor().time_text == QStringLiteral("Nov 1, 01:30 CST"));
   CHECK(rig.panel().zoneText() == QStringLiteral("CDT/CST"));
-  rig.show(in_zone(QTimeZone::utc()), app::Keep{});
+  rig.show_more(in_zone(QTimeZone::utc()));
   CHECK(rig.panel().cursor().time_text == QStringLiteral("Nov 1, 07:30 UTC"));
   CHECK(rig.panel().zoneText() == QStringLiteral("UTC"));
   CHECK(rig.panel().cursor().x == x);
-  rig.show(in_zone(chicago()), app::Keep{});
+  rig.show_more(in_zone(chicago()));
   CHECK(rig.panel().cursor().time_text == QStringLiteral("Nov 1, 01:30 CST"));
 }
 

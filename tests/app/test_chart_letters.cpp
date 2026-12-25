@@ -29,6 +29,7 @@
 #include "mov/test/manual_time.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/letter_column.hpp"
 
 namespace app = mov::app;
 namespace core = mov::core;
@@ -55,12 +56,11 @@ namespace {
   return content_of(std::move(series), range(t0, t0 + 10h));
 }
 
-/// The same, able to zoom in on less than ten hours: beside them a gauge of
-/// 6-minute values, which is hidden.
-[[nodiscard]] Scene zoomable(const std::vector<std::vector<double>>& levels) {
-  const app::ChartContent hourly = stations(levels);
-  std::vector<app::ChartSeries> all{hourly.series().begin(),
-                                    hourly.series().end()};
+/// `content`, able to zoom in on less than ten hours: beside its lines a gauge
+/// of 6-minute values, which is hidden.
+[[nodiscard]] Scene zoomable(const app::ChartContent& content) {
+  std::vector<app::ChartSeries> all{content.series().begin(),
+                                    content.series().end()};
   all.push_back(chart_series({.count = 101}, station("8729840")));
   Scene scene{content_of(std::move(all))};
   scene.visible.back() = false;
@@ -131,7 +131,7 @@ TEST_CASE("a line that runs on past the window ends where it leaves it",
   for (int i = 0; i <= 10; ++i) {
     rising.push_back(0.1 * i);
   }
-  Scene scene = zoomable({rising});
+  Scene scene = zoomable(stations({rising}));
 
   // The window ends midway between two values.
   scene.show(range(t0 + 2h, t0 + 5h + 30min));
@@ -140,10 +140,55 @@ TEST_CASE("a line that runs on past the window ends where it leaves it",
   REQUIRE(letters.size() == 1);
   const QPointF end = must(letters[0].leader_from);
   CHECK(end.x() == Approx(440.0));
-  CHECK(end.y() == Approx(drawing.panes.at(0).y_of(0.55)));
+  // The pane is scaled to the values in the window, up to 0.5: the line has
+  // left it by a little, and the leader begins at the edge.
+  const double crossing = drawing.panes.at(0).y_of(0.55);
+  CHECK(crossing < 0.0);
+  CHECK(crossing > -view::letter_disc_px);
+  CHECK(end.y() == 0.0);
   // Also with no value in the window: the line is seen, so it has its letter.
   scene.show(range(t0 + 2h + 6min, t0 + 2h + 54min));
   CHECK(letters_of(app::line_letters(scene.draw())) == QStringLiteral("A"));
+}
+
+TEST_CASE("a spike just past the window has no leader through the panes above",
+          "[app][chart][chart_letters]") {
+  // The window ends between 0.2 m and the 5 m of the next hour.
+  Scene scene = zoomable(stations({{0.1, 0.2, 0.1, 0.2, 0.1, 0.2, 5.0, 0.2}}));
+  scene.show(range(t0 + 1h, t0 + 5h + 30min));
+  const app::Drawing drawing = scene.draw();
+  REQUIRE(drawing.panes.at(0).y_of(2.6) < -view::letter_disc_px);
+  const auto letters = app::line_letters(drawing);
+  REQUIRE(letters.size() == 1);
+  CHECK(letters[0].y == Approx(7.5));
+  CHECK_FALSE(letters[0].leader_from);
+}
+
+TEST_CASE("a line far outside its pane has its disc at the edge, no leader",
+          "[app][chart][chart_letters]") {
+  // B's two values, ten hours apart, are both out of the window, whose pane is
+  // scaled to A's: B crosses it far above.
+  std::vector<double> a;
+  for (int i = 0; i <= 10; ++i) {
+    a.push_back(i % 2 == 0 ? 0.1 : 0.2);
+  }
+  auto content = stations({a});
+  std::vector<app::ChartSeries> both{content.series().begin(),
+                                     content.series().end()};
+  both.push_back(chart_series({.step = 10h,
+                               .count = 2,
+                               .sample = values({40.0, 60.0}),
+                               .datum = core::VerticalDatum::mllw},
+                              station("8000001")));
+  both.back().color = must(view::CompareSlot::make(1));
+  Scene scene = zoomable(content_of(std::move(both)));
+  scene.show(range(t0 + 2h, t0 + 8h));
+  const app::Drawing drawing = scene.draw();
+  const auto letters = app::line_letters(drawing);
+  REQUIRE(letters_of(letters) == QStringLiteral("AB"));
+  CHECK(letters[0].leader_from);
+  CHECK(letters[1].y == Approx(7.5));
+  CHECK_FALSE(letters[1].leader_from);
 }
 
 TEST_CASE("a lone value at the end is the line's end",
@@ -161,8 +206,8 @@ TEST_CASE("a lone value at the end is the line's end",
 TEST_CASE("nothing seen in the window, no letter",
           "[app][chart][chart_letters]") {
   // B ends at hour 3 and C is out; D is hidden.
-  Scene scene =
-      zoomable({flat(0.2), flat(0.4, 4), std::vector(11, missing), flat(0.6)});
+  Scene scene = zoomable(
+      stations({flat(0.2), flat(0.4, 4), std::vector(11, missing), flat(0.6)}));
   scene.visible[3] = false;
   CHECK(letters_of(app::line_letters(scene.draw())) == QStringLiteral("AB"));
   scene.show(range(t0 + 5h, t0 + 8h));
@@ -192,6 +237,34 @@ TEST_CASE("each pane has its own letters", "[app][chart][chart_letters]") {
   CHECK(letters[0].pane == 0);
   CHECK(letters[1].pane == 1);
   CHECK(letters[1].y == Approx(drawing.panes.at(1).y_of(0.5)));
+}
+
+TEST_CASE("the letters are in the order of the series, not of the panes",
+          "[app][chart][chart_letters]") {
+  // A and C share the pane above B's.
+  const auto level = [](const std::string& id) {
+    return chart_series({.datum = core::VerticalDatum::mllw}, station(id));
+  };
+  std::vector<app::ChartSeries> series{
+      level("8000000"),
+      chart_series({.quantity = core::Quantity::water_temperature,
+                    .unit = core::TemperatureUnit::celsius},
+                   station("8000001")),
+      level("8000002")};
+  for (std::size_t i = 0; i < series.size(); ++i) {
+    series[i].color = must(view::CompareSlot::make(i));
+  }
+  const Scene scene{content_of(std::move(series))};
+  const auto letters = app::line_letters(scene.draw());
+  CHECK(letters_of(letters) == QStringLiteral("ABC"));
+  REQUIRE(letters.size() == 3);
+  CHECK(letters[1].pane == 1);
+  CHECK(letters[2].pane == 0);
+}
+
+TEST_CASE("a pane too short for its letters, or without a size, has none",
+          "[app][chart][chart_letters]") {
+  Scene scene{stations({flat(0.5), flat(0.5)})};
   // Two do not fit in 20 px; one does.
   scene.layout = app::PaneLayout::overlay;
   scene.size.pane_heights_px = {20.0};

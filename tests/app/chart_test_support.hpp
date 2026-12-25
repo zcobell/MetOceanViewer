@@ -50,6 +50,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/time_range_strings.hpp"
 #include "mov/view/chart_span.hpp"
 #include "mov/view/dash.hpp"
@@ -151,7 +152,7 @@ struct SeriesSpec {
   auto made = app::ChartContent::make(
       {.series = std::move(series),
        .zone = span ? app::zone_offsets(zone, *span) : view::ZoneOffsets::utc(),
-       .requested = requested});
+       .span = span});
   REQUIRE(made.has_value());
   return *std::move(made);
 }
@@ -219,6 +220,16 @@ inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
     series.push_back(chart_series(spec, station(owner)));
   }
   return content_of(std::move(series), requested);
+}
+
+/// Shows `next` on `chart` as its feeds do for the same station in other units
+/// or over a grown span: the window stays, and each series that was there is as
+/// visible as it was.
+inline void show_next(app::Chart& chart, app::ChartContent next) {
+  app::ChartState left = mov::test::must(chart.state());
+  left.visible = app::kept_visibility(next.series(), chart.content().series(),
+                                      left.visible);
+  chart.set_content(std::move(next), app::Restore{.state = std::move(left)});
 }
 
 /// Details' panel: 440 px wide, room for three panes and every label, and no

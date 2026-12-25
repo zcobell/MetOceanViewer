@@ -44,6 +44,10 @@ class TimeRange {
   [[nodiscard]] constexpr bool contains(Time t) const noexcept {
     return begin_ <= t and t < end_;
   }
+  /// Whether all of `other` is inside.
+  [[nodiscard]] constexpr bool contains(const TimeRange& other) const noexcept {
+    return begin_ <= other.begin_ and other.end_ <= end_;
+  }
 
   friend constexpr bool operator==(const TimeRange&,
                                    const TimeRange&) = default;

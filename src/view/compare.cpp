@@ -74,4 +74,9 @@ std::expected<std::shared_ptr<const ShownSeries>, SitsOut> member_series(
                    no_residual(*display));
 }
 
+bool is_stand_in(Measure measure, const ShownSeries& series) {
+  return measure == Measure::observed and
+         series.role() == SeriesRole::predicted;
+}
+
 }  // namespace mov::view
