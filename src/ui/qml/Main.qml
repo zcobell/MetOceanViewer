@@ -45,7 +45,7 @@ Basic.ApplicationWindow {
     // Quit, whose quit event Qt turns into a close. So here is where an export
     // being saved is asked about (decision 129).
     onClosing: close => {
-        close.accepted = window.appState.quitGuard.mayQuit();
+        close.accepted = window.appState.quitGuard.requestQuit();
         if (close.accepted)
             return;
         // The question is in this window, which may be out of sight.
@@ -271,7 +271,7 @@ Basic.ApplicationWindow {
         actions.keysInMenuBar: Qt.platform.os === "osx"
         onQuitRequested: Qt.quit()
         onAddFilesRequested: fileChooser.open()
-        choosingFile: exportFileDialog.visible
+        choosingExportFile: exportFileDialog.visible
         onSaveFileRequested: (file, nameFilter) => exportFileDialog.choose(file, nameFilter)
         // Shell.openLink checked it: a page of the project.
         onLinkRequested: link => Qt.openUrlExternally(link)
@@ -283,6 +283,7 @@ Basic.ApplicationWindow {
 
         sourceComponent: MacMenuBar {
             actions: shell.actions
+            dialogOpen: shell.dialogOpen
         }
     }
 

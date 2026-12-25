@@ -1023,14 +1023,14 @@ error is the system's (`ENOSPC`), and one `FaultInjector` serves both formats.
 - `NewFile` is `nc__create(NC_NETCDF4 | NC_DISKLESS)` without `NC_PERSIST`, under a made-up name;
   `finish()` syncs, copies the bytes with HDF5's `H5Fget_file_image` (`netcdf/image.cpp`, the only
   HDF5 call of our own) and closes. The file is byte for byte the one `nc_create` writes to a
-  disk, which a test pins.
+  disk, which a test pins. The copy, `open_file_image`, refuses with `NC_EDISKLESS` unless exactly
+  one open file has the name: HDF5 tells its files apart by it, and another netCDF file open under
+  the same relative name would give its bytes.
 - `nc_create_mem` was not usable: netCDF-C 4.9.3 creates its file without the order of creation
   (`NC4_image_init`), so a reader lists the variables by name, and no program can open the
   file to edit it (`nc_open(NC_WRITE)` is `NC_ECANTWRITE`).
-  It refuses with `NC_EDISKLESS` unless exactly one open file has the name: HDF5 tells its
-  files apart by it, and another netCDF file open under the same relative name would give its bytes.
 - While the file is built there is no disk, so `EACCES` (netCDF-C's word for any failed
-  `H5Fcreate`), `NC_ENOMEM` and `NC_EHDFERR` mean that memory ran out: the error is
+  `H5Fcreate`), `NC_ENOMEM` and `NC_EHDFERR` are taken to mean that memory ran out: the error is
   `FileError{write, not_enough_memory}`. Then HDF5 has lost part of the file and `nc_abort` would
   end the process, so the id is given up, with what memory the file has. A debug HDF5 may abort when
   such a process exits. After any other error the file is whole and is aborted, which frees it.

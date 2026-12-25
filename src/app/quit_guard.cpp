@@ -14,7 +14,7 @@ QuitGuard::QuitGuard(Export& exporter, QObject* parent)
   connect(&exporter, &Export::ended, this, &QuitGuard::on_export_ended);
 }
 
-bool QuitGuard::mayQuit() {
+bool QuitGuard::requestQuit() {
   if (not exporter_.saving()) {
     return true;
   }

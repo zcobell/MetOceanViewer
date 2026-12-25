@@ -39,16 +39,14 @@
 namespace mov::test {
 
 /// The Shell as Main.qml places it, with counters for what it asks of
-/// Main.qml (`quits`, `documentationRequests`, `addFilesRequests`,
-/// `saveFileRequests`), for
-/// the triggers of the
-/// commands not built yet (`disabledTriggers`) and of Search
-/// (`searchTriggers`); `fallback` stands in for the map. `withMenuBar`
-/// adds the macOS menu bar, as Main.qml does on macOS. `asideMoves` counts
-/// how often the map's controls went beside Details or back. The map keeps
-/// `mapBottomInset` at the bottom for its attribution. `narrowest` makes
-/// the window the narrowest the app allows. The export's save dialog, wired
-/// as in Main.qml, opens only `withSaveDialog`.
+/// Main.qml (`quits`, `linkRequests`, `addFilesRequests`,
+/// `saveFileRequests`), for the triggers of the commands not built yet
+/// (`disabledTriggers`) and of Search (`searchTriggers`); `fallback` stands in
+/// for the map. `withMenuBar` adds the macOS menu bar, as Main.qml does on
+/// macOS. `asideMoves` counts how often the map's controls went beside Details
+/// or back. The map keeps `mapBottomInset` at the bottom for its attribution.
+/// `narrowest` makes the window the narrowest the app allows. The export's save
+/// dialog, wired as in Main.qml, opens only `withSaveDialog`.
 inline const QByteArray shell_in_window = R"(
 import QtQuick
 import MetOceanViewer
@@ -78,7 +76,7 @@ Shell {
         shell.linkRequests += 1;
         shell.lastLink = link;
     }
-    choosingFile: saveDialog.visible
+    choosingExportFile: saveDialog.visible
     onSaveFileRequested: (file, nameFilter) => {
         shell.saveFileRequests += 1;
         shell.lastSaveFile = file;
@@ -111,6 +109,7 @@ Shell {
         sourceComponent: MacMenuBar {
             objectName: "macMenuBar"
             actions: shell.actions
+            dialogOpen: shell.dialogOpen
         }
     }
 }
@@ -243,7 +242,8 @@ inline QString name_of(const std::map<QString, QObject*>& commands,
 }
 
 /// The names of the commands `menu`'s rows run, top to bottom: a
-/// CommandRow's `command`, a MenuItem's `action`. Separators run none.
+/// CommandRow's or a menu bar item's `command`, a MenuItem's `action`.
+/// Separators run none.
 inline QStringList menu_commands(QObject& menu,
                                  const std::map<QString, QObject*>& commands) {
   QStringList names;

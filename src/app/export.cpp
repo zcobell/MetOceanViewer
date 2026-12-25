@@ -129,6 +129,16 @@ template <io::CatalogProvider P>
       ref);
 }
 
+[[nodiscard]] Export::End end_of(const Written& written,
+                                 std::span<const view::SkippedMember> skipped) {
+  if (not written) {
+    return Export::End::NotSaved;
+  }
+  const bool remarks = written->not_durable.has_value() or
+                       not written->warnings.empty() or not skipped.empty();
+  return remarks ? Export::End::SavedWithRemarks : Export::End::Saved;
+}
+
 [[nodiscard]] std::unexpected<WriteError> cancelled() {
   return std::unexpected{WriteError{io::Error{io::Cancelled{}}}};
 }
@@ -196,7 +206,15 @@ std::expected<view::ExportPlan, view::ExportProblem> Export::plan(
 QString Export::refusal(Format format, Series series, Range range) const {
   const view::ExportRequest request = request_of(format, series, range);
   const auto planned = plan(request);
-  return planned ? QString{} : to_message(planned.error(), request).body;
+  if (planned) {
+    return {};
+  }
+  std::vector<view::NamedStation> stations;
+  if (const auto snapshot =
+          station_snapshot(services_.chart, services_.stations)) {
+    stations.push_back(snapshot->station.named());
+  }
+  return to_message(planned.error(), request, stations).body;
 }
 
 QUrl Export::propose(Format format, Series series, Range range) {
@@ -249,6 +267,7 @@ void Export::start(const view::ExportPlan& plan, std::filesystem::path file) {
   ++generation_;
   progress_timer_->start(progress_delay);
   Q_EMIT busyChanged();
+  Q_EMIT savingChanged();
   // The pool may be done before the continuation is attached: then the export
   // ends inside this call, so nothing may follow it.
   providers::run_guarded(
@@ -333,12 +352,16 @@ void Export::finish(const Written& written) {
   progress_timer_->stop();
   const Running run = *std::move(running_);
   running_.reset();
+  const bool was_saving = not run.stop->load();
   if (written) {
     folder_ = QString::fromStdU16String(run.file.parent_path().u16string());
   }
   show(export_toast(run.file, written, run.skipped), {});
   Q_EMIT busyChanged();
-  Q_EMIT ended(written ? End::Saved : End::NotSaved);
+  if (was_saving) {
+    Q_EMIT savingChanged();
+  }
+  Q_EMIT ended(end_of(written, run.skipped));
 }
 
 bool Export::saving() const noexcept {
@@ -353,13 +376,8 @@ void Export::cancel() {
   running_->stop->store(true);
   running_->queued.drop_if_queued();  // heard in a later turn
   progress_timer_->stop();
-  show({.kind = Toast::Kind::info,
-        .message = {.title = QStringLiteral("Cancelling…"),
-                    .body = {},
-                    .details = {}},
-        .origin = std::nullopt,
-        .work = ToastWork{}},
-       {});
+  show(cancelling_toast(), {});
+  Q_EMIT savingChanged();
 }
 
 // ---- Its toast ----
@@ -376,13 +394,7 @@ void Export::show(Toast toast, std::vector<ToastAction> actions) {
 
 void Export::show_progress() {
   assert(running_);  // finish() stops the timer
-  // The writers do not say how far they are.
-  show({.kind = Toast::Kind::info,
-        .message = {.title = QStringLiteral("Exporting…"),
-                    .body = {},
-                    .details = {}},
-        .origin = std::nullopt,
-        .work = ToastWork{}},
+  show(exporting_toast(),
        {ToastAction{.label = QStringLiteral("Cancel"), .id = cancel_action}});
 }
 

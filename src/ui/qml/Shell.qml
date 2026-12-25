@@ -37,14 +37,14 @@ import MetOceanViewer.Design
 // - Add data (§4.9): the window's drop target (AddDataDropArea), the
 //   dialog with the file list (AddDataDialog); the Add data command and
 //   "Add more…" ask Main.qml for the file chooser (addFilesRequested).
-// - Export (chart-design §7.4): the dialog (ExportDialog), opened by Download
+// - Export (chart-design §7.4): the dialog (ExportDialog), opened by the button
 //   in Details and by the Export command; it asks Main.qml for the save dialog
 //   (saveFileRequested).
 // - The question before a quit while an export is saved (QuitDialog; decision
 //   129), which Main.qml's window asks for as it closes.
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
-//   the commands
-//   with their keys (ShellActions): what each command does is here.
+//   the commands with their keys (ShellActions): what each command does is
+//   here.
 //
 // Focus, when what holds it goes away (one rule, four cases): a dismissed
 // or expired toast gives it back to the item that had it before, else to
@@ -64,13 +64,16 @@ Item {
     property Item focusFallback: null
     // The commands, which the macOS menu bar shows too.
     readonly property ShellActions actions: ShellActions {
-        canExport: shell.canExport && !shell.choosingFile
+        canOpenExport: shell.exportOffered && !shell.choosingExportFile
     }
-    // Main.qml's save dialog is open: another export cannot start.
-    property bool choosingFile: false
+    // Main.qml's save dialog for an export is open: another cannot start.
+    property bool choosingExportFile: false
     // The export dialog has something to do: a chart to export, or an export
     // under way to cancel.
-    readonly property bool canExport: shell.appState.details.kind === Details.Ready || shell.appState.exporter.busy
+    readonly property bool exportOffered: shell.appState.details.kind === Details.Ready || shell.appState.exporter.busy
+    // One of the dialogs below is open: the macOS menu bar, which it does not
+    // cover, waits for it.
+    readonly property bool dialogOpen: addDataDialog.visible || exportDialog.visible || quitDialog.visible || aboutDialog.visible || settingsDialog.visible || releaseNotesDialog.visible || shortcutsDialog.visible
     // Whether the drawer's panel shows (remembered); the rail always does.
     readonly property bool panelOpen: shell.appState.sidePanel.open
     // Help asked for the first-run card after it was dismissed.
@@ -136,10 +139,11 @@ Item {
     }
 
     // Opens the export dialog, one at a time with its save dialog. Not every
-    // platform's save dialog keeps Download from being pressed; and Download is
-    // not disabled meanwhile, since it would lose the focus it gets back.
+    // platform's save dialog keeps the button in Details from being pressed;
+    // and that is not disabled meanwhile, since it would lose the focus it gets
+    // back.
     function openExport() {
-        if (!shell.choosingFile)
+        if (!shell.choosingExportFile)
             exportDialog.open();
     }
 
@@ -394,7 +398,7 @@ Item {
         selection: shell.appState.selection
         details: shell.appState.details
         favorites: shell.appState.favorites
-        canExport: shell.canExport
+        exportOffered: shell.exportOffered
         focusFallback: shell.focusFallback
         onExportRequested: shell.openExport()
         pinned: QueryBar {
@@ -496,9 +500,14 @@ Item {
         onSaveRequested: (file, nameFilter) => shell.saveFileRequested(file, nameFilter)
     }
 
-    // Above any dialog that is open: it opens last.
+    // Above any dialog that is open: it opens last, and nothing opens while it
+    // is.
     QuitDialog {
+        id: quitDialog
+
         guard: shell.appState.quitGuard
+        // An export that ends takes the export dialog's Cancel with it.
+        focusFallback: exportDialog.visible ? exportDialog.firstField : shell.focusFallback
     }
     Connections {
         target: shell.appState.quitGuard

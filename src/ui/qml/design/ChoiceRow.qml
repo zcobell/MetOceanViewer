@@ -21,7 +21,7 @@ T.AbstractButton {
     required property string caption
     required text
 
-    // The list this row is in, or null.
+    // The list this row is in, or null: its parent is the list's column.
     readonly property ChoiceList list: control.parent?.parent as ChoiceList
     // Its place in the list. Not `index`, which a Repeater's delegate declares.
     readonly property int place: control.list ? control.list.rows.indexOf(control) : -1
