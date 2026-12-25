@@ -110,6 +110,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/ui/map/glyph_sprite.hpp"
 #include "mov/ui/map/sprite_file.hpp"
 #include "mov/ui/mapbox_probe.hpp"
 #include "mov/view/add_data.hpp"
@@ -270,6 +271,8 @@ struct MapRigOptions {
   // A token stored, with Mapbox picked, before the window opens: a start
   // of a Mapbox user.
   std::optional<std::string> stored_mapbox_token = std::nullopt;
+  // The glyphs' sprites cannot be written until store_sprites().
+  bool sprites_held = false;
 };
 
 // The bundled catalogs' layers. The first rig of the process loads them as
@@ -427,6 +430,17 @@ class MapRig {
     return layout->property("freeMap").toRectF();
   }
 
+  // Has the sprites that `sprites_held` kept back written, elsewhere.
+  void store_sprites() {
+    const auto sprites = map_view_->findChildren<mov::ui::GlyphSprite*>();
+    REQUIRE_FALSE(sprites.isEmpty());
+    for (mov::ui::GlyphSprite* const sprite : sprites) {
+      REQUIRE(sprite->path().isEmpty());
+      sprite->setDirectory(
+          QString::fromStdString((dir() / "sprites").generic_string()));
+    }
+  }
+
   [[nodiscard]] QQuickItem& map() { return *map_; }
   // The StationMap around it.
   [[nodiscard]] QQuickItem& map_view() { return *map_view_; }
@@ -579,6 +593,11 @@ class MapRig {
                                       *rig.stored_mapbox_token));
       std::ofstream{dir.path() / "settings.ini"} << "[map]\nbasemap=mapbox\n";
     }
+    if (rig.sprites_held) {
+      // A file where their directory would be.
+      std::filesystem::create_directories(options.map_cache_dir);
+      std::ofstream{options.map_cache_dir / "sprites"} << "held";
+    }
     return options;
   }
 
@@ -611,6 +630,14 @@ constexpr double glyph_zoom = 13;  // style zoom 12: radius 11 px
 constexpr int dot_half = 3;        // inside the 4 px fill
 constexpr int glyph_half = 5;      // inside the 13 px glyph and the 9 px fill
 constexpr double clearance_m = 20'000;
+
+// Whether a glyph's light pixels are on the marker at `centre`, and its `fill`
+// around them (inside its radius of 9).
+[[nodiscard]] bool glyph_on_marker(const QImage& frame, QPoint centre,
+                                   const QColor& fill) {
+  return count_lighter(frame, centre, glyph_half, fill, 150) >= 12 and
+         count_near(frame, centre, glyph_half, fill) >= 12;
+}
 
 }  // namespace
 
@@ -819,11 +846,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     rig.look_at(buoy, glyph_zoom);
     CHECK(rig.wait_for_frame(
         [&](const QImage& frame) {
-          const QPoint centre = rig.pixel_of(buoy);
-          // Inside the fill (radius 9): the glyph's light pixels, and the
-          // fill around them.
-          return count_lighter(frame, centre, glyph_half, fill, 150) >= 12 and
-                 count_near(frame, centre, glyph_half, fill) >= 12;
+          return glyph_on_marker(frame, rig.pixel_of(buoy), fill);
         },
         "glyph-ndbc.png"));
     // Below it, none: the middle of the dot is the fill only.
@@ -1015,6 +1038,40 @@ std::string said(const mov::app::MapboxSetting& setting) {
 
 // Decision 117: a Mapbox user's start makes the Mapbox map at once from the
 // stored token, while Mapbox is asked; one map, and no tile on disk.
+// MapLibre lays a tile's symbols out without an image it does not have, and
+// not again when the image comes: on a busy machine the pool wrote a sprite
+// after the map had come to its marker, which then stayed without its glyph.
+TEST_CASE("A sprite that comes after its tile is drawn all the same",
+          "[map-layers]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.sprites_held = true}};
+  rig.layers().set_shown(every_type);
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
+  const std::optional<QGeoCoordinate> found =
+      isolated(ndbc, has("ndbc.buoy"), ndbc, clearance_m);
+  REQUIRE(found.has_value());
+  const QGeoCoordinate buoy = found.value_or(QGeoCoordinate{});
+  const QColor fill = rig.token("ndbc");
+
+  rig.look_at(buoy, glyph_zoom);
+  REQUIRE(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return near_colour(frame.pixelColor(rig.pixel_of(buoy)), fill);
+      },
+      "sprite-late-marker.png"));
+  REQUIRE(rig.wait_for_settled_frames(30s));
+  REQUIRE_FALSE(
+      glyph_on_marker(rig.window().grabWindow(), rig.pixel_of(buoy), fill));
+
+  rig.store_sprites();
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return glyph_on_marker(frame, rig.pixel_of(buoy), fill);
+      },
+      "sprite-late.png"));
+}
+
 TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
           "[map-layers][mapbox-start]") {
   mov::test::require_maplibre_provider();
@@ -1869,6 +1926,38 @@ TEST_CASE("Each compared station has its slot's ring and letter",
                count_near(frame, rig.pixel_of(first), 24, look.slot) == 0;
       },
       "compare-left.png"));
+}
+
+// As a provider's glyph ("A sprite that comes after its tile is drawn all the
+// same"): the pool may write a letter after the map has laid its tile out.
+TEST_CASE("A letter whose sprite comes late is drawn all the same",
+          "[map-layers][compare-marks]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.sprites_held = true}};
+  rig.layers().set_shown(every_type);
+  rig.state().compare_set().add(compare::gauge());
+  const QGeoCoordinate where = compare::place_of(rig, compare::gauge());
+  const compare::Look look = compare::look_of(rig, 0);
+  rig.look_at(where, glyph_zoom);
+  // The ring needs no sprite.
+  REQUIRE(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return compare::ring_at(frame, rig.scene_of(where),
+                                compare::glyph_radius + compare::in_ring,
+                                look.slot);
+      },
+      "compare-late-ring.png"));
+  REQUIRE(rig.wait_for_settled_frames(30s));
+  REQUIRE_FALSE(compare::shows_member(rig, rig.window().grabWindow(), where,
+                                      compare::glyph_radius, 'A'));
+
+  rig.store_sprites();
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return compare::shows_member(rig, frame, where, compare::glyph_radius,
+                                     'A');
+      },
+      "compare-late-letter.png"));
 }
 
 TEST_CASE("Compare marks read in both themes and on any basemap",

@@ -51,11 +51,12 @@ inline const auto river = [] { return ref<Usgs>("USGS-01646500"); };
 /// false.
 struct DetailsRig {
   explicit DetailsRig(FakeTransport::Script script, bool coops_catalog = true,
-                      core::Time now = test_now())
+                      core::Time now = test_now(),
+                      fetch::RetryPolicy retry = fetch::RetryPolicy::defaults())
       : time{now},
-        fake{providers::fake_network(
-            std::move(script),
-            mov::providers::NetworkOptions{.clock_start = now})} {
+        fake{providers::fake_network(std::move(script),
+                                     mov::providers::NetworkOptions{
+                                         .retry = retry, .clock_start = now})} {
     if (coops_catalog) {
       layers.install<Coops>(layer_of<Coops>(coops_stations()));
     }
@@ -117,6 +118,7 @@ struct DetailsRig {
       {.selection = selection, .query = query, .display = display},
       fetch,
       {.catalogs = layers, .projects = projects},
+      time,
       time,
       time};
 };

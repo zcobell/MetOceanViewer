@@ -357,15 +357,15 @@ TEST_CASE("a display shares, awaits or derives its series",
       with([](auto& d) { d.inputs.column = view::NdbcColumn::air_pressure; })};
   const mov::app::DerivedSeries held{.of = shown,
                                      .series = mov::app::derive_series(shown)};
-  const auto shares = [&held](const mov::app::SeriesPlan& plan) {
-    const auto* share = std::get_if<mov::app::ShareSeries>(&plan);
+  using Plan = std::optional<mov::app::SeriesFrom>;
+  const auto shares = [&held](const Plan& plan) {
+    const auto* share =
+        plan ? std::get_if<mov::app::ShareSeries>(&*plan) : nullptr;
     return share != nullptr and share->series == held.series;
   };
-  const auto awaits = [](const mov::app::SeriesPlan& plan) {
-    return std::holds_alternative<mov::app::AwaitSeries>(plan);
-  };
-  const auto derives = [](const mov::app::SeriesPlan& plan) {
-    return std::holds_alternative<mov::app::DeriveSeries>(plan);
+  const auto awaits = [](const Plan& plan) { return not plan; };
+  const auto derives = [](const Plan& plan) {
+    return plan and std::holds_alternative<mov::app::Derivation>(*plan);
   };
   using mov::app::series_plan;
   // The same derivation (the zone, which it does not hold, may differ).
@@ -398,22 +398,21 @@ TEST_CASE("Details' pool work: series derived once, freed off this thread",
   rig.set_zone("UTC");
   const view::LayerId id = mov::test::app::add_project(
       rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("gauges.imeds"));
-  const auto ready = [&rig] {
-    return std::get_if<Ready>(&rig.details.state());
-  };
-  const auto landed = [&] {
-    return ready() != nullptr and ready()->inputs == rig.inputs();
+  const auto landed = [&rig] {
+    const auto* const ready = std::get_if<Ready>(&rig.details.state());
+    return ready != nullptr and ready->inputs == rig.inputs();
   };
   // What the display says and holds, made anew in the inputs now.
-  const auto check_shown = [&] {
+  const auto check_shown = [&rig] {
+    const auto& ready = std::get<Ready>(rig.details.state());
     const mov::app::Displayed anew = mov::app::derive_display(
-        {.source = ready()->arrival.raw,
-         .inputs = mov::app::derivation_inputs(ready()->inputs)},
-        {.owner = ready()->arrival.station,
-         .requested = ready()->arrival.requested,
+        {.source = ready.arrival.raw,
+         .inputs = mov::app::derivation_inputs(ready.inputs)},
+        {.owner = ready.arrival.station,
+         .requested = ready.arrival.requested,
          .zone = rig.display.time_zone()});
-    CHECK(ready()->shown->series() == anew.series());
-    CHECK(ready()->shown->text().tiles == anew.text().tiles);
+    CHECK(ready.shown->series() == anew.series());
+    CHECK(ready.shown->text().tiles == anew.text().tiles);
   };
   GlobalPool pool{1};
   const auto hold = [&pool] {
@@ -453,7 +452,8 @@ TEST_CASE("Details' pool work: series derived once, freed off this thread",
     rig.selection.select(view::ProjectStationRef{.layer = id, .station = 1});
     rig.time.advance(0ms);
     REQUIRE(mov::test::drive_until(landed, 30s));
-    const std::weak_ptr<const mov::app::Displayed> old = ready()->shown;
+    const std::weak_ptr<const mov::app::Displayed> old =
+        std::get<Ready>(rig.details.state()).shown;
     // Inside install(), before it drops the old one: what it queues waits.
     QObject::connect(rig.details.series(), &QAbstractItemModel::modelReset,
                      rig.details.series(), [&pool] { pool.hold(1); });

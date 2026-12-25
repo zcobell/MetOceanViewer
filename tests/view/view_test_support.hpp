@@ -11,15 +11,11 @@
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
-#include <ios>
-#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
-#include <vector>
 
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
@@ -32,6 +28,7 @@
 #include "mov/io/read.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/io/wire/ndbc.hpp"
+#include "mov/test/file_text.hpp"
 #include "mov/view/view_scale.hpp"
 
 namespace mov::test::view {
@@ -56,19 +53,11 @@ template <class P>
   return std::move(*catalog);
 }
 
-[[nodiscard]] inline std::vector<char> file_bytes(
-    const std::filesystem::path& path) {
-  std::ifstream in{path, std::ios::binary};
-  REQUIRE(in.good());
-  return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
-}
-
 /// The catalog a catalog file holds, of whichever provider.
 [[nodiscard]] inline io::StationCatalog catalog_file(
     const std::filesystem::path& path) {
-  const std::vector<char> bytes = file_bytes(path);
-  auto read = io::parse_station_catalog(
-      std::string_view{bytes.data(), bytes.size()}, reading_clock(), {});
+  const std::string bytes = mov::test::file_text(path);
+  auto read = io::parse_station_catalog(bytes, reading_clock(), {});
   REQUIRE(read.has_value());
   return std::move(read->value);
 }
@@ -76,7 +65,7 @@ template <class P>
 /// The column of `quantity` in a recorded NDBC monthly file.
 [[nodiscard]] inline core::TimeSeries stdmet_column(
     const std::filesystem::path& path, core::Quantity quantity) {
-  const std::vector<char> bytes = file_bytes(path);
+  const std::string bytes = mov::test::file_text(path);
   auto read =
       io::wire::ndbc::read_stdmet(std::as_bytes(std::span{bytes}), "text/plain",
                                   core::ndbc::FileKind::monthly, {});
@@ -93,7 +82,7 @@ template <class P>
 /// The catalog a station snapshot (data/stations/<provider>.json.gz) holds.
 [[nodiscard]] inline io::StationCatalog snapshot_file(
     const std::filesystem::path& path) {
-  const std::vector<char> bytes = file_bytes(path);
+  const std::string bytes = mov::test::file_text(path);
   auto read = io::parse_station_snapshot(std::as_bytes(std::span{bytes}), {});
   REQUIRE(read.has_value());
   return std::move(read->value);

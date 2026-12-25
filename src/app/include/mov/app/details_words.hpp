@@ -12,6 +12,7 @@
 #include <QString>
 
 #include "mov/app/message.hpp"
+#include "mov/app/station_fetch.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/view/coops_menus.hpp"
@@ -26,7 +27,10 @@ namespace mov::app {
                                     view::Published published);
 /// Why observations published once_verified are missing, in one sentence.
 [[nodiscard]] QString not_yet_verified_words();
-/// A fetch that made no progress for SelectionFetch::stall_timeout.
+/// A fetch under way: "Step 1 of 2 · 3 of 5 requests", or what it waits for in
+/// place of the count; "Starting" before its requests are known.
+[[nodiscard]] QString progress_words(const FetchProgress& progress);
+/// A fetch without a sign of life for SelectionFetch::stall_timeout.
 [[nodiscard]] Message stalled_words(const QString& provider);
 /// A query the station cannot answer (never sent).
 [[nodiscard]] Message not_offered_words(const core::QueryProblem& problem,

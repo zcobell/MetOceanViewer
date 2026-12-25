@@ -286,7 +286,8 @@ QJsonObject MapLayer::glyphLayout(const QStringList& shownTypes,
   // The sprite is glyph_pixel_size logical px, drawn at the pixel ratio;
   // MapLibre takes it at ratio 1, so it is scaled by 1 / ratio, and
   // shrunk to glyph_min_pixel_size where the glyph first shows.
-  const double ratio = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+  const bool drawn = devicePixelRatio > 0;
+  const double ratio = drawn ? devicePixelRatio : 1.0;
   const double full = 1.0 / ratio;
   const double smallest =
       glyph_min_pixel_size.value() / glyph_pixel_size.value() / ratio;
@@ -301,7 +302,8 @@ QJsonObject MapLayer::glyphLayout(const QStringList& shownTypes,
       {QStringLiteral("icon-allow-overlap"), true},
       {QStringLiteral("icon-ignore-placement"), true},
       {QStringLiteral("visibility"),
-       visibility(glyph and layer_visible(*layer_, types_of(shownTypes)))},
+       visibility(glyph and drawn and
+                  layer_visible(*layer_, types_of(shownTypes)))},
   };
 }
 

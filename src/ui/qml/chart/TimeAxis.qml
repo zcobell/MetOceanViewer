@@ -9,7 +9,8 @@ import MetOceanViewer.Design
 
 // The time axis under the last pane: its line, a mark and a label per time
 // tick, days in semibold, and the zone's name at the left, under the value
-// labels.
+// labels. While `labelsNow` the label "Now" stands among them, under the line
+// at now, in place of any it would touch.
 Item {
     id: axis
 
@@ -17,6 +18,7 @@ Item {
     // Where the plots begin, and their width.
     required property real gutter
     required property real plotWidth
+    required property bool labelsNow
 
     // What the zone's name asks of the gutter. The names on both sides of a
     // clock change may be cut off ("UTC−05:00/UTC−04:00"), one name never: it
@@ -30,9 +32,14 @@ Item {
         const widths = [];
         for (let i = 0; i < ticks.count; ++i)
             widths.push((ticks.itemAt(i) as TimeLabel).labelWidth);
-        const places = axis.surface.placeTimeLabels(widths, Tokens.space2);
+        const places = axis.surface.placeTimeLabels({
+            widthsPx: widths,
+            gapPx: Tokens.space2,
+            nowWidthPx: axis.labelsNow ? now.implicitWidth : 0
+        });
         for (let i = 0; i < ticks.count; ++i)
-            (ticks.itemAt(i) as TimeLabel).place = places[i];
+            (ticks.itemAt(i) as TimeLabel).place = places.ticks[i];
+        now.place = places.now;
     }
 
     component TimeLabel: Item {
@@ -78,7 +85,12 @@ Item {
         function onDrawingChanged() {
             axis.placeLabels();
         }
+        // The minute moves now without a new drawing.
+        function onNowChanged() {
+            axis.placeLabels();
+        }
     }
+    onLabelsNowChanged: axis.placeLabels()
 
     TextLabel {
         id: zone
@@ -115,6 +127,22 @@ Item {
             delegate: TimeLabel {
                 height: plot.height
             }
+        }
+
+        TextLabel {
+            id: now
+
+            property timeLabelPlace place
+
+            objectName: "nowAxisLabel"
+            x: Math.round(axis.surface.now.x + now.place.shiftPx - width / 2)
+            y: axis.labelBottom - height
+            visible: now.place.shown
+            text: qsTr("Now")
+            color: Tokens.textPrimary
+            font.pixelSize: Tokens.captionSize
+            font.weight: Tokens.weightMedium
+            Accessible.ignored: true
         }
     }
 }

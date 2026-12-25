@@ -416,7 +416,7 @@ TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
                                      {Lines::SwatchRole, "swatch"},
                                      {Lines::LetterRole, "letter"},
                                      {Lines::ObservedRole, "observed"},
-                                     {Lines::PredictedRole, "predicted"}});
+                                     {Lines::DashedRole, "dashed"}});
   CHECK(Markers{}.roleNames() == Names{{Markers::AcrossRole, "across"},
                                        {Markers::UpRole, "up"},
                                        {Markers::SwatchRole, "swatch"},
@@ -440,7 +440,7 @@ TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
   CHECK(line(Lines::SwatchRole).toInt() == 2);
   CHECK(line(Lines::LetterRole).toString() == QStringLiteral("C"));
   CHECK(line(Lines::ObservedRole).toBool());
-  CHECK_FALSE(line(Lines::PredictedRole).toBool());
+  CHECK_FALSE(line(Lines::DashedRole).toBool());
   REQUIRE(feeder.markers()->rowCount({}) == 1);
   const auto marker = [&](int role) {
     return feeder.markers()->data(feeder.markers()->index(0), role);

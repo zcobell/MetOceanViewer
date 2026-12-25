@@ -69,7 +69,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | S5 | Spatial index | `core::PointIndex`: a static flat k-d tree over Web Mercator (§5.3). |
 | S6 | Picking | `view::pick`, a pure function over the same marker-radius table the map style is generated from. QML passes pointer positions, never handles (§5.3). |
 | S7 | Station layers | One GeoJSON source per provider, with a boolean property per station type; one style layer per visual kind, filtered by the enabled types (§5.2). |
-| S8 | Fetch timeout | A stall timeout (no progress for 120 s, injectable), not a fixed deadline (§4.3). |
+| S8 | Fetch timeout | A stall timeout (no sign of life for 120 s, injectable), not a fixed deadline (§4.3). |
 | S9 | Errors | Selection fetch errors show in the Details panel with its Retry. Toasts are for background events and for actions the user started elsewhere (§4.6). |
 | S10 | Plain text | Every text element is a house text component with `textFormat: Text.PlainText`, enforced by a source gate (§3.3). |
 | S11 | Icons | Material Symbols addressed by codepoint through a generated `Icons` singleton; the font is subset to the icons used (§7). |
@@ -467,6 +467,7 @@ AppServices  (owner; seen only by run_application)
   NetcdfQueue(SerialQueue), Network(QnamTransport), Coops/Usgs/NdbcProvider,
   CatalogStore, UpdateCheck
 MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's MapboxCheckChoice)
+FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
   Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details,
@@ -668,16 +669,19 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   So one `pending_.cancel()` stops whichever stage is running. `unwrap()` is not used: it
   cancels the nested future only when the outer one was already cancelled
   (`qfuture_impl.h:871-875`).
-- **Stall timeout** (S8). The timer restarts at every progress change and at the USGS stage
-  switch, and fires after 120 s without either. A progress change restarts it only while the
-  state is `Loading` for the current generation, so a late change cannot rearm the timer of
-  a fetch that has ended. It then cancels as `restart()` does and
-  emits `Stalled`. The duration comes from `TimerSource` (§4.11), so tests drive it. The
-  `Network`'s own limits still apply per exchange (30 s without a byte, the throughput floor,
-  PD §5.3). While every request the fetch needs waits at the origin gate (behind others of its
-  host, or in a cool-down) the timer stands still, and it starts afresh when one is let through
-  (`fetch::Progress::queued`, PD §6.4; chart-design Q31): those waits are bounded by the limits of
-  the exchanges ahead and by the longest cool-down. No deadline is set in `FetchOptions` (§12).
+- **Stall timeout** (S8). One rule for every fetch, the selected station's, a compared one's and a
+  catalog refresh: `app::StallClock`, 120 s, which `StationFetch` and `CatalogRefresher` each hold.
+  - It starts again at each sign of life (`fetch::Progress::signs`, PD §6.4): the fetch's own
+    progress and, while the fetch waits at the origin gate, any answer or bytes from the host it
+    waits for, to anyone. It also starts again at the USGS stage switch.
+  - Being let through the gate is no sign, nor is a timeout. A silent host is therefore told of
+    after 120 s to everyone who waits for it, while six buoys at 25 s a file wait their turns.
+  - It stands still only in a pause the server asked for (Retry-After; `Activity::held`), and starts
+    again when that is over.
+
+  When it runs out it cancels as `restart()` does and emits `Stalled`. The duration comes from
+  `TimerSource` (§4.11), so tests drive it. The `Network`'s own limits still apply per exchange
+  (30 s without a byte, the throughput floor, PD §5.3). No deadline is set in `FetchOptions` (§12).
 - **Progress** (D82): `done of total` from the head's read-only `ProgressView` (PD §6.4),
   through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch`. The
   stage drops the watch, hands on the latest progress if it was not heard yet (that one
@@ -689,6 +693,10 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   fetch that fails, and when its merge finishes before the continuation is attached.
   The last `{n, n}` then arrives after the stage (PD §6.4).
   Progress is mapped to the state only while it is `Loading` for the current generation.
+  `StationFetch::progressed` carries `FetchProgress{step, units, wait}`, and comes only when that
+  changed. `wait` says "Waiting for other requests", or that the service asked for a pause, once
+  the fetch has waited for a second (`wait_told_after`, PROVISIONAL): the spacing between a
+  fetch's own requests is never told.
 - **Cancel** (the panel's button) stops the fetch as `restart()` does. If the last `Ready`
   result has the current `StationRef` and query, `Details` shows it again. Otherwise the
   state is `Cancelled`, which has a Retry button.
@@ -874,9 +882,9 @@ GP changes `CatalogStore::refresh` in two ways so that these rules can hold:
   provider, reused with `setFuture` (§3.4 rule 3).
 
 `app::CatalogRefresher` runs the refreshes (G6). One per provider at a time:
-- **Stall.** A refresh whose build reports no progress for 120 s (`refresh_stall_timeout`) is
-  stopped as stalled. Progress is any change: a request done, or 64 KiB more body bytes
-  (`fetch::Progress::received_bytes`, PD §6.4), so a large page on a slow link is not a stall.
+- **Stall.** A refresh whose build has no sign of life for 120 s (`refresh_stall_timeout`) is
+  stopped as stalled, by the same clock as a station's fetch (§4.3): a large page on a slow link is
+  not a stall, nor is a turn behind stations that are being loaded from the same host.
 - **A request during a refresh** of the same provider joins it: that refresh now ends in a
   toast. During a stop it is refused. `refresh<P>()` returns `RefreshStart{started, joined,
   stopping, no_catalog}`; a requested call's result is kept in `state<P>().last_request` for
@@ -1186,6 +1194,13 @@ C17, `chart/ChartView`.
   as the part shown. The chart slot is a `Loader` of `ChartView`, made with the data and
   gone with them: loading, errors and "no data" are the panel's other parts, never the
   chart's. A chip's swatch (`SeriesSwatch`) is dashed where the chart dashes the line.
+- **The chart under the hand (C18; `docs/chart-design.md` §7.1, §7.5).** A hover shows the
+  crosshair and its readout card; a drag pans, Ctrl or ⌘ with the wheel or a pinch zooms, and the
+  wheel alone scrolls the card. While zoomed a pill in the first pane, "Showing Dec 21, 06:00 to
+  Dec 22, 02:00 · Reset", gives the fetched range back; the Range field keeps naming that range.
+  A line marks now while it lies in the window. The chart is one tab stop; its keys are listed
+  under "On the chart" in the Keyboard shortcuts dialog. The frame clips its scrolled content a
+  little outside it, so no focus ring is cut off.
 
 ### 4.8 Search, favorites, recents
 
@@ -1483,6 +1498,8 @@ app has one "now".
 
 **`app::TimerSource`** creates single-shot timers:
 - **`QtTimerSource`** uses `QTimer`;
+- **`ui::FrameTimerSource`**, over it, is the chart's (`AppStateServices::chart_timers`): its zero
+  delays end in the window's next frame (`docs/chart-design.md` §6.1);
 - **`mov::test::ManualTime`** (`tests/support`, linked as `mov::test_manual_time`), for tests,
   is both the `Clock` and the `TimerSource`. Its timers fire when the test advances it, and
   time never goes back, even when a callback advances it again.
@@ -2339,7 +2356,9 @@ every change, so the first frame has a view (and counts) without a pan.
   answers to older ones stale, even one whose inputs cannot be drawn, so `path` only moves
   to the latest inputs' sprite. `pathDevicePixelRatio` is the ratio the sprite at `path`
   was drawn at, and the glyph layer's `icon-size` divides by it, so the size never runs
-  ahead of the image after a ratio change. With a `discColor`, the glyph is drawn on an
+  ahead of the image after a ratio change. It is 0 before the first sprite, and the glyph
+  layer hidden: MapLibre lays a tile's symbols out without an image it does not have, and does
+  not do it again when the image comes. With a `discColor`, the glyph is drawn on an
   outlined disc: the compared stations' letters. The hash is the first 16 hexadecimal digits of
   SHA-256 over the image's size, ratio and pixels, as premultiplied ARGB32. A file of the
   name is reused once it decodes to an image of the right size (a damaged one is written
@@ -2389,7 +2408,7 @@ every change, so the first frame has a view (and counts) without a pan.
     not a press) shows a `FocusRing` just inside the map's edge (an Item has no
     `focusReason`: `pressFocused` marks a press's focus). The Keyboard shortcuts dialog lists
     the map's keys under "On the map" (`ShortcutsDialog.mapKeys`, kept in step with
-    `mapKey` by hand: they are not commands).
+    `mapKey` by hand: they are not commands), and the chart's likewise (`chartKeys`).
   - **Camera.** `MapCamera` takes `setPosition(center, zoomLevel)` with each view report;
     a new position restarts the settle, as a new view does, and the position is stored
     in `state/camera` when the view settles, and by the camera's destructor for a move
@@ -2600,8 +2619,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
 - **Shared pieces.** Each control's ring is a `FocusRing` in its background, or around its
   indicator, with `visible` bound to `visualFocus`. `TextField` has no `visualFocus` of
   its own, so it declares one from `focusReason` (Tab, Backtab, shortcut). The hover and
-  press feedback of `Button`, `IconButton` and `Chip` is `StateLayer`, internal to the
-  module: the foreground color over the fill at `hoverOpacity` or `pressedOpacity`. Labels,
+  press feedback of `Button`, `IconButton` and `Chip`, and of the chart's zoom pill, is
+  `StateLayer`: the foreground color over the fill at `hoverOpacity` or `pressedOpacity`. Labels,
   icons and placeholders inside a control are `Accessible.ignored`; the control carries the
   name. A disabled control is drawn at `disabledOpacity`. Return and the keypad's Enter
   call `click()`, since Qt's buttons take only Space.
@@ -2624,8 +2643,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   checkable button the `CheckBox` role; `Toggle` sets `Switch` and `IconButton` `Button`
   (a checked one is a pressed button). Qt does not report a partially checked
   `T.CheckBox` as mixed; `CheckBox` sets `Accessible.checkStateMixed`.
-- **Shared internals.** `StateLayer` and `IndicatorLabel` (the text beside a check box's
-  or a switch's indicator) are `QT_QML_INTERNAL_TYPE`. The controls' tests share
+- **Shared internals.** `IndicatorLabel` (the text beside a check box's or a switch's
+  indicator) is `QT_QML_INTERNAL_TYPE`. The controls' tests share
   `tests/ui/control_checklist.hpp`: Tab order and ring, Space and Enter, the disabled
   state, outlines in high contrast, hover and press. `QuickHarness` sends hover, press
   and release for the last.
@@ -2821,8 +2840,8 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   first and wraps, down to `Tokens.toastBodyMinWidth`. Then the toast is
   stacked: the body goes under the title, and the buttons of a toast with actions under
   both. The title elides only past that; the buttons always show.
-- **Shared pieces.** `RaisedSurface` (internal) is the face, outline and shadow of `Card`,
-  `Toast` and `ModalHost`. Tokens added: `toastHeight` (48; the pill's ends are half
+- **Shared pieces.** `RaisedSurface` is the face, outline and shadow of `Card`, `Toast`,
+  `ModalHost` and the chart's readout card. Tokens added: `toastHeight` (48; the pill's ends are half
   circles of it) and `toastTextMaxWidth` (360; the title elides, the body wraps past
   it). The contrast test adds the toast icons (`textAccent`, `positive`, `warning`,
   `danger`) at 3:1 on `surfaceSolid`. Test helpers added to `control_checklist.hpp`:
@@ -3397,13 +3416,12 @@ built: §5.1, with provisional calls P1–P8 for the owner.
 
 **GH1 — chart benchmark on real hardware (D69), gate before Phase 5.** S (1.5) plus the
 owner's runs.
-- The prototype's chart benchmark becomes a tracked tool, `tools/bench/chart_bench/`: Qt
-  Graphs fed by M4 decimation, five series of a year at 1-minute data, zooming. It is off by
-  default (`MOV_BUILD_CHART_BENCH`), as it needs Qt Graphs.
-- The owner runs it natively on one machine per OS. A 95th-percentile frame time above about
-  33 ms on an integrated GPU swaps the line renderer (D67).
-- Since D128 the chart's lines are a `Shape`, which the tool does not draw until C15: until then
-  GH1 is `[lines-cost]` (`docs/chart-design.md` §2.5).
+- The prototype's chart benchmark becomes a tracked tool, `tools/bench/chart_bench/`. Since C15 it
+  measures the application's own chart: five series of a year at 1-minute data, zooming, and
+  others. Every preset with Qt but the packages' builds it (`MOV_BUILD_CHART_BENCH`).
+- The owner runs it natively on one machine per OS, as its README says step by step. A
+  95th-percentile frame time above about 33 ms on an integrated GPU swaps the line renderer
+  (`docs/chart-design.md` §2.5, C-R).
 - Reviewers: neckbeard-nate (lead), jason-turner.
 
 **GH2 — frost and map run on real hardware.** S (0.5) plus the owner's runs, after G7a and
@@ -3527,6 +3545,11 @@ of its own. Open, from G7a's reviews:
    overlay port now sends the request straight to the GUI thread (port-version 4,
    `portfile.cmake`). Test: "A still map finishes its transitions"
    (`tests/ui/test_map_layers.cpp`).
+   A second cause was found in C16, when the test of the glyphs failed once on a busy
+   machine: the map reached the glyph zoom before the pool had written the sprites, and its
+   tiles stayed without glyphs until they were laid out again. Glyph layers are now hidden until
+   their sprite is there (§5.5). Test: "A sprite that comes after its tile is drawn all the
+   same".
 
 Follow-ups from G7b's review, no decision needed:
 

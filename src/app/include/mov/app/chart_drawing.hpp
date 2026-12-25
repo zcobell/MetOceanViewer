@@ -16,6 +16,7 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/value_axis.hpp"
 #include "mov/view/viewport.hpp"
@@ -38,6 +39,9 @@ struct SeriesLines {
   QList<QPointF> markers;
   /// Which series it is, and its color and style.
   PaneSeries series;
+  /// Drawn with dashes: the predicted series, while they can be seen
+  /// (view::dashes_show). Its swatches are dashed at every zoom.
+  bool dashed;
 };
 
 /// Series `index` of a content, as its pane draws it.
@@ -164,6 +168,8 @@ struct DrawingSize {
   /// Kept free of lines at the top of the first pane, for what stands there
   /// (K23).
   double free_top_px;
+  /// The least width of a dashed line's swing time (view::DashScale).
+  double min_dashed_swing_px;
 };
 
 struct DrawingInputs {
@@ -190,11 +196,11 @@ struct Overview {
   OverviewAxis axis;
 };
 
-/// The overview `width_px` wide; no lines at 0. It depends on the content,
-/// the visibility and the width, not on the window.
+/// The overview in `plot`; no lines at a width of 0. It does not depend on the
+/// window.
 [[nodiscard]] Overview make_overview(const ChartContent& content,
                                      const std::vector<bool>& visible,
-                                     double width_px,
+                                     view::DashScale plot,
                                      double device_pixel_ratio);
 
 }  // namespace mov::app

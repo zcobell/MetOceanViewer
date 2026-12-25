@@ -239,9 +239,9 @@ TEST_CASE("a map layer gives its expressions for QML", "[station-style]") {
     CHECK(predictions.glyphLayout(every_type, ratio)["visibility"] == "none");
   }
 
-  SECTION("a ratio that is not positive counts as 1") {
-    CHECK(ndbc.glyphLayout(every_type, 0.0) ==
-          ndbc.glyphLayout(every_type, 1.0));
+  SECTION("a glyph without a sprite yet is hidden") {
+    CHECK(ndbc.glyphLayout(every_type, 1.0)["visibility"] == "visible");
+    CHECK(ndbc.glyphLayout(every_type, 0.0)["visibility"] == "none");
   }
 
   SECTION("the glyph fades with its marker") {
@@ -438,13 +438,14 @@ TEST_CASE("a compared station's letter sits at its ring's top right",
   CHECK(StationStyle::compareSpriteSize() == 18.0);
 
   // Each sprite at 1 / the ratio it was drawn at: they are not all drawn anew
-  // at once.
+  // at once. E has none yet: its size changes when it comes, so that MapLibre
+  // lays the letters out again.
   const QJsonObject layout = style.compareLetterLayout({1, 2, 2, 2, 0, 2});
   CHECK(compact(layout["icon-image"].toArray()) ==
         R"(["concat","compare-",["get","letter"]])");
   CHECK(compact(layout["icon-size"].toArray()) ==
-        R"(["match",["get","letter"],"A",1,"B",0.5,"C",0.5,"D",0.5,"E",1,)"
-        R"("F",0.5,1])");
+        R"(["match",["get","letter"],"A",1,"B",0.5,"C",0.5,"D",0.5,"E",0,)"
+        R"("F",0.5,0])");
   CHECK(layout["icon-allow-overlap"].toBool());
   CHECK(layout["icon-ignore-placement"].toBool());
   CHECK(layout["symbol-z-order"] == "source");

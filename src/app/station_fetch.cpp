@@ -20,6 +20,23 @@
 
 namespace mov::app {
 
+namespace {
+
+[[nodiscard]] FetchWait wait_of(fetch::Activity activity) {
+  switch (activity) {
+    case fetch::Activity::waiting:
+      return FetchWait::others;
+    case fetch::Activity::held:
+      return FetchWait::server;
+    case fetch::Activity::none:
+    case fetch::Activity::active:
+      break;
+  }
+  return FetchWait::none;
+}
+
+}  // namespace
+
 using UsgsId = core::StationId<core::provider::Usgs>;
 
 /// While it lives, one of the object's signals or its sink runs.
@@ -44,14 +61,16 @@ decltype(auto) StationFetch::notify(F&& f) {
   return std::forward<F>(f)();
 }
 
-StationFetch::StationFetch(FetchProviders providers, AdoptSeries adopt,
-                           const Clock& clock, TimerSource& timers,
-                           QObject* parent)
+StationFetch::StationFetch(FetchProviders providers, fetch::Priority priority,
+                           AdoptSeries adopt, const Clock& clock,
+                           TimerSource& timers, QObject* parent)
     : QObject{parent},
       providers_{providers},
+      priority_{priority},
       adopt_{std::move(adopt)},
       clock_{&clock},
-      stall_timer_{timers.make_timer([this] { on_stall(); })} {
+      stall_{timers, stall_timeout, [this] { on_stall(); }},
+      wait_timer_{timers.make_timer([this] { on_wait_told(); })} {
   if (not adopt_) {
     qFatal("StationFetch: the AdoptSeries sink is empty");
   }
@@ -75,7 +94,7 @@ void StationFetch::start(view::EditedRequest request, core::Time now) {
 void StationFetch::stop() {
   Q_ASSERT(thread() == QThread::currentThread());
   pending_.cancel();
-  stall_timer_->stop();
+  end_stage();
   loading_ = false;
   ++generation_.value;
 }
@@ -118,8 +137,16 @@ void StationFetch::dispatch(view::EditedRequest request, core::Time now,
       request);
 }
 
-bool StationFetch::begin_stage() {
-  stall_timer_->start(stall_timeout);
+void StationFetch::end_stage() {
+  stall_.stop();
+  wait_timer_->stop();
+}
+
+bool StationFetch::begin_stage(FetchStep step) {
+  stall_.start();
+  wait_timer_->stop();
+  waits_for_ = FetchWait::none;
+  told_ = FetchProgress{.step = step, .units = std::nullopt};
   if (loading_) {
     return true;
   }
@@ -130,13 +157,14 @@ bool StationFetch::begin_stage() {
 }
 
 void StationFetch::start_series(const UsgsId& station) {
-  if (not begin_stage()) {
+  constexpr FetchStep first{.number = 1, .count = 2};
+  if (not begin_stage(first)) {
     return;
   }
   keep_stage(
-      providers::provider<providers::UsgsProvider>(providers_).series(station),
-      FetchStep{.number = 1, .count = 2},
-      [this, station](providers::Result<core::usgs::SeriesSet> result) {
+      providers::provider<providers::UsgsProvider>(providers_)
+          .series(station, options()),
+      first, [this, station](providers::Result<core::usgs::SeriesSet> result) {
         on_series(std::move(result).transform(
             [&station](fetch::Fetched<core::usgs::SeriesSet> fetched) {
               return FetchedSiteSeries{
@@ -174,13 +202,13 @@ void StationFetch::on_series(
 
 void StationFetch::start_data(const core::ProviderRequest& request,
                               FetchStep step) {
-  if (not begin_stage()) {
+  if (not begin_stage(step)) {
     return;
   }
   const auto fetch_from = [this, step](auto& provider,
                                        const auto& provider_request) {
     using Value = typename std::remove_reference_t<decltype(provider)>::Value;
-    this->keep_stage(provider.fetch(provider_request), step,
+    this->keep_stage(provider.fetch(provider_request, options()), step,
                      [this](providers::Result<Value> result) {
                        this->on_data<Value>(std::move(result));
                      });
@@ -241,14 +269,35 @@ void StationFetch::on_progress(FetchGeneration generation, FetchStep step,
   if (generation != generation_ or not loading_) {
     return;  // a fetch that has ended: its timer stays stopped
   }
-  // Behind others at the gate nothing can arrive: their time is not this
-  // fetch's stall. The one let through starts the clock again.
-  if (progress.queued) {
-    stall_timer_->stop();
-  } else {
-    stall_timer_->start(stall_timeout);
+  stall_.hear(progress);
+  waits_for_ = wait_of(progress.activity);
+  FetchProgress next{.step = step, .units = progress.units};
+  if (waits_for_ == FetchWait::none) {
+    wait_timer_->stop();
+  } else if (told_.wait != FetchWait::none) {
+    next.wait = waits_for_;
+  } else if (not wait_timer_->active()) {
+    wait_timer_->start(wait_told_after);
   }
-  notify([&] { Q_EMIT progressed(generation, step, progress); });
+  tell(next);
+}
+
+void StationFetch::on_wait_told() {
+  FetchProgress next = told_;
+  next.wait = waits_for_;
+  tell(next);
+}
+
+void StationFetch::tell(const FetchProgress& progress) {
+  if (progress == told_) {
+    return;
+  }
+  told_ = progress;
+  notify([&] { Q_EMIT progressed(generation_, progress); });
+}
+
+providers::FetchOptions StationFetch::options() const {
+  return providers::FetchOptions{.priority = priority_};
 }
 
 void StationFetch::on_stall() {
@@ -263,7 +312,7 @@ void StationFetch::on_stall() {
 void StationFetch::finish(FetchGeneration generation,
                           const FetchOutcome& result) {
   loading_ = false;
-  stall_timer_->stop();
+  end_stage();
   notify([&] { Q_EMIT outcome(generation, result); });
 }
 

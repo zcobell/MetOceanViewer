@@ -61,7 +61,9 @@ struct SurfaceCosts {
 /// crosshair's setters) computes nothing. It marks what it invalidates and
 /// arms a zero timer, which computes one frame on the next turn of the event
 /// loop, whatever the number of inputs. An input that a slot gives while a
-/// frame is published goes into the turn after. There are two levels:
+/// frame is published goes into the turn after. In the application the timer
+/// is ui::FrameTimerSource's, so a turn is one of the window's frames. There
+/// are two levels:
 /// 1. the drawing: content, visibility, window, layout, geometry, or now
 ///    crossing an end of the window. It is followed by the readout;
 /// 2. the readout: crosshair and the minute's tick. The lines and ticks stay
@@ -95,6 +97,9 @@ class ChartSurface : public QObject {
   /// The titles of the panes there is no room for here.
   Q_PROPERTY(
       QStringList omittedPanes READ omittedPanes NOTIFY drawingChanged FINAL)
+  /// How many series the panes show: the readout's rows that are `drawn`.
+  Q_PROPERTY(
+      int drawnSeriesCount READ drawnSeriesCount NOTIFY drawingChanged FINAL)
   Q_PROPERTY(mov::app::TimeTickListModel* ticks READ ticks CONSTANT FINAL)
   Q_PROPERTY(mov::app::PaneListModel* panes READ panes CONSTANT FINAL)
   Q_PROPERTY(mov::app::OverviewAxis overview READ overview NOTIFY
@@ -115,6 +120,11 @@ class ChartSurface : public QObject {
  public:
   /// The most panes the Details panel has room for (Q8).
   static constexpr std::size_t max_panel_panes = 3;
+  /// How long the keyboard rests before announced(). Longer than a held key
+  /// takes from one repeat to the next, so its steps are not read out one by
+  /// one; shorter than its wait before the first repeat, so a held key is
+  /// announced where it starts and again where it ends.
+  static constexpr std::chrono::milliseconds announce_time{150};
 
   /// Draws `chart`, which must outlive this object, with at most `max_panes`
   /// panes (nullopt for all).
@@ -137,12 +147,13 @@ class ChartSurface : public QObject {
   /// from a slot on this surface's own signals (a new pane has a new height).
   Q_INVOKABLE void setGeometry(const mov::app::SurfaceGeometry& geometry);
 
-  /// Where the time labels of this drawing stand in the plot, one for one with
-  /// `ticks`, given how wide they are drawn: a label at an end of the plot
-  /// moves inside it, and of two closer than `gapPx` one stays
-  /// (view::place_tick_labels). A width too few leaves its label out.
-  [[nodiscard]] Q_INVOKABLE QList<mov::app::TimeLabelPlace> placeTimeLabels(
-      const QList<double>& widthsPx, double gapPx) const;
+  /// Where the time labels of this drawing stand in the plot, given how wide
+  /// they are drawn: a label at an end of the plot moves inside it, and of two
+  /// too close one stays (view::place_tick_labels). The label "Now" stands
+  /// among them under the line at now and takes the place of any it would
+  /// touch.
+  [[nodiscard]] Q_INVOKABLE mov::app::TimeLabelPlaces placeTimeLabels(
+      const mov::app::TimeLabelSizes& sizes) const;
 
   /// The pointer is over the plot, at `fraction` of its width (clamped to
   /// it; NaN, a place in a plot without a width, is clearHover). It takes the
@@ -158,8 +169,17 @@ class ChartSurface : public QObject {
   Q_INVOKABLE void stepCursor(int samples);
   /// The same by `ticks` steps of the time axis, at least one sample.
   Q_INVOKABLE void stepCursorByTick(int ticks);
-  /// No crosshair, whoever moved it.
-  Q_INVOKABLE void clearCursor();
+  /// Takes the keyboard's crosshair away, and says whether there was one: for
+  /// Escape, which is another's key when there was none. The pointer's
+  /// crosshair is no reason to keep the key, and stays.
+  ///
+  /// One rule with it: a keyboard's crosshair is always in the window. When the
+  /// window leaves it, by a pan or a zoom about another place, it is gone, and
+  /// the next step starts at the window's middle.
+  Q_INVOKABLE bool clearKeyedCursor();
+  /// A key moved the window: it is announced once the keys rest, in place of
+  /// the crosshair.
+  Q_INVOKABLE void announceWindow();
 
   /// Where the keyboard's crosshair stands; nullopt without one, and for the
   /// pointer's.
@@ -186,6 +206,7 @@ class ChartSurface : public QObject {
   [[nodiscard]] const ChartWindow& window() const noexcept { return window_; }
   [[nodiscard]] QString zoneText() const;
   [[nodiscard]] QStringList omittedPanes() const;
+  [[nodiscard]] int drawnSeriesCount() const;
   [[nodiscard]] TimeTickListModel* ticks() noexcept { return models_.ticks(); }
   [[nodiscard]] PaneListModel* panes() noexcept { return models_.panes(); }
   [[nodiscard]] const OverviewAxis& overview() const noexcept {
@@ -231,6 +252,11 @@ class ChartSurface : public QObject {
   void cursorChanged();
   /// The line at now moved.
   void nowChanged();
+  /// What the keyboard did has rested for announce_time: `text` for a screen
+  /// reader, the crosshair's readout, or the window after announceWindow. Once
+  /// for what changed together, with the last of it. Never for the pointer's
+  /// crosshair, nor while the surface is not active.
+  void announced(const QString& text);
 
  private:
   /// What the next frame must compute anew. The readout is not listed: every
@@ -275,6 +301,13 @@ class ChartSurface : public QObject {
 
   [[nodiscard]] PaneChoice panes_drawn() const;
   void set_cursor(const view::Cursor& cursor);
+  /// The window or the samples are others: a keyboard's crosshair outside the
+  /// window goes.
+  void drop_unseen_keyed();
+  /// What the keyboard moved.
+  enum class Keyed : std::uint8_t { crosshair, window };
+  void rest_then_announce(Keyed what);
+  void announce();
   void step(const KeyStep& step);
 
   Chart* chart_;
@@ -292,6 +325,9 @@ class ChartSurface : public QObject {
   /// not those of the next drawing, which keeps none of their ranges.
   bool panes_are_new_ = true;
   std::unique_ptr<Timer> next_turn_;
+  std::unique_ptr<Timer> keys_rest_;
+  /// What keys_rest_ announces: the last thing a key moved.
+  Keyed keyed_last_ = Keyed::crosshair;
   SurfaceCosts costs_;
 
   // The frame.

@@ -9,11 +9,11 @@
 // cancel the fetch or take its result: KeptChain stays the only way to stop
 // a fetch, and keep() the only way to read it.
 //
-// The progress is fetch::Progress, the count of units done of units known
-// (decision 82: "3 of 5 requests"), as the job's machine reports it. It is
-// not the QFuture's progress: Qt drops a progress value that follows the
-// previous one within 40 ms (QFutureInterface's 25-per-second limit), and a
-// QFutureWatcher could cancel.
+// The progress is fetch::Progress: the units done of units known (decision
+// 82: "3 of 5 requests"), as the job's machine reports them, what the fetch
+// waits for, and its signs of life. It is not the QFuture's progress: Qt
+// drops a progress value that follows the previous one within 40 ms
+// (QFutureInterface's 25-per-second limit), and a QFutureWatcher could cancel.
 
 #include <QMetaObject>
 #include <QObject>
@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "mov/fetch/steps.hpp"
+#include "mov/fetch/progress.hpp"
 
 namespace mov::providers {
 

@@ -46,7 +46,7 @@ Fetched ──▶ derive_display ──▶ shared_ptr<const Displayed> ──▶
                                     app::Chart: content, visibility, viewport (one owner each)
                                                           │
                               ChartSurface (panel | expanded): panes, dirty flags,
-                              one recompute per event-loop turn (§6.1)
+                              one recompute per frame (§6.1)
               ┌──────────────────────────┬─────────────┴───────────────┬──────────────────┐
       lines + markers            time ticks, value ticks           crosshair, readout
       per pane, series           (level 1: content, viewport,      (level 2: cursor)
@@ -95,7 +95,7 @@ overlays, dialogs and the painter.
 |---|---|---|
 | K1 | Drawing index | `view::PlotSeries` holds a series' value samples packed into contiguous arrays (times, doubles), its runs and a min/max index: blocks of 16, nodes `{min, max, imin, imax}`, ties going to the earlier sample. A column's first and last points are its end samples. Phase 5 builds no `Bucket` pyramid; Phase 6's statistics use `core::summarize` on the pool (§5.1). |
 | K2 | Gaps | A line breaks at a Dry sample; across Missing samples when the step between the values on either side is longer than the station's interval there, by more than a quarter; and across absent rows when the step is longer than 3 × the local step. The interval is that of the sustained stretch (12 like steps) the gap lies in, else the shortest of the stretches beside it and the usual interval, the median step between all the values (10 steps or more). The local step is the larger of the medians of the 8 steps on each side, each the lower middle of an even count (§5.1). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that only the gaps wider than the 256th widest are drawn, which can join gaps of up to (n + 1) / 256 columns. A polyline shorter than a column gets a marker (§5.2). Decided (Q2). |
-| K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). It is simple (no generation, no mailbox, no stale frame), and it keeps the lines, ticks and crosshair of one frame on one window: the `Shape` is not asynchronous, so new lines show in the next frame, with the overlays. **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, moves decimation to the pool (C-P). It is judged zoomed out and at 32 samples a column, with a warm and a cold cache; the worst counts (§4). **Decided 2026-12-23 (main session):** C5's numbers (§2.3) are over 2 ms on the dev host, which is Q27's condition for leaving the GUI thread, but they come from a shared, loaded VM. Decimation stays on the GUI thread for now, C15 measures it in the application's shape, and the owner's GH1 run decides. |
+| K3 | Decimation thread | On the GUI thread, synchronously, at most once per frame of the window, with two invalidation levels (§6.1). It is simple (no generation, no mailbox, no stale frame), and it keeps the lines, ticks and crosshair of one frame on one window: the `Shape` is not asynchronous, so new lines show in the next frame, with the overlays. **Trigger:** the drawing (the bench's `drawing` stage: what C-P would move, and not the rest of the GUI thread's frame) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, moves decimation to the pool (C-P). It is judged zoomed out and at 32 samples a column, with a warm and a cold cache; the worst counts (§4). **Decided 2026-12-23 (main session):** C5's numbers (§2.3) are over 2 ms on the dev host, which is Q27's condition for leaving the GUI thread, but they come from a shared, loaded VM. Decimation stays on the GUI thread for now, and the owner's GH1 run decides. C15 measured it in the application: 6.4 ms with six series over a year, of the 13.7 ms that the GUI thread needs for the frame. **Corrected 2026-12-24 (main session):** the trigger had counted the whole frame. |
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
 | K6 | Line-renderer boundary | `LineLayer.qml` draws the lines and markers of one pane and nothing else. Its written interface is in §3.2. The overview is another instance. A renderer swap changes only `LineLayer.qml` and the feeder behind it, so nothing is injected; D128's went that way (§3.2). |
@@ -231,7 +231,7 @@ installed there; the rows with a `.cpp` file were read in Qt's source.
 | `Bucket` (first, min, max, last, counts, sum; 104 bytes) and `summarize`, the ordered fold that breaks ties to the first sample; `index_window` is two `lower_bound`s | `src/core/include/mov/core/series_ops.hpp:126-133, 154-235, 362` |
 | `Sample` is a variant (value, Missing, Dry), so a min/max scan needs a packed array of doubles | `src/core/include/mov/core/sample.hpp:31-37` |
 | The M4 recipe (column edges without overflow, segmented summarize, emit order) | `docs/core-design.md:426-442` |
-| The bench draws every run as its own `LineSeries`, scans columns with `min_element`/`max_element`, and refills and ticks on the GUI thread | `tools/bench/chart_bench/m4.hpp:50-74`; `GraphsChart.qml:45-69`; `chart_data.cpp:131-216` |
+| The bench drew every run as its own `LineSeries`, scanned columns with `min_element`/`max_element`, and refilled and ticked on the GUI thread (until C15) | `tools/bench/chart_bench/m4.hpp:50-74`; `GraphsChart.qml:45-69`; `chart_data.cpp:131-216` |
 | `cli::assemble` keys its schema by quantity and keeps the first series' metadata, so two members with different datums are labelled with the first one's; "a station has a quantity twice" is only an `assert` | `src/cli/series_output.cpp:150-163, 238`; `src/core/include/mov/core/station_table.hpp:110-116` |
 | `AssembleError = variant<TableError, UnitConflict>`; `in_system` has an instant and a daily overload | `src/cli/include/mov/cli/series_output.hpp:85, 112-115` |
 | The writers: `write_csv` (long format, datum per row from the variable's meta), `write_imeds` (exactly one column; the header line names the file's one datum and unit, and no line names the quantity), `write_station_netcdf`; `ExportFormat` (with `series_json`) and `accepts_daily` | `src/io/include/mov/io/csv_export.hpp:18-49`; `imeds.hpp:98-139`; `station_netcdf.hpp:185-188`; `export_format.hpp:17-36` |
@@ -263,8 +263,7 @@ At 5 × 525,600 one-minute samples and 2,560 columns, zoomed out:
 | Min/max blocks of 16 over contiguous doubles, level 0 only | ~1.0 ms |
 
 A `Bucket` fold costs about 38 ns a sample against about 2 ns for a min/max loop. That
-difference is why r1's `Bucket` pyramid (r1's K1) gave way to K1's min/max index. C15
-measures the whole frame.
+difference is why r1's `Bucket` pyramid (r1's K1) gave way to K1's min/max index.
 
 C3's kernel (the `ColumnGrid`, its sample edges and one `MinMaxIndex` query per column;
 `tests/view/bench_chart_kernel.cpp`), the median and p95 of 5 runs of 101 frames on the same
@@ -281,7 +280,7 @@ Zoomed out is the costly zoom, not 32 a column: its edge searches and nodes spre
 whole year. K3 is judged at both, warm and cold. Before C3's fix round (an exponential search from
 the previous answer, with a 64-bit division per edge), 6 series zoomed out took about 2.1 ms in
 the first bench and 2.8 ms median in the A/B, above K3's 2 ms for the kernel alone. Cold, 5 series
-still take 3.3 ms here. That is over 2 ms before any drawing, so C15 must report cold frames on
+still take 3.3 ms here. That is over 2 ms before any drawing, so the bench reports cold frames on
 their own. This host is not the judged hardware (Q27); K3's threshold and C-P are unchanged.
 
 C5's `decimate`, which adds the polylines and writes the points, over 6 series of a year of
@@ -305,7 +304,7 @@ rounds (31 cold):
 **These numbers are indicative, not a verdict on K3.** The host is a shared VM: the load average
 was still 3.7 at the end of the runs, and the third run's zoomed-out medians are about a third
 lower than the first's. Earlier runs, taken under load, gave zoomed-out medians without gaps of 2.3
-and 4.5 ms. C15 measures again.
+and 4.5 ms.
 
 What holds in every run:
 - Zoomed out, a frame without gaps takes 1.8 to 2.8 ms, and about 5 ms cold. At 32 samples a
@@ -315,41 +314,61 @@ What holds in every run:
   times do not.
 - `MinMaxIndex::query` must be inlined in the column loop. With a second caller in the same source
   file GCC 14 stopped inlining it, and `decimate` was 2 to 17 % slower. So `visible_range` has a
-  file of its own; C15 checks this again.
+  file of its own. Checked again with C15: `decimate`'s object code has no call to it.
 
-**C16's line layer**, on `Shape` since D128: `QT_SCALE_FACTOR=2 xvfb-run -a mov_ui_tests
-"[lines-cost]"` (2026-12-24, Release, GCC 14, no GPU: Mesa's llvmpipe, 2.2 GHz Xeon E5-2696 v4,
-load average about 15 on its 20 cores). Two runs of 51 pans each; a cell is the two medians / the
-higher p95, in ms. A pan costs the GUI thread its *drawing* (`make_drawing`), its *feeding* (every
-slot of the frame, the feeder's and the paths' among them), the shapes' *triangles* and their
-*copy* to the scene graph, for which it waits. The render thread then *records* the frame's
-commands. Six series over 1,280 px, or the Details card's three over 441:
+**The whole GUI-thread frame** (C15): `QT_SCALE_FACTOR=2 xvfb-run -a chart_bench --scenario all`
+(2026-12-24, Release, GCC 14, no GPU: Mesa's llvmpipe with two threads, 2.2 GHz Xeon E5-2696 v4,
+load average about 17 on its 20 cores; the solid predictions' row and the 60 days' later, at
+about 15). One run of 100 frames of a steady pan; each cell is the median / the p95, in ms. A pan
+costs the GUI thread its *drawing* (`make_drawing` and the readout), its *feeding* (every slot of
+the frame, the feeder's and the paths' among them), the shapes'
+*triangles* with the rest of the polish, and their *copy* to the scene graph, for which it waits.
+The render thread then *records* the frame's commands. Six series over 1,280 × 720 px, as high as
+the expanded chart could be, or the Details card's three over 441 × 720:
 
-| Pan of | Lines, points | Drawing | Feeding | Triangles | Copy | **GUI thread** | Recording | Qt Graphs, GUI thread |
-|---|---|---|---|---|---|---|---|---|
-| A year of minutes | 6, 51,060 | 5.7, 5.6 / 7.1 | 2.9, 3.0 / 3.4 | 2.6, 2.7 / 3.1 | 0.7, 0.7 / 0.8 | **11.9, 11.9 / 15.6** | 3.0, 3.1 / 3.6 | 69, 72 |
-| 5 days of it | 6, 40,884 | 0.8, 0.8 / 1.0 | 2.1, 2.2 / 2.8 | 1.9, 2.0 / 2.3 | 0.4, 0.4 / 0.6 | **5.3, 5.5 / 6.3** | 2.2, 2.2 / 3.0 | 45, 47 |
-| 30 days, 30 min lost every 6 h | 720, 45,936 | 1.7, 1.6 / 2.0 | 3.0, 2.9 / 4.8 | 2.2, 2.3 / 2.5 | 0.6, 0.6 / 0.7 | **7.6, 7.5 / 10.3** | 2.6, 2.7 / 3.1 | 305, 308 |
-| A year of hourly predictions, dashed | 6, 34,092 | 0.7, 0.8 / 1.0 | 1.9, 2.0 / 2.2 | 8.5, 8.8 / 9.6 | 1.3, 1.1 / 1.5 | **12.4, 12.6 / 13.7** | 5.9, 5.9 / 6.5 | 47, 41 |
-| 30 days of 6 min | 6, 32,652 | 0.8, 0.7 / 0.9 | 1.7, 1.8 / 2.0 | 1.6, 1.7 / 2.0 | 0.3, 0.4 / 0.5 | **4.4, 4.6 / 5.1** | 1.4, 1.5 / 1.8 | 39, 34 |
-| Details card, 30 days of 6 min | 3, 7,006 | 0.2, 0.2 / 0.2 | 0.4, 0.4 / 0.5 | 0.5, 0.5 / 0.6 | 0.1, 0.1 / 0.1 | **1.2, 1.2 / 1.3** | 0.3, 0.4 / 0.4 | 7.7, 7.3 |
-| Details card, a year of minutes | 3, 10,000 | 1.3, 1.1 / 1.5 | 0.7, 0.6 / 0.8 | 2.2, 2.0 / 2.5 | 0.4, 0.3 / 0.6 | **4.5, 4.0 / 5.3** | 1.3, 1.3 / 1.5 | 17.2, 15.9 |
+| Pan of | Lines, points | Drawing | Feeding | Triangles | Copy | **GUI thread** | Recording | GUI thread, cold | Whole chart in the card, GUI thread |
+|---|---|---|---|---|---|---|---|---|---|
+| A year of minutes | 6, 55,518 | 6.4 / 7.5 | 3.4 / 4.0 | 3.1 / 5.5 | 0.8 / 1.1 | **13.7 / 17.5** | 3.3 / 3.8 | 14.2 / 15.0 | 13.6 / 16.8 |
+| The same with outages | 6, 55,506 | 6.7 / 7.9 | 3.2 / 4.0 | 3.0 / 7.0 | 0.7 / 0.9 | **13.8 / 17.6** | 3.3 / 3.6 | 13.4 / 14.7 | 13.7 / 15.4 |
+| The same, every second sample Dry | 6, 52,705 | 4.9 / 5.8 | 2.9 / 3.4 | 2.8 / 4.4 | 0.7 / 0.9 | **11.3 / 14.1** | 3.1 / 3.7 | 11.5 / 12.7 | 11.8 / 15.5 |
+| The same, a long gap a day | 1,536, 37,074 | 5.6 / 6.2 | 2.8 / 3.5 | 2.0 / 2.8 | 0.5 / 0.6 | **10.9 / 14.3** | 2.2 / 2.4 | 10.6 / 11.6 | 10.7 / 17.3 |
+| 5 days of it, 2.8 samples a column | 6, 38,938 | 1.1 / 1.8 | 2.3 / 2.8 | 2.0 / 2.5 | 0.5 / 0.6 | **5.9 / 7.8** | 2.5 / 3.0 | 5.6 / 6.2 | 6.2 / 6.6 |
+| 32 samples a column | 6, 54,157 | 2.5 / 2.8 | 3.1 / 3.4 | 2.9 / 3.2 | 0.8 / 0.9 | **9.2 / 10.2** | 3.4 / 4.1 | 8.5 / 9.0 | 9.1 / 10.1 |
+| 30 days, 30 min lost every 6 h | 726, 51,217 | 2.1 / 2.5 | 3.4 / 4.3 | 2.8 / 3.4 | 0.7 / 0.8 | **9.1 / 11.8** | 3.2 / 3.5 | 8.4 / 9.3 | 9.2 / 10.1 |
+| A year of 6 min | 6, 45,751 | 2.5 / 2.8 | 2.6 / 2.8 | 2.3 / 2.9 | 0.6 / 0.7 | **8.1 / 9.3** | 2.8 / 3.2 | 7.6 / 8.3 | 8.1 / 8.8 |
+| A year of hourly predictions, solid (§5.2) | 6, 34,093 | 1.0 / 1.2 | 2.3 / 3.0 | 1.9 / 2.5 | 0.5 / 0.6 | **5.7 / 7.3** | 2.0 / 2.8 | 5.4 / 5.6 | 5.6 / 6.0 |
+| The same dashed, before §5.2's rule | 6, 34,093 | 0.9 / 1.1 | 2.1 / 2.3 | 32.8 / 38.2 | 5.4 / 6.2 | **41.4 / 46.6** | 27.0 / 36.6 | 36.2 / 38.5 | 13.7 / 18.3 |
+| 60 days of them, dashed | 6, 8,652 | 0.4 / 0.5 | 0.7 / 0.8 | 5.4 / 5.7 | 1.0 / 1.1 | **7.6 / 8.0** | 6.3 / 8.6 | 7.4 / 7.8 | 3.4 / 3.7 |
+| D69's tour, 5 series | 22, 42,291 | 1.2 / 5.0 | 2.5 / 3.4 | 2.3 / 2.9 | 0.6 / 0.8 | **6.8 / 11.8** | 2.7 / 3.1 | 6.2 / 10.1 | 7.7 / 14.8 |
+| Card, 30 days of 6 min, 3 series | 3, 7,836 | 0.4 / 0.4 | 0.6 / 0.7 | 0.8 / 0.9 | 0.2 / 0.2 | **2.0 / 2.2** | 0.6 / 0.7 | 1.9 / 2.3 | 2.0 / 2.4 |
+| Card, a year of minutes, 3 series | 3, 10,691 | 1.6 / 1.7 | 0.7 / 0.8 | 3.1 / 3.4 | 0.5 / 0.6 | **5.9 / 6.3** | 2.2 / 2.4 | 6.3 / 8.1 | 4.1 / 4.3 |
 
-- The last column is the same pan on the layer as it was with Qt Graphs, measured the same day on
-  the same busy host. No GPU has drawn either.
-- Two times are not in the table: how long the GUI thread waits until the copy begins (the render
-  thread may still be at the frame before) and the GPU's time, the four samples' among it. GH1
-  takes both from Qt's log (§2.5).
-- Many lines no longer cost more than many points: 720 lines take 7.5 ms.
-- The dash is the slowest part left: about 1.4 ms a line at 2,560 device pixels, against 0.4 for a
-  solid one. Six dashed lines in one pane still fit the 16 ms of a frame at 60 Hz (p95 13.7), with
-  little to spare.
-- With six series zoomed out over a year, half of the time is `make_drawing`'s (K3).
+- **K3's 2 ms are far off on this host**: the drawing of six series over a year takes 6.4 ms at
+  the median and 7.5 at the p95. C-P would leave the other 7 ms of the frame on the GUI thread. The
+  Mac decides (Q27).
+- **A cold cache makes no difference to the whole frame** (at most 1 ms). Between two drawings the
+  application has laid out and rendered a frame, so its data are not in the caches anyway:
+  a drawing of a year takes 5 to 7 ms here, and `decimate` alone took 2 to 3 above.
+- **Dashes were the slow part: they cost by a line's length in pixels, not its points.** A year of
+  predictions 720 px high goes up and down some 1,400 times. Dashed, its triangles took 33 ms a
+  frame, and the GUI thread 41 in all, more than D69 allows. The dashes could not be told apart, so
+  such a line is solid now (§5.2): 5.7 ms. A window of 60 days, near the longest that keeps its
+  dashes, takes 7.6. At the card's height a year of predictions took 13.7 ms dashed, and takes 5.6.
+- Many lines cost no more than many points: 1,536 lines, K2's cap for six series, take 11 ms.
+- **One drawing a frame** (§6.1): with a pointer of 125 Hz a frame had 31 moves, with 1,000 Hz 259
+  (this host draws four frames a second), and one drawing and one readout each time. Before
+  `ui::FrameTimerSource`, C18's review counted 6.2 drawings a frame at 1,000 Hz and 80 frames a
+  second.
+- Not in the table: how long the GUI thread waits for the render thread before the copy, and the
+  GPU's time, the four samples' among it. GH1 has both (§2.5).
+- C16 measured the same layer at 140 px of height, and Qt Graphs beside it. Its pans took 1.2 to
+  12.6 ms on the `Shape`, and 7.3 to 308 ms on Qt Graphs.
 
 ### 2.4 Why not Qt Graphs
 
-D67 chose Qt Graphs, C1 probed it, and C16 first built the layer on it. Then the pans above were
-measured, and the owner chose the `Shape` (D128). What spoke against Qt Graphs 6.11.3:
+D67 chose Qt Graphs, C1 probed it, and C16 first built the layer on it. Then its pans were
+measured (§2.3, the last point), and the owner chose the `Shape` (D128). What spoke against Qt
+Graphs 6.11.3:
 
 - **Time.** It hands its lines to a `Shape` with Qt's curve renderer, which triangulates every
   line on the CPU, about 0.9 µs a point, in each frame of a pan. A GPU does not take that away.
@@ -369,23 +388,25 @@ GH1 (D69) has not been run on real hardware. It is the owner's judgement on thei
 multisampling on a real one. A failure changes only `LineLayer.qml` and the feeder (K6). The
 design does not wait for the verdict.
 
-**How.** `tools/bench/chart_bench` still draws with Qt Graphs, so it cannot judge the `Shape` before
-C15 ports it. Until then GH1 is `[lines-cost]` in a Release build:
+**How.** `tools/bench/chart_bench/README.md` has the commands for each system and what to write
+down. They answer:
 
-```sh
-QSG_RHI_PROFILE=1 QT_LOGGING_RULES="qt.scenegraph.time.renderloop.debug=true" mov_ui_tests "[lines-cost]"
-```
+1. The interval between frames, median and p95, in D69's tour: the verdict.
+2. The GUI thread's stages, its waits among them, with warm and cold caches: K3 judges `drawing`
+   (§4).
+3. The GPU's time at a ratio of 2 with four samples a pixel and with one: the difference is the
+   price of smooth edges.
+4. Drawings per frame with a real mouse and a trackpad. One is right (§6.1).
+5. The whole `ChartView` with the map behind it: the application itself, with Qt's log
+   (`QSG_RHI_PROFILE=1`, `qt.scenegraph.time.renderloop`), which rounds to whole ms, the GPU's time
+   excepted.
+6. By eye: smooth edges, the dashes while panning, the zoom at which they turn into a solid line
+   (§5.2), and a predicted line that leaves the plot.
 
-1. The interval between frames, median and p95, in a steady pan: the verdict.
-2. `blockedForSync`: the GUI thread's whole wait.
-3. The GPU's time ("last retrieved GPU frame time") at 1,280 px and a ratio of 2, with
-   `layer.samples` at 4 and at 1: the difference is the price of smooth edges.
-4. Drawings per frame with a real mouse and a trackpad (needs C18; C15's row).
-5. The whole `ChartView` with the map behind it, which the bench leaves out.
-6. By eye: smooth edges, the dashes while panning, and a predicted line that leaves the plot.
-
-Qt's log rounds to whole ms, the GPU's time excepted. A lone change draws one frame more than it
-needs, as any item with a layer does; that frame feeds nothing.
+**One bench.** C16 measured its layer in `tests/ui/bench_line_layer.cpp`, a hidden test case. Its
+pans and its stages are in `chart_bench` now, and the test case is gone: the owner has to run
+the bench on a Mac, with a real display and GPU, and only a program of its own reports frame
+intervals, the GPU's time, the machine and a verdict, by itself and in a form to send back.
 
 If GH1 fails, C-R (M, 2.5) replaces the inside of `LineLayer.qml` and the feeder, keeping the
 layer's interface, with a `QQuickItem` that has its own geometry node (lines wider than 1 px are
@@ -523,15 +544,17 @@ applies at once, without a new frame.
 - The chart needs no Qt module beyond Qt Quick's. `QtQuick.Shapes` is in `qtdeclarative`; its
   library's CMake target (`Qt6::QuickShapes`) is marked internal by Qt, and QML needs none. With Qt
   Graphs, `qtgraphs`, `qtquick3d` and `qtshadertools` left `QT_MODULES`: nothing else links them.
-- `tools/bench/chart_bench` still uses Qt Graphs, so it is off by default (`MOV_BUILD_CHART_BENCH`)
-  until C15 ports it.
+- `tools/bench/chart_bench` links the application's own layers and nothing else but Qt's
+  semi-public `rhi/qrhi.h`, for the GPU's name and times. Every preset with Qt builds it
+  (`MOV_BUILD_CHART_BENCH`) and runs its smoke test, but the packages'.
 - New sources fall under the existing gates:
   - `qt_free_sources`, `qml_plain_text` (overlays use `TextLabel` and `NumberLabel`),
     `no_blocking_calls`, `all_qmllint`, clang-tidy;
   - coverage: 90 % on `src/core` and `src/view`, 80 % on `src/app`.
-- **Packaging (C2)** puts `QtQuick.Shapes` and `libQt6QuickShapes` in all three packages, and
-  measures them. `--self-test=render` gains a bare `Shape` with one line in a multisampled layer,
-  so the smoke test fails on a missing module. `tools/fetch_qt_licenses.py` needs no new module.
+- **Packaging (C2, done).** Qt's deployment finds `QtQuick.Shapes` by the QML import; its 0.7 MB
+  are 0.2 of the AppImage's 79 MB. `--self-test=render` draws one line with the real `LineLayer`,
+  so the smoke test fails on a missing module. The module is Qt Declarative's:
+  `tools/fetch_qt_licenses.py` needs no new one.
 
 ---
 
@@ -539,16 +562,17 @@ applies at once, without a new frame.
 
 | Thread | Runs (new in Phase 5) |
 |---|---|
-| GUI thread | `Chart`, `ChartSurface`: at most one recompute per turn (decimation of the visible window, ticks, conversion to `QPointF`); cursor-only updates; `LineFeeder`; PDF painting on `QPdfWriter` up to `end()`; every view-model |
+| GUI thread | `Chart`, `ChartSurface`: at most one recompute per frame (decimation of the visible window, ticks, conversion to `QPointF`); cursor-only updates; `LineFeeder`; PDF painting on `QPdfWriter` up to `end()`; every view-model |
 | global pool | display derivation (now also `PlotSeries` and `ZoneOffsets`); compare members' derivations; `chart_picture`; PNG painting and encoding; data shaping and writing as one task; the Table view's merged times |
 | netCDF queue (S4: one `SerialQueue` runs netCDF work, one task at a time) | station netCDF export: shaping on the pool, then `NetcdfQueue::write` |
 | Network's thread | every member's fetch head (GD §3.4 rule 2) |
 | C-P's thread (conditional) | decimation, if K3's trigger fires: a dedicated one-thread `QThreadPool` |
 
 - **Decimation on the GUI thread (K3).** A recompute is O(columns × (16 + log n)) per shown
-  series for every input, adversaries included (§5.3). C15 measures:
-  - on the dev host: the bench's `stages_ms.refill` and `gui` (the whole GUI-thread frame:
-    decimation, conversion, the feeder, overlays and bindings), in Release;
+  series for every input, adversaries included (§5.3). The bench measures:
+  - on the dev host: the bench's `drawing` (decimation, conversion, ticks, words, readout), which
+    K3 judges, and `gui` (the whole GUI-thread frame: also the feeder, overlays, bindings, the
+    lines' triangles and their copy), in Release;
   - at the expanded width × DPR 2, at two zooms, judged by the worse: zoomed out (the whole
     series in view), where the edge searches and the index's nodes spread over the whole
     series, and at about 32 samples a column, where the scans at the ends are longest but
@@ -557,12 +581,16 @@ applies at once, without a new frame.
   - with a warm and a cold cache (cold: a buffer larger than the last-level cache streamed
     before each timed frame), and in a pan sweep (the window moved by a fraction of a column a
     frame);
-  - at 6 series, with the adversaries (every second sample Dry, a cadence change, uneven times) and a
-    crosshair sweep;
+  - at 6 series, with the adversaries (every second sample Dry, outages) and a crosshair sweep; a
+    cadence change and uneven times are no slower (§2.3);
   - as the median and p95 of a run on an otherwise idle node.
 
   The judged run is the owner's, on GH1 hardware (Q27). **2 ms** is a quarter of a 120 Hz
   frame (8.3 ms); the rest is left for the shapes, the render and the shell.
+
+  The trigger looks at `drawing` alone, because C-P takes nothing else off the GUI thread. The rest
+  stays there, on the dev host the larger part (§2.3): publishing, the lines' triangles and their
+  copy. D69 judges the whole frame.
 
   If only a pan is over, the first remedy is cheaper than C-P: the grid is absolute (K14), so a
   pan at a fixed zoom can keep the summaries of every column it does not push out.
@@ -712,11 +740,11 @@ benchmarks on a shared node).
   series depend on: the source, compared by identity, and `DerivationInputs` (units, NDBC
   column).
 - **The same series are never derived twice.** `app::series_plan(wanted, held, under_way)` is
-  the one place that decides: `ShareSeries` when the series shown (or just landed) are of the
-  wanted derivation, `AwaitSeries` when the display under way will have them (nothing starts,
-  and its landing words them in the zone of that moment), else `DeriveSeries`. `Details` keeps
-  the derivation under way beside its display generation, and `set_state` clears both. C25 uses
-  the same function per member.
+  the one place that decides, and gives a `SeriesFrom`: `ShareSeries` when the series shown (or
+  just landed) are of the wanted derivation, else the `Derivation` to make. It gives nothing when
+  the display under way will have them: nothing starts then, and its landing words them in the
+  zone of that moment. `Details` keeps the derivation under way beside its display generation, and
+  `set_state` clears both. C25 uses the same function per member.
 - **A unit change rebuilds the `PlotSeries`.** `Runs` and `step()` depend only on the times and
   on which samples are values. A unit change can change the second: `core::convert` turns a
   result that overflows into Missing, so 1e308 m is a value in metres and none in feet, and
@@ -792,6 +820,32 @@ one polyline. That gives at most n + 1 polylines before the cap and at most 256 
 exception is a window of more than 2^63 ms over one or two columns, where `q` saturates: a
 column can then hold a drawn gap, and there are at most 3 polylines.
 
+**Dashes** (`mov/view/dash.hpp`). The predicted series is dashed while its dashes can be seen, and a
+solid line when its ups and downs are too close: a year of tides in 1,280 px is a band, where dashes
+tell nothing and cost the most of all (§2.3). `dashes_show` decides, per series and drawing: the
+series' swing time, in which its line travels its whole range once, must be 7.5 px wide or wider.
+That limit was chosen by eye, from tides of one and of three constituents drawn at 3 to 10.5 px a
+swing. Below it the smaller strokes of a mixed tide, which are closer together than a swing time, are
+less than a dash's gap apart (4.5 px), and the eye joins the dashes across them, into rows.
+
+- `swing_time(PlotSeries)`, once a series: the time its line covers over its total variation in
+  units of its range. It is 6.2 hours for a tide of one constituent, about 10 for one with springs
+  and neaps. A tide of 10 hours turns solid beyond some 70 days in 1,280 px and some 24 in the card.
+  Gaps do not count, but for a series whose every value stands alone, which zoomed out is drawn as
+  one line.
+- **No flicker.** The rule asks the time axis' scale (px a swing), and nothing of what the window
+  shows. So a pan does not change it, nor does the value axis, and zooming changes it once. A pan can
+  once per zoom: when a wider value label comes in, the gutter grows and the plot is narrower. A
+  pinch held at the very limit could change it back and forth: it has no hysteresis, since a drawing
+  depends on its inputs alone.
+- The overview has its own width, so it can be solid above a dashed pane. An exported image answers
+  as a chart of its width in logical pixels, at any resolution. `SeriesLines::dashed` has the answer;
+  the swatches do not ask.
+- In high contrast the lines and their dashes are larger, and the limit with them: 12.5 px, five line
+  widths as before (`Tokens.chartMinDashedSwing`).
+- Without its dashes a prediction is told from the observed line by its color, its width and its
+  name in the readout, but not in a grayscale print.
+
 ### 5.3 Column grid and M4 decimation
 
 - **Columns.** `view::Columns` is a strong count, 1 to 65,536.
@@ -838,9 +892,8 @@ column can then hold a drawn gap, and there are at most 3 polylines.
   widths (only when the cap acts), and the three of `Decimated`.
 - **Oracle.** Over `ColumnGrid`'s own edges, for each column ∩ polyline, `core::index_window`
   and `core::summarize` on the original `TimeSeries` give a `Bucket`. Its `first`, `min`,
-  `max` and `last` (first occurrence on ties) must equal ours. C15 ports the bench to
-  `ColumnGrid`, so the bench's own decimation is no longer an oracle: its floor and its
-  closed last column differ (`m4.cpp:27-30, 61-64`).
+  `max` and `last` (first occurrence on ties) must equal ours. The bench draws with the
+  shipped kernel, so it is no oracle.
 
 ### 5.4 Viewport and cursor
 
@@ -851,6 +904,7 @@ operation keeps the window inside the span:
 - `zoomed(Time anchor, double factor)`: the anchor keeps its place on screen. The factor is
   clamped to [1e-6, 1e6], and one that is not finite or not positive changes nothing. The new
   width is computed in `double` and clamped to [minimum, span] before it becomes a duration.
+  Zooming out to 0.9999 of the span shows all of it, so a wheel turned back takes the pill away.
 - `panned(Time::duration by)` and `panned_by_fraction(double)`: keep the width and stop at the
   ends.
 - `time_at(fraction)` and `fraction_of(Time)` convert between the window and the screen.
@@ -872,7 +926,9 @@ and 0, and a zero-width span. They are runtime tests: `floor`, `ceil` and `llrou
 pointer's cursor is a place on the plot, a fraction of the window's width, so a pan or new content
 under a resting pointer leaves the crosshair under it. The keyboard's is the time of a sample of
 the primary series (§5.7): a time stays meaningful when the content changes, where a bare sample
-index could point past the new series' end. `view::CursorPath` moves it.
+index could point past the new series' end. `view::CursorPath` moves it. It is always inside the
+window: once a pan, a zoom or new content leaves it outside, `ChartSurface` drops it, and the next
+arrow key starts at the window's middle.
 
 ### 5.5 Zones and time ticks (K4)
 
@@ -1209,9 +1265,12 @@ index could point past the new series' end. `view::CursorPath` moves it.
     `tickSamples`' texts plus a gap. `zoomPillPx` and `nowLabelPx` are K23's free pixels, 0
     where the pill and the label stand elsewhere;
   - `setHover(double fraction)`, `clearHover()`, `stepCursor(int)`, `stepCursorByTick(int)`,
-    `clearCursor()`;
-  - `placeTimeLabels(widths, gap)`, which changes nothing: where the drawing's time labels stand,
-    given how wide QML draws them (§7.1).
+    `clearKeyedCursor()`, which says whether there was a keyboard's crosshair to clear;
+  - `announceWindow()`, for a key that moved the window. After the keyboard has rested for
+    `announce_time` (150 ms, on the `TimerSource`) the surface emits `announced(text)`: the
+    crosshair's readout, or the window if a key moved that last (§7.5);
+  - `placeTimeLabels(TimeLabelSizes{widthsPx, gapPx, nowWidthPx})`, which changes nothing: where
+    the drawing's time labels and "Now" stand, given how wide QML draws them (§7.1).
 - **Two levels of invalidation:**
   - level 1, for content, visibility, window, layout and geometry: lines, markers, autoscale, value
     ticks, time ticks, then level 2;
@@ -1222,7 +1281,21 @@ index could point past the new series' end. `view::CursorPath` moves it.
 - **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
   once. A surface that is not active computes one frame only: the empty one, when its chart is
-  cleared, so that it does not hold the last station's lines or show them again for a frame. An input from a slot of that frame (a wider gutter, say) goes into the next turn.
+  cleared, so that it does not hold the last station's lines or show them again for a frame. An
+  input from a slot of that frame (a wider gutter, say) goes into the next turn.
+- **One turn a frame.** In the application the timers are `ui::FrameTimerSource`
+  (`src/ui/chart/`), whose zero delay ends in the window's next frame, when Qt Quick polishes its
+  items. A plain zero timer ends with the event loop's turn, and a mouse of 1000 Hz makes many of
+  those between two frames, each with a drawing that nobody sees. The polish comes after the
+  pointer's last move and before the scene is copied, so the frame shows the newest window; and it
+  goes on until nothing asks for more, so a wider gutter and the drawing for it are in that same
+  frame. `afterAnimating` comes after the polish: the lines would be a frame late. Without frames
+  (a hidden or minimized window) the delay is a plain zero, and at most 100 ms where a window that
+  counts as shown draws none. Moves are not merged in QML. A chart that never settled would hold up
+  the event loop, so after eight turns the rest is the next frame's, with a warning.
+- **A change of height alone** decimates again for the same lines. That is not worth keeping them
+  for: the panes have fixed heights in the card, a resize of the window is no pan, and whatever
+  asks for a height within a frame is answered by that frame's one or two drawings.
 - **Publishing.** The frame is computed whole before the first signal. The models then take their
   new rows in three steps over all of them (`ChartListModel`): each announces what it is about to
   insert or remove, while the old frame can still be read; all swap, without a signal; each
@@ -1235,8 +1308,8 @@ index could point past the new series' end. `view::CursorPath` moves it.
   the new one in all others.
 - **Frame** (read-only, notified):
   - `window` (gadget: start and end in ms, the span's, `atFullSpan`, and the zoom pill's text,
-    short and in full), `zoneText` and `omittedPanes` (the titles of the panes past the panel's
-    three);
+    short and in full), `zoneText`, `omittedPanes` (the titles of the panes past the panel's
+    three) and `drawnSeriesCount`;
   - `cursor` (gadget: whether it shows and whether the keyboard moved it, x, its time, and the
     readout as a sentence for the announcement);
   - `now` (gadget: whether it lies inside the window, x; §7.1), with a signal of its own: on
@@ -1251,8 +1324,9 @@ index could point past the new series' end. `view::CursorPath` moves it.
     label, `zeroLine`); rows change in place, so delegates stay. A time tick's row is known by its
     time, so a pan changes x alone, also when a tick leaves at the left;
   - `panes` (`PaneListModel`: title, unit, `leadsContent` (whether it is the content's first pane,
-    which a heading over the chart names), the value axis' ends, value ticks, the series drawn,
-    the words of an empty pane). A pane's value tick model lasts as long as the pane;
+    which a heading over the chart names), value ticks, the words of an empty pane). A pane's
+    value tick model lasts as long as the pane. Its value axis and its series are the feeder's, in
+    `drawing()`;
   - `readout` (`ReadoutListModel`), a row per series of the content, hidden ones too, so the
     legend and the card read one model: label, letter, swatch, whether it is visible and drawn,
     value text and state, and the dot's pane, x and y;
@@ -1270,7 +1344,7 @@ index could point past the new series' end. `view::CursorPath` moves it.
   its page. `Drawing::x_of` and `PaneDrawing::y_of` are the one way from a time and a value to a
   pixel.
 - **Costs** are counted and timed per stage (drawing, overview, readout, publishing) behind
-  `take_costs()`, so C15 can read the times, and the tests the counts.
+  `take_costs()`, so the bench can read the times, and the tests the counts.
 
 **`app::chart_picture(PictureInputs) -> ChartPicture`** is a pure function, run on the pool.
 `PictureInputs` holds the content (which shares its series), the visibility, the layout, the
@@ -1411,6 +1485,8 @@ Details card in Compare mode, over the set and the `Selection`. QML sees the pan
 - **Opening a member's Details** (Ctrl+Enter) is the panel's too; C27 builds it. It selects the
   station, hands the member's choice to the `Query`, so Details shows the datum that the row showed,
   and ends Compare mode. PROVISIONAL: the owner has not seen this yet.
+- **For C27:** with an empty set the Range field is disabled. Cancel is offered by `can_cancel`,
+  Retry by `can_retry`, and the text of a row that loads is `progress_words`, as in Details.
 
 **Fetch seam (C11, built).** `app::StationFetch` is one station, one request and one `KeptChain`,
 with the stall timer, the generation, the USGS two stages and the outcome signals.
@@ -1432,28 +1508,40 @@ and does not throw.
 **Data (C25, built).** `app::CompareFetch` (`AppState::compare_fetch()`) holds one `StationFetch`
 and one display per member. It follows the set by itself; the UI gives it a range, a refresh, a
 Retry and a Cancel, and reads `state(id)` and `range()`.
-- **It tells nothing and starts nothing while the set tells.** A member that joins is `Loading` at
-  once, whichever of the set's listeners asks first. Its fetch starts on the next turn of the event
-  loop, and `run_turn` is the one place where fetches start. A cache hit, a refusal or a seed ends
-  inside that start, so it lands after every listener has heard of the member. A listener of
-  `stateChanged` may therefore add and remove members, which the set forbids inside its own signals.
-- **Range.** The set's own, resolved once to a concrete `TimeRange`: when the first member's fetch
-  starts, from the Query's range, then by `set_range` and `refresh`. Members restart only when the
-  instants change; a Retry and a later member reuse them. An empty set has no range. Zooming the
-  compare chart fetches nothing (D119).
-- **A dragged range** is told at once (`range().asked`) and fetched when it has stood for 400 ms
-  (`range_settle`, PROVISIONAL). The steps of a drag or a picker send one batch, a range put back
-  sends nothing, and a member that joins meanwhile waits for the range to settle.
+- **It tells nothing and starts nothing while the set tells.** A member that joins is `Waiting` at
+  once, whichever of the set's listeners asks first: `state(id)` and `range()` ask the set before
+  themselves. Its fetch starts on the next turn of the event loop, and `run_turn` is the one place
+  where fetches start. A cache hit, a refusal or a seed ends inside that start, so it lands after
+  every listener has heard of the member. A listener of `stateChanged` may therefore add and remove
+  members, which the set forbids inside its own signals. The set's listeners may not call
+  `set_range`, `refresh`, `retry` or `cancel`, which tell (asserted).
+- **State before signals.** What happens to several members happens to all of them before the first
+  is told of. So at every signal each `Ready` member's data are of the range that `range()` gives.
+- **Range.** The set's own, resolved once: when the first member's fetch starts, from the Query's
+  range, then by `set_range` and `refresh`. A Retry and a later member reuse the instants. An empty
+  set has no range, so C27 disables the Range field then. Zooming the compare chart fetches nothing
+  (D119). `CompareRange` is `SettlingRange{asked, shown}` or `SettledRange{asked, at}`. `shown` is
+  what the members have data of meanwhile. `at` is an `expected`: a range that fits no Time makes
+  every member `NotOffered`.
+- **A dragged range** is told at once and fetched when it has stood for 400 ms (`range_settle`,
+  PROVISIONAL). The steps of a drag or a picker send one batch, and a member that joins meanwhile
+  waits for the range to settle.
+- **What a range that settled fetches:** every member when its instants changed. Else those whose
+  fetch failed or stalled, and those whose range went on after they were fetched. `refresh` does the
+  same at once, a Latest range at the new now, and fetches cancelled members too.
 - **A range past now** (D121) is offered when at least one member's parameter includes
   predictions. The others keep the range, show what they have, and say "No data after today"
   in their row (C27).
 - **Seed.** When Details holds a `Ready` that answers the member's request over the set's instants,
   the member takes its series and sends nothing: the same `Displayed` when the units, zone and
   column are the same, else a display made from the same raw series. The first members to join also
-  take Details' instants, if the Query's range is still the one Details asked for. A request that
-  Details is still waiting for is sent a second time.
+  take Details' instants, if the Query's range is still the one Details asked for. A Latest range,
+  or data of a range that was not over when they were fetched, is taken for ten minutes
+  (`seed_age`, PROVISIONAL); then everything loads anew. A request that Details is still waiting for
+  is sent a second time (§12).
 - **A changed choice** (`choiceChanged`) is compared on the next turn with the request answered or
-  under way, at that request's instant, and fetched again only when it differs.
+  under way, at that request's instant, and fetched again only when it differs. Data that land
+  before that turn are labelled with the request that brought them.
 - **Results** are a member's while its `MemberId` is in the set and its display key is the one they
   were made for. The key moves on with each start of the member's fetch as well as with each
   display, so it stands for the fetch generation too. The id alone is not enough: a new catalog can
@@ -1461,26 +1549,50 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   again, as in Details; both use `display_on_pool` (`display_task.hpp`) and `series_plan`.
 - **Displays, two at a time.** A changed `DisplaySetting` fetches nothing and displays the series
   held again; the old display stays until the new one lands. At most `max_displays` = 2 are made at
-  once, in slot order, a superseded one counted until it is done. By §5.1's figures, six members of
-  a year of minutes hold about 6 × 93 = 560 MB, and the two displays add 2 × 68 = 136 MB: about
-  700 MB, where six at once would reach 970 MB. This is computed, not measured.
+  once, in slot order, a superseded one counted until it is done. Measured in C25's review (a debug
+  build on Linux, through a unit change), with the display tasks alone:
+
+  | Six members of | Heap at rest | Heap, peak | Process, peak |
+  |---|---|---|---|
+  | a year of minutes, observed and predicted, two displays at once | 520 MB | 690 MB | 800 MB |
+  | the same, six at once | 520 MB | 1,020 MB | 1,040 MB |
+
+  Through `CompareFetch`, with what can be asked for: CO-OPS pairs observations with predictions
+  only at six minutes or an hour, so a year of minutes is one series.
+
+  | Six members of | Heap at rest | Heap, peak | Process, peak |
+  |---|---|---|---|
+  | a year of minutes | 244 MB | 322 MB | 623 MB |
+  | the same, a cached range and a seventh station in Details beside them | 374 MB | 565 MB | 817 MB |
+  | six years of 6-minute pairs | 684 MB | 851 MB | 1,449 MB |
+  | the same, with cache and Details | 975 MB | 1,357 MB | 1,824 MB |
+
+  The limit of two covers the members' displays only. Beside it stand the result cache (up to
+  256 MB), Details' own series and display, and the parses and merges, which nothing limits. After
+  the members leave the heap is free, but the process keeps most of its size (§12).
 - **Leaving** stops the fetch at once and deletes it on a later turn. Nothing is told here:
   `CompareSet::removed` tells it.
-- **States.** `MemberState` is a variant of `Loading`, `Ready`, `Unlisted`, `NotOffered`,
-  `InMemory` (a project station, until C30), `Failed`, `Stalled` and `Cancelled`, each the member's
-  own. `row_kind(state, measure)` says what the row shows: it adds `empty` (the station has no data
-  in the range, or no value of the measure) and `sits_out`. `can_retry` is true for `failed`,
-  `stalled` and `cancelled`.
+- **States.** `MemberState` is a variant: `Waiting` (nothing asked yet), `Fetching{FetchProgress}`,
+  `Displaying` (the data are here), then Details' `Ready`, `Unlisted`, `NotOffered`, `InMemory` (a
+  project station, until C30), `Failed`, `Stalled` and `Cancelled`. `row(state, measure)` says what
+  the row shows, with what it needs: the state, but for a `Ready` the line (`Drawn`), `NoValues` or
+  why it sits out (`SitsOut`), and `NoValues` for a station that answered that it has no data.
+- **Cancel** ends the member in each of the first three states (`can_cancel`), and is told. A
+  cancelled member is fetched again only by its Retry or by `refresh`, not by a new range or a new
+  catalog. **Retry** goes by the state alone, by one rule with Details (`can_retry`): `Failed`, a
+  station without data among them, `Stalled` and `Cancelled`. On a `Ready` member it is refused:
+  `refresh` is the way to newer data, for the whole set.
 - **Politeness.** `CompareFetch` has no limit of its own: every request passes the request gate,
-  which lets one per time through to NDBC and two to CO-OPS, whoever asks.
-- **Stall and the request gate (measured, Q31).** The false stall is real. With the clock started at
-  the request, answers given one by one and the clock moved by hand, one of six buoys ended
-  `Stalled` at 25 s a file (one place at NDBC: five files ahead are 125 s), and four of seven gauges
-  at 40 s a request (two places at CO-OPS). So the clock stands still while every request that a
-  fetch needs waits at the gate, and starts afresh when one is let through
-  (`fetch::Progress::queued`). None of either then stalls, and one that hangs after it was let
-  through still ends `Stalled` at 120 s. This holds for the selected station's fetch too. A member's
-  row can say that it waits: `Loading::progress` carries `queued`.
+  which lets one at a time through to NDBC and two to CO-OPS, whoever asks. The selected station
+  goes before the compared ones (`fetch::Priority::secondary`), and they before a catalog refresh;
+  none starves (PD §5.3).
+- **Stall and the request gate (measured, Q31).** With the clock started at the request, one of six
+  buoys ended `Stalled` at 25 s a file (one place at NDBC: five files ahead are 125 s), and four of
+  seven gauges at 40 s a request (two places at CO-OPS). A clock that stands still at the gate cured
+  that and hid a silent host for 390 to 1,260 s. So the clock runs, and starts again when the host
+  answers anyone (GD §4.3). Both cases then end `Fetched`, and a silent host is told of at 120 s to
+  one, two, three or six members, and to the selected station behind them. A row can say that its
+  member waits for others: `FetchProgress::wait`.
 
 **Measure (K11).** `view::Measure{observed, predicted, residual}` is a closed enum
 (Q7).
@@ -1824,15 +1936,19 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
     the surface the room for each kind of label: the widest of `tickSamples`' texts in the
     label's font, plus `space4`. `view::place_tick_labels` says where each stands: a label that
     would leave the plot moves inside it, and of two that would then touch, a date stays before a
-    time of day, as among the ticks (§5.5).
+    time of day, as among the ticks (§5.5). "Now" is such a label too, while zoomed, and stays
+    before any other.
 - **Lines:**
   - observed `chartLineWidth` (2), others `chartSecondaryLineWidth` (1.5);
   - the predicted series dashed (`Tokens.predictedDash`, [4, 3]), so it is told from observed
-    without color (P10; Q5). Its swatch is dashed too, in the chip, the readout and the legend;
+    without color (P10; Q5), as long as its dashes can be seen (§5.2). Its swatch is dashed too, in
+    the chip, the readout and the legend, at every zoom;
   - a dimmed line is an opaque tint toward the surface.
 - **`ReadoutCard`** is a small `RaisedSurface` 12 px beside the crosshair, at the top of the first
   pane, that flips sides at the pane's edge: the time in the zone, then a row per shown series
-  (swatch or letter, label, value).
+  (swatch or letter, label, value). While zoomed it stands under the pill's 34 px, so that the way
+  back stays in view, a keyboard crosshair's included. It is not enabled: the pointer, its wheel
+  and its presses go through it to the plots.
   - It covers about 160 of the plot's 441 px beside the crosshair, and we accept that. It never
     covers the line at the crosshair, it moves with the pointer, and it goes when the pointer
     leaves. The other places are worse: the chips row has no width for three values beside the
@@ -1843,8 +1959,27 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
 - **Pointer:**
   - hover moves the crosshair (level 2 only) and a drag pans;
   - Ctrl (⌘ on macOS) with the wheel, or a pinch, zooms about the pointer;
-  - the plain wheel keeps scrolling the Details panel (Q3);
+  - the plain wheel keeps scrolling the Details panel (Q3), and so does a drag up or down;
   - no gesture ever fetches (D119).
+- **Pointer, as built (C18).** `ChartGestures` lies over the plots and draws nothing;
+  `ChartMotion` moves the window on after the hand has let go. It feels like the map's: a wheel
+  turn glides to its zoom (`Tokens.glideTimeConstant`, 80 ms, `MapZoomer`'s too), a pinch follows
+  the fingers directly, and a drag let go in motion runs out over 0.5 s and a fifth of its speed's
+  distance in a second (the flick of Qt 6.11.3's `MapView.qml`). A press, a pinch, a key, the pill
+  and new content stop it. The keys do not glide.
+  - A hand that has not moved for `Tokens.handRestTime` (60 ms) is at rest, and the window stays
+    where it lets go. Qt keeps the speed of the last move however long ago it was, so `MapView`
+    flicks then; `StationMap` ends that flick, by the same rule.
+  - On a touch screen a second finger makes a drag a pinch, with no run-on in between. A finger
+    that a pinch leaves behind never makes the window jump: it pans on if it was down first, and
+    does nothing if the two came together (Qt then never offers it to the drag).
+  - Only a moving pointer takes the crosshair from the keyboard. The plots also move under one that
+    rests, when their labels need a wider gutter, and the pill comes and goes under it.
+  - The hover is over the whole column of panes, their title rows included, and not over the pill.
+  - Qt sends no hover while a button is down, so the drag moves the crosshair itself.
+  - A touchpad's pinch has no translation in Qt that can be used (6.11 counts it from the window's
+    corner): the pan of a pinch is taken from the fingers' middle.
+  - Ctrl + wheel is taken from a touchpad on every platform: Windows sends its pinch as that.
 - **The zoom pill (D119).** While zoomed, a pill at the top right of the first pane reads
   "Showing Dec 21, 06:00 to Dec 22, 02:00 · Reset", in the display zone. Pressing it, or the 0 key,
   returns to the fetched range (K8's span).
@@ -1864,7 +1999,7 @@ range to next week, Observed stops at the last observation and Predicted runs to
   pane, right of the line, or left of it near the right edge; the pane keeps its top 16 px free
   for it (K23). While zoomed the pill has that place. The label then stands on the time axis under
   the line, in place of any tick label it would touch, wherever now is, so it does not jump during
-  a pan. The line passes behind the pill. It is
+  a pan. The line passes behind the pill, and behind the series' lines. It is
   `Tokens.nowLineWidth` (1) in `textSecondary`, solid, so it is not taken for the crosshair
   or for the dashed prediction. It shows only when now lies inside the window.
 - "Now" is the `Clock`'s, moved once a minute by a `TimerSource` while the span contains it.
@@ -1896,12 +2031,13 @@ range to next week, Observed stops at the last observation and Predicted runs to
 
 **The card and the map controls (K22; Q30, N1).** Today the card ends 240 px above the window's
 bottom (`Tokens.detailsBottomClearance`), because the map controls and the scale bar sit below it.
-That is too little room. These are the drawn heights, with the card's top at y = 74:
+That is too little room. These are the built heights, with the card's top at y = 74 (the drawn
+cards were 5 and 6 px shorter):
 
-| Card | Ends at y | Controls can stay below it from a window of |
-|---|---|---|
-| one pane | 602 | 842 |
-| two panes (with Residual) | 731 | 971 |
+| Card | Height | Ends at y | Controls can stay below it from a window of |
+|---|---|---|---|
+| one pane | 533 | 607 | 847 |
+| two panes (with Residual) | 663 | 737 | 977 |
 
 So at 1280 × 800 the residual pane and the time axis fell out of view, and a limit of 780 did not
 help.
@@ -2004,7 +2140,12 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
     it.
   - First to cut if Phase 5 runs late (Q17).
 - **Escape** first clears a keyboard crosshair, then closes; focus returns to Expand
-  (`ModalHost`).
+  (`ModalHost`). The pointer's crosshair does not count: one Escape closes (§7.5).
+- **One `ChartView` (decided for C19).** `ExpandedChart` uses `ChartView` and copies none of its
+  wiring (focus, keys, announcements, gutter, label room). What is the panel's alone becomes an
+  input of it: the panes' heights, the heading outside, the readout card, and the pill inside the
+  first plot. Here the pill stands in the first pane's title row, so "Now" keeps its usual place
+  at the top of the plot while zoomed. Expand stops a motion: the two views share one window.
 
 ### 7.3 Compare panel and map
 
@@ -2099,15 +2240,26 @@ takes over (§6.4).
 - + and = zoom in about the crosshair, else the centre; − zooms out; 0 resets to the fetched
   range;
 - Page Up and Page Down pan by half the window; Home and End go to the span's ends;
-- Enter in the panel opens the expanded chart; Escape clears the crosshair.
+- Enter in the panel opens the expanded chart (C19);
+- Escape clears the keyboard's crosshair. Without one it is another's key, also while the pointer
+  has a crosshair, which stays.
+
+`ChartKeys` is the one place that knows them, and the Keyboard shortcuts dialog lists them. A zoom
+key makes the window half or twice as wide, the step of the map's. The zoom pill is a button for
+the pointer and for screen readers but no tab stop, since 0 does the same. A press on the plots
+focuses the chart without the ring, as on the map.
 
 **Accessibility.**
 - The pane column is `Accessible.Chart`, named "<title> chart, <station or set>".
 - It is described by `Chart::description`: the series (and the hidden ones), the window in
   the zone, and each shown series' range in it ("Observed from -0.12 m to 1.25 m"). These are
   `chart_facts` worded in `app`.
-- Each keyboard move of the crosshair announces the readout politely ("Sep 11 19:00 CDT:
-  Observed 1.25 m, Predicted 0.98 m"). Hover does not announce.
+- What the keyboard did is announced politely once it has rested for 150 ms
+  (`ChartSurface::announce_time`), while the chart has the focus: after a move of the crosshair the
+  readout ("Sep 11 19:00 CDT: Observed 1.25 m, Predicted 0.98 m"), after a key that moved the
+  window the window, with its years and zone. A held key is announced at its first step, as the
+  keyboard waits longer than that before it repeats, and again where it ends. The pointer
+  announces nothing.
 - Every text is a `TextLabel` or `NumberLabel` (S10: house text components only, plain text,
   gated), value labels included. The harness's plain-text check walks the chart.
 - The Table view is the readable alternative to the lines.
@@ -2121,6 +2273,10 @@ takes over (§6.4).
 | `predictedDash` | [4, 3] | [4, 3] |
 | `chartPointSize` | 4 | 5 |
 | `nowLineWidth` | 1 (`textSecondary`) | 2 |
+| `crosshairDotSize` | 9, with a 1 px rim in `surfaceSolid` | 9 |
+| `chartPillInset`, `chartPillHeight`, `chartPillRoom`, `chartNowRoom` | 2, 26, 34, 16 | |
+| `glideTimeConstant`, `handRestTime` (ms; the map's too) | 80, 60 | |
+| `letterDiscSize`, `readoutLabelMaxWidth` | 14, 160 | |
 | `chartHeight`, `chartPaneHeight`, `overviewHeight` | 140, 96, 64 | |
 | `chartPaneTitleHeight`, `chartAxisHeight` | 34, 22 | |
 | `chartValueSpacing`, `chartLabelGap`, `chartZoneMaxWidth` | 24, 8, 64 | |
@@ -2161,7 +2317,7 @@ readout, line end), as GM proposed (Q6).
 | `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `drawingChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, on a Missing row inside an unbroken line, and after now; the keyboard past the last observation, into the prediction and back; the now line in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` (built, C24) slots, cap, refusals, a station that comes back as another member, adopt and relist, a removed layer, what each change tells, and the state at each signal; `ComparePanel` (built, C24) rows against slots, the model inside its own begin and end, the mode, the candidate; `CompareFetch` (built, C25) with `FakeTransport` and `ManualTime`: nothing told while the set tells, members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel at every poll of the stop token and while the write is queued (target unchanged, lock released, toast "cancelled"), Export destroyed at every poll (target unchanged, no temp file left), a read-only target, a missing folder, a folder as target, a link, skipped members listed, warnings and `not_durable` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
 | QML | `QuickHarness` with the real `LineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; the zoom pill's text and Reset; the pill's wording per case (one day, whole days, two years); the layout and flight cases of §7.1 (C32); the header with five buttons and a long name; the Compare button's badge and both ways; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; plain text over each | `qt` |
 | GUI | Xvfb and Mesa, the chart's pixels at ratios of 1, 1.25, 1.5 and 2: a line's color at a sample; the background at a gap wider than a column; a stroke through one narrower; markers; the crosshair pixel; the now line, with no observed pixel after it; no line pixel under the zoom pill or "Now"; dark theme; high-contrast width; residual pane stacked; Overlay and Stacked; compare rings and letters on the map; PNG export decoded (size, a line pixel); PDF export: the plot is paths (no image object in the file), page size by locale, the title's text present; the plain-text check over the chart; screenshots saved for review (D85) | `gui` |
-| Bench | `tools/bench/chart_bench` on `PlotSeries` and `view::decimate`; refill and `gui` p50/p95; the adversaries; 6 × 87,600 (a 6-minute year) in overlay and 6 stacked panes; reported, not judged | run by hand, Release |
+| Bench | `tools/bench/chart_bench` on the application's chart; the stages of a frame, p50 and p95; the adversaries; 6 × 87,600 (a 6-minute year) in overlay and 6 stacked panes; reported, not judged. Its smoke test checks the report's shape | by hand, Release; the smoke test `gui` |
 
 No test asserts a duration. Qt tests turn the loop only through `drive_until`. After a refill, a
 test waits for one frame inside `drive_until`, or calls `grabWindow()`, which renders the
@@ -2204,16 +2360,16 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C21 | `app::Export` for data: `station_snapshot`, a plan taken at the press, one export at a time, the stop flag, the one end; `NetcdfQueue::write`; `export_words` (refusals, skipped members, the toast of each end); `io::target_refused`; `io::FileWritten`; a station netCDF built in memory and written as bytes (CD §4.4); a link at the target followed; `TaskStop::drop_if_queued`; a progress toast without a bar; teardown step 0 (§6.4). A compare snapshot is C29's, images are C23's | `mov/app/export.hpp`, `export_words.hpp`, `write_error.hpp`, `netcdf_queue.hpp`, `toast.hpp`, `app_state.hpp`; `mov/io/error.hpp`, `file_written.hpp`; `src/io/atomic_file.cpp`, `src/io/netcdf/write.cpp`, `image.cpp`; `mov/providers/serial_queue.hpp` | `tests/app/test_export.cpp`, `test_export_words.cpp`, `test_netcdf_queue.cpp`; `tests/io/test_atomic_file.cpp`, `test_nc_write.cpp`; `tests/providers/test_serial_queue.cpp` |
 | C17 | `ChartView` in Details: `ChartPane` (title, `ValueLabels`, `GridLines`, `LineLayer`), `TimeAxis`, one gutter; `SeriesSwatch`; `ChartPalette` behind `Tokens.palette`, `Tokens.seriesColor(swatch, letter)`, the chart's sizes, line colors at 3:1 | `src/ui/qml/chart/*.qml`, `src/ui/qml/design/ChartPalette.qml`, `Tokens.qml`, `DetailsPanel.qml` | `tests/ui/test_chart_view.cpp`, `test_tokens.cpp`, `test_details_panel.cpp`; GUI `test_chart_view_pixels.cpp`, `test_main_window.cpp` (`[chart_window]`, pictures over recorded data) |
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, toggle, `shown`, adopt, relist, removed layers. `ComparePanel`: rows, the mode, the candidate; `AppState::comparePanel`, registered for QML (§6.3). `choice_catalog`, shared with the `Query`. No network | `mov/app/compare_set.hpp`, `compare_panel.hpp`, `choice_catalog.hpp`; `src/ui/qml_types/app_types.hpp` | `tests/app/test_compare_set.cpp`, `test_compare_panel.cpp`; `tests/ui/test_app_types.cpp` |
-| C25 | `CompareFetch`: the range once and settled, starts on the next turn, the seed, states and `row_kind`, a changed choice, Retry and Cancel, two displays at a time (§6.3). `display_task.hpp`, shared with Details. `fetch::Progress::queued`, and a stall clock that stands still at the request gate (Q31). Project stations are `InMemory` until C30 | `mov/app/compare_fetch.hpp`, `display_task.hpp`; `mov/fetch/steps.hpp`, `mov/providers/detail/job.hpp` | `tests/app/test_compare_fetch.cpp` (`[stress]`: `mov_app_compare_fetch_stress`), `test_station_fetch.cpp` |
+| C25 | `CompareFetch`: the range once and settled, starts on the next turn, the seed, states and `row`, a changed choice, Retry and Cancel, two displays at a time (§6.3). `display_task.hpp`, shared with Details. `StallClock`: one rule for every fetch, by the signs of life of a fetch and of the host it waits for (Q31). `fetch::Priority::secondary`. Project stations are `InMemory` until C30 | `mov/app/compare_fetch.hpp`, `display_task.hpp`, `stall_clock.hpp`; `mov/fetch/progress.hpp`, `gate.hpp`, `mov/providers/detail/job.hpp` | `tests/app/test_compare_fetch.cpp` (`[stress]`: `mov_app_compare_fetch_stress`), `test_station_fetch.cpp`; `tests/providers/test_progress.cpp`, `tests/fetch/test_gate.cpp` |
+| C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
+| C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
 | C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc. Nothing highlights a member before C26 | `mov/app/map_marks.hpp`, `mov/view/compare_feature.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/app/test_map_marks.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
 
 **To do:**
 
 | WP | What | Files | Tests | Reviewers | Depends | Size |
 |---|---|---|---|---|---|---|
-| C2 | The chart in the packages (§3.3): `QtQuick.Shapes`, `--self-test=render` with a bare `Shape`; measures the packages | `packaging/`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
-| C15 | Bench on the shipped kernel: port to `ColumnGrid` and to `LineLayer`'s `Shape` (so that nobody needs Qt Graphs), adversary and compare scenarios, many lines (six series at K2's cap); dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner; `take_costs().drawings` per rendered frame in a pan with a real pointer: above 1, `ui` gives the surface a `TimerSource` whose zero delay ends before the next frame; whether a drawing after a change of height alone, which decimates again for the same lines, is worth keeping the lines for | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | — (C5 built) | S (1.5) |
-| C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair and now line | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
+| C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` (`ChartGestures`, `ChartKeys`, `ChartMotion`, `Crosshair`, `NowLine`, `ReadoutCard`, `ZoomPill`), `tick_label_places.*`, `chart_surface.*`, `ShortcutsDialog.qml` | `tests/ui/test_chart_interaction.cpp`, `test_shell.cpp` (the wheel and a drag over the card), `test_shell_commands.cpp`; GUI `test_chart_interaction_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
 | C22 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled. What to check with both the native and Qt's own dialog: when a suffix is added to the name typed, whether the question about overwriting names the file that is written. On the owner's Mac: whether macOS asks for access when the temporary file is made beside the chosen one | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
@@ -2232,7 +2388,7 @@ G18 merged by day 5.5):
 
 | WP | Start–finish | WP | Start–finish | WP | Start–finish |
 |---|---|---|---|---|---|
-| C2 | 0–1.5 | C16 | 5.5–7.5 | C25 | built |
+| C2 | built | C16 | 5.5–7.5 | C25 | built |
 | C5 | 0–2 | C17 | 7.5–10 | C26 | 9–11 |
 | C6 | 0–2.5 | C18 | 10–13 | C27 | 11–14 |
 | C8 | 0–1.5 | C19 | 13–16 | C28 | 6–8 |
@@ -2240,9 +2396,9 @@ G18 merged by day 5.5):
 | C12 | built | C21 | 7–10 | C30 | 9–10 |
 | C13 | 2.5–5.5 | C22 | 10–12 | C31 | 18–20 |
 | C14 | 5.5–7 | C23 | 12–15 | C32 | 5.5–7 |
-| C15 | 2–3.5 | C24 | built | | |
+| C15 | built | C24 | built | | |
 
-About 55 agent-days, without C-P and C-R. C2, C5, C6 and C8 can start now, and C32 as soon as
+About 55 agent-days, without C-P and C-R. C5, C6 and C8 can start now, and C32 as soon as
 G18 is merged.
 
 **Main critical path**, 20 days:
@@ -2273,8 +2429,8 @@ project stations with a reason of their own, or Compare would list stations it n
 | The controls beside the card crowd the map in a narrow window | they hide where there is no room; C32's tests at 960 × 600 |
 | GH1 fails on a target | §2.5: C-R changes only `LineLayer.qml` and the feeder |
 | A platform draws the lines with steps, or a Qt upgrade changes the geometry renderer | the pixel tests (thickness, places, gaps) on each CI OS; the owner's eye in GH1 |
-| Many lines for gappy data | the duration join and the cap of 256 per series; 720 lines pan in 7.5 ms (§2.3); C15 measures 1,536 |
-| GUI-thread frame too slow on a real machine | K3's measured trigger and C-P; the cost hook makes it visible |
+| Many lines for gappy data | the duration join and the cap of 256 per series; 720 lines pan in 7.5 ms (§2.3); 1,536 take 11 ms, less than a year of minutes |
+| GUI-thread frame too slow on a real machine | for the drawing, K3's measured trigger and C-P; for the dashes, §5.2's rule; the cost hook makes it visible |
 | Qt Quick's software renderer draws lines otherwise on macOS or Windows (seen on Linux only) | those chart tests move to the `gui` label there (K10) |
 | An outage reads as a neighbour's value | the readout says "Missing" wherever the gap rule breaks the line (K21), with a test; for what that rule draws through (§5.1) it gives the neighbour's value with its time |
 | The join approximation hides a real short outage | below one column's duration it shows as a vertical stroke; past the cap of 256 polylines, a gap of up to (n + 1) / 256 columns (10 at 2,560) is a slanted one; what the Missing rule takes for an interval is listed in §5.1; the readout shows the first two, and the Table view all three; Q2 |
@@ -2283,9 +2439,9 @@ project stations with a reason of their own, or Compare would list stations it n
 | Compare export mislabels datums | K17's grouping, `DatumConflict` in `assemble`, a read-back test |
 | An export sticks (lock or toast) after a cancel | K16: a running write ends in a value, a queued one is dropped, a watcher hears both, one end (`finish`), tests at every poll |
 | `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, measured through `end()` in C23; Q25 |
-| Packages miss `QtQuick.Shapes` | C2: the self-test chart and the smoke test |
+| Packages miss `QtQuick.Shapes` | `--self-test` loads every QML module, `--self-test=render` draws a line; the smoke test runs both (C2) |
 | Compare is large and touches the fetch | `StationFetch` is built (C11); its own path with slack |
-| A compare member queued at the request gate ends `Stalled` | measured in C25 and mended: the clock stands still at the gate (§6.3) |
+| A compare member queued at the request gate ends `Stalled` | measured in C25 and mended: an answer of the host to anyone starts its clock again (§6.3) |
 | Compare colors overlap the provider and project colors | letters everywhere (Q6) |
 | 6.11.3's `cancelChain` hang (QTBUG-151272) | The hang needs a stage attached to a finished head and then cancelled. `StationFetch` never keeps such a chain (GD §3.4 rule 2), and C25 and C21 must hold to the rule. Only review guards it: the `[stress]` tests do not reach that path |
 
@@ -2316,8 +2472,8 @@ page recommended. Q28 was overtaken by events.
 | Q33 | Which fields does the pinned bar show in Compare mode? | Of the three, Range only, for the whole set; Parameter and Datum come back in Station mode. N3 adds the measure beside it | C27 |
 | Q5 | Series colors under 3:1 (light `predicted`, the amber)? | D96's rule extended to line colors: OKLab lightness moved until 3:1; the predicted series also dashed | C17 |
 | Q3 | Does the plain wheel zoom the panel chart? | No: Ctrl/⌘ + wheel or a pinch zoom; the plain wheel scrolls the panel. In the expanded chart the plain wheel zooms | C18 |
-| Q31 | Should time spent waiting at the request gate count toward a compare member's stall? | No: if C25 measures a false stall, the clock starts when the request is let through | C25 |
-| Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench's `gui` scenario with GH1? | Yes; until then the dev-host numbers are the guide, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms | C15, C-P |
+| Q31 | Should time spent waiting at the request gate count toward a compare member's stall? | Only while the host is silent: the clock starts again when the host answers anyone, and stands still in a pause the server asked for (C25 measured the false stall; the rule replaces the first answer, a clock that starts when the request is let through) | C25 |
+| Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench with GH1, for its `drawing` stage? | Yes; until then the dev-host numbers are the guide, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms | C15, C-P |
 | Q24 | Compare members still loading, failed or sitting out at export | Skipped and listed in the done toast; the export still runs | C21, C29 |
 | Q22 | PNG: painted from the chart's picture rather than grabbed from the screen? | Painted by the same painter as the PDF (K13): no pixel-ratio swap, no wait for a frame, identical in both formats; it is not a pixel copy of the screen | C23 |
 | Q14 | Image themes and page | PNG in the theme as shown, at least 2× pixels; PDF in light colors, landscape, Letter or A4 by locale, with a title block | C23 |
@@ -2341,8 +2497,8 @@ No question waits for the owner's opinion. Two still wait for a measurement:
 | What | Measured by | What it settles |
 |---|---|---|
 | What CO-OPS returns for observations after now: answered 2026-12-23, the rows so far or "no data" (§7.1) | C14 recorded both replies on 2026-12-24 | no empty rows seen |
-| The GUI-thread frame with a cold cache | C15 | with GH1's `gui` run (Q27), whether C-P is needed (§4) |
-| The stall clock of a member queued at the request gate: answered 2026-12-24, one of six buoys and four of seven gauges ended `Stalled` falsely | C25 | the clock stands still at the gate (§6.3, Q31) |
+| The GUI-thread frame on real hardware; on the dev host it is over 2 ms, half of it not C-P's to take away (§2.3, C15) | GH1's `gui` stage (Q27) | whether C-P is needed (§4) |
+| The stall clock of a member queued at the request gate: answered 2026-12-24, one of six buoys and four of seven gauges ended `Stalled` falsely | C25 | the clock starts again at each sign of life of the host it waits for (§6.3, Q31) |
 | GH1 on real hardware, by §2.5's list; the owner has agreed to run it (Q27) | the owner | whether C-R is needed (§2.5) |
 
 ### 11.3 New in revision 3.1
@@ -2388,16 +2544,25 @@ applied. C5's, C9's, C11's and C21's are done.
 | `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21, done |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
 | `docs/gui-design.md` §4.6 | Exports raise toasts; the `progress` role; a toast that becomes another is announced again | C21, done |
-| `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18, C27 |
+| `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18 (done), C27 |
 | `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
 | `docs/rearchitecture-plan.md` §6 | Decision 123: Qt Graphs' size is accepted; decision 128: the `Shape` instead | with G18's 118 to 121; C16, done |
 | `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68) | C17 (done but for the picture), C23 |
-| `docs/packaging.md` | `QtQuick.Shapes` in the packages, the self-test chart | C2 |
-| `tools/bench/chart_bench/README.md` | The shipped kernel, `ColumnGrid`, the new scenarios; its first paragraph, which says not to judge the chart with it, goes | C15 |
+| `docs/packaging.md` | `QtQuick.Shapes` in the packages, the self-test's line | C2, done |
+| `tools/bench/chart_bench/README.md` | The shipped kernel, the new scenarios, GH1 step by step | C15, done |
+| `docs/gui-design.md` §4.11, GH1 | `ui::FrameTimerSource`; the bench on the `Shape` | C15, done |
 | `src/ui/qml/chart/` (`LineLayer`, `GridLines`, `TimeAxis`, `ChartView`) | They read the screen's device pixel ratio, and Qt sizes a layer's texture by the window's. The two differ under Wayland's fractional scaling, where a line may then be a device pixel off (read, not run; the AppImage uses X11). Qt 6.11's `Window.devicePixelRatio` in all four at once | open |
 | `CLAUDE.md` Build | the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6 |
+
+**Left for later (C25's review):**
+- A member whose request Details is still waiting for sends it a second time. Joining the fetch
+  under way would save it.
+- After six long members leave, the process keeps most of its memory (glibc returns little of it).
+  With glibc's `MALLOC_MMAP_THRESHOLD_` at 1 MiB, six members with a year of minutes peaked at
+  374 MB instead of 623 MB, and the process kept 92 MB instead of 200 MB. `mallopt` at start-up could do the same, once its cost
+  in speed is measured in Release.
 
 **Left for later (C21's review):** `view::prepare_export` copies every sample once for
 `io::assemble`, which takes `StationColumns` that own their columns and moves them. For six series

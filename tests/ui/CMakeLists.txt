@@ -104,7 +104,7 @@ endif()
 # composition root, the platform's color scheme, the application font in
 # QML, the design system (tokens and their contrast, the text controls, the
 # house controls of docs/gui-design.md §6.4, one file each), the About
-# dialog, and the chart's line layer and view. On Qt Quick's software renderer
+# dialog, and the chart's line layer, view and timers. On Qt Quick's software renderer
 # (quick_main.cpp), so no GL; no map is loaded. The harness's key path is Qt's
 # platform input API (Qt6::GuiPrivate).
 mov_add_test(
@@ -158,7 +158,9 @@ mov_add_test(
         test_map_pointer_area.cpp
         test_map_controls.cpp
         test_map_layout.cpp
+        test_chart_interaction.cpp
         test_chart_view.cpp
+        test_frame_timers.cpp
         test_line_geometry.cpp
         test_line_layer.cpp
     LIBRARIES
@@ -196,9 +198,9 @@ endif()
 
 # Label gui: rendering, the screenshot for humans, the pixels of the chart's
 # lines (test_line_layer_pixels.cpp) and of its axes with them
-# (test_chart_view_pixels.cpp). bench_catalog_refresh.cpp, bench_map_layers.cpp
-# and bench_line_layer.cpp are hidden benchmarks ("[.][benchmark]"), run by
-# name.
+# (test_chart_view_pixels.cpp). bench_catalog_refresh.cpp and
+# bench_map_layers.cpp are hidden benchmarks ("[.][benchmark]"), run by name;
+# the chart's is tools/bench/chart_bench.
 mov_add_test(
     mov_ui_tests
     GUI
@@ -207,9 +209,9 @@ mov_add_test(
         test_main_window.cpp
         test_map_layers.cpp
         test_map_keys.cpp
+        test_chart_interaction_pixels.cpp
         test_chart_view_pixels.cpp
         test_line_layer_pixels.cpp
-        bench_line_layer.cpp
         bench_catalog_refresh.cpp
         bench_map_layers.cpp
         ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp

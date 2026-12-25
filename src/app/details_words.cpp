@@ -8,6 +8,7 @@
 #include <variant>
 
 #include "mov/app/message.hpp"
+#include "mov/app/station_fetch.hpp"
 #include "mov/core/cancelled.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
@@ -175,6 +176,31 @@ Message failure_words(const fetch::Failure& failure, const QString& provider,
   return {.title = words.said,
           .body = words.next,
           .details = text(fetch::describe(failure))};
+}
+
+QString progress_words(const FetchProgress& progress) {
+  const QString doing = [&] {
+    switch (progress.wait) {
+      case FetchWait::others:
+        return QStringLiteral("Waiting for other requests");
+      case FetchWait::server:
+        return QStringLiteral("Waiting: the service asked for a pause");
+      case FetchWait::none:
+        break;
+    }
+    return progress.units and progress.units->total > 0
+               ? QStringLiteral("%1 of %2 requests")
+                     .arg(progress.units->done)
+                     .arg(progress.units->total)
+               : QString{};
+  }();
+  if (progress.step.count <= 1) {
+    return doing.isEmpty() ? QStringLiteral("Starting") : doing;
+  }
+  const QString step = QStringLiteral("Step %1 of %2")
+                           .arg(int{progress.step.number})
+                           .arg(int{progress.step.count});
+  return doing.isEmpty() ? step : step + QStringLiteral(" · ") + doing;
 }
 
 Message stalled_words(const QString& provider) {

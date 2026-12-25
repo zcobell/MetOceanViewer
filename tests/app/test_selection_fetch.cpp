@@ -46,6 +46,7 @@
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -129,18 +130,20 @@ struct Record {
                      });
     QObject::connect(
         &fetch, &SelectionFetch::progressed,
-        [this](FetchGeneration g, mov::app::FetchStep step, fetch::Progress p) {
+        [this](FetchGeneration g, const mov::app::FetchProgress& p) {
           expect(started_generation == g, "progressed: not its fetch's");
-          expect(step.number >= 1 and step.number <= step.count,
+          expect(p.step.number >= 1 and p.step.number <= p.step.count,
                  "progressed: no such step");
-          if (not progress.empty() and progress.back().first == step and
+          if (not progress.empty() and progress.back().step == p.step and
               progress_generation == g) {
-            expect(p.done >= progress.back().second.done and
-                       p.total >= progress.back().second.total,
+            expect(p != progress.back(), "progressed: nothing new");
+            const auto units = p.units.value_or(fetch::Units{});
+            const auto before = progress.back().units.value_or(fetch::Units{});
+            expect(units.done >= before.done and units.total >= before.total,
                    "progressed: went back within a step");
           }
           progress_generation = g;
-          progress.emplace_back(step, p);
+          progress.push_back(p);
         });
     QObject::connect(
         &fetch, &SelectionFetch::outcome,
@@ -176,7 +179,7 @@ struct Record {
 
   int started = 0;
   std::optional<FetchGeneration> started_generation;
-  std::vector<std::pair<mov::app::FetchStep, fetch::Progress>> progress;
+  std::vector<mov::app::FetchProgress> progress;
   FetchGeneration progress_generation;
   std::vector<FetchOutcome> outcomes;
   FetchGeneration last_generation;
@@ -279,9 +282,9 @@ TEST_CASE("CO-OPS: a gauge's observed and predicted water level",
   CHECK(std::holds_alternative<core::ObsVsPred>(value->value.data));
   CHECK(rig.sent() == 2);  // the observations and the predictions
   REQUIRE(not rig.record.progress.empty());
-  const auto& [step, last] = rig.record.progress.back();
-  CHECK(step == mov::app::FetchStep{.number = 1, .count = 1});
-  CHECK(last.done == last.total);
+  const mov::app::FetchProgress& last = rig.record.progress.back();
+  CHECK(last.step == mov::app::FetchStep{.number = 1, .count = 1});
+  CHECK(mov::test::must(last.units).done == mov::test::must(last.units).total);
   check_clean(rig);
 }
 
@@ -324,7 +327,7 @@ TEST_CASE("USGS: the site's series, adopted, then the chosen series' data",
   // Progress per step: the series 1 of 2, then the data 2 of 2.
   const auto has_step = [&](std::uint8_t number) {
     return std::ranges::any_of(rig.record.progress, [&](const auto& entry) {
-      return entry.first == mov::app::FetchStep{.number = number, .count = 2};
+      return entry.step == mov::app::FetchStep{.number = number, .count = 2};
     });
   };
   CHECK(has_step(1));

@@ -22,10 +22,12 @@
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
+#include "mov/app/stall_clock.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/to_message.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/fetch/progress.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
@@ -96,8 +98,8 @@ CatalogRefresher::~CatalogRefresher() = default;
 template <io::CatalogProvider P>
 void CatalogRefresher::make_slot(TimerSource& timers) {
   Slot<P>& s = slot<P>();
-  s.stall_timer =
-      timers.make_timer([this] { stop(slot<P>(), Stopping::stalled); });
+  s.stall = std::make_unique<StallClock>(
+      timers, stall_timeout, [this] { stop(slot<P>(), Stopping::stalled); });
   s.settle_watcher =
       std::make_unique<QFutureWatcher<providers::Refreshed<P>>>();
   QObject::connect(s.settle_watcher.get(), &QFutureWatcherBase::finished, this,
@@ -138,7 +140,7 @@ RefreshStart CatalogRefresher::start(RefreshTrigger trigger) {
       *this, [this, &s, generation](fetch::Progress progress) {
         on_progress(s, generation, progress);
       });
-  s.stall_timer->start(stall_timeout);
+  s.stall->start();
   watch_settle(s, std::move(refreshing.settled));
   Q_EMIT changed();
   return RefreshStart::started;
@@ -225,10 +227,12 @@ void CatalogRefresher::on_progress(Slot<P>& s, std::uint64_t generation,
   if (not is_current(s, generation) or s.stopping) {
     return;
   }
-  // Any change restarts the stall: a request done, or body bytes.
-  s.state.running->progress = progress;
-  s.stall_timer->start(stall_timeout);
-  Q_EMIT changed();
+  s.stall->hear(progress);
+  if (std::optional<fetch::Units>& told = s.state.running->progress;
+      told != progress.units) {
+    told = progress.units;
+    Q_EMIT changed();
+  }
 }
 
 void CatalogRefresher::refreshNow() {
@@ -256,7 +260,7 @@ void CatalogRefresher::stop(Slot<P>& s, Stopping why) {
 
 template <io::CatalogProvider P>
 void CatalogRefresher::stop_watching(Slot<P>& s) {
-  s.stall_timer->stop();
+  s.stall->stop();
   s.progress_watch = providers::ProgressWatch{};
 }
 

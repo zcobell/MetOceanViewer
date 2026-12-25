@@ -8,6 +8,7 @@
 #include <QString>
 #include <QStringList>
 
+#include "mov/view/dash.hpp"
 #include "mov/view/time_ticks.hpp"
 
 /// The values a ChartSurface exchanges with QML (docs/chart-design.md §6.1),
@@ -47,6 +48,9 @@ struct SurfaceGeometry {
   Q_PROPERTY(double nowLabelPx MEMBER now_label_px FINAL)
   /// The overview strip's width; 0 for a surface without one.
   Q_PROPERTY(double overviewWidthPx MEMBER overview_width_px FINAL)
+  /// The least width of a dashed line's swing time (view::DashScale), in
+  /// the panes and the overview.
+  Q_PROPERTY(double minDashedSwingPx MEMBER min_dashed_swing_px FINAL)
 
  public:
   double width_px = 0.0;
@@ -57,6 +61,7 @@ struct SurfaceGeometry {
   double zoom_pill_px = 0.0;
   double now_label_px = 0.0;
   double overview_width_px = 0.0;
+  double min_dashed_swing_px = view::min_dashed_swing_px;
 
   [[nodiscard]] double time_label_spacing_px() const noexcept {
     return time_labels.time_px;
@@ -101,6 +106,28 @@ struct TimeLabelSamples {
                          const TimeLabelSamples&) = default;
 };
 
+/// How large the time axis' labels are drawn, for whoever places them
+/// (ChartSurface::placeTimeLabels). QML writes one as `({widthsPx: [...],
+/// gapPx: 8, nowWidthPx: 0})`.
+struct TimeLabelSizes {
+  Q_GADGET
+  /// One for one with ChartSurface::ticks. A label past the list's end is left
+  /// out.
+  Q_PROPERTY(QList<double> widthsPx MEMBER widths_px FINAL)
+  /// The least room between two labels.
+  Q_PROPERTY(double gapPx MEMBER gap_px FINAL)
+  /// The label "Now"'s; 0 where "Now" stands elsewhere.
+  Q_PROPERTY(double nowWidthPx MEMBER now_width_px FINAL)
+
+ public:
+  QList<double> widths_px;
+  double gap_px = 0.0;
+  double now_width_px = 0.0;
+
+  friend bool operator==(const TimeLabelSizes&,
+                         const TimeLabelSizes&) = default;
+};
+
 /// Where a time label stands (ChartSurface::placeTimeLabels).
 struct TimeLabelPlace {
   Q_GADGET
@@ -115,6 +142,22 @@ struct TimeLabelPlace {
 
   friend bool operator==(const TimeLabelPlace&,
                          const TimeLabelPlace&) = default;
+};
+
+/// Where the time axis' labels stand in one drawing.
+struct TimeLabelPlaces {
+  Q_GADGET
+  /// One for one with ChartSurface::ticks.
+  Q_PROPERTY(QList<mov::app::TimeLabelPlace> ticks MEMBER ticks FINAL)
+  /// The label "Now", counted from the line at now.
+  Q_PROPERTY(mov::app::TimeLabelPlace now MEMBER now FINAL)
+
+ public:
+  QList<TimeLabelPlace> ticks;
+  TimeLabelPlace now;
+
+  friend bool operator==(const TimeLabelPlaces&,
+                         const TimeLabelPlaces&) = default;
 };
 
 /// The window a surface's lines are drawn in, in milliseconds since the
@@ -150,9 +193,9 @@ struct ChartCursor {
   Q_GADGET
   /// Whether there is one, inside the window. The rest means nothing if not.
   Q_PROPERTY(bool shown MEMBER shown FINAL)
-  /// It was moved from the keyboard: Escape clears it, and a change of
-  /// `description` while it is keyed is announced. Not every change of the
-  /// cursor: a pan moves `x` alone.
+  /// It was moved from the keyboard: Escape clears it
+  /// (ChartSurface::clearKeyedCursor), and a change of `description` is
+  /// announced. Not every change of the cursor: a pan moves `x` alone.
   Q_PROPERTY(bool keyed MEMBER keyed FINAL)
   Q_PROPERTY(double x MEMBER x FINAL)
   /// Its time in the zone: "Dec 21, 20:54 CST".
@@ -200,24 +243,17 @@ struct OverviewAxis {
 
 /// One series drawn in a pane, for the pane's LineLayer.
 struct PaneSeries {
-  Q_GADGET
-  /// Its index in the content: what ChartSurface::lines takes.
-  Q_PROPERTY(int index MEMBER index FINAL)
+  /// Its index in the content.
+  int index = 0;
   /// Its color: in Tokens.compareSlots when it has a letter, else in
   /// Tokens.seriesColors (Tokens.seriesColor).
-  Q_PROPERTY(int swatch MEMBER swatch FINAL)
-  /// Its station's letter in compare, else empty.
-  Q_PROPERTY(QString letter MEMBER letter FINAL)
-  /// The observed series, drawn wider than the others.
-  Q_PROPERTY(bool observed MEMBER observed FINAL)
-  /// The predicted series, drawn dashed.
-  Q_PROPERTY(bool predicted MEMBER predicted FINAL)
-
- public:
-  int index = 0;
   int swatch = 0;
+  /// Its station's letter in compare, else empty.
   QString letter;
+  /// The observed series, drawn wider than the others.
   bool observed = false;
+  /// The predicted series, whose swatch is dashed (and its line:
+  /// SeriesLines::dashed).
   bool predicted = false;
 
   friend bool operator==(const PaneSeries&, const PaneSeries&) = default;

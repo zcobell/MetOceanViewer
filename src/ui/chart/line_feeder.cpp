@@ -114,7 +114,7 @@ void show(app::ChartListModel& model, std::vector<Row> rows) {
 }  // namespace
 
 LineListModel::LineListModel(QObject* parent)
-    : ChartListModel{{"polylines", "swatch", "letter", "observed", "predicted"},
+    : ChartListModel{{"polylines", "swatch", "letter", "observed", "dashed"},
                      parent} {}
 LineListModel::~LineListModel() = default;
 
@@ -193,7 +193,7 @@ void LineFeeder::feed() {
           count += static_cast<int>(seen.size());
           lines.push_back({.key = static_cast<std::size_t>(s.index),
                            .cells = {QVariant::fromValue(seen), s.swatch,
-                                     s.letter, s.observed, s.predicted}});
+                                     s.letter, s.observed, drawn->dashed}});
         }
         add_markers(markers, plot->axes, *drawn);
       }

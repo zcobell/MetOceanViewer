@@ -403,7 +403,11 @@ class MapLayer {
   /// The glyph layer's layout: its provider's glyph image at
   /// glyphPixelSize / pixel ratio (the sprite is drawn at a pixel ratio,
   /// GlyphSprite's pathDevicePixelRatio, and MapLibre takes every image at
-  /// ratio 1), placed whatever overlaps it, and the visibility.
+  /// ratio 1), placed whatever overlaps it, and the visibility. Hidden while
+  /// the ratio is 0, that is without a sprite: MapLibre asks for a tile's
+  /// images once and lays its symbols out without the missing ones, and an
+  /// image that comes later is not drawn there until something else lays the
+  /// tile out again. The change to visible does.
   Q_INVOKABLE QJsonObject glyphLayout(const QStringList& shownTypes,
                                       double devicePixelRatio) const;
 
@@ -517,9 +521,11 @@ class StationStyle : public QObject {
   Q_INVOKABLE QJsonObject
   compareRingPaint(const QList<QColor>& slotColors) const;
   /// The letters' layout: each feature's image, at 1 / the pixel ratio that
-  /// its slot's sprite was drawn at (`devicePixelRatios`, by slot; as
-  /// MapLayer::glyphLayout), placed whatever overlaps it, the source's last
-  /// on top.
+  /// its slot's sprite was drawn at (`devicePixelRatios`, by slot; 0 without
+  /// a sprite), placed whatever overlaps it, the source's last on top. A
+  /// letter without a sprite has size 0, not the layer's `visibility`, so it
+  /// hides no other; the size changes when the sprite comes, and MapLibre
+  /// lays the tile out again (as MapLayer::glyphLayout).
   Q_INVOKABLE QJsonObject
   compareLetterLayout(const QList<double>& devicePixelRatios) const;
   /// The letters' paint: their place beside the station.
