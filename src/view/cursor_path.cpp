@@ -69,8 +69,9 @@ using core::Time;
          not is_passed(s, static_cast<std::size_t>(it - times.begin()));
 }
 
-/// The stop of `s` nearest `at`, which is a stop or between two; elsewhere,
-/// `at` itself.
+/// The stop of `s` nearest `at`, which is a stop or between two. Within a leg
+/// it always is, since both ends of a leg are stops: a path never gets the `at`
+/// that is returned otherwise.
 [[nodiscard]] Time stop_near(const ShownSeries& s, Time at) {
   if (is_stop(s, at)) {
     return at;

@@ -24,6 +24,7 @@
 #include <tuple>
 #include <utility>
 
+#include "control_checklist.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/series_ops.hpp"
@@ -343,6 +344,40 @@ TEST_CASE("Compare marks and the rings round them stand out from their halo",
       }
       check_at_least(tokens, "selectionRing", "markerStroke", 3.0);
       check_at_least(tokens, "hoverRing", "markerStroke", 3.0);
+    }
+  }
+}
+
+// GlyphSprite's rule: the providers' glyphs have one image name for both
+// themes, so their color must not follow the theme. The letters have a name for
+// each, so theirs may, and their outline, a theme's surface, is the halo's
+// color.
+TEST_CASE("The map's sprites have the colors their image names allow",
+          "[ui][tokens]") {
+  QuickHarness harness;
+  // A pointer: -Wdangling-reference cannot see that the harness owns it.
+  const QObject* const probe =
+      &mov::test::require_loaded(harness.load_source(R"(
+import QtQuick
+import MetOceanViewer.Design
+
+Item {
+    readonly property color glyph: Tokens.textOnAccent
+    readonly property color halo: Tokens.markerStroke
+    readonly property color outline: Tokens.palette(Tokens.dark, Tokens.highContrast).surface
+}
+)"));
+  const auto color = [probe](const char* name) {
+    return probe->property(name).value<QColor>();
+  };
+  const QColor glyph = color("glyph");
+  for (const bool dark : {false, true}) {
+    for (const bool high_contrast : {false, true}) {
+      INFO("dark " << dark << ", high contrast " << high_contrast);
+      mov::test::set_token_input(harness, "dark", dark);
+      mov::test::set_token_input(harness, "highContrast", high_contrast);
+      CHECK(color("glyph") == glyph);
+      CHECK(color("outline") == color("halo"));
     }
   }
 }

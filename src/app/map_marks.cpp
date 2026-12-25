@@ -7,7 +7,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLatin1Char>
 #include <QObject>
 #include <QString>
 #include <cstddef>
@@ -16,7 +15,9 @@
 #include <utility>
 #include <variant>
 
+#include "mov/app/chart_content.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/compared_marks.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -30,7 +31,6 @@
 #include "mov/view/compare_feature.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/map_description.hpp"
-#include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -41,7 +41,6 @@ namespace {
   return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-/// The provider of a catalog station; nullopt for a project station.
 /// The provider whose first layer `ref`'s reveal waits for: its catalog
 /// provider while that provider has no layer installed; none for a
 /// project station, or when the layer is there (and lacks the station).
@@ -59,10 +58,6 @@ namespace {
           [](const view::ProjectStationRef&)
               -> std::optional<core::DataSource> { return std::nullopt; }},
       ref);
-}
-
-[[nodiscard]] QString letter_of(view::CompareSlot slot) {
-  return QString{QLatin1Char{slot.letter()}};
 }
 
 [[nodiscard]] QJsonObject point_feature(core::Location at,
@@ -178,30 +173,14 @@ void MapMarks::set_highlighted(std::optional<MemberId> id) {
 
 void MapMarks::update_compared() {
   QJsonArray features;
-  std::optional<QJsonObject> highlighted;
-  for (const std::optional<Member>& member : set_.members()) {
-    if (not member) {
-      continue;
-    }
-    const std::optional<view::CompareSlot> slot = set_.slot_of(member->id);
-    const std::optional<core::Location> at =
-        facts_of(sources_, view::station_of(member->choice)).at;
-    if (not slot or not at) {
-      continue;
-    }
-    const bool is_highlighted = member->id == highlighted_;
-    QJsonObject feature = point_feature(
-        *at,
-        {{to_qstring(view::compare_feature::letter), letter_of(*slot)},
-         {to_qstring(view::compare_feature::highlighted), is_highlighted}});
-    if (is_highlighted) {
-      highlighted = std::move(feature);
-    } else {
-      features.append(std::move(feature));
-    }
-  }
-  if (highlighted) {
-    features.append(*std::move(highlighted));
+  for (const ComparedMark& mark : compared_marks(set_, sources_)) {
+    features.append(point_feature(
+        mark.at,
+        {{to_qstring(view::compare_feature::letter), letter_of(mark.slot)},
+         {to_qstring(view::compare_feature::highlighted),
+          mark.id == highlighted_},
+         {to_qstring(view::compare_feature::level),
+          static_cast<int>(mark.level)}}));
   }
   QString compared = collection_of(features);
   if (compared != compared_) {

@@ -17,8 +17,8 @@ MapQuickItem {
 
     visible: label.mark.shown
     coordinate: QtPositioning.coordinate(label.mark.at.lat, label.mark.at.lon)
-    // The pill's left edge clear of the largest ring, its middle on the
-    // station's.
+    // The pill's left edge clear of the largest ring and of a compared
+    // station's letter (test_station_style.cpp), its middle on the station's.
     anchorPoint.x: -Tokens.space6
     anchorPoint.y: pill.height / 2
 

@@ -51,6 +51,15 @@ struct Admit {
   friend constexpr bool operator==(Admit, Admit) = default;
 };
 
+/// The longest a host is held at one word of its server (cool_down).
+/// PROVISIONAL: the owner has not seen this yet. A Retry-After may be a Unix
+/// time by mistake, some 56 years, or a day: the pause outlives the fetch that
+/// was refused, and no retry would reach the host until the app is started
+/// again. After it one request asks, and a server that still means it says so
+/// again.
+inline constexpr std::chrono::milliseconds longest_host_pause =
+    std::chrono::hours{1};
+
 /// Per host (policy(Host, KeyPresence)), whichever of its origins a ticket
 /// is for: at most max_in_flight exchanges at once, starts at least
 /// min_spacing apart, none during a cool-down. The most urgent class
@@ -82,8 +91,9 @@ class OriginGate {
   /// Every ticket of the job, queued or in flight, is withdrawn.
   [[nodiscard]] std::vector<Admit> abort_job(JobId job, core::Time now);
 
-  /// The origin's host holds its tickets for `pause` from now (the longest
-  /// cool-down wins). `from` says whether the server asked for it.
+  /// The origin's host holds its tickets for `pause` from now, but at most
+  /// longest_host_pause (the longest cool-down wins). `from` says whether the
+  /// server asked for it.
   [[nodiscard]] std::vector<Admit> cool_down(Origin origin,
                                              std::chrono::milliseconds pause,
                                              PauseFrom from, core::Time now);
