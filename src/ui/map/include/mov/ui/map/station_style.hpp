@@ -510,9 +510,11 @@ class StationStyle : public QObject {
 
   Q_INVOKABLE QString compareLayerId(CompareMarkLayer layer) const;
   Q_INVOKABLE QString compareSourceId() const;
-  /// The style image, and the sprite's name, of a slot's letter:
-  /// "compare-A".
-  Q_INVOKABLE QString compareImage(const QString& letter) const;
+  /// The style image, and the sprite's name, of a slot's letter in a theme:
+  /// "compare-A-dark". Each theme has its own, so that a theme switch names
+  /// other images and replaces the pixels of none: MapLibre Native may keep
+  /// the old pixels of an image replaced at the same size.
+  Q_INVOKABLE QString compareImage(const QString& letter, bool dark) const;
   /// The halo's paint, in `color`.
   Q_INVOKABLE QJsonObject compareHaloPaint(const QColor& color) const;
   /// The members' rings, each in its slot's color of `slotColors`
@@ -520,14 +522,15 @@ class StationStyle : public QObject {
   /// marker too.
   Q_INVOKABLE QJsonObject
   compareRingPaint(const QList<QColor>& slotColors) const;
-  /// The letters' layout: each feature's image, at 1 / the pixel ratio that
-  /// its slot's sprite was drawn at (`devicePixelRatios`, by slot; 0 without
-  /// a sprite), placed whatever overlaps it, the source's last on top. A
-  /// letter without a sprite has size 0, not the layer's `visibility`, so it
-  /// hides no other; the size changes when the sprite comes, and MapLibre
-  /// lays the tile out again (as MapLayer::glyphLayout).
+  /// The letters' layout: each feature's image in the theme, at 1 / the pixel
+  /// ratio that its slot's sprite of that theme was drawn at
+  /// (`devicePixelRatios`, by slot; 0 without a sprite), placed whatever
+  /// overlaps it, the source's last on top. A letter without a sprite has size
+  /// 0, not the layer's `visibility`, so it hides no other; the size changes
+  /// when the sprite comes, and MapLibre lays the tile out again (as
+  /// MapLayer::glyphLayout).
   Q_INVOKABLE QJsonObject
-  compareLetterLayout(const QList<double>& devicePixelRatios) const;
+  compareLetterLayout(const QList<double>& devicePixelRatios, bool dark) const;
   /// The letters' paint: their place beside the station.
   Q_INVOKABLE QJsonObject compareLetterPaint() const;
 

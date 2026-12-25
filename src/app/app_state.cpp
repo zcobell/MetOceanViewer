@@ -64,6 +64,15 @@ void remember_shown_types(StationLayers& layers, SettingsStore& settings) {
   QObject::connect(&layers, &StationLayers::shownChanged, &layers, save);
 }
 
+/// The in-view counts follow the camera once it settles (§5.4).
+void count_in_view(const MapCamera& camera, StationLayers& layers) {
+  QObject::connect(&camera, &MapCamera::settled, &layers, [&camera, &layers] {
+    if (const auto& view = camera.settled_view()) {
+      layers.set_count_box(view->box);
+    }
+  });
+}
+
 }  // namespace
 
 AppState::AppState(AppStateServices services)
@@ -161,12 +170,7 @@ AppState::AppState(AppStateServices services)
                    &selection_, &Selection::forget_layer);
   QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
                    &compare_set_, &CompareSet::forget_layer);
-  // The in-view counts follow the camera once it settles (§5.4).
-  QObject::connect(&map_camera_, &MapCamera::settled, &station_layers_, [this] {
-    if (const auto& view = map_camera_.settled_view()) {
-      station_layers_.set_count_box(view->box);
-    }
-  });
+  count_in_view(map_camera_, station_layers_);
 }
 
 AppState::~AppState() = default;

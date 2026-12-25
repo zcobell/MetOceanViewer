@@ -2200,8 +2200,14 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
   - **Marks (C28, built).** `MapMarks::compared` is one GeoJSON source, a point a member with its
     `letter` and `highlighted` (`view::compare_feature`). A hidden member is marked too: the mark
     says that the station is in the set. A member that no catalog holds has no mark until one does.
-  - Each has a 3 px ring in the slot color and a letter sprite (a `GlyphSprite` a slot, per theme
-    and pixel ratio): a 15 px disc like those at the lines' ends, at every zoom.
+  - Each has a 3 px ring in the slot color and a letter sprite (a `GlyphSprite` for each slot and
+    theme): a 15 px disc like those at the lines' ends, at every zoom. The style holds the images of
+    both themes from the start, and a theme switch names the other six. With one image for a letter,
+    replaced under its name, a letter once stayed in the other theme's colors in a pixel test on a
+    busy machine. It could not be made to happen again; the likely cause, from MapLibre Native's
+    source, is that it keeps one texture slot for a name and size and does not upload new pixels
+    while another tile holds the slot. An image added at run time is no way out: a tile laid out
+    before it comes never shows it.
   - **On any basemap.** The ring lies on a halo of `Tokens.markerStroke`, 1 px beyond it and through
     the gap to the marker, and the letter's disc has an outline of it. Each slot color has 3:1 on
     `markerStroke` in both themes (`test_tokens`), so a mark needs nothing of the map under it: the
