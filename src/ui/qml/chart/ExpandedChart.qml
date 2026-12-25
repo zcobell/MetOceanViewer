@@ -15,7 +15,8 @@ import MetOceanViewer.Design
 // is to be `paused` while this one is visible.
 //
 // Its user gives it the title, the subtitle, the glyph and what the focus falls
-// back to (DialogFrame), and closes it when the chart has nothing more to show.
+// back to (DialogFrame), opens the export dialog over it when asked to
+// (exportRequested), and closes it when the chart has nothing more to show.
 // The content is made when it opens and goes when it closes.
 //
 // The chart has the focus at first, with a ring if what opened this had one.
@@ -27,6 +28,12 @@ DialogFrame {
     required property Chart chart
     // The chart's name for screen readers.
     required property string chartName
+    // There is something to export, or an export to cancel: its button is
+    // enabled.
+    property bool exportOffered: false
+
+    // The export button was pressed.
+    signal exportRequested
 
     width: (dialog.parent?.width ?? 0) - 2 * dialog.margins
     height: (dialog.parent?.height ?? 0) - 2 * dialog.margins
@@ -40,6 +47,14 @@ DialogFrame {
 
     onAboutToShow: own.openedByKeyboard = QuietFocus.isRinged(dialog.parent.Window.activeFocusItem)
     onOpened: QuietFocus.give((made.item as Body).view, own.openedByKeyboard ? Qt.ShortcutFocusReason : Qt.PopupFocusReason)
+
+    headerControls: IconButton {
+        objectName: "expandedExportButton"
+        glyph: Icons.download
+        text: qsTr("Export data")
+        enabled: dialog.exportOffered
+        onClicked: dialog.exportRequested()
+    }
 
     component Body: Item {
         id: content

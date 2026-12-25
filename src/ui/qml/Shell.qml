@@ -41,7 +41,8 @@ import MetOceanViewer.Design
 //   button or Enter on its chart. It closes by itself when Details has no
 //   chart any more.
 // - Export (chart-design §7.4): the dialog (ExportDialog), opened by the button
-//   in Details and by the Export command; it asks Main.qml for the save dialog
+//   in Details, by the expanded chart's, over which it opens, and by the Export
+//   command; it asks Main.qml for the save dialog
 //   (saveFileRequested).
 // - The question before a quit while an export is saved (QuitDialog; decision
 //   129), which Main.qml's window asks for as it closes.
@@ -54,8 +55,8 @@ import MetOceanViewer.Design
 // the map (`focusFallback`); Details closing with the focus inside, and the
 // first-run card's Dismiss, give it to the map; the panel's hide button
 // gives it to the current rail tab. A dialog gives it back to its opener;
-// the expanded chart, whose opener may have gone with the chart, else to the
-// map.
+// the expanded chart and the export dialog, whose opener may have gone with the
+// chart, else to the map.
 //
 // Tab goes through the shell in that order: top row, rail, panel, Details,
 // first-run card, toasts. The items fill the window but only the cards
@@ -515,6 +516,8 @@ Item {
         focusFallback: shell.focusFallback
         glyph: Tokens.sourceStyle(expandedChart.details.sourceToken, expandedChart.details.sourceSlot).glyph
         chart: expandedChart.details.chart
+        exportOffered: shell.exportOffered
+        onExportRequested: shell.openExport()
         // After this signal's other slots: what opened it is hidden or disabled
         // by then, and closing sees that it cannot have the focus back.
         onReadyChanged: {
@@ -528,6 +531,8 @@ Item {
 
         exporter: shell.appState.exporter
         details: shell.appState.details
+        // The expanded chart it was opened from may close under it.
+        focusFallback: shell.focusFallback
         onSaveRequested: (file, nameFilter) => shell.saveFileRequested(file, nameFilter)
     }
 

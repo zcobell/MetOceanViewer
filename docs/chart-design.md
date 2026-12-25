@@ -2162,9 +2162,14 @@ hidden carry both ways. The panel's surface is inactive meanwhile, and its `Char
 The layout is A2's (§0.4).
 
 - **Header:** the glyph, the title ("Pensacola · Water level"), a line with the provider, the ID and
-  the unit, and Close. Left of Close, `DialogFrame` needs a place for the buttons to come: Table
-  (C20, a checkable `IconButton`), Export (the dialog of §7.4, on this chart) and Overlay |
-  Stacked (C29, compare only, a `SegmentedControl`).
+  the unit, and Close. Left of Close, in `DialogFrame.headerControls`, stands Export (the dialog of
+  §7.4, on this chart). To come: Table (C20, a checkable `IconButton`) and Overlay | Stacked (C29,
+  compare only, a `SegmentedControl`).
+- **Export opens over it,** and the expanded chart stays open beneath, as it was: the window, the
+  boxes and the keyboard's crosshair. Escape or Cancel closes the export dialog alone and gives the
+  focus back to the button; so does Export…, before it asks for a file. If the chart goes meanwhile,
+  the expanded chart closes under the export dialog, which keeps the focus and later gives it to
+  the map.
 - **Legend column** (`ChartLegend`, 272 wide): each series, or in compare each member (C29), with a
   check box for its visibility, its swatch or letter, its label and the value at the crosshair. The
   column's head gives the crosshair's time, its foot what the pointer and the keys do. There is no
@@ -2276,9 +2281,9 @@ The layout is A2's (§0.4).
 ### 7.4 Export dialog
 
 **Built (C22):** `ExportDialog.qml` (a `DialogFrame`) and `ExportFileDialog.qml`, the save dialog.
-The Shell holds the first and opens it from the button in Details and from the Export command (brand menu,
-macOS menu bar); the expanded chart has no button for it yet (§7.2). Both are enabled by `Shell.exportOffered`: a chart is
-`Ready`, or an export is under way. The save dialog is `Main.qml`'s, as Add data's file chooser is:
+The Shell holds the first and opens it from the button in Details, from the expanded chart's (§7.2)
+and from the Export command (brand menu, macOS menu bar). All are enabled by `Shell.exportOffered`: a
+chart is `Ready`, or an export is under way. The save dialog is `Main.qml`'s, as Add data's file chooser is:
 `Shell.saveFileRequested(file, nameFilter)` asks for it. `Shell.choosingExportFile` says that it is
 open; then the command is disabled and the button opens nothing.
 
