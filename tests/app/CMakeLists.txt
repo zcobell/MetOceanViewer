@@ -4,7 +4,8 @@
 # Label qt: the app layer under a QCoreApplication, offscreen. The tests are
 # held to app's layer rules (docs/gui-design.md §3.3, §8): the link check
 # below, and the app_qt_includes scan of this directory.
-# bench_station_search.cpp, bench_add_data.cpp and bench_displayed.cpp are
+# bench_station_search.cpp, bench_add_data.cpp, bench_compare_chart.cpp and
+# bench_displayed.cpp are
 # hidden benchmarks ("[.][benchmark]"), run by name.
 mov_add_test(
     mov_app_tests
@@ -13,6 +14,7 @@ mov_add_test(
         main.cpp
         bench_station_search.cpp
         bench_add_data.cpp
+        bench_compare_chart.cpp
         bench_displayed.cpp
         test_add_data.cpp
         test_app_services.cpp
@@ -23,12 +25,14 @@ mov_add_test(
         test_chart_content.cpp
         test_chart_drawing.cpp
         test_chart_keys.cpp
+        test_chart_letters.cpp
         test_chart_models.cpp
         test_chart_picture.cpp
         test_chart_readout.cpp
         test_chart_surface.cpp
         test_chart_words.cpp
         test_clock.cpp
+        test_compare_chart_feed.cpp
         test_compare_fetch.cpp
         test_compare_panel.cpp
         test_compare_set.cpp

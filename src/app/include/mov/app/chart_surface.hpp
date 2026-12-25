@@ -102,6 +102,8 @@ class ChartSurface : public QObject {
       int drawnSeriesCount READ drawnSeriesCount NOTIFY drawingChanged FINAL)
   Q_PROPERTY(mov::app::TimeTickListModel* ticks READ ticks CONSTANT FINAL)
   Q_PROPERTY(mov::app::PaneListModel* panes READ panes CONSTANT FINAL)
+  /// The stations' letters at the lines' ends, in compare.
+  Q_PROPERTY(mov::app::LetterListModel* letters READ letters CONSTANT FINAL)
   Q_PROPERTY(mov::app::OverviewAxis overview READ overview NOTIFY
                  overviewChanged FINAL)
 
@@ -209,6 +211,9 @@ class ChartSurface : public QObject {
   [[nodiscard]] int drawnSeriesCount() const;
   [[nodiscard]] TimeTickListModel* ticks() noexcept { return models_.ticks(); }
   [[nodiscard]] PaneListModel* panes() noexcept { return models_.panes(); }
+  [[nodiscard]] LetterListModel* letters() noexcept {
+    return models_.letters();
+  }
   [[nodiscard]] const OverviewAxis& overview() const noexcept {
     return overview_.axis;
   }

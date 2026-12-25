@@ -1,0 +1,530 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The compared stations' chart (mov/app/compare_chart_feed.hpp;
+// docs/chart-design.md §6.3): the lines of the members that have data, under
+// one measure, in one zone and one system of units; what the window does as
+// members come and go; and who is shown, from the set to the chart and back.
+
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cstddef>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "catalog_test_support.hpp"
+#include "compare_fetch_rig.hpp"
+#include "details_rig.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
+#include "mov/app/chart_models.hpp"
+#include "mov/app/chart_surface.hpp"
+#include "mov/app/chart_values.hpp"
+#include "mov/app/compare_chart_feed.hpp"
+#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_set.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
+#include "mov/test/global_pool.hpp"
+#include "mov/test/must.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
+#include "mov/test/providers/station_answers.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/time_range_strings.hpp"
+#include "mov/view/compare.hpp"
+#include "mov/view/series_display.hpp"
+#include "mov/view/station_ref.hpp"
+#include "mov/view/viewport.hpp"
+
+namespace {
+
+using mov::app::ChartSeries;
+using mov::app::CompareChartFeed;
+using mov::app::CompareFetch;
+using mov::app::Fetching;
+using mov::app::MemberId;
+using mov::app::PaneLayout;
+using mov::test::GlobalPool;
+using mov::test::must;
+using mov::test::app::Coops;
+using mov::test::app::Ndbc;
+using mov::test::app::pensacola;
+using mov::test::app::ref;
+using mov::test::app::river;
+using mov::test::app::test_now;
+using mov::test::providers::answer;
+using mov::test::providers::any_buoy;
+using mov::test::providers::FakeTransport;
+using mov::view::Measure;
+namespace app = mov::app;
+namespace core = mov::core;
+namespace view = mov::view;
+using namespace std::chrono_literals;
+
+const auto panama_city = [] { return ref<Coops>("8729108"); };
+const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
+
+/// The members' fetches with their chart.
+struct Rig : mov::test::app::CompareFetchRig {
+  /// Pensacola with observations and predictions, Panama City with predictions
+  /// only, both at MLLW.
+  explicit Rig(FakeTransport::Script script)
+      : CompareFetchRig{std::move(script)} {
+    layers.install<Coops>(
+        mov::test::app::layer_of<Coops>(mov::test::app::catalog_of<Coops>(
+            mov::test::app::catalog_text("noaa_coops", R"(
+{"id": "8729840", "name": "Pensacola", "lon": -87.2112, "lat": 30.4044,
+ "coops": {"observed": ["six_minute"], "predictions": "any_interval",
+           "datums_offered": ["MLLW"], "datums": {"MLLW": -0.188}}},
+{"id": "8729108", "name": "Panama City", "lon": -85.6669, "lat": 30.1523,
+ "coops": {"predictions": "any_interval",
+           "datums_offered": ["MLLW"], "datums": {"MLLW": -0.2}}})"))));
+    QObject::connect(chart, &app::Chart::contentChanged, &context,
+                     [this] { ++contents; });
+  }
+
+  [[nodiscard]] const app::ChartContent& content() const {
+    return chart->content();
+  }
+  /// "A Pensacola": the lines, in order.
+  [[nodiscard]] QStringList lines() const {
+    QStringList out;
+    for (const ChartSeries& s : content().series()) {
+      out << app::letter_of(s.color) + QLatin1Char(' ') + s.label;
+    }
+    return out;
+  }
+  /// The letters of the lines that are shown, "AC".
+  [[nodiscard]] QString shown() const {
+    QString out;
+    for (std::size_t i = 0; i < content().series().size(); ++i) {
+      if (chart->visibility()[i]) {
+        out += app::letter_of(content().series()[i].color);
+      }
+    }
+    return out;
+  }
+  [[nodiscard]] core::TimeRange window() const {
+    return must(chart->viewport()).window();
+  }
+  /// Zooms in on the first quarter of the span.
+  core::TimeRange zoom() const {
+    chart->zoomAt(0.0, 0.25);
+    REQUIRE_FALSE(must(chart->viewport()).at_full_span());
+    return window();
+  }
+
+  void remove_all() {
+    for (const auto& member : app::CompareSet::Members{set.members()}) {
+      if (member) {
+        set.remove(member->id);
+      }
+    }
+  }
+
+  int contents = 0;
+  CompareChartFeed feed{
+      {.set = set,
+       .fetch = *compare,
+       .display = display,
+       .stations = {.catalogs = layers, .projects = projects}},
+      time,
+      time};
+  app::Chart* chart = feed.chart();
+};
+
+}  // namespace
+
+// ---- The lines ----
+
+TEST_CASE("each member with data has a line, in its slot's color",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  CHECK(rig.content().series().empty());
+  rig.add(pensacola());
+  rig.add(panama_city());
+  rig.add(river());
+  rig.turn();
+  CHECK(rig.content().series().empty());  // all of them load
+  REQUIRE(rig.land());
+  // Panama City has predictions only.
+  CHECK(rig.lines() == QStringList{QStringLiteral("A Pensacola"),
+                                   QStringLiteral("B Panama City (predicted)"),
+                                   QStringLiteral("C USGS-01646500")});
+  const auto series = rig.content().series();
+  CHECK(series[0].owner == pensacola());
+  CHECK(series[0].series->role() == view::SeriesRole::observed);
+  CHECK(series[1].series->role() == view::SeriesRole::predicted);
+  // It is the display's own series, not a copy.
+  CHECK(series[0].series.get() ==
+        rig.ready(must(rig.set.members()[0]).id).shown->series().series.data());
+  // The two gauges share MLLW; the site has its own zero.
+  CHECK(rig.content().panes(PaneLayout::overlay).size() == 2);
+  CHECK(rig.content().panes(PaneLayout::stacked).size() == 3);
+  // What was asked for is shown, though no value reaches its end.
+  CHECK(must(rig.content().span()).end() ==
+        must(app::instants_of(rig.range())).end());
+}
+
+TEST_CASE("members that load change nothing on the chart",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  rig.landed(pensacola());
+  CHECK(rig.contents == 1);
+  const MemberId second = rig.add(panama_city());
+  rig.turn();
+  REQUIRE(rig.shows<Fetching>(second));
+  CHECK(rig.contents == 1);
+  REQUIRE(rig.land());
+  CHECK(rig.contents == 2);
+}
+
+TEST_CASE("a member that leaves takes its line, and no other color",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const MemberId a = rig.landed(pensacola());
+  const MemberId b = rig.landed(panama_city());
+  rig.set.remove(a);
+  CHECK(rig.lines() ==
+        QStringList{QStringLiteral("B Panama City (predicted)")});
+  rig.set.remove(b);
+  CHECK(rig.content().series().empty());
+  CHECK_FALSE(rig.chart->viewport());
+}
+
+TEST_CASE("a feed made late has the lines there are", "[app][compare_chart]") {
+  Rig rig{answer};
+  rig.set.set_shown(rig.landed(pensacola()), false);
+  CompareChartFeed late{
+      {.set = rig.set,
+       .fetch = *rig.compare,
+       .display = rig.display,
+       .stations = {.catalogs = rig.layers, .projects = rig.projects}},
+      rig.time,
+      rig.time};
+  CHECK(late.chart()->content().series().size() == 1);
+  CHECK(late.chart()->visibility() == std::vector{false});
+}
+
+TEST_CASE("a catalog that lands names the lines", "[app][compare_chart]") {
+  Rig rig{any_buoy};
+  const MemberId id = rig.landed(buoy(1));
+  CHECK(rig.lines() == QStringList{QStringLiteral("A 42001")});
+  rig.set.set_shown(id, false);
+  const core::TimeRange zoomed = rig.zoom();
+  rig.layers.install<
+      Ndbc>(mov::test::app::layer_of<
+            Ndbc>(mov::test::app::catalog_of<Ndbc>(mov::test::app::catalog_text(
+      "ndbc", "2026-10-01T00:00:00Z",
+      R"({"id":"42001","name":"Mid Gulf","lon":-89.6,"lat":25.9,"ndbc":{"platform_type":"buoy"}})"))));
+  CHECK(rig.lines() == QStringList{QStringLiteral("A Mid Gulf")});
+  CHECK(rig.shown().isEmpty());
+  CHECK(rig.window() == zoomed);
+}
+
+// ---- The measure ----
+
+TEST_CASE("another measure draws another series, and fetches nothing",
+          "[app][compare_chart]") {
+  Rig rig{any_buoy};
+  rig.landed(pensacola());
+  rig.landed(panama_city());
+  rig.landed(buoy(1));
+  const std::size_t sent = rig.sent();
+  std::vector<QStringList> told;
+  QObject::connect(&rig.feed, &CompareChartFeed::measureChanged, &rig.context,
+                   [&] { told.push_back(rig.lines()); });
+  CHECK(rig.feed.measure() == Measure::observed);
+  CHECK(rig.content().series().size() == 3);
+
+  rig.feed.set_measure(Measure::predicted);
+  // Asked for, a prediction needs no remark. The buoy has none: it sits out.
+  const QStringList predicted{QStringLiteral("A Pensacola"),
+                              QStringLiteral("B Panama City")};
+  CHECK(rig.lines() == predicted);
+  rig.feed.set_measure(Measure::residual);
+  CHECK(rig.lines() == QStringList{QStringLiteral("A Pensacola")});
+  CHECK(rig.content().series()[0].series->role() == view::SeriesRole::residual);
+  // The chart has followed when it is told; the same again is no change.
+  rig.feed.set_measure(Measure::residual);
+  CHECK(told ==
+        std::vector{predicted, QStringList{QStringLiteral("A Pensacola")}});
+  CHECK(rig.sent() == sent);
+}
+
+// ---- The window ----
+
+TEST_CASE("the window stays as members land, leave and change",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const MemberId first = rig.landed(pensacola());
+  CHECK(must(rig.chart->viewport()).at_full_span());
+  const core::TimeRange zoomed = rig.zoom();
+
+  rig.landed(river());
+  CHECK(rig.window() == zoomed);
+  rig.feed.set_measure(Measure::predicted);
+  CHECK(rig.window() == zoomed);
+  // Nobody has a residual but Pensacola, and without it nobody: an empty
+  // chart has no window, and gets this one back.
+  rig.feed.set_measure(Measure::residual);
+  CHECK(rig.window() == zoomed);
+  rig.set.remove(first);
+  CHECK_FALSE(rig.chart->viewport());
+  rig.feed.set_measure(Measure::observed);
+  CHECK(rig.window() == zoomed);
+}
+
+TEST_CASE("the same range fetched again leaves the window as it was",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const MemberId first = rig.landed(pensacola());
+  const MemberId second = rig.landed(panama_city());
+  rig.zoom();
+  const core::Time::duration length = rig.window().end() - rig.window().begin();
+  rig.set.set_shown(second, false);
+  rig.time.advance(1h);
+  rig.compare->refresh();
+  CHECK(rig.content().series().empty());
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK_FALSE(must(rig.chart->viewport()).at_full_span());
+  CHECK(rig.window().end() - rig.window().begin() == length);
+  CHECK(rig.shown() == QStringLiteral("A"));
+
+  // As it does when a member leaves.
+  rig.set.remove(first);
+  CHECK(rig.window().end() - rig.window().begin() == length);
+}
+
+TEST_CASE("another range, and another set, show their whole span",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const MemberId id = rig.landed(pensacola());
+  rig.zoom();
+  SECTION("another range") {
+    const auto range =
+        mov::test::providers::span(test_now() - 51h, test_now() - 3h);
+    rig.compare->set_range(core::Between{range});
+    // Until it settles the lines of the range before stay.
+    CHECK(rig.content().series().size() == 1);
+    rig.time.advance(CompareFetch::range_settle);
+    rig.turn();
+    REQUIRE(rig.land());
+    CHECK(rig.window() == range);
+  }
+  SECTION("the set emptied and filled again") {
+    rig.set.remove(id);
+    rig.landed(panama_city());
+  }
+  SECTION("the set emptied while it had no line, and filled again") {
+    rig.landed(panama_city());
+    rig.set.remove(id);
+    rig.feed.set_measure(Measure::residual);
+    REQUIRE(rig.content().series().empty());
+    rig.remove_all();
+    rig.landed(pensacola());
+    CHECK(rig.content().series().size() == 1);
+  }
+  CHECK(must(rig.chart->viewport()).at_full_span());
+}
+
+// ---- The zone ----
+
+TEST_CASE("one zone table serves all lines while it covers the chart",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  rig.set_zone("America/Chicago");
+  rig.landed(pensacola());
+  const auto covered = [&] { return rig.content().zone().covers(); };
+  const core::TimeRange first = covered();
+  CHECK(first.begin() < must(rig.content().span()).begin());
+  rig.landed(panama_city());
+  CHECK(covered() == first);
+
+  // A range the table does not reach, then a part of it.
+  const auto show = [&](core::TimeRange range) {
+    rig.compare->set_range(core::Between{range});
+    rig.time.advance(CompareFetch::range_settle);
+    rig.turn();
+    REQUIRE(rig.land());
+    REQUIRE(must(rig.content().span()).begin() == range.begin());
+  };
+  const auto span = mov::test::providers::span;
+  const core::Time noon = test_now() - 15h;
+  show(span(noon - 240h, noon - 48h));
+  const core::TimeRange older = covered();
+  CHECK(older.begin() < noon - 240h);
+  CHECK(older.end() < first.end());
+  show(span(noon - 120h, noon - 96h));
+  CHECK(covered() == older);
+
+  const core::Time shown = noon - 100h;
+  CHECK(rig.content().zone().clock_at(shown).abbreviation == "CDT");
+  const core::TimeRange zoomed = rig.zoom();
+  const int contents = rig.contents;
+  rig.set_zone("UTC");
+  CHECK(rig.content().zone().clock_at(shown).abbreviation == "UTC");
+  CHECK(rig.window() == zoomed);
+  CHECK(rig.contents == contents + 1);  // for the zone, at once
+}
+
+// ---- The units ----
+
+TEST_CASE("other units reach all lines together", "[app][compare_chart]") {
+  const GlobalPool pool{1};
+  Rig rig{answer};
+  rig.landed(pensacola());
+  rig.landed(panama_city());
+  const core::TimeRange zoomed = rig.zoom();
+  // The unit of every line, at each new content.
+  std::vector<std::vector<std::optional<core::Unit>>> units;
+  const auto look = [&] {
+    units.emplace_back();
+    for (const ChartSeries& s : rig.content().series()) {
+      units.back().push_back(s.series->series().meta().unit());
+    }
+  };
+  look();
+  const std::vector metres = units[0];
+  QObject::connect(rig.chart, &app::Chart::contentChanged, &rig.context, look);
+  rig.display.chooseUnits(1);
+  const auto current = [&](std::size_t slot) {
+    return rig.ready(must(rig.set.members()[slot]).id).inputs == rig.inputs();
+  };
+  REQUIRE(
+      mov::test::drive_until([&] { return current(0) and current(1); }, 30s));
+  REQUIRE(units.size() == 2);
+  CHECK(units[0] == metres);
+  CHECK(units[1] ==
+        std::vector<std::optional<core::Unit>>(2, core::LengthUnit::foot));
+  CHECK(rig.content().panes(PaneLayout::overlay).size() == 1);
+  CHECK(rig.window() == zoomed);
+}
+
+TEST_CASE("a member that leaves while the units change takes its line along",
+          "[app][compare_chart]") {
+  GlobalPool pool{1};
+  Rig rig{answer};
+  const MemberId a = rig.landed(pensacola());
+  rig.landed(panama_city());
+  pool.hold(1);
+  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
+  rig.display.chooseUnits(1);
+  rig.set.remove(a);
+  CHECK(rig.lines() ==
+        QStringList{QStringLiteral("B Panama City (predicted)")});
+  pool.release();
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return rig.content().series()[0].series->series().meta().unit() ==
+               core::Unit{core::LengthUnit::foot};
+      },
+      30s));
+}
+
+// ---- Who is shown ----
+
+TEST_CASE("a member hidden in the set has a hidden line",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const MemberId a = rig.add(pensacola());
+  const MemberId b = rig.add(panama_city());
+  rig.set.set_shown(b, false);  // while it loads
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.shown() == QStringLiteral("A"));
+  rig.set.set_shown(a, false);
+  CHECK(rig.shown().isEmpty());
+  rig.set.set_shown(b, true);
+  CHECK(rig.shown() == QStringLiteral("B"));
+  // A line of another measure is another series, and the same member.
+  rig.feed.set_measure(Measure::predicted);
+  CHECK(rig.shown() == QStringLiteral("B"));
+  CHECK(rig.contents == 3);
+}
+
+TEST_CASE("a member hidden while a refresh clears the chart stays hidden",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const MemberId a = rig.landed(pensacola());
+  rig.time.advance(1h);
+  rig.compare->refresh();
+  REQUIRE(rig.content().series().empty());
+  rig.set.set_shown(a, false);
+  rig.turn();
+  REQUIRE(rig.land());
+  REQUIRE(rig.content().series().size() == 1);
+  CHECK(rig.shown().isEmpty());
+}
+
+TEST_CASE("a line hidden in the chart hides its member",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const MemberId a = rig.landed(pensacola());
+  const MemberId b = rig.landed(panama_city());
+  std::vector<MemberId> told;
+  QObject::connect(&rig.set, &app::CompareSet::shownChanged, &rig.context,
+                   [&](MemberId id) { told.push_back(id); });
+  int changes = 0;
+  QObject::connect(rig.chart, &app::Chart::visibilityChanged, &rig.context,
+                   [&] { ++changes; });
+  // As the box in the expanded chart's legend does.
+  rig.chart->setVisible(1, false);
+  CHECK(rig.set.find(a)->shown);
+  CHECK_FALSE(rig.set.find(b)->shown);
+  CHECK(told == std::vector{b});
+  CHECK(changes == 1);
+  // It stays hidden when another lands.
+  rig.landed(river());
+  CHECK(rig.shown() == QStringLiteral("AC"));
+  rig.chart->setVisible(1, true);
+  CHECK(rig.set.find(b)->shown);
+}
+
+// ---- The readout ----
+
+TEST_CASE("a compared value is read with its letter and its datum",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  rig.landed(pensacola());
+  rig.landed(river());
+  app::ChartSurface& panel = *rig.chart->panel();
+  panel.setGeometry({.width_px = 440.0, .pane_heights_px = {140.0, 96.0}});
+  panel.setActive(true);
+  rig.turn();
+  panel.setHover(0.0);
+  rig.turn();
+  const app::ReadoutListModel& readout = *panel.readout();
+  const auto text = [&](int row, int role) {
+    return readout.data(readout.index(row), role).toString();
+  };
+  using enum app::ReadoutListModel::Role;
+  CHECK(text(0, LetterRole) == QStringLiteral("A"));
+  CHECK(text(0, TextRole) == QStringLiteral("0.10 m MLLW"));
+  CHECK(text(1, LetterRole) == QStringLiteral("B"));
+}
+
+// ---- AppState ----
+
+TEST_CASE("AppState's compare chart follows its set", "[app][compare_chart]") {
+  mov::test::app::AppStateRig rig{answer, mov::app::no_usgs_key, test_now()};
+  rig.state->stationLayers()->install<Coops>(
+      mov::test::app::layer_of<Coops>(mov::test::app::coops_stations()));
+  rig.state->compare_set().add(pensacola());
+  rig.time.advance(0ms);
+  const app::Chart& chart = *rig.state->compare_chart().chart();
+  REQUIRE(mov::test::drive_until(
+      [&] { return not chart.content().series().empty(); }, 30s));
+  CHECK(chart.content().series()[0].label == QStringLiteral("Pensacola"));
+}

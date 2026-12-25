@@ -190,6 +190,10 @@ void CompareSet::take_out(Leaves leaves) {
       member.reset();
     }
   }
+  if (highlighted_ and find(*highlighted_) == nullptr) {
+    highlighted_.reset();
+    notify([&] { Q_EMIT highlightedChanged(); });
+  }
   for (const auto& gone : left) {
     notify([&] { Q_EMIT removed(gone.first, gone.second); });
   }
@@ -202,6 +206,14 @@ void CompareSet::set_shown(MemberId id, bool shown) {
   }
   member->shown = shown;
   notify([&] { Q_EMIT shownChanged(id); });
+}
+
+void CompareSet::highlight(std::optional<MemberId> id) {
+  if (id == highlighted_ or (id and find(*id) == nullptr)) {
+    return;
+  }
+  highlighted_ = id;
+  notify([&] { Q_EMIT highlightedChanged(); });
 }
 
 const Member* CompareSet::adopt(

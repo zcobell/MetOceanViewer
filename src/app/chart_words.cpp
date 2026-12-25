@@ -21,12 +21,14 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/zone_offsets.hpp"
+#include "mov/core/datum.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/chart_facts.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/decimate.hpp"
 #include "mov/view/tick_space.hpp"
 #include "mov/view/time_ticks.hpp"
@@ -132,13 +134,13 @@ struct WallClock {
     const QLocale& locale, const ChartSeries& s,
     const std::optional<core::ValueRange>& values) {
   if (not values) {
-    return QStringLiteral("%1 has no value here.").arg(s.label);
+    return QStringLiteral("%1 has no value here.").arg(name(s));
   }
   const view::LabelNotation notation = described_notation(*values);
   const std::optional<core::Unit> unit = s.series->series().meta().unit();
   return QStringLiteral("%1 from %2 to %3.")
-      .arg(s.label, quantity(locale, values->min, notation, unit),
-           quantity(locale, values->max, notation, unit));
+      .arg(name(s), quantity(locale, values->min, notation, unit),
+           with_datum(s, quantity(locale, values->max, notation, unit)));
 }
 
 [[nodiscard]] view::FactInputs fact_inputs(const ChartContent& content,
@@ -189,6 +191,20 @@ QString quantity(const QLocale& locale, double value,
     text += QLatin1Char(' ') + from_utf8(core::symbol(*unit));
   }
   return text;
+}
+
+QString name(const ChartSeries& series) {
+  const QString letter = letter_of(series.color);
+  return letter.isEmpty() ? series.label
+                          : QStringLiteral("%1 %2").arg(letter, series.label);
+}
+
+QString with_datum(const ChartSeries& series, const QString& value) {
+  const auto datum = series.series->series().meta().datum();
+  return datum and std::holds_alternative<view::CompareSlot>(series.color)
+             ? QStringLiteral("%1 %2").arg(value,
+                                           from_utf8(core::to_string(*datum)))
+             : value;
 }
 
 QString tick(const QLocale& locale, const view::TimeTick& tick,
@@ -333,19 +349,19 @@ QString reading(ReadoutState state, const QString& value) {
   return {};
 }
 
-QString spoken(const QString& label, ReadoutState state, const QString& value) {
+QString spoken(const QString& name, ReadoutState state, const QString& value) {
   switch (state) {
     case ReadoutState::value:
-      return QStringLiteral("%1 %2").arg(label, value);
+      return QStringLiteral("%1 %2").arg(name, value);
     case ReadoutState::missing:
-      return QStringLiteral("%1 missing").arg(label);
+      return QStringLiteral("%1 missing").arg(name);
     case ReadoutState::dry:
-      return QStringLiteral("%1 dry").arg(label);
+      return QStringLiteral("%1 dry").arg(name);
     case ReadoutState::none:
     case ReadoutState::no_sample:
       break;
   }
-  return QStringLiteral("%1 no value").arg(label);
+  return QStringLiteral("%1 no value").arg(name);
 }
 
 QString description(const QLocale& locale, const ChartContent& content,
@@ -361,7 +377,7 @@ QString description(const QLocale& locale, const ChartContent& content,
                                locale, content.series()[s.series], s.values);
                          },
                          [&](view::SeriesHidden s) {
-                           hidden << content.series()[s.series].label;
+                           hidden << name(content.series()[s.series]);
                          },
                          [&](const view::WindowFact& w) {
                            shown_window = window_in_full(locale, w.window,

@@ -47,6 +47,7 @@ mov_add_test(
         test_settings.cpp
         test_station_payload.cpp
         test_station_ref.cpp
+        test_letter_column.cpp
         test_tick_label_places.cpp
         test_time_steps.cpp
         test_time_ticks.cpp

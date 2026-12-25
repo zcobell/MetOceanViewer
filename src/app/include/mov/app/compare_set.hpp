@@ -75,12 +75,13 @@ enum class AddRefused : std::uint8_t {
 /// **State before signals.** Every change is made before the first signal of
 /// it: when a layer goes, all its members have left when the first `removed`
 /// comes; when a catalog lands, every choice is the new one when the first
-/// `choiceChanged` comes.
+/// `choiceChanged` comes. A highlighted member that leaves is not highlighted
+/// any more when its `removed` comes; `highlightedChanged` comes before it.
 ///
 /// **No listener of the set's signals adds or removes a member** (qFatal), so
-/// each signal is still true when the last listener hears it. adopt() and
-/// set_shown() are allowed there. CompareFetch starts nothing until the set has
-/// finished telling, so its own listeners may add and remove.
+/// each signal is still true when the last listener hears it. adopt(),
+/// set_shown() and highlight() are allowed there. CompareFetch starts nothing
+/// until the set has finished telling, so its own listeners may add and remove.
 ///
 /// GUI thread.
 class CompareSet : public QObject {
@@ -126,6 +127,15 @@ class CompareSet : public QObject {
   /// Shows or hides member `id`; nothing once it has left.
   void set_shown(MemberId id, bool shown);
 
+  /// The member singled out in the list, on the map and in the chart; nullopt
+  /// for none. Always a member: when it leaves, none is.
+  [[nodiscard]] std::optional<MemberId> highlighted() const noexcept {
+    return highlighted_;
+  }
+  /// Highlights member `id` in place of any other, or none for nullopt;
+  /// nothing once it has left.
+  void highlight(std::optional<MemberId> id);
+
   /// Gives member `id` the series of its site `station`, which its fetch has
   /// asked for first (view::SeriesFirst). `now` is the instant the fetch read
   /// for its sink: the menu tells by its day which series are recent. The
@@ -153,6 +163,8 @@ class CompareSet : public QObject {
   void addRefused(const mov::view::StationRef& station,
                   mov::app::AddRefused why);
   void shownChanged(mov::app::MemberId id);
+  /// highlighted() is another member, or none.
+  void highlightedChanged();
   /// A new catalog changed the member's choice, its menus included. What is
   /// asked may be the same (a datum more in the menu): compare
   /// view::edited_request at the instant of the request that was sent, as
@@ -176,6 +188,7 @@ class CompareSet : public QObject {
   const Query* query_;
   StationSources sources_;
   Members members_;
+  std::optional<MemberId> highlighted_;
   std::uint64_t next_id_ = 1;
   /// The set's signals running (nested ones count each).
   std::uint32_t notifying_ = 0;

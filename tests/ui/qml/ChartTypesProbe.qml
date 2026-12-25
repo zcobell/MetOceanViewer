@@ -33,6 +33,7 @@ Item {
     property int valueLabels: 0
     property string timeLabels: ""
     property string readoutText: ""
+    readonly property int letterCount: letters.count
     // Of the views nested in the first pane's delegate.
     property int nestedTicks: -1
     property int nestedValues: -1
@@ -120,6 +121,16 @@ Item {
         }
     }
 
+    component LetterProbe: Item {
+        required property int pane
+        required property int swatch
+        required property string letter
+        required property real discY
+        required property bool leaderShown
+        required property real leaderX
+        required property real leaderY
+    }
+
     component ReadoutProbe: Item {
         required property string label
         required property int swatch
@@ -154,6 +165,14 @@ Item {
         PaneProbe {
             surface: probe.surface
         }
+    }
+
+    Repeater {
+        id: letters
+
+        model: probe.surface.letters
+
+        LetterProbe {}
     }
 
     Repeater {

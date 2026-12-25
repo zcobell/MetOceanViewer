@@ -175,9 +175,11 @@ struct Read {
             .dot = std::nullopt};
   }
   const PaneDrawing& pane = from.drawing.panes[row];
-  const QString text = chart_words::quantity(
-      from.locale, *value, notation_of(from.content, from.drawing, pane),
-      unit_of(from.content, index));
+  const QString text = chart_words::with_datum(
+      from.content.series()[index],
+      chart_words::quantity(from.locale, *value,
+                            notation_of(from.content, from.drawing, pane),
+                            unit_of(from.content, index)));
   const bool on_plot = pane.height_px > 0.0 and
                        from.drawing.viewport.window().contains(found->at);
   return {.state = state,
@@ -222,9 +224,10 @@ struct Read {
       locale, crosshair.at, content.zone(),
       chart_words::year_for(drawing.viewport.span(), content.zone()));
   QStringList read;
-  for (const ReadoutRow& row : rows) {
-    if (row.drawn) {
-      read << chart_words::spoken(row.label, row.state, row.text);
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    if (rows[i].drawn) {
+      read << chart_words::spoken(chart_words::name(content.series()[i]),
+                                  rows[i].state, rows[i].text);
     }
   }
   return {.shown = true,
