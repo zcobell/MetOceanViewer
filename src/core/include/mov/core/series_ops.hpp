@@ -234,6 +234,14 @@ class Bucket {
 /// The Bucket of the whole series.
 [[nodiscard]] Bucket summarize(const TimeSeries& s);
 
+// ---- Times ------------------------------------------------------------------
+
+/// The times in any of `axes`, each once and in order: their union, for axes
+/// that are strictly increasing. O(k^2 n) for k axes of n times: k is the few
+/// series of a station or a chart.
+[[nodiscard]] TimeAxis merged_times(
+    std::span<const std::span<const Time>> axes);
+
 // ---- Extent -----------------------------------------------------------------
 
 /// The smallest and largest value of a series.

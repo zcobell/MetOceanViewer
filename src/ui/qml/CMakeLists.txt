@@ -75,6 +75,7 @@ qt_add_qml_module(
         chart/ChartMotion.qml
         chart/ChartLegend.qml
         chart/ChartPane.qml
+        chart/ChartTable.qml
         chart/ChartView.qml
         chart/Crosshair.qml
         chart/DevicePixels.qml

@@ -168,25 +168,21 @@ ReadoutListModel::ReadoutListModel(QObject* parent)
           parent} {}
 ReadoutListModel::~ReadoutListModel() = default;
 
-namespace {
-
-[[nodiscard]] ReadoutListModel::State qml_state(ReadoutState state) {
+ReadoutListModel::State ReadoutListModel::state_of(ReadoutState state) {
   switch (state) {
     case ReadoutState::none:
-      return ReadoutListModel::None;
+      return None;
     case ReadoutState::value:
-      return ReadoutListModel::Value;
+      return Value;
     case ReadoutState::missing:
-      return ReadoutListModel::Missing;
+      return Missing;
     case ReadoutState::dry:
-      return ReadoutListModel::Dry;
+      return Dry;
     case ReadoutState::no_sample:
       break;
   }
-  return ReadoutListModel::NoSample;
+  return NoSample;
 }
-
-}  // namespace
 
 std::vector<ChartListModel::Row> ReadoutListModel::rows(
     std::span<const ReadoutRow> readout) {
@@ -200,7 +196,7 @@ std::vector<ChartListModel::Row> ReadoutListModel::rows(
         return Row{
             .key = i,
             .cells = {r.label, r.swatch, r.letter, r.predicted, r.visible,
-                      r.drawn, static_cast<int>(qml_state(r.state)), r.text,
+                      r.drawn, static_cast<int>(state_of(r.state)), r.text,
                       r.dot.has_value(), static_cast<int>(dot.pane), dot.x,
                       dot.y}};
       }));

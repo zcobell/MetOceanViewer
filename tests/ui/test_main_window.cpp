@@ -1053,6 +1053,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
 // - expanded-{light,dark}.png: the whole range, the pointer on it;
 // - expanded-zoomed-{light,dark}.png: zoomed with a handle of the overview;
 // - expanded-focus.png: the keyboard on it, with its ring and crosshair;
+// - expanded-table-{light,dark}.png: that window as a table;
 // - expanded-panes-{light,dark}.png: a third pane, of a made-up temperature:
 //   no station sends three axes in one fetch;
 // - expanded-small{,-scrolled}.png: that in the smallest window, where the
@@ -1109,6 +1110,21 @@ TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
   chart.expanded()->stepCursor(1);
   rig.shoot("expanded-focus.png");
   REQUIRE(chart.expanded()->clearKeyedCursor());
+
+  // The table of that window, the keyboard on a row.
+  auto* const choice = qobject_cast<QObject*>(named(window, "chartOrTable"));
+  REQUIRE(choice != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(choice, "activated", Q_ARG(int, 1)));
+  auto* const table = qobject_cast<QQuickItem*>(named(window, "chartTable"));
+  auto* const rows = qobject_cast<QQuickItem*>(named(window, "tableList"));
+  REQUIRE(table != nullptr);
+  REQUIRE(rows != nullptr);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rows->property("count").toInt() > 0; }, 5s));
+  table->forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(rows->setProperty("currentIndex", 4));
+  both("expanded-table-light.png", "expanded-table-dark.png");
+  REQUIRE(QMetaObject::invokeMethod(choice, "activated", Q_ARG(int, 0)));
 
   namespace chart_data = mov::test::chart;
   const std::span<const mov::app::ChartSeries> gauge = chart.content().series();

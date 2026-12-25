@@ -51,6 +51,7 @@ using mov::core::index_window;
 using mov::core::join;
 using mov::core::LengthUnit;
 using mov::core::Location;
+using mov::core::merged_times;
 using mov::core::Missing;
 using mov::core::ObsVsPred;
 using mov::core::Point;
@@ -539,6 +540,18 @@ TEST_CASE("residual is observed minus predicted on equal times only",
   // 2.0 - 0.5; Dry - 1.0 is Dry; Dry - Missing is Missing (the combine rule).
   CHECK(samples_of(*r) ==
         std::vector<Sample>{val(1.5), Sample{Dry{}}, Sample{Missing{}}});
+}
+
+TEST_CASE("merged_times has each time of any axis once", "[core][series_ops]") {
+  const TimeAxis six = axis_of({0, 6, 12, 18});
+  const TimeAxis ten = axis_of({0, 10, 20});
+  const TimeAxis late = axis_of({30});
+  using Axes = std::vector<std::span<const Time>>;
+  CHECK(merged_times(Axes{six, ten, {}, late}) ==
+        axis_of({0, 6, 10, 12, 18, 20, 30}));
+  CHECK(merged_times(Axes{late, six, six}) == axis_of({0, 6, 12, 18, 30}));
+  CHECK(merged_times(Axes{six}) == six);
+  CHECK(merged_times(Axes{}).empty());
 }
 
 TEST_CASE("residual merge-join edge cases", "[core][series_ops][residual]") {

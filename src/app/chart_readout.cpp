@@ -110,20 +110,6 @@ struct Found {
   });
 }
 
-[[nodiscard]] ReadoutState state_of(const std::optional<Found>& found,
-                                    view::SeriesRole role, Time now) {
-  if (not found) {
-    return ReadoutState::no_sample;
-  }
-  if (found->sample.is_value()) {
-    return ReadoutState::value;
-  }
-  if (found->at > now and role != view::SeriesRole::predicted) {
-    return ReadoutState::no_sample;
-  }
-  return found->sample.is_dry() ? ReadoutState::dry : ReadoutState::missing;
-}
-
 [[nodiscard]] std::optional<core::Unit> unit_of(const ChartContent& content,
                                                 std::size_t series) {
   return content.series()[series].series->series().meta().unit();
@@ -166,7 +152,9 @@ struct Read {
   const view::ShownSeries& series = *from.content.series()[index].series;
   const auto found =
       found_at(series, from.crosshair.at, from.drawing.half_column);
-  const ReadoutState state = state_of(found, series.role(), from.now);
+  const ReadoutState state =
+      found ? sample_state(found->sample, found->at, series.role(), from.now)
+            : ReadoutState::no_sample;
   const std::optional<double> value =
       found ? found->sample.value() : std::nullopt;
   if (not value) {
@@ -238,6 +226,17 @@ struct Read {
 }
 
 }  // namespace
+
+ReadoutState sample_state(const core::Sample& sample, Time at,
+                          view::SeriesRole role, Time now) {
+  if (sample.is_value()) {
+    return ReadoutState::value;
+  }
+  if (at > now and role != view::SeriesRole::predicted) {
+    return ReadoutState::no_sample;
+  }
+  return sample.is_dry() ? ReadoutState::dry : ReadoutState::missing;
+}
 
 Readout make_readout(const ChartContent& content,
                      const std::vector<bool>& visible, const Drawing* drawing,

@@ -20,8 +20,8 @@ ColumnLayout {
 
     required property Chart chart
     required property ChartSurface surface
-    // Whether the panes beside it scroll, and the hint says how.
-    required property bool panesScroll
+    // What the pointer and the keys do in the view beside it.
+    required property string hint
 
     spacing: Tokens.space3
 
@@ -137,7 +137,7 @@ ColumnLayout {
     TextLabel {
         objectName: "legendHint"
         Layout.fillWidth: true
-        text: legend.panesScroll ? qsTr("Drag to pan, wheel to zoom. ← → step the crosshair, ↑ ↓ scroll, 0 resets.") : qsTr("Drag to pan, wheel to zoom. ← → step the crosshair, 0 resets.")
+        text: legend.hint
         color: Tokens.textSecondary
         font.pixelSize: Tokens.captionSize
         wrapMode: Text.Wrap

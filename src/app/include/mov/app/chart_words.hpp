@@ -12,6 +12,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/axis_key.hpp"
@@ -30,6 +31,10 @@
 /// which it is, by the zone's name or by the offset
 /// (ZoneOffsets::names_tell_apart).
 namespace mov::app::chart_words {
+
+/// The digits of a value away from any pane, in the description and the table:
+/// those of a pane of the Details panel's height that shows just `values`.
+[[nodiscard]] view::LabelNotation notation_over(core::ValueRange values);
 
 /// `value` as the notation writes it: "0.589", "1.25e-13".
 [[nodiscard]] QString number(const QLocale& locale, double value,

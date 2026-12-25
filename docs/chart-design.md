@@ -613,7 +613,7 @@ applies at once, without a new frame.
   `cancelChain` never crosses a pool stage). Pool results are dropped by generation:
   - `Details`' display generation already does so (`details.cpp:159-176`);
   - `CompareFetch` keys results by `MemberId` and the member's display key (§6.3);
-  - the Table view by its open count.
+  - the Table view by the last merge asked for (§7.2).
 - **A user cancel never cancels a running export's future** (K16): a cancelled future has no
   value, so nobody could say what became of the file. Export's stop flag is read by the writers
   between chunks and right before the rename, after the fsync, so a cancel leaves the target as it
@@ -2162,9 +2162,9 @@ hidden carry both ways. The panel's surface is inactive meanwhile, and its `Char
 The layout is A2's (§0.4).
 
 - **Header:** the glyph, the title ("Pensacola · Water level"), a line with the provider, the ID and
-  the unit, and Close. Left of Close, in `DialogFrame.headerControls`, stands Export (the dialog of
-  §7.4, on this chart). To come: Table (C20, a checkable `IconButton`) and Overlay | Stacked (C29,
-  compare only, a `SegmentedControl`).
+  the unit, and Close. Left of Close, in `DialogFrame.headerControls`, stand Chart | Table (a
+  `SegmentedControl`) and Export (the dialog of §7.4, on this chart). To come: Overlay | Stacked
+  (C29, compare only, a `SegmentedControl`).
 - **Export opens over it,** and the expanded chart stays open beneath, as it was: the window, the
   boxes and the keyboard's crosshair. Escape or Cancel closes the export dialog alone and gives the
   focus back to the button; so does Export…, before it asks for a file. If the chart goes meanwhile,
@@ -2209,14 +2209,24 @@ The layout is A2's (§0.4).
 - **One `ChartView`.** `ExpandedChart` copies none of its wiring (focus, keys, announcements, gutter,
   label room, scrolling). What differs from the panel is an input, at first as the panel wants it:
   `headingOutside`, `readoutOutside`, `wheelZooms`, `sharedHeight`, `hasOverview` and `paused`.
-- **Table view** (C20): the visible window's samples, one row per time of the merged times (a
-  k-way `set_union`, on the pool, latest open wins) and a column per shown series, with cells
-  found by `lower_bound`, not a dense table.
-  - A virtualized `ListView` of `NumberLabel` rows; one tab stop; ↑ ↓ move a row and announce
-    it.
-  - The legend and the overview only show what a surface has drawn last; it draws while a
-    `ChartView` shows it. If the table takes the `ChartView`'s place, something else has to keep
-    the surface active and give it its geometry.
+- **Table view** (C20, built: `ChartTable.qml` over `app::ChartTableModel`), chosen by Chart | Table
+  in the header; the dialog always opens on the chart. The window's samples: a column per shown
+  series, a row per time that any of them has a sample at.
+  - The rows' times are the union of the series' (`core::merged_times`), made on the pool. One merge
+    runs at a time; one that the window, the visibility or the content has overtaken is dropped, and
+    the next is for the chart as it is then. Meanwhile the table stays as it was; other content
+    empties it at once. A cell is found by `lower_bound` when its row shows: there is no dense table.
+  - A cell has the sample of just that time: a value in the digits of the chart's description
+    (`chart_words::notation_over`, over the window), "Missing" or "Dry", or "—" for none. So the
+    Missing rows that a line runs across are seen here, unlike in the readout. A Missing sample
+    after now is "—", as there.
+  - One tab stop. ↑ ↓, Page Up, Page Down, Home and End move the current row, read out politely when
+    the key has rested for 150 ms; ← → scroll columns that do not fit. Other times start at their
+    first row; a series shown or hidden without a time of its own leaves the rows in place. The
+    window's own keys (§7.5) are the chart's alone.
+  - The `ChartView` stays under the table, transparent and disabled. The legend and the overview only
+    show what its surface has drawn last, and stand where it says; so the boxes choose the columns
+    and the brush moves the window. The keyboard's crosshair goes as the table comes.
   - First to cut if Phase 5 runs late (Q17).
 
 ### 7.3 Compare panel and map
@@ -2391,7 +2401,8 @@ focuses the chart without the ring, as on the map.
   announces nothing.
 - Every text is a `TextLabel` or `NumberLabel` (S10: house text components only, plain text,
   gated), value labels included. The harness's plain-text check walks the chart.
-- The Table view is the readable alternative to the lines.
+- The Table view (§7.2) is the readable alternative to the lines: a list, each row named by its
+  time and every shown series' value.
 
 **Tokens** (`Tokens.qml`; values from A2, §0.4):
 
@@ -2502,7 +2513,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 |---|---|---|---|---|---|---|
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` (`ChartGestures`, `ChartKeys`, `ChartMotion`, `Crosshair`, `NowLine`, `ReadoutCard`, `ZoomPill`), `tick_label_places.*`, `chart_surface.*`, `ShortcutsDialog.qml` | `tests/ui/test_chart_interaction.cpp`, `test_shell.cpp` (the wheel and a drag over the card), `test_shell_commands.cpp`; GUI `test_chart_interaction_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush sets the window through `Chart` | `src/ui/qml/chart/*.qml` (`ExpandedChart`, `ChartLegend`, `OverviewBrush`, `ChartView`, `TimeAxis`), `viewport.*`, `chart.*`, `chart_surface.*`, `chart_drawing.*`, `Shell.qml`, `DetailsFrame.qml` | `tests/ui/test_expanded_chart.cpp`, `test_shell.cpp`; GUI `test_expanded_chart_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
-| C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
+| C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`, Chart \| Table in the header. First to cut | `chart_table_model.*`, `ChartTable.qml`, `ExpandedChart.qml`, `series_ops.*` (`merged_times`) | `tests/app/test_chart_table_model.cpp`, `tests/ui/test_chart_table.cpp` | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
 | C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C26 | The set's highlighted member (§6.3). `CompareChartFeed`: measure, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp`, `compare_set.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, highlight, opening a member's Details, closing the card (§7.3), announcements, a removed layer's in one message | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
@@ -2687,7 +2698,7 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `tools/bench/chart_bench/README.md` | The shipped kernel, the new scenarios, GH1 step by step | C15, done |
 | `docs/gui-design.md` §4.11, GH1 | `ui::FrameTimerSource`; the bench on the `Shape` | C15, done |
 | `src/ui/qml/chart/` (`LineLayer`, `GridLines`, `TimeAxis`, `ChartView`) | They read the screen's device pixel ratio, and Qt sizes a layer's texture by the window's. The two differ under Wayland's fractional scaling, where a line may then be a device pixel off (read, not run; the AppImage uses X11). Qt 6.11's `Window.devicePixelRatio` in all four at once | open |
-| `src/ui/qml/design/` | One scroll indicator (`SidePanel` and `ChartView` each draw the same) and one scroller that has room for focus rings and follows the focus (`DetailsFrame`, `SidePanel` and `ChartLegend`) | open (C19's review) |
+| `src/ui/qml/design/` | One scroll indicator (`SidePanel`, `ChartView` and `ChartTable` each draw the same) and one scroller that has room for focus rings and follows the focus (`DetailsFrame`, `SidePanel` and `ChartLegend`) | open (C19's review) |
 | `FocusReturn.qml` | A fetch with the focus on the chart or on Expand, and no dialog open: the focus stays on the hidden chart's slot or on the frame, where no ring shows it. `FocusReturn` does not count the fall to a scope inside its area | open (C19's review; older than it) |
 | `CLAUDE.md` Build | the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6 |
 

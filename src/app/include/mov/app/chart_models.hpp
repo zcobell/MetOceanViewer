@@ -189,6 +189,7 @@ class ReadoutListModel : public ChartListModel {
   /// ReadoutState for QML, which can name only the enums of a type it knows.
   enum State : int { None, Value, Missing, Dry, NoSample };
   Q_ENUM(State)
+  [[nodiscard]] static State state_of(ReadoutState state);
 
   enum Role : int {
     /// QML's names are `label`, `swatch`, `letter`, `predicted`, and so on:

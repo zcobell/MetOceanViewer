@@ -13,7 +13,9 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/viewport.hpp"
 
 /// What the crosshair reads off a Drawing (docs/chart-design.md §5.7, §6.1,
@@ -28,6 +30,12 @@ enum class ReadoutState : std::uint8_t {
   dry,        ///< a Dry sample: "Dry"
   no_sample,  ///< no sample near enough, or not observed yet: "—"
 };
+
+/// What a sample at `at` is to its reader. A Missing or Dry one after `now` is
+/// no_sample unless the series is a prediction: nothing is missing yet.
+[[nodiscard]] ReadoutState sample_state(const core::Sample& sample,
+                                        core::Time at, view::SeriesRole role,
+                                        core::Time now);
 
 /// The dot on a series' line at the sample that is read.
 struct ReadoutDot {
@@ -73,9 +81,8 @@ struct Readout {
 /// series' step, whichever is longer. Where that is Missing, or there is none,
 /// but the line runs through the crosshair (PlotSeries::nearest_on_line), the
 /// line's nearest value is read, with its time. So "Missing" is said only
-/// where the line is broken, and no value is read across a break. A Missing or
-/// Dry sample after `now` reads "—" unless the series is a prediction: nothing
-/// is missing yet.
+/// where the line is broken, and no value is read across a break. A sample
+/// after `now` reads as sample_state has it.
 [[nodiscard]] Readout make_readout(const ChartContent& content,
                                    const std::vector<bool>& visible,
                                    const Drawing* drawing,

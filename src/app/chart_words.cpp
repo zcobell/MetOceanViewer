@@ -120,21 +120,13 @@ struct WallClock {
   return first and at - *first < std::chrono::minutes{1};
 }
 
-/// The digits of a value in the description: those of a pane of the Details
-/// panel's height that shows just this range.
-[[nodiscard]] view::LabelNotation described_notation(core::ValueRange values) {
-  constexpr view::TickSpace panel{.extent_px = 140.0, .min_spacing_px = 24.0};
-  return view::value_notation(view::value_ticks(
-      view::autoscale(values).value_or(view::PlotRange::initial()), panel));
-}
-
 [[nodiscard]] QString shown_text(
     const QLocale& locale, const ChartSeries& s,
     const std::optional<core::ValueRange>& values) {
   if (not values) {
     return QStringLiteral("%1 has no value here.").arg(s.label);
   }
-  const view::LabelNotation notation = described_notation(*values);
+  const view::LabelNotation notation = notation_over(*values);
   const std::optional<core::Unit> unit = s.series->series().meta().unit();
   return QStringLiteral("%1 from %2 to %3.")
       .arg(s.label, quantity(locale, values->min, notation, unit),
@@ -161,6 +153,12 @@ struct WallClock {
 }
 
 }  // namespace
+
+view::LabelNotation notation_over(core::ValueRange values) {
+  constexpr view::TickSpace panel{.extent_px = 140.0, .min_spacing_px = 24.0};
+  return view::value_notation(view::value_ticks(
+      view::autoscale(values).value_or(view::PlotRange::initial()), panel));
+}
 
 QString number(const QLocale& locale, double value,
                view::LabelNotation notation) {

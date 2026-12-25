@@ -747,22 +747,25 @@ TEST_CASE("A legend longer than its column scrolls to the box in focus",
   CHECK(inside("legendSeries0"));
 }
 
-TEST_CASE("Tab goes from the chart to Close, then to the boxes",
+TEST_CASE("Tab goes from the chart to the header, then to the boxes",
           "[ui][expanded_chart]") {
   ExpandedRig rig{whole_gauge()};
   REQUIRE(rig.harness().show());
   rig.open();
   REQUIRE(rig.view().hasActiveFocus());
   const auto focused = [&rig] {
-    return rig.harness().window().activeFocusItem()->objectName();
+    const QQuickItem* const item = rig.harness().window().activeFocusItem();
+    return item->inherits("QQuickTabButton") ? text_of(*item)
+                                             : item->objectName();
   };
   QStringList order;
-  for (int i = 0; i < 5; ++i) {
+  for (int i = 0; i < 6; ++i) {
     mov::test::tab(rig.harness());
     order << focused();
   }
-  CHECK(order == QStringList{"closeButton", "legendSeries0", "legendSeries1",
-                             "legendSeries2", "expandedChartView"});
+  CHECK(order == QStringList{"Chart", "closeButton", "legendSeries0",
+                             "legendSeries1", "legendSeries2",
+                             "expandedChartView"});
 }
 
 // ---- The overview ----
