@@ -446,7 +446,8 @@ TEST_CASE("real ADCIRC output is recognized by its content",
        {"apes/fort.71", FileType::adcirc_ascii},
        {"apes/fort.72", FileType::adcirc_ascii}}));
   CAPTURE(name);
-  CHECK(value_of(mov::io::detect_file_type(real(name))) == type);
+  CHECK(mov::io::file_type_of(value_of(mov::io::detect_file(real(name)))) ==
+        type);
 }
 
 TEST_CASE("real ADCIRC output survives our station netCDF",

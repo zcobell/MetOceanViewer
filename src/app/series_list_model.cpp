@@ -20,7 +20,6 @@
 #include "mov/app/list_row.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/datum.hpp"
-#include "mov/core/quantity.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/series_display.hpp"
 
@@ -73,8 +72,6 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
   switch (role) {
     case LabelRole:
       return shown.label;
-    case QuantityRole:
-      return to_qstring(core::token(meta.quantity()));
     case UnitRole:
       return meta.unit() ? to_qstring(core::symbol(*meta.unit())) : QString{};
     case DatumRole:
@@ -92,10 +89,9 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
 }
 
 QHash<int, QByteArray> SeriesListModel::roleNames() const {
-  return {{LabelRole, "label"},        {QuantityRole, "quantity"},
-          {UnitRole, "unit"},          {DatumRole, "datum"},
-          {ColorRole, "swatch"},       {VisibleRole, "shown"},
-          {PredictedRole, "predicted"}};
+  return {{LabelRole, "label"},   {UnitRole, "unit"},
+          {DatumRole, "datum"},   {ColorRole, "swatch"},
+          {VisibleRole, "shown"}, {PredictedRole, "predicted"}};
 }
 
 // ---- StatListModel ----

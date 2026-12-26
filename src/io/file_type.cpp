@@ -302,11 +302,4 @@ std::expected<FileDetection, Error> detect_file(
   return text_detection(prefix->bytes, not prefix->whole_file);
 }
 
-std::expected<FileType, Error> detect_file_type(
-    const std::filesystem::path& path, const ReadLimits& limits) {
-  return detect_file(path, limits).transform([](const FileDetection& d) {
-    return file_type_of(d);
-  });
-}
-
 }  // namespace mov::io

@@ -58,9 +58,6 @@ namespace mov::app {
 /// `Query`. GUI thread. Not final: QML's registration derives from it.
 class Query : public RangeField {
   Q_OBJECT
-  /// Whether the station's data are fetched over the range: false with
-  /// nothing selected and for a project station (its file's span).
-  Q_PROPERTY(bool rangeApplies READ rangeApplies NOTIFY menusChanged FINAL)
   /// The product menu: CO-OPS products, USGS series, NDBC columns; empty
   /// with nothing selected, for a project station, for a CO-OPS station
   /// without menus, and for a USGS site until its series are known.
@@ -113,7 +110,6 @@ class Query : public RangeField {
   /// already it is an edit, at once.
   void start_with(view::MemberChoice made);
 
-  [[nodiscard]] bool rangeApplies() const;
   /// Why the Range field is off for a project station; empty while it is not.
   [[nodiscard]] QString rangeNote() const override;
   [[nodiscard]] QString historyNote() const override;

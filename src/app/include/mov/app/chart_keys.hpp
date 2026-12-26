@@ -32,10 +32,6 @@ struct TickSteps {
 };
 using KeyStep = std::variant<SampleSteps, TickSteps>;
 
-/// nullopt when no series is drawn.
-[[nodiscard]] std::optional<std::size_t> primary_series(const PaneChoice& panes,
-                                                        core::TimeRange window);
-
 /// The crosshair's time after `step`. It goes on from `cursor`, the pointer's
 /// too; without one the first step puts it at the sample nearest the window's
 /// middle. nullopt when there is no sample to go to.

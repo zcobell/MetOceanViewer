@@ -6,7 +6,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
-#include <cstddef>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -27,10 +26,6 @@ using mov::test::must;
 using namespace mov::test::chart;
 
 namespace {
-
-[[nodiscard]] std::optional<std::size_t> primary(const Scene& scene) {
-  return app::primary_series(scene.panes(), must(scene.viewport).window());
-}
 
 [[nodiscard]] std::optional<core::Time> step(const Scene& scene,
                                              const view::Cursor& from,
@@ -59,19 +54,29 @@ namespace {
 
 TEST_CASE("the keys follow the first drawn series with a value in the window",
           "[app][chart][chart_keys]") {
-  Scene scene = past_now();
-  CHECK(primary(scene) == gauge::observed);
-  scene.visible = {false, true, true};
-  CHECK(primary(scene) == gauge::predicted);
+  // Observations every 6 minutes for a day, a prediction every 10 minutes for
+  // four: a step from half an hour tells which one it follows.
+  auto specs = gauge_specs();
+  specs.resize(2);
+  specs[gauge::observed].count = 241;
+  specs[gauge::predicted].step = 10min;
+  specs[gauge::predicted].count = 577;
+  Scene scene{content_from(specs, range(t0, t0 + 96h))};
+  const auto next = [&scene] { return step_from(scene, t0 + 30min, 1); };
+  constexpr auto observed = t0 + 36min;
+  constexpr auto predicted = t0 + 40min;
+  CHECK(next() == observed);
+  scene.visible = {false, true};
+  CHECK(next() == predicted);
   // Nothing observed in the window: the prediction.
-  scene.visible = {true, true, true};
+  scene.visible = {true, true};
   scene.show(range(t0 + 48h, t0 + 72h));
-  CHECK(primary(scene) == gauge::predicted);
+  CHECK(next() == predicted);
   // No value at all: the first drawn one.
-  scene.visible = {true, false, true};
-  CHECK(primary(scene) == gauge::observed);
-  scene.visible = {false, false, false};
-  CHECK_FALSE(primary(scene));
+  scene.visible = {true, false};
+  CHECK(next() == observed);
+  scene.visible = {false, false};
+  CHECK_FALSE(next());
   CHECK_FALSE(step(scene, view::NoCursor{}, app::SampleSteps{1}));
 }
 
@@ -81,6 +86,7 @@ TEST_CASE("the keys never follow a series in a pane left out",
   const auto other = [](Quantity q, core::Unit unit, SampleAt sample) {
     return SeriesSpec{.role = view::SeriesRole::other,
                       .quantity = q,
+                      .step = q == Quantity::wind_direction ? 10min : 6min,
                       .count = 5,
                       .sample = std::move(sample),
                       .unit = std::move(unit)};
@@ -93,9 +99,10 @@ TEST_CASE("the keys never follow a series in a pane left out",
              all_missing()),
        other(Quantity::wind_direction, core::degree(),
              values({1, 2, 3, 4, 5}))})};
-  CHECK(primary(scene) == 3);
+  // The direction's samples are 10 minutes apart, the others' 6.
+  CHECK(step_from(scene, t0 + 10min, 1) == t0 + 20min);
   scene.max_panes = 3;
-  CHECK(primary(scene) == 0);
+  CHECK(step_from(scene, t0 + 12min, 1) == t0 + 18min);
 }
 
 TEST_CASE("the first press shows the crosshair in the middle",

@@ -151,12 +151,6 @@ struct NowMarkForeign {
   QML_VALUE_TYPE(nowMark)
 };
 
-struct OverviewAxisForeign {
-  Q_GADGET
-  QML_FOREIGN(mov::app::OverviewAxis)
-  QML_VALUE_TYPE(overviewAxis)
-};
-
 struct OverviewDateForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::OverviewDate)

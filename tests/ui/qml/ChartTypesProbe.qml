@@ -24,8 +24,6 @@ Item {
     readonly property bool nowShown: probe.now.shown
     readonly property timeLabelSamples tickSamples: probe.surface.tickSamples
     readonly property string sampleText: probe.tickSamples.times[0] + "|" + probe.tickSamples.days[0] + "|" + probe.tickSamples.months[0]
-    readonly property overviewAxis overview: probe.surface.overview
-    readonly property real overviewMax: probe.overview.maxValue
     readonly property list<string> omittedPanes: probe.surface.omittedPanes
     readonly property string zoneText: probe.surface.zoneText
     readonly property string description: probe.chart.description

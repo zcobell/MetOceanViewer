@@ -231,11 +231,6 @@ struct NowMark {
 
 /// The value axis of the overview's lines.
 struct OverviewAxis {
-  Q_GADGET
-  Q_PROPERTY(double minValue MEMBER min_value FINAL)
-  Q_PROPERTY(double maxValue MEMBER max_value FINAL)
-
- public:
   double min_value = 0.0;
   double max_value = 1.0;
 

@@ -120,8 +120,6 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   CHECK(rig.series_role(0, Role::LabelRole) == QStringLiteral("Observed"));
   CHECK(rig.series_role(1, Role::LabelRole) == QStringLiteral("Predicted"));
   CHECK(rig.series_role(2, Role::LabelRole) == QStringLiteral("Residual"));
-  CHECK(rig.series_role(0, Role::QuantityRole) ==
-        QStringLiteral("water_level"));
   CHECK(rig.series_role(0, Role::UnitRole) == QStringLiteral("m"));
   CHECK(rig.series_role(0, Role::DatumRole) == QStringLiteral("MLLW"));
   CHECK(rig.series_role(2, Role::DatumRole).isEmpty());
@@ -552,9 +550,7 @@ TEST_CASE("units changed while the series are displayed: shown in them",
 }
 
 TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
-  const auto quantity = [](Rig& rig) {
-    return rig.series_role(0, Role::QuantityRole);
-  };
+  const auto quantity = [](Rig& rig) { return rig.details.seriesTitle(); };
   const auto choose_pressure = [](Rig& rig) {
     rig.query.chooseProduct(
         static_cast<int>(mov::view::NdbcColumn::air_pressure));
@@ -564,11 +560,11 @@ TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
     rig.select(buoy());
     REQUIRE(rig.settle());
     REQUIRE(rig.details.kind() == Details::Kind::Ready);
-    CHECK(quantity(rig) == QStringLiteral("wind_speed"));
+    CHECK(quantity(rig) == QStringLiteral("Wind speed"));
     const std::size_t sent = rig.sent();
     choose_pressure(rig);
     REQUIRE(mov::test::drive_until(
-        [&] { return quantity(rig) == QStringLiteral("air_pressure"); }, 10s));
+        [&] { return quantity(rig) == QStringLiteral("Air pressure"); }, 10s));
     CHECK(rig.sent() == sent);
     CHECK(std::get<Ready>(rig.details.state()).inputs.column ==
           view::NdbcColumn::air_pressure);
@@ -586,7 +582,7 @@ TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
     rig.select(buoy());
     // The pool may be done before the choice: then wind shows first.
     REQUIRE(mov::test::drive_until(
-        [&] { return quantity(rig) == QStringLiteral("air_pressure"); }, 10s));
+        [&] { return quantity(rig) == QStringLiteral("Air pressure"); }, 10s));
     CHECK(rig.details.kind() == Details::Kind::Ready);
   }
   SECTION("on Cancel: the same fetch, its data in the column") {
@@ -602,7 +598,7 @@ TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
     rig.details.cancel();
     REQUIRE(rig.details.kind() == Details::Kind::Ready);
     REQUIRE(mov::test::drive_until(
-        [&] { return quantity(rig) == QStringLiteral("air_pressure"); }, 10s));
+        [&] { return quantity(rig) == QStringLiteral("Air pressure"); }, 10s));
   }
 }
 
@@ -820,7 +816,7 @@ TEST_CASE("the series' rows: visibility by row", "[app][details]") {
   CHECK(changed == 1);
   CHECK_FALSE(series.data(series.index(9), Role::LabelRole).isValid());
   CHECK_FALSE(series.data(series.index(0), Qt::DisplayRole).isValid());
-  CHECK(series.roleNames().size() == 7);
+  CHECK(series.roleNames().size() == 6);
   CHECK(series.roleNames().value(Role::PredictedRole) == "predicted");
   CHECK(rig.details.stats()->roleNames().size() == 4);
   const mov::app::StatListModel& stats = *rig.details.stats();
