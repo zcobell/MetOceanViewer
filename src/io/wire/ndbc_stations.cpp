@@ -11,7 +11,6 @@
 #include <expected>
 #include <functional>
 #include <optional>
-#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -24,6 +23,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/ndbc_xml.hpp"
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/detail/text.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
@@ -200,12 +200,8 @@ capabilities_of(const xml::Element& e) {
     }
     out.value.push_back(*std::move(record));
   }
-  // One count per subject, by the array types.
-  for (const auto [subject, count] : std::views::zip(skip_subjects, skipped)) {
-    append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
-                                     .subject = std::string{subject},
-                                     .count = count});
-  }
+  io::detail::append_counts(out.warnings, WarningCode::station_skipped,
+                            skip_subjects, skipped);
   return out;
 }
 

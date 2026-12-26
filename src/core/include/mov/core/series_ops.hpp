@@ -243,6 +243,25 @@ class Bucket {
 [[nodiscard]] TimeAxis merged_times(
     std::span<const std::span<const Time>> axes);
 
+/// The merge-join of two axes, each strictly increasing: calls f(i, j) for
+/// every pair with a[i] == b[j], in time order. O(n + m).
+template <class F>
+  requires std::invocable<F&, std::size_t, std::size_t>
+constexpr void for_each_common_time(std::span<const Time> a,
+                                    std::span<const Time> b, F f) {
+  std::size_t i = 0;
+  std::size_t j = 0;
+  while (i < a.size() and j < b.size()) {
+    if (a[i] < b[j]) {
+      ++i;
+    } else if (b[j] < a[i]) {
+      ++j;
+    } else {
+      f(i++, j++);
+    }
+  }
+}
+
 // ---- Extent -----------------------------------------------------------------
 
 /// The smallest and largest value of a series.

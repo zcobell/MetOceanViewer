@@ -25,9 +25,11 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/warning.hpp"
 
 namespace mov::io {
@@ -74,12 +76,54 @@ template <class S>
   return *std::move(converted);
 }
 
-/// One column being folded: its metadata (the first part's) and its rows,
-/// strictly increasing by construction; the TimeSeries is built once.
+/// Rows of a series being folded: samples at strictly increasing times, or
+/// days.
+template <class At>
 struct Rows {
-  core::SeriesMeta meta;
-  core::TimeAxis times;
+  std::vector<At> at;
   std::vector<core::Sample> samples;
+};
+
+/// The rows of `incoming` into `rows`, the existing rows winning ties; how
+/// many were dropped.
+template <class At>
+[[nodiscard]] std::size_t unite(Rows<At>& rows, const Rows<At>& incoming) {
+  if (incoming.at.empty()) {
+    return 0;
+  }
+  if (rows.at.empty() or rows.at.back() < incoming.at.front()) {
+    // Disjoint and in order: an append, nothing dropped.
+    rows.at.insert(rows.at.end(), incoming.at.begin(), incoming.at.end());
+    rows.samples.insert(rows.samples.end(), incoming.samples.begin(),
+                        incoming.samples.end());
+    return 0;
+  }
+  const std::size_t total = rows.at.size() + incoming.at.size();
+  Rows<At> both{.at = std::vector<At>(total),
+                .samples = std::vector<core::Sample>(total)};
+  // Both are strictly increasing in time, so set_union is the merge step
+  // of a merge sort that, on equal times, copies the existing row only
+  // (left bias). The rows are (time, sample) pairs written through a zip.
+  assert(rows.at.size() == rows.samples.size() and
+         incoming.at.size() == incoming.samples.size());
+  const auto time_of = [](const auto& row) { return std::get<0>(row); };
+  auto out = std::views::zip(both.at, both.samples);
+  const auto merged =
+      std::ranges::set_union(std::views::zip(rows.at, rows.samples),
+                             std::views::zip(incoming.at, incoming.samples),
+                             out.begin(), {}, time_of, time_of);
+  const auto kept = static_cast<std::size_t>(merged.out - out.begin());
+  both.at.resize(kept);
+  both.samples.resize(kept);
+  rows = std::move(both);
+  return total - kept;
+}
+
+/// One column being folded: its metadata (the first part's) and its rows; the
+/// TimeSeries is built once.
+struct ColumnRows {
+  core::SeriesMeta meta;
+  Rows<core::Time> rows;
 };
 
 /// The left-biased union of every part added, column by column.
@@ -91,9 +135,10 @@ class Accumulator {
       const auto found = columns_.find(key);
       if (found == columns_.end()) {
         auto parts = std::move(series).into_parts();
-        columns_.emplace(key, Rows{.meta = std::move(parts.meta),
-                                   .times = std::move(parts.times),
-                                   .samples = std::move(parts.samples)});
+        columns_.emplace(
+            key, ColumnRows{.meta = std::move(parts.meta),
+                            .rows = {.at = std::move(parts.times),
+                                     .samples = std::move(parts.samples)}});
         continue;
       }
       if (not metas_agree(found->second.meta, series.meta())) {
@@ -103,7 +148,13 @@ class Accumulator {
       if (not converted) {
         return std::unexpected{std::move(converted).error()};
       }
-      unite(key, found->second, std::move(*converted));
+      auto parts = std::move(*converted).into_parts();
+      const std::size_t dropped = unite(
+          found->second.rows,
+          {.at = std::move(parts.times), .samples = std::move(parts.samples)});
+      if (dropped > 0) {
+        tally_.dropped[key] += dropped;
+      }
     }
     return {};
   }
@@ -111,56 +162,18 @@ class Accumulator {
   /// The union and the rows dropped.
   [[nodiscard]] Combined finish() && {
     Part out;
-    for (auto& [key, rows] : columns_) {
+    for (auto& [key, column] : columns_) {
       // Strictly increasing by construction: make cannot fail.
-      auto series = core::TimeSeries::make(
-          std::move(rows.times), std::move(rows.samples), std::move(rows.meta));
+      auto series = core::TimeSeries::make(std::move(column.rows.at),
+                                           std::move(column.rows.samples),
+                                           std::move(column.meta));
       PartAccess::columns(out).emplace(key, *std::move(series));
     }
     return Combined{.part = std::move(out), .dropped = std::move(tally_)};
   }
 
  private:
-  /// The rows of `s` into `rows`, the existing rows winning ties.
-  void unite(const ColumnKey& key, Rows& rows, core::TimeSeries s) {
-    auto incoming = std::move(s).into_parts();
-    if (incoming.times.empty()) {
-      return;
-    }
-    if (rows.times.empty() or rows.times.back() < incoming.times.front()) {
-      // Disjoint and in order: an append, nothing dropped.
-      rows.times.insert(rows.times.end(), incoming.times.begin(),
-                        incoming.times.end());
-      rows.samples.insert(rows.samples.end(), incoming.samples.begin(),
-                          incoming.samples.end());
-      return;
-    }
-    const std::size_t total = rows.times.size() + incoming.times.size();
-    core::TimeAxis times(total);
-    std::vector<core::Sample> samples(total);
-    // Both are strictly increasing in time, so set_union is the merge step
-    // of a merge sort that, on equal times, copies the existing row only
-    // (left bias). The rows are (time, sample) pairs written through a zip.
-    assert(rows.times.size() == rows.samples.size() and
-           incoming.times.size() == incoming.samples.size());
-    const auto time_of = [](const auto& row) { return std::get<0>(row); };
-    auto out = std::views::zip(times, samples);
-    const auto merged = std::ranges::set_union(
-        std::views::zip(rows.times, rows.samples),
-        std::views::zip(incoming.times, incoming.samples), out.begin(), {},
-        time_of, time_of);
-    const auto kept = static_cast<std::size_t>(merged.out - out.begin());
-    times.resize(kept);
-    samples.resize(kept);
-    const std::size_t dropped = total - kept;
-    if (dropped > 0) {
-      tally_.dropped[key] += dropped;
-    }
-    rows.times = std::move(times);
-    rows.samples = std::move(samples);
-  }
-
-  std::map<ColumnKey, Rows> columns_;
+  std::map<ColumnKey, ColumnRows> columns_;
   DropTally tally_;
 };
 
@@ -191,9 +204,7 @@ std::expected<void, DuplicateColumn> Part::insert(core::TimeSeries series) {
 }
 
 DropTally operator+(DropTally a, const DropTally& b) {
-  for (const auto& [key, count] : b.dropped) {
-    a.dropped[key] += count;
-  }
+  detail::add_counts(a.dropped, b.dropped);
   return a;
 }
 
@@ -211,16 +222,13 @@ std::expected<Read<core::DailySeries>, MergeError> fold_daily(
     const core::DailySeries& first, std::vector<core::DailySeries> rest) {
   const core::SeriesMeta& meta = first.meta();
   const core::usgs::StatisticId statistic = first.statistic();
-  std::map<std::chrono::local_days, core::Sample> by_day;
-  std::size_t dropped = 0;
-  const auto add = [&](const core::DailySeries& d) {
-    const auto days = d.days();
-    const auto samples = d.samples();
-    for (std::size_t i = 0; i < days.size(); ++i) {
-      dropped += by_day.emplace(days[i], samples[i]).second ? 0U : 1U;
-    }
+  const auto rows_of = [](const core::DailySeries& d) {
+    return Rows<std::chrono::local_days>{
+        .at = core::to_vector(d.days()),
+        .samples = core::to_vector(d.samples())};
   };
-  add(first);
+  Rows<std::chrono::local_days> rows = rows_of(first);
+  std::size_t dropped = 0;
   for (core::DailySeries& d : rest) {
     if (not metas_agree(meta, d.meta()) or not(d.statistic() == statistic)) {
       return std::unexpected{
@@ -230,15 +238,7 @@ std::expected<Read<core::DailySeries>, MergeError> fold_daily(
     if (not converted) {
       return std::unexpected{std::move(converted).error()};
     }
-    add(*converted);
-  }
-  std::vector<std::chrono::local_days> days;
-  std::vector<core::Sample> samples;
-  days.reserve(by_day.size());
-  samples.reserve(by_day.size());
-  for (const auto& [day, sample] : by_day) {
-    days.push_back(day);
-    samples.push_back(sample);
+    dropped += unite(rows, rows_of(*converted));
   }
   std::vector<Warning> warnings;
   if (dropped > 0) {
@@ -247,10 +247,10 @@ std::expected<Read<core::DailySeries>, MergeError> fold_daily(
                 .subject = format(ColumnKey{.quantity = meta.quantity()}),
                 .count = dropped});
   }
-  // Days from a map: strictly increasing, so make cannot fail.
+  // A union of strictly increasing days: make cannot fail.
   return Read<core::DailySeries>{
-      .value = *core::DailySeries::make(meta, std::move(days),
-                                        std::move(samples), statistic),
+      .value = *core::DailySeries::make(meta, std::move(rows.at),
+                                        std::move(rows.samples), statistic),
       .warnings = std::move(warnings)};
 }
 

@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Zach Cobell
 
 #include <algorithm>
-#include <cassert>
 #include <expected>
 #include <ranges>
 #include <utility>
@@ -22,17 +21,8 @@ namespace mov::fetch {
 io::Part parts_of(std::vector<SlotResult<io::Part>> results) {
   io::Part out;
   for (SlotResult<io::Part>& slot : results) {
-    auto* part = std::get_if<io::Part>(&slot);
-    if (part == nullptr) {
-      continue;
-    }
-    for (auto& [key, series] : std::move(*part).into_columns()) {
-      // A repeated column keeps the first slot's.
-      if (out.columns().contains(key)) {
-        continue;
-      }
-      [[maybe_unused]] const auto inserted = out.insert(std::move(series));
-      assert(inserted.has_value());
+    if (auto* part = std::get_if<io::Part>(&slot)) {
+      out.merge(std::move(*part));  // a repeated column keeps the first slot's
     }
   }
   return out;

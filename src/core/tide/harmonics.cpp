@@ -523,6 +523,12 @@ void redefined_constituents(const Checked& c,
   }
 }
 
+/// The positions that nothing uses.
+auto unused_positions(const std::vector<bool>& used) {
+  return std::views::iota(std::size_t{0}, used.size()) |
+         std::views::filter([&used](std::size_t i) { return not used[i]; });
+}
+
 void unused_constituents(const Checked& c, std::vector<HarmonicsWarning>& out) {
   std::vector<bool> used(c.entries.size(), false);
   for (const auto& entry : c.rows | std::views::join) {
@@ -542,10 +548,8 @@ void unused_constituents(const Checked& c, std::vector<HarmonicsWarning>& out) {
       }
     }
   }
-  for (std::size_t i = 0; i < used.size(); ++i) {
-    if (not used[i]) {
-      out.emplace_back(UnusedConstituent{.entry = i});
-    }
+  for (const std::size_t i : unused_positions(used)) {
+    out.emplace_back(UnusedConstituent{.entry = i});
   }
 }
 
@@ -557,10 +561,8 @@ void unused_sources(std::size_t sources, const Checked& c,
       used[*source] = true;
     }
   }
-  for (std::size_t i = 0; i < used.size(); ++i) {
-    if (not used[i]) {
-      out.emplace_back(UnusedSource{.source = i});
-    }
+  for (const std::size_t i : unused_positions(used)) {
+    out.emplace_back(UnusedSource{.source = i});
   }
 }
 

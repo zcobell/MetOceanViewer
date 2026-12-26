@@ -352,8 +352,8 @@ std::expected<std::vector<std::vector<QualityRules>>, Error> all_quality_rules(
     std::vector<Warning>& warnings) {
   std::vector<std::vector<QualityRules>> out(data.size());
   Names warned;
-  for (std::size_t k = 0; k < data.size(); ++k) {
-    for (const Facts* q : data[k].quality) {
+  for (auto&& [variable, kept] : std::views::zip(data, out)) {
+    for (const Facts* q : variable.quality) {
       auto rules = quality_rules(file, q->var);
       if (not rules) {
         return std::unexpected{std::move(rules).error()};
@@ -364,7 +364,7 @@ std::expected<std::vector<std::vector<QualityRules>>, Error> all_quality_rules(
                               .subject = subject_of(q->var.name.view())});
         }
       } else if (not(*rules)->bad.empty() or not(*rules)->suspect.empty()) {
-        out[k].push_back(**std::move(rules));
+        kept.push_back(**std::move(rules));
       }
     }
   }

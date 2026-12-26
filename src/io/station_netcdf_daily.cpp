@@ -184,19 +184,22 @@ std::expected<std::vector<DailyAtStation>, Error> daily_stations(
   std::vector<DailyAtStation> out;
   out.reserve(table.size());
   for (const core::StationIndex i : table.stations()) {
-    std::vector<std::chrono::local_days> days;
     const std::span<const core::Time> times = table.times(i);
-    days.reserve(times.size());
-    for (std::size_t j = 0; j < times.size(); ++j) {
-      const std::int64_t t = times[j].time_since_epoch().count();
-      if (t % ms_per_day != 0) {
-        return refuse(FormatErrc::time_not_midnight, "time",
-                      file_station[i.value()], j);
-      }
-      // Exact: a multiple of a day, and within +-2^53 ms (|days| < 2^27).
-      days.emplace_back(std::chrono::duration_cast<std::chrono::days>(
-          std::chrono::milliseconds{t}));
+    const auto off_midnight = std::ranges::find_if(times, [](core::Time t) {
+      return t.time_since_epoch().count() % ms_per_day != 0;
+    });
+    if (off_midnight != times.end()) {
+      return refuse(FormatErrc::time_not_midnight, "time",
+                    file_station[i.value()],
+                    static_cast<std::size_t>(off_midnight - times.begin()));
     }
+    // Exact: a multiple of a day, and within +-2^53 ms (|days| < 2^27).
+    std::vector<std::chrono::local_days> days =
+        core::to_vector(times | std::views::transform([](core::Time t) {
+                          return std::chrono::local_days{
+                              std::chrono::duration_cast<std::chrono::days>(
+                                  t.time_since_epoch())};
+                        }));
     const std::span<const core::Sample> samples =
         table.column(i, core::ColumnIndex{0});
     auto series = core::DailySeries::make(

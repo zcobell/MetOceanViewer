@@ -47,15 +47,7 @@ std::vector<std::string_view> split_on(std::string_view text, char delimiter) {
 }
 
 std::string simplified(std::string_view text) {
-  std::string out;
-  out.reserve(text.size());
-  for (const std::string_view token : split_ws(text)) {
-    if (not out.empty()) {
-      out += ' ';
-    }
-    out += token;
-  }
-  return out;
+  return core::ascii::collapsed(text, core::ascii::is_space);
 }
 
 std::string to_lower_ascii(std::string_view text) {

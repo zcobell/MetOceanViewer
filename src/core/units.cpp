@@ -184,21 +184,7 @@ template <class U, std::size_t N>
 
 /// Trims, and collapses each inner run of whitespace to one space.
 [[nodiscard]] std::string normalized(std::string_view text) {
-  std::string out;
-  out.reserve(text.size());
-  bool pending_space = false;
-  for (const char c : text) {
-    if (ascii::is_space(c)) {
-      pending_space = not out.empty();
-      continue;
-    }
-    if (pending_space) {
-      out.push_back(' ');
-      pending_space = false;
-    }
-    out.push_back(c);
-  }
-  return out;
+  return ascii::collapsed(text, ascii::is_space);
 }
 
 // The registry's canonical spelling of an alias, or nullopt if `text` is not
