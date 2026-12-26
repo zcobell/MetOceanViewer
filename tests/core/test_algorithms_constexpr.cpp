@@ -196,6 +196,16 @@ TEST_CASE("ascii::decode_decimal is the value of a digit run",
   STATIC_REQUIRE(decode_decimal("999999999") == 999'999'999);
 }
 
+TEST_CASE("ascii::trim_if drops what the predicate names at both ends",
+          "[core][algorithms][constexpr]") {
+  using mov::core::ascii::trim_if;
+  const auto dash = [](char c) { return c == '-'; };
+  STATIC_REQUIRE(trim_if("--a-b-", dash) == "a-b");
+  STATIC_REQUIRE(trim_if("---", dash).empty());
+  STATIC_REQUIRE(trim_if(" -a ", dash) == " -a ");
+  STATIC_REQUIRE(mov::core::ascii::trim(" \ta b\n") == "a b");
+}
+
 TEST_CASE("ascii::next_word walks the words between separators",
           "[core][algorithms][constexpr]") {
   using mov::core::ascii::next_word;

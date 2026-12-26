@@ -65,15 +65,23 @@ inline constexpr std::size_t max_decimal_digits = 9;
   return (c >= 'a' and c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
 }
 
-/// `text` without leading and trailing whitespace.
-[[nodiscard]] constexpr std::string_view trim(std::string_view text) noexcept {
-  while (not text.empty() and is_space(text.front())) {
+/// `text` without the leading and trailing characters that `drops` names.
+/// Not an overload of trim, which is passed to functions by its name.
+template <std::predicate<char> Drops>
+[[nodiscard]] constexpr std::string_view trim_if(std::string_view text,
+                                                 Drops drops) noexcept {
+  while (not text.empty() and drops(text.front())) {
     text.remove_prefix(1);
   }
-  while (not text.empty() and is_space(text.back())) {
+  while (not text.empty() and drops(text.back())) {
     text.remove_suffix(1);
   }
   return text;
+}
+
+/// `text` without leading and trailing whitespace.
+[[nodiscard]] constexpr std::string_view trim(std::string_view text) noexcept {
+  return trim_if(text, is_space);
 }
 
 /// The primitive behind every reader of words: skips the separators at the
