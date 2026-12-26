@@ -172,13 +172,9 @@ QJsonArray circle_stroke_width_expression(view::MarkerKind kind) {
 }
 
 core::TypeSet types_of(const QStringList& tokens) {
-  core::TypeSet types;
-  for (const core::StationType type : core::every_station_type) {
-    if (tokens.contains(to_qstring(core::to_token(type)))) {
-      types = types | core::TypeSet{type};
-    }
-  }
-  return types;
+  return core::TypeSet::where([&tokens](core::StationType type) {
+    return tokens.contains(to_qstring(core::to_token(type)));
+  });
 }
 
 QJsonArray layer_filter(view::CatalogLayer layer, core::TypeSet shown) {

@@ -555,6 +555,7 @@ is unrepresentable rather than checked.
   N − 1 in order, checked by the concept, so the capacity is tied to the enum. A 64-bit
   mask: a monoid under `|` with the empty set as identity, `&` the intersection; a value
   outside the enumerators is asserted and never stored, so it cannot break `==`.
+  `EnumSet::where(pred)` is the set of the enumerators that pass.
 - **`Required<T>`** has no default constructor and converts implicitly from and to
   `T`: an aggregate member a designated initializer cannot leave out on any compiler
   (`-Wmissing-field-initializers` catches it only on some). Its comparisons are `T`'s,
