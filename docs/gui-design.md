@@ -476,7 +476,7 @@ FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
   Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details,
-  CompareFetch, CompareChartFeed, Export, StationSearch, Favorites, Recents,
+  CompareFetch, CompareChartFeed, CompareAnnouncer, Export, StationSearch, Favorites, Recents,
   NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
   CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
@@ -534,8 +534,9 @@ marked ★ and ★★):
 | `CatalogRefresher` | `post(Toast)` (requested refreshes) | `NotificationListModel` |
 | QML map | `setView(ViewBox)` | `MapCamera` |
 | `MapCamera` | `settled()` (debounced, §5.4); `settled_view()` | `StationLayers` (`set_count_box`, in-view counts) |
-| QML map | `tapAt(point)`, `hoverAt(point)`, `hoverExited()` | `MapPointer` |
-| `MapPointer` | `select(ref)` | `Selection` |
+| QML map | `tapAt(point, modifiers)`, `hoverAt(point)`, `hoverExited()` | `MapPointer` |
+| `MapPointer` | `select(ref)`; with Shift `toggle(ref)` | `Selection`; `CompareSet` |
+| `StationSearch` | `add(ref)` (Shift+Enter) | `CompareSet` |
 | `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`), `StationLayers` (`countsChanged`), `ProjectLayerListModel` (`layersChanged`), `CompareSet` (`added`, `removed`) | marks recomputed | `MapMarks` → ring sources, labels, the compared stations' source, `flyRequested` (QML) |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
 | `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `Recents` |
@@ -543,7 +544,9 @@ marked ★ and ★★):
 | `StationLayers` | `installed(noaa_coops)` | `Query` (relists the selected CO-OPS station) |
 | `StationLayers` | `installed(source)` | `CompareSet` (relists its members), `ComparePanel` (names its rows again) |
 | `Selection` | `changed` | `ComparePanel` (the candidate row) |
-| `CompareSet` | `added`, `removed`, `shownChanged` | `ComparePanel` (its rows, the candidate) |
+| `CompareSet` | `added`, `removed`, `shownChanged`, `highlightedChanged` | `ComparePanel` (its rows, the candidate) |
+| `CompareFetch`, `CompareChartFeed` and its `Chart` | `stateChanged`, `rangeChanged`; `measureChanged`; `contentChanged` | `ComparePanel` (the rows' words, the title, the unit) |
+| `CompareSet`, `CompareFetch` | `added`, `addRefused`, `removed`, `layerForgotten`; `stateChanged` | `CompareAnnouncer` → `ComparePanel::announced` (QML) or `NotificationListModel` |
 | `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareFetch` (its members' fetches, on the next turn) |
 | `DisplaySetting` | `changed` | `CompareFetch` (displays its members again) |
 | `CompareFetch` | `stateChanged`, `rangeChanged` | `CompareChartFeed` (the lines, the window) |
@@ -551,7 +554,9 @@ marked ★ and ★★):
 | `DisplaySetting`, `StationLayers` | `changed`; `installed(source)` | `CompareChartFeed` (the zone, the lines' names) |
 | `CompareChartFeed`'s `Chart` | `visibilityChanged` (the chart's legend) | `CompareChartFeed`, which calls `CompareSet::set_shown` ★★ |
 | `CompareFetch` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) and `ProjectLayerListModel::find` (a project station's data) | `CompareSet` (USGS menus; emits nothing) |
-| `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)` | `CompareSet` |
+| `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)`, `highlight(id)` | `CompareSet` |
+| `ComparePanel` | `set_measure`; `retry(id)`, `cancel(id)`, `set_range` | `CompareChartFeed`; `CompareFetch` |
+| `ComparePanel` | `start_with(choice)`, then `select(ref, fly_to)` | `Query`, `Selection` (a member's Details) |
 | `ProjectLayerListModel` | `removed(id)` | `Selection`, `CompareSet` (`forget_layer`) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
 | `Query` | `displayChanged` (units, zone, NDBC column) | `Details` (re-derive) |
@@ -1037,6 +1042,10 @@ offer):
   rule.
 - **USGS:** 62620, 62619 or 00065 before 00060.
 - **NDBC:** `WSPD`, then `WVHT`, `PRES`, `ATMP`, `WTMP`.
+
+**The Range field** is `app::RangeField` (C27): the presets, the custom range, the days offered and
+their reasons. The `Query` is one, for the selected station, and `ComparePanel::range` another, for
+the compared ones, so `RangeButton.qml` and `RangePopover.qml` serve both bars.
 
 **As built (G10a).** The rules are `view`'s (`mov/view/query_state.hpp`); `app::Query` holds
 one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.

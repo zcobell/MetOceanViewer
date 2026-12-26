@@ -36,15 +36,15 @@ inline FakeResponse json(QByteArray body, int status = 200) {
       .what = FakeAnswer{.status = status, .body = std::move(body)}};
 }
 
-/// CO-OPS: three six-minute values from the request's first hour, as
-/// observations (of the station asked) or as predictions.
+/// CO-OPS: three six-minute values from the request's begin, as observations
+/// (of the station asked) or as predictions. From its own minute: a range of
+/// the real clock's begins at any, and holds them all.
 inline FakeResponse coops_answer(const HttpRequest& r) {
   const QUrlQuery query{r.url};
-  const QString begin =
-      query.queryItemValue(QStringLiteral("begin_date"), QUrl::FullyDecoded);
-  const std::string hour = (begin.left(4) + "-" + begin.mid(4, 2) + "-" +
-                            begin.mid(6, 2) + begin.mid(8, 3))
-                               .toStdString();
+  QDateTime begin = QDateTime::fromString(
+      query.queryItemValue(QStringLiteral("begin_date"), QUrl::FullyDecoded),
+      QStringLiteral("yyyyMMdd HH:mm"));
+  begin.setTimeZone(QTimeZone::utc());
   const bool predictions = query.queryItemValue(QStringLiteral("product")) ==
                            QStringLiteral("predictions");
   const std::string station =
@@ -54,7 +54,9 @@ inline FakeResponse coops_answer(const HttpRequest& r) {
           ? R"({"predictions":[)"
           : std::format(R"({{"metadata":{{"id":"{}"}},"data":[)", station);
   for (int i = 0; i < 3; ++i) {
-    const std::string t = std::format("{}:{:02}", hour, 6 * i);
+    const std::string t = begin.addSecs(qint64{360} * i)
+                              .toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+                              .toStdString();
     body += std::format(R"({}{{"t":"{}","v":"0.{}"{}}})", i == 0 ? "" : ",", t,
                         i + 1,
                         predictions ? "" : R"(,"s":"0","f":"0,0,0,0","q":"v")");

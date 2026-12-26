@@ -460,7 +460,7 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
 
   SECTION(
       "Keyboard shortcuts lists every enabled command with keys, then "
-      "the map's keys and the chart's") {
+      "the map's keys, the compared stations' and the chart's") {
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
@@ -487,6 +487,15 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       QStringLiteral("-"),
                       QStringLiteral("Reset the view"),
                       QStringLiteral("Home"),
+                      QStringLiteral("On a compared station"),
+                      QStringLiteral("Show or hide its line"),
+                      QStringLiteral("Space"),
+                      QStringLiteral("Highlight it"),
+                      QStringLiteral("Enter"),
+                      QStringLiteral("Open its details"),
+                      QStringLiteral("Ctrl+Enter"),
+                      QStringLiteral("Remove it"),
+                      QStringLiteral("Delete"),
                       QStringLiteral("On the chart"),
                       QStringLiteral("Move the crosshair"),
                       QStringLiteral("← →"),

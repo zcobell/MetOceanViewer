@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
+import QtQml.Models
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -74,8 +77,9 @@ Item {
     // Main.qml's save dialog for an export is open: another cannot start.
     property bool choosingExportFile: false
     // The export dialog has something to do: a chart to export, or an export
-    // under way to cancel.
-    readonly property bool exportOffered: shell.appState.details.hasChart || shell.appState.exporter.busy
+    // under way to cancel. Not Details' chart while the card shows the compared
+    // ones.
+    readonly property bool exportOffered: (shell.appState.details.hasChart && !shell.appState.comparePanel.comparing) || shell.appState.exporter.busy
     // One of the dialogs below is open: the macOS menu bar, which it does not
     // cover, waits for it.
     readonly property bool dialogOpen: expandedChart.visible || addDataDialog.visible || exportDialog.visible || quitDialog.visible || aboutDialog.visible || settingsDialog.visible || releaseNotesDialog.visible || shortcutsDialog.visible
@@ -94,7 +98,7 @@ Item {
         railRight: drawer.x + drawer.leftPadding + rail.width + drawer.rightPadding
         drawerRight: drawer.x + drawer.width
         bottomInset: shell.mapBottomInset
-        detailsOpen: shell.appState.selection.active
+        detailsOpen: details.visible
         detailsX: details.x
         detailsY: details.y
         detailsImplicitHeight: details.implicitHeight
@@ -399,29 +403,72 @@ Item {
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
         height: shell.mapLayout.detailsHeight
-        visible: shell.appState.selection.active
+        visible: shell.appState.selection.active || shell.appState.comparePanel.comparing
         selection: shell.appState.selection
         details: shell.appState.details
+        comparePanel: shell.appState.comparePanel
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
+        expandOffered: shell.appState.details.hasChart && !details.comparing
         focusFallback: shell.focusFallback
         onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
-        pinned: QueryBar {
-            objectName: "queryBar"
-            Layout.fillWidth: true
-            query: shell.appState.query
-            display: shell.appState.displaySetting
-        }
+        pinned: [
+            QueryBar {
+                id: queryBar
+
+                objectName: "queryBar"
+                Layout.fillWidth: true
+                visible: !details.comparing
+                query: shell.appState.query
+                display: shell.appState.displaySetting
+            },
+            CompareBar {
+                id: compareBar
+
+                objectName: "compareBar"
+                Layout.fillWidth: true
+                visible: details.comparing
+                panel: shell.appState.comparePanel
+                display: shell.appState.displaySetting
+            }
+        ]
 
         DetailsPanel {
+            id: detailsPanel
+
             objectName: "detailsPanel"
             Layout.fillWidth: true
+            visible: !details.comparing
             details: shell.appState.details
             display: shell.appState.displaySetting
             chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
             onExpandRequested: expandedChart.open()
+        }
+
+        CompareContent {
+            id: compareContent
+
+            objectName: "compareContent"
+            Layout.fillWidth: true
+            visible: details.comparing
+            panel: shell.appState.comparePanel
+            display: shell.appState.displaySetting
+            onSettingsRequested: section => shell.openSettings(section)
+        }
+    }
+
+    // What the card shows changes under the focus, by a row's Ctrl Enter for
+    // one: the button that says so has it then.
+    Instantiator {
+        model: [queryBar, compareBar, detailsPanel, compareContent]
+
+        delegate: FocusReturn {
+            required property Item modelData
+
+            area: modelData
+            fallback: details.modeButton
         }
     }
 

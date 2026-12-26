@@ -3,7 +3,6 @@
 
 pragma ComponentBehavior: Bound
 
-import QtQml.Models
 import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
@@ -22,11 +21,7 @@ import MetOceanViewer.Design
 // is as tall as the part it shows.
 //
 // The chart (ChartView) is made with the data and goes with them, so it
-// never shows without a content. The units line under the chart's title
-// ("m above MLLW") opens the units quick menu (decision 120): Metric or
-// English, and the system's zone, UTC or the named zone set last; each edits
-// the one units and zone setting (DisplaySetting), as Settings › Units & time
-// does. Its "All time zones…" row asks for that page (settingsRequested).
+// never shows without a content. Under its title is the units line (UnitsField).
 // Enter on the chart asks for the expanded one (expandRequested).
 ColumnLayout {
     id: panel
@@ -255,92 +250,11 @@ ColumnLayout {
                 font.weight: Tokens.weightSemiBold
             }
 
-            UnitsButton {
-                id: unitsButton
-
+            UnitsField {
                 objectName: "unitsButton"
-                Layout.minimumWidth: unitsButton.leastWidth
-                Layout.maximumWidth: parent.width
-                visible: panel.details.unitLine !== ""
+                displaySetting: panel.display
                 text: panel.details.unitLine
-                zoneName: panel.display.zoneName
-                zoneAbbreviation: panel.display.zoneAbbreviation
-                onClicked: unitsMenu.open()
-
-                Menu {
-                    id: unitsMenu
-
-                    objectName: "unitsMenu"
-                    y: unitsButton.height
-
-                    // The units come first, the zones between the
-                    // separators: each row is put in its place.
-                    function indexOf(row: Item): int {
-                        for (let i = 0; i < unitsMenu.count; ++i) {
-                            if (unitsMenu.itemAt(i) === row)
-                                return i;
-                        }
-                        return unitsMenu.count;
-                    }
-
-                    MenuSeparator {
-                        id: beforeZones
-                    }
-                    MenuSeparator {}
-                    MenuRow {
-                        objectName: "unitsAllZones"
-                        glyph: Icons.settings
-                        text: qsTr("All time zones…")
-                        onTriggered: panel.settingsRequested("units")
-                    }
-
-                    Instantiator {
-                        model: panel.display.unitNames
-
-                        delegate: MenuRow {
-                            id: unitRow
-
-                            required property int index
-                            required property string modelData
-
-                            objectName: `units${unitRow.modelData}`
-                            checkable: true
-                            checked: panel.display.unitIndex === unitRow.index
-                            text: unitRow.modelData
-                            // The trigger toggled the check: the setting says.
-                            onTriggered: {
-                                panel.display.chooseUnits(unitRow.index);
-                                unitRow.checked = Qt.binding(() => panel.display.unitIndex === unitRow.index);
-                            }
-                        }
-
-                        onObjectAdded: (index, row) => unitsMenu.insertItem(index, row as MenuRow)
-                        onObjectRemoved: (index, row) => unitsMenu.removeItem(row as MenuRow)
-                    }
-
-                    // The zones: the system's, UTC and the one set last.
-                    Instantiator {
-                        model: panel.display.quickZoneNames
-
-                        delegate: MenuRow {
-                            id: zoneRow
-
-                            required property int index
-                            required property string modelData
-
-                            checkable: true
-                            checked: panel.display.quickZoneIndex === zoneRow.index
-                            text: zoneRow.modelData
-                            onTriggered: {
-                                panel.display.chooseQuickZone(zoneRow.index);
-                                zoneRow.checked = Qt.binding(() => panel.display.quickZoneIndex === zoneRow.index);
-                            }
-                        }
-
-                        onObjectAdded: (index, row) => unitsMenu.insertItem(unitsMenu.indexOf(beforeZones) + 1 + index, row as MenuRow)
-                        onObjectRemoved: (index, row) => unitsMenu.removeItem(row as MenuRow)
-                    }
-                }
+                onSettingsRequested: section => panel.settingsRequested(section)
             }
         }
 

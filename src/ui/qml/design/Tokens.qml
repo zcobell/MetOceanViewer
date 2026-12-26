@@ -328,6 +328,10 @@ QtObject {
     // plots that is kept for those at the lines' ends (both view's:
     // mov/view/letter_column.hpp), and the line from an end to its disc.
     readonly property int letterDiscSize: 15
+    // The compared stations' list: a row's disc, and its buttons' width in two
+    // columns.
+    readonly property int memberDiscSize: 22
+    readonly property int compactButtonWidth: 26
     readonly property int letterColumnWidth: 24
     readonly property int letterLeaderWidth: tokens.highContrast ? 2 : 1
 

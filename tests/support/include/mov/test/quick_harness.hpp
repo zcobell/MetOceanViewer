@@ -231,6 +231,9 @@ class QuickHarness {
     pointer().click(position, button, modifiers);
   }
   void click(const QQuickItem& item) { click(centre_of(item)); }
+  void double_click(const QQuickItem& item) {
+    pointer().double_click(centre_of(item));
+  }
 
   /// The left button goes down, and comes up.
   void press(QPointF position) { pointer().press(position); }

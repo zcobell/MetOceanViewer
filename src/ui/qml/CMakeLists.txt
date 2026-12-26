@@ -32,6 +32,11 @@ qt_add_qml_module(
         BrandMenu.qml
         Command.qml
         CommandRow.qml
+        CompareBar.qml
+        CompareCandidate.qml
+        CompareContent.qml
+        CompareMemberRow.qml
+        CompareMembers.qml
         DataPanel.qml
         DetailsFrame.qml
         DetailsPanel.qml
@@ -71,6 +76,7 @@ qt_add_qml_module(
         ToastArea.qml
         TopRow.qml
         UnitsButton.qml
+        UnitsField.qml
         chart/ChartGestures.qml
         chart/ChartKeys.qml
         chart/ChartMotion.qml
@@ -82,6 +88,7 @@ qt_add_qml_module(
         chart/ExpandedChart.qml
         chart/GridLines.qml
         chart/LetterColumn.qml
+        chart/LetterDisc.qml
         chart/LineLayer.qml
         chart/NowLine.qml
         chart/OverviewBrush.qml

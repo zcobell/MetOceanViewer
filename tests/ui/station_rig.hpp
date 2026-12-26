@@ -35,7 +35,7 @@
 namespace mov::test {
 
 /// A CO-OPS layer of `stations`, by default the four of mov/test/catalogs.hpp.
-inline app::SharedLayer<core::provider::Coops> four_coops_layer(
+inline mov::app::SharedLayer<core::provider::Coops> four_coops_layer(
     std::string_view stations = four_coops_stations) {
   auto read = io::parse_station_catalog(
       catalog_text("noaa_coops", stations),
@@ -44,7 +44,7 @@ inline app::SharedLayer<core::provider::Coops> four_coops_layer(
   auto* const catalog =
       std::get_if<io::Catalog<core::provider::Coops>>(&read->value);
   REQUIRE(catalog != nullptr);
-  auto built = app::build_layer<core::provider::Coops>(
+  auto built = mov::app::build_layer<core::provider::Coops>(
       std::make_shared<const io::Catalog<core::provider::Coops>>(
           std::move(*catalog)));
   REQUIRE(built.has_value());
@@ -79,7 +79,8 @@ inline void open_chart(ShellRig& rig, const char* station) {
   REQUIRE(drive_until(
       [&] {
         const auto* const chart = rig.harness.find("detailsChart");
-        return rig.state().details()->kind() == app::Details::Kind::Ready and
+        return rig.state().details()->kind() ==
+                   mov::app::Details::Kind::Ready and
                chart != nullptr and
                rig.state().details()->chart()->panel()->panes()->rowCount({}) >
                    0 and

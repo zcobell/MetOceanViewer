@@ -12,8 +12,9 @@ import MetOceanViewer.Design
 // commands (ShellActions.all), so it lists what the keys do now; a command
 // not built yet is left out with its keys. Then the keys of the map and of the
 // chart, which work while that has the focus (StationMap.qml's mapKey,
-// docs/gui-design.md §5.6; chart/ChartKeys.qml, docs/chart-design.md §7.5): they
-// are no commands, so they are listed here, as those two read them.
+// docs/gui-design.md §5.6; chart/ChartKeys.qml, docs/chart-design.md §7.5), and
+// of the compared stations' list (CompareMembers.qml): they are no commands, so
+// they are listed here, as those read them.
 DialogFrame {
     id: dialog
 
@@ -75,6 +76,26 @@ DialogFrame {
         {
             text: qsTr("Scroll the expanded chart"),
             keys: "↑ ↓"
+        }
+    ]
+
+    // The same of the compared stations' list, in step with CompareMembers.qml.
+    readonly property var compareKeys: [
+        {
+            text: qsTr("Show or hide its line"),
+            keys: qsTr("Space")
+        },
+        {
+            text: qsTr("Highlight it"),
+            keys: qsTr("Enter")
+        },
+        {
+            text: qsTr("Open its details"),
+            keys: Qt.platform.os === "osx" ? "⌘ Enter" : "Ctrl+Enter"
+        },
+        {
+            text: qsTr("Remove it"),
+            keys: qsTr("Delete")
         }
     ]
 
@@ -164,9 +185,19 @@ DialogFrame {
             Layout.topMargin: Tokens.space2
             spacing: Tokens.space6
 
-            KeySection {
-                heading: qsTr("On the map")
-                keyRows: dialog.mapKeys
+            ColumnLayout {
+                Layout.alignment: Qt.AlignTop
+                spacing: Tokens.space4
+
+                KeySection {
+                    heading: qsTr("On the map")
+                    keyRows: dialog.mapKeys
+                }
+
+                KeySection {
+                    heading: qsTr("On a compared station")
+                    keyRows: dialog.compareKeys
+                }
             }
 
             KeySection {

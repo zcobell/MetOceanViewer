@@ -49,6 +49,7 @@ qt_add_qml_module(
         ChoiceOrder.qml
         ChoiceRow.qml
         Chip.qml
+        CountBadge.qml
         DateField.qml
         DialogFrame.qml
         Divider.qml

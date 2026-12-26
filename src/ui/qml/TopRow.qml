@@ -92,10 +92,12 @@ Item {
             id: search
 
             // Enter chooses the current row; Ctrl Enter (⌘ Enter) toggles
-            // its favorite.
+            // its favorite, Shift Enter compares it.
             function enter(event: KeyEvent) {
                 if (event.modifiers & Qt.ControlModifier)
                     row.searchPanel?.toggleCurrentFavorite();
+                else if (event.modifiers & Qt.ShiftModifier)
+                    row.searchPanel?.compareCurrent();
                 else
                     row.searchPanel?.chooseCurrent();
             }
