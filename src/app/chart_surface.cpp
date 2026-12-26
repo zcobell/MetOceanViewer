@@ -16,6 +16,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <variant>
@@ -32,6 +33,7 @@
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/tick_label_places.hpp"
@@ -217,15 +219,10 @@ TimeLabelPlaces ChartSurface::placeTimeLabels(
     return TimeLabelPlace{.shown = centers[i].has_value(),
                           .shift_px = centers[i].value_or(at) - at};
   };
-  TimeLabelPlaces out;
-  out.ticks.reserve(static_cast<qsizetype>(ticks.size()));
-  for (std::size_t i = 0; i < ticks.size(); ++i) {
-    out.ticks.push_back(place(i));
-  }
-  if (labels.size() > ticks.size()) {
-    out.now = place(ticks.size());
-  }
-  return out;
+  return {.ticks = to_list(std::views::iota(std::size_t{0}, ticks.size()) |
+                           std::views::transform(place)),
+          .now = labels.size() > ticks.size() ? place(ticks.size())
+                                              : TimeLabelPlace{}};
 }
 
 void ChartSurface::setHover(double fraction) {

@@ -18,9 +18,11 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 #include "mov/app/list_row.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/toast.hpp"
 
 namespace mov::app {
@@ -121,16 +123,10 @@ QVariant NotificationListModel::data(const QModelIndex& index, int role) const {
       return toast.message.body;
     case DetailsRole:
       return toast.message.details;
-    case ActionsRole: {
-      QStringList labels;
-      if (toast.origin) {
-        labels.reserve(static_cast<qsizetype>(toast.origin->actions.size()));
-        for (const ToastAction& a : toast.origin->actions) {
-          labels.push_back(a.label);
-        }
-      }
-      return labels;
-    }
+    case ActionsRole:
+      return toast.origin ? to_list(toast.origin->actions |
+                                    std::views::transform(&ToastAction::label))
+                          : QStringList{};
     case ProgressRole:
       if (not toast.work or not toast.work->progress) {
         return {};

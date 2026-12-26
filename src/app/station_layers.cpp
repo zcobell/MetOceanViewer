@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -17,6 +18,7 @@
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/search_fold.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
@@ -176,13 +178,13 @@ LayerSource* StationLayers::source(const QString& token) {
 }
 
 QStringList StationLayers::shownTypes() const {
-  QStringList tokens;
-  for (const core::StationType t : core::every_station_type) {
-    if (shown_.contains(t)) {
-      tokens.push_back(to_qstring(core::to_token(t)));
-    }
-  }
-  return tokens;
+  return to_list(core::every_station_type |
+                 std::views::filter([this](core::StationType t) {
+                   return shown_.contains(t);
+                 }) |
+                 std::views::transform([](core::StationType t) {
+                   return to_qstring(core::to_token(t));
+                 }));
 }
 
 }  // namespace mov::app

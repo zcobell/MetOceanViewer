@@ -17,6 +17,7 @@
 #include <iterator>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -29,6 +30,7 @@
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/search_fold.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/geo.hpp"
@@ -231,11 +233,10 @@ void StationSearch::setText(const QString& text) {
 }
 
 QStringList StationSearch::scopeNames() {
-  QStringList names;
-  for (const view::SearchScope& scope : view::search_scopes) {
-    names.push_back(to_qstring(view::scope_label(scope)));
-  }
-  return names;
+  return to_list(view::search_scopes |
+                 std::views::transform([](const view::SearchScope& scope) {
+                   return to_qstring(view::scope_label(scope));
+                 }));
 }
 
 int StationSearch::scopeIndex() const {

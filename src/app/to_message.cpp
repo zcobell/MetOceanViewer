@@ -11,11 +11,13 @@
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <variant>
 
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
@@ -199,10 +201,11 @@ Message to_message(const providers::RefreshProblem& problem) {
                 .title = title, .body = refused_body(refused), .details = {}};
           },
           [&](const providers::Incomplete& incomplete) {
-            QStringList units;
-            for (const fetch::UnitLabel& unit : incomplete.failed_units) {
-              units.push_back(to_qstring(fetch::describe(unit)));
-            }
+            const QStringList units =
+                to_list(incomplete.failed_units |
+                        std::views::transform([](const fetch::UnitLabel& unit) {
+                          return to_qstring(fetch::describe(unit));
+                        }));
             return Message{
                 .title = title,
                 .body = QStringLiteral("%1 of its requests failed, so the "
@@ -269,10 +272,8 @@ std::optional<Message> to_message(
   if (problems.empty()) {
     return std::nullopt;
   }
-  QStringList lines;
-  for (const view::SettingProblem& problem : problems) {
-    lines.push_back(problem_line(problem));
-  }
+  const QStringList lines =
+      to_list(problems | std::views::transform(problem_line));
   return Message{
       .title = QStringLiteral("Some settings were reset"),
       .body = lines.size() == 1

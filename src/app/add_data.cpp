@@ -27,7 +27,6 @@
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -40,11 +39,13 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/read_error.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_message.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
@@ -121,21 +122,17 @@ using view::AddStatus;
 
 /// A message's sentences on one line.
 [[nodiscard]] QString one_line(const Message& message) {
-  QStringList parts;
-  for (const QString& part : {message.title, message.body}) {
-    if (not part.isEmpty()) {
-      parts.push_back(part);
-    }
-  }
+  QStringList parts{message.title, message.body};
+  parts.removeAll(QString{});
   return parts.join(QLatin1Char(' '));
 }
 
 /// The warnings as a line each.
 [[nodiscard]] QString warnings_text(const std::vector<io::Warning>& warnings) {
-  QStringList lines;
-  for (const io::Warning& warning : warnings) {
-    lines.push_back(QString::fromStdString(fetch::describe(warning)));
-  }
+  const QStringList lines =
+      to_list(warnings | std::views::transform([](const io::Warning& warning) {
+                return to_qstring(fetch::describe(warning));
+              }));
   return lines.join(QLatin1Char('\n'));
 }
 
@@ -334,11 +331,7 @@ bool AddData::accepts(const QList<QUrl>& urls) {
 }
 
 QStringList AddData::nameFilters() {
-  QStringList filters;
-  for (const std::string& filter : view::add_name_filters()) {
-    filters.push_back(QString::fromStdString(filter));
-  }
-  return filters;
+  return to_list(view::add_name_filters() | std::views::transform(to_qstring));
 }
 
 void AddData::addFiles(const QList<QUrl>& urls) {
@@ -404,12 +397,11 @@ void AddData::act(ActionId id, RequestGeneration generation) {
     return;
   }
   progress_shown_ = false;  // the toast is gone already
-  std::vector<std::uint64_t> batch;
-  for (const AddFile& file : files_.files()) {
-    if (file.silent and view::pending(file.status)) {
-      batch.push_back(file.key);
-    }
-  }
+  const auto batch = core::to_vector(
+      files_.files() | std::views::filter([](const AddFile& file) {
+        return file.silent and view::pending(file.status);
+      }) |
+      std::views::transform(&AddFile::key));
   for (const std::uint64_t key : batch) {
     if (const auto row = files_.row_of(key)) {
       cancel(*row);
@@ -788,14 +780,12 @@ void AddData::start_batch() {
 }
 
 Toast AddData::progress_toast() {
-  std::size_t total = 0;
-  std::size_t done = 0;
-  for (const AddFile& file : files_.files()) {
-    if (file.silent) {
-      ++total;
-      done += view::pending(file.status) ? 0U : 1U;
-    }
-  }
+  const auto total = static_cast<std::size_t>(
+      std::ranges::count_if(files_.files(), &AddFile::silent));
+  const auto done = static_cast<std::size_t>(
+      std::ranges::count_if(files_.files(), [](const AddFile& file) {
+        return file.silent and not view::pending(file.status);
+      }));
   return Toast{
       .kind = Toast::Kind::info,
       .message = {.title = total == 1
@@ -826,12 +816,12 @@ void AddData::settle_batch() {
   if (dialog_open_) {
     return;
   }
-  std::vector<view::AddOutcome> batch;
-  for (const AddFile& file : files_.files()) {
-    if (file.silent) {
-      batch.push_back({.status = file.status, .warnings = file.warnings});
-    }
-  }
+  const auto batch =
+      core::to_vector(files_.files() | std::views::filter(&AddFile::silent) |
+                      std::views::transform([](const AddFile& file) {
+                        return view::AddOutcome{.status = file.status,
+                                                .warnings = file.warnings};
+                      }));
   if (std::ranges::any_of(batch, view::needs_dialog)) {
     set_dialog_open(true);
     return;
@@ -847,12 +837,11 @@ void AddData::settle_batch() {
 }
 
 void AddData::end_batch() {
-  QStringList added;
-  for (const AddFile& file : files_.files()) {
-    if (file.silent and file.status == AddStatus::added) {
-      added.push_back(file.name);
-    }
-  }
+  const QStringList added =
+      to_list(files_.files() | std::views::filter([](const AddFile& file) {
+                return file.silent and file.status == AddStatus::added;
+              }) |
+              std::views::transform(&AddFile::name));
   files_.remove_if([](const AddFile& file) { return file.silent; });
   progress_timer_->stop();
   const bool shown = std::exchange(progress_shown_, false);

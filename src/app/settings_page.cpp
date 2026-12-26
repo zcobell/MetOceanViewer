@@ -12,9 +12,11 @@
 #include <expected>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/view/basemap.hpp"
 
@@ -58,11 +60,11 @@ const view::Preferences& SettingsPage::preferences() const {
 }
 
 QStringList SettingsPage::basemapNames() {
-  QStringList names{QStringLiteral("Follow the theme")};
-  for (const view::BasemapInfo& row : view::basemap_table) {
-    names.push_back(to_qstring(row.name));
-  }
-  return names;
+  return QStringList{QStringLiteral("Follow the theme")} +
+         to_list(view::basemap_table |
+                 std::views::transform([](const view::BasemapInfo& row) {
+                   return to_qstring(row.name);
+                 }));
 }
 
 int SettingsPage::basemapIndex() const {
@@ -71,12 +73,8 @@ int SettingsPage::basemapIndex() const {
 }
 
 QStringList SettingsPage::tileCacheNames() const {
-  QStringList names;
-  for (const view::TileCacheMiB size :
-       view::tile_cache_menu(preferences().tile_cache)) {
-    names.push_back(size_name(size));
-  }
-  return names;
+  return to_list(view::tile_cache_menu(preferences().tile_cache) |
+                 std::views::transform(size_name));
 }
 
 int SettingsPage::tileCacheIndex() const {

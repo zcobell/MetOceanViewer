@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "mov/app/list_row.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
@@ -171,17 +172,16 @@ void ProjectLayerListModel::zoomTo(int row) {
 }
 
 QVariantList ProjectLayerListModel::mapLayers() const {
-  QVariantList out;
-  out.reserve(count());
-  for (const ProjectLayer& layer : layers_) {
-    const io::PropertyName name = view::project_property(layer.id);
-    namespace key = view::project_map_layer;
-    out.push_back(QVariantMap{
-        {to_qstring(key::property), to_qstring(name.view())},
-        {to_qstring(key::slot), static_cast<int>(layer.slot.index())},
-        {to_qstring(key::shown), layer.shown}});
-  }
-  return out;
+  return to_list(
+      layers_ |
+      std::views::transform([](const ProjectLayer& layer) -> QVariant {
+        namespace key = view::project_map_layer;
+        const io::PropertyName name = view::project_property(layer.id);
+        return QVariantMap{
+            {to_qstring(key::property), to_qstring(name.view())},
+            {to_qstring(key::slot), static_cast<int>(layer.slot.index())},
+            {to_qstring(key::shown), layer.shown}};
+      }));
 }
 
 const ProjectLayer* ProjectLayerListModel::find(

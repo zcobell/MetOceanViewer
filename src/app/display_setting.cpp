@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <variant>
@@ -22,6 +23,7 @@
 
 #include "mov/app/clock.hpp"
 #include "mov/app/settings_store.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/zone_source.hpp"
 #include "mov/providers/take_finished.hpp"
@@ -177,11 +179,10 @@ QTimeZone DisplaySetting::time_zone() const {
 }
 
 QStringList DisplaySetting::unitNames() {
-  QStringList names;
-  for (const view::UnitSystemRow& row : view::unit_system_menu) {
-    names.push_back(to_qstring(row.label));
-  }
-  return names;
+  return to_list(view::unit_system_menu |
+                 std::views::transform([](const view::UnitSystemRow& row) {
+                   return to_qstring(row.label);
+                 }));
 }
 
 int DisplaySetting::unitIndex() const {
@@ -191,12 +192,10 @@ int DisplaySetting::unitIndex() const {
 QStringList DisplaySetting::labels(
     const std::vector<view::DisplayZone>& zones) const {
   const std::string system_id = zones_->system_zone_id();
-  QStringList names;
-  names.reserve(static_cast<qsizetype>(zones.size()));
-  for (const view::DisplayZone& zone : zones) {
-    names.push_back(QString::fromStdString(view::zone_label(zone, system_id)));
-  }
-  return names;
+  return to_list(zones |
+                 std::views::transform([&](const view::DisplayZone& zone) {
+                   return to_qstring(view::zone_label(zone, system_id));
+                 }));
 }
 
 QStringList DisplaySetting::zoneNames() const { return labels(zone_menu_); }
