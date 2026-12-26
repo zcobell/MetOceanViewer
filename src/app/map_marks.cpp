@@ -24,6 +24,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
@@ -36,10 +37,6 @@
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 /// The provider whose first layer `ref`'s reveal waits for: its catalog
 /// provider while that provider has no layer installed; none for a

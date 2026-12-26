@@ -7,7 +7,6 @@
 #include <QString>
 #include <QStringList>
 #include <optional>
-#include <string_view>
 #include <vector>
 
 #include "mov/app/chart_content.hpp"
@@ -135,7 +134,5 @@ enum class Year : bool { left_out, named };
                                   const ChartContent& content,
                                   const std::vector<bool>& visible,
                                   core::TimeRange window);
-
-[[nodiscard]] QString from_utf8(std::string_view text);
 
 }  // namespace mov::app::chart_words

@@ -14,13 +14,13 @@
 #include <chrono>
 #include <optional>
 #include <ranges>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/overloaded.hpp"
@@ -183,7 +183,7 @@ QString quantity(const QLocale& locale, double value,
                  const std::optional<core::Unit>& unit) {
   QString text = number(locale, value, notation);
   if (unit) {
-    text += QLatin1Char(' ') + from_utf8(core::symbol(*unit));
+    text += QLatin1Char(' ') + to_qstring(core::symbol(*unit));
   }
   return text;
 }
@@ -198,7 +198,7 @@ QString with_datum(const ChartSeries& series, const QString& value) {
   const auto datum = series.series->series().meta().datum();
   return datum and std::holds_alternative<view::CompareSlot>(series.color)
              ? QStringLiteral("%1 %2").arg(value,
-                                           from_utf8(core::to_string(*datum)))
+                                           to_qstring(core::to_string(*datum)))
              : value;
 }
 
@@ -296,7 +296,7 @@ QString pane_title(const ChartContent& content, const view::AxisGroup& pane) {
     return QStringLiteral("Residual");
   }
   const auto* const known = std::get_if<core::Quantity>(&quantity);
-  return known != nullptr ? from_utf8(core::info(*known).long_name)
+  return known != nullptr ? to_qstring(core::info(*known).long_name)
                           : QString::fromStdString(view::quantity_title(
                                 content.series()[pane.series.front()]
                                     .series->series()
@@ -419,10 +419,6 @@ QString description(const QLocale& locale, const ChartContent& content,
     sentences << shown_window;
   }
   return sentences.join(QLatin1Char(' '));
-}
-
-QString from_utf8(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
 }  // namespace mov::app::chart_words
