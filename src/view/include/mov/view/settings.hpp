@@ -36,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/joined.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
@@ -261,14 +262,10 @@ class SettingsReader {
     }
     LenientRead<T> read = key.codec.read(it->second);
     if (not read.dropped.empty()) {
-      std::string dropped;
-      for (const std::string& part : read.dropped) {
-        dropped += dropped.empty() ? "" : ",";
-        dropped += part;
-      }
-      problems_.push_back(SettingProblem{.key = std::string{key.name},
-                                         .value = std::move(dropped),
-                                         .fault = ValueFault::unreadable});
+      problems_.push_back(
+          SettingProblem{.key = std::string{key.name},
+                         .value = core::joined(read.dropped, ","),
+                         .fault = ValueFault::unreadable});
     }
     return std::move(read.value);
   }

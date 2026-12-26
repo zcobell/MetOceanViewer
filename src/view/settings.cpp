@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "mov/core/ascii.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
@@ -285,13 +286,11 @@ LenientRead<std::vector<SavedStation>> SavedStationList::read(
 
 std::string SavedStationList::format(
     const std::vector<SavedStation>& stations) const {
-  std::string text;
-  for (const SavedStation& station :
-       stations | std::views::take(static_cast<std::ptrdiff_t>(cap))) {
-    text += text.empty() ? "" : ",";
-    text += format_saved_station(station);
-  }
-  return text;
+  return core::joined(
+      stations | std::views::take(static_cast<std::ptrdiff_t>(cap)), ",",
+      [](std::string& out, const SavedStation& station) {
+        out += format_saved_station(station);
+      });
 }
 
 LenientRead<StateList::States> StateList::read(std::string_view text) const {
@@ -316,13 +315,11 @@ LenientRead<StateList::States> StateList::read(std::string_view text) const {
 }
 
 std::string StateList::format(const States& states) {
-  std::string text;
-  for (const auto& [key, on] : states) {
-    text += text.empty() ? "" : ",";
-    text += on ? '+' : '-';
-    text += key;
-  }
-  return text;
+  return core::joined(states, ",", [](std::string& out, const auto& state) {
+    const auto& [key, on] = state;
+    out += on ? '+' : '-';
+    out += key;
+  });
 }
 
 ParsedSettings parse_user_settings(const SettingsEntries& entries) {

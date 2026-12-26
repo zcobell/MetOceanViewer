@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "mov/core/ascii.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
@@ -43,16 +44,6 @@ namespace {
       text += i + 1 == parts.size() ? " and " : ", ";
     }
     text += parts[i];
-  }
-  return text;
-}
-
-/// "a, b, c".
-[[nodiscard]] std::string joined(std::span<const std::string> parts) {
-  std::string text;
-  for (const std::string& part : parts) {
-    text += text.empty() ? "" : ", ";
-    text += part;
   }
   return text;
 }
@@ -357,48 +348,51 @@ std::vector<NodeIndex> NetworkTree::children(NodeIndex node) const {
 // - an open network and a type: nothing (their switches are in sight).
 std::string NetworkTree::caption_of(NodeIndex node, const ShownTypes& shown,
                                     bool expanded) const {
+  const auto name_of = [this](NodeIndex i) -> const std::string& {
+    return at(i).name;
+  };
   return std::visit(
-      core::Overloaded{[&](const CountryNode&) {
-                         std::vector<std::string> names;
-                         std::size_t on = 0;
-                         for (const NodeIndex child : children(node)) {
-                           names.push_back(at(child).name);
-                           if (coverage_of(child, shown) != Coverage::none) {
-                             ++on;
-                           }
-                         }
-                         if (on == 0) {
-                           return "Off · " + joined(names);
-                         }
-                         if (names.size() == 1) {
-                           return names.front();
-                         }
-                         return counted(names.size(), "network", "networks") +
-                                " · " + std::to_string(on) + " on";
-                       },
-                       [&](NetworkNode) {
-                         if (expanded) {
-                           return std::string{};
-                         }
-                         switch (coverage_of(node, shown)) {
-                           case Coverage::none:
-                             return std::string{"Off"};
-                           case Coverage::all:
-                             return std::string{};
-                           case Coverage::some:
-                             break;
-                         }
-                         std::vector<std::string> off;
-                         for (const NodeIndex child : children(node)) {
-                           const auto& type =
-                               std::get<TypeNode>(at(child).node);
-                           if (not shown.contains(type.type)) {
-                             off.push_back(at(child).name);
-                           }
-                         }
-                         return joined(off) + " off";
-                       },
-                       [](TypeNode) { return std::string{}; }},
+      core::Overloaded{
+          [&](const CountryNode&) {
+            const std::vector<NodeIndex> networks = children(node);
+            const auto on =
+                std::ranges::count_if(networks, [&](NodeIndex child) {
+                  return coverage_of(child, shown) != Coverage::none;
+                });
+            if (on == 0) {
+              return "Off · " +
+                     core::joined(networks | std::views::transform(name_of),
+                                  ", ");
+            }
+            if (networks.size() == 1) {
+              return name_of(networks.front());
+            }
+            return counted(networks.size(), "network", "networks") + " · " +
+                   std::to_string(on) + " on";
+          },
+          [&](NetworkNode) {
+            if (expanded) {
+              return std::string{};
+            }
+            switch (coverage_of(node, shown)) {
+              case Coverage::none:
+                return std::string{"Off"};
+              case Coverage::all:
+                return std::string{};
+              case Coverage::some:
+                break;
+            }
+            const std::vector<NodeIndex> types = children(node);
+            const auto is_off = [&](NodeIndex child) {
+              return not shown.contains(
+                  std::get<TypeNode>(at(child).node).type);
+            };
+            return core::joined(types | std::views::filter(is_off) |
+                                    std::views::transform(name_of),
+                                ", ") +
+                   " off";
+          },
+          [](TypeNode) { return std::string{}; }},
       this->node(node));
 }
 
