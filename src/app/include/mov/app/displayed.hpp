@@ -25,20 +25,21 @@
 
 namespace mov::app {
 
-/// A value as a stat tile and a compared station's row say it: "1.25 m"; and
-/// a time: "Dec 21, 20:54", in `zone`.
-[[nodiscard]] QString value_text(const QLocale& locale, double value,
-                                 const std::optional<core::Unit>& unit);
+/// A time as a stat tile and a compared station's row say it, in `zone`: "Dec
+/// 21, 20:54". As short as leaves no doubt which it is: with its year when that
+/// is another than now's, "Sep 11, 2008, 19:00"; and as the chart's readout
+/// says it (chart_words::moment) where clocks read it twice, "Nov 1, 01:30
+/// CST".
 [[nodiscard]] QString time_text(const QLocale& locale, core::Time at,
-                                const QTimeZone& zone);
+                                const QTimeZone& zone, core::Time now);
 
 /// A stat tile as the panel shows it.
 struct StatText {
   /// "Peak observed", ...
   QString label;
-  /// The value in its unit: "1.25 m".
+  /// The value in its unit, with the digits of its series: "1.25 m".
   QString value;
-  /// When it was measured, in the display zone; empty for the mean.
+  /// When it was measured, in the display zone (time_text); empty for the mean.
   QString when;
   /// The color of the series it is of: an index into Tokens.seriesColors
   /// (view::SeriesColor).
@@ -60,12 +61,13 @@ struct DisplayText {
 };
 
 /// What a display is of besides its series: whose they are, what was asked
-/// for, and the zone its times are in.
+/// for, the zone its times are in and the time it is made.
 struct DisplayContext {
   view::StationRef owner;
   /// The range that was fetched; nullopt for a project station.
   std::optional<core::TimeRange> requested;
   QTimeZone zone;
+  core::Time now;
 };
 
 /// What the Details panel shows of a fetched station's series

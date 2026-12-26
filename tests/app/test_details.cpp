@@ -139,9 +139,10 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   CHECK_FALSE(series.data(series.index(2), Role::VisibleRole).toBool());
   CHECK(rig.details.chart()->content().series().size() == 3);
 
-  CHECK(rig.stat_values() == QStringList{QStringLiteral("0.30 m"),
-                                         QStringLiteral("0.30 m"),
-                                         QStringLiteral("0.00 m")});
+  // As the gauge gives them, to a decimetre here.
+  CHECK(rig.stat_values() == QStringList{QStringLiteral("0.3 m"),
+                                         QStringLiteral("0.3 m"),
+                                         QStringLiteral("0.0 m")});
   CHECK(rig.details.seriesTitle() == QStringLiteral("Water level"));
   CHECK(rig.details.unitLine() == QStringLiteral("m above MLLW"));
   CHECK(rig.details.summary() == QStringLiteral("3 values · 6-min interval"));
@@ -185,9 +186,9 @@ TEST_CASE("a water level range past now is predictions past the observations",
     REQUIRE(rig.details.series()->rowCount({}) == 3);
     // Hourly, the end not included: three observed up to now, twelve
     // predicted, the residual only where both are.
-    CHECK(rig.stat_values() == QStringList{QStringLiteral("0.20 m"),
-                                           QStringLiteral("1.10 m"),
-                                           QStringLiteral("0.00 m")});
+    CHECK(rig.stat_values() == QStringList{QStringLiteral("0.2 m"),
+                                           QStringLiteral("1.1 m"),
+                                           QStringLiteral("0.0 m")});
     const auto series = rig.details.chart()->content().series();
     CHECK(series[0].series->series().size() == 3);
     CHECK(series[1].series->series().size() == 12);
@@ -198,7 +199,7 @@ TEST_CASE("a water level range past now is predictions past the observations",
     REQUIRE(rig.details.series()->rowCount({}) == 1);
     CHECK(rig.series_role(0, Role::LabelRole) == QStringLiteral("Predicted"));
     CHECK(rig.details.messageTitle().isEmpty());
-    CHECK(rig.stat_values().first() == QStringLiteral("0.50 m"));
+    CHECK(rig.stat_values().first() == QStringLiteral("0.5 m"));
   }
 }
 
@@ -243,7 +244,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
       },
       10s));
   CHECK(rig.details.kind() == Details::Kind::Ready);
-  CHECK(rig.stat_values().front() == QStringLiteral("0.98 ft"));
+  CHECK(rig.stat_values().front() == QStringLiteral("1.0 ft"));
   CHECK(rig.details.unitLine() == QStringLiteral("ft above MLLW"));
   CHECK(std::get<Ready>(rig.details.state()).arrival.raw == raw);
   const mov::app::SeriesListModel& series = *rig.details.series();
@@ -410,7 +411,8 @@ TEST_CASE("Details' pool work: series derived once, freed off this thread",
          .inputs = mov::app::derivation_inputs(ready.inputs)},
         {.owner = ready.arrival.station,
          .requested = ready.arrival.requested,
-         .zone = rig.display.time_zone()});
+         .zone = rig.display.time_zone(),
+         .now = rig.time.now()});
     CHECK(ready.shown->series() == anew.series());
     CHECK(ready.shown->text().tiles == anew.text().tiles);
   };
@@ -482,11 +484,52 @@ TEST_CASE("the footer words the interval of the times, not the line's step",
           {{.series = *std::move(made), .role = view::InputRole::other}},
           mov::core::UnitSystem::metric));
   REQUIRE_FALSE(series->series.front().plot().step().has_value());
-  const mov::app::Displayed shown = mov::app::worded(
-      series,
-      {.owner = pensacola(), .requested = {}, .zone = QTimeZone::utc()});
+  const mov::app::Displayed shown =
+      mov::app::worded(series, {.owner = pensacola(),
+                                .requested = {},
+                                .zone = QTimeZone::utc(),
+                                .now = t0});
   CHECK(shown.text().summary == QStringLiteral("1 value · 6-min interval"));
   CHECK(shown.shared() == series);
+}
+
+TEST_CASE("a tile's value has its series' digits, and its time no doubt",
+          "[app][details]") {
+  using mov::core::Time;
+  using std::chrono::sys_days;
+  const QTimeZone chicago{QByteArrayLiteral("America/Chicago")};
+  const Time now{sys_days{std::chrono::year{2026} / 12 / 26} + 12h};
+  // The highest of two samples, at `at`, on 26 December 2026.
+  const auto highest = [&](Time at, double value) {
+    auto made = mov::core::TimeSeries::make(
+        {at, at + 1h},
+        {mov::core::finite_or_missing(value), mov::core::finite_or_missing(0)},
+        mov::core::SeriesMeta{});
+    REQUIRE(made.has_value());
+    const mov::app::Displayed shown = mov::app::worded(
+        std::make_shared<const view::DisplayedSeries>(view::display_series(
+            {{.series = *std::move(made), .role = view::InputRole::other}},
+            mov::core::UnitSystem::metric)),
+        {.owner = pensacola(), .requested = {}, .zone = chicago, .now = now});
+    return shown.text().tiles.front();
+  };
+  // Clocks were set back on 1 November 2026 at 07:00 UTC.
+  const Time summer{sys_days{std::chrono::year{2026} / 11 / 1} + 6h + 30min};
+  CHECK(highest(summer - 1h, 1).when == QStringLiteral("Nov 1, 00:30"));
+  CHECK(highest(summer, 1).when == QStringLiteral("Nov 1, 01:30 CDT"));
+  CHECK(highest(summer + 1h, 1).when == QStringLiteral("Nov 1, 01:30 CST"));
+  CHECK(highest(summer + 2h, 1).when == QStringLiteral("Nov 1, 02:30"));
+  // Another year, as it is in the zone: New Year is at 06:00 UTC there.
+  const Time new_year{sys_days{std::chrono::year{2026} / 1 / 1} + 6h};
+  CHECK(highest(new_year, 1).when == QStringLiteral("Jan 1, 00:00"));
+  CHECK(highest(new_year - 1h, 1).when ==
+        QStringLiteral("Dec 31, 2025, 23:00"));
+  const Time storm{sys_days{std::chrono::year{2008} / 11 / 2} + 6h + 30min};
+  CHECK(highest(storm, 1).when == QStringLiteral("Nov 2, 2008, 01:30 CDT"));
+
+  CHECK(highest(storm, 0.589).value == QStringLiteral("0.589"));
+  CHECK(highest(storm, 0.004).value == QStringLiteral("0.004"));
+  CHECK(highest(storm, 123).value == QStringLiteral("123"));
 }
 
 TEST_CASE("units changed while the series are displayed: shown in them",
@@ -839,7 +882,8 @@ TEST_CASE("a project station's display is each column of its table",
                   .column = std::nullopt}},
       {.owner = view::ProjectStationRef{.layer = id, .station = 0},
        .requested = {},
-       .zone = QTimeZone::utc()});
+       .zone = QTimeZone::utc(),
+       .now = test_now()});
   REQUIRE(shown.series().series.size() == 1);
   CHECK(shown.text().title.toStdString() ==
         "Values");  // IMEDS names no quantity

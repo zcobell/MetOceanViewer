@@ -231,6 +231,7 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
   const view::StationChoice choice = view::station_choice(member.choice);
   const std::optional<core::TimeRange> covered = fetch_->covered();
   const QTimeZone zone = display_->time_zone();
+  const core::Time now = clock_->now();
   return compare_words::row_text(
       {.standing = standing_of(row),
        .range = covered,
@@ -239,8 +240,8 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
        .published = view::published(choice),
        .cut_at_today =
            covered and view::cut_at_today(choice, day_in(zone, covered->end()),
-                                          day_in(zone, clock_->now()))},
-      QLocale{}, zone);
+                                          day_in(zone, now))},
+      QLocale{}, zone, now);
 }
 
 QString ComparePanel::problem_text(MemberId id) const {
