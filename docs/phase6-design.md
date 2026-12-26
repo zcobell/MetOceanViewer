@@ -116,15 +116,18 @@ files", since a run writes several.
 
 **A layer's row** in the Data tab gains a menu: Rename, Color (the eight palette slots, then a
 color of one's own), Role, "Units and datum…" (L2's statement, also for an IMEDS or v4 file
-whose series is only called `value`), "Shift…" (metres or feet; hours and minutes), Zoom to,
-Remove. A shifted layer always says so in its row and in the chart's legend: "+0.12 m, +1 h".
+whose series is only called `value`), "Shift…", Zoom to, Remove.
+
+**Shift** is by hand (D52), for a whole layer: a height in metres or feet, with the datum that the
+result is on, and a time in hours and minutes. A shifted layer always says so in its row and in
+the chart's legend: "+0.12 m to MLLW, +1 h".
 
 ### 2.2 Types and layers
 
 | Layer | New |
 |---|---|
 | `io` | nothing for reading; `FileType` gains `session` and `legacy_session` (§5, §6) |
-| `view` | `AddOptions = variant<AdcircAsciiOptions, AdcircNcOptions, DflowOptions, HwmOptions>`, each a form's plain values; `complete(options, inspected) -> expected<ReadRequest, MissingOption>` makes `io`'s request, so no reader is called with a guess. `LayerRole`; `LayerStatement{optional<QuantityId>, optional<Unit>, optional<VerticalDatum>}`; `LayerAdjustment{Length vertical; Time::duration time; Calibration imported}`; `LayerColor = variant<PaletteSlot, OwnColor>` |
+| `view` | `AddOptions = variant<AdcircAsciiOptions, AdcircNcOptions, DflowOptions, HwmOptions>`, each a form's plain values; `complete(options, inspected) -> expected<ReadRequest, MissingOption>` makes `io`'s request, so no reader is called with a guess. `LayerRole`; `LayerStatement{optional<QuantityId>, optional<Unit>, optional<VerticalDatum>}`; `LayerAdjustment{optional<VerticalShift{Length by; optional<VerticalDatum> onto}>; Time::duration time; Calibration imported}`; `LayerColor = variant<PaletteSlot, OwnColor>` |
 | `app` | `AddData` gains a stage between detection and read: *inspect* (`inspect_adcirc_netcdf`, `inspect_dflow` on the netCDF queue, the ASCII header on the pool), then a wait for `AddOptionsForm`, a `QObject` over the row's `AddOptions` |
 | `ui` | the pane in `AddDataDialog.qml`; `LayerMenu.qml`, `ShiftDialog.qml` |
 
@@ -136,16 +139,16 @@ Remove. A shifted layer always says so in its row and in the chart's legend: "+0
   function, `view::adjusted(TimeSeries, LayerStatement, LayerAdjustment)`, on the pool. The table
   is shared and never copied. The order is: statement, imported scale, vertical shift, time shift.
 - A waiting row holds no queue slot and does not hold back the layers behind it:
-  `commit_in_order` (`add_data.hpp`) passes over files that wait for the user.
+  `commit_in_order` (`add_data.hpp:305`) must pass over files that wait for the user.
 
 ### 2.3 Errors and limits
 
 - The readers' errors are shown as they are now, under the file's name. A wrong option comes back
   to the pane with the field marked (`cold_start_required`, `unsupported_crs`,
   `station_count_mismatch`) and not as a failed file.
-- Memory: a read is limited to 2²⁷ values and 1 GiB (`read_limits.hpp:31`), a D-Flow or ADCIRC
-  file past that says how many stations or times it has. Choosing some of the stations is not
-  offered; the readers could (`AdcircNcRequest::stations`), so it can follow.
+- A read is limited to 2²⁷ values and 1 GiB (`read_limits.hpp:31`). For a file past that, the row
+  gives its number of stations and times. Reading only some of the stations is not offered yet,
+  though the readers can do it (`AdcircNcRequest::stations`).
 - **No real D-Flow FM file has been read yet**, nor an ADCIRC netCDF file with a real NCDATE
   (D26; Phase 2's open item 14). See Q9.
 
@@ -211,7 +214,7 @@ When a comparison cannot be made, the section says why, with the way out:
 | Bias (mean error) | `ē` | — |
 | RMSE | `√(mean of e²)` | — |
 | R² | the squared correlation of `o` and `m` | either is constant |
-| Willmott index of agreement | `1 − Σe² / Σ(|m − ō| + |o − ō|)²` | its denominator is 0 |
+| Willmott index of agreement | `1 − Σe² / Σ(abs(m − ō) + abs(o − ō))²` | its denominator is 0 |
 | Nash–Sutcliffe | `1 − Σe² / Σ(o − ō)²` | `o` is constant |
 | Scatter index | `RMSE / ō` | the quantity can be 0 or below (a water level): not shown for those |
 | Peak error | `max m − max o` | — |
@@ -226,10 +229,10 @@ When a comparison cannot be made, the section says why, with the way out:
 
 **Matching times (Q4).** The model is interpolated linearly to the observations' times, between
 two consecutive values at most an hour apart, never across a Missing or Dry one. At a common time
-that is the value itself. At a one-hour step, the error for an M2 tide is at most about
-3 % of its amplitude (`(ωΔt)²/8`); at half an hour, 0.8 %. `core::residual`
-stays as it is, on equal times: its two series come from one network. Observations without a model value are left out and counted, and
-the times when the model is dry are counted apart.
+that is the value itself. At a one-hour step, the error for an M2 tide is at most about 3 % of its
+amplitude (`(ωΔt)²/8`); at half an hour, 0.8 %. Observations without a model value are left out and
+counted, and those at times when the model is dry are counted apart. `core::residual` stays as it
+is, on equal times: its two series come from one network.
 
 ### 3.3 Types and layers
 
@@ -244,9 +247,10 @@ the times when the model is dry are counted apart.
   the second moments of `x`, `y` and `e`, and gives bias, RMSE, R² and Nash–Sutcliffe. P1 takes
   the numeric part out of it, so that both use it; the HWM golden values must not change by a
   bit. Willmott's index needs the mean of `o` first, so it is a second pass.
-- **Which gauges measure the quantity.** CO-OPS and NDBC say it in their catalogs' types
-  (`core::StationType`). A USGS site says it only when its series are fetched, so it is a
-  candidate for a water level and can still turn out to have none.
+- **Which gauges measure the quantity.** A CO-OPS station's catalog entry says what it offers. An
+  NDBC station's type says only what platform it is (`ndbc.buoy`), and a USGS site's series are
+  known once they are asked for. Such a station is a candidate for the quantities its network
+  serves, and can turn out to have none: the section then says so.
 - **One axis.** Series share a pane only when `view::axis_key` agrees (`axis_key.hpp`), and an
   unstated datum never does. So a model without a datum gets its own pane: seen, not compared.
 - **The gauge's datum** (L4) is chosen when the comparison is first shown, unless the user has
@@ -299,8 +303,8 @@ its own in the panel, and Expand shows it large (D58's frame):
 
 **Classes.** "Classes…" edits the seven breaks, in the unit of the layer's file. A list that does
 not rise is refused at the field that breaks it, as is a break that is not finite. "Use for new
-layers" writes the user's default, one per unit (`defaults/hwmBreaksMeters`, `defaults/hwmBreaksFeet`), and Reset
-returns to `ErrorClasses`' defaults (D54).
+layers" writes the user's default, one per unit (`defaults/hwmBreaksMeters`,
+`defaults/hwmBreaksFeet`), and Reset returns to `ErrorClasses`' defaults (D54).
 
 ### 4.2 Types and layers
 
@@ -317,7 +321,7 @@ returns to `ErrorClasses`' defaults (D54).
   time chart.
 - **Drawing.** One filled `Shape` path per class, not an item per mark: an item each is what the
   chart's markers cost (`decimate.hpp:29`). Marks of one class that fall on one pixel are drawn
-  once. P7 measures it with 10,000 marks; surveys we know of have some hundreds to a few thousand.
+  once. P7 measures it with 10,000 marks.
 - `Selection` holds a `Selected`. Compare, favorites and search keep taking `StationRef`, so the
   compiler shows every place that must decide what a mark means to it (L5).
 
@@ -386,7 +390,7 @@ written to `state/networkTypes` and `state/camera`, which is what a start withou
  "layers": [
   {"name": "Run A", "source": "fort.61.nc", "kind": "adcirc_netcdf", "role": "model",
    "color": {"slot": 0}, "shown": true,
-   "statement": {"datum": "NAVD88"}, "adjustment": {"vertical_m": 0.0, "time_ms": 0},
+   "statement": {"datum": "NAVD88"}, "adjustment": {"vertical_m": 0.12, "onto": "MLLW", "time_ms": 0},
    "columns": [{"quantity": "water_level", "unit": "m", "single": true}],
    "stations": [{"id": "0", "name": "Grand Isle", "longitude": -89.957, "latitude": 29.263}]}],
  "answers": [{"network": "noaa_coops", "station": "8761724", "fetched": "2026-12-20T14:03:40Z",
@@ -404,19 +408,23 @@ written to `state/networkTypes` and `state/camera`, which is what a start withou
 - **Values.** Missing is `null`; a series with Dry samples has a `status` array, as in
   series JSON. A column whose values are all exact as 32-bit floats is written in their shorter
   digits, marked `single`, and reads back bit for bit.
-- **Order matters** for `axes` and `series`: they come last, and each element is read, checked
-  and turned into samples before the next. The JSON reader can already hand over a top-level array
-  this way (`detail/json.hpp:44`). A parsed number takes about 48 bytes and a `Sample` 16
-  (`sample.hpp:97`), so a layer kept whole as JSON would cost four times its data.
-- **Marks** are an array of `[longitude, latitude, ground, observed, modeled or null]` in the
-  layer, with the file's unit.
+- **Order matters** for `axes`, `marks` and `series`: they come last, and each element is read,
+  checked and turned into samples before the next. The JSON reader can already hand over one
+  top-level array this way (`detail/json.hpp:44`); P2 lets it do so for several. A
+  parsed number takes about 48 bytes and a `Sample` 16 (`sample.hpp:97`), so a layer kept whole as
+  JSON would cost four times its data.
+- **A series belongs** to a layer's station (as above) or to an answer
+  (`{"answer": 0, "column": 0}`).
+- **Marks:** an element of `marks` names its layer and holds one mark,
+  `[longitude, latitude, ground, observed, modeled]`, with `null` for a dry one. The layer has
+  the unit.
 - **Versions** follow the rule of our other formats (`docs/station-netcdf.md` §13). A minor
   version adds; an older reader ignores what it does not know, opens the file and warns: "Saved
   by a newer version; some of it is not shown". Saving over such a file is refused in favor of
   Save as, since it would drop what was ignored. A new major version is refused, with the version
   that is needed. Every major version stays readable.
 - An unknown token loses only its own element: an unknown network's compared station is left
-  out and named in the warning; its types stay in the file.
+  out and named in the warning.
 - The schema is published as `docs/schemas/session-v1.schema.json`, and the format as
   `docs/session-format.md`.
 
@@ -451,7 +459,7 @@ written to `state/networkTypes` and `state/camera`, which is what a start withou
 |---|---|---|
 | file, compressed | 512 MiB | not read |
 | text, unpacked | 1 GiB (`read_limits.hpp:35`) | `gunzip` stops there (`GzipErrc::too_large`) |
-| samples in all | 2²⁶ (1 GiB in memory) | not read |
+| samples in all; marks in all | 2²⁶ (1 GiB in memory); 1,000,000 | not read |
 | layers; compared; manual pairs | 1,000; 6; 100,000 | not read |
 | nesting | 16, `wire::max_json_depth` | not read |
 
@@ -530,8 +538,8 @@ takes the prepared rows. Nothing writes `.mvs`.
 **Limits.** 10,000 rows; strings 64 KiB. A v4 session makes the application read the files it
 names, unlike a `.movs`; they are read as data only, and a row's address is shown before "Look in
 another folder" is used. Network paths (`\\server\…`, `//server/…`) are never opened by
-themselves: such a row waits for the user, since on Windows merely opening one sends the login's
-hash to that server.
+themselves, unless the session itself was opened from that server: such a row waits for the user,
+since on Windows merely opening one can send the login's hash to that server.
 
 **Tests.** Both committed sessions with the values of LF §10.4; B19 to B22; a session with each
 variable absent; every menu factor both ways; missing files found in another folder; an empty
@@ -584,7 +592,7 @@ one leads.
 | P3 | `io`: `read_legacy_session`; both v4 files | S | — | neckbeard-nate, ben-deane |
 | P4 | `view` and `app`: layer content, role, statement, adjustment, own colors; the layer's menu | M | — | ben-deane, architecture-clarity-reviewer, uncle-bob-martin |
 | P5 | Add data: inspect stage, options for ADCIRC and D-Flow, the pane | L | P4, drawing 1, Q5 | architecture-clarity-reviewer, bryce-lelbach, neckbeard-nate |
-| P6 | HWM layer: options, payload, map style, legend, `MarkRef` and the mark's card, classes | M | P4, drawing 3 | architecture-clarity-reviewer, ben-deane, uncle-bob-martin |
+| P6 | HWM layer: options, payload, map style, legend, `MarkRef` and the mark's card, classes | M | P4, P5's pane, drawing 3 | architecture-clarity-reviewer, ben-deane, uncle-bob-martin |
 | P7 | HWM scatter plot and statistics, its measurement | M | P6, drawing 4, Q8 | architecture-clarity-reviewer, conor-hoekstra, neckbeard-nate |
 | P8 | Pairing and `ModelComparison` without QML: candidates, `PairFetch`, the gauge's datum, model lines in the chart | L | P1, P4 | bryce-lelbach, ben-deane, architecture-clarity-reviewer |
 | P9 | The comparison in Details, all measures, changing a pair, statistics of the window | M | P8, drawing 2 | architecture-clarity-reviewer, uncle-bob-martin |
@@ -598,7 +606,8 @@ one leads.
 
 **Side by side.** P1, P2, P3 and P4 can start together, before any drawing; P2 and P3 meet only
 in `file_type.*`, where each adds its kind.
-After P4, three lanes: P5 → P13; P6 → P7; P8 → P9 → P10. P11 joins them, then P12. P14 and P15
+After P4, three lanes: P5 → P13; P6 → P7, where only the unit's option waits for P5's pane; and
+P8 → P9 → P10. P11 joins them, then P12. P14 and P15
 come last.
 
 - P2 fixes the format before P6 and P8 exist, so it is reviewed against the tables of §5.2 and
