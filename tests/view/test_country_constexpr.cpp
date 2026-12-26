@@ -3,7 +3,10 @@
 
 // The countries the Data tab groups networks by (mov/view/country.hpp).
 
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <string>
 
 #include "mov/view/country.hpp"
 
@@ -14,6 +17,8 @@ namespace view = mov::view;
 constexpr view::CountryCode canada = *view::CountryCode::make("CA");
 constexpr view::CountryCode germany = *view::CountryCode::make("DE");
 constexpr view::CountryCode unnamed = *view::CountryCode::make("ZZ");
+constexpr view::Country north = *view::CountryCode::make("KP");
+constexpr view::Country south = *view::CountryCode::make("KR");
 
 }  // namespace
 
@@ -48,4 +53,22 @@ TEST_CASE("countries are listed A to Z, International last",
   STATIC_REQUIRE(not view::country_before(view::International{}, canada));
   STATIC_REQUIRE(
       not view::country_before(view::International{}, view::International{}));
+}
+
+TEST_CASE("two countries of one name are listed by code, equal ones together",
+          "[view][country]") {
+  // The table gives no two codes one name: a naming that does.
+  constexpr auto before = [](const view::Country& a, const view::Country& b) {
+    return view::detail::country_before(
+        a, b, [](const view::Country&) { return std::string{"Korea"}; });
+  };
+  STATIC_REQUIRE(before(north, south));
+  STATIC_REQUIRE(not before(south, north));
+  STATIC_REQUIRE(not before(south, south));
+  // What the Data tab's list of countries relies on: sort, then unique.
+  STATIC_REQUIRE([before] {
+    std::array listed{south, north, south};
+    std::ranges::sort(listed, before);
+    return listed == std::array{north, south, south};
+  }());
 }
