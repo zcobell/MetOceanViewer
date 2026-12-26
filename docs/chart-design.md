@@ -1198,7 +1198,10 @@ arrow key starts at the window's middle.
   can still differ by one. The card never adjusts a value to hide that.
 - `KeyedAt` is the time of a stop. When other series are drawn (new content, a series hidden or
   shown, another layout) that stop may be gone: the surface then moves the crosshair to the
-  nearest one, or clears it when no series is shown. The first key press without a crosshair puts
+  nearest one, or clears it when no series is shown. If that is because the content is new (in
+  compare a hidden member may land first after a refresh), the crosshair waits and comes back with the
+  first series shown, unless Escape, the pointer or the window's leaving its time comes first. If the
+  user hid the last series, it is gone. The first key press without a crosshair puts
   it at the stop nearest the window's middle. A hover at the place the pointer already had leaves
   a keyboard crosshair alone, since an item that moves under a resting pointer may cause one.
 - `view::chart_facts(const FactInputs&) -> vector<ChartFact>`, with
