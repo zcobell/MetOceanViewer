@@ -227,6 +227,7 @@ target_sources(
     mov_io_station_netcdf_tests
     PRIVATE
         test_file_type.cpp
+        test_station_netcdf_cocoa.cpp
         test_station_netcdf_foreign.cpp
         test_station_netcdf_foreign_names.cpp
         test_station_netcdf_hostile.cpp
