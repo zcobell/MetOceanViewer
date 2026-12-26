@@ -38,9 +38,12 @@ struct SeriesLines {
   QList<QPointF> markers;
   /// Which series it is, and its color and style.
   PaneSeries series;
-  /// Drawn with dashes: the predicted series, while they can be seen
-  /// (view::dashes_show). On the screen its swatches are dashed at every zoom;
-  /// a picture's are blocks when it is not (PictureSwatch::Shape::block).
+  /// Its swings are too close together to be told apart
+  /// (view::dashes_show): the line is a band of color. A picture's swatch is a
+  /// block then (PictureSwatch::Shape::block).
+  bool dense;
+  /// Drawn with dashes: the predicted series, unless it is dense. On the screen
+  /// its swatches are dashed at every zoom.
   bool dashed;
 };
 
@@ -89,8 +92,8 @@ struct PaneDrawing {
   std::vector<ValueTickMark> ticks;
   /// How a value read off this pane is written (view::value_notation).
   view::LabelNotation notation;
-  /// "Water level", "Residual"; a quantity without a name of its own gives
-  /// its first series' label.
+  /// "Water level", "Residual" (chart_words::pane_title); a compared station's
+  /// own pane is titled by it (station_pane_title).
   QString title;
   /// "m above MLLW", "m", or empty.
   QString unit;

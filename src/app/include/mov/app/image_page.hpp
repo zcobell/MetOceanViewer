@@ -6,12 +6,14 @@
 #include <QByteArray>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <functional>
 #include <variant>
 
+#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_picture.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/write_error.hpp"
@@ -20,7 +22,7 @@
 #include "mov/view/export.hpp"
 #include "mov/view/viewport.hpp"
 
-/// The Details chart as an image (docs/chart-design.md §6.4, K13): what is on
+/// A chart as an image (docs/chart-design.md §6.4, K13): what is on
 /// the page, and what Export needs of ui, which has the fonts, the colors and
 /// the painter (mov/ui/chart/chart_image.hpp). app sees neither QImage nor
 /// QPdfWriter, only the bytes. A picture (chart_picture.hpp) is what is laid
@@ -62,15 +64,32 @@ using ImagePageSource =
 /// "MetOceanViewer 5.0.0": what made a file.
 [[nodiscard]] QString made_by();
 
+/// What an image says of its chart. Texts from outside are printable in it.
+struct PictureWords {
+  QString title;
+  /// The line under it.
+  QString line;
+  /// What the legend adds to each series' name; empty where it adds nothing.
+  QStringList legend_notes;
+};
+
+/// "NOAA CO-OPS · 8729840"; the source alone for a station named by its id.
+[[nodiscard]] QString source_line(const StationFacts& station);
+/// Of the Details chart, which is one station's.
+[[nodiscard]] PictureWords station_words(const StationFacts& station);
+
+/// How a picture of `chart` lays it out: stacked only while the expanded chart
+/// is open and stacked, since the panel always overlays.
+[[nodiscard]] PaneLayout picture_layout(const Chart& chart);
+
 /// How many panes a picture of `chart` as it is now has.
 [[nodiscard]] std::size_t picture_panes(const Chart& chart);
 
 /// The picture to lay out of `chart` as it is now in `viewport`, made at
-/// `made`, with the station and the window over it and the application below
-/// it.
+/// `made`, with `words` and the window over it and the application below it.
 [[nodiscard]] PictureInputs picture_inputs(const Chart& chart,
                                            const view::Viewport& viewport,
-                                           const StationFacts& station,
+                                           PictureWords words,
                                            const ImagePage& page,
                                            core::Time made);
 

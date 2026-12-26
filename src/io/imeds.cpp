@@ -552,19 +552,38 @@ std::expected<Read<core::StationTable>, Error> assemble(
                                   .warnings = std::move(warnings)};
 }
 
-// The column's metadata: the generic quantity with the header's unit and datum.
+// The quantity that write_imeds named in the source; the generic one for any
+// other text, and for a quantity that cannot have the header's datum.
+core::QuantityId quantity_of(const ImedsHeader& header) {
+  std::string_view token = header.source;
+  if (not token.starts_with(detail::imeds_source)) {
+    return {};
+  }
+  token.remove_prefix(detail::imeds_source.size());
+  if (not token.starts_with('_')) {
+    return {};
+  }
+  return core::parse_quantity_token(token.substr(1))
+      .and_then([&header](core::Quantity q) {
+        return header.datum and not core::datum_applicable(q)
+                   ? std::nullopt
+                   : std::optional{core::QuantityId{q}};
+      })
+      .value_or(core::QuantityId{});
+}
+
+// The column's metadata: its quantity with the header's unit and datum.
 std::expected<core::SeriesMeta, ParseError> column_meta(
     const ImedsHeader& header) {
-  const auto generic = [&header] {
-    return core::SeriesMeta::make({.unit = header.unit});
-  };
+  core::SeriesMeta meta = core::SeriesMeta::make(
+      {.quantity = quantity_of(header), .unit = header.unit});
   if (not header.datum) {
-    return generic();
+    return meta;
   }
-  // The generic quantity can carry a datum: failing here is a bug.
-  auto with_datum = generic().assume_datum(*header.datum);
+  // quantity_of gives none that cannot carry it: failing here is a bug.
+  auto with_datum = std::move(meta).assume_datum(*header.datum);
   if (not with_datum) {
-    return std::unexpected{internal_error("datum on the generic quantity")};
+    return std::unexpected{internal_error("datum on the column's quantity")};
   }
   return *std::move(with_datum);
 }

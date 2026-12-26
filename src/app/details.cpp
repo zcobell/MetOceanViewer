@@ -418,6 +418,8 @@ QString Details::messageDetails() const {
 
 bool Details::canRetry() const { return can_retry(state_); }
 
+Details::Severity Details::severity() const { return severity_of(state_); }
+
 StationFacts Details::header() const {
   const auto& current = selection_->current();
   if (not current) {

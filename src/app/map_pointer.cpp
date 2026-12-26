@@ -4,7 +4,9 @@
 #include "mov/app/map_pointer.hpp"
 
 #include <QPointF>
+#include <algorithm>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -18,6 +20,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/camera_view.hpp"
 #include "mov/view/compare_mark.hpp"
 #include "mov/view/pick.hpp"
@@ -28,7 +31,7 @@
 namespace mov::app {
 
 MapPointer::MapPointer(const MapCamera& camera, StationSources sources,
-                       const CompareSet& compared, Selection& selection,
+                       CompareSet& compared, Selection& selection,
                        QObject* parent)
     : QObject{parent},
       camera_{camera},
@@ -46,15 +49,23 @@ MapPointer::MapPointer(const MapCamera& camera, StationSources sources,
   QObject::connect(&set_, &CompareSet::added, this, &MapPointer::repick_hover);
   QObject::connect(&set_, &CompareSet::removed, this,
                    &MapPointer::repick_hover);
+  QObject::connect(&set_, &CompareSet::highlightedChanged, this,
+                   &MapPointer::repick_hover);
 }
 
 MapPointer::~MapPointer() = default;
 
-void MapPointer::tapAt(QPointF point) {
-  if (auto picked = pick_at(point)) {
-    selection_.select(*picked);
-    Q_EMIT stationTapped();
+void MapPointer::tapAt(QPointF point, int modifiers) {
+  const auto picked = pick_at(point);
+  if (not picked) {
+    return;
   }
+  if ((modifiers & int{Qt::ShiftModifier}) != 0) {
+    set_.toggle(*picked);
+    return;
+  }
+  selection_.select(*picked);
+  Q_EMIT stationTapped();
 }
 
 void MapPointer::hoverAt(QPointF point) {
@@ -83,12 +94,17 @@ std::optional<view::StationRef> MapPointer::pick_at(QPointF point) const {
   if (not pointer) {
     return std::nullopt;
   }
-  std::vector<view::CompareLetter> letters;
-  for (ComparedMark& mark : compared_marks(set_, sources_)) {
-    letters.push_back({.station = std::move(mark.station),
-                       .place = core::to_mercator(mark.at),
-                       .level = mark.level});
-  }
+  // In the order drawn: the highlighted member's lies over the others.
+  std::vector<ComparedMark> marks = compared_marks(set_, sources_);
+  std::ranges::stable_partition(marks, [this](const ComparedMark& mark) {
+    return mark.id != set_.highlighted();
+  });
+  const auto letters = core::to_vector(
+      marks | std::views::transform([](const ComparedMark& mark) {
+        return view::CompareLetter{.station = mark.station,
+                                   .place = core::to_mercator(mark.at),
+                                   .level = mark.level};
+      }));
   if (auto lettered = view::pick_letter(letters, *pointer, view->scale)) {
     return lettered;
   }

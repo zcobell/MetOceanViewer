@@ -178,6 +178,13 @@ class ShownSeries {
   ValueDigits digits_;
 };
 
+/// The value a series is told by, and when: its highest, or of a residual the
+/// one of largest magnitude, with its sign; the first where several are equal.
+/// `within` a range, or of all of them for nullopt. nullopt without a value
+/// there. O(log n): from plot()'s index.
+[[nodiscard]] std::optional<core::Extreme> peak_of(
+    const ShownSeries& shown, const std::optional<core::TimeRange>& within);
+
 /// What a stat tile shows.
 enum class TileKind : std::uint8_t {
   peak_observed,

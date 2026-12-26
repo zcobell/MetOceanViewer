@@ -57,6 +57,7 @@ qt_add_qml_module(
         ChoiceOrder.qml
         ChoiceRow.qml
         Chip.qml
+        CountBadge.qml
         DateField.qml
         DevicePixels.qml
         DialogFrame.qml

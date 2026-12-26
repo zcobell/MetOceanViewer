@@ -26,6 +26,9 @@ Item {
     // for a row that is not there, or its overview.
     property int pane: -1
     property bool overview: false
+    // The letter of the compared station whose line stands out: wider, and over
+    // the others. Empty for none.
+    property string highlightedLetter: ""
 
     // How many lines are drawn now: a series has one more than its gaps.
     readonly property int drawnLines: feeder.lineCount
@@ -68,6 +71,10 @@ Item {
                     required property bool observed
                     required property bool dashed
 
+                    readonly property bool highlighted: series.letter !== "" && series.letter === lines.highlightedLetter
+
+                    objectName: "series"
+                    z: series.highlighted ? 1 : 0
                     // The places count upwards from the plot's bottom.
                     y: lines.height
                     // Qt draws only the dashes that are in the item's bounds,
@@ -84,7 +91,7 @@ Item {
                         scale: Qt.size(lines.width, -lines.height)
                         fillColor: "transparent"
                         strokeColor: Tokens.seriesColor(series.swatch, series.letter)
-                        strokeWidth: series.observed ? Tokens.chartLineWidth : Tokens.chartSecondaryLineWidth
+                        strokeWidth: series.highlighted ? Tokens.chartHighlightLineWidth : series.observed ? Tokens.chartLineWidth : Tokens.chartSecondaryLineWidth
                         strokeStyle: series.dashed ? ShapePath.DashLine : ShapePath.SolidLine
                         dashPattern: Tokens.predictedDash
                         // A square or round cap would reach half a line width

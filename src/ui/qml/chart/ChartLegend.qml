@@ -20,6 +20,8 @@ ColumnLayout {
 
     required property Chart chart
     required property ChartSurface surface
+    // What it lists.
+    required property string heading
     // What the pointer and the keys do in the view beside it.
     required property string hint
 
@@ -76,7 +78,7 @@ ColumnLayout {
 
         SectionHeading {
             Layout.fillWidth: true
-            text: qsTr("Series")
+            text: legend.heading
         }
 
         NumberLabel {

@@ -22,6 +22,7 @@
 
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -207,4 +208,18 @@ TEST_CASE("a panel over a marker keeps clicks and hovers from it",
   const mov::core::Location dauphin = mov::test::location(30.25, -88.075);
   rig.harness.click(view.pixel_of(dauphin));
   CHECK(rig.selected() == ref<Coops>("8735180"));
+}
+
+TEST_CASE("a Shift click compares the station and leaves the selection",
+          "[map-pointer]") {
+  const mov::test::ScratchDir dir;
+  AreaRig rig{dir.path()};
+  rig.harness.click(beside(buoy, 0));
+  REQUIRE(rig.selected() == ref<Coops>("8729840"));
+
+  rig.harness.click(beside(buoy, 3), Qt::LeftButton, Qt::ShiftModifier);
+  CHECK(rig.state().compare_set().slot_of(ref<Ndbc>("PNSB1")).has_value());
+  CHECK(rig.selected() == ref<Coops>("8729840"));
+  rig.harness.click(beside(buoy, 3), Qt::LeftButton, Qt::ShiftModifier);
+  CHECK_FALSE(rig.state().compare_set().slot_of(ref<Ndbc>("PNSB1")));
 }

@@ -212,16 +212,17 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
 
   SECTION("the Details frame comes after the panel") {
     select_a_station(rig);
-    const QStringList names = tab_through(rig.harness, count + 4);
-    // Its header: the favorite star, then Close (Export and Expand wait for a
-    // chart).
+    const QStringList names = tab_through(rig.harness, count + 5);
+    // Its header: the favorite star, Compare, then Close (Export and Expand
+    // wait for a chart).
     const auto details_at = order.indexOf(QStringLiteral("Add data…")) + 1;
     CHECK(names.at(details_at) == QStringLiteral("Favorite"));
-    CHECK(names.at(details_at + 1) == QStringLiteral("Close details"));
+    CHECK(names.at(details_at + 1) == QStringLiteral("Compare"));
+    CHECK(names.at(details_at + 2) == QStringLiteral("Close details"));
     // Then the Details bar (decision 118): Parameter, then Range (no
     // Datum before the CO-OPS list names the station's products).
-    CHECK(names.at(details_at + 2).startsWith(QStringLiteral("Parameter")));
-    CHECK(names.at(details_at + 3).startsWith(QStringLiteral("Range")));
+    CHECK(names.at(details_at + 3).startsWith(QStringLiteral("Parameter")));
+    CHECK(names.at(details_at + 4).startsWith(QStringLiteral("Range")));
   }
 
   SECTION("the toasts come last") {

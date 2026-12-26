@@ -22,6 +22,7 @@
 #include "mov/core/filter_map.hpp"
 #include "mov/core/gather.hpp"
 #include "mov/core/joined.hpp"
+#include "mov/core/present.hpp"
 #include "mov/core/tide/positions.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/total_size.hpp"
@@ -354,4 +355,19 @@ TEST_CASE("gather picks the elements at the indices, in their order",
   STATIC_REQUIRE(gather(std::vector{1, 2},
                         std::views::iota(std::size_t{0}, std::size_t{2})) ==
                  std::vector{1, 2});
+}
+
+TEST_CASE("present keeps the values of the optionals that have one, in order",
+          "[core][algorithms][constexpr]") {
+  using mov::core::present;
+  using Maybe = std::optional<int>;
+  STATIC_REQUIRE(present(std::array{Maybe{3}, Maybe{}, Maybe{1}}) ==
+                 std::vector{3, 1});
+  STATIC_REQUIRE(present(std::array{Maybe{}, Maybe{}}).empty());
+  STATIC_REQUIRE(present(std::vector<Maybe>{}).empty());
+  // A map that also filters: half of each even number.
+  STATIC_REQUIRE(
+      present(std::array{1, 2, 3, 8} | std::views::transform([](int i) {
+                return i % 2 == 0 ? Maybe{i / 2} : Maybe{};
+              })) == std::vector{1, 4});
 }

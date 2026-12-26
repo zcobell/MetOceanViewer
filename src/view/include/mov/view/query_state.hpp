@@ -223,6 +223,13 @@ EditEffect choose_datum(RequestState& request, std::size_t row);
 [[nodiscard]] DayLimits day_limits(const StationChoice& station,
                                    std::chrono::sys_days today);
 
+/// Whether a range whose last day is `last` goes on after `today`, where the
+/// station has no data: it has no predictions. Never a project station's: its
+/// data end where they end.
+[[nodiscard]] bool cut_at_today(const StationChoice& station,
+                                std::chrono::sys_days last,
+                                std::chrono::sys_days today);
+
 /// When the observations of the chosen product are published: at once, but
 /// for the CO-OPS rows that say otherwise.
 [[nodiscard]] Published published(const StationChoice& station);

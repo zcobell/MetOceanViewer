@@ -6,6 +6,7 @@
 #include <QObject>
 #include <array>
 #include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -163,6 +164,12 @@ class CompareSet : public QObject {
   /// `member`, as it was, left `slot`. A removed layer's station has no name
   /// any more (facts_of), so what is said of a layer names the layer, once.
   void removed(const mov::app::Member& member, mov::view::CompareSlot slot);
+  /// Project layer `layer` was removed, and `members` of its stations with it,
+  /// at least one: after the last `removed` of them.
+  void layerForgotten(mov::view::LayerId layer, std::size_t members);
+  /// remove() or toggle() took `station` out: after its `removed`. A removed
+  /// layer's stations are told by layerForgotten.
+  void takenOut(const mov::view::StationRef& station);
   /// `station` was not added.
   void addRefused(const mov::view::StationRef& station,
                   mov::app::AddRefused why);
@@ -182,9 +189,10 @@ class CompareSet : public QObject {
   /// Runs `emit`, which emits one signal, counted in notifying_.
   template <class Emit>
   void notify(Emit emit);
-  /// Takes out every member that `leaves`, then tells of each.
+  /// Takes out every member that `leaves`, then tells of each. How many they
+  /// were.
   template <class Leaves>
-  void take_out(Leaves leaves);
+  std::size_t take_out(Leaves leaves);
   /// What `station` joins with.
   [[nodiscard]] view::MemberChoice choice_for(
       const view::StationRef& station) const;

@@ -152,7 +152,7 @@ TEST_CASE("a station's shown series make one table", "[view][export]") {
     CHECK(tables.front().station(core::StationIndex{0}).name.view() ==
           "Grand Isle");
     CHECK(tables.front().times(core::StationIndex{0}).size() == 3);
-    CHECK(planned->skipped().empty());
+    CHECK(planned->notes().skipped.empty());
   }
 }
 
@@ -228,8 +228,8 @@ TEST_CASE("the measure decides what a compare export holds", "[view][export]") {
   const auto only = planned_tables(shown).front().front();
   CHECK(only.series.front()->role() == view::SeriesRole::residual);
   // The buoy sits out; the hidden gauge was the user's choice.
-  REQUIRE(shown->skipped().size() == 1);
-  CHECK(shown->skipped().front() ==
+  REQUIRE(shown->notes().skipped.size() == 1);
+  CHECK(shown->notes().skipped.front() ==
         view::SkippedMember{.slot = slot(1),
                             .station = named("wave", "Buoy"),
                             .why = view::SitsOut{view::NoPredictions{}}});
@@ -240,7 +240,157 @@ TEST_CASE("the measure decides what a compare export holds", "[view][export]") {
                                          .range = RangeChoice::fetched},
                         chart);
   CHECK(planned_tables(all).size() == 4);  // two gauges' three, and waves
-  CHECK(all->skipped().empty());
+  CHECK(all->notes().skipped.empty());
+}
+
+// ---- Predictions in place of observations ----
+
+namespace {
+
+/// A gauge whose observed half did not come, or that never had one.
+std::vector<core::TimeSeries> tide_only() {
+  return {hourly(predicted_at(VerticalDatum::mllw), {0.5, 1.5, 2.5})};
+}
+
+view::NamedMember member_in(std::size_t i, const char* id, const char* name) {
+  return {.slot = slot(i), .station = named(id, name)};
+}
+
+}  // namespace
+
+TEST_CASE("a plan names the members with predictions for observations",
+          "[view][export][compare]") {
+  auto chart = compare_chart(
+      {member(gauge("8761724", "Grand Isle"), tide_gauge()),
+       member(gauge("8729840", "Pensacola"), tide_only()),
+       member(gauge("8735180", "Dauphin Island"), tide_only(), false)});
+  const std::vector stand_ins{member_in(1, "8729840", "Pensacola")};
+  for (const view::ExportRequest& request :
+       {view::ExportRequest{shown_as(DataFormat::csv)},
+        view::ExportRequest{shown_as(DataFormat::station_netcdf)},
+        view::ExportRequest{view::ImageExport{ImageFormat::png}},
+        view::ExportRequest{view::ImageExport{ImageFormat::pdf}}}) {
+    CAPTURE(request.index());
+    const auto planned = view::plan_export(request, chart);
+    REQUIRE(planned.has_value());
+    CHECK(planned->notes().stand_ins == stand_ins);
+    CHECK(planned->notes().skipped.empty());
+  }
+  // Everything, the hidden one's too; the gauge's own prediction is none.
+  const auto all = view::plan_export(
+      asking(DataFormat::csv, SeriesChoice::all, RangeChoice::fetched), chart);
+  REQUIRE(all.has_value());
+  CHECK(all->notes().stand_ins ==
+        std::vector{member_in(1, "8729840", "Pensacola"),
+                    member_in(2, "8735180", "Dauphin Island")});
+  // Asked for themselves they stand in for nothing.
+  chart.measure = view::Measure::predicted;
+  const auto predicted = view::plan_export(shown_as(DataFormat::csv), chart);
+  REQUIRE(predicted.has_value());
+  CHECK(predicted->notes().empty());
+}
+
+TEST_CASE("an IMEDS file takes no predictions for observations",
+          "[view][export][compare]") {
+  const auto left_out = [](std::size_t i, const char* id, const char* name) {
+    return view::SkippedMember{.slot = slot(i),
+                               .station = named(id, name),
+                               .why = view::OnlyPredictions{}};
+  };
+  auto chart = compare_chart(
+      {member(gauge("8729840", "Pensacola"), tide_only()),
+       member(gauge("8761724", "Grand Isle"), level_on(VerticalDatum::mllw)),
+       member(gauge("8735180", "Dauphin Island"), tide_only())});
+  const std::vector tides{left_out(0, "8729840", "Pensacola"),
+                          left_out(2, "8735180", "Dauphin Island")};
+  for (const SeriesChoice series : {SeriesChoice::shown, SeriesChoice::all}) {
+    const auto request =
+        asking(DataFormat::imeds, series, RangeChoice::fetched);
+    chart.measure = view::Measure::observed;
+    auto observed = chart;
+    const auto planned = view::plan_export(request, observed);
+    REQUIRE(planned.has_value());
+    CHECK(planned->notes() == view::MemberNotes{.skipped = tides,
+                                                .stand_ins = {},
+                                                .out_of_view = {}});
+    CHECK(planned_tables(planned).front().size() == 1);
+
+    // With nothing else it is refused, and says why.
+    observed.members.at(1) = std::nullopt;
+    CHECK(problem_of<view::NothingToExport>(
+              view::plan_export(request, observed)) ==
+          view::NothingToExport{.why = view::NothingReason::only_predictions,
+                                .skipped = tides});
+    // Predictions asked for are the user's own choice.
+    observed.measure = view::Measure::predicted;
+    CHECK(view::plan_export(request, observed).has_value());
+  }
+}
+
+TEST_CASE("a file's name says that all it has are predictions or residuals",
+          "[view][export]") {
+  const auto name = [](const view::ExportRequest& request,
+                       const view::ExportSnapshot& snapshot) {
+    const auto planned = view::plan_export(request, snapshot);
+    REQUIRE(planned.has_value());
+    return planned->file_name();
+  };
+  const view::DataExport csv = shown_as(DataFormat::csv);
+  auto chart =
+      compare_chart({member(gauge("8761724", "Grand Isle"), tide_gauge()),
+                     member(gauge("8729840", "Pensacola"), tide_gauge())});
+  CHECK(name(csv, chart) == "compare-2-stations-20261001-20261001.csv");
+  chart.measure = view::Measure::predicted;
+  CHECK(name(csv, chart) ==
+        "compare-2-stations-predicted-20261001-20261001.csv");
+  CHECK(name(view::ImageExport{ImageFormat::png}, chart) ==
+        "compare-2-stations-predicted-20261001-20261003.png");
+  CHECK(name(asking(DataFormat::csv, SeriesChoice::all, RangeChoice::fetched),
+             chart) == "compare-2-stations-20261001-20261001.csv");
+  chart.measure = view::Measure::residual;
+  CHECK(name(shown_as(DataFormat::imeds), chart) ==
+        "compare-2-stations-residual-20261001-20261001.imeds");
+  // Nothing but stand-ins.
+  CHECK(name(csv, compare_chart(
+                      {member(gauge("8729840", "Pensacola"), tide_only())})) ==
+        "compare-1-station-predicted-20261001-20261001.csv");
+
+  // A station's file goes by its shown series.
+  auto station =
+      station_chart(gauge("8761724", "Grand Isle"), display_of(tide_gauge()));
+  REQUIRE(station.series.size() == 3);
+  station.series[0].shown = false;
+  CHECK(name(csv, station) ==
+        "noaa_coops-8761724-predicted-20261001-20261001.csv");
+  station.series[1].shown = false;
+  station.series[2].shown = true;
+  CHECK(name(csv, station) ==
+        "noaa_coops-8761724-residual-20261001-20261001.csv");
+}
+
+TEST_CASE("an image names the members without a value in its window",
+          "[view][export][compare]") {
+  // Three hours of each, the second's a day later.
+  auto chart = compare_chart(
+      {member(gauge("8761724", "Grand Isle"), level_on(VerticalDatum::mllw)),
+       member(gauge("8729840", "Pensacola"),
+              {hourly(observed_at(VerticalDatum::mllw), {1.0, std::nullopt},
+                      t0 + 24h)})});
+  const auto out_of_view = [&chart](const view::ExportRequest& request) {
+    const auto planned = view::plan_export(request, chart);
+    REQUIRE(planned.has_value());
+    CHECK(planned->notes().skipped.empty());
+    return planned->notes().out_of_view;
+  };
+  const view::ImageExport png{ImageFormat::png};
+  CHECK(out_of_view(png).empty());
+  chart.window = core::TimeRange::make(t0, t0 + 3h).value();
+  CHECK(out_of_view(png) == std::vector{member_in(1, "8729840", "Pensacola")});
+  // A row without a value draws nothing.
+  chart.window = core::TimeRange::make(t0 + 25h, t0 + 26h).value();
+  CHECK(out_of_view(png).size() == 2);
+  // A data file of that window leaves them out, which says it.
+  CHECK(out_of_view(shown_as(DataFormat::csv)).empty());
 }
 
 // ---- Members left out ----
@@ -269,7 +419,7 @@ TEST_CASE("members without series are left out, with the reason",
        .why = view::NotReady::unlisted}};
   const auto planned = view::plan_export(shown_as(DataFormat::csv), chart);
   REQUIRE(planned.has_value());
-  CHECK(std::ranges::equal(planned->skipped(), expected));
+  CHECK(std::ranges::equal(planned->notes().skipped, expected));
 
   // Without the one that is ready, the same reasons say why there is nothing.
   chart.members.at(1) = std::nullopt;
@@ -277,6 +427,74 @@ TEST_CASE("members without series are left out, with the reason",
       view::plan_export(shown_as(DataFormat::csv), chart));
   CHECK(nothing.skipped == expected);
   CHECK(nothing.why == view::NothingReason::members_left_out);
+}
+
+TEST_CASE("a member whose station has no data in the range has no samples",
+          "[view][export]") {
+  // It answered, so its download did not fail and nothing is still to come.
+  auto chart = compare_chart(
+      {view::CompareMember{
+           .state =
+               view::WaitingMember{.station = named("8761724", "Grand Isle"),
+                                   .why = view::NoSamples{}},
+           .shown = true},
+       member(gauge("8729840", "Pensacola"), level_on(VerticalDatum::mllw))});
+  const auto planned = view::plan_export(shown_as(DataFormat::csv), chart);
+  REQUIRE(planned.has_value());
+  CHECK(std::ranges::equal(planned->notes().skipped,
+                           std::vector<view::SkippedMember>{
+                               {.slot = slot(0),
+                                .station = named("8761724", "Grand Isle"),
+                                .why = view::NoSamples{}}}));
+  chart.members.at(1) = std::nullopt;
+  CHECK(problem_of<view::NothingToExport>(
+            view::plan_export(shown_as(DataFormat::csv), chart))
+            .why == view::NothingReason::no_samples);
+}
+
+TEST_CASE("a comparison's whole chart ends where the chart does",
+          "[view][export][compare]") {
+  // A gauge's data and a file's, which go on after the chart's three hours; and
+  // a file's that are all of ten days later.
+  const auto from = [](core::Time begin, std::size_t count) {
+    return std::vector{hourly_samples(
+        observed_at(VerticalDatum::mllw),
+        std::vector(count, core::finite_or_missing(1.0)), begin)};
+  };
+  auto chart = compare_chart(
+      {member(gauge("8729840", "Pensacola"), from(t0, 3)),
+       member(gauge("8761724", "Grand Isle"), from(t0, 48)),
+       member(gauge("8735180", "Dauphin Island"), from(t0 + 240h, 5))});
+  chart.window = core::TimeRange::make(t0, t0 + 1h).value();
+  const std::vector<view::SkippedMember> elsewhere{
+      {.slot = slot(2),
+       .station = named("8735180", "Dauphin Island"),
+       .why = view::NoSamples{}}};
+  const auto rows = [&] {
+    std::size_t count = 0;
+    for (const auto& table : tables_of(
+             data_of(view::plan_export(shown_as(DataFormat::csv), chart)))) {
+      for (std::size_t i = 0; i < table.stations().size(); ++i) {
+        count += table.times(core::StationIndex{i}).size();
+      }
+    }
+    return count;
+  };
+  // Files' stations alone: all they have.
+  CHECK(rows() == 3 + 48 + 5);
+
+  chart.span = core::TimeRange::make(t0, t0 + 3h).value();
+  CHECK(rows() == 3 + 3);
+  for (const view::ExportRequest& request :
+       {view::ExportRequest{shown_as(DataFormat::csv)},
+        view::ExportRequest{view::ImageExport{ImageFormat::png}}}) {
+    const auto planned = view::plan_export(request, chart);
+    REQUIRE(planned.has_value());
+    CHECK(std::ranges::equal(planned->notes().skipped, elsewhere));
+  }
+  CHECK(view::plan_export(shown_as(DataFormat::csv), chart)
+            ->file_name()
+            .contains("20261001-20261001"));
 }
 
 TEST_CASE("a hidden member that sits out was not asked for", "[view][export]") {
@@ -287,7 +505,7 @@ TEST_CASE("a hidden member that sits out was not asked for", "[view][export]") {
                     view::Measure::predicted);
   const auto planned = view::plan_export(shown_as(DataFormat::csv), chart);
   REQUIRE(planned.has_value());
-  CHECK(planned->skipped().empty());
+  CHECK(planned->notes().skipped.empty());
 }
 
 TEST_CASE("nothing to export says why", "[view][export]") {
@@ -330,7 +548,7 @@ TEST_CASE("nothing to export says why", "[view][export]") {
     auto hidden = loading;
     hidden.shown = false;
     CHECK(why(csv, compare_chart({member(a, tide_gauge(), false), hidden})) ==
-          all_hidden);
+          members_hidden);
     CHECK(why(csv, compare_chart({member(a, {empty}), loading})) ==
           members_left_out);
     CHECK(why(png, compare_chart({loading})) == members_left_out);

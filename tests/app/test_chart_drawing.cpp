@@ -28,6 +28,7 @@
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/dash.hpp"
 #include "mov/view/value_axis.hpp"
 
@@ -125,6 +126,41 @@ TEST_CASE("stacked, each station has its own pane",
   const auto stacked = scene.draw();
   REQUIRE(stacked.panes.size() == 2);
   CHECK(stacked.panes[1].series == Indices{1});
+}
+
+TEST_CASE("a compared station's own pane is titled by it",
+          "[app][chart][chart_drawing]") {
+  using core::Quantity;
+  const auto member = [](std::size_t slot, const SeriesSpec& spec) {
+    auto out = chart_series(spec, station(std::to_string(8729840 + slot)));
+    const auto color = mov::test::must(view::CompareSlot::make(slot));
+    out.color = color;
+    out.label = QStringLiteral("Gauge ") + app::letter_of(color);
+    return out;
+  };
+  const SeriesSpec level = gauge_specs()[gauge::observed];
+  Scene scene{content_of({member(0, level), member(1, level)})};
+  // One pane for both: its quantity.
+  CHECK(titles(scene.draw()) == QStringList{QStringLiteral("Water level")});
+
+  scene.layout = app::PaneLayout::stacked;
+  CHECK(titles(scene.draw()) == QStringList{QStringLiteral("A · Gauge A"),
+                                            QStringLiteral("B · Gauge B")});
+  CHECK(scene.draw().panes[0].unit == QStringLiteral("m above MLLW"));
+  scene.max_panes = 1;
+  CHECK(scene.draw().omitted_panes ==
+        QStringList{QStringLiteral("B · Gauge B")});
+
+  // Of two quantities each pane says which is its, hidden or not.
+  Scene mixed{content_of(
+      {member(0, level), member(1, other(Quantity::air_temperature,
+                                         core::TemperatureUnit::celsius))})};
+  mixed.layout = app::PaneLayout::stacked;
+  const QStringList both{QStringLiteral("A · Water level · Gauge A"),
+                         QStringLiteral("B · Air temperature · Gauge B")};
+  CHECK(titles(mixed.draw()) == both);
+  mixed.visible = {false, true};
+  CHECK(titles(mixed.draw()) == both.sliced(1));
 }
 
 TEST_CASE("every series hidden leaves the time axis",

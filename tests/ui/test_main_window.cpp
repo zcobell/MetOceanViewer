@@ -12,6 +12,9 @@
 #include <QEvent>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLatin1String>
 #include <QMetaEnum>
 #include <QMetaObject>
@@ -28,6 +31,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVariantMap>
 #include <QWindow>
 #include <algorithm>
@@ -38,12 +42,14 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "../app/chart_test_support.hpp"
@@ -55,6 +61,9 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
+#include "mov/app/compare_chart_feed.hpp"
+#include "mov/app/compare_panel.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
@@ -1348,7 +1357,8 @@ class ExportWindow {
     using mov::app::Export;
     pool_.hold(1);
     const QUrl proposed = state().exporter()->propose(
-        Export::Format::Csv, Export::Series::Shown, Export::Range::Fetched);
+        Export::Scope::Station, Export::Format::Csv, Export::Series::Shown,
+        Export::Range::Fetched);
     REQUIRE(proposed.isLocalFile());
     state().exporter()->saveTo(
         QUrl::fromLocalFile(QFileInfo{file()}.absoluteFilePath()));
@@ -1442,4 +1452,244 @@ TEST_CASE("A minimized main window comes back to ask", "[export][quit]") {
   CHECK_FALSE(rig.window().close());
   CHECK(rig.window().visibility() != QWindow::Minimized);
   CHECK(rig.window().isVisible());
+}
+
+// ---- Compare mode ----
+
+namespace {
+
+// The recorded gauge under other names, each at a level and a range of its own,
+// which leaves the real one's shape: 8735180 stands `raised`, and so on.
+// 8761305 is refused, 8747437 never answered, and 8741533 has no observations.
+class ComparedAnswers {
+ public:
+  [[nodiscard]] mov::test::providers::FakeResponse operator()(
+      const mov::test::providers::HttpRequest& r) const {
+    using mov::test::providers::FakeAnswer;
+    auto response = recorded_(r);
+    if (not mov::test::providers::is_coops(r)) {
+      return response;
+    }
+    const QString station =
+        QUrlQuery{r.url}.queryItemValue(QStringLiteral("station"));
+    if (station == QStringLiteral("8761305")) {
+      return mov::test::providers::json("no", 403);
+    }
+    if (station == QStringLiteral("8747437")) {
+      return mov::test::providers::hang(r);
+    }
+    if (station == QStringLiteral("8741533") and
+        not r.url.toString().contains(QStringLiteral("product=predictions"))) {
+      return mov::test::providers::json(
+          mov::test::providers::bytes_of("io/coops/error_no_data.json"));
+    }
+    const auto* const made = std::ranges::find(gauges, station, &Gauge::id);
+    auto* const answer = std::get_if<FakeAnswer>(&response.what);
+    if (made == gauges.end() or answer == nullptr) {
+      return response;
+    }
+    QJsonObject body = QJsonDocument::fromJson(answer->body).object();
+    for (const char* const name : {"data", "predictions"}) {
+      const QLatin1String key{name};
+      QJsonArray rows = body.value(key).toArray();
+      for (auto&& row : rows) {
+        QJsonObject fields = row.toObject();
+        const double value = fields.value(u"v").toString().toDouble();
+        fields[QStringLiteral("v")] =
+            QString::number((value * made->scale) + made->raised, 'f', 3);
+        row = fields;
+      }
+      if (not rows.isEmpty()) {
+        body[key] = rows;
+      }
+    }
+    answer->body = QJsonDocument{body}.toJson(QJsonDocument::Compact);
+    return response;
+  }
+
+ private:
+  struct Gauge {
+    QString id;
+    double scale;
+    double raised;
+  };
+  static inline const std::array gauges{
+      Gauge{.id = QStringLiteral("8735180"), .scale = 0.8, .raised = 0.25},
+      Gauge{.id = QStringLiteral("8729108"), .scale = 1.3, .raised = -0.1},
+      Gauge{.id = QStringLiteral("8737048"), .scale = 1.6, .raised = 0.1},
+      Gauge{.id = QStringLiteral("8729210"), .scale = 1.1, .raised = -0.3},
+      Gauge{.id = QStringLiteral("8732828"), .scale = 0.6, .raised = 0.05},
+  };
+  mov::test::ui::RecordedAnswers recorded_;
+};
+
+}  // namespace
+
+// Saves, as above, the card in Compare mode (docs/chart-design.md §7.3), over
+// the recorded gauge and others made from it; each also at 960 × 600 with
+// "-small":
+// - compare-one-{light,dark}.png: one station;
+// - compare-three-{light,dark}.png: three, and the selected one that is none of
+//   them, in its row; compare-highlight-{light,dark}.png: B stands out;
+// - compare-six-{light,dark}.png: six, in two columns;
+//   compare-six-residual.png: their residuals;
+// - compare-mixed-{light,dark}.png: one refused, one that loads for ever;
+//   compare-five-mixed: a fifth, so in two columns;
+// - compare-empty.png: none yet; compare-full.png: no room for the selected
+// one.
+TEST_CASE("Screenshots of the compared stations",
+          "[screenshot][chart_window][compare]") {
+  PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  using Theme = mov::app::Appearance::Theme;
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+
+  mov::app::CompareSet& set = state.compare_set();
+  mov::app::ComparePanel& panel = *state.comparePanel();
+  const auto add = [&](std::initializer_list<const char*> stations,
+                       std::size_t loaded) {
+    for (const char* const station : stations) {
+      set.add(coops(station));
+    }
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          return state.compare_feed().chart()->content().series().size() ==
+                 loaded;
+        },
+        30s));
+  };
+  const auto clear = [&] {
+    while (panel.count() > 0) {
+      panel.remove(0);
+    }
+  };
+  const auto shoot_all = [&](const std::string& name) {
+    const auto shot = [&](const std::string& file) {
+      rig.shoot((file + ".png").c_str(), cards_quiet);
+    };
+    rig.window().resize(1280, 800);
+    shot(name + "-light");
+    rig.window().resize(960, 600);
+    shot(name + "-small-light");
+    rig.set_theme(Theme::Dark);
+    shot(name + "-small-dark");
+    rig.window().resize(1280, 800);
+    shot(name + "-dark");
+    rig.set_theme(Theme::Light);
+  };
+
+  panel.setComparing(true);
+  rig.shoot("compare-empty.png", cards_quiet);
+  add({"8729840"}, 1);
+  shoot_all("compare-one");
+  add({"8735180", "8729108"}, 3);
+  state.selection()->select(coops("8737048"));
+  shoot_all("compare-three");
+  panel.toggleHighlight(1);
+  shoot_all("compare-highlight");
+  panel.toggleHighlight(1);
+  add({"8737048", "8729210", "8732828"}, 6);
+  shoot_all("compare-six");
+  state.selection()->select(coops("8761305"));
+  rig.shoot("compare-full.png", cards_quiet);
+  panel.setMeasureIndex(2);
+  rig.shoot("compare-six-residual.png", cards_quiet);
+  panel.setMeasureIndex(0);
+  clear();
+  // The silent one last: a network's next station waits for it.
+  add({"8729840", "8735180", "8761305", "8747437"}, 2);
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return panel.data(panel.index(2), mov::app::ComparePanel::ActionRole)
+                   .value<mov::app::ComparePanel::RowAction>() ==
+               mov::app::ComparePanel::RowAction::Retry;
+      },
+      30s));
+  shoot_all("compare-mixed");
+  // As chips: a Retry, and two that wait, with Cancel.
+  add({"8729108"}, 2);
+  shoot_all("compare-five-mixed");
+}
+
+// Saves, as above, the comparison over the window (docs/chart-design.md §7.2,
+// §7.3), of the recorded gauge and two made from it:
+// - expanded-compare-{light,dark}.png: overlaid;
+// - expanded-stacked-{light,dark}.png: each in its pane;
+//   expanded-stacked-small.png: in the smallest window;
+// - expanded-compare-table-{light,dark}.png: as a table;
+// - export-compare.png: the export dialog over it;
+// - export-compare-notes.png, -small.png: the same with a station that is
+//   refused, and one with predictions alone;
+//   export-compare-notes-file.png: the PNG that it exports.
+TEST_CASE("Screenshots of the comparison over the window",
+          "[screenshot][chart_window][compare]") {
+  PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  using Theme = mov::app::Appearance::Theme;
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+  const std::array members{"8729840", "8735180", "8729108"};
+  std::ranges::for_each(
+      members, [&](const char* id) { state.compare_set().add(coops(id)); });
+  state.comparePanel()->setComparing(true);
+  const mov::app::Chart& chart = *state.compare_feed().chart();
+  REQUIRE(mov::test::drive_until(
+      [&] { return chart.content().series().size() == members.size(); }, 30s));
+  const auto click = [&window](const char* name) {
+    auto* const button = qobject_cast<QQuickItem*>(named(window, name));
+    REQUIRE(button != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(button, "click"));
+  };
+  const auto choose = [&window](const char* name, int index) {
+    auto* const control = named(window, name);
+    REQUIRE(control != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(control, "activated", Q_ARG(int, index)));
+  };
+  const auto both = [&](const std::string& name) {
+    rig.shoot((name + "-light.png").c_str());
+    rig.set_theme(Theme::Dark);
+    rig.shoot((name + "-dark.png").c_str());
+    rig.set_theme(Theme::Light);
+  };
+  click("expandButton");
+  REQUIRE(
+      mov::test::drive_until([&] { return chart.expanded()->active(); }, 5s));
+  rig.point_at(*chart.expanded(), 0.6);
+  both("expanded-compare");
+  chart.expanded()->clearHover();
+  choose("layoutControl", 1);
+  both("expanded-stacked");
+  window.resize(960, 600);
+  static_cast<void>(wait_for_settled_frames(window, 10s));
+  rig.shoot("expanded-stacked-small.png");
+  window.resize(1280, 800);
+  choose("chartOrTable", 1);
+  auto* const rows = named(window, "tableList");
+  REQUIRE(rows != nullptr);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rows->property("count").toInt() > 0; }, 5s));
+  both("expanded-compare-table");
+  click("expandedExportButton");
+  rig.shoot("export-compare.png");
+
+  state.compare_set().add(coops("8761305"));
+  state.compare_set().add(coops("8741533"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return chart.content().series().size() == members.size() + 1; },
+      30s));
+  rig.shoot("export-compare-notes.png");
+  window.resize(960, 600);
+  rig.shoot("export-compare-notes-small.png");
+  using mov::app::Export;
+  Export& exporter = *state.exporter();
+  REQUIRE_FALSE(exporter
+                    .propose(Export::Scope::Comparison, Export::Format::Png,
+                             Export::Series::Shown, Export::Range::Window)
+                    .isEmpty());
+  exporter.saveTo(QUrl::fromLocalFile(
+      QDir(QStringLiteral(MOV_SCREENSHOT_DIR))
+          .filePath(QStringLiteral("export-compare-notes-file.png"))));
+  REQUIRE(mov::test::drive_until([&] { return not exporter.busy(); }, 30s));
 }

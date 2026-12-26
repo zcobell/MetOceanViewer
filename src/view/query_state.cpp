@@ -317,6 +317,12 @@ DayLimits day_limits(const StationChoice& station,
           .horizon = predicted ? Horizon::predictions : Horizon::today};
 }
 
+bool cut_at_today(const StationChoice& station, std::chrono::sys_days last,
+                  std::chrono::sys_days today) {
+  return source_of(station) and day_problem(last, day_limits(station, today)) ==
+                                    DayProblem::after_today;
+}
+
 Published published(const StationChoice& station) {
   const auto* coops = std::get_if<CoopsChoice>(&station);
   return coops != nullptr ? coops->product().published : Published::at_once;

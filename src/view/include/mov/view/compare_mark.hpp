@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "mov/core/mercator.hpp"
+#include "mov/view/letter_column.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/view_scale.hpp"
 
@@ -28,9 +29,9 @@ inline constexpr Pixels compare_ring_width = *Pixels::make(3);
 inline constexpr Pixels compare_ring_end =
     *Pixels::make(ring_gap.value() + compare_ring_width.value());
 
-/// The letter's disc (the letters at the chart's line ends are as large), and
-/// the outline round it.
-inline constexpr Pixels compare_disc_size = *Pixels::make(15);
+/// The letter's disc, as large as the letters at the chart's line ends, and the
+/// outline round it.
+inline constexpr Pixels compare_disc_size = *Pixels::make(letter_disc_px);
 inline constexpr Pixels compare_disc_outline = *Pixels::make(1.5);
 /// The disc with its outline: what is drawn, and what a click hits.
 inline constexpr Pixels compare_sprite_size =
