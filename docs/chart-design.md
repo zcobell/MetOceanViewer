@@ -2922,7 +2922,7 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `docs/packaging.md` | `QtQuick.Shapes` in the packages, the self-test's line | C2, done |
 | `tools/bench/chart_bench/README.md` | The shipped kernel, the new scenarios, GH1 step by step | C15, done |
 | `docs/gui-design.md` §4.11, GH1 | `ui::FrameTimerSource`; the bench on the `Shape` | C15, done |
-| `src/ui/qml/chart/`, `tools/bench/chart_bench/LinesOnly.qml` | They read the window's device pixel ratio, not the screen's, in one place (`DevicePixels.ratioOf`): Qt sizes a layer's texture by it, and the two differ under Wayland's fractional scaling. Tested with a window given another ratio than its screen's, not under Wayland | done |
+| `src/ui/qml/chart/`, `StationMap.qml`, `tools/bench/chart_bench/LinesOnly.qml` | They read the window's device pixel ratio, not the screen's, in one place (`DevicePixels.ratioOf`, in the design module): Qt sizes a layer's texture by it and the map plugin its map, and the two differ under Wayland's fractional scaling. Tested with a window given another ratio than its screen's, not under Wayland | done |
 | `src/ui/qml/chart/ChartTable.qml` | Rows past 2.4 million stand up to 8 px off (§7.2), from four and a half years of one-minute data on | open (C20's review); nothing more unless a source sends as much |
 | `src/ui/qml/design/` | One scroll indicator, `ScrollMark` | C23, C20 (done) |
 | `src/ui/qml/design/` | One scroller that has room for focus rings and follows the focus (`DetailsFrame`, `SidePanel`, `ExportDialog` and `ChartLegend`) | C31 (C19's and C20's reviews) |

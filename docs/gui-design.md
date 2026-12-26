@@ -2358,7 +2358,7 @@ every change, so the first frame has a view (and counts) without a pan.
   it.
 - **Sprites** (`src/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
   `GlyphSprite`) for provider glyphs, project squares and, in Phase 6, HWM classes:
-  - drawn on the GUI thread with `QPainter` into a `QImage` at the screen's device pixel
+  - drawn on the GUI thread with `QPainter` into a `QImage` at the window's device pixel
     ratio;
   - encoded to PNG and written on the pool to `CacheLocation/map/sprites/` under a
     content-addressed name `<name>-<dpr>-<theme>-<hash>.png`, written to a temporary file and
@@ -2373,7 +2373,7 @@ every change, so the first frame has a view (and counts) without a pan.
   As built (G7a): free functions and `GlyphSprite`, not the `SpriteAtlas` class this page
   first planned: there is no state shared between sprites. One `GlyphSprite` per provider
   glyph (`glyphSprite` in `StationMapStyle.qml`), its inputs bound to `Tokens`, `Icons`
-  and `Screen.devicePixelRatio`. A change of inputs draws once per event-loop turn; the
+  and `DevicePixels.ratioOf`. A change of inputs draws once per event-loop turn; the
   write's answer comes back through `then(this, ...)` (§3.4). Every drawing makes the
   answers to older ones stale, even one whose inputs cannot be drawn, so `path` only moves
   to the latest inputs' sprite. `pathDevicePixelRatio` is the ratio the sprite at `path`
@@ -3538,7 +3538,7 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 | Glyph symbols over 17,000 USGS circles | G7a: about 0.2–0.4 ms a frame at p50 while panning on llvmpipe (§5.2); they start at zoom 9 (D99) |
 | Panning with no station layer drawn runs at about 20 frames a second on llvmpipe, the basemap alone included (G7a, §5.2): the render thread's swap takes 36–53 ms | GH2 pans the basemap alone on a GPU; if it is slow there, G7c takes it to the plugin with the bench's controls |
 | The map plugin decodes the sprite PNGs on the GUI thread, at each path change and style reload | Three files of a few hundred bytes from the local cache (§3.4); handing it a `QImage` instead is an owner alternative (§11) |
-| HiDPI sprites untested (Xvfb is 1×) | Sprites at the screen's pixel ratio; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
+| HiDPI sprites untested (Xvfb is 1×) | Sprites at the window's pixel ratio, as the plugin draws the map; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
 | Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
 | Screen readers unverified | Accessibility tree tested; reader passes in Phase 6 |
 | The keychain may block or prompt on the GUI thread | W-K checked each backend (§4.12): Windows and Linux block the calling thread, so every job runs on the keychain thread; `load_usgs_key` ends the startup's key step within 5 s and hands a later key to its sink when it comes (D95) |

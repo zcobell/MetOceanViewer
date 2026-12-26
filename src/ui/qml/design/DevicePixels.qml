@@ -5,9 +5,9 @@ pragma Singleton
 
 import QtQuick
 
-// Where a thin line has to stand so that every line of its kind looks the
-// same: on whole device pixels. `ratio` is the caller's ratioOf, which need
-// not be whole.
+// The device pixel ratio, read here alone in our QML (ratioOf), and where a thin
+// line has to stand so that every line of its kind looks the same: on whole
+// device pixels. `ratio` is the caller's ratioOf, which need not be whole.
 //
 // Places count from the plot's corner, so they are on device pixels in the
 // window only if that corner is: ChartView rounds its gutter with `up` for
@@ -19,8 +19,9 @@ import QtQuick
 // and in device pixels.
 QtObject {
     // The device pixels to a logical one in the window that `item` is in. Not
-    // the screen's: Qt sizes a layer's texture by the window's, and under
-    // Wayland's fractional scaling the two differ (1.5 and 2, say). The screen's
+    // the screen's: Qt sizes a layer's texture by the window's, and the map
+    // plugin its map; under Wayland's fractional scaling the two differ (1.5
+    // and 2, say). The screen's
     // is the best guess for an item that has no window yet.
     function ratioOf(item: Item): real {
         const window = item.Window.window;

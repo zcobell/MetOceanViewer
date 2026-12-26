@@ -105,7 +105,7 @@ Item {
             mapSettings: mapView.appState.mapSettings
             mapMarks: mapView.appState.mapMarks
             projectLayers: mapView.appState.projectLayers
-            devicePixelRatio: Screen.devicePixelRatio
+            devicePixelRatio: DevicePixels.ratioOf(view)
         }
     }
 
