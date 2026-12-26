@@ -11,8 +11,8 @@
 #include <QTime>
 #include <QtCore/QtTypes>
 #include <chrono>
-#include <cstddef>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -25,6 +25,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/chart_facts.hpp"
@@ -139,20 +140,20 @@ struct WallClock {
 [[nodiscard]] view::FactInputs fact_inputs(const ChartContent& content,
                                            const std::vector<bool>& visible,
                                            core::TimeRange window) {
-  view::FactInputs in{.series = {}, .window = window, .panes = {}};
-  for (std::size_t i = 0; i < content.series().size(); ++i) {
-    if (visible[i]) {
-      in.series.emplace_back(
-          view::Shown{.values = view::visible_range(
-                          content.series()[i].series->plot(), window)});
-    } else {
-      in.series.emplace_back(view::Hidden{});
+  const auto drawn = [window](const auto& series) -> view::SeriesDrawn {
+    const auto& [shown, is_visible] = series;
+    if (not is_visible) {
+      return view::Hidden{};
     }
-  }
-  for (const view::AxisGroup& pane : content.panes(PaneLayout::overlay)) {
-    in.panes.push_back(pane.series);
-  }
-  return in;
+    return view::Shown{.values =
+                           view::visible_range(shown.series->plot(), window)};
+  };
+  return {.series = core::to_vector(std::views::zip(content.series(), visible) |
+                                    std::views::transform(drawn)),
+          .window = window,
+          .panes =
+              core::to_vector(content.panes(PaneLayout::overlay) |
+                              std::views::transform(&view::AxisGroup::series))};
 }
 
 }  // namespace

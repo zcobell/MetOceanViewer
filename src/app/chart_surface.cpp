@@ -36,6 +36,7 @@
 #include "mov/app/to_list.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/tick_label_places.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/viewport.hpp"
@@ -196,17 +197,18 @@ TimeLabelPlaces ChartSurface::placeTimeLabels(
     return {};
   }
   const std::vector<TimeTickMark>& ticks = drawing_->ticks;
-  std::vector<view::AxisLabelBox> labels;
-  labels.reserve(ticks.size() + 1);
-  for (std::size_t i = 0; i < ticks.size(); ++i) {
+  const auto label_of = [&](std::size_t i) {
     const bool measured = std::cmp_less(i, sizes.widths_px.size());
-    labels.push_back(
-        {.center_px = ticks[i].x,
-         .width_px = measured ? sizes.widths_px[static_cast<qsizetype>(i)]
-                              : std::numeric_limits<double>::infinity(),
-         .rank = ticks[i].names_date ? view::AxisLabelRank::date
-                                     : view::AxisLabelRank::time});
-  }
+    return view::AxisLabelBox{
+        .center_px = ticks[i].x,
+        .width_px = measured ? sizes.widths_px[static_cast<qsizetype>(i)]
+                             : std::numeric_limits<double>::infinity(),
+        .rank = ticks[i].names_date ? view::AxisLabelRank::date
+                                    : view::AxisLabelRank::time};
+  };
+  const auto every_tick = std::views::iota(std::size_t{0}, ticks.size());
+  std::vector<view::AxisLabelBox> labels =
+      core::to_vector(every_tick | std::views::transform(label_of));
   if (readout_.now.shown and sizes.now_width_px > 0.0) {
     labels.push_back({.center_px = readout_.now.x,
                       .width_px = sizes.now_width_px,
@@ -219,8 +221,7 @@ TimeLabelPlaces ChartSurface::placeTimeLabels(
     return TimeLabelPlace{.shown = centers[i].has_value(),
                           .shift_px = centers[i].value_or(at) - at};
   };
-  return {.ticks = to_list(std::views::iota(std::size_t{0}, ticks.size()) |
-                           std::views::transform(place)),
+  return {.ticks = to_list(every_tick | std::views::transform(place)),
           .now = labels.size() > ticks.size() ? place(ticks.size())
                                               : TimeLabelPlace{}};
 }

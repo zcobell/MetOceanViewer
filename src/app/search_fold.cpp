@@ -6,13 +6,13 @@
 #include <QChar>
 #include <QString>
 #include <concepts>
+#include <ranges>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/search.hpp"
 #include "mov/view/station_ref.hpp"
@@ -59,12 +59,10 @@ view::SearchEntry search_entry_of(const core::GaugeStation<P>& station) {
 
 template <io::CatalogProvider P>
 view::SearchIndex search_index_of(const io::Catalog<P>& catalog) {
-  std::vector<view::SearchEntry> entries;
-  entries.reserve(catalog.size());
-  for (const auto& entry : catalog.entries()) {
-    entries.push_back(search_entry_of(entry.station));
-  }
-  return view::SearchIndex{std::move(entries)};
+  return view::SearchIndex{core::to_vector(
+      catalog.entries() | std::views::transform([](const auto& entry) {
+        return search_entry_of(entry.station);
+      }))};
 }
 
 template view::SearchEntry search_entry_of(

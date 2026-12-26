@@ -36,6 +36,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/camera_view.hpp"
@@ -360,13 +361,11 @@ void StationSearch::rebuild_all() {
   const core::UnitSystem units = services_.display.units();
   const auto rows_of = [&](Section section,
                            const std::vector<view::SavedStation>& list) {
-    std::vector<StationRow> rows;
-    rows.reserve(list.size());
-    for (const view::SavedStation& saved : list) {
-      rows.push_back(row_of(section, view::to_station_ref(saved), false,
-                            std::nullopt, units));
-    }
-    return rows;
+    return core::to_vector(
+        list | std::views::transform([&](const view::SavedStation& saved) {
+          return row_of(section, view::to_station_ref(saved), false,
+                        std::nullopt, units);
+        }));
   };
   favorite_rows_ = rows_of(Section::Favorites, favorites_);
   recent_rows_ = rows_of(Section::Recents, recents_);

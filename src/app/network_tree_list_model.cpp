@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -23,6 +24,7 @@
 #include "mov/app/list_row.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/network_table.hpp"
@@ -199,12 +201,11 @@ int NetworkTreeListModel::firstMatch() const {
 }
 
 std::vector<NetworkTreeListModel::Row> NetworkTreeListModel::rows_now() const {
-  std::vector<Row> rows;
-  for (view::TreeRow& row : tree_.rows(shown_, groups(), tree_filter_)) {
-    const auto count = in_view(row.node);
-    rows.push_back(Row{.row = std::move(row), .count = count});
-  }
-  return rows;
+  return core::to_vector(tree_.rows(shown_, groups(), tree_filter_) |
+                         std::views::transform([this](view::TreeRow& row) {
+                           const auto count = in_view(row.node);
+                           return Row{.row = std::move(row), .count = count};
+                         }));
 }
 
 std::optional<std::uint32_t> NetworkTreeListModel::in_view(
