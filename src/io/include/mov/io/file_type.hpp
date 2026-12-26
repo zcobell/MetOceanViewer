@@ -112,13 +112,13 @@ using FileDetection =
 /// variables, in this order: `metoceanviewer_format` (a file naming another
 /// format than ours is `other_format_netcdf`, with the name), global `model` =
 /// "ADCIRC", the D-Flow FM station coordinate variables, `featureType`
-/// timeSeries with CF-1.6 or later, and the legacy `time_station_0001`. Any
-/// other netCDF file is `unsupported_netcdf`. Text is recognized by its first
-/// lines (at most 64 KiB are read): IMEDS (a first line `% IMEDS ...`, or a
-/// station block after the three header lines), ADCIRC ASCII (the `NSnaps
-/// NStations DT NSPOOL NCOLS` line, whose header is returned) and the
-/// high-water-mark CSV (its rows, or a header over them). Anything else, an
-/// empty file included, is `unrecognized_text`.
+/// timeSeries with CF-1.6 or later, and the legacy `time_station_0001` or
+/// `time_station_0000001`. Any other netCDF file is `unsupported_netcdf`. Text
+/// is recognized by its first lines (at most 64 KiB are read): IMEDS (a first
+/// line `% IMEDS ...`, or a station block after the three header lines), ADCIRC
+/// ASCII (the `NSnaps NStations DT NSPOOL NCOLS` line, whose header is
+/// returned) and the high-water-mark CSV (its rows, or a header over them).
+/// Anything else, an empty file included, is `unrecognized_text`.
 ///
 /// Errors: FileError when `path` is not a regular file that can be opened; an
 /// NcError when the file has netCDF's magic bytes but netCDF-C cannot open it

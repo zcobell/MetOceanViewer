@@ -29,6 +29,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/adcirc_ascii.hpp"
+#include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/detail/text.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "network_args.hpp"
@@ -43,6 +44,8 @@ using namespace args;
 constexpr OptionSpec stations_option{.name = "--stations",
                                      .arity = Arity::value};
 constexpr OptionSpec crs_option{.name = "--crs", .arity = Arity::value};
+constexpr OptionSpec station_axes_option{.name = "--station-axes",
+                                         .arity = Arity::value};
 constexpr OptionSpec cold_start_option{.name = "--cold-start",
                                        .arity = Arity::value};
 constexpr OptionSpec station_file_option{.name = "--station-file",
@@ -52,9 +55,9 @@ constexpr OptionSpec variable_option{.name = "--variable",
                                      .arity = Arity::value};
 constexpr OptionSpec layer_option{.name = "--layer", .arity = Arity::value};
 constexpr std::array convert_options{
-    output_option, format_option,     stations_option,
-    crs_option,    cold_start_option, station_file_option,
-    kind_option,   variable_option,   layer_option};
+    output_option,       format_option,     stations_option,     crs_option,
+    station_axes_option, cold_start_option, station_file_option, kind_option,
+    variable_option,     layer_option};
 
 // hwm-stats (and --format and --units of args.hpp)
 constexpr OptionSpec through_origin_option{.name = "--through-origin",
@@ -120,17 +123,31 @@ std::expected<core::Epsg, UsageError> parse_crs(const CommandSpec& command,
   return *epsg;
 }
 
-constexpr std::array<std::string_view, 4> kind_names{"elevation", "velocity",
-                                                     "pressure", "wind"};
-static_assert(static_cast<std::size_t>(io::AdcircKind::wind) + 1 ==
+constexpr std::array<std::string_view, 6> kind_names{
+    "elevation", "velocity", "pressure",
+    "wind",      "ice",      "water-level-correction"};
+static_assert(static_cast<std::size_t>(io::AdcircKind::water_level_correction) +
+                  1 ==
               kind_names.size());
 
 std::expected<io::AdcircKind, UsageError> parse_kind(const CommandSpec& command,
                                                      std::string_view value) {
   return one_of<io::AdcircKind>(
       command, kind_option.name, value, kind_names,
-      "elevation (fort.61), velocity (fort.62), pressure (fort.71) or wind "
-      "(fort.72)");
+      "elevation (fort.61), velocity (fort.62), pressure (fort.71), wind "
+      "(fort.72), ice (fort.91) or water-level-correction "
+      "(dynamicWaterlevelCorrection.61)");
+}
+
+std::expected<io::AxisOrder, UsageError> parse_station_axes(
+    const CommandSpec& command, std::string_view value) {
+  constexpr std::array<std::string_view, 3> names{"automatic", "as-written",
+                                                  "exchanged"};
+  static_assert(static_cast<std::size_t>(io::AxisOrder::exchanged) + 1 ==
+                names.size());
+  return one_of<io::AxisOrder>(
+      command, station_axes_option.name, value, names,
+      "automatic, as-written (x is the longitude) or exchanged (y is)");
 }
 
 std::expected<std::size_t, UsageError> parse_layer(const CommandSpec& command,
@@ -156,6 +173,11 @@ std::expected<ConvertCommand, UsageError> convert_options_of(
   }
   if (auto r = assign(out.crs, scanned, crs_option,
                       [&](auto v) { return parse_crs(command, v); });
+      not r) {
+    return Usage{r.error()};
+  }
+  if (auto r = assign(out.station_axes, scanned, station_axes_option,
+                      [&](auto v) { return parse_station_axes(command, v); });
       not r) {
     return Usage{r.error()};
   }

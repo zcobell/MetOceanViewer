@@ -305,6 +305,14 @@ std::expected<std::optional<std::string>, Error> optional_text(
 
 // ---- stations --------------------------------------------------------------
 
+std::expected<std::vector<double>, Error> coordinate_values(
+    const nc::File& file, const StationVariables& vars, nc::NcNameRef name,
+    const StopToken& stop) {
+  return read_coordinate(file, vars, name, stop).transform([](Coordinate c) {
+    return std::move(c.values);
+  });
+}
+
 std::expected<Read<std::vector<core::FileStation>>, Error> read_stations(
     const nc::File& file, const StationVariables& vars, core::Epsg crs,
     std::span<const std::size_t> which, const StopToken& stop) {

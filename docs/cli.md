@@ -59,7 +59,7 @@ format asked for. The input's kind comes from its content, never from its name.
 | Station netCDF: written by MetOceanViewer 5, a CF discrete-sampling-geometry `timeSeries` file, or a MetOceanViewer 4 file |
 | Daily station netCDF (daily values on local calendar days, such as USGS daily means): to station netCDF, CSV (a `date` column) or JSON; IMEDS, whose rows are instants, is a usage error |
 | ADCIRC netCDF station output (`fort.61.nc` ...) |
-| ADCIRC ASCII station output (`fort.61`, `62`, `71`, `72`) |
+| ADCIRC ASCII station output (`fort.61`, `62`, `71`, `72`, `91`, `dynamicWaterlevelCorrection.61`) |
 | D-Flow FM history file (`_his.nc`) |
 | IMEDS |
 
@@ -85,9 +85,10 @@ error too. All of this is checked after the input is detected and before anythin
 |---|---|---|---|---|---|
 | `--stations all\|I,J,...` (0-based indices, distinct, in that order; default all) | optional | optional | optional | optional | refused |
 | `--crs EPSG:N` (the CRS of the station coordinates; the files do not say) | refused | required | required | required | refused |
+| `--station-axes automatic\|as-written\|exchanged` (whether `x` is the longitude, or `y`) | refused | optional (default: `automatic`) | refused | refused | refused |
 | `--cold-start T` (ISO 8601 UTC) | refused | optional (replaces the epoch of `time:units`) | required | refused | refused |
 | `--station-file F` | refused | refused | required | refused | refused |
-| `--kind elevation\|velocity\|pressure\|wind` | refused | optional (default: the first the file has) | required | refused | refused |
+| `--kind elevation\|velocity\|pressure\|wind\|ice\|water-level-correction` | refused | optional (default: the first the file has) | required | refused | refused |
 | `--variable NAME` (a variable of the file, or a derived one: `wind_speed`, `2D_current_speed`, ...) | refused | refused | refused | required | refused |
 | `--layer N` (from 1) | refused | refused | refused | required for a layered variable, refused for a flat one | refused |
 
@@ -96,6 +97,18 @@ message gives the station count), a `--kind` whose column count is not the file'
 variable the file does not have (the message lists the ones it has), and a layer out of
 range. Times are `yyyy-mm-dd[Thh:mm[:ss[.fff]]][Z]`, always UTC. MetOceanData's
 `yyyyMMddhhmmss`, which it read as local time, is refused with a hint.
+
+An ADCIRC netCDF file is read for what ADCIRC means (`docs/model-formats.md`): a run in
+English units gives feet, except for wind speeds, which are in m s-1 whatever their label
+says (`wind_unit_ignored`), and the wind file of a run driven by a wind stress gives
+`wind_stress_x` and `wind_stress_y`. The ASCII files say none of this.
+
+Serial runs of ADCIRC write longitude and latitude exchanged, and no attribute says so.
+`--station-axes automatic` looks at the positions: values that are no latitude are put right
+(`station_axes_exchanged`), positions that lie at the centre of the run's projection only
+when exchanged are read so (`station_axes_judged_exchanged`), and where the file does not
+tell, they are read as written (`station_axes_uncertain`). Each of the three is a warning,
+and the other two values of the option settle the matter without one.
 
 **Data.** An input without a single sample has no data: exit 3, a `no_data` warning, and
 nothing written.
@@ -110,8 +123,11 @@ metocean-data convert observed.imeds -o observed.json
 ## 2. hwm-stats
 
 `hwm-stats` computes the statistics of a model against surveyed high-water marks. `FILE`
-has one mark per line: `lon, lat, ground, observed, modeled[, difference]`. A modeled value
-at or below -999 counts as dry and is left out.
+has one mark per line: `lon, lat, ground, observed, modeled[, difference[, distance]]`. The
+seventh column is ADCIRCModules': how far the wet node is that was taken. The last two are
+not used, but in a row of seven the sixth must be modeled less observed (to six decimals);
+otherwise the columns mean something else, an id before the longitude for instance, and the
+file is refused. A modeled value at or below -999 counts as dry and is left out.
 
 | Option | |
 |---|---|

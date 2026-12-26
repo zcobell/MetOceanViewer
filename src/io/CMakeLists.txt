@@ -127,7 +127,10 @@ target_sources(mov_io PRIVATE series_table.cpp)
 
 # ADCIRC netCDF station output and D-Flow FM history files, and what the
 # netCDF readers share (model_netcdf).
-target_sources(mov_io PRIVATE adcirc_netcdf.cpp adcirc_schema.cpp dflow.cpp model_netcdf.cpp)
+target_sources(
+    mov_io
+    PRIVATE adcirc_netcdf.cpp adcirc_run.cpp adcirc_schema.cpp dflow.cpp model_netcdf.cpp
+)
 
 # File-type detection.
 target_sources(mov_io PRIVATE file_type.cpp netcdf_kind.cpp)

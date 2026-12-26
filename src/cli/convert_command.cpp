@@ -102,6 +102,7 @@ enum class Need : std::uint8_t { refused, optional, required };
 enum class InputOption : std::uint8_t {
   stations,
   crs,
+  station_axes,
   cold_start,
   station_file,
   kind,
@@ -136,6 +137,8 @@ constexpr std::array option_rules{
                "the CRS of the station coordinates, which the file does not "
                "say (EPSG:4326 for longitude and latitude)",
                {no, must, must, must, no}},
+    OptionRule{
+        InputOption::station_axes, "--station-axes", "", {no, may, no, no, no}},
     OptionRule{InputOption::cold_start,
                "--cold-start",
                "the start of the model run: the output's times count seconds "
@@ -147,8 +150,8 @@ constexpr std::array option_rules{
                {no, no, must, no, no}},
     OptionRule{InputOption::kind,
                "--kind",
-               "which output the file is: elevation, velocity, pressure or "
-               "wind",
+               "which output the file is: elevation, velocity, pressure, "
+               "wind, ice or water-level-correction",
                {no, may, must, no, no}},
     OptionRule{InputOption::variable,
                "--variable",
@@ -175,6 +178,8 @@ bool given(const ConvertCommand& c, InputOption option) {
       return c.stations.has_value();
     case InputOption::crs:
       return c.crs.has_value();
+    case InputOption::station_axes:
+      return c.station_axes.has_value();
     case InputOption::cold_start:
       return c.cold_start.has_value();
     case InputOption::station_file:
@@ -354,7 +359,9 @@ Loaded load_adcirc_netcdf(const ConvertCommand& c, const io::ReadContext& ctx) {
     return std::unexpected{crs.error()};
   }
   // The inspection's warnings come again from the read.
-  auto catalog = lift_io(io::inspect_adcirc_netcdf(c.input, *crs, ctx));
+  const io::AxisOrder axes = c.station_axes.value_or(io::AxisOrder::automatic);
+  auto catalog = lift_io(
+      io::inspect_adcirc_netcdf(c.input, {.crs = *crs, .axes = axes}, ctx));
   if (not catalog) {
     return std::unexpected{std::move(catalog).error()};
   }
@@ -367,7 +374,8 @@ Loaded load_adcirc_netcdf(const ConvertCommand& c, const io::ReadContext& ctx) {
       io::AdcircNcRequest{.kind = c.kind ? *c.kind : catalog->value.kind,
                           .cold_start = c.cold_start,
                           .crs = *crs,
-                          .stations = *std::move(selection)},
+                          .stations = *std::move(selection),
+                          .axes = axes},
       ctx));
 }
 

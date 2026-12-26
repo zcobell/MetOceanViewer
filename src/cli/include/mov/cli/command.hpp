@@ -30,6 +30,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/adcirc_ascii.hpp"
+#include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/station_netcdf.hpp"
 
 namespace mov::cli {
@@ -86,6 +87,9 @@ struct ConvertCommand {
   std::optional<StationChoice> stations{};
   /// Model files: the CRS of the station coordinates (the files do not say).
   std::optional<core::Epsg> crs{};
+  /// ADCIRC netCDF: which of the file's coordinates is the longitude
+  /// (default: decided from the file).
+  std::optional<io::AxisOrder> station_axes{};
   /// ADCIRC: the start of the model clock.
   std::optional<core::Time> cold_start{};
   /// ADCIRC ASCII: the station file that names the output's stations.

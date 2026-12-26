@@ -474,6 +474,40 @@ TEST_CASE("the station list and the selection must be for the file's count",
   CHECK(list_error.subject == "NStations is 3, the station list has 2");
 }
 
+TEST_CASE("ice concentration and the water level correction are one column",
+          "[io][adcirc]") {
+  // fort.91 and dynamicWaterlevelCorrection.61 have the layout of fort.61,
+  // and their fill is no dry station.
+  const std::string text = fixture_text("io/adcirc/elevation_small.txt");
+  const auto water =
+      table_of(text, AdcircKind::elevation, StationSelection::all(3));
+  struct Case {
+    AdcircKind kind;
+    std::string_view token;
+    std::string_view unit;
+  };
+  for (const Case& c : {Case{.kind = AdcircKind::ice,
+                             .token = "sea_ice_area_fraction",
+                             .unit = "1"},
+                        Case{.kind = AdcircKind::water_level_correction,
+                             .token = "water_level_correction",
+                             .unit = "m"}}) {
+    CAPTURE(c.token);
+    const auto table = table_of(text, c.kind, StationSelection::all(3));
+    REQUIRE(table.schema().size() == 1);
+    CHECK(mov::core::token(table.schema()[0].quantity()) == c.token);
+    CHECK(table.schema()[0].unit() == mov::core::parse_unit(c.unit));
+    const Sample dry{mov::core::Dry{}};
+    REQUIRE(std::ranges::contains(water.column(StationIndex{0}, ColumnIndex{0}),
+                                  dry));
+    for (const StationIndex s : table.stations()) {
+      CHECK(std::ranges::equal(
+          table.column(s, ColumnIndex{0}), water.column(s, ColumnIndex{0}), {},
+          {}, [&](const Sample& x) { return x == dry ? Sample{} : x; }));
+    }
+  }
+}
+
 TEST_CASE("the cold start is added to the record times", "[io][adcirc][time]") {
   using namespace std::chrono;
   const auto start = *mov::core::parse_utc_datetime("2005-08-28 12:30:00");
