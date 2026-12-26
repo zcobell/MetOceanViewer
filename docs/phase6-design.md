@@ -822,6 +822,21 @@ instants v4 drew; a wind row; missing files found in another folder; a hostile s
 - **The scatter plot** as PNG and PDF, through `ChartPainter` and `ImagePage` with a page of its
   own (CH §6.4).
 
+**The seam to build first (P17).** `app::Export` has no way in for the last three. As Phase 5 left
+it, `propose(scope, ...)` and `saveTo()` know two fixed scopes, the selected station and the compare
+set; `view::plan_export` shapes their series and nothing else; `ExportSource::chart` is a
+`const Chart&`; and `write_bytes`, which writes atomically and can be cancelled, is private to
+`src/app/export.cpp`. P17 adds two entries beside the scopes, behind the same one save at a time,
+the same toasts and the same folder:
+- a **text** ready to write, with its proposed name: the statistics and the marks, each worded by a
+  pure function of `view`;
+- an **image source that is no `Chart`**: what makes an `ImagePage` of a size and a theme, which the
+  scatter plot has as well as the chart.
+
+**The composed chart of P10** has series of two stations, which `app::station_snapshot` refuses
+(`SeveralStations`): one `ExportStation` files the whole chart. P10 moves the station into
+`view::ChartedSeries`, and the refusal goes.
+
 Tests: a read-back of each; the statistics' columns against `core::skill`.
 
 ---
@@ -842,14 +857,14 @@ one leads.
 | P7 | Speed and direction of a run's components | S | — | neckbeard-nate, conor-hoekstra |
 | P8 | Add data: inspect stage, forms, the pane | M | P4 | architecture-clarity-reviewer, bryce-lelbach, neckbeard-nate |
 | P9 | Pairing and the request table, in `view` | M | P2, P4 | ben-deane, conor-hoekstra |
-| P10 | `ModelComparison`, `PairFetch`, Details' composed chart, the gauge's datum | L | P7, P9 | bryce-lelbach, architecture-clarity-reviewer, ben-deane |
+| P10 | `ModelComparison`, `PairFetch`, Details' composed chart and its export under each series' own station (§8), the gauge's datum | L | P7, P9 | bryce-lelbach, architecture-clarity-reviewer, ben-deane |
 | P11 | The comparison in Details, all measures, changing a pair, statistics of the window | M | P10 | architecture-clarity-reviewer, uncle-bob-martin |
 | P12 | HWM layer: payload, map style, legend, `MarkRef`, the mark's card, classes, the ramp's ends | M | P4; the unit's option needs P8 | architecture-clarity-reviewer, ben-deane, uncle-bob-martin |
 | P13 | HWM scatter plot and statistics; the CLI's default (D137) | M | P12 | architecture-clarity-reviewer, conor-hoekstra, neckbeard-nate |
 | P14 | `Sessions`: snapshot, restore, what changed, open files | L | P3, P5, P9, P13's settings | bryce-lelbach, neckbeard-nate, ben-deane, architecture-clarity-reviewer |
 | P15 | Session commands, recent files, the question at New, Open and Quit | M | P14 | architecture-clarity-reviewer, uncle-bob-martin, neckbeard-nate |
 | P16 | `.mvs` import in the application | M | P6, P7, P8 | neckbeard-nate, architecture-clarity-reviewer |
-| P17 | Exports of §8 | M | P11, P13 | conor-hoekstra, neckbeard-nate, architecture-clarity-reviewer |
+| P17 | Exports of §8, first the seam: a text and an image source that is no `Chart` | M | P11, P13 | conor-hoekstra, neckbeard-nate, architecture-clarity-reviewer |
 | P18 | Compare: Model and Model − observed, peaks against the highlighted member | M | P10, C27, C29 | architecture-clarity-reviewer, ben-deane |
 | P19 | Compare all stations | M | P11, P17 | bryce-lelbach, architecture-clarity-reviewer |
 | P20 | Phase end: pictures, screen readers, the other pages' sync, the whole gate | M | all | architecture-clarity-reviewer on the whole phase, then documentation-reviewer and prose-editor |
