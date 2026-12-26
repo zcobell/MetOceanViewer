@@ -807,7 +807,7 @@ TEST_CASE("Pictures of exported charts", "[ui][chart_image][screenshot]") {
   ImageRig six{compared(6, 5, view::SeriesRole::observed, tides)};
   const app::PictureWords words{
       .title = QStringLiteral("Comparison of 6 stations"),
-      .line = QStringLiteral("Observed"),
+      .line = QStringLiteral("Water level · Observed"),
       .legend_notes = QStringList(6, QStringLiteral("NOAA CO-OPS · 8729840"))};
   const auto of_six = [&](ImageFormat format) {
     const app::ImagePage page = six.page(format);

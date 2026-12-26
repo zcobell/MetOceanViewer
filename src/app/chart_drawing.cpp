@@ -150,6 +150,17 @@ namespace {
                                        : std::optional{pane->fitted};
 }
 
+/// A stacked pane has one member's series: a compared station's is titled by
+/// it, or six would have the same title. Every other pane is its axis'.
+[[nodiscard]] QString title_of(const PaneChoice& panes,
+                               const view::AxisGroup& group) {
+  const ChartSeries& first = panes.content.series()[group.series.front()];
+  return panes.layout == PaneLayout::stacked and
+                 not letter_of(first.color).isEmpty()
+             ? chart_words::station_pane_title(panes.content, group)
+             : chart_words::pane_title(panes.content, group);
+}
+
 [[nodiscard]] PaneDrawing pane_drawing(const DrawingInputs& in,
                                        const ChosenPane& chosen,
                                        std::size_t row,
@@ -186,7 +197,7 @@ namespace {
       .range = range,
       .ticks = {},
       .notation = view::value_notation(ticks),
-      .title = chart_words::pane_title(content, group),
+      .title = title_of(in.panes, group),
       .unit = QString::fromStdString(
           view::unit_line(content.series()[key].series->series().meta())),
       .empty_text = shows_something ? QString{} : empty_text(in, chosen.shown)};
@@ -265,7 +276,7 @@ Drawing make_drawing(const DrawingInputs& in) {
         pane_drawing(in, panes.drawn[row], row, drawing.series));
   }
   for (const ChosenPane& pane : panes.omitted) {
-    drawing.omitted_panes << chart_words::pane_title(content, pane.group);
+    drawing.omitted_panes << title_of(in.panes, pane.group);
   }
   return drawing;
 }

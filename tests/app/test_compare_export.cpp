@@ -342,7 +342,8 @@ TEST_CASE("an image of the comparison says what it is of",
   rig.landed(river());
   const app::PictureWords words = rig.words();
   CHECK(words.title == QStringLiteral("Comparison of 2 stations"));
-  CHECK(words.line == QStringLiteral("Observed"));
+  // The panes of a stacked image are titled by their stations.
+  CHECK(words.line == QStringLiteral("Water level · Observed"));
   // The legend's names: whose each line is, beside its letter. The site's name
   // is its id here, which is not said twice.
   CHECK(words.legend_notes ==

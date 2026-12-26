@@ -80,17 +80,22 @@ class Layout {
     return size_of(QStringLiteral("0"), font).height();
   }
 
-  /// `text`, or as much of its start as fits in `room` with "…" after it. A
-  /// file can name its stations at any length.
+  /// `text` and `end`, or as much of the text's start as fits in `room` with
+  /// "…" and `end` after it. A file can name its stations at any length, and
+  /// its units: an end without room is cut as the text is.
   [[nodiscard]] QString fitted(const QString& text, PictureFont font,
-                               double room) const {
-    if (text.isEmpty() or size_of(text, font).width() <= room) {
-      return text;
+                               double room, const QString& end = {}) const {
+    QString whole = text + end;
+    if (whole.isEmpty() or size_of(whole, font).width() <= room) {
+      return whole;
     }
-    const auto cut = [&text](qsizetype length) {
+    if (not end.isEmpty() and size_of(u'…' + end, font).width() > room) {
+      return fitted(whole, font, room);
+    }
+    const auto cut = [&text, &end](qsizetype length) {
       // Not between the halves of a surrogate pair.
       const bool split = length > 0 and text[length - 1].isHighSurrogate();
-      return text.first(split ? length - 1 : length).trimmed() + u'…';
+      return text.first(split ? length - 1 : length).trimmed() + u'…' + end;
     };
     const auto lengths = std::views::iota(qsizetype{0}, text.size());
     const auto too_long =
@@ -100,14 +105,15 @@ class Layout {
     return cut(std::max(qsizetype{0}, *too_long - 1));
   }
 
-  /// A line of text at the left margin.
-  void text_line(const QString& text, PictureFont font, PictureInk ink) {
+  /// A line of text at the left margin, cut before its `end` (fitted).
+  void text_line(const QString& text, PictureFont font, PictureInk ink,
+                 const QString& end = {}) {
     const double height = line_height(font);
     texts_.push_back({.at = {left_, y_ + (height / 2.0)},
                       .align = Align::left,
                       .font = font,
                       .ink = ink,
-                      .text = fitted(text, font, right_ - left_)});
+                      .text = fitted(text, font, right_ - left_, end)});
     y_ += height;
   }
 
@@ -330,10 +336,9 @@ class Layout {
   }
 
   void place(const Drawing& drawing, const PaneDrawing& pane, double from) {
-    text_line(pane.unit.isEmpty()
-                  ? pane.title
-                  : QStringLiteral("%1 (%2)").arg(pane.title, pane.unit),
-              PictureFont::strong, PictureInk::text_primary);
+    text_line(pane.title, PictureFont::strong, PictureInk::text_primary,
+              pane.unit.isEmpty() ? QString{}
+                                  : QStringLiteral(" (%1)").arg(pane.unit));
     y_ += below_plot();
     const QRectF plot{from, y_, drawing.width_px, pane.height_px};
     axes(drawing, pane, plot);

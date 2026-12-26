@@ -91,6 +91,12 @@ enum class Year : bool { left_out, named };
 /// label for a quantity without a name of its own.
 [[nodiscard]] QString pane_title(const ChartContent& content,
                                  const view::AxisGroup& pane);
+/// The title of a compared station's own pane: "A · Pensacola", since the
+/// chart's head names the quantity; "A · Water level · Pensacola" while the
+/// chart has several. The name is last: it is what a narrow pane cuts.
+/// Precondition: `pane` is of the stacked layout and its series have a letter.
+[[nodiscard]] QString station_pane_title(const ChartContent& content,
+                                         const view::AxisGroup& pane);
 /// What a pane without a value says: "No observations yet"; "No values in this
 /// range" of the whole span; "No values here" of a zoomed window.
 [[nodiscard]] QString nothing_observed_yet();

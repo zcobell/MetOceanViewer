@@ -511,6 +511,32 @@ TEST_CASE("a picture cuts a text that is wider than it",
   }
 }
 
+TEST_CASE("a picture cuts a stacked pane's station, never its unit",
+          "[app][chart][chart_picture]") {
+  auto member =
+      chart_series(gauge_specs()[gauge::observed], station("8729840"));
+  member.color = mov::test::must(view::CompareSlot::make(0));
+  const auto title_of = [&member](const QString& name) {
+    member.label = name;
+    auto in = inputs(content_of({member}), {true});
+    in.layout = app::PaneLayout::stacked;
+    const auto picture = app::chart_picture(in);
+    const auto title = std::ranges::find(
+        picture.texts, app::PictureFont::strong, &app::PictureText::font);
+    REQUIRE(title != picture.texts.end());
+    CHECK(box(*title).right() <= picture.size.width() - 16.0);
+    return title->text;
+  };
+  CHECK(title_of(QStringLiteral("Pensacola")) ==
+        QStringLiteral("A · Pensacola (m above MLLW)"));
+  // 138 letters fit: 4 before the name, 15 after it.
+  const QString unit = QStringLiteral(" (m above MLLW)");
+  CHECK(title_of(QString(119, u'b')) ==
+        QStringLiteral("A · ") + QString(119, u'b') + unit);
+  CHECK(title_of(QString(120, u'b')) ==
+        QStringLiteral("A · ") + QString(118, u'b') + u'…' + unit);
+}
+
 TEST_CASE("a picture is total", "[app][chart][chart_picture]") {
   auto in = inputs(content_from(gauge_specs()), {true, true, true});
   for (const QSizeF size : {QSizeF{0.0, 0.0}, QSizeF{-5.0, 100.0},

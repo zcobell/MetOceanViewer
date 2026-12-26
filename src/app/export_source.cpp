@@ -15,6 +15,7 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_words.hpp"
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_set.hpp"
@@ -30,6 +31,7 @@
 #include "mov/core/station.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/axis_key.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/export.hpp"
 #include "mov/view/query_state.hpp"
@@ -109,6 +111,27 @@ template <io::CatalogProvider P>
   return QStringLiteral("Residual, observed less predicted");
 }
 
+/// "Water level · Observed": the quantities shown, each once, and the measure.
+/// A stacked pane's title is its station's, so nothing else in the image may
+/// name them. A residual's word names what it is.
+[[nodiscard]] QString measure_line(const CompareChartFeed& feed) {
+  QString measure = measure_word(feed.measure());
+  if (feed.measure() == view::Measure::residual) {
+    return measure;
+  }
+  const ChartContent& content = feed.chart().content();
+  QStringList quantities;
+  for (const view::AxisGroup& pane : view::shown_groups(
+           content.panes(PaneLayout::overlay), feed.chart().visibility())) {
+    quantities << chart_words::pane_title(content, pane);
+  }
+  quantities.removeDuplicates();
+  return quantities.isEmpty()
+             ? measure
+             : QStringLiteral("%1 · %2").arg(
+                   quantities.join(QStringLiteral(", ")), measure);
+}
+
 /// The legend names each station and where it is from, so the title only
 /// counts them.
 [[nodiscard]] PictureWords comparison_words(const CompareChartFeed& feed,
@@ -122,7 +145,7 @@ template <io::CatalogProvider P>
   return {.title = shown == 1
                        ? QStringLiteral("Comparison of 1 station")
                        : QStringLiteral("Comparison of %1 stations").arg(shown),
-          .line = measure_word(feed.measure()),
+          .line = measure_line(feed),
           .legend_notes = std::move(notes)};
 }
 

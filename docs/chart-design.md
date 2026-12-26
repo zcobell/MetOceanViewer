@@ -1930,7 +1930,8 @@ A stage that throws ends the export with a toast, also the one on the GUI thread
 
 **A comparison as an image** (C29) is the comparison's chart, laid out as the expanded chart shows it
 while that is open, else overlaid. Beside what a station's image has:
-- the title counts the stations, and the line under it names the measure;
+- the title counts the stations, and the line under it names the quantity and the measure ("Water
+  level · Observed"), since a stacked pane is titled by its station;
 - the legend has each station's letter, name, source and id ("B  Shell Beach · NOAA CO-OPS ·
   8761305", `PictureInputs::legend_notes`);
 - each line ends in its letter (`ChartPicture::letters`), on a disc and with a leader as on screen
@@ -1938,9 +1939,9 @@ while that is open, else overlaid. Beside what a station's image has:
   image's scale, so the discs are as large on paper as in the window.
 
 **On the page:** the station's name; its network or file, and its id; the window in the zone shown;
-the legend; each pane's quantity with its unit and datum; the zone at the time axis; at the foot the
-application, its version and when the image was made, in UTC. A line wider than the page ends in
-"…".
+the legend; each pane's title (§7.1) with its unit and datum; the zone at the time axis; at the foot
+the application, its version and when the image was made, in UTC. A line wider than the page ends in
+"…"; a pane's title is cut before its unit.
 
 **Other than on screen,** and meant so:
 - lines down at the time ticks: on paper there is no crosshair to read a time by;
@@ -2119,6 +2120,9 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
   own: the name in semibold and its unit, "Residual m". A residual names no datum. Hide the
   observed and the predicted level and the residual's pane is the only one, at the top, with its
   title over it. A title too long for the pane is cut off, never its unit.
+  A stacked pane of a compared station is titled by the station, "A · Pensacola", since the head
+  names the quantity; while the panes have several quantities it is "A · Water level · Pensacola".
+  An overlaid pane keeps its quantity, also with one station in it.
 - **Nothing to draw.** With every series hidden the first pane's place says "Every series is
   hidden" and the card keeps its height. Under the chart, "Not shown here:" names the panes
   past the third (Q8).

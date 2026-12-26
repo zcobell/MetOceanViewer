@@ -92,8 +92,8 @@ struct PaneDrawing {
   std::vector<ValueTickMark> ticks;
   /// How a value read off this pane is written (view::value_notation).
   view::LabelNotation notation;
-  /// "Water level", "Residual"; a quantity without a name of its own gives
-  /// its first series' label.
+  /// "Water level", "Residual" (chart_words::pane_title); a compared station's
+  /// own pane is titled by it (station_pane_title).
   QString title;
   /// "m above MLLW", "m", or empty.
   QString unit;
