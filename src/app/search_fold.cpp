@@ -36,14 +36,8 @@ template <io::CatalogProvider P>
 }  // namespace
 
 std::string fold_for_search(const QString& text) {
-  QString bare;
-  const QString decomposed = text.normalized(QString::NormalizationForm_KD);
-  bare.reserve(decomposed.size());
-  for (const QChar c : decomposed) {
-    if (not c.isMark()) {
-      bare.append(c);
-    }
-  }
+  QString bare = text.normalized(QString::NormalizationForm_KD);
+  bare.removeIf([](QChar c) { return c.isMark(); });
   return bare.toCaseFolded().toStdString();
 }
 

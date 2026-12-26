@@ -123,14 +123,14 @@ struct Found {
 [[nodiscard]] view::LabelNotation notation_of(const ChartContent& content,
                                               const Drawing& drawing,
                                               const PaneDrawing& pane) {
-  view::LabelNotation notation = pane.notation;
   const auto unit = unit_of(content, pane.key);
-  for (const PaneDrawing& other : drawing.panes) {
-    if (unit_of(content, other.key) == unit) {
-      notation = view::refined(notation, other.notation);
-    }
-  }
-  return notation;
+  const auto of_this_unit = [&](const PaneDrawing& other) {
+    return unit_of(content, other.key) == unit;
+  };
+  return std::ranges::fold_left(
+      drawing.panes | std::views::filter(of_this_unit) |
+          std::views::transform(&PaneDrawing::notation),
+      pane.notation, view::refined);
 }
 
 /// What every series is read from.

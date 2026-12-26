@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "mov/app/zone_offsets.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
@@ -108,13 +109,9 @@ ChartContent content_in_zone(std::vector<ChartSeries> series,
 }
 
 std::optional<core::Time::duration> ChartContent::smallest_step() const {
-  std::optional<core::Time::duration> smallest;
-  for (const ChartSeries& s : series_) {
-    if (const auto step = shown(s).plot().step()) {
-      smallest = std::min(*step, smallest.value_or(*step));
-    }
-  }
-  return smallest;
+  const auto steps = core::filter_map(
+      series_, [](const ChartSeries& s) { return shown(s).plot().step(); });
+  return steps.empty() ? std::nullopt : std::optional{std::ranges::min(steps)};
 }
 
 }  // namespace mov::app
