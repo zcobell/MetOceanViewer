@@ -204,8 +204,8 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
       [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s));
 
   // The header.
-  CHECK(text_of(harness, "detailsStationName") == QStringLiteral("Pensacola"));
-  CHECK(text_of(harness, "detailsProvider") ==
+  CHECK(text_of(harness, "cardTitle") == QStringLiteral("Pensacola"));
+  CHECK(text_of(harness, "cardOverline") ==
         QStringLiteral("NOAA CO-OPS · Water level"));
 
   CHECK_FALSE(shown(harness, "detailsLoading"));
@@ -426,6 +426,6 @@ TEST_CASE("Details' messages: a station without a list offers no Retry",
         QStringLiteral("The NOAA CO-OPS station list is still loading."));
   CHECK_FALSE(shown(harness, "detailsRetryButton"));
   // No catalog: the id names the station.
-  CHECK(text_of(harness, "detailsStationName") == QStringLiteral("8729840"));
-  CHECK(text_of(harness, "detailsProvider") == QStringLiteral("NOAA CO-OPS"));
+  CHECK(text_of(harness, "cardTitle") == QStringLiteral("8729840"));
+  CHECK(text_of(harness, "cardOverline") == QStringLiteral("NOAA CO-OPS"));
 }

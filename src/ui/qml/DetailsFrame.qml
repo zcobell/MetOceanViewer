@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Details panel's frame (docs/gui-design.md §4.7, §6.6), on the right
-// while a station is selected, and in Compare mode with or without one
-// (docs/chart-design.md §7.3). Its header is the selected station's
-// (Details): the provider's badge, the provider and station type, the
-// name, the id and position; then the favorite star (a check box: whether
-// the station is a favorite, Favorites), Export, which asks for the
-// export dialog, Expand, which asks for the chart over the window, once there
-// is one, and Close, which clears the selection. In Compare mode the header is
-// the set's, without the star, and Close ends the mode too. The Compare button
-// is there in both, with the number of compared stations. Under the header, `pinned`
-// (the Shell's QueryBar), which never scrolls. Its content is the items
-// declared inside it (a default content slot): the Shell puts the DetailsPanel
-// there. The content scrolls under the header and the pinned item when the
-// frame is shorter than it.
+// The Details card (docs/gui-design.md §4.7, §6.6), on the right while a
+// station is selected, and in Compare mode with or without one
+// (docs/chart-design.md §7.3). Its header names what the content is of: the
+// station (StationHeading), or the compared stations (CompareHeading). Beside
+// it are buttons that stay in both modes: Compare, with the number of compared
+// stations; Export, which asks for the export dialog; Expand, which asks for the
+// chart over the window, once there is one; and Close, which clears the
+// selection and ends Compare mode. The favorite star is the station's alone.
+//
+// Under the header is `pinned`, which never scrolls: the Shell's QueryBar, or
+// CompareBar. The items declared inside the frame are its content: the Shell's
+// DetailsPanel, or CompareContent. It scrolls under the header and what is
+// pinned when the frame is shorter than it.
 //
 // When it hides with the focus inside (Close, or the selection cleared
 // elsewhere), the focus goes to `focusFallback`, the map (FocusReturn). When
@@ -27,12 +28,6 @@ import MetOceanViewer.Design
 Card {
     id: frame
 
-    // The badge's color and glyph: the source's row of Tokens.sourceStyles, or
-    // Compare mode's own.
-    readonly property var sourceStyle: frame.comparing ? ({
-            color: Tokens.textAccent,
-            glyph: Icons.stacked_line_chart
-        }) : Tokens.sourceStyle(frame.details.sourceToken, frame.details.sourceSlot)
     readonly property bool comparing: frame.comparePanel?.comparing ?? false
 
     required property Selection selection
@@ -78,59 +73,20 @@ Card {
             Layout.fillWidth: true
             spacing: Tokens.space3
 
-            Rectangle {
-                Layout.alignment: Qt.AlignTop
-                implicitWidth: Tokens.detailsBadgeSize
-                implicitHeight: Tokens.detailsBadgeSize
-                radius: Tokens.radiusMedium
-                color: Qt.alpha(frame.sourceStyle.color, Tokens.dark ? 0.22 : 0.12)
-
-                Icon {
-                    anchors.centerIn: parent
-                    glyph: frame.sourceStyle.glyph
-                    filled: true
-                    color: frame.sourceStyle.color
-                }
+            StationHeading {
+                objectName: "stationHeading"
+                Layout.fillWidth: true
+                visible: !frame.comparing
+                details: frame.details
             }
 
-            ColumnLayout {
+            Loader {
                 Layout.fillWidth: true
-                spacing: 2
-
-                SectionHeading {
-                    objectName: "detailsProvider"
-                    Layout.fillWidth: true
-                    text: frame.comparing ? qsTr("Compare · %1 of %2 stations").arg(frame.comparePanel.count).arg(frame.comparePanel.capacity) : frame.details.stationType === "" ? frame.details.sourceName : qsTr("%1 · %2").arg(frame.details.sourceName).arg(frame.details.stationType)
-                    Accessible.role: Accessible.StaticText
-                }
-
-                TextLabel {
-                    objectName: "detailsStationName"
-                    Layout.fillWidth: true
-                    text: frame.comparing ? frame.comparePanel.title : frame.details.stationName
-                    font.pixelSize: Tokens.titleSize
-                    font.weight: Tokens.weightSemiBold
-                    Accessible.role: Accessible.Heading
-                }
-
-                // The compared stations' names; one line, as the rows under it
-                // have each in full.
-                TextLabel {
-                    objectName: "detailsMemberNames"
-                    Layout.fillWidth: true
-                    visible: frame.comparing && text !== ""
-                    text: frame.comparePanel?.memberNames ?? ""
-                    color: Tokens.textSecondary
-                    font.pixelSize: Tokens.labelSize
-                    Accessible.ignored: true
-                }
-
-                NumberLabel {
-                    Layout.fillWidth: true
-                    visible: !frame.comparing
-                    text: frame.details.position === "" ? frame.details.stationId : qsTr("%1  ·  %2").arg(frame.details.stationId).arg(frame.details.position)
-                    color: Tokens.textSecondary
-                    font.pixelSize: Tokens.labelSize
+                active: frame.comparing
+                visible: frame.comparing
+                sourceComponent: CompareHeading {
+                    objectName: "compareHeading"
+                    panel: frame.comparePanel
                 }
             }
 

@@ -110,6 +110,17 @@ struct Rig {
     const QQuickItem* const found = harness().find(QString::fromLatin1(name));
     return found != nullptr and found->isVisible();
   }
+  /// The station's name in the header.
+  [[nodiscard]] std::string station() {
+    return text_in("stationHeading", "cardTitle");
+  }
+  /// The text of `name` in `parent`.
+  [[nodiscard]] std::string text_in(const char* parent, const char* name) {
+    return item_in(item(parent), name)
+        ->property("text")
+        .toString()
+        .toStdString();
+  }
   [[nodiscard]] std::string text(const char* name) {
     return item(name).property("text").toString().toStdString();
   }
@@ -201,18 +212,20 @@ TEST_CASE("the header's Compare button shows the compared stations and back",
   CHECK(item_in(button, "badge")->isVisible());
   CHECK(mov::test::accessible_description(button) ==
         QStringLiteral("1 compared"));
-  CHECK(rig.text("detailsStationName") == "Alder");
+  CHECK(rig.station() == "Alder");
   CHECK(rig.shows("queryBar"));
 
   rig.harness().click(button);
   CHECK(rig.panel().comparing());
-  CHECK(rig.text("detailsProvider") == "Compare · 1 of 6 stations");
-  CHECK(rig.text("detailsMemberNames") == "Birch");
+  CHECK(rig.text_in("compareHeading", "cardOverline") ==
+        "Compare · 1 of 6 stations");
+  CHECK(rig.text("compareNames") == "Birch");
   CHECK(rig.shows("compareBar"));
   CHECK(rig.shows("compareContent"));
   CHECK_FALSE(rig.shows("queryBar"));
   CHECK_FALSE(rig.shows("detailsPanel"));
   CHECK_FALSE(rig.shows("favoriteButton"));
+  CHECK_FALSE(rig.shows("stationHeading"));
   // Not Details' chart while another one is shown.
   CHECK_FALSE(rig.item("expandButton").isEnabled());
   CHECK_FALSE(rig.item("downloadDataButton").isEnabled());
@@ -220,7 +233,7 @@ TEST_CASE("the header's Compare button shows the compared stations and back",
   rig.harness().click(button);
   CHECK_FALSE(rig.panel().comparing());
   CHECK(rig.shows("detailsPanel"));
-  CHECK(rig.text("detailsStationName") == "Alder");
+  CHECK(rig.station() == "Alder");
 }
 
 TEST_CASE("the card stays open without a selection while it compares",
@@ -243,7 +256,7 @@ TEST_CASE("five buttons leave a long station name its room",
           "[ui][compare_card]") {
   Rig rig;
   rig.state().selection()->select(gauge(1));
-  CHECK(rig.item("detailsStationName").width() >= 240.0);
+  CHECK(item_in(rig.item("stationHeading"), "cardTitle")->width() >= 240.0);
 }
 
 // ---- The list ----
@@ -315,7 +328,7 @@ TEST_CASE("Ctrl Enter and a double click open the station's Details",
   SECTION("by hand") { rig.harness().double_click(rig.row(1)); }
   CHECK_FALSE(rig.panel().comparing());
   CHECK(rig.state().selection()->current() == gauge(2));
-  CHECK(rig.text("detailsStationName") == "Birch");
+  CHECK(rig.station() == "Birch");
 }
 
 TEST_CASE("a row's eye and cross work by hand, and take no focus",
@@ -440,7 +453,7 @@ TEST_CASE("the selected station is added from its row, which had the focus",
   rig.state().selection()->select(gauge(2));
   rig.harness().click(rig.item("candidateDetails"));
   CHECK_FALSE(rig.panel().comparing());
-  CHECK(rig.text("detailsStationName") == "Birch");
+  CHECK(rig.station() == "Birch");
 }
 
 TEST_CASE("a full set says why the next station has no Add",
@@ -466,7 +479,7 @@ TEST_CASE("a full set says why the next station has no Add",
 TEST_CASE("the measure is chosen in the bar", "[ui][compare_card]") {
   Rig rig;
   rig.compare({1, 2});
-  CHECK(rig.text("detailsStationName") == "Water level");
+  CHECK(rig.text_in("compareHeading", "cardTitle") == "Water level");
   CHECK(rig.text("compareChartTitle") == "Observed");
   CHECK(rig.text("compareUnits") == "m above MLLW");
   CHECK(rig.shows("compareChart"));
@@ -500,6 +513,23 @@ TEST_CASE("In the smallest window the card scrolls to its foot, from the chart",
   REQUIRE(seen(rig.item("compareChartTitle")));
   rig.harness().pointer().wheel(at, -120 * 10);
   CHECK(mov::test::drive_until([&] { return seen(foot); }, 5s));
+}
+
+TEST_CASE("Stations added in Station mode make no chart behind it",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(2));
+  rig.compare({1});
+  CHECK(rig.shows("compareChart"));
+  rig.panel().setComparing(false);
+  CHECK(rig.panel().hasChart());
+  CHECK(mov::test::drive_until(
+      [&] {
+        return rig.harness().find(QStringLiteral("compareChart")) == nullptr;
+      },
+      5s));
+  rig.panel().setComparing(true);
+  CHECK(rig.shows("compareChart"));
 }
 
 TEST_CASE("without a line the chart's place says why", "[ui][compare_card]") {
