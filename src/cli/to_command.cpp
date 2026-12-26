@@ -120,17 +120,20 @@ std::expected<core::Epsg, UsageError> parse_crs(const CommandSpec& command,
   return *epsg;
 }
 
-constexpr std::array<std::string_view, 4> kind_names{"elevation", "velocity",
-                                                     "pressure", "wind"};
-static_assert(static_cast<std::size_t>(io::AdcircKind::wind) + 1 ==
+constexpr std::array<std::string_view, 6> kind_names{
+    "elevation", "velocity", "pressure",
+    "wind",      "ice",      "water-level-correction"};
+static_assert(static_cast<std::size_t>(io::AdcircKind::water_level_correction) +
+                  1 ==
               kind_names.size());
 
 std::expected<io::AdcircKind, UsageError> parse_kind(const CommandSpec& command,
                                                      std::string_view value) {
   return one_of<io::AdcircKind>(
       command, kind_option.name, value, kind_names,
-      "elevation (fort.61), velocity (fort.62), pressure (fort.71) or wind "
-      "(fort.72)");
+      "elevation (fort.61), velocity (fort.62), pressure (fort.71), wind "
+      "(fort.72), ice (fort.91) or water-level-correction "
+      "(dynamicWaterlevelCorrection.61)");
 }
 
 std::expected<std::size_t, UsageError> parse_layer(const CommandSpec& command,

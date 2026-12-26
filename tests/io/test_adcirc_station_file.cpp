@@ -194,13 +194,18 @@ TEST_CASE("fewer lines than the count is count_mismatch",
   CHECK(error.line() == 4);
 }
 
-TEST_CASE("more lines than the count is count_mismatch at the first extra",
-          "[io][adcirc][stations]") {
+TEST_CASE("lines after the count are not read, as ADCIRC does not read them",
+          "[io][adcirc][stations][regression]") {
   const auto parsed = parse_adcirc_station_file(
-      "1\n-90.0,29.0\n-91.0,28.0\n-92.0,27.0\n", Epsg::wgs84());
-  const auto& error = parse_error_of(parsed);
-  CHECK(error.code() == ParseErrc::count_mismatch);
-  CHECK(error.line() == 3);
+      "1\n-90.0,29.0\n-91.0,28.0\nnot a station\n", Epsg::wgs84());
+  REQUIRE(parsed.has_value());
+  REQUIRE(parsed->value.size() == 1);
+  CHECK(parsed->value[0].location == where(29.0, -90.0));
+  // They may also be a mistake in the count, so they are not passed over in
+  // silence.
+  CHECK(parsed->warnings ==
+        std::vector{mov::io::Warning{
+            .code = mov::io::WarningCode::extra_station_lines, .count = 2}});
 }
 
 TEST_CASE("trailing blank lines are not extra stations",
@@ -208,19 +213,65 @@ TEST_CASE("trailing blank lines are not extra stations",
   CHECK(parse_ok("1\n-90.0,29.0\n\n  \n\n").size() == 1);
 }
 
-TEST_CASE("the count must be a non-negative integer",
-          "[io][adcirc][stations]") {
+TEST_CASE("the count must be an integer", "[io][adcirc][stations]") {
   CHECK(
       parse_error_of(parse_adcirc_station_file("x\n", Epsg::wgs84())).code() ==
       ParseErrc::bad_integer);
   CHECK(parse_error_of(parse_adcirc_station_file("3.5\n", Epsg::wgs84()))
             .code() == ParseErrc::bad_integer);
-  CHECK(
-      parse_error_of(parse_adcirc_station_file("-1\n", Epsg::wgs84())).code() ==
-      ParseErrc::out_of_range);
   CHECK(parse_error_of(parse_adcirc_station_file("99999999999999999999999\n",
                                                  Epsg::wgs84()))
             .code() == ParseErrc::out_of_range);
+}
+
+TEST_CASE("a negative count is its magnitude, as ADCIRC reads it",
+          "[io][adcirc][stations][regression]") {
+  // In a fort.15 the sign says that the stations are in a file of their own;
+  // adcprep writes it, and elev_stat.151 is often made from such a line.
+  CHECK(parse_ok("-2  ! NSTAE\n-90,29\n-91,28\n").size() == 2);
+  CHECK(
+      parse_error_of(parse_adcirc_station_file("-1\n", Epsg::wgs84())).code() ==
+      ParseErrc::count_mismatch);
+  CHECK(parse_error_of(parse_adcirc_station_file("-4000000000000\n-90,29\n",
+                                                 Epsg::wgs84()))
+            .code() == ParseErrc::too_large);
+  CHECK(parse_error_of(
+            parse_adcirc_station_file("-9223372036854775808\n", Epsg::wgs84()))
+            .code() == ParseErrc::too_large);
+}
+
+TEST_CASE("a name keeps its commas and loses its comment",
+          "[io][adcirc][stations][regression]") {
+  // ADCIRC's own reading of the line (global.F, parse): the name is what
+  // follows the coordinates; an exclamation mark that begins it is dropped,
+  // a later one starts a comment.
+  const auto stations = parse_ok(
+      "5\n"
+      "-94.985000 29.681700 Morgans Point, Barbours Cut ID:1\n"
+      "80.5   12.25    ! COORD. OF ELEVATION STATION\n"
+      "-90.0,29.0,Mouth of  the River ! moved 2019\n"
+      "-90.0,29.0 !\n"
+      "-90.0 , 29.0 , , Odd\n");
+  REQUIRE(stations.size() == 5);
+  CHECK(stations[0].name.view() == "Morgans Point, Barbours Cut ID:1");
+  CHECK(stations[1].name.view() == "COORD. OF ELEVATION STATION");
+  CHECK(stations[2].name.view() == "Mouth of the River");
+  CHECK(stations[3].name.empty());
+  CHECK(stations[4].name.view() == "Odd");
+}
+
+TEST_CASE("coordinates may have Fortran's D exponent",
+          "[io][adcirc][stations][regression]") {
+  const auto stations = parse_ok("1\n-9.0D+01 2.9d1 A\n");
+  REQUIRE(stations.size() == 1);
+  CHECK(stations[0].location == where(29.0, -90.0));
+  // A token that is a number to nobody still is not one.
+  for (const char* text : {"1\nnan 29\n", "1\n**** 29\n", "1\n-90 inf\n"}) {
+    CAPTURE(text);
+    CHECK(
+        parse_error_of(parse_adcirc_station_file(text, Epsg::wgs84())).code() ==
+        ParseErrc::bad_number);
+  }
 }
 
 TEST_CASE("a count over max_elements is too_large, before any station",

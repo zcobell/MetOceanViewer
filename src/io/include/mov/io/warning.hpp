@@ -181,6 +181,19 @@ enum class WarningCode : std::uint8_t {
   /// differ: the first list's are kept. One warning: subject the smallest
   /// such station id, count the stations.
   station_lists_disagree,
+
+  // ---- ADCIRC (docs/model-formats.md) ---------------------------------------
+  /// `x` holds the latitudes of the stations and `y` the longitudes, as serial
+  /// runs of ADCIRC write them: read the right way round. Subject: empty; the
+  /// count is the stations of the file.
+  station_axes_exchanged,
+  /// The positions would lie nearer to the centre of the run's projection with
+  /// `x` and `y` exchanged, but not clearly so: read as written. Subject and
+  /// count as above.
+  station_axes_uncertain,
+  /// Lines of a station file after the stations its count announces, which
+  /// ADCIRC does not read either. Subject: empty; the count is the lines.
+  extra_station_lines,
 };
 /// A stable lower-case identifier, the same as the enumerator's name
 /// (for logs and tests; user-facing text belongs to the app).

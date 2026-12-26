@@ -457,4 +457,7 @@ TEST_CASE("kind_token spells each ADCIRC kind", "[cli][to_command]") {
   CHECK(mov::cli::kind_token(mov::io::AdcircKind::velocity) == "velocity");
   CHECK(mov::cli::kind_token(mov::io::AdcircKind::pressure) == "pressure");
   CHECK(mov::cli::kind_token(mov::io::AdcircKind::wind) == "wind");
+  CHECK(mov::cli::kind_token(mov::io::AdcircKind::ice) == "ice");
+  CHECK(mov::cli::kind_token(mov::io::AdcircKind::water_level_correction) ==
+        "water-level-correction");
 }

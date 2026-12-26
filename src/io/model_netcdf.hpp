@@ -119,6 +119,12 @@ struct StationVariables {
   core::DataSource source;
 };
 
+/// The values of the coordinate `name` (vars.x or vars.y) of every station, as
+/// read_stations reads them, for a reader that must look at them first.
+[[nodiscard]] std::expected<std::vector<double>, Error> coordinate_values(
+    const nc::File& file, const StationVariables& vars, nc::NcNameRef name,
+    const StopToken& stop);
+
 /// The stations `which` (indices into the station dimension, in the order
 /// wanted): id the 0-based index in decimal; name from the rows of `names`
 /// (cut at the first NUL, white space simplified, bytes that are not UTF-8
@@ -151,8 +157,8 @@ read_stations(const nc::File& file, const StationVariables& vars,
 /// The clock of a time variable: its `units` (`missing_attribute`, subject
 /// `<variable>:units`, without; the ParseError of parse_cf_time_units if they
 /// do not parse) and its `calendar` (read_calendar, make_clock), with the
-/// warnings of parse_cf_time_units. The ADCIRC reader puts its cold-start
-/// rule on top of this.
+/// warnings of parse_cf_time_units. (The ADCIRC reader makes its own clock:
+/// its `units` may end with a comment.)
 [[nodiscard]] std::expected<Read<CfClock>, Error> clock_of(
     const nc::File& file, const nc::VarInfo& time_var);
 

@@ -31,7 +31,7 @@ Warning warning(WarningCode code, std::string subject = {},
 
 TEST_CASE("every WarningCode has its own stable token", "[io][warning]") {
   using mov::io::to_token;
-  const std::array<std::pair<WarningCode, std::string_view>, 48> expected{{
+  const std::array<std::pair<WarningCode, std::string_view>, 51> expected{{
       {WarningCode::times_reordered, "times_reordered"},
       {WarningCode::duplicate_times_dropped, "duplicate_times_dropped"},
       {WarningCode::conflicting_duplicate_times, "conflicting_duplicate_times"},
@@ -81,6 +81,9 @@ TEST_CASE("every WarningCode has its own stable token", "[io][warning]") {
       {WarningCode::validity_ignored, "validity_ignored"},
       {WarningCode::newer_content_ignored, "newer_content_ignored"},
       {WarningCode::station_lists_disagree, "station_lists_disagree"},
+      {WarningCode::station_axes_exchanged, "station_axes_exchanged"},
+      {WarningCode::station_axes_uncertain, "station_axes_uncertain"},
+      {WarningCode::extra_station_lines, "extra_station_lines"},
   }};
   for (const auto& [code, token] : expected) {
     CHECK(to_token(code) == token);

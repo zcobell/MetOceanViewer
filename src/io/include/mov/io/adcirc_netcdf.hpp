@@ -24,25 +24,28 @@
 namespace mov::io {
 
 // ADCIRC's netCDF station output (fort.61.nc, fort.62.nc, fort.71.nc,
-// fort.72.nc; LF section 3.2): dimensions `time` and `station`; variables
+// fort.72.nc, fort.91.nc, dynamicWaterlevelCorrection.61.nc;
+// docs/model-formats.md): dimensions `time` and `station`; variables
 // `time(time)`, `x(station)`, `y(station)`, optionally `station_name(station,
 // namelen)`, and the data, `(time, station)`: `zeta` (61), `u-vel` and `v-vel`
-// (62), `pressure` (71), `windx` and `windy` (72). The global attribute
-// `model` is "ADCIRC".
+// (62), `pressure` (71), `windx` and `windy` (72), `iceaf` (91),
+// `dynamicWaterlevelCorrection`. The global attribute `model` is "ADCIRC".
 //
 // netCDF-C is not thread-safe: the caller serializes these functions with
 // every other netCDF call (nc/file.hpp). Each opens the file once and closes
 // it before it returns. Blocking I/O: call them from a worker.
 
 /// The names of the data variables of a kind: `zeta`; `u-vel`, `v-vel`;
-/// `pressure`; `windx`, `windy`. The columns of the table read have the same
+/// `pressure`; `windx`, `windy`; `iceaf`; `dynamicWaterlevelCorrection`. The
+/// columns of the table read have the same
 /// number, in this order.
 [[nodiscard]] std::vector<std::string> adcirc_variables(AdcircKind kind);
 
 /// The `units` attribute of `time`, as written, and what it says when it is a
-/// CF time unit with a date. ADCIRC writes "seconds since <NCDATE>" and, when
-/// the run had no usable NCDATE, a placeholder such as "seconds since Met"
-/// (`parsed` is then empty).
+/// CF time unit with a date. ADCIRC writes "seconds since <NCDATE>", where
+/// NCDATE is a whole line of its fort.15: what follows an exclamation mark in
+/// it is a comment and not parsed. When the run had no usable NCDATE it is a
+/// placeholder such as "seconds since Met" (`parsed` is then empty).
 struct TimeUnitsAttr {
   std::string text;
   std::optional<CfTimeUnits> parsed;
@@ -51,7 +54,8 @@ struct TimeUnitsAttr {
 
 /// What a station output file holds.
 struct AdcircNcCatalog {
-  /// The first of zeta, u-vel, pressure, windx the file has (that order);
+  /// The first of zeta, u-vel, pressure, windx, iceaf,
+  /// dynamicWaterlevelCorrection the file has (that order);
   /// adcirc_variables(kind) names its data variables.
   AdcircKind kind;
   /// Every station, in file order: id the 0-based index, name from
@@ -71,6 +75,12 @@ struct AdcircNcCatalog {
 /// here, and a station in another CRS keeps its native point. The file does
 /// not say which CRS that is.
 ///
+/// Serial runs of ADCIRC in longitude and latitude write the latitudes in `x`
+/// and the longitudes in `y`. When the file's `ics` says spherical and `crs`
+/// is geographic, the two are told apart by their values and, for a mesh near
+/// its projection's centre, by `slam0` and `sfea0`, and are read the right way
+/// round (docs/model-formats.md).
+///
 /// Errors: FormatError `not_this_format` (no global `model` = "ADCIRC", or
 /// only `v-vel` / `windy` of a vector), `missing_dimension` (`time`,
 /// `station`), `missing_variable` (`time`, `x`, `y`, or none of the data
@@ -80,10 +90,13 @@ struct AdcircNcCatalog {
 /// `bad_coordinates` (a position that PROJ cannot transform or that is not a
 /// Location, with the station); NcError (including `too_large`);
 /// Cancelled. Warnings: `invalid_utf8_replaced` (names), `crs_approximate`,
-/// `crs_mismatch` (the global `ics` says Cartesian and `crs` is geographic,
-/// or spherical and `crs` is projected: one of them is wrong), and the ones
-/// of parse_cf_time_units for `time:units`. The whole file's stations are
-/// read (every coordinate and name), however few are selected.
+/// `station_axes_exchanged` (as above), `station_axes_uncertain` (the
+/// positions suit the run better with `x` and `y` exchanged, but not clearly
+/// so: read as written), `crs_mismatch` (the global `ics` says Cartesian and
+/// `crs` is geographic, or spherical and `crs` is projected: one of them is
+/// wrong), and the ones of parse_cf_time_units for `time:units`. The whole
+/// file's stations are read (every coordinate and name), however few are
+/// selected.
 [[nodiscard]] std::expected<Read<AdcircNcCatalog>, Error> inspect_adcirc_netcdf(
     const std::filesystem::path& path, core::Epsg crs, const ReadContext& ctx);
 
@@ -107,12 +120,16 @@ struct AdcircNcRequest {
 };
 
 /// The selected stations of a station output as a table with one shared time
-/// axis and the schema of `adcirc_schema(kind, grid)`: `water_level` (m);
-/// `current_u`, `current_v` (m s-1); `air_pressure` (m of water); `wind_u`,
-/// `wind_v` (m s-1). If `crs` is projected the vector components are along the
-/// grid's axes, not east and north, and are the generic
-/// `sea_water_x_velocity`, `sea_water_y_velocity` and `x_wind`, `y_wind`
-/// (labels "grid-relative ..."; pair them with
+/// axis and the schema of `adcirc_schema(kind, grid, columns)`: `water_level`
+/// (m); `current_u`, `current_v` (m s-1); `air_pressure` (m of water);
+/// `wind_u`, `wind_v` (m s-1); `sea_ice_area_fraction` (1);
+/// `water_level_correction` (m). A run in English units has feet and ft s-1
+/// (the `units` attribute of the data), and the wind file of a run driven by a
+/// wind stress (`nws` 1, 2 or 7) has `wind_stress_x`, `wind_stress_y`
+/// (m2 s-2), whatever its units attribute says. If `crs` is projected the
+/// vector components are along the grid's axes, not east and north, and are the
+/// generic `sea_water_x_velocity`, `sea_water_y_velocity` and `x_wind`,
+/// `y_wind` (labels "grid-relative ..."; pair them with
 /// VectorSeries::assume_components). The stations follow the order of the
 /// selection.
 ///
@@ -143,7 +160,8 @@ struct AdcircNcRequest {
 /// NcError `too_large` (selected stations x times x columns over
 /// `ReadLimits::max_elements`, or their samples over `max_result_bytes`).
 /// Warnings: those of inspect_adcirc_netcdf, and `epoch_used`,
-/// `cold_start_differs`, `nonfinite_masked`.
+/// `cold_start_differs`, `nonfinite_masked`, `unrecognized_unit` (the data's
+/// `units` is no text ADCIRC writes: metric units are assumed).
 [[nodiscard]] std::expected<Read<core::StationTable>, Error> read_adcirc_netcdf(
     const std::filesystem::path& path, const AdcircNcRequest& request,
     const ReadContext& ctx);

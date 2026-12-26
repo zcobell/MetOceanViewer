@@ -63,10 +63,11 @@ error):
                             such as 2026-09-01T00:00:00Z (required for ASCII;
                             for netCDF it replaces the epoch of time:units)
   --station-file F          ADCIRC ASCII: the run's station file (required)
-  --kind elevation|velocity|pressure|wind
+  --kind elevation|velocity|pressure|wind|ice|water-level-correction
                             ADCIRC: which output the file is (required for
-                            ASCII: fort.61, 62, 71, 72; netCDF: the first the
-                            file has)
+                            ASCII: fort.61, 62, 71, 72, 91,
+                            dynamicWaterlevelCorrection.61; netCDF: the first
+                            the file has)
   --variable NAME           D-Flow FM: the variable, by its name in the file
                             or a derived one (wind_speed, 2D_current_speed,
                             ...) (required)

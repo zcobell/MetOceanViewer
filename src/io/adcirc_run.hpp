@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// What an ADCIRC netCDF file says about the run that wrote it, in the global
+// attributes ADCIRC copies from its fort.15, and what follows from it for the
+// stations and the columns. Which version writes what, and where in its
+// sources: docs/model-formats.md. Private to mov::io.
+
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <span>
+#include <string_view>
+
+#include "mov/core/geo.hpp"
+#include "mov/io/adcirc_ascii.hpp"
+#include "mov/io/detail/adcirc_schema.hpp"
+#include "mov/io/error.hpp"
+#include "mov/io/netcdf/file.hpp"
+#include "mov/io/read.hpp"
+
+namespace mov::io::detail {
+
+/// The kind of coordinates of a run (`ics`).
+enum class AdcircCoordinates : std::uint8_t {
+  cartesian,  // 1
+  spherical,  // 2, and 20 to 24 (other map projections of the equations)
+};
+
+struct AdcircRun {
+  /// The global `ics`; nullopt when absent, no single int, or a value ADCIRC
+  /// does not have. (A rotated pole, a negative ICS, is written as its
+  /// magnitude.)
+  std::optional<int> ics;
+  /// The global `nws`, the meteorological forcing.
+  std::optional<int> nws;
+  /// The globals `slam0`, `sfea0`: longitude (x) and latitude (y) of the
+  /// centre of the projection; nullopt unless both are there and finite.
+  std::optional<core::Xy> centre;
+
+  /// nullopt: the file does not say.
+  [[nodiscard]] std::optional<AdcircCoordinates> coordinates() const noexcept;
+};
+
+[[nodiscard]] std::expected<AdcircRun, Error> read_adcirc_run(
+    const nc::File& file);
+
+/// Which of `x` and `y` holds the longitudes.
+enum class StationAxes : std::uint8_t {
+  as_written,  // `x`
+  exchanged,   // `y`, certainly
+  uncertain,   // `x` as far as is known, but `y` would suit the run better
+};
+
+/// Whether the coordinates of the stations of a spherical run are exchanged,
+/// as serial runs of ADCIRC write them (its readStations is called with the
+/// arrays of longitudes and latitudes the wrong way round; adcprep, which
+/// creates the files of a parallel run, is right). The attributes say nothing
+/// of it, so the values must:
+///  - an `x` past 90 degrees is no latitude: as written;
+///  - a `y` outside -86 to 90 degrees is no latitude either (nothing south of
+///    that is sea): exchanged;
+///  - else the centre of the run's projection decides. For `ics` 2 it is a
+///    point in the mesh: exchanged when the middle of the stations is over 45
+///    degrees from it as written, and within 20 degrees and less than half as
+///    far the other way round. Anything less clear, or another `ics` (whose
+///    centre need not be near the mesh), is at most uncertain.
+/// A run that is not spherical, or does not say, is as written.
+[[nodiscard]] StationAxes station_axes(const AdcircRun& run,
+                                       std::span<const double> x,
+                                       std::span<const double> y);
+
+/// The columns of an output of `kind` whose first data variable has the
+/// `units` text given (nullopt: none).
+///
+/// A run in English units (its G is in ft s-2) writes "ft" where it means
+/// feet. The rest of the text is not to be relied on (version 51 gives a speed
+/// in "m s-2"), so only the system of units is taken from it; a text that is
+/// none of ADCIRC's is an `unrecognized_unit` warning and read as metric.
+///
+/// The wind file holds a wind stress instead (m2 s-2: over the density of
+/// water) when the run is driven by one: `nws` 1, 2 or 7. A file without `nws`
+/// is judged by its units.
+[[nodiscard]] Read<AdcircColumns> adcirc_columns(
+    const AdcircRun& run, AdcircKind kind,
+    std::optional<std::string_view> units);
+
+}  // namespace mov::io::detail

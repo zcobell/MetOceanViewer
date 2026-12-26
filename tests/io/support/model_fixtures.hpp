@@ -67,8 +67,19 @@ struct AdcircNc {
   std::optional<std::string> model{"ADCIRC"};
   /// `model` is written as an integer, not text.
   bool model_as_number{false};
-  /// The global `ics` (1 Cartesian, 2 spherical); none if empty.
+  /// The global `ics` (1 Cartesian, any other spherical); none if empty.
   std::optional<int> ics;
+  /// The global `nws` (which meteorological forcing the run read); none if
+  /// empty.
+  std::optional<int> nws;
+  /// The globals `slam0` and `sfea0`: the longitude and latitude of the
+  /// projection's centre; none if empty.
+  std::optional<double> slam0;
+  std::optional<double> sfea0;
+
+  /// `units` of each data variable, in the order of `variables`; no attribute
+  /// for an empty text or a variable past the end.
+  std::vector<std::string> data_units;
 
   /// Rows of `station_name` (NUL-padded to `name_len`; a row may hold junk
   /// after a NUL). No variable if empty.

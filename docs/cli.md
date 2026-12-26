@@ -59,7 +59,7 @@ format asked for. The input's kind comes from its content, never from its name.
 | Station netCDF: written by MetOceanViewer 5, a CF discrete-sampling-geometry `timeSeries` file, or a MetOceanViewer 4 file |
 | Daily station netCDF (daily values on local calendar days, such as USGS daily means): to station netCDF, CSV (a `date` column) or JSON; IMEDS, whose rows are instants, is a usage error |
 | ADCIRC netCDF station output (`fort.61.nc` ...) |
-| ADCIRC ASCII station output (`fort.61`, `62`, `71`, `72`) |
+| ADCIRC ASCII station output (`fort.61`, `62`, `71`, `72`, `91`, `dynamicWaterlevelCorrection.61`) |
 | D-Flow FM history file (`_his.nc`) |
 | IMEDS |
 
@@ -87,7 +87,7 @@ error too. All of this is checked after the input is detected and before anythin
 | `--crs EPSG:N` (the CRS of the station coordinates; the files do not say) | refused | required | required | required | refused |
 | `--cold-start T` (ISO 8601 UTC) | refused | optional (replaces the epoch of `time:units`) | required | refused | refused |
 | `--station-file F` | refused | refused | required | refused | refused |
-| `--kind elevation\|velocity\|pressure\|wind` | refused | optional (default: the first the file has) | required | refused | refused |
+| `--kind elevation\|velocity\|pressure\|wind\|ice\|water-level-correction` | refused | optional (default: the first the file has) | required | refused | refused |
 | `--variable NAME` (a variable of the file, or a derived one: `wind_speed`, `2D_current_speed`, ...) | refused | refused | refused | required | refused |
 | `--layer N` (from 1) | refused | refused | refused | required for a layered variable, refused for a flat one | refused |
 
@@ -96,6 +96,11 @@ message gives the station count), a `--kind` whose column count is not the file'
 variable the file does not have (the message lists the ones it has), and a layer out of
 range. Times are `yyyy-mm-dd[Thh:mm[:ss[.fff]]][Z]`, always UTC. MetOceanData's
 `yyyyMMddhhmmss`, which it read as local time, is refused with a hint.
+
+An ADCIRC file is read for what ADCIRC means (`docs/model-formats.md`): a run in English
+units gives feet, the wind file of a run driven by a wind stress gives `wind_stress_x` and
+`wind_stress_y`, and longitudes and latitudes that a serial run wrote exchanged are put
+right, with a `station_axes_exchanged` warning. The ASCII files say none of this.
 
 **Data.** An input without a single sample has no data: exit 3, a `no_data` warning, and
 nothing written.

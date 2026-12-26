@@ -35,7 +35,8 @@ namespace io = mov::io;
 [[noreturn]] void fail() { std::abort(); }
 
 // The count: the first field of the first non-blank line, where a comma or
-// white space ends a field and runs of them are one.
+// white space ends a field and runs of them are one; a minus sign before a
+// digit does not count.
 std::optional<std::size_t> expected_count(std::string_view text) {
   io::detail::LineCursor cursor{text};
   while (const auto line = cursor.next()) {
@@ -48,6 +49,10 @@ std::optional<std::size_t> expected_count(std::string_view text) {
       return std::nullopt;  // a line of commas has no first field
     }
     rest.remove_prefix(first);
+    if (rest.size() > 1 and rest[0] == '-' and rest[1] >= '0' and
+        rest[1] <= '9') {
+      rest.remove_prefix(1);
+    }
     const auto count = io::detail::parse_int<std::size_t>(
         rest.substr(0, rest.find_first_of(", \t\r\n\v\f")));
     return count ? std::optional<std::size_t>{*count} : std::nullopt;

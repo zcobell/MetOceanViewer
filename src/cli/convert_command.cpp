@@ -147,8 +147,8 @@ constexpr std::array option_rules{
                {no, no, must, no, no}},
     OptionRule{InputOption::kind,
                "--kind",
-               "which output the file is: elevation, velocity, pressure or "
-               "wind",
+               "which output the file is: elevation, velocity, pressure, "
+               "wind, ice or water-level-correction",
                {no, may, must, no, no}},
     OptionRule{InputOption::variable,
                "--variable",

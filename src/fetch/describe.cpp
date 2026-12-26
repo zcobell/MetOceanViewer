@@ -329,8 +329,17 @@ constexpr std::array warning_codes{
                      "content of a newer format version was ignored"},
     Row<WarningCode>{WarningCode::station_lists_disagree,
                      "station lists disagree on names or positions"},
+    Row<WarningCode>{WarningCode::station_axes_exchanged,
+                     "the file has longitude and latitude exchanged: they "
+                     "were put right"},
+    Row<WarningCode>{WarningCode::station_axes_uncertain,
+                     "longitude and latitude may be exchanged in the file: "
+                     "check the positions"},
+    Row<WarningCode>{WarningCode::extra_station_lines,
+                     "lines after the last station of the count were not "
+                     "read"},
 };
-static_assert(in_order(warning_codes, WarningCode::station_lists_disagree));
+static_assert(in_order(warning_codes, WarningCode::extra_station_lines));
 
 // ---- the fetch-only enumerations: exhaustive switches
 // -------------------------

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+#include <algorithm>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include "mov/core/station.hpp"
 #include "mov/io/adcirc_ascii.hpp"
 #include "mov/io/detail/line_cursor.hpp"
+#include "mov/io/detail/model_number.hpp"
 #include "mov/io/detail/parse_at.hpp"
 #include "mov/io/detail/reporting.hpp"
 #include "mov/io/detail/station_names.hpp"
@@ -41,11 +43,11 @@ constexpr bool is_separator(char c) noexcept {
   return c == ',' or core::ascii::is_space(c);
 }
 
-// One line of the station file: lon, lat, then the name's words.
+// One line of the station file: lon, lat, then the name.
 struct StationLine {
   std::string_view x;
   std::string_view y;
-  std::string_view name_words;  // what follows the two coordinates
+  std::string_view rest;  // what follows the two coordinates
 };
 
 std::expected<StationLine, ParseError> split_station_line(const Line& line) {
@@ -56,21 +58,52 @@ std::expected<StationLine, ParseError> split_station_line(const Line& line) {
     return std::unexpected{ParseError::make(ParseErrc::wrong_field_count,
                                             {.line = line.number}, line.text)};
   }
-  return StationLine{.x = *x, .y = *y, .name_words = rest};
+  return StationLine{.x = *x, .y = *y, .rest = rest};
 }
 
-// The name: the words after the coordinates, a NUL ending them, joined by
-// single spaces.
-std::string joined_words(std::string_view rest) {
+// The part of a line after its coordinates that is the name: past the
+// separators, without the exclamation mark that may begin it, up to the next
+// one (a comment) or a NUL. Commas in it are its own (ADCIRC's `parse`,
+// global.F).
+std::string_view name_part(std::string_view rest) {
   rest = detail::cut_at_nul(rest);
+  rest.remove_prefix(static_cast<std::size_t>(
+      std::ranges::find_if_not(rest, is_separator) - rest.begin()));
+  if (rest.starts_with('!')) {
+    rest.remove_prefix(1);
+  }
+  return rest.substr(0, rest.find('!'));
+}
+
+// `text` with its words joined by single spaces.
+std::string joined_words(std::string_view text) {
   std::string name;
-  while (const auto word = detail::next_word(rest, is_separator)) {
+  while (const auto word = detail::next_word(text)) {
     if (not name.empty()) {
       name += ' ';
     }
     name += *word;
   }
   return name;
+}
+
+// A coordinate: what double_at accepts, and the `D` exponent of a Fortran
+// number. Anything that is no finite number is double_at's error.
+std::expected<double, ParseError> coordinate_at(const Line& line,
+                                                std::string_view token) {
+  if (const auto number = detail::parse_model_number(token)) {
+    if (const auto* const finite = std::get_if<double>(&*number)) {
+      return *finite;
+    }
+  }
+  return detail::double_at(line, token);
+}
+
+// The digits of a count that may be negative: ADCIRC takes its magnitude.
+std::string_view magnitude(std::string_view token) {
+  const bool negative = token.size() > 1 and token.front() == '-' and
+                        core::ascii::is_digit(token[1]);
+  return negative ? token.substr(1) : token;
 }
 
 class StationFileReader {
@@ -101,8 +134,12 @@ class StationFileReader {
         return std::unexpected{std::move(added.error())};
       }
     }
-    if (const auto extra = cursor_.next_nonblank()) {
-      return fail(detail::at(*extra, extra->text, ParseErrc::count_mismatch));
+    while (cursor_.next_nonblank()) {
+      if (extra_lines_ % stations_per_stop_poll == 0 and
+          ctx_.stop.stop_requested()) {
+        return std::unexpected{Error{Cancelled{}}};
+      }
+      ++extra_lines_;
     }
     return std::move(*this).finish();
   }
@@ -121,7 +158,7 @@ class StationFileReader {
     // A non-blank line has a first field (a line of commas has none).
     const std::string_view token =
         detail::next_word(rest, is_separator).value_or(rest);
-    const auto count = detail::int_at<std::size_t>(*line, token);
+    const auto count = detail::int_at<std::size_t>(*line, magnitude(token));
     if (count and *count > ctx_.limits.max_elements) {
       return std::unexpected{detail::at(*line, token, ParseErrc::too_large)};
     }
@@ -138,8 +175,8 @@ class StationFileReader {
     if (not fields) {
       return fail(fields.error());
     }
-    const auto x = detail::double_at(line, fields->x);
-    const auto y = detail::double_at(line, fields->y);
+    const auto x = coordinate_at(line, fields->x);
+    const auto y = coordinate_at(line, fields->y);
     if (not x) {
       return fail(x.error());
     }
@@ -150,7 +187,7 @@ class StationFileReader {
     if (not where) {
       return fail_position(line, *fields, where.error());
     }
-    return append(*where, core::Xy{.x = *x, .y = *y}, fields->name_words);
+    return append(*where, core::Xy{.x = *x, .y = *y}, fields->rest);
   }
 
   // A transformation PROJ could not make is a FormatError of that station; a
@@ -166,11 +203,11 @@ class StationFileReader {
   }
 
   std::expected<void, Error> append(const core::Location& where, core::Xy xy,
-                                    std::string_view name_words) {
+                                    std::string_view rest) {
     const std::size_t index = stations_.size();
-    // The name was cut at a NUL by joined_words, so only bad UTF-8 is left.
+    // The name was cut at a NUL by name_part, so only bad UTF-8 is left.
     detail::CleanedText name =
-        detail::replace_invalid_utf8(joined_words(name_words));
+        detail::replace_invalid_utf8(joined_words(name_part(rest)));
     if (name.replaced) {
       ++names_repaired_;
     }
@@ -181,7 +218,7 @@ class StationFileReader {
     }
     std::optional<core::NativePoint> native;
     if (projector_.crs() != core::Epsg::wgs84()) {
-      // Finite by construction: double_at accepts no NaN or infinity.
+      // Finite by construction: coordinate_at accepts no NaN or infinity.
       if (auto point = core::NativePoint::make(xy, projector_.crs())) {
         native = *point;
       }
@@ -196,6 +233,9 @@ class StationFileReader {
 
   Read<std::vector<core::FileStation>> finish() && {
     std::vector<Warning> warnings;
+    append_if_counted(warnings, {.code = WarningCode::extra_station_lines,
+                                 .subject = {},
+                                 .count = extra_lines_});
     append_if_counted(warnings, {.code = WarningCode::invalid_utf8_replaced,
                                  .subject = {},
                                  .count = names_repaired_});
@@ -211,6 +251,7 @@ class StationFileReader {
   const ReadContext& ctx_;
   std::vector<core::FileStation> stations_;
   std::size_t names_repaired_{0};
+  std::size_t extra_lines_{0};
 };
 
 }  // namespace
