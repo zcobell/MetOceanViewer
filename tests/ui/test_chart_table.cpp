@@ -14,6 +14,7 @@
 #include <QString>
 #include <QStringList>
 #include <Qt>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <string>
@@ -72,31 +73,19 @@ class TableRig : public ExpandedRig {
   void merged_to(int rows) {
     REQUIRE(mov::test::drive_until([&] { return count() == rows; }, 5s));
     settle();
-    placed();
-    settle();
   }
   /// Waits for rows, and lays them out.
   void merged() {
     REQUIRE(mov::test::drive_until([this] { return count() > 0; }, 5s));
     settle();
-    placed();
   }
   /// Waits for the rows of a narrower window, `most` or fewer.
   void merged(int most) {
     REQUIRE(mov::test::drive_until(
         [&] { return count() > 0 and count() <= most; }, 5s));
     settle();
-    placed();
     static_cast<void>(grab());
   }
-  /// Other rows have their place on the event loop's next turn.
-  void placed() {
-    bool turned = false;
-    QMetaObject::invokeMethod(
-        &list(), [&turned] { turned = true; }, Qt::QueuedConnection);
-    REQUIRE(mov::test::drive_until([&turned] { return turned; }, 5s));
-  }
-
   [[nodiscard]] QQuickItem& table() {
     return *item_named(harness(), "chartTable");
   }
@@ -107,9 +96,11 @@ class TableRig : public ExpandedRig {
   [[nodiscard]] int current() {
     return list().property("currentIndex").toInt();
   }
-  /// The first row that shows whole.
+  /// The first row that shows whole. A list may begin elsewhere than at 0.
   [[nodiscard]] int top() {
-    return static_cast<int>(list().property("contentY").toDouble() / 28.0);
+    return static_cast<int>((list().property("contentY").toDouble() -
+                             list().property("originY").toDouble()) /
+                            28.0);
   }
   /// Its time.
   [[nodiscard]] QString top_time() { return row(top()).front(); }
@@ -507,15 +498,55 @@ TEST_CASE("The reader keeps their time when the rows change",
   }
   SECTION("content replaced over the same window") {
     const int top = rig.top();
+    const QString time = rig.top_time();
     rig.chart().set_content(content(), app::Keep{});
     REQUIRE(rig.count() == 0);
     rig.merged_to(all);
     CHECK(rig.current() == all - 301);
     CHECK(rig.top() == top);
+    // Where the list shows it.
+    CHECK(ExpandedRig::in_window(
+              *item_named(
+                  rig.harness(),
+                  QStringLiteral("tableRow%1").arg(top).toLatin1().constData()))
+              .top() == ExpandedRig::in_window(rig.list()).top());
+    CHECK(rig.top_time() == time);
   }
   SECTION("a window without the time") {
     rig.chart().zoomAt(0.0, 0.1);  // the first twelve hours: all before it
     rig.merged_to(12);
     CHECK(rig.current() == 11);
   }
+}
+
+TEST_CASE("Another window keeps the rows that show, and their cells",
+          "[ui][expanded_chart][chart_table]") {
+  TableRig rig;
+  rig.chart().zoomAt(0.0, 0.5);
+  rig.merged(361);
+  const auto labels = [&rig] {
+    auto all = ExpandedRig::all(rig.list(), "tableCell0");
+    std::ranges::sort(all);
+    return all;
+  };
+  const auto before = labels();
+  REQUIRE(before.size() > 10);
+  const QString first = rig.row(0).front();
+  rig.chart().panBy(0.5);
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.row(0).front() != first; }, 5s));
+  rig.settle();
+  CHECK(labels() == before);
+}
+
+TEST_CASE("A key's row is not read out once other times have come",
+          "[ui][expanded_chart][chart_table]") {
+  TableRig rig;
+  rig.table().forceActiveFocus(Qt::TabFocusReason);
+  const auto* const rested = rig.table().findChild<QObject*>("rowRested");
+  REQUIRE(rested != nullptr);
+  rig.press(Qt::Key_Down);
+  rig.chart().zoomAt(1.0, 0.5);
+  rig.merged(361);
+  CHECK_FALSE(rested->property("running").toBool());
 }

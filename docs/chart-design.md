@@ -2272,12 +2272,21 @@ The layout is A2's (§0.4).
 - **Table view** (C20, built: `ChartTable.qml` over `app::ChartTableModel`), chosen by Chart | Table
   in the header; the dialog always opens on the chart. The window's samples: a column per shown
   series, a row per time that any of them has a sample at.
-  - The rows' times are the union of the series' (`core::merged_times`), made on the pool. One merge
-    runs at a time; one that the window, the visibility or the content has overtaken is dropped, and
-    the next is for the chart as it is then. Meanwhile the table stays as it was; other content
-    empties it at once. A cell is found by `lower_bound` when its row shows: there is no dense table.
-    During a drag of the band the rows may stand still until the hand rests, when a merge takes
-    longer than the hand from one place to the next. A merge that fails leaves no rows and says so.
+  - The rows' times are the union of the series' (`core::merged_times`), made on the pool, one merge
+    at a time. When only the window has moved on meanwhile, the result is shown all the same, a window
+    of a moment ago, and the next merge starts for the chart as it is then: the rows follow a hand
+    that is faster than a merge. A result of other series than are shown now is dropped. Other
+    content empties the table at once, and a merge that fails leaves no rows and says so.
+  - A cell is found by a search when its row shows: there is no dense table. Another window adds or
+    removes rows at the end and changes the others, with no model reset, and a row has a cell for
+    each column, not for each new value: so the delegates stay. None are kept out of view, since
+    each would follow every move too.
+  - A move of the brush costs the GUI thread 8 to 10 ms with three series and 11 to 16 with six, the
+    hidden chart's drawing of 1 to 4 ms included (medians in Release over five years of 6-minute
+    data, 18 rows in view, on a shared host; 18 to 20 and 25 to 32 with model resets). What is left
+    is the layout of the texts: a scroll by as many rows costs as much.
+  - Rows stand evenly to 2.4 million of them (2^26 px, where the scene graph's 32-bit floats round
+    to 8 px), four and a half years of one-minute data; past that they are up to 8 px off (§12).
   - A cell has the sample of just that time: a value, "Missing" or "Dry", or "—" for none. So the
     Missing rows that a line runs across are seen here, unlike in the readout. A Missing sample
     after now is "—", as there.
@@ -2781,6 +2790,7 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `tools/bench/chart_bench/README.md` | The shipped kernel, the new scenarios, GH1 step by step | C15, done |
 | `docs/gui-design.md` §4.11, GH1 | `ui::FrameTimerSource`; the bench on the `Shape` | C15, done |
 | `src/ui/qml/chart/` (`LineLayer`, `GridLines`, `TimeAxis`, `ChartView`) | They read the screen's device pixel ratio, and Qt sizes a layer's texture by the window's. The two differ under Wayland's fractional scaling, where a line may then be a device pixel off (read, not run; the AppImage uses X11). Qt 6.11's `Window.devicePixelRatio` in all four at once | open |
+| `src/ui/qml/chart/ChartTable.qml` | Rows past 2.4 million stand up to 8 px off (§7.2), from four and a half years of one-minute data on | open (C20's review); nothing more unless a source sends as much |
 | `src/ui/qml/design/` | One scroll indicator, `ScrollMark` | C23, C20 (done) |
 | `src/ui/qml/design/` | One scroller that has room for focus rings and follows the focus (`DetailsFrame`, `SidePanel`, `ExportDialog` and `ChartLegend`) | C31 (C19's and C20's reviews) |
 | `FocusReturn.qml` | A fetch with the focus on the chart or on Expand, and no dialog open: the focus stays on the hidden chart's slot or on the frame, where no ring shows it. `FocusReturn` does not count the fall to a scope inside its area | open (C19's review; older than it) |
