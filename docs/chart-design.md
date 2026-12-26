@@ -2289,10 +2289,10 @@ help.
 **The Range field (a note for G18).** A custom range with times ("Dec 19, 09:00 – Dec 25, 09:00")
 makes the field about 264 px wide, and the bar 532 of its 480 px. Parameter (at least 120), Datum
 (132) and the gaps leave Range at most 212.
-- `Query::rangeText` gives dates only: "Dec 19 – Dec 25" (174 px as drawn); "Dec 19" within one
-  day; and with years, when either end is not in this year, "Dec 28 – Jan 3, 2026", the year once,
-  at the end.
-- An end at midnight names the day before: Dec 19 00:00 to Dec 26 00:00 is "Dec 19 – Dec 25".
+- `Query::rangeText` gives dates only: "Nov 28 – Dec 4"; "Dec 19 – 25" within one month; "Dec 19"
+  within one day; and with years, when either end is not in this year, "Aug 25 – Sep 3, 2005", the
+  year once, at the end, or on both when they differ.
+- An end at midnight names the day before: Dec 19 00:00 to Dec 26 00:00 is "Dec 19 – 25".
 - The times, both years and the zone stay in `Query::rangeDescription`. It is already the field's
   accessible description; it must also be in the accessible name and in the tooltip. `FieldButton`
   shows its tooltip only for a cut-off value or a disabled field, so it needs to show it here too.
@@ -2606,10 +2606,10 @@ seconds: a year of a gauge with several series as station netCDF, to a slow USB 
 
 `ChartKeys` is the one place that knows them (those that zoom are its `ZoomKeys`, which the table
 has too), but for Enter (`DetailsPanel`) and, in the expanded chart, Escape wherever the focus is
-(`ExpandedChart`). The Keyboard shortcuts dialog lists them; the table's are a list's, and its hint
-names them. A zoom key makes the window half or twice as wide, the step of the map's. The zoom pill
-is a button for the pointer and for screen readers but no tab stop, since 0 does the same. A press
-on the plots focuses the chart without the ring, as on the map.
+(`ExpandedChart`). The Keyboard shortcuts dialog lists them, and the table's (§7.2), which the
+table's hint names too. A zoom key makes the window half or twice as wide, the step of the map's.
+The zoom pill is a button for the pointer and for screen readers but no tab stop, since 0 does the
+same. A press on the plots focuses the chart without the ring, as on the map.
 
 **Accessibility.**
 - The pane column is `Accessible.Chart`, named "<title> chart, <station or set>", in the panel and in
@@ -2922,7 +2922,7 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `src/ui/qml/chart/` (`LineLayer`, `GridLines`, `TimeAxis`, `ChartView`) | They read the screen's device pixel ratio, and Qt sizes a layer's texture by the window's. The two differ under Wayland's fractional scaling, where a line may then be a device pixel off (read, not run; the AppImage uses X11). Qt 6.11's `Window.devicePixelRatio` in all four at once | open |
 | `src/ui/qml/chart/ChartTable.qml` | Rows past 2.4 million stand up to 8 px off (§7.2), from four and a half years of one-minute data on | open (C20's review); nothing more unless a source sends as much |
 | `src/ui/qml/design/` | One scroll indicator, `ScrollMark` | C23, C20 (done) |
-| `src/ui/qml/design/` | One scroller that has room for focus rings and follows the focus (`DetailsFrame`, `SidePanel`, `ExportDialog` and `ChartLegend`) | C31 (C19's and C20's reviews) |
+| `src/ui/qml/design/` | One scroller that has room for focus rings and follows the keyboard's focus, `FocusScroller` | `DetailsFrame`, `SidePanel` and `ChartLegend` done; open: `ExportDialog`, whose room is the dialog's padding, and `SettingsDialog`'s pages, which do not follow the focus |
 | `FocusReturn.qml` | A fetch with the focus on the chart or on Expand, and no dialog open: the focus stays on the hidden chart's slot or on the frame, where no ring shows it. `FocusReturn` does not count the fall to a scope inside its area | open (C19's review; older than it) |
 | `CLAUDE.md` Build | the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6 |
 

@@ -90,46 +90,19 @@ ColumnLayout {
         }
     }
 
-    Flickable {
+    FocusScroller {
         id: scroller
-
-        // Room for the boxes' focus rings.
-        readonly property int ringRoom: Tokens.focusRingWidth + 2
-
-        function reveal(item: Item) {
-            const top = item.mapToItem(scroller.contentItem, 0, 0).y;
-            scroller.contentY = Math.max(top + item.height - scroller.height, Math.min(top, scroller.contentY));
-        }
 
         objectName: "legendScroller"
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.leftMargin: -scroller.ringRoom
-        Layout.rightMargin: -scroller.ringRoom
-        contentWidth: width
-        contentHeight: rows.implicitHeight
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        interactive: scroller.contentHeight > scroller.height
+        Layout.margins: -scroller.room
 
-        Column {
-            id: rows
+        Repeater {
+            model: legend.surface.readout
 
-            x: scroller.ringRoom
-            width: scroller.width - 2 * scroller.ringRoom
-
-            Repeater {
-                model: legend.surface.readout
-
-                delegate: SeriesBox {
-                    id: row
-
-                    width: rows.width
-                    onActiveFocusChanged: {
-                        if (row.activeFocus)
-                            scroller.reveal(row);
-                    }
-                }
+            delegate: SeriesBox {
+                Layout.fillWidth: true
             }
         }
     }
