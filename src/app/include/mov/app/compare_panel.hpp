@@ -117,6 +117,8 @@ class ComparePanel : public QAbstractListModel {
   Q_PROPERTY(QString memberNames READ memberNames NOTIFY wordsChanged FINAL)
   /// The heading over the chart and its unit; empty without a line.
   Q_PROPERTY(QString chartTitle READ chartTitle NOTIFY wordsChanged FINAL)
+  /// The expanded chart's title (compare_words::heading).
+  Q_PROPERTY(QString heading READ heading NOTIFY wordsChanged FINAL)
   Q_PROPERTY(QString unitLine READ unitLine NOTIFY wordsChanged FINAL)
   /// "3 of 4 stations loaded".
   Q_PROPERTY(QString loadedText READ loadedText NOTIFY wordsChanged FINAL)
@@ -242,6 +244,7 @@ class ComparePanel : public QAbstractListModel {
   [[nodiscard]] QString title() const;
   [[nodiscard]] QString memberNames() const;
   [[nodiscard]] QString chartTitle() const;
+  [[nodiscard]] QString heading() const;
   [[nodiscard]] QString unitLine() const;
   [[nodiscard]] QString loadedText() const;
   [[nodiscard]] bool allLoaded() const;

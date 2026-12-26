@@ -2168,7 +2168,7 @@ TEST_CASE("A compared station keeps its marks when selected and highlighted",
 
   // Highlighted: the ring's gap is filled, and nothing else moves.
   const mov::app::MemberId member = compare::member_of(rig, station);
-  rig.state().mapMarks()->set_highlighted(member);
+  rig.state().compare_set().highlight(member);
   CHECK(rig.wait_for_frame(
       [&](const QImage& frame) {
         return compare::filled_with(frame, rig.scene_of(where), fill) and
@@ -2179,7 +2179,7 @@ TEST_CASE("A compared station keeps its marks when selected and highlighted",
                    'A';
       },
       "compare-order-highlighted.png"));
-  rig.state().mapMarks()->set_highlighted(std::nullopt);
+  rig.state().compare_set().highlight(std::nullopt);
   CHECK(rig.wait_for_frame(member_and_selection, "compare-order-again.png"));
 
   // Deselected, then out of the set.
@@ -2224,7 +2224,7 @@ TEST_CASE("Two compared stations at one place show both letters",
       MapRig::save(rig.window().grabWindow(), "compare-one-place-in.png"));
 
   // Highlighting one covers neither letter.
-  rig.state().mapMarks()->set_highlighted(compare::member_of(rig, gauge));
+  rig.state().compare_set().highlight(compare::member_of(rig, gauge));
   static_cast<void>(rig.wait_for_settled_frames(5s));
   CHECK(rig.wait_for_frame(
       [&](const QImage& frame) {
@@ -2265,7 +2265,7 @@ TEST_CASE("The highlighted member's marks lie over a neighbor's",
       // In the middle, where letter_at finds a letter's pixels as they were
       // drawn.
       rig.look_at(places[on_top], dot_zoom);
-      rig.state().mapMarks()->set_highlighted(
+      rig.state().compare_set().highlight(
           compare::member_of(rig, pair[on_top]));
       const compare::Look look =
           compare::look_of(rig, static_cast<qsizetype>(on_top));
@@ -2303,7 +2303,7 @@ TEST_CASE("The highlighted member's marks lie over a neighbor's",
           },
           "compare-highlighted-letter.png"));
     }
-    rig.state().mapMarks()->set_highlighted(std::nullopt);
+    rig.state().compare_set().highlight(std::nullopt);
     for (const mov::view::StationRef& station : pair) {
       rig.state().compare_set().remove(compare::member_of(rig, station));
     }
@@ -2344,7 +2344,7 @@ TEST_CASE("Screenshots of the compared stations' marks",
       rig.state().appearance()->setTheme(dark ? Theme::Dark : Theme::Light);
       const std::string theme = dark ? "dark" : "light";
       rig.state().selection()->clear();
-      rig.state().mapMarks()->set_highlighted(std::nullopt);
+      rig.state().compare_set().highlight(std::nullopt);
       rig.look_at(QGeoCoordinate{29.6, -89.0}, 6);
       shoot(rig, theme + "-far");
       rig.look_at(QGeoCoordinate{29.7, -89.0}, 8.6);
@@ -2353,7 +2353,7 @@ TEST_CASE("Screenshots of the compared stations' marks",
       shoot(rig, theme + "-in");
       rig.state().selection()->select(shell_beach);
       const auto bay_waveland = compare::ref<compare::Coops>("8747437");
-      rig.state().mapMarks()->set_highlighted(
+      rig.state().compare_set().highlight(
           compare::member_of(rig, bay_waveland));
       // Both left of the Details panel.
       rig.look_at(QGeoCoordinate{29.7, -89.0}, 8.6);

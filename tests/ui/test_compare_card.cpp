@@ -29,9 +29,12 @@
 #include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/chart.hpp"
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/details.hpp"
+#include "mov/app/export.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_fetch.hpp"
@@ -240,9 +243,8 @@ TEST_CASE("the header's Compare button shows the compared stations and back",
   CHECK_FALSE(rig.shows("detailsPanel"));
   CHECK_FALSE(rig.shows("favoriteButton"));
   CHECK_FALSE(rig.shows("stationHeading"));
-  // Not Details' chart while another one is shown.
+  // Neither has a chart yet.
   CHECK_FALSE(rig.item("expandButton").isEnabled());
-  CHECK_FALSE(rig.item("downloadDataButton").isEnabled());
 
   rig.harness().click(button);
   CHECK_FALSE(rig.panel().comparing());
@@ -756,4 +758,54 @@ TEST_CASE("a second station refused is heard too", "[ui][compare_card]") {
   rig.add({7});
   rig.add({7});
   CHECK(announcements.heard().size() == 2);
+}
+
+// ---- Over the window, and into a file ----
+
+TEST_CASE("the comparison's chart opens over the window",
+          "[ui][compare_card][expanded_chart]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(5));
+  rig.compare({1, 2});
+  const QObject& dialog =
+      *mov::test::popup_named(rig.harness(), "expandedChart");
+  SECTION("by the button") {
+    REQUIRE(rig.item("expandButton").isEnabled());
+    rig.harness().click(rig.item("expandButton"));
+  }
+  SECTION("by Enter on the chart") {
+    mov::test::tab_to(rig.harness(), rig.item("compareChart"));
+    rig.press(Qt::Key_Return);
+  }
+  REQUIRE(mov::test::wait_until_opened(dialog));
+  CHECK(dialog.property("comparing").toBool());
+  CHECK(dialog.property("chart").value<mov::app::Chart*>() ==
+        rig.panel().chart());
+  CHECK(dialog.property("title").toString().startsWith(rig.panel().title()));
+  CHECK(rig.shows("layoutControl"));
+  CHECK(rig.item("compareChart").property("paused").toBool());
+
+  // Its Export is of the comparison.
+  rig.harness().click(rig.item("expandedExportButton"));
+  const QObject& exporting =
+      *mov::test::popup_named(rig.harness(), "exportDialog");
+  REQUIRE(mov::test::wait_until_opened(exporting));
+  CHECK(exporting.property("scope").toInt() ==
+        static_cast<int>(mov::app::Export::Scope::Comparison));
+}
+
+TEST_CASE("Expand follows the chart that the card shows",
+          "[ui][compare_card][expanded_chart]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(5));
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.state().details()->has_chart(); }, 30s));
+  CHECK(rig.item("expandButton").isEnabled());
+  // Compare without a member has no chart, and Details' is not in the card.
+  // Its data can still be exported.
+  rig.panel().setComparing(true);
+  CHECK_FALSE(rig.item("expandButton").isEnabled());
+  CHECK(rig.item("downloadDataButton").isEnabled());
+  rig.compare({1});
+  CHECK(rig.item("expandButton").isEnabled());
 }

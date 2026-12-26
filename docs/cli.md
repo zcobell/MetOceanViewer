@@ -71,8 +71,8 @@ another MetOceanViewer format.
 `--format`, or else it comes from the extension of `OUT`: `.nc` (station netCDF,
 `docs/station-netcdf.md`), `.imeds`, `.csv` (one row per sample) or `.json`
 (`docs/series-json.md`). When both are given and disagree, or neither names a format, it is
-a usage error. Standard output takes the text formats only. IMEDS holds one quantity, so
-a file with several (ADCIRC velocity or wind) fails there (exit 1); write it as netCDF, CSV
+a usage error. Standard output takes the text formats only. IMEDS holds one quantity, which
+the header's first word names (`MetOceanViewer_water_level`), so a file with several (ADCIRC velocity or wind) fails there (exit 1); write it as netCDF, CSV
 or JSON instead. An existing `OUT` must be a regular file, or a symbolic link to one, which
 stays: the file it names is written. A directory, a FIFO or a device is a usage error (use
 `-o -` to write to a pipe).

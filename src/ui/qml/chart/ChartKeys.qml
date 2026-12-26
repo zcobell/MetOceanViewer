@@ -7,8 +7,8 @@ import MetOceanViewer.Design
 
 // The keys of a chart that has the focus (docs/chart-design.md §7.5). The
 // Keyboard shortcuts dialog lists them (ShortcutsDialog.chartKeys): keep it in
-// step. Enter, which opens the expanded chart, is the Details panel's
-// (DetailsPanel.qml).
+// step. Enter, which opens the expanded chart, is the card's chart's
+// (CardChart.qml).
 QtObject {
     id: keys
 

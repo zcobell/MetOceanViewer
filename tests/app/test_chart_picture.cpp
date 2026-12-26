@@ -4,6 +4,7 @@
 // chart_picture (mov/app/chart_picture.hpp; docs/chart-design.md §6.1,
 // §6.4): the chart laid out for an image, with every text in its place.
 
+#include <QLineF>
 #include <QLocale>
 #include <QPointF>
 #include <QRectF>
@@ -14,8 +15,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -24,7 +27,9 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_picture.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/dash.hpp"
+#include "mov/view/letter_column.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
@@ -296,12 +301,15 @@ TEST_CASE("a picture dashes a predicted line at any resolution as a chart does",
 TEST_CASE("a picture's legend has blocks for the pane of a solid prediction",
           "[app][chart][chart_picture]") {
   // Sixty days: the observed line and the predicted one are bands there. The
-  // residual, in a pane of its own, is a line.
+  // residual, in a pane of its own, rises once: a line.
   auto observed = hourly_tide(60);
   observed.role = view::SeriesRole::observed;
   observed.quantity = core::Quantity::water_level;
   auto residual = gauge_specs()[gauge::residual];
   residual.count = 60 * 240;
+  residual.sample = [](std::size_t i) {
+    return core::finite_or_missing(static_cast<double>(i) / 14400.0);
+  };
   auto in = inputs(content_from({observed, hourly_tide(60), residual}),
                    {true, true, true});
   const auto shapes = [&in] {
@@ -312,6 +320,10 @@ TEST_CASE("a picture's legend has blocks for the pane of a solid prediction",
   };
   CHECK(shapes() ==
         std::vector<Shape>{Shape::block, Shape::block, Shape::line});
+  // An observed line alone is a band too.
+  in.visible = {true, false, true};
+  CHECK(app::chart_picture(in).legend.front().shape == Shape::block);
+  in.visible = {true, true, true};
   in.viewport = in.viewport.zoomed(t0, 0.1);
   CHECK(shapes() ==
         std::vector<Shape>{Shape::line, Shape::dashes, Shape::line});
@@ -337,6 +349,98 @@ TEST_CASE("a picture names its series in the legend",
   member.label = QStringLiteral("Sabine Pass");
   const auto compare = app::chart_picture(inputs(content_of({member}), {true}));
   CHECK(has_text(compare, QStringLiteral("B  Sabine Pass")));
+}
+
+TEST_CASE("a picture's legend says which series has nothing in its window",
+          "[app][chart][chart_picture]") {
+  // Hours 0 to 4 beside 0 to 24, seen from the 12th on.
+  const auto hours = [](std::size_t count) {
+    return mov::test::chart::SeriesSpec{
+        .step = 1h, .count = count, .sample = [](std::size_t) {
+          return core::finite_or_missing(1.0);
+        }};
+  };
+  auto in = inputs(content_from({hours(5), hours(25)}), {true, true});
+  in.viewport = in.viewport.zoomed(t0 + 18h, 0.5);
+  const QString ends = QStringLiteral(" · no data in this window");
+  const auto said = [&ends](const app::ChartPicture& picture) {
+    return std::ranges::count_if(picture.texts,
+                                 [&ends](const app::PictureText& text) {
+                                   return text.text.endsWith(ends);
+                                 });
+  };
+  CHECK(said(app::chart_picture(in)) == 1);
+  // A name that has no room gives way to it.
+  in.legend_notes = {QString(300, u'x'), QString{}};
+  CHECK(said(app::chart_picture(in)) == 1);
+  in.viewport = in.viewport.zoomed(t0 + 12h, 10.0);
+  CHECK(said(app::chart_picture(in)) == 0);
+}
+
+TEST_CASE("a picture's legend adds a series' note to its name",
+          "[app][chart][chart_picture]") {
+  auto member =
+      chart_series(gauge_specs()[gauge::observed], station("8729840"));
+  member.color = mov::test::must(view::CompareSlot::make(1));
+  member.label = QStringLiteral("Sabine Pass");
+  auto in = inputs(content_of({member, member}), {true, true});
+  in.legend_notes = {QStringLiteral("NOAA CO-OPS · 8770570")};
+  const auto picture = app::chart_picture(in);
+  CHECK(has_text(picture,
+                 QStringLiteral("B  Sabine Pass · NOAA CO-OPS · 8770570")));
+  CHECK(has_text(picture, QStringLiteral("B  Sabine Pass")));
+}
+
+TEST_CASE("a picture has a compared station's letter at its line's end",
+          "[app][chart][chart_picture]") {
+  // At twice the size, everything is twice as large, the discs' room too.
+  const double scale = GENERATE(1.0, 2.0);
+  std::vector<app::ChartSeries> members;
+  for (const std::size_t i : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
+    // The first two end a hair apart, the third in the middle of the window.
+    members.push_back(
+        chart_series({.step = 1h,
+                      .count = std::size_t{i == 2 ? 13U : 25U},
+                      .sample =
+                          [i](std::size_t) {
+                            return core::finite_or_missing(
+                                i == 2 ? 5.0 : 0.01 * static_cast<double>(i));
+                          },
+                      .datum = core::VerticalDatum::mllw},
+                     station(std::to_string(8729840 + i))));
+    members.back().color = mov::test::must(view::CompareSlot::make(i));
+  }
+  const auto picture = app::chart_picture(
+      inputs(content_of(std::move(members)), {true, true, true}, scale));
+  REQUIRE(picture.panes.size() == 1);
+  const QRectF& plot = picture.panes.front().plot;
+  REQUIRE(picture.letters.size() == 3);
+  const double radius = scale * view::letter_disc_px / 2.0;
+  for (const app::PictureLetter& l : picture.letters) {
+    // Right of the plot and on the page.
+    CHECK(l.center.x() - radius > plot.right());
+    CHECK(l.center.x() + radius ==
+          Approx(plot.right() + (scale * view::letter_column_px)));
+    CHECK(l.center.x() + radius < picture.size.width());
+    CHECK(l.center.y() - radius >= plot.top());
+    CHECK(l.center.y() + radius <= plot.bottom());
+  }
+  CHECK(app::letter_of(picture.letters[1].color) == QStringLiteral("B"));
+  CHECK(
+      std::abs(picture.letters[0].center.y() - picture.letters[1].center.y()) ==
+      Approx(scale * view::letter_spacing_px));
+  // From the line's last point to the disc's edge.
+  const QLineF leader = mov::test::must(picture.letters[0].leader);
+  CHECK(leader.p1() == picture.panes[0].series[0].lines.back().back());
+  CHECK(leader.p2().x() == Approx(picture.letters[0].center.x() - radius));
+  CHECK(leader.p2().y() == Approx(picture.letters[0].center.y()));
+  CHECK_FALSE(picture.letters[2].leader.has_value());
+
+  // One station's chart has none, and its plot the room.
+  const auto alone = app::chart_picture(
+      inputs(content_from(gauge_specs()), {true, true, false}, scale));
+  CHECK(alone.letters.empty());
+  CHECK(alone.panes[0].plot.right() > plot.right());
 }
 
 TEST_CASE("a picture marks now when the window holds it",
@@ -431,6 +535,32 @@ TEST_CASE("a picture cuts a text that is wider than it",
   for (const app::PictureText& text : picture.texts) {
     CHECK(box(text).right() <= picture.size.width());
   }
+}
+
+TEST_CASE("a picture cuts a stacked pane's station, never its unit",
+          "[app][chart][chart_picture]") {
+  auto member =
+      chart_series(gauge_specs()[gauge::observed], station("8729840"));
+  member.color = mov::test::must(view::CompareSlot::make(0));
+  const auto title_of = [&member](const QString& name) {
+    member.label = name;
+    auto in = inputs(content_of({member}), {true});
+    in.layout = app::PaneLayout::stacked;
+    const auto picture = app::chart_picture(in);
+    const auto title = std::ranges::find(
+        picture.texts, app::PictureFont::strong, &app::PictureText::font);
+    REQUIRE(title != picture.texts.end());
+    CHECK(box(*title).right() <= picture.size.width() - 16.0);
+    return title->text;
+  };
+  CHECK(title_of(QStringLiteral("Pensacola")) ==
+        QStringLiteral("A · Pensacola (m above MLLW)"));
+  // 138 letters fit: 4 before the name, 15 after it.
+  const QString unit = QStringLiteral(" (m above MLLW)");
+  CHECK(title_of(QString(119, u'b')) ==
+        QStringLiteral("A · ") + QString(119, u'b') + unit);
+  CHECK(title_of(QString(120, u'b')) ==
+        QStringLiteral("A · ") + QString(118, u'b') + u'…' + unit);
 }
 
 TEST_CASE("a picture is total", "[app][chart][chart_picture]") {

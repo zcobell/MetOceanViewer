@@ -18,8 +18,13 @@ ColumnLayout {
     required property ComparePanel panel
     required property DisplaySetting display
 
+    // The expanded chart is open: this one waits.
+    property bool chartExpanded: false
+
     // Settings is wanted at `section`.
     signal settingsRequested(string section)
+    // The expanded chart is wanted.
+    signal expandRequested
 
     spacing: Tokens.space3
     Accessible.role: Accessible.Grouping
@@ -89,11 +94,13 @@ ColumnLayout {
         visible: content.panel.hasChart
         // Stations are added in Station mode too: no chart is made behind it.
         active: content.panel.hasChart && content.panel.comparing
-        sourceComponent: ChartView {
+        sourceComponent: CardChart {
             objectName: "compareChart"
             chart: content.panel.chart
             surface: content.panel.chart.panel
             lettersAtEnds: true
+            paused: content.chartExpanded
+            onExpandRequested: content.expandRequested()
             Accessible.name: qsTr("%1 chart, %2").arg(content.panel.chartTitle).arg(content.panel.memberNames)
         }
     }
