@@ -3,7 +3,7 @@
 
 // STATIC_REQUIRE checks for core's named algorithms: traverse,
 // indexed_by_enumerator, ascii::decode_decimal, utf8_decode,
-// detail::inverse_permutation, joined, total_size and to_vector.
+// detail::inverse_permutation, joined, total_size, to_vector and filter_map.
 
 #include <algorithm>
 #include <array>
@@ -19,6 +19,7 @@
 
 #include "mov/core/ascii.hpp"
 #include "mov/core/enum_table.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/gather.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/tide/positions.hpp"
@@ -71,6 +72,26 @@ constexpr bool traverse_walks_a_bounded_iota() {
       [](std::size_t i) { return halve(static_cast<int>(2 * i)); });
   return halves and *halves == std::vector{0, 1, 2};
 }
+
+// ---- filter_map
+// --------------------------------------------------------------
+
+constexpr std::optional<int> half_of_even(int v) {
+  return v % 2 == 0 ? std::optional{v / 2} : std::nullopt;
+}
+
+constexpr bool filter_map_calls_once_per_element() {
+  int calls = 0;
+  const auto halves = mov::core::filter_map(std::array{1, 2, 3, 4}, [&](int v) {
+    ++calls;
+    return half_of_even(v);
+  });
+  return halves == std::vector{1, 2} and calls == 4;
+}
+
+struct Reading {
+  std::optional<int> value;
+};
 
 // ---- indexed_by_enumerator
 // ---------------------------------------------------
@@ -240,6 +261,21 @@ TEST_CASE("to_vector collects a range in order",
                 std::views::transform([](int v) { return 10 * v; })) ==
       std::vector{20, 40});
   STATIC_REQUIRE(to_vector(std::vector<int>{}).empty());
+}
+
+TEST_CASE("filter_map keeps what f makes of the elements, in order",
+          "[core][algorithms][constexpr]") {
+  using mov::core::filter_map;
+  STATIC_REQUIRE(filter_map_calls_once_per_element());
+  STATIC_REQUIRE(filter_map(std::vector<int>{}, half_of_even).empty());
+  STATIC_REQUIRE(filter_map(std::array{1, 3}, half_of_even).empty());
+  STATIC_REQUIRE(filter_map(std::views::iota(0, 5), half_of_even) ==
+                 std::vector{0, 1, 2});
+  // A member that is an optional.
+  STATIC_REQUIRE(
+      filter_map(std::array{Reading{.value = 7}, Reading{.value = std::nullopt},
+                            Reading{.value = 8}},
+                 &Reading::value) == std::vector{7, 8});
 }
 
 TEST_CASE("gather picks the elements at the indices, in their order",

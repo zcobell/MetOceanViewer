@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/filter_map.hpp"
 #include "mov/core/to_vector.hpp"
 #include "scenario.hpp"
 
@@ -379,13 +380,7 @@ template <typename T, std::size_t N>
 // The GPU's times that there are.
 [[nodiscard]] std::vector<double> gpu_times(
     std::span<const FrameRecord> frames) {
-  std::vector<double> out;
-  for (const FrameRecord& frame : frames) {
-    if (frame.gpu_ms) {
-      out.push_back(*frame.gpu_ms);
-    }
-  }
-  return out;
+  return core::filter_map(frames, &FrameRecord::gpu_ms);
 }
 
 }  // namespace

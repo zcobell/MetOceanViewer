@@ -162,7 +162,8 @@ Helpers other layers need are public (`ascii.hpp`, `utf8.hpp`, `overloaded.hpp`,
 to `expected`, first error wins; plan decision 47), `enum_table.hpp`
 (`indexed_by_enumerator`, the static_assert beside a table read by enumerator),
 `joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an
-emitter), `total_size.hpp`, `to_vector.hpp`, `gather.hpp` (the elements at a list of
+emitter), `total_size.hpp`, `to_vector.hpp`, `filter_map.hpp` (map to `optional`, keep what
+is there), `gather.hpp` (the elements at a list of
 indices, in its order), `ascii::decode_decimal` and `utf8_decode`. **One passkey:**
 `detail::CoreKey` (`detail/core_key.hpp`). Only `detail::CoreAccess` can make one, and
 `CoreAccess` is defined in `src/core/core_access.hpp`, which is on no other layer's
