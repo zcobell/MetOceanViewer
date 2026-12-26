@@ -1153,9 +1153,10 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     (`fresh_data`).
 - **Another station closes the bar's popups** (`Query::stationChanged`); a USGS site's series
   arriving do not.
-- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Dec 19 – Dec 25",
-  "Dec 19"), an end at midnight naming the day before; the year comes once, at the end, when
-  either is not in the current one, and on both when they differ. `rangeDescription` has a
+- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Nov 28 – Dec 4",
+  "Dec 19 – 25" within one month, "Dec 19"), an end at midnight naming the day before; the year
+  comes once, at the end ("Sep 12 – 18, 2004"), when either is not in the current one, and on
+  both when they differ. `rangeDescription` has a
   Custom range's times, years and zone, and none of a preset's bounds, which move with the
   clock.
 - **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit

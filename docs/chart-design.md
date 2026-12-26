@@ -2289,10 +2289,10 @@ help.
 **The Range field (a note for G18).** A custom range with times ("Dec 19, 09:00 – Dec 25, 09:00")
 makes the field about 264 px wide, and the bar 532 of its 480 px. Parameter (at least 120), Datum
 (132) and the gaps leave Range at most 212.
-- `Query::rangeText` gives dates only: "Dec 19 – Dec 25" (174 px as drawn); "Dec 19" within one
-  day; and with years, when either end is not in this year, "Dec 28 – Jan 3, 2026", the year once,
-  at the end.
-- An end at midnight names the day before: Dec 19 00:00 to Dec 26 00:00 is "Dec 19 – Dec 25".
+- `Query::rangeText` gives dates only: "Nov 28 – Dec 4"; "Dec 19 – 25" within one month; "Dec 19"
+  within one day; and with years, when either end is not in this year, "Aug 25 – Sep 3, 2005", the
+  year once, at the end, or on both when they differ.
+- An end at midnight names the day before: Dec 19 00:00 to Dec 26 00:00 is "Dec 19 – 25".
 - The times, both years and the zone stay in `Query::rangeDescription`. It is already the field's
   accessible description; it must also be in the accessible name and in the tooltip. `FieldButton`
   shows its tooltip only for a cut-off value or a disabled field, so it needs to show it here too.

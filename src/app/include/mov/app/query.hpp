@@ -65,10 +65,11 @@ class Query : public QObject {
   /// The range's row; Custom's is the last.
   Q_PROPERTY(int rangeIndex READ rangeIndex NOTIFY rangeChanged FINAL)
   /// The Range field's text: the preset's name, or the days a Custom
-  /// range touches ("Dec 19 – Dec 25", "Dec 19"; one that ends at midnight
-  /// ends the day before). Unless both are in the current year, the last
-  /// has its year, and the first too when they differ ("Aug 25 – Sep 1,
-  /// 2005", "Dec 19, 2025 – Jan 25, 2026"). rangeDescription has the times.
+  /// range touches ("Nov 28 – Dec 4", "Dec 19 – 25" within one month,
+  /// "Dec 19"; one that ends at midnight ends the day before). Unless both
+  /// are in the current year, the last has its year, and the first too when
+  /// they differ ("Aug 25 – 31, 2005", "Dec 19, 2025 – Jan 25, 2026").
+  /// rangeDescription has the times.
   Q_PROPERTY(QString rangeText READ rangeText NOTIFY rangeChanged FINAL)
   /// The range in full, for the field's tooltip and screen readers: a
   /// preset's name and that it ends now, or a Custom range's bounds with
