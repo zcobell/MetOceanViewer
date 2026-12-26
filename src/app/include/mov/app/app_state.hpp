@@ -231,6 +231,11 @@ class AppState : public QObject {
   }
 
  private:
+  /// Where every station is found.
+  [[nodiscard]] StationSources stations() noexcept {
+    return {.catalogs = station_layers_, .projects = project_layers_};
+  }
+
   // Declared before what refers to them: destroyed after.
   Appearance appearance_;
   NotificationListModel notifications_;
