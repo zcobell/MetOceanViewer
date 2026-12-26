@@ -73,6 +73,7 @@ StatTile tile(TileKind kind, const ShownSeries& of, core::Extreme extreme) {
                   .swatch = of.color(),
                   .value = extreme.value,
                   .unit = of.series().meta().unit(),
+                  .notation = of.notation(),
                   .at = extreme.time};
 }
 
@@ -107,6 +108,7 @@ std::vector<StatTile> single_tiles(const ShownSeries& series) {
                    .swatch = series.color(),
                    .value = stats->mean,
                    .unit = series.series().meta().unit(),
+                   .notation = series.notation(),
                    .at = std::nullopt}};
 }
 

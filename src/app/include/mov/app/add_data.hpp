@@ -19,6 +19,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <expected>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -27,7 +29,9 @@
 #include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/io/read.hpp"
 #include "mov/io/warning.hpp"
 #include "mov/providers/serial_queue.hpp"
 #include "mov/view/add_data.hpp"
@@ -285,7 +289,12 @@ class AddData : public ToastSource {
     /// What detection found, which named the reader.
     io::FileType kind;
   };
-  /// An IMEDS read waiting for a pool slot.
+  /// Reads the file at `path` with the reader of its kind, which must be one
+  /// that is read (view::is_read). On the thread that the kind's route names.
+  [[nodiscard]] static std::expected<TableRead, io::Error> read_table(
+      io::FileType kind, const std::filesystem::path& path,
+      const io::ReadContext& ctx);
+  /// A read waiting for a pool slot.
   struct WaitingRead {
     std::uint64_t key;
     io::FileType kind;

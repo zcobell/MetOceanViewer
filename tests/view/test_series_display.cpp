@@ -110,6 +110,8 @@ TEST_CASE("a gauge: observed, predicted, the residual and the pair's tiles",
   CHECK(shown.tiles[2].value == Approx(-0.75));
   CHECK(shown.tiles[2].at == t0 + 18min);
   CHECK(shown.tiles[2].unit == core::Unit{core::LengthUnit::meter});
+  CHECK(shown.tiles[0].notation == shown.series[0].notation());
+  CHECK(shown.tiles[2].notation == shown.series[2].notation());
   CHECK(view::unit_line(shown.series[0].series().meta()) == "m above MLLW");
   CHECK(view::quantity_title(shown.series[0].series().meta()) == "Water level");
 }

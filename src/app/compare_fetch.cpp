@@ -650,7 +650,8 @@ void CompareFetch::make_display(MemberId id, Entry& entry, DisplayDue due) {
   }
   const DisplayContext context{.owner = due.arrival.station,
                                .requested = due.arrival.requested,
-                               .zone = display_->time_zone()};
+                               .zone = display_->time_zone(),
+                               .now = clock_->now()};
   // Nothing may follow the then(): it can run inside the call.
   display_on_pool(std::move(from), context)
       .then(this, [this, id, key, arrival = std::move(due.arrival),

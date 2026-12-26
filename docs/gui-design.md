@@ -1202,7 +1202,11 @@ C17, `chart/ChartView`.
   largest residual for a pair, else the first series' highest, lowest and mean; plus the
   count and the median step. `app::derive_display` picks the series from the `RawSeries`
   (CO-OPS shapes, the USGS instantaneous series, the NDBC shown column) and words the tiles in
-  the display zone. Its inputs are `DisplayInputs`: the units, the zone and the NDBC column,
+  the display zone. A tile's value has the digits that its series comes with
+  (`ShownSeries::notation`, as in the chart's table), whatever the zoom: a pane's digits follow its
+  ticks. Its time is short, "Dec 21, 20:54", but never in doubt (`app::time_text`): with the year
+  when that is not the current one, and with the zone's letters in the hour that clocks read twice.
+  Its inputs are `DisplayInputs`: the units, the zone and the NDBC column,
   which the query holds with the station; `Query::displayChanged` covers all three. It runs
   on the pool through `run_guarded` with the inputs read when it starts, and a display that
   finishes in inputs no longer current is made again. A change of the zone alone shares the
@@ -1214,7 +1218,7 @@ C17, `chart/ChartView`.
   `progressFraction` (over the steps) and `progressText` in place of `progressDone` and
   `progressTotal`, the message's title, body and details, `canRetry`, the header fields,
   `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
-  (`SeriesListModel`: label, quantity, unit, datum, `swatch` (the color index), `shown`,
+  (`SeriesListModel`: label, unit, datum, `swatch` (the color index), `shown`,
   `predicted`;
   `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats` (`StatListModel`)
   and, since C14, `chart` (`Chart`).
@@ -1345,7 +1349,8 @@ statuses; its options pane stays empty until Phase 6.
 
 **As built (G13).**
 - `view::file_kind_table` (`mov/view/add_data.hpp`) is the table above: one row per
-  `io::FileType` with its route (`read_netcdf`, `read_text`, `later`, `unreadable`), its
+  `io::FileType` with its route (`read_netcdf`, `read_text`, `later`, `unreadable`: where it is read;
+  `reader_of` in `src/app/add_data.cpp` says by what), its
   label and, for the last two, the reason shown. `view::needs_dialog` and
   `view::adds_silently` are D55's rule over the files' `AddStatus`.
 - `app::AddData` follows each file through detection (`NetcdfQueue::detect`), its read
@@ -2509,7 +2514,7 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   `titleSize` and `headlineSize`, with `overlineTracking`, `weightRegular`, `weightMedium`
   and `weightSemiBold`. Spacing is `space1` to `space6` (4 to 24), radii `radiusSmall`,
   `radiusMedium` and `radiusLarge`, then `controlHeight`, `focusRingWidth` (2) and `iconSize`
-  (20). Motion is `durationShort`, `durationMedium`, `durationLong` and `easing`. Each
+  (20). Motion is `durationShort`, `durationLong` and `easing`. Each
   elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in MultiEffect's
   terms. `frostOpacity` is the frosted `surface`'s opacity, and `mapOverlayOpacity` that of
   the labels laid on the map.

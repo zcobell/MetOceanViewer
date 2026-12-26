@@ -184,8 +184,8 @@ QVariant ComparePanel::data(const QModelIndex& index, int role) const {
 
 QVariant ComparePanel::member_data(const Row& row, const Member& member,
                                    int role) const {
-  // Never null: CompareFetch hears of a new member before this does, and
-  // `member` is in the set.
+  // Never null, as `member` is in the set: CompareFetch::state gives Waiting
+  // for one that it has not heard of yet.
   const MemberState& state = *fetch_->state(member.id);
   const bool highlighted = set_->highlighted() == member.id;
   switch (role) {
@@ -230,6 +230,7 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
   const view::StationChoice choice = view::station_choice(member.choice);
   const std::optional<core::TimeRange> covered = fetch_->covered();
   const QTimeZone zone = display_->time_zone();
+  const core::Time now = clock_->now();
   return compare_words::row_text(
       {.standing = standing_of(row),
        .range = covered,
@@ -238,8 +239,8 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
        .published = view::published(choice),
        .cut_at_today =
            covered and view::cut_at_today(choice, day_in(zone, covered->end()),
-                                          day_in(zone, clock_->now()))},
-      QLocale{}, zone);
+                                          day_in(zone, now))},
+      QLocale{}, zone, now);
 }
 
 QString ComparePanel::problem_text(MemberId id) const {

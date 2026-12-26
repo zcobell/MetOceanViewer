@@ -18,7 +18,7 @@ namespace mov::app {
 class Chart;
 
 /// A chart's series as rows (docs/gui-design.md §1.3): one each, in the
-/// content's order, with its label, quantity, unit, datum, color and
+/// content's order, with its label, unit, datum, color and
 /// visibility. The Details panel lists them as chips. It holds none of it: the
 /// chart owns the series and their visibility (docs/chart-design.md K19), so
 /// a chip, the legend and the lines cannot disagree. It is reset with every
@@ -32,8 +32,6 @@ class SeriesListModel : public QAbstractListModel {
   enum Role : int {
     /// view::series_label: "Observed", "Predicted", a product's label.
     LabelRole = Qt::UserRole + 1,
-    /// The quantity's token ("water_level").
-    QuantityRole,
     /// The unit's symbol ("m"); empty without a unit.
     UnitRole,
     /// The vertical datum ("MLLW"); empty without one.

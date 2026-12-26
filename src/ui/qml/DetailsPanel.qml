@@ -225,6 +225,8 @@ ColumnLayout {
                 required property chartColor seriesColor
 
                 Layout.fillWidth: true
+                // As high as the one beside it whose time takes two lines.
+                Layout.fillHeight: true
                 Layout.preferredWidth: 1
                 title: tile.label
                 number: tile.value

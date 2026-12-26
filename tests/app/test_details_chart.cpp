@@ -270,7 +270,7 @@ TEST_CASE("the chart, the rows, the tiles and the footer are one display",
   rig.display.chooseUnits(1);
   REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
   CHECK(unit_of_chart() == core::Unit{core::LengthUnit::foot});
-  CHECK(rig.stat_values().front() == QStringLiteral("0.98 ft"));
+  CHECK(rig.stat_values().front() == QStringLiteral("1.0 ft"));
   CHECK(*contents == 1);
   CHECK(*states == 1);
   CHECK(agree);
@@ -668,7 +668,7 @@ TEST_CASE("a slot may change the state while a display is shown",
     once = [&rig] { rig.display.chooseUnits(1); };
     REQUIRE(mov::test::drive_until([&] { return not once; }, 30s));
     REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
-    CHECK(rig.stat_values().front() == QStringLiteral("0.98 ft"));
+    CHECK(rig.stat_values().front() == QStringLiteral("1.0 ft"));
   }
   SECTION("the panel closed") {
     once = [&rig] { rig.selection.clear(); };

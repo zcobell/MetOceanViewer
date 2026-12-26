@@ -168,8 +168,7 @@ DialogFrame {
         }
     ]
 
-    // How an image lays the chart out (app::picture_layout).
-    readonly property string layoutName: dialog.chosenScope.chart?.expanded.active && dialog.chosenScope.chart.expanded.stacked ? qsTr("stacked") : qsTr("overlaid")
+    readonly property string layoutName: dialog.chosenScope.chart?.imageStacked ? qsTr("stacked") : qsTr("overlaid")
 
     // `revision` is only what makes the binding ask again.
     function askRefusals(revision: int): list<string> {

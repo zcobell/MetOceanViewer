@@ -87,11 +87,6 @@ using core::Time;
 
 }  // namespace
 
-std::optional<std::size_t> primary_series(const PaneChoice& panes,
-                                          core::TimeRange window) {
-  return primary_among(chosen_panes(panes), panes.content, window);
-}
-
 std::optional<Time> stepped(const PaneChoice& panes,
                             const view::Viewport& viewport,
                             const view::Cursor& cursor, const KeyStep& step) {

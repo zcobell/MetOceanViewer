@@ -261,6 +261,9 @@ class Details : public QObject {
   [[nodiscard]] std::uint64_t series_derived() const noexcept {
     return series_derived_;
   }
+  /// The selected station's chart. All its series are that station's: the
+  /// export takes the first one's owner for the whole chart, and refuses a
+  /// chart with several (station_snapshot, view::StationSnapshot).
   [[nodiscard]] Chart* chart() noexcept { return &chart_; }
   [[nodiscard]] SeriesListModel* series() noexcept { return &series_; }
   [[nodiscard]] StatListModel* stats() noexcept { return &stats_; }

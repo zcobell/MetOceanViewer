@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// detect_file_type: every kind of file mov::io reads is recognized by what is
+// detect_file: every kind of file mov::io reads is recognized by what is
 // in it, with the fixtures of the earlier work packages, and never by its name.
 
 #include <netcdf.h>
@@ -45,9 +45,9 @@ using mov::test::fixture;
 using mov::test::ScratchDir;
 
 FileType detect(const std::filesystem::path& path) {
-  const auto type = io::detect_file_type(path);
-  REQUIRE(type.has_value());
-  return type.value_or(FileType::unrecognized_text);
+  const auto found = io::detect_file(path);
+  REQUIRE(found.has_value());
+  return io::file_type_of(*found);
 }
 
 void copy_bytes(const std::filesystem::path& from,
@@ -313,21 +313,21 @@ TEST_CASE("detect: files it cannot call anything", "[io][file_type]") {
 TEST_CASE("detect: errors", "[io][file_type]") {
   const ScratchDir dir;
   SECTION("a missing file") {
-    const auto type = io::detect_file_type(dir / "nope");
+    const auto type = io::detect_file(dir / "nope");
     REQUIRE_FALSE(type.has_value());
     const auto* file = std::get_if<io::FileError>(&type.error());
     REQUIRE(file != nullptr);
     CHECK(file->op == io::FileOp::open);
   }
   SECTION("a directory") {
-    const auto type = io::detect_file_type(dir.path());
+    const auto type = io::detect_file(dir.path());
     REQUIRE_FALSE(type.has_value());
     CHECK(std::holds_alternative<io::FileError>(type.error()));
   }
   SECTION("netCDF magic bytes and nothing else") {
     for (const char* magic : {"CDF\x01", "CDF\x02", "\x89HDF\r\n\x1a\n"}) {
       mov::test::write_bytes(dir / "magic", magic);
-      const auto type = io::detect_file_type(dir / "magic");
+      const auto type = io::detect_file(dir / "magic");
       REQUIRE_FALSE(type.has_value());
       CHECK(std::holds_alternative<io::NcError>(type.error()));
     }
@@ -335,7 +335,7 @@ TEST_CASE("detect: errors", "[io][file_type]") {
   SECTION("a netCDF-4 file cut short") {
     const auto path = station_nc::write(station_nc::orthogonal(), dir.path());
     copy_bytes(path, dir / "cut.nc", 600);
-    const auto type = io::detect_file_type(dir / "cut.nc");
+    const auto type = io::detect_file(dir / "cut.nc");
     REQUIRE_FALSE(type.has_value());
     CHECK(std::holds_alternative<io::NcError>(type.error()));
   }
@@ -343,7 +343,7 @@ TEST_CASE("detect: errors", "[io][file_type]") {
     const auto path = station_nc::write(station_nc::orthogonal(), dir.path());
     io::ReadLimits limits;
     limits.max_att_bytes = 4;  // "station-timeseries" does not fit
-    const auto type = io::detect_file_type(path, limits);
+    const auto type = io::detect_file(path, limits);
     REQUIRE_FALSE(type.has_value());
     const auto* nc = std::get_if<io::NcError>(&type.error());
     REQUIRE(nc != nullptr);
