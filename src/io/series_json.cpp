@@ -182,10 +182,9 @@ template <class Flush, class Range, class Append>
   e.out().push_back('[');
   bool first = true;
   for (const auto& item : items) {
-    if (not first) {
+    if (not std::exchange(first, false)) {
       e.out().push_back(',');
     }
-    first = false;
     append(e.out(), item);
     if (not e.spill()) {
       return false;
@@ -271,8 +270,7 @@ void emit(std::span<const DailyAtStation> stations, Emitter<Flush>& e) {
   open_document(e.out());
   bool first = true;
   for (const DailyAtStation& s : stations) {
-    open_station(e.out(), s.station, first);
-    first = false;
+    open_station(e.out(), s.station, std::exchange(first, false));
     if (not append_array(
             e, "date", s.data.days(),
             [](std::string& out, std::chrono::local_days d) {

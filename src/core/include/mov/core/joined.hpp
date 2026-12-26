@@ -28,10 +28,9 @@ constexpr void append_joined(std::string& out, R&& parts, std::string_view sep,
                              Emit emit) {
   bool first = true;
   for (auto&& part : std::forward<R>(parts)) {
-    if (not first) {
+    if (not std::exchange(first, false)) {
       out += sep;
     }
-    first = false;
     std::invoke(emit, out, std::forward<decltype(part)>(part));
   }
 }
