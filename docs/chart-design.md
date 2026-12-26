@@ -1198,7 +1198,10 @@ arrow key starts at the window's middle.
   can still differ by one. The card never adjusts a value to hide that.
 - `KeyedAt` is the time of a stop. When other series are drawn (new content, a series hidden or
   shown, another layout) that stop may be gone: the surface then moves the crosshair to the
-  nearest one, or clears it when no series is shown. The first key press without a crosshair puts
+  nearest one, or clears it when no series is shown. If that is because the content is new (in
+  compare a hidden member may land first after a refresh), the crosshair waits and comes back with the
+  first series shown, unless Escape, the pointer or the window's leaving its time comes first. If the
+  user hid the last series, it is gone. The first key press without a crosshair puts
   it at the stop nearest the window's middle. A hover at the place the pointer already had leaves
   a keyboard crosshair alone, since an item that moves under a resting pointer may cause one.
 - `view::chart_facts(const FactInputs&) -> vector<ChartFact>`, with
@@ -2919,11 +2922,11 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `docs/packaging.md` | `QtQuick.Shapes` in the packages, the self-test's line | C2, done |
 | `tools/bench/chart_bench/README.md` | The shipped kernel, the new scenarios, GH1 step by step | C15, done |
 | `docs/gui-design.md` §4.11, GH1 | `ui::FrameTimerSource`; the bench on the `Shape` | C15, done |
-| `src/ui/qml/chart/` (`LineLayer`, `GridLines`, `TimeAxis`, `ChartView`) | They read the screen's device pixel ratio, and Qt sizes a layer's texture by the window's. The two differ under Wayland's fractional scaling, where a line may then be a device pixel off (read, not run; the AppImage uses X11). Qt 6.11's `Window.devicePixelRatio` in all four at once | open |
+| `src/ui/qml/chart/`, `tools/bench/chart_bench/LinesOnly.qml` | They read the window's device pixel ratio, not the screen's, in one place (`DevicePixels.ratioOf`): Qt sizes a layer's texture by it, and the two differ under Wayland's fractional scaling. Tested with a window given another ratio than its screen's, not under Wayland | done |
 | `src/ui/qml/chart/ChartTable.qml` | Rows past 2.4 million stand up to 8 px off (§7.2), from four and a half years of one-minute data on | open (C20's review); nothing more unless a source sends as much |
 | `src/ui/qml/design/` | One scroll indicator, `ScrollMark` | C23, C20 (done) |
 | `src/ui/qml/design/` | One scroller that has room for focus rings and follows the keyboard's focus, `FocusScroller` | `DetailsFrame`, `SidePanel` and `ChartLegend` done; open: `ExportDialog`, whose room is the dialog's padding, and `SettingsDialog`'s pages, which do not follow the focus |
-| `FocusReturn.qml` | A fetch with the focus on the chart or on Expand, and no dialog open: the focus stays on the hidden chart's slot or on the frame, where no ring shows it. `FocusReturn` does not count the fall to a scope inside its area | open (C19's review; older than it) |
+| `FocusReturn.qml` | A fetch with the focus on the chart or on Expand: it goes to Cancel, and to the chart when the data land (`FocusReturn.inside`, `DetailsPanel.mainItem`) | done |
 | `CLAUDE.md` Build | the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6 |
 
 **Known, not ours (C23's review):** Qt does not escape the byte 0D in a PDF's title, so a name with

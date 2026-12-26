@@ -18,12 +18,12 @@ Item {
     // lines have a drag and a wheel of their own.
     required property bool interactive
 
-    readonly property int paneHeight: DevicePixels.whole(view.height / Math.max(1, panes.count), Screen.devicePixelRatio)
+    readonly property int paneHeight: DevicePixels.whole(view.height / Math.max(1, panes.count), DevicePixels.ratioOf(view))
     // The labels' room is the axes', which the surface computes though nothing
     // shows them.
     readonly property surfaceGeometry room: ({
             widthPx: view.width,
-            devicePixelRatio: Screen.devicePixelRatio,
+            devicePixelRatio: DevicePixels.ratioOf(view),
             paneHeightsPx: [...Array(Math.max(1, panes.count)).keys()].map(() => view.paneHeight),
             timeLabelSpacingPx: 60,
             dayLabelSpacingPx: 60,

@@ -21,8 +21,8 @@ Item {
 
     Rectangle {
         objectName: "crosshairLine"
-        x: DevicePixels.edge(crosshair.surface.cursor.x, width, Screen.devicePixelRatio)
-        width: DevicePixels.thickness(Tokens.crosshairWidth, Screen.devicePixelRatio)
+        x: DevicePixels.edge(crosshair.surface.cursor.x, width, DevicePixels.ratioOf(crosshair))
+        width: DevicePixels.thickness(Tokens.crosshairWidth, DevicePixels.ratioOf(crosshair))
         height: parent.height
         color: Tokens.textTertiary
     }
