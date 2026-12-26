@@ -1838,6 +1838,11 @@ KWallet, and a keychain that prompts.
       unpatched plugin OpenFreeMap's empty land went blank (#e6e6e6, in the dark theme too)
       from about zoom 13. Test: "The main window renders its map with MapLibre"
       (`tests/ui/test_main_window.cpp`).
+    - A map that moves takes no more memory with each frame (port-version 7). The unpatched
+      plugin leaked the `QSGTexture` wrapper of every map frame under OpenGL (Linux, Windows):
+      about half a kilobyte of heap, 32 MB over 63,568 frames of a moving map, and none now
+      over 74,630.
+      Test: the map's gui tests under LeakSanitizer (preset `asan-qt`).
     - `MapAttribution.qml` shows each part as a link (`Accessible.Link`) and the logo beside
       them, on the map.
     - Tests: `tests/view/test_basemap_constexpr.cpp`, `tests/app/test_mapbox_setting.cpp`,
