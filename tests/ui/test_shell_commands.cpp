@@ -79,6 +79,7 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
       Case{.name = "saveSessionAs", .keys = "Ctrl+Shift+S", .enabled = false},
       Case{.name = "addData", .keys = "Ctrl+Shift+O", .enabled = true},
       Case{.name = "importLegacySession", .keys = "", .enabled = false},
+      Case{.name = "compareStations", .keys = "", .enabled = false},
       Case{.name = "exportData", .keys = "", .enabled = false},
       Case{.name = "search", .keys = "Ctrl+K", .enabled = true},
       Case{.name = "settings", .keys = "Ctrl+,", .enabled = true},
@@ -114,6 +115,26 @@ TEST_CASE("Export is enabled while there is a chart to export", "[ui][shell]") {
   CHECK_FALSE(enabled());
 }
 
+TEST_CASE("Compare stations leads back to a set after Close", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::usual, mov::test::providers::answer};
+  rig.state().stationLayers()->install<mov::core::provider::Coops>(
+      four_coops_layer());
+  QObject& compare = *command(rig, "compareStations");
+  mov::app::ComparePanel& panel = *rig.state().comparePanel();
+  open_chart(rig, "8729840");
+  panel.setComparing(true);
+  CHECK_FALSE(compare.property("enabled").toBool());
+  panel.addCandidate();
+  panel.close();
+  const QQuickItem& card = *item_named(rig.harness, "detailsFrame");
+  CHECK_FALSE(card.isVisible());
+  REQUIRE(compare.property("enabled").toBool());
+  REQUIRE(QMetaObject::invokeMethod(&compare, "trigger"));
+  CHECK(panel.comparing());
+  CHECK(card.isVisible());
+}
+
 TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
           "[ui][shell]") {
   const ScratchDir dir;
@@ -133,6 +154,7 @@ TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
                       QStringLiteral("saveSessionAs"),
                       QStringLiteral("addData"),
                       QStringLiteral("importLegacySession"),
+                      QStringLiteral("compareStations"),
                       QStringLiteral("exportData"),
                       QStringLiteral("search"),
                       QStringLiteral("settings"),
@@ -329,6 +351,7 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
                      "    Separator \"\"\n"
                      "    MenuItem \"Add data…\"\n"
                      "    MenuItem \"Import legacy session (.mvs)…\" disabled\n"
+                     "    MenuItem \"Compare stations\" disabled\n"
                      "    MenuItem \"Export…\" disabled\n"
                      "    Separator \"\"\n"
                      "    MenuItem \"Settings\"\n"
@@ -512,7 +535,7 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       QStringLiteral("Open its details"),
                       QStringLiteral("Ctrl+Enter"),
                       QStringLiteral("Remove it"),
-                      QStringLiteral("Delete"),
+                      QStringLiteral("Delete, Backspace"),
                       QStringLiteral("On the chart's table"),
                       QStringLiteral("Go to another row"),
                       QStringLiteral("↑ ↓, Page Up, Page Down"),

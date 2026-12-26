@@ -87,6 +87,9 @@ Basic.MenuBar {
             command: bar.actions.importLegacySession
         }
         CommandItem {
+            command: bar.actions.compareStations
+        }
+        CommandItem {
             command: bar.actions.exportData
         }
         Basic.MenuSeparator {}
