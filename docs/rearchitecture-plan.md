@@ -1171,6 +1171,9 @@ style A). The mockups are not in the repository.
      in `src/io` stays as it is, and Add data does not offer such files in Phase 6. The sources of
      ADCIRC and Cocoa serve to check the formats of the model files that it does offer
      (`docs/phase6-design.md` §1).
+143. **Phase 6's drawings are approved (decided 2026-12-25, owner).** In Details the model
+     comparison stands above the chart, in the place of the tiles; the others are as drawn
+     (`docs/phase6-design.md` §3.1, §9).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

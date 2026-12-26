@@ -1,7 +1,7 @@
 # MetOceanViewer v5 — Phase 6 design: model data, high-water marks and sessions
 
-Status: **approved by the owner (2026-12-25) but for the drawings** (§9). Revision 2, after three
-reviews. Nothing of it is built. The owner's answers are D130 to D142 (§10).
+Status: **approved by the owner, with its drawings (2026-12-25)**. Revision 2, after three
+reviews. Nothing of it is built. The owner's answers are D130 to D143 (§10).
 References to code are to commit `926aa37e` (`ui-loose-ends`, for `phase5`).
 
 **Reading order.** §0 (overview, decisions) → §1 (scope) → the parts, §2 to §8 → §9 (work
@@ -110,7 +110,7 @@ in another order would put stations in the wrong places without an error.
 |---|---|---|
 | ADCIRC ASCII | what it holds; the station file; cold start (UTC); coordinate system; datum | the two kinds that fit the header's column count (elevation or pressure; velocity or wind); the station file is never guessed |
 | ADCIRC netCDF | cold start (UTC), only when the file has no usable date; coordinate system; datum | the file's date, shown and editable |
-| High-water marks | the unit (the file has none); classes, under "More" | feet or metres by the display units |
+| High-water marks | the unit (the file has none); classes, under "More" | feet or meters by the display units |
 
 Cocoa's station files are read as ADCIRC's. What differs between the two is being checked against both
 programs' sources (branch `model-formats`); P8 follows what that finds.
@@ -122,9 +122,15 @@ programs' sources (branch `model-formats`); P8 follows what that finds.
 - **Remembered** until the application closes: the coordinate system and datum used last. A cold
   start is never carried to another run by itself.
 
-**A layer's row** in the Data tab gains a menu: Rename, Color (the eight palette slots, then a
-color of one's own), Role, "Units and datum…" for what the file leaves out (an IMEDS or v4 file
-calls its series only `value`), "Shift…", Zoom to, Remove.
+**A layer's row** in the Data tab has its name, a second line ("Model · NAVD88", "Model · raised
+0.12 m", "Observations · datum not stated"), the eye, and a menu button. The menu holds, from the top:
+- Rename…; Color (the eight palette slots, then a color of one's own); Use as (Model, Observations);
+  "Units and datum…" for what the file leaves out (an IMEDS or v4 file calls its series only
+  `value`); "Shift…", with the present shift beside it;
+- "Compare all stations…" (§3.6, for a Model layer); Zoom to;
+- Remove.
+
+Zoom to and Remove leave the row, which gives a long name their room; it is elided in the middle.
 
 **Shift** is by hand (D52), a column at a time, with a time shift for the whole layer. A height is
 either *raised* ("+0.12 m", on the same datum) or *put on another datum* ("+0.12 m, now MLLW").
@@ -165,7 +171,13 @@ struct ColumnSettings { ColumnStatement stated;                    // quantity, 
   otherwise a shift would change nothing on the screen.
 - `ProjectLayerListModel::settingsChanged(LayerId)` tells of a change. Its listeners: Details and
   `CompareFetch`, which display the station again as they do for new units; `ModelComparison`
-  (§3.4); `Sessions` (§6.5). Export takes what is displayed at the press and needs no signal.
+  (§3.5); `Sessions` (§6.5). Export takes what is displayed at the press and needs no signal.
+- **Runs with the same station list.** Their rings would cover each other, so they nest: of the shown
+  layers with a station at one position, the first has its ring as now, and each later one is a step
+  wider (a ring's width and 1 px of gap). With more than three, the three topmost are drawn, which are
+  the last in the layers' order. The step is a property of the feature, worked out when a layer comes,
+  goes, or is shown or hidden. `view::marker_radius` takes the step, so that a click hits what is
+  drawn, and the rings of hover and selection go around the widest.
 
 ### 2.3 Adding, inside
 
@@ -203,11 +215,13 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 ### 2.5 Tests
 
 `view`: `complete` for each missing field of each kind; `StationSettings::make` for each fault;
-`adjusted` against the `core` operations and their order. `core`: `rebase`; speed and direction
+`adjusted` against the `core` operations and their order; the ring steps of one to four layers, and
+with one hidden. `core`: `rebase`; speed and direction
 against hand-made winds from eight directions. `app`: each kind through all stages; a D-Flow file is
 refused with its sentence; a wrong coordinate system and its mending; cancel while waiting; a waiting
 row among others; a changed shift reaches Details, Compare and the comparison. `qt`: the pane's keys,
-names, marked fields.
+names, marked fields. `gui`: the pixels of two and three nested rings, each in its layer's color, and
+a click on the outermost.
 
 ---
 
@@ -219,23 +233,37 @@ names, marked fields.
 series and one line per run, in the layer's color. **Choosing a model station** shows the same
 comparison from the other side; the paired gauge is fetched over the run's time.
 
-Below the chart, a section "Model comparison":
+"Model comparison" stands **above the chart, in the place of the three tiles** (D143): the runs' names
+in it are the key to the lines' colors, so the two are seen together.
 
 ```
-Paired with 8729840 Pensacola, FL · 43 m · NAVD88                    Change…
-                    n       Bias      RMSE     R²     Peak
-■ Run A (fort.61)   2,398   +0.04 m   0.11 m   0.96   −0.08 m, within 30 min
-■ Run B (fort.61)     238   −0.10 m   0.19 m   0.91   not observed ⓘ
-                                       All measures   ☐ Same times for all
-ⓘ Observations stop 16 Sep 05:00, 2 h before Run B's highest value.
+Model comparison  43 m away · on NAVD88 ⌄                  All measures
+                   n       Bias      RMSE      R²            Peak
+(━ Fine mesh)    1,017   +0.03 m    0.07 m    0.99     not observed
+(━ Coarse mesh)    657   −0.16 m    0.23 m    0.97     not observed
+─────────────────────────────────────────────────────────────────────
+● Highest observed 2.13 m Sep 16, 05:36   ● Predicted 0.40 m Sep 12, 15:12
+ⓘ Observations stop Sep 16, 05:36, before the runs' highest values:
+  2.31 m at 08:30 and 1.82 m at 09:00.
 ```
 
+- **A run's name** is a chip like those of the chart's own series, and hides or shows its line.
+- **Peak** is the difference, with the timing under it: "−0.21 m", "1 h 30 min late" (§3.3).
+- **What becomes of the tiles.** Two of their numbers are the line under the table. The largest
+  residual is only on the Residual line's readout. Without a run to compare, Details has its tiles as
+  today. While the comparison waits for data, its place is kept, so that the chart does not jump.
+- **In a short window** the section is the table alone: the line of highest values and the note go
+  into the tooltip and the accessible description of an ⓘ beside "not observed", and into All
+  measures. The chart is lower. At 960 × 600 the table and the whole chart are visible without
+  scrolling. "Short" is where the whole form would push the chart's time axis out of the card.
 - **n** is each run's own count of matched times. "Same times for all" counts only the times that
   every listed run has, so that a ten-day run and a storm run can be compared.
-- **All measures** opens the full table, with the definitions, the observations left out and why.
-- **Change…** lists the stations within reach that offer the quantity, with their distance, and
-  "None". A station picked by the user may lie beyond the tolerance. The choice is kept for that
-  model station and saved with the session.
+- **All measures** is a dialog with the full table, a line of explanation for each measure, the time
+  compared, "Same times for all", the note, and Export CSV (§8).
+- **"43 m away · on NAVD88"** is a button ("up to 43 m away" when the runs' stations differ). It lists
+  the stations within reach that offer the quantity, with their distance, and "None". A station picked
+  by the user may lie beyond the tolerance. The choice is kept for that model station and saved with
+  the session.
 - **The tolerance** (100 m, D71): the default for new sessions in Settings, this session's in the
   same list.
 - **Window.** The expanded chart has "Statistics for: whole range | visible window", for this table
@@ -243,12 +271,12 @@ Paired with 8729840 Pensacola, FL · 43 m · NAVD88                    Change…
 - **Compare** gains the measures "Model" and "Model − observed", per layer. Its list also shows
   each member's peak against the highlighted one: "0.21 m higher, 38 min later" (CH Q16).
 
-When there is nothing to compare, the row says why, with the way out:
+When there is nothing to compare, the run's row says why, with the way out:
 
 | Case | Text and action |
 |---|---|
 | no station within the tolerance | "No gauge within 100 m. The nearest is 1.2 km away." Pair with it |
-| the pair chosen by hand is gone | "Its gauge's file was removed." Change… |
+| the pair chosen by hand is gone | "Its gauge's file was removed." Choose another… |
 | the run's datum is not stated | "Run A's datum is not stated." State it… |
 | the gauge does not offer that datum | "This gauge has no NAVD88." Shift Run A… |
 | the gauge is shown on another datum | "The gauge is on MLLW, Run A on NAVD88." Show the gauge on NAVD88 |
@@ -260,7 +288,7 @@ When there is nothing to compare, the row says why, with the way out:
 ### 3.2 Measures (D130)
 
 `o` is observed, `m` model, `e = m − o`, over the `n` matched times; a bar is a mean. Both series are
-in the display unit *before* they are matched: a gage height in feet meets a run in metres, and a
+in the display unit *before* they are matched: a gage height in feet meets a run in meters, and a
 bias in °C is not converted as a temperature is.
 
 | Measure | Definition | Not shown when |
@@ -312,8 +340,8 @@ tide two days later, and "+1.9 m, 2 days late" would be false. So:
 6. The values are the samples as they are, not interpolated: an hourly run can miss up to 3 % of a
    tide's height, which All measures says.
 
-A gap does not withhold bias and RMSE, which hold for the `n` times they are of. The note under
-the table about where observations stop is shown whenever rule 4 fires.
+A gap does not withhold bias and RMSE, which hold for the `n` times they are of. The note about
+where observations stop is there whenever rule 4 fires.
 
 ### 3.4 Pairing, and what is asked of the gauge
 
@@ -326,7 +354,7 @@ the table about where observations stop is shown whenever rule 4 fires.
 
 Within a step the nearest wins, inside the tolerance. When a gauge of step 4 turns out to have
 none, the next candidate is taken. The order matters: 239 of the 1,398 CO-OPS stations in our
-catalog have an NDBC entry within 100 m, often the same gauge listed again, and by metres alone it
+catalog have an NDBC entry within 100 m, often the same gauge listed again, and by meters alone it
 could win and then have no water level. From a gauge's side, the runs shown are those whose stations
 have *it* as their pair: the inverse of the same rule, never a search of its own.
 
@@ -369,7 +397,8 @@ using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear{…}
 
 **Who owns what in `app`.**
 - `Displayed` stays the selected station's own: Compare takes it over from Details as a seed, and
-  model lines in it would leak there. Tiles, title and rows are of the selected station.
+  model lines in it would leak there. The title, the line of highest values and the footer are of the
+  selected station.
 - `ModelComparison` follows the selection, the layers and the pairs. It owns the pairing, the
   other side's series, the rows, and the lines: each a shown series with its own `StationRef`.
 - `PairFetch`, inside it, owns the `StationFetch` for the gauge of a selected model station, with
@@ -378,7 +407,7 @@ using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear{…}
   either changes: `ModelComparison::linesChanged` comes when a line lands late, the state stays
   `Ready`, and nothing else in Details changes.
 - `ChartColor` (`chart_content.hpp`) gains a layer's color beside the series' and the slot's, and so
-  does a tile's swatch, for a selected model station. `SeriesRole` gains `model`.
+  do the swatches of a selected model station. `SeriesRole` gains `model`.
 - At most six runs are drawn, the first in the layers' order; the table lists all. Showing a model
   station sends what choosing its gauge would. Moving the pointer fetches nothing.
 
@@ -399,7 +428,7 @@ fails is a row with the reason.
 ### 3.7 Tests
 
 - `core`: the measures against exact values from a Python script, as the HWM golden file has them
-  (CD §3); n of 2 and 3; constant series; feet against metres; matching against a brute-force join
+  (CD §3); n of 2 and 3; constant series; feet against meters; matching against a brute-force join
   over generated times, at the hour's limit.
 - `core`, peaks: **the gauge that fails six hours before landfall and returns two days later; the one
   that never returns**; one whose record ends while it rises; the one that fails on the falling side;
@@ -424,18 +453,34 @@ fails is a row with the reason.
 layer's row opens to show the legend, all eight classes, with the count in each: "−1.0 to −0.5 m ·
 14". The discs lie above the network layers, like all project data (D108).
 
+**The ramp's ends must change before the first QML** (P12). Its lowest class has nearly the blue of
+CO-OPS, and its highest nearly the orange of NDBC, whose discs stand beside the marks. The networks'
+colors stay.
+
+| | Today | Distance to the network | Proposed | Distance |
+|---|---|---|---|---|
+| light, lowest | `#1f5fbf` | 4.2 from `#0d6dcf` | `#1c3f94` | 14.8 |
+| light, highest | `#c8452c` | 2.7 from `#c24400` | `#9c1236` | 13.3 |
+| dark, lowest | `#4f8fe8` | 2.5 from `#338ced` | `#3b63d6` | 10.7 |
+| dark, highest | `#e2654a` | 3.3 from `#e76624` | `#d63a5e` | 12.3 |
+
+The distance is Euclidean in OKLab, times 100. The proposed ones also keep 10 for the two common forms of
+red-green color blindness, and 3:1 on the map. `tests/ui/test_tokens.cpp` measures contrast only: it
+gains this distance, at least 10 between an end class and each network's color.
+
 **Choosing a mark** shows its card: observed, modeled, error, ground, the water's depth over the
 ground, the class, the position, and "Mark 37 of gustav.csv" (the file has no names).
 
 **The scatter plot** is reached from the layer's menu and from a mark's card. It is a card of
-its own in the panel, and Expand shows it large (D58's frame):
+its own in the panel, the plot with its statistics beside it, and Expand shows it large (D58's frame),
+with the classes and their counts:
 - modeled over observed, one scale for both axes, so that the 1:1 line is a diagonal;
 - the regression line with its equation; "Through zero" switches the intercept (D137);
 - a band of 1, 2 or 3 standard deviations around the mean error, `y = x + ē ± kσ`, shown at first
   with 2 (D138);
 - discs in their class color;
 - hover or arrow keys walk the marks; the mark is ringed on the map as well, and Enter selects it;
-- below: marks, wet, dry, slope, intercept, R², mean error, standard deviation. Dry marks are
+- statistics: marks, wet, dry, slope, intercept, R², mean error, standard deviation. Dry marks are
   counted and never enter a sum (D16).
 
 **Classes.** "Classes…" edits the seven breaks, in the unit of the layer's file. A list that does
@@ -603,7 +648,7 @@ told "lines or members in the wrong order", not "damaged".
 {"answer":{…}}                                                       one line each
 {"axis":[[1094601600000,360000,2400],[1095465960000,360000,12]]}     runs of [start, step, count], ms
 {"series":{"layer":0,"station":0,"column":0,"axis":0,"value":[0.123,null,…]}}
-{"marks":{"layer":1,"mark":[[-87.2,30.4,1.2,2.31,2.05],…]}}          lon, lat, then metres; null is dry
+{"marks":{"layer":1,"mark":[[-87.2,30.4,1.2,2.31,2.05],…]}}          lon, lat, then meters; null is dry
 ```
 
 **Header members.** `?` is optional. Tokens are those of `docs/series-json.md`,
@@ -744,7 +789,7 @@ computer's time zone; was the shift there to correct that?", with the run's star
 A row without a shift is imported with a note that it moves to its right time.
 
 **The multiplier.** v4 computed `value × multiplier + shift` (`usertimeseries.cpp:225`), mostly to
-turn metres into feet. When the factor is one from v4's own menu, to six digits as v4 stored it,
+turn meters into feet. When the factor is one from v4's own menu, to six digits as v4 stored it,
 and fits the unit of the file, v5 drops it, as the display units do that job, and divides the shift
 by it. Any other factor stays as the column's scale, shown in the layer's row ("× 1.05"), and can be
 reset.
@@ -791,25 +836,25 @@ one leads.
 | P1 | Both new `FileType`s through detection, Add data's table, the CLI's `convert`; `.movs` in the packages; a file named at start and `QFileOpenEvent` reach Add data | S | — | neckbeard-nate, architecture-clarity-reviewer |
 | P2 | `core`: `skill.hpp` with peaks, `PairMoments`, `nearest_on_ground`, `rebase`, golden values | M | — | ben-deane, sean-parent, jason-turner, conor-hoekstra |
 | P3 | `io`: the session format, gzip in pieces, schema, fuzzing, the measurement of §6.4 | L | P1 | neckbeard-nate, ben-deane, sean-parent |
-| P4 | Layers as a sum, `StationSettings`, the settings in a display's identity, own colors, the layer's menu | M | `rebase` of P2; drawing 5 for the menu | ben-deane, architecture-clarity-reviewer, uncle-bob-martin |
+| P4 | Layers as a sum, `StationSettings`, the settings in a display's identity, own colors, the layer's menu, nested rings | M | `rebase` of P2 | ben-deane, architecture-clarity-reviewer, uncle-bob-martin |
 | P5 | Restoring an answer (§5), without a file: wishes, `SavedAnswers`, the three sources | M | — | bryce-lelbach, ben-deane, neckbeard-nate |
 | P6 | `io`: `read_legacy_session` | S | P1 | neckbeard-nate, ben-deane |
 | P7 | Speed and direction of a run's components | S | — | neckbeard-nate, conor-hoekstra |
-| P8 | Add data: inspect stage, forms, the pane | M | P4, drawing 1 | architecture-clarity-reviewer, bryce-lelbach, neckbeard-nate |
+| P8 | Add data: inspect stage, forms, the pane | M | P4 | architecture-clarity-reviewer, bryce-lelbach, neckbeard-nate |
 | P9 | Pairing and the request table, in `view` | M | P2, P4 | ben-deane, conor-hoekstra |
 | P10 | `ModelComparison`, `PairFetch`, Details' composed chart, the gauge's datum | L | P7, P9 | bryce-lelbach, architecture-clarity-reviewer, ben-deane |
-| P11 | The comparison in Details, all measures, changing a pair, statistics of the window | M | P10, drawing 2 | architecture-clarity-reviewer, uncle-bob-martin |
-| P12 | HWM layer: payload, map style, legend, `MarkRef`, the mark's card, classes | M | P4; the unit's option needs P8; drawing 3 | architecture-clarity-reviewer, ben-deane, uncle-bob-martin |
-| P13 | HWM scatter plot and statistics; the CLI's default (D137) | M | P12, drawing 4 | architecture-clarity-reviewer, conor-hoekstra, neckbeard-nate |
+| P11 | The comparison in Details, all measures, changing a pair, statistics of the window | M | P10 | architecture-clarity-reviewer, uncle-bob-martin |
+| P12 | HWM layer: payload, map style, legend, `MarkRef`, the mark's card, classes, the ramp's ends | M | P4; the unit's option needs P8 | architecture-clarity-reviewer, ben-deane, uncle-bob-martin |
+| P13 | HWM scatter plot and statistics; the CLI's default (D137) | M | P12 | architecture-clarity-reviewer, conor-hoekstra, neckbeard-nate |
 | P14 | `Sessions`: snapshot, restore, what changed, open files | L | P3, P5, P9, P13's settings | bryce-lelbach, neckbeard-nate, ben-deane, architecture-clarity-reviewer |
 | P15 | Session commands, recent files, the question at New, Open and Quit | M | P14 | architecture-clarity-reviewer, uncle-bob-martin, neckbeard-nate |
 | P16 | `.mvs` import in the application | M | P6, P7, P8 | neckbeard-nate, architecture-clarity-reviewer |
 | P17 | Exports of §8 | M | P11, P13 | conor-hoekstra, neckbeard-nate, architecture-clarity-reviewer |
 | P18 | Compare: Model and Model − observed, peaks against the highlighted member | M | P10, C27, C29 | architecture-clarity-reviewer, ben-deane |
-| P19 | Compare all stations | M | P11, P17, drawing 6 | bryce-lelbach, architecture-clarity-reviewer |
+| P19 | Compare all stations | M | P11, P17 | bryce-lelbach, architecture-clarity-reviewer |
 | P20 | Phase end: pictures, screen readers, the other pages' sync, the whole gate | M | all | architecture-clarity-reviewer on the whole phase, then documentation-reviewer and prose-editor |
 
-- **At once, side by side:** P1, P2, P5 and P7, before any drawing; P3 and P6 follow P1, P4 follows
+- **At once, side by side:** P1, P2, P5 and P7; P3 and P6 follow P1, P4 follows
   `rebase`, which P2 delivers first.
 - **After P4,** three lanes: P8 → P16; P12 → P13; P9 → P10 → P11. P14 joins them. P17, P18 and P19
   come last.
@@ -820,16 +865,10 @@ one leads.
 - P3 stays "1.0 draft" until P14 has saved every kind of layer.
 - **To cut first:** P19, then P18.
 
-**Drawings,** outside the repository (D79), as in Phase 5 (D125), at 1280 × 800 and 960 × 600, light
-and dark. None is needed for P1 to P3, P5 to P7, P9 and P10.
-
-1. Add data with the options pane: an ADCIRC file, a field marked wrong.
-2. Details with two runs: the chart, the section of §3.1 with a withheld peak, and All measures. The
-   card is already full at 800 px (CH Q30), so this one most needs a picture.
-3. Marks on the map, the legend in the Data tab, a mark's card.
-4. The scatter plot in the panel and expanded, with the band and a hovered mark.
-5. A layer's row and menu, with a shift, a color of its own and a long name; the shift dialog.
-6. "Compare all stations".
+**The approved drawings** (D143) are outside the repository (D79): Add data's pane; Details in the light
+and dark themes and at 960 × 600, with a peak not observed and one observed; All measures; the marks on
+the map and one's card; the scatter plot in the panel and expanded; a layer's menu and the shift dialog;
+Compare all stations.
 
 **Risks**
 
@@ -837,7 +876,7 @@ and dark. None is needed for P1 to P3, P5 to P7, P9 and P10.
 |---|---|
 | Real ADCIRC and Cocoa files differ from our made-up ones | the check of our readers against both programs' sources, before P8 |
 | No real v4 session or HWM file | v4's own test files and `ADCIRCModules/utilities/highWaterMarks` have to do; the owner's first test shows the rest |
-| Details has no room for the comparison | drawing 2 before P11 |
+| Details has little room for the comparison | the short form of §3.1, with a `gui` test at 960 × 600 |
 | Numbers that mislead: another datum, a gauge that stopped, spin-up | no statistics without a common datum; §3.3; n in every row; a start time in §3.6 |
 | Restore meets every view-model at once | §5 built and tested first and alone; prepare, then swap |
 | Text is too slow for large sessions | measured in P3, with the change named in §6.4 |
@@ -863,6 +902,7 @@ Asked and answered on 2026-12-25, D130 to D141 as recommended. The text is in th
 | D140 | units and zone recorded, not applied | §6.2 |
 | D141 | the question before unsaved work is lost | §6.1 |
 | D142 | D-Flow FM and Delft3D wait for a real file | §1 |
+| D143 | the drawings; the comparison above the chart | §3.1, §9 |
 
 **Real files.** The sources of ADCIRC and Cocoa, read-only beside this repository, stand in for model
 files. Of v4 sessions and HWM files only v4's own test files are there, with those of
