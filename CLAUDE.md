@@ -49,6 +49,10 @@ Kokkos mappings, float-storage/double-compute rules and "do not prescribe strong
   are converted to `optional`/masks at the parser boundary.
 - Multi-field aggregates use designated initializers. Logical operators use the
   alternative tokens (`and`, `or`, `not`), as enforced by `.clang-tidy`.
+- New and changed code names its algorithm instead of a raw loop (`std::ranges`, or
+  `core`'s `to_vector`, `filter_map`, `traverse`, `joined`, `total_size`); parser state
+  machines, netCDF and byte interfaces, early errors that need a mutable capture, and
+  measured kernels stay loops. Reviewers check for it.
 - Concurrency lives in `providers`/`app` only: `QFuture`/`QtConcurrent`, with
   cancellation and timeouts. There are no nested event loops and no `processEvents`.
   `core`/`io` are single-threaded pure functions over values.
