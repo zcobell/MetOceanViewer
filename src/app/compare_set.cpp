@@ -40,25 +40,19 @@ namespace {
 template <std::predicate<const std::optional<Member>&> Wanted>
 [[nodiscard]] std::optional<view::CompareSlot> first_slot(
     const CompareSet::Members& members, Wanted wanted) {
-  for (const auto& [slot, member] :
-       std::views::zip(view::CompareSlot::all, members)) {
-    if (wanted(member)) {
-      return slot;
-    }
-  }
-  return std::nullopt;
+  // make() has no slot for the end.
+  return view::CompareSlot::make(static_cast<std::size_t>(
+      std::distance(members.begin(), std::ranges::find_if(members, wanted))));
 }
 
 /// The member `id` among `members` (const or not); null when it has left.
 template <class Members>
 [[nodiscard]] auto member_of(Members& members, MemberId id) noexcept
     -> decltype(&*members.front()) {
-  for (auto& member : members) {
-    if (member and member->id == id) {
-      return &*member;
-    }
-  }
-  return nullptr;
+  const auto found = std::ranges::find_if(members, [id](const auto& member) {
+    return member and member->id == id;
+  });
+  return found != members.end() and *found ? &**found : nullptr;
 }
 
 [[nodiscard]] bool is_station(const Member& member,
@@ -194,6 +188,7 @@ void CompareSet::forget_layer(view::LayerId layer) {
 template <class Leaves>
 std::size_t CompareSet::take_out(Leaves leaves) {
   require_not_notifying();
+  // A loop: it takes each out of its place as it goes.
   std::vector<std::pair<Member, view::CompareSlot>> left;
   for (auto&& [slot, member] :
        std::views::zip(view::CompareSlot::all, members_)) {

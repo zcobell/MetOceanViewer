@@ -7,7 +7,10 @@
 #include <QString>
 #include <QStringList>
 #include <QTimeZone>
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <iterator>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -145,11 +148,9 @@ QString row_sentence(const QString& letter, const QString& name,
   if (not text.peak.isEmpty()) {
     parts << QStringLiteral("peak %1 at %2").arg(text.peak, text.peak_time);
   }
-  for (const QString& said : {text.state, text.note}) {
-    if (not said.isEmpty()) {
-      parts << said;
-    }
-  }
+  std::ranges::copy_if(std::array{text.state, text.note},
+                       std::back_inserter(parts),
+                       [](const QString& said) { return not said.isEmpty(); });
   parts << (shown ? QStringLiteral("shown") : QStringLiteral("hidden"));
   if (highlighted) {
     parts << QStringLiteral("highlighted");

@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -182,11 +183,8 @@ std::optional<view::DayProblem> RangeField::end_problem(
 }
 
 QStringList RangeField::rangeNames() {
-  QStringList names;
-  for (const std::string_view label : view::range_menu_labels) {
-    names.push_back(text_of(label));
-  }
-  return names;
+  const auto names = view::range_menu_labels | std::views::transform(&text_of);
+  return {names.begin(), names.end()};
 }
 
 int RangeField::rangeIndex() const {
@@ -291,15 +289,15 @@ QString RangeField::note_of(view::DayProblem problem) const {
 
 QStringList RangeField::presetSpans() const {
   const core::Time now = clock_->now();
-  QStringList spans;
-  for (const view::RangePresetInfo& row : view::range_preset_table) {
-    const auto range = core::range_at(view::range_of(row.preset), now);
-    spans.push_back(
-        range
-            ? QStringLiteral("%1 – now").arg(bound_text(range->begin(), false))
-            : QString{});
-  }
-  return spans;
+  const auto spans =
+      view::range_preset_table |
+      std::views::transform([&](const view::RangePresetInfo& row) {
+        const auto range = core::range_at(view::range_of(row.preset), now);
+        return range ? QStringLiteral("%1 – now")
+                           .arg(bound_text(range->begin(), false))
+                     : QString{};
+      });
+  return {spans.begin(), spans.end()};
 }
 
 QVariant RangeField::parseInstant(const QString& text) const {

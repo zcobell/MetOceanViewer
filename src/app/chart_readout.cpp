@@ -24,6 +24,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/plot_series.hpp"
 #include "mov/view/series_display.hpp"
@@ -186,21 +187,21 @@ struct Read {
 /// Every series' row, nothing read yet.
 [[nodiscard]] std::vector<ReadoutRow> unread_rows(
     const ChartContent& content, const std::vector<bool>& visible) {
-  std::vector<ReadoutRow> rows;
-  rows.reserve(content.series().size());
-  for (const auto& [s, shown] : std::views::zip(content.series(), visible)) {
-    rows.push_back(
-        {.label = s.label,
-         .swatch = swatch_of(s.color),
-         .letter = letter_of(s.color),
-         .predicted = s.series->role() == view::SeriesRole::predicted,
-         .visible = shown,
-         .drawn = false,
-         .state = ReadoutState::none,
-         .text = {},
-         .dot = std::nullopt});
-  }
-  return rows;
+  return core::to_vector(std::views::zip(content.series(), visible) |
+                         std::views::transform([](const auto& line) {
+                           const auto& [s, shown] = line;
+                           return ReadoutRow{
+                               .label = s.label,
+                               .swatch = swatch_of(s.color),
+                               .letter = letter_of(s.color),
+                               .predicted = s.series->role() ==
+                                            view::SeriesRole::predicted,
+                               .visible = shown,
+                               .drawn = false,
+                               .state = ReadoutState::none,
+                               .text = {},
+                               .dot = std::nullopt};
+                         }));
 }
 
 [[nodiscard]] ChartCursor cursor_words(const ChartContent& content,

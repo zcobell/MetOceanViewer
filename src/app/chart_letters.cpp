@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "mov/app/chart_drawing.hpp"
+#include "mov/core/present.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/letter_column.hpp"
@@ -100,17 +101,16 @@ struct LineEnd {
 [[nodiscard]] std::vector<LineEnd> ends_in(const Drawing& drawing,
                                            const PaneDrawing& pane) {
   const Span window = span_of(drawing.viewport.window());
-  std::vector<LineEnd> ends;
-  for (const std::size_t index : pane.series) {
+  const auto lettered_end = [&](std::size_t index) -> std::optional<LineEnd> {
     const SeriesLines& drawn = drawing.series[index];
     if (drawn.series.letter.isEmpty()) {
-      continue;
+      return std::nullopt;
     }
-    if (const auto end = end_of(drawn, window)) {
-      ends.push_back({.series = index, .at = drawing.place(pane, *end)});
-    }
-  }
-  return ends;
+    return end_of(drawn, window).transform([&](const auto& end) {
+      return LineEnd{.series = index, .at = drawing.place(pane, end)};
+    });
+  };
+  return core::present(pane.series | std::views::transform(lettered_end));
 }
 
 }  // namespace

@@ -38,6 +38,7 @@
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/present.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/query_state.hpp"
@@ -94,14 +95,16 @@ ComparePanel::ComparePanel(ComparePanelServices services, QObject* parent)
       stations_{services.stations},
       range_{services.set, services.fetch, services.query, services.clock,
              services.display} {
-  for (const auto& [slot, member] :
-       std::views::zip(view::CompareSlot::all, set_->members())) {
-    if (member) {
-      rows_.push_back({.id = member->id,
-                       .slot = slot,
-                       .station = view::station_of(member->choice)});
-    }
-  }
+  rows_ = core::present(
+      std::views::zip(view::CompareSlot::all, set_->members()) |
+      std::views::transform([](const auto& place) {
+        const auto& [slot, member] = place;
+        return member ? std::optional{Row{
+                            .id = member->id,
+                            .slot = slot,
+                            .station = view::station_of(member->choice)}}
+                      : std::nullopt;
+      }));
   follow();
 }
 
@@ -427,11 +430,9 @@ void ComparePanel::addCandidate() {
 // ---- The bar, the chart and the words ----
 
 QStringList ComparePanel::measureNames() {
-  QStringList names;
-  for (const view::Measure measure : measures) {
-    names.push_back(compare_words::measure_name(measure));
-  }
-  return names;
+  const auto names =
+      measures | std::views::transform(&compare_words::measure_name);
+  return {names.begin(), names.end()};
 }
 
 int ComparePanel::measureIndex() const {
@@ -451,11 +452,10 @@ QString ComparePanel::title() const {
 }
 
 QString ComparePanel::memberNames() const {
-  QStringList names;
-  for (const Row& row : rows_) {
-    names.push_back(facts_of(stations_, row.station).name);
-  }
-  return names.join(QStringLiteral(", "));
+  const auto names = rows_ | std::views::transform([this](const Row& row) {
+                       return facts_of(stations_, row.station).name;
+                     });
+  return QStringList{names.begin(), names.end()}.join(QStringLiteral(", "));
 }
 
 QString ComparePanel::chartTitle() const {
