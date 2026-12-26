@@ -12,6 +12,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/plan/ndbc.hpp"
 #include "mov/fetch/spec/finish.hpp"
@@ -55,18 +56,16 @@ wn::File file_of(const Source& source) {
 
 std::expected<std::vector<FileTarget>, Error> spell(
     const core::ndbc::StdMet& request, const std::vector<Source>& sources) {
-  std::vector<FileTarget> units;
-  units.reserve(sources.size());
-  for (const Source& s : sources) {
-    const core::TimeRange holds = extent(request, s);
-    auto composed = wn::file_target(request.station, file_of(s));
-    if (not composed) {
-      return std::unexpected{Error{UnsupportedRange{.range = holds}}};
-    }
-    units.push_back(FileTarget{
-        .request = *std::move(composed), .source = s, .extent = holds});
-  }
-  return units;
+  return core::traverse(
+      sources, [&request](const Source& s) -> std::expected<FileTarget, Error> {
+        const core::TimeRange holds = extent(request, s);
+        auto composed = wn::file_target(request.station, file_of(s));
+        if (not composed) {
+          return std::unexpected{Error{UnsupportedRange{.range = holds}}};
+        }
+        return FileTarget{
+            .request = *std::move(composed), .source = s, .extent = holds};
+      });
 }
 
 std::expected<std::vector<FileTarget>, Error> StdMetSpec::initial(

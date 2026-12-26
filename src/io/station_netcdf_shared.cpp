@@ -211,20 +211,8 @@ constexpr std::array<DatumSpelling, 25> datum_spellings{{
 /// `text` in lower case with every run of characters that are not letters or
 /// digits one space.
 std::string datum_words(std::string_view text) {
-  std::string out;
-  bool gap = false;
-  for (const char c : text) {
-    if (core::ascii::is_alnum(c)) {
-      if (gap and not out.empty()) {
-        out.push_back(' ');
-      }
-      gap = false;
-      out.push_back(core::ascii::to_lower(c));
-    } else {
-      gap = true;
-    }
-  }
-  return out;
+  return to_lower_ascii(core::ascii::collapsed(
+      text, [](char c) { return not core::ascii::is_alnum(c); }));
 }
 
 }  // namespace

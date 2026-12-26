@@ -18,6 +18,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -387,16 +388,15 @@ class Decoder {
       return std::unexpected{elements.error()};
     }
     core::EnumSet<E> set;
-    std::vector<std::string_view> seen;
+    std::set<std::string_view> seen;
     for (const Value& element : **elements) {
       const auto token = string_of(element);
       if (not token) {
         return std::unexpected{token.error()};
       }
-      if (std::ranges::contains(seen, *token)) {
+      if (not seen.insert(*token).second) {
         return std::unexpected{fault(ParseErrc::bad_member, element)};
       }
-      seen.push_back(*token);
       if (const std::optional<E> value = lookup(*token)) {
         set.insert(*value);
       } else {

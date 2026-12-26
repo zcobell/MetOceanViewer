@@ -3,7 +3,7 @@
 
 // STATIC_REQUIRE checks for core's named algorithms: traverse,
 // indexed_by_enumerator, ascii::decode_decimal, utf8_decode,
-// detail::inverse_permutation, joined, total_size and to_vector.
+// detail::inverse_permutation, joined, total_size, to_vector and filter_map.
 
 #include <algorithm>
 #include <array>
@@ -19,6 +19,7 @@
 
 #include "mov/core/ascii.hpp"
 #include "mov/core/enum_table.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/gather.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/tide/positions.hpp"
@@ -65,12 +66,53 @@ constexpr bool traverse_of_nothing_is_empty() {
   return halves and halves->empty();
 }
 
+constexpr std::optional<int> root(int v) {
+  switch (v) {
+    case 1:
+      return 1;
+    case 4:
+      return 2;
+    default:
+      return std::nullopt;
+  }
+}
+
+constexpr bool traverse_stops_at_a_nullopt() {
+  int calls = 0;
+  const auto counted = [&calls](int v) {
+    ++calls;
+    return root(v);
+  };
+  const std::array values{4, 3, 1};
+  return not mov::core::traverse(values, counted) and calls == 2;
+}
+
 constexpr bool traverse_walks_a_bounded_iota() {
   const auto halves = mov::core::traverse(
       std::views::iota(std::size_t{0}, std::size_t{3}),
       [](std::size_t i) { return halve(static_cast<int>(2 * i)); });
   return halves and *halves == std::vector{0, 1, 2};
 }
+
+// ---- filter_map
+// --------------------------------------------------------------
+
+constexpr std::optional<int> half_of_even(int v) {
+  return v % 2 == 0 ? std::optional{v / 2} : std::nullopt;
+}
+
+constexpr bool filter_map_calls_once_per_element() {
+  int calls = 0;
+  const auto halves = mov::core::filter_map(std::array{1, 2, 3, 4}, [&](int v) {
+    ++calls;
+    return half_of_even(v);
+  });
+  return halves == std::vector{1, 2} and calls == 4;
+}
+
+struct Reading {
+  std::optional<int> value;
+};
 
 // ---- indexed_by_enumerator
 // ---------------------------------------------------
@@ -120,6 +162,11 @@ TEST_CASE("traverse maps in order and stops at the first error",
   STATIC_REQUIRE(traverse_returns_the_first_error());
   STATIC_REQUIRE(traverse_of_nothing_is_empty());
   STATIC_REQUIRE(traverse_walks_a_bounded_iota());
+  STATIC_REQUIRE(mov::core::traverse(std::array{1, 4, 1}, root) ==
+                 std::optional{std::vector{1, 2, 1}});
+  STATIC_REQUIRE(mov::core::traverse(std::vector<int>{}, root) ==
+                 std::optional{std::vector<int>{}});
+  STATIC_REQUIRE(traverse_stops_at_a_nullopt());
 }
 
 TEST_CASE("indexed_by_enumerator checks that row i is enumerator i",
@@ -147,6 +194,46 @@ TEST_CASE("ascii::decode_decimal is the value of a digit run",
   STATIC_REQUIRE(decode_decimal("007") == 7);
   STATIC_REQUIRE(decode_decimal("2026") == 2026);
   STATIC_REQUIRE(decode_decimal("999999999") == 999'999'999);
+}
+
+TEST_CASE("ascii::trim_if drops what the predicate names at both ends",
+          "[core][algorithms][constexpr]") {
+  using mov::core::ascii::trim_if;
+  const auto dash = [](char c) { return c == '-'; };
+  STATIC_REQUIRE(trim_if("--a-b-", dash) == "a-b");
+  STATIC_REQUIRE(trim_if("---", dash).empty());
+  STATIC_REQUIRE(trim_if(" -a ", dash) == " -a ");
+  STATIC_REQUIRE(mov::core::ascii::trim(" \ta b\n") == "a b");
+}
+
+TEST_CASE("ascii::next_word walks the words between separators",
+          "[core][algorithms][constexpr]") {
+  using mov::core::ascii::next_word;
+  STATIC_REQUIRE([] {
+    const auto separates = [](char c) { return c == ',' or c == ';'; };
+    std::string_view rest = ",a b;;c,";
+    return next_word(rest, separates) == "a b" and rest == ";;c," and
+           next_word(rest, separates) == "c" and
+           not next_word(rest, separates) and rest.empty();
+  }());
+  STATIC_REQUIRE([] {
+    std::string_view rest = " \tx \n";
+    return next_word(rest) == "x" and not next_word(rest);
+  }());
+}
+
+TEST_CASE("ascii::collapsed puts one space between words, none at the ends",
+          "[core][algorithms][constexpr]") {
+  using mov::core::ascii::collapsed;
+  using mov::core::ascii::is_space;
+  STATIC_REQUIRE(collapsed("", is_space).empty());
+  STATIC_REQUIRE(collapsed(" \t ", is_space).empty());
+  STATIC_REQUIRE(collapsed("m", is_space) == "m");
+  STATIC_REQUIRE(collapsed("  ft \t above  sill ", is_space) ==
+                 "ft above sill");
+  STATIC_REQUIRE(collapsed("--a-, b", [](char c) {
+                   return not mov::core::ascii::is_alnum(c);
+                 }) == "a b");
 }
 
 TEST_CASE("utf8_decode gives the code point and length of a sequence",
@@ -240,6 +327,21 @@ TEST_CASE("to_vector collects a range in order",
                 std::views::transform([](int v) { return 10 * v; })) ==
       std::vector{20, 40});
   STATIC_REQUIRE(to_vector(std::vector<int>{}).empty());
+}
+
+TEST_CASE("filter_map keeps what f makes of the elements, in order",
+          "[core][algorithms][constexpr]") {
+  using mov::core::filter_map;
+  STATIC_REQUIRE(filter_map_calls_once_per_element());
+  STATIC_REQUIRE(filter_map(std::vector<int>{}, half_of_even).empty());
+  STATIC_REQUIRE(filter_map(std::array{1, 3}, half_of_even).empty());
+  STATIC_REQUIRE(filter_map(std::views::iota(0, 5), half_of_even) ==
+                 std::vector{0, 1, 2});
+  // A member that is an optional.
+  STATIC_REQUIRE(
+      filter_map(std::array{Reading{.value = 7}, Reading{.value = std::nullopt},
+                            Reading{.value = 8}},
+                 &Reading::value) == std::vector{7, 8});
 }
 
 TEST_CASE("gather picks the elements at the indices, in their order",

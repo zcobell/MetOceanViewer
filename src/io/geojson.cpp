@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "mov/core/joined.hpp"
+#include "mov/core/total_size.hpp"
 #include "mov/io/detail/json_write.hpp"
 
 namespace mov::io {
@@ -96,12 +97,9 @@ std::expected<std::string, ValueOutsideSchema> format_point_feature_list(
 }
 
 std::string join_feature_lists(std::span<const std::string_view> lists) {
-  std::size_t bytes = collection_head.size() + collection_tail.size();
-  for (const std::string_view list : lists) {
-    bytes += list.size() + 1;
-  }
   std::string out;
-  out.reserve(bytes);
+  out.reserve(collection_head.size() + core::total_size(lists) + lists.size() +
+              collection_tail.size());
   out += collection_head;
   core::append_joined(out, lists | std::views::filter([](std::string_view l) {
                              return not l.empty();

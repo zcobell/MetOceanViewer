@@ -81,6 +81,11 @@ class Part {
   [[nodiscard]] std::expected<void, DuplicateColumn> insert(
       core::TimeSeries series);
 
+  /// The columns of `other` that this part has not (std::map::merge): of a
+  /// repeated column this part's series stays, whole. combine unites the rows
+  /// instead.
+  void merge(Part&& other) { columns_.merge(std::move(other.columns_)); }
+
   [[nodiscard]] const Columns& columns() const& noexcept { return columns_; }
   const Columns& columns() && = delete;
   /// The columns, moved out.

@@ -22,6 +22,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/detail/numeric.hpp"
 #include "mov/core/enum_set.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/units.hpp"
 
 // The datums of a harmonics station (docs/harmonics-json.md 8.4-8.5,
@@ -200,13 +201,10 @@ class Heights {
 
   /// The rows, in enumerator order.
   [[nodiscard]] constexpr std::vector<Row> rows() const {
-    std::vector<Row> out;
-    for (const Key d : Keys::all) {
-      if (const auto h = height(d)) {
-        out.push_back(Row{.datum = d, .height = *h});
-      }
-    }
-    return out;
+    return filter_map(Keys::all, [this](Key d) {
+      return height(d).transform(
+          [d](Length h) { return Row{.datum = d, .height = h}; });
+    });
   }
 
   friend constexpr bool operator==(const Heights&, const Heights&) = default;

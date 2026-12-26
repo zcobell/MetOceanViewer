@@ -20,6 +20,7 @@
 #include <format>
 #include <iostream>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 
@@ -153,8 +154,8 @@ template <typename T, std::size_t N>
 [[nodiscard]] QJsonObject to_json(const std::array<Field<T>, N>& fields,
                                   const std::array<StageStats, N>& stats) {
   QJsonObject out;
-  for (std::size_t i = 0; i < N; ++i) {
-    out.insert(to_qstring(fields[i].name), to_json(std::optional{stats[i]}));
+  for (const auto& [field, stage] : std::views::zip(fields, stats)) {
+    out.insert(to_qstring(field.name), to_json(std::optional{stage}));
   }
   return out;
 }
@@ -369,13 +370,14 @@ void print_summary(const Measured& m, const QString& what) {
     line += std::format(" pixel ratio {:g}; frame p50 {:.1f}, p95 {:.1f} ms;",
                         m.window.effectiveDevicePixelRatio(),
                         m.analysis->interval.p50, m.analysis->interval.p95);
-    for (std::size_t i = 0; i < stage_fields.size(); ++i) {
-      line += std::format(" {} {:.1f}/{:.1f}", stage_fields[i].name,
-                          m.analysis->stages[i].p50, m.analysis->stages[i].p95);
+    for (const auto& [field, stage] :
+         std::views::zip(stage_fields, m.analysis->stages)) {
+      line +=
+          std::format(" {} {:.1f}/{:.1f}", field.name, stage.p50, stage.p95);
     }
-    for (std::size_t i = 0; i < count_fields.size(); ++i) {
-      line += std::format(" {} {}", count_fields[i].name,
-                          m.analysis->counts[i].p50);
+    for (const auto& [field, count] :
+         std::views::zip(count_fields, m.analysis->counts)) {
+      line += std::format(" {} {}", field.name, count.p50);
     }
     line += std::format("; D69 {} ({})", to_string(judgement.verdict),
                         judgement.reason);

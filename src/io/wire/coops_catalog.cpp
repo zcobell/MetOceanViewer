@@ -15,7 +15,6 @@
 #include <optional>
 #include <ranges>
 #include <set>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,6 +25,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/detail/station_catalog_text.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/warning.hpp"
@@ -168,22 +168,14 @@ class Merge {
       }
     }
     report_disagreeing(out);
-    count_skipped(out, unserved_tokens, unserved_);
-    count_skipped(out, listing_fault_tokens, unlisted_);
+    io::detail::append_counts(out.warnings, WarningCode::station_skipped,
+                              unserved_tokens, unserved_);
+    io::detail::append_counts(out.warnings, WarningCode::station_skipped,
+                              listing_fault_tokens, unlisted_);
     return out;
   }
 
  private:
-  static void count_skipped(Read<std::vector<CatalogEntry>>& out,
-                            std::span<const std::string_view> tokens,
-                            std::span<const std::size_t> counts) {
-    for (const auto [token, count] : std::views::zip(tokens, counts)) {
-      append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
-                                       .subject = std::string{token},
-                                       .count = count});
-    }
-  }
-
   void add_gauge(const StationRecord& r) {
     const auto [at, inserted] = entries_.try_emplace(
         r.station.id, CatalogEntry{.station = r.station, .caps = {}});

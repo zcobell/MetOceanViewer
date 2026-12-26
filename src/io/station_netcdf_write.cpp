@@ -1079,14 +1079,15 @@ std::expected<FileWritten, Error> write_station_netcdf(
 
 std::expected<void, FormatError> check_station_netcdf_schema(
     std::span<const core::SeriesMeta> schema) {
-  auto checked = check_tokens(schema, std::nullopt);
-  for (const core::SeriesMeta& meta : schema) {
-    if (not checked) {
-      break;
-    }
-    checked = target_unit(meta, std::nullopt).transform([](const Target&) {});
+  if (auto tokens = check_tokens(schema, std::nullopt); not tokens) {
+    return tokens;
   }
-  return checked;
+  for (const core::SeriesMeta& meta : schema) {
+    if (auto unit = target_unit(meta, std::nullopt); not unit) {
+      return std::unexpected{std::move(unit).error()};
+    }
+  }
+  return {};
 }
 
 std::expected<std::vector<Warning>, Error> validate_station_netcdf(

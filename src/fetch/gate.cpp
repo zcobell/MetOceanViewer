@@ -169,9 +169,9 @@ bool OriginGate::HostState::waiting() const {
 }
 
 void OriginGate::HostState::forget_empty_turns() {
-  for (std::size_t i = 0; i < classes.size(); ++i) {
-    if (classes[i].empty()) {
-      passed_over[i] = 0;
+  for (const auto& [queue, passed] : std::views::zip(classes, passed_over)) {
+    if (queue.empty()) {
+      passed = 0;
     }
   }
 }
@@ -201,18 +201,16 @@ std::vector<Admit> OriginGate::pump(core::Time now) {
 }
 
 std::optional<std::size_t> OriginGate::next_class(const HostState& s) const {
-  // The longest passed over of the classes that are due, else the most urgent.
-  std::optional<std::size_t> next;
-  for (std::size_t i = 0; i < s.classes.size(); ++i) {
-    if (s.classes[i].empty()) {
-      continue;
-    }
-    if (not next or (s.passed_over[i] >= turn_after_ and
-                     s.passed_over[i] > s.passed_over[*next])) {
-      next = i;
-    }
-  }
-  return next;
+  // The longest passed over of the classes that are due, else the most urgent:
+  // the first of equals, and none that is not due counts.
+  auto waiting = std::views::iota(std::size_t{0}, s.classes.size()) |
+                 std::views::filter(
+                     [&s](std::size_t i) { return not s.classes[i].empty(); });
+  const auto next =
+      std::ranges::max_element(waiting, {}, [this, &s](std::size_t i) {
+        return s.passed_over[i] >= turn_after_ ? s.passed_over[i] : 0U;
+      });
+  return next == waiting.end() ? std::nullopt : std::optional{*next};
 }
 
 void OriginGate::pump_host(Host h, core::Time now, std::vector<Admit>& out) {
@@ -225,8 +223,10 @@ void OriginGate::pump_host(Host h, core::Time now, std::vector<Admit>& out) {
     }
     const Key key = s.classes[*turn].pop();
     s.passed_over[*turn] = 0;
-    for (std::size_t i = *turn + 1; i < s.classes.size(); ++i) {
-      s.passed_over[i] = s.classes[i].empty() ? 0 : s.passed_over[i] + 1;
+    for (const auto& [queue, passed] :
+         std::views::zip(s.classes, s.passed_over) |
+             std::views::drop(*turn + 1)) {
+      passed = queue.empty() ? 0 : passed + 1;
     }
     s.in_flight.insert(key);
     s.last_start = now;
