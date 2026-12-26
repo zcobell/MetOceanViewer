@@ -182,11 +182,6 @@ template <class U, std::size_t N>
   return lookup(temperature_spellings, text);
 }
 
-/// Trims, and collapses each inner run of whitespace to one space.
-[[nodiscard]] std::string normalized(std::string_view text) {
-  return ascii::collapsed(text, ascii::is_space);
-}
-
 // The registry's canonical spelling of an alias, or nullopt if `text` is not
 // one. `degrees` and `degrees_true` are the CF/udunits spellings.
 [[nodiscard]] std::optional<std::string_view> canonical_alias(
@@ -222,7 +217,7 @@ template <class U, std::size_t N>
 }  // namespace
 
 std::optional<Unit> parse_unit(std::string_view text) {
-  std::string trimmed = normalized(text);
+  std::string trimmed = ascii::collapsed(text);
   if (trimmed.empty()) {
     return std::nullopt;
   }
@@ -232,7 +227,7 @@ std::optional<Unit> parse_unit(std::string_view text) {
 Unit degree() { return Unit{detail::UnitFactory::make("degree")}; }
 
 Unit detail::unit_of_nonblank(std::string_view text) {
-  return classify(normalized(text));
+  return classify(ascii::collapsed(text));
 }
 
 std::expected<Affine, IncompatibleUnits> conversion(const Unit& from,

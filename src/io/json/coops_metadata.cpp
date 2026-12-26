@@ -151,12 +151,15 @@ enum class Skip : std::uint8_t {
   type     // a tide-prediction type that is not R or S
 };
 
-constexpr std::array skip_tokens{
-    std::string_view{"id"},       std::string_view{"name"},
-    std::string_view{"position"}, std::string_view{"dates"},
-    std::string_view{"sensors"},  std::string_view{"member"},
-    std::string_view{"type"}};
-static_assert(skip_tokens.size() == static_cast<std::size_t>(Skip::type) + 1);
+constexpr auto skip_tokens = std::to_array<io::detail::ReasonToken<Skip>>(
+    {{.reason = Skip::id, .token = "id"},
+     {.reason = Skip::name, .token = "name"},
+     {.reason = Skip::position, .token = "position"},
+     {.reason = Skip::dates, .token = "dates"},
+     {.reason = Skip::sensors, .token = "sensors"},
+     {.reason = Skip::member, .token = "member"},
+     {.reason = Skip::type, .token = "type"}});
+static_assert(io::detail::names_every_reason(skip_tokens, Skip::type));
 
 // station_skipped by reason, in the order above.
 class Skipped {

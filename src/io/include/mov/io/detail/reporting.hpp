@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/enum_table.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
@@ -53,16 +54,33 @@ template <class E>
 [[nodiscard]] Read<std::optional<core::Unit>> parsed_unit(
     std::optional<std::string_view> text);
 
-/// One warning of `code` per subject with a count (append_if_counted), in the
-/// subjects' order: what a reader that counted by reason reports. `counts[i]`
-/// is `subjects[i]`'s; the array types hold the two to one length.
-template <std::size_t N>
+/// A row of a reader's table of reasons: an enumerator and the warning subject
+/// it is reported by.
+template <class Reason>
+struct ReasonToken {
+  Reason reason;
+  std::string_view token;
+};
+
+/// Whether `table` has the row of every reason up to `last`, each at its
+/// enumerator's index: the static_assert beside a table for append_counts.
+template <class Reason, std::size_t N>
+[[nodiscard]] constexpr bool names_every_reason(
+    const std::array<ReasonToken<Reason>, N>& table, Reason last) {
+  return core::indexed_by_enumerator(table, &ReasonToken<Reason>::reason) and
+         N == static_cast<std::size_t>(std::to_underlying(last)) + 1;
+}
+
+/// One warning of `code` per reason with a count (append_if_counted), in the
+/// table's order: what a reader that counted by reason reports. `counts[i]` is
+/// `table[i]`'s; the array types hold the two to one length.
+template <class Reason, std::size_t N>
 void append_counts(std::vector<Warning>& out, WarningCode code,
-                   const std::array<std::string_view, N>& subjects,
+                   const std::array<ReasonToken<Reason>, N>& table,
                    const std::array<std::size_t, N>& counts) {
-  for (const auto [subject, count] : std::views::zip(subjects, counts)) {
+  for (const auto& [row, count] : std::views::zip(table, counts)) {
     append_if_counted(
-        out, {.code = code, .subject = std::string{subject}, .count = count});
+        out, {.code = code, .subject = std::string{row.token}, .count = count});
   }
 }
 

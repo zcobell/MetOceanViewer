@@ -110,6 +110,13 @@ constexpr bool filter_map_calls_once_per_element() {
   return halves == std::vector{1, 2} and calls == 4;
 }
 
+template <class F>
+concept FilterMaps =
+    requires(std::array<int, 2> r, F f) { mov::core::filter_map(r, f); };
+// An expected's error would be lost: traverse is for those.
+static_assert(FilterMaps<decltype(&half_of_even)>);
+static_assert(not FilterMaps<decltype(&halve)>);
+
 struct Reading {
   std::optional<int> value;
 };
@@ -225,12 +232,10 @@ TEST_CASE("ascii::next_word walks the words between separators",
 TEST_CASE("ascii::collapsed puts one space between words, none at the ends",
           "[core][algorithms][constexpr]") {
   using mov::core::ascii::collapsed;
-  using mov::core::ascii::is_space;
-  STATIC_REQUIRE(collapsed("", is_space).empty());
-  STATIC_REQUIRE(collapsed(" \t ", is_space).empty());
-  STATIC_REQUIRE(collapsed("m", is_space) == "m");
-  STATIC_REQUIRE(collapsed("  ft \t above  sill ", is_space) ==
-                 "ft above sill");
+  STATIC_REQUIRE(collapsed("").empty());
+  STATIC_REQUIRE(collapsed(" \t ").empty());
+  STATIC_REQUIRE(collapsed("m") == "m");
+  STATIC_REQUIRE(collapsed("  ft \t above  sill ") == "ft above sill");
   STATIC_REQUIRE(collapsed("--a-, b", [](char c) {
                    return not mov::core::ascii::is_alnum(c);
                  }) == "a b");
