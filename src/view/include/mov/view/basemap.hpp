@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -211,13 +212,10 @@ struct ServiceStyles {
     BasemapService service) noexcept {
   ServiceStyles out;
   const auto add = [&out](std::string_view style) {
-    for (const std::string_view seen : out.list()) {
-      if (seen == style) {
-        return;
-      }
+    if (not std::ranges::contains(out.list(), style)) {
+      out.styles[out.count] = style;
+      ++out.count;
     }
-    out.styles[out.count] = style;
-    ++out.count;
   };
   for (const BasemapInfo& row : basemap_table) {
     if (row.service == service) {
@@ -234,11 +232,9 @@ struct ServiceStyles {
                                                    bool dark) noexcept {
   const std::string_view style = style_of(basemap, dark);
   const ServiceStyles styles = service_styles(info(basemap).service);
-  std::size_t index = 0;
-  while (index < styles.count and styles.styles[index] != style) {
-    ++index;
-  }
-  return index;
+  const auto list = styles.list();
+  return static_cast<std::size_t>(std::ranges::find(list, style) -
+                                  list.begin());
 }
 
 /// What decides the basemap shown.

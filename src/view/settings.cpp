@@ -22,6 +22,7 @@
 #include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
@@ -252,11 +253,10 @@ constexpr SettingKey<std::optional<std::string>,
 }  // namespace
 
 std::vector<TileCacheMiB> tile_cache_menu(TileCacheMiB current) {
-  std::vector<TileCacheMiB> menu;
-  menu.reserve(tile_cache_presets_mib.size() + 1);
-  for (const std::int32_t mib : tile_cache_presets_mib) {
-    menu.push_back(*TileCacheMiB::make(mib));
-  }
+  std::vector<TileCacheMiB> menu = core::to_vector(
+      tile_cache_presets_mib | std::views::transform([](std::int32_t mib) {
+        return *TileCacheMiB::make(mib);
+      }));
   const auto at =
       std::ranges::lower_bound(menu, current.mib(), {}, &TileCacheMiB::mib);
   if (at == menu.end() or *at != current) {

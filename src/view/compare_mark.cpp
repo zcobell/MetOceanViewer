@@ -63,12 +63,9 @@ std::optional<StationRef> pick_letter(std::span<const CompareLetter> letters,
     // Less the whole worlds between them: the shorter way round.
     return std::hypot(dx - std::round(dx), dy) <= reach;
   };
-  for (const CompareLetter& letter : letters | std::views::reverse) {
-    if (hit(letter)) {
-      return letter.station;
-    }
-  }
-  return std::nullopt;
+  const auto from_top = letters | std::views::reverse;
+  const auto found = std::ranges::find_if(from_top, hit);
+  return found != from_top.end() ? std::optional{found->station} : std::nullopt;
 }
 
 }  // namespace mov::view

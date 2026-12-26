@@ -8,6 +8,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -148,9 +149,7 @@ template <std::size_t N>
 [[nodiscard]] constexpr std::array<std::size_t, N> listed_order(
     const std::array<NetworkInfo, N>& rows) {
   std::array<std::size_t, N> order{};
-  for (std::size_t i = 0; i < N; ++i) {
-    order[i] = i;
-  }
+  std::iota(order.begin(), order.end(), std::size_t{0});
   std::ranges::sort(order, [&rows](std::size_t a, std::size_t b) {
     return rows[a].country == rows[b].country
                ? rows[a].display_rank < rows[b].display_rank

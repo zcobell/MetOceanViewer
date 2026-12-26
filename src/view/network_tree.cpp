@@ -52,13 +52,11 @@ namespace {
 /// first, then A–Z by name, then International.
 [[nodiscard]] std::vector<Country> ordered_countries(
     const NetworkList& networks, std::optional<CountryCode> home) {
-  std::vector<Country> countries;
-  for (const TreeNetwork& network : networks) {
-    if (std::ranges::find(countries, network.country) == countries.end()) {
-      countries.push_back(network.country);
-    }
-  }
+  std::vector<Country> countries =
+      core::to_vector(networks | std::views::transform(&TreeNetwork::country));
   std::ranges::sort(countries, country_before);
+  const auto repeats = std::ranges::unique(countries);
+  countries.erase(repeats.begin(), repeats.end());
   if (home) {
     std::ranges::stable_partition(
         countries, [home](const Country& c) { return c == Country{*home}; });
@@ -112,13 +110,13 @@ struct Boundary {
 
 /// The words of a folded filter.
 [[nodiscard]] std::vector<std::string_view> words_of(std::string_view folded) {
-  std::vector<std::string_view> words;
-  for (const auto part : std::views::split(folded, ' ')) {
-    if (const std::string_view word{part}; not word.empty()) {
-      words.push_back(word);
-    }
-  }
-  return words;
+  return core::to_vector(std::views::split(folded, ' ') |
+                         std::views::transform([](const auto& part) {
+                           return std::string_view{part};
+                         }) |
+                         std::views::filter([](std::string_view word) {
+                           return not word.empty();
+                         }));
 }
 
 /// The networks' places in the list, in the order their rows show:
@@ -135,23 +133,23 @@ struct Boundary {
 }  // namespace
 
 NetworkList catalog_networks() {
-  NetworkList networks;
-  networks.reserve(network_table.size());
-  for (const NetworkInfo& info : network_table) {
-    TreeNetwork network{.token = core::to_token(info.source),
-                        .name = info.label,
-                        .country = info.country,
-                        .display_rank = info.display_rank,
-                        .types = {}};
-    for (const core::StationType type : catalog_tree_types) {
-      if (core::source_of(type) == info.source) {
-        network.types.push_back(
-            TreeType{.token = core::to_token(type), .label = label(type)});
-      }
-    }
-    networks.push_back(std::move(network));
-  }
-  return networks;
+  const auto types_of = [](core::DataSource source) {
+    return core::to_vector(
+        catalog_tree_types | std::views::filter([source](core::StationType t) {
+          return core::source_of(t) == source;
+        }) |
+        std::views::transform([](core::StationType t) {
+          return TreeType{.token = core::to_token(t), .label = label(t)};
+        }));
+  };
+  return core::to_vector(
+      network_table | std::views::transform([&](const NetworkInfo& info) {
+        return TreeNetwork{.token = core::to_token(info.source),
+                           .name = info.label,
+                           .country = info.country,
+                           .display_rank = info.display_rank,
+                           .types = types_of(info.source)};
+      }));
 }
 
 ShownTypes ShownTypes::with(std::span<const TypeNumber> types, bool on) const {

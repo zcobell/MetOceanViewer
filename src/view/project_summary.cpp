@@ -18,11 +18,10 @@ ProjectSummary summarize(const core::StationTable& table) {
   std::optional<GeoBounds> bounds;
   for (const core::StationIndex i : table.stations()) {
     const std::span<const core::Time> times = table.times(i);
-    if (not times.empty()) {
-      const auto [first, last] = std::ranges::minmax(times);
-      span = span ? TimeSpan{.first = std::min(span->first, first),
-                             .last = std::max(span->last, last)}
-                  : TimeSpan{.first = first, .last = last};
+    if (not times.empty()) {  // increasing, as the table's all are
+      span = span ? TimeSpan{.first = std::min(span->first, times.front()),
+                             .last = std::max(span->last, times.back())}
+                  : TimeSpan{.first = times.front(), .last = times.back()};
     }
     const core::Location at = table.station(i).location;
     if (not bounds) {

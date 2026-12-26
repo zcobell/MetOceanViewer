@@ -43,7 +43,7 @@ struct ProjectSummary {
                                    const ProjectSummary&) = default;
 };
 
-/// `table`'s summary: O(stations + times).
+/// `table`'s summary: O(stations).
 [[nodiscard]] ProjectSummary summarize(const core::StationTable& table);
 
 }  // namespace mov::view
