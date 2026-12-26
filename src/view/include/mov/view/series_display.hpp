@@ -19,6 +19,8 @@
 #include "mov/core/units.hpp"
 #include "mov/view/dash.hpp"
 #include "mov/view/plot_series.hpp"
+#include "mov/view/value_axis.hpp"
+#include "mov/view/value_digits.hpp"
 
 /// What the Details panel shows of a fetched station's series
 /// (docs/gui-design.md §4.4, §4.7): the series in the display units with
@@ -103,10 +105,17 @@ class ShownSeries {
  public:
   /// `series` as it is; `other_index` counts the other series before it
   /// (series_color). O(n), up to about 15 ms for a year of minutes
-  /// (PlotSeries::make): run it on the pool.
+  /// (PlotSeries::make): run it on the pool. Its digits are those of its
+  /// values.
   [[nodiscard]] static ShownSeries make(core::TimeSeries series,
                                         SeriesRole role,
                                         std::size_t other_index);
+  /// The same of values that were computed from ones with `digits`, by a
+  /// conversion or a subtraction, and have none of their own.
+  [[nodiscard]] static ShownSeries make(core::TimeSeries series,
+                                        SeriesRole role,
+                                        std::size_t other_index,
+                                        ValueDigits digits);
 
   ShownSeries(const ShownSeries&) = default;
   ShownSeries(ShownSeries&&) = default;
@@ -133,6 +142,13 @@ class ShownSeries {
     return swing_;
   }
 
+  /// The decimals its values come with, in its unit.
+  [[nodiscard]] ValueDigits digits() const noexcept { return digits_; }
+  /// How a value of it is written that is read by itself, as in the table:
+  /// the same wherever the chart is, and never without a decimal that the
+  /// data have. O(log n).
+  [[nodiscard]] LabelNotation notation() const;
+
   [[nodiscard]] SeriesRole role() const noexcept { return role_; }
   [[nodiscard]] SeriesColor color() const noexcept { return color_; }
   /// Drawn at first: every series but the residual.
@@ -143,12 +159,14 @@ class ShownSeries {
   friend bool operator==(const ShownSeries&, const ShownSeries&) = default;
 
  private:
-  ShownSeries(core::TimeSeries series, SeriesRole role, SeriesColor color)
+  ShownSeries(core::TimeSeries series, SeriesRole role, SeriesColor color,
+              ValueDigits digits)
       : series_{std::move(series)},
         plot_{PlotSeries::make(series_)},
         swing_{swing_time(plot_)},
         role_{role},
-        color_{color} {}
+        color_{color},
+        digits_{digits} {}
 
   core::TimeSeries series_;
   /// Each made from the one before it, which is declared (so initialized)
@@ -157,6 +175,7 @@ class ShownSeries {
   std::optional<SwingTime> swing_;
   SeriesRole role_;
   SeriesColor color_;
+  ValueDigits digits_;
 };
 
 /// The value a series is told by, and when: its highest, or of a residual the

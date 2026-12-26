@@ -54,6 +54,7 @@ mov_add_test(
         test_time_ticks.cpp
         test_usgs_series_menu.cpp
         test_value_axis.cpp
+        test_value_digits.cpp
         test_view_scale.cpp
         test_viewport.cpp
         test_zone_offsets.cpp

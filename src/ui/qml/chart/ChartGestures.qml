@@ -23,7 +23,7 @@ Item {
     // A button or a finger went down on the plots.
     signal pressed
 
-    readonly property bool pointed: hover.hovered && !gestures.covered
+    readonly property bool pointed: hover.hovered && !gestures.covered && gestures.enabled
     // An eighth of a degree of the wheel makes the window this much narrower: a
     // notch, 120 of them, by about a sixth.
     readonly property real zoomPerAngle: 1.0015

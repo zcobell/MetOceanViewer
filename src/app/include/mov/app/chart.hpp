@@ -32,6 +32,7 @@
 ///   chart_letters   line_letters: compared stations' letters at their lines'
 ///                   ends in a drawing;
 ///   chart_readout   make_readout: what the crosshair reads off a drawing;
+///   chart_table_model  the window's samples as a table's rows;
 ///   chart_panes, chart_keys, chart_words
 ///                   which series are drawn, where the arrow keys go, texts;
 ///   chart_picture   the same drawing laid out for an image, on the pool.

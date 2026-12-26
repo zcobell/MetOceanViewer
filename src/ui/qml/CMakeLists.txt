@@ -82,6 +82,7 @@ qt_add_qml_module(
         chart/ChartMotion.qml
         chart/ChartLegend.qml
         chart/ChartPane.qml
+        chart/ChartTable.qml
         chart/ChartView.qml
         chart/Crosshair.qml
         chart/DevicePixels.qml
@@ -98,6 +99,7 @@ qt_add_qml_module(
         chart/SeriesSwatch.qml
         chart/TimeAxis.qml
         chart/ValueLabels.qml
+        chart/ZoomKeys.qml
         chart/ZoomPill.qml
     RESOURCES images/app-icon.svg images/mapbox-logo.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).

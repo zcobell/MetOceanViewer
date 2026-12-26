@@ -15,6 +15,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_models.hpp"
 #include "mov/app/chart_surface.hpp"
+#include "mov/app/chart_table_model.hpp"
 #include "mov/app/chart_values.hpp"
 
 namespace mov::ui::qml {
@@ -74,6 +75,24 @@ struct ReadoutListModelForeign {
   QML_FOREIGN(mov::app::ReadoutListModel)
   QML_NAMED_ELEMENT(ReadoutListModel)
   QML_UNCREATABLE("Created by its surface")
+};
+
+/// The window's samples as rows, made by the table that shows them
+/// (ChartTable.qml).
+struct ChartTableModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ChartTableModel)
+  QML_NAMED_ELEMENT(ChartTableModel)
+};
+struct ChartTableColumnForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ChartTableColumn)
+  QML_VALUE_TYPE(chartTableColumn)
+};
+struct ChartTableCellForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ChartTableCell)
+  QML_VALUE_TYPE(chartTableCell)
 };
 
 /// What QML measures for a surface (ChartSurface::setGeometry), written as a

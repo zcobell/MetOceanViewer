@@ -2603,7 +2603,7 @@ controls not restyled.
 | | `ToolTip` | `T.ToolTip` | `ToolTip` |
 | | `Card` (solid) | `T.Pane` | `Pane` |
 | | `ProgressBar` (determinate, indeterminate; G13) | `T.ProgressBar` | `ProgressBar` |
-| | `ScrollMark` (C23), attached to a `Flickable` | `T.ScrollIndicator` | none |
+| | `ScrollMark` (C23), attached to a `Flickable` or beside it | `T.ScrollIndicator` | none |
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
 | | `ChoiceList`, `ChoiceRow` (C22) | `FocusScope`, `T.AbstractButton` | `Grouping` of `RadioButton` |
@@ -2851,8 +2851,9 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   content supplies a pointer way to close it (a button that calls `close()`).
 - **`DialogFrame`** is a `ModalHost`, so there is one way to make a dialog; the About
   dialog is one. Its header holds an optional icon tile (`glyph`), the title, an
-  optional `subtitle` and a Close `IconButton`; its footer the `buttons`, laid out at
-  its right end, and shows only when it holds one. Both are laid out in the dialog's
+  optional `subtitle`, the `headerControls`, if any, and a Close `IconButton`, in Tab's
+  order too; its footer the `buttons`, laid out at its right end, and shows only when it
+  holds one. Both are laid out in the dialog's
   content, not in `T.Dialog`'s `header` and `footer`, which Qt adds after the content
   among the popup's children, so that Tab and screen readers would reach the body
   first. Callers do not set `header`, `footer` or `standardButtons`: `buttons` is the

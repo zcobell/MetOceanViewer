@@ -148,6 +148,7 @@ mov_add_test(
         test_chart_compare.cpp
         test_compare_card.cpp
         test_chart_interaction.cpp
+        test_chart_table.cpp
         test_chart_view.cpp
         test_expanded_chart.cpp
         test_frame_timers.cpp
