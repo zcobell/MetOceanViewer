@@ -26,6 +26,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/series_display.hpp"
 
@@ -499,7 +500,8 @@ TEST_CASE("The reader keeps their time when the rows change",
   SECTION("content replaced over the same window") {
     const int top = rig.top();
     const QString time = rig.top_time();
-    rig.chart().set_content(content(), app::Keep{});
+    rig.chart().set_content(
+        content(), app::Restore{.state = mov::test::must(rig.chart().state())});
     REQUIRE(rig.count() == 0);
     rig.merged_to(all);
     CHECK(rig.current() == all - 301);
