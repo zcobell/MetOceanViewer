@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Templates as T
 import MetOceanViewer.Design
 
 // The export dialog (docs/chart-design.md §7.4): the data of the Details chart
@@ -199,8 +198,6 @@ DialogFrame {
     }
 
     ColumnLayout {
-        id: body
-
         objectName: "exportBody"
         width: parent ? parent.width : implicitWidth
         height: parent ? parent.height : implicitHeight
@@ -208,47 +205,15 @@ DialogFrame {
 
         // The choices, which scroll where the window is too low for them. The
         // export under way stays in view below.
-        Flickable {
-            id: scroller
-
-            // Scrolls `item`, inside the content, into view.
-            function reveal(item: Item) {
-                const top = item.mapToItem(scroller.contentItem, 0, 0).y - Tokens.space1;
-                const bottom = top + item.height + 2 * Tokens.space1;
-                if (top < scroller.contentY)
-                    scroller.contentY = top;
-                else if (bottom > scroller.contentY + scroller.height)
-                    scroller.contentY = bottom - scroller.height;
-            }
-
+        FocusScroller {
             objectName: "exportChoices"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            implicitWidth: choices.implicitWidth + 2 * Tokens.space6
-            implicitHeight: scroller.contentHeight
-            contentWidth: width
-            contentHeight: choices.implicitHeight + Tokens.space6 + (dialog.exporter.busy ? Tokens.space3 : Tokens.space6)
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: scroller.contentHeight > scroller.height
-            T.ScrollIndicator.vertical: ScrollMark {}
-
-            Connections {
-                target: body.Window.window
-
-                function onActiveFocusItemChanged() {
-                    const focused = body.Window.activeFocusItem;
-                    if (focused && ItemTree.encloses(choices, focused))
-                        scroller.reveal(focused);
-                }
-            }
+            room: Tokens.space6
+            roomBelow: dialog.exporter.busy ? Tokens.space3 : Tokens.space6
 
             ColumnLayout {
-                id: choices
-
-                x: Tokens.space6
-                y: Tokens.space6
-                width: scroller.width - 2 * Tokens.space6
+                Layout.fillWidth: true
                 spacing: Tokens.space4
 
                 RowLayout {

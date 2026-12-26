@@ -1,7 +1,6 @@
 # MetOceanViewer v5 — Phase 5 design: charts and export
 
-Status: **revision 3.1** (2026-12-23). C1 to C26, C28 and C30 are built and merged on
-`phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
+Status: **revision 3.1** (2026-12-23). C1 to C30 are built; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
 D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
 What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
 drew it at real sizes; the owner approved the drawings and the choices it adds (D125, §11.3).
@@ -1734,7 +1733,7 @@ that `row` draws, in slot order, in its slot's color, named after its station.
   panes at 1,080 px take 27 ms and their overview 25. Another measure takes 0.7 ms.
 
 The compare panel shows this chart. Expand in Compare mode opens the same chart in
-`ExpandedChart`.
+`ExpandedChart`, with Overlay | Stacked in its head and the letters at its lines' ends.
 
 **What happens to a member, and who does what:**
 
@@ -2363,7 +2362,7 @@ The layout is A2's (§0.4).
   focus back to the button; so does Export…, before it asks for a file. If the chart goes meanwhile,
   the expanded chart closes under the export dialog, which keeps the focus and later gives it to
   the map.
-- **Legend column** (`ChartLegend`, 272 wide): each series, or in compare each member (C29), with a
+- **Legend column** (`ChartLegend`, 272 wide): each series, or in compare each member, with a
   check box for its visibility (through `Chart`, which in compare passes it on to the set: §6.3),
   its swatch or letter, its label and the value at the crosshair. The column's head gives the
   crosshair's time, its foot what the pointer and the keys do. There is no `ReadoutCard` here, so
@@ -2391,7 +2390,8 @@ The layout is A2's (§0.4).
     (`ChartSurface::overviewDates`), there also with every series hidden. A pan draws nothing of the
     overview anew. A change of its width does: while zoomed, a wider value label can widen the
     gutter.
-- **Opening:** the Expand button, or Enter on the panel's chart. The chart has the focus at once, with
+- **Opening:** the Expand button, or Enter on the card's chart (`CardChart`), the station's or the
+  comparison's, whichever the card shows. The chart has the focus at once, with
   its ring if the keyboard opened it. Opening stops a motion of the panel's chart, since the two
   share one window. The body is made when the dialog opens and goes when it closes.
 - **Escape** closes one thing at a time: the export dialog, when it is open over this one; then the
@@ -2474,7 +2474,8 @@ The layout is A2's (§0.4).
     the cross, one line of 230 px would hold neither.
   - While no line is drawn the chart's place says why: "Loading the stations' data", or "None of
     these stations has a line to draw".
-  - Expand and Export are off in Compare mode until C29.
+  - Expand is for the chart that the card shows, and off while Compare has no line. Export is on when
+    either chart is there: the dialog asks for the scope (§7.4), Compare's first in Compare mode.
 - **Opening and closing** (PROVISIONAL: the owner has not seen this yet).
   - A selection opens the card, as in Station mode. In Compare mode the card stays open when the
     selection clears: it shows the set, which does not need one.
@@ -2803,6 +2804,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C23 | The chart as PNG and PDF (§6.4): `picture_inputs`, `ImagePage`, `Exported`; `ChartPainter`, `picture_style`, `paint_png`, `paint_pdf`; a footer, cut lines and the legend's blocks in `ChartPicture`; the two formats in the dialog (§7.4) | `mov/app/image_page.hpp`, `chart_picture.hpp`, `export.hpp`; `mov/ui/chart/chart_painter.hpp`, `chart_image.hpp`; `src/ui/qml/ExportDialog.qml` | `tests/app/test_image_page.cpp`, `test_chart_picture.cpp`, `test_export.cpp` (`[image]`); GUI `test_chart_image.cpp` with `pdf_reader.hpp`; `test_export_dialog.cpp` |
 | C27 | The Compare panel (§7.3): the header's Compare button, `CompareBar` (the measure, the set's Range), the member list, the candidate row, the chart with its letters and the highlighted line; Shift-click, Shift+Enter; what is said. `RangeField` out of `Query`; `Query::start_with` | `mov/app/compare_panel.hpp`, `compare_words.hpp`, `compare_announcer.hpp`, `range_field.hpp`, `compare_range_field.hpp`; `src/ui/qml/Compare*.qml`, `chart/LetterColumn.qml`, `chart/LetterDisc.qml`, `RangeButton.qml`, `UnitsField.qml`, `design/CountBadge.qml` | `tests/app/test_compare_panel.cpp`, `test_compare_words.cpp`, `test_compare_announcer.cpp`, `test_compare_range_field.cpp`; `tests/ui/test_compare_card.cpp`, `test_chart_compare.cpp`; `test_main_window.cpp` (pictures) |
 | C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc | `mov/app/map_marks.hpp`, `compared_marks.hpp`, `mov/view/compare_feature.hpp`, `compare_mark.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/view/test_compare_mark.cpp`; `tests/app/test_map_marks.cpp`, `test_map_pointer.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
+| C29 | The comparison in the expanded chart (Overlay \| Stacked, §7.2) and as a file or an image (§6.4, §7.4): `ExportSource`, the scope and the stations left out, letters at the lines' ends in PNG and PDF, stacked panes titled by their stations (§7.1); the map asks the set for the highlighted member (§7.3); `CardChart` | `mov/app/export_source.hpp`, `export.hpp`, `chart_picture.hpp`, `chart_letters.hpp`, `map_pointer.hpp`; `mov/view/export.hpp`; `src/ui/qml/ExportDialog.qml`, `Shell.qml`, `chart/ExpandedChart.qml`, `chart/CardChart.qml` | `tests/app/test_compare_export.cpp`, `test_chart_picture.cpp`, `test_chart_drawing.cpp`, `test_map_pointer.cpp`; `tests/view/test_export.cpp`; `tests/ui/test_compare_card.cpp`, `test_expanded_chart.cpp`, `test_chart_table.cpp`, `test_export_dialog.cpp`; GUI `test_chart_image.cpp`, `test_main_window.cpp` (pictures) |
 | C30 | Project stations in compare: `CompareFetch` shows one from its layer's data, or shares Details' display, with no fetch; a new range and a refresh leave it alone (§6.3) | `mov/app/compare_fetch.hpp` | `tests/app/test_compare_fetch.cpp` (also in its `[stress]` case) |
 
 **To do:**
@@ -2812,7 +2814,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` (`ChartGestures`, `ChartKeys`, `ChartMotion`, `Crosshair`, `NowLine`, `ReadoutCard`, `ZoomPill`), `tick_label_places.*`, `chart_surface.*`, `ShortcutsDialog.qml` | `tests/ui/test_chart_interaction.cpp`, `test_shell.cpp` (the wheel and a drag over the card), `test_shell_commands.cpp`; GUI `test_chart_interaction_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush sets the window through `Chart` | `src/ui/qml/chart/*.qml` (`ExpandedChart`, `ChartLegend`, `OverviewBrush`, `ChartView`, `TimeAxis`), `viewport.*`, `chart.*`, `chart_surface.*`, `chart_drawing.*`, `Shell.qml`, `DetailsFrame.qml` | `tests/ui/test_expanded_chart.cpp`, `test_shell.cpp`; GUI `test_expanded_chart_pixels.cpp`, `test_main_window.cpp` (pictures) | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`, Chart \| Table in the header. First to cut | `chart_table_model.*`, `ChartTable.qml`, `ExpandedChart.qml`, `series_ops.*` (`merged_times`) | `tests/app/test_chart_table_model.cpp`, `tests/ui/test_chart_table.cpp` | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
-| C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members). `Export::refusal()` gives the sentence only; the dialog also needs the skipped members behind it, which `app::Message` holds as details. If the comparison is an image too (§6.4's page and `CompareSnapshot` allow it), `image_page.*` and `chart_picture.*`: a letter at each line's end, blocks also for dense observed lines, and a benchmark of six dashed predictions over 29 days (0.8 s, each one stroke) | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
 | C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `MapLayout.qml`, `Shell.qml`, `Main.qml`, `StationMap.qml`, `MapControls.qml`, `ScaleBar.qml`, `ToastArea.qml`, `design/Toast.qml`, `mov/view/camera_view.hpp`, `mov/app/map_camera.hpp`, `map_pointer.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |
 | C31 | Phase integration: screenshots, C15's and C23's numbers recorded, an accessibility sweep, the §12 check, then the phase-end reviews (architecture-clarity-reviewer on the whole diff, documentation-reviewer and prose-editor on `docs/` and public headers) | — | the full gate | (as listed) | all, G16 | M (2) |
 | C-P | Pool decimation, only if K3's trigger fires (§4) | `chart_surface.*` | app: one task in flight, latest wins, stale frame shown | bryce-lelbach (lead), neckbeard-nate | C18 and the trigger | M (2) |
@@ -2827,7 +2828,7 @@ G18 merged by day 5.5):
 | C5 | 0–2 | C17 | 7.5–10 | C26 | 9–11 |
 | C6 | 0–2.5 | C18 | 10–13 | C27 | 11–14 |
 | C8 | 0–1.5 | C19 | built | C28 | 6–8 |
-| C10 | built | C20 | built | C29 | 16–18 |
+| C10 | built | C20 | built | C29 | built |
 | C12 | built | C21 | 7–10 | C30 | built |
 | C13 | 2.5–5.5 | C22 | built | C31 | 18–20 |
 | C14 | 5.5–7 | C23 | built | C32 | 5.5–7 |
@@ -2992,7 +2993,7 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `src/ui/qml/chart/`, `StationMap.qml`, `tools/bench/chart_bench/LinesOnly.qml` | They read the window's device pixel ratio, not the screen's, in one place (`DevicePixels.ratioOf`, in the design module): Qt sizes a layer's texture by it and the map plugin its map, and the two differ under Wayland's fractional scaling. Tested with a window given another ratio than its screen's, not under Wayland | done |
 | `src/ui/qml/chart/ChartTable.qml` | Rows past 2.4 million stand up to 8 px off (§7.2), from four and a half years of one-minute data on | open (C20's review); nothing more unless a source sends as much |
 | `src/ui/qml/design/` | One scroll indicator, `ScrollMark` | C23, C20 (done) |
-| `src/ui/qml/design/` | One scroller that has room for focus rings and follows the keyboard's focus, `FocusScroller` | `DetailsFrame`, `SidePanel` and `ChartLegend` done; open: `ExportDialog`, whose room is the dialog's padding, and `SettingsDialog`'s pages, which do not follow the focus |
+| `src/ui/qml/design/` | One scroller that has room for focus rings and follows the keyboard's focus, `FocusScroller` | `DetailsFrame`, `SidePanel`, `ChartLegend` and `ExportDialog` (its room is the dialog's padding) done; open: `SettingsDialog`'s pages, which do not follow the focus |
 | `FocusReturn.qml` | A fetch with the focus on the chart or on Expand: it goes to Cancel, and to the chart when the data land (`FocusReturn.inside`, `DetailsPanel.mainItem`) | done |
 | `CLAUDE.md` Build | the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6 |
 

@@ -468,6 +468,15 @@ TEST_CASE("Compared stations are laid over each other or stacked",
   };
   CHECK(pane_names() ==
         QStringList{QStringLiteral("Water level, m above MLLW")});
+  // The letters at the lines' ends, as in the card, inside the view.
+  const auto letters_shown = [&rig] {
+    return std::ranges::count_if(
+        rig.all("endLetter"), [&rig](const QQuickItem* letter) {
+          return letter->isVisible() and
+                 rig.place(*letter).right() <= rig.view().width();
+        });
+  };
+  CHECK(letters_shown() == 3);
   choose(1);
   CHECK(rig.chart().expanded()->stacked());
   REQUIRE(rig.all("lines").size() == 3);
@@ -475,6 +484,7 @@ TEST_CASE("Compared stations are laid over each other or stacked",
         QStringList{QStringLiteral("A · Gauge A, m above MLLW"),
                     QStringLiteral("B · Gauge B, m above MLLW"),
                     QStringLiteral("C · Gauge C, m above MLLW")});
+  CHECK(letters_shown() == 3);
   // Whole pixels, so the first may have two more.
   for (const int row : {1, 2}) {
     CHECK_THAT(rig.plot(0).height(), WithinAbs(rig.plot(row).height(), 2.0));

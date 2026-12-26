@@ -15,6 +15,7 @@
 #include <QThreadPool>
 #include <QUrl>
 #include <QtCore/QtLogging>
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -22,9 +23,11 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <variant>
@@ -42,6 +45,7 @@
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/present.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/fetch/thrown.hpp"
@@ -105,25 +109,23 @@ namespace {
 [[nodiscard]] std::vector<view::NamedStation> stations_in(
     const view::ExportSnapshot& snapshot) {
   using Stations = std::vector<view::NamedStation>;
+  const auto named = [](const view::CompareMember& member) {
+    return std::visit(
+        core::Overloaded{
+            [](const view::WaitingMember& m) { return m.station; },
+            [](const view::ReadyMember& m) { return m.station.named(); }},
+        member.state);
+  };
   return std::visit(
       core::Overloaded{
           [](const view::StationSnapshot& s) {
             return Stations{s.station.named()};
           },
-          [](const view::CompareSnapshot& s) {
-            Stations out;
-            for (const auto& member : s.members) {
-              if (member) {
-                out.push_back(std::visit(
-                    core::Overloaded{
-                        [](const view::WaitingMember& m) { return m.station; },
-                        [](const view::ReadyMember& m) {
-                          return m.station.named();
-                        }},
-                    member->state));
-              }
-            }
-            return out;
+          [&named](const view::CompareSnapshot& s) {
+            return core::present(
+                s.members | std::views::transform([&named](const auto& member) {
+                  return member.transform(named);
+                }));
           }},
       snapshot);
 }
@@ -238,9 +240,8 @@ QStringList Export::leftOut(Scope scope, Format format, Series series,
                             Range range) const {
   const Answer answer = ask(scope, request_of(format, series, range));
   QStringList lines;
-  for (const view::SkippedMember& member : left_out_by(answer.planned)) {
-    lines.push_back(skipped_line(member));
-  }
+  std::ranges::transform(left_out_by(answer.planned), std::back_inserter(lines),
+                         skipped_line);
   return lines;
 }
 

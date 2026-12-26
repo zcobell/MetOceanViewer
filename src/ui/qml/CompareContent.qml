@@ -18,12 +18,17 @@ ColumnLayout {
     required property ComparePanel panel
     required property DisplaySetting display
 
+    // The expanded chart is open: this one waits.
+    property bool chartExpanded: false
+
     readonly property bool hasChart: content.panel.noChartText === "" && content.panel.count > 0
     // The candidate whose refusal was announced last.
     property string refused: ""
 
     // Settings is wanted at `section`.
     signal settingsRequested(string section)
+    // The expanded chart is wanted.
+    signal expandRequested
 
     spacing: Tokens.space3
     Accessible.role: Accessible.Grouping
@@ -100,11 +105,13 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: content.hasChart
         active: content.hasChart
-        sourceComponent: ChartView {
+        sourceComponent: CardChart {
             objectName: "compareChart"
             chart: content.panel.chart
             surface: content.panel.chart.panel
             lettersAtEnds: true
+            paused: content.chartExpanded
+            onExpandRequested: content.expandRequested()
             Accessible.name: qsTr("%1 chart, %2").arg(content.panel.chartTitle).arg(content.panel.memberNames)
         }
     }

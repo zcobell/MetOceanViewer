@@ -30,7 +30,6 @@
 #include <QRectF>
 #include <QString>
 #include <QUrl>
-#include <QVariant>
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
@@ -50,8 +49,8 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
-#include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
@@ -623,16 +622,9 @@ TEST_CASE("The export dialog scrolls its choices when they are too long",
 
 // ---- The comparison ----
 
-/// The dialog with a comparison beside the gauge's chart, or without that.
+/// The dialog with a comparison beside the gauge's chart, as the Shell gives
+/// it.
 struct CompareExportRig : ExportRig {
-  explicit CompareExportRig(ShellWindow size = ShellWindow::usual)
-      : ExportRig{size} {
-    // As the Shell gives them.
-    dialog().setProperty(
-        "comparison",
-        QVariant::fromValue(shell.state().compare_chart().chart()));
-    dialog().setProperty("comparisonName", QStringLiteral("2 stations"));
-  }
   /// Compares `station` and waits for its data, or for its failure.
   void compare(const mov::view::StationRef& station) {
     mov::app::CompareSet& set = shell.state().compare_set();
@@ -667,11 +659,11 @@ TEST_CASE("With a comparison the export dialog asks which of the two",
   // It opens on what the user looks at.
   const bool comparing = GENERATE(false, true);
   CAPTURE(comparing);
-  rig.dialog().setProperty("comparing", comparing);
+  rig.shell.state().comparePanel()->setComparing(comparing);
   rig.open();
   CHECK(rig.item("scopeControl").isVisible());
-  CHECK(rig.subtitle() == (comparing ? QStringLiteral("2 stations")
-                                     : QStringLiteral("Pensacola")));
+  // One station's name either way; several are counted.
+  CHECK(rig.subtitle() == QStringLiteral("Pensacola"));
   // Two series of one station fit no IMEDS file; the comparison has one.
   CHECK(rig.format(imeds).isEnabled() == comparing);
   rig.choose("scopeControl", comparing ? 0 : 1);
@@ -689,7 +681,7 @@ TEST_CASE("The export dialog names the stations that a file would not have",
           "[ui][export][compare]") {
   CompareExportRig rig;
   rig.compare(CompareExportRig::gauge("8729840"));
-  rig.dialog().setProperty("comparing", true);
+  rig.shell.state().comparePanel()->setComparing(true);
   rig.open();
   CHECK(rig.left_out().isEmpty());
   CHECK_FALSE(rig.item("leftOutList").isVisible());
@@ -699,6 +691,7 @@ TEST_CASE("The export dialog names the stations that a file would not have",
   const QStringList lines = rig.left_out();
   REQUIRE(lines.size() == 1);
   CHECK(lines.front().contains(QStringLiteral("9999999")));
+  CHECK(rig.subtitle() == QStringLiteral("2 stations"));
   CHECK(rig.item("leftOutList").isVisible());
   const auto shown = rig.item("leftOutList").childItems();
   CHECK(std::ranges::any_of(shown, [&](const QQuickItem* line) {

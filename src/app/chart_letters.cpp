@@ -122,7 +122,8 @@ std::vector<LineLetter> line_letters(const Drawing& drawing, double scale) {
     const PaneDrawing& pane = drawing.panes[row];
     const std::vector<LineEnd> ends = ends_in(drawing, pane);
     const auto places = view::spread_labels(
-        core::to_vector(ends | std::views::transform([scale](const LineEnd& end) {
+        core::to_vector(ends |
+                        std::views::transform([scale](const LineEnd& end) {
                           return end.at.y() / scale;
                         })),
         pane.height_px / scale);

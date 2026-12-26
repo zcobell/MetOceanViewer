@@ -6,6 +6,7 @@
 #include <QPointF>
 #include <algorithm>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -19,6 +20,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/camera_view.hpp"
 #include "mov/view/compare_mark.hpp"
 #include "mov/view/pick.hpp"
@@ -97,13 +99,12 @@ std::optional<view::StationRef> MapPointer::pick_at(QPointF point) const {
   std::ranges::stable_partition(marks, [this](const ComparedMark& mark) {
     return mark.id != set_.highlighted();
   });
-  std::vector<view::CompareLetter> letters;
-  letters.reserve(marks.size());
-  for (ComparedMark& mark : marks) {
-    letters.push_back({.station = std::move(mark.station),
-                       .place = core::to_mercator(mark.at),
-                       .level = mark.level});
-  }
+  const auto letters = core::to_vector(
+      marks | std::views::transform([](const ComparedMark& mark) {
+        return view::CompareLetter{.station = mark.station,
+                                   .place = core::to_mercator(mark.at),
+                                   .level = mark.level};
+      }));
   if (auto lettered = view::pick_letter(letters, *pointer, view->scale)) {
     return lettered;
   }

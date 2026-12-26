@@ -156,6 +156,7 @@ DialogFrame {
             wheelZooms: true
             sharedHeight: height
             hasOverview: true
+            lettersAtEnds: dialog.comparing
             enabled: !own.showsTable
             opacity: own.showsTable ? 0 : 1
             // A window that still runs is held.

@@ -351,7 +351,7 @@ TEST_CASE("an image of the comparison says what it is of",
                     QStringLiteral("USGS")});
   rig.feed.set_measure(Measure::residual);
   CHECK(rig.words().line ==
-        QStringLiteral("Residual, observed less predicted"));
+        QStringLiteral("Residual · Observed minus predicted"));
 
   const Format format = GENERATE(Format::Png, Format::Pdf);
   rig.feed.set_measure(Measure::observed);

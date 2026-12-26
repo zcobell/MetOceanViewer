@@ -7,7 +7,9 @@
 #include <QStringList>
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <variant>
@@ -29,6 +31,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/axis_key.hpp"
@@ -108,7 +111,7 @@ template <io::CatalogProvider P>
     case view::Measure::residual:
       break;
   }
-  return QStringLiteral("Residual, observed less predicted");
+  return QStringLiteral("Residual · Observed minus predicted");
 }
 
 /// "Water level · Observed": the quantities shown, each once, and the measure.
@@ -121,10 +124,12 @@ template <io::CatalogProvider P>
   }
   const ChartContent& content = feed.chart().content();
   QStringList quantities;
-  for (const view::AxisGroup& pane : view::shown_groups(
-           content.panes(PaneLayout::overlay), feed.chart().visibility())) {
-    quantities << chart_words::pane_title(content, pane);
-  }
+  std::ranges::transform(view::shown_groups(content.panes(PaneLayout::overlay),
+                                            feed.chart().visibility()),
+                         std::back_inserter(quantities),
+                         [&content](const view::AxisGroup& pane) {
+                           return chart_words::pane_title(content, pane);
+                         });
   quantities.removeDuplicates();
   return quantities.isEmpty()
              ? measure
@@ -139,9 +144,10 @@ template <io::CatalogProvider P>
   const Chart& chart = feed.chart();
   const auto shown = std::ranges::count(chart.visibility(), true);
   QStringList notes;
-  for (const ChartSeries& series : chart.content().series()) {
-    notes.push_back(source_line(facts_of(stations, series.owner)));
-  }
+  std::ranges::transform(chart.content().series(), std::back_inserter(notes),
+                         [stations](const ChartSeries& series) {
+                           return source_line(facts_of(stations, series.owner));
+                         });
   return {.title = shown == 1
                        ? QStringLiteral("Comparison of 1 station")
                        : QStringLiteral("Comparison of %1 stations").arg(shown),
@@ -164,12 +170,12 @@ std::optional<view::StationSnapshot> station_snapshot(const Chart& chart,
   if (not station) {
     return std::nullopt;
   }
-  std::vector<view::ChartedSeries> charted;
-  charted.reserve(series.size());
-  for (std::size_t i = 0; i < series.size(); ++i) {
-    charted.push_back(
-        {.series = series[i].series, .shown = chart.visibility()[i]});
-  }
+  auto charted = core::to_vector(
+      std::views::zip(series, chart.visibility()) |
+      std::views::transform([](const auto& charted_one) {
+        const auto& [s, shown] = charted_one;
+        return view::ChartedSeries{.series = s.series, .shown = bool{shown}};
+      }));
   return view::StationSnapshot{
       .station = *std::move(station),
       .series = std::move(charted),
@@ -184,22 +190,23 @@ view::CompareSnapshot compare_snapshot(const ComparisonSources& comparison,
       .span = comparison.fetch.covered(),
       .window = comparison.feed.chart().viewport().transform(
           &view::Viewport::window)};
-  const CompareSet::Members& members = comparison.set.members();
-  for (std::size_t i = 0; i < members.size(); ++i) {
-    const std::optional<Member>& member = members[i];
-    if (not member) {
-      continue;
-    }
+  const auto exported =
+      [&](const Member& member) -> std::optional<view::CompareMember> {
     // Both are there: the fetches have a state for each member, and the set
     // drops the stations of a layer with it.
-    const MemberState* const state = comparison.fetch.state(member->id);
+    const MemberState* const state = comparison.fetch.state(member.id);
     const auto station =
-        export_station(stations, view::station_of(member->choice));
-    if (state != nullptr and station) {
-      snapshot.members[i] = view::CompareMember{
-          .state = member_in(*state, *station), .shown = member->shown};
+        export_station(stations, view::station_of(member.choice));
+    if (state == nullptr or not station) {
+      return std::nullopt;
     }
-  }
+    return view::CompareMember{.state = member_in(*state, *station),
+                               .shown = member.shown};
+  };
+  std::ranges::transform(comparison.set.members(), snapshot.members.begin(),
+                         [&exported](const std::optional<Member>& member) {
+                           return member.and_then(exported);
+                         });
   return snapshot;
 }
 

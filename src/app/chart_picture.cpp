@@ -431,17 +431,19 @@ class Layout {
   /// The letters at the lines' ends, each at the column's right edge.
   void line_ends(const Drawing& drawing) {
     const double radius = px(view::letter_disc_px) / 2.0;
-    for (const LineLetter& l : line_letters(drawing, scale_)) {
+    const auto on_page = [&](const LineLetter& l) {
       const QRectF& plot = panes_[l.pane].plot;
       const QPointF center{plot.right() + px(view::letter_column_px) - radius,
                            plot.top() + l.y};
-      letters_.push_back({.center = center,
-                          .leader = l.leader_from.transform([&](QPointF end) {
-                            return QLineF{plot.topLeft() + end,
-                                          center - QPointF{radius, 0.0}};
-                          }),
-                          .color = in_.content.series()[l.series].color});
-    }
+      return PictureLetter{.center = center,
+                           .leader = l.leader_from.transform([&](QPointF end) {
+                             return QLineF{plot.topLeft() + end,
+                                           center - QPointF{radius, 0.0}};
+                           }),
+                           .color = in_.content.series()[l.series].color};
+    };
+    std::ranges::transform(line_letters(drawing, scale_),
+                           std::back_inserter(letters_), on_page);
   }
 
   /// "Now", at the top of the first plot, right of its line or left of it

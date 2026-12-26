@@ -1602,3 +1602,63 @@ TEST_CASE("Screenshots of the compared stations",
       30s));
   shoot_all("compare-mixed");
 }
+
+// Saves, as above, the comparison over the window (docs/chart-design.md §7.2,
+// §7.3), of the recorded gauge and two made from it:
+// - expanded-compare-{light,dark}.png: overlaid;
+// - expanded-stacked-{light,dark}.png: each in its pane;
+//   expanded-stacked-small.png: in the smallest window;
+// - expanded-compare-table-{light,dark}.png: as a table;
+// - export-compare.png: the export dialog over it.
+TEST_CASE("Screenshots of the comparison over the window",
+          "[screenshot][chart_window][compare]") {
+  PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  using Theme = mov::app::Appearance::Theme;
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+  const std::array members{"8729840", "8735180", "8729108"};
+  std::ranges::for_each(
+      members, [&](const char* id) { state.compare_set().add(coops(id)); });
+  state.comparePanel()->setComparing(true);
+  const mov::app::Chart& chart = *state.compare_feed().chart();
+  REQUIRE(mov::test::drive_until(
+      [&] { return chart.content().series().size() == members.size(); }, 30s));
+  const auto click = [&window](const char* name) {
+    auto* const button = qobject_cast<QQuickItem*>(named(window, name));
+    REQUIRE(button != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(button, "click"));
+  };
+  const auto choose = [&window](const char* name, int index) {
+    auto* const control = named(window, name);
+    REQUIRE(control != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(control, "activated", Q_ARG(int, index)));
+  };
+  const auto both = [&](const std::string& name) {
+    rig.shoot((name + "-light.png").c_str());
+    rig.set_theme(Theme::Dark);
+    rig.shoot((name + "-dark.png").c_str());
+    rig.set_theme(Theme::Light);
+  };
+  click("expandButton");
+  REQUIRE(
+      mov::test::drive_until([&] { return chart.expanded()->active(); }, 5s));
+  rig.point_at(*chart.expanded(), 0.6);
+  both("expanded-compare");
+  chart.expanded()->clearHover();
+  choose("layoutControl", 1);
+  both("expanded-stacked");
+  window.resize(960, 600);
+  static_cast<void>(wait_for_settled_frames(window, 10s));
+  rig.shoot("expanded-stacked-small.png");
+  window.resize(1280, 800);
+  choose("chartOrTable", 1);
+  auto* const rows = named(window, "tableList");
+  REQUIRE(rows != nullptr);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rows->property("count").toInt() > 0; }, 5s));
+  both("expanded-compare-table");
+  click("expandedExportButton");
+  rig.shoot("export-compare.png");
+}
