@@ -46,15 +46,9 @@ core::TimeAxis union_axis(std::span<const core::TimeSeries> columns) {
 /// times) that is Missing until filled: one merge pass.
 void fill_on_axis(core::Column& out, const core::TimeSeries& s,
                   std::span<const core::Time> axis) {
-  const auto times = s.times();
-  const auto samples = s.samples();
-  std::size_t j = 0;
-  for (std::size_t i = 0; i < axis.size() and j < times.size(); ++i) {
-    if (axis[i] == times[j]) {
-      out[i] = samples[j];
-      ++j;
-    }
-  }
+  core::for_each_common_time(
+      axis, s.times(),
+      [&](std::size_t i, std::size_t j) { out[i] = s.samples()[j]; });
 }
 
 std::string_view token_of(const TableColumn& c) {
