@@ -311,7 +311,7 @@ std::expected<Selection<P>, UsageError> required_selection(
   if (not selection) {
     return Usage{std::move(selection).error()};
   }
-  if (not*selection) {
+  if (not *selection) {
     return Usage{usage(UsageErrc::missing_argument, command, "SELECTION",
                        "--station, --stations-file, --bbox or --near")};
   }

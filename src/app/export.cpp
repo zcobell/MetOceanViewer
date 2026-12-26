@@ -116,17 +116,17 @@ namespace {
             [](const view::ReadyMember& m) { return m.station.named(); }},
         member.state);
   };
-  return std::visit(
-      core::Overloaded{
-          [](const view::StationSnapshot& s) {
-            return Stations{s.station.named()};
-          },
-          [&named](const view::CompareSnapshot& s) {
-            return core::filter_map(s.members, [&named](const auto& member) {
-              return member.transform(named);
-            });
-          }},
-      snapshot);
+  return std::visit(core::Overloaded{[](const view::StationSnapshot& s) {
+                                       return Stations{s.station.named()};
+                                     },
+                                     [&named](const view::CompareSnapshot& s) {
+                                       return core::filter_map(
+                                           s.members,
+                                           [&named](const auto& member) {
+                                             return member.transform(named);
+                                           });
+                                     }},
+                    snapshot);
 }
 
 [[nodiscard]] Export::End end_of(const Exported& written,
