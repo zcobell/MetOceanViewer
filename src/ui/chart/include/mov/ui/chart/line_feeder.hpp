@@ -27,9 +27,9 @@ class LineListModel : public app::ChartListModel {
     /// a QList<QList<QPointF>>, what PathMultiline takes. A gap is between two
     /// of them.
     PolylinesRole = first_role,
+    /// An app::ChartColor. QML's name is `seriesColor`.
+    ColorRole,
     /// As in app::PaneSeries.
-    SwatchRole,
-    LetterRole,
     ObservedRole,
     /// As in app::SeriesLines.
     DashedRole,
@@ -50,9 +50,8 @@ class LineMarkerListModel : public app::ChartListModel {
     /// `across` and `up`: an Item has an `x` and a `y` of its own.
     AcrossRole = first_role,
     UpRole,
-    /// As in app::PaneSeries.
-    SwatchRole,
-    LetterRole,
+    /// An app::ChartColor. QML's name is `seriesColor`.
+    ColorRole,
   };
 
   explicit LineMarkerListModel(QObject* parent = nullptr);

@@ -11,12 +11,11 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <variant>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/axis_key.hpp"
-#include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/zone_offsets.hpp"
@@ -26,15 +25,6 @@
 /// and Chart::set_content takes it. Nothing here copies a sample: the series
 /// are shared.
 namespace mov::app {
-
-/// A series' color: its own part's in Details, its station's in compare.
-using ChartColor = std::variant<view::SeriesColor, view::CompareSlot>;
-
-/// The color's index in its own list of Tokens: compareSlots when it has a
-/// letter, else seriesColors.
-[[nodiscard]] int swatch_of(const ChartColor& color);
-/// A compare station's letter, "A" to "F"; else empty.
-[[nodiscard]] QString letter_of(const ChartColor& color);
 
 /// One series of a chart.
 struct ChartSeries {

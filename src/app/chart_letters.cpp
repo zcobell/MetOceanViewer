@@ -104,7 +104,7 @@ struct LineEnd {
   const Span window = span_of(drawing.viewport.window());
   const auto lettered_end = [&](std::size_t index) -> std::optional<LineEnd> {
     const SeriesLines& drawn = drawing.series[index];
-    if (drawn.series.letter.isEmpty()) {
+    if (not drawn.series.color.has_letter()) {
       return std::nullopt;
     }
     return end_of(drawn, window).transform([&](const auto& end) {
@@ -134,8 +134,7 @@ std::vector<LineLetter> line_letters(const Drawing& drawing, double scale) {
       const auto& series = drawing.series[end.series].series;
       out.push_back({.series = end.series,
                      .pane = row,
-                     .swatch = series.swatch,
-                     .letter = series.letter,
+                     .color = series.color,
                      .y = y * scale,
                      .leader_from = leader_of(drawing, pane, end.at, scale)});
     }

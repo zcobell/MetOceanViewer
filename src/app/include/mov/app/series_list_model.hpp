@@ -38,8 +38,7 @@ class SeriesListModel : public QAbstractListModel {
     UnitRole,
     /// The vertical datum ("MLLW"); empty without one.
     DatumRole,
-    /// The series' color, an index into Tokens.seriesColors
-    /// (view::SeriesColor); QML's role name is `swatch`.
+    /// The series' ChartColor; QML's role name is `seriesColor`.
     ColorRole,
     /// Whether the chart draws the series (the residual starts hidden);
     /// QML's role name is `shown`.
@@ -73,7 +72,7 @@ class SeriesListModel : public QAbstractListModel {
 };
 
 /// The Details panel's stat tiles (DisplayText::tiles): label, value, when
-/// and swatch per tile. Registered for QML by ui as the uncreatable type
+/// and color per tile. Registered for QML by ui as the uncreatable type
 /// `StatListModel`. GUI thread. Not final: QML's registration derives from
 /// it.
 class StatListModel : public QAbstractListModel {
@@ -84,8 +83,9 @@ class StatListModel : public QAbstractListModel {
     LabelRole = Qt::UserRole + 1,
     ValueRole,
     WhenRole,
-    /// The series' color, an index into Tokens.seriesColors.
-    SwatchRole,
+    /// The ChartColor of the series it is of; QML's role name is
+    /// `seriesColor`.
+    ColorRole,
   };
 
   explicit StatListModel(QObject* parent = nullptr);

@@ -6,6 +6,7 @@
 // color roles in both themes, the lists other layers index, the body size
 // the application font uses, and the two inputs.
 
+#include <QByteArray>
 #include <QColor>
 #include <QJSValue>
 #include <QList>
@@ -23,8 +24,10 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <variant>
 
 #include "control_checklist.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/series_ops.hpp"
@@ -588,27 +591,49 @@ Item {
   }
 }
 
-TEST_CASE("A series' swatch is a series color, or its station's slot's",
+TEST_CASE("Each kind of series color is looked up in its own palette",
           "[ui][tokens]") {
-  QuickHarness harness;
-  static_cast<void>(mov::test::require_loaded(harness.load_source(R"(
+  using mov::app::ChartColor;
+  struct Row {
+    ChartColor color;
+    const char* palette = nullptr;
+    qsizetype index = 0;
+  };
+  const std::array rows{
+      Row{.color = mov::view::SeriesColor{1},
+          .palette = "seriesColors",
+          .index = 1},
+      Row{.color = mov::test::must(mov::view::CompareSlot::make(1)),
+          .palette = "compareSlots",
+          .index = 1},
+      // None there: the fallback.
+      Row{.color = mov::view::SeriesColor{99},
+          .palette = "seriesColors",
+          .index = 0},
+  };
+  // Another kind needs a row here, which needs a case in Tokens.seriesColor.
+  static_assert(std::variant_size_v<ChartColor::Kind> == 2);
+  const QByteArray colored = R"(
 import QtQuick
 import MetOceanViewer.Design
 Item {
-    readonly property color alone: Tokens.seriesColor(1, "")
-    readonly property color slotB: Tokens.seriesColor(1, "B")
-    readonly property color beyond: Tokens.seriesColor(99, "")
+    id: probe
+    required property var seriesColor
+    readonly property color shown: Tokens.seriesColor(probe.seriesColor)
 }
-)")));
-  const QObject& probe = harness.root();
-  const QObject& tokens = mov::test::design_tokens(harness);
-  const auto color = [&probe](const char* name) {
-    return probe.property(name).value<QColor>();
-  };
-  CHECK(color("alone") == tokens.property("predicted").value<QColor>());
-  CHECK(color("slotB") ==
-        tokens.property("compareSlots").value<QList<QColor>>().at(1));
-  CHECK(color("beyond") == tokens.property("observed").value<QColor>());
+)";
+  for (const Row& row : rows) {
+    INFO(row.palette << ' ' << row.color.index());
+    QuickHarness harness;
+    static_cast<void>(mov::test::require_loaded(harness.load_source(
+        colored,
+        {{QStringLiteral("seriesColor"), QVariant::fromValue(row.color)}})));
+    CHECK(harness.root().property("shown").value<QColor>() ==
+          mov::test::design_tokens(harness)
+              .property(row.palette)
+              .value<QList<QColor>>()
+              .at(row.index));
+  }
 }
 
 TEST_CASE("The series colors: one for each view::SeriesColor", "[ui][tokens]") {

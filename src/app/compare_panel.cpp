@@ -25,6 +25,7 @@
 #include <variant>
 
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_fetch.hpp"
@@ -169,9 +170,7 @@ QVariant ComparePanel::data(const QModelIndex& index, int role) const {
   const Row& row = rows_[static_cast<std::size_t>(index.row())];
   switch (role) {
     case ColorRole:
-      return static_cast<int>(row.slot.index());
-    case LetterRole:
-      return letter_of(row.slot);
+      return QVariant::fromValue(ChartColor{row.slot});
     case NameRole:
       return facts_of(stations_, row.station).name;
     case SourceNameRole:
@@ -254,13 +253,19 @@ QString ComparePanel::problem_text(MemberId id) const {
 }
 
 QHash<int, QByteArray> ComparePanel::roleNames() const {
-  return {{ColorRole, "swatch"},        {LetterRole, "letter"},
-          {NameRole, "name"},           {SourceNameRole, "sourceName"},
-          {ShownRole, "shown"},         {KindRole, "kind"},
-          {SeverityRole, "severity"},   {DetailRole, "detail"},
-          {PeakRole, "peak"},           {PeakTimeRole, "peakTime"},
-          {StateTextRole, "stateText"}, {NoteRole, "note"},
-          {ActionRole, "action"},       {HighlightedRole, "highlighted"},
+  return {{ColorRole, "seriesColor"},
+          {NameRole, "name"},
+          {SourceNameRole, "sourceName"},
+          {ShownRole, "shown"},
+          {KindRole, "kind"},
+          {SeverityRole, "severity"},
+          {DetailRole, "detail"},
+          {PeakRole, "peak"},
+          {PeakTimeRole, "peakTime"},
+          {StateTextRole, "stateText"},
+          {NoteRole, "note"},
+          {ActionRole, "action"},
+          {HighlightedRole, "highlighted"},
           {SentenceRole, "sentence"}};
 }
 

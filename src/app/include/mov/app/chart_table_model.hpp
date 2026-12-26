@@ -19,6 +19,7 @@
 #include <span>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -30,21 +31,19 @@ namespace mov::app {
 class Chart;
 
 /// A column of the table: a shown series. As ReadoutListModel's rows have
-/// `label`, `swatch`, `letter` and `predicted`.
+/// `label`, `seriesColor` and `predicted`.
 struct ChartTableColumn {
   Q_GADGET
   Q_PROPERTY(QString label MEMBER label FINAL)
   /// "m above MLLW", "m"; empty without a unit.
   Q_PROPERTY(QString unit MEMBER unit FINAL)
-  Q_PROPERTY(int swatch MEMBER swatch FINAL)
-  Q_PROPERTY(QString letter MEMBER letter FINAL)
+  Q_PROPERTY(mov::app::ChartColor seriesColor MEMBER color FINAL)
   Q_PROPERTY(bool predicted MEMBER predicted FINAL)
 
  public:
   QString label;
   QString unit;
-  int swatch = 0;
-  QString letter;
+  ChartColor color;
   bool predicted = false;
 
   friend bool operator==(const ChartTableColumn&,

@@ -131,11 +131,9 @@ class ComparePanel : public QAbstractListModel {
 
  public:
   enum Role : int {
-    /// The member's color, an index into Tokens.compareSlots; QML's role
-    /// name is `swatch`, as a series' is.
+    /// The ChartColor of the member's slot, with its letter; QML's role name
+    /// is `seriesColor`, as a series' is.
     ColorRole = Qt::UserRole + 1,
-    /// "A" to "F".
-    LetterRole,
     /// The station's name; its id when it has none.
     NameRole,
     /// Where it comes from: "NOAA CO-OPS", or a project layer's file.

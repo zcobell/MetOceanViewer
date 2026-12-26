@@ -188,11 +188,10 @@ class LetterListModel : public ChartListModel {
 
  public:
   enum Role : int {
-    /// The pane it is in, a row of PaneListModel. QML's names are `pane`,
-    /// `swatch` and `letter`, the last two as PaneSeries'.
+    /// The pane it is in, a row of PaneListModel. QML's name is `pane`.
     PaneRole = first_role,
-    SwatchRole,
-    LetterRole,
+    /// A ChartColor, with the letter. QML's name is `seriesColor`.
+    ColorRole,
     /// The disc's centre, in pixels from the pane's top. QML's name is
     /// `discY`.
     DiscYRole,
@@ -223,12 +222,11 @@ class ReadoutListModel : public ChartListModel {
   [[nodiscard]] static State state_of(ReadoutState state);
 
   enum Role : int {
-    /// QML's names are `label`, `swatch`, `letter`, `predicted`, and so on:
-    /// the role's, unless said otherwise. `swatch`, `letter` and `predicted`
-    /// are as PaneSeries'.
+    /// QML's names are `label`, `predicted`, and so on: the role's, unless
+    /// said otherwise. `predicted` is as PaneSeries'.
     LabelRole = first_role,
-    SwatchRole,
-    LetterRole,
+    /// A ChartColor. QML's name is `seriesColor`.
+    ColorRole,
     PredictedRole,
     /// Not hidden by the user. QML's name is `seriesVisible`.
     VisibleRole,

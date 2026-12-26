@@ -384,12 +384,19 @@ QtObject {
     // Hovering this long shows a tooltip.
     readonly property int toolTipDelay: 600
 
-    // A series' color, wherever it shows (line, chip, tile, readout, legend):
-    // `swatch` is its station's slot in compare, where the series has its
-    // station's `letter` ("A"), else its view::SeriesColor.
-    function seriesColor(swatch: int, letter: string): color {
-        const colors = letter === "" ? tokens.seriesColors : tokens.compareSlots;
-        return colors[swatch] ?? tokens.observed;
+    // The color of a series, wherever it shows (line, chip, tile, readout,
+    // legend): `series` is the app's chartColor, a value that says whose color
+    // it is. A palette with no case has the fallback, with a warning;
+    // test_tokens has a row for every kind the app knows.
+    function seriesColor(series: var): color {
+        switch (series.palette) {
+        case "series":
+            return tokens.seriesColors[series.index] ?? tokens.observed;
+        case "compare":
+            return tokens.compareSlots[series.index] ?? tokens.observed;
+        }
+        console.warn("Tokens: no palette of series colors", series.palette);
+        return tokens.observed;
     }
 
     // ---- sources (decision 105) --------------------------------------------

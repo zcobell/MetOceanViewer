@@ -10,6 +10,7 @@
 #include <optional>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_values.hpp"
@@ -49,9 +50,8 @@ struct ReadoutDot {
 /// One series' row in the readout card or the legend.
 struct ReadoutRow {
   QString label;
+  ChartColor color;
   /// As in PaneSeries.
-  int swatch;
-  QString letter;
   bool predicted;
   /// Not hidden by the user: the legend's check box.
   bool visible;

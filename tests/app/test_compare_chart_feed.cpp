@@ -111,7 +111,7 @@ struct Rig : mov::test::app::CompareFetchRig {
   [[nodiscard]] QStringList lines() const {
     QStringList out;
     for (const ChartSeries& s : content().series()) {
-      out << app::letter_of(s.color) + QLatin1Char(' ') + s.label;
+      out << s.color.letter() + QLatin1Char(' ') + s.label;
     }
     return out;
   }
@@ -120,7 +120,7 @@ struct Rig : mov::test::app::CompareFetchRig {
     QString out;
     for (std::size_t i = 0; i < content().series().size(); ++i) {
       if (chart->visibility()[i]) {
-        out += app::letter_of(content().series()[i].color);
+        out += content().series()[i].color.letter();
       }
     }
     return out;
@@ -836,9 +836,14 @@ TEST_CASE("a compared value is read with its letter and its datum",
     return readout.data(readout.index(row), role).toString();
   };
   using enum app::ReadoutListModel::Role;
-  CHECK(text(0, LetterRole) == QStringLiteral("A"));
+  const auto letter = [&](int row) {
+    return readout.data(readout.index(row), ColorRole)
+        .value<app::ChartColor>()
+        .letter();
+  };
+  CHECK(letter(0) == QStringLiteral("A"));
   CHECK(text(0, TextRole) == QStringLiteral("0.10 m MLLW"));
-  CHECK(text(1, LetterRole) == QStringLiteral("B"));
+  CHECK(letter(1) == QStringLiteral("B"));
 }
 
 // ---- AppState ----

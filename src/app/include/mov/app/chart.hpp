@@ -23,6 +23,7 @@
 ///
 ///   chart_content   what a chart shows: series, zone, span. A feed (Details,
 ///                   compare) makes one;
+///   chart_color     whose color a series has, for Tokens and the painter;
 ///   chart           Chart holds it, with the visibility and the window;
 ///   chart_surface   ChartSurface, one drawing of a Chart: size, crosshair and
 ///                   the frame that QML and the line feeder read;

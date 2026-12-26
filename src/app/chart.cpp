@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_words.hpp"

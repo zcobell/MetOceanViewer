@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/selection_fetch.hpp"
@@ -40,9 +41,8 @@ struct StatText {
   QString value;
   /// When it was measured, in the display zone; empty for the mean.
   QString when;
-  /// The color of the series it is of: an index into Tokens.seriesColors
-  /// (view::SeriesColor).
-  int swatch = 0;
+  /// The color of the series it is of.
+  ChartColor color;
   friend bool operator==(const StatText&, const StatText&) = default;
 };
 

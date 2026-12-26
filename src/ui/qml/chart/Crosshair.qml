@@ -31,8 +31,7 @@ Item {
         model: crosshair.surface.readout
 
         delegate: Rectangle {
-            required property int swatch
-            required property string letter
+            required property chartColor seriesColor
             required property bool dotShown
             required property int dotPane
             required property real dotX
@@ -45,7 +44,7 @@ Item {
             width: Tokens.crosshairDotSize
             height: Tokens.crosshairDotSize
             radius: Tokens.crosshairDotSize / 2
-            color: Tokens.seriesColor(swatch, letter)
+            color: Tokens.seriesColor(seriesColor)
             // Told apart from the line it is on.
             border.color: Tokens.surfaceSolid
             border.width: 1

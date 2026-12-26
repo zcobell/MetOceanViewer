@@ -1356,7 +1356,7 @@ arrow key starts at the window's middle.
     value tick model lasts as long as the pane. Its value axis and its series are the feeder's, in
     `drawing()`;
   - `readout` (`ReadoutListModel`), a row per series of the content, hidden ones too, so the
-    legend and the card read one model: label, letter, swatch, whether it is visible and drawn,
+    legend and the card read one model: label, color, whether it is visible and drawn,
     value text and state, and the dot's pane, x and y;
   - `drawingChanged()`, with `drawing()` for the line feeder (§3.2), and `lines(series)` and
     `markers(series)` by value. All are for C++ alone, not `Q_INVOKABLE`: qmllint and qmlcachegen
@@ -1498,8 +1498,8 @@ panel: no rows, no mode, no candidate. `CompareFetch` (C25), the chart feed (C26
 **Panel (C24, C27, built).** `app::ComparePanel` (`QAbstractListModel`, `AppState::comparePanel`) is
 the Details card in Compare mode, over the set, the fetches, the chart feed, the `Selection` and the
 `Query`. QML sees the panel, not the set.
-- **Rows.** One per member, in slot order: `swatch` (the color's index in `Tokens.compareSlots`),
-  `letter`, `name`, `sourceName`, `shown`, `highlighted`, and what `CompareFetch::standing_of`
+- **Rows.** One per member, in slot order: `seriesColor` (its slot's, with the letter; §7.5),
+  `name`, `sourceName`, `shown`, `highlighted`, and what `CompareFetch::standing_of`
   says of it, worded: `kind` (Loading, Drawn, NoLine, Problem), `severity`, `detail` (source ·
   datum · interval, or source · state), `peak` and `peakTime` ("peak Sep 11, 19:00", in the set's
   range), `stateText`, `note`, `sentence` for a screen reader.
@@ -2560,7 +2560,7 @@ The layout is A2's (§0.4).
   - A hidden member, or one of which nothing is seen in the window, has no letter there. A line
     that crosses a window without a value in it is seen, and has its letter.
   - `app::line_letters` makes them from a `Drawing`, and `ChartSurface::letters`
-    (`LetterListModel`: `pane`, `swatch`, `letter`, `discY`, `leaderShown`, `leaderX`, `leaderY`)
+    (`LetterListModel`: `pane`, `seriesColor`, `discY`, `leaderShown`, `leaderX`, `leaderY`)
     changes with the drawing. The plot's width that QML gives leaves the column out, so the discs
     stand from the plot's right edge on. `Tokens` has the sizes of `mov/view/letter_column.hpp`
     (`letterDiscSize`, `letterColumnWidth`), and a test holds the two equal.
@@ -2775,6 +2775,12 @@ same. A press on the plots focuses the chart without the ring, as on the map.
 `Tokens.palette(dark, highContrast)` returns the chart colors for an explicit theme. The
 painter uses it, so PDF's light colors come from the same source as the screen's.
 
+A series' color goes from C++ to QML as one value, `app::ChartColor` (QML's `chartColor`): whose
+color it is, its own part's in Details or its station's in compare, with the station's letter. Every
+role and property that holds one is named `seriesColor`, and `Tokens.seriesColor(series)` alone
+turns it into a color, as `ChartPainter` does for an image. A third kind is one more alternative of
+`ChartColor::Kind`; the compiler or `test_tokens.cpp` then names each place without its case.
+
 The contrast test (`tests/ui/test_tokens.cpp`) holds every line color to 3:1 against
 `surfaceSolid` (SC 1.4.11), in both themes and in high contrast. A series color that failed
 had its OKLab lightness moved until it passed, by D96's rule (Q5): the light
@@ -2839,7 +2845,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C6 | `ZoneOffsets` (make, instants, names_tell_apart, first_instant), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows |
 | C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | `tests/view/test_axis_key*.cpp`, `test_chart_facts*.cpp` |
 | C12 | `ShownSeries` carries its `PlotSeries`; `DisplayedSeries::residual_error`; a zone-only change shares the series, also while they are derived (`series_plan`); a unit change rebuilds the drawing (§5.1) | `mov/view/series_display.hpp`, `mov/app/displayed.hpp`, `src/app/details.cpp` | `tests/view/test_series_display.cpp`, `tests/app/test_details.cpp`; `bench_view.cpp` |
-| C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `CursorPath`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_frame_models.hpp`, `chart_panes.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_keys.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_path.cpp`, `test_compare_slot_constexpr.cpp` |
+| C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `CursorPath`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_color.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_frame_models.hpp`, `chart_panes.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_keys.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_path.cpp`, `test_compare_slot_constexpr.cpp` |
 | C14 | Details feeds the chart: `Details::chart`; the `ChartContent` in `Displayed`, made by `worded` with its zone table; `content_policy` (§6.2); `SeriesListModel` a view of the `Chart`; a closed panel's chart empty; CO-OPS' two replies past now recorded (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`, `series_list_model.hpp`, `selection_fetch.hpp` | `tests/app/test_details_chart.cpp`, `test_content_policy.cpp`, `test_details.cpp`; `tests/io/test_coops_data.cpp` |
 | C10 | `MemberChoice`, `Measure`, `SitsOut`, `member_series`; the export types, `ExportSnapshot`, `plan_export` (pinned order), `ExportPlan` with its `file_name`, `prepare_export`, `file_stem`; `fuzz_file_stem` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | `tests/view/test_compare.cpp`, `test_export*.cpp`, `fuzz_file_stem.cpp` |
 | C21 | `app::Export` for data: `station_snapshot`, a plan taken at the press, one export at a time, the stop flag, the one end; `NetcdfQueue::write`; `export_words` (refusals, skipped members, the toast of each end); `io::target_refused`; `io::FileWritten`; a station netCDF built in memory and written as bytes (CD §4.4); a link at the target followed; `TaskStop::drop_if_queued`; a progress toast without a bar; teardown step 0 (§6.4). A compare snapshot is C29's, images are C23's | `mov/app/export.hpp`, `export_words.hpp`, `write_error.hpp`, `netcdf_queue.hpp`, `toast.hpp`, `app_state.hpp`; `mov/io/error.hpp`, `file_written.hpp`; `src/io/atomic_file.cpp`, `src/io/netcdf/write.cpp`, `image.cpp`; `mov/providers/serial_queue.hpp` | `tests/app/test_export.cpp`, `test_export_words.cpp`, `test_netcdf_queue.cpp`; `tests/io/test_atomic_file.cpp`, `test_nc_write.cpp`; `tests/providers/test_serial_queue.cpp` |

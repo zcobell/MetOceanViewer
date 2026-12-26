@@ -95,9 +95,9 @@ void add_markers(std::vector<Row>& rows, const PlotAxes& axes,
   for (const QPointF& sample : drawn.markers) {
     const QPointF at = place(axes, sample);
     if (at.x() >= 0.0 and at.x() <= 1.0) {
-      rows.push_back({.key = 0,
-                      .cells = {at.x(), at.y(), drawn.series.swatch,
-                                drawn.series.letter}});
+      rows.push_back(
+          {.key = 0,
+           .cells = {at.x(), at.y(), QVariant::fromValue(drawn.series.color)}});
     }
   }
 }
@@ -114,12 +114,12 @@ void show(app::ChartListModel& model, std::vector<Row> rows) {
 }  // namespace
 
 LineListModel::LineListModel(QObject* parent)
-    : ChartListModel{{"polylines", "swatch", "letter", "observed", "dashed"},
+    : ChartListModel{{"polylines", "seriesColor", "observed", "dashed"},
                      parent} {}
 LineListModel::~LineListModel() = default;
 
 LineMarkerListModel::LineMarkerListModel(QObject* parent)
-    : ChartListModel{{"across", "up", "swatch", "letter"}, parent} {}
+    : ChartListModel{{"across", "up", "seriesColor"}, parent} {}
 LineMarkerListModel::~LineMarkerListModel() = default;
 
 LineFeeder::LineFeeder(QObject* parent) : QObject{parent} {}
@@ -192,8 +192,9 @@ void LineFeeder::feed() {
         if (not seen.isEmpty()) {
           count += static_cast<int>(seen.size());
           lines.push_back({.key = static_cast<std::size_t>(s.index),
-                           .cells = {QVariant::fromValue(seen), s.swatch,
-                                     s.letter, s.observed, drawn->dashed}});
+                           .cells = {QVariant::fromValue(seen),
+                                     QVariant::fromValue(s.color), s.observed,
+                                     drawn->dashed}});
         }
         add_markers(markers, plot->axes, *drawn);
       }

@@ -25,8 +25,7 @@ Item {
 
     // ComparePanel's roles.
     required property int index
-    required property int swatch
-    required property string letter
+    required property chartColor seriesColor
     required property string name
     required property bool shown
     required property int kind
@@ -99,7 +98,7 @@ Item {
         anchors.fill: parent
         radius: Tokens.radiusSmall
         color: row.highlighted ? Tokens.accentSoft : pointer.containsMouse ? Tokens.surfaceHover : row.compact ? Tokens.surfaceSunken : "transparent"
-        border.color: Tokens.seriesColor(row.swatch, row.letter)
+        border.color: Tokens.seriesColor(row.seriesColor)
         border.width: row.highlighted ? Tokens.outlineWidth : 0
 
         FocusRing {
@@ -143,8 +142,8 @@ Item {
 
         LetterDisc {
             Layout.rightMargin: Tokens.space1
-            swatch: row.swatch
-            letter: row.letter
+            letter: row.seriesColor.letter
+            ink: Tokens.seriesColor(row.seriesColor)
             size: Tokens.memberDiscSize
             opacity: row.dimmed ? Tokens.disabledOpacity : 1
         }

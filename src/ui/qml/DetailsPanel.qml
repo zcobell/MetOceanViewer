@@ -220,14 +220,14 @@ ColumnLayout {
                 required property string label
                 required property string value
                 required property string when
-                required property int swatch
+                required property chartColor seriesColor
 
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 title: tile.label
                 number: tile.value
                 time: tile.when
-                swatchColor: Tokens.seriesColor(tile.swatch, "")
+                swatchColor: Tokens.seriesColor(tile.seriesColor)
             }
         }
     }
@@ -264,7 +264,7 @@ ColumnLayout {
 
                 required property int index
                 required property string label
-                required property int swatch
+                required property chartColor seriesColor
                 required property bool predicted
                 required property bool shown
 
@@ -278,7 +278,7 @@ ColumnLayout {
                 SeriesSwatch {
                     x: Tokens.space3
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Tokens.seriesColor(chip.swatch, "")
+                    color: Tokens.seriesColor(chip.seriesColor)
                     dashed: chip.predicted
                 }
             }

@@ -30,6 +30,7 @@ mov_add_module(
         catalog_refresher.cpp
         catalog_startup.cpp
         chart.cpp
+        chart_color.cpp
         chart_content.cpp
         chart_drawing.cpp
         chart_frame_models.cpp
@@ -120,6 +121,7 @@ mov_add_module(
         include/mov/app/catalog_refresher.hpp
         include/mov/app/catalog_startup.hpp
         include/mov/app/chart.hpp
+        include/mov/app/chart_color.hpp
         include/mov/app/chart_models.hpp
         include/mov/app/chart_surface.hpp
         include/mov/app/chart_table_model.hpp

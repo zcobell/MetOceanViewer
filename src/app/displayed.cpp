@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/daily_series.hpp"
@@ -247,7 +248,7 @@ Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
                         .when = tile.at
                                     ? time_text(locale, *tile.at, context.zone)
                                     : QString{},
-                        .swatch = int{tile.swatch.index}};
+                        .color = tile.swatch};
       }));
   if (not series->series.empty()) {
     const core::SeriesMeta& meta = series->series.front().series().meta();

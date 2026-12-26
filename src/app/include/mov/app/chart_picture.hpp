@@ -15,6 +15,7 @@
 #include <functional>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/viewport.hpp"

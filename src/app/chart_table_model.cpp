@@ -256,8 +256,7 @@ ChartTableModel::Table ChartTableModel::table_of(const Chart& chart) {
           {.label = s.label,
            .unit = QString::fromStdString(
                view::unit_line(s.series->series().meta())),
-           .swatch = swatch_of(s.color),
-           .letter = letter_of(s.color),
+           .color = s.color,
            .predicted = s.series->role() == view::SeriesRole::predicted});
     }
   }

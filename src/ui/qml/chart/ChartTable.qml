@@ -269,8 +269,7 @@ Item {
                         anchors.right: label.left
                         anchors.rightMargin: Tokens.space2
                         anchors.verticalCenter: parent.verticalCenter
-                        swatch: column.modelData.swatch
-                        letter: column.modelData.letter
+                        seriesColor: column.modelData.seriesColor
                         predicted: column.modelData.predicted
                     }
 

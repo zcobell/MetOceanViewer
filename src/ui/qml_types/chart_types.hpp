@@ -13,6 +13,7 @@
 #include <QObject>
 
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_models.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_table_model.hpp"
@@ -111,6 +112,14 @@ struct TimeLabelSizesForeign {
   QML_FOREIGN(mov::app::TimeLabelSizes)
   QML_VALUE_TYPE(timeLabelSizes)
   QML_STRUCTURED_VALUE
+};
+
+/// Whose color a series has, from its model's row to Tokens.seriesColor, which
+/// has the color.
+struct ChartColorForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ChartColor)
+  QML_VALUE_TYPE(chartColor)
 };
 
 // The parts of a frame. QML reads them, never makes one.

@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_values.hpp"
@@ -162,9 +163,9 @@ std::vector<ChartListModel::Row> PaneListModel::rows(
 }
 
 LetterListModel::LetterListModel(QObject* parent)
-    : ChartListModel{{"pane", "swatch", "letter", "discY", "leaderShown",
-                      "leaderX", "leaderY"},
-                     parent} {}
+    : ChartListModel{
+          {"pane", "seriesColor", "discY", "leaderShown", "leaderX", "leaderY"},
+          parent} {}
 LetterListModel::~LetterListModel() = default;
 
 std::vector<ChartListModel::Row> LetterListModel::rows(
@@ -174,14 +175,14 @@ std::vector<ChartListModel::Row> LetterListModel::rows(
         const QPointF leader = l.leader_from.value_or(QPointF{});
         return Row{
             .key = l.series,
-            .cells = {static_cast<int>(l.pane), l.swatch, l.letter, l.y,
-                      l.leader_from.has_value(), leader.x(), leader.y()}};
+            .cells = {static_cast<int>(l.pane), QVariant::fromValue(l.color),
+                      l.y, l.leader_from.has_value(), leader.x(), leader.y()}};
       }));
 }
 
 ReadoutListModel::ReadoutListModel(QObject* parent)
     : ChartListModel{
-          {"label", "swatch", "letter", "predicted", "seriesVisible", "drawn",
+          {"label", "seriesColor", "predicted", "seriesVisible", "drawn",
            "valueState", "valueText", "dotShown", "dotPane", "dotX", "dotY"},
           parent} {}
 ReadoutListModel::~ReadoutListModel() = default;
@@ -213,10 +214,10 @@ std::vector<ChartListModel::Row> ReadoutListModel::rows(
             r.dot.value_or(ReadoutDot{.pane = 0, .x = 0.0, .y = 0.0});
         return Row{
             .key = i,
-            .cells = {r.label, r.swatch, r.letter, r.predicted, r.visible,
-                      r.drawn, static_cast<int>(state_of(r.state)), r.text,
-                      r.dot.has_value(), static_cast<int>(dot.pane), dot.x,
-                      dot.y}};
+            .cells = {r.label, QVariant::fromValue(r.color), r.predicted,
+                      r.visible, r.drawn, static_cast<int>(state_of(r.state)),
+                      r.text, r.dot.has_value(), static_cast<int>(dot.pane),
+                      dot.x, dot.y}};
       }));
 }
 

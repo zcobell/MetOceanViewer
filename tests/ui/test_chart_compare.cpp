@@ -26,6 +26,7 @@
 
 #include "../app/chart_test_support.hpp"
 #include "chart_view_rig.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_models.hpp"
 #include "mov/app/chart_surface.hpp"
@@ -43,6 +44,11 @@ namespace core = mov::core;
 using Catch::Matchers::WithinAbs;
 using mov::test::chart_view::ChartViewRig;
 using namespace std::chrono_literals;
+
+/// The letter that a line's end is marked with.
+[[nodiscard]] QString letter_of(const QQuickItem& mark) {
+  return mark.property("seriesColor").value<app::ChartColor>().letter();
+}
 
 /// The panel's chart in Compare mode: the letters at the lines' ends.
 const QByteArray compare_card = R"(
@@ -128,7 +134,7 @@ TEST_CASE("Compared lines end at their letters, in a column of its own",
   CHECK(centres[1] - centres[0] >= mov::view::letter_spacing_px - 0.01);
 
   // In the slot's color, the letter on it.
-  CHECK(letters[1]->property("letter").toString() == "B");
+  CHECK(letter_of(*letters[1]) == "B");
   CHECK(letters[1]->property("ink").value<QColor>() ==
         mov::test::design_tokens(rig.harness())
             .property("compareSlots")
@@ -170,7 +176,7 @@ TEST_CASE("A hidden station has no letter, and each pane its own",
   rig.settle();
   const QList<QQuickItem*> letters = rig.all("endLetter");
   REQUIRE(letters.size() == 2);
-  CHECK(letters[1]->property("letter").toString() == "C");
+  CHECK(letter_of(*letters[1]) == "C");
 
   // The second station shows the difference: another pane.
   std::vector<app::ChartSeries> series;
@@ -187,7 +193,7 @@ TEST_CASE("A hidden station has no letter, and each pane its own",
     const QList<QQuickItem*> own =
         ChartViewRig::all(rig.pane(row), "endLetter");
     REQUIRE(own.size() == 1);
-    CHECK(own[0]->property("letter").toString() == letter);
+    CHECK(letter_of(*own[0]) == letter);
   }
 }
 

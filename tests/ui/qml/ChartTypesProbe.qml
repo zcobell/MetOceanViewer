@@ -123,8 +123,7 @@ Item {
 
     component LetterProbe: Item {
         required property int pane
-        required property int swatch
-        required property string letter
+        required property chartColor seriesColor
         required property real discY
         required property bool leaderShown
         required property real leaderX
@@ -133,8 +132,7 @@ Item {
 
     component ReadoutProbe: Item {
         required property string label
-        required property int swatch
-        required property string letter
+        required property chartColor seriesColor
         required property bool predicted
         required property bool seriesVisible
         required property bool drawn

@@ -29,6 +29,7 @@
 #include "catalog_test_support.hpp"
 #include "details_rig.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
@@ -125,16 +126,18 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   CHECK(rig.series_role(0, Role::UnitRole) == QStringLiteral("m"));
   CHECK(rig.series_role(0, Role::DatumRole) == QStringLiteral("MLLW"));
   CHECK(rig.series_role(2, Role::DatumRole).isEmpty());
-  // Tokens.seriesColors: observed, predicted, residual.
-  CHECK(series.data(series.index(1), Role::ColorRole).toInt() == 1);
-  CHECK(series.data(series.index(2), Role::ColorRole).toInt() == 2);
+  // Observed, predicted, residual.
+  const auto color = [](const QAbstractItemModel& model, int row, int role) {
+    return model.data(model.index(row, 0), role).value<mov::app::ChartColor>();
+  };
+  CHECK(color(series, 1, Role::ColorRole) == mov::view::SeriesColor{1});
+  CHECK(color(series, 2, Role::ColorRole) == mov::view::SeriesColor{2});
   CHECK_FALSE(series.data(series.index(0), Role::PredictedRole).toBool());
   CHECK(series.data(series.index(1), Role::PredictedRole).toBool());
   CHECK_FALSE(series.data(series.index(2), Role::PredictedRole).toBool());
   const mov::app::StatListModel& tiles = *rig.details.stats();
-  CHECK(
-      tiles.data(tiles.index(2), mov::app::StatListModel::SwatchRole).toInt() ==
-      2);
+  CHECK(color(tiles, 2, mov::app::StatListModel::ColorRole) ==
+        mov::view::SeriesColor{2});
   CHECK(series.data(series.index(0), Role::VisibleRole).toBool());
   CHECK_FALSE(series.data(series.index(2), Role::VisibleRole).toBool());
   CHECK(rig.details.chart()->content().series().size() == 3);
@@ -783,8 +786,9 @@ TEST_CASE("the series' rows: visibility by row", "[app][details]") {
   const mov::app::StatListModel& stats = *rig.details.stats();
   CHECK(stats.data(stats.index(0), mov::app::StatListModel::LabelRole) ==
         QStringLiteral("Peak observed"));
-  CHECK(stats.data(stats.index(0), mov::app::StatListModel::SwatchRole) ==
-        0);  // observed
+  CHECK(stats.data(stats.index(0), mov::app::StatListModel::ColorRole)
+            .value<mov::app::ChartColor>() ==
+        mov::view::SeriesColor{0});  // observed
   CHECK_FALSE(stats.data(stats.index(0), Qt::DisplayRole).isValid());
   CHECK_FALSE(
       stats.data(stats.index(7), mov::app::StatListModel::LabelRole).isValid());

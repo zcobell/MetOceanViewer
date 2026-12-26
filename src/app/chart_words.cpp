@@ -30,7 +30,6 @@
 #include "mov/core/units.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/chart_facts.hpp"
-#include "mov/view/compare_slot.hpp"
 #include "mov/view/decimate.hpp"
 #include "mov/view/tick_space.hpp"
 #include "mov/view/time_ticks.hpp"
@@ -189,14 +188,14 @@ QString quantity(const QLocale& locale, double value,
 }
 
 QString name(const ChartSeries& series) {
-  const QString letter = letter_of(series.color);
-  return letter.isEmpty() ? series.label
-                          : QStringLiteral("%1 %2").arg(letter, series.label);
+  return series.color.has_letter()
+             ? QStringLiteral("%1 %2").arg(series.color.letter(), series.label)
+             : series.label;
 }
 
 QString with_datum(const ChartSeries& series, const QString& value) {
   const auto datum = series.series->series().meta().datum();
-  return datum and std::holds_alternative<view::CompareSlot>(series.color)
+  return datum and series.color.has_letter()
              ? QStringLiteral("%1 %2").arg(value,
                                            to_qstring(core::to_string(*datum)))
              : value;
@@ -311,7 +310,7 @@ QString station_pane_title(const ChartContent& content,
       content.panes(PaneLayout::stacked), [&](const view::AxisGroup& other) {
         return pane_title(content, other) != quantity;
       });
-  QStringList parts{letter_of(series.color)};
+  QStringList parts{series.color.letter()};
   if (several) {
     parts << quantity;
   }
