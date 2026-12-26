@@ -3,7 +3,7 @@
 
 // The station sprites (docs/gui-design.md §5.5): render_glyph's image,
 // store_sprite's content-addressed files, and GlyphSprite in QML at the
-// screen's pixel ratio. tests/ui/CMakeLists.txt runs the "[sprite]" cases
+// window's pixel ratio. tests/ui/CMakeLists.txt runs the "[sprite]" cases
 // a second time with QT_SCALE_FACTOR=2 (mov_ui_quick_tests_dpr2): the
 // files of a ratio-2 screen.
 
@@ -429,7 +429,7 @@ TEST_CASE("store_sprite reports what it cannot write", "[sprite]") {
   CHECK(no_image.error().reason == "no image to store");
 }
 
-TEST_CASE("GlyphSprite writes the sprite of the screen's ratio and theme",
+TEST_CASE("GlyphSprite writes the sprite of the window's ratio and theme",
           "[sprite]") {
   const QTemporaryDir scratch;
   REQUIRE(scratch.isValid());
@@ -454,7 +454,7 @@ Item {
         color: probe.tint
         pixelSize: 13
         dark: probe.dark
-        devicePixelRatio: Screen.devicePixelRatio
+        devicePixelRatio: DevicePixels.ratioOf(probe)
         directory: probe.directory
     }
 

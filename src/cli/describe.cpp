@@ -3,6 +3,7 @@
 
 #include "mov/cli/describe.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -376,6 +377,18 @@ std::string sentence_of(const io::Error& error) {
   return text;
 }
 
+/// The same for a warning: a choice of the reader an option overrules names it.
+std::string sentence_of(const io::Warning& warning) {
+  constexpr std::array overruled{io::WarningCode::station_axes_exchanged,
+                                 io::WarningCode::station_axes_judged_exchanged,
+                                 io::WarningCode::station_axes_uncertain};
+  std::string text = fetch::describe(warning);
+  if (std::ranges::contains(overruled, warning.code)) {
+    text += " (--station-axes overrules it)";
+  }
+  return text;
+}
+
 }  // namespace
 
 std::string describe_station_count(std::size_t count) {
@@ -400,7 +413,7 @@ Diagnostic describe(const io::Warning& warning,
   return Diagnostic{
       .severity = Severity::warning,
       .code = std::format("warning.{}", io::to_token(warning.code)),
-      .message = where(file) + fetch::describe(warning),
+      .message = where(file) + sentence_of(warning),
       .subject = printable(warning.subject),
       .count = warning.count};
 }

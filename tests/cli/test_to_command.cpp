@@ -137,32 +137,19 @@ TEST_CASE("to_command: convert, the output format", "[cli][to_command]") {
 }
 
 TEST_CASE("to_command: convert, every input option", "[cli][to_command]") {
-  const ConvertCommand c = convert_of({"convert",
-                                       "fort.61",
-                                       "-o",
-                                       "out.csv",
-                                       "--stations",
-                                       "2,0,5",
-                                       "--crs",
-                                       "epsg:26915",
-                                       "--cold-start",
-                                       "2026-09-01T00:00:00Z",
-                                       "--station-file",
-                                       "stations.txt",
-                                       "--kind",
-                                       "velocity",
-                                       "--variable",
-                                       "waterlevel",
-                                       "--layer",
-                                       "3",
-                                       "--diagnostics",
-                                       "json",
-                                       "--quiet"});
+  const ConvertCommand c = convert_of(
+      {"convert",        "fort.61",      "-o",           "out.csv",
+       "--stations",     "2,0,5",        "--crs",        "epsg:26915",
+       "--station-axes", "exchanged",    "--cold-start", "2026-09-01T00:00:00Z",
+       "--station-file", "stations.txt", "--kind",       "velocity",
+       "--variable",     "waterlevel",   "--layer",      "3",
+       "--diagnostics",  "json",         "--quiet"});
   const auto indices = StationIndices::make({2, 0, 5});
   CHECK(c.stations == indices.transform([](const StationIndices& i) {
     return mov::cli::StationChoice{i};
   }));
   CHECK(c.crs == mov::core::Epsg::make(26915).value());
+  CHECK(c.station_axes == mov::io::AxisOrder::exchanged);
   CHECK(c.cold_start == utc("2026-09-01T00:00:00Z"));
   CHECK(c.station_file == std::filesystem::path{"stations.txt"});
   CHECK(c.kind == mov::io::AdcircKind::velocity);
@@ -175,6 +162,18 @@ TEST_CASE("to_command: convert, every input option", "[cli][to_command]") {
   CHECK(command->diagnostics.verbosity == Verbosity::quiet);
   CHECK(convert_of({"convert", "a", "-o", "b.nc", "--stations", "all"})
             .stations == mov::cli::StationChoice{mov::io::AllStations{}});
+}
+
+TEST_CASE("to_command: --station-axes", "[cli][to_command]") {
+  using mov::io::AxisOrder;
+  const auto axes = [](std::string_view word) {
+    return convert_of({"convert", "a", "-o", "b.nc", "--station-axes", word})
+        .station_axes;
+  };
+  CHECK(axes("automatic") == AxisOrder::automatic);
+  CHECK(axes("as-written") == AxisOrder::as_written);
+  CHECK(axes("exchanged") == AxisOrder::exchanged);
+  CHECK(not convert_of({"convert", "a", "-o", "b.nc"}).station_axes);
 }
 
 TEST_CASE("to_command: values that start with a dash are values",
@@ -326,6 +325,10 @@ TEST_CASE("to_command: usage errors are precise", "[cli][to_command]") {
        UsageErrc::bad_value,
        "--crs",
        HelpTopic::convert},
+      {{"convert", "a", "-o", "c.nc", "--station-axes", "swapped"},
+       UsageErrc::bad_value,
+       "--station-axes",
+       HelpTopic::convert},
       {{"convert", "a", "-o", "c.nc", "--cold-start", "20260901000000"},
        UsageErrc::bad_value,
        "--cold-start",
@@ -457,4 +460,7 @@ TEST_CASE("kind_token spells each ADCIRC kind", "[cli][to_command]") {
   CHECK(mov::cli::kind_token(mov::io::AdcircKind::velocity) == "velocity");
   CHECK(mov::cli::kind_token(mov::io::AdcircKind::pressure) == "pressure");
   CHECK(mov::cli::kind_token(mov::io::AdcircKind::wind) == "wind");
+  CHECK(mov::cli::kind_token(mov::io::AdcircKind::ice) == "ice");
+  CHECK(mov::cli::kind_token(mov::io::AdcircKind::water_level_correction) ==
+        "water-level-correction");
 }

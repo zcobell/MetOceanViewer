@@ -85,7 +85,7 @@ io::AdcircKind kind_of(std::uint8_t byte) {
     case 1:
       return io::AdcircKind::velocity;
     case 2:
-      return io::AdcircKind::pressure;
+      return byte < 128 ? io::AdcircKind::pressure : io::AdcircKind::ice;
     default:
       return io::AdcircKind::wind;
   }

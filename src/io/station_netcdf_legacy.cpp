@@ -58,8 +58,9 @@ namespace {
 constexpr std::string_view time_prefix = "time_station_";
 constexpr std::string_view data_prefix = "data_station_";
 constexpr std::string_view length_prefix = "stationLength_";
-constexpr std::array<StationNumberWidth, 2> widths{StationNumberWidth::four,
-                                                   StationNumberWidth::six};
+constexpr std::array<StationNumberWidth, 3> widths{StationNumberWidth::four,
+                                                   StationNumberWidth::six,
+                                                   StationNumberWidth::seven};
 constexpr std::size_t stations_per_stop_poll = 256;
 /// `referenceDate` is `yyyy-MM-dd hh:mm:ss`: v4 read these 19 characters.
 constexpr std::size_t reference_date_chars = 19;
@@ -165,7 +166,8 @@ std::expected<Base, Error> find_base(const nc::File& file) {
 }
 
 /// The digits of the station numbers: those of the first station's time
-/// variable (v4 writes four, a CRMS-style file six).
+/// variable (v4 writes four, a CRMS-style file six, ADCIRCModules seven when
+/// it has more than 9999 stations).
 std::expected<StationNumberWidth, Error> number_width(const nc::File& file) {
   for (const StationNumberWidth width : widths) {
     const std::string name =

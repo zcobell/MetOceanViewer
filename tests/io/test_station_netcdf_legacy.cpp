@@ -714,6 +714,15 @@ TEST_CASE("legacy: six-digit station numbers are accepted",
   CHECK(at(read.value.table, 1, 0, 1) == v(1.5));
 }
 
+TEST_CASE("legacy: seven-digit station numbers, ADCIRCModules past 9999",
+          "[io][station_nc][legacy][regression]") {
+  auto spec = three_stations();
+  spec.width = 7;
+  const auto read = read_spec(spec);
+  REQUIRE(read.value.table.size() == 3);
+  CHECK(at(read.value.table, 1, 0, 1) == v(1.5));
+}
+
 TEST_CASE("legacy: the number widens beyond the padding",
           "[io][station_nc][legacy]") {
   CHECK(io::detail::legacy_variable_name("time_station_", 1, 4) ==

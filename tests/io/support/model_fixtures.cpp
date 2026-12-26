@@ -151,6 +151,16 @@ void make_adcirc_nc(const std::filesystem::path& path, const AdcircNc& spec) {
     const int ics = *spec.ics;
     check(nc_put_att_int(f.id(), NC_GLOBAL, "ics", NC_INT, 1, &ics), "ics");
   }
+  if (spec.nws) {
+    const int nws = *spec.nws;
+    check(nc_put_att_int(f.id(), NC_GLOBAL, "nws", NC_INT, 1, &nws), "nws");
+  }
+  if (spec.slam0) {
+    put_double_att(f, NC_GLOBAL, "slam0", NC_DOUBLE, *spec.slam0);
+  }
+  if (spec.sfea0) {
+    put_double_att(f, NC_GLOBAL, "sfea0", NC_DOUBLE, *spec.sfea0);
+  }
   const double dt = 600.0;
   check(nc_put_att_double(f.id(), NC_GLOBAL, "dt", NC_DOUBLE, 1, &dt), "dt");
 
@@ -161,6 +171,9 @@ void make_adcirc_nc(const std::filesystem::path& path, const AdcircNc& spec) {
     time = f.var("time", time_type, {time_dim});
     if (spec.time_units) {
       f.text(time, "units", *spec.time_units);
+    }
+    if (spec.time_base_date) {
+      f.text(time, "base_date", *spec.time_base_date);
     }
     if (spec.time_calendar) {
       f.text(time, "calendar", *spec.time_calendar);
@@ -205,6 +218,10 @@ void make_adcirc_nc(const std::filesystem::path& path, const AdcircNc& spec) {
     }
     if (spec.add_offset) {
       put_double_att(f, id, "add_offset", NC_DOUBLE, *spec.add_offset);
+    }
+    if (data.size() < spec.data_units.size() and
+        not spec.data_units[data.size()].empty()) {
+      f.text(id, "units", spec.data_units[data.size()]);
     }
     data.push_back(id);
   }

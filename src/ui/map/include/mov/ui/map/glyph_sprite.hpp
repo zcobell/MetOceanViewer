@@ -13,14 +13,14 @@ namespace mov::ui {
 
 /// One glyph sprite of the station layers (docs/gui-design.md §5.5), an icon
 /// or a letter on a disc, for QML: its inputs are properties bound to Tokens,
-/// Icons and the screen, and `path` is the PNG file the style's ImageParameter
+/// Icons and the window, and `path` is the PNG file the style's ImageParameter
 /// reads.
 ///
 ///     GlyphSprite {
 ///         id: usgsGlyph
 ///         name: "usgs"; glyph: Icons.water_drop; fontFamily: Icons.fontFamily
 ///         color: Tokens.textOnAccent; pixelSize: 13; dark: Tokens.dark
-///         devicePixelRatio: Screen.devicePixelRatio
+///         devicePixelRatio: DevicePixels.ratioOf(map)
 ///         directory: appState.mapSettings.spriteDirectory
 ///     }
 ///     ImageParameter { styleId: "glyph-usgs"; source: usgsGlyph.path }

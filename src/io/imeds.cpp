@@ -137,14 +137,18 @@ Read<DatumAndUnit> datum_and_unit(std::optional<std::string_view> third,
 }
 
 // Line 3: <source> [<time zone> [<datum> [<unit>]]]. Only the source is
-// required.
+// required. ADCIRCModules puts the comment mark of the first two lines, a
+// percent sign, on this one as well: it is not the source when one follows.
 std::expected<Read<ImedsHeader>, ParseError> parse_header(
     const LineCursor::Line& line) {
   if (line.text.size() > max_header_line_bytes) {
     return std::unexpected{too_large(line.number, line.text.size(),
                                      max_header_line_bytes, "bytes")};
   }
-  std::string_view rest = line.text;
+  std::string_view rest = core::ascii::trim(line.text);
+  if (rest.size() > 1 and rest.starts_with('%')) {
+    rest.remove_prefix(1);
+  }
   const auto source = detail::next_word(rest);
   if (not source) {
     return std::unexpected{ParseError::make(ParseErrc::missing_header,
@@ -167,8 +171,16 @@ std::expected<Read<ImedsHeader>, ParseError> parse_header(
 // ---- values
 // ------------------------------------------------------------------
 
-// v4 printed its null, -DBL_MAX, as "%10.4e".
-constexpr std::string_view printed_dbl_max{"-1.7977e+308"};
+// The null of v4 and of ADCIRCModules, -DBL_MAX, as each prints it: "%10.4e"
+// (more than a double holds) and "%10.6e" (a finite number, near it).
+constexpr std::array<std::string_view, 2> printed_dbl_max{"-1.7977e+308",
+                                                          "-1.797693e+308"};
+
+bool is_printed_dbl_max(std::string_view token) {
+  return std::ranges::any_of(printed_dbl_max, [token](std::string_view null) {
+    return core::ascii::equal_ignore_case(token, null);
+  });
+}
 
 constexpr std::array<double, 3> legacy_sentinels{
     -99999.0, -9999.0, -std::numeric_limits<double>::max()};
@@ -201,7 +213,7 @@ struct RowValue {
 
 std::expected<RowValue, ParseError> parse_value(const LineCursor::Line& line,
                                                 std::string_view token) {
-  if (core::ascii::equal_ignore_case(token, printed_dbl_max)) {
+  if (is_printed_dbl_max(token)) {
     return RowValue{.sample = core::Missing{},
                     .masked = Masked::legacy_sentinel};
   }
