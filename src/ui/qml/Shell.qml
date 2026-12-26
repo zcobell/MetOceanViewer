@@ -81,12 +81,10 @@ Item {
     property bool choosingExportFile: false
     // The export dialog has something to do: a chart to export, or an export
     // under way to cancel.
-    readonly property bool exportOffered: shell.appState.details.hasChart || shell.comparisonCharted || shell.appState.exporter.busy
+    readonly property bool exportOffered: shell.appState.details.hasChart || shell.comparePanel.hasChart || shell.appState.exporter.busy
     readonly property ComparePanel comparePanel: shell.appState.comparePanel
-    // A compared station has a line.
-    readonly property bool comparisonCharted: shell.comparePanel.count > 0 && shell.comparePanel.noChartText === ""
     // What the card shows has a chart, to see over the window.
-    readonly property bool cardCharted: shell.comparePanel.comparing ? shell.comparisonCharted : shell.appState.details.hasChart
+    readonly property bool cardCharted: shell.comparePanel.comparing ? shell.comparePanel.hasChart : shell.appState.details.hasChart
     // One of the dialogs below is open: the macOS menu bar, which it does not
     // cover, waits for it.
     readonly property bool dialogOpen: expandedChart.visible || addDataDialog.visible || exportDialog.visible || quitDialog.visible || aboutDialog.visible || settingsDialog.visible || releaseNotesDialog.visible || shortcutsDialog.visible

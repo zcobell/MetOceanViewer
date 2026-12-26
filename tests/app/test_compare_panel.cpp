@@ -657,6 +657,7 @@ TEST_CASE("a row that failed says why, beside one without data",
   CHECK_FALSE(rig.panel.allLoaded());
   rig.remove('C');
   CHECK(rig.panel.noChartText() == "None of these stations has a line to draw");
+  CHECK_FALSE(rig.panel.hasChart());
 }
 
 TEST_CASE("a member without predictions says that its data end today",
@@ -722,6 +723,7 @@ TEST_CASE("the header names the quantity, or the measure when there are two",
   CHECK(rig.panel.loadedText() == "0 of 1 station loaded");
   CHECK_FALSE(rig.panel.allLoaded());
   CHECK(rig.panel.noChartText() == "Loading the stations' data");
+  CHECK_FALSE(rig.panel.hasChart());
   rig.turn();
   REQUIRE(rig.land());
   CHECK(rig.panel.title() == "Water level");
@@ -730,6 +732,7 @@ TEST_CASE("the header names the quantity, or the measure when there are two",
   CHECK(rig.panel.loadedText() == "1 of 1 station loaded");
   CHECK(rig.panel.allLoaded());
   CHECK(rig.panel.noChartText().isEmpty());
+  CHECK(rig.panel.hasChart());
 
   rig.landed(buoy(1));  // a wave height
   CHECK(rig.panel.title() == "Observed");
@@ -747,8 +750,10 @@ TEST_CASE("a measure chosen while the units change waits for its lines",
   REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
   rig.display.chooseUnits(1);
   CHECK(rig.panel.noChartText().isEmpty());  // the lines before, for now
+  CHECK(rig.panel.hasChart());
   rig.panel.setMeasureIndex(1);
   CHECK(rig.panel.noChartText() == "Loading the stations' data");
+  CHECK_FALSE(rig.panel.hasChart());
   pool.release();
   REQUIRE(mov::test::drive_until(
       [&] { return rig.panel.noChartText().isEmpty(); }, 30s));

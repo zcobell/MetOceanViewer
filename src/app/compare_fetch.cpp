@@ -48,7 +48,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-[[nodiscard]] MemberRow drawn_or_why(
+[[nodiscard]] MemberStanding drawn_or_why(
     const Displayed& shown, view::Measure measure,
     const std::optional<core::TimeRange>& range) {
   if (shown.series().series.empty()) {
@@ -110,20 +110,22 @@ bool can_cancel(const MemberState& state) {
          std::holds_alternative<Displaying>(state);
 }
 
-MemberRow row(const MemberState& state, view::Measure measure,
-              const std::optional<core::TimeRange>& range) {
+MemberStanding standing(const MemberState& state, view::Measure measure,
+                        const std::optional<core::TimeRange>& range) {
   return std::visit(
       core::Overloaded{
           [&](const Ready& ready) {
             return drawn_or_why(*ready.shown, measure, range);
           },
-          [](const Failed& failed) -> MemberRow {
+          [](const Failed& failed) -> MemberStanding {
             if (std::holds_alternative<fetch::NoData>(failed.failure.error)) {
               return NoValues{};
             }
             return failed;
           },
-          [](const auto& shown_as_is) -> MemberRow { return shown_as_is; }},
+          [](const auto& shown_as_is) -> MemberStanding {
+            return shown_as_is;
+          }},
       state);
 }
 
@@ -188,13 +190,13 @@ std::optional<core::TimeRange> CompareFetch::covered() const {
   return r != nullptr and set_->any_fetched() ? instants_of(*r) : std::nullopt;
 }
 
-std::optional<MemberRow> CompareFetch::row_of(MemberId id,
-                                              view::Measure measure) const {
+std::optional<MemberStanding> CompareFetch::standing_of(
+    MemberId id, view::Measure measure) const {
   const MemberState* const s = state(id);
   if (s == nullptr) {
     return std::nullopt;
   }
-  return row(*s, measure, covered());
+  return standing(*s, measure, covered());
 }
 
 const CompareRange* CompareFetch::range() const {

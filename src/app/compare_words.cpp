@@ -80,20 +80,20 @@ using chart_words::from_utf8;
             return stalled_words(subject.source).title;
           },
           [](const Cancelled&) { return QStringLiteral("Cancelled"); }},
-      subject.row);
+      subject.standing);
 }
 
 [[nodiscard]] QString note_text(const RowSubject& subject) {
-  const auto* const drawn = std::get_if<Drawn>(&subject.row);
+  const auto* const drawn = std::get_if<Drawn>(&subject.standing);
   if (drawn != nullptr and view::is_stand_in(subject.measure, *drawn->series)) {
     return QStringLiteral("Predicted: no observations");
   }
   const bool answered =
-      drawn != nullptr or std::holds_alternative<NoValues>(subject.row);
+      drawn != nullptr or std::holds_alternative<NoValues>(subject.standing);
   if (answered and subject.cut_at_today) {
     return QStringLiteral("No data after today");
   }
-  if (std::holds_alternative<NoValues>(subject.row) and
+  if (std::holds_alternative<NoValues>(subject.standing) and
       subject.published == view::Published::once_verified) {
     return not_yet_verified_words();
   }
@@ -120,11 +120,11 @@ RowText row_text(const RowSubject& subject, const QLocale& locale,
   RowText text;
   text.state = state_text(subject);
   text.note = note_text(subject);
-  if (const auto* const elsewhere = std::get_if<Elsewhere>(&subject.row)) {
+  if (const auto* const elsewhere = std::get_if<Elsewhere>(&subject.standing)) {
     text.note = QStringLiteral("Its values: %1")
                     .arg(days_text(elsewhere->values, zone, Years::named));
   }
-  if (const auto* const drawn = std::get_if<Drawn>(&subject.row)) {
+  if (const auto* const drawn = std::get_if<Drawn>(&subject.standing)) {
     const core::SeriesMeta& meta = drawn->series->series().meta();
     if (const auto datum = meta.datum()) {
       detail << from_utf8(core::to_string(*datum));

@@ -21,7 +21,6 @@ ColumnLayout {
     // The expanded chart is open: this one waits.
     property bool chartExpanded: false
 
-    readonly property bool hasChart: content.panel.noChartText === "" && content.panel.count > 0
     // The candidate whose refusal was announced last.
     property string refused: ""
 
@@ -82,7 +81,7 @@ ColumnLayout {
 
     ColumnLayout {
         Layout.fillWidth: true
-        visible: content.hasChart
+        visible: content.panel.hasChart
         spacing: 0
 
         TextLabel {
@@ -103,8 +102,9 @@ ColumnLayout {
     Loader {
         objectName: "compareChartSlot"
         Layout.fillWidth: true
-        visible: content.hasChart
-        active: content.hasChart
+        visible: content.panel.hasChart
+        // Stations are added in Station mode too: no chart is made behind it.
+        active: content.panel.hasChart && content.panel.comparing
         sourceComponent: CardChart {
             objectName: "compareChart"
             chart: content.panel.chart

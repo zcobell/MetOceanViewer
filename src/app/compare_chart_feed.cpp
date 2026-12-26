@@ -198,8 +198,8 @@ std::vector<ChartSeries> CompareChartFeed::held_lines() const {
 
 std::optional<ChartSeries> CompareChartFeed::line_of(
     view::CompareSlot slot, const Member& member) const {
-  const std::optional<MemberRow> shown =
-      sources_.fetch.row_of(member.id, measure_);
+  const std::optional<MemberStanding> shown =
+      sources_.fetch.standing_of(member.id, measure_);
   const auto* const drawn = shown ? std::get_if<Drawn>(&*shown) : nullptr;
   if (drawn == nullptr) {
     return std::nullopt;

@@ -29,7 +29,7 @@
 
 namespace {
 
-using mov::app::MemberRow;
+using mov::app::MemberStanding;
 using mov::app::compare_words::row_sentence;
 using mov::app::compare_words::row_text;
 using mov::app::compare_words::RowText;
@@ -40,12 +40,12 @@ namespace core = mov::core;
 namespace fetch = mov::fetch;
 namespace view = mov::view;
 
-/// The row of a member of NOAA CO-OPS in state `row`.
-[[nodiscard]] RowText said(const MemberRow& row,
+/// The row of a member of NOAA CO-OPS whose standing is `standing`.
+[[nodiscard]] RowText said(const MemberStanding& standing,
                            Measure measure = Measure::observed,
                            view::Published published = view::Published::at_once,
                            bool cut_at_today = false) {
-  return row_text({.row = row,
+  return row_text({.standing = standing,
                    .range = std::nullopt,
                    .measure = measure,
                    .source = QStringLiteral("NOAA CO-OPS"),
@@ -59,7 +59,7 @@ namespace view = mov::view;
 TEST_CASE("a row without a line says why, in a few words",
           "[app][compare_words]") {
   struct Case {
-    MemberRow row;
+    MemberStanding standing;
     const char* state;
   };
   const core::StationId<core::provider::Coops> gauge =
@@ -67,37 +67,39 @@ TEST_CASE("a row without a line says why, in a few words",
           mov::test::app::ref<mov::test::app::Coops>("8729840"))
           .id;
   const std::vector<Case> cases{
-      {.row = app::Waiting{}, .state = "Starting"},
-      {.row = app::Fetching{.progress = {.step = {},
-                                         .units = fetch::Units{.done = 1,
-                                                               .total = 3}}},
+      {.standing = app::Waiting{}, .state = "Starting"},
+      {.standing =
+           app::Fetching{
+               .progress = {.step = {},
+                            .units = fetch::Units{.done = 1, .total = 3}}},
        .state = "1 of 3 requests"},
-      {.row = app::Displaying{}, .state = "Preparing"},
-      {.row = app::NoValues{}, .state = "No data in this range"},
-      {.row = view::SitsOut{view::NoObservations{}},
+      {.standing = app::Displaying{}, .state = "Preparing"},
+      {.standing = app::NoValues{}, .state = "No data in this range"},
+      {.standing = view::SitsOut{view::NoObservations{}},
        .state = "Sits out: no observations"},
-      {.row = view::SitsOut{view::NoPredictions{}},
+      {.standing = view::SitsOut{view::NoPredictions{}},
        .state = "Sits out: no predictions"},
-      {.row = view::SitsOut{view::ResidualUndefined{
+      {.standing = view::SitsOut{view::ResidualUndefined{
            .why = core::ResidualErrc::datums_differ}},
        .state = "Sits out: observations and predictions can't be subtracted"},
-      {.row =
+      {.standing =
            app::Unlisted{
                .station = {.station = gauge,
                            .reason = view::UnlistedReason::not_in_catalog}},
        .state = nullptr},
-      {.row = app::NotOffered{.problem = core::RangeOutOfBounds{}},
+      {.standing = app::NotOffered{.problem = core::RangeOutOfBounds{}},
        .state = "That time range is too far out."},
-      {.row =
+      {.standing =
            app::Failed{
                .failure = {.error = fetch::HttpError{.status = 503,
                                                      .origin = fetch::Origin{}},
                            .unit = std::nullopt}},
        .state = "NOAA CO-OPS is having trouble right now."},
-      {.row = app::Stalled{}, .state = "NOAA CO-OPS stopped sending data."},
-      {.row = app::Cancelled{}, .state = "Cancelled"}};
+      {.standing = app::Stalled{},
+       .state = "NOAA CO-OPS stopped sending data."},
+      {.standing = app::Cancelled{}, .state = "Cancelled"}};
   for (const Case& c : cases) {
-    const RowText text = said(c.row);
+    const RowText text = said(c.standing);
     CHECK(text.detail == "NOAA CO-OPS");
     CHECK(text.peak.isEmpty());
     CHECK(text.note.isEmpty());
@@ -118,8 +120,9 @@ TEST_CASE("a row notes what its line or its absence does not say",
 
   const app::Drawn observed{.series = chart::shown(chart::gauge_specs()[0])};
   CHECK(said(observed).note.isEmpty());
-  const auto cut = [](const MemberRow& row) {
-    return said(row, Measure::observed, view::Published::at_once, true).note;
+  const auto cut = [](const MemberStanding& standing) {
+    return said(standing, Measure::observed, view::Published::at_once, true)
+        .note;
   };
   CHECK(cut(observed) == "No data after today");
   CHECK(cut(app::NoValues{}) == "No data after today");
@@ -144,7 +147,7 @@ TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
   const auto series = chart::shown(chart::gauge_specs()[0]);
   const auto times = series->plot().times();
   const auto said_in = [&](core::Time from, core::Time to) {
-    return row_text({.row = app::Drawn{.series = series},
+    return row_text({.standing = app::Drawn{.series = series},
                      .range = core::TimeRange::make(from, to).value(),
                      .measure = Measure::observed,
                      .source = QStringLiteral("NOAA CO-OPS"),

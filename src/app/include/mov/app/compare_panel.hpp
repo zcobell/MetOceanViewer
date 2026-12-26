@@ -119,6 +119,8 @@ class ComparePanel : public QAbstractListModel {
   /// "3 of 4 stations loaded".
   Q_PROPERTY(QString loadedText READ loadedText NOTIFY wordsChanged FINAL)
   Q_PROPERTY(bool allLoaded READ allLoaded NOTIFY wordsChanged FINAL)
+  /// The chart has a line, shown or hidden.
+  Q_PROPERTY(bool hasChart READ hasChart NOTIFY wordsChanged FINAL)
   /// What the chart's place says while no member has a line; empty with one,
   /// and without a member.
   Q_PROPERTY(QString noChartText READ noChartText NOTIFY wordsChanged FINAL)
@@ -233,6 +235,7 @@ class ComparePanel : public QAbstractListModel {
   [[nodiscard]] QString unitLine() const;
   [[nodiscard]] QString loadedText() const;
   [[nodiscard]] bool allLoaded() const;
+  [[nodiscard]] bool hasChart() const;
   [[nodiscard]] QString noChartText() const;
 
   /// Why member `id` has no line now, as its row says; empty with one, and
@@ -274,10 +277,13 @@ class ComparePanel : public QAbstractListModel {
   /// The row at `row`; null when it is not there.
   [[nodiscard]] const Row* at(int row) const noexcept;
   /// How many rows are of one of `kinds`.
-  [[nodiscard]] std::size_t rows_of(std::initializer_list<RowKind> kinds) const;
+  [[nodiscard]] std::size_t count_of(
+      std::initializer_list<RowKind> kinds) const;
+  /// How many members have answered, with a line or without.
+  [[nodiscard]] std::size_t answered() const;
   [[nodiscard]] QVariant member_data(const Row& row, const Member& member,
                                      int role) const;
-  [[nodiscard]] MemberRow row_of(const Row& row) const;
+  [[nodiscard]] MemberStanding standing_of(const Row& row) const;
   [[nodiscard]] compare_words::RowText text_of(const Row& row,
                                                const Member& member) const;
 

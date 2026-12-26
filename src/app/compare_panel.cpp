@@ -52,7 +52,7 @@ namespace {
 constexpr std::array measures{view::Measure::observed, view::Measure::predicted,
                               view::Measure::residual};
 
-[[nodiscard]] ComparePanel::RowKind kind_of(const MemberRow& row) {
+[[nodiscard]] ComparePanel::RowKind kind_of(const MemberStanding& row) {
   using enum ComparePanel::RowKind;
   return std::visit(
       core::Overloaded{[](const mov::app::Drawn&) { return Drawn; },
@@ -71,7 +71,7 @@ constexpr std::array measures{view::Measure::observed, view::Measure::predicted,
 }
 
 [[nodiscard]] ComparePanel::RowAction action_of(const MemberState& state,
-                                                const MemberRow& row) {
+                                                const MemberStanding& row) {
   using enum ComparePanel::RowAction;
   if (can_retry(state)) {
     return Retry;
@@ -187,9 +187,9 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
     case HighlightedRole:
       return highlighted;
     case KindRole:
-      return QVariant::fromValue(kind_of(row_of(row)));
+      return QVariant::fromValue(kind_of(standing_of(row)));
     case ActionRole:
-      return QVariant::fromValue(action_of(state, row_of(row)));
+      return QVariant::fromValue(action_of(state, standing_of(row)));
     case DetailRole:
       return text_of(row, member).detail;
     case PeakRole:
@@ -209,17 +209,17 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
   }
 }
 
-MemberRow ComparePanel::row_of(const Row& row) const {
+MemberStanding ComparePanel::standing_of(const Row& row) const {
   // Waiting for a member that a listener before this one took out.
-  return fetch_->row_of(row.id, feed_->measure())
-      .value_or(MemberRow{Waiting{}});
+  return fetch_->standing_of(row.id, feed_->measure())
+      .value_or(MemberStanding{Waiting{}});
 }
 
 compare_words::RowText ComparePanel::text_of(const Row& row,
                                              const Member& member) const {
   const view::StationChoice choice = view::station_choice(member.choice);
   return compare_words::row_text(
-      {.row = row_of(row),
+      {.standing = standing_of(row),
        .range = fetch_->covered(),
        .measure = feed_->measure(),
        .source = facts_of(stations_, row.station).label,
@@ -286,7 +286,7 @@ void ComparePanel::showRange(int row) {
   if (asked == nullptr) {
     return;
   }
-  const MemberRow shown = row_of(*asked);
+  const MemberStanding shown = standing_of(*asked);
   if (const auto* const elsewhere = std::get_if<Elsewhere>(&shown)) {
     fetch_->set_range(core::Between{.range = elsewhere->values});
   }
@@ -467,30 +467,35 @@ QString ComparePanel::unitLine() const {
   return compare_words::unit_line(feed_->chart()->content());
 }
 
-std::size_t ComparePanel::rows_of(std::initializer_list<RowKind> kinds) const {
+std::size_t ComparePanel::count_of(std::initializer_list<RowKind> kinds) const {
   return static_cast<std::size_t>(
       std::ranges::count_if(rows_, [this, kinds](const Row& row) {
-        const auto shown = fetch_->row_of(row.id, feed_->measure());
+        const auto shown = fetch_->standing_of(row.id, feed_->measure());
         return shown and std::ranges::contains(kinds, kind_of(*shown));
       }));
 }
 
-QString ComparePanel::loadedText() const {
-  return compare_words::loaded(rows_of({RowKind::Drawn, RowKind::NoLine}),
-                               rows_.size());
+std::size_t ComparePanel::answered() const {
+  return count_of({RowKind::Drawn, RowKind::NoLine});
 }
 
-bool ComparePanel::allLoaded() const {
-  return rows_of({RowKind::Drawn, RowKind::NoLine}) == rows_.size();
+QString ComparePanel::loadedText() const {
+  return compare_words::loaded(answered(), rows_.size());
+}
+
+bool ComparePanel::allLoaded() const { return answered() == rows_.size(); }
+
+bool ComparePanel::hasChart() const {
+  return not feed_->chart()->content().series().empty();
 }
 
 QString ComparePanel::noChartText() const {
-  if (rows_.empty() or not feed_->chart()->content().series().empty()) {
+  if (rows_.empty() or hasChart()) {
     return {};
   }
   // A station that has its line without the chart showing one waits for the
   // others' units (CompareChartFeed).
-  return compare_words::no_chart(rows_of({RowKind::Loading, RowKind::Drawn}) >
+  return compare_words::no_chart(count_of({RowKind::Loading, RowKind::Drawn}) >
                                  0);
 }
 
