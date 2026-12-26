@@ -66,6 +66,27 @@ constexpr bool traverse_of_nothing_is_empty() {
   return halves and halves->empty();
 }
 
+constexpr std::optional<int> root(int v) {
+  switch (v) {
+    case 1:
+      return 1;
+    case 4:
+      return 2;
+    default:
+      return std::nullopt;
+  }
+}
+
+constexpr bool traverse_stops_at_a_nullopt() {
+  int calls = 0;
+  const auto counted = [&calls](int v) {
+    ++calls;
+    return root(v);
+  };
+  const std::array values{4, 3, 1};
+  return not mov::core::traverse(values, counted) and calls == 2;
+}
+
 constexpr bool traverse_walks_a_bounded_iota() {
   const auto halves = mov::core::traverse(
       std::views::iota(std::size_t{0}, std::size_t{3}),
@@ -141,6 +162,11 @@ TEST_CASE("traverse maps in order and stops at the first error",
   STATIC_REQUIRE(traverse_returns_the_first_error());
   STATIC_REQUIRE(traverse_of_nothing_is_empty());
   STATIC_REQUIRE(traverse_walks_a_bounded_iota());
+  STATIC_REQUIRE(mov::core::traverse(std::array{1, 4, 1}, root) ==
+                 std::optional{std::vector{1, 2, 1}});
+  STATIC_REQUIRE(mov::core::traverse(std::vector<int>{}, root) ==
+                 std::optional{std::vector<int>{}});
+  STATIC_REQUIRE(traverse_stops_at_a_nullopt());
 }
 
 TEST_CASE("indexed_by_enumerator checks that row i is enumerator i",

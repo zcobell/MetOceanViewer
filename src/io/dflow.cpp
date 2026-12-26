@@ -246,26 +246,22 @@ const Listed* find_listed(std::span<const Listed> listed,
 // agree. (The 3-D speed needs layered inputs.)
 std::optional<VarShape> common_shape(std::span<const Listed> listed,
                                      const DerivedRow& row) {
-  // The shapes of the inputs, in order: a map that stops at an input the file
-  // does not have (core::traverse stops at an error, not at a nullopt).
-  std::vector<VarShape> shapes;
-  shapes.reserve(row.inputs.size());
-  for (const std::string_view name : row.inputs) {
-    const Listed* l = find_listed(listed, name);
-    if (l == nullptr) {
-      return std::nullopt;
-    }
-    shapes.push_back(l->shape);
-  }
-  if (std::ranges::adjacent_find(shapes, std::ranges::not_equal_to{}) !=
-      shapes.end()) {
+  // The shapes of the inputs, in order; none if the file lacks one.
+  const auto shapes = core::traverse(
+      row.inputs, [listed](std::string_view name) -> std::optional<VarShape> {
+        const Listed* l = find_listed(listed, name);
+        return l == nullptr ? std::nullopt : std::optional{l->shape};
+      });
+  if (not shapes or
+      std::ranges::adjacent_find(*shapes, std::ranges::not_equal_to{}) !=
+          shapes->end()) {
     return std::nullopt;
   }
   if (row.derived == DflowDerived::current_speed_3d and
-      shapes.front().offer != VarShape::Offer::layered) {
+      shapes->front().offer != VarShape::Offer::layered) {
     return std::nullopt;
   }
-  return shapes.front();
+  return shapes->front();
 }
 
 // The Flat or Layered entry for `source`.

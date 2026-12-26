@@ -159,7 +159,7 @@ false, when it names a deleted function, so tests wrap such checks in concepts.
 header must declare them; the `core_detail_fence` test rejects any other layer naming one.
 Helpers other layers need are public (`ascii.hpp`, `utf8.hpp`, `overloaded.hpp`,
 `cancelled.hpp`), and so are the named algorithms every layer reuses: `traverse.hpp` (map
-to `expected`, first error wins; plan decision 47), `enum_table.hpp`
+to `expected` or `optional`, first failure wins; plan decision 47), `enum_table.hpp`
 (`indexed_by_enumerator`, the static_assert beside a table read by enumerator),
 `joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an
 emitter), `total_size.hpp`, `to_vector.hpp`, `filter_map.hpp` (map to `optional`, keep what
