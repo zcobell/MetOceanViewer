@@ -5,12 +5,10 @@
 
 #include <QObject>
 #include <QString>
-#include <QStringList>
 #include <algorithm>
 #include <cstddef>
 #include <expected>
 #include <functional>
-#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -32,6 +30,7 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
@@ -160,11 +159,6 @@ void follow_chart(const Chart& chart, QObject* receiver,
                                             StationSources stations) {
   const Chart& chart = feed.chart();
   const auto shown = std::ranges::count(chart.visibility(), true);
-  QStringList notes;
-  std::ranges::transform(chart.content().series(), std::back_inserter(notes),
-                         [stations](const ChartSeries& series) {
-                           return source_line(facts_of(stations, series.owner));
-                         });
   return {.title = shown == 1
                        ? QStringLiteral("Comparison of 1 station")
                        : QStringLiteral("Comparison of %1 stations").arg(shown),
@@ -173,7 +167,11 @@ void follow_chart(const Chart& chart, QObject* receiver,
               view::shown_groups(chart.content().panes(PaneLayout::overlay),
                                  chart.visibility()),
               feed.measure()),
-          .legend_notes = std::move(notes)};
+          .legend_notes = to_list(
+              chart.content().series() |
+              std::views::transform([stations](const ChartSeries& series) {
+                return source_line(facts_of(stations, series.owner));
+              }))};
 }
 
 }  // namespace

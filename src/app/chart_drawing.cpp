@@ -70,16 +70,14 @@ namespace {
   const bool dense = not view::dashes_show(
       series.series->swing(), view::step_between(window.begin(), window.end()),
       dashes);
-  SeriesLines out{.lines = {},
-                  .markers = to_points(d.markers),
-                  .series = pane,
-                  .dense = dense,
-                  .dashed = pane.predicted and not dense};
-  out.lines.reserve(static_cast<qsizetype>(d.ends.size()));
-  for (std::size_t k = 0; k < d.ends.size(); ++k) {
-    out.lines.push_back(to_points(d.line(k)));
-  }
-  return out;
+  return {.lines = to_list(std::views::iota(std::size_t{0}, d.ends.size()) |
+                           std::views::transform([&d](std::size_t k) {
+                             return to_points(d.line(k));
+                           })),
+          .markers = to_points(d.markers),
+          .series = pane,
+          .dense = dense,
+          .dashed = pane.predicted and not dense};
 }
 
 /// What the series show of their values in the window, together.
@@ -277,9 +275,10 @@ Drawing make_drawing(const DrawingInputs& in) {
     drawing.panes.push_back(
         pane_drawing(in, panes.drawn[row], row, drawing.series));
   }
-  for (const ChosenPane& pane : panes.omitted) {
-    drawing.omitted_panes << title_of(in.panes, pane.group);
-  }
+  drawing.omitted_panes = to_list(
+      panes.omitted | std::views::transform([&in](const ChosenPane& pane) {
+        return title_of(in.panes, pane.group);
+      }));
   return drawing;
 }
 
