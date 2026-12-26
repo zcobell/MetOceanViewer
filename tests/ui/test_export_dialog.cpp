@@ -306,6 +306,20 @@ TEST_CASE("The export dialog keeps the focus as the chart under it closes",
   CHECK(rig.item("fallback").hasActiveFocus());
 }
 
+// The event loop has not run since the close: what the chart unloaded still
+// exists, and must take no key.
+TEST_CASE("The first Escape after the chart closed is the export dialog's",
+          "[ui][export]") {
+  OverExpandedRig rig;
+  REQUIRE(QMetaObject::invokeMethod(popup_named(rig.harness(), "expandedChart"),
+                                    "close"));
+  REQUIRE_FALSE(is_open(rig.expanded()));
+  REQUIRE(is_open(rig.dialog()));
+  rig.harness().press_key(Qt::Key_Escape);
+  CHECK_FALSE(is_open(rig.dialog()));
+  CHECK(rig.item("fallback").hasActiveFocus());
+}
+
 // ---- The choices ----
 
 TEST_CASE("The export dialog's accessibility tree", "[ui][export]") {
