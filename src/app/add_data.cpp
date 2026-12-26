@@ -70,6 +70,58 @@ using view::AddStatus;
   return std::filesystem::path{path.toStdU16String()};
 }
 
+using StationsRead = std::expected<io::Read<core::StationTable>, io::Error>;
+using StationReader = StationsRead (*)(const std::filesystem::path&,
+                                       const io::ReadContext&);
+
+/// What `read` gave of its file, without where it came from.
+template <class File>
+[[nodiscard]] StationsRead only_table(
+    std::expected<io::Read<File>, io::Error> read) {
+  return std::move(read).transform([](io::Read<File> file) {
+    return std::move(file).transform(
+        [](File value) { return std::move(value.table); });
+  });
+}
+
+[[nodiscard]] StationsRead read_netcdf_stations(
+    const std::filesystem::path& path, const io::ReadContext& ctx) {
+  return only_table(io::read_station_netcdf(path, io::AllStations{}, ctx));
+}
+
+[[nodiscard]] StationsRead read_imeds_stations(
+    const std::filesystem::path& path, const io::ReadContext& ctx) {
+  return only_table(io::read_imeds(path, ctx));
+}
+
+/// The reader of a kind of file; null for one that Add data does not read.
+/// Where it runs is the kind's AddRoute.
+[[nodiscard]] constexpr StationReader reader_of(io::FileType kind) noexcept {
+  switch (kind) {
+    case io::FileType::station_netcdf:
+    case io::FileType::foreign_cf_netcdf:
+    case io::FileType::legacy_station_netcdf:
+      return &read_netcdf_stations;
+    case io::FileType::imeds:
+      return &read_imeds_stations;
+    case io::FileType::adcirc_netcdf:
+    case io::FileType::dflow_netcdf:
+    case io::FileType::adcirc_ascii:
+    case io::FileType::hwm_csv:
+    case io::FileType::unrecognized_text:
+    case io::FileType::unsupported_netcdf:
+    case io::FileType::other_format_netcdf:
+      break;
+  }
+  return nullptr;
+}
+// So read_table never meets a null one.
+static_assert(std::ranges::all_of(view::file_kind_table,
+                                  [](const view::FileKindInfo& kind) {
+                                    return view::is_read(kind.route) ==
+                                           (reader_of(kind.type) != nullptr);
+                                  }));
+
 /// The status line of a file whose stage runs.
 [[nodiscard]] QString running_text(const AddFile& file) {
   if (file.not_responding) {
@@ -502,20 +554,25 @@ void AddData::on_detected(std::uint64_t key,
   finish(key, AddStatus::unreadable, to_qstring(info.reason));
 }
 
+std::expected<AddData::TableRead, io::Error> AddData::read_table(
+    io::FileType kind, const std::filesystem::path& path,
+    const io::ReadContext& ctx) {
+  return reader_of(kind)(path, ctx).transform(
+      [kind](io::Read<core::StationTable> read) {
+        return TableRead{.table = std::make_shared<const core::StationTable>(
+                             std::move(read.value)),
+                         .warnings = std::move(read.warnings),
+                         .kind = kind};
+      });
+}
+
 void AddData::read_netcdf(std::uint64_t key, io::FileType kind) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
   const auto posted = queue_.read(
       [path = to_path(file->path), kind](
           const io::ReadContext& ctx) -> std::expected<TableRead, io::Error> {
-        return io::read_station_netcdf(path, io::AllStations{}, ctx)
-            .transform([kind](io::Read<io::StationFile> read) {
-              return TableRead{
-                  .table = std::make_shared<const core::StationTable>(
-                      std::move(read.value.table)),
-                  .warnings = std::move(read.warnings),
-                  .kind = kind};
-            });
+        return read_table(kind, path, ctx);
       });
   file->queued_stop = posted.stop;
   file->queued_future = posted.result;
@@ -561,14 +618,9 @@ void AddData::start_text(std::uint64_t key, io::FileType kind) {
         const io::ReadContext ctx{.limits = {}, .stop = core::StopToken{[stop] {
                                                   return stop->load();
                                                 }}};
-        auto parsed = io::read_imeds(path, ctx);
-        if (not parsed) {
-          return std::unexpected{ReadError{std::move(parsed).error()}};
-        }
-        return TableRead{.table = std::make_shared<const core::StationTable>(
-                             std::move(parsed->value.table)),
-                         .warnings = std::move(parsed->warnings),
-                         .kind = kind};
+        return read_table(kind, path, ctx).transform_error([](io::Error error) {
+          return ReadError{std::move(error)};
+        });
       },
       [](fetch::Thrown thrown) noexcept -> Result {
         return std::unexpected{ReadError{thrown}};
