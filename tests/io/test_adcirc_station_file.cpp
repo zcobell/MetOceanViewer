@@ -244,7 +244,8 @@ TEST_CASE("a name keeps its commas and loses its comment",
           "[io][adcirc][stations][regression]") {
   // ADCIRC's own reading of the line (global.F, parse): the name is what
   // follows the coordinates; an exclamation mark that begins it is dropped,
-  // a later one starts a comment.
+  // a later one starts a comment. The last line is ours alone: ADCIRC ends a
+  // field at one separator, blank or comma, and would find no latitude in it.
   const auto stations = parse_ok(
       "5\n"
       "-94.985000 29.681700 Morgans Point, Barbours Cut ID:1\n"

@@ -834,12 +834,13 @@ TEST_CASE("a header line 3 that begins with a percent sign",
   CHECK(read->value.header.datum == core::VerticalDatum::navd88);
   CHECK(read->value.header.unit ==
         std::optional<core::Unit>{core::LengthUnit::foot});
-  // Without the blank, and a mark alone.
+  // Without the blank; and a mark alone is the source, as any word is.
   const auto tight = test::parse_text("a\nb\n%NOAA UTC MLLW\nS 1 2\n");
   REQUIRE(tight.has_value());
   CHECK(tight->value.header.source == "NOAA");
   const auto alone = test::parse_text("a\nb\n%\nS 1 2\n");
-  REQUIRE(not alone.has_value());
+  REQUIRE(alone.has_value());
+  CHECK(alone->value.header.source == "%");
 }
 
 TEST_CASE("ADCIRCModules' print of its null value is Missing",

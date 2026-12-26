@@ -33,7 +33,9 @@ namespace mov::io {
 ///    a bad one is a ParseError, not a header.
 ///  - A row has five to seven fields: the sixth, the difference (recomputed
 ///    from the others), and the seventh, the distance, are ignored. Fields are
-///    trimmed.
+///    trimmed. In a row of seven the sixth must be the modeled less the
+///    observed elevation, to the six decimals ADCIRCModules prints: else its
+///    columns have another meaning (an id before the longitude, say).
 ///  - The position goes through `Location::make`. The ground and observed
 ///    elevations go through `core::checked_elevation` (finite, at most 1e4 m
 ///    in magnitude), the modeled value through `core::model_value`: a value at
@@ -41,7 +43,8 @@ namespace mov::io {
 ///    `checked_elevation`. NaN and infinities are never accepted (the
 ///    statistics rely on that).
 ///
-/// Errors: `wrong_field_count` (not five to seven fields), `bad_number`,
+/// Errors: `wrong_field_count` (not five to seven fields, or seven without the
+/// difference), `bad_number`,
 /// `out_of_range` (a number that does not fit a double, a position that is
 /// not a Location, or an elevation beyond +-1e4 m), `too_large` (more than
 /// `ctx.limits.max_elements` numbers: five per mark), `empty_input` (no mark

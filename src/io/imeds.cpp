@@ -138,7 +138,7 @@ Read<DatumAndUnit> datum_and_unit(std::optional<std::string_view> third,
 
 // Line 3: <source> [<time zone> [<datum> [<unit>]]]. Only the source is
 // required. ADCIRCModules puts the comment mark of the first two lines, a
-// percent sign, on this one as well: it is not the source.
+// percent sign, on this one as well: it is not the source when one follows.
 std::expected<Read<ImedsHeader>, ParseError> parse_header(
     const LineCursor::Line& line) {
   if (line.text.size() > max_header_line_bytes) {
@@ -146,7 +146,7 @@ std::expected<Read<ImedsHeader>, ParseError> parse_header(
                                      max_header_line_bytes, "bytes")};
   }
   std::string_view rest = core::ascii::trim(line.text);
-  if (rest.starts_with('%')) {
+  if (rest.size() > 1 and rest.starts_with('%')) {
     rest.remove_prefix(1);
   }
   const auto source = detail::next_word(rest);

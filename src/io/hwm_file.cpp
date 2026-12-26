@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -40,11 +41,16 @@ using detail::fail;
 constexpr std::size_t rows_per_stop_poll = 1024;
 constexpr std::size_t header_subject_bytes = 60;
 
-// A row has the five fields that are read. v4 adds the difference, and
-// ADCIRCModules after that how far away the wet node is that was taken; both
-// can be worked out or are not needed, and are ignored.
+// A row has the five fields that are read. v4 adds the difference, which is
+// ignored, and ADCIRCModules after that how far away the wet node is that was
+// taken. A row of seven fields must have the difference where ADCIRCModules
+// writes it: seven numbers of another meaning would read shifted.
 constexpr std::size_t value_fields = 5;
 constexpr std::size_t max_fields = 7;
+
+// ADCIRCModules prints the two elevations and their difference with six
+// decimals: three times half a unit of the last, and the parsing.
+constexpr double difference_rounding = 1.6e-6;
 
 // The text of the five columns of a row; the views are into its line.
 struct RowText {
@@ -96,9 +102,25 @@ bool is_header(std::string_view line) {
          std::ranges::none_of(present, looks_numeric);
 }
 
+// Whether `difference` is `modeled` less `observed`, as ADCIRCModules prints
+// it. An elevation that is no number says nothing: it is an error of its own.
+bool is_difference(std::string_view difference, std::string_view observed,
+                   std::string_view modeled) {
+  const auto a = detail::parse_double(observed);
+  const auto b = detail::parse_double(modeled);
+  if (not a or not b) {
+    return true;
+  }
+  const auto d = detail::parse_double(difference);
+  return d and std::abs(*b - *a - *d) <= difference_rounding;
+}
+
 std::expected<RowText, ParseError> split_row(const Line& line) {
   std::array<std::string_view, max_fields> fields{};
-  if (not has_row_shape(split_fields(line.text, fields))) {
+  const std::size_t count = split_fields(line.text, fields);
+  if (not has_row_shape(count) or
+      (count == max_fields and
+       not is_difference(fields[5], fields[3], fields[4]))) {
     return std::unexpected{ParseError::make(ParseErrc::wrong_field_count,
                                             {.line = line.number}, line.text)};
   }

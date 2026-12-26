@@ -103,6 +103,25 @@ TEST_CASE("ADCIRCModules writes a seventh column, the distance moved",
   CHECK(marks[1].modeled == mov::core::WetDry{mov::core::Dry{}});
 }
 
+TEST_CASE("seven columns of another file are refused, not read shifted",
+          "[io][hwm][regression]") {
+  // id, lon, lat, ground, observed, modeled, difference: seven good numbers.
+  // Only the sixth, no difference of the fourth and fifth, tells.
+  CHECK(parse_error_of(parse("12,-76.10,35.20,0.50,1.20,1.30,0.10\n")).code() ==
+        ParseErrc::wrong_field_count);
+  CHECK(parse_error_of(parse("-90.1,29.9,0.0,1.0,1.5,,3.0\n")).code() ==
+        ParseErrc::wrong_field_count);
+  CHECK(parse_error_of(parse("-90.1,29.9,0.0,1.0,1.5,nan,3.0\n")).code() ==
+        ParseErrc::wrong_field_count);
+  // The three are rounded to six decimals each.
+  CHECK(parse("-90.1,29.9,0.0,1.000000,1.500000,0.500001,3.0\n").has_value());
+  CHECK(parse_error_of(parse("-90.1,29.9,0.0,1.000000,1.500000,0.500003,3.0\n"))
+            .code() == ParseErrc::wrong_field_count);
+  // A bad number in a column that is read is still that.
+  CHECK(parse_error_of(parse("-90.1,29.9,0.0,1.x,1.5,0.5,3.0\n")).code() ==
+        ParseErrc::bad_number);
+}
+
 TEST_CASE("blanks around fields are fine", "[io][hwm]") {
   // v4 simplified the line first, so "a, b" worked.
   const auto marks = marks_of("  -90.1, 29.9 ,\t0.5,  1.0 ,1.5  \n");
