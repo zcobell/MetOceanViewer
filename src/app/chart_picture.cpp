@@ -333,16 +333,15 @@ class Layout {
   /// zone's name beside a time label at the plot's very edge.
   [[nodiscard]] double gutter_width(const Drawing& drawing,
                                     double tick_label) const {
-    const double zone =
+    double widest =
         size_of(drawing.zone, PictureFont::label).width() + (tick_label / 2.0);
-    return px(gap) +
-           std::ranges::fold_left(
-               drawing.panes | std::views::transform(&PaneDrawing::ticks) |
-                   std::views::join |
-                   std::views::transform([this](const ValueTickMark& tick) {
-                     return size_of(tick.text, PictureFont::label).width();
-                   }),
-               zone, std::ranges::max);
+    for (const PaneDrawing& pane : drawing.panes) {
+      for (const ValueTickMark& tick : pane.ticks) {
+        widest =
+            std::max(widest, size_of(tick.text, PictureFont::label).width());
+      }
+    }
+    return widest + px(gap);
   }
 
   void place(const Drawing& drawing, const PaneDrawing& pane, double from) {

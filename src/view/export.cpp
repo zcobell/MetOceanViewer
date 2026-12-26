@@ -472,19 +472,16 @@ std::vector<core::StationText> imeds_names(
 Problem imeds_one_name(std::span<const Contributor> contributors) {
   const std::vector<std::string> written =
       written_in_imeds(imeds_names(contributors));
-  const auto first_of = [&written](std::size_t i) {
-    return static_cast<std::size_t>(std::ranges::find(written, written[i]) -
-                                    written.begin());
-  };
-  const auto places = std::views::iota(std::size_t{0}, written.size());
-  const auto repeat = std::ranges::find_if(
-      places, [&](std::size_t i) { return first_of(i) != i; });
-  if (repeat == places.end()) {
-    return std::nullopt;
+  for (std::size_t b = 0; b < written.size(); ++b) {
+    const auto a = static_cast<std::size_t>(
+        std::ranges::find(written, written[b]) - written.begin());
+    if (a != b) {
+      return ImedsOneName{.name = written[b],
+                          .first = id_of(contributors[a]),
+                          .second = id_of(contributors[b])};
+    }
   }
-  return ImedsOneName{.name = written[*repeat],
-                      .first = id_of(contributors[first_of(*repeat)]),
-                      .second = id_of(contributors[*repeat])};
+  return std::nullopt;
 }
 
 /// A time that the format cannot hold. The times of a series increase, so
