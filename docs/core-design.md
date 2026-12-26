@@ -163,9 +163,9 @@ to `expected` or `optional`, first failure wins; plan decision 47), `enum_table.
 (`indexed_by_enumerator`, the static_assert beside a table read by enumerator),
 `joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an
 emitter), `total_size.hpp`, `to_vector.hpp`, `filter_map.hpp` (map to `optional`, keep what
-is there), `gather.hpp` (the elements at a list of
-indices, in its order), `ascii::next_word`, `ascii::decode_decimal` and `utf8_decode`. **One passkey:**
-`detail::CoreKey` (`detail/core_key.hpp`). Only `detail::CoreAccess` can make one, and
+is there), `gather.hpp` (the elements at a list of indices, in its order),
+`ascii::next_word`, `ascii::collapsed`, `ascii::decode_decimal` and `utf8_decode`.
+**One passkey:** `detail::CoreKey` (`detail/core_key.hpp`). Only `detail::CoreAccess` can make one, and
 `CoreAccess` is defined in `src/core/core_access.hpp`, which is on no other layer's
 include path. Every member that bypasses a class's own checks takes a `const CoreKey&`:
 the `TimeSeries` constructor from parts whose invariant the caller established (asserted

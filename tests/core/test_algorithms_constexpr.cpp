@@ -212,6 +212,20 @@ TEST_CASE("ascii::next_word walks the words between separators",
   }());
 }
 
+TEST_CASE("ascii::collapsed puts one space between words, none at the ends",
+          "[core][algorithms][constexpr]") {
+  using mov::core::ascii::collapsed;
+  using mov::core::ascii::is_space;
+  STATIC_REQUIRE(collapsed("", is_space).empty());
+  STATIC_REQUIRE(collapsed(" \t ", is_space).empty());
+  STATIC_REQUIRE(collapsed("m", is_space) == "m");
+  STATIC_REQUIRE(collapsed("  ft \t above  sill ", is_space) ==
+                 "ft above sill");
+  STATIC_REQUIRE(collapsed("--a-, b", [](char c) {
+                   return not mov::core::ascii::is_alnum(c);
+                 }) == "a b");
+}
+
 TEST_CASE("utf8_decode gives the code point and length of a sequence",
           "[core][algorithms][constexpr]") {
   STATIC_REQUIRE(utf8_decode("A") ==

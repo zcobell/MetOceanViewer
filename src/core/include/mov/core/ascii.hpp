@@ -8,6 +8,7 @@
 #include <concepts>
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <string_view>
 
 // ASCII-only character and text helpers, constexpr and independent of the C
@@ -99,6 +100,22 @@ template <std::predicate<char> IsSeparator>
 [[nodiscard]] constexpr std::optional<std::string_view> next_word(
     std::string_view& rest) noexcept {
   return next_word(rest, is_space);
+}
+
+/// The words of `text` between separators (next_word) with one space between
+/// neighbours: every run of separators collapsed, none at the ends.
+template <std::predicate<char> IsSeparator>
+[[nodiscard]] constexpr std::string collapsed(std::string_view text,
+                                              IsSeparator is_separator) {
+  std::string out;
+  out.reserve(text.size());
+  while (const auto word = next_word(text, is_separator)) {
+    if (not out.empty()) {  // no word is empty
+      out += ' ';
+    }
+    out += *word;
+  }
+  return out;
 }
 
 /// Equal ignoring ASCII case; a non-ASCII byte must match exactly.
