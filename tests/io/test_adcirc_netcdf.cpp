@@ -1406,11 +1406,12 @@ TEST_CASE("cold start: a comment after NCDATE is not part of the date",
     const auto inspected = mov::io::inspect_adcirc_netcdf(
         dir / "a.nc", Epsg::wgs84(), ReadContext{});
     REQUIRE(inspected.has_value());
-    const auto& attribute = inspected->value.time_units;
-    REQUIRE(attribute.has_value());
-    CHECK(attribute->text == units);
-    REQUIRE(attribute->parsed.has_value());
-    CHECK(attribute->parsed->epoch == epoch);
+    const auto attribute = inspected->value.time_units.value_or(
+        mov::io::TimeUnitsAttr{.text = "", .parsed = std::nullopt});
+    CHECK(attribute.text == units);
+    CHECK(attribute.parsed ==
+          std::optional{mov::io::CfTimeUnits{
+              .unit = mov::io::CfTimeUnit::second, .epoch = epoch}});
   }
 }
 
@@ -1511,17 +1512,45 @@ TEST_CASE("axes that are right stay as they are", "[io][adcirc][netcdf]") {
   };
   const std::vector<Case> cases{
       // The ordinary file, with and without a centre.
-      {2, -90.0, 29.0, {-95.0, -94.5, -94.0}, {29.0, 29.5, 28.0}},
-      {2, {}, {}, {-85.0, -84.5, -84.0}, {29.0, 29.5, 28.0}},
+      {.ics = 2,
+       .slam0 = -90.0,
+       .sfea0 = 29.0,
+       .x = {-95.0, -94.5, -94.0},
+       .y = {29.0, 29.5, 28.0}},
+      {.ics = 2,
+       .slam0 = std::nullopt,
+       .sfea0 = std::nullopt,
+       .x = {-85.0, -84.5, -84.0},
+       .y = {29.0, 29.5, 28.0}},
       // Longitudes that could be latitudes, latitudes that could be longitudes.
-      {2, -72.5, 40.5, {-72.0, -72.25, -72.5}, {41.0, 40.75, 40.5}},
+      {.ics = 2,
+       .slam0 = -72.5,
+       .sfea0 = 40.5,
+       .x = {-72.0, -72.25, -72.5},
+       .y = {41.0, 40.75, 40.5}},
       // A centre on the diagonal does not tell the two apart.
-      {2, 0.0, 0.0, {-72.0, -72.25, -72.5}, {41.0, 40.75, 40.5}},
+      {.ics = 2,
+       .slam0 = 0.0,
+       .sfea0 = 0.0,
+       .x = {-72.0, -72.25, -72.5},
+       .y = {41.0, 40.75, 40.5}},
       // One longitude past 90 degrees is enough to know.
-      {22, 0.0, 45.0, {10.0, 20.0, 170.0}, {-60.0, -70.0, -80.0}},
+      {.ics = 22,
+       .slam0 = 0.0,
+       .sfea0 = 45.0,
+       .x = {10.0, 20.0, 170.0},
+       .y = {-60.0, -70.0, -80.0}},
       // Without `ics`, and in a Cartesian run, nothing is decided.
-      {{}, -72.5, 40.5, {41.0, 40.75, 40.5}, {-72.0, -72.25, -72.5}},
-      {1, -72.5, 40.5, {41.0, 40.75, 40.5}, {-72.0, -72.25, -72.5}}};
+      {.ics = std::nullopt,
+       .slam0 = -72.5,
+       .sfea0 = 40.5,
+       .x = {41.0, 40.75, 40.5},
+       .y = {-72.0, -72.25, -72.5}},
+      {.ics = 1,
+       .slam0 = -72.5,
+       .sfea0 = 40.5,
+       .x = {41.0, 40.75, 40.5},
+       .y = {-72.0, -72.25, -72.5}}};
   for (std::size_t i = 0; i < cases.size(); ++i) {
     CAPTURE(i);
     const Case& c = cases[i];

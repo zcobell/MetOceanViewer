@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -41,25 +42,44 @@ struct CocoaVariable {
 
 // What Cocoa can write for a station (OutputVariableRegistry), a scalar or
 // the first component of each kind.
-constexpr std::array<CocoaVariable, 9> variables{{
-    {"zeta", "sea_surface_height_above_geoid", "Water surface elevation", "m"},
-    {"ucx", "eastward_sea_water_velocity", "water velocity, eastward component",
-     "m s-1"},
-    {"pressure", "air_pressure_at_mean_sea_level",
-     "Atmospheric pressure at mean sea level", "Pa"},
-    {"wind_u", "eastward_wind", "wind velocity, eastward component", "m s-1"},
-    {"ice_concentration", "sea_ice_area_fraction", "Sea ice concentration",
-     "1"},
-    {"water_level_correction", "", "Data assimilation water level correction",
-     "m"},
-    {"wave_hs", "sea_surface_wave_significant_height",
-     "significant wave height Hm0", "m"},
-    {"wave_dir", "sea_surface_wave_mean_from_direction",
-     "mean wave direction, where the waves come from, clockwise from north",
-     "degrees"},
-    {"wave_tps", "sea_surface_wave_period_at_variance_spectral_density_maximum",
-     "smoothed intrinsic peak wave period", "s"},
-}};
+constexpr std::array<CocoaVariable, 9> variables{
+    {{.name = "zeta",
+      .standard_name = "sea_surface_height_above_geoid",
+      .long_name = "Water surface elevation",
+      .units = "m"},
+     {.name = "ucx",
+      .standard_name = "eastward_sea_water_velocity",
+      .long_name = "water velocity, eastward component",
+      .units = "m s-1"},
+     {.name = "pressure",
+      .standard_name = "air_pressure_at_mean_sea_level",
+      .long_name = "Atmospheric pressure at mean sea level",
+      .units = "Pa"},
+     {.name = "wind_u",
+      .standard_name = "eastward_wind",
+      .long_name = "wind velocity, eastward component",
+      .units = "m s-1"},
+     {.name = "ice_concentration",
+      .standard_name = "sea_ice_area_fraction",
+      .long_name = "Sea ice concentration",
+      .units = "1"},
+     {.name = "water_level_correction",
+      .standard_name = "",
+      .long_name = "Data assimilation water level correction",
+      .units = "m"},
+     {.name = "wave_hs",
+      .standard_name = "sea_surface_wave_significant_height",
+      .long_name = "significant wave height Hm0",
+      .units = "m"},
+     {.name = "wave_dir",
+      .standard_name = "sea_surface_wave_mean_from_direction",
+      .long_name = "mean wave direction, clockwise from north",
+      .units = "degrees"},
+     {.name = "wave_tps",
+      .standard_name =
+          "sea_surface_wave_period_at_variance_spectral_density_maximum",
+      .long_name = "smoothed intrinsic peak wave period",
+      .units = "s"}}};
 
 constexpr float cocoa_fill = -99999.0F;
 constexpr std::size_t stations = 2;
@@ -127,14 +147,15 @@ void make_cocoa_nc(const std::filesystem::path& path) {
       nc_put_att_double(f.id(), depth, "_FillValue", NC_DOUBLE, 1, &depth_fill),
       "_FillValue");
   std::vector<int> data;
+  data.reserve(variables.size());
   for (const CocoaVariable& v : variables) {
     data.push_back(define(f, v, {time_dim, station}));
   }
   f.enddef();
 
-  constexpr std::string_view rows{"8729840\0\0\0\0\0\0Pensacola, FL",
-                                  stations * name_width};
-  check(nc_put_var_text(f.id(), names, rows.data()), "station_name");
+  const std::string rows{"8729840\0\0\0\0\0\0Pensacola, FL",
+                         stations * name_width};
+  check(nc_put_var_text(f.id(), names, rows.c_str()), "station_name");
   const std::array<double, stations> lons{-87.21, -88.125};
   const std::array<double, stations> lats{30.5, 30.25};
   const std::array<double, stations> depths{depth_fill, 3.5};

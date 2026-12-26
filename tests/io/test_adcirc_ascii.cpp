@@ -497,18 +497,14 @@ TEST_CASE("ice concentration and the water level correction are one column",
     REQUIRE(table.schema().size() == 1);
     CHECK(mov::core::token(table.schema()[0].quantity()) == c.token);
     CHECK(table.schema()[0].unit() == mov::core::parse_unit(c.unit));
-    std::size_t fills = 0;
-    for (std::size_t s = 0; s < 3; ++s) {
-      const auto expected = water.column(StationIndex{s}, ColumnIndex{0});
-      const auto got = table.column(StationIndex{s}, ColumnIndex{0});
-      REQUIRE(got.size() == expected.size());
-      for (std::size_t t = 0; t < got.size(); ++t) {
-        const bool fill = expected[t] == Sample{mov::core::Dry{}};
-        fills += fill ? 1U : 0U;
-        CHECK(got[t] == (fill ? Sample{} : expected[t]));
-      }
+    const Sample dry{mov::core::Dry{}};
+    REQUIRE(std::ranges::contains(water.column(StationIndex{0}, ColumnIndex{0}),
+                                  dry));
+    for (const StationIndex s : table.stations()) {
+      CHECK(std::ranges::equal(
+          table.column(s, ColumnIndex{0}), water.column(s, ColumnIndex{0}), {},
+          {}, [&](const Sample& x) { return x == dry ? Sample{} : x; }));
     }
-    CHECK(fills > 0);
   }
 }
 

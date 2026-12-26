@@ -415,7 +415,6 @@ Cell classify(AdcircKind kind, const nc::Masking<T>& mask, T raw,
 struct Gathered {
   std::vector<core::Column> columns;  // [selected position]
   std::vector<bool> fill;
-  std::size_t times{0};
   std::size_t nonfinite{0};
 };
 
@@ -435,7 +434,6 @@ std::expected<Gathered, Error> read_component(const ValueSource& source,
   const std::size_t selected = source.selection.size();
   Gathered out{.columns = detail::empty_columns(selected, source.times),
                .fill = std::vector<bool>(selected * source.times, false),
-               .times = source.times,
                .nonfinite = 0};
   // Nearby stations share a read, as far as the file's chunks make that cheap.
   const auto groups = detail::plan_groups(source.file, var, source.station_dim,
@@ -471,13 +469,12 @@ std::expected<Gathered, Error> read_component(const ValueSource& source,
 // first component only). (A NaN is not fill: it empties its own component
 // only, and the magnitude is Missing either way.)
 void combine_partner_fill(Gathered& first, Gathered& second) {
-  for (std::size_t position = 0; position < first.columns.size(); ++position) {
-    for (std::size_t t = 0; t < first.times; ++t) {
-      const std::size_t i = (position * first.times) + t;
-      if (first.fill[i] or second.fill[i]) {
-        first.columns[position][t] = core::Missing{};
-        second.columns[position][t] = core::Missing{};
-      }
+  for (auto&& [a, b, a_fill, b_fill] : std::views::zip(
+           first.columns | std::views::join, second.columns | std::views::join,
+           first.fill, second.fill)) {
+    if (a_fill or b_fill) {
+      a = core::Missing{};
+      b = core::Missing{};
     }
   }
 }

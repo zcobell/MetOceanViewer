@@ -75,18 +75,6 @@ std::string_view name_part(std::string_view rest) {
   return rest.substr(0, rest.find('!'));
 }
 
-// `text` with its words joined by single spaces.
-std::string joined_words(std::string_view text) {
-  std::string name;
-  while (const auto word = detail::next_word(text)) {
-    if (not name.empty()) {
-      name += ' ';
-    }
-    name += *word;
-  }
-  return name;
-}
-
 // A coordinate: what double_at accepts, and the `D` exponent of a Fortran
 // number. Anything that is no finite number is double_at's error.
 std::expected<double, ParseError> coordinate_at(const Line& line,
@@ -207,7 +195,7 @@ class StationFileReader {
     const std::size_t index = stations_.size();
     // The name was cut at a NUL by name_part, so only bad UTF-8 is left.
     detail::CleanedText name =
-        detail::replace_invalid_utf8(joined_words(name_part(rest)));
+        detail::replace_invalid_utf8(detail::simplified(name_part(rest)));
     if (name.replaced) {
       ++names_repaired_;
     }

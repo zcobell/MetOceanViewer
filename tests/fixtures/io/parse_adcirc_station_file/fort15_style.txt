@@ -1,0 +1,4 @@
+-2 ! NSTAE
+-94.985 2.96817D+01 Morgans Point, Barbours Cut ! moved
+80.5	12.25 ! COORD. OF STATION
+1 2 past the count

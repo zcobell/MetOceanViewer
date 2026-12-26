@@ -7,7 +7,8 @@
 //  - numbers its stations 0, 1, 2, ... (a line without a name leaves the name
 //    empty: only the station netCDF writer substitutes one);
 //  - keeps its positions as the file wrote them (WGS84 Locations);
-//  - and warns only about names it repaired, never more times than stations.
+//  - and warns only about names it repaired, never more times than stations,
+//    and about lines past the count.
 // A rejected text reports a ParseError or FormatError within the text.
 
 #include <cstddef>
@@ -91,8 +92,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
     }
   }
   for (const io::Warning& w : parsed->warnings) {
-    if (w.code != io::WarningCode::invalid_utf8_replaced or w.count == 0 or
-        w.count > stations.size()) {
+    // Names repaired, at most one per station, or lines past the count.
+    const bool names = w.code == io::WarningCode::invalid_utf8_replaced and
+                       w.count <= stations.size();
+    const bool extra = w.code == io::WarningCode::extra_station_lines and
+                       w.count <= text.size();
+    if (not(names or extra) or w.count == 0) {
       fail();
     }
   }

@@ -257,7 +257,7 @@ layout (`tests/io/test_station_netcdf_cocoa.cpp`).
 | Commas in a station line only separate; the count is positive and exact | **no** (§3.1) |
 | High-water-mark files have five or six columns | **no**: seven (§4) |
 
-The readers were run over the 71 station files of the ADCIRC test suite and compared with
-an independent reading of the values, times and positions. Those files are not in this
+The readers were run over 71 station files of ADCIRC's test cases and compared with an
+independent reading of the values, times and positions. Those files are not in this
 repository; the tests write synthetic ones in the same layout
 (`tests/io/support/model_fixtures.cpp`).
