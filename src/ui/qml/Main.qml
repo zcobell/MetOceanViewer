@@ -281,7 +281,6 @@ Basic.ApplicationWindow {
 
         sourceComponent: MacMenuBar {
             actions: shell.actions
-            dialogOpen: shell.dialogOpen
         }
     }
 

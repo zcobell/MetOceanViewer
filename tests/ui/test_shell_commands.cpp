@@ -469,6 +469,50 @@ TEST_CASE("The macOS menu bar's entries wait for an open dialog, but for Quit",
   }
 }
 
+// Nobody lists the dialogs: each says itself that it is open (OpenDialogs).
+TEST_CASE("A dialog the Shell does not know holds the keys and the menu bar",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QuickHarness& harness = rig.harness;
+  REQUIRE(rig.shell().setProperty("withMenuBar", true));
+  QObject* const stranger = popup_named(harness, "strangerDialog");
+  // Whether Search's keys and Settings' entry in the menu bar do something.
+  const auto keys_run = [&] {
+    const int before = rig.counter("searchTriggers");
+    harness.press_key(Qt::Key_K, Qt::ControlModifier);
+    return rig.counter("searchTriggers") > before;
+  };
+  const auto entry_enabled = [&rig] {
+    return command(rig, "settings")
+        ->property("menuBarAction")
+        .value<QObject*>()
+        ->property("enabled")
+        .toBool();
+  };
+  REQUIRE(keys_run());
+  REQUIRE(entry_enabled());
+
+  // The second time too: each opening and closing is told.
+  for (int time = 0; time < 2; ++time) {
+    INFO("time " << time);
+    REQUIRE(QMetaObject::invokeMethod(stranger, "open"));
+    REQUIRE(wait_until_opened(*stranger));
+    CHECK_FALSE(keys_run());
+    CHECK_FALSE(entry_enabled());
+    REQUIRE(QMetaObject::invokeMethod(stranger, "close"));
+    REQUIRE(wait_until_closed(*stranger));
+    CHECK(keys_run());
+    CHECK(entry_enabled());
+  }
+
+  // One that goes while it is open leaves nothing behind.
+  REQUIRE(QMetaObject::invokeMethod(stranger, "open"));
+  REQUIRE(wait_until_opened(*stranger));
+  delete stranger;
+  CHECK(entry_enabled());
+}
+
 TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};

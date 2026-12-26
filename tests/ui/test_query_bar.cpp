@@ -183,6 +183,7 @@ DetailsFrame {
         Layout.fillWidth: true
         details: frame.details
         display: frame.display
+        chartName: "Water level chart"
         onSettingsRequested: section => frame.settingsAsked = section
     }
 }

@@ -150,6 +150,11 @@ DetailsFrame {
         Layout.fillWidth: true
         details: frame.details
         display: frame.display
+        chartName: shown.chartName
+    }
+    StationShown {
+        id: shown
+        details: frame.details
     }
 }
 )";

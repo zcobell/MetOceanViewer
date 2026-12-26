@@ -19,6 +19,7 @@ set_source_files_properties(
     DevicePixels.qml
     Icons.qml
     ItemTree.qml
+    OpenDialogs.qml
     QuietFocus.qml
     Tokens.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE
@@ -79,6 +80,7 @@ qt_add_qml_module(
         ModalHost.qml
         MonthCalendar.qml
         NumberLabel.qml
+        OpenDialogs.qml
         PickerField.qml
         Popover.qml
         ProgressBar.qml

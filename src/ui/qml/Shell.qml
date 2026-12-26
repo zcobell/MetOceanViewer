@@ -88,11 +88,14 @@ Item {
     // under way to cancel.
     readonly property bool exportOffered: shell.appState.details.hasChart || shell.comparePanel.hasChart || shell.appState.exporter.busy
     readonly property ComparePanel comparePanel: shell.appState.comparePanel
-    // What the card shows has a chart, to see over the window.
-    readonly property bool cardCharted: shell.comparePanel.comparing ? shell.comparePanel.hasChart : shell.appState.details.hasChart
-    // One of the dialogs below is open: the macOS menu bar, which it does not
-    // cover, waits for it.
-    readonly property bool dialogOpen: expandedChart.visible || addDataDialog.visible || exportDialog.visible || quitDialog.visible || aboutDialog.visible || settingsDialog.visible || releaseNotesDialog.visible || shortcutsDialog.visible
+    // What the card shows in either mode, and which of the two it does.
+    readonly property StationShown stationShown: StationShown {
+        details: shell.appState.details
+    }
+    readonly property CompareShown compareShown: CompareShown {
+        panel: shell.comparePanel
+    }
+    readonly property CardShown cardShown: shell.comparePanel.comparing ? shell.compareShown : shell.stationShown
     // Whether the drawer's panel shows (remembered); the rail always does.
     readonly property bool panelOpen: shell.appState.sidePanel.open
     // Help asked for the first-run card after it was dismissed.
@@ -426,7 +429,7 @@ Item {
         comparePanel: shell.appState.comparePanel
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
-        expandOffered: shell.cardCharted
+        expandOffered: shell.cardShown.hasChart
         focusFallback: shell.focusFallback
         // Compare has no one item to act on: its button has it, as when what the
         // card shows changes (below).
@@ -461,6 +464,7 @@ Item {
             Layout.fillWidth: true
             visible: !details.comparing
             details: shell.appState.details
+            chartName: shell.stationShown.chartName
             display: shell.appState.displaySetting
             chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
@@ -474,6 +478,7 @@ Item {
             Layout.fillWidth: true
             visible: details.comparing
             panel: shell.appState.comparePanel
+            chartName: shell.compareShown.chartName
             display: shell.appState.displaySetting
             chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
@@ -572,20 +577,16 @@ Item {
     ExpandedChart {
         id: expandedChart
 
-        readonly property Details details: shell.appState.details
-        readonly property ComparePanel panel: shell.comparePanel
-        // Not while data are fetched, nor without a station.
-        readonly property bool ready: shell.cardCharted
-        readonly property string station: qsTr("%1 %2").arg(expandedChart.details.sourceName).arg(expandedChart.details.stationId)
+        readonly property bool ready: shell.cardShown.hasChart
 
         objectName: "expandedChart"
-        comparing: expandedChart.panel.comparing
-        title: expandedChart.comparing ? expandedChart.panel.heading : qsTr("%1 · %2").arg(expandedChart.details.stationName).arg(expandedChart.details.seriesTitle)
-        subtitle: expandedChart.comparing ? expandedChart.panel.unitLine : expandedChart.details.unitLine === "" ? expandedChart.station : qsTr("%1 · %2").arg(expandedChart.station).arg(expandedChart.details.unitLine)
-        chartName: expandedChart.comparing ? qsTr("%1 chart, %2").arg(expandedChart.panel.chartTitle).arg(expandedChart.panel.memberNames) : qsTr("%1 chart, %2").arg(expandedChart.details.seriesTitle).arg(expandedChart.details.stationName)
+        comparing: shell.comparePanel.comparing
+        title: shell.cardShown.title
+        subtitle: shell.cardShown.subtitle
+        glyph: shell.cardShown.glyph
+        chartName: shell.cardShown.chartName
+        chart: shell.cardShown.chart
         focusFallback: shell.focusFallback
-        glyph: expandedChart.comparing ? Icons.stacked_line_chart : Tokens.sourceStyle(expandedChart.details.sourceToken, expandedChart.details.sourceSlot).glyph
-        chart: expandedChart.comparing ? expandedChart.panel.chart : expandedChart.details.chart
         exportOffered: shell.exportOffered
         onExportRequested: shell.openExport()
         // After this signal's other slots: what opened it is hidden or disabled

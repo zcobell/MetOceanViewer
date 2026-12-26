@@ -31,6 +31,8 @@ ColumnLayout {
 
     required property Details details
     required property DisplaySetting display
+    // The chart's name for screen readers.
+    required property string chartName
 
     // The expanded chart is open: this one waits.
     property bool chartExpanded: false
@@ -300,7 +302,7 @@ ColumnLayout {
             surface: panel.details.chart.panel
             paused: panel.chartExpanded
             onExpandRequested: panel.expandRequested()
-            Accessible.name: qsTr("%1 chart, %2").arg(panel.details.seriesTitle).arg(panel.details.stationName)
+            Accessible.name: panel.chartName
         }
     }
 

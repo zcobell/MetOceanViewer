@@ -2856,7 +2856,9 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   another one (the quit question) leaves that the focus. On open
   the focus is on the dialog itself; a caller that wants a field focused calls its
   `forceActiveFocus()` in `onOpened`. A bare `ModalHost` closes by Escape only, so its
-  content supplies a pointer way to close it (a button that calls `close()`).
+  content supplies a pointer way to close it (a button that calls `close()`). While it shows
+  it counts itself in the singleton `OpenDialogs`; what has to wait for a dialog reads
+  `OpenDialogs.anyOpen`, so that no list of the dialogs is kept.
 - **`DialogFrame`** is a `ModalHost`, so there is one way to make a dialog; the About
   dialog is one. Its header holds an optional icon tile (`glyph`), the title, an
   optional `subtitle`, the `headerControls`, if any, and a Close `IconButton`, in Tab's
@@ -3021,7 +3023,10 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   `BrandMenu`, search card, global actions with `HelpMenu`), the drawer (the rail and
   `SidePanel` on one card, G13a),
   `DetailsFrame`, `FirstRunCard`, `ToastArea`, and the Settings, About and Keyboard
-  shortcuts dialogs. The map's own children are unchanged. The window's minimum size is
+  shortcuts dialogs. The map's own children are unchanged. What the card shows, a station or
+  the compared stations, is one `CardShown` (`StationShown`, `CompareShown`): title, subtitle,
+  glyph, chart and the chart's accessible name. `Shell.cardShown` picks it once, for the
+  expanded chart and the Expand button. The window's minimum size is
   `Tokens.windowMinimumWidth` × `windowMinimumHeight`, 960 × 600 (D100).
 - **Commands.** `ShellActions` holds one `Command` per command, and `all`, every one in the
   brand menu's order (a test checks it is whole): a `T.Action` with a `glyph`, its `keys`
@@ -3033,7 +3038,7 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   (unverified on a Mac, as is Qt moving Settings, About and Quit to the application menu). The
   `Shortcut`s are the window's, inert while a modal popup holds the focus; the menu bar is not
   under the scrim, so its items but Quit are disabled while a dialog is open
-  (`Shell.dialogOpen`). `BrandMenu` and
+  (`OpenDialogs.anyOpen`). `BrandMenu` and
   `MacMenuBar` hold the same commands; the tests load `MacMenuBar` on every OS and check.
   Disabled until their phase: the session commands and Import legacy session (Phase 6).
   Export is enabled with a chart to export, or an export to cancel (`Shell.exportOffered`), and
