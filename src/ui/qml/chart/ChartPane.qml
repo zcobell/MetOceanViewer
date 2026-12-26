@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import MetOceanViewer
 import MetOceanViewer.Design
@@ -33,6 +35,10 @@ Item {
     required property real gutter
     required property real plotWidth
     required property real plotHeight
+    // The compared stations' letters stand right of the plot.
+    required property bool lettered
+    // LineLayer.highlightedLetter.
+    required property string highlightedLetter
 
     // Where the plot is, in the pane.
     readonly property rect plotArea: Qt.rect(pane.gutter, pane.height - pane.plotHeight, pane.plotWidth, pane.plotHeight)
@@ -109,6 +115,19 @@ Item {
         height: pane.plotArea.height
         surface: pane.surface
         pane: pane.row
+        highlightedLetter: pane.highlightedLetter
+    }
+
+    Loader {
+        x: pane.plotArea.x
+        y: pane.plotArea.y
+        width: pane.plotArea.width
+        height: pane.plotArea.height
+        active: pane.lettered
+        sourceComponent: LetterColumn {
+            surface: pane.surface
+            pane: pane.row
+        }
     }
 
     TextLabel {

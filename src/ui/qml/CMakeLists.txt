@@ -27,8 +27,15 @@ qt_add_qml_module(
         AddDataDialog.qml
         AddDataDropArea.qml
         BrandMenu.qml
+        CardHeading.qml
         Command.qml
         CommandRow.qml
+        CompareBar.qml
+        CompareCandidate.qml
+        CompareContent.qml
+        CompareHeading.qml
+        CompareMemberRow.qml
+        CompareMembers.qml
         DataPanel.qml
         DetailsFrame.qml
         DetailsPanel.qml
@@ -50,6 +57,7 @@ qt_add_qml_module(
         ProjectRow.qml
         QueryBar.qml
         QuitDialog.qml
+        RangeButton.qml
         RangePopover.qml
         ReleaseNotesDialog.qml
         ScaleBar.qml
@@ -57,15 +65,18 @@ qt_add_qml_module(
         SectionHeading.qml
         SettingsDialog.qml
         Shell.qml
+        SeverityIcon.qml
         ShellActions.qml
         ShortcutsDialog.qml
         SidePanel.qml
         StatTile.qml
+        StationHeading.qml
         StationMap.qml
         StationMapStyle.qml
         ToastArea.qml
         TopRow.qml
         UnitsButton.qml
+        UnitsField.qml
         chart/ChartGestures.qml
         chart/ChartKeys.qml
         chart/ChartMotion.qml
@@ -76,6 +87,8 @@ qt_add_qml_module(
         chart/Crosshair.qml
         chart/ExpandedChart.qml
         chart/GridLines.qml
+        chart/LetterColumn.qml
+        chart/LetterDisc.qml
         chart/LineLayer.qml
         chart/NowLine.qml
         chart/OverviewBrush.qml

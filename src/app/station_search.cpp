@@ -399,6 +399,12 @@ void StationSearch::choose(int row) {
   }
 }
 
+void StationSearch::addToCompare(int row) {
+  if (const StationRow* const chosen = row_at(row)) {
+    services_.compared.add(chosen->ref);
+  }
+}
+
 int StationSearch::toggleFavorite(int row, int current) {
   const StationRow* const chosen = row_at(row);
   if (chosen == nullptr) {

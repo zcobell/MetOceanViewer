@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 namespace mov::view {
 
@@ -17,6 +19,8 @@ namespace mov::view {
 class CompareSlot {
  public:
   static constexpr std::size_t count = 6;
+  /// Every slot, A first: zipped with one thing for each slot.
+  static const std::array<CompareSlot, count> all;
 
   /// The slot at `index`; nullopt from count on.
   [[nodiscard]] static constexpr std::optional<CompareSlot> make(
@@ -41,5 +45,11 @@ class CompareSlot {
 
   std::uint8_t index_;
 };
+
+// Outside the class: inside it the type is not complete yet.
+inline constexpr std::array<CompareSlot, CompareSlot::count> CompareSlot::all =
+    []<std::size_t... I>(std::index_sequence<I...>) {
+      return std::array{CompareSlot{static_cast<std::uint8_t>(I)}...};
+    }(std::make_index_sequence<CompareSlot::count>{});
 
 }  // namespace mov::view

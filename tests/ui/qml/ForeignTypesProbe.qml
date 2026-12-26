@@ -35,12 +35,18 @@ Item {
     readonly property stationMark selectedMark: probe.mapMarks.selected
     readonly property bool selectedMarkShown: probe.selectedMark.shown
     readonly property Query query: probe.appState.query
+    readonly property RangeField range: probe.query
     readonly property list<string> rangeNames: probe.query.rangeNames
     readonly property MenuListModel productMenu: probe.query.productMenu
     readonly property int productMenuTotal: probe.productMenu.total
     readonly property ComparePanel comparePanel: probe.appState.comparePanel
     readonly property string compareCount: `${probe.comparePanel.count} of ${probe.comparePanel.capacity}`
     readonly property bool comparing: probe.comparePanel.comparing
+    readonly property Chart compareChart: probe.comparePanel.chart
+    readonly property RangeField compareRange: probe.comparePanel.range
+    readonly property string compareMeasure: probe.comparePanel.measureNames[probe.comparePanel.measureIndex] ?? ""
+    readonly property int problemRow: ComparePanel.Problem
+    readonly property int retryAction: ComparePanel.Retry
     readonly property Details details: probe.appState.details
     readonly property bool detailsEmpty: probe.details.kind === Details.Empty
     readonly property SeriesListModel series: probe.details.series
@@ -67,6 +73,10 @@ Item {
 
     function chooseDark() {
         probe.appearance.theme = Appearance.Dark;
+    }
+
+    function noRange(): bool {
+        return probe.range.setCustomRange(0, 0) === RangeField.EmptyOrInverted;
     }
 
     function compare() {

@@ -44,6 +44,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/time_range_strings.hpp"
 #include "mov/test/time_zone.hpp"
+#include "mov/view/chart_span.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
@@ -63,6 +64,7 @@ using mov::test::must;
 using mov::test::app::Coops;
 using mov::test::app::Ndbc;
 using mov::test::app::pensacola;
+using mov::test::app::project_station;
 using mov::test::app::ref;
 using mov::test::app::river;
 using mov::test::app::test_now;
@@ -465,6 +467,49 @@ TEST_CASE("another range, and another set, show their whole span",
   CHECK(must(rig.chart->viewport()).at_full_span());
 }
 
+TEST_CASE("files' stations alone show all their data, beside a gauge its range",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const auto file = project_station(rig);
+  const MemberId storm = rig.landed(file);
+  // 42 minutes of July 2015, and the set's range is the last day.
+  const core::TimeRange own =
+      must(view::samples_span(rig.content().series()[0].series->series()));
+  REQUIRE(own.end() < test_now() - 24h);
+  CHECK(rig.content().span() == own);
+  CHECK(must(rig.chart->viewport()).at_full_span());
+
+  // At once, before the gauge's data are there.
+  const MemberId gauge = rig.add(pensacola());
+  CHECK(rig.content().series().empty());
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.lines() == QStringList{QStringLiteral("B Pensacola")});
+  CHECK(rig.content().span() == rig.compare->covered());
+  CHECK(must(rig.chart->viewport()).at_full_span());
+  CHECK(rig.shows<app::Elsewhere>(storm));
+
+  SECTION("a range that holds them shows them, whole") {
+    rig.zoom();
+    const auto range =
+        mov::test::providers::span(own.begin() - 1h, own.end() + 1h);
+    rig.compare->set_range(core::Between{range});
+    rig.time.advance(CompareFetch::range_settle);
+    // The file's line is there while the gauge loads.
+    CHECK(rig.content().series().size() == 1);
+    CHECK(rig.content().series()[0].owner == view::StationRef{file});
+    CHECK(rig.window() == range);
+    REQUIRE(rig.land());
+    CHECK(rig.window() == range);
+  }
+  SECTION("the gauge leaves") {
+    rig.zoom();
+    rig.set.remove(gauge);
+    CHECK(rig.content().span() == own);
+    CHECK(must(rig.chart->viewport()).at_full_span());
+  }
+}
+
 // ---- The zone ----
 
 TEST_CASE("another zone is the chart's at once", "[app][compare_chart]") {
@@ -746,6 +791,33 @@ TEST_CASE(
   CHECK(later.chart()->visibility() == std::vector{false, false});
 }
 
+TEST_CASE("the set's highlighted member stands out on the chart",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  rig.add(pensacola());
+  const MemberId b = rig.add(panama_city());
+  int told = 0;
+  QObject::connect(rig.chart, &app::Chart::highlightedChanged, &rig.context,
+                   [&told] { ++told; });
+  // Before it has a line, and over a content that lands.
+  rig.set.highlight(b);
+  CHECK(rig.chart->highlightedLetter() == QStringLiteral("B"));
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.chart->highlightedLetter() == QStringLiteral("B"));
+  CHECK(told == 1);
+  CompareChartFeed late{
+      {.set = rig.set,
+       .fetch = *rig.compare,
+       .display = rig.display,
+       .stations = {.catalogs = rig.layers, .projects = rig.projects}},
+      rig.time,
+      rig.time};
+  CHECK(late.chart()->highlightedLetter() == QStringLiteral("B"));
+  rig.set.remove(b);
+  CHECK(rig.chart->highlightedLetter().isEmpty());
+}
+
 // ---- The readout ----
 
 TEST_CASE("a compared value is read with its letter and its datum",
@@ -777,7 +849,7 @@ TEST_CASE("AppState's compare chart follows its set", "[app][compare_chart]") {
       mov::test::app::layer_of<Coops>(mov::test::app::coops_stations()));
   rig.state->compare_set().add(pensacola());
   rig.time.advance(0ms);
-  const app::Chart& chart = *rig.state->compare_chart().chart();
+  const app::Chart& chart = *rig.state->compare_feed().chart();
   REQUIRE(mov::test::drive_until(
       [&] { return not chart.content().series().empty(); }, 30s));
   CHECK(chart.content().series()[0].label == QStringLiteral("Pensacola"));

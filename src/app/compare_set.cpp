@@ -12,6 +12,7 @@
 #include <expected>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -39,22 +40,19 @@ namespace {
 template <std::predicate<const std::optional<Member>&> Wanted>
 [[nodiscard]] std::optional<view::CompareSlot> first_slot(
     const CompareSet::Members& members, Wanted wanted) {
-  const auto found = std::ranges::find_if(members, std::move(wanted));
-  // None found: the end's index is no slot.
-  return view::CompareSlot::make(
-      static_cast<std::size_t>(std::distance(members.begin(), found)));
+  // make() has no slot for the end.
+  return view::CompareSlot::make(static_cast<std::size_t>(
+      std::distance(members.begin(), std::ranges::find_if(members, wanted))));
 }
 
 /// The member `id` among `members` (const or not); null when it has left.
 template <class Members>
 [[nodiscard]] auto member_of(Members& members, MemberId id) noexcept
     -> decltype(&*members.front()) {
-  for (auto& member : members) {
-    if (member and member->id == id) {
-      return &*member;
-    }
-  }
-  return nullptr;
+  const auto found = std::ranges::find_if(members, [id](const auto& member) {
+    return member and member->id == id;
+  });
+  return found != members.end() and *found ? &**found : nullptr;
 }
 
 [[nodiscard]] bool is_station(const Member& member,
@@ -170,29 +168,35 @@ void CompareSet::toggle(const view::StationRef& station) {
     take_out([&station](const Member& member) {
       return is_station(member, station);
     });
+    notify([&] { Q_EMIT takenOut(station); });
   } else {
     add(station);
   }
 }
 
 void CompareSet::remove(MemberId id) {
-  take_out([id](const Member& member) { return member.id == id; });
+  if (const Member* const member = find(id)) {
+    toggle(view::station_of(member->choice));
+  }
 }
 
 void CompareSet::forget_layer(view::LayerId layer) {
-  take_out(
+  const std::size_t left = take_out(
       [layer](const Member& member) { return is_of_layer(member, layer); });
+  if (left > 0) {
+    notify([&] { Q_EMIT layerForgotten(layer, left); });
+  }
 }
 
 template <class Leaves>
-void CompareSet::take_out(Leaves leaves) {
+std::size_t CompareSet::take_out(Leaves leaves) {
   require_not_notifying();
+  // A loop: it takes each out of its place as it goes.
   std::vector<std::pair<Member, view::CompareSlot>> left;
-  for (std::size_t i = 0; i < members_.size(); ++i) {
-    std::optional<Member>& member = members_[i];
-    const auto slot = view::CompareSlot::make(i);
-    if (slot and member and leaves(*member)) {
-      left.emplace_back(*std::move(member), *slot);
+  for (auto&& [slot, member] :
+       std::views::zip(view::CompareSlot::all, members_)) {
+    if (member and leaves(*member)) {
+      left.emplace_back(*std::move(member), slot);
       member.reset();
     }
   }
@@ -203,6 +207,7 @@ void CompareSet::take_out(Leaves leaves) {
   for (const auto& gone : left) {
     notify([&] { Q_EMIT removed(gone.first, gone.second); });
   }
+  return left.size();
 }
 
 void CompareSet::set_shown(MemberId id, bool shown) {

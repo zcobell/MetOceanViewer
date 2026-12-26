@@ -16,6 +16,7 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/viewport.hpp"
 
 /// The chart, from the values that go in to what QML draws, a header each:
@@ -28,6 +29,8 @@
 ///   chart_values    the frame's gadgets, and the geometry QML gives;
 ///   chart_models    the frame's list models (chart_frame_models: together);
 ///   chart_drawing   make_drawing: lines, panes and ticks over one window;
+///   chart_letters   line_letters: compared stations' letters at their lines'
+///                   ends in a drawing;
 ///   chart_readout   make_readout: what the crosshair reads off a drawing;
 ///   chart_table_model  the window's samples as a table's rows;
 ///   chart_panes, chart_keys, chart_words
@@ -103,6 +106,9 @@ class Chart : public QObject {
   /// a pan is not read out frame by frame; anything else changes it at once.
   Q_PROPERTY(
       QString description READ description NOTIFY descriptionChanged FINAL)
+  /// The letter of the compared station whose line stands out; empty for none.
+  Q_PROPERTY(QString highlightedLetter READ highlightedLetter NOTIFY
+                 highlightedChanged FINAL)
 
  public:
   /// How long the window must be still before the description follows it.
@@ -152,6 +158,11 @@ class Chart : public QObject {
   /// The same of all at once, a flag for each series of the content.
   void set_visibility(std::vector<bool> visible);
 
+  /// Has the line of the compared station in `slot` stand out, or none. It
+  /// outlives the content: the station may have a line later.
+  void set_highlighted(std::optional<view::CompareSlot> slot);
+  [[nodiscard]] QString highlightedLetter() const;
+
   // After a zoom or a pan from the keyboard, call describeNow().
 
   /// The window `factor` times as wide (below 1 zooms in) about the point at
@@ -196,6 +207,7 @@ class Chart : public QObject {
   /// Another window over the same content.
   void viewportChanged();
   void descriptionChanged();
+  void highlightedChanged();
   /// A minute passed while the span was not all in the past.
   void nowChanged();
 
@@ -211,6 +223,7 @@ class Chart : public QObject {
   const Clock* clock_;
   ChartContent content_;
   std::vector<bool> visible_;
+  std::optional<view::CompareSlot> highlighted_;
   std::optional<view::Viewport> viewport_;
   QString description_;
   std::unique_ptr<Timer> settled_;

@@ -163,7 +163,8 @@ to `expected` or `optional`, first failure wins; plan decision 47), `enum_table.
 (`indexed_by_enumerator`, the static_assert beside a table read by enumerator),
 `joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an
 emitter), `total_size.hpp`, `to_vector.hpp`, `filter_map.hpp` (map to `optional`, keep what
-is there), `gather.hpp` (the elements at a list of indices, in its order),
+is there), `present.hpp` (the values of those optionals that have one), `gather.hpp` (the
+elements at a list of indices, in its order),
 `ascii::next_word`, `ascii::collapsed`, `ascii::decode_decimal` and `utf8_decode`.
 **One passkey:** `detail::CoreKey` (`detail/core_key.hpp`). Only `detail::CoreAccess` can make one, and
 `CoreAccess` is defined in `src/core/core_access.hpp`, which is on no other layer's
@@ -1806,7 +1807,7 @@ src/core/include/mov/core/
   series_ops.hpp datum_shift.hpp                                       operations
   hwm.hpp hwm_stats.hpp                                                HWM
   ascii.hpp utf8.hpp overloaded.hpp cancelled.hpp stop_token.hpp      helpers other layers use
-  traverse.hpp enum_table.hpp joined.hpp total_size.hpp to_vector.hpp named algorithms
+  traverse.hpp enum_table.hpp joined.hpp total_size.hpp to_vector.hpp present.hpp named algorithms
   gather.hpp
   enum_set.hpp required.hpp
   version.hpp

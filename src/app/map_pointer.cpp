@@ -28,7 +28,7 @@
 namespace mov::app {
 
 MapPointer::MapPointer(const MapCamera& camera, StationSources sources,
-                       const CompareSet& compared, Selection& selection,
+                       CompareSet& compared, Selection& selection,
                        QObject* parent)
     : QObject{parent},
       camera_{camera},
@@ -50,11 +50,17 @@ MapPointer::MapPointer(const MapCamera& camera, StationSources sources,
 
 MapPointer::~MapPointer() = default;
 
-void MapPointer::tapAt(QPointF point) {
-  if (auto picked = pick_at(point)) {
-    selection_.select(*picked);
-    Q_EMIT stationTapped();
+void MapPointer::tapAt(QPointF point, int modifiers) {
+  const auto picked = pick_at(point);
+  if (not picked) {
+    return;
   }
+  if ((modifiers & int{Qt::ShiftModifier}) != 0) {
+    set_.toggle(*picked);
+    return;
+  }
+  selection_.select(*picked);
+  Q_EMIT stationTapped();
 }
 
 void MapPointer::hoverAt(QPointF point) {

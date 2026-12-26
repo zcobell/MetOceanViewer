@@ -15,6 +15,7 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
+#include "mov/app/range_field.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -29,16 +30,16 @@ namespace mov::app {
 
 /// The query (docs/gui-design.md §4.7): what is asked of the selected
 /// station, as one view::RequestState, which the Details bar's Parameter,
-/// Datum and Range fields edit. How the answer is shown is DisplaySetting's
-/// (the units and zone). The rules are view's (mov/view/query_state.hpp);
-/// this object holds the state, takes QML's edits by row, and says what
-/// changed. The Parameter and Datum menus are list models that every
-/// change of the state refreshes.
+/// Datum and Range fields edit; the Range field's words are RangeField's. How
+/// the answer is shown is DisplaySetting's (the units and zone). The rules are
+/// view's (mov/view/query_state.hpp); this object holds the state, takes QML's
+/// edits by row, and says what changed. The Parameter and Datum menus are list
+/// models that every change of the state refreshes.
 ///
 /// - The selection's change starts the station's choice at its defaults
-///   (view::start_choice); the range carries over. SelectionFetch hears
-///   Selection::changed itself; here only the menus' NOTIFYs and
-///   stationChanged() (the bar's popups close) are emitted.
+///   (view::start_choice), or at start_with's; the range carries over.
+///   SelectionFetch hears Selection::changed itself; here only the menus'
+///   NOTIFYs and stationChanged() (the bar's popups close) are emitted.
 /// - requestEdited(): the user edited the range, product, datum or USGS
 ///   series, or a newly installed CO-OPS catalog changed the selected
 ///   station's choice. SelectionFetch then compares requests
@@ -53,54 +54,13 @@ namespace mov::app {
 ///   (§4.1 ★).
 ///
 /// QML picks rows by index, validated here; an index that is no row is
-/// logged and changes nothing. The range's texts are in the display zone;
-/// days for the calendar are counted from 1970-01-01 on the display zone's
-/// calendar, so the days before are negative, and an instant or a day there
-/// is none of is undefined. Registered for QML by ui as the uncreatable type
+/// logged and changes nothing. Registered for QML by ui as the uncreatable type
 /// `Query`. GUI thread. Not final: QML's registration derives from it.
-class Query : public QObject {
+class Query : public RangeField {
   Q_OBJECT
-  /// The range menu: the presets ("Last 3 days"), then Custom.
-  Q_PROPERTY(QStringList rangeNames READ rangeNames CONSTANT FINAL)
-  /// The range's row; Custom's is the last.
-  Q_PROPERTY(int rangeIndex READ rangeIndex NOTIFY rangeChanged FINAL)
-  /// The Range field's text: the preset's name, or the days a Custom
-  /// range touches ("Nov 28 – Dec 4", "Dec 19 – 25" within one month,
-  /// "Dec 19"; one that ends at midnight ends the day before). Unless both
-  /// are in the current year, the last has its year, and the first too when
-  /// they differ ("Aug 25 – 31, 2005", "Dec 19, 2025 – Jan 25, 2026").
-  /// rangeDescription has the times.
-  Q_PROPERTY(QString rangeText READ rangeText NOTIFY rangeChanged FINAL)
-  /// The range in full, for the field's tooltip and screen readers: a
-  /// preset's name and that it ends now, or a Custom range's bounds with
-  /// their times, years and zone.
-  Q_PROPERTY(
-      QString rangeDescription READ rangeDescription NOTIFY rangeChanged FINAL)
-  /// The instants the range covers when read, in milliseconds since the
-  /// epoch (undefined when it covers none at the clock's now, which a real
-  /// clock never reaches). A preset's move with the clock, and the
-  /// properties are not re-notified for that: read them when needed.
-  Q_PROPERTY(QVariant rangeStartMs READ rangeStartMs NOTIFY rangeChanged FINAL)
-  Q_PROPERTY(QVariant rangeEndMs READ rangeEndMs NOTIFY rangeChanged FINAL)
   /// Whether the station's data are fetched over the range: false with
   /// nothing selected and for a project station (its file's span).
   Q_PROPERTY(bool rangeApplies READ rangeApplies NOTIFY menusChanged FINAL)
-  /// Why the Range field is off for a project station; empty while it is
-  /// not.
-  Q_PROPERTY(QString rangeNote READ rangeNote NOTIFY menusChanged FINAL)
-  /// Why some days of the range, one carried over from another station or
-  /// parameter, have no data here: the provider's history limit ("NDBC data
-  /// begin in 1970"), or "No data after today" when the parameter has no
-  /// predictions, or their reach. Empty when the range is within both.
-  Q_PROPERTY(QString rangeLimitNote READ rangeLimitNote NOTIFY
-                 rangeLimitNoteChanged FINAL)
-  /// Why the days before earliestDay() are off ("NDBC data begin in 1970").
-  Q_PROPERTY(QString historyNote READ historyNote NOTIFY menusChanged FINAL)
-  /// Why the days after latestDay() are off ("After today", "Predictions
-  /// reach 2 years ahead").
-  Q_PROPERTY(
-      QString futureNote READ futureNote NOTIFY rangeLimitNoteChanged FINAL)
-
   /// The product menu: CO-OPS products, USGS series, NDBC columns; empty
   /// with nothing selected, for a project station, for a CO-OPS station
   /// without menus, and for a USGS site until its series are known.
@@ -121,17 +81,6 @@ class Query : public QObject {
   Q_PROPERTY(QString datumNote READ datumNote NOTIFY choiceChanged FINAL)
 
  public:
-  /// What setCustomRange did. Capitalized, as QML reads enum keys.
-  enum class RangeOutcome : quint8 {
-    Accepted,          ///< the range is the Custom range
-    OutOfBounds,       ///< a bound is beyond the times a range can hold
-    EmptyOrInverted,   ///< the start is not before the end
-    BeforeHistory,     ///< the start is before the provider's data
-    AfterToday,        ///< the end is after today, with no predictions
-    AfterPredictions,  ///< the end is too far ahead for predictions
-  };
-  Q_ENUM(RangeOutcome)
-
   /// Each reference must outlive the object. `display` gives the zone of
   /// the range's texts and days.
   Query(const Selection& selection, const StationLayers& layers,
@@ -143,54 +92,9 @@ class Query : public QObject {
   Query& operator=(Query&&) = delete;
   ~Query() override;
 
-  /// Chooses a preset, by its row of rangeNames. Custom's row is no edit:
-  /// setCustomRange makes one.
-  Q_INVOKABLE void chooseRange(int row);
-  /// "Fetch range": sets the Custom range and asks for its data
-  /// (fetchAsked), even when it is the range already. Nothing changes
-  /// unless accepted.
-  Q_INVOKABLE mov::app::Query::RangeOutcome setCustomRange(qint64 startMs,
-                                                           qint64 endMs);
   /// Chooses a row of productMenu or datumMenu (its `row` role).
   Q_INVOKABLE void chooseProduct(int row);
   Q_INVOKABLE void chooseDatum(int row);
-  /// Each preset's span at the clock's now, in rangeNames' order (Custom
-  /// has none): "Dec 21, 21:12 – now".
-  Q_INVOKABLE [[nodiscard]] QStringList presetSpans() const;
-  /// The instant typed in a date field (view::parse_civil_time), in the
-  /// display zone, in milliseconds since the epoch; undefined when
-  /// textProblem has something to say. A time that the clocks pass twice (the
-  /// hour repeated in autumn) is the first of the two.
-  Q_INVOKABLE [[nodiscard]] QVariant parseInstant(const QString& text) const;
-  /// Why `text` gives no instant: it is no date and time, or a time the
-  /// clocks skip in spring; empty when it does.
-  Q_INVOKABLE [[nodiscard]] QString textProblem(const QString& text) const;
-  /// Why no range at the station may start or end at `ms`: before the
-  /// provider's data, or after today; empty when one may.
-  Q_INVOKABLE [[nodiscard]] QString boundProblem(qint64 ms) const;
-  /// An instant as a date field shows it, in the display zone: "Dec 19,
-  /// 2026 21:12".
-  Q_INVOKABLE [[nodiscard]] QString formatInstant(qint64 ms) const;
-  /// The day of `ms` in the display zone (days since 1970-01-01).
-  Q_INVOKABLE [[nodiscard]] int dayOfInstant(qint64 ms) const;
-  /// The instant on day `day` at the time of day `like` has, in the
-  /// display zone.
-  Q_INVOKABLE [[nodiscard]] qint64 instantOnDay(int day, qint64 like) const;
-  /// 00:00 and 23:59 on `day`, in the display zone.
-  Q_INVOKABLE [[nodiscard]] qint64 startOfDay(int day) const;
-  Q_INVOKABLE [[nodiscard]] qint64 endOfDay(int day) const;
-  /// Today, in the display zone; it moves with the clock, so read it when
-  /// it is needed, never in a binding.
-  Q_INVOKABLE [[nodiscard]] int today() const;
-  /// The first day the calendar offers, as of today, from the provider's
-  /// history limit (view::history_table); undefined when every day is. As
-  /// today(), never in a binding.
-  Q_INVOKABLE [[nodiscard]] QVariant earliestDay() const;
-  /// The last day the calendar offers (view::latest_day): today, or later
-  /// when the parameter includes predictions (decision 121). As today(),
-  /// never in a binding.
-  Q_INVOKABLE [[nodiscard]] int latestDay() const;
-
   /// What is asked: SelectionFetch makes view::edited_request of it;
   /// Details reads the NDBC column.
   [[nodiscard]] const view::RequestState& request() const noexcept {
@@ -203,17 +107,16 @@ class Query : public QObject {
   void adopt(const core::StationId<core::provider::Usgs>& station,
              core::usgs::SiteSeries site);
 
-  [[nodiscard]] static QStringList rangeNames();
-  [[nodiscard]] int rangeIndex() const;
-  [[nodiscard]] QString rangeText() const;
-  [[nodiscard]] QString rangeDescription() const;
-  [[nodiscard]] QVariant rangeStartMs() const;
-  [[nodiscard]] QVariant rangeEndMs() const;
+  /// The user goes on with `choice`, made elsewhere (a compared station's,
+  /// CompareSet): the next selection starts with it when it is of that
+  /// station, and one of another station forgets it. For the station selected
+  /// already it is an edit, at once.
+  void start_with(view::MemberChoice made);
+
   [[nodiscard]] bool rangeApplies() const;
-  [[nodiscard]] QString rangeNote() const;
-  [[nodiscard]] QString rangeLimitNote() const;
-  [[nodiscard]] QString historyNote() const;
-  [[nodiscard]] QString futureNote() const;
+  /// Why the Range field is off for a project station; empty while it is not.
+  [[nodiscard]] QString rangeNote() const override;
+  [[nodiscard]] QString historyNote() const override;
   [[nodiscard]] MenuListModel* productMenu() noexcept { return &products_; }
   [[nodiscard]] bool seriesPending() const;
   [[nodiscard]] QString parameterNote() const;
@@ -232,10 +135,16 @@ class Query : public QObject {
   /// Another station is selected, or none.
   void stationChanged();
   // QML's NOTIFYs.
-  void rangeChanged();
-  void rangeLimitNoteChanged();
   void menusChanged();
   void choiceChanged();
+
+ protected:
+  [[nodiscard]] core::QueryRange asked_range() const override;
+  [[nodiscard]] view::DayLimits day_limits(
+      std::chrono::sys_days today) const override;
+  void choose(const core::QueryRange& range) override;
+  /// Then fetchAsked().
+  void fetch(const core::QueryRange& range) override;
 
  private:
   /// Replaces the station's choice (not a user edit) and notifies the
@@ -250,25 +159,14 @@ class Query : public QObject {
   void announce(view::EditEffect effect, void (Query::*notify)(),
                 const char* what);
 
-  /// The range's instants at the clock's now.
-  [[nodiscard]] std::optional<core::TimeRange> covered() const;
-  /// `ms` in the display zone, and its day on that zone's calendar.
-  [[nodiscard]] QDateTime zoned(qint64 ms) const;
-  [[nodiscard]] std::chrono::sys_days day_at(qint64 ms) const;
-  /// "Dec 19, 21:12", or with its year.
-  /// Why a day with `problem` cannot be asked.
-  [[nodiscard]] QString note_of(view::DayProblem problem) const;
-  [[nodiscard]] QString bound_text(core::Time t, bool with_year) const;
   /// The network the station's choice asks.
   [[nodiscard]] std::optional<view::Network> network() const;
-  /// The days a range at the station may touch, as of now.
-  [[nodiscard]] view::DayLimits day_limits() const;
 
   const Selection* selection_;
   const StationLayers* layers_;
-  const Clock* clock_;
-  const DisplaySetting* display_;
   view::RequestState request_;
+  /// start_with's, until the next selection.
+  std::optional<view::MemberChoice> next_;
   MenuListModel products_;
   MenuListModel datums_;
 };

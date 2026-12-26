@@ -187,12 +187,14 @@ std::expected<std::vector<SharedSeries>, SkipReason> series_of(
 
 Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
   Selection selection;
-  for (std::size_t i = 0; i < chart.members.size(); ++i) {
-    const std::optional<CompareSlot> slot = CompareSlot::make(i);
-    const std::optional<CompareMember>& member = chart.members[i];
-    if (not slot or not member) {
+  for (const auto& [slot, member] :
+       std::views::zip(CompareSlot::all, chart.members)) {
+    if (not member) {
       continue;
     }
+    // A copy: clang-tidy takes the binding itself, used in the lambdas below,
+    // for an uninitialized value.
+    const CompareSlot at = slot;
     ++selection.offered;
     if (not member->shown and wanted.series == SeriesChoice::shown) {
       continue;  // hidden by the user, so not worth a word
@@ -200,7 +202,7 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
     ++selection.asked;
     const auto skip = [&](const NamedStation& station, const SkipReason& why) {
       selection.skipped.push_back(
-          SkippedMember{.slot = *slot, .station = station, .why = why});
+          SkippedMember{.slot = at, .station = station, .why = why});
     };
     std::visit(core::Overloaded{
                    [&](const WaitingMember& m) { skip(m.station, m.why); },
@@ -212,7 +214,7 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
                        return;
                      }
                      selection.contributors.push_back(
-                         Contributor{.slot = slot,
+                         Contributor{.slot = at,
                                      .station = m.station,
                                      .series = *std::move(series)});
                    }},

@@ -1,0 +1,759 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The Details card in Compare mode, in the Shell (DetailsFrame.qml,
+// CompareBar.qml, CompareContent.qml; docs/chart-design.md §7.3): the way in
+// and out, the list by hand and by keyboard, the selected station's row, the
+// chart, and what a screen reader hears. The words are app's
+// (test_compare_panel.cpp, test_compare_words.cpp); the letters and the
+// highlighted line are the chart's (test_chart_compare.cpp).
+
+#include <QAccessible>
+#include <QDateTime>
+#include <QPointF>
+#include <QQuickItem>
+#include <QRectF>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <Qt>
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <chrono>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "../app/catalog_test_support.hpp"
+#include "../app/project_layer_fixtures.hpp"
+#include "control_checklist.hpp"
+#include "mov/app/app_state.hpp"
+#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_panel.hpp"
+#include "mov/app/compare_set.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/station_fetch.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/test/must.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/station_answers.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/quick_harness.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "mov/view/station_ref.hpp"
+#include "shell_rig.hpp"
+#include "station_rig.hpp"
+
+namespace {
+
+using mov::app::ComparePanel;
+using mov::core::provider::Coops;
+using mov::test::Announcements;
+using mov::test::item_in;
+using mov::test::item_named;
+using mov::test::providers::HttpRequest;
+using namespace std::chrono_literals;
+
+/// Seven gauges, A to G by name, with observations and predictions.
+constexpr std::string_view gauges =
+    R"({"id":"8000001","name":"Alder","lon":-87.2,"lat":30.4,"coops":{"observed":["six_minute"],"predictions":"any_interval","datums_offered":["MLLW"]}},
+{"id":"8000002","name":"Birch","lon":-87.4,"lat":30.4,"coops":{"observed":["six_minute"],"predictions":"any_interval","datums_offered":["MLLW"]}},
+{"id":"8000003","name":"Cedar","lon":-87.6,"lat":30.4,"coops":{"observed":["six_minute"],"predictions":"any_interval","datums_offered":["MLLW"]}},
+{"id":"8000004","name":"Dogwood","lon":-87.8,"lat":30.4,"coops":{"observed":["six_minute"],"predictions":"any_interval","datums_offered":["MLLW"]}},
+{"id":"8000005","name":"Elm","lon":-88.0,"lat":30.4,"coops":{"observed":["six_minute"],"predictions":"any_interval","datums_offered":["MLLW"]}},
+{"id":"8000006","name":"Fir","lon":-88.2,"lat":30.4,"coops":{"observed":["six_minute"],"predictions":"any_interval","datums_offered":["MLLW"]}},
+{"id":"8000007","name":"Ginkgo","lon":-88.4,"lat":30.4,"coops":{"observed":["six_minute"],"predictions":"any_interval","datums_offered":["MLLW"]}})";
+
+[[nodiscard]] mov::view::StationRef gauge(int n) {
+  const auto id =
+      mov::core::StationId<Coops>::make("800000" + std::to_string(n));
+  REQUIRE(id.has_value());
+  return mov::view::CatalogRef<Coops>{.id = *id};
+}
+
+/// Everybody answers but Cedar, which is refused, and Dogwood, which never
+/// does.
+[[nodiscard]] mov::test::providers::FakeResponse answers(const HttpRequest& r) {
+  const QString url = r.url.toString();
+  if (url.contains(QStringLiteral("8000003"))) {
+    return mov::test::providers::json("no", 403);
+  }
+  if (url.contains(QStringLiteral("8000004"))) {
+    return mov::test::providers::hang(r);
+  }
+  return mov::test::providers::answer(r);
+}
+
+struct Rig {
+  explicit Rig(mov::test::ShellAnswers script = mov::test::providers::answer,
+               mov::test::ShellWindow size = mov::test::ShellWindow::usual)
+      : shell{dir.path(), size, std::move(script)} {
+    shell.state().stationLayers()->install<Coops>(
+        mov::test::four_coops_layer(gauges));
+  }
+
+  [[nodiscard]] mov::app::AppState& state() { return shell.state(); }
+  [[nodiscard]] mov::test::QuickHarness& harness() { return shell.harness; }
+  [[nodiscard]] ComparePanel& panel() { return *state().comparePanel(); }
+  [[nodiscard]] QQuickItem& item(const char* name) {
+    return *item_named(harness(), name);
+  }
+  /// The set's Range field: the Query's has the same name.
+  [[nodiscard]] QQuickItem& range() {
+    return *item_in(item("compareBar"), "rangeField");
+  }
+  [[nodiscard]] QQuickItem& row(int index) {
+    const std::string name = "compareRow" + std::to_string(index);
+    return item(name.c_str());
+  }
+  [[nodiscard]] bool shows(const char* name) {
+    const QQuickItem* const found = harness().find(QString::fromLatin1(name));
+    return found != nullptr and found->isVisible();
+  }
+  /// The station's name in the header.
+  [[nodiscard]] std::string station() {
+    return text_in("stationHeading", "cardTitle");
+  }
+  /// The text of `name` in `parent`.
+  [[nodiscard]] std::string text_in(const char* parent, const char* name) {
+    return item_in(item(parent), name)
+        ->property("text")
+        .toString()
+        .toStdString();
+  }
+  [[nodiscard]] std::string text(const char* name) {
+    return item(name).property("text").toString().toStdString();
+  }
+
+  /// A file's station, whose values are of one day in 2015.
+  void add_storm() {
+    state().compare_set().add(mov::view::ProjectStationRef{
+        .layer = mov::test::app::add_project(*state().projectLayers(),
+                                             "io/imeds/msl_small.imeds",
+                                             QStringLiteral("run.imeds")),
+        .station = 0});
+  }
+  void add(const std::vector<int>& stations) {
+    for (const int n : stations) {
+      state().compare_set().add(gauge(n));
+    }
+  }
+  /// In Compare mode with `stations`, each with its data or without.
+  void compare(const std::vector<int>& stations) {
+    add(stations);
+    panel().setComparing(true);
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          return std::ranges::none_of(
+              state().compare_set().members(), [&](const auto& m) {
+                return m and
+                       mov::app::can_cancel(
+                           *state().compare_fetch().state(m->id)) and
+                       mov::view::station_of(m->choice) != gauge(4);
+              });
+        },
+        30s));
+    settle();
+  }
+  /// Waits until the card is laid out, or closed; not at all when it is.
+  void settle() {
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          const auto* const frame = harness().find("detailsFrame");
+          return frame != nullptr and
+                 (not frame->isVisible() or frame->height() > 0);
+        },
+        5s));
+  }
+  void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    harness().press_key(key, modifiers);
+  }
+  [[nodiscard]] std::string focused() {
+    return mov::test::focused_name(harness()).toStdString();
+  }
+  /// Whether A, which must be there, is shown.
+  [[nodiscard]] bool first_shown() {
+    return mov::test::must(state().compare_set().members()[0]).shown;
+  }
+  /// The letters of the rows, "ACD".
+  [[nodiscard]] std::string letters() {
+    std::string out;
+    for (int i = 0; i < panel().count(); ++i) {
+      out += panel()
+                 .data(panel().index(i), ComparePanel::LetterRole)
+                 .toString()
+                 .toStdString();
+    }
+    return out;
+  }
+
+  mov::test::ScratchDir dir;
+  mov::test::ShellRig shell;
+};
+
+[[nodiscard]] std::string text_of(const QQuickItem& label) {
+  return label.property("text").toString().toStdString();
+}
+
+/// The first row has the focus, brought there by the keyboard. (Tab reaches
+/// the current row, the one that joined last.)
+void focus_list(Rig& rig) {
+  const QQuickItem& list = rig.item("compareMembers");
+  for (int tabs = 0; tabs < 40 and not list.hasActiveFocus(); ++tabs) {
+    mov::test::tab(rig.harness());
+  }
+  rig.press(Qt::Key_Home);
+  REQUIRE(rig.row(0).hasActiveFocus());
+}
+
+}  // namespace
+
+// ---- In and out ----
+
+TEST_CASE("the header's Compare button shows the compared stations and back",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(1));
+  QQuickItem& button = rig.item("compareButton");
+  CHECK_FALSE(item_in(button, "badge")->isVisible());
+  rig.add({2});
+  CHECK(item_in(button, "badge")->isVisible());
+  CHECK(mov::test::accessible_description(button) ==
+        QStringLiteral("1 compared"));
+  CHECK(rig.station() == "Alder");
+  CHECK(rig.shows("queryBar"));
+
+  rig.harness().click(button);
+  CHECK(rig.panel().comparing());
+  CHECK(rig.text_in("compareHeading", "cardOverline") ==
+        "Compare · 1 of 6 stations");
+  CHECK(rig.text("compareNames") == "Birch");
+  CHECK(rig.shows("compareBar"));
+  CHECK(rig.shows("compareContent"));
+  CHECK_FALSE(rig.shows("queryBar"));
+  CHECK_FALSE(rig.shows("detailsPanel"));
+  CHECK_FALSE(rig.shows("favoriteButton"));
+  CHECK_FALSE(rig.shows("stationHeading"));
+  // Not Details' chart while another one is shown.
+  CHECK_FALSE(rig.item("expandButton").isEnabled());
+  CHECK_FALSE(rig.item("downloadDataButton").isEnabled());
+
+  rig.harness().click(button);
+  CHECK_FALSE(rig.panel().comparing());
+  CHECK(rig.shows("detailsPanel"));
+  CHECK(rig.station() == "Alder");
+}
+
+TEST_CASE("the card stays open without a selection while it compares",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(1));
+  rig.compare({1});
+  rig.state().selection()->clear();
+  CHECK(rig.shows("detailsFrame"));
+  mov::test::tab_to(rig.harness(), rig.item("detailsCloseButton"));
+  CHECK(rig.focused() == "Close compare");
+  rig.press(Qt::Key_Space);
+  CHECK_FALSE(rig.shows("detailsFrame"));
+  CHECK_FALSE(rig.panel().comparing());
+  CHECK(rig.letters() == "A");
+  CHECK(rig.item("fallback").hasActiveFocus());
+}
+
+TEST_CASE("five buttons leave a long station name its room",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(1));
+  CHECK(item_in(rig.item("stationHeading"), "cardTitle")->width() >= 240.0);
+}
+
+// ---- The list ----
+
+TEST_CASE("the list is one tab stop, with a key for all a row does",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2, 5});
+  focus_list(rig);
+  CHECK(rig.focused().starts_with("A, Alder, NOAA CO-OPS"));
+  CHECK(mov::test::focus_ring_shown(
+      *item_in(rig.row(0), "compareRowBackground")));
+  rig.press(Qt::Key_Up);
+  CHECK(rig.row(0).hasActiveFocus());
+  rig.press(Qt::Key_Down);
+  CHECK(rig.focused().starts_with("B, Birch"));
+  rig.press(Qt::Key_End);
+  CHECK(rig.focused().starts_with("C, Elm"));
+  rig.press(Qt::Key_Home);
+
+  SECTION("Space hides the line and shows it again") {
+    rig.press(Qt::Key_Space);
+    CHECK(rig.focused().ends_with("hidden"));
+    CHECK_FALSE(rig.first_shown());
+    rig.press(Qt::Key_Space);
+    CHECK(rig.focused().ends_with("shown"));
+  }
+  SECTION("Enter highlights, and again does not") {
+    rig.press(Qt::Key_Return);
+    CHECK(rig.focused().ends_with("highlighted"));
+    CHECK(rig.row(0).property("highlighted").toBool());
+    rig.press(Qt::Key_Return);
+    CHECK_FALSE(rig.row(0).property("highlighted").toBool());
+  }
+  SECTION("Delete takes the station out, and the next row is current") {
+    rig.press(Qt::Key_Delete);
+    CHECK(rig.letters() == "BC");
+    CHECK(rig.focused().starts_with("B, Birch"));
+    rig.press(Qt::Key_Down);
+    rig.press(Qt::Key_Delete);
+    CHECK(rig.letters() == "B");
+    CHECK(rig.focused().starts_with("B, Birch"));
+    // With no row left, back to the bar.
+    rig.press(Qt::Key_Delete);
+    CHECK(rig.letters().empty());
+    CHECK(rig.range().hasActiveFocus());
+  }
+  SECTION("Backspace takes it out too") {
+    rig.press(Qt::Key_Backspace);
+    CHECK(rig.letters() == "BC");
+  }
+  SECTION("Tab leaves it at once") {
+    mov::test::tab(rig.harness());
+    CHECK_FALSE(rig.focused().starts_with("B"));
+    CHECK_FALSE(rig.item("compareMembers").hasActiveFocus());
+    mov::test::backtab(rig.harness());
+    CHECK(rig.row(0).hasActiveFocus());
+    mov::test::backtab(rig.harness());
+    CHECK(rig.range().hasActiveFocus());
+  }
+}
+
+TEST_CASE("Ctrl Enter and a double click open the station's Details",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2});
+  SECTION("by keyboard: the focus goes to the button that leads back") {
+    focus_list(rig);
+    rig.press(Qt::Key_Down);
+    rig.press(Qt::Key_Return, Qt::ControlModifier);
+    CHECK(rig.item("compareButton").hasActiveFocus());
+  }
+  SECTION("by hand, which leaves the highlight as it was") {
+    const bool other = GENERATE(false, true);
+    if (other) {
+      rig.panel().toggleHighlight(0);
+    }
+    const auto before = rig.state().compare_set().highlighted();
+    rig.harness().double_click(rig.row(1));
+    CHECK(rig.state().compare_set().highlighted() == before);
+  }
+  CHECK_FALSE(rig.panel().comparing());
+  CHECK(rig.state().selection()->current() == gauge(2));
+  CHECK(rig.station() == "Birch");
+}
+
+TEST_CASE("a click highlights the row, and shows no ring",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2});
+  rig.harness().click(rig.row(1));
+  CHECK(rig.row(1).property("highlighted").toBool());
+  CHECK(rig.row(1).hasActiveFocus());
+  CHECK_FALSE(mov::test::focus_ring_shown(
+      *item_in(rig.row(1), "compareRowBackground")));
+}
+
+TEST_CASE("a screen reader can show and highlight a row",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2});
+  QAccessibleInterface* const node =
+      QAccessible::queryAccessibleInterface(&rig.row(0));
+  REQUIRE(node != nullptr);
+  QAccessibleActionInterface* const actions = node->actionInterface();
+  REQUIRE(actions != nullptr);
+  actions->doAction(QAccessibleActionInterface::toggleAction());
+  CHECK_FALSE(rig.first_shown());
+  actions->doAction(QAccessibleActionInterface::pressAction());
+  CHECK(rig.row(0).property("highlighted").toBool());
+  // The keys, which the row does not say.
+  const QString keys =
+      mov::test::accessible_description(rig.item("compareMembers"));
+  for (const char* const key : {"Space", "Enter", "Delete", "Details"}) {
+    CAPTURE(key);
+    CHECK(keys.contains(QLatin1String{key}));
+  }
+}
+
+TEST_CASE("a row's eye and cross work by hand, and take no focus",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2});
+  rig.harness().click(*item_in(rig.row(0), "compareEye"));
+  CHECK_FALSE(rig.first_shown());
+  CHECK_FALSE(rig.row(0).property("highlighted").toBool());
+  rig.harness().click(*item_in(rig.row(0), "compareRemove"));
+  CHECK(rig.letters() == "B");
+  CHECK_FALSE(rig.item("compareMembers").hasActiveFocus());
+}
+
+TEST_CASE("Tab goes on to the Retry of the current row, or its Cancel",
+          "[ui][compare_card]") {
+  Rig rig{answers};
+  rig.compare({1, 3, 4});
+  CHECK(rig.text("compareLoaded") == "1 of 3 stations loaded");
+  focus_list(rig);
+  rig.press(Qt::Key_Down);
+  CHECK(rig.focused() ==
+        "B, Cedar, NOAA CO-OPS turned the request down., shown");
+  mov::test::tab(rig.harness());
+  CHECK(rig.focused() == "Retry, Cedar");
+  // Another row's button is no stop.
+  mov::test::tab(rig.harness());
+  CHECK(rig.focused() != "Cancel, Dogwood");
+  mov::test::backtab(rig.harness());
+  CHECK(rig.focused() == "Retry, Cedar");
+  mov::test::backtab(rig.harness());
+  CHECK(rig.row(1).hasActiveFocus());
+
+  rig.press(Qt::Key_Down);
+  CHECK(rig.row(2).hasActiveFocus());
+  mov::test::tab(rig.harness());
+  CHECK(rig.focused() == "Cancel, Dogwood");
+  rig.press(Qt::Key_Space);
+  CHECK(rig.focused() == "Retry, Dogwood");
+}
+
+TEST_CASE("Of five stations a row keeps one small button and the focus on it",
+          "[ui][compare_card]") {
+  Rig rig{answers};
+  // Dogwood last: the network's next station waits for it.
+  rig.compare({1, 2, 5, 3, 4});
+  focus_list(rig);
+  rig.press(Qt::Key_End);
+  mov::test::tab(rig.harness());
+  CHECK(rig.focused() == "Cancel, Dogwood");
+  for (const char* const name :
+       {"Retry, Dogwood", "Cancel, Dogwood", "Retry, Dogwood"}) {
+    rig.press(Qt::Key_Space);
+    CHECK(rig.focused() == name);
+  }
+  // The reason alone: the source has no room.
+  CHECK(text_of(*item_in(rig.row(4), "compareDetail")) == "Cancelled");
+  // Refused again: Cancel, and at last Retry.
+  mov::test::backtab(rig.harness());
+  rig.press(Qt::Key_Up);
+  rig.press(Qt::Key_Right);
+  CHECK(rig.focused().starts_with("D, Cedar"));
+  mov::test::tab(rig.harness());
+  REQUIRE(rig.focused() == "Retry, Cedar");
+  // Its reason is cut short in the row.
+  CHECK(rig.row(3).property("hint") == "NOAA CO-OPS turned the request down.");
+  rig.press(Qt::Key_Space);
+  CHECK(rig.focused() == "Cancel, Cedar");
+  CHECK(mov::test::drive_until([&] { return rig.focused() == "Retry, Cedar"; },
+                               30s));
+}
+
+TEST_CASE("A row whose button goes as the columns change has the focus",
+          "[ui][compare_card]") {
+  Rig rig{answers};
+  rig.compare({1, 2, 5, 4});
+  focus_list(rig);
+  rig.press(Qt::Key_End);
+  mov::test::tab(rig.harness());
+  REQUIRE(rig.focused() == "Cancel, Dogwood");
+  rig.add({6});  // two columns
+  CHECK(rig.row(3).hasActiveFocus());
+  mov::test::tab(rig.harness());
+  REQUIRE(rig.focused() == "Cancel, Dogwood");
+  rig.panel().remove(4);  // and one again
+  CHECK(rig.row(3).hasActiveFocus());
+  CHECK(mov::test::focus_ring_shown(
+      *item_in(rig.row(3), "compareRowBackground")));
+}
+
+TEST_CASE("Show goes to the days of a file that has none in the range",
+          "[ui][compare_card]") {
+  Rig rig;
+  // Alone it shows all it has, and there is no range to choose.
+  rig.add_storm();
+  rig.compare({});
+  CHECK(rig.shows("compareChart"));
+  const QQuickItem& range = rig.range();
+  CHECK_FALSE(range.property("available").toBool());
+  CHECK(range.property("unavailableReason") ==
+        QStringLiteral("The data come from a file"));
+
+  rig.compare({1});
+  CHECK(range.property("available").toBool());
+  const QQuickItem& row = rig.row(0);
+  CHECK(text_of(*item_in(row, "compareDetail"))
+            .ends_with("No values in this range"));
+  CHECK(text_of(*item_in(row, "compareNote")) == "Its values: Jul 1, 2015");
+  const QQuickItem& show = *item_in(row, "compareAction");
+  REQUIRE(show.isVisible());
+  focus_list(rig);
+  mov::test::tab(rig.harness());
+  CHECK(show.hasActiveFocus());
+  CHECK(rig.focused().ends_with("changes the range of all stations"));
+  rig.press(Qt::Key_Space);
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return rig.panel()
+                   .data(rig.panel().index(0), ComparePanel::PeakRole)
+                   .toString() != QString{};
+      },
+      30s));
+  CHECK_FALSE(show.isVisible());
+  CHECK(row.hasActiveFocus());
+}
+
+TEST_CASE("a chip has the focus when its button has done its work",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.add_storm();
+  rig.compare({1, 2, 5, 6});
+  focus_list(rig);
+  mov::test::tab(rig.harness());
+  const QQuickItem& show = *item_in(rig.row(0), "compareSmallAction");
+  REQUIRE(show.hasActiveFocus());
+  rig.press(Qt::Key_Space);
+  REQUIRE(mov::test::drive_until([&] { return not show.isVisible(); }, 30s));
+  CHECK(rig.row(0).hasActiveFocus());
+  CHECK(mov::test::focus_ring_shown(
+      *item_in(rig.row(0), "compareRowBackground")));
+}
+
+TEST_CASE("five stations stand in two columns", "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2, 5, 6});
+  const double wide = rig.row(0).width();
+  rig.add({7});
+  CHECK(rig.row(0).width() < wide / 2.0);
+  CHECK(rig.row(1).y() == rig.row(0).y());
+  CHECK(rig.row(2).y() > rig.row(0).y());
+  focus_list(rig);
+  rig.press(Qt::Key_Down);
+  CHECK(rig.focused().starts_with("C, "));
+  rig.press(Qt::Key_Right);
+  CHECK(rig.focused().starts_with("D, "));
+  rig.press(Qt::Key_Down);  // none under it: the last
+  CHECK(rig.focused().starts_with("E, "));
+  rig.press(Qt::Key_Up);
+  rig.press(Qt::Key_Left);  // C is the first of its line: on to B
+  CHECK(rig.focused().starts_with("B, "));
+  rig.press(Qt::Key_Up);
+  CHECK(rig.focused().starts_with("B, "));
+}
+
+// ---- The selected station ----
+
+TEST_CASE("the selected station is added from its row, which had the focus",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(1));
+  rig.panel().setComparing(true);
+  CHECK(rig.shows("compareHint"));
+  CHECK(rig.text("candidateName") == "Alder");
+  mov::test::tab_to(rig.harness(), rig.item("candidateAdd"));
+  CHECK(rig.focused() == "Add Alder to compare");
+  const Announcements announcements;
+  rig.press(Qt::Key_Space);
+  CHECK(rig.letters() == "A");
+  CHECK_FALSE(rig.shows("compareCandidate"));
+  CHECK_FALSE(rig.shows("compareHint"));
+  CHECK(rig.row(0).hasActiveFocus());
+  REQUIRE(announcements.heard().size() == 1);
+  CHECK(announcements.heard()[0].message ==
+        QStringLiteral("Alder added to compare as A"));
+
+  // Another one's Details button ends the mode.
+  rig.state().selection()->select(gauge(2));
+  rig.harness().click(rig.item("candidateDetails"));
+  CHECK_FALSE(rig.panel().comparing());
+  CHECK(rig.station() == "Birch");
+}
+
+TEST_CASE("the Compare button has the focus when the candidate goes with it",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(1));
+  rig.panel().setComparing(true);
+  mov::test::tab_to(rig.harness(), rig.item("candidateAdd"));
+  rig.state().selection()->clear();
+  const QQuickItem& button = rig.item("compareButton");
+  CHECK(mov::test::drive_until([&] { return button.hasActiveFocus(); }, 5s));
+  CHECK(mov::test::focus_ring_shown(button));
+}
+
+TEST_CASE("without a station the card says how to add one, by keyboard too",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.panel().setComparing(true);
+  CHECK(rig.text("compareHint").contains("Shift"));
+  CHECK(rig.text("compareHint").contains("search"));
+}
+
+TEST_CASE("a full set says why the next station has no Add",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2, 3, 4, 5, 6});
+  const Announcements announcements;
+  rig.state().selection()->select(gauge(7));
+  CHECK_FALSE(rig.item("candidateAdd").isEnabled());
+  CHECK(rig.text("candidateNote") ==
+        "Compare holds 6 stations. Remove one to add this one.");
+  REQUIRE(announcements.heard().size() == 1);
+  CHECK(announcements.heard()[0].message ==
+        QStringLiteral("Ginkgo. Compare holds 6 stations. Remove one to add "
+                       "this one."));
+  rig.panel().remove(0);
+  CHECK(rig.item("candidateAdd").isEnabled());
+  CHECK_FALSE(rig.shows("candidateNote"));
+}
+
+// ---- The bar and the chart ----
+
+TEST_CASE("the measure is chosen in the bar", "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2});
+  CHECK(rig.text_in("compareHeading", "cardTitle") == "Water level");
+  CHECK(rig.text("compareChartTitle") == "Observed");
+  CHECK(rig.text("compareUnits") == "m above MLLW");
+  CHECK(rig.shows("compareChart"));
+  mov::test::tab_to(rig.harness(),
+                    *mov::test::container_item(rig.item("measureControl"), 0));
+  rig.press(Qt::Key_Right);
+  CHECK(rig.panel().measureIndex() == 1);
+  CHECK(rig.text("compareChartTitle") == "Predicted");
+}
+
+TEST_CASE("the bar says that a range goes past the stations' data",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.state().compare_set().add(
+      mov::test::app::ref<mov::test::app::Ndbc>("42001"));
+  rig.compare({});
+  CHECK_FALSE(rig.shows("compareRangeNote"));
+  const auto now = QDateTime::currentMSecsSinceEpoch();
+  constexpr qint64 day = 86'400'000;
+  // The calendar offers no such day: a range from before the zone changed.
+  rig.state().compare_fetch().set_range(mov::core::Between{
+      .range = mov::core::TimeRange::make(
+                   mov::core::Time{std::chrono::milliseconds{now - day}},
+                   mov::core::Time{std::chrono::milliseconds{now + 2 * day}})
+                   .value()});
+  CHECK(rig.shows("compareRangeNote"));
+  CHECK(rig.text("compareRangeNote") == "No data after today");
+}
+
+TEST_CASE("All time zones of the compared units asks for the settings",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1});
+  rig.harness().click(rig.item("compareUnits"));
+  rig.harness().click(rig.item("unitsAllZones"));
+  CHECK(mov::test::drive_until(
+      [&] {
+        return mov::test::is_open(
+            *mov::test::popup_named(rig.harness(), "settingsDialog"));
+      },
+      5s));
+}
+
+TEST_CASE("In the smallest window the card scrolls to its foot, from the chart",
+          "[ui][compare_card]") {
+  Rig rig{mov::test::providers::answer, mov::test::ShellWindow::narrowest};
+  rig.compare({1, 2, 5, 6});
+  QQuickItem& chart = rig.item("compareChart");
+  QQuickItem* scroller = &chart;
+  while (scroller != nullptr and not scroller->inherits("QQuickFlickable")) {
+    scroller = scroller->parentItem();
+  }
+  REQUIRE(scroller != nullptr);
+  REQUIRE(mov::test::drive_until(
+      [&] { return scroller->property("interactive").toBool(); }, 5s));
+  const auto seen = [scroller](const QQuickItem& item) {
+    return scroller->boundingRect().contains(item.mapRectToItem(
+        scroller, QRectF{0, 0, item.width(), item.height()}));
+  };
+  const QQuickItem& foot = rig.item("compareLoaded");
+  CHECK_FALSE(seen(foot));
+  // The wheel over what shows of the chart is the card's.
+  const QPointF at = chart.mapToScene(QPointF{chart.width() / 2, 12});
+  REQUIRE(seen(rig.item("compareChartTitle")));
+  rig.harness().pointer().wheel(at, -120 * 10);
+  CHECK(mov::test::drive_until([&] { return seen(foot); }, 5s));
+}
+
+TEST_CASE("Stations added in Station mode make no chart behind it",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(2));
+  rig.compare({1});
+  CHECK(rig.shows("compareChart"));
+  rig.panel().setComparing(false);
+  CHECK(rig.panel().hasChart());
+  CHECK(mov::test::drive_until(
+      [&] {
+        return rig.harness().find(QStringLiteral("compareChart")) == nullptr;
+      },
+      5s));
+  rig.panel().setComparing(true);
+  CHECK(rig.shows("compareChart"));
+}
+
+TEST_CASE("without a line the chart's place says why", "[ui][compare_card]") {
+  Rig rig{answers};
+  rig.add({4});
+  rig.panel().setComparing(true);
+  CHECK(rig.shows("compareNoChart"));
+  CHECK_FALSE(rig.shows("compareChart"));
+  // The next of the network waits for it.
+  rig.panel().cancel(0);
+  rig.compare({1});
+  CHECK_FALSE(rig.shows("compareNoChart"));
+  CHECK(rig.shows("compareChart"));
+}
+
+// ---- Search ----
+
+TEST_CASE("Shift Enter in the search compares a station, and goes on",
+          "[ui][compare_card]") {
+  Rig rig;
+  QQuickItem& field = rig.item("searchField");
+  field.forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(field.setProperty("text", QStringLiteral("alder")));
+  rig.press(Qt::Key_Return, Qt::ShiftModifier);
+  CHECK(rig.letters() == "A");
+  CHECK_FALSE(rig.state().selection()->active());
+  CHECK(field.hasActiveFocus());
+  CHECK(rig.shows("searchPanel"));
+}
+
+TEST_CASE("Shift Enter held down adds one station, and says it once",
+          "[ui][compare_card]") {
+  Rig rig;
+  QQuickItem& field = rig.item("searchField");
+  field.forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(field.setProperty("text", QStringLiteral("alder")));
+  const Announcements announcements;
+  rig.harness().hold_key(Qt::Key_Return, Qt::ShiftModifier, {}, 3);
+  CHECK(rig.letters() == "A");
+  CHECK(announcements.heard().size() == 1);
+}
+
+TEST_CASE("a second station refused is heard too", "[ui][compare_card]") {
+  Rig rig;
+  rig.add({1, 2, 3, 4, 5, 6});
+  const Announcements announcements;
+  rig.add({7});
+  rig.add({7});
+  CHECK(announcements.heard().size() == 2);
+}

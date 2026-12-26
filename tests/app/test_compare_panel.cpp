@@ -2,17 +2,23 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The compare panel (mov/app/compare_panel.hpp; docs/chart-design.md §7.3):
-// the rows over the compare set's members, the mode, and the candidate row.
+// the rows over the compare set's members and what each says, the mode, the
+// candidate row, the measure, the highlight, and opening a member's Details.
+// The words by themselves are test_compare_words.cpp's.
 
 #include <QByteArray>
 #include <QList>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QtCore/QtLogging>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <format>
 #include <optional>
 #include <string>
@@ -20,12 +26,25 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
-#include "compare_test_support.hpp"
+#include "compare_fetch_rig.hpp"
+#include "details_rig.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/range_field.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/fetch/retry.hpp"
+#include "mov/test/global_pool.hpp"
+#include "mov/test/must.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/station_answers.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/view/compare.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
@@ -35,17 +54,43 @@ namespace {
 
 using mov::app::AddRefused;
 using mov::app::Candidate;
+using mov::app::CompareFetch;
 using mov::app::ComparePanel;
 using mov::app::CompareSet;
-using mov::test::app::buoy;
+using mov::app::MemberId;
+using mov::test::must;
 using mov::test::app::Coops;
-using mov::test::app::in_layer;
 using mov::test::app::layer_of;
-using mov::test::app::Lines;
+using mov::test::app::Ndbc;
 using mov::test::app::pensacola;
+using mov::test::app::ref;
 using mov::test::app::river;
-using mov::test::app::slot;
+using mov::test::app::test_now;
+using mov::test::providers::any_buoy;
+using mov::test::providers::FakeTransport;
+using mov::test::providers::HttpRequest;
+using mov::test::providers::json;
 using mov::view::StationRef;
+using RowAction = ComparePanel::RowAction;
+using RowKind = ComparePanel::RowKind;
+using namespace std::chrono_literals;
+
+/// Texts as std::string, which a failed CHECK prints.
+using Lines = std::vector<std::string>;
+
+/// Buoys no catalog lists: a member needs none.
+const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
+
+[[nodiscard]] mov::view::CompareSlot slot(char letter) {
+  return must(
+      mov::view::CompareSlot::make(static_cast<std::size_t>(letter - 'A')));
+}
+
+/// The first station of project layer `layer`, or the one at `station`.
+[[nodiscard]] StationRef in_layer(mov::view::LayerId layer,
+                                  std::uint32_t station = 0) {
+  return mov::view::ProjectStationRef{.layer = layer, .station = station};
+}
 
 /// `role` of every row of `panel`.
 Lines column(const ComparePanel& panel, int role) {
@@ -56,9 +101,60 @@ Lines column(const ComparePanel& panel, int role) {
   return out;
 }
 
-struct Rig : mov::test::app::CompareRig {
-  /// `role` of every row.
+/// The panel over a compare set with its fetches and its chart. No CO-OPS
+/// catalog is there at first.
+struct Rig : mov::test::app::CompareFetchRig {
+  explicit Rig(FakeTransport::Script script = any_buoy)
+      : CompareFetchRig{std::move(script), mov::fetch::RetryPolicy::defaults(),
+                        false} {}
+
+  /// The member in slot `letter`, which must be taken.
+  [[nodiscard]] mov::app::Member member(char letter) const {
+    return must(set.members()[slot(letter).index()]);
+  }
+  void remove(char letter) { set.remove(member(letter).id); }
+  /// Six buoys, A to F.
+  void fill() {
+    for (const int n : {1, 2, 3, 4, 5, 6}) {
+      add(buoy(n));
+    }
+  }
+  /// The letters of the slots taken, "ACD".
+  [[nodiscard]] std::string letters() const {
+    std::string out;
+    for (const char letter : {'A', 'B', 'C', 'D', 'E', 'F'}) {
+      if (set.members()[slot(letter).index()]) {
+        out += letter;
+      }
+    }
+    return out;
+  }
+  void install_coops() {
+    layers.install<Coops>(layer_of<Coops>(mov::test::app::coops_stations()));
+  }
+  mov::view::LayerId add_layer(QString name) {
+    return mov::test::app::add_project(projects, "io/imeds/msl_small.imeds",
+                                       std::move(name));
+  }
+
+  /// `role` of every row, or of the one at `row`.
   [[nodiscard]] Lines column(int role) const { return ::column(panel, role); }
+  [[nodiscard]] QVariant cell(int row, int role) const {
+    return panel.data(panel.index(row), role);
+  }
+  [[nodiscard]] std::string text(int row, int role) const {
+    return cell(row, role).toString().toStdString();
+  }
+  [[nodiscard]] RowKind kind(int row) const {
+    return cell(row, ComparePanel::KindRole).value<RowKind>();
+  }
+  [[nodiscard]] mov::app::Details::Severity severity(int row) const {
+    return cell(row, ComparePanel::SeverityRole)
+        .value<mov::app::Details::Severity>();
+  }
+  [[nodiscard]] RowAction action(int row) const {
+    return cell(row, ComparePanel::ActionRole).value<RowAction>();
+  }
   /// The letters of the rows, "ACD".
   [[nodiscard]] std::string row_letters() const {
     std::string out;
@@ -68,8 +164,23 @@ struct Rig : mov::test::app::CompareRig {
     return out;
   }
 
-  ComparePanel panel{
-      set, selection, {.catalogs = layers, .projects = projects}};
+  mov::app::CompareChartFeed feed{
+      {.set = set,
+       .fetch = *compare,
+       .display = display,
+       .stations = {.catalogs = layers, .projects = projects}},
+      time,
+      time};
+  mov::app::ComparePanelServices services{
+      .set = set,
+      .fetch = *compare,
+      .feed = feed,
+      .selection = selection,
+      .query = query,
+      .display = display,
+      .stations = {.catalogs = layers, .projects = projects},
+      .clock = time};
+  ComparePanel panel{services};
 };
 
 /// How often `signal` of `sender` came.
@@ -159,9 +270,7 @@ TEST_CASE("a panel made over a set shows its members", "[app][compare_panel]") {
   rig.add(buoy(2));
   rig.add(buoy(3));
   rig.remove('B');
-  const ComparePanel later{rig.set,
-                           rig.selection,
-                           {.catalogs = rig.layers, .projects = rig.projects}};
+  const ComparePanel later{rig.services};
   CHECK(column(later, ComparePanel::LetterRole) == Lines{"A", "C"});
   CHECK(column(later, ComparePanel::NameRole) == Lines{"42001", "42003"});
 }
@@ -228,7 +337,7 @@ TEST_CASE("setShown hides the member of the row", "[app][compare_panel]") {
       &rig.panel, &ComparePanel::dataChanged, &rig.panel,
       [&](const QModelIndex& first, const QModelIndex& last,
           const QList<int>& roles) {
-        CHECK(roles == QList<int>{ComparePanel::ShownRole});
+        CHECK(roles.contains(ComparePanel::ShownRole));
         seen.push_back(std::format(
             "{}-{} {}", first.row(), last.row(),
             first.data(ComparePanel::ShownRole).toBool() ? "shown" : "hidden"));
@@ -241,13 +350,29 @@ TEST_CASE("setShown hides the member of the row", "[app][compare_panel]") {
 
 TEST_CASE("a row that is not there changes nothing", "[app][compare_panel]") {
   Rig rig;
-  rig.add(buoy(1));
+  const MemberId id = rig.landed(buoy(1));
+  rig.add(in_layer(rig.add_layer(QStringLiteral("run"))));
+  rig.panel.setComparing(true);
   const auto before = rig.set.members();
-  for (const int row : {-1, 1, 6}) {
+  const auto range = mov::app::asked_of(rig.range());
+  const std::size_t sent = rig.sent();
+  for (const int row : {-1, 2, 6}) {
     rig.panel.remove(row);
     rig.panel.setShown(row, false);
+    rig.panel.retry(row);
+    rig.panel.cancel(row);
+    rig.panel.showRange(row);
+    rig.panel.toggleHighlight(row);
+    rig.panel.openDetails(row);
   }
+  rig.turn();
   CHECK(rig.set.members() == before);
+  CHECK(rig.set.highlighted() == std::nullopt);
+  CHECK_FALSE(rig.selection.active());
+  CHECK(rig.panel.comparing());
+  CHECK(mov::app::asked_of(rig.range()) == range);
+  CHECK(std::holds_alternative<mov::app::Ready>(rig.state(id)));
+  CHECK(rig.sent() == sent);
 }
 
 TEST_CASE("a new catalog names the rows again", "[app][compare_panel]") {
@@ -256,7 +381,7 @@ TEST_CASE("a new catalog names the rows again", "[app][compare_panel]") {
   CHECK(rig.column(ComparePanel::NameRole) == Lines{"8729840"});
   const Count changes{rig.panel, &ComparePanel::dataChanged};
   rig.install_coops();
-  CHECK(changes.times() == 1);
+  CHECK(changes.times() > 0);
   CHECK(rig.column(ComparePanel::NameRole) == Lines{"Pensacola"});
 }
 
@@ -423,6 +548,334 @@ TEST_CASE("the candidate is told in Compare mode only",
   CHECK(told.times() == 6);
   rig.panel.setComparing(false);
   CHECK(told.times() == 7);
+}
+
+// ---- What a row says ----
+
+TEST_CASE("a row says its line's datum, interval and peak",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.install_coops();
+  const MemberId gauge = rig.landed(pensacola());
+  rig.landed(buoy(1));
+  CHECK(rig.kind(0) == RowKind::Drawn);
+  CHECK(rig.text(0, ComparePanel::DetailRole) == "NOAA CO-OPS · MLLW · 6-min");
+  CHECK(rig.text(0, ComparePanel::StateTextRole).empty());
+  // As Details' tiles have them: peak observed, and largest residual.
+  const auto tiles = rig.ready(gauge).shown->text().tiles;
+  CHECK(rig.cell(0, ComparePanel::PeakRole) == tiles[0].value);
+  CHECK(rig.text(0, ComparePanel::PeakTimeRole) ==
+        "peak " + tiles[0].when.toStdString());
+  CHECK(rig.text(0, ComparePanel::SentenceRole) ==
+        std::format("A, Pensacola, NOAA CO-OPS, MLLW, 6-min, peak {} at {}, "
+                    "shown",
+                    tiles[0].value.toStdString(), tiles[0].when.toStdString()));
+
+  rig.panel.setMeasureIndex(2);
+  CHECK(rig.cell(0, ComparePanel::PeakRole) == tiles[2].value);
+  CHECK(rig.text(0, ComparePanel::PeakTimeRole) ==
+        "largest " + tiles[2].when.toStdString());
+  CHECK(rig.kind(1) == RowKind::NoLine);
+  CHECK(rig.text(1, ComparePanel::DetailRole) ==
+        "NDBC · Sits out: no predictions");
+  CHECK(rig.text(1, ComparePanel::StateTextRole) == "Sits out: no predictions");
+  CHECK(rig.text(1, ComparePanel::PeakRole).empty());
+}
+
+TEST_CASE("the peak's time is in the display zone", "[app][compare_panel]") {
+  Rig rig;
+  rig.landed(buoy(1));
+  const std::string before = rig.text(0, ComparePanel::PeakTimeRole);
+  bool told = false;
+  QObject::connect(&rig.panel, &ComparePanel::dataChanged, &rig.panel,
+                   [&](const auto&, const auto&, const QList<int>& roles) {
+                     told = told or
+                            roles == QList<int>{ComparePanel::PeakTimeRole,
+                                                ComparePanel::NoteRole,
+                                                ComparePanel::SentenceRole};
+                   });
+  rig.set_zone("America/Chicago");
+  CHECK(told);
+  CHECK(rig.text(0, ComparePanel::PeakTimeRole) != before);
+}
+
+TEST_CASE("Show brings the days of a file, and the peak is of the range",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.landed(in_layer(rig.add_layer(QStringLiteral("run"))));
+  const std::string whole = rig.text(0, ComparePanel::PeakRole);
+  CHECK_FALSE(whole.empty());
+  CHECK(rig.action(0) == RowAction::NoAction);
+
+  // Beside a buoy the range is the set's, years after the file.
+  rig.landed(buoy(1));
+  CHECK(rig.action(0) == RowAction::ShowRange);
+  CHECK(rig.text(0, ComparePanel::PeakRole).empty());
+
+  rig.panel.showRange(0);
+  rig.time.advance(CompareFetch::range_settle);
+  CHECK(rig.action(0) == RowAction::NoAction);
+  CHECK(rig.text(0, ComparePanel::PeakRole) == whole);
+  // Without the first value, which is the highest, another is.
+  const auto start = rig.panel.range()->rangeStartMs().toLongLong();
+  const auto end = rig.panel.range()->rangeEndMs().toLongLong();
+  REQUIRE(rig.panel.range()->setCustomRange(start + 60'000, end) ==
+          mov::app::RangeField::RangeOutcome::Accepted);
+  rig.time.advance(CompareFetch::range_settle);
+  CHECK_FALSE(rig.text(0, ComparePanel::PeakRole).empty());
+  CHECK(rig.text(0, ComparePanel::PeakRole) != whole);
+}
+
+TEST_CASE("Show asks for the last year of a file, not for all of it",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.landed(mov::test::app::project_station(rig, "io/imeds/msl_years.imeds"));
+  rig.landed(buoy(1));
+  REQUIRE(rig.action(0) == RowAction::ShowRange);
+  rig.panel.showRange(0);
+  rig.time.advance(CompareFetch::range_settle);
+  using namespace std::chrono;
+  const auto asked = must(rig.compare->covered());
+  CHECK(asked.end() - asked.begin() == days{365});
+  CHECK(asked.contains(mov::core::Time{sys_days{2015y / 7 / 1}}));
+  CHECK(rig.kind(0) == RowKind::Drawn);
+  // Not the 2.5 of 2012.
+  CHECK(rig.text(0, ComparePanel::PeakRole).starts_with("0.9"));
+}
+
+TEST_CASE("a row that loads says how far, and can be cancelled and asked again",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.add(buoy(1));
+  CHECK(rig.kind(0) == RowKind::Loading);
+  CHECK(rig.text(0, ComparePanel::StateTextRole) == "Starting");
+  CHECK(rig.action(0) == RowAction::Cancel);
+  rig.turn();
+  rig.panel.cancel(0);
+  CHECK(rig.kind(0) == RowKind::Problem);
+  CHECK(rig.text(0, ComparePanel::StateTextRole) == "Cancelled");
+  CHECK(rig.action(0) == RowAction::Retry);
+  CHECK(rig.severity(0) == mov::app::Details::Severity::Info);
+
+  Lines told;
+  QObject::connect(&rig.panel, &ComparePanel::dataChanged, &rig.panel, [&] {
+    if (told.empty() or
+        told.back() != rig.text(0, ComparePanel::StateTextRole)) {
+      told.push_back(rig.text(0, ComparePanel::StateTextRole));
+    }
+  });
+  rig.panel.retry(0);
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.kind(0) == RowKind::Drawn);
+  CHECK(told.back().empty());
+  CHECK(told.size() > 1);
+}
+
+TEST_CASE("a row that failed says why, beside one without data",
+          "[app][compare_panel]") {
+  Rig rig{[](const HttpRequest& r) {
+    const QString url = r.url.toString();
+    if (url.contains(QStringLiteral("42001"))) {
+      return json("no", 403);
+    }
+    return url.contains(QStringLiteral("42002")) ? json("Not Found", 404)
+                                                 : any_buoy(r);
+  }};
+  rig.landed(buoy(1));
+  rig.landed(buoy(2));
+  rig.landed(buoy(3));
+  CHECK(rig.kind(0) == RowKind::Problem);
+  CHECK(rig.text(0, ComparePanel::StateTextRole) ==
+        "NDBC turned the request down.");
+  CHECK(rig.severity(0) == mov::app::Details::Severity::Failure);
+  // The source once.
+  CHECK(rig.text(0, ComparePanel::DetailRole) ==
+        "NDBC turned the request down.");
+  CHECK(rig.kind(1) == RowKind::NoLine);
+  CHECK(rig.text(1, ComparePanel::StateTextRole) == "No data in this range");
+  CHECK(rig.action(1) == RowAction::Retry);
+  // The one that failed has not loaded; the one without data has.
+  CHECK(rig.panel.loadedText() == "2 of 3 stations loaded");
+  CHECK_FALSE(rig.panel.allLoaded());
+  rig.remove('C');
+  CHECK(rig.panel.noChartText() == "None of these stations has a line to draw");
+  CHECK_FALSE(rig.panel.hasChart());
+}
+
+TEST_CASE("a member without predictions says that its data end today",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.install_coops();
+  rig.landed(pensacola());
+  rig.landed(river());
+  CHECK(rig.text(1, ComparePanel::NoteRole).empty());
+  const auto ms = [](mov::core::Time t) {
+    return static_cast<qint64>(t.time_since_epoch().count());
+  };
+  const Count changes{rig.panel, &ComparePanel::dataChanged};
+  REQUIRE(rig.panel.range()->setCustomRange(ms(test_now() - 24h),
+                                            ms(test_now() + 48h)) ==
+          mov::app::RangeField::RangeOutcome::Accepted);
+  // The rows are of the range before until it settles, the note too.
+  CHECK(rig.text(1, ComparePanel::NoteRole).empty());
+  rig.time.advance(mov::app::CompareFetch::range_settle);
+  CHECK(changes.times() > 0);
+  REQUIRE(rig.land());
+  CHECK(rig.text(0, ComparePanel::NoteRole).empty());
+  CHECK(rig.text(1, ComparePanel::NoteRole) == "No data after today");
+}
+
+// ---- The header, the bar and the footer ----
+
+TEST_CASE("the measure is one for all rows, and fetches nothing",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.install_coops();
+  rig.landed(pensacola());
+  const std::size_t sent = rig.sent();
+  CHECK(ComparePanel::measureNames() ==
+        QStringList{QStringLiteral("Observed"), QStringLiteral("Predicted"),
+                    QStringLiteral("Residual")});
+  CHECK(rig.panel.measureIndex() == 0);
+  Lines titles;
+  QObject::connect(&rig.panel, &ComparePanel::measureChanged, &rig.panel, [&] {
+    titles.push_back(rig.panel.chartTitle().toStdString());
+  });
+  for (const int index : {1, 2, 2, -1, 3}) {
+    rig.panel.setMeasureIndex(index);
+  }
+  CHECK(rig.panel.measureIndex() == 2);
+  CHECK(titles == Lines{"Predicted", "Observed minus predicted"});
+  CHECK(rig.feed.measure() == mov::view::Measure::residual);
+  CHECK(rig.sent() == sent);
+}
+
+TEST_CASE("the header names the quantity, or the measure when there are two",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.install_coops();
+  CHECK(rig.panel.title() == "Compare stations");
+  CHECK(rig.panel.memberNames().isEmpty());
+  CHECK(rig.panel.chartTitle().isEmpty());
+  CHECK(rig.panel.unitLine().isEmpty());
+
+  const Count words{rig.panel, &ComparePanel::wordsChanged};
+  rig.add(pensacola());
+  CHECK(words.times() > 0);
+  CHECK(rig.panel.title() == "Observed");  // nothing is drawn yet
+  CHECK(rig.panel.memberNames() == "Pensacola");
+  CHECK(rig.panel.loadedText() == "0 of 1 station loaded");
+  CHECK_FALSE(rig.panel.allLoaded());
+  CHECK(rig.panel.noChartText() == "Loading the stations' data");
+  CHECK_FALSE(rig.panel.hasChart());
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.panel.title() == "Water level");
+  CHECK(rig.panel.chartTitle() == "Observed");
+  CHECK(rig.panel.unitLine() == "m above MLLW");
+  CHECK(rig.panel.loadedText() == "1 of 1 station loaded");
+  CHECK(rig.panel.allLoaded());
+  CHECK(rig.panel.noChartText().isEmpty());
+  CHECK(rig.panel.hasChart());
+
+  rig.landed(buoy(1));  // a wave height
+  CHECK(rig.panel.title() == "Observed");
+  CHECK(rig.panel.chartTitle() == "Water level");
+  CHECK(rig.panel.memberNames() == "Pensacola, 42001");
+}
+
+TEST_CASE("a measure chosen while the units change waits for its lines",
+          "[app][compare_panel]") {
+  mov::test::GlobalPool pool{1};
+  Rig rig;
+  rig.install_coops();
+  rig.landed(pensacola());
+  pool.hold(1);
+  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
+  rig.display.chooseUnits(1);
+  CHECK(rig.panel.noChartText().isEmpty());  // the lines before, for now
+  CHECK(rig.panel.hasChart());
+  rig.panel.setMeasureIndex(1);
+  CHECK(rig.panel.noChartText() == "Loading the stations' data");
+  CHECK_FALSE(rig.panel.hasChart());
+  pool.release();
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.panel.noChartText().isEmpty(); }, 30s));
+  CHECK(rig.panel.unitLine() == "ft above MLLW");
+}
+
+// ---- The highlight ----
+
+TEST_CASE("one member is highlighted, until it is again or leaves",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.add(buoy(1));
+  rig.add(buoy(2));
+  rig.panel.toggleHighlight(1);
+  CHECK(rig.column(ComparePanel::HighlightedRole) == Lines{"false", "true"});
+  CHECK(rig.text(1, ComparePanel::SentenceRole).ends_with("highlighted"));
+  rig.panel.toggleHighlight(0);
+  CHECK(rig.column(ComparePanel::HighlightedRole) == Lines{"true", "false"});
+  rig.panel.toggleHighlight(0);
+  CHECK(rig.column(ComparePanel::HighlightedRole) == Lines{"false", "false"});
+  CHECK(rig.set.highlighted() == std::nullopt);
+}
+
+// ---- Details, and closing ----
+
+TEST_CASE("a member's Details show what its row did, and end the mode",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.install_coops();
+  rig.selection.select(pensacola());
+  rig.query.chooseDatum(0);
+  const auto choice = rig.query.request().station;
+  rig.add(pensacola());
+  rig.add(buoy(1));
+  rig.selection.select(buoy(1));
+  rig.panel.setComparing(true);
+
+  int reveals = 0;
+  QObject::connect(&rig.selection, &mov::app::Selection::revealRequested,
+                   &rig.panel, [&] { ++reveals; });
+  // Station mode begins with the station, not with the one before it.
+  std::optional<StationRef> first;
+  QObject::connect(&rig.panel, &ComparePanel::comparingChanged, &rig.panel,
+                   [&] { first = rig.selection.current(); });
+  rig.panel.openDetails(0);
+  CHECK(rig.selection.current() == pensacola());
+  CHECK(reveals == 1);
+  CHECK(first == pensacola());
+  CHECK(rig.query.request().station == choice);
+  CHECK_FALSE(rig.panel.comparing());
+  CHECK(rig.letters() == "AB");
+}
+
+TEST_CASE("closing ends the mode, and the set stays", "[app][compare_panel]") {
+  Rig rig;
+  rig.add(buoy(1));
+  rig.selection.select(buoy(1));
+  rig.panel.setComparing(true);
+  rig.panel.close();
+  CHECK_FALSE(rig.panel.comparing());
+  CHECK_FALSE(rig.selection.active());
+  CHECK(rig.letters() == "A");
+}
+
+TEST_CASE("the candidate's row says who it is, and why Add is off",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.install_coops();
+  rig.panel.setComparing(true);
+  rig.selection.select(pensacola());
+  CHECK(rig.panel.candidateDetail() == "NOAA CO-OPS · 8729840");
+  CHECK(rig.panel.candidateNote().isEmpty());
+  rig.selection.select(buoy(7));  // its id is its name
+  CHECK(rig.panel.candidateDetail() == "NDBC");
+  rig.fill();
+  CHECK(rig.panel.candidateNote() ==
+        "Compare holds 6 stations. Remove one to add this one.");
 }
 
 // ---- AppState ----

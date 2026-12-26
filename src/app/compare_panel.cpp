@@ -6,52 +6,155 @@
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QHash>
+#include <QList>
+#include <QLocale>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
+#include <QStringList>
+#include <QTimeZone>
 #include <QVariant>
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <initializer_list>
 #include <iterator>
 #include <optional>
+#include <ranges>
+#include <utility>
+#include <variant>
 
+#include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/compare_chart_feed.hpp"
+#include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/compare_words.hpp"
+#include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/list_row.hpp"
+#include "mov/app/query.hpp"
+#include "mov/app/range_field.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/overloaded.hpp"
+#include "mov/core/present.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/time.hpp"
+#include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
-ComparePanel::ComparePanel(CompareSet& set, const Selection& selection,
-                           StationSources sources, QObject* parent)
-    : QAbstractListModel{parent},
-      set_{&set},
-      selection_{&selection},
-      sources_{sources} {
-  for (std::size_t i = 0; i < view::CompareSlot::count; ++i) {
-    const auto slot = view::CompareSlot::make(i);
-    if (const auto& member = set.members()[i]; slot and member) {
-      rows_.push_back({.id = member->id,
-                       .slot = *slot,
-                       .station = view::station_of(member->choice)});
-    }
+namespace {
+
+/// The measures in the order of the bar's segments.
+constexpr std::array measures{view::Measure::observed, view::Measure::predicted,
+                              view::Measure::residual};
+
+[[nodiscard]] ComparePanel::RowKind kind_of(const MemberStanding& row) {
+  using enum ComparePanel::RowKind;
+  return std::visit(
+      core::Overloaded{[](const mov::app::Drawn&) { return Drawn; },
+                       [](const Waiting&) { return Loading; },
+                       [](const Fetching&) { return Loading; },
+                       [](const Displaying&) { return Loading; },
+                       [](const NoValues&) { return NoLine; },
+                       [](const Elsewhere&) { return NoLine; },
+                       [](const view::SitsOut&) { return NoLine; },
+                       [](const Unlisted&) { return Problem; },
+                       [](const NotOffered&) { return Problem; },
+                       [](const Failed&) { return Problem; },
+                       [](const Stalled&) { return Problem; },
+                       [](const Cancelled&) { return Problem; }},
+      row);
+}
+
+[[nodiscard]] ComparePanel::RowAction action_of(const MemberState& state,
+                                                const MemberStanding& row) {
+  using enum ComparePanel::RowAction;
+  if (can_retry(state)) {
+    return Retry;
   }
-  QObject::connect(set_, &CompareSet::added, this, &ComparePanel::on_added);
-  QObject::connect(set_, &CompareSet::removed, this, &ComparePanel::on_removed);
-  QObject::connect(set_, &CompareSet::shownChanged, this,
-                   &ComparePanel::on_shown_changed);
-  QObject::connect(selection_, &Selection::changed, this,
-                   &ComparePanel::tell_candidate);
-  QObject::connect(&sources_.catalogs, &StationLayers::installed, this,
-                   &ComparePanel::on_catalog_installed);
+  if (can_cancel(state)) {
+    return Cancel;
+  }
+  return std::holds_alternative<Elsewhere>(row) ? ShowRange : NoAction;
+}
+
+}  // namespace
+
+ComparePanel::ComparePanel(ComparePanelServices services, QObject* parent)
+    : QAbstractListModel{parent},
+      set_{&services.set},
+      fetch_{&services.fetch},
+      feed_{&services.feed},
+      selection_{&services.selection},
+      query_{&services.query},
+      display_{&services.display},
+      clock_{&services.clock},
+      stations_{services.stations},
+      range_{services.set, services.fetch, services.query, services.clock,
+             services.display} {
+  rows_ = core::present(
+      std::views::zip(view::CompareSlot::all, set_->members()) |
+      std::views::transform([](const auto& place) {
+        const auto& [slot, member] = place;
+        return member ? std::optional{Row{
+                            .id = member->id,
+                            .slot = slot,
+                            .station = view::station_of(member->choice)}}
+                      : std::nullopt;
+      }));
+  follow();
 }
 
 ComparePanel::~ComparePanel() = default;
+
+void ComparePanel::follow() {
+  QObject::connect(set_, &CompareSet::added, this, &ComparePanel::on_added);
+  QObject::connect(set_, &CompareSet::removed, this, &ComparePanel::on_removed);
+  QObject::connect(set_, &CompareSet::shownChanged, this, [this](MemberId id) {
+    tell_row(id, {ShownRole, SentenceRole});
+  });
+  QObject::connect(set_, &CompareSet::highlightedChanged, this,
+                   [this] { tell_rows({HighlightedRole, SentenceRole}); });
+  QObject::connect(set_, &CompareSet::choiceChanged, this,
+                   [this](MemberId id) { tell_row(id); });
+  QObject::connect(fetch_, &CompareFetch::stateChanged, this,
+                   [this](MemberId id) {
+                     tell_row(id);
+                     Q_EMIT wordsChanged();
+                   });
+  QObject::connect(feed_, &CompareChartFeed::measureChanged, this, [this] {
+    tell_rows();
+    Q_EMIT measureChanged();
+    Q_EMIT wordsChanged();
+  });
+  QObject::connect(feed_->chart(), &Chart::contentChanged, this,
+                   &ComparePanel::wordsChanged);
+  // Who has a value in covered(), and whose data end before it does.
+  QObject::connect(fetch_, &CompareFetch::rangeChanged, this, [this] {
+    tell_rows();
+    Q_EMIT wordsChanged();
+  });
+  // Times, days, and which day today is.
+  QObject::connect(display_, &DisplaySetting::zoneChanged, this, [this] {
+    tell_rows({PeakTimeRole, NoteRole, SentenceRole});
+  });
+  QObject::connect(selection_, &Selection::changed, this,
+                   &ComparePanel::tell_candidate);
+  QObject::connect(&stations_.catalogs, &StationLayers::installed, this,
+                   [this] {
+                     tell_rows({NameRole, SentenceRole});
+                     tell_candidate();
+                     Q_EMIT wordsChanged();
+                   });
+}
 
 // ---- The rows ----
 
@@ -70,24 +173,95 @@ QVariant ComparePanel::data(const QModelIndex& index, int role) const {
     case LetterRole:
       return letter_of(row.slot);
     case NameRole:
-      return facts_of(sources_, row.station).name;
+      return facts_of(stations_, row.station).name;
     case SourceNameRole:
-      return facts_of(sources_, row.station).label;
-    case ShownRole: {
+      return facts_of(stations_, row.station).label;
+    default: {
       const Member* const member = set_->find(row.id);
-      return member != nullptr ? QVariant{member->shown} : QVariant{};
+      return member != nullptr ? member_data(row, *member, role) : QVariant{};
     }
+  }
+}
+
+QVariant ComparePanel::member_data(const Row& row, const Member& member,
+                                   int role) const {
+  // Never null: CompareFetch hears of a new member before this does, and
+  // `member` is in the set.
+  const MemberState& state = *fetch_->state(member.id);
+  const bool highlighted = set_->highlighted() == member.id;
+  switch (role) {
+    case ShownRole:
+      return member.shown;
+    case HighlightedRole:
+      return highlighted;
+    case KindRole:
+      return QVariant::fromValue(kind_of(standing_of(row)));
+    case SeverityRole:
+      return QVariant::fromValue(severity_of(standing_of(row)));
+    case ActionRole:
+      return QVariant::fromValue(action_of(state, standing_of(row)));
+    case DetailRole:
+      return compare_words::second_line(text_of(row, member));
+    case PeakRole:
+      return text_of(row, member).peak;
+    case PeakTimeRole:
+      return compare_words::peak_line(text_of(row, member));
+    case StateTextRole:
+      return text_of(row, member).state;
+    case NoteRole:
+      return text_of(row, member).note;
+    case SentenceRole:
+      return compare_words::row_sentence(
+          letter_of(row.slot), facts_of(stations_, row.station).name,
+          text_of(row, member), member.shown, highlighted);
     default:
       return {};
   }
 }
 
+MemberStanding ComparePanel::standing_of(const Row& row) const {
+  // None for a member that has left, whose row is still to go: a removed
+  // layer's leave together, before the first of their rows.
+  return fetch_->standing_of(row.id, feed_->measure())
+      .value_or(MemberStanding{Waiting{}});
+}
+
+compare_words::RowText ComparePanel::text_of(const Row& row,
+                                             const Member& member) const {
+  const view::StationChoice choice = view::station_choice(member.choice);
+  const std::optional<core::TimeRange> covered = fetch_->covered();
+  const QTimeZone zone = display_->time_zone();
+  return compare_words::row_text(
+      {.standing = standing_of(row),
+       .range = covered,
+       .measure = feed_->measure(),
+       .source = facts_of(stations_, row.station).label,
+       .published = view::published(choice),
+       .cut_at_today =
+           covered and view::cut_at_today(choice, day_in(zone, covered->end()),
+                                          day_in(zone, clock_->now()))},
+      QLocale{}, zone);
+}
+
+QString ComparePanel::problem_text(MemberId id) const {
+  const auto row = std::ranges::find(rows_, id, &Row::id);
+  const Member* const member = set_->find(id);
+  if (row == rows_.end() or member == nullptr or
+      kind_of(standing_of(*row)) != RowKind::Problem) {
+    return {};
+  }
+  return text_of(*row, *member).state;
+}
+
 QHash<int, QByteArray> ComparePanel::roleNames() const {
-  return {{ColorRole, "swatch"},
-          {LetterRole, "letter"},
-          {NameRole, "name"},
-          {SourceNameRole, "sourceName"},
-          {ShownRole, "shown"}};
+  return {{ColorRole, "swatch"},        {LetterRole, "letter"},
+          {NameRole, "name"},           {SourceNameRole, "sourceName"},
+          {ShownRole, "shown"},         {KindRole, "kind"},
+          {SeverityRole, "severity"},   {DetailRole, "detail"},
+          {PeakRole, "peak"},           {PeakTimeRole, "peakTime"},
+          {StateTextRole, "stateText"}, {NoteRole, "note"},
+          {ActionRole, "action"},       {HighlightedRole, "highlighted"},
+          {SentenceRole, "sentence"}};
 }
 
 const ComparePanel::Row* ComparePanel::at(int row) const noexcept {
@@ -107,6 +281,58 @@ void ComparePanel::setShown(int row, bool shown) {
   }
 }
 
+void ComparePanel::retry(int row) {
+  if (const Row* const asked = at(row)) {
+    fetch_->retry(asked->id);
+  }
+}
+
+void ComparePanel::cancel(int row) {
+  if (const Row* const asked = at(row)) {
+    fetch_->cancel(asked->id);
+  }
+}
+
+void ComparePanel::showRange(int row) {
+  const Row* const asked = at(row);
+  if (asked == nullptr) {
+    return;
+  }
+  const MemberStanding shown = standing_of(*asked);
+  if (const auto* const elsewhere = std::get_if<Elsewhere>(&shown)) {
+    // The last of them: a gauge beside a file of decades would else be asked
+    // for decades.
+    const core::TimeRange& values = elsewhere->values;
+    const core::Time begin =
+        std::max(values.begin(), values.end() - show_at_most);
+    fetch_->set_range(core::Between{
+        .range = core::TimeRange::make(begin, values.end()).value_or(values)});
+  }
+}
+
+void ComparePanel::toggleHighlight(int row) {
+  if (const Row* const asked = at(row)) {
+    highlight_before_ = set_->highlighted();
+    set_->highlight(highlight_before_ == asked->id ? std::nullopt
+                                                   : std::optional{asked->id});
+  }
+}
+
+void ComparePanel::takeBackHighlight() { set_->highlight(highlight_before_); }
+
+void ComparePanel::openDetails(int row) {
+  const Row* const asked = at(row);
+  const Member* const member =
+      asked != nullptr ? set_->find(asked->id) : nullptr;
+  if (member == nullptr) {
+    return;
+  }
+  const view::StationRef station = asked->station;
+  query_->start_with(member->choice);
+  selection_->select(station, Selection::Reveal::fly_to);
+  setComparing(false);
+}
+
 void ComparePanel::on_added(const Member& member, view::CompareSlot slot) {
   const auto after = std::ranges::lower_bound(rows_, slot, {}, &Row::slot);
   const auto row = static_cast<int>(std::distance(rows_.begin(), after));
@@ -115,7 +341,9 @@ void ComparePanel::on_added(const Member& member, view::CompareSlot slot) {
                           .slot = slot,
                           .station = view::station_of(member.choice)});
   endInsertRows();
+  tell_rows();  // covered() is the fetched members', once there is one
   Q_EMIT countChanged();
+  Q_EMIT wordsChanged();
   tell_candidate();
 }
 
@@ -125,22 +353,26 @@ void ComparePanel::on_removed(const Member& member) {
   beginRemoveRows({}, row, row);
   rows_.erase(gone);
   endRemoveRows();
+  tell_rows();  // covered() is of all of the files' data without a fetched one
   Q_EMIT countChanged();
+  Q_EMIT wordsChanged();
   tell_candidate();
 }
 
-void ComparePanel::on_shown_changed(MemberId id) {
+void ComparePanel::tell_row(MemberId id, const QList<int>& roles) {
+  // A listener before this one may have taken the member out (CompareFetch).
   const auto found = std::ranges::find(rows_, id, &Row::id);
-  const QModelIndex changed =
-      index(static_cast<int>(std::distance(rows_.begin(), found)));
-  Q_EMIT dataChanged(changed, changed, {ShownRole});
+  if (found != rows_.end()) {
+    const QModelIndex changed =
+        index(static_cast<int>(std::distance(rows_.begin(), found)));
+    Q_EMIT dataChanged(changed, changed, roles);
+  }
 }
 
-void ComparePanel::on_catalog_installed() {
+void ComparePanel::tell_rows(const QList<int>& roles) {
   if (count() > 0) {
-    Q_EMIT dataChanged(index(0), index(count() - 1), {NameRole});
+    Q_EMIT dataChanged(index(0), index(count() - 1), roles);
   }
-  tell_candidate();
 }
 
 // ---- The mode and the candidate ----
@@ -152,6 +384,11 @@ void ComparePanel::setComparing(bool comparing) {
   comparing_ = comparing;
   Q_EMIT comparingChanged();
   Q_EMIT candidateChanged();
+}
+
+void ComparePanel::close() {
+  setComparing(false);
+  selection_->clear();
 }
 
 void ComparePanel::tell_candidate() {
@@ -179,7 +416,18 @@ bool ComparePanel::hasCandidate() const { return candidate().has_value(); }
 
 QString ComparePanel::candidateName() const {
   const auto offered = candidate();
-  return offered ? facts_of(sources_, offered->station).name : QString{};
+  return offered ? facts_of(stations_, offered->station).name : QString{};
+}
+
+QString ComparePanel::candidateDetail() const {
+  const auto offered = candidate();
+  if (not offered) {
+    return {};
+  }
+  const StationFacts facts = facts_of(stations_, offered->station);
+  return facts.id == facts.name
+             ? facts.label
+             : QStringLiteral("%1 · %2").arg(facts.label, facts.id);
 }
 
 QString ComparePanel::candidateLetter() const {
@@ -187,10 +435,90 @@ QString ComparePanel::candidateLetter() const {
   return offered and offered->slot ? letter_of(*offered->slot) : QString{};
 }
 
+QString ComparePanel::candidateNote() const {
+  const auto offered = candidate();
+  return offered and not offered->slot
+             ? QStringLiteral("%1. Remove one to add this one.")
+                   .arg(compare_words::full())
+             : QString{};
+}
+
 void ComparePanel::addCandidate() {
   if (const auto offered = candidate()) {
     set_->add(offered->station);  // when full, the set tells that it refused
   }
+}
+
+// ---- The bar, the chart and the words ----
+
+QStringList ComparePanel::measureNames() {
+  const auto names =
+      measures | std::views::transform(&compare_words::measure_name);
+  return {names.begin(), names.end()};
+}
+
+int ComparePanel::measureIndex() const {
+  return static_cast<int>(std::distance(
+      measures.begin(), std::ranges::find(measures, feed_->measure())));
+}
+
+void ComparePanel::setMeasureIndex(int index) {
+  if (index >= 0 and std::cmp_less(index, measures.size())) {
+    feed_->set_measure(measures[static_cast<std::size_t>(index)]);
+  }
+}
+
+QString ComparePanel::title() const {
+  return compare_words::card_title(feed_->chart()->content(), feed_->measure(),
+                                   rows_.size());
+}
+
+QString ComparePanel::memberNames() const {
+  const auto names = rows_ | std::views::transform([this](const Row& row) {
+                       return facts_of(stations_, row.station).name;
+                     });
+  return QStringList{names.begin(), names.end()}.join(QStringLiteral(", "));
+}
+
+QString ComparePanel::chartTitle() const {
+  return compare_words::chart_title(feed_->chart()->content(),
+                                    feed_->measure());
+}
+
+QString ComparePanel::unitLine() const {
+  return compare_words::unit_line(feed_->chart()->content());
+}
+
+std::size_t ComparePanel::count_of(std::initializer_list<RowKind> kinds) const {
+  return static_cast<std::size_t>(
+      std::ranges::count_if(rows_, [this, kinds](const Row& row) {
+        const auto shown = fetch_->standing_of(row.id, feed_->measure());
+        return shown and std::ranges::contains(kinds, kind_of(*shown));
+      }));
+}
+
+std::size_t ComparePanel::answered() const {
+  return count_of({RowKind::Drawn, RowKind::NoLine});
+}
+
+QString ComparePanel::loadedText() const {
+  return compare_words::loaded(answered(), rows_.size());
+}
+
+bool ComparePanel::allLoaded() const { return answered() == rows_.size(); }
+
+bool ComparePanel::hasChart() const {
+  return not feed_->chart()->content().series().empty();
+}
+
+QString ComparePanel::noChartText() const {
+  if (rows_.empty() or hasChart()) {
+    return {};
+  }
+  // A station that has its line without the chart showing one waits for the
+  // others' units (CompareChartFeed).
+  return compare_words::no_chart(count_of({RowKind::Loading, RowKind::Drawn}) >
+                                 0);
 }
 
 }  // namespace mov::app

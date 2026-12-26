@@ -26,6 +26,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace mov::app {
@@ -133,6 +134,16 @@ void Chart::set_visibility(std::vector<bool> visible) {
   if (described) {
     Q_EMIT descriptionChanged();
   }
+}
+
+void Chart::set_highlighted(std::optional<view::CompareSlot> slot) {
+  if (std::exchange(highlighted_, slot) != slot) {
+    Q_EMIT highlightedChanged();
+  }
+}
+
+QString Chart::highlightedLetter() const {
+  return highlighted_ ? letter_of(*highlighted_) : QString{};
 }
 
 void Chart::zoomAt(double fraction, double factor) {

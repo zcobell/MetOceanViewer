@@ -25,6 +25,7 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/core/present.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
@@ -90,6 +91,8 @@ CompareChartFeed::CompareChartFeed(CompareChartSources sources,
                    &CompareChartFeed::follow);
   QObject::connect(&sources_.set, &CompareSet::shownChanged, this,
                    &CompareChartFeed::show_in_chart);
+  QObject::connect(&sources_.set, &CompareSet::highlightedChanged, this,
+                   &CompareChartFeed::highlight_in_chart);
   QObject::connect(&sources_.fetch, &CompareFetch::stateChanged, this,
                    &CompareChartFeed::follow);
   QObject::connect(&sources_.fetch, &CompareFetch::rangeChanged, this,
@@ -101,6 +104,7 @@ CompareChartFeed::CompareChartFeed(CompareChartSources sources,
   QObject::connect(&chart_, &Chart::visibilityChanged, this,
                    &CompareChartFeed::show_in_set);
   follow();
+  highlight_in_chart();
 }
 
 CompareChartFeed::~CompareChartFeed() = default;
@@ -168,39 +172,34 @@ std::vector<ChartSeries> CompareChartFeed::lines() const {
 }
 
 std::vector<ChartSeries> CompareChartFeed::drawn_lines() const {
-  std::vector<ChartSeries> out;
-  for (std::size_t i = 0; i < view::CompareSlot::count; ++i) {
-    const auto slot = view::CompareSlot::make(i);
-    const std::optional<Member>& member = sources_.set.members()[i];
-    if (not slot or not member) {
-      continue;
-    }
-    if (auto line = line_of(*slot, *member)) {
-      out.push_back(*std::move(line));
-    }
-  }
-  return out;
+  return core::present(
+      std::views::zip(view::CompareSlot::all, sources_.set.members()) |
+      std::views::transform([this](const auto& place) {
+        const auto& [slot, member] = place;
+        return member ? line_of(slot, *member) : std::nullopt;
+      }));
 }
 
 std::vector<ChartSeries> CompareChartFeed::held_lines() const {
-  std::vector<ChartSeries> out;
-  for (const ChartSeries& line : chart_.content().series()) {
+  const auto held = [this](const ChartSeries& line) {
     const Member* const member = member_of(line);
     const MemberState* const state =
         member != nullptr ? sources_.fetch.state(member->id) : nullptr;
-    if (state != nullptr and std::holds_alternative<Ready>(*state)) {
-      // Hidden or shown since the line was made.
-      out.push_back(line);
-      out.back().starts_visible = member->shown;
+    if (state == nullptr or not std::holds_alternative<Ready>(*state)) {
+      return std::optional<ChartSeries>{};
     }
-  }
-  return out;
+    // Hidden or shown since the line was made.
+    std::optional same{line};
+    same->starts_visible = member->shown;
+    return same;
+  };
+  return core::present(chart_.content().series() | std::views::transform(held));
 }
 
 std::optional<ChartSeries> CompareChartFeed::line_of(
     view::CompareSlot slot, const Member& member) const {
-  const std::optional<MemberRow> shown =
-      sources_.fetch.row_of(member.id, measure_);
+  const std::optional<MemberStanding> shown =
+      sources_.fetch.standing_of(member.id, measure_);
   const auto* const drawn = shown ? std::get_if<Drawn>(&*shown) : nullptr;
   if (drawn == nullptr) {
     return std::nullopt;
@@ -239,13 +238,13 @@ const Member* CompareChartFeed::member_of(const ChartSeries& line) const {
 }
 
 void CompareChartFeed::show_in_chart() {
-  std::vector<bool> flags = chart_.visibility();
-  const std::span<const ChartSeries> shown = chart_.content().series();
-  for (std::size_t i = 0; i < shown.size(); ++i) {
-    if (const Member* const member = member_of(shown[i])) {
-      flags[i] = member->shown;
-    }
-  }
+  std::vector<bool> flags = core::to_vector(
+      std::views::zip(chart_.content().series(), chart_.visibility()) |
+      std::views::transform([this](const auto& shown) -> bool {
+        const auto& [line, visible] = shown;
+        const Member* const member = member_of(line);
+        return member != nullptr ? member->shown : visible;
+      }));
   const bool before = std::exchange(chart_follows_, true);
   chart_.set_visibility(std::move(flags));
   chart_follows_ = before;
@@ -256,17 +255,24 @@ void CompareChartFeed::show_in_set() {
     return;
   }
   // All of them first: whoever hears of one may give the chart other lines.
-  std::vector<std::pair<MemberId, bool>> changed;
-  const std::span<const ChartSeries> shown = chart_.content().series();
-  for (std::size_t i = 0; i < shown.size(); ++i) {
-    const Member* const member = member_of(shown[i]);
-    if (member != nullptr and member->shown != chart_.visibility()[i]) {
-      changed.emplace_back(member->id, chart_.visibility()[i]);
-    }
-  }
+  const auto changed = core::present(
+      std::views::zip(chart_.content().series(), chart_.visibility()) |
+      std::views::transform([this](const auto& shown) {
+        const auto& [line, visible] = shown;
+        const Member* const member = member_of(line);
+        return member != nullptr and member->shown != visible
+                   ? std::optional{std::pair<MemberId, bool>{member->id,
+                                                             visible}}
+                   : std::nullopt;
+      }));
   for (const auto& [id, is_shown] : changed) {
     sources_.set.set_shown(id, is_shown);
   }
+}
+
+void CompareChartFeed::highlight_in_chart() {
+  const std::optional<MemberId> id = sources_.set.highlighted();
+  chart_.set_highlighted(id ? sources_.set.slot_of(*id) : std::nullopt);
 }
 
 }  // namespace mov::app

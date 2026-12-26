@@ -198,6 +198,11 @@ class QuickHarness {
   /// there, as Qt's own qt_handleKeyEvent does for QTest.
   void press_key(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
                  const QString& text = {}) {
+    hold_key(key, modifiers, text, 0);
+  }
+  /// The same with the key held down, for `repeats` more presses.
+  void hold_key(Qt::Key key, Qt::KeyboardModifiers modifiers,
+                const QString& text, int repeats) {
     QQuickWindow& target = window();
     using Delivery = QWindowSystemInterface::SynchronousDelivery;
 #if defined(Q_OS_MACOS)
@@ -207,8 +212,10 @@ class QuickHarness {
     constexpr bool shortcut = false;
 #endif
     if (not shortcut) {
-      static_cast<void>(QWindowSystemInterface::handleKeyEvent<Delivery>(
-          &target, QEvent::KeyPress, key, modifiers, text));
+      for (int press = 0; press <= repeats; ++press) {
+        static_cast<void>(QWindowSystemInterface::handleKeyEvent<Delivery>(
+            &target, QEvent::KeyPress, key, modifiers, text, press > 0));
+      }
     }
     static_cast<void>(QWindowSystemInterface::handleKeyEvent<Delivery>(
         &target, QEvent::KeyRelease, key, modifiers, text));
@@ -231,6 +238,9 @@ class QuickHarness {
     pointer().click(position, button, modifiers);
   }
   void click(const QQuickItem& item) { click(centre_of(item)); }
+  void double_click(const QQuickItem& item) {
+    pointer().double_click(centre_of(item));
+  }
 
   /// The left button goes down, and comes up.
   void press(QPointF position) { pointer().press(position); }

@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <variant>
@@ -20,9 +21,11 @@
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/present.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/plot_series.hpp"
 #include "mov/view/series_display.hpp"
@@ -185,22 +188,21 @@ struct Read {
 /// Every series' row, nothing read yet.
 [[nodiscard]] std::vector<ReadoutRow> unread_rows(
     const ChartContent& content, const std::vector<bool>& visible) {
-  std::vector<ReadoutRow> rows;
-  rows.reserve(content.series().size());
-  for (std::size_t i = 0; i < content.series().size(); ++i) {
-    const ChartSeries& s = content.series()[i];
-    rows.push_back(
-        {.label = s.label,
-         .swatch = swatch_of(s.color),
-         .letter = letter_of(s.color),
-         .predicted = s.series->role() == view::SeriesRole::predicted,
-         .visible = visible[i],
-         .drawn = false,
-         .state = ReadoutState::none,
-         .text = {},
-         .dot = std::nullopt});
-  }
-  return rows;
+  return core::to_vector(std::views::zip(content.series(), visible) |
+                         std::views::transform([](const auto& line) {
+                           const auto& [s, shown] = line;
+                           return ReadoutRow{
+                               .label = s.label,
+                               .swatch = swatch_of(s.color),
+                               .letter = letter_of(s.color),
+                               .predicted = s.series->role() ==
+                                            view::SeriesRole::predicted,
+                               .visible = shown,
+                               .drawn = false,
+                               .state = ReadoutState::none,
+                               .text = {},
+                               .dot = std::nullopt};
+                         }));
 }
 
 [[nodiscard]] ChartCursor cursor_words(const ChartContent& content,
@@ -211,18 +213,20 @@ struct Read {
   const QString time = chart_words::moment(
       locale, crosshair.at, content.zone(),
       chart_words::year_for(drawing.viewport.span(), content.zone()));
-  QStringList read;
-  for (std::size_t i = 0; i < rows.size(); ++i) {
-    if (rows[i].drawn) {
-      read << chart_words::spoken(chart_words::name(content.series()[i]),
-                                  rows[i].state, rows[i].text);
-    }
-  }
+  const std::vector<QString> read = core::present(
+      std::views::zip(rows, content.series()) |
+      std::views::transform([](const auto& line) {
+        const auto& [row, series] = line;
+        return row.drawn ? std::optional{chart_words::spoken(
+                               chart_words::name(series), row.state, row.text)}
+                         : std::nullopt;
+      }));
   return {.shown = true,
           .keyed = crosshair.keyed,
           .x = crosshair.x,
           .time_text = time,
-          .description = chart_words::spoken_at(time, read)};
+          .description = chart_words::spoken_at(
+              time, QStringList{read.begin(), read.end()})};
 }
 
 }  // namespace

@@ -46,6 +46,9 @@ Item {
     property real sharedHeight: 0
     // An OverviewBrush shows this surface's overview, as wide as the plots.
     property bool hasOverview: false
+    // The compared stations' letters stand at their lines' ends, in a column
+    // that is kept free right of the plots.
+    property bool lettersAtEnds: false
     // Another view shows the chart meanwhile: nothing is drawn here, and no
     // hand and no key here moves the window.
     property bool paused: false
@@ -53,7 +56,7 @@ Item {
     // Where the plots begin, and their width: the same for every pane and the
     // time axis.
     readonly property real plotLeft: own.gutter
-    readonly property real plotWidth: view.width - own.gutter
+    readonly property real plotWidth: view.width - own.gutter - (view.lettersAtEnds ? Tokens.letterColumnWidth : 0)
     // The plots stand where they stay.
     readonly property bool settled: own.settled
     // More panes than fit: they scroll by a drag up or down, by ↑ and ↓, and by
@@ -267,6 +270,8 @@ Item {
                             gutter: own.gutter
                             plotWidth: view.plotWidth
                             plotHeight: view.plotHeight(row)
+                            lettered: view.lettersAtEnds
+                            highlightedLetter: view.chart.highlightedLetter
                         }
                     }
                 }

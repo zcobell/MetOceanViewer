@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The compare panel's words (mov/app/compare_words.hpp; docs/chart-design.md
+// §7.3): what a row says of a member without a line, and the notes. A drawn
+// line's datum, interval and peak are test_compare_panel.cpp's.
+
+#include <QLocale>
+#include <QString>
+#include <QTimeZone>
+#include <catch2/catch_test_macros.hpp>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "catalog_test_support.hpp"
+#include "chart_test_support.hpp"
+#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_words.hpp"
+#include "mov/app/details.hpp"
+#include "mov/app/station_fetch.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/series_ops.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/view/compare.hpp"
+#include "mov/view/coops_menus.hpp"
+#include "mov/view/query_state.hpp"
+#include "mov/view/station_ref.hpp"
+
+namespace {
+
+using mov::app::MemberStanding;
+using mov::app::compare_words::row_sentence;
+using mov::app::compare_words::row_text;
+using mov::app::compare_words::RowText;
+using mov::app::compare_words::second_line;
+using Severity = mov::app::Details::Severity;
+using mov::view::Measure;
+namespace app = mov::app;
+namespace chart = mov::test::chart;
+namespace core = mov::core;
+namespace fetch = mov::fetch;
+namespace view = mov::view;
+
+/// The row of a member of NOAA CO-OPS whose standing is `standing`.
+[[nodiscard]] RowText said(const MemberStanding& standing,
+                           Measure measure = Measure::observed,
+                           view::Published published = view::Published::at_once,
+                           bool cut_at_today = false) {
+  return row_text({.standing = standing,
+                   .range = std::nullopt,
+                   .measure = measure,
+                   .source = QStringLiteral("NOAA CO-OPS"),
+                   .published = published,
+                   .cut_at_today = cut_at_today},
+                  QLocale::c(), QTimeZone::utc());
+}
+
+}  // namespace
+
+TEST_CASE("a row without a line says why, in a few words",
+          "[app][compare_words]") {
+  struct Case {
+    MemberStanding standing;
+    const char* state;
+    Severity severity = Severity::Info;
+  };
+  const core::StationId<core::provider::Coops> gauge =
+      std::get<view::CatalogRef<core::provider::Coops>>(
+          mov::test::app::ref<mov::test::app::Coops>("8729840"))
+          .id;
+  const std::vector<Case> cases{
+      {.standing = app::Waiting{}, .state = "Starting"},
+      {.standing =
+           app::Fetching{
+               .progress = {.step = {},
+                            .units = fetch::Units{.done = 1, .total = 3}}},
+       .state = "1 of 3 requests"},
+      {.standing = app::Displaying{}, .state = "Preparing"},
+      {.standing = app::NoValues{}, .state = "No data in this range"},
+      {.standing = view::SitsOut{view::NoObservations{}},
+       .state = "Sits out: no observations"},
+      {.standing = view::SitsOut{view::NoPredictions{}},
+       .state = "Sits out: no predictions"},
+      {.standing = view::SitsOut{view::ResidualUndefined{
+           .why = core::ResidualErrc::datums_differ}},
+       .state = "Sits out: observations and predictions can't be subtracted"},
+      {.standing =
+           app::Unlisted{
+               .station = {.station = gauge,
+                           .reason = view::UnlistedReason::not_in_catalog}},
+       .state = "NOAA CO-OPS doesn't list this station."},
+      {.standing = app::NotOffered{.problem = core::RangeOutOfBounds{}},
+       .state = "That time range is too far out."},
+      {.standing =
+           app::Failed{
+               .failure = {.error = fetch::HttpError{.status = 503,
+                                                     .origin = fetch::Origin{}},
+                           .unit = std::nullopt}},
+       .state = "NOAA CO-OPS is having trouble right now.",
+       .severity = Severity::Failure},
+      {.standing = app::Stalled{},
+       .state = "NOAA CO-OPS stopped sending data.",
+       .severity = Severity::Warning},
+      {.standing = app::Cancelled{}, .state = "Cancelled"}};
+  for (const Case& c : cases) {
+    CAPTURE(c.state);
+    const RowText text = said(c.standing);
+    CHECK(text.peak.isEmpty());
+    CHECK(text.note.isEmpty());
+    CHECK(text.state == c.state);
+    CHECK(app::severity_of(c.standing) == c.severity);
+    // The source once: some states name it.
+    CHECK(second_line(text).count(QStringLiteral("NOAA CO-OPS")) == 1);
+    CHECK(second_line(text).endsWith(text.state));
+  }
+}
+
+TEST_CASE("a row notes what its line or its absence does not say",
+          "[app][compare_words]") {
+  const app::Drawn predicted{.series = chart::shown(chart::gauge_specs()[1])};
+  REQUIRE(predicted.series->role() == view::SeriesRole::predicted);
+  // Asked for, a prediction needs no remark.
+  CHECK(said(predicted).note == "Predicted only");
+  CHECK(said(predicted, Measure::predicted).note.isEmpty());
+
+  const app::Drawn observed{.series = chart::shown(chart::gauge_specs()[0])};
+  CHECK(said(observed).note.isEmpty());
+  const auto cut = [](const MemberStanding& standing) {
+    return said(standing, Measure::observed, view::Published::at_once, true)
+        .note;
+  };
+  CHECK(cut(observed) == "No data after today");
+  CHECK(cut(app::NoValues{}) == "No data after today");
+  CHECK(cut(app::Waiting{}).isEmpty());
+
+  CHECK(said(app::NoValues{}, Measure::observed, view::Published::once_verified)
+            .note.startsWith("NOAA publishes hourly water levels only once"));
+}
+
+TEST_CASE("a row whose values are of another time says which",
+          "[app][compare_words]") {
+  using namespace std::chrono;
+  const core::Time begin{sys_days{2008y / 9 / 10} + 6h};
+  const core::Time end{sys_days{2008y / 9 / 15} + 0h};
+  const RowText text =
+      said(app::Elsewhere{.values = core::TimeRange::make(begin, end).value()});
+  CHECK(text.state == "No values in this range");
+  CHECK(text.note == "Its values: Sep 10 – 14, 2008");
+}
+
+TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
+  const auto series = chart::shown(chart::gauge_specs()[0]);
+  const auto times = series->plot().times();
+  const auto said_in = [&](core::Time from, core::Time to) {
+    return row_text({.standing = app::Drawn{.series = series},
+                     .range = core::TimeRange::make(from, to).value(),
+                     .measure = Measure::observed,
+                     .source = QStringLiteral("NOAA CO-OPS"),
+                     .published = view::Published::at_once,
+                     .cut_at_today = false},
+                    QLocale::c(), QTimeZone::utc());
+  };
+  const auto one = said_in(times[3], times[4]);
+  CHECK(one.peak == mov::app::value_text(QLocale::c(),
+                                         series->plot().values()[3],
+                                         series->series().meta().unit()));
+  CHECK(one.peak_time ==
+        mov::app::time_text(QLocale::c(), times[3], QTimeZone::utc()));
+}
+
+TEST_CASE("a row in a sentence", "[app][compare_words]") {
+  const RowText drawn{
+      .parts = {QStringLiteral("NOAA CO-OPS"), QStringLiteral("MLLW"),
+                QStringLiteral("6-min")},
+      .peak = QStringLiteral("1.06 m"),
+      .peak_time = QStringLiteral("Sep 11, 19:00"),
+      .peak_word = QStringLiteral("peak"),
+      .state = {},
+      .note = QStringLiteral("No data after today")};
+  CHECK(row_sentence(QStringLiteral("B"), QStringLiteral("Shell Beach LA"),
+                     drawn, true, false) ==
+        "B, Shell Beach LA, NOAA CO-OPS, MLLW, 6-min, peak 1.06 m at Sep 11, "
+        "19:00, No data after today, shown");
+  const RowText loading{
+      .parts = {QStringLiteral("NDBC"), QStringLiteral("Starting")},
+      .peak = {},
+      .peak_time = {},
+      .peak_word = {},
+      .state = QStringLiteral("Starting"),
+      .note = {}};
+  CHECK(row_sentence(QStringLiteral("C"), QStringLiteral("42001"), loading,
+                     false,
+                     true) == "C, 42001, NDBC, Starting, hidden, highlighted");
+}

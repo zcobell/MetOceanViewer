@@ -721,3 +721,46 @@ TEST_CASE("every choice is the new one when the first change is told",
   rig.install_coops();
   CHECK(last_waits == std::vector{false, false});
 }
+
+TEST_CASE("a removed layer is told of once, after its last station",
+          "[app][compare_set]") {
+  Rig rig;
+  const mov::view::LayerId two = rig.add_layer("two.imeds");
+  const mov::view::LayerId none = rig.add_layer("none.imeds");
+  rig.add(in_layer(two, 0));
+  rig.add(buoy(1));
+  rig.add(in_layer(two, 1));
+  Lines told;
+  QObject::connect(&rig.set, &CompareSet::removed, &rig.set,
+                   [&] { told.emplace_back("removed"); });
+  QObject::connect(&rig.set, &CompareSet::layerForgotten, &rig.set,
+                   [&](mov::view::LayerId layer, std::size_t members) {
+                     CHECK(layer == two);
+                     told.push_back(std::format("{} left", members));
+                   });
+  rig.set.forget_layer(none);
+  CHECK(told.empty());
+  rig.set.forget_layer(two);
+  CHECK(told == Lines{"removed", "removed", "2 left"});
+}
+
+TEST_CASE("a station taken out by itself is told of after it has left",
+          "[app][compare_set]") {
+  Rig rig;
+  const mov::view::LayerId layer = rig.add_layer("run.imeds");
+  rig.add(in_layer(layer, 0));
+  rig.add(buoy(1));
+  rig.add(buoy(2));
+  const MemberId second = rig.member('C').id;
+  std::vector<StationRef> out;
+  QObject::connect(&rig.set, &CompareSet::takenOut, &rig.set,
+                   [&](const StationRef& station) {
+                     CHECK_FALSE(rig.set.slot_of(station).has_value());
+                     out.push_back(station);
+                   });
+  rig.set.remove(second);
+  rig.set.remove(second);  // it has left
+  rig.set.toggle(buoy(1));
+  rig.set.forget_layer(layer);
+  CHECK(out == std::vector<StationRef>{buoy(2), buoy(1)});
+}

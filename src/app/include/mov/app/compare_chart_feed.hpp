@@ -91,6 +91,9 @@ struct CompareChartSources {
 /// does, so that a member whose change is still being told of is not changed
 /// back.
 ///
+/// **Who stands out.** The set's highlighted member; the chart is told its slot
+/// (Chart::set_highlighted), also while that member has no line.
+///
 /// **One zone table** for all lines: the display zone's over the chart's span,
 /// made with each content.
 ///
@@ -141,6 +144,8 @@ class CompareChartFeed : public QObject {
   void show_in_chart();
   /// The chart hid or showed a series: so does the set.
   void show_in_set();
+  /// The set highlights another member, or none: so does the chart.
+  void highlight_in_chart();
 
   /// The lines to show now, in slot order: held_lines while the units change,
   /// or none if they are of another measure; else drawn_lines.

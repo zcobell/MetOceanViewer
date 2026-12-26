@@ -11,11 +11,12 @@
 #include <iterator>
 #include <optional>
 #include <ranges>
-#include <utility>
 #include <vector>
 
 #include "mov/app/chart_drawing.hpp"
+#include "mov/core/present.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/letter_column.hpp"
 
 namespace mov::app {
@@ -49,28 +50,33 @@ struct Span {
     return before.x() >= window.begin ? std::optional{before} : std::nullopt;
   }
   const double share = (window.end - before.x()) / (after->x() - before.x());
-  return QPointF{window.end, before.y() + (share * (after->y() - before.y()))};
+  return QPointF{window.end, std::lerp(before.y(), after->y(), share)};
+}
+
+/// The one farther right; nullopt is before all, and of two equal ones the
+/// first stays.
+[[nodiscard]] std::optional<QPointF> later(std::optional<QPointF> a,
+                                           std::optional<QPointF> b) {
+  return b and (not a or b->x() > a->x()) ? b : a;
 }
 
 /// Where a series ends in `window`, by the lines and markers drawn of it, in
 /// their milliseconds and unit; nullopt when nothing of it is seen there.
 [[nodiscard]] std::optional<QPointF> end_of(const SeriesLines& drawn,
                                             Span window) {
-  std::optional<QPointF> end;
-  const auto later = [&end](const std::optional<QPointF>& p) {
-    if (p and (not end or p->x() > end->x())) {
-      end = p;
-    }
+  const auto seen = [window](const QPointF& marker) {
+    return window.begin <= marker.x() and marker.x() < window.end
+               ? std::optional{marker}
+               : std::nullopt;
   };
-  for (const QList<QPointF>& line : drawn.lines) {
-    later(last_seen(line, window));
-  }
-  for (const QPointF& marker : drawn.markers) {
-    if (window.begin <= marker.x() and marker.x() < window.end) {
-      later(marker);
-    }
-  }
-  return end;
+  const auto line_end = [window](const QList<QPointF>& line) {
+    return last_seen(line, window);
+  };
+  return std::ranges::fold_left(
+      drawn.markers | std::views::transform(seen),
+      std::ranges::fold_left(drawn.lines | std::views::transform(line_end),
+                             std::optional<QPointF>{}, later),
+      later);
 }
 
 /// Where the leader of a line that ends at `end` begins: there, or at the
@@ -85,28 +91,26 @@ struct Span {
   return joined ? std::optional{QPointF{end.x(), y}} : std::nullopt;
 }
 
-/// The letters of pane `row`, each at its line's end.
-[[nodiscard]] std::vector<LineLetter> letters_in(const Drawing& drawing,
-                                                 std::size_t row) {
-  const PaneDrawing& pane = drawing.panes[row];
+/// Where a lettered series ends, in pixels from the top left of the plot.
+struct LineEnd {
+  std::size_t series;
+  QPointF at;
+};
+
+/// The ends of the lettered series seen in `pane`.
+[[nodiscard]] std::vector<LineEnd> ends_in(const Drawing& drawing,
+                                           const PaneDrawing& pane) {
   const Span window = span_of(drawing.viewport.window());
-  std::vector<LineLetter> letters;
-  for (const std::size_t index : pane.series) {
+  const auto lettered_end = [&](std::size_t index) -> std::optional<LineEnd> {
     const SeriesLines& drawn = drawing.series[index];
     if (drawn.series.letter.isEmpty()) {
-      continue;
+      return std::nullopt;
     }
-    if (const auto end = end_of(drawn, window)) {
-      const QPointF at = drawing.place(pane, *end);
-      letters.push_back({.series = index,
-                         .pane = row,
-                         .swatch = drawn.series.swatch,
-                         .letter = drawn.series.letter,
-                         .y = at.y(),
-                         .leader_from = leader_of(drawing, pane, at)});
-    }
-  }
-  return letters;
+    return end_of(drawn, window).transform([&](const auto& end) {
+      return LineEnd{.series = index, .at = drawing.place(pane, end)};
+    });
+  };
+  return core::present(pane.series | std::views::transform(lettered_end));
 }
 
 }  // namespace
@@ -114,16 +118,24 @@ struct Span {
 std::vector<LineLetter> line_letters(const Drawing& drawing) {
   std::vector<LineLetter> out;
   for (std::size_t row = 0; row < drawing.panes.size(); ++row) {
-    std::vector<LineLetter> letters = letters_in(drawing, row);
-    std::vector<double> ends;
-    std::ranges::transform(letters, std::back_inserter(ends), &LineLetter::y);
-    const auto places = view::spread_labels(ends, drawing.panes[row].height_px);
+    const PaneDrawing& pane = drawing.panes[row];
+    const std::vector<LineEnd> ends = ends_in(drawing, pane);
+    const auto places = view::spread_labels(
+        core::to_vector(ends | std::views::transform([](const LineEnd& end) {
+                          return end.at.y();
+                        })),
+        pane.height_px);
     if (not places) {
       continue;
     }
-    for (auto&& [letter, y] : std::views::zip(letters, *places)) {
-      letter.y = y;
-      out.push_back(std::move(letter));
+    for (const auto& [end, y] : std::views::zip(ends, *places)) {
+      const auto& series = drawing.series[end.series].series;
+      out.push_back({.series = end.series,
+                     .pane = row,
+                     .swatch = series.swatch,
+                     .letter = series.letter,
+                     .y = y,
+                     .leader_from = leader_of(drawing, pane, end.at)});
     }
   }
   std::ranges::sort(out, {}, &LineLetter::series);

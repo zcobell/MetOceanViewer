@@ -76,6 +76,30 @@ TEST_CASE("a tap selects the station under it", "[app][pointer]") {
   CHECK(taps == 3);
 }
 
+TEST_CASE("a tap with Shift compares the station, and selects nothing",
+          "[app][pointer]") {
+  PointerRig rig;
+  rig.show();
+  int taps = 0;
+  QObject::connect(&rig.pointer, &mov::app::MapPointer::stationTapped,
+                   &rig.pointer, [&] { ++taps; });
+  const int shift = Qt::ShiftModifier;
+  rig.pointer.tapAt(beside(buoy, 3), shift);
+  CHECK(rig.compared.slot_of(ref<Ndbc>("PNSB1")).has_value());
+  // Beside another key too: what counts is Shift.
+  rig.pointer.tapAt(beside(pensacola, -4), shift | int{Qt::ControlModifier});
+  CHECK(rig.compared.slot_of(ref<Coops>("8729840")).has_value());
+  // Once more takes it out.
+  rig.pointer.tapAt(beside(buoy, 3), shift);
+  CHECK_FALSE(rig.compared.slot_of(ref<Ndbc>("PNSB1")).has_value());
+  rig.pointer.tapAt({1, 1}, shift);
+  CHECK_FALSE(rig.selection.active());
+  CHECK(taps == 0);
+  // Any other key leaves a tap what it is.
+  rig.pointer.tapAt(beside(buoy, 3), Qt::ControlModifier);
+  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+}
+
 TEST_CASE("a tap picks only among the shown types", "[app][pointer]") {
   PointerRig rig;
   rig.show();

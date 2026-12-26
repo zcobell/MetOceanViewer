@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <QPointF>
+#include <QtCore/Qt>
 #include <optional>
 
 #include "mov/app/station_facts.hpp"
@@ -42,7 +43,7 @@ class MapPointer : public QObject {
  public:
   /// Each reference must outlive the pointer.
   MapPointer(const MapCamera& camera, StationSources sources,
-             const CompareSet& compared, Selection& selection,
+             CompareSet& compared, Selection& selection,
              QObject* parent = nullptr);
   MapPointer(const MapPointer&) = delete;
   MapPointer& operator=(const MapPointer&) = delete;
@@ -51,8 +52,9 @@ class MapPointer : public QObject {
   ~MapPointer() override;
 
   /// A tap at `point`: selects the station there, if any (in place: it is
-  /// in view already), then stationTapped().
-  Q_INVOKABLE void tapAt(QPointF point);
+  /// in view already), then stationTapped(). With Shift among `modifiers`, as
+  /// QML hands them on, it is CompareSet::toggle, and the selection stays.
+  Q_INVOKABLE void tapAt(QPointF point, int modifiers = Qt::NoModifier);
   /// The pointer moved to `point` with no button down: the station there,
   /// if any, is hovered().
   Q_INVOKABLE void hoverAt(QPointF point);
@@ -88,7 +90,7 @@ class MapPointer : public QObject {
 
   const MapCamera& camera_;
   StationSources sources_;
-  const CompareSet& set_;
+  CompareSet& set_;
   Selection& selection_;
   std::optional<view::StationRef> hovered_;
   /// The pointer's last position over the map, while it is over the map.

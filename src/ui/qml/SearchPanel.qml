@@ -12,7 +12,8 @@ import MetOceanViewer.Design
 // matches. The provider chip limits the matches; a line of the keys ends
 // it. Each row's star adds or removes a favorite. The Shell places it under the search field; its
 // keys arrive through the field, which keeps the focus (TopRow): ↑ ↓ move,
-// Enter chooses, Ctrl Enter toggles the favorite, Esc closes. A click
+// Enter chooses, Ctrl Enter toggles the favorite, Shift Enter adds the station
+// to compare, Esc closes. A click
 // chooses a row, and moving the pointer over one makes it current. Rows are
 // named to C++ by index only (§4.2).
 Card {
@@ -55,6 +56,12 @@ Card {
             return;
         list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + step));
         list.positionViewAtIndex(list.currentIndex, ListView.Contain);
+    }
+
+    // The list stays open, for the next one.
+    function compareCurrent() {
+        if (list.currentIndex >= 0)
+            panel.search.addToCompare(list.currentIndex);
     }
 
     function chooseCurrent() {
@@ -312,7 +319,7 @@ Card {
             leftPadding: Tokens.space2
             topPadding: Tokens.space1
             bottomPadding: Tokens.space1
-            text: qsTr("↑ ↓ move · Enter select and zoom · %1 favorite · Esc close").arg(Qt.platform.os === "osx" ? "⌘ Enter" : "Ctrl Enter")
+            text: qsTr("↑ ↓ move · Enter select and zoom · %1 favorite · %2 compare · Esc close").arg(Qt.platform.os === "osx" ? "⌘ Enter" : "Ctrl Enter").arg(Qt.platform.os === "osx" ? "⇧ Enter" : "Shift Enter")
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
             elide: Text.ElideRight

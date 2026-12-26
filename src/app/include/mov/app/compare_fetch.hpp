@@ -79,16 +79,18 @@ struct Elsewhere {
   friend constexpr bool operator==(const Elsewhere&,
                                    const Elsewhere&) = default;
 };
-/// What a member's row says: its state, or what its data are under the
+/// What there is to say of a member: its state, or what its data are under the
 /// measure. A station without data is NoValues here though its state is Failed
 /// (fetch::NoData), which can_retry goes by.
-using MemberRow = std::variant<Waiting, Fetching, Displaying, Drawn, NoValues,
-                               Elsewhere, view::SitsOut, Unlisted, NotOffered,
-                               Failed, Stalled, Cancelled>;
+using MemberStanding =
+    std::variant<Waiting, Fetching, Displaying, Drawn, NoValues, Elsewhere,
+                 view::SitsOut, Unlisted, NotOffered, Failed, Stalled,
+                 Cancelled>;
 
 /// A line without a value in `range` is Elsewhere; nothing is outside nullopt.
-[[nodiscard]] MemberRow row(const MemberState& state, view::Measure measure,
-                            const std::optional<core::TimeRange>& range);
+[[nodiscard]] MemberStanding standing(
+    const MemberState& state, view::Measure measure,
+    const std::optional<core::TimeRange>& range);
 
 /// A range that was asked for and has not stood long enough to be fetched.
 struct SettlingRange {
@@ -223,8 +225,8 @@ class CompareFetch : public QObject {
   /// them; and for a range that fits no Time.
   [[nodiscard]] std::optional<core::TimeRange> covered() const;
   /// Its row under `measure` over covered(); nullopt when it is not in the set.
-  [[nodiscard]] std::optional<MemberRow> row_of(MemberId id,
-                                                view::Measure measure) const;
+  [[nodiscard]] std::optional<MemberStanding> standing_of(
+      MemberId id, view::Measure measure) const;
 
   /// The set's range; null when the set is empty, and before its first
   /// member's fetch starts. Good until the next turn or change.

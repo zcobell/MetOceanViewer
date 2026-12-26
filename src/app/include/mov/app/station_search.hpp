@@ -18,6 +18,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "mov/app/compare_set.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -134,6 +135,7 @@ struct StationSearchServices {
   /// The project layers: their stations are searched too.
   const ProjectLayerListModel& projects;
   Selection& selection;
+  CompareSet& compared;
   /// The settled view's center orders ties and places each result.
   const MapCamera& camera;
   /// The units, for the distances.
@@ -200,6 +202,9 @@ class StationSearch : public QObject {
   /// (Selection::select(ref, Reveal::fly_to)). An index that is not a row
   /// is ignored.
   Q_INVOKABLE void choose(int row);
+  /// Puts `row`'s station into the compare set (CompareSet::add), and leaves
+  /// the selection and the rows. An index that is not a row is ignored.
+  Q_INVOKABLE void addToCompare(int row);
   /// Adds `row`'s station to the favorites, or removes it, which moves it
   /// in or out of the favorites; returns where the station of row
   /// `current` (the keys' row) is afterwards: in its section if it is

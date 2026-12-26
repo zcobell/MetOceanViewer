@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
+import QtQml.Models
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -21,12 +24,15 @@ import MetOceanViewer.Design
 //   current tab again, the panel's hide button or Esc inside the drawer
 //   closes it. Never on hover. Open or closed is remembered
 //   (SidePanelState); closed at first.
-// - Right: the Details frame, while a station is selected (DetailsFrame),
-//   with the Details bar (QueryBar: Parameter, Datum, Range) pinned under
-//   its header and the DetailsPanel in its content slot; the frame has the
-//   station's header and Close. MapLayout caps its height and says what
-//   moves aside for it. The units line of the chart opens a quick menu of
-//   units and zones; its "All time zones…" opens Settings at Units & time.
+// - Right: the Details card (DetailsFrame), while a station is selected or
+//   the compared stations are shown (AppState.comparePanel). Of a station it
+//   has the Details bar (QueryBar: Parameter, Datum, Range) pinned under its
+//   header, and the DetailsPanel; in Compare mode, which its header's Compare
+//   button and the Compare stations command enter, the CompareBar (measure,
+//   Range) and the CompareContent. Close leaves both. MapLayout caps its height
+//   and says what moves aside for it. The units line of the chart opens a quick
+//   menu of units and zones; its "All time zones…" opens Settings at Units &
+//   time.
 // - Bottom center: the toasts (ToastArea), each capped clear of the map's
 //   bottom-right corner, its controls and scale bar (decision 100), or
 //   beside those when they stand aside for Details; and above them the
@@ -50,12 +56,13 @@ import MetOceanViewer.Design
 //   the commands with their keys (ShellActions): what each command does is
 //   here.
 //
-// Focus, when what holds it goes away (one rule, six cases): a dismissed
+// Focus, when what holds it goes away (one rule, seven cases): a dismissed
 // or expired toast gives it back to the item that had it before, else to
 // the map (`focusFallback`); Details closing with the focus inside, and the
 // first-run card's Dismiss, give it to the map; a part of Details that goes
 // while Details stays, as the chart does for a fetch, gives it to the part in
-// its place (Cancel, Retry, the chart); the panel's hide button gives it to
+// its place (Cancel, Retry, the chart); what Compare mode shows or hides gives
+// it to the Compare button, which says so; the panel's hide button gives it to
 // the current rail tab. A dialog gives it back to its opener; the expanded
 // chart and the export dialog, whose opener may have gone with the chart, else
 // to the map.
@@ -73,12 +80,14 @@ Item {
     // The commands, which the macOS menu bar shows too.
     readonly property ShellActions actions: ShellActions {
         canOpenExport: shell.exportOffered && !shell.choosingExportFile
+        canCompare: shell.appState.comparePanel.count > 0
     }
     // Main.qml's save dialog for an export is open: another cannot start.
     property bool choosingExportFile: false
     // The export dialog has something to do: a chart to export, or an export
-    // under way to cancel.
-    readonly property bool exportOffered: shell.appState.details.hasChart || shell.appState.exporter.busy
+    // under way to cancel. Not Details' chart while the card shows the compared
+    // ones.
+    readonly property bool exportOffered: (shell.appState.details.hasChart && !shell.appState.comparePanel.comparing) || shell.appState.exporter.busy
     // One of the dialogs below is open: the macOS menu bar, which it does not
     // cover, waits for it.
     readonly property bool dialogOpen: expandedChart.visible || addDataDialog.visible || exportDialog.visible || quitDialog.visible || aboutDialog.visible || settingsDialog.visible || releaseNotesDialog.visible || shortcutsDialog.visible
@@ -97,7 +106,7 @@ Item {
         railRight: drawer.x + drawer.leftPadding + rail.width + drawer.rightPadding
         drawerRight: drawer.x + drawer.width
         bottomInset: shell.mapBottomInset
-        detailsOpen: shell.appState.selection.active
+        detailsOpen: details.visible
         detailsX: details.x
         detailsY: details.y
         detailsImplicitHeight: details.implicitHeight
@@ -164,6 +173,13 @@ Item {
 
         function onTriggered() {
             shell.addFilesRequested();
+        }
+    }
+    Connections {
+        target: shell.actions.compareStations
+
+        function onTriggered() {
+            shell.appState.comparePanel.comparing = true;
         }
     }
     Connections {
@@ -402,32 +418,75 @@ Item {
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
         height: shell.mapLayout.detailsHeight
-        visible: shell.appState.selection.active
+        visible: shell.appState.selection.active || shell.appState.comparePanel.comparing
         selection: shell.appState.selection
         details: shell.appState.details
+        comparePanel: shell.appState.comparePanel
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
+        expandOffered: shell.appState.details.hasChart && !details.comparing
         focusFallback: shell.focusFallback
-        contentFocus: detailsPanel.mainItem
+        // Compare has no one item to act on: its button has it, as when what the
+        // card shows changes (below).
+        contentFocus: details.comparing ? details.modeButton : detailsPanel.mainItem
         onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
-        pinned: QueryBar {
-            objectName: "queryBar"
-            Layout.fillWidth: true
-            query: shell.appState.query
-            display: shell.appState.displaySetting
-        }
+        pinned: [
+            QueryBar {
+                id: queryBar
+
+                objectName: "queryBar"
+                Layout.fillWidth: true
+                visible: !details.comparing
+                query: shell.appState.query
+                display: shell.appState.displaySetting
+            },
+            CompareBar {
+                id: compareBar
+
+                objectName: "compareBar"
+                Layout.fillWidth: true
+                visible: details.comparing
+                panel: shell.appState.comparePanel
+                display: shell.appState.displaySetting
+            }
+        ]
 
         DetailsPanel {
             id: detailsPanel
 
             objectName: "detailsPanel"
             Layout.fillWidth: true
+            visible: !details.comparing
             details: shell.appState.details
             display: shell.appState.displaySetting
             chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
             onExpandRequested: expandedChart.open()
+        }
+
+        CompareContent {
+            id: compareContent
+
+            objectName: "compareContent"
+            Layout.fillWidth: true
+            visible: details.comparing
+            panel: shell.appState.comparePanel
+            display: shell.appState.displaySetting
+            onSettingsRequested: section => shell.openSettings(section)
+        }
+    }
+
+    // What the card shows changes under the focus, by a row's Ctrl Enter for
+    // one: the button that says so has it then.
+    Instantiator {
+        model: [queryBar, compareBar, detailsPanel, compareContent]
+
+        delegate: FocusReturn {
+            required property Item modelData
+
+            area: modelData
+            fallback: details.modeButton
         }
     }
 

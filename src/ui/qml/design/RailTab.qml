@@ -49,29 +49,8 @@ ChoiceButton {
                 filled: control.checked
                 color: control.foreground
 
-                Rectangle {
-                    objectName: "badge"
-                    x: parent.width - width / 2
-                    y: -height / 2
-                    visible: control.badge > 0
-                    implicitWidth: Math.max(Tokens.badgeSize, count.implicitWidth + 2 * Tokens.space1)
-                    implicitHeight: Tokens.badgeSize
-                    radius: height / 2
-                    color: Tokens.accent
-                    // Cuts the badge out of the icon under it.
-                    border.color: Tokens.surfaceSolid
-                    border.width: Tokens.badgeRing
-
-                    NumberLabel {
-                        id: count
-
-                        anchors.centerIn: parent
-                        text: control.badge
-                        color: Tokens.textOnAccent
-                        font.pixelSize: Tokens.captionSize
-                        font.weight: Tokens.weightSemiBold
-                        Accessible.ignored: true
-                    }
+                CountBadge {
+                    count: control.badge
                 }
             }
 
