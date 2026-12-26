@@ -1460,13 +1460,30 @@ TEST_CASE("cold start: base_date when units is no date",
 }
 
 TEST_CASE("cold start: units when base_date is no date or another",
-          "[io][adcirc][netcdf]") {
+          "[io][adcirc][netcdf][regression]") {
   // `units` is what every other program reads: a user who corrects the date
   // of a file with NCO or xarray corrects it there.
   const mov::test::ScratchDir dir;
   AdcircNc spec = zeta_spec();
   spec.time_units = "seconds since 2020-04-28 00:00:00";
-  spec.time_base_date = GENERATE("Met"s, "1970-01-01 00:00:00"s);
+  // The third is a time zone removed by hand: `units` is the beginning of the
+  // line, but nothing was cut.
+  spec.time_base_date =
+      GENERATE("Met"s, "1970-01-01 00:00:00"s, "2020-04-28 00:00:00 -06:00"s);
+  make_adcirc_nc(dir / "a.nc", spec);
+  const auto read = read_ok(dir / "a.nc", request(AdcircKind::elevation,
+                                                  everything(3), std::nullopt));
+  CHECK(read.value.times(StationIndex{0})[0] ==
+        mov::core::parse_utc_datetime("2020-04-28T00:10:00Z").value());
+}
+
+TEST_CASE("cold start: units corrected in a file that had a long line",
+          "[io][adcirc][netcdf][regression]") {
+  // Shorter than the cut leaves it: the comment and the zone were taken out.
+  const mov::test::ScratchDir dir;
+  AdcircNc spec = zeta_spec();
+  spec.time_units = "seconds since 2020-04-28 00:00:00";
+  spec.time_base_date = "2020-04-28 00:00:00 -06:00 ! NCDATE, the start of it";
   make_adcirc_nc(dir / "a.nc", spec);
   const auto read = read_ok(dir / "a.nc", request(AdcircKind::elevation,
                                                   everything(3), std::nullopt));
@@ -1547,7 +1564,7 @@ namespace {
 // A spherical run and its stations as (longitude, latitude): three of them, a
 // little apart, from the one given.
 struct Run {
-  int ics;
+  std::optional<int> ics;
   std::optional<mov::core::Xy> centre;
   mov::core::Xy station;
 };
@@ -1629,7 +1646,7 @@ TEST_CASE("the axes of a run whose stations lie at its centre are known",
       Run{.ics = 22,
           .centre = mov::core::Xy{.x = -76.05, .y = 35.49},
           .station = {.x = -75.6, .y = 35.2}});
-  CAPTURE(run.ics, run.station.x, run.station.y);
+  CAPTURE(run.ics.value_or(0), run.station.x, run.station.y);
   CHECK(axes_read(run_spec(run, Written::right)) ==
         AxesRead{.station = run.station, .warnings = {}});
   CHECK(axes_read(run_spec(run, Written::exchanged)) ==
@@ -1662,7 +1679,7 @@ TEST_CASE("axes the file does not tell are read as written, with a warning",
       Run{.ics = 22,
           .centre = mov::core::Xy{.x = -66.0, .y = 35.0},
           .station = {.x = -76.0, .y = 35.0}});
-  CAPTURE(run.ics, run.station.x, run.station.y);
+  CAPTURE(run.ics.value_or(0), run.station.x, run.station.y);
   CHECK(axes_read(run_spec(run, Written::right)) ==
         AxesRead{.station = run.station,
                  .warnings = {WarningCode::station_axes_uncertain}});
@@ -1710,22 +1727,47 @@ TEST_CASE("a station without a position does not decide the axes",
   CHECK(warning_count(read.warnings, WarningCode::station_axes_uncertain) == 0);
 }
 
-TEST_CASE("nothing is decided of a run that is not spherical",
+TEST_CASE("the axes of a run that does not say its coordinates",
+          "[io][adcirc][netcdf][regression]") {
+  // No `ics`, or one ADCIRC does not have. The caller's CRS is geographic, so
+  // the values count as for a spherical run; the centre, of a projection
+  // nobody knows, does not.
+  const auto ics = GENERATE(std::optional<int>{}, std::optional{7});
+  const Run new_york{.ics = ics,
+                     .centre = mov::core::Xy{.x = -72.5, .y = 40.5},
+                     .station = {.x = -72.0, .y = 41.0}};
+  CHECK(axes_read(run_spec(new_york, Written::right)) ==
+        AxesRead{.station = new_york.station,
+                 .warnings = {WarningCode::station_axes_uncertain}});
+  CHECK(axes_read(run_spec(new_york, Written::exchanged)) ==
+        AxesRead{.station = turned(new_york.station),
+                 .warnings = {WarningCode::station_axes_uncertain}});
+  const Run texas{
+      .ics = ics, .centre = std::nullopt, .station = {.x = -95.0, .y = 29.0}};
+  CHECK(axes_read(run_spec(texas, Written::right)) ==
+        AxesRead{.station = texas.station, .warnings = {}});
+  CHECK(axes_read(run_spec(texas, Written::exchanged)) ==
+        AxesRead{.station = texas.station,
+                 .warnings = {WarningCode::station_axes_exchanged}});
+}
+
+TEST_CASE("nothing is decided of a Cartesian run or of metres",
           "[io][adcirc][netcdf]") {
   mov::test::configure_projection_database();
-  AdcircNc spec = run_spec({.ics = 1,
-                            .centre = mov::core::Xy{.x = -72.5, .y = 40.5},
-                            .station = {.x = -72.0, .y = 41.0}},
-                           Written::exchanged);
-  const AxesRead as_written{.station = {.x = 41.0, .y = -72.0}, .warnings = {}};
-  CHECK(axes_read(spec) == as_written);
-  spec.ics = std::nullopt;
-  CHECK(axes_read(spec) == as_written);
+  const AdcircNc spec =
+      run_spec({.ics = 1,
+                .centre = mov::core::Xy{.x = -72.5, .y = 40.5},
+                .station = {.x = -72.0, .y = 41.0}},
+               Written::exchanged);
+  CHECK(axes_read(spec) ==
+        AxesRead{.station = {.x = 41.0, .y = -72.0}, .warnings = {}});
 
-  // Nor of positions in metres.
+  // A projected CRS: metres, whatever the run says, also when they are few
+  // enough to pass for degrees (the corner of an idealized mesh).
   const mov::test::ScratchDir dir;
   AdcircNc metres = projected_spec(zeta_spec());
-  metres.ics = 2;
+  metres.ics = GENERATE(std::optional<int>{}, std::optional{2});
+  metres.x = GENERATE_COPY(metres.x, std::vector{10.0, 20.0, 30.0});
   make_adcirc_nc(dir / "a.nc", metres);
   const auto read =
       read_ok(dir / "a.nc", request(AdcircKind::elevation, everything(3),
@@ -1733,6 +1775,7 @@ TEST_CASE("nothing is decided of a run that is not spherical",
   CHECK(read.value.station(StationIndex{0}).native.transform([](const auto& p) {
     return p.x();
   }) == metres.x[0]);
+  CHECK(std::ranges::none_of(read.warnings, is_about_axes, &Warning::code));
 }
 
 TEST_CASE("the caller's word on the axes is taken, without a warning",

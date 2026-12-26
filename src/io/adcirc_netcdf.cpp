@@ -314,11 +314,18 @@ UnitsOfTime units_of(std::optional<std::string> text) {
   return out;
 }
 
+// Whether `units` is `line` as ADCIRC cuts it (netcdfio.F90, date_string*60).
+bool is_cut(const UnitsOfTime& units, std::string_view line) {
+  constexpr std::size_t kept = 60;
+  return line.size() > kept and core::ascii::trim(units.text.value_or("")) ==
+                                    core::ascii::trim(line.substr(0, kept));
+}
+
 // What `time:units` says, or the line it was made of. ADCIRC writes "seconds
 // since " and the date of its fort.15 to `units`, cut at 60 characters, which
 // can lose a time zone, and the whole date to `base_date`. `base_date` counts
-// when it has a date and `units` is its beginning, or has none. A `units` with
-// another date was corrected after the run (every other program reads that
+// when it has a date and `units` is what the cut left of it, or has none. Any
+// other `units` was changed after the run (every other program reads that
 // attribute) and stands.
 std::expected<UnitsOfTime, Error> read_units(const nc::File& file,
                                              const nc::VarInfo& time) {
@@ -336,11 +343,9 @@ std::expected<UnitsOfTime, Error> read_units(const nc::File& file,
   }
   const std::string line =
       std::format("seconds since {}", core::ascii::trim(**date));
-  const bool corrected =
-      units.parsed and
-      not line.starts_with(core::ascii::trim(units.text.value_or("")));
   const UnitsOfTime whole = units_of(line);
-  return whole.parsed and not corrected ? whole : units;
+  return whole.parsed and (not units.parsed or is_cut(units, line)) ? whole
+                                                                    : units;
 }
 
 // ADCIRC counts seconds from its cold start. A given one wins; the epoch of

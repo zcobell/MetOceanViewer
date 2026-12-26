@@ -1417,8 +1417,9 @@ The contract is in the header. Decisions behind it:
   from the cold start, `cold_start_differs`). Without: `units` and `calendar` through
   `parse_cf_time_units` with an `epoch_used` warning, less an exclamation mark and what
   follows it (a comment of the `fort.15`; the catalog and the warnings show the text as
-  written). `time:base_date` has the same date uncut and is taken instead when `units` is the
-  beginning of it, or has no date itself; a `units` with another date was corrected and stands.
+  written). `time:base_date` has the same date uncut and is taken instead when `units` is
+  what a cut at 60 characters leaves of it, or has no date itself; any other `units` was
+  changed after the run and stands.
   Units that do not parse (or are absent), without such a `base_date`,
   are the NCDATE placeholder, `cold_start_required` (never a `ParseError`); a
   placeholder that parses (`1970-01-01`) is taken at its word and `epoch_used` is what

@@ -46,8 +46,8 @@ namespace mov::io {
 /// with a date. ADCIRC writes "seconds since <NCDATE>", where NCDATE is a whole
 /// line of its fort.15: what follows an exclamation mark in it is a comment and
 /// not parsed. It cuts the text at 60 characters, and writes the whole line to
-/// `time:base_date`: `text` is made of that when `units` is the beginning of it
-/// or no time unit. When the run had no usable NCDATE it is a placeholder such
+/// `time:base_date`: `text` is made of that when `units` was cut, or is no time
+/// unit. When the run had no usable NCDATE it is a placeholder such
 /// as "seconds since Met" (`parsed` is then empty).
 struct TimeUnitsAttr {
   std::string text;
@@ -77,8 +77,9 @@ struct AdcircNcCatalog {
 /// longitudes in `y`, and nothing in the file says so
 /// (docs/model-formats.md).
 enum class AxisOrder : std::uint8_t {
-  /// Decided from the file when its `ics` says spherical and the CRS given is
-  /// geographic, else as written. The two are told apart by their values and,
+  /// As written when the CRS given is projected or the file's `ics` says
+  /// Cartesian, else decided from the file. The two are told apart by their
+  /// values and,
   /// where both could be latitudes, by the centre of the run's projection
   /// (`slam0`, `sfea0`); a warning says when they were taken as exchanged, and
   /// when it cannot be known.

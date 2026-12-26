@@ -88,9 +88,9 @@ is not called for it. Found in the input files of the test suite:
 2020-04-28 00:00:00 -00:00 ! NCDASE - BASE_DATE
 ```
 
-The reader takes the line from `base_date` when it has a date and `units` is the beginning
-of it (the cut can lose a time zone), or when `units` has none. A `units` with another date
-was corrected after the run, in the attribute every other program reads, and stands. An
+The reader takes the line from `base_date` when it has a date and `units` is what the cut left
+of it (the cut can lose a time zone), or when `units` has none. Any other `units`, a shorter one
+included, was changed after the run, in the attribute every other program reads, and stands. An
 exclamation mark and what follows it are ignored; the rest must be a CF date. A
 text that is no date ("seconds since Met", v4's fixtures) is `cold_start_required`. The
 epoch used is always said (`epoch_used`), for a wrong date in a `fort.15` does not
@@ -111,8 +111,8 @@ right. adcprep has a reader of its own, so the files of parallel runs are right.
 same case of ADCIRC's test suite, run both ways, shows it: (40.99, -72.06) serial,
 (-72.06, 40.99) parallel.
 
-Nothing in the file says which way round it is. When the file says it is spherical and the
-caller's CRS is geographic, the reader decides from the values (`src/io/adcirc_run.hpp`),
+Nothing in the file says which way round it is. When the caller's CRS is geographic and the
+file does not say it is Cartesian, the reader decides from the values (`src/io/adcirc_run.hpp`),
 of the stations that have two finite coordinates within 360°:
 
 1. an `x` outside -86° to 90° is a longitude (nothing south of that is sea): as written;
@@ -124,13 +124,14 @@ of the stations that have two finite coordinates within 360°:
 4. else nobody knows: as written, with `station_axes_uncertain`.
 
 Rules 1 and 2 cover the Gulf of Mexico west of 86° W, rule 3 the rest of most regional meshes.
-Rule 4 is what remains: a file without a centre or with (0, 0), and a region whose longitudes
+Rule 4 is what remains: a file without `ics`, without a centre or with (0, 0), and a region whose longitudes
 and latitudes are alike (the Levant, the Red Sea, the Gulf of Guinea). The centre (0, 45) counts
 as none: the global cases of the test suite have it with ICS -22, a rotated pole, where the
 centre is in rotated coordinates, and ADCIRC writes the magnitude of ICS
 (`src/read_input.F:1111`), so the file does not say that it is rotated.
 
-Rule 3 is a judgement: a rotated run with another centre could deceive it. The caller can
+Rule 3 is a judgement: a global or rotated run with an unusual centre can deceive it, and where
+it takes the file as written it does so without a warning. The caller can
 overrule every rule (`AxisOrder`; `--station-axes` of `metocean-data convert`), and is then not
 warned.
 

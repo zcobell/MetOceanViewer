@@ -151,7 +151,8 @@ std::expected<AdcircRun, Error> read_adcirc_run(const nc::File& file) {
 
 StationAxes station_axes(const AdcircRun& run, std::span<const double> x,
                          std::span<const double> y) {
-  if (run.coordinates() != AdcircCoordinates::spherical) {
+  const std::optional<AdcircCoordinates> coordinates = run.coordinates();
+  if (coordinates == AdcircCoordinates::cartesian) {
     return StationAxes::as_written;
   }
   const std::vector<core::Xy> stations = core::to_vector(
@@ -166,7 +167,7 @@ StationAxes station_axes(const AdcircRun& run, std::span<const double> x,
   if (not std::ranges::all_of(stations, may_be_latitude, &core::Xy::y)) {
     return StationAxes::exchanged;
   }
-  if (not run.centre or is_rotated_centre(*run.centre)) {
+  if (not coordinates or not run.centre or is_rotated_centre(*run.centre)) {
     return StationAxes::uncertain;
   }
   const core::Xy middle = middle_of(stations);

@@ -55,8 +55,8 @@ enum class StationAxes : std::uint8_t {
   uncertain,         // the file does not tell
 };
 
-/// Whether the coordinates of the stations of a spherical run are exchanged,
-/// as serial runs of ADCIRC write them (its readStations is called with the
+/// Whether the coordinates of stations in degrees are exchanged, as serial
+/// spherical runs of ADCIRC write them (its readStations is called with the
 /// arrays of longitudes and latitudes the wrong way round; adcprep, which
 /// creates the files of a parallel run, is right). The attributes say nothing
 /// of it, so the values must. Of the stations that have both coordinates
@@ -71,8 +71,9 @@ enum class StationAxes : std::uint8_t {
 ///  - else it is uncertain. So it is without a centre, and with the centre
 ///    (0, 45): that is the usual one of a run with a rotated pole, in rotated
 ///    coordinates, and such a run cannot be told from another (ADCIRC writes
-///    the magnitude of its negative ICS).
-/// A run that is not spherical, or does not say, is as written.
+///    the magnitude of its negative ICS), and of a run that does not say its
+///    coordinates, whose centre is of an unknown projection.
+/// A Cartesian run is as written.
 [[nodiscard]] StationAxes station_axes(const AdcircRun& run,
                                        std::span<const double> x,
                                        std::span<const double> y);
