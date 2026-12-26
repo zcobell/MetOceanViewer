@@ -5,6 +5,7 @@
 
 #include <QLocale>
 #include <QString>
+#include <QStringList>
 #include <QTimeZone>
 #include <cstddef>
 #include <optional>
@@ -16,7 +17,7 @@
 
 /// The compare panel's words (docs/chart-design.md §7.3): what a member's row
 /// says, the card's title, and what is announced. Which state a member is in
-/// is app::row's.
+/// is app::standing's.
 namespace mov::app::compare_words {
 
 /// "Observed", "Predicted", "Residual".
@@ -38,23 +39,30 @@ struct RowSubject {
 
 /// What a row says besides its letter and name.
 struct RowText {
-  /// "NOAA CO-OPS · MLLW · 6-min": the datum and the interval are the drawn
-  /// line's, so without a line only the source is there.
-  QString detail;
-  /// The highest value, or a residual's largest, and when; empty without a
-  /// line.
+  /// The second line, part by part: the source, and of a drawn line the datum
+  /// and the interval, else `state`. A state that names the source stands for
+  /// it.
+  QStringList parts;
+  /// The highest value, or a residual's largest, when, and which of the two it
+  /// is ("peak", "largest"); empty without a line.
   QString peak;
   QString peak_time;
+  QString peak_word;
   /// Why there is no line, or not yet: "2 of 5 requests", "Sits out: no
   /// predictions"; empty with one.
   QString state;
-  /// What to know about the line, or about its absence: "Predicted: no
-  /// observations", "No data after today"; mostly empty.
+  /// What to know about the line, or about its absence: "Predicted only", "No
+  /// data after today", "Its values: Sep 10 – 14, 2008"; mostly empty.
   QString note;
 };
 
 [[nodiscard]] RowText row_text(const RowSubject& subject, const QLocale& locale,
                                const QTimeZone& zone);
+
+/// "NOAA CO-OPS · MLLW · 6-min", "NDBC · Sits out: no predictions".
+[[nodiscard]] QString second_line(const RowText& text);
+/// "peak Sep 11, 19:00"; empty without a line.
+[[nodiscard]] QString peak_line(const RowText& text);
 
 /// A row in one sentence, for a screen reader: "B, Shell Beach LA, NOAA CO-OPS,
 /// MLLW, 6-min, peak 1.06 m at Sep 11, 19:00, shown".
@@ -83,8 +91,8 @@ struct RowText {
 /// compare already, as E".
 [[nodiscard]] QString added(const QString& station, const QString& letter);
 [[nodiscard]] QString already_in(const QString& station, const QString& letter);
-/// "Shell Beach loaded".
-[[nodiscard]] QString arrived(const QString& station);
+/// "Pilots Station East removed from compare".
+[[nodiscard]] QString taken_out(const QString& station);
 /// "fort.61.nc removed: 2 of its stations left compare".
 [[nodiscard]] QString layer_left(const QString& layer, std::size_t members);
 /// "Compare holds 6 stations".

@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <cstddef>
+#include <optional>
 #include <utility>
 #include <variant>
 
@@ -44,22 +45,41 @@ CompareAnnouncer::CompareAnnouncer(CompareAnnouncerServices services,
       [this](const Member& member) { under_way_.erase(member.id); });
   QObject::connect(&services_.set, &CompareSet::addRefused, this,
                    &CompareAnnouncer::on_refused);
+  QObject::connect(&services_.set, &CompareSet::takenOut, this,
+                   &CompareAnnouncer::on_taken_out);
   QObject::connect(&services_.set, &CompareSet::layerForgotten, this,
                    &CompareAnnouncer::on_layer_forgotten);
   QObject::connect(&services_.fetch, &CompareFetch::stateChanged, this,
                    &CompareAnnouncer::on_state_changed);
   QObject::connect(&services_.panel, &ComparePanel::comparingChanged, this,
                    [this] {
+                     arrived_ = false;
                      if (services_.panel.comparing()) {
                        withdraw(only_generation);
                      }
                    });
+  QObject::connect(&services_.panel, &ComparePanel::candidateChanged, this,
+                   &CompareAnnouncer::on_candidate_changed);
 }
 
 CompareAnnouncer::~CompareAnnouncer() = default;
 
 QString CompareAnnouncer::name_of(const view::StationRef& station) const {
   return facts_of(services_.stations, station).name;
+}
+
+void CompareAnnouncer::say(const QString& text) {
+  if (services_.panel.comparing()) {
+    services_.panel.announce(text);
+  } else {
+    post({.title = text, .body = {}, .details = {}});
+  }
+}
+
+void CompareAnnouncer::tell_loaded() {
+  if (under_way_.empty() and std::exchange(arrived_, false)) {
+    services_.panel.announce(services_.panel.loadedText());
+  }
 }
 
 void CompareAnnouncer::post(Message message) {
@@ -92,16 +112,29 @@ void CompareAnnouncer::on_added(const Member& member, view::CompareSlot slot) {
     layers_.insert_or_assign(project->layer,
                              facts_of(services_.stations, station).label);
   }
-  const QString said = compare_words::added(name_of(station), letter_of(slot));
-  if (services_.panel.comparing()) {
-    services_.panel.announce(said);
-  } else {
-    post({.title = said, .body = {}, .details = {}});
+  say(compare_words::added(name_of(station), letter_of(slot)));
+}
+
+void CompareAnnouncer::on_taken_out(const view::StationRef& station) {
+  say(compare_words::taken_out(name_of(station)));
+  tell_loaded();  // it may have been the last on its way
+}
+
+void CompareAnnouncer::on_candidate_changed() {
+  const auto offered = services_.panel.candidate();
+  const auto now = offered and not offered->slot
+                       ? std::optional{offered->station}
+                       : std::nullopt;
+  if (std::exchange(no_place_, now) != now and now) {
+    services_.panel.announce(QStringLiteral("%1. %2").arg(
+        services_.panel.candidateName(), services_.panel.candidateNote()));
   }
 }
 
 void CompareAnnouncer::on_refused(const view::StationRef& station,
                                   AddRefused why) {
+  // A toast that only changes its body, or nothing, is not heard again.
+  withdraw(only_generation);
   switch (why) {
     case AddRefused::full:
       post({.title = compare_words::full(),
@@ -132,6 +165,7 @@ void CompareAnnouncer::on_layer_forgotten(view::LayerId layer,
   post({.title = compare_words::layer_left(name, members),
         .body = {},
         .details = {}});
+  tell_loaded();
 }
 
 void CompareAnnouncer::on_state_changed(MemberId id) {
@@ -144,18 +178,24 @@ void CompareAnnouncer::on_state_changed(MemberId id) {
     return;
   }
   // Other units change the state of one that has its data: no news.
-  if (under_way_.erase(id) == 0 or not services_.panel.comparing() or
-      std::holds_alternative<Cancelled>(*state)) {
+  if (under_way_.erase(id) == 0 or not services_.panel.comparing()) {
     return;
   }
   const Member* const member = services_.set.find(id);
-  if (member != nullptr) {
-    const QString text = services_.panel.state_text(id);
-    const QString name = name_of(view::station_of(member->choice));
-    services_.panel.announce(text.isEmpty()
-                                 ? compare_words::arrived(name)
-                                 : QStringLiteral("%1: %2").arg(name, text));
+  if (member == nullptr) {
+    return;
   }
+  // The user's own Cancel is not told, but it may have been the last one.
+  if (not std::holds_alternative<Cancelled>(*state)) {
+    const QString problem = services_.panel.problem_text(id);
+    if (problem.isEmpty()) {
+      arrived_ = true;
+    } else {
+      services_.panel.announce(QStringLiteral("%1: %2").arg(
+          name_of(view::station_of(member->choice)), problem));
+    }
+  }
+  tell_loaded();
 }
 
 }  // namespace mov::app

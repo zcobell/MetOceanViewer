@@ -145,9 +145,8 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: Tokens.space2
 
-            Icon {
-                glyph: panel.details.kind === Details.Failed || panel.details.kind === Details.Stalled ? Icons.warning : Icons.info
-                color: panel.details.kind === Details.Failed ? Tokens.danger : Tokens.textSecondary
+            SeverityIcon {
+                severity: panel.details.severity
             }
 
             TextLabel {

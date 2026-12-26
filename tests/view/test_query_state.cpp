@@ -614,6 +614,12 @@ TEST_CASE("the days a range may touch follow the chosen parameter",
     return view::latest_day(view::day_limits(state.station, today));
   };
   CHECK(latest_with("Water level") == two_years_on);
+  // A range that goes on after today is cut there without predictions.
+  const auto tomorrow = today + std::chrono::days{1};
+  CHECK_FALSE(view::cut_at_today(state.station, tomorrow, today));
+  static_cast<void>(latest_with("Observed only, 6 min"));
+  CHECK(view::cut_at_today(state.station, tomorrow, today));
+  CHECK_FALSE(view::cut_at_today(state.station, today, today));
   CHECK(latest_with("Observed only, 6 min") == today);
   CHECK(latest_with("Water level, hourly") == two_years_on);
   CHECK(latest_with("Air temperature") == today);
@@ -632,6 +638,8 @@ TEST_CASE("the days a range may touch follow the chosen parameter",
             .horizon == view::Horizon::today);
   CHECK(view::day_limits(view::NoStation{}, today).horizon ==
         view::Horizon::today);
+  // No network's, as a file's: its data end where they end.
+  CHECK_FALSE(view::cut_at_today(view::NoStation{}, tomorrow, today));
   CHECK(view::day_limits(view::start_choice(ref<Coops>("8729840"), nullptr),
                          today)
             .horizon == view::Horizon::today);

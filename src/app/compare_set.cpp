@@ -168,13 +168,16 @@ void CompareSet::toggle(const view::StationRef& station) {
     take_out([&station](const Member& member) {
       return is_station(member, station);
     });
+    notify([&] { Q_EMIT takenOut(station); });
   } else {
     add(station);
   }
 }
 
 void CompareSet::remove(MemberId id) {
-  take_out([id](const Member& member) { return member.id == id; });
+  if (const Member* const member = find(id)) {
+    toggle(view::station_of(member->choice));
+  }
 }
 
 void CompareSet::forget_layer(view::LayerId layer) {

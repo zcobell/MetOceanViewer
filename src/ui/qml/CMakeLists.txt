@@ -65,6 +65,7 @@ qt_add_qml_module(
         SectionHeading.qml
         SettingsDialog.qml
         Shell.qml
+        SeverityIcon.qml
         ShellActions.qml
         ShortcutsDialog.qml
         SidePanel.qml

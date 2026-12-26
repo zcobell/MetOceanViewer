@@ -1500,14 +1500,16 @@ the Details card in Compare mode, over the set, the fetches, the chart feed, the
 `Query`. QML sees the panel, not the set.
 - **Rows.** One per member, in slot order: `swatch` (the color's index in `Tokens.compareSlots`),
   `letter`, `name`, `sourceName`, `shown`, `highlighted`, and what `CompareFetch::standing_of`
-  says of it, worded: `kind` (Loading, Drawn, NoLine, Problem), `detail` (source · datum · interval),
-  `peak` and `peakTime` (in the set's range), `stateText`, `note`, `sentence` for a screen reader.
+  says of it, worded: `kind` (Loading, Drawn, NoLine, Problem), `severity`, `detail` (source ·
+  datum · interval, or source · state), `peak` and `peakTime` ("peak Sep 11, 19:00", in the set's
+  range), `stateText`, `note`, `sentence` for a screen reader.
   QML names a member by its row (`remove(row)`, `setShown(row, shown)`). No role is called "slot",
   which could be passed as a row. `app::compare_words` has the words, each a pure function.
 - `action` is what the row's button does: `retry(row)` and `cancel(row)`, by `can_retry` and
   `can_cancel`, or `showRange(row)`. One role, so that a button which goes from Cancel to Retry
   keeps the focus: a row's roles change one by one. `showRange(row)` is for
-  a member that is `Elsewhere`: it sets the set's range to the time that its values cover.
+  a member that is `Elsewhere`: it sets the set's range to the time that its values cover, or to
+  the last `show_at_most` of it.
 - **For the card:** `chart` (the feed's), `title`, `memberNames`, `chartTitle`, `unitLine`,
   `loadedText`, `hasChart`, `noChartText` (why no line is drawn), `measureNames` and `measureIndex`.
 - **Range.** `range` is a `RangeField`, which the `Query` is too, so the bar has the same field and
@@ -2444,7 +2446,11 @@ The layout is A2's (§0.4).
     (Overlay, at most 3 panes).
   - At 5 and 6 members the rows become two-column chips (GM-A4). They have two lines, where the
     drawing has one: the name, and under it the peak or the reason. Beside the letter, the eye and
-    the cross, one line of 230 px would hold neither.
+    the cross, one line of 230 px would hold neither. Cancel, Retry and "Show its days" are one
+    icon button there.
+  - Three or four members stay rows, also where the card has to scroll (960 × 600). A row takes
+    42 px and a line of chips 50, so chips would save 34 px with three members and 76 with four,
+    and cost the datum, the interval and the peak's time.
   - While no line is drawn the chart's place says why: "Loading the stations' data", or "None of
     these stations has a line to draw".
   - Expand and Export are off in Compare mode until C29.
@@ -2452,7 +2458,8 @@ The layout is A2's (§0.4).
   - A selection opens the card, as in Station mode. In Compare mode the card stays open when the
     selection clears: it shows the set, which does not need one.
   - Close leaves Compare mode and closes the card. The set stays, and its count is on the header's
-    Compare button when the card opens again.
+    Compare button when the card opens again. The command "Compare stations", in the menu while the
+    set has members, leads back without a selection.
   - Opening a member's Details selects the station first (as `Reveal::fly_to`), then ends the mode.
     The candidate's Details button only ends the mode: its station is the selected one.
 - **Rows.**
@@ -2460,14 +2467,22 @@ The layout is A2's (§0.4).
     time, a state (loading, failure with Retry, "Sits out: no predictions"), show/hide and
     remove. The peak is the highest value in the set's range, or of residuals the largest.
   - A file's station without a value in the range says "No values in this range", with its own
-    days, and has Show, which sets the range to them (PROVISIONAL, §6.3).
-  - A line that is not what the measure says, or that ends early, has a note: "Predicted: no
-    observations", "No data after today".
+    days, and has "Show its days", which sets the range to them, for all stations: at most to the
+    last 365 days, as the others are asked for the same range (PROVISIONAL, §6.3).
+  - A line that is not what the measure says, or that ends early, has a note: "Predicted only",
+    "No data after today".
+  - Red is for a failure only; a provider that went silent has the warning icon in grey, and a
+    Cancel the info icon. Details has the same rule (`severity_of`).
+  - When the units change, the rows follow one after another, as each one's data are converted.
   - The list is one tab stop: ↑ ↓ move (← → too in two columns), Home and End, Space shows or
-    hides, Delete removes, Enter highlights the line, Ctrl+Enter opens the member's Details. Tab
-    goes on to the current row's Retry, Cancel or Show.
-  - By hand: a click highlights, a double click opens the Details. The eye and the cross are for
-    the pointer only; screen readers have the row's own toggle and press actions.
+    hides, Delete or Backspace removes, Enter highlights the line, Ctrl+Enter opens the member's
+    Details. Tab goes on to the current row's Retry, Cancel or "Show its days"; when that button
+    goes, the row has the focus. The keys are in the list's accessible description and in Help's
+    shortcuts.
+  - By hand: a click highlights, a double click opens the Details and leaves the highlight as it
+    was. The row's tooltip says both; a chip that has a reason in place of the peak says all of it
+    there. The eye and the cross are for the pointer only. Screen readers have the row's toggle
+    action (shows or hides) and its press action (highlights), and remove a station with Delete.
   - A highlighted station's row has the accent's background and its color's outline, and its line
     is 3.5 px wide and over the others, which stay as they are.
   - A row is named like "B, Shell Beach LA, NOAA CO-OPS, MLLW, peak 1.06 m at Sep 11 19:00,
@@ -2536,9 +2551,12 @@ The layout is A2's (§0.4).
     takes it; C29 connects it to the set's (§6.3).
 - **Search.** Shift+Enter adds the current row (`StationSearch::addToCompare(row)`), and the list
   stays open for the next one.
-- **Announcements:** "Pilots Station East added to compare as E"; "Compare holds 6
-  stations"; each member's fetch ending, as GD §4.6. A removed layer is one message that names the
-  layer, since its stations have no name by then.
+- **Announcements** (`CompareAnnouncer`, all of them): "Pilots Station East added to compare as
+  E"; "Pilots Station East removed from compare"; "Compare holds 6 stations", each time a station
+  is refused. A fetch that failed is told by itself, and the stations that loaded once, when none is
+  on its way any more: "6 of 6 stations loaded". Six messages in a row would each cut off the one
+  before. A removed layer is one message that names the layer, since its stations have no name by
+  then.
 
 ### 7.4 Export dialog
 
@@ -2948,7 +2966,7 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `docs/gui-design.md` §4.6 | Exports raise toasts; the `progress` role; a toast that becomes another is announced again | C21, done |
 | `docs/gui-design.md` §4.7, §6.4, §6.6 | The Export button in Details and the command enabled; `ChoiceList` | C22, done |
 | `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18, C27 (done) |
-| §7.3 here | In a window of 960 × 600 three or four rows leave no room for the whole chart, and the card scrolls. The two-column chips could come from three members on where they are what fits. What fits changes while the stations load, and the rows must not jump between the two | open |
+| §7.3 here | In a window of 960 × 600 three or four rows leave no room for the whole chart, and the card scrolls. The two-column chips could come from three members on where they are what fits. What fits changes while the stations load, and the rows must not jump between the two | closed: chips from five on (§7.3) |
 | `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |

@@ -18,6 +18,7 @@
 #include "chart_test_support.hpp"
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_words.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/series_ops.hpp"
@@ -33,6 +34,8 @@ using mov::app::MemberStanding;
 using mov::app::compare_words::row_sentence;
 using mov::app::compare_words::row_text;
 using mov::app::compare_words::RowText;
+using mov::app::compare_words::second_line;
+using Severity = mov::app::Details::Severity;
 using mov::view::Measure;
 namespace app = mov::app;
 namespace chart = mov::test::chart;
@@ -61,6 +64,7 @@ TEST_CASE("a row without a line says why, in a few words",
   struct Case {
     MemberStanding standing;
     const char* state;
+    Severity severity = Severity::Info;
   };
   const core::StationId<core::provider::Coops> gauge =
       std::get<view::CatalogRef<core::provider::Coops>>(
@@ -86,7 +90,7 @@ TEST_CASE("a row without a line says why, in a few words",
            app::Unlisted{
                .station = {.station = gauge,
                            .reason = view::UnlistedReason::not_in_catalog}},
-       .state = nullptr},
+       .state = "NOAA CO-OPS doesn't list this station."},
       {.standing = app::NotOffered{.problem = core::RangeOutOfBounds{}},
        .state = "That time range is too far out."},
       {.standing =
@@ -94,19 +98,22 @@ TEST_CASE("a row without a line says why, in a few words",
                .failure = {.error = fetch::HttpError{.status = 503,
                                                      .origin = fetch::Origin{}},
                            .unit = std::nullopt}},
-       .state = "NOAA CO-OPS is having trouble right now."},
+       .state = "NOAA CO-OPS is having trouble right now.",
+       .severity = Severity::Failure},
       {.standing = app::Stalled{},
-       .state = "NOAA CO-OPS stopped sending data."},
+       .state = "NOAA CO-OPS stopped sending data.",
+       .severity = Severity::Warning},
       {.standing = app::Cancelled{}, .state = "Cancelled"}};
   for (const Case& c : cases) {
+    CAPTURE(c.state);
     const RowText text = said(c.standing);
-    CHECK(text.detail == "NOAA CO-OPS");
     CHECK(text.peak.isEmpty());
     CHECK(text.note.isEmpty());
-    CHECK_FALSE(text.state.isEmpty());
-    if (c.state != nullptr) {
-      CHECK(text.state == c.state);
-    }
+    CHECK(text.state == c.state);
+    CHECK(app::severity_of(c.standing) == c.severity);
+    // The source once: some states name it.
+    CHECK(second_line(text).count(QStringLiteral("NOAA CO-OPS")) == 1);
+    CHECK(second_line(text).endsWith(text.state));
   }
 }
 
@@ -115,7 +122,7 @@ TEST_CASE("a row notes what its line or its absence does not say",
   const app::Drawn predicted{.series = chart::shown(chart::gauge_specs()[1])};
   REQUIRE(predicted.series->role() == view::SeriesRole::predicted);
   // Asked for, a prediction needs no remark.
-  CHECK(said(predicted).note == "Predicted: no observations");
+  CHECK(said(predicted).note == "Predicted only");
   CHECK(said(predicted, Measure::predicted).note.isEmpty());
 
   const app::Drawn observed{.series = chart::shown(chart::gauge_specs()[0])};
@@ -164,20 +171,25 @@ TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
 }
 
 TEST_CASE("a row in a sentence", "[app][compare_words]") {
-  const RowText drawn{.detail = QStringLiteral("NOAA CO-OPS · MLLW · 6-min"),
-                      .peak = QStringLiteral("1.06 m"),
-                      .peak_time = QStringLiteral("Sep 11, 19:00"),
-                      .state = {},
-                      .note = QStringLiteral("No data after today")};
+  const RowText drawn{
+      .parts = {QStringLiteral("NOAA CO-OPS"), QStringLiteral("MLLW"),
+                QStringLiteral("6-min")},
+      .peak = QStringLiteral("1.06 m"),
+      .peak_time = QStringLiteral("Sep 11, 19:00"),
+      .peak_word = QStringLiteral("peak"),
+      .state = {},
+      .note = QStringLiteral("No data after today")};
   CHECK(row_sentence(QStringLiteral("B"), QStringLiteral("Shell Beach LA"),
                      drawn, true, false) ==
         "B, Shell Beach LA, NOAA CO-OPS, MLLW, 6-min, peak 1.06 m at Sep 11, "
         "19:00, No data after today, shown");
-  const RowText loading{.detail = QStringLiteral("NDBC"),
-                        .peak = {},
-                        .peak_time = {},
-                        .state = QStringLiteral("Starting"),
-                        .note = {}};
+  const RowText loading{
+      .parts = {QStringLiteral("NDBC"), QStringLiteral("Starting")},
+      .peak = {},
+      .peak_time = {},
+      .peak_word = {},
+      .state = QStringLiteral("Starting"),
+      .note = {}};
   CHECK(row_sentence(QStringLiteral("C"), QStringLiteral("42001"), loading,
                      false,
                      true) == "C, 42001, NDBC, Starting, hidden, highlighted");

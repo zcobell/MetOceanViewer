@@ -12,9 +12,10 @@ import MetOceanViewer.Design
 // focus inside it and shows the focus ring while the keyboard brought it.
 //
 // Keys: ↑ ↓ move, in two columns ← → too; Home and End; Space shows or hides
-// the station's line; Delete takes the station out; Enter highlights it, or no
-// station; Ctrl Enter opens its Details. Tab goes on to the current row's Retry
-// or Cancel.
+// the station's line; Delete or Backspace takes the station out; Enter
+// highlights it, or no station; Ctrl Enter opens its Details. Tab goes on to the
+// current row's Retry, Cancel or "Show its days". The list says them to a screen
+// reader; for others they are in Help's shortcuts.
 FocusScope {
     id: members
 
@@ -60,6 +61,7 @@ FocusScope {
 
     Accessible.role: Accessible.List
     Accessible.name: qsTr("Compared stations")
+    Accessible.description: qsTr("Arrow keys move. Space shows or hides the line, Enter highlights it, %1 opens the station's Details, Delete removes the station.").arg(Qt.platform.os === "osx" ? qsTr("Command Enter") : qsTr("Ctrl Enter"))
 
     onActiveFocusChanged: {
         if (!members.activeFocus)
@@ -172,6 +174,10 @@ FocusScope {
                 onActivated: {
                     members.currentIndex = row.index;
                     members.take(false);
+                }
+                onButtonGone: byKeyboard => {
+                    members.currentIndex = row.index;
+                    members.take(byKeyboard);
                 }
             }
         }

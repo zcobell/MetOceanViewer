@@ -7,10 +7,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimeZone>
-#include <algorithm>
-#include <array>
 #include <cstddef>
-#include <iterator>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -20,6 +17,7 @@
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/details_words.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/range_field.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/overloaded.hpp"
@@ -83,21 +81,46 @@ using chart_words::from_utf8;
       subject.standing);
 }
 
-[[nodiscard]] QString note_text(const RowSubject& subject) {
+/// What `subject`'s line does not say, or why there is none; mostly empty.
+[[nodiscard]] QString note_text(const RowSubject& subject,
+                                const QTimeZone& zone) {
+  if (const auto* const elsewhere = std::get_if<Elsewhere>(&subject.standing)) {
+    return QStringLiteral("Its values: %1")
+        .arg(days_text(elsewhere->values, zone, Years::named));
+  }
   const auto* const drawn = std::get_if<Drawn>(&subject.standing);
   if (drawn != nullptr and view::is_stand_in(subject.measure, *drawn->series)) {
-    return QStringLiteral("Predicted: no observations");
+    return QStringLiteral("Predicted only");
   }
   const bool answered =
       drawn != nullptr or std::holds_alternative<NoValues>(subject.standing);
   if (answered and subject.cut_at_today) {
-    return QStringLiteral("No data after today");
+    return no_data_after_today();
   }
   if (std::holds_alternative<NoValues>(subject.standing) and
       subject.published == view::Published::once_verified) {
     return not_yet_verified_words();
   }
   return {};
+}
+
+/// RowText::parts, of a row whose state is `state`.
+[[nodiscard]] QStringList parts_of(const RowSubject& subject,
+                                   const QString& state) {
+  if (not state.isEmpty()) {
+    return state.contains(subject.source) ? QStringList{state}
+                                          : QStringList{subject.source, state};
+  }
+  QStringList parts{subject.source};
+  if (const auto* const drawn = std::get_if<Drawn>(&subject.standing)) {
+    if (const auto datum = drawn->series->series().meta().datum()) {
+      parts << from_utf8(core::to_string(*datum));
+    }
+    if (const auto step = drawn->series->plot().step()) {
+      parts << from_utf8(view::interval_label(*step));
+    }
+  }
+  return parts;
 }
 
 }  // namespace
@@ -116,41 +139,49 @@ QString measure_name(view::Measure measure) {
 
 RowText row_text(const RowSubject& subject, const QLocale& locale,
                  const QTimeZone& zone) {
-  QStringList detail{subject.source};
-  RowText text;
-  text.state = state_text(subject);
-  text.note = note_text(subject);
-  if (const auto* const elsewhere = std::get_if<Elsewhere>(&subject.standing)) {
-    text.note = QStringLiteral("Its values: %1")
-                    .arg(days_text(elsewhere->values, zone, Years::named));
+  const QString state = state_text(subject);
+  RowText text{.parts = parts_of(subject, state),
+               .peak = {},
+               .peak_time = {},
+               .peak_word = {},
+               .state = state,
+               .note = note_text(subject, zone)};
+  const auto* const drawn = std::get_if<Drawn>(&subject.standing);
+  if (drawn == nullptr) {
+    return text;
   }
-  if (const auto* const drawn = std::get_if<Drawn>(&subject.standing)) {
-    const core::SeriesMeta& meta = drawn->series->series().meta();
-    if (const auto datum = meta.datum()) {
-      detail << from_utf8(core::to_string(*datum));
-    }
-    if (const auto step = drawn->series->plot().step()) {
-      detail << from_utf8(view::interval_label(*step));
-    }
-    if (const auto peak = view::peak_of(*drawn->series, subject.range)) {
-      text.peak = value_text(locale, peak->value, meta.unit());
-      text.peak_time = time_text(locale, peak->time, zone);
-    }
+  if (const auto peak = view::peak_of(*drawn->series, subject.range)) {
+    text.peak =
+        value_text(locale, peak->value, drawn->series->series().meta().unit());
+    text.peak_time = time_text(locale, peak->time, zone);
+    text.peak_word = subject.measure == view::Measure::residual
+                         ? QStringLiteral("largest")
+                         : QStringLiteral("peak");
   }
-  text.detail = detail.join(QStringLiteral(" · "));
   return text;
+}
+
+QString second_line(const RowText& text) {
+  return text.parts.join(QStringLiteral(" · "));
+}
+
+QString peak_line(const RowText& text) {
+  return text.peak.isEmpty()
+             ? QString{}
+             : QStringLiteral("%1 %2").arg(text.peak_word, text.peak_time);
 }
 
 QString row_sentence(const QString& letter, const QString& name,
                      const RowText& text, bool shown, bool highlighted) {
   QStringList parts{letter, name};
-  parts += text.detail.split(QStringLiteral(" · "));
+  parts += text.parts;
   if (not text.peak.isEmpty()) {
-    parts << QStringLiteral("peak %1 at %2").arg(text.peak, text.peak_time);
+    parts << QStringLiteral("%1 %2 at %3")
+                 .arg(text.peak_word, text.peak, text.peak_time);
   }
-  std::ranges::copy_if(std::array{text.state, text.note},
-                       std::back_inserter(parts),
-                       [](const QString& said) { return not said.isEmpty(); });
+  if (not text.note.isEmpty()) {
+    parts << text.note;
+  }
   parts << (shown ? QStringLiteral("shown") : QStringLiteral("hidden"));
   if (highlighted) {
     parts << QStringLiteral("highlighted");
@@ -212,8 +243,8 @@ QString already_in(const QString& station, const QString& letter) {
   return QStringLiteral("%1 is in compare already, as %2").arg(station, letter);
 }
 
-QString arrived(const QString& station) {
-  return QStringLiteral("%1 loaded").arg(station);
+QString taken_out(const QString& station) {
+  return QStringLiteral("%1 removed from compare").arg(station);
 }
 
 QString layer_left(const QString& layer, std::size_t members) {

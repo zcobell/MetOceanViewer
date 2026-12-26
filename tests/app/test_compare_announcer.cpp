@@ -22,6 +22,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -34,6 +35,7 @@ namespace {
 using mov::app::ComparePanel;
 using mov::app::CompareSet;
 using mov::app::NotificationListModel;
+using mov::test::must;
 using mov::test::app::Ndbc;
 using mov::test::app::ref;
 using mov::test::app::test_now;
@@ -134,9 +136,9 @@ TEST_CASE("the card tells of a station that joins, and of its data",
   CHECK(rig.said == Lines{"42002 added to compare as B"});
   rig.said.clear();
   REQUIRE(rig.land());
-  std::ranges::sort(rig.said);
-  CHECK(rig.said ==
-        Lines{"42001 loaded", "42002: NDBC turned the request down."});
+  // Each failure by itself, and one message for all when the last is there.
+  CHECK(rig.said == Lines{"42002: NDBC turned the request down.",
+                          "1 of 2 stations loaded"});
   CHECK(rig.toasts().empty());
 
   // The series held, displayed again: no news.
@@ -159,7 +161,92 @@ TEST_CASE("a Cancel is the user's own, and is not told",
   // A Retry's end is.
   rig.panel.retry(0);
   REQUIRE(rig.land());
-  CHECK(rig.said == Lines{"42001 loaded"});
+  CHECK(rig.said == Lines{"1 of 1 station loaded"});
+}
+
+TEST_CASE("a whole set's data are one message, when the last has settled",
+          "[app][compare_announcer]") {
+  Rig rig;
+  rig.panel.setComparing(true);
+  rig.fill();
+  rig.said.clear();
+  REQUIRE(rig.land());
+  CHECK(rig.said == Lines{"6 of 6 stations loaded"});
+
+  SECTION("a new range, and one of them cancelled") {
+    rig.said.clear();
+    rig.panel.range()->chooseRange(1);
+    rig.time.advance(mov::app::CompareFetch::range_settle);
+    rig.panel.cancel(0);
+    REQUIRE(rig.land());
+    CHECK(rig.said == Lines{"5 of 6 stations loaded"});
+  }
+  SECTION("a new range, and one of them taken out") {
+    rig.said.clear();
+    rig.panel.range()->chooseRange(1);
+    rig.time.advance(mov::app::CompareFetch::range_settle);
+    rig.set.toggle(buoy(1));
+    REQUIRE(rig.land());
+    CHECK(rig.said ==
+          Lines{"42001 removed from compare", "5 of 5 stations loaded"});
+  }
+}
+
+TEST_CASE("the last station on its way can be taken out",
+          "[app][compare_announcer]") {
+  Rig rig;
+  rig.panel.setComparing(true);
+  rig.set.add(buoy(1));
+  rig.time.advance(0ms);
+  rig.set.add(buoy(3));  // it waits for the time to go on
+  const auto has_landed = [&] {
+    return not mov::app::can_cancel(
+        *rig.state->compare_fetch().state(must(rig.set.members().front()).id));
+  };
+  REQUIRE(mov::test::drive_until(has_landed, 30s));
+  rig.said.clear();
+
+  SECTION("the others have loaded then") {
+    rig.set.toggle(buoy(3));
+    CHECK(rig.said ==
+          Lines{"42003 removed from compare", "1 of 1 station loaded"});
+  }
+  SECTION("not when they had before the card was opened again") {
+    rig.panel.setComparing(false);
+    rig.panel.setComparing(true);
+    rig.set.toggle(buoy(3));
+    CHECK(rig.said == Lines{"42003 removed from compare"});
+  }
+}
+
+TEST_CASE("a station that the user takes out is told",
+          "[app][compare_announcer]") {
+  Rig rig;
+  rig.set.add(buoy(1));
+  rig.set.add(buoy(3));
+  rig.set.toggle(buoy(3));
+  CHECK(rig.toasts() == Lines{"42003 removed from compare [Compare]"});
+  rig.panel.setComparing(true);
+  rig.said.clear();
+  rig.panel.remove(0);
+  CHECK(rig.said == Lines{"42001 removed from compare"});
+  CHECK(rig.toasts().empty());
+}
+
+TEST_CASE("a selected station that a full set has no room for is told once",
+          "[app][compare_announcer]") {
+  Rig rig;
+  rig.fill();
+  rig.panel.setComparing(true);
+  rig.said.clear();
+  rig.state->selection()->select(buoy(8));
+  const std::string full =
+      "42008. Compare holds 6 stations. Remove one to add this one.";
+  CHECK(rig.said == Lines{full});
+  rig.state->selection()->select(buoy(1));  // a member
+  CHECK(rig.said.size() == 1);
+  rig.state->selection()->select(buoy(8));
+  CHECK(rig.said == Lines{full, full});
 }
 
 TEST_CASE("a station refused is a toast, in the card too",

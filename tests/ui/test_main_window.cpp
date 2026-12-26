@@ -1528,6 +1528,7 @@ class ComparedAnswers {
 // - compare-six-{light,dark}.png: six, in two columns;
 //   compare-six-residual.png: their residuals;
 // - compare-mixed-{light,dark}.png: one refused, one that loads for ever;
+//   compare-five-mixed: a fifth, so in two columns;
 // - compare-empty.png: none yet; compare-full.png: no room for the selected
 // one.
 TEST_CASE("Screenshots of the compared stations",
@@ -1600,4 +1601,7 @@ TEST_CASE("Screenshots of the compared stations",
       },
       30s));
   shoot_all("compare-mixed");
+  // As chips: a Retry, and two that wait, with Cancel.
+  add({"8729108"}, 2);
+  shoot_all("compare-five-mixed");
 }

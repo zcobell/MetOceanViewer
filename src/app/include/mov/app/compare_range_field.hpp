@@ -50,9 +50,6 @@ class CompareRangeField final : public RangeField {
 
   [[nodiscard]] QString rangeNote() const override;
   [[nodiscard]] QString historyNote() const override;
-  /// Whether the set's range goes on after today, where a member with `choice`
-  /// has no data: it has no predictions.
-  [[nodiscard]] bool cut_at_today(const view::StationChoice& choice) const;
 
  protected:
   [[nodiscard]] core::QueryRange asked_range() const override;

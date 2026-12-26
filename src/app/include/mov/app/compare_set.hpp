@@ -167,6 +167,9 @@ class CompareSet : public QObject {
   /// Project layer `layer` was removed, and `members` of its stations with it,
   /// at least one: after the last `removed` of them.
   void layerForgotten(mov::view::LayerId layer, std::size_t members);
+  /// remove() or toggle() took `station` out: after its `removed`. A removed
+  /// layer's stations are told by layerForgotten.
+  void takenOut(const mov::view::StationRef& station);
   /// `station` was not added.
   void addRefused(const mov::view::StationRef& station,
                   mov::app::AddRefused why);

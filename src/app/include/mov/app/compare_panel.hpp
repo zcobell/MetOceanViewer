@@ -13,6 +13,7 @@
 #include <QStringList>
 #include <QVariant>
 #include <QtCore/QtTypes>
+#include <chrono>
 #include <cstddef>
 #include <initializer_list>
 #include <optional>
@@ -59,10 +60,11 @@ struct ComparePanelServices {
 
 /// The Details card in Compare mode (docs/chart-design.md §7.3), as QML sees
 /// it: a row per member of the CompareSet, the candidate row, the measure, the
-/// range, the chart, and the words of the header and the footer. It owns the
-/// mode and nothing else: a member is the set's, its data CompareFetch's and
-/// its line CompareChartFeed's, asked when a row is read, as SeriesListModel
-/// asks its Chart. The words are compare_words.hpp's.
+/// range, the chart, and the words of the header and the footer. Of the
+/// comparison it owns the mode, and the field that edits the range
+/// (CompareRangeField); a member is the set's, its data and the range
+/// CompareFetch's, its line CompareChartFeed's, asked when a row is read, as
+/// SeriesListModel asks its Chart. The words are compare_words.hpp's.
 ///
 /// Rows are in slot order. A row is not a slot: with A and C taken, C's row
 /// is 1. QML names members by row, checked here; a row that is not there
@@ -140,8 +142,10 @@ class ComparePanel : public QAbstractListModel {
     ShownRole,
     /// Its RowKind.
     KindRole,
-    /// compare_words::RowText: `detail`, `peak`, `peakTime`, `stateText` and
-    /// `note`.
+    /// severity_of what the row says, a Details::Severity.
+    SeverityRole,
+    /// compare_words: second_line, the peak and peak_line, the state by itself,
+    /// for a narrow row, and the note.
     DetailRole,
     PeakRole,
     PeakTimeRole,
@@ -174,6 +178,10 @@ class ComparePanel : public QAbstractListModel {
   };
   Q_ENUM(RowAction)
 
+  /// The most that showRange asks of the other stations: a file of decades
+  /// would have thousands of requests sent (PROVISIONAL).
+  static constexpr std::chrono::days show_at_most{365};
+
   explicit ComparePanel(ComparePanelServices services,
                         QObject* parent = nullptr);
   ComparePanel(const ComparePanel&) = delete;
@@ -199,10 +207,12 @@ class ComparePanel : public QAbstractListModel {
   Q_INVOKABLE void retry(int row);
   Q_INVOKABLE void cancel(int row);
   /// Sets the set's range to the time that the row's values cover, when they
-  /// are all outside it.
+  /// are all outside it, or to the last show_at_most of it.
   Q_INVOKABLE void showRange(int row);
   /// Highlights the row's member, or none when it is the one.
   Q_INVOKABLE void toggleHighlight(int row);
+  /// Undoes the toggleHighlight before it: it was a double click's first click.
+  Q_INVOKABLE void takeBackHighlight();
   /// Selects the row's station and flies to it, with the member's choice, so
   /// that Details shows the datum the row showed; then ends Compare mode.
   Q_INVOKABLE void openDetails(int row);
@@ -238,9 +248,9 @@ class ComparePanel : public QAbstractListModel {
   [[nodiscard]] bool hasChart() const;
   [[nodiscard]] QString noChartText() const;
 
-  /// Why member `id` has no line now, as its row says; empty with one, and
-  /// for one that has left.
-  [[nodiscard]] QString state_text(MemberId id) const;
+  /// Why the data of member `id` did not come, as its row says; empty when
+  /// they did, and for one that has left.
+  [[nodiscard]] QString problem_text(MemberId id) const;
 
   /// Has the card tell a screen reader `text`.
   void announce(const QString& text) { Q_EMIT announced(text); }
@@ -293,10 +303,13 @@ class ComparePanel : public QAbstractListModel {
   Selection* selection_;
   Query* query_;
   const DisplaySetting* display_;
+  const Clock* clock_;
   StationSources stations_;
   CompareRangeField range_;
   std::vector<Row> rows_;
   bool comparing_ = false;
+  /// The highlighted member before the last toggleHighlight.
+  std::optional<MemberId> highlight_before_;
 };
 
 }  // namespace mov::app

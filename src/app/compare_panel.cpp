@@ -12,6 +12,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTimeZone>
 #include <QVariant>
 #include <algorithm>
 #include <array>
@@ -29,6 +30,7 @@
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compare_words.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/list_row.hpp"
 #include "mov/app/query.hpp"
@@ -39,6 +41,8 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/present.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/time.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/query_state.hpp"
@@ -92,6 +96,7 @@ ComparePanel::ComparePanel(ComparePanelServices services, QObject* parent)
       selection_{&services.selection},
       query_{&services.query},
       display_{&services.display},
+      clock_{&services.clock},
       stations_{services.stations},
       range_{services.set, services.fetch, services.query, services.clock,
              services.display} {
@@ -132,13 +137,15 @@ void ComparePanel::follow() {
   });
   QObject::connect(feed_->chart(), &Chart::contentChanged, this,
                    &ComparePanel::wordsChanged);
-  // Who has a value in the range, and "No data after today".
-  QObject::connect(&range_, &RangeField::rangeNotesChanged, this, [this] {
+  // Who has a value in covered(), and whose data end before it does.
+  QObject::connect(fetch_, &CompareFetch::rangeChanged, this, [this] {
     tell_rows();
     Q_EMIT wordsChanged();
   });
-  QObject::connect(display_, &DisplaySetting::zoneChanged, this,
-                   [this] { tell_rows({PeakTimeRole, SentenceRole}); });
+  // Times, days, and which day today is.
+  QObject::connect(display_, &DisplaySetting::zoneChanged, this, [this] {
+    tell_rows({PeakTimeRole, NoteRole, SentenceRole});
+  });
   QObject::connect(selection_, &Selection::changed, this,
                    &ComparePanel::tell_candidate);
   QObject::connect(&stations_.catalogs, &StationLayers::installed, this,
@@ -178,7 +185,8 @@ QVariant ComparePanel::data(const QModelIndex& index, int role) const {
 
 QVariant ComparePanel::member_data(const Row& row, const Member& member,
                                    int role) const {
-  // Never null: the member is in the set.
+  // Never null: CompareFetch hears of a new member before this does, and
+  // `member` is in the set.
   const MemberState& state = *fetch_->state(member.id);
   const bool highlighted = set_->highlighted() == member.id;
   switch (role) {
@@ -188,14 +196,16 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
       return highlighted;
     case KindRole:
       return QVariant::fromValue(kind_of(standing_of(row)));
+    case SeverityRole:
+      return QVariant::fromValue(severity_of(standing_of(row)));
     case ActionRole:
       return QVariant::fromValue(action_of(state, standing_of(row)));
     case DetailRole:
-      return text_of(row, member).detail;
+      return compare_words::second_line(text_of(row, member));
     case PeakRole:
       return text_of(row, member).peak;
     case PeakTimeRole:
-      return text_of(row, member).peak_time;
+      return compare_words::peak_line(text_of(row, member));
     case StateTextRole:
       return text_of(row, member).state;
     case NoteRole:
@@ -210,7 +220,8 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
 }
 
 MemberStanding ComparePanel::standing_of(const Row& row) const {
-  // Waiting for a member that a listener before this one took out.
+  // None for a member that has left, whose row is still to go: a removed
+  // layer's leave together, before the first of their rows.
   return fetch_->standing_of(row.id, feed_->measure())
       .value_or(MemberStanding{Waiting{}});
 }
@@ -218,37 +229,38 @@ MemberStanding ComparePanel::standing_of(const Row& row) const {
 compare_words::RowText ComparePanel::text_of(const Row& row,
                                              const Member& member) const {
   const view::StationChoice choice = view::station_choice(member.choice);
+  const std::optional<core::TimeRange> covered = fetch_->covered();
+  const QTimeZone zone = display_->time_zone();
   return compare_words::row_text(
       {.standing = standing_of(row),
-       .range = fetch_->covered(),
+       .range = covered,
        .measure = feed_->measure(),
        .source = facts_of(stations_, row.station).label,
        .published = view::published(choice),
-       .cut_at_today = range_.cut_at_today(choice)},
-      QLocale{}, display_->time_zone());
+       .cut_at_today =
+           covered and view::cut_at_today(choice, day_in(zone, covered->end()),
+                                          day_in(zone, clock_->now()))},
+      QLocale{}, zone);
 }
 
-QString ComparePanel::state_text(MemberId id) const {
+QString ComparePanel::problem_text(MemberId id) const {
   const auto row = std::ranges::find(rows_, id, &Row::id);
   const Member* const member = set_->find(id);
-  return row != rows_.end() and member != nullptr ? text_of(*row, *member).state
-                                                  : QString{};
+  if (row == rows_.end() or member == nullptr or
+      kind_of(standing_of(*row)) != RowKind::Problem) {
+    return {};
+  }
+  return text_of(*row, *member).state;
 }
 
 QHash<int, QByteArray> ComparePanel::roleNames() const {
-  return {{ColorRole, "swatch"},
-          {LetterRole, "letter"},
-          {NameRole, "name"},
-          {SourceNameRole, "sourceName"},
-          {ShownRole, "shown"},
-          {KindRole, "kind"},
-          {DetailRole, "detail"},
-          {PeakRole, "peak"},
-          {PeakTimeRole, "peakTime"},
-          {StateTextRole, "stateText"},
-          {NoteRole, "note"},
-          {ActionRole, "action"},
-          {HighlightedRole, "highlighted"},
+  return {{ColorRole, "swatch"},        {LetterRole, "letter"},
+          {NameRole, "name"},           {SourceNameRole, "sourceName"},
+          {ShownRole, "shown"},         {KindRole, "kind"},
+          {SeverityRole, "severity"},   {DetailRole, "detail"},
+          {PeakRole, "peak"},           {PeakTimeRole, "peakTime"},
+          {StateTextRole, "stateText"}, {NoteRole, "note"},
+          {ActionRole, "action"},       {HighlightedRole, "highlighted"},
           {SentenceRole, "sentence"}};
 }
 
@@ -288,17 +300,25 @@ void ComparePanel::showRange(int row) {
   }
   const MemberStanding shown = standing_of(*asked);
   if (const auto* const elsewhere = std::get_if<Elsewhere>(&shown)) {
-    fetch_->set_range(core::Between{.range = elsewhere->values});
+    // The last of them: a gauge beside a file of decades would else be asked
+    // for decades.
+    const core::TimeRange& values = elsewhere->values;
+    const core::Time begin =
+        std::max(values.begin(), values.end() - show_at_most);
+    fetch_->set_range(core::Between{
+        .range = core::TimeRange::make(begin, values.end()).value_or(values)});
   }
 }
 
 void ComparePanel::toggleHighlight(int row) {
   if (const Row* const asked = at(row)) {
-    set_->highlight(set_->highlighted() == asked->id
-                        ? std::nullopt
-                        : std::optional{asked->id});
+    highlight_before_ = set_->highlighted();
+    set_->highlight(highlight_before_ == asked->id ? std::nullopt
+                                                   : std::optional{asked->id});
   }
 }
+
+void ComparePanel::takeBackHighlight() { set_->highlight(highlight_before_); }
 
 void ComparePanel::openDetails(int row) {
   const Row* const asked = at(row);
@@ -321,6 +341,7 @@ void ComparePanel::on_added(const Member& member, view::CompareSlot slot) {
                           .slot = slot,
                           .station = view::station_of(member.choice)});
   endInsertRows();
+  tell_rows();  // covered() is the fetched members', once there is one
   Q_EMIT countChanged();
   Q_EMIT wordsChanged();
   tell_candidate();
@@ -332,6 +353,7 @@ void ComparePanel::on_removed(const Member& member) {
   beginRemoveRows({}, row, row);
   rows_.erase(gone);
   endRemoveRows();
+  tell_rows();  // covered() is of all of the files' data without a fetched one
   Q_EMIT countChanged();
   Q_EMIT wordsChanged();
   tell_candidate();

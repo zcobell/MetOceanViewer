@@ -546,7 +546,7 @@ marked ★ and ★★):
 | `Selection` | `changed` | `ComparePanel` (the candidate row) |
 | `CompareSet` | `added`, `removed`, `shownChanged`, `highlightedChanged` | `ComparePanel` (its rows, the candidate) |
 | `CompareFetch`, `CompareChartFeed` and its `Chart` | `stateChanged`, `rangeChanged`; `measureChanged`; `contentChanged` | `ComparePanel` (the rows' words, the title, the unit) |
-| `CompareSet`, `CompareFetch` | `added`, `addRefused`, `removed`, `layerForgotten`; `stateChanged` | `CompareAnnouncer` → `ComparePanel::announced` (QML) or `NotificationListModel` |
+| `CompareSet`, `CompareFetch` | `added`, `addRefused`, `takenOut`, `layerForgotten`; `stateChanged` | `CompareAnnouncer` → `ComparePanel::announced` (QML) or `NotificationListModel` |
 | `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareFetch` (its members' fetches, on the next turn) |
 | `DisplaySetting` | `changed` | `CompareFetch` (displays its members again) |
 | `CompareFetch` | `stateChanged`, `rangeChanged` | `CompareChartFeed` (the lines, the window) |

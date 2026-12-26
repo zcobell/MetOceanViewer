@@ -743,3 +743,24 @@ TEST_CASE("a removed layer is told of once, after its last station",
   rig.set.forget_layer(two);
   CHECK(told == Lines{"removed", "removed", "2 left"});
 }
+
+TEST_CASE("a station taken out by itself is told of after it has left",
+          "[app][compare_set]") {
+  Rig rig;
+  const mov::view::LayerId layer = rig.add_layer("run.imeds");
+  rig.add(in_layer(layer, 0));
+  rig.add(buoy(1));
+  rig.add(buoy(2));
+  const MemberId second = rig.member('C').id;
+  std::vector<StationRef> out;
+  QObject::connect(&rig.set, &CompareSet::takenOut, &rig.set,
+                   [&](const StationRef& station) {
+                     CHECK_FALSE(rig.set.slot_of(station).has_value());
+                     out.push_back(station);
+                   });
+  rig.set.remove(second);
+  rig.set.remove(second);  // it has left
+  rig.set.toggle(buoy(1));
+  rig.set.forget_layer(layer);
+  CHECK(out == std::vector<StationRef>{buoy(2), buoy(1)});
+}
