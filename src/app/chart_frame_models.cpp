@@ -5,14 +5,12 @@
 
 #include <cstddef>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
 
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_models.hpp"
-#include "mov/core/to_vector.hpp"
 
 namespace mov::app {
 
@@ -21,12 +19,12 @@ FrameModels::DrawingRows FrameModels::rows_of(const Drawing* drawing) {
   if (drawing == nullptr) {
     return rows;
   }
-  rows.value_ticks = core::to_vector(
-      drawing->panes | std::views::transform([this](const PaneDrawing& pane) {
-        return DrawingRows::ValueTicks{
-            .model = value_ticks_of(pane.key),
-            .rows = ValueTickListModel::rows(pane.ticks)};
-      }));
+  rows.value_ticks.reserve(drawing->panes.size());
+  // A loop: value_ticks_of makes the model of a new pane.
+  for (const PaneDrawing& pane : drawing->panes) {
+    rows.value_ticks.push_back({.model = value_ticks_of(pane.key),
+                                .rows = ValueTickListModel::rows(pane.ticks)});
+  }
   rows.ticks = TimeTickListModel::rows(drawing->ticks);
   rows.letters = LetterListModel::rows(line_letters(*drawing));
   rows.panes = PaneListModel::rows(drawing->panes, value_ticks_);

@@ -24,7 +24,6 @@
 #include "mov/app/list_row.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
-#include "mov/core/to_vector.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/in_view.hpp"
@@ -202,11 +201,15 @@ int NetworkTreeListModel::firstMatch() const {
 }
 
 std::vector<NetworkTreeListModel::Row> NetworkTreeListModel::rows_now() const {
-  return core::to_vector(tree_.rows(shown_, groups(), tree_filter_) |
-                         std::views::transform([this](view::TreeRow& row) {
-                           const auto count = in_view(row.node);
-                           return Row{.row = std::move(row), .count = count};
-                         }));
+  std::vector<view::TreeRow> shown = tree_.rows(shown_, groups(), tree_filter_);
+  std::vector<Row> rows;
+  rows.reserve(shown.size());
+  // A loop: it moves out of each, which a transform view must not.
+  for (view::TreeRow& row : shown) {
+    const auto count = in_view(row.node);
+    rows.push_back(Row{.row = std::move(row), .count = count});
+  }
+  return rows;
 }
 
 std::optional<std::uint32_t> NetworkTreeListModel::in_view(

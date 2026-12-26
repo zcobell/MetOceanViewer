@@ -129,7 +129,7 @@ enum class Year : bool { left_out, named };
 /// Chart::description (view::chart_facts in words): "Observed from -0.12 m to
 /// 1.25 m. Hidden: Residual. Dec 20, 2026, 12:00 CST to ...". Empty for a
 /// chart without series. Of compared stations: "A Pensacola from -0.12 m to
-/// 1.25 m MLLW."
+/// 1.25 m MLLW." `visible` has one entry for each of the content's series.
 [[nodiscard]] QString description(const QLocale& locale,
                                   const ChartContent& content,
                                   const std::vector<bool>& visible,

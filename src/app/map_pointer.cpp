@@ -5,7 +5,6 @@
 
 #include <QPointF>
 #include <algorithm>
-#include <iterator>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -19,7 +18,6 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
-#include "mov/core/filter_map.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
@@ -111,22 +109,22 @@ std::optional<view::StationRef> MapPointer::pick_at(QPointF point) const {
     return lettered;
   }
   const auto& [catalogs, projects] = sources_;
-  std::vector<view::PickLayer> layers = core::filter_map(
-      view::catalog_layer_table,
-      [&](const view::CatalogLayerInfo& row) -> std::optional<view::PickLayer> {
-        const view::StationPayload* const payload =
-            catalogs.payload(view::layer_network(row.layer));
-        if (payload == nullptr) {
-          return std::nullopt;
-        }
-        return view::CatalogPickLayer{
-            .payload = *payload, .shown = catalogs.shown(), .layer = row.layer};
-      });
-  std::ranges::transform(
-      projects.layers() | std::views::filter(&ProjectLayer::shown),
-      std::back_inserter(layers), [](const ProjectLayer& project) {
-        return view::ProjectPickLayer{.payload = project.data->payload};
-      });
+  // Loops: two kinds of layer go into one list.
+  std::vector<view::PickLayer> layers;
+  layers.reserve(view::catalog_layer_table.size() + projects.layers().size());
+  for (const view::CatalogLayerInfo& row : view::catalog_layer_table) {
+    if (const view::StationPayload* payload =
+            catalogs.payload(view::layer_network(row.layer))) {
+      layers.emplace_back(view::CatalogPickLayer{
+          .payload = *payload, .shown = catalogs.shown(), .layer = row.layer});
+    }
+  }
+  for (const ProjectLayer& project : projects.layers()) {
+    if (project.shown) {
+      layers.emplace_back(
+          view::ProjectPickLayer{.payload = project.data->payload});
+    }
+  }
   return view::pick(layers, *pointer, view->scale, view::pick_tolerance);
 }
 

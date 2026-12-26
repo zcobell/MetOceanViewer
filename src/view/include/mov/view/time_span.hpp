@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <optional>
 
 #include "mov/core/time.hpp"
@@ -18,13 +19,15 @@ struct TimeSpan {
   friend constexpr bool operator==(const TimeSpan&, const TimeSpan&) = default;
 };
 
-/// The smallest span that holds both; nullopt (no sample) is the identity.
+/// The smallest span that holds both, each with first <= last; nullopt (no
+/// sample) is the identity.
 [[nodiscard]] constexpr std::optional<TimeSpan> join(
     const std::optional<TimeSpan>& a,
     const std::optional<TimeSpan>& b) noexcept {
   if (not a or not b) {
     return a ? a : b;
   }
+  assert(a->first <= a->last and b->first <= b->last);
   return TimeSpan{.first = std::ranges::min(a->first, b->first),
                   .last = std::ranges::max(a->last, b->last)};
 }

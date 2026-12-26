@@ -74,11 +74,14 @@ template <class KeyOf>
 std::vector<AxisGroup> groups_of(std::span<const std::size_t> of,
                                  KeyOf key_of) {
   std::vector<Indices> members = classes(of, key_of);
-  return core::to_vector(members | std::views::transform([&key_of](Indices& c) {
-                           const std::size_t first = c.front();
-                           return AxisGroup{.key = key_of(first),
-                                            .series = std::move(c)};
-                         }));
+  std::vector<AxisGroup> groups;
+  groups.reserve(members.size());
+  // A loop: it moves out of each, which a transform view must not.
+  for (Indices& c : members) {
+    const std::size_t first = c.front();
+    groups.push_back(AxisGroup{.key = key_of(first), .series = std::move(c)});
+  }
+  return groups;
 }
 
 }  // namespace

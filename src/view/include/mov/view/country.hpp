@@ -127,13 +127,32 @@ static_assert(unique_country_codes(), "country_table names each code once");
       country);
 }
 
-/// The order countries are listed in, everywhere: A to Z by name,
-/// International last. (The Data tab puts the home country before them.)
-[[nodiscard]] constexpr bool country_before(const Country& a,
-                                            const Country& b) {
+namespace detail {
+
+/// country_before, by the names that `name_of` gives the codes.
+template <class NameOf>
+[[nodiscard]] constexpr bool country_before(const Country& a, const Country& b,
+                                            NameOf name_of) {
   const bool a_last = std::holds_alternative<International>(a);
   const bool b_last = std::holds_alternative<International>(b);
-  return a_last != b_last ? b_last : country_name(a) < country_name(b);
+  if (a_last or b_last) {
+    return b_last and not a_last;
+  }
+  const std::string name_a = name_of(a);
+  const std::string name_b = name_of(b);
+  return name_a != name_b ? name_a < name_b
+                          : std::get<CountryCode>(a) < std::get<CountryCode>(b);
+}
+
+}  // namespace detail
+
+/// The order countries are listed in, everywhere: A to Z by name, then by
+/// code, International last. (The Data tab puts the home country before them.)
+/// A strict total order: only equal countries tie, so equal ones are
+/// neighbours in a sorted list, even where two codes share a name.
+[[nodiscard]] constexpr bool country_before(const Country& a,
+                                            const Country& b) {
+  return detail::country_before(a, b, country_name);
 }
 
 }  // namespace mov::view

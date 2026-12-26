@@ -63,7 +63,8 @@ class EnumSet {
   }
 
   /// The set of the enumerators that pass `pred`, asked of each once, in order.
-  template <std::predicate<E> Pred>
+  template <class Pred>
+    requires std::predicate<Pred&, E>
   [[nodiscard]] static constexpr EnumSet where(Pred pred) {
     EnumSet out;
     for (const E e : Enumerators<E>::values) {

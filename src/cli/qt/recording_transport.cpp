@@ -135,7 +135,7 @@ std::expected<void, io::Error> remove_stale_bodies(
   for (std::filesystem::directory_iterator it{dir, ec}, end;
        not ec and it != end; it.increment(ec)) {
     if (body_name(it->path().filename().generic_string()) and
-        std::ranges::find(keep, it->path()) == keep.end()) {
+        not std::ranges::contains(keep, it->path())) {
       old.push_back(it->path());
     }
   }

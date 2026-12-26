@@ -277,7 +277,7 @@ LenientRead<std::vector<SavedStation>> SavedStationList::read(
     if (not station) {
       read.dropped.emplace_back(entry);
     } else if (read.value.size() < cap and
-               std::ranges::find(read.value, *station) == read.value.end()) {
+               not std::ranges::contains(read.value, *station)) {
       read.value.push_back(*std::move(station));
     }
   }

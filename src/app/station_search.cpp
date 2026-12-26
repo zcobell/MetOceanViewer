@@ -325,11 +325,14 @@ void StationSearch::rebuild_rows() {
   std::vector<StationRow> favorites;
   if (const std::size_t all = favorite_index_.entries().size(); all > 0) {
     const std::array<const view::SearchIndex*, 1> index{&favorite_index_};
-    for (const view::SearchHit& hit : view::search(query, index, center, all)) {
-      if (view::shows(scope_, hit.entry->ref)) {
-        favorites.push_back(row(Section::Favorites, hit));
-      }
-    }
+    favorites = core::to_vector(
+        view::search(query, index, center, all) |
+        std::views::filter([this](const view::SearchHit& hit) {
+          return view::shows(scope_, hit.entry->ref);
+        }) |
+        std::views::transform([&row](const view::SearchHit& hit) {
+          return row(Section::Favorites, hit);
+        }));
   }
   // The best other matches: as many more as there are favorites among
   // them, so that leaving those out still fills the limit.
