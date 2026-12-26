@@ -335,11 +335,11 @@ class HeaderReader {
  private:
   std::expected<void, Error> time_columns(
       const Line& line, const std::vector<std::string_view>& words) {
-    for (std::size_t i = 0; i < date_fields; ++i) {
-      if (i >= words.size() or not is_time_name(words[i], i)) {
-        return io::detail::fail(missing_header(
-            line, i < words.size() ? words[i] : std::string_view{}));
-      }
+    const auto wanted = std::views::iota(std::size_t{0}, date_fields);
+    const auto [word, i] = std::ranges::mismatch(words, wanted, is_time_name);
+    if (i != wanted.end()) {
+      return io::detail::fail(missing_header(
+          line, word != words.end() ? *word : std::string_view{}));
     }
     header_.minutes = words.size() > date_fields and
                       words[date_fields] == time_names.at(date_fields);
