@@ -254,6 +254,38 @@ TEST_CASE("convert: ADCIRC netCDF output", "[cli][convert]") {
                  "CRS of the station coordinates"));
 }
 
+TEST_CASE("convert: --station-axes settles what the file does not say",
+          "[cli][convert]") {
+  // A serial run without a centre: 41 north, 72 west, the latitude in `x`.
+  const ScratchDir dir;
+  mov::test::ncgen::AdcircNc spec;
+  spec.stations = 1;
+  spec.ics = 2;
+  spec.x = {41.0};
+  spec.y = {-72.0};
+  mov::test::ncgen::make_adcirc_nc(dir / "fort.61.nc", spec);
+  const std::vector<std::string> base{"convert",      arg(dir / "fort.61.nc"),
+                                      "-o",           "-",
+                                      "--format",     "json",
+                                      "--crs",        "EPSG:4326",
+                                      "--cold-start", "2010-01-01"};
+  const CliResult asked = run(base);
+  CHECK(asked.code == 0);
+  CHECK(contains(asked.err, "--station-axes"));
+
+  std::vector<std::string> told = base;
+  told.insert(told.end(), {"--station-axes", "exchanged"});
+  const CliResult answered = run(told);
+  CHECK(answered.code == 0);
+  CHECK(answered.err.empty());
+  CHECK(answered.out != asked.out);
+
+  told.back() = "as-written";
+  const CliResult kept = run(told);
+  CHECK(kept.err.empty());
+  CHECK(kept.out == asked.out);
+}
+
 TEST_CASE("convert: D-Flow FM history files", "[cli][convert]") {
   const ScratchDir dir;
   mov::test::ncgen::DflowNc spec;

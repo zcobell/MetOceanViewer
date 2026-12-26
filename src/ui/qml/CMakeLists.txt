@@ -12,9 +12,6 @@
 # icons, fonts), which this module's QML imports.
 add_subdirectory(design)
 
-# Before qt_add_qml_module, which writes the qmldir.
-set_source_files_properties(chart/DevicePixels.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-
 qt_add_library(mov_ui_qml STATIC)
 qt_add_qml_module(
     mov_ui_qml
@@ -84,7 +81,6 @@ qt_add_qml_module(
         chart/ChartTable.qml
         chart/ChartView.qml
         chart/Crosshair.qml
-        chart/DevicePixels.qml
         chart/ExpandedChart.qml
         chart/GridLines.qml
         chart/LetterColumn.qml

@@ -1251,7 +1251,8 @@ The header carries the full read and write contract. The v5 rules it applies, an
 - Only the exact legacy sentinels are masked (C9, the owner's veto of a `<= -999` rule
   here: `-99998.9` and `-999` are values). A v4 header may carry a unit where the datum
   goes (`NOAA UTC ft`): a lone third word that is not a datum but is a unit of a family
-  is the unit.
+  is the unit. ADCIRCModules begins line 3 with a percent sign and prints its null as
+  `-1.797693e+308`; both are known (`docs/model-formats.md` §4).
 - Each station's rows go through `normalize`; equal names get `#2`, `#3` ids (IMEDS has
   no id column, so the id is the name made unique); a NUL in a name becomes U+FFFD
   rather than cutting the name (C14's "cut at the first NUL" is for fixed-width char
@@ -1363,6 +1364,9 @@ is `FormatError{unsupported_crs, "EPSG:n"}`, an unopenable database
 PROJ cannot transform `bad_coordinates` with the station; a position that is not a
 `Location` stays `ParseError{out_of_range}` at the latitude field or the first coordinate
 (`detail::position_at`). The count line is split like the others (`2,stations` is 2).
+The rest follows ADCIRC's own reading of these lines (`docs/model-formats.md` §3.1): the
+magnitude of the count, no line past it (`extra_station_lines`), `D` exponents, and a name
+that keeps its commas and ends at an exclamation mark.
 Order matters: the name is cut at the first NUL (C14) by the word join *before*
 `replace_invalid_utf8`, which would turn a NUL into U+FFFD.
 
@@ -1382,22 +1386,43 @@ station it is a matter of seconds and 16 bytes per sample of memory.
 
 The contract is in the header. Decisions behind it:
 
-- `AdcircNcRequest{kind, cold_start, crs, stations}`: the caller names the kind (as the
+- What ADCIRC writes, by version: `docs/model-formats.md` §2. What the global attributes
+  say of the run (`ics`, `nws`, `slam0`, `sfea0`) is `detail::AdcircRun`
+  (`src/io/adcirc_run.hpp`), read once; the rules that follow from it are pure functions
+  there.
+- `AdcircNcRequest{kind, cold_start, crs, stations, axes}`: the caller names the kind (as the
   ASCII request does) and the catalog still reports the one the file has. A kind the
   file lacks is `missing_variable` (`partner_variable_missing` for a missing `v-vel` /
   `windy`). Detection is a global `model` of `ADCIRC` (cut at a NUL, trimmed); anything
   else, **including an attribute that is not text**, is `not_this_format`.
 - **The file's CRS is not read** beyond `ics` (D28): `x` / `y` are in the `crs` the caller
   states; `HorizontalProjectionEPSG` and `EPSG` belong to the station dialects. `ics`
-  (global, int) 1 is Cartesian and 2 spherical; `ics` 2 with a projected `crs`, or 1 with a
-  geographic one, is a `crs_mismatch` warning from `inspect` and `read`. The legacy
+  (global, int) 1 is Cartesian and 2 or 20–24 spherical; a spherical one with a projected
+  `crs`, or 1 with a geographic one, is a `crs_mismatch` warning from `inspect` and `read`.
+  The legacy
   fixtures have `ics = 2` and store `x` and `y` as **floats**: the stations are the
   floats' values.
+- **Exchanged axes.** Serial spherical runs of ADCIRC write latitudes to `x`.
+  `detail::station_axes` decides from the values of the whole file (never from the
+  selection, so `inspect` and every `read` agree): `station_axes_exchanged` when a value is
+  no latitude, `station_axes_judged_exchanged` by the projection's centre,
+  `station_axes_uncertain` when neither tells. No doubtful case is silent, whichever way
+  round it is read. Only for a geographic `crs`. The requests' `axes` (`AxisOrder`:
+  `automatic`, `as_written`, `exchanged`) overrules it, for any `crs`, without a warning.
+- **Units and wind stress.** `detail::adcirc_columns` takes the system of units from the
+  data's `units` and, for the wind file, velocity or stress from `nws`; `adcirc_schema`
+  turns both into columns. A wind velocity is in m s-1 whatever the label says
+  (`wind_unit_ignored`).
 - **Clock.** With `cold_start`: seconds after it, calendar proleptic Gregorian, and
   `time:units` is only looked at (if it parses and its epoch is **more than a second**
   from the cold start, `cold_start_differs`). Without: `units` and `calendar` through
-  `parse_cf_time_units` with an `epoch_used` warning; units that are absent or do not
-  parse are the NCDATE placeholder, `cold_start_required` (never a `ParseError`); a
+  `parse_cf_time_units` with an `epoch_used` warning, less an exclamation mark and what
+  follows it (a comment of the `fort.15`; the catalog and the warnings show the text as
+  written). `time:base_date` has the same date uncut and is taken instead when `units` is
+  what a cut at 60 characters leaves of it, or has no date itself; any other `units` was
+  changed after the run and stands.
+  Units that do not parse (or are absent), without such a `base_date`,
+  are the NCDATE placeholder, `cold_start_required` (never a `ParseError`); a
   placeholder that parses (`1970-01-01`) is taken at its word and `epoch_used` is what
   tells the user.
 - **Values.** Dry is judged on the *unpacked* value before the attribute masking, so the
@@ -1672,11 +1697,12 @@ temperature and a `difference`.
 ### 5.7 HWM file — `hwm_file.hpp`
 
 The contract is in the header; the elevation boundary is §3's. The header rule: the first
-non-blank line is a header iff it has **five or six comma fields**, something in them, and
+non-blank line is a header iff it has **five to seven comma fields**, something in them, and
 **no field looks numeric**, where "looks numeric" is wider than "parses" (`1e999`, `nan`,
 `inf`, `Infinity`, `****` count), so a first line of `nan,nan,nan,nan,nan` is a
 `bad_number` error; a words-only line with another number of fields (`# lon lat`) is a
-`wrong_field_count` error, not a header. The limit counts numbers: marks × 5.
+`wrong_field_count` error, not a header. So is a row of seven whose sixth is not modeled less
+observed: only ADCIRCModules writes seven, and an id in front would read shifted. The limit counts numbers: marks × 5.
 `tests/io/test_hwm_golden.cpp` reads §3's fixtures through `parse_hwm_csv` and checks the
 parser against the test-only loader mark for mark and against `golden.txt`.
 
@@ -1880,7 +1906,7 @@ right operand's, the `shift_time` overflow limit off by one.
 | adcirc_netcdf | `make_adcirc_nc`: float, double, packed int8/16/32, int64 and ubyte data (`type_mismatch`), `_FillValue` / `missing_value` / `scale_factor` / `add_offset`, `station_name` with junk after the NUL and any row length, `time` not dimension 0, transposed data, int64 time with a fill (`time_missing`), any `time:units` and `calendar`, a missing, other or non-text `model`, `ics`, explicit chunking, deflate, CDF-1/CDF-2/netCDF-4; zeta fill → Dry, u-vel fill → Missing (N7); cold start explicit vs `epoch_used` vs `cold_start_required`, `cold_start_differs`; selection required / out of range; non-increasing → error; block read equals column read for every grouping; D28 (geographic non-4326, projected velocity / wind / scalar, `crs_mismatch`); `[legacy]` originals: catalog (`Station One...`, float coordinates, the `seconds since Met` placeholder, `ics = 2`), first and last values to 17 digits (fort.61's first station dry throughout), ASCII == netCDF to 1e-9; open/close counts (B5) |
 | dflow | `make_dflow_nc`: `laydim` and `laydimw` of different lengths, flat / layered / interface variables, float, double, integer or 64-bit, per-variable attributes, blank or NUL name padding at any `name_len`, `stations` before `time`, coordinates over `(time, stations)`, each dimension and variable left out (B2, B11, B12); `AtLayer::make` 0 and n+1 (N16); `Flat` vs `AtLayer` typing and `dimension_mismatch`; derived values and meta, flat and projected; `_FillValue`; NaN; catalog excludes `laydimw`; open/close counts |
 | station_netcdf | writer: SN §14.1 rows; `choose_layout`; status iff Dry; canonical conversion (ft → m, mH2O → hPa, ft3/s → m3 s-1), `noncanonical_unit`; every writer error and warning; reserved names; options; `too_many_samples` through `detail::StationNcWriteLimits`; injected `now` determinism; idempotence; a fault at every atomic stage; golden CDL; the canonical files (`mov_station_nc_canonical`). v5 reader: every §12.9 error and the warning order; the padding boundary read (a 50-station file with one 10000-sample station bounded by `max_elements = 1000`: boundary passes, `whole` is `too_large`; and `whole` sees padding the boundary read does not). Foreign: the five layouts in every variant the tests need, transposed matrices, `NC_STRING` and integer ids, packing, quality flags, datums, water-level hints, time ranking and the decoy time variable, the order of the warnings. Legacy: name_len 7/50/300 and 150-byte names (B7), junk after the NUL, `referenceDate` 19/20/120 bytes (B8) and text after it, default and explicit fill, NaN, `-99999` as a value (B9), EPSG missing / text / unknown / unsigned (B10), MHW (N8), white space (A8), duplicate ids, `inconsistent_metadata`. The hostile set (§7.3). `[legacy]` files are built at test time: no real foreign or v4 file exists in the tree. Daily files: SN §14.1's daily row (`test_station_netcdf_daily.cpp`) and the three canonical daily files. |
-| hwm_file | header only if all fields non-numeric (+ warning); `1,2,abc,…` first line → `ParseError`, not a header; blank lines (N20); BOM and CRLF; 5/6/4 columns; range; Dry; header-only → `empty_input`; the §3 fixtures through the parser against `golden.txt` |
+| hwm_file | header only if all fields non-numeric (+ warning); `1,2,abc,…` first line → `ParseError`, not a header; blank lines (N20); BOM and CRLF; 4 to 8 columns; range; Dry; header-only → `empty_input`; the §3 fixtures through the parser against `golden.txt` |
 | csv_export | golden; quoting incl. `;`; `=SUM(A1)` station name → `'=SUM(A1)`; `-1.5` value **not** prefixed; Missing/Dry status; ms timestamps and years outside 0000–9999; multi-column table; daily (`test_daily_text_formats.cpp`): the `date` golden with `statistic` and `sublocation`, no element, years outside 0000–9999, streaming over several chunks; IMEDS refuses daily values (`unsupported_cadence`, no file) |
 | file_type | each fixture, by content only (a renamed file is still found); v5 / foreign / legacy / other-format; CRMS-like; HDF5 user block; truncated netCDF → `Error`; `to_token` |
 | projection | 4326 passthrough; 26915 point (1e-7°) against `utm_reference.py`; Web Mercator; unknown, vertical and geocentric codes; `database_unavailable`; the approximation warning (NAD83 4 m, WGS 84 exact, a ballpark point); `MOV_PROJ_DATA`; a `std::thread` per `Projector` |

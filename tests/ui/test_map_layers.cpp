@@ -121,6 +121,7 @@
 #include "mov/view/marker.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/view_scale.hpp"
+#include "window_ratio.hpp"
 
 using namespace std::chrono_literals;
 
@@ -446,11 +447,16 @@ class MapRig {
     return layout->property("freeMap").toRectF();
   }
 
+  // The glyphs' and the letters'; at least one.
+  [[nodiscard]] QList<mov::ui::GlyphSprite*> sprites() const {
+    auto sprites = map_view_->findChildren<mov::ui::GlyphSprite*>();
+    REQUIRE(not sprites.isEmpty());
+    return sprites;
+  }
+
   // Has the sprites that `sprites_held` kept back written, elsewhere.
-  void store_sprites() {
-    const auto sprites = map_view_->findChildren<mov::ui::GlyphSprite*>();
-    REQUIRE_FALSE(sprites.isEmpty());
-    for (mov::ui::GlyphSprite* const sprite : sprites) {
+  void store_sprites() const {
+    for (mov::ui::GlyphSprite* const sprite : sprites()) {
       REQUIRE(sprite->path().isEmpty());
       sprite->setDirectory(
           QString::fromStdString((dir() / "sprites").generic_string()));
@@ -1086,6 +1092,17 @@ TEST_CASE("A sprite that comes after its tile is drawn all the same",
         return glyph_on_marker(frame, rig.pixel_of(buoy), fill);
       },
       "sprite-late.png"));
+}
+
+// The plugin draws the map at the window's ratio.
+TEST_CASE("The map's sprites have the window's pixels, not the screen's",
+          "[map-layers]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  mov::test::set_window_ratio(rig.window(), 1.5);
+  CHECK(std::ranges::all_of(rig.sprites(), [](const auto* sprite) {
+    return sprite->devicePixelRatio() == 1.5;
+  }));
 }
 
 TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
@@ -1813,7 +1830,7 @@ struct Look {
              .outline = look.halo,
              .outline_width = mov::view::compare_disc_outline.value(),
              .glyph_size = mov::ui::compare_letter_size.value()}});
-    REQUIRE_FALSE(sprite.isNull());
+    REQUIRE(not sprite.isNull());
     const QPoint corner{
         static_cast<int>(std::lround(at.x() - sprite.width() / 2.0)),
         static_cast<int>(std::lround(at.y() - sprite.height() / 2.0))};

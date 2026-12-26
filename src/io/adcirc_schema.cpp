@@ -4,6 +4,7 @@
 #include "mov/io/detail/adcirc_schema.hpp"
 
 #include <cassert>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -27,24 +28,35 @@ core::SeriesMeta meta_of(core::Quantity q, core::Unit unit) {
                                  .unit = std::move(unit)});
 }
 
-// A component along a grid axis: a generic quantity named as CF names it.
-core::SeriesMeta grid_meta(std::string_view token, std::string label,
-                           core::Unit unit) {
-  // The tokens are valid and not in the registry (a test pins that).
+// A quantity the registry does not have. The tokens are valid and not in the
+// registry (a test pins that).
+core::SeriesMeta generic_meta(const core::GenericQuantity::Spec& quantity,
+                              std::string label,
+                              std::optional<core::Unit> unit) {
   return core::SeriesMeta::make(
-      {.quantity = core::GenericQuantity::parse(
-                       {.token = token, .standard_name = token})
-                       .value_or(core::GenericQuantity::value()),
+      {.quantity = core::GenericQuantity::parse(quantity).value_or(
+           core::GenericQuantity::value()),
        .label = std::move(label),
        .unit = std::move(unit)});
 }
 
+// A component along a grid axis: a generic quantity named as CF names it.
+core::SeriesMeta grid_meta(std::string_view token, std::string label,
+                           core::Unit unit) {
+  return generic_meta({.token = token, .standard_name = token},
+                      std::move(label), std::move(unit));
+}
+
 }  // namespace
 
-std::vector<core::SeriesMeta> adcirc_schema(AdcircKind kind, CrsKind grid) {
+std::vector<core::SeriesMeta> adcirc_schema(AdcircKind kind, CrsKind grid,
+                                            AdcircColumns columns) {
   using core::Quantity;
-  const core::Unit metre{core::LengthUnit::meter};
-  const core::Unit speed{core::SpeedUnit::meter_per_second};
+  const bool english = columns.units == AdcircUnits::english;
+  const core::Unit metre{english ? core::LengthUnit::foot
+                                 : core::LengthUnit::meter};
+  const core::Unit speed{english ? core::SpeedUnit::foot_per_second
+                                 : core::SpeedUnit::meter_per_second};
   switch (kind) {
     case AdcircKind::elevation:
       return {meta_of(Quantity::water_level, metre)};
@@ -60,13 +72,29 @@ std::vector<core::SeriesMeta> adcirc_schema(AdcircKind kind, CrsKind grid) {
     case AdcircKind::pressure:
       return {meta_of(Quantity::air_pressure,
                       core::Unit{core::PressureUnit::meter_of_water})};
-    case AdcircKind::wind:
+    case AdcircKind::wind: {
+      if (columns.wind == AdcircWind::stress) {
+        const auto unit = core::parse_unit(english ? "ft2 s-2" : "m2 s-2");
+        return {generic_meta({.token = "wind_stress_x", .standard_name = ""},
+                             "wind stress x", unit),
+                generic_meta({.token = "wind_stress_y", .standard_name = ""},
+                             "wind stress y", unit)};
+      }
       if (grid == CrsKind::projected) {
         return {grid_meta("x_wind", "grid-relative wind x", speed),
                 grid_meta("y_wind", "grid-relative wind y", speed)};
       }
       return {meta_of(Quantity::wind_u, speed),
               meta_of(Quantity::wind_v, speed)};
+    }
+    case AdcircKind::ice:
+      return {generic_meta({.token = "sea_ice_area_fraction",
+                            .standard_name = "sea_ice_area_fraction"},
+                           "sea ice concentration", core::parse_unit("1"))};
+    case AdcircKind::water_level_correction:
+      return {
+          generic_meta({.token = "water_level_correction", .standard_name = ""},
+                       "water level correction", metre)};
   }
   return {};
 }

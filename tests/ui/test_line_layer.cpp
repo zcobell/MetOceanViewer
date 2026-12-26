@@ -6,13 +6,9 @@
 // its lines last. Where exactly the pixels are:
 // test_line_layer_pixels.cpp (label gui).
 
-#include <private/qwindow_p.h>
-
 #include <QAbstractItemModel>
 #include <QByteArray>
 #include <QColor>
-#include <QCoreApplication>
-#include <QEvent>
 #include <QHash>
 #include <QImage>
 #include <QList>
@@ -23,7 +19,6 @@
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWindow>
-#include <QScreen>
 #include <QString>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
@@ -51,6 +46,7 @@
 #include "mov/ui/chart/line_feeder.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
+#include "window_ratio.hpp"
 
 namespace app = mov::app;
 namespace chart = mov::test::chart;
@@ -382,10 +378,10 @@ TEST_CASE("A layer without lines has no texture", "[ui][lines]") {
 TEST_CASE("A texture's size is whole in logical and in device pixels",
           "[ui][lines]") {
   mov::test::QuickHarness harness;
-  static_cast<void>(mov::test::require_loaded(
-      harness.load_source("import QtQuick\nimport MetOceanViewer\nItem {}\n")));
+  static_cast<void>(mov::test::require_loaded(harness.load_source(
+      "import QtQuick\nimport MetOceanViewer.Design\nItem {}\n")));
   auto* const pixels = harness.engine().singletonInstance<QObject*>(
-      QStringLiteral("MetOceanViewer"), QStringLiteral("DevicePixels"));
+      QStringLiteral("MetOceanViewer.Design"), QStringLiteral("DevicePixels"));
   REQUIRE(pixels != nullptr);
   struct Row {
     double length;
@@ -422,13 +418,7 @@ TEST_CASE("A texture has the window's pixels, not the screen's",
   const auto* const canvas =
       rig.view().pane(0).findChild<QQuickItem*>(QStringLiteral("canvas"));
   REQUIRE(canvas != nullptr);
-  const double screen = window.screen()->devicePixelRatio();
-  // As under Wayland's fractional scaling, where the compositor tells each
-  // window its ratio and the screen has a whole one.
-  QWindowPrivate::get(&window)->devicePixelRatio = 1.5;
-  QEvent changed{QEvent::DevicePixelRatioChange};
-  QCoreApplication::sendEvent(&window, &changed);
-  REQUIRE(window.screen()->devicePixelRatio() == screen);
+  mov::test::set_window_ratio(window, 1.5);
   CHECK(canvas->width() == 442.0);
 }
 

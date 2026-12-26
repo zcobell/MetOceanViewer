@@ -280,10 +280,11 @@ struct ForeignCfOrigin {
 };
 
 /// The digits of the station number in the variable names of a legacy file:
-/// `time_station_0001` (v4's `%04i`, which widens past 9999) or
+/// `time_station_0001` (v4's `%04i`, which widens past 9999),
 /// `time_station_000001` (the six-digit spelling of the CRMS dialect, accepted
-/// when the file has the station coordinates).
-enum class StationNumberWidth : std::uint8_t { four, six };
+/// when the file has the station coordinates) or `time_station_0000001`
+/// (ADCIRCModules, for a file of more than 9999 stations).
+enum class StationNumberWidth : std::uint8_t { four, six, seven };
 
 /// A legacy v4 station file (SN 11): what the file says about itself, not a
 /// label. v4's `Hmdf::writeNetcdf` writes a global `fileformat` and a

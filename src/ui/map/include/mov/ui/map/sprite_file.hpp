@@ -14,7 +14,7 @@
 /// symbols, drawn here and kept as PNG files, because the style's
 /// ImageParameter takes a file, not an image.
 ///
-/// A sprite is drawn on the GUI thread (render_glyph) at the screen's
+/// A sprite is drawn on the GUI thread (render_glyph) at the window's
 /// pixel ratio, then stored on the pool (store_sprite) under a name made
 /// of what it is and a hash of its pixels, so a file of that name already
 /// holds the same image and is reused. A change of pixel ratio or theme
