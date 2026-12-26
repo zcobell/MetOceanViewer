@@ -27,6 +27,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/adcirc_ascii.hpp"
 #include "mov/io/adcirc_netcdf.hpp"
@@ -87,15 +88,11 @@ std::expected<StationChoice, UsageError> parse_stations(
   if (value.empty()) {
     return Usage{bad_value(command, stations_option.name, value, expected)};
   }
-  std::vector<std::size_t> indices;
-  for (const std::string_view part : split_commas(value)) {
-    const auto index = parse_index(part);
-    if (not index) {
-      return Usage{bad_value(command, stations_option.name, value, expected)};
-    }
-    indices.push_back(*index);
+  auto indices = core::traverse(split_commas(value), &parse_index);
+  if (not indices) {
+    return Usage{bad_value(command, stations_option.name, value, expected)};
   }
-  auto distinct = StationIndices::make(std::move(indices));
+  auto distinct = StationIndices::make(*std::move(indices));
   if (not distinct) {
     return Usage{bad_value(command, stations_option.name, value,
                            describe(core::SelectionError::duplicate_index))};
@@ -391,15 +388,14 @@ std::string_view kind_token(io::AdcircKind kind) noexcept {
 
 DiagnosticsFormat requested_diagnostics(
     std::span<const std::string_view> args) noexcept {
-  for (std::size_t i = 0; i < args.size(); ++i) {
-    const bool json = args[i] == "--diagnostics=json" or
-                      (args[i] == diagnostics_option.name and
-                       i + 1 < args.size() and args[i + 1] == "json");
-    if (json) {
-      return DiagnosticsFormat::json;
-    }
-  }
-  return DiagnosticsFormat::text;
+  const auto asks_for_json = [](std::string_view option,
+                                std::string_view value) {
+    return option == diagnostics_option.name and value == "json";
+  };
+  const bool json =
+      std::ranges::contains(args, std::string_view{"--diagnostics=json"}) or
+      std::ranges::adjacent_find(args, asks_for_json) != args.end();
+  return json ? DiagnosticsFormat::json : DiagnosticsFormat::text;
 }
 
 }  // namespace mov::cli

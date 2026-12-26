@@ -20,6 +20,7 @@
 #include <format>
 #include <memory>
 #include <ostream>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -155,20 +156,21 @@ std::expected<void, io::Error> remove_stale_bodies(
 bool names_api_key(std::string_view text) noexcept {
   constexpr std::string_view api{"api"};
   constexpr std::string_view key{"key"};
-  for (std::size_t i = 0; i + api.size() <= text.size(); ++i) {
-    if (not core::ascii::equal_ignore_case(text.substr(i, api.size()), api)) {
-      continue;
-    }
-    std::size_t j = i + api.size();
-    if (j < text.size() and (text[j] == '-' or text[j] == '_')) {
-      ++j;
-    }
-    if (j + key.size() <= text.size() and
-        core::ascii::equal_ignore_case(text.substr(j, key.size()), key)) {
-      return true;
-    }
-  }
-  return false;
+  const auto starts_with = [](std::string_view s, std::string_view word) {
+    return core::ascii::equal_ignore_case(s.substr(0, word.size()), word);
+  };
+  return std::ranges::any_of(
+      std::views::iota(std::size_t{0}, text.size()), [&](std::size_t i) {
+        std::string_view rest = text.substr(i);
+        if (not starts_with(rest, api)) {
+          return false;
+        }
+        rest.remove_prefix(api.size());
+        if (rest.starts_with('-') or rest.starts_with('_')) {
+          rest.remove_prefix(1);
+        }
+        return starts_with(rest, key);
+      });
 }
 
 RecordingTransport::RecordingTransport(
