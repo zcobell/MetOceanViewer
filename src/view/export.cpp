@@ -192,6 +192,8 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
     if (not member) {
       continue;
     }
+    // A copy: clang-tidy takes the binding itself, used in the lambdas below,
+    // for an uninitialized value.
     const CompareSlot at = slot;
     ++selection.offered;
     if (not member->shown and wanted.series == SeriesChoice::shown) {
