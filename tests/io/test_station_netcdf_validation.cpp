@@ -14,6 +14,8 @@
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <format>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -383,6 +385,66 @@ TEST_CASE("station_provider: unknown tokens are dropped with a warning",
   CHECK(not read.value.table.station(core::StationIndex{1}).source);
   CHECK(read.value.table.station(core::StationIndex{0}).source ==
         core::DataSource::noaa_coops);
+}
+
+TEST_CASE("station_provider: a warning per unknown token, however many",
+          "[io][station_nc][validation][stations]") {
+  // Every station but the last has a token of its own. Looking through the
+  // warnings for each token made this quadratic: 1.8e9 comparisons.
+  constexpr std::size_t stations = 60'000;
+  constexpr std::size_t width = 6;
+  const ScratchDir dir;
+  {
+    using mov::test::ncgen::check;
+    mov::test::ncgen::Raw raw{dir / "s.nc"};
+    const int station = raw.dim("station", stations);
+    const int len = raw.dim("text_len", width);
+    const int time = raw.dim("time", 1);
+    raw.text(NC_GLOBAL, "Conventions", "CF-1.11");
+    raw.text(NC_GLOBAL, "featureType", "timeSeries");
+    raw.text(NC_GLOBAL, "metoceanviewer_format", "station-timeseries");
+    raw.text(NC_GLOBAL, "metoceanviewer_format_version", "1.0");
+    raw.text(raw.var("station_id", NC_CHAR, {station, len}), "cf_role",
+             "timeseries_id");
+    raw.var("station_name", NC_CHAR, {station, len});
+    raw.var("station_provider", NC_CHAR, {station, len});
+    raw.var("lat", NC_DOUBLE, {station});
+    raw.var("lon", NC_DOUBLE, {station});
+    raw.text(raw.var("time", NC_DOUBLE, {time}), "units",
+             "milliseconds since 1970-01-01 00:00:00");
+    raw.var("value", NC_DOUBLE, {station, time});
+    raw.enddef();
+    std::string ids;
+    for (std::size_t i = 0; i < stations; ++i) {
+      ids += std::format("x{:05}", i);
+    }
+    std::string providers = ids;
+    providers.replace((stations - 1) * width, width, ids, 0, width);
+    const std::vector<double> zeros(stations, 0.0);
+    const auto put_text = [&raw](const char* var, const std::string& rows) {
+      check(nc_put_var_text(raw.id(), raw.varid(var), rows.data()), var);
+    };
+    put_text("station_id", ids);
+    put_text("station_name", ids);
+    put_text("station_provider", providers);
+    for (const char* var : {"lat", "lon", "time", "value"}) {
+      check(nc_put_var_double(raw.id(), raw.varid(var), zeros.data()), var);
+    }
+    raw.close();
+  }
+  const auto read = must_read(read_all(dir / "s.nc"));
+  std::vector<io::Warning> unknown;
+  std::ranges::copy_if(read.warnings, std::back_inserter(unknown),
+                       [](const io::Warning& w) {
+                         return w.code == WarningCode::unknown_provider;
+                       });
+  // In the stations' order, a repeated token counted where it first was.
+  REQUIRE(unknown.size() == stations - 1);
+  CHECK(unknown.front().subject == "x00000");
+  CHECK(unknown.front().count == 2);
+  CHECK(unknown[1].subject == "x00001");
+  CHECK(unknown[1].count == 1);
+  CHECK(unknown.back().subject == "x59998");
 }
 
 TEST_CASE("station_provider: harmonics is a token, xtide is not",
