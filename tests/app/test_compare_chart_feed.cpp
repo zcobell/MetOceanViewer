@@ -9,12 +9,14 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <variant>
@@ -68,7 +70,12 @@ using mov::test::app::river;
 using mov::test::app::test_now;
 using mov::test::providers::answer;
 using mov::test::providers::any_buoy;
+using mov::test::providers::coops_answer;
+using mov::test::providers::FakeResponse;
 using mov::test::providers::FakeTransport;
+using mov::test::providers::Hang;
+using mov::test::providers::HttpRequest;
+using mov::test::providers::is_coops;
 using mov::view::Measure;
 namespace app = mov::app;
 namespace core = mov::core;
@@ -383,6 +390,49 @@ TEST_CASE("the same range fetched again leaves the window as it was",
   // As it does when a member leaves.
   rig.set.remove(first);
   CHECK(rig.window() == zoomed);
+}
+
+TEST_CASE("the keyboard's crosshair waits for a line that is shown",
+          "[app][compare_chart]") {
+  bool late = false;
+  Rig rig{[&late](const HttpRequest& r) {
+    return late and is_coops(r) ? FakeResponse{.when = Hang{}} : answer(r);
+  }};
+  rig.landed(pensacola());
+  const MemberId hidden = rig.landed(river());
+  rig.set.set_shown(hidden, false);
+  app::ChartSurface& panel = *rig.chart->panel();
+  panel.setGeometry({.width_px = 440.0, .pane_heights_px = {140.0}});
+  panel.setActive(true);
+  rig.turn();
+  panel.stepCursor(1);
+  const core::Time keyed = must(panel.keyed());
+
+  // Fetched again, and the hidden one is there first.
+  late = true;
+  rig.time.advance(6min);
+  rig.compare->refresh();
+  rig.turn();
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.shows<Drawn>(hidden); }, 30s));
+  REQUIRE(rig.content().series().size() == 1);
+  REQUIRE(rig.shown().isEmpty());
+  rig.turn();
+  CHECK_FALSE(panel.cursor().shown);
+
+  std::ranges::for_each(
+      rig.fake.log->requests | std::views::filter(is_coops),
+      [&rig](const HttpRequest& r) {
+        // False for those answered before.
+        static_cast<void>(rig.fake.transport->complete(
+            r.url.toString(QUrl::FullyEncoded), coops_answer(r)));
+      });
+  late = false;
+  REQUIRE(rig.land());
+  REQUIRE(rig.shown() == QStringLiteral("A"));
+  rig.turn();
+  CHECK(panel.cursor().keyed);
+  CHECK(panel.keyed() == keyed);
 }
 
 TEST_CASE("another range, and another set, show their whole span",
@@ -741,6 +791,33 @@ TEST_CASE(
   CHECK(later.chart()->visibility() == std::vector{false, false});
 }
 
+TEST_CASE("the set's highlighted member stands out on the chart",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  rig.add(pensacola());
+  const MemberId b = rig.add(panama_city());
+  int told = 0;
+  QObject::connect(rig.chart, &app::Chart::highlightedChanged, &rig.context,
+                   [&told] { ++told; });
+  // Before it has a line, and over a content that lands.
+  rig.set.highlight(b);
+  CHECK(rig.chart->highlightedLetter() == QStringLiteral("B"));
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.chart->highlightedLetter() == QStringLiteral("B"));
+  CHECK(told == 1);
+  CompareChartFeed late{
+      {.set = rig.set,
+       .fetch = *rig.compare,
+       .display = rig.display,
+       .stations = {.catalogs = rig.layers, .projects = rig.projects}},
+      rig.time,
+      rig.time};
+  CHECK(late.chart()->highlightedLetter() == QStringLiteral("B"));
+  rig.set.remove(b);
+  CHECK(rig.chart->highlightedLetter().isEmpty());
+}
+
 // ---- The readout ----
 
 TEST_CASE("a compared value is read with its letter and its datum",
@@ -772,7 +849,7 @@ TEST_CASE("AppState's compare chart follows its set", "[app][compare_chart]") {
       mov::test::app::layer_of<Coops>(mov::test::app::coops_stations()));
   rig.state->compare_set().add(pensacola());
   rig.time.advance(0ms);
-  const app::Chart& chart = *rig.state->compare_chart().chart();
+  const app::Chart& chart = *rig.state->compare_feed().chart();
   REQUIRE(mov::test::drive_until(
       [&] { return not chart.content().series().empty(); }, 30s));
   CHECK(chart.content().series()[0].label == QStringLiteral("Pensacola"));

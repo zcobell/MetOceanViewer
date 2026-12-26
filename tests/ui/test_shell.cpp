@@ -212,16 +212,17 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
 
   SECTION("the Details frame comes after the panel") {
     select_a_station(rig);
-    const QStringList names = tab_through(rig.harness, count + 4);
-    // Its header: the favorite star, then Close (Export and Expand wait for a
-    // chart).
+    const QStringList names = tab_through(rig.harness, count + 5);
+    // Its header: the favorite star, Compare, then Close (Export and Expand
+    // wait for a chart).
     const auto details_at = order.indexOf(QStringLiteral("Add data…")) + 1;
     CHECK(names.at(details_at) == QStringLiteral("Favorite"));
-    CHECK(names.at(details_at + 1) == QStringLiteral("Close details"));
+    CHECK(names.at(details_at + 1) == QStringLiteral("Compare"));
+    CHECK(names.at(details_at + 2) == QStringLiteral("Close details"));
     // Then the Details bar (decision 118): Parameter, then Range (no
     // Datum before the CO-OPS list names the station's products).
-    CHECK(names.at(details_at + 2).startsWith(QStringLiteral("Parameter")));
-    CHECK(names.at(details_at + 3).startsWith(QStringLiteral("Range")));
+    CHECK(names.at(details_at + 3).startsWith(QStringLiteral("Parameter")));
+    CHECK(names.at(details_at + 4).startsWith(QStringLiteral("Range")));
   }
 
   SECTION("the toasts come last") {
@@ -998,6 +999,43 @@ TEST_CASE("The chart's time axis is inside the card in the narrowest window",
   CHECK(axis.bottom() <= scene_rect(*viewport).bottom());
 }
 
+TEST_CASE("The keyboard on the chart scrolls the card to it, a press does not",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::narrowest,
+               mov::test::providers::answer};
+  // Lower than the application's window: there the chart shows whole.
+  REQUIRE(rig.shell().setProperty("height", 480));
+  rig.state().stationLayers()->install<Coops>(four_coops_layer());
+  open_chart(rig, "8729840");
+  QuickHarness& harness = rig.harness;
+  QQuickItem* const chart = item_named(harness, "detailsChart");
+  const QQuickItem* scroller = chart;
+  while (scroller != nullptr and not scroller->inherits("QQuickFlickable")) {
+    scroller = scroller->parentItem();
+  }
+  REQUIRE(scroller != nullptr);
+  REQUIRE(scroller->property("interactive").toBool());
+  const auto scrolled = [scroller] {
+    return scroller->property("contentY").toDouble();
+  };
+  REQUIRE(scrolled() == 0.0);
+  const auto shown_whole = [&] {
+    return scene_rect(*chart).bottom() <= scene_rect(*scroller).bottom();
+  };
+  REQUIRE_FALSE(shown_whole());
+
+  const QRectF plots = scene_rect(*item_named(harness, "chartGestures"));
+  harness.click(QPointF{plots.center().x(), plots.top() + 10.0});
+  REQUIRE(chart->hasActiveFocus());
+  CHECK(scrolled() == 0.0);
+
+  chart->setFocus(false);
+  chart->forceActiveFocus(Qt::TabFocusReason);
+  CHECK(scrolled() > 0.0);
+  CHECK(shown_whole());
+}
+
 // Of what the pointer does over the chart the card keeps the wheel and a drag
 // up or down: it scrolls (docs/chart-design.md §7.1, Q3).
 TEST_CASE("Over the chart the card still scrolls, and a drag across pans",
@@ -1250,6 +1288,33 @@ TEST_CASE("Without a chart the expanded one closes, and the map has the focus",
   }
   REQUIRE(wait_until_closed(rig.dialog()));
   CHECK(item_named(rig.harness(), "fallback")->hasActiveFocus());
+}
+
+TEST_CASE("A fetch takes the focus to Cancel, and its landing to the chart",
+          "[ui][shell]") {
+  ExpandRig rig;
+  const bool pressed = GENERATE(true, false);
+  CAPTURE(pressed);
+  if (pressed) {
+    rig.harness().click(rig.panel().mapToScene(QPointF{250.0, 60.0}));
+    REQUIRE(rig.panel().hasActiveFocus());
+  } else {
+    mov::test::tab_to(rig.harness(), rig.button());
+  }
+  rig.state().query()->chooseRange(1);
+  // The ring shows as it did before.
+  const auto has_focus = [&](const char* name) {
+    return drive_until(
+        [&] {
+          const QQuickItem* const item =
+              rig.harness().find(QString::fromLatin1(name));
+          return item != nullptr and item->hasActiveFocus() and
+                 focus_ring_shown(*item) != pressed;
+        },
+        std::chrono::seconds{30});
+  };
+  CHECK(has_focus("detailsCancelButton"));
+  CHECK(has_focus("detailsChart"));
 }
 
 // Beside the controls aside, a toast has the room left of them: clear of

@@ -190,7 +190,7 @@ program, or the newer one the app has cached, or `--catalog FILE`.
   is a usage error before any request is sent; the message says what the station does
   serve (its datums, say).
 - `--bbox W,S,E,N` takes the stations in the box that offer the request, and `--near
-  LON,LAT[,KM]` the nearest one (within KM kilometres). The stations of the area that do
+  LON,LAT[,KM]` the nearest one (within KM kilometers). The stations of the area that do
   not offer the request are left out, with one `not_offered` warning that counts them by
   station type, each under the first of its types in the order of the §4 table: `12
   station(s) of the area do not offer the request and were left out (by --type:

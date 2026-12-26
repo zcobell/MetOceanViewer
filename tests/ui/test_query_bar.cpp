@@ -582,7 +582,7 @@ TEST_CASE("The Range popover: presets, a Custom range, the calendar",
     harness.click(*mov::test::item_in(*content, "rangeFetch"));
     REQUIRE(mov::test::wait_until_closed(*popover));
     CHECK(rig.query.rangeIndex() == 4);
-    CHECK(text_of(harness, "rangeField") == QStringLiteral("Sep 27 – Sep 29"));
+    CHECK(text_of(harness, "rangeField") == QStringLiteral("Sep 27 – 29"));
     rig.time.advance(0ms);
     REQUIRE(rig.settle());
     CHECK(rig.fake.log->requests.size() > sent);
@@ -1128,9 +1128,20 @@ TEST_CASE("At the card's width the Details bar and units line elide nothing",
         },
         5s));
   };
-  // A Custom range's days, of this year.
+  // A Custom range's days, of this year; the accessible name in full.
   choose("2026-08-19 21:12", "2026-08-25 21:12");
-  REQUIRE(text_of(harness, "rangeField") == QStringLiteral("Aug 19 – Aug 25"));
+  REQUIRE(text_of(harness, "rangeField") == QStringLiteral("Aug 19 – 25"));
+  check_whole();
+  CHECK(name_of(*field(harness, "rangeField")) ==
+        QStringLiteral("Range: Custom range, Aug 19, 2026 21:12 to "
+                       "Aug 25, 2026 21:12 UTC"));
+  // Across a month, and of another year within one month.
+  choose("2026-07-28 21:12", "2026-08-25 21:12");
+  REQUIRE(text_of(harness, "rangeField") == QStringLiteral("Jul 28 – Aug 25"));
+  check_whole();
+  choose("2004-09-12", "2004-09-19");
+  REQUIRE(text_of(harness, "rangeField") ==
+          QStringLiteral("Sep 12 – 18, 2004"));
   check_whole();
   // With a year it does not fit (214 px; over two years, 251): it elides at
   // the field's most, its tooltip and accessible name whole.

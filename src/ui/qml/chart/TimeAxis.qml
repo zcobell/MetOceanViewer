@@ -61,8 +61,8 @@ Item {
 
         Rectangle {
             objectName: "timeMark"
-            x: DevicePixels.edge(tick.x, width, Screen.devicePixelRatio) - tick.x
-            width: DevicePixels.thickness(Tokens.chartRuleWidth, Screen.devicePixelRatio)
+            x: DevicePixels.edge(tick.x, width, DevicePixels.ratioOf(axis)) - tick.x
+            width: DevicePixels.thickness(Tokens.chartRuleWidth, DevicePixels.ratioOf(axis))
             height: Tokens.chartTickLength
             color: Tokens.axisLine
         }
@@ -123,7 +123,7 @@ Item {
         Rectangle {
             objectName: "axisLine"
             width: parent.width
-            height: DevicePixels.thickness(Tokens.chartRuleWidth, Screen.devicePixelRatio)
+            height: DevicePixels.thickness(Tokens.chartRuleWidth, DevicePixels.ratioOf(axis))
             color: Tokens.axisLine
         }
 
@@ -162,7 +162,7 @@ Item {
             x: Math.max(0, Math.min(Math.round(axis.surface.cursor.x - width / 2), axis.plotWidth - width))
             y: axis.height - height
             width: Math.ceil(flagText.implicitWidth) + 2 * Tokens.space2
-            height: axis.height - DevicePixels.thickness(Tokens.chartRuleWidth, Screen.devicePixelRatio)
+            height: axis.height - DevicePixels.thickness(Tokens.chartRuleWidth, DevicePixels.ratioOf(axis))
             radius: Tokens.radiusSmall
             color: Tokens.surfaceSelected
             border.color: Tokens.outlineStrong

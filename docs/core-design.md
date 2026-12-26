@@ -162,8 +162,9 @@ Helpers other layers need are public (`ascii.hpp`, `utf8.hpp`, `overloaded.hpp`,
 to `expected`, first error wins; plan decision 47), `enum_table.hpp`
 (`indexed_by_enumerator`, the static_assert beside a table read by enumerator),
 `joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an
-emitter), `total_size.hpp`, `to_vector.hpp`, `gather.hpp` (the elements at a list of
-indices, in its order), `ascii::decode_decimal` and `utf8_decode`. **One passkey:**
+emitter), `total_size.hpp`, `to_vector.hpp`, `present.hpp` (the values of those optionals that
+have one: a map that also filters), `gather.hpp` (the elements at a list of indices, in its
+order), `ascii::decode_decimal` and `utf8_decode`. **One passkey:**
 `detail::CoreKey` (`detail/core_key.hpp`). Only `detail::CoreAccess` can make one, and
 `CoreAccess` is defined in `src/core/core_access.hpp`, which is on no other layer's
 include path. Every member that bypasses a class's own checks takes a `const CoreKey&`:
@@ -1779,7 +1780,7 @@ src/core/include/mov/core/
   series_ops.hpp datum_shift.hpp                                       operations
   hwm.hpp hwm_stats.hpp                                                HWM
   ascii.hpp utf8.hpp overloaded.hpp cancelled.hpp stop_token.hpp      helpers other layers use
-  traverse.hpp enum_table.hpp joined.hpp total_size.hpp to_vector.hpp named algorithms
+  traverse.hpp enum_table.hpp joined.hpp total_size.hpp to_vector.hpp present.hpp named algorithms
   gather.hpp
   enum_set.hpp required.hpp
   version.hpp

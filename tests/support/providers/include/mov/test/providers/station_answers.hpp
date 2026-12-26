@@ -36,10 +36,9 @@ inline FakeResponse json(QByteArray body, int status = 200) {
       .what = FakeAnswer{.status = status, .body = std::move(body)}};
 }
 
-/// CO-OPS: three six-minute values from the request's first minute, as
-/// observations (of the station asked) or as predictions. All but the first are
-/// then inside the range asked for, at any time of the day: "the last day" of a
-/// real clock begins at any minute and second.
+/// CO-OPS: three six-minute values from the request's begin, as observations
+/// (of the station asked) or as predictions. From its own minute: a range of
+/// the real clock's begins at any, and holds them all.
 inline FakeResponse coops_answer(const HttpRequest& r) {
   const QUrlQuery query{r.url};
   QDateTime begin = QDateTime::fromString(

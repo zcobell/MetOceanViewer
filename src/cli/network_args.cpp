@@ -253,7 +253,7 @@ std::expected<BoundingBox, UsageError> parse_bbox(const CommandSpec& command,
 std::expected<Near, UsageError> parse_near(const CommandSpec& command,
                                            std::string_view value) {
   constexpr std::string_view expected =
-      "LON,LAT[,KM] in degrees, and a positive radius in kilometres";
+      "LON,LAT[,KM] in degrees, and a positive radius in kilometers";
   const auto n = numbers(value);
   if (not n or n->size() < 2 or n->size() > 3) {
     return Usage{bad_value(command, near_option.name, value, expected)};

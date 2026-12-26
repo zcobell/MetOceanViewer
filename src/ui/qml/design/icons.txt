@@ -48,6 +48,7 @@ add
 star
 download
 open_in_full
+stacked_line_chart
 close
 refresh
 

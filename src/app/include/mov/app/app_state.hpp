@@ -12,6 +12,7 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/compare_announcer.hpp"
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_panel.hpp"
@@ -223,7 +224,7 @@ class AppState : public QObject {
     return compare_fetch_;
   }
   /// The compared stations' chart.
-  [[nodiscard]] CompareChartFeed& compare_chart() noexcept {
+  [[nodiscard]] CompareChartFeed& compare_feed() noexcept {
     return compare_chart_;
   }
   /// The composition starts it when the window is first exposed (§4.5).
@@ -237,6 +238,9 @@ class AppState : public QObject {
     return {.catalogs = station_layers_, .projects = project_layers_};
   }
 
+  /// The connections between the parts, once all stand.
+  void connect_parts(const AppStateServices& services);
+
   // Declared before what refers to them: destroyed after.
   Appearance appearance_;
   NotificationListModel notifications_;
@@ -249,7 +253,6 @@ class AppState : public QObject {
   DisplaySetting display_setting_;
   Query query_;
   CompareSet compare_set_;
-  ComparePanel compare_panel_;
   MapPointer map_pointer_;
   MapMarks map_marks_;
   MapScale map_scale_;
@@ -257,6 +260,8 @@ class AppState : public QObject {
   Details details_;
   CompareFetch compare_fetch_;
   CompareChartFeed compare_chart_;
+  ComparePanel compare_panel_;
+  CompareAnnouncer compare_announcer_;
   Export export_;
   QuitGuard quit_guard_;
   CatalogRefresher catalog_refresher_;

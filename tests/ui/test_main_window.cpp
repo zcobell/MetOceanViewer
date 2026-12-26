@@ -6,11 +6,15 @@
 
 #include <QColor>
 #include <QCoreApplication>
+#include <QCursor>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLatin1String>
 #include <QMetaEnum>
 #include <QMetaObject>
@@ -21,11 +25,13 @@
 #include <QQuickWindow>
 #include <QRect>
 #include <QRectF>
+#include <QScreen>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVariantMap>
 #include <QWindow>
 #include <algorithm>
@@ -36,12 +42,14 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "../app/chart_test_support.hpp"
@@ -53,6 +61,9 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
+#include "mov/app/compare_chart_feed.hpp"
+#include "mov/app/compare_panel.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
@@ -622,6 +633,9 @@ class PictureRig {
       : root_{options(dir_.path(), std::move(answers), clock_start),
               mov::ui::NoMapboxCheck{}},
         window_{&load_main_window(root_)} {
+    // The screen's own pointer, which Xvfb starts in the middle, enters the
+    // window whenever that is resized under it. No window reaches this corner.
+    QCursor::setPos(window_->screen()->geometry().bottomRight());
     root_.start_catalogs_when_shown(*window_);
     wait_for_map(*window_);
     set_theme(mov::app::Appearance::Theme::Light);
@@ -647,6 +661,16 @@ class PictureRig {
   void shoot(const char* name,
              const std::chrono::milliseconds quiet = map_quiet) {
     ::shoot(*window_, name, quiet);
+  }
+
+  // The crosshair at `fraction` of `surface`, for the next pictures. Plots
+  // that still change their width take it away again: no pointer is on them.
+  void point_at(mov::app::ChartSurface& surface, double fraction) {
+    if (not wait_for_settled_frames(*window_, 10s, cards_quiet)) {
+      WARN("The window was still changing after 10 s");
+    }
+    surface.setHover(fraction);
+    REQUIRE(mov::test::drive_until([&] { return surface.cursor().shown; }, 5s));
   }
 
   // Makes an edit that starts a fetch, and waits for its data. The card shows
@@ -985,7 +1009,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
 
   // The hand on the chart: the crosshair, zoomed, and both.
   mov::app::Chart& chart = *state.details()->chart();
-  chart.panel()->setHover(0.72);
+  rig.point_at(*chart.panel(), 0.72);
   rig.shoot("chart-crosshair-light.png", cards_quiet);
   rig.set_theme(Theme::Dark);
   rig.shoot("chart-crosshair-dark.png");
@@ -994,7 +1018,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   rig.shoot("chart-zoomed-dark.png", cards_quiet);
   rig.set_theme(Theme::Light);
   rig.shoot("chart-zoomed-light.png");
-  chart.panel()->setHover(0.45);
+  rig.point_at(*chart.panel(), 0.45);
   rig.shoot("chart-zoomed-crosshair.png", cards_quiet);
   chart.panel()->clearHover();
   chart.resetZoom();
@@ -1040,7 +1064,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   rig.shoot("chart-future-light.png", cards_quiet);
   rig.set_theme(Theme::Dark);
   rig.shoot("chart-future-dark.png");
-  chart.panel()->setHover(0.6);
+  rig.point_at(*chart.panel(), 0.6);
   rig.shoot("chart-future-crosshair.png", cards_quiet);
   chart.panel()->clearHover();
   chart.zoomAt(0.43, 0.3);
@@ -1083,7 +1107,7 @@ TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
     rig.shoot(dark);
     rig.set_theme(Theme::Light);
   };
-  chart.expanded()->setHover(0.72);
+  rig.point_at(*chart.expanded(), 0.72);
   both("expanded-light.png", "expanded-dark.png");
   chart.expanded()->clearHover();
 
@@ -1095,11 +1119,13 @@ TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
     const QPointF from = handle->mapToScene(
         QPointF{handle->width() / 2.0, handle->height() / 2.0});
     hand.drag(from, QPointF{by, 0.0});
+    // Not left where a smaller window's plots come to lie.
+    hand.hover(QPointF{-1.0, -1.0});
     static_cast<void>(wait_for_settled_frames(window, 10s));
   };
   drag_handle("brushStart", 260.0);
   drag_handle("brushEnd", -300.0);
-  chart.expanded()->setHover(0.4);
+  rig.point_at(*chart.expanded(), 0.4);
   both("expanded-zoomed-light.png", "expanded-zoomed-dark.png");
   chart.expanded()->clearHover();
   auto* const view =
@@ -1152,11 +1178,11 @@ TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
   chart_data::show_next(chart, chart_data::content_of(std::move(series)));
   chart.setVisible(3, true);
   chart.resetZoom();
-  chart.expanded()->setHover(0.3);
+  rig.point_at(*chart.expanded(), 0.3);
   both("expanded-panes-light.png", "expanded-panes-dark.png");
   window.resize(960, 600);
   static_cast<void>(wait_for_settled_frames(window, 10s));
-  chart.expanded()->setHover(0.3);
+  rig.point_at(*chart.expanded(), 0.3);
   rig.shoot("expanded-small.png");
   // The panel's chart has one of that name too.
   auto* const panes = view->findChild<QObject*>("panesScroller");
@@ -1426,4 +1452,153 @@ TEST_CASE("A minimized main window comes back to ask", "[export][quit]") {
   CHECK_FALSE(rig.window().close());
   CHECK(rig.window().visibility() != QWindow::Minimized);
   CHECK(rig.window().isVisible());
+}
+
+// ---- Compare mode ----
+
+namespace {
+
+// The recorded gauge under other names, each at a level and a range of its own,
+// which leaves the real one's shape: 8735180 stands `raised`, and so on. A
+// station of `refused` is refused, one of `silent` never answered.
+class ComparedAnswers {
+ public:
+  [[nodiscard]] mov::test::providers::FakeResponse operator()(
+      const mov::test::providers::HttpRequest& r) const {
+    using mov::test::providers::FakeAnswer;
+    auto response = recorded_(r);
+    if (not mov::test::providers::is_coops(r)) {
+      return response;
+    }
+    const QString station =
+        QUrlQuery{r.url}.queryItemValue(QStringLiteral("station"));
+    if (station == QStringLiteral("8761305")) {
+      return mov::test::providers::json("no", 403);
+    }
+    if (station == QStringLiteral("8747437")) {
+      return mov::test::providers::hang(r);
+    }
+    const auto* const made = std::ranges::find(gauges, station, &Gauge::id);
+    auto* const answer = std::get_if<FakeAnswer>(&response.what);
+    if (made == gauges.end() or answer == nullptr) {
+      return response;
+    }
+    QJsonObject body = QJsonDocument::fromJson(answer->body).object();
+    for (const char* const name : {"data", "predictions"}) {
+      const QLatin1String key{name};
+      QJsonArray rows = body.value(key).toArray();
+      for (auto&& row : rows) {
+        QJsonObject fields = row.toObject();
+        const double value = fields.value(u"v").toString().toDouble();
+        fields[QStringLiteral("v")] =
+            QString::number((value * made->scale) + made->raised, 'f', 3);
+        row = fields;
+      }
+      if (not rows.isEmpty()) {
+        body[key] = rows;
+      }
+    }
+    answer->body = QJsonDocument{body}.toJson(QJsonDocument::Compact);
+    return response;
+  }
+
+ private:
+  struct Gauge {
+    QString id;
+    double scale;
+    double raised;
+  };
+  static inline const std::array gauges{
+      Gauge{.id = QStringLiteral("8735180"), .scale = 0.8, .raised = 0.25},
+      Gauge{.id = QStringLiteral("8729108"), .scale = 1.3, .raised = -0.1},
+      Gauge{.id = QStringLiteral("8737048"), .scale = 1.6, .raised = 0.1},
+      Gauge{.id = QStringLiteral("8729210"), .scale = 1.1, .raised = -0.3},
+      Gauge{.id = QStringLiteral("8732828"), .scale = 0.6, .raised = 0.05},
+  };
+  mov::test::ui::RecordedAnswers recorded_;
+};
+
+}  // namespace
+
+// Saves, as above, the card in Compare mode (docs/chart-design.md §7.3), over
+// the recorded gauge and others made from it; each also at 960 × 600 with
+// "-small":
+// - compare-one-{light,dark}.png: one station;
+// - compare-three-{light,dark}.png: three, and the selected one that is none of
+//   them, in its row; compare-highlight-{light,dark}.png: B stands out;
+// - compare-six-{light,dark}.png: six, in two columns;
+//   compare-six-residual.png: their residuals;
+// - compare-mixed-{light,dark}.png: one refused, one that loads for ever;
+// - compare-empty.png: none yet; compare-full.png: no room for the selected
+// one.
+TEST_CASE("Screenshots of the compared stations",
+          "[screenshot][chart_window][compare]") {
+  PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  using Theme = mov::app::Appearance::Theme;
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+
+  mov::app::CompareSet& set = state.compare_set();
+  mov::app::ComparePanel& panel = *state.comparePanel();
+  const auto add = [&](std::initializer_list<const char*> stations,
+                       std::size_t loaded) {
+    for (const char* const station : stations) {
+      set.add(coops(station));
+    }
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          return state.compare_feed().chart()->content().series().size() ==
+                 loaded;
+        },
+        30s));
+  };
+  const auto clear = [&] {
+    while (panel.count() > 0) {
+      panel.remove(0);
+    }
+  };
+  const auto shoot_all = [&](const std::string& name) {
+    const auto shot = [&](const std::string& file) {
+      rig.shoot((file + ".png").c_str(), cards_quiet);
+    };
+    rig.window().resize(1280, 800);
+    shot(name + "-light");
+    rig.window().resize(960, 600);
+    shot(name + "-small-light");
+    rig.set_theme(Theme::Dark);
+    shot(name + "-small-dark");
+    rig.window().resize(1280, 800);
+    shot(name + "-dark");
+    rig.set_theme(Theme::Light);
+  };
+
+  panel.setComparing(true);
+  rig.shoot("compare-empty.png", cards_quiet);
+  add({"8729840"}, 1);
+  shoot_all("compare-one");
+  add({"8735180", "8729108"}, 3);
+  state.selection()->select(coops("8737048"));
+  shoot_all("compare-three");
+  panel.toggleHighlight(1);
+  shoot_all("compare-highlight");
+  panel.toggleHighlight(1);
+  add({"8737048", "8729210", "8732828"}, 6);
+  shoot_all("compare-six");
+  state.selection()->select(coops("8761305"));
+  rig.shoot("compare-full.png", cards_quiet);
+  panel.setMeasureIndex(2);
+  rig.shoot("compare-six-residual.png", cards_quiet);
+  panel.setMeasureIndex(0);
+  clear();
+  // The silent one last: a network's next station waits for it.
+  add({"8729840", "8735180", "8761305", "8747437"}, 2);
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return panel.data(panel.index(2), mov::app::ComparePanel::ActionRole)
+                   .value<mov::app::ComparePanel::RowAction>() ==
+               mov::app::ComparePanel::RowAction::Retry;
+      },
+      30s));
+  shoot_all("compare-mixed");
 }

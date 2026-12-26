@@ -30,6 +30,7 @@
 #include "mov/core/time.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/usgs_sites.hpp"
 #include "mov/view/display.hpp"
@@ -425,9 +426,20 @@ TEST_CASE("the range menu", "[app][query]") {
     };
     REQUIRE(q.setCustomRange(ms("2005-08-25"), ms("2005-09-01")) ==
             Query::RangeOutcome::Accepted);
-    CHECK(q.rangeText() == "Aug 25 – Aug 31, 2005");
+    CHECK(q.rangeText() == "Aug 25 – 31, 2005");
     CHECK(q.rangeDescription() ==
           "Custom range, Aug 25, 2005 00:00 to Sep 1, 2005 00:00 UTC");
+    // Across a month: both months. Across a year: both years.
+    REQUIRE(q.setCustomRange(ms("2005-08-25"), ms("2005-09-04")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Aug 25 – Sep 3, 2005");
+    REQUIRE(q.setCustomRange(ms("2004-12-28"), ms("2005-01-04")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Dec 28, 2004 – Jan 3, 2005");
+    // The same month of two years is not one month.
+    REQUIRE(q.setCustomRange(ms("2004-08-25"), ms("2005-08-29")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Aug 25, 2004 – Aug 28, 2005");
     REQUIRE(q.setCustomRange(ms("2024-12-19"), ms("2026-11-12")) ==
             Query::RangeOutcome::Accepted);
     CHECK(q.rangeText() == "Dec 19, 2024 – Nov 11, 2026");
@@ -437,16 +449,19 @@ TEST_CASE("the range menu", "[app][query]") {
     // This year's: no year on the field, but always in the description.
     REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-12")) ==
             Query::RangeOutcome::Accepted);
-    CHECK(q.rangeText() == "Nov 10 – Nov 11");
+    CHECK(q.rangeText() == "Nov 10 – 11");
     CHECK(q.rangeDescription() ==
           "Custom range, Nov 10, 2026 00:00 to Nov 12, 2026 00:00 UTC");
     // A minute into a day is that day; midnight is the day before.
     REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-12 00:01")) ==
             Query::RangeOutcome::Accepted);
-    CHECK(q.rangeText() == "Nov 10 – Nov 12");
+    CHECK(q.rangeText() == "Nov 10 – 12");
     REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-11")) ==
             Query::RangeOutcome::Accepted);
     CHECK(q.rangeText() == "Nov 10");
+    REQUIRE(q.setCustomRange(ms("2026-10-28"), ms("2026-11-03")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Oct 28 – Nov 2");
   }
   SECTION("a row that is no row: nothing") {
     const Signals s{q};
@@ -525,7 +540,7 @@ TEST_CASE("a range goes past today only with predictions", "[app][query]") {
     const Signals s{q};
     int noted = 0;
     const QObject context;  // after it `noted` is gone, and q signals on
-    QObject::connect(&q, &Query::rangeLimitNoteChanged, &context,
+    QObject::connect(&q, &Query::rangeNotesChanged, &context,
                      [&noted] { ++noted; });
     q.chooseProduct(row_of(*q.productMenu(), label));
     CHECK(noted > 0);
@@ -611,7 +626,7 @@ TEST_CASE("a range outside what the provider has is refused, or said",
     REQUIRE(q.setCustomRange(-400 * day, day) == Query::RangeOutcome::Accepted);
     CHECK(q.rangeLimitNote().isEmpty());
     int notified = 0;
-    QObject::connect(&q, &Query::rangeLimitNoteChanged,
+    QObject::connect(&q, &Query::rangeNotesChanged,
                      [&notified] { ++notified; });
     rig.selection.select(ref<Ndbc>("42040"));
     CHECK(q.rangeLimitNote() == "NDBC data begin in 1970");
@@ -776,5 +791,55 @@ TEST_CASE("a CO-OPS catalog installed later lists the selected station",
     rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
     CHECK(s.menus == 1);
     CHECK(s.request == 1);
+  }
+}
+
+// ---- A choice made elsewhere ----
+
+TEST_CASE("the next selection starts with the choice given for it",
+          "[app][query]") {
+  Rig rig;
+  rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+  const auto gauge = ref<Coops>("8729840");
+  rig.selection.select(gauge);
+  rig.query.chooseDatum(0);
+  const auto made =
+      mov::test::must(mov::view::as_member(rig.query.request().station));
+  rig.selection.select(ref<Ndbc>("42001"));
+
+  SECTION("of that station") {
+    rig.query.start_with(made);
+    rig.selection.select(gauge);
+    CHECK(rig.query.request().station == mov::view::station_choice(made));
+    // Once: the selection after it starts at the defaults again.
+    rig.selection.clear();
+    rig.selection.select(gauge);
+    CHECK(rig.query.request().station != mov::view::station_choice(made));
+  }
+  SECTION("another station's selection forgets it") {
+    rig.query.start_with(made);
+    rig.selection.select(ref<Coops>("8729108"));
+    rig.selection.select(gauge);
+    CHECK(rig.query.request().station != mov::view::station_choice(made));
+  }
+  SECTION("for the station selected it is an edit") {
+    rig.selection.select(gauge);
+    const Signals signals{rig.query};
+    rig.query.start_with(made);
+    CHECK(rig.query.request().station == mov::view::station_choice(made));
+    CHECK(signals.request == 1);
+    CHECK(signals.station == 0);
+    rig.query.start_with(made);
+    CHECK(signals.request == 1);
+  }
+  SECTION("a buoy's other column fetches nothing") {
+    const auto automatic =
+        mov::test::must(mov::view::as_member(rig.query.request().station));
+    rig.query.chooseProduct(1);
+    const Signals signals{rig.query};
+    rig.query.start_with(automatic);
+    CHECK(signals.request == 0);
+    CHECK(signals.display == 1);
+    CHECK(rig.query.request().station == mov::view::station_choice(automatic));
   }
 }

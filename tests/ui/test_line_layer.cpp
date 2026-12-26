@@ -6,9 +6,13 @@
 // its lines last. Where exactly the pixels are:
 // test_line_layer_pixels.cpp (label gui).
 
+#include <private/qwindow_p.h>
+
 #include <QAbstractItemModel>
 #include <QByteArray>
 #include <QColor>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QHash>
 #include <QImage>
 #include <QList>
@@ -18,6 +22,8 @@
 #include <QQmlEngine>
 #include <QQmlProperty>
 #include <QQuickItem>
+#include <QQuickWindow>
+#include <QScreen>
 #include <QString>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
@@ -406,6 +412,24 @@ TEST_CASE("A texture's size is whole in logical and in device pixels",
                                       Q_ARG(double, row.ratio)));
     CHECK(whole == row.whole);
   }
+}
+
+TEST_CASE("A texture has the window's pixels, not the screen's",
+          "[ui][lines]") {
+  LineRig rig{gauge()};
+  QQuickWindow& window = rig.view().harness().window();
+  REQUIRE(rig.view().harness().root().setProperty("plotWidth", 441.0));
+  const auto* const canvas =
+      rig.view().pane(0).findChild<QQuickItem*>(QStringLiteral("canvas"));
+  REQUIRE(canvas != nullptr);
+  const double screen = window.screen()->devicePixelRatio();
+  // As under Wayland's fractional scaling, where the compositor tells each
+  // window its ratio and the screen has a whole one.
+  QWindowPrivate::get(&window)->devicePixelRatio = 1.5;
+  QEvent changed{QEvent::DevicePixelRatioChange};
+  QCoreApplication::sendEvent(&window, &changed);
+  REQUIRE(window.screen()->devicePixelRatio() == screen);
+  CHECK(canvas->width() == 442.0);
 }
 
 TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {

@@ -63,48 +63,17 @@ T.Pane {
             }
         }
 
-        Flickable {
+        FocusScroller {
             id: scroller
-
-            // Scrolls `item`, inside the content, into view.
-            function reveal(item: Item) {
-                const top = item.mapToItem(scroller.contentItem, 0, 0).y;
-                if (top < scroller.contentY)
-                    scroller.contentY = top;
-                else if (top + item.height > scroller.contentY + scroller.height)
-                    scroller.contentY = top + item.height - scroller.height;
-            }
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-            implicitHeight: tabs.implicitHeight
-            contentWidth: width
-            contentHeight: tabs.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: scroller.contentHeight > scroller.height
+            Layout.margins: -scroller.room
 
             StackLayout {
                 id: tabs
 
-                // The scroll indicator's strip is kept clear, scrolling or
-                // not, so the page's width never depends on its height.
-                width: scroller.width - Tokens.scrollIndicatorWidth - Tokens.space1
                 currentIndex: panel.currentIndex
-            }
-
-            T.ScrollIndicator.vertical: ScrollMark {
-                objectName: "panelScrollIndicator"
-            }
-
-            Connections {
-                target: panel.Window.window
-
-                function onActiveFocusItemChanged() {
-                    const focused = panel.Window.activeFocusItem;
-                    if (focused && ItemTree.encloses(tabs, focused))
-                        scroller.reveal(focused);
-                }
             }
         }
 

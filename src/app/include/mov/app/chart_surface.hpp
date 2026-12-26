@@ -193,7 +193,8 @@ class ChartSurface : public QObject {
   /// the crosshair.
   Q_INVOKABLE void announceWindow();
 
-  /// Where the keyboard's crosshair stands; nullopt without one, and for the
+  /// Where the keyboard's crosshair stands, or stood when a content came of
+  /// which no series is shown (waiting_). nullopt without one, and for the
   /// pointer's.
   [[nodiscard]] std::optional<core::Time> keyed() const;
   /// Puts the keyboard's crosshair back at `at`, for Chart::set_content alone,
@@ -320,7 +321,7 @@ class ChartSurface : public QObject {
   [[nodiscard]] PaneChoice panes_drawn() const;
   void set_cursor(const view::Cursor& cursor);
   /// The window or the samples are others: a keyboard's crosshair outside the
-  /// window goes.
+  /// window goes, a waiting one too.
   void drop_unseen_keyed();
   /// What the keyboard moved.
   enum class Keyed : std::uint8_t { crosshair, window };
@@ -334,6 +335,13 @@ class ChartSurface : public QObject {
   PaneLayout layout_ = PaneLayout::overlay;
   SurfaceGeometry geometry_;
   view::Cursor cursor_;
+  /// Where the keyboard's crosshair stood before a content of which no series
+  /// is shown. In compare a hidden member can be the first to land again after
+  /// a refresh. It comes back with the first series that is shown, unless the
+  /// pointer, Escape or the window's leaving it comes before. nullopt while
+  /// cursor_ is the keyboard's or the pointer's. One that goes because its last
+  /// series was hidden does not wait: that was the user's doing.
+  std::optional<core::Time> waiting_;
   /// Where the pointer was last seen; nullopt while it is not over the plot.
   std::optional<double> pointer_;
 

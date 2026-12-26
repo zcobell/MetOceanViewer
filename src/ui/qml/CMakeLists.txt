@@ -13,7 +13,7 @@
 add_subdirectory(design)
 
 # Before qt_add_qml_module, which writes the qmldir.
-set_source_files_properties(chart/DevicePixels.qml ItemTree.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(chart/DevicePixels.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_library(mov_ui_qml STATIC)
 qt_add_qml_module(
@@ -32,6 +32,11 @@ qt_add_qml_module(
         BrandMenu.qml
         Command.qml
         CommandRow.qml
+        CompareBar.qml
+        CompareCandidate.qml
+        CompareContent.qml
+        CompareMemberRow.qml
+        CompareMembers.qml
         DataPanel.qml
         DetailsFrame.qml
         DetailsPanel.qml
@@ -40,7 +45,6 @@ qt_add_qml_module(
         FirstRunCard.qml
         FocusReturn.qml
         HelpMenu.qml
-        ItemTree.qml
         MacMenuBar.qml
         Main.qml
         MapAttribution.qml
@@ -54,6 +58,7 @@ qt_add_qml_module(
         ProjectRow.qml
         QueryBar.qml
         QuitDialog.qml
+        RangeButton.qml
         RangePopover.qml
         ReleaseNotesDialog.qml
         ScaleBar.qml
@@ -70,6 +75,7 @@ qt_add_qml_module(
         ToastArea.qml
         TopRow.qml
         UnitsButton.qml
+        UnitsField.qml
         chart/ChartGestures.qml
         chart/ChartKeys.qml
         chart/ChartMotion.qml
@@ -81,6 +87,8 @@ qt_add_qml_module(
         chart/DevicePixels.qml
         chart/ExpandedChart.qml
         chart/GridLines.qml
+        chart/LetterColumn.qml
+        chart/LetterDisc.qml
         chart/LineLayer.qml
         chart/NowLine.qml
         chart/OverviewBrush.qml

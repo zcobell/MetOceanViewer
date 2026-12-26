@@ -13,6 +13,11 @@ import MetOceanViewer.Design
 // else to `fallback` (the map). It goes for the keyboard's reason when the
 // keyboard had brought it into the area, so the focus ring shows again.
 //
+// The focus may also drop to a place inside the area where no ring shows it:
+// to a scope around the item that went, or it stays on that item, hidden. With
+// `inside` it goes on to that item, for the same reason as above, once
+// everything that changed with it has settled.
+//
 // A move the user makes, out of the area to another item, is left alone.
 QtObject {
     id: keeper
@@ -23,11 +28,16 @@ QtObject {
     property Item fallback: null
     // Whether the focus goes back to the item that had it before the area.
     property bool backToPrevious: false
+    // What has the focus in the area when the item that had it is gone and the
+    // area is not: always one that is visible. null leaves it where it is.
+    property Item inside: null
 
     // The last item outside the area with the active focus. An Item
     // property, so it turns null when that item is destroyed.
     property Item previous: null
     property bool focusInArea: false
+    // The last item in the area with the active focus.
+    property Item holder: null
     // The focus came into the area by the keyboard (its ring shows).
     property bool byKeyboard: false
 
@@ -35,7 +45,11 @@ QtObject {
     function moved(focused: Item) {
         if (focused && ItemTree.encloses(keeper.area, focused)) {
             keeper.focusInArea = true;
-            keeper.byKeyboard = QuietFocus.isRinged(focused);
+            keeper.holder = focused;
+            // Not a scope that it dropped to, which has no ring to ask about.
+            if (focused.activeFocusOnTab)
+                keeper.byKeyboard = QuietFocus.isRinged(focused);
+            Qt.callLater(keeper.goInside);
             return;
         }
         const dropped = !focused || ItemTree.encloses(focused, keeper.area);
@@ -46,6 +60,17 @@ QtObject {
             keeper.focusInArea = false;
             keeper.previous = focused;
         }
+    }
+
+    // The focus is still in the area, but on a hidden item or on what is around
+    // `inside`: there it goes.
+    function goInside() {
+        const focused = keeper.area.Window.activeFocusItem;
+        if (!keeper.inside || !focused || !keeper.area.visible || !ItemTree.encloses(keeper.area, focused))
+            return;
+        if (focused.visible && (focused === keeper.inside || !ItemTree.encloses(focused, keeper.inside)))
+            return;
+        QuietFocus.give(keeper.inside, keeper.byKeyboard ? Qt.TabFocusReason : Qt.OtherFocusReason);
     }
 
     function giveBack() {
@@ -66,6 +91,14 @@ QtObject {
                 keeper.focusInArea = false;
                 keeper.giveBack();
             }
+        }
+    }
+
+    readonly property Connections holderHider: Connections {
+        target: keeper.inside ? keeper.holder : null
+
+        function onVisibleChanged() {
+            Qt.callLater(keeper.goInside);
         }
     }
 

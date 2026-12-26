@@ -51,6 +51,7 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
+#include "mov/app/range_field.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
@@ -180,6 +181,15 @@ struct StationMarkForeign {
   QML_FOREIGN(mov::app::StationMark)
   QML_VALUE_TYPE(stationMark)
   QML_STRUCTURED_VALUE
+};
+
+/// A time range as the bar's Range field edits it: the selected station's
+/// (Query) or the compared stations' (ComparePanel::range).
+struct RangeFieldForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::RangeField)
+  QML_NAMED_ELEMENT(RangeField)
+  QML_UNCREATABLE("Created by the composition")
 };
 
 /// The query: the Details bar's range, product and datum menus, and the

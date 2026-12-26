@@ -476,7 +476,7 @@ FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
   Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details,
-  CompareFetch, CompareChartFeed, Export, StationSearch, Favorites, Recents,
+  CompareFetch, CompareChartFeed, CompareAnnouncer, Export, StationSearch, Favorites, Recents,
   NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
   CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
@@ -534,8 +534,9 @@ marked ★ and ★★):
 | `CatalogRefresher` | `post(Toast)` (requested refreshes) | `NotificationListModel` |
 | QML map | `setView(ViewBox)` | `MapCamera` |
 | `MapCamera` | `settled()` (debounced, §5.4); `settled_view()` | `StationLayers` (`set_count_box`, in-view counts) |
-| QML map | `tapAt(point)`, `hoverAt(point)`, `hoverExited()` | `MapPointer` |
-| `MapPointer` | `select(ref)` | `Selection` |
+| QML map | `tapAt(point, modifiers)`, `hoverAt(point)`, `hoverExited()` | `MapPointer` |
+| `MapPointer` | `select(ref)`; with Shift `toggle(ref)` | `Selection`; `CompareSet` |
+| `StationSearch` | `add(ref)` (Shift+Enter) | `CompareSet` |
 | `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`), `StationLayers` (`countsChanged`), `ProjectLayerListModel` (`layersChanged`), `CompareSet` (`added`, `removed`) | marks recomputed | `MapMarks` → ring sources, labels, the compared stations' source, `flyRequested` (QML) |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
 | `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `Recents` |
@@ -543,7 +544,9 @@ marked ★ and ★★):
 | `StationLayers` | `installed(noaa_coops)` | `Query` (relists the selected CO-OPS station) |
 | `StationLayers` | `installed(source)` | `CompareSet` (relists its members), `ComparePanel` (names its rows again) |
 | `Selection` | `changed` | `ComparePanel` (the candidate row) |
-| `CompareSet` | `added`, `removed`, `shownChanged` | `ComparePanel` (its rows, the candidate) |
+| `CompareSet` | `added`, `removed`, `shownChanged`, `highlightedChanged` | `ComparePanel` (its rows, the candidate) |
+| `CompareFetch`, `CompareChartFeed` and its `Chart` | `stateChanged`, `rangeChanged`; `measureChanged`; `contentChanged` | `ComparePanel` (the rows' words, the title, the unit) |
+| `CompareSet`, `CompareFetch` | `added`, `addRefused`, `removed`, `layerForgotten`; `stateChanged` | `CompareAnnouncer` → `ComparePanel::announced` (QML) or `NotificationListModel` |
 | `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareFetch` (its members' fetches, on the next turn) |
 | `DisplaySetting` | `changed` | `CompareFetch` (displays its members again) |
 | `CompareFetch` | `stateChanged`, `rangeChanged` | `CompareChartFeed` (the lines, the window) |
@@ -551,7 +554,9 @@ marked ★ and ★★):
 | `DisplaySetting`, `StationLayers` | `changed`; `installed(source)` | `CompareChartFeed` (the zone, the lines' names) |
 | `CompareChartFeed`'s `Chart` | `visibilityChanged` (the chart's legend) | `CompareChartFeed`, which calls `CompareSet::set_shown` ★★ |
 | `CompareFetch` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) and `ProjectLayerListModel::find` (a project station's data) | `CompareSet` (USGS menus; emits nothing) |
-| `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)` | `CompareSet` |
+| `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)`, `highlight(id)` | `CompareSet` |
+| `ComparePanel` | `set_measure`; `retry(id)`, `cancel(id)`, `set_range` | `CompareChartFeed`; `CompareFetch` |
+| `ComparePanel` | `start_with(choice)`, then `select(ref, fly_to)` | `Query`, `Selection` (a member's Details) |
 | `ProjectLayerListModel` | `removed(id)` | `Selection`, `CompareSet` (`forget_layer`) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
 | `Query` | `displayChanged` (units, zone, NDBC column) | `Details` (re-derive) |
@@ -1038,6 +1043,10 @@ offer):
 - **USGS:** 62620, 62619 or 00065 before 00060.
 - **NDBC:** `WSPD`, then `WVHT`, `PRES`, `ATMP`, `WTMP`.
 
+**The Range field** is `app::RangeField` (C27): the presets, the custom range, the days offered and
+their reasons. The `Query` is one, for the selected station, and `ComparePanel::range` another, for
+the compared ones, so `RangeButton.qml` and `RangePopover.qml` serve both bars.
+
 **As built (G10a).** The rules are `view`'s (`mov/view/query_state.hpp`); `app::Query` holds
 one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
 - **State.** `RequestState{range, station}`; the `DisplayChoice{units, zone}` is
@@ -1153,9 +1162,10 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     (`fresh_data`).
 - **Another station closes the bar's popups** (`Query::stationChanged`); a USGS site's series
   arriving do not.
-- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Dec 19 – Dec 25",
-  "Dec 19"), an end at midnight naming the day before; the year comes once, at the end, when
-  either is not in the current one, and on both when they differ. `rangeDescription` has a
+- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Nov 28 – Dec 4",
+  "Dec 19 – 25" within one month, "Dec 19"), an end at midnight naming the day before; the year
+  comes once, at the end ("Sep 12 – 18, 2004"), when either is not in the current one, and on
+  both when they differ. `rangeDescription` has a
   Custom range's times, years and zone, and none of a preset's bounds, which move with the
   clock.
 - **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit
@@ -2430,7 +2440,8 @@ every change, so the first frame has a view (and counts) without a pan.
     not a press) shows a `FocusRing` just inside the map's edge (an Item has no
     `focusReason`: `pressFocused` marks a press's focus). The Keyboard shortcuts dialog lists
     the map's keys under "On the map" (`ShortcutsDialog.mapKeys`, kept in step with
-    `mapKey` by hand: they are not commands), and the chart's likewise (`chartKeys`).
+    `mapKey` by hand: they are not commands), and those of the chart and its table
+    likewise (`chartKeys`, `tableKeys`).
   - **Camera.** `MapCamera` takes `setPosition(center, zoomLevel)` with each view report;
     a new position restarts the settle, as a new view does, and the position is stored
     in `state/camera` when the view settles, and by the camera's destructor for a move
@@ -2595,6 +2606,7 @@ controls not restyled.
 | | `Card` (solid) | `T.Pane` | `Pane` |
 | | `ProgressBar` (determinate, indeterminate; G13) | `T.ProgressBar` | `ProgressBar` |
 | | `ScrollMark` (C23), attached to a `Flickable` or beside it | `T.ScrollIndicator` | none |
+| | `FocusScroller`: a column of controls that scrolls to the one the keyboard is on, with room for its ring | `Flickable` | none |
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
 | | `ChoiceList`, `ChoiceRow` (C22) | `FocusScope`, `T.AbstractButton` | `Grouping` of `RadioButton` |
@@ -3125,7 +3137,11 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   last item outside the area that had it, or, if that item is destroyed or hidden, to the
   map (`focusFallback`), with the ring only if the keyboard had brought it there. Details
   closing with the focus inside (Close, or the selection cleared elsewhere) and the
-  first-run card's Dismiss give it to the map; Hide panel gives it to the current rail
+  first-run card's Dismiss give it to the map. When a part of Details goes and Details
+  stays, the focus goes to the part in its place, so it is never where no ring shows it:
+  a fetch takes it from the chart, a chip or Expand to Cancel, and the landing to the chart;
+  a failure or a cancel takes it to Retry, and a message without Retry to Close. Hide panel
+  gives it to the current rail
   tab; a dialog gives it back to its opener.
 
 ---

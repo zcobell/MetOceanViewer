@@ -28,20 +28,10 @@ Item {
         dashed: mark.predicted
     }
 
-    Rectangle {
-        objectName: "letterDisc"
+    LetterDisc {
         visible: mark.letter !== ""
         anchors.fill: parent
-        radius: height / 2
-        color: mark.ink
-
-        TextLabel {
-            anchors.centerIn: parent
-            text: mark.letter
-            color: Tokens.compareSlotText
-            font.pixelSize: Tokens.overlineSize
-            font.weight: Tokens.weightSemiBold
-            Accessible.ignored: true
-        }
+        swatch: mark.swatch
+        letter: mark.letter
     }
 }

@@ -91,6 +91,7 @@ QtObject {
     readonly property string search: "\uef7a"
     readonly property string settings: "\ue8b8"
     readonly property string show_chart: "\ue6e1"
+    readonly property string stacked_line_chart: "\uf22b"
     readonly property string star: "\uf09a"
     readonly property string system_update: "\uf2cd"
     readonly property string table: "\uf191"
