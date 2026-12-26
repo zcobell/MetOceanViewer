@@ -24,7 +24,7 @@ namespace mov::app::compare_words {
 
 /// What a member's row is about.
 struct RowSubject {
-  MemberRow row;
+  MemberStanding standing;
   /// The set's, which the peak is of; nullopt for one that fits no Time.
   std::optional<core::TimeRange> range;
   view::Measure measure;

@@ -1499,8 +1499,8 @@ panel: no rows, no mode, no candidate. `CompareFetch` (C25), the chart feed (C26
 the Details card in Compare mode, over the set, the fetches, the chart feed, the `Selection` and the
 `Query`. QML sees the panel, not the set.
 - **Rows.** One per member, in slot order: `swatch` (the color's index in `Tokens.compareSlots`),
-  `letter`, `name`, `sourceName`, `shown`, `highlighted`, and what `CompareFetch::row_of` says of
-  it, worded: `kind` (Loading, Drawn, NoLine, Problem), `detail` (source · datum · interval),
+  `letter`, `name`, `sourceName`, `shown`, `highlighted`, and what `CompareFetch::standing_of`
+  says of it, worded: `kind` (Loading, Drawn, NoLine, Problem), `detail` (source · datum · interval),
   `peak` and `peakTime` (in the set's range), `stateText`, `note`, `sentence` for a screen reader.
   QML names a member by its row (`remove(row)`, `setShown(row, shown)`). No role is called "slot",
   which could be passed as a row. `app::compare_words` has the words, each a pure function.
@@ -1509,7 +1509,7 @@ the Details card in Compare mode, over the set, the fetches, the chart feed, the
   keeps the focus: a row's roles change one by one. `showRange(row)` is for
   a member that is `Elsewhere`: it sets the set's range to the time that its values cover.
 - **For the card:** `chart` (the feed's), `title`, `memberNames`, `chartTitle`, `unitLine`,
-  `loadedText`, `noChartText` (why no line is drawn), `measureNames` and `measureIndex`.
+  `loadedText`, `hasChart`, `noChartText` (why no line is drawn), `measureNames` and `measureIndex`.
 - **Range.** `range` is a `RangeField`, which the `Query` is too, so the bar has the same field and
   popover in both modes. `CompareRangeField` offers the days of the network that goes back
   furthest, every day when a file's station is there, and predictions' days ahead when a member has
@@ -1635,11 +1635,11 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   `CompareSet::removed` tells it.
 - **States.** `MemberState` is a variant: `Waiting` (nothing asked yet), `Fetching{FetchProgress}`,
   `Displaying` (the data are here), then Details' `Ready`, `Unlisted`, `NotOffered`, `Failed`,
-  `Stalled` and `Cancelled`. `row(state, measure, range)` says what the row shows, with what it
+  `Stalled` and `Cancelled`. `standing(state, measure, range)` says what the row shows, with what it
   needs: the state, but for a `Ready` the line (`Drawn`), `NoValues` or why it sits out
   (`SitsOut`), and `NoValues` for a station that answered that it has no data. `Elsewhere{values}`
   is a line without a value in the time that the comparison covers, with the time that its values
-  do cover. `row_of(id, measure)` says it for a member now, over `covered()`, and the feed and the
+  do cover. `standing_of(id, measure)` says it for a member now, over `covered()`, and the feed and the
   list both ask that.
 - **Cancel** ends the member in each of the first three states (`can_cancel`), and is told. A
   cancelled member is fetched again only by its Retry or by `refresh`, not by a new range or a new

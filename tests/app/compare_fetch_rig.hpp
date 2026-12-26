@@ -81,7 +81,7 @@ struct CompareFetchRig : DetailsRig {
   [[nodiscard]] bool shows(
       mov::app::MemberId id,
       view::Measure measure = view::Measure::observed) const {
-    return std::holds_alternative<R>(must(compare->row_of(id, measure)));
+    return std::holds_alternative<R>(must(compare->standing_of(id, measure)));
   }
   /// Whether `id` is on its way to data.
   [[nodiscard]] bool on_its_way(mov::app::MemberId id) const {
