@@ -11,9 +11,11 @@
 #include <QObject>
 #include <QStandardPaths>
 #include <QString>
+#include <QStringList>
 #include <QThreadPool>
 #include <QUrl>
 #include <QtCore/QtLogging>
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -21,31 +23,29 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/app/chart.hpp"
-#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/app/export_source.hpp"
 #include "mov/app/export_words.hpp"
 #include "mov/app/image_page.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
-#include "mov/app/project_layer_list_model.hpp"
-#include "mov/app/provider_layer.hpp"
-#include "mov/app/station_facts.hpp"
-#include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
-#include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/fetch/thrown.hpp"
@@ -53,13 +53,11 @@
 #include "mov/io/error.hpp"
 #include "mov/io/file_written.hpp"
 #include "mov/io/imeds.hpp"
-#include "mov/io/station_catalog.hpp"
 #include "mov/io/text_file.hpp"
 #include "mov/providers/guarded.hpp"
 #include "mov/providers/serial_queue.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/export.hpp"
-#include "mov/view/station_ref.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace mov::app {
@@ -108,41 +106,36 @@ namespace {
   return view::ImageExport{.format = view::ImageFormat::pdf};
 }
 
-/// `ref` as its catalog has it, else by its id alone.
-template <io::CatalogProvider P>
-[[nodiscard]] view::ExportStation catalog_station(
-    const StationLayers& catalogs, const view::CatalogRef<P>& ref) {
-  const SharedLayer<P>& layer = catalogs.layer<P>();
-  const auto* const entry = layer ? layer->catalog->find(ref.id) : nullptr;
-  return entry != nullptr ? view::ExportStation{entry->station}
-                          : view::ExportStation{ref};
-}
-
-/// nullopt for a project station whose layer is gone.
-[[nodiscard]] std::optional<view::ExportStation> export_station(
-    StationSources stations, const view::StationRef& ref) {
-  using Found = std::optional<view::ExportStation>;
+[[nodiscard]] std::vector<view::NamedStation> stations_in(
+    const view::ExportSnapshot& snapshot) {
+  using Stations = std::vector<view::NamedStation>;
+  const auto named = [](const view::CompareMember& member) {
+    return std::visit(
+        core::Overloaded{
+            [](const view::WaitingMember& m) { return m.station; },
+            [](const view::ReadyMember& m) { return m.station.named(); }},
+        member.state);
+  };
   return std::visit(
       core::Overloaded{
-          [&]<io::CatalogProvider P>(const view::CatalogRef<P>& r) -> Found {
-            return catalog_station(stations.catalogs, r);
+          [](const view::StationSnapshot& s) {
+            return Stations{s.station.named()};
           },
-          [&](const view::ProjectStationRef& r) -> Found {
-            const core::FileStation* const station =
-                stations.projects.station(r);
-            return station != nullptr ? Found{view::ExportStation{r, *station}}
-                                      : std::nullopt;
+          [&named](const view::CompareSnapshot& s) {
+            return core::filter_map(s.members, [&named](const auto& member) {
+              return member.transform(named);
+            });
           }},
-      ref);
+      snapshot);
 }
 
 [[nodiscard]] Export::End end_of(const Exported& written,
-                                 std::span<const view::SkippedMember> skipped) {
+                                 const view::MemberNotes& notes) {
   if (not written) {
     return Export::End::NotSaved;
   }
   const bool remarks = written->not_durable.has_value() or
-                       not written->warnings.empty() or not skipped.empty();
+                       not written->warnings.empty() or not notes.empty();
   return remarks ? Export::End::SavedWithRemarks : Export::End::Saved;
 }
 
@@ -175,31 +168,6 @@ template <io::CatalogProvider P>
 
 }  // namespace
 
-std::optional<view::StationSnapshot> station_snapshot(const Chart& chart,
-                                                      StationSources stations) {
-  // One chart, one station: every series of Details' has the same owner. Asked
-  // of the content, not of the selection, which may be ahead of it.
-  const std::span<const ChartSeries> series = chart.content().series();
-  if (series.empty()) {
-    return std::nullopt;
-  }
-  std::optional<view::ExportStation> station =
-      export_station(stations, series.front().owner);
-  if (not station) {
-    return std::nullopt;
-  }
-  std::vector<view::ChartedSeries> charted;
-  charted.reserve(series.size());
-  for (std::size_t i = 0; i < series.size(); ++i) {
-    charted.push_back(
-        {.series = series[i].series, .shown = chart.visibility()[i]});
-  }
-  return view::StationSnapshot{
-      .station = *std::move(station),
-      .series = std::move(charted),
-      .window = chart.viewport().transform(&view::Viewport::window)};
-}
-
 Export::Export(const ExportServices& services, QObject* parent)
     : ToastSource{parent},
       services_{services},
@@ -212,6 +180,10 @@ Export::Export(const ExportServices& services, QObject* parent)
         finish(written.isCanceled() ? Written{cancelled()}
                                     : providers::take_finished(written));
       });
+  for (const Scope scope : {Scope::Station, Scope::Comparison}) {
+    source(scope).on_change(this,
+                            [this, scope] { Q_EMIT sourceChanged(scope); });
+  }
 }
 
 Export::~Export() {
@@ -222,37 +194,81 @@ Export::~Export() {
 
 // ---- The dialog's part ----
 
-std::expected<view::ExportPlan, view::ExportProblem> Export::plan(
-    const view::ExportRequest& request) const {
-  const std::optional<view::StationSnapshot> snapshot =
-      station_snapshot(services_.chart, services_.stations);
-  if (not snapshot) {
-    return std::unexpected{view::ExportProblem{view::NothingToExport{
-        .why = view::NothingReason::nothing_there, .skipped = {}}}};
+const ExportSource& Export::source(Scope scope) const noexcept {
+  switch (scope) {
+    case Scope::Station:
+      return services_.station;
+    case Scope::Comparison:
+      break;
   }
-  return view::plan_export(request, *snapshot);
+  return services_.comparison;
 }
 
-QString Export::refusal(Format format, Series series, Range range) const {
-  const view::ExportRequest request = request_of(format, series, range);
-  const auto planned = plan(request);
+Export::Answer Export::ask(Scope scope,
+                           const view::ExportRequest& request) const {
+  const std::expected<view::ExportSnapshot, NoSnapshot> snapshot =
+      source(scope).snapshot();
+  if (not snapshot) {
+    return {.stations = {},
+            .planned = std::unexpected{Refused{snapshot.error()}}};
+  }
+  return {.stations = stations_in(*snapshot),
+          .planned = view::plan_export(request, *snapshot)
+                         .transform_error([](view::ExportProblem problem) {
+                           return Refused{std::move(problem)};
+                         })};
+}
+
+view::MemberNotes Export::notes_of(
+    const std::expected<view::ExportPlan, Refused>& planned) {
   if (planned) {
+    return planned->notes();
+  }
+  const auto* const problem =
+      std::get_if<view::ExportProblem>(&planned.error());
+  const auto* const nothing = problem != nullptr
+                                  ? std::get_if<view::NothingToExport>(problem)
+                                  : nullptr;
+  return {.skipped = nothing != nullptr ? nothing->skipped
+                                        : std::vector<view::SkippedMember>{},
+          .stand_ins = {},
+          .out_of_view = {}};
+}
+
+QString Export::refusal(Scope scope, Format format, Series series,
+                        Range range) const {
+  const view::ExportRequest request = request_of(format, series, range);
+  const Answer answer = ask(scope, request);
+  if (answer.planned) {
     return {};
   }
-  std::vector<view::NamedStation> stations;
-  if (const auto snapshot =
-          station_snapshot(services_.chart, services_.stations)) {
-    stations.push_back(snapshot->station.named());
-  }
-  return to_message(planned.error(), request, stations).body;
+  return std::visit(
+      core::Overloaded{
+          [](const NoSnapshot& why) { return no_snapshot(why); },
+          [&](const view::ExportProblem& problem) {
+            return to_message(problem, request, answer.stations).body;
+          }},
+      answer.planned.error());
 }
 
-QUrl Export::propose(Format format, Series series, Range range) {
+QStringList Export::leftOut(Scope scope, Format format, Series series,
+                            Range range) const {
+  return left_out_lines(
+      notes_of(ask(scope, request_of(format, series, range)).planned));
+}
+
+QString Export::standIns(Scope scope, Format format, Series series,
+                         Range range) const {
+  return stand_ins_line(
+      notes_of(ask(scope, request_of(format, series, range)).planned));
+}
+
+QUrl Export::propose(Scope scope, Format format, Series series, Range range) {
   proposal_.reset();
   if (busy()) {
     return {};
   }
-  auto planned = plan(request_of(format, series, range));
+  const auto planned = ask(scope, request_of(format, series, range)).planned;
   if (not planned) {
     return {};
   }
@@ -261,12 +277,12 @@ QUrl Export::propose(Format format, Series series, Range range) {
           core::Overloaded{
               [](const view::DataPlan& data)
                   -> std::variant<view::DataPlan, ImageTask> { return data; },
-              [this](const view::ImagePlan& image)
+              [&](const view::ImagePlan& image)
                   -> std::variant<view::DataPlan, ImageTask> {
-                return image_task(image);
+                return image_task(source(scope), image, planned->notes());
               }},
           planned->task()),
-      .skipped = {planned->skipped().begin(), planned->skipped().end()}};
+      .notes = planned->notes()};
   // It may be gone since, with the drive it was on.
   const QDir folder = QFileInfo{folder_}.isDir() ? QDir{folder_} : QDir::home();
   // Not a QUrl of the text: a "#" or "%" in the folder's name is no syntax.
@@ -274,17 +290,19 @@ QUrl Export::propose(Format format, Series series, Range range) {
       folder.filePath(QString::fromStdString(planned->file_name())));
 }
 
-Export::ImageTask Export::image_task(const view::ImagePlan& plan) const {
-  const Chart& chart = services_.chart;
-  ImagePage page = services_.image_page(plan.format(), picture_panes(chart));
-  PictureInputs inputs = picture_inputs(
-      chart,
-      // The plan's window is the chart's, read a moment ago.
-      chart.viewport().value_or(
-          view::Viewport::make(plan.window(), std::nullopt)),
-      // One chart, one station, as in station_snapshot.
-      facts_of(services_.stations, chart.content().series().front().owner),
-      page, services_.clock.now());
+Export::ImageTask Export::image_task(const ExportSource& of,
+                                     const view::ImagePlan& plan,
+                                     const view::MemberNotes& notes) const {
+  ImagePage page = services_.image_page(plan.format(), picture_panes(of.chart));
+  PictureInputs inputs =
+      picture_inputs(of.chart,
+                     // The plan's window is the chart's, read a moment ago.
+                     of.chart.viewport().value_or(
+                         view::Viewport::make(plan.window(), std::nullopt)),
+                     of.words(), page, services_.clock.now());
+  // Whoever gets the image has neither the dialog nor the toast.
+  std::ranges::transform(notes.skipped, std::back_inserter(inputs.title_lines),
+                         not_shown_line);
   return {.inputs = std::move(inputs),
           .paint = std::move(page.paint),
           .paint_on = page.paint_on};
@@ -316,7 +334,7 @@ void Export::start(Proposal proposal, std::filesystem::path file) {
     token = services_.watch_stop(std::move(token));
   }
   running_.emplace(Running{.file = file,
-                           .skipped = std::move(proposal.skipped),
+                           .notes = std::move(proposal.notes),
                            .stop = stop,
                            .token = token});
   ++generation_;
@@ -467,12 +485,12 @@ void Export::finish(const Exported& written) {
   if (written) {
     folder_ = QString::fromStdU16String(run.file.parent_path().u16string());
   }
-  show(export_toast(run.file, written, run.skipped), {});
+  show(export_toast(run.file, written, run.notes), {});
   Q_EMIT busyChanged();
   if (was_saving) {
     Q_EMIT savingChanged();
   }
-  Q_EMIT ended(end_of(written, run.skipped));
+  Q_EMIT ended(end_of(written, run.notes));
 }
 
 bool Export::saving() const noexcept {

@@ -170,6 +170,33 @@ TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
         mov::app::time_text(QLocale::c(), times[3], QTimeZone::utc()));
 }
 
+TEST_CASE("the comparison's heading names its quantities and its measure",
+          "[app][compare_words]") {
+  using mov::test::chart::content_from;
+  namespace compare_words = app::compare_words;
+  const auto heading = [](const mov::app::ChartContent& content,
+                          view::Measure measure) {
+    return compare_words::heading(
+        content, content.panes(mov::app::PaneLayout::overlay), measure);
+  };
+  const auto one = content_from({{.quantity = core::Quantity::water_level},
+                                 {.quantity = core::Quantity::water_level}});
+  CHECK(heading(one, view::Measure::observed) ==
+        QStringLiteral("Water level · Observed"));
+  CHECK(heading(one, view::Measure::predicted) ==
+        QStringLiteral("Water level · Predicted"));
+  // Each quantity once, whatever panes it has.
+  const auto two = content_from({{.quantity = core::Quantity::water_level},
+                                 {.quantity = core::Quantity::wave_height}});
+  CHECK(heading(two, view::Measure::observed) ==
+        QStringLiteral("Water level, Significant wave height · Observed"));
+  const auto residuals =
+      content_from({{.quantity = core::Quantity::difference}});
+  CHECK(heading(residuals, view::Measure::residual) ==
+        QStringLiteral("Water level · Observed minus predicted"));
+  CHECK(heading({}, view::Measure::observed) == QStringLiteral("Observed"));
+}
+
 TEST_CASE("a row in a sentence", "[app][compare_words]") {
   const RowText drawn{
       .parts = {QStringLiteral("NOAA CO-OPS"), QStringLiteral("MLLW"),

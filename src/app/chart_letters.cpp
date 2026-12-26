@@ -84,10 +84,11 @@ struct Span {
 /// well before the plot does or well outside the pane.
 [[nodiscard]] std::optional<QPointF> leader_of(const Drawing& drawing,
                                                const PaneDrawing& pane,
-                                               QPointF end) {
+                                               QPointF end, double scale) {
   const double y = std::clamp(end.y(), 0.0, pane.height_px);
-  const bool joined = drawing.width_px - end.x() <= view::letter_column_px and
-                      std::abs(end.y() - y) <= view::letter_disc_px;
+  const bool joined =
+      drawing.width_px - end.x() <= view::letter_column_px * scale and
+      std::abs(end.y() - y) <= view::letter_disc_px * scale;
   return joined ? std::optional{QPointF{end.x(), y}} : std::nullopt;
 }
 
@@ -115,16 +116,17 @@ struct LineEnd {
 
 }  // namespace
 
-std::vector<LineLetter> line_letters(const Drawing& drawing) {
+std::vector<LineLetter> line_letters(const Drawing& drawing, double scale) {
   std::vector<LineLetter> out;
   for (std::size_t row = 0; row < drawing.panes.size(); ++row) {
     const PaneDrawing& pane = drawing.panes[row];
     const std::vector<LineEnd> ends = ends_in(drawing, pane);
     const auto places = view::spread_labels(
-        core::to_vector(ends | std::views::transform([](const LineEnd& end) {
-                          return end.at.y();
+        core::to_vector(ends |
+                        std::views::transform([scale](const LineEnd& end) {
+                          return end.at.y() / scale;
                         })),
-        pane.height_px);
+        pane.height_px / scale);
     if (not places) {
       continue;
     }
@@ -134,8 +136,8 @@ std::vector<LineLetter> line_letters(const Drawing& drawing) {
                      .pane = row,
                      .swatch = series.swatch,
                      .letter = series.letter,
-                     .y = y,
-                     .leader_from = leader_of(drawing, pane, end.at)});
+                     .y = y * scale,
+                     .leader_from = leader_of(drawing, pane, end.at, scale)});
     }
   }
   std::ranges::sort(out, {}, &LineLetter::series);

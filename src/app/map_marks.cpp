@@ -118,6 +118,8 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
                    &MapMarks::update_rings);
   QObject::connect(&set_, &CompareSet::added, this, &MapMarks::update);
   QObject::connect(&set_, &CompareSet::removed, this, &MapMarks::update);
+  QObject::connect(&set_, &CompareSet::highlightedChanged, this,
+                   &MapMarks::update_compared);
   QObject::connect(&sources_.catalogs, &StationLayers::installed, this,
                    &MapMarks::on_installed);
   QObject::connect(&sources_.catalogs, &StationLayers::countsChanged, this,
@@ -166,11 +168,6 @@ void MapMarks::on_installed(core::DataSource source) {
   }
 }
 
-void MapMarks::set_highlighted(std::optional<MemberId> id) {
-  highlighted_ = id;
-  update_compared();
-}
-
 void MapMarks::update_compared() {
   QJsonArray features;
   for (const ComparedMark& mark : compared_marks(set_, sources_)) {
@@ -178,7 +175,7 @@ void MapMarks::update_compared() {
         mark.at,
         {{to_qstring(view::compare_feature::letter), letter_of(mark.slot)},
          {to_qstring(view::compare_feature::highlighted),
-          mark.id == highlighted_},
+          mark.id == set_.highlighted()},
          {to_qstring(view::compare_feature::level),
           static_cast<int>(mark.level)}}));
   }

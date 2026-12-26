@@ -29,6 +29,8 @@ namespace mov::io {
 /// What the third line of an IMEDS file says: `<source> <time zone> <datum>
 /// [<unit>]`. The first two lines are free text and are not kept.
 struct ImedsHeader {
+  /// As written: in a file of MetOceanViewer's, with its quantity's token
+  /// ("MetOceanViewer_water_level").
   std::string source;
   /// The token as written ("UTC"). Times are always read as UTC; a zone other
   /// than UTC, GMT or Z is reported (`tz_assumed_utc`) and otherwise ignored.
@@ -38,9 +40,11 @@ struct ImedsHeader {
   friend bool operator==(const ImedsHeader&, const ImedsHeader&) = default;
 };
 
-/// An IMEDS file: its header and one table with a single column, the generic
-/// `value` quantity, carrying the header's unit and datum. Station ids are the
-/// station names (made unique), every station has `DataSource::user`.
+/// An IMEDS file: its header and one table with a single column, carrying the
+/// header's unit and datum. Its quantity is the generic `value`; or the
+/// registry's, where write_imeds named one in the source, unless the header has
+/// a datum that this quantity cannot have. Station ids are the station names
+/// (made unique), every station has `DataSource::user`.
 struct ImedsFile {
   ImedsHeader header;
   core::StationTable table;
@@ -105,9 +109,14 @@ struct ImedsFile {
 ///
 ///   % IMEDS generic format
 ///   % year month day hour min sec value
-///   {source}    UTC    {datum | none}    {unit symbol | unknown}
+///   {source}[_{quantity}]    UTC    {datum | none}    {unit symbol | unknown}
 ///   {name}    {lat:.6f}    {lon:.6f}
 ///   {yyyy:04} {mm:02} {dd:02} {hh:02} {mi:02} {ss:02} {value:14.6f}
+///
+/// IMEDS has no field for what is measured, and predictions must not pass for
+/// observations: the source says it, by the quantity's token
+/// ("MetOceanViewer_water_level_prediction"), but for the generic `value`. A
+/// source is one word to every reader, so it stays one.
 ///
 /// The width 14 is a minimum: a value that needs more digits (1e300 has 300)
 /// is wider and the columns do not line up; readers split on white space.
@@ -173,6 +182,9 @@ std::expected<FileWritten, Error> write_imeds(
 [[nodiscard]] bool imeds_holds(core::Time t) noexcept;
 
 namespace detail {
+
+/// The source of a file of ours; read_imeds takes the quantity after it.
+inline constexpr std::string_view imeds_source = "MetOceanViewer";
 
 /// Whether the writer's text for `value` (`{:.6f}`) is one a reader masks:
 /// -9999.000000, -99999.000000, or -DBL_MAX exactly.

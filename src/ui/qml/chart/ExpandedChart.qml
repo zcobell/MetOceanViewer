@@ -30,6 +30,9 @@ DialogFrame {
     required property Chart chart
     // The chart's name for screen readers.
     required property string chartName
+    // The chart is of compared stations: they can be stacked, a pane for each,
+    // or laid over each other (ChartSurface's `stacked`, which outlives this).
+    property bool comparing: false
     // There is something to export, or an export to cancel: its button is
     // enabled.
     property bool exportOffered: false
@@ -76,6 +79,14 @@ DialogFrame {
 
     headerControls: [
         SegmentedControl {
+            objectName: "layoutControl"
+            Accessible.name: qsTr("Layout")
+            visible: dialog.comparing && !own.showsTable
+            model: [qsTr("Overlay"), qsTr("Stacked")]
+            currentIndex: dialog.chart.expanded.stacked ? 1 : 0
+            onActivated: index => dialog.chart.expanded.stacked = index === 1
+        },
+        SegmentedControl {
             objectName: "chartOrTable"
             Accessible.name: qsTr("View")
             model: [qsTr("Chart"), qsTr("Table")]
@@ -111,6 +122,7 @@ DialogFrame {
             width: Tokens.legendWidth - 2 * Tokens.space4
             chart: dialog.chart
             surface: dialog.chart.expanded
+            heading: dialog.comparing ? qsTr("Stations") : qsTr("Series")
             hint: own.showsTable ? content.tableHint() : content.chartHint
         }
 
@@ -144,6 +156,7 @@ DialogFrame {
             wheelZooms: true
             sharedHeight: height
             hasOverview: true
+            lettersAtEnds: dialog.comparing
             enabled: !own.showsTable
             opacity: own.showsTable ? 0 : 1
             // A window that still runs is held.

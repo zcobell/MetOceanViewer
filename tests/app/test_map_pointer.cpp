@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <numbers>
+#include <optional>
 
 #include "map_pointer_rig.hpp"
 #include "mov/app/compare_set.hpp"
@@ -153,6 +154,29 @@ TEST_CASE("a compared station's letter is a target for its station",
   CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
   rig.pointer.tapAt(gauge_letter);
   CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+}
+
+TEST_CASE("where two letters overlap, the highlighted member's is meant",
+          "[app][pointer][compare]") {
+  PointerRig rig;
+  rig.show();
+  rig.compared.add(ref<Coops>("8729840"));
+  rig.compared.add(ref<Ndbc>("PNSB1"));
+  // The stations are 3 px apart, so are their letters.
+  const double out = 14 / std::numbers::sqrt2;
+  rig.pointer.hoverAt(beside(pensacola, out + 1.5, -out));
+  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));  // the later one's
+
+  const auto gauge =
+      mov::test::must(rig.compared.slot_of(ref<Coops>("8729840")));
+  rig.compared.highlight(
+      mov::test::must(rig.compared.members()[gauge.index()]).id);
+  CHECK(rig.pointer.hovered() == ref<Coops>("8729840"));
+  rig.pointer.tapAt(beside(pensacola, out + 1.5, -out));
+  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+
+  rig.compared.highlight(std::nullopt);
+  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
 }
 
 TEST_CASE("before the map reports a view, the pointer picks nothing",

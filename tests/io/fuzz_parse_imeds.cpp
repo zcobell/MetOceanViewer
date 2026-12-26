@@ -169,6 +169,7 @@ void check_second_parse(const io::ImedsFile& file, const io::ImedsFile& second,
   require(second.header.unit == file.header.unit);
   require(second.table.schema()[0].unit() == table.schema()[0].unit());
   require(second.table.schema()[0].datum() == table.schema()[0].datum());
+  require(second.table.schema()[0].quantity() == table.schema()[0].quantity());
   for (const io::Warning& w : warnings) {
     require(w.code == io::WarningCode::duplicate_station_id_renamed or
             w.code == io::WarningCode::unrecognized_unit or

@@ -36,6 +36,7 @@ mov_add_test(
         test_clock.cpp
         test_compare_announcer.cpp
         test_compare_chart_feed.cpp
+        test_compare_export.cpp
         test_compare_fetch.cpp
         test_compare_panel.cpp
         test_compare_range_field.cpp

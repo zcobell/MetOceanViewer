@@ -67,14 +67,14 @@ namespace {
   const ChartSeries& series = content.series()[index];
   const view::Decimated d = view::decimate(series.series->plot(), grid);
   const PaneSeries pane = pane_series(series, index);
-  SeriesLines out{
-      .lines = {},
-      .markers = to_points(d.markers),
-      .series = pane,
-      .dashed = pane.predicted and
-                view::dashes_show(
-                    series.series->swing(),
-                    view::step_between(window.begin(), window.end()), dashes)};
+  const bool dense = not view::dashes_show(
+      series.series->swing(), view::step_between(window.begin(), window.end()),
+      dashes);
+  SeriesLines out{.lines = {},
+                  .markers = to_points(d.markers),
+                  .series = pane,
+                  .dense = dense,
+                  .dashed = pane.predicted and not dense};
   out.lines.reserve(static_cast<qsizetype>(d.ends.size()));
   for (std::size_t k = 0; k < d.ends.size(); ++k) {
     out.lines.push_back(to_points(d.line(k)));
@@ -152,6 +152,17 @@ namespace {
                                        : std::optional{pane->fitted};
 }
 
+/// A stacked pane has one member's series: a compared station's is titled by
+/// it, or six would have the same title. Every other pane is its axis'.
+[[nodiscard]] QString title_of(const PaneChoice& panes,
+                               const view::AxisGroup& group) {
+  const ChartSeries& first = panes.content.series()[group.series.front()];
+  return panes.layout == PaneLayout::stacked and
+                 not letter_of(first.color).isEmpty()
+             ? chart_words::station_pane_title(panes.content, group)
+             : chart_words::pane_title(panes.content, group);
+}
+
 [[nodiscard]] PaneDrawing pane_drawing(const DrawingInputs& in,
                                        const ChosenPane& chosen,
                                        std::size_t row,
@@ -188,7 +199,7 @@ namespace {
       .range = range,
       .ticks = {},
       .notation = view::value_notation(ticks),
-      .title = chart_words::pane_title(content, group),
+      .title = title_of(in.panes, group),
       .unit = QString::fromStdString(
           view::unit_line(content.series()[key].series->series().meta())),
       .empty_text = shows_something ? QString{} : empty_text(in, chosen.shown)};
@@ -267,7 +278,7 @@ Drawing make_drawing(const DrawingInputs& in) {
         pane_drawing(in, panes.drawn[row], row, drawing.series));
   }
   for (const ChosenPane& pane : panes.omitted) {
-    drawing.omitted_panes << chart_words::pane_title(content, pane.group);
+    drawing.omitted_panes << title_of(in.panes, pane.group);
   }
   return drawing;
 }

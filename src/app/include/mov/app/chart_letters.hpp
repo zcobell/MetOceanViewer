@@ -42,6 +42,11 @@ struct LineLetter {
 /// it can end outside, or cross the window without being inside at all: its
 /// disc is at the pane's edge, and says where the line went. A pane too short
 /// for all of its letters has none, nor has one without a height yet.
-[[nodiscard]] std::vector<LineLetter> line_letters(const Drawing& drawing);
+///
+/// `scale` is the drawing's units per logical pixel, in which the discs have
+/// their size: 1 for a surface, more for an image. The letters are in the
+/// drawing's units.
+[[nodiscard]] std::vector<LineLetter> line_letters(const Drawing& drawing,
+                                                   double scale = 1.0);
 
 }  // namespace mov::app

@@ -22,6 +22,8 @@
 #include <vector>
 
 #include "mov/core/ascii.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
@@ -167,8 +169,19 @@ std::expected<Counts, FormatError> scan_imeds(const core::StationTable& table) {
   return counts;
 }
 
-std::string header_text(const core::SeriesMeta& meta, std::string_view source) {
+// "MetOceanViewer_water_level": the source, by our own name for an empty one,
+// and the quantity unless nothing is known of it.
+std::string source_text(const core::QuantityId& quantity,
+                        std::string_view source) {
   const std::string cleaned = underscored(source);
+  const std::string_view name =
+      cleaned.empty() ? detail::imeds_source : cleaned;
+  return quantity == core::QuantityId{}
+             ? std::string{name}
+             : std::format("{}_{}", name, core::token(quantity));
+}
+
+std::string header_text(const core::SeriesMeta& meta, std::string_view source) {
   const std::optional<core::VerticalDatum> datum = meta.datum();
   const std::string_view datum_text =
       datum ? core::to_string(*datum) : std::string_view{"none"};
@@ -178,8 +191,7 @@ std::string header_text(const core::SeriesMeta& meta, std::string_view source) {
   return std::format(
       "% IMEDS generic format\n% year month day hour min sec value\n"
       "{}    UTC    {}    {}\n",
-      cleaned.empty() ? std::string{"MetOceanViewer"} : cleaned, datum_text,
-      unit_text);
+      source_text(meta.quantity(), source), datum_text, unit_text);
 }
 
 // The IMEDS text of a table scan_imeds accepted, built in a buffer that is

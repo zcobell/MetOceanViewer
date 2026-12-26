@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "mov/core/datum.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
@@ -55,34 +56,55 @@ using SharedSeries = std::shared_ptr<const ShownSeries>;
 
 // ---- What goes into the file, whatever its format ----
 
-/// Which samples a data file holds.
+/// All of a series' samples.
+struct EverySample {};
+/// None: those of a window that the chart does not have.
+struct NoSample {};
+/// All, those in a time range, or none.
+using Extent = std::variant<EverySample, core::TimeRange, NoSample>;
+
+/// Which samples an export holds.
 struct Samples {
-  RangeChoice range{RangeChoice::fetched};
-  /// IMEDS writes no Missing and no Dry.
-  bool values_only{false};
+  Extent extent;
+  /// IMEDS writes no Missing and no Dry, and a compare chart draws no line
+  /// without a value.
+  bool values_only;
 };
 
 /// What a request wants of a chart.
 struct Wanted {
-  SeriesChoice series{SeriesChoice::shown};
-  /// nullopt for an image, which draws a series without samples too.
+  SeriesChoice series{};
+  /// nullopt for an image of one station, which has its series without samples
+  /// too.
   std::optional<Samples> samples;
+  /// Whether predictions can stand in for observations: not in an IMEDS file.
+  bool stand_ins{};
 };
 
-Samples samples_of(const DataExport& request) {
-  return {.range = request.range,
-          .values_only = request.format == DataFormat::imeds};
-}
-
-Wanted wanted_by(const DataExport& request) {
-  return {.series = request.series, .samples = samples_of(request)};
-}
-
-Wanted wanted_by(const ImageExport& /*request*/) {
-  return {.series = SeriesChoice::shown, .samples = std::nullopt};
-}
-
 using Window = std::optional<core::TimeRange>;
+
+/// All that `chart` spans.
+Extent whole(const StationSnapshot& /*chart*/) { return EverySample{}; }
+Extent whole(const CompareSnapshot& chart) {
+  return chart.span ? Extent{*chart.span} : EverySample{};
+}
+
+/// The samples of a data export.
+template <class Snapshot>
+Samples samples_of(const DataExport& request, const Snapshot& chart) {
+  const Extent in_window = chart.window ? Extent{*chart.window} : NoSample{};
+  return {
+      .extent = request.range == RangeChoice::window ? in_window : whole(chart),
+      .values_only = request.format == DataFormat::imeds};
+}
+
+/// The samples that give a series its place in an image of `chart`.
+std::optional<Samples> drawn_samples(const StationSnapshot& /*chart*/) {
+  return std::nullopt;
+}
+std::optional<Samples> drawn_samples(const CompareSnapshot& chart) {
+  return Samples{.extent = whole(chart), .values_only = true};
+}
 
 /// The first and last time of some samples.
 struct TimeEnds {
@@ -90,20 +112,16 @@ struct TimeEnds {
   core::Time last;
 };
 
-/// The ends of the series' samples that are wanted; nullopt without one. A
-/// chart without a window shows no samples.
-std::optional<TimeEnds> ends_of(const ShownSeries& shown, Samples wanted,
-                                const Window& window) {
+/// The ends of the series' samples that are wanted; nullopt without one.
+std::optional<TimeEnds> ends_of(const ShownSeries& shown,
+                                const Samples& wanted) {
   const std::span<const core::Time> times =
       wanted.values_only ? shown.plot().times() : shown.series().times();
   core::Window in{.lo = 0, .hi = times.size()};
-  if (wanted.range == RangeChoice::window) {
-    if (not window) {
-      return std::nullopt;
-    }
-    in = core::index_window(times, *window);
+  if (const auto* const range = std::get_if<core::TimeRange>(&wanted.extent)) {
+    in = core::index_window(times, *range);
   }
-  if (in.lo == in.hi) {
+  if (std::holds_alternative<NoSample>(wanted.extent) or in.lo == in.hi) {
     return std::nullopt;
   }
   return TimeEnds{.first = times[in.lo], .last = times[in.hi - 1]};
@@ -126,15 +144,16 @@ struct Selection {
   std::size_t asked{0};
   std::vector<Contributor> contributors;
   std::vector<SkippedMember> skipped;
+  /// The contributors with predictions for observations.
+  std::vector<NamedMember> stand_ins;
 };
 
 /// The series that give the request something to write or draw (NoSamples).
 std::vector<SharedSeries> with_samples(std::vector<SharedSeries> series,
-                                       const Wanted& wanted,
-                                       const Window& window) {
+                                       const Wanted& wanted) {
   if (wanted.samples) {
     std::erase_if(series, [&](const SharedSeries& s) {
-      return not ends_of(*s, *wanted.samples, window);
+      return not ends_of(*s, *wanted.samples);
     });
   }
   return series;
@@ -149,9 +168,9 @@ Selection select(const StationSnapshot& chart, const Wanted& wanted) {
   Selection selection{.offered = chart.series.size(),
                       .asked = asked.size(),
                       .contributors = {},
-                      .skipped = {}};
-  std::vector<SharedSeries> series =
-      with_samples(std::move(asked), wanted, chart.window);
+                      .skipped = {},
+                      .stand_ins = {}};
+  std::vector<SharedSeries> series = with_samples(std::move(asked), wanted);
   if (not series.empty()) {
     selection.contributors.push_back(Contributor{.slot = std::nullopt,
                                                  .station = chart.station,
@@ -162,8 +181,7 @@ Selection select(const StationSnapshot& chart, const Wanted& wanted) {
 
 /// The member's series that go into the file, or why it gives none.
 std::expected<std::vector<SharedSeries>, SkipReason> series_of(
-    const ReadyMember& member, Measure measure, const Wanted& wanted,
-    const Window& window) {
+    const ReadyMember& member, Measure measure, const Wanted& wanted) {
   std::vector<SharedSeries> series;
   if (wanted.series == SeriesChoice::all) {
     series =
@@ -178,11 +196,18 @@ std::expected<std::vector<SharedSeries>, SkipReason> series_of(
     }
     series.push_back(*std::move(drawn));
   }
-  series = with_samples(std::move(series), wanted, window);
+  series = with_samples(std::move(series), wanted);
   if (series.empty()) {
     return std::unexpected{SkipReason{NoSamples{}}};
   }
   return series;
+}
+
+/// Whether all of `series` are predictions in place of observations.
+bool stands_in(Measure measure, std::span<const SharedSeries> series) {
+  return std::ranges::all_of(series, [measure](const SharedSeries& s) {
+    return is_stand_in(measure, *s);
+  });
 }
 
 Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
@@ -205,13 +230,22 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
           SkippedMember{.slot = at, .station = station, .why = why});
     };
     std::visit(core::Overloaded{
-                   [&](const WaitingMember& m) { skip(m.station, m.why); },
+                   [&](const WaitingMember& m) {
+                     std::visit([&](auto why) { skip(m.station, why); }, m.why);
+                   },
                    [&](const ReadyMember& m) {
-                     auto series =
-                         series_of(m, chart.measure, wanted, chart.window);
+                     auto series = series_of(m, chart.measure, wanted);
                      if (not series) {
                        skip(m.station.named(), series.error());
                        return;
+                     }
+                     if (stands_in(chart.measure, *series)) {
+                       if (not wanted.stand_ins) {
+                         skip(m.station.named(), OnlyPredictions{});
+                         return;
+                       }
+                       selection.stand_ins.push_back(NamedMember{
+                           .slot = at, .station = m.station.named()});
                      }
                      selection.contributors.push_back(
                          Contributor{.slot = at,
@@ -223,22 +257,40 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
   return selection;
 }
 
-/// Why `chosen`, which has no contributor, has none.
+/// What a chart calls it when all of it is hidden.
+constexpr NothingReason hidden_in(const StationSnapshot& /*chart*/) {
+  return NothingReason::all_hidden;
+}
+constexpr NothingReason hidden_in(const CompareSnapshot& /*chart*/) {
+  return NothingReason::members_hidden;
+}
+
+/// Whether every member is left out for a reason `Why`; also without one.
+template <class Why>
+bool all_skipped_for(const Selection& chosen) {
+  return std::ranges::all_of(chosen.skipped, [](const SkippedMember& m) {
+    return std::holds_alternative<Why>(m.why);
+  });
+}
+
+/// Why `chosen` of a chart, which has no contributor, has none. `hidden` is
+/// the chart's hidden_in.
 NothingReason nothing_reason(const Selection& chosen, const Wanted& wanted,
-                             const Window& window) {
+                             NothingReason hidden) {
   if (chosen.offered == 0) {
     return NothingReason::nothing_there;
   }
   if (chosen.asked == 0) {
-    return NothingReason::all_hidden;
+    return hidden;
   }
-  if (not std::ranges::all_of(chosen.skipped, [](const SkippedMember& m) {
-        return std::holds_alternative<NoSamples>(m.why);
-      })) {
+  if (not chosen.skipped.empty() and all_skipped_for<OnlyPredictions>(chosen)) {
+    return NothingReason::only_predictions;
+  }
+  if (not all_skipped_for<NoSamples>(chosen)) {
     return NothingReason::members_left_out;
   }
-  if (wanted.samples and wanted.samples->range == RangeChoice::window and
-      not window) {
+  if (wanted.samples and
+      std::holds_alternative<NoSample>(wanted.samples->extent)) {
     return NothingReason::no_window;
   }
   return NothingReason::no_samples;
@@ -444,17 +496,17 @@ Problem imeds_one_name(std::span<const Contributor> contributors) {
 /// A time that the format cannot hold. The times of a series increase, so
 /// its ends stand for all of them.
 Problem time_refused(DataFormat format,
-                     std::span<const Contributor> contributors, Samples wanted,
-                     const Window& window) {
+                     std::span<const Contributor> contributors,
+                     const Samples& wanted) {
   const auto outside = [](const std::optional<TimeEnds>& ends, auto holds) {
     return ends and not(holds(ends->first) and holds(ends->last));
   };
   for (const Contributor& c : contributors) {
     for (const SharedSeries& s : c.series) {
-      const Samples every{.range = wanted.range, .values_only = false};
-      if (outside(ends_of(*s, every, window), core::in_file_range) or
+      const Samples every{.extent = wanted.extent, .values_only = false};
+      if (outside(ends_of(*s, every), core::in_file_range) or
           (format == DataFormat::imeds and
-           outside(ends_of(*s, wanted, window), io::imeds_holds))) {
+           outside(ends_of(*s, wanted), io::imeds_holds))) {
         return io::FormatError{.code = io::FormatErrc::time_out_of_range,
                                .subject = std::string{id_of(c).view()}};
       }
@@ -483,7 +535,7 @@ Problem schema_refused(DataFormat format,
 
 /// The first problem, in ExportProblem's order. Precondition: a contributor.
 Problem problem_of(DataFormat format, std::span<const Contributor> contributors,
-                   Samples wanted, const Window& window) {
+                   const Samples& wanted) {
   const std::vector<io::TableColumn> columns = columns_of(contributors);
   const bool imeds = format == DataFormat::imeds;
   return duplicate_station(format, contributors)
@@ -500,8 +552,7 @@ Problem problem_of(DataFormat format, std::span<const Contributor> contributors,
       .or_else(
           [&] { return imeds ? imeds_one_name(contributors) : std::nullopt; })
       .or_else([&] { return schema_refused(format, columns); })
-      .or_else(
-          [&] { return time_refused(format, contributors, wanted, window); });
+      .or_else([&] { return time_refused(format, contributors, wanted); });
 }
 
 // ---- The tables ----
@@ -710,6 +761,20 @@ std::string_view extension(ImageFormat format) {
   return format == ImageFormat::png ? "png" : "pdf";
 }
 
+/// What a file's name says of its series when all of them have one part that is
+/// not observed; else "".
+std::string_view part_in_name(std::span<const Contributor> contributors) {
+  const auto all_are = [contributors](SeriesRole role) {
+    return std::ranges::all_of(
+        contributors | std::views::transform(&Contributor::series) |
+            std::views::join,
+        [role](const SharedSeries& s) { return s->role() == role; });
+  };
+  return all_are(SeriesRole::predicted)  ? "-predicted"
+         : all_are(SeriesRole::residual) ? "-residual"
+                                         : "";
+}
+
 /// ExportPlan::file_name. Precondition: a contributor.
 std::string proposed_name(std::span<const Contributor> contributors,
                           const std::optional<TimeEnds>& ends,
@@ -719,6 +784,7 @@ std::string proposed_name(std::span<const Contributor> contributors,
           ? std::format("compare-{}-station{}", contributors.size(),
                         contributors.size() == 1 ? "" : "s")
           : file_stem(contributors.front().station);
+  name += part_in_name(contributors);
   const auto first =
       ends.and_then([](TimeEnds e) { return day_text(e.first); });
   const auto last = ends.and_then([](TimeEnds e) { return day_text(e.last); });
@@ -730,11 +796,11 @@ std::string proposed_name(std::span<const Contributor> contributors,
 
 /// The first and last sample that will be written.
 std::optional<TimeEnds> ends_of(std::span<const Contributor> contributors,
-                                Samples wanted, const Window& window) {
+                                const Samples& wanted) {
   std::optional<TimeEnds> all;
   for (const Contributor& c : contributors) {
     for (const SharedSeries& s : c.series) {
-      if (const auto ends = ends_of(*s, wanted, window)) {
+      if (const auto ends = ends_of(*s, wanted)) {
         all = TimeEnds{
             .first = std::ranges::min(all.value_or(*ends).first, ends->first),
             .last = std::ranges::max(all.value_or(*ends).last, ends->last)};
@@ -744,30 +810,56 @@ std::optional<TimeEnds> ends_of(std::span<const Contributor> contributors,
   return all;
 }
 
+/// The members of an image, all with a line somewhere, that have no value in
+/// its window; none for a station.
+std::vector<NamedMember> out_of(core::TimeRange window,
+                                std::span<const Contributor> contributors) {
+  const Samples in_window{.extent = window, .values_only = true};
+  return core::filter_map(contributors, [&in_window](const Contributor& c) {
+    return c.slot.and_then([&](CompareSlot slot) {
+      const bool seen =
+          std::ranges::any_of(c.series, [&in_window](const SharedSeries& s) {
+            return ends_of(*s, in_window).has_value();
+          });
+      return seen ? std::nullopt
+                  : std::optional{NamedMember{.slot = slot,
+                                              .station = c.station.named()}};
+    });
+  });
+}
+
+/// What `chosen` tells of its members.
+MemberNotes notes_of(Selection chosen, std::vector<NamedMember> out_of_view) {
+  return {.skipped = std::move(chosen.skipped),
+          .stand_ins = std::move(chosen.stand_ins),
+          .out_of_view = std::move(out_of_view)};
+}
+
 }  // namespace
 
 namespace detail {
 
 /// The one maker of plans; it is called only once nothing is refused.
 struct ExportPlanner {
-  static std::expected<ExportPlan, ExportProblem> plan(
-      const DataExport& request, Selection chosen, const Window& window) {
+  static std::expected<ExportPlan, ExportProblem> data(DataFormat format,
+                                                       Selection chosen,
+                                                       const Samples& wanted) {
     const std::span<const Contributor> contributors = chosen.contributors;
-    const Samples wanted = samples_of(request);
-    if (Problem problem =
-            problem_of(request.format, contributors, wanted, window)) {
+    if (Problem problem = problem_of(format, contributors, wanted)) {
       return std::unexpected{*std::move(problem)};
     }
-    return ExportPlan{
-        DataPlan{tables_of(request.format, contributors),
-                 request.range == RangeChoice::window ? window : std::nullopt},
-        std::move(chosen.skipped),
-        proposed_name(contributors, ends_of(contributors, wanted, window),
-                      extension(request.format))};
+    const auto* const only = std::get_if<core::TimeRange>(&wanted.extent);
+    DataPlan plan{tables_of(format, contributors),
+                  only != nullptr ? Window{*only} : std::nullopt};
+    std::string name = proposed_name(
+        contributors, ends_of(contributors, wanted), extension(format));
+    return ExportPlan{std::move(plan), notes_of(std::move(chosen), {}),
+                      std::move(name)};
   }
 
-  static std::expected<ExportPlan, ExportProblem> plan(
-      const ImageExport& request, Selection chosen, const Window& window) {
+  static std::expected<ExportPlan, ExportProblem> image(ImageFormat format,
+                                                        Selection chosen,
+                                                        const Window& window) {
     if (not window) {
       return std::unexpected{
           NothingToExport{.why = NothingReason::no_window,
@@ -775,31 +867,64 @@ struct ExportPlanner {
     }
     const TimeEnds ends{.first = window->begin(),
                         .last = window->end() - core::Time::duration{1}};
-    return ExportPlan{
-        ImagePlan{request.format, *window}, std::move(chosen.skipped),
-        proposed_name(chosen.contributors, ends, extension(request.format))};
+    std::string name =
+        proposed_name(chosen.contributors, ends, extension(format));
+    std::vector<NamedMember> unseen = out_of(*window, chosen.contributors);
+    return ExportPlan{ImagePlan{format, *window},
+                      notes_of(std::move(chosen), std::move(unseen)),
+                      std::move(name)};
   }
 };
 
 }  // namespace detail
 
+namespace {
+
+/// What `wanted` gets of `chart`, with a contributor, or why it gets nothing.
+template <class Snapshot>
+std::expected<Selection, ExportProblem> selected(const Snapshot& chart,
+                                                 const Wanted& wanted) {
+  Selection chosen = select(chart, wanted);
+  if (chosen.contributors.empty()) {
+    const NothingReason why = nothing_reason(chosen, wanted, hidden_in(chart));
+    return std::unexpected{
+        NothingToExport{.why = why, .skipped = std::move(chosen.skipped)}};
+  }
+  return chosen;
+}
+
+template <class Snapshot>
+std::expected<ExportPlan, ExportProblem> plan_of(const DataExport& request,
+                                                 const Snapshot& chart) {
+  const Samples samples = samples_of(request, chart);
+  return selected(chart, {.series = request.series,
+                          .samples = samples,
+                          .stand_ins = request.format != DataFormat::imeds})
+      .and_then([&](Selection chosen) {
+        return detail::ExportPlanner::data(request.format, std::move(chosen),
+                                           samples);
+      });
+}
+
+template <class Snapshot>
+std::expected<ExportPlan, ExportProblem> plan_of(const ImageExport& request,
+                                                 const Snapshot& chart) {
+  return selected(chart, {.series = SeriesChoice::shown,
+                          .samples = drawn_samples(chart),
+                          .stand_ins = true})
+      .and_then([&](Selection chosen) {
+        return detail::ExportPlanner::image(request.format, std::move(chosen),
+                                            chart.window);
+      });
+}
+
+}  // namespace
+
 std::expected<ExportPlan, ExportProblem> plan_export(
     const ExportRequest& request, const ExportSnapshot& snapshot) {
-  return std::visit(
-      [](const auto& asked,
-         const auto& chart) -> std::expected<ExportPlan, ExportProblem> {
-        const Wanted wanted = wanted_by(asked);
-        Selection chosen = select(chart, wanted);
-        if (chosen.contributors.empty()) {
-          const NothingReason why =
-              nothing_reason(chosen, wanted, chart.window);
-          return std::unexpected{NothingToExport{
-              .why = why, .skipped = std::move(chosen.skipped)}};
-        }
-        return detail::ExportPlanner::plan(asked, std::move(chosen),
-                                           chart.window);
-      },
-      request, snapshot);
+  return std::visit([](const auto& asked,
+                       const auto& chart) { return plan_of(asked, chart); },
+                    request, snapshot);
 }
 
 namespace {

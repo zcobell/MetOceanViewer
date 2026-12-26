@@ -85,9 +85,11 @@ Item {
     // Main.qml's save dialog for an export is open: another cannot start.
     property bool choosingExportFile: false
     // The export dialog has something to do: a chart to export, or an export
-    // under way to cancel. Not Details' chart while the card shows the compared
-    // ones.
-    readonly property bool exportOffered: (shell.appState.details.hasChart && !shell.appState.comparePanel.comparing) || shell.appState.exporter.busy
+    // under way to cancel.
+    readonly property bool exportOffered: shell.appState.details.hasChart || shell.comparePanel.hasChart || shell.appState.exporter.busy
+    readonly property ComparePanel comparePanel: shell.appState.comparePanel
+    // What the card shows has a chart, to see over the window.
+    readonly property bool cardCharted: shell.comparePanel.comparing ? shell.comparePanel.hasChart : shell.appState.details.hasChart
     // One of the dialogs below is open: the macOS menu bar, which it does not
     // cover, waits for it.
     readonly property bool dialogOpen: expandedChart.visible || addDataDialog.visible || exportDialog.visible || quitDialog.visible || aboutDialog.visible || settingsDialog.visible || releaseNotesDialog.visible || shortcutsDialog.visible
@@ -424,7 +426,7 @@ Item {
         comparePanel: shell.appState.comparePanel
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
-        expandOffered: shell.appState.details.hasChart && !details.comparing
+        expandOffered: shell.cardCharted
         focusFallback: shell.focusFallback
         // Compare has no one item to act on: its button has it, as when what the
         // card shows changes (below).
@@ -473,7 +475,9 @@ Item {
             visible: details.comparing
             panel: shell.appState.comparePanel
             display: shell.appState.displaySetting
+            chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
+            onExpandRequested: expandedChart.open()
         }
     }
 
@@ -569,17 +573,19 @@ Item {
         id: expandedChart
 
         readonly property Details details: shell.appState.details
+        readonly property ComparePanel panel: shell.comparePanel
         // Not while data are fetched, nor without a station.
-        readonly property bool ready: expandedChart.details.hasChart
+        readonly property bool ready: shell.cardCharted
         readonly property string station: qsTr("%1 %2").arg(expandedChart.details.sourceName).arg(expandedChart.details.stationId)
 
         objectName: "expandedChart"
-        title: qsTr("%1 · %2").arg(expandedChart.details.stationName).arg(expandedChart.details.seriesTitle)
-        subtitle: expandedChart.details.unitLine === "" ? expandedChart.station : qsTr("%1 · %2").arg(expandedChart.station).arg(expandedChart.details.unitLine)
-        chartName: qsTr("%1 chart, %2").arg(expandedChart.details.seriesTitle).arg(expandedChart.details.stationName)
+        comparing: expandedChart.panel.comparing
+        title: expandedChart.comparing ? expandedChart.panel.heading : qsTr("%1 · %2").arg(expandedChart.details.stationName).arg(expandedChart.details.seriesTitle)
+        subtitle: expandedChart.comparing ? expandedChart.panel.unitLine : expandedChart.details.unitLine === "" ? expandedChart.station : qsTr("%1 · %2").arg(expandedChart.station).arg(expandedChart.details.unitLine)
+        chartName: expandedChart.comparing ? qsTr("%1 chart, %2").arg(expandedChart.panel.chartTitle).arg(expandedChart.panel.memberNames) : qsTr("%1 chart, %2").arg(expandedChart.details.seriesTitle).arg(expandedChart.details.stationName)
         focusFallback: shell.focusFallback
-        glyph: Tokens.sourceStyle(expandedChart.details.sourceToken, expandedChart.details.sourceSlot).glyph
-        chart: expandedChart.details.chart
+        glyph: expandedChart.comparing ? Icons.stacked_line_chart : Tokens.sourceStyle(expandedChart.details.sourceToken, expandedChart.details.sourceSlot).glyph
+        chart: expandedChart.comparing ? expandedChart.panel.chart : expandedChart.details.chart
         exportOffered: shell.exportOffered
         onExportRequested: shell.openExport()
         // After this signal's other slots: what opened it is hidden or disabled
@@ -595,6 +601,11 @@ Item {
 
         exporter: shell.appState.exporter
         details: shell.appState.details
+        // Its stations may still load: the dialog says of each what it lacks.
+        comparison: shell.comparePanel.count > 0 ? shell.comparePanel.chart : null
+        // As short as a station's name: six names would set the dialog's width.
+        comparisonName: shell.comparePanel.count === 1 ? shell.comparePanel.memberNames : qsTr("%1 stations").arg(shell.comparePanel.count)
+        comparing: shell.comparePanel.comparing
         // The expanded chart it was opened from may close under it.
         focusFallback: shell.focusFallback
         onSaveRequested: (file, nameFilter) => shell.saveFileRequested(file, nameFilter)

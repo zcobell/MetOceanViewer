@@ -222,6 +222,7 @@ using CoopsRef = view::CatalogRef<core::provider::Coops>;
   view::CompareSnapshot chart{
       .measure = measure,
       .members = {},
+      .span = std::nullopt,
       .window = core::TimeRange::make(t0, t0 + std::chrono::days{3}).value()};
   for (std::size_t i = 0; i < members.size(); ++i) {
     chart.members.at(i) = std::move(members[i]);

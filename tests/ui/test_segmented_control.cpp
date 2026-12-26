@@ -11,7 +11,9 @@
 #include <QList>
 #include <QObject>
 #include <QQuickItem>
+#include <QRectF>
 #include <QString>
+#include <QStringList>
 #include <catch2/catch_test_macros.hpp>
 
 #include "control_checklist.hpp"
@@ -100,6 +102,32 @@ TEST_CASE("In a right-to-left layout, Left moves forward", "[ui][controls]") {
   check_one_tab_stop_with_arrows(harness, *units(harness), segments(harness),
                                  *item_named(harness, "after"), Qt::Key_Left,
                                  Qt::Key_Right);
+}
+
+TEST_CASE("SegmentedControl shows labels that change in the same segments",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, units_then_button));
+  QObject& control = *units(harness);
+  REQUIRE(control.setProperty("currentIndex", 1));
+  const QList<QQuickItem*> before = segments(harness);
+  REQUIRE(control.setProperty(
+      "model", QStringList{QStringLiteral("SI"), QStringLiteral("US"),
+                           QStringLiteral("Nautical miles")}));
+  CHECK(harness.accessibility_tree().toStdString().contains(
+      "    RadioButton \"SI\"\n"
+      "    RadioButton \"US\" checked\n"
+      "    RadioButton \"Nautical miles\"\n"));
+  const auto& track = *qobject_cast<QQuickItem*>(&control);
+  for (const QQuickItem* const segment : segments(harness)) {
+    CAPTURE(segment->property("text").toString().toStdString());
+    CHECK(segment->isVisible());
+    CHECK(segment->width() > 0.0);
+    const QRectF place = segment->mapRectToItem(
+        &track, QRectF{0.0, 0.0, segment->width(), segment->height()});
+    CHECK(QRectF{0.0, 0.0, track.width(), track.height()}.contains(place));
+  }
+  CHECK(segments(harness) == before);
 }
 
 TEST_CASE("Space, Enter and a click choose a segment, activated",

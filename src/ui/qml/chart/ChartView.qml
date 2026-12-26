@@ -127,7 +127,8 @@ Item {
         // Of `sharedHeight`: what all plots have, one part and the first
         // one's, which takes what is over.
         readonly property real plotsHeight: view.sharedHeight - timeAxis.height - panes.count * Tokens.chartPaneTitleHeight
-        readonly property real furtherShare: Math.max(Tokens.chartSharedPaneMinHeight, Math.floor(own.plotsHeight / (panes.count + 1)))
+        readonly property int parts: view.surface.stacked ? Math.max(1, panes.count) : panes.count + 1
+        readonly property real furtherShare: Math.max(Tokens.chartSharedPaneMinHeight, Math.floor(own.plotsHeight / own.parts))
         readonly property real firstShare: Math.max(Tokens.chartSharedPaneMinHeight, own.plotsHeight - (panes.count - 1) * own.furtherShare)
         readonly property ChartPane firstPane: panes.count > 0 ? panes.itemAt(0) as ChartPane : null
     }

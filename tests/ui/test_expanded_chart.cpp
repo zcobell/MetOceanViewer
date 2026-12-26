@@ -6,6 +6,7 @@
 // how it opens and closes. The shell's part, the Expand button and Enter, is in
 // test_shell.cpp.
 
+#include <QAccessible>
 #include <QColor>
 #include <QEventPoint>
 #include <QList>
@@ -23,6 +24,7 @@
 #include <chrono>
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "chart_view_rig.hpp"
@@ -37,6 +39,7 @@
 #include "mov/test/must.hpp"
 #include "mov/test/pointer.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace app = mov::app;
@@ -431,6 +434,92 @@ TEST_CASE("The panes share the height, the first one two parts of it",
   CHECK(rig.all("chartNothingShown").size() == 1);
   CHECK(ExpandedRig::in_window(*mov::test::item_in(rig.view(), "timeAxis")) ==
         axis);
+}
+
+TEST_CASE("One station's chart has no layout to choose",
+          "[ui][expanded_chart]") {
+  ExpandedRig rig{whole_gauge()};
+  rig.open();
+  CHECK_FALSE(item_named(rig.harness(), "layoutControl")->isVisible());
+}
+
+TEST_CASE("Compared stations are laid over each other or stacked",
+          "[ui][expanded_chart]") {
+  ExpandedRig rig{mov::test::expanded_chart::compared_gauges(3)};
+  rig.dialog().setProperty("comparing", true);
+  rig.open();
+  QQuickItem& layout = *item_named(rig.harness(), "layoutControl");
+  const auto choose = [&](int index) {
+    rig.harness().click(*mov::test::container_items(layout).at(index));
+    rig.settle();
+  };
+  REQUIRE(layout.isVisible());
+  CHECK(layout.property("currentIndex").toInt() == 0);
+  REQUIRE(rig.all("lines").size() == 1);  // they share an axis
+  const auto pane_names = [&rig] {
+    QStringList names;
+    for (QQuickItem* const title : rig.all("paneTitle")) {
+      QAccessibleInterface* const node =
+          QAccessible::queryAccessibleInterface(title);
+      REQUIRE(node != nullptr);
+      names << node->text(QAccessible::Name);
+    }
+    return names;
+  };
+  CHECK(pane_names() ==
+        QStringList{QStringLiteral("Water level, m above MLLW")});
+  // The letters at the lines' ends, as in the card, inside the view.
+  const auto letters_shown = [&rig] {
+    return std::ranges::count_if(
+        rig.all("endLetter"), [&rig](const QQuickItem* letter) {
+          return letter->isVisible() and
+                 rig.place(*letter).right() <= rig.view().width();
+        });
+  };
+  CHECK(letters_shown() == 3);
+  choose(1);
+  CHECK(rig.chart().expanded()->stacked());
+  REQUIRE(rig.all("lines").size() == 3);
+  CHECK(pane_names() ==
+        QStringList{QStringLiteral("A · Gauge A, m above MLLW"),
+                    QStringLiteral("B · Gauge B, m above MLLW"),
+                    QStringLiteral("C · Gauge C, m above MLLW")});
+  CHECK(letters_shown() == 3);
+  // Whole pixels, so the first may have two more.
+  for (const int row : {1, 2}) {
+    CHECK_THAT(rig.plot(0).height(), WithinAbs(rig.plot(row).height(), 2.0));
+  }
+  CHECK_FALSE(panes_of(rig).possible());
+
+  // The choice outlives the dialog.
+  shut(rig);
+  rig.open();
+  CHECK(layout.property("currentIndex").toInt() == 1);
+  CHECK(rig.all("lines").size() == 3);
+  choose(0);
+  CHECK_FALSE(rig.chart().expanded()->stacked());
+  CHECK(rig.all("lines").size() == 1);
+}
+
+TEST_CASE("A stacked pane's title cuts the station's name, not its unit",
+          "[ui][expanded_chart]") {
+  auto member = chart::chart_series(
+      chart::gauge_specs()[chart::gauge::observed], chart::station("8729840"));
+  member.color = mov::test::must(mov::view::CompareSlot::make(0));
+  member.label = QString(500, u'b');
+  ExpandedRig rig{chart::content_of({std::move(member)})};
+  rig.chart().expanded()->setStacked(true);
+  rig.open();
+  const QList<QQuickItem*> texts =
+      mov::test::item_in(rig.pane(0), "paneTitle")->childItems();
+  REQUIRE(texts.size() == 2);
+  CHECK(texts[0]->property("text").toString().startsWith(
+      QStringLiteral("A · bbb")));
+  CHECK(texts[0]->property("truncated").toBool());
+  CHECK(texts[1]->property("text").toString() ==
+        QStringLiteral("m above MLLW"));
+  CHECK_FALSE(texts[1]->property("truncated").toBool());
+  CHECK(rig.place(*texts[1]).right() <= rig.view().width());
 }
 
 TEST_CASE("Of three panes the first has what the others' least leaves",

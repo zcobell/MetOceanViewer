@@ -77,6 +77,7 @@ qt_add_qml_module(
         TopRow.qml
         UnitsButton.qml
         UnitsField.qml
+        chart/CardChart.qml
         chart/ChartGestures.qml
         chart/ChartKeys.qml
         chart/ChartMotion.qml

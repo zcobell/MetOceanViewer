@@ -39,6 +39,7 @@
 namespace {
 
 using mov::app::export_toast;
+using mov::app::left_out_lines;
 using mov::app::Message;
 using mov::app::skipped_line;
 using mov::app::to_message;
@@ -108,9 +109,20 @@ TEST_CASE("each reason a format cannot hold a chart is worded",
        .format = csv,
        .phrases = {"no data"}},
       {.problem = nothing(all_hidden), .format = csv, .phrases = {"hidden"}},
+      {.problem = nothing(members_hidden),
+       .format = csv,
+       .phrases = {"Every station is hidden", "everything fetched"}},
       {.problem = nothing(members_left_out),
        .format = csv,
        .phrases = {"None of the stations"}},
+      {.problem = view::NothingToExport{.why = members_left_out,
+                                        .skipped = {member(NotReady::failed),
+                                                    member(NotReady::loading)}},
+       .format = csv,
+       .phrases = {"still loading"}},
+      {.problem = nothing(only_predictions),
+       .format = imeds,
+       .phrases = {"only predictions", "Predicted", "CSV"}},
       {.problem = nothing(no_window),
        .format = csv,
        .phrases = {"no time range"}},
@@ -226,6 +238,11 @@ TEST_CASE("an image that shows nothing is worded without the data's choices",
   CHECK_FALSE(
       to_message(hidden, view::ImageExport{.format = view::ImageFormat::png})
           .body.contains(QStringLiteral("all series")));
+  CHECK_FALSE(
+      to_message(view::NothingToExport{.why = NothingReason::members_hidden,
+                                       .skipped = {}},
+                 view::ImageExport{.format = view::ImageFormat::png})
+          .body.contains(QStringLiteral("everything")));
 }
 
 TEST_CASE("each reason a member is left out has a line",
@@ -248,6 +265,7 @@ TEST_CASE("each reason a member is left out has a line",
            .why = core::ResidualErrc::datum_unknown}},
        .phrase = "no residual"},
       {.why = view::NoSamples{}, .phrase = "no data in the range"},
+      {.why = view::OnlyPredictions{}, .phrase = "only predictions"},
   };
   for (const Row& row : rows) {
     const QString line = skipped_line(member(row.why));
@@ -258,6 +276,15 @@ TEST_CASE("each reason a member is left out has a line",
   }
   CHECK(skipped_line(member(NotReady::loading)) ==
         QStringLiteral("D Shell Beach: still loading; not exported"));
+  // Before the export, under a heading that says it, and in an image.
+  CHECK(left_out_lines({.skipped = {member(NotReady::loading)},
+                        .stand_ins = {},
+                        .out_of_view = {{.slot = slot(1),
+                                         .station = named("871", "Bay")}}}) ==
+        QStringList{QStringLiteral("D Shell Beach: still loading"),
+                    QStringLiteral("B Bay: no data in the visible window")});
+  CHECK(mov::app::not_shown_line(member(NotReady::failed)) ==
+        QStringLiteral("Not shown: D Shell Beach (its download failed)"));
   // A station without a name is its id.
   CHECK(skipped_line({.slot = slot(0),
                       .station = named("871", ""),
@@ -285,21 +312,33 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
   CHECK_FALSE(plain.origin.has_value());
 
   // The members left out come first: the writer's notes follow.
-  const std::vector<view::SkippedMember> skipped{member(NotReady::loading)};
+  const view::MemberNotes notes{
+      .skipped = {member(NotReady::loading)},
+      .stand_ins = {{.slot = slot(0), .station = named("870", "Pensacola")},
+                    {.slot = slot(2), .station = named("872", "")}},
+      .out_of_view = {{.slot = slot(1), .station = named("871", "Bay")}}};
   const Toast noted = export_toast(
       file,
       io::FileWritten{
           .warnings = {{.code = io::WarningCode::rows_omitted, .count = 12},
                        {.code = io::WarningCode::unit_converted,
                         .subject = "water_level"}}},
-      skipped);
+      notes);
+  CHECK(sentences(noted.message.body));
+  CHECK(noted.message.body.contains(
+      QStringLiteral("2 stations have predictions, not observations.")));
+  CHECK(noted.message.body.contains(
+      QStringLiteral("1 station has no data in the window.")));
   CHECK(noted.kind == Toast::Kind::success);
-  CHECK(noted.message.body.contains(QStringLiteral("1 station")));
+  CHECK(noted.message.body.contains(QStringLiteral("1 station was left out")));
   const QStringList lines = noted.message.details.split(u'\n');
-  REQUIRE(lines.size() == 3);
-  CHECK(lines[0] == skipped_line(skipped[0]));
-  CHECK(lines[1].contains(QStringLiteral("12")));
-  CHECK(lines[2].contains(QStringLiteral("water_level")));
+  REQUIRE(lines.size() == 5);
+  CHECK(lines[0] == skipped_line(notes.skipped[0]));
+  CHECK(lines[1] ==
+        QStringLiteral("Predicted, not observed: A Pensacola, C 872"));
+  CHECK(lines[2] == QStringLiteral("B Bay: no data in the visible window"));
+  CHECK(lines[3].contains(QStringLiteral("12")));
+  CHECK(lines[4].contains(QStringLiteral("water_level")));
 }
 
 TEST_CASE("the toast of a file that may not have reached the disk",
@@ -310,8 +349,10 @@ TEST_CASE("the toast of a file that may not have reached the disk",
           io::FileError{.op = io::FileOp::fsync_dir,
                         .path = file,
                         .ec = std::make_error_code(std::errc::io_error)}};
-  const std::vector<view::SkippedMember> skipped{member(NotReady::loading)};
-  const Toast toast = export_toast(file, written, skipped);
+  const view::MemberNotes notes{.skipped = {member(NotReady::loading)},
+                                .stand_ins = {},
+                                .out_of_view = {}};
+  const Toast toast = export_toast(file, written, notes);
   CHECK(toast.kind == Toast::Kind::warning);
   CHECK(sentences(toast.message.body));
   CHECK(toast.message.body.contains(QStringLiteral("a.csv")));
@@ -321,7 +362,7 @@ TEST_CASE("the toast of a file that may not have reached the disk",
   CHECK(toast.message.body.contains(QStringLiteral("1 station")));
   const QStringList lines = toast.message.details.split(u'\n');
   REQUIRE(lines.size() == 2);
-  CHECK(lines[0] == skipped_line(skipped[0]));
+  CHECK(lines[0] == skipped_line(notes.skipped[0]));
   CHECK(lines[1].contains(QStringLiteral("12")));
 }
 

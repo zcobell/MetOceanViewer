@@ -18,7 +18,9 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/test/fixture.hpp"
@@ -390,8 +392,8 @@ TEST_CASE("read -> write -> read is the identity on the fixtures",
         "mixed_fields.imeds", "unsorted.imeds", "empty_station.imeds",
         "blank_line.imeds", "header_tokens.imeds", "header_unit_ft.imeds",
         "tabs.imeds", "crlf.imeds", "bom.imeds", "utf8_name.imeds",
-        "longitude_360.imeds", "duplicate_stations.imeds",
-        "header_only.imeds"}) {
+        "longitude_360.imeds", "duplicate_stations.imeds", "header_only.imeds",
+        "quantity_in_source.imeds"}) {
     CAPTURE(name);
     check_round_trip(name);
   }
@@ -488,6 +490,72 @@ TEST_CASE("write_imeds reports a directory that does not exist",
       io::write_imeds(dir / "no_such_dir" / "out.imeds", synthetic());
   REQUIRE(not written.has_value());
   CHECK(std::holds_alternative<io::FileError>(written.error()));
+}
+
+TEST_CASE("the header names the quantity, and the reader takes it from there",
+          "[io][imeds][format][roundtrip]") {
+  const auto table_of = [](core::QuantityId quantity,
+                           std::optional<core::VerticalDatum> datum) {
+    const auto meta = core::SeriesMeta::make(
+        {.quantity = std::move(quantity), .unit = core::LengthUnit::meter});
+    return test::one_column_table(
+        datum ? meta.assume_datum(*datum).value() : meta,
+        {{.id = "S",
+          .name = "S",
+          .where = test::location(1.0, 2.0),
+          .times = {test::utc(2020, 1, 1, 0)},
+          .samples = {test::value(0.5)}}});
+  };
+  const auto line = [](std::string_view source, std::string_view datum) {
+    return std::format("\n{}    UTC    {}    m\n", source, datum);
+  };
+  for (const core::Quantity quantity :
+       {core::Quantity::water_level, core::Quantity::water_level_prediction}) {
+    const auto table = table_of(quantity, core::VerticalDatum::mllw);
+    const std::string text = formatted(table);
+    INFO(text);
+    CHECK(text.contains(
+        line(std::format("MetOceanViewer_{}", core::token(quantity)), "MLLW")));
+    const auto back = test::parse_text(text);
+    REQUIRE(back.has_value());
+    CHECK(back->warnings.empty());
+    CHECK(back->value.table.schema()[0].quantity() ==
+          core::QuantityId{quantity});
+    // And the same bytes again.
+    CHECK(formatted(back->value.table) == text);
+  }
+  const auto residual = table_of(core::Quantity::difference, std::nullopt);
+  CHECK(
+      formatted(residual).contains(line("MetOceanViewer_difference", "none")));
+  // Another program's name, too. It may mean another thing there, so only our
+  // own is read.
+  const std::string noaa =
+      formatted(table_of(core::Quantity::water_level_prediction,
+                         core::VerticalDatum::mllw),
+                "NOAA");
+  CHECK(noaa.contains(line("NOAA_water_level_prediction", "MLLW")));
+  // What has no name says nothing.
+  CHECK(formatted(table_of({}, std::nullopt))
+            .contains(line("MetOceanViewer", "none")));
+}
+
+TEST_CASE("a quantity that the header cannot mean is not read", "[io][imeds]") {
+  const auto quantity_of = [](std::string_view header) {
+    const auto read = test::parse_text(
+        std::format("%\n%\n{}\nS 1 2\n2020 1 1 0 0 0 1.5\n", header));
+    REQUIRE(read.has_value());
+    return read->value.table.schema()[0].quantity();
+  };
+  const core::QuantityId unknown{};
+  CHECK(quantity_of("MetOceanViewer_wave_height UTC none m") ==
+        core::QuantityId{core::Quantity::wave_height});
+  // A wave height has no datum: the header contradicts itself.
+  CHECK(quantity_of("MetOceanViewer_wave_height UTC MLLW m") == unknown);
+  CHECK(quantity_of("MetOceanViewer_ UTC MLLW m") == unknown);
+  CHECK(quantity_of("MetOceanViewer_tides UTC MLLW m") == unknown);
+  CHECK(quantity_of("MetOceanViewer-water_level UTC MLLW m") == unknown);
+  CHECK(quantity_of("MetOceanViewerwater_level UTC MLLW m") == unknown);
+  CHECK(quantity_of("NOAA_water_level UTC MLLW m") == unknown);
 }
 
 TEST_CASE("write_imeds -> read_imeds round-trips through a file",
