@@ -256,15 +256,6 @@ NetworkTree::NetworkTree(NetworkList networks, std::optional<CountryCode> home,
   }
 }
 
-std::vector<NodeIndex> NetworkTree::every_node() const {
-  std::vector<NodeIndex> nodes;
-  nodes.reserve(nodes_.size());
-  for (std::size_t i = 0; i < nodes_.size(); ++i) {
-    nodes.push_back(NodeIndex{i});
-  }
-  return nodes;
-}
-
 std::optional<std::string> NetworkTree::group_key(NodeIndex node) const {
   return std::visit(
       core::Overloaded{
@@ -350,9 +341,10 @@ Coverage NetworkTree::coverage_of(NodeIndex node,
 }
 
 std::vector<NodeIndex> NetworkTree::children(NodeIndex node) const {
-  std::vector<NodeIndex> out = every_node();
-  std::erase_if(out, [&](NodeIndex i) { return at(i).parent != node; });
-  return out;
+  return core::to_vector(every_node() |
+                         std::views::filter([this, node](NodeIndex i) {
+                           return at(i).parent == node;
+                         }));
 }
 
 // What a row says under its name, so that nothing switched off is out of
