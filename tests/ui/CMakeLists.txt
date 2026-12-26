@@ -171,10 +171,11 @@ target_compile_definitions(mov_ui_quick_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CM
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
 # 70 s on four free cores; the default 120 s leaves too little for a loaded
-# machine or an instrumented build (290 s with ASan and UBSan).
+# machine or an instrumented build (560 s with ASan and UBSan, eight tests at
+# once on six cores).
 set(quick_tests_timeout 400)
 if(MOV_ENABLE_SANITIZER_ADDRESS)
-    set(quick_tests_timeout 600)
+    set(quick_tests_timeout 900)
 endif()
 set_tests_properties(mov_ui_quick_tests PROPERTIES TIMEOUT ${quick_tests_timeout})
 # The sprites of a ratio-2 screen (docs/gui-design.md §5.5): the "[sprite]"
