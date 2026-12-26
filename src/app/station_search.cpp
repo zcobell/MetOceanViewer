@@ -30,6 +30,7 @@
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/search_fold.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
@@ -372,14 +373,10 @@ void StationSearch::rebuild_all() {
   };
   favorite_rows_ = rows_of(Section::Favorites, favorites_);
   recent_rows_ = rows_of(Section::Recents, recents_);
-  std::vector<view::SearchEntry> entries;
-  entries.reserve(favorites_.size());
-  for (const view::SavedStation& saved : favorites_) {
-    if (auto entry = entry_of(services_.layers, view::to_station_ref(saved))) {
-      entries.push_back(*std::move(entry));
-    }
-  }
-  favorite_index_ = view::SearchIndex{std::move(entries)};
+  favorite_index_ = view::SearchIndex{
+      core::filter_map(favorites_, [this](const view::SavedStation& saved) {
+        return entry_of(services_.layers, view::to_station_ref(saved));
+      })};
   rebuild_rows();
 }
 

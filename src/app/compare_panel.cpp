@@ -39,8 +39,8 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
-#include "mov/core/present.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/compare.hpp"
@@ -100,16 +100,16 @@ ComparePanel::ComparePanel(ComparePanelServices services, QObject* parent)
       stations_{services.stations},
       range_{services.set, services.fetch, services.query, services.clock,
              services.display} {
-  rows_ = core::present(
-      std::views::zip(view::CompareSlot::all, set_->members()) |
-      std::views::transform([](const auto& place) {
+  rows_ = core::filter_map(
+      std::views::zip(view::CompareSlot::all, set_->members()),
+      [](const auto& place) {
         const auto& [slot, member] = place;
         return member ? std::optional{Row{
                             .id = member->id,
                             .slot = slot,
                             .station = view::station_of(member->choice)}}
                       : std::nullopt;
-      }));
+      });
   follow();
 }
 

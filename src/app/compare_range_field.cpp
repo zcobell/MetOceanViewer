@@ -19,7 +19,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/range_field.hpp"
-#include "mov/core/present.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/history_limit.hpp"
 #include "mov/view/network_table.hpp"
@@ -51,16 +51,15 @@ CompareRangeField::CompareRangeField(const CompareSet& set, CompareFetch& fetch,
 CompareRangeField::~CompareRangeField() = default;
 
 std::vector<view::StationChoice> CompareRangeField::served() const {
-  return core::present(
-      set_->members() | std::views::transform([](const auto& member) {
-        return member
-            .transform(
-                [](const Member& m) { return view::station_choice(m.choice); })
-            .and_then([](view::StationChoice choice) {
-              return view::source_of(choice) ? std::optional{std::move(choice)}
-                                             : std::nullopt;
-            });
-      }));
+  return core::filter_map(set_->members(), [](const auto& member) {
+    return member
+        .transform(
+            [](const Member& m) { return view::station_choice(m.choice); })
+        .and_then([](view::StationChoice choice) {
+          return view::source_of(choice) ? std::optional{std::move(choice)}
+                                         : std::nullopt;
+        });
+  });
 }
 
 bool CompareRangeField::has_file() const {

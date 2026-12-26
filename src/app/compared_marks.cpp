@@ -5,13 +5,16 @@
 
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
 #include "mov/app/compare_set.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/compare_mark.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/query_state.hpp"
@@ -21,29 +24,32 @@ namespace mov::app {
 
 std::vector<ComparedMark> compared_marks(const CompareSet& set,
                                          StationSources sources) {
-  std::vector<ComparedMark> marks;
-  std::vector<core::MercatorPoint> places;
-  const CompareSet::Members& members = set.members();
-  for (std::size_t i = 0; i < members.size(); ++i) {
-    const std::optional<Member>& member = members[i];
-    const std::optional<view::CompareSlot> slot = view::CompareSlot::make(i);
-    if (not member or not slot) {
-      continue;
+  // None for a member that no catalog holds. The levels come of all the places.
+  const auto mark_of =
+      [sources](const auto& place) -> std::optional<ComparedMark> {
+    const auto& [slot, member] = place;
+    if (not member) {
+      return std::nullopt;
     }
     view::StationRef station = view::station_of(member->choice);
-    if (const std::optional<core::Location> at =
-            facts_of(sources, station).at) {
-      places.push_back(core::to_mercator(*at));
-      marks.push_back({.id = member->id,
-                       .station = std::move(station),
-                       .at = *at,
-                       .slot = *slot,
-                       .level = 0});
+    const std::optional<core::Location> at = facts_of(sources, station).at;
+    if (not at) {
+      return std::nullopt;
     }
-  }
-  const std::vector<std::size_t> levels = view::letter_levels(places);
-  for (std::size_t i = 0; i < marks.size(); ++i) {
-    marks[i].level = levels[i];
+    return ComparedMark{.id = member->id,
+                        .station = std::move(station),
+                        .at = *at,
+                        .slot = slot,
+                        .level = 0};
+  };
+  std::vector<ComparedMark> marks = core::filter_map(
+      std::views::zip(view::CompareSlot::all, set.members()), mark_of);
+  const std::vector<std::size_t> levels = view::letter_levels(core::to_vector(
+      marks | std::views::transform([](const ComparedMark& mark) {
+        return core::to_mercator(mark.at);
+      })));
+  for (auto&& [mark, level] : std::views::zip(marks, levels)) {
+    mark.level = level;
   }
   return marks;
 }
