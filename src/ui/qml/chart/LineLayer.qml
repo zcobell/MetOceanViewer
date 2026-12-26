@@ -54,8 +54,8 @@ Item {
         // lines with steps. Without lines there is no texture.
         Item {
             objectName: "canvas"
-            width: DevicePixels.whole(lines.width, Screen.devicePixelRatio)
-            height: DevicePixels.whole(lines.height, Screen.devicePixelRatio)
+            width: DevicePixels.whole(lines.width, DevicePixels.ratioOf(lines))
+            height: DevicePixels.whole(lines.height, DevicePixels.ratioOf(lines))
             layer.enabled: feeder.lineCount > 0
             layer.samples: 4
 

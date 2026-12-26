@@ -53,13 +53,15 @@ import MetOceanViewer.Design
 //   the commands with their keys (ShellActions): what each command does is
 //   here.
 //
-// Focus, when what holds it goes away (one rule, five cases): a dismissed
+// Focus, when what holds it goes away (one rule, six cases): a dismissed
 // or expired toast gives it back to the item that had it before, else to
 // the map (`focusFallback`); Details closing with the focus inside, and the
-// first-run card's Dismiss, give it to the map; the panel's hide button
-// gives it to the current rail tab. A dialog gives it back to its opener;
-// the expanded chart and the export dialog, whose opener may have gone with the
-// chart, else to the map.
+// first-run card's Dismiss, give it to the map; a part of Details that goes
+// while Details stays, as the chart does for a fetch, gives it to the part in
+// its place (Cancel, Retry, the chart); the panel's hide button gives it to
+// the current rail tab. A dialog gives it back to its opener; the expanded
+// chart and the export dialog, whose opener may have gone with the chart, else
+// to the map.
 //
 // Tab goes through the shell in that order: top row, rail, panel, Details,
 // first-run card, toasts. The items fill the window but only the cards
@@ -412,6 +414,7 @@ Item {
         exportOffered: shell.exportOffered
         expandOffered: shell.appState.details.hasChart && !details.comparing
         focusFallback: shell.focusFallback
+        contentFocus: detailsPanel.mainItem
         onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
         pinned: [

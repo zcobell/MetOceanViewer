@@ -426,9 +426,20 @@ TEST_CASE("the range menu", "[app][query]") {
     };
     REQUIRE(q.setCustomRange(ms("2005-08-25"), ms("2005-09-01")) ==
             Query::RangeOutcome::Accepted);
-    CHECK(q.rangeText() == "Aug 25 – Aug 31, 2005");
+    CHECK(q.rangeText() == "Aug 25 – 31, 2005");
     CHECK(q.rangeDescription() ==
           "Custom range, Aug 25, 2005 00:00 to Sep 1, 2005 00:00 UTC");
+    // Across a month: both months. Across a year: both years.
+    REQUIRE(q.setCustomRange(ms("2005-08-25"), ms("2005-09-04")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Aug 25 – Sep 3, 2005");
+    REQUIRE(q.setCustomRange(ms("2004-12-28"), ms("2005-01-04")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Dec 28, 2004 – Jan 3, 2005");
+    // The same month of two years is not one month.
+    REQUIRE(q.setCustomRange(ms("2004-08-25"), ms("2005-08-29")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Aug 25, 2004 – Aug 28, 2005");
     REQUIRE(q.setCustomRange(ms("2024-12-19"), ms("2026-11-12")) ==
             Query::RangeOutcome::Accepted);
     CHECK(q.rangeText() == "Dec 19, 2024 – Nov 11, 2026");
@@ -438,16 +449,19 @@ TEST_CASE("the range menu", "[app][query]") {
     // This year's: no year on the field, but always in the description.
     REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-12")) ==
             Query::RangeOutcome::Accepted);
-    CHECK(q.rangeText() == "Nov 10 – Nov 11");
+    CHECK(q.rangeText() == "Nov 10 – 11");
     CHECK(q.rangeDescription() ==
           "Custom range, Nov 10, 2026 00:00 to Nov 12, 2026 00:00 UTC");
     // A minute into a day is that day; midnight is the day before.
     REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-12 00:01")) ==
             Query::RangeOutcome::Accepted);
-    CHECK(q.rangeText() == "Nov 10 – Nov 12");
+    CHECK(q.rangeText() == "Nov 10 – 12");
     REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-11")) ==
             Query::RangeOutcome::Accepted);
     CHECK(q.rangeText() == "Nov 10");
+    REQUIRE(q.setCustomRange(ms("2026-10-28"), ms("2026-11-03")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Oct 28 – Nov 2");
   }
   SECTION("a row that is no row: nothing") {
     const Signals s{q};

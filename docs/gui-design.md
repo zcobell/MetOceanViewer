@@ -1162,9 +1162,10 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     (`fresh_data`).
 - **Another station closes the bar's popups** (`Query::stationChanged`); a USGS site's series
   arriving do not.
-- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Dec 19 – Dec 25",
-  "Dec 19"), an end at midnight naming the day before; the year comes once, at the end, when
-  either is not in the current one, and on both when they differ. `rangeDescription` has a
+- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Nov 28 – Dec 4",
+  "Dec 19 – 25" within one month, "Dec 19"), an end at midnight naming the day before; the year
+  comes once, at the end ("Sep 12 – 18, 2004"), when either is not in the current one, and on
+  both when they differ. `rangeDescription` has a
   Custom range's times, years and zone, and none of a preset's bounds, which move with the
   clock.
 - **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit
@@ -3136,7 +3137,11 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   last item outside the area that had it, or, if that item is destroyed or hidden, to the
   map (`focusFallback`), with the ring only if the keyboard had brought it there. Details
   closing with the focus inside (Close, or the selection cleared elsewhere) and the
-  first-run card's Dismiss give it to the map; Hide panel gives it to the current rail
+  first-run card's Dismiss give it to the map. When a part of Details goes and Details
+  stays, the focus goes to the part in its place, so it is never where no ring shows it:
+  a fetch takes it from the chart, a chip or Expand to Cancel, and the landing to the chart;
+  a failure or a cancel takes it to Retry, and a message without Retry to Close. Hide panel
+  gives it to the current rail
   tab; a dialog gives it back to its opener.
 
 ---

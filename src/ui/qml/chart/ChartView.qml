@@ -64,7 +64,7 @@ Item {
     readonly property bool panesScroll: scroller.interactive
     readonly property surfaceGeometry room: ({
             widthPx: view.plotWidth,
-            devicePixelRatio: Screen.devicePixelRatio,
+            devicePixelRatio: DevicePixels.ratioOf(view),
             paneHeightsPx: own.rows.map(row => view.plotHeight(row)),
             timeLabelSpacingPx: view.spacingOf(view.surface.tickSamples.times, timeFont),
             dayLabelSpacingPx: view.spacingOf(view.surface.tickSamples.days, dateFont),
@@ -98,7 +98,7 @@ Item {
         let widest = timeAxis.zoneWidth;
         for (let i = 0; i < panes.count; ++i)
             widest = Math.max(widest, (panes.itemAt(i) as ChartPane).widestLabel());
-        const needed = DevicePixels.up(widest + Tokens.chartLabelGap, Screen.devicePixelRatio);
+        const needed = DevicePixels.up(widest + Tokens.chartLabelGap, DevicePixels.ratioOf(view));
         const anew = own.contentIsNew || view.surface.window.atFullSpan;
         own.gutter = anew ? needed : Math.max(own.gutter, needed);
     }

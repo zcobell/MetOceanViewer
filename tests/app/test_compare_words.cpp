@@ -137,7 +137,7 @@ TEST_CASE("a row whose values are of another time says which",
   const RowText text =
       said(app::Elsewhere{.values = core::TimeRange::make(begin, end).value()});
   CHECK(text.state == "No values in this range");
-  CHECK(text.note == "Its values: Sep 10 – Sep 14, 2008");
+  CHECK(text.note == "Its values: Sep 10 – 14, 2008");
 }
 
 TEST_CASE("the peak is of the set's range", "[app][compare_words]") {

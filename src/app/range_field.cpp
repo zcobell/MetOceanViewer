@@ -106,12 +106,19 @@ QString days_text(core::TimeRange range, const QTimeZone& zone, Years years) {
   const QDate last = day_of(ms_of(range.end()) - 1);
   const QString day = QStringLiteral("MMM d");
   const QString day_and_year = QStringLiteral("MMM d, yyyy");
-  QString end = last.toString(years == Years::named ? day_and_year : day);
+  const bool named = years == Years::named;
   if (first == last) {
-    return end;
+    return last.toString(named ? day_and_year : day);
+  }
+  // Within one month, the month once: "Aug 25 – 31, 2005".
+  if (first.year() == last.year() and first.month() == last.month()) {
+    return QStringLiteral("%1 – %2").arg(
+        first.toString(day),
+        last.toString(named ? QStringLiteral("d, yyyy") : QStringLiteral("d")));
   }
   return QStringLiteral("%1 – %2").arg(
-      first.toString(first.year() == last.year() ? day : day_and_year), end);
+      first.toString(first.year() == last.year() ? day : day_and_year),
+      last.toString(named ? day_and_year : day));
 }
 
 RangeField::RangeField(const Clock& clock, const DisplaySetting& display,

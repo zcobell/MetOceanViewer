@@ -1290,6 +1290,33 @@ TEST_CASE("Without a chart the expanded one closes, and the map has the focus",
   CHECK(item_named(rig.harness(), "fallback")->hasActiveFocus());
 }
 
+TEST_CASE("A fetch takes the focus to Cancel, and its landing to the chart",
+          "[ui][shell]") {
+  ExpandRig rig;
+  const bool pressed = GENERATE(true, false);
+  CAPTURE(pressed);
+  if (pressed) {
+    rig.harness().click(rig.panel().mapToScene(QPointF{250.0, 60.0}));
+    REQUIRE(rig.panel().hasActiveFocus());
+  } else {
+    mov::test::tab_to(rig.harness(), rig.button());
+  }
+  rig.state().query()->chooseRange(1);
+  // The ring shows as it did before.
+  const auto has_focus = [&](const char* name) {
+    return drive_until(
+        [&] {
+          const QQuickItem* const item =
+              rig.harness().find(QString::fromLatin1(name));
+          return item != nullptr and item->hasActiveFocus() and
+                 focus_ring_shown(*item) != pressed;
+        },
+        std::chrono::seconds{30});
+  };
+  CHECK(has_focus("detailsCancelButton"));
+  CHECK(has_focus("detailsChart"));
+}
+
 // Beside the controls aside, a toast has the room left of them: clear of
 // the card, and every part of it readable there.
 TEST_CASE("A toast beside a tall Details card is clear of it", "[ui][shell]") {
