@@ -15,7 +15,6 @@
 #include <iterator>
 #include <map>
 #include <optional>
-#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -165,12 +164,8 @@ class Skipped {
   void add(Skip why) noexcept { ++counts_.at(static_cast<std::size_t>(why)); }
 
   void report(std::vector<Warning>& warnings) const {
-    // One count per token, by the array types.
-    for (const auto [token, count] : std::views::zip(skip_tokens, counts_)) {
-      append_if_counted(warnings, {.code = WarningCode::station_skipped,
-                                   .subject = std::string{token},
-                                   .count = count});
-    }
+    io::detail::append_counts(warnings, WarningCode::station_skipped,
+                              skip_tokens, counts_);
   }
 
  private:

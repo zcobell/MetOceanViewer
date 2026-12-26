@@ -7,10 +7,12 @@
 #include <cstddef>
 #include <expected>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
@@ -96,6 +98,21 @@ TEST_CASE("Warning defaults to a count of one and compares by value",
   CHECK(w != warning(WarningCode::epoch_used, "", 2));
   CHECK(w != warning(WarningCode::crs_assumed));
   CHECK(w != warning(WarningCode::epoch_used, "x"));
+}
+
+TEST_CASE("append_counts: a warning per subject that was counted",
+          "[io][warning]") {
+  constexpr std::array subjects{std::string_view{"id"},
+                                std::string_view{"name"},
+                                std::string_view{"dates"}};
+  std::vector<Warning> out{{.code = WarningCode::minor_newer}};
+  mov::io::detail::append_counts(out, WarningCode::station_skipped, subjects,
+                                 std::array<std::size_t, 3>{2, 0, 1});
+  CHECK(out ==
+        std::vector<Warning>{
+            {.code = WarningCode::minor_newer},
+            {.code = WarningCode::station_skipped, .subject = "id", .count = 2},
+            {.code = WarningCode::station_skipped, .subject = "dates"}});
 }
 
 TEST_CASE("Read::transform maps the value and keeps the warnings",
