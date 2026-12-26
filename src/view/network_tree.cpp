@@ -175,7 +175,7 @@ core::TypeSet catalog_type_set(const ShownTypes& shown) {
   core::TypeSet set;
   for (std::size_t i = 0; i < catalog_tree_types.size(); ++i) {
     if (shown.contains(TypeNumber{i})) {
-      set = set | core::TypeSet{catalog_tree_types[i]};
+      set.insert(catalog_tree_types[i]);
     }
   }
   return set;

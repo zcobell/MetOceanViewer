@@ -219,7 +219,7 @@ std::expected<StationList<P>, UsageError> parse_ids(const CommandSpec& command,
     if (not id) {
       return Usage{bad_value(command, station_option.name, part, expected)};
     }
-    if (std::ranges::find(out.ids, *id) != out.ids.end()) {
+    if (std::ranges::contains(out.ids, *id)) {
       return Usage{
           bad_value(command, station_option.name, part, "each station once")};
     }
@@ -811,7 +811,7 @@ std::expected<std::vector<core::QuantityId>, UsageError> parse_columns(
           bad_value(command, column_option.name, part,
                     std::format("standard-met columns: {}", token_list()))};
     }
-    if (std::ranges::find(out, *quantity) != out.end()) {
+    if (std::ranges::contains(out, *quantity)) {
       return Usage{
           bad_value(command, column_option.name, part, "each column once")};
     }
