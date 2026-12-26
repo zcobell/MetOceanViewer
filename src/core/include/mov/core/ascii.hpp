@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cassert>
+#include <concepts>
 #include <cstddef>
+#include <optional>
 #include <string_view>
 
 // ASCII-only character and text helpers, constexpr and independent of the C
@@ -71,6 +73,32 @@ inline constexpr std::size_t max_decimal_digits = 9;
     text.remove_suffix(1);
   }
   return text;
+}
+
+/// The primitive behind every reader of words: skips the separators at the
+/// start of `rest`, returns the run of other characters after them as a view,
+/// and moves `rest` past that run; nullopt when only separators remain. The
+/// words of "a,b;c" with `is_separator` true for ',' and ';'. Runs of
+/// separators count as one, so no empty word comes back.
+template <std::predicate<char> IsSeparator>
+[[nodiscard]] constexpr std::optional<std::string_view> next_word(
+    std::string_view& rest, IsSeparator is_separator) noexcept {
+  const auto first = std::ranges::find_if_not(rest, is_separator);
+  rest.remove_prefix(static_cast<std::size_t>(first - rest.begin()));
+  if (rest.empty()) {
+    return std::nullopt;
+  }
+  const auto last = std::ranges::find_if(rest, is_separator);
+  const auto length = static_cast<std::size_t>(last - rest.begin());
+  const std::string_view word = rest.substr(0, length);
+  rest.remove_prefix(length);
+  return word;
+}
+
+/// The next word between white space.
+[[nodiscard]] constexpr std::optional<std::string_view> next_word(
+    std::string_view& rest) noexcept {
+  return next_word(rest, is_space);
 }
 
 /// Equal ignoring ASCII case; a non-ASCII byte must match exactly.

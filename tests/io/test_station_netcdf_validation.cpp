@@ -357,6 +357,21 @@ TEST_CASE("station values: ids, names and coordinates",
   }
 }
 
+TEST_CASE("Conventions: the first CF version among its words",
+          "[io][station_nc][validation]") {
+  using io::CfVersion;
+  using io::parse_cf_conventions;
+  constexpr CfVersion v1_8{.major = 1, .minor = 8};
+  CHECK(parse_cf_conventions("CF-1.8") == v1_8);
+  CHECK(parse_cf_conventions("ACDD-1.3, CF-1.8,CF-1.6") == v1_8);
+  CHECK(parse_cf_conventions("\t\r\n ,CF-1.8 ") == v1_8);
+  // A word that starts as one and is none is passed over.
+  CHECK(parse_cf_conventions("CF-1 CF- CF-1.x CF-1.8") == v1_8);
+  CHECK(not parse_cf_conventions(""));
+  CHECK(not parse_cf_conventions(" , "));
+  CHECK(not parse_cf_conventions("ACDD-1.3 COARDS"));
+}
+
 TEST_CASE("station_provider: unknown tokens are dropped with a warning",
           "[io][station_nc][validation][stations]") {
   const Broken f{station_nc::orthogonal()};

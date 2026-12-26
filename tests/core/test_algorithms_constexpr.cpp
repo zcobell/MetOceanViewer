@@ -196,6 +196,22 @@ TEST_CASE("ascii::decode_decimal is the value of a digit run",
   STATIC_REQUIRE(decode_decimal("999999999") == 999'999'999);
 }
 
+TEST_CASE("ascii::next_word walks the words between separators",
+          "[core][algorithms][constexpr]") {
+  using mov::core::ascii::next_word;
+  STATIC_REQUIRE([] {
+    const auto separates = [](char c) { return c == ',' or c == ';'; };
+    std::string_view rest = ",a b;;c,";
+    return next_word(rest, separates) == "a b" and rest == ";;c," and
+           next_word(rest, separates) == "c" and
+           not next_word(rest, separates) and rest.empty();
+  }());
+  STATIC_REQUIRE([] {
+    std::string_view rest = " \tx \n";
+    return next_word(rest) == "x" and not next_word(rest);
+  }());
+}
+
 TEST_CASE("utf8_decode gives the code point and length of a sequence",
           "[core][algorithms][constexpr]") {
   STATIC_REQUIRE(utf8_decode("A") ==
