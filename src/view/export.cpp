@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <expected>
 #include <format>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -47,6 +46,7 @@
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/view/time_span.hpp"
 
 namespace mov::view {
 
@@ -106,14 +106,8 @@ std::optional<Samples> drawn_samples(const CompareSnapshot& chart) {
   return Samples{.extent = whole(chart), .values_only = true};
 }
 
-/// The first and last time of some samples.
-struct TimeEnds {
-  core::Time first;
-  core::Time last;
-};
-
 /// The ends of the series' samples that are wanted; nullopt without one.
-std::optional<TimeEnds> ends_of(const ShownSeries& shown,
+std::optional<TimeSpan> ends_of(const ShownSeries& shown,
                                 const Samples& wanted) {
   const std::span<const core::Time> times =
       wanted.values_only ? shown.plot().times() : shown.series().times();
@@ -124,7 +118,7 @@ std::optional<TimeEnds> ends_of(const ShownSeries& shown,
   if (std::holds_alternative<NoSample>(wanted.extent) or in.lo == in.hi) {
     return std::nullopt;
   }
-  return TimeEnds{.first = times[in.lo], .last = times[in.hi - 1]};
+  return TimeSpan{.first = times[in.lo], .last = times[in.hi - 1]};
 }
 
 /// A station that goes into the file, with the series it gives (at least
@@ -307,14 +301,14 @@ const core::StationKey& id_of(const Contributor& c) {
 /// Station by station, series by series: io::assemble's order.
 std::vector<io::TableColumn> columns_of(
     std::span<const Contributor> contributors) {
-  std::vector<io::TableColumn> columns;
-  for (const Contributor& c : contributors) {
-    for (const SharedSeries& s : c.series) {
-      columns.push_back(
-          io::TableColumn{.station = &id_of(c), .meta = &s->series().meta()});
-    }
-  }
-  return columns;
+  const auto columns_at = [](const Contributor& c) {
+    return c.series | std::views::transform([&c](const SharedSeries& s) {
+             return io::TableColumn{.station = &id_of(c),
+                                    .meta = &s->series().meta()};
+           });
+  };
+  return core::to_vector(contributors | std::views::transform(columns_at) |
+                         std::views::join);
 }
 
 /// The first column that io's `rule` does not let join those before it.
@@ -423,12 +417,10 @@ Problem table_conflict(std::span<const io::TableColumn> columns) {
 /// `names` as an IMEDS file has them, in the file's order.
 std::vector<std::string> written_in_imeds(
     std::span<const core::StationText> names) {
-  std::vector<std::string> written;
-  written.reserve(names.size());
-  for (const core::StationText& name : names) {
-    written.push_back(io::imeds_name(name.view(), written.size()));
-  }
-  return written;
+  return core::to_vector(std::views::iota(std::size_t{0}, names.size()) |
+                         std::views::transform([names](std::size_t i) {
+                           return io::imeds_name(names[i].view(), i);
+                         }));
 }
 
 /// The stations that share their written name with another.
@@ -462,12 +454,11 @@ core::StationText imeds_name_of(const Contributor& c, bool with_id) {
 std::vector<core::StationText> imeds_names(
     std::span<const Contributor> contributors) {
   const auto named = [&contributors](const std::vector<bool>& with_id) {
-    std::vector<core::StationText> names;
-    names.reserve(contributors.size());
-    for (const Contributor& c : contributors) {
-      names.push_back(imeds_name_of(c, with_id[names.size()]));
-    }
-    return names;
+    return core::to_vector(std::views::zip(contributors, with_id) |
+                           std::views::transform([](const auto& station) {
+                             return imeds_name_of(std::get<0>(station),
+                                                  std::get<1>(station));
+                           }));
   };
   const std::size_t n = contributors.size();
   std::vector<core::StationText> names =
@@ -481,16 +472,19 @@ std::vector<core::StationText> imeds_names(
 Problem imeds_one_name(std::span<const Contributor> contributors) {
   const std::vector<std::string> written =
       written_in_imeds(imeds_names(contributors));
-  for (std::size_t b = 0; b < written.size(); ++b) {
-    const auto a = static_cast<std::size_t>(
-        std::ranges::find(written, written[b]) - written.begin());
-    if (a != b) {
-      return ImedsOneName{.name = written[b],
-                          .first = id_of(contributors[a]),
-                          .second = id_of(contributors[b])};
-    }
+  const auto first_of = [&written](std::size_t i) {
+    return static_cast<std::size_t>(std::ranges::find(written, written[i]) -
+                                    written.begin());
+  };
+  const auto places = std::views::iota(std::size_t{0}, written.size());
+  const auto repeat = std::ranges::find_if(
+      places, [&](std::size_t i) { return first_of(i) != i; });
+  if (repeat == places.end()) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  return ImedsOneName{.name = written[*repeat],
+                      .first = id_of(contributors[first_of(*repeat)]),
+                      .second = id_of(contributors[*repeat])};
 }
 
 /// A time that the format cannot hold. The times of a series increase, so
@@ -498,21 +492,24 @@ Problem imeds_one_name(std::span<const Contributor> contributors) {
 Problem time_refused(DataFormat format,
                      std::span<const Contributor> contributors,
                      const Samples& wanted) {
-  const auto outside = [](const std::optional<TimeEnds>& ends, auto holds) {
+  const auto outside = [](const std::optional<TimeSpan>& ends, auto holds) {
     return ends and not(holds(ends->first) and holds(ends->last));
   };
-  for (const Contributor& c : contributors) {
-    for (const SharedSeries& s : c.series) {
-      const Samples every{.extent = wanted.extent, .values_only = false};
-      if (outside(ends_of(*s, every), core::in_file_range) or
-          (format == DataFormat::imeds and
-           outside(ends_of(*s, wanted), io::imeds_holds))) {
-        return io::FormatError{.code = io::FormatErrc::time_out_of_range,
-                               .subject = std::string{id_of(c).view()}};
-      }
-    }
+  const Samples every{.extent = wanted.extent, .values_only = false};
+  const auto series_refused = [&](const SharedSeries& s) {
+    return outside(ends_of(*s, every), core::in_file_range) or
+           (format == DataFormat::imeds and
+            outside(ends_of(*s, wanted), io::imeds_holds));
+  };
+  const auto refused =
+      std::ranges::find_if(contributors, [&](const Contributor& c) {
+        return std::ranges::any_of(c.series, series_refused);
+      });
+  if (refused == contributors.end()) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  return io::FormatError{.code = io::FormatErrc::time_out_of_range,
+                         .subject = std::string{id_of(*refused).view()}};
 }
 
 /// What the format's writer says of the columns' metadata.
@@ -575,8 +572,8 @@ PlannedTable one_table(std::span<const Contributor> contributors) {
 PlannedTable imeds_table(std::span<const Contributor> contributors) {
   PlannedTable table = one_table(contributors);
   std::vector<core::StationText> names = imeds_names(contributors);
-  for (std::size_t i = 0; i < table.size(); ++i) {
-    table[i].station.name = std::move(names[i]);
+  for (auto&& [station, name] : std::views::zip(table, names)) {
+    station.station.name = std::move(name);
   }
   return table;
 }
@@ -777,7 +774,7 @@ std::string_view part_in_name(std::span<const Contributor> contributors) {
 
 /// ExportPlan::file_name. Precondition: a contributor.
 std::string proposed_name(std::span<const Contributor> contributors,
-                          const std::optional<TimeEnds>& ends,
+                          const std::optional<TimeSpan>& ends,
                           std::string_view extension) {
   std::string name =
       is_compare(contributors)
@@ -786,8 +783,8 @@ std::string proposed_name(std::span<const Contributor> contributors,
           : file_stem(contributors.front().station);
   name += part_in_name(contributors);
   const auto first =
-      ends.and_then([](TimeEnds e) { return day_text(e.first); });
-  const auto last = ends.and_then([](TimeEnds e) { return day_text(e.last); });
+      ends.and_then([](TimeSpan e) { return day_text(e.first); });
+  const auto last = ends.and_then([](TimeSpan e) { return day_text(e.last); });
   if (first and last) {
     name += std::format("-{}-{}", *first, *last);
   }
@@ -795,19 +792,15 @@ std::string proposed_name(std::span<const Contributor> contributors,
 }
 
 /// The first and last sample that will be written.
-std::optional<TimeEnds> ends_of(std::span<const Contributor> contributors,
+std::optional<TimeSpan> ends_of(std::span<const Contributor> contributors,
                                 const Samples& wanted) {
-  std::optional<TimeEnds> all;
-  for (const Contributor& c : contributors) {
-    for (const SharedSeries& s : c.series) {
-      if (const auto ends = ends_of(*s, wanted)) {
-        all = TimeEnds{
-            .first = std::ranges::min(all.value_or(*ends).first, ends->first),
-            .last = std::ranges::max(all.value_or(*ends).last, ends->last)};
-      }
-    }
-  }
-  return all;
+  return std::ranges::fold_left(
+      contributors | std::views::transform(&Contributor::series) |
+          std::views::join | std::views::transform([&](const SharedSeries& s) {
+            return ends_of(*s, wanted);
+          }),
+      std::optional<TimeSpan>{},
+      [](const auto& a, const auto& b) { return join(a, b); });
 }
 
 /// The members of an image, all with a line somewhere, that have no value in
@@ -865,7 +858,7 @@ struct ExportPlanner {
           NothingToExport{.why = NothingReason::no_window,
                           .skipped = std::move(chosen.skipped)}};
     }
-    const TimeEnds ends{.first = window->begin(),
+    const TimeSpan ends{.first = window->begin(),
                         .last = window->end() - core::Time::duration{1}};
     std::string name =
         proposed_name(chosen.contributors, ends, extension(format));

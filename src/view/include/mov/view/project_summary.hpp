@@ -8,19 +8,11 @@
 
 #include "mov/core/geo.hpp"
 #include "mov/core/station_table.hpp"
-#include "mov/core/time.hpp"
+#include "mov/view/time_span.hpp"
 
 /// What the Data tab says of a project layer and where Zoom to goes
 /// (docs/gui-design.md sections 4.9 and 6.6), from the file's table.
 namespace mov::view {
-
-/// The first and the last time of a layer's samples, both included:
-/// first <= last.
-struct TimeSpan {
-  core::Time first;
-  core::Time last;
-  friend constexpr bool operator==(const TimeSpan&, const TimeSpan&) = default;
-};
 
 /// The box that holds a layer's stations: the least and the greatest
 /// latitude and longitude. A layer across the antimeridian gets the box
