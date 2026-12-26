@@ -89,6 +89,8 @@ class QuickHarness {
   /// Fails the test case on each item non_plain_text() reports, unless a
   /// failed REQUIRE is unwinding (that failure is the one to see) or the
   /// test called expect_non_plain_text().
+  // FAIL_CHECK records and does not throw.
+  // NOLINTNEXTLINE(bugprone-exception-escape)
   ~QuickHarness() {
     if (root_ == nullptr or expecting_non_plain_text_ or
         std::uncaught_exceptions() != 0) {
@@ -126,6 +128,8 @@ class QuickHarness {
   /// Shows the window and waits until it is exposed: all that a picture needs.
   /// Not until it is active, which Xvfb without a window manager may never
   /// report. Returns false if that took longer than `timeout`.
+  // Not const: it changes what the harness shows.
+  // NOLINTNEXTLINE(readability-make-member-function-const)
   [[nodiscard]] bool expose(
       std::chrono::milliseconds timeout = std::chrono::seconds{5}) {
     QQuickWindow& shown = window();
@@ -196,11 +200,13 @@ class QuickHarness {
   /// plugin offers each key press to it first (handleShortcutEvent), and
   /// sends the key only if no shortcut took it. The harness does the same
   /// there, as Qt's own qt_handleKeyEvent does for QTest.
+  // NOLINTNEXTLINE(readability-make-member-function-const): as expose()
   void press_key(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
                  const QString& text = {}) {
     hold_key(key, modifiers, text, 0);
   }
   /// The same with the key held down, for `repeats` more presses.
+  // NOLINTNEXTLINE(readability-make-member-function-const): as expose()
   void hold_key(Qt::Key key, Qt::KeyboardModifiers modifiers,
                 const QString& text, int repeats) {
     QQuickWindow& target = window();
