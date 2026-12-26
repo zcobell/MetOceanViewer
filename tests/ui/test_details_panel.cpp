@@ -11,12 +11,15 @@
 #include <QAccessible>
 #include <QAccessibleInterface>
 #include <QByteArray>
+#include <QMetaObject>
 #include <QObject>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QString>
 #include <QVariant>
 #include <QVariantMap>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <memory>
 #include <utility>
@@ -139,7 +142,9 @@ DetailsFrame {
     required property DisplaySetting display
     width: 520
     height: 900
+    contentFocus: panel.mainItem
     DetailsPanel {
+        id: panel
         objectName: "detailsPanel"
         Layout.fillWidth: true
         details: frame.details
@@ -341,6 +346,71 @@ TEST_CASE("Details while loading: progress and Cancel, then Retry",
   harness.click(*mov::test::item_named(harness, "detailsRetryButton"));
   CHECK(rig.details.kind() == Details::Kind::Loading);
   CHECK(shown(harness, "detailsLoading"));
+}
+
+TEST_CASE("The focus goes with the parts of Details", "[ui][details]") {
+  bool late = false;
+  Rig rig{[&late](const HttpRequest& r) {
+    return late ? FakeResponse{.when = Hang{}}
+                : mov::test::providers::answer(r);
+  }};
+  QuickHarness harness;
+  load(harness, rig);
+  rig.select_pensacola();
+  const auto lands = [&] {
+    return mov::test::drive_until(
+        [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s);
+  };
+  REQUIRE(lands());
+  // Whether the item gets the focus once all has settled, `ringed` or not.
+  const auto has_focus = [&](const char* name, bool ringed) {
+    return mov::test::drive_until(
+        [&] {
+          const QQuickItem* const item =
+              harness.find(QString::fromLatin1(name));
+          return item != nullptr and item->isVisible() and
+                 item->hasActiveFocus() and
+                 mov::test::focus_ring_shown(*item) == ringed;
+        },
+        5s);
+  };
+  const auto fetch_again = [&] {
+    rig.query.chooseRange(1);
+    rig.time.advance(0ms);
+    REQUIRE(rig.details.kind() == Details::Kind::Loading);
+  };
+  const char* const from =
+      GENERATE("detailsChart", "expandButton", "seriesChip0", "unitsButton");
+  const bool by_keyboard = GENERATE(true, false);
+  CAPTURE(from, by_keyboard);
+  // As a press on the chart does.
+  auto* const quiet = harness.engine().singletonInstance<QObject*>(
+      QStringLiteral("MetOceanViewer.Design"), QStringLiteral("QuietFocus"));
+  REQUIRE(quiet != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(
+      quiet, "give", Q_ARG(QQuickItem*, mov::test::item_named(harness, from)),
+      Q_ARG(int, by_keyboard ? Qt::TabFocusReason : Qt::MouseFocusReason)));
+  REQUIRE(has_focus(from, by_keyboard));
+
+  SECTION("a fetch, and its landing") {
+    fetch_again();
+    CHECK(has_focus("detailsCancelButton", by_keyboard));
+    REQUIRE(lands());
+    CHECK(has_focus("detailsChart", by_keyboard));
+  }
+  SECTION("a fetch cancelled and tried again") {
+    late = true;
+    fetch_again();
+    REQUIRE(has_focus("detailsCancelButton", by_keyboard));
+    harness.press_key(Qt::Key_Space);
+    CHECK(rig.details.kind() == Details::Kind::Cancelled);
+    REQUIRE(has_focus("detailsRetryButton", by_keyboard));
+    late = false;
+    harness.press_key(Qt::Key_Space);
+    rig.time.advance(0ms);
+    REQUIRE(lands());
+    CHECK(has_focus("detailsChart", by_keyboard));
+  }
 }
 
 TEST_CASE("Details' messages: a station without a list offers no Retry",

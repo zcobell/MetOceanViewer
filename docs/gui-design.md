@@ -3125,7 +3125,11 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   last item outside the area that had it, or, if that item is destroyed or hidden, to the
   map (`focusFallback`), with the ring only if the keyboard had brought it there. Details
   closing with the focus inside (Close, or the selection cleared elsewhere) and the
-  first-run card's Dismiss give it to the map; Hide panel gives it to the current rail
+  first-run card's Dismiss give it to the map. When a part of Details goes and Details
+  stays, the focus goes to the part in its place, so it is never where no ring shows it:
+  a fetch takes it from the chart, a chip or Expand to Cancel, and the landing to the chart;
+  a failure or a cancel takes it to Retry, and a message without Retry to Close. Hide panel
+  gives it to the current rail
   tab; a dialog gives it back to its opener.
 
 ---
