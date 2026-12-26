@@ -10,6 +10,7 @@
 #include <QStringList>
 #include <QTime>
 #include <QtCore/QtTypes>
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <optional>
@@ -299,6 +300,22 @@ QString pane_title(const ChartContent& content, const view::AxisGroup& pane) {
                                 content.series()[pane.series.front()]
                                     .series->series()
                                     .meta()));
+}
+
+QString station_pane_title(const ChartContent& content,
+                           const view::AxisGroup& pane) {
+  const ChartSeries& series = content.series()[pane.series.front()];
+  const QString quantity = pane_title(content, pane);
+  const bool several = std::ranges::any_of(
+      content.panes(PaneLayout::stacked), [&](const view::AxisGroup& other) {
+        return pane_title(content, other) != quantity;
+      });
+  QStringList parts{letter_of(series.color)};
+  if (several) {
+    parts << quantity;
+  }
+  parts << series.label;
+  return parts.join(QStringLiteral(" · "));
 }
 
 QString nothing_observed_yet() { return QStringLiteral("No observations yet"); }

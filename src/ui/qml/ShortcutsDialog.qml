@@ -10,11 +10,11 @@ import MetOceanViewer.Design
 // Help's "Keyboard shortcuts" (decision 101): every enabled command with
 // keys, and its keys as the platform writes them. Built from the shell's
 // commands (ShellActions.all), so it lists what the keys do now; a command
-// not built yet is left out with its keys. Then the keys of the chart, the map
-// and the chart's table, which work while that has the focus (chart/ChartKeys.qml
-// and chart/ChartTable.qml, docs/chart-design.md §7.5; StationMap.qml's mapKey,
-// docs/gui-design.md §5.6): they are no commands, so they are listed here, as
-// those three read them.
+// not built yet is left out with its keys. Then the keys of the chart, the map,
+// the compared stations' list and the chart's table, which work while that has
+// the focus (chart/ChartKeys.qml and chart/ChartTable.qml, docs/chart-design.md
+// §7.5; StationMap.qml's mapKey, docs/gui-design.md §5.6; CompareMembers.qml):
+// they are no commands, so they are listed here, as those four read them.
 DialogFrame {
     id: dialog
 
@@ -27,12 +27,8 @@ DialogFrame {
             keys: qsTr("Arrow keys")
         },
         {
-            text: qsTr("Zoom in"),
-            keys: "+"
-        },
-        {
-            text: qsTr("Zoom out"),
-            keys: "-"
+            text: qsTr("Zoom in or out"),
+            keys: "+ -"
         },
         {
             text: qsTr("Reset the view"),
@@ -82,11 +78,7 @@ DialogFrame {
     readonly property var tableKeys: [
         {
             text: qsTr("Go to another row"),
-            keys: "↑ ↓"
-        },
-        {
-            text: qsTr("Go up or down a page"),
-            keys: qsTr("Page Up, Page Down")
+            keys: qsTr("↑ ↓, Page Up, Page Down")
         },
         {
             text: qsTr("Go to the first or last row"),
@@ -97,12 +89,28 @@ DialogFrame {
             keys: "← →"
         },
         {
-            text: qsTr("Zoom in or out"),
-            keys: "+ -"
+            text: qsTr("Zoom as on the chart"),
+            keys: "+ - 0"
+        }
+    ]
+
+    // The same of the compared stations' list, in step with CompareMembers.qml.
+    readonly property var compareKeys: [
+        {
+            text: qsTr("Show or hide its line"),
+            keys: qsTr("Space")
         },
         {
-            text: qsTr("Show the whole range"),
-            keys: "0"
+            text: qsTr("Highlight it"),
+            keys: qsTr("Enter")
+        },
+        {
+            text: qsTr("Open its details"),
+            keys: Qt.platform.os === "osx" ? "⌘ Enter" : "Ctrl+Enter"
+        },
+        {
+            text: qsTr("Remove it"),
+            keys: qsTr("Delete, Backspace")
         }
     ]
 
@@ -206,6 +214,12 @@ DialogFrame {
             KeySection {
                 heading: qsTr("On the map")
                 keyRows: dialog.mapKeys
+            }
+
+            KeySection {
+                Layout.topMargin: Tokens.space2
+                heading: qsTr("On a compared station")
+                keyRows: dialog.compareKeys
             }
 
             KeySection {

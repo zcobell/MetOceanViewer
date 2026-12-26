@@ -7,11 +7,13 @@
 // compare set, its fetches and answers from a FakeTransport.
 
 #include <QObject>
+#include <QString>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <map>
 #include <memory>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -26,6 +28,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
 
 namespace mov::test::app {
 
@@ -35,8 +38,9 @@ namespace mov::test::app {
 struct CompareFetchRig : DetailsRig {
   explicit CompareFetchRig(
       FakeTransport::Script script,
-      fetch::RetryPolicy retry = fetch::RetryPolicy::defaults())
-      : DetailsRig{std::move(script), true, test_now(), retry},
+      fetch::RetryPolicy retry = fetch::RetryPolicy::defaults(),
+      bool coops_catalog = true)
+      : DetailsRig{std::move(script), coops_catalog, test_now(), retry},
         compare{make()} {
     QObject::connect(compare.get(), &mov::app::CompareFetch::stateChanged,
                      &context, [this](mov::app::MemberId id) {
@@ -77,7 +81,7 @@ struct CompareFetchRig : DetailsRig {
   [[nodiscard]] bool shows(
       mov::app::MemberId id,
       view::Measure measure = view::Measure::observed) const {
-    return std::holds_alternative<R>(must(compare->row_of(id, measure)));
+    return std::holds_alternative<R>(must(compare->standing_of(id, measure)));
   }
   /// Whether `id` is on its way to data.
   [[nodiscard]] bool on_its_way(mov::app::MemberId id) const {
@@ -128,5 +132,13 @@ struct CompareFetchRig : DetailsRig {
   bool told_inside_set = false;
   std::unique_ptr<mov::app::CompareFetch> compare;
 };
+
+/// The first station of a project layer added to `rig`: of msl_small, 42
+/// minutes of July 2015.
+[[nodiscard]] inline view::ProjectStationRef project_station(
+    DetailsRig& rig, std::string_view fixture = "io/imeds/msl_small.imeds") {
+  return {.layer = add_project(rig.projects, fixture, QStringLiteral("run")),
+          .station = 0};
+}
 
 }  // namespace mov::test::app

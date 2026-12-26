@@ -74,20 +74,17 @@ std::optional<std::vector<double>> spread_labels(std::span<const double> wanted,
   const auto above = [apart](std::size_t rank) {
     return static_cast<double>(rank) * apart;
   };
-  std::vector<double> closed_up;
-  closed_up.reserve(count);
-  for (std::size_t rank = 0; rank < count; ++rank) {
-    closed_up.push_back(wanted[order[rank]] - above(rank));
-  }
-  const std::vector<double> placed = nearest_in_order(closed_up);
-  const double slack = std::max(0.0, room - (gaps * apart));
+  const std::vector<double> placed = nearest_in_order(
+      core::to_vector(std::views::iota(std::size_t{0}, count) |
+                      std::views::transform([&](std::size_t rank) {
+                        return wanted[order[rank]] - above(rank);
+                      })));
+  const double first = letter_disc_px / 2.0;
+  const double last = std::max(first, pane_px - first - above(count - 1));
 
   std::vector<double> centres(count);
   for (std::size_t rank = 0; rank < count; ++rank) {
-    centres[order[rank]] =
-        (letter_disc_px / 2.0) +
-        std::clamp(placed[rank] - (letter_disc_px / 2.0), 0.0, slack) +
-        above(rank);
+    centres[order[rank]] = std::clamp(placed[rank], first, last) + above(rank);
   }
   return centres;
 }

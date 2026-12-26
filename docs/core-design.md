@@ -163,7 +163,8 @@ to `expected` or `optional`, first failure wins; plan decision 47), `enum_table.
 (`indexed_by_enumerator`, the static_assert beside a table read by enumerator),
 `joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an
 emitter), `total_size.hpp`, `to_vector.hpp`, `filter_map.hpp` (map to `optional`, keep what
-is there), `gather.hpp` (the elements at a list of indices, in its order),
+is there), `present.hpp` (the values of those optionals that have one), `gather.hpp` (the
+elements at a list of indices, in its order),
 `ascii::next_word`, `ascii::collapsed`, `ascii::decode_decimal` and `utf8_decode`.
 **One passkey:** `detail::CoreKey` (`detail/core_key.hpp`). Only `detail::CoreAccess` can make one, and
 `CoreAccess` is defined in `src/core/core_access.hpp`, which is on no other layer's
@@ -1259,21 +1260,28 @@ The header carries the full read and write contract. The v5 rules it applies, an
   arrays; an IMEDS name is a token and cutting could leave it empty).
 - The driver polls `ctx.stop` every 4096 lines and 4096 stations; the header lines are
   neither validated nor kept (lines 1 and 2 are free text).
+- The format has no field for what is measured, so predictions could pass for
+  observations. The writer puts the quantity's token into the source, the one word a
+  reader leaves alone, and our reader takes a registry quantity from there: only after
+  its own name, since `NOAA_water_level` may be another program's word for something
+  else, and not beside a datum that the quantity cannot have. Any other file's column is
+  the generic `value`.
 
 Write format (D15), byte-pinned by `tests/io/test_imeds_format.cpp`:
 
 ```text
 % IMEDS generic format
 % year month day hour min sec value
-{source}    UTC    {datum | none}    {symbol(unit) | unknown}
+{source}[_{quantity}]    UTC    {datum | none}    {symbol(unit) | unknown}
 {name}    {lat:.6f}    {lon:.6f}
 {yyyy:04} {mm:02} {dd:02} {hh:02} {mi:02} {ss:02} {value:14.6f}
 ```
 
-Times are floored to whole seconds; non-values are omitted (N18: v4 printed −DBL_MAX);
-each run of white space or `,` in a name becomes `_` (an empty name becomes
-`station_{k}`); lines end in `\n`. IMEDS rows are instants, so daily values (decision 34)
-have no IMEDS form: the `DailyAtStation` overloads of `format_imeds` and `write_imeds` are
+The quantity is its token (`MetOceanViewer_water_level_prediction`), left out for the
+generic `value`. Times are floored to whole seconds; non-values are omitted (N18: v4
+printed −DBL_MAX); each run of white space or `,` in a name becomes `_` (an empty name
+becomes `station_{k}`); lines end in `\n`. IMEDS rows are instants, so daily values
+(decision 34) have no IMEDS form: the `DailyAtStation` overloads of `format_imeds` and `write_imeds` are
 deleted, so writing them does not compile. A caller that picks the format at run time (the
 CLI, the UI's format menu) asks `io::accepts_daily(ExportFormat)` (`export_format.hpp`)
 before it fetches and reports `FormatErrc::unsupported_cadence`. No caller visits every
@@ -1806,7 +1814,7 @@ src/core/include/mov/core/
   series_ops.hpp datum_shift.hpp                                       operations
   hwm.hpp hwm_stats.hpp                                                HWM
   ascii.hpp utf8.hpp overloaded.hpp cancelled.hpp stop_token.hpp      helpers other layers use
-  traverse.hpp enum_table.hpp joined.hpp total_size.hpp to_vector.hpp named algorithms
+  traverse.hpp enum_table.hpp joined.hpp total_size.hpp to_vector.hpp present.hpp named algorithms
   gather.hpp
   enum_set.hpp required.hpp
   version.hpp

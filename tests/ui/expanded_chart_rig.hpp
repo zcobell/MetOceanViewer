@@ -11,13 +11,18 @@
 #include <QRectF>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstddef>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "chart_view_rig.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/core/time.hpp"
+#include "mov/test/must.hpp"
+#include "mov/view/compare_slot.hpp"
 
 /// The expanded chart (ExpandedChart.qml) over a window with the panel's chart
 /// and the button that opens it, for test_expanded_chart.cpp and
@@ -74,6 +79,21 @@ Rectangle {
 )";
 
 enum class Window : bool { usual, least };
+
+/// `count` compared gauges, in the first slots, named "Gauge A" and so on.
+[[nodiscard]] inline app::ChartContent compared_gauges(std::size_t count) {
+  std::vector<app::ChartSeries> members;
+  for (std::size_t i = 0; i < count; ++i) {
+    auto member =
+        chart::chart_series(chart::gauge_specs()[chart::gauge::observed],
+                            chart::station(std::to_string(8729840 + i)));
+    const auto slot = must(view::CompareSlot::make(i));
+    member.color = slot;
+    member.label = QStringLiteral("Gauge ") + app::letter_of(slot);
+    members.push_back(std::move(member));
+  }
+  return chart::content_of(std::move(members));
+}
 
 class ExpandedRig : public chart_view::ChartViewRig {
  public:

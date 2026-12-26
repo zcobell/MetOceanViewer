@@ -165,7 +165,7 @@ target_sources(mov_nc_fixtures PRIVATE support/model_fixtures.cpp)
 
 mov_add_test(
     mov_io_model_netcdf_tests
-    SOURCES measure_adcirc_netcdf.cpp test_adcirc_netcdf.cpp test_dflow.cpp test_station_groups.cpp
+    SOURCES measure_adcirc_netcdf.cpp test_adcirc_netcdf.cpp test_adcirc_real.cpp test_dflow.cpp test_station_groups.cpp
     LIBRARIES mov::io mov_nc_fixtures
 )
 target_compile_definitions(mov_io_model_netcdf_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_SOURCE_DIR}")

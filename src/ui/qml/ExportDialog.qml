@@ -5,30 +5,68 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Templates as T
 import MetOceanViewer.Design
 
-// The export dialog (docs/chart-design.md §7.4): the Details chart's data as a
-// file, or the chart as an image. It asks for the format, which series and which
+// The export dialog (docs/chart-design.md §7.4): the data of the Details chart
+// or of the comparison as a file, or that chart as an image. It asks for which of
+// the two when there are both, for the format, which series and which
 // time range, then for a place to save it: Export takes the chart as it is at the press
 // (Export::propose) and closes the dialog, and the Shell has Main.qml open the
 // save dialog (saveRequested). A toast tells how it ended.
 //
+// It opens on what the card shows, and stays there until the user chooses the
+// other: a station whose data land, or fail to, changes only what can be done.
+//
 // A format that cannot hold what is chosen is disabled and says why
-// (Export::refusal). That is asked again when a choice changes, and when the
-// chart does: a fetch can land while the dialog is open.
+// (Export::refusal). That is asked again when a choice changes, and when
+// Export says that its source did: a fetch can land while the dialog is open.
 //
 // One file is written at a time. Opened meanwhile, the dialog shows that, with
 // Cancel; the next export can be chosen but not started. Closing the dialog
 // cancels nothing.
 //
+// Under the formats it names the compared stations that the file would not have,
+// and why (Export::leftOut), and those with predictions for observations
+// (Export::standIns). A screen reader hears it when it changes, and at Export.
+//
 // An image is of the chart as shown: series and range are then fixed at that,
-// and disabled. The compare set (C29) is one more choice above the formats.
+// and disabled.
 DialogFrame {
     id: dialog
 
     required property Export exporter
     required property Details details
+    // The comparison's chart, null while no station is compared, and what the
+    // dialog calls the comparison.
+    property Chart comparison: null
+    property string comparisonName: ""
+    // Compare is what the user looks at: its scope is the first choice then.
+    property bool comparing: false
+
+    // What can be exported, in the control's order.
+    readonly property list<ExportScope> scopes: [
+        ExportScope {
+            scope: Export.Station
+            label: qsTr("Selected station")
+            name: dialog.details.stationName
+            // Also while it loads or has failed: its refusals say so.
+            chart: dialog.details.stationId === "" ? null : dialog.details.chart
+            series: [qsTr("Shown"), qsTr("All")]
+        },
+        ExportScope {
+            scope: Export.Comparison
+            label: qsTr("Comparison")
+            name: dialog.comparisonName
+            chart: dialog.comparison
+            // All of a comparison are its hidden stations too, and what the
+            // measure does not show.
+            series: [qsTr("As shown"), qsTr("Everything fetched")]
+        }
+    ]
+    // The row of the one chosen. Only opening the dialog and the user set it.
+    property int scopeRow: 0
+    readonly property ExportScope chosenScope: dialog.scopes[dialog.scopeRow]
+    readonly property int scope: dialog.chosenScope.scope
 
     // The user's format, a row of `formats`, which `chosenRow` gives back when
     // it fits again.
@@ -36,10 +74,16 @@ DialogFrame {
     property int series: Export.Shown
     property int range: Export.Fetched
 
-    // Counted up when the chart changed, for `refusals` to ask again.
-    property int chartRevision: 0
+    // Counted up when the source changed, for the three below to ask again.
+    property int sourceRevision: 0
     // Per format why it cannot hold what is chosen; "" when it can.
-    readonly property list<string> refusals: dialog.askRefusals(dialog.chartRevision)
+    readonly property list<string> refusals: dialog.askRefusals(dialog.sourceRevision)
+    // The compared stations that a file of the chosen format would not have, and
+    // those that it has with predictions for observations.
+    readonly property list<string> leftOut: dialog.askLeftOut(dialog.sourceRevision)
+    readonly property string standIns: dialog.askStandIns(dialog.sourceRevision)
+    // Both in short, for a screen reader; "" when the file is what is asked for.
+    readonly property string remarks: [dialog.leftOut.length === 0 ? "" : dialog.leftOut.length === 1 ? qsTr("1 station is not in this file") : qsTr("%1 stations are not in this file").arg(dialog.leftOut.length), dialog.standIns].filter(said => said !== "").join(". ")
     // The row of the format chosen: the user's, or while that one is refused the first of
     // data that is not. So the list does not rest on a disabled row, which the
     // keyboard could not leave. An image never stands in: it would take away
@@ -61,6 +105,17 @@ DialogFrame {
 
     // Save the proposal: open the save dialog on `file`, with `nameFilter`.
     signal saveRequested(file: url, nameFilter: string)
+
+    component ExportScope: QtObject {
+        required property int scope
+        required property string label
+        // What is exported, for the dialog's subtitle.
+        required property string name
+        // null when there is nothing of it to choose.
+        required property Chart chart
+        // The labels of Export.Series, in its order.
+        required property list<string> series
+    }
 
     component FileFormat: QtObject {
         required property int format
@@ -99,7 +154,7 @@ DialogFrame {
             format: Export.Png
             name: qsTr("PNG image")
             glyph: Icons.image
-            caption: qsTr("The shown series in the visible window, for a screen or a slide")
+            caption: qsTr("What the chart shows now, %1, for a screen or a slide").arg(dialog.layoutName)
             nameFilter: qsTr("PNG image (%1)").arg("*.png")
             isImage: true
         },
@@ -107,20 +162,31 @@ DialogFrame {
             format: Export.Pdf
             name: qsTr("PDF")
             glyph: Icons.picture_as_pdf
-            caption: qsTr("The shown series in the visible window, on a page to print, in light colors")
+            caption: qsTr("What the chart shows now, %1, on a page to print, in light colors").arg(dialog.layoutName)
             nameFilter: qsTr("PDF (%1)").arg("*.pdf")
             isImage: true
         }
     ]
 
+    // How an image lays the chart out (app::picture_layout).
+    readonly property string layoutName: dialog.chosenScope.chart?.expanded.active && dialog.chosenScope.chart.expanded.stacked ? qsTr("stacked") : qsTr("overlaid")
+
     // `revision` is only what makes the binding ask again.
     function askRefusals(revision: int): list<string> {
-        return dialog.formats.map(f => dialog.exporter.refusal(f.format, dialog.series, dialog.range));
+        return dialog.formats.map(f => dialog.exporter.refusal(dialog.scope, f.format, dialog.series, dialog.range));
+    }
+
+    function askLeftOut(revision: int): list<string> {
+        return dialog.exporter.leftOut(dialog.scope, dialog.formats[dialog.chosenRow].format, dialog.series, dialog.range);
+    }
+
+    function askStandIns(revision: int): string {
+        return dialog.exporter.standIns(dialog.scope, dialog.formats[dialog.chosenRow].format, dialog.series, dialog.range);
     }
 
     function exportNow() {
         const chosen = dialog.formats[dialog.chosenRow];
-        const file = dialog.exporter.propose(chosen.format, dialog.series, dialog.range);
+        const file = dialog.exporter.propose(dialog.scope, chosen.format, dialog.series, dialog.range);
         // The button is enabled only for what is not refused, so this is a
         // fault of the dialog's.
         if (file.toString() === "") {
@@ -133,26 +199,31 @@ DialogFrame {
 
     objectName: "exportDialog"
     title: qsTr("Export")
-    subtitle: dialog.details.stationName
+    subtitle: dialog.chosenScope.name
     glyph: Icons.ios_share
     // The choices scroll from edge to edge.
     bodyPadding: 0
 
-    onAboutToShow: dialog.chartRevision += 1
+    onAboutToShow: {
+        const shown = dialog.comparing ? Export.Comparison : Export.Station;
+        const row = dialog.scopes.findIndex(s => s.scope === shown && s.chart !== null);
+        // The other one's, when the card has none.
+        dialog.scopeRow = row >= 0 ? row : Math.max(0, dialog.scopes.findIndex(s => s.chart !== null));
+        dialog.sourceRevision += 1;
+    }
+    onRemarksChanged: {
+        if (dialog.opened)
+            formatList.Accessible.announce(dialog.remarks === "" ? qsTr("Every station is in this file") : dialog.remarks, Accessible.AnnouncementPoliteness.Polite);
+    }
 
     Connections {
-        target: dialog.details.chart
+        target: dialog.exporter
         // A closed dialog asks when it opens, not at every step of a pan.
         enabled: dialog.visible
 
-        function onContentChanged() {
-            dialog.chartRevision += 1;
-        }
-        function onVisibilityChanged() {
-            dialog.chartRevision += 1;
-        }
-        function onViewportChanged() {
-            dialog.chartRevision += 1;
+        function onSourceChanged(scope: int) {
+            if (scope === dialog.scope)
+                dialog.sourceRevision += 1;
         }
     }
 
@@ -160,13 +231,12 @@ DialogFrame {
         objectName: "exportButton"
         variant: Button.Primary
         text: qsTr("Export…")
+        Accessible.description: dialog.remarks
         enabled: !dialog.exporter.busy && dialog.refusals[dialog.chosenRow] === ""
         onClicked: dialog.exportNow()
     }
 
     ColumnLayout {
-        id: body
-
         objectName: "exportBody"
         width: parent ? parent.width : implicitWidth
         height: parent ? parent.height : implicitHeight
@@ -174,48 +244,36 @@ DialogFrame {
 
         // The choices, which scroll where the window is too low for them. The
         // export under way stays in view below.
-        Flickable {
-            id: scroller
-
-            // Scrolls `item`, inside the content, into view.
-            function reveal(item: Item) {
-                const top = item.mapToItem(scroller.contentItem, 0, 0).y - Tokens.space1;
-                const bottom = top + item.height + 2 * Tokens.space1;
-                if (top < scroller.contentY)
-                    scroller.contentY = top;
-                else if (bottom > scroller.contentY + scroller.height)
-                    scroller.contentY = bottom - scroller.height;
-            }
-
+        FocusScroller {
             objectName: "exportChoices"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            implicitWidth: choices.implicitWidth + 2 * Tokens.space6
-            implicitHeight: scroller.contentHeight
-            contentWidth: width
-            contentHeight: choices.implicitHeight + Tokens.space6 + (dialog.exporter.busy ? Tokens.space3 : Tokens.space6)
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: scroller.contentHeight > scroller.height
-            T.ScrollIndicator.vertical: ScrollMark {}
-
-            Connections {
-                target: body.Window.window
-
-                function onActiveFocusItemChanged() {
-                    const focused = body.Window.activeFocusItem;
-                    if (focused && ItemTree.encloses(choices, focused))
-                        scroller.reveal(focused);
-                }
-            }
+            room: Tokens.space6
+            roomBelow: dialog.exporter.busy ? Tokens.space3 : Tokens.space6
 
             ColumnLayout {
-                id: choices
-
-                x: Tokens.space6
-                y: Tokens.space6
-                width: scroller.width - 2 * Tokens.space6
+                Layout.fillWidth: true
                 spacing: Tokens.space4
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    // There is another to choose.
+                    visible: dialog.scopes.some((s, row) => s.chart !== null && row !== dialog.scopeRow)
+                    spacing: Tokens.space2
+
+                    TextLabel {
+                        text: qsTr("What")
+                        Accessible.ignored: true
+                    }
+
+                    SegmentedControl {
+                        objectName: "scopeControl"
+                        Accessible.name: qsTr("What to export")
+                        model: dialog.scopes.map(s => s.label)
+                        currentIndex: dialog.scopeRow
+                        onActivated: index => dialog.scopeRow = index
+                    }
+                }
 
                 ChoiceList {
                     id: formatList
@@ -244,6 +302,52 @@ DialogFrame {
                     }
                 }
 
+                // Above the choices below it: what the user may have to go back
+                // for, before the button.
+                ColumnLayout {
+                    objectName: "leftOutList"
+                    Layout.fillWidth: true
+                    // The formats set the dialog's width, not these.
+                    Layout.preferredWidth: 0
+                    visible: dialog.leftOut.length > 0
+                    spacing: Tokens.space1
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: qsTr("Not in this file")
+
+                    TextLabel {
+                        Layout.fillWidth: true
+                        text: qsTr("Not in this file:")
+                        font.pixelSize: Tokens.labelSize
+                        // The group's name.
+                        Accessible.ignored: true
+                    }
+
+                    Repeater {
+                        model: dialog.leftOut
+
+                        TextLabel {
+                            required property string modelData
+
+                            Layout.fillWidth: true
+                            text: modelData
+                            color: Tokens.textSecondary
+                            font.pixelSize: Tokens.labelSize
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
+                TextLabel {
+                    objectName: "standInsLabel"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    visible: dialog.standIns !== ""
+                    text: dialog.standIns
+                    color: Tokens.textSecondary
+                    font.pixelSize: Tokens.labelSize
+                    wrapMode: Text.Wrap
+                }
+
                 // Both on one line: five formats leave little of a low window.
                 RowLayout {
                     Layout.fillWidth: true
@@ -259,7 +363,7 @@ DialogFrame {
                         objectName: "seriesControl"
                         Accessible.name: qsTr("Series")
                         // In Export.Series' order.
-                        model: [qsTr("Shown"), qsTr("All")]
+                        model: dialog.chosenScope.series
                         enabled: !dialog.choicesFixed
                         currentIndex: dialog.choicesFixed ? Export.Shown : dialog.series
                         onActivated: index => dialog.series = index

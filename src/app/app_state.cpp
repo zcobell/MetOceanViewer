@@ -115,7 +115,6 @@ AppState::AppState(AppStateServices services)
       display_setting_{services.settings_store, services.zones, services.clock},
       query_{selection_, station_layers_, services.clock, display_setting_},
       compare_set_{query_, stations()},
-      compare_panel_{compare_set_, selection_, stations()},
       map_pointer_{map_camera_, stations(), compare_set_, selection_},
       map_marks_{selection_, map_pointer_, compare_set_, stations()},
       map_scale_{display_setting_},
@@ -143,8 +142,24 @@ AppState::AppState(AppStateServices services)
                       .stations = stations()},
                      services.clock,
                      services.chart_timers},
-      export_{{.chart = *details_.chart(),
-               .stations = stations(),
+      compare_panel_{{.set = compare_set_,
+                      .fetch = compare_fetch_,
+                      .feed = compare_chart_,
+                      .selection = selection_,
+                      .query = query_,
+                      .display = display_setting_,
+                      .stations = stations(),
+                      .clock = services.clock}},
+      compare_announcer_{{.set = compare_set_,
+                          .fetch = compare_fetch_,
+                          .panel = compare_panel_,
+                          .stations = stations(),
+                          .toasts = notifications_}},
+      export_{{.station = station_source(details_, stations()),
+               .comparison = comparison_source({.set = compare_set_,
+                                                .fetch = compare_fetch_,
+                                                .feed = compare_chart_},
+                                               stations()),
                .netcdf = services.netcdf,
                .image_page = std::move(services.image_page),
                .image_pool = services.image_pool,
@@ -166,6 +181,7 @@ AppState::AppState(AppStateServices services)
       station_search_{StationSearchServices{.layers = station_layers_,
                                             .projects = project_layers_,
                                             .selection = selection_,
+                                            .compared = compare_set_,
                                             .camera = map_camera_,
                                             .display = display_setting_,
                                             .settings = services.settings_store,
@@ -182,6 +198,12 @@ AppState::AppState(AppStateServices services)
       usgs_key_{services.secrets, services.network, services.timer_source},
       add_data_{services.netcdf, project_layers_, notifications_,
                 services.timer_source} {
+  connect_parts(services);
+}
+
+AppState::~AppState() = default;
+
+void AppState::connect_parts(const AppStateServices& services) {
   tell_settings_faults(services.settings_report, services.settings_writer,
                        notifications_);
   remember_open_groups(*station_layers_.network_tree(),
@@ -190,7 +212,5 @@ AppState::AppState(AppStateServices services)
   forget_removed_layers(project_layers_, selection_, compare_set_);
   count_in_view(map_camera_, station_layers_);
 }
-
-AppState::~AppState() = default;
 
 }  // namespace mov::app

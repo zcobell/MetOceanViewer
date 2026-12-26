@@ -82,15 +82,15 @@ using mov::app::Fetching;
 using mov::app::instants_of;
 using mov::app::Member;
 using mov::app::MemberId;
-using mov::app::MemberRow;
+using mov::app::MemberStanding;
 using mov::app::MemberState;
 using mov::app::NotOffered;
 using mov::app::NoValues;
 using mov::app::Ready;
-using mov::app::row;
 using mov::app::SettledRange;
 using mov::app::SettlingRange;
 using mov::app::Stalled;
+using mov::app::standing;
 using mov::app::Waiting;
 using mov::providers::Network;
 using mov::test::GlobalPool;
@@ -131,6 +131,7 @@ const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
   return between(test_now() - 27h, test_now() - 3h);
 }
 
+using mov::test::app::project_station;
 using Rig = mov::test::app::CompareFetchRig;
 
 /// A CO-OPS catalog of Pensacola alone, with `capabilities`.
@@ -148,14 +149,6 @@ void install_pensacola(Rig& rig, std::string_view capabilities) {
       .span = must(core::WindowSpan::make(std::chrono::milliseconds::max()))};
   REQUIRE(not core::range_at(endless, test_now()));
   return endless;
-}
-
-/// The first station of a project layer added to `rig`.
-[[nodiscard]] view::ProjectStationRef project_station(
-    Rig& rig, std::string_view fixture = "io/imeds/msl_small.imeds") {
-  return {.layer = mov::test::app::add_project(rig.projects, fixture,
-                                               QStringLiteral("run")),
-          .station = 0};
 }
 
 /// The begin and end dates of the CO-OPS requests from the `first`th on.
@@ -444,12 +437,7 @@ TEST_CASE("a comparison covers the set's range once a member is fetched",
           "[app][compare_fetch]") {
   Rig rig{answer};
   CHECK_FALSE(rig.compare->covered());
-  const view::ProjectStationRef file{
-      .layer = mov::test::app::add_project(
-          rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("run")),
-      .station = 0};
-  rig.add(file);
-  rig.turn();
+  rig.landed(project_station(rig));
   // All the data there are.
   CHECK_FALSE(rig.compare->covered());
   const MemberId gauge = rig.landed(pensacola());
@@ -467,12 +455,12 @@ TEST_CASE("a member with no value in the set's range is elsewhere",
   const auto id = rig.landed(pensacola());
   const MemberState state = rig.state(id);
   const auto drawn =
-      std::get<Drawn>(must(rig.compare->row_of(id, Measure::observed)));
+      std::get<Drawn>(must(rig.compare->standing_of(id, Measure::observed)));
   const auto values = must(view::values_span(drawn.series->plot()));
   const auto in = [&](core::Time begin, core::Time end) {
-    return row(state, Measure::observed, between(begin, end).range);
+    return standing(state, Measure::observed, between(begin, end).range);
   };
-  const MemberRow before = in(values.begin() - 48h, values.begin());
+  const MemberStanding before = in(values.begin() - 48h, values.begin());
   REQUIRE(std::holds_alternative<Elsewhere>(before));
   CHECK(std::get<Elsewhere>(before).values == values);
   CHECK(
@@ -482,10 +470,10 @@ TEST_CASE("a member with no value in the set's range is elsewhere",
       in(values.begin() - 48h, values.begin() + 1ms)));
   // A range that fits no Time leaves nothing outside.
   CHECK(std::holds_alternative<Drawn>(
-      row(state, Measure::observed, std::nullopt)));
+      standing(state, Measure::observed, std::nullopt)));
   // Not to be asked of a station that has left.
   rig.set.remove(id);
-  CHECK_FALSE(rig.compare->row_of(id, Measure::observed));
+  CHECK_FALSE(rig.compare->standing_of(id, Measure::observed));
 }
 
 TEST_CASE("a row says each state it does not draw as it is",
@@ -493,8 +481,8 @@ TEST_CASE("a row says each state it does not draw as it is",
   const mov::app::FetchProgress progress{
       .step = {}, .units = fetch::Units{.done = 1, .total = 3}};
   const auto as_is = []<class S>(const S& state) {
-    const mov::app::MemberRow shown =
-        row(MemberState{state}, Measure::observed, settled_range().range);
+    const mov::app::MemberStanding shown =
+        standing(MemberState{state}, Measure::observed, settled_range().range);
     const auto* const same = std::get_if<S>(&shown);
     return same != nullptr and *same == state;
   };

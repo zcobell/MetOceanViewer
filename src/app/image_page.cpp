@@ -9,11 +9,13 @@
 #include <QStringList>
 #include <cstddef>
 #include <optional>
+#include <utility>
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/time.hpp"
@@ -24,20 +26,9 @@ namespace mov::app {
 
 namespace {
 
-/// Details' one station has nothing to stack.
-constexpr PaneLayout details_layout = PaneLayout::overlay;
-
 /// Text from outside.
 [[nodiscard]] QString shown(const QString& text) {
   return QString::fromStdString(fetch::printable(text.toStdString()));
-}
-
-/// "NOAA CO-OPS · 8729840"; the source alone for a station named by its id.
-[[nodiscard]] QString source_line(const StationFacts& station) {
-  return station.id == station.name or station.id.isEmpty()
-             ? shown(station.label)
-             : QStringLiteral("%1 · %2").arg(shown(station.label),
-                                             shown(station.id));
 }
 
 /// "MetOceanViewer 5.0.0 · made Dec 25, 2026, 09:12 UTC". In UTC, since the
@@ -56,32 +47,52 @@ QString made_by() {
       .arg(QCoreApplication::applicationVersion());
 }
 
+QString source_line(const StationFacts& station) {
+  return station.id == station.name or station.id.isEmpty()
+             ? shown(station.label)
+             : QStringLiteral("%1 · %2").arg(shown(station.label),
+                                             shown(station.id));
+}
+
+PictureWords station_words(const StationFacts& station) {
+  return {.title = shown(station.name),
+          .line = source_line(station),
+          .legend_notes = {}};
+}
+
+PaneLayout picture_layout(const Chart& chart) {
+  const ChartSurface& expanded = *chart.expanded();
+  return expanded.active() and expanded.stacked() ? PaneLayout::stacked
+                                                  : PaneLayout::overlay;
+}
+
 std::size_t picture_panes(const Chart& chart) {
   return chosen_panes({.content = chart.content(),
                        .visible = chart.visibility(),
-                       .layout = details_layout,
+                       .layout = picture_layout(chart),
                        .max_panes = std::nullopt})
       .drawn.size();
 }
 
 PictureInputs picture_inputs(const Chart& chart, const view::Viewport& viewport,
-                             const StationFacts& station, const ImagePage& page,
+                             PictureWords words, const ImagePage& page,
                              core::Time made) {
   const QLocale locale;
   return {.content = chart.content(),
           .visible = chart.visibility(),
-          .layout = details_layout,
+          .layout = picture_layout(chart),
           .viewport = viewport,
           .now = made,
           .size = page.size,
           .max_height = page.max_height,
           .dpi = page.dpi,
           .min_dashed_swing_px = page.min_dashed_swing_px,
-          .title = shown(station.name),
-          .title_lines = {source_line(station),
+          .title = std::move(words.title),
+          .title_lines = {std::move(words.line),
                           chart_words::window_in_full(locale, viewport.window(),
                                                       chart.content().zone())},
           .footer = made_line(locale, made),
+          .legend_notes = std::move(words.legend_notes),
           .text_size = page.text_size,
           .locale = locale};
 }

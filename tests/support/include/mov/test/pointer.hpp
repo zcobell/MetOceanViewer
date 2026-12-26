@@ -42,7 +42,8 @@ struct Finger {
 /// before (a press's place, a speed, a double click) is Qt's own doing.
 ///
 /// The events have a clock of their own: each comes 16 ms after the last, a
-/// press a second after, so no two clicks are a double click. It goes on from
+/// press a second after, so no two clicks are a double click but
+/// double_click()'s. It goes on from
 /// one window to the next: Qt measures a speed from the last event of the
 /// device, whoever got it. A QML Timer does not run by it.
 class Pointer {
@@ -94,6 +95,13 @@ class Pointer {
              Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
     press(position, button, modifiers);
     release(position, button, modifiers);
+  }
+  /// Two clicks of the left button, the second right after the first.
+  void double_click(QPointF position) {
+    click(position);
+    send_mouse(QEvent::MouseButtonPress, position, Qt::LeftButton,
+               Qt::LeftButton);
+    release(position);
   }
 
   /// From `from` by `by` in ten moves, let go in motion.

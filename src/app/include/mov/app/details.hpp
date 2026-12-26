@@ -152,6 +152,9 @@ class Details : public QObject {
       QString messageDetails READ messageDetails NOTIFY stateChanged FINAL)
   /// Failed, Stalled and Cancelled offer Retry (can_retry).
   Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
+  /// The message's.
+  Q_PROPERTY(mov::app::Details::Severity severity READ severity NOTIFY
+                 stateChanged FINAL)
   // The header: the selected station.
   /// The station's source: "NOAA CO-OPS", "USGS", "NDBC", or a project
   /// station's layer name.
@@ -201,6 +204,15 @@ class Details : public QObject {
   };
   Q_ENUM(Kind)
 
+  /// How much a message about a station's data is made of, here and in the row
+  /// of a compared station (severity_of).
+  enum class Severity : quint8 {
+    Info,     ///< nothing went wrong: a Cancel, a station that is not listed
+    Warning,  ///< the provider went silent
+    Failure,  ///< the fetch failed
+  };
+  Q_ENUM(Severity)
+
   /// How often fetchAge is worded again while Ready.
   static constexpr std::chrono::seconds age_refresh{30};
 
@@ -231,6 +243,7 @@ class Details : public QObject {
   [[nodiscard]] QString messageBody() const;
   [[nodiscard]] QString messageDetails() const;
   [[nodiscard]] bool canRetry() const;
+  [[nodiscard]] Severity severity() const;
   [[nodiscard]] QString sourceName() const;
   [[nodiscard]] QString sourceToken() const;
   [[nodiscard]] int sourceSlot() const;
@@ -334,5 +347,16 @@ class Details : public QObject {
   StatListModel stats_;
   std::unique_ptr<Timer> age_timer_;
 };
+
+/// The one rule of what is a failure, for Details and the compared stations.
+template <class... States>
+[[nodiscard]] Details::Severity severity_of(
+    const std::variant<States...>& state) {
+  if (std::holds_alternative<Failed>(state)) {
+    return Details::Severity::Failure;
+  }
+  return std::holds_alternative<Stalled>(state) ? Details::Severity::Warning
+                                                : Details::Severity::Info;
+}
 
 }  // namespace mov::app

@@ -442,20 +442,20 @@ TEST_CASE("the highlighted member's mark says so", "[app][marks][compare]") {
   QObject::connect(&rig.marks, &mov::app::MapMarks::comparedChanged, &rig.marks,
                    [&] { ++changes; });
 
-  rig.marks.set_highlighted(gauge);
+  rig.compared.highlight(gauge);
   CHECK(compared_in(rig.marks) ==
         std::vector{mark_at("A", pensacola, true), mark_at("B", buoy)});
   CHECK(changes == 1);
-  rig.marks.set_highlighted(gauge);
+  rig.compared.highlight(gauge);
   CHECK(changes == 1);
 
   SECTION("another one takes it") {
-    rig.marks.set_highlighted(member_of(rig.compared, pensacola_buoy()));
+    rig.compared.highlight(member_of(rig.compared, pensacola_buoy()));
     CHECK(compared_in(rig.marks) ==
           std::vector{mark_at("A", pensacola), mark_at("B", buoy, true)});
   }
   SECTION("none") {
-    rig.marks.set_highlighted(std::nullopt);
+    rig.compared.highlight(std::nullopt);
     CHECK(compared_in(rig.marks) ==
           std::vector{mark_at("A", pensacola), mark_at("B", buoy)});
   }

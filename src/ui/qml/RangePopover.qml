@@ -26,7 +26,7 @@ import MetOceanViewer.Design
 Popover {
     id: popover
 
-    required property Query query
+    required property RangeField range
     required property DisplaySetting display
 
     // The Custom range being edited, in milliseconds since the epoch;
@@ -48,11 +48,11 @@ Popover {
 
     // The day of `ms`, or undefined.
     function dayOf(ms: var): var {
-        return ms === undefined ? undefined : popover.query.dayOfInstant(ms);
+        return ms === undefined ? undefined : popover.range.dayOfInstant(ms);
     }
     // Why the field `text` of the instant `ms` cannot be fetched.
     function problemOf(ms: var, text: string): string {
-        return ms === undefined ? popover.query.textProblem(text) : popover.query.boundProblem(ms);
+        return ms === undefined ? popover.range.textProblem(text) : popover.range.boundProblem(ms);
     }
     function setFrom(ms: var) {
         popover.fromMs = ms;
@@ -67,47 +67,47 @@ Popover {
     // The instants and what is off, as the display zone and the clock have
     // them now; a field that holds no time keeps what was typed.
     function refresh() {
-        popover.spans = popover.query.presetSpans();
-        popover.today = popover.query.today();
-        popover.earliestDay = popover.query.earliestDay();
-        popover.latestDay = popover.query.latestDay();
+        popover.spans = popover.range.presetSpans();
+        popover.today = popover.range.today();
+        popover.earliestDay = popover.range.earliestDay();
+        popover.latestDay = popover.range.latestDay();
         if (popover.fromMs !== undefined)
-            fromField.text = popover.query.formatInstant(popover.fromMs);
+            fromField.text = popover.range.formatInstant(popover.fromMs);
         if (popover.toMs !== undefined)
-            toField.text = popover.query.formatInstant(popover.toMs);
-        popover.setFrom(popover.fromMs ?? popover.query.parseInstant(fromField.text));
-        popover.setTo(popover.toMs ?? popover.query.parseInstant(toField.text));
+            toField.text = popover.range.formatInstant(popover.toMs);
+        popover.setFrom(popover.fromMs ?? popover.range.parseInstant(fromField.text));
+        popover.setTo(popover.toMs ?? popover.range.parseInstant(toField.text));
         calendar.highlight(popover.dayOf(popover.editingTo ? popover.toMs : popover.fromMs) ?? popover.today);
     }
     function pickDay(day: int) {
         // The range set gives a time of day to a field that holds none.
         if (!popover.editingTo) {
-            const from = popover.query.instantOnDay(day, popover.fromMs ?? popover.query.rangeStartMs ?? 0);
-            fromField.text = popover.query.formatInstant(from);
+            const from = popover.range.instantOnDay(day, popover.fromMs ?? popover.range.rangeStartMs ?? 0);
+            fromField.text = popover.range.formatInstant(from);
             popover.setFrom(from);
             popover.editingTo = true;
             return;
         }
-        let to = popover.query.instantOnDay(day, popover.toMs ?? popover.query.rangeEndMs ?? 0);
+        let to = popover.range.instantOnDay(day, popover.toMs ?? popover.range.rangeEndMs ?? 0);
         // One day for both, at times that make no range: the whole day.
         if (popover.dayOf(popover.fromMs) === day && to <= popover.fromMs) {
-            const from = popover.query.startOfDay(day);
-            fromField.text = popover.query.formatInstant(from);
+            const from = popover.range.startOfDay(day);
+            fromField.text = popover.range.formatInstant(from);
             popover.setFrom(from);
-            to = popover.query.endOfDay(day);
+            to = popover.range.endOfDay(day);
         }
-        toField.text = popover.query.formatInstant(to);
+        toField.text = popover.range.formatInstant(to);
         popover.setTo(to);
     }
     function fetchRange() {
         // The fields say what is wrong with either.
         if (popover.fromProblem !== "" || popover.toProblem !== "")
             return;
-        switch (popover.query.setCustomRange(popover.fromMs, popover.toMs)) {
-        case Query.Accepted:
+        switch (popover.range.setCustomRange(popover.fromMs, popover.toMs)) {
+        case RangeField.Accepted:
             popover.close();
             return;
-        case Query.EmptyOrInverted:
+        case RangeField.EmptyOrInverted:
             popover.problem = qsTr("From must come before To.");
             return;
         default:
@@ -120,15 +120,15 @@ Popover {
     padding: Tokens.space3
 
     onAboutToShow: {
-        popover.fromMs = popover.query.rangeStartMs;
-        popover.toMs = popover.query.rangeEndMs;
+        popover.fromMs = popover.range.rangeStartMs;
+        popover.toMs = popover.range.rangeEndMs;
         // The latest month in view; the first pick is From's.
         popover.editingTo = true;
         popover.refresh();
         popover.editingTo = false;
     }
     onOpened: {
-        const preset = presets.itemAt(popover.query.rangeIndex);
+        const preset = presets.itemAt(popover.range.rangeIndex);
         (preset ?? fromField).forceActiveFocus(Qt.PopupFocusReason);
     }
 
@@ -152,19 +152,19 @@ Popover {
             Repeater {
                 id: presets
 
-                model: popover.query.rangeNames.length - 1
+                model: popover.range.rangeNames.length - 1
 
                 delegate: T.ItemDelegate {
                     id: preset
 
                     required property int index
-                    readonly property bool chosen: popover.query.rangeIndex === preset.index
+                    readonly property bool chosen: popover.range.rangeIndex === preset.index
 
                     Layout.fillWidth: true
                     implicitHeight: Tokens.controlHeight
                     horizontalPadding: Tokens.space2
                     spacing: Tokens.space2
-                    text: popover.query.rangeNames[preset.index]
+                    text: popover.range.rangeNames[preset.index]
                     focusPolicy: Qt.StrongFocus
                     // Checked marks the range in use; a click chooses,
                     // never toggles.
@@ -174,7 +174,7 @@ Popover {
                     Accessible.description: popover.spans[preset.index] ?? ""
 
                     onClicked: {
-                        popover.query.chooseRange(preset.index);
+                        popover.range.chooseRange(preset.index);
                         popover.close();
                     }
                     Keys.onReturnPressed: preset.click()
@@ -223,7 +223,7 @@ Popover {
         SectionHeading {
             Layout.fillWidth: true
             Layout.leftMargin: Tokens.space2
-            text: popover.query.rangeNames[popover.query.rangeNames.length - 1] ?? ""
+            text: popover.range.rangeNames[popover.range.rangeNames.length - 1] ?? ""
         }
 
         RowLayout {
@@ -259,9 +259,9 @@ Popover {
                     // is no change of it.
                     onPressed: popover.editingTo = false
                     onTextEdited: {
-                        popover.setFrom(popover.query.parseInstant(fromField.text));
+                        popover.setFrom(popover.range.parseInstant(fromField.text));
                         if (popover.fromMs !== undefined)
-                            calendar.highlight(popover.query.dayOfInstant(popover.fromMs));
+                            calendar.highlight(popover.range.dayOfInstant(popover.fromMs));
                     }
                     Keys.onReturnPressed: popover.fetchRange()
                     Keys.onEnterPressed: popover.fetchRange()
@@ -309,9 +309,9 @@ Popover {
                     // is no change of it.
                     onPressed: popover.editingTo = true
                     onTextEdited: {
-                        popover.setTo(popover.query.parseInstant(toField.text));
+                        popover.setTo(popover.range.parseInstant(toField.text));
                         if (popover.toMs !== undefined)
-                            calendar.highlight(popover.query.dayOfInstant(popover.toMs));
+                            calendar.highlight(popover.range.dayOfInstant(popover.toMs));
                     }
                     Keys.onReturnPressed: popover.fetchRange()
                     Keys.onEnterPressed: popover.fetchRange()
@@ -339,8 +339,8 @@ Popover {
             today: popover.today
             earliestDay: popover.earliestDay
             latestDay: popover.latestDay
-            earliestReason: popover.query.historyNote
-            futureReason: popover.query.futureNote
+            earliestReason: popover.range.historyNote
+            futureReason: popover.range.futureNote
             rangeStart: popover.dayOf(popover.fromMs)
             rangeEnd: popover.dayOf(popover.toMs)
             onPicked: day => popover.pickDay(day)

@@ -27,18 +27,20 @@ Flickable {
     default property alias content: column.data
     // More where a control's ring stands off it.
     property real room: Tokens.space2
+    // Under the content, where what follows it stands closer.
+    property real roomBelow: scroller.room
 
     // Scrolls no further than shows all of `item`; of a taller one, its top.
     function reveal(item: Item) {
         const top = item.mapToItem(scroller.contentItem, 0, 0).y - scroller.room;
-        const bottom = top + item.height + 2 * scroller.room;
+        const bottom = top + item.height + scroller.room + scroller.roomBelow;
         scroller.contentY = Math.min(top, Math.max(scroller.contentY, bottom - scroller.height));
     }
 
     implicitWidth: column.implicitWidth + 2 * scroller.room
     implicitHeight: scroller.contentHeight
     contentWidth: scroller.width
-    contentHeight: column.implicitHeight + 2 * scroller.room
+    contentHeight: column.implicitHeight + scroller.room + scroller.roomBelow
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     interactive: scroller.contentHeight > scroller.height

@@ -137,9 +137,10 @@ using ShellAnswers =
 
 /// `dir`'s options over a FakeTransport answering with `answers`: the
 /// tests never reach the real network.
-[[nodiscard]] inline app::AppServicesOptions shell_options(
+[[nodiscard]] inline mov::app::AppServicesOptions shell_options(
     const std::filesystem::path& dir, ShellAnswers answers) {
-  app::AppServicesOptions options = app::AppServicesOptions::in_directory(dir);
+  mov::app::AppServicesOptions options =
+      mov::app::AppServicesOptions::in_directory(dir);
   options.transport = [answers = std::move(answers)] {
     return std::make_unique<providers::FakeTransport>(answers);
   };
@@ -164,7 +165,7 @@ struct ShellRig {
   }
 
   [[nodiscard]] QObject& shell() const { return harness.root(); }
-  [[nodiscard]] app::AppState& state() { return root.state(); }
+  [[nodiscard]] mov::app::AppState& state() { return root.state(); }
   [[nodiscard]] int counter(const char* name) const {
     return shell().property(name).toInt();
   }
