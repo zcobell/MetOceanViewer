@@ -245,6 +245,67 @@ TEST_CASE("Nothing opens the export dialog while a save dialog is open",
   CHECK(rig.item("downloadDataButton").hasActiveFocus());
 }
 
+// ---- Over the expanded chart ----
+
+namespace {
+
+/// The export dialog over the expanded chart, both opened from the keyboard,
+/// whose crosshair is on the chart.
+struct OverExpandedRig : ExportRig {
+  OverExpandedRig() {
+    open_from_keyboard(harness(), item("expandButton"), expanded());
+    harness().press_key(Qt::Key_Right);
+    REQUIRE(drive_until([this] { return keyed(); }, patience));
+    open_from_keyboard(harness(), item("expandedExportButton"), dialog());
+  }
+  [[nodiscard]] const QObject& expanded() const {
+    return *popup_named(shell.harness, "expandedChart");
+  }
+  [[nodiscard]] bool keyed() { return chart().expanded()->cursor().keyed; }
+};
+
+}  // namespace
+
+TEST_CASE("Escape leaves the export dialog, then the expanded chart under it",
+          "[ui][export]") {
+  OverExpandedRig rig;
+  rig.harness().press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(rig.dialog()));
+  CHECK(is_open(rig.expanded()));
+  CHECK(rig.keyed());
+  CHECK(rig.item("expandedExportButton").hasActiveFocus());
+  CHECK(focus_ring_shown(rig.item("expandedExportButton")));
+  // The chart's own: first its crosshair.
+  rig.harness().press_key(Qt::Key_Escape);
+  CHECK(is_open(rig.expanded()));
+  REQUIRE(drive_until([&rig] { return not rig.keyed(); }, patience));
+  rig.harness().press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(rig.expanded()));
+  CHECK(rig.item("expandButton").hasActiveFocus());
+}
+
+TEST_CASE("Export asks for a file with the expanded chart still open",
+          "[ui][export]") {
+  OverExpandedRig rig;
+  rig.harness().click(rig.item("exportButton"));
+  REQUIRE(wait_until_closed(rig.dialog()));
+  CHECK(rig.shell.counter("saveFileRequests") == 1);
+  CHECK(is_open(rig.expanded()));
+  CHECK(rig.item("expandedExportButton").hasActiveFocus());
+}
+
+TEST_CASE("The export dialog keeps the focus as the chart under it closes",
+          "[ui][export]") {
+  OverExpandedRig rig;
+  rig.shell.state().selection()->clear();
+  REQUIRE(wait_until_closed(rig.expanded()));
+  CHECK(is_open(rig.dialog()));
+  CHECK(rig.dialog().property("activeFocus").toBool());
+  rig.harness().press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(rig.dialog()));
+  CHECK(rig.item("fallback").hasActiveFocus());
+}
+
 // ---- The choices ----
 
 TEST_CASE("The export dialog's accessibility tree", "[ui][export]") {

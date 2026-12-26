@@ -15,8 +15,11 @@ import MetOceanViewer.Design
 // is to be `paused` while this one is visible.
 //
 // Its user gives it the title, the subtitle, the glyph and what the focus falls
-// back to (DialogFrame), and closes it when the chart has nothing more to show.
-// The content is made when it opens and goes when it closes.
+// back to (DialogFrame), opens the export dialog over it when asked to
+// (exportRequested), and closes it when the chart has nothing more to show.
+// Chart | Table in the header puts the window's samples in the plots' place
+// (ChartTable). The content is made when it opens and goes when it
+// closes.
 //
 // The chart has the focus at first, with a ring if what opened this had one.
 // Escape takes the keyboard's crosshair away, then closes, and closing gives the
@@ -27,6 +30,12 @@ DialogFrame {
     required property Chart chart
     // The chart's name for screen readers.
     required property string chartName
+    // There is something to export, or an export to cancel: its button is
+    // enabled.
+    property bool exportOffered: false
+
+    // The export button was pressed.
+    signal exportRequested
 
     width: (dialog.parent?.width ?? 0) - 2 * dialog.margins
     height: (dialog.parent?.height ?? 0) - 2 * dialog.margins
@@ -36,18 +45,55 @@ DialogFrame {
         id: own
 
         property bool openedByKeyboard: false
+        // The table in the chart's place. It opens on the chart.
+        property bool showsTable: false
     }
 
-    onAboutToShow: own.openedByKeyboard = QuietFocus.isRinged(dialog.parent.Window.activeFocusItem)
+    // Whoever presses Chart | Table has the focus there.
+    function showTable(shown: bool) {
+        // Under the table nobody would see it.
+        dialog.chart.expanded.clearKeyedCursor();
+        own.showsTable = shown;
+    }
+
+    onAboutToShow: {
+        own.showsTable = false;
+        own.openedByKeyboard = QuietFocus.isRinged(dialog.parent.Window.activeFocusItem);
+    }
     onOpened: QuietFocus.give((made.item as Body).view, own.openedByKeyboard ? Qt.ShortcutFocusReason : Qt.PopupFocusReason)
+
+    headerControls: [
+        SegmentedControl {
+            objectName: "chartOrTable"
+            Accessible.name: qsTr("View")
+            model: [qsTr("Chart"), qsTr("Table")]
+            currentIndex: own.showsTable ? 1 : 0
+            onActivated: index => dialog.showTable(index === 1)
+        },
+        IconButton {
+            objectName: "expandedExportButton"
+            glyph: Icons.download
+            text: qsTr("Export data")
+            enabled: dialog.exportOffered
+            onClicked: dialog.exportRequested()
+        }
+    ]
 
     component Body: Item {
         id: content
 
-        readonly property alias view: chartView
+        function tableHint(): string {
+            const columns = (table.item as ChartTable)?.columnsScroll ? qsTr("↑ ↓ move from time to time, ← → scroll the columns, + − zoom, 0 resets.") : qsTr("↑ ↓ move from time to time, + − zoom, 0 resets.");
+            return `${columns} ${qsTr("A dash: no value at that time.")}`;
+        }
+
+        // The one that shows, the chart or the table.
+        readonly property Item view: own.showsTable ? table.item as Item : chartView
+        readonly property string chartHint: chartView.panesScroll ? qsTr("Drag to pan, wheel to zoom. ← → step the crosshair, ↑ ↓ scroll, 0 resets.") : qsTr("Drag to pan, wheel to zoom. ← → step the crosshair, 0 resets.")
 
         // Wherever the focus is in the dialog, Close included: its own Escape
-        // closes it.
+        // closes it. It does not fire while the export dialog is open: Qt keeps a
+        // shortcut from firing under a modal popup.
         Shortcut {
             sequence: "Esc"
             enabled: dialog.chart.expanded.cursor.keyed
@@ -62,7 +108,7 @@ DialogFrame {
             width: Tokens.legendWidth - 2 * Tokens.space4
             chart: dialog.chart
             surface: dialog.chart.expanded
-            panesScroll: chartView.panesScroll
+            hint: own.showsTable ? content.tableHint() : content.chartHint
         }
 
         Rectangle {
@@ -72,6 +118,10 @@ DialogFrame {
             color: Tokens.divider
         }
 
+        // It stays under the table, unseen and out of reach. Transparent, neither
+        // invisible nor `paused`: both make its surface inactive, and an inactive
+        // surface draws no frame for the legend and the overview, which show the
+        // last one and stand where this view says.
         ChartView {
             id: chartView
 
@@ -91,7 +141,24 @@ DialogFrame {
             wheelZooms: true
             sharedHeight: height
             hasOverview: true
+            enabled: !own.showsTable
+            opacity: own.showsTable ? 0 : 1
+            // A window that still runs is held.
+            onEnabledChanged: chartView.stop()
             Accessible.name: dialog.chartName
+        }
+
+        Loader {
+            id: table
+
+            anchors.fill: chartView
+            active: own.showsTable
+            sourceComponent: ChartTable {
+                objectName: "chartTable"
+                chart: dialog.chart
+                surface: dialog.chart.expanded
+                Accessible.name: qsTr("%1, as a table").arg(dialog.chartName)
+            }
         }
 
         OverviewBrush {
@@ -107,7 +174,7 @@ DialogFrame {
             surface: dialog.chart.expanded
             onGrabbed: {
                 chartView.stop();
-                QuietFocus.give(chartView, Qt.MouseFocusReason);
+                QuietFocus.give(content.view, Qt.MouseFocusReason);
             }
         }
     }

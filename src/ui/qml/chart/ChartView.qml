@@ -4,7 +4,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Templates as T
 import MetOceanViewer
 import MetOceanViewer.Design
 
@@ -156,7 +155,10 @@ Item {
     Accessible.focusable: true
     Accessible.description: view.chart.description
 
-    // A surface draws only while someone looks at it.
+    // A surface draws only while someone looks at it: at this view, or at what
+    // shows the frames of its surface elsewhere (the expanded chart's legend and
+    // overview, which is why that view is transparent under the table, not
+    // invisible).
     Binding {
         target: view.surface
         property: "active"
@@ -285,25 +287,15 @@ Item {
             }
 
             // Right of the chart, clear of its focus ring.
-            T.ScrollIndicator {
+            ScrollMark {
                 objectName: "panesScrollIndicator"
                 anchors.left: parent.right
                 anchors.leftMargin: Tokens.space2
                 height: parent.height
-                implicitWidth: Tokens.scrollIndicatorWidth
-                padding: 0
                 visible: scroller.interactive
                 size: scroller.visibleArea.heightRatio
                 position: scroller.visibleArea.yPosition
                 orientation: Qt.Vertical
-                Accessible.ignored: true
-
-                contentItem: Rectangle {
-                    implicitWidth: Tokens.scrollIndicatorWidth
-                    implicitHeight: Tokens.scrollIndicatorWidth
-                    radius: width / 2
-                    color: Tokens.textTertiary
-                }
             }
 
             TextLabel {

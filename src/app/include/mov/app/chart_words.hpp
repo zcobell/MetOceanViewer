@@ -5,6 +5,7 @@
 
 #include <QLocale>
 #include <QString>
+#include <QStringList>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/axis_key.hpp"
@@ -94,6 +96,10 @@ enum class Year : bool { left_out, named };
 [[nodiscard]] QString nothing_observed_yet();
 [[nodiscard]] QString no_values_in_range();
 [[nodiscard]] QString no_values_here();
+/// What the table says without a row when no series is shown, and when its rows
+/// could not be made.
+[[nodiscard]] QString every_series_hidden();
+[[nodiscard]] QString no_table();
 /// "Now": the label of the line at now.
 [[nodiscard]] QString now();
 
@@ -110,6 +116,10 @@ enum class Year : bool { left_out, named };
 /// "A Pensacola missing".
 [[nodiscard]] QString spoken(const QString& name, ReadoutState state,
                              const QString& value);
+
+/// What is read at a time, in a sentence: "Dec 21, 20:54 CST: Observed
+/// 0.589 m, Predicted missing"; the time alone when nothing is.
+[[nodiscard]] QString spoken_at(const QString& time, const QStringList& read);
 
 /// Chart::description (view::chart_facts in words): "Observed from -0.12 m to
 /// 1.25 m. Hidden: Residual. Dec 20, 2026, 12:00 CST to ...". Empty for a

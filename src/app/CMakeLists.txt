@@ -41,6 +41,7 @@ mov_add_module(
         chart_picture.cpp
         chart_readout.cpp
         chart_surface.cpp
+        chart_table_model.cpp
         chart_words.cpp
         clock.cpp
         choice_catalog.cpp
@@ -116,6 +117,7 @@ mov_add_module(
         include/mov/app/chart.hpp
         include/mov/app/chart_models.hpp
         include/mov/app/chart_surface.hpp
+        include/mov/app/chart_table_model.hpp
         include/mov/app/chart_values.hpp
         include/mov/app/compare_chart_feed.hpp
         include/mov/app/compare_fetch.hpp
