@@ -39,7 +39,7 @@ Item {
     Component.onCompleted: {
         probe.surface.setGeometry({
             widthPx: probe.plotWidth,
-            devicePixelRatio: Screen.devicePixelRatio,
+            devicePixelRatio: DevicePixels.ratioOf(probe),
             paneHeightsPx: probe.paneHeights,
             timeLabelSpacingPx: 60,
             dayLabelSpacingPx: 60,

@@ -23,8 +23,8 @@ Item {
         id: line
 
         objectName: "nowLine"
-        x: DevicePixels.edge(nowLine.surface.now.x, width, Screen.devicePixelRatio)
-        width: DevicePixels.thickness(Tokens.nowLineWidth, Screen.devicePixelRatio)
+        x: DevicePixels.edge(nowLine.surface.now.x, width, DevicePixels.ratioOf(nowLine))
+        width: DevicePixels.thickness(Tokens.nowLineWidth, DevicePixels.ratioOf(nowLine))
         height: parent.height
         color: Tokens.textSecondary
     }
