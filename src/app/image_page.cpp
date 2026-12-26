@@ -15,7 +15,6 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_picture.hpp"
-#include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/time.hpp"
@@ -60,16 +59,10 @@ PictureWords station_words(const StationFacts& station) {
           .legend_notes = {}};
 }
 
-PaneLayout picture_layout(const Chart& chart) {
-  const ChartSurface& expanded = *chart.expanded();
-  return expanded.active() and expanded.stacked() ? PaneLayout::stacked
-                                                  : PaneLayout::overlay;
-}
-
 std::size_t picture_panes(const Chart& chart) {
   return chosen_panes({.content = chart.content(),
                        .visible = chart.visibility(),
-                       .layout = picture_layout(chart),
+                       .layout = chart.image_layout(),
                        .max_panes = std::nullopt})
       .drawn.size();
 }
@@ -80,7 +73,7 @@ PictureInputs picture_inputs(const Chart& chart, const view::Viewport& viewport,
   const QLocale locale;
   return {.content = chart.content(),
           .visible = chart.visibility(),
-          .layout = picture_layout(chart),
+          .layout = chart.image_layout(),
           .viewport = viewport,
           .now = made,
           .size = page.size,

@@ -109,6 +109,9 @@ class Chart : public QObject {
   /// The letter of the compared station whose line stands out; empty for none.
   Q_PROPERTY(QString highlightedLetter READ highlightedLetter NOTIFY
                  highlightedChanged FINAL)
+  /// Whether an image of the chart is laid out stacked (image_layout).
+  Q_PROPERTY(
+      bool imageStacked READ imageStacked NOTIFY imageLayoutChanged FINAL)
 
  public:
   /// How long the window must be still before the description follows it.
@@ -150,6 +153,13 @@ class Chart : public QObject {
   }
   [[nodiscard]] const QString& description() const noexcept {
     return description_;
+  }
+  /// How an image of the chart lays it out: as the user sees it. So stacked
+  /// only while the expanded chart is open and stacked, since the panel always
+  /// overlays.
+  [[nodiscard]] PaneLayout image_layout() const;
+  [[nodiscard]] bool imageStacked() const {
+    return image_layout() == PaneLayout::stacked;
   }
 
   /// Shows or hides series `index` of the content; one that is not there is
@@ -208,6 +218,9 @@ class Chart : public QObject {
   void viewportChanged();
   void descriptionChanged();
   void highlightedChanged();
+  /// The expanded chart opened, closed or was laid out anew, and with it
+  /// perhaps image_layout().
+  void imageLayoutChanged();
   /// A minute passed while the span was not all in the past.
   void nowChanged();
 
