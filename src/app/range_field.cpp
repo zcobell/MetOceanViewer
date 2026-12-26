@@ -121,6 +121,13 @@ QString days_text(core::TimeRange range, const QTimeZone& zone, Years years) {
       last.toString(named ? day_and_year : day));
 }
 
+std::chrono::sys_days day_in(const QTimeZone& zone, core::Time t) {
+  const QDate day = QDateTime::fromMSecsSinceEpoch(ms_of(t), zone).date();
+  return std::chrono::sys_days{std::chrono::days{epoch_day().daysTo(day)}};
+}
+
+QString no_data_after_today() { return QStringLiteral("No data after today"); }
+
 RangeField::RangeField(const Clock& clock, const DisplaySetting& display,
                        QObject* parent)
     : QObject{parent}, clock_{&clock}, display_{&display} {
@@ -255,9 +262,8 @@ QString RangeField::rangeLimitNote() const {
     return {};
   }
   // Under the bar the reason stands alone, so it says what is missing.
-  return *problem == view::DayProblem::after_today
-             ? QStringLiteral("No data after today")
-             : note_of(*problem);
+  return *problem == view::DayProblem::after_today ? no_data_after_today()
+                                                   : note_of(*problem);
 }
 
 QVariant RangeField::earliestDay() const {

@@ -26,6 +26,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/json.hpp"
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/detail/usgs_json.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
@@ -94,49 +95,26 @@ enum class Skip : std::uint8_t {
   position,
 };
 
-// The warning subject of a reason.
-constexpr std::string_view token_of(Skip why) noexcept {
-  switch (why) {
-    case Skip::id:
-      return "id";
-    case Skip::parameter:
-      return "parameter";
-    case Skip::statistic:
-      return "statistic";
-    case Skip::sublocation:
-      return "sublocation";
-    case Skip::member:
-      return "member";
-    case Skip::station:
-      return "station";
-    case Skip::name:
-      return "name";
-    case Skip::position:
-      break;
-  }
-  return "position";
-}
-
-// The reasons in their reporting order.
-constexpr std::array every_skip{
-    Skip::id,     Skip::parameter, Skip::statistic, Skip::sublocation,
-    Skip::member, Skip::station,   Skip::name,      Skip::position};
+// The warning subject of each reason, in the order above.
+constexpr std::array skip_tokens{
+    std::string_view{"id"},        std::string_view{"parameter"},
+    std::string_view{"statistic"}, std::string_view{"sublocation"},
+    std::string_view{"member"},    std::string_view{"station"},
+    std::string_view{"name"},      std::string_view{"position"}};
+static_assert(skip_tokens.size() ==
+              static_cast<std::size_t>(Skip::position) + 1);
 
 class Skipped {
  public:
   void add(Skip why) noexcept { ++counts_.at(static_cast<std::size_t>(why)); }
 
   void report(std::vector<Warning>& warnings) const {
-    for (const Skip why : every_skip) {
-      append_if_counted(warnings,
-                        {.code = WarningCode::series_skipped,
-                         .subject = std::string{token_of(why)},
-                         .count = counts_.at(static_cast<std::size_t>(why))});
-    }
+    io::detail::append_counts(warnings, WarningCode::series_skipped,
+                              skip_tokens, counts_);
   }
 
  private:
-  std::array<std::size_t, every_skip.size()> counts_{};
+  std::array<std::size_t, skip_tokens.size()> counts_{};
 };
 
 template <class T>

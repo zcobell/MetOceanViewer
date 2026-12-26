@@ -148,6 +148,10 @@ struct Rig : mov::test::app::CompareFetchRig {
   [[nodiscard]] RowKind kind(int row) const {
     return cell(row, ComparePanel::KindRole).value<RowKind>();
   }
+  [[nodiscard]] mov::app::Details::Severity severity(int row) const {
+    return cell(row, ComparePanel::SeverityRole)
+        .value<mov::app::Details::Severity>();
+  }
   [[nodiscard]] RowAction action(int row) const {
     return cell(row, ComparePanel::ActionRole).value<RowAction>();
   }
@@ -346,17 +350,29 @@ TEST_CASE("setShown hides the member of the row", "[app][compare_panel]") {
 
 TEST_CASE("a row that is not there changes nothing", "[app][compare_panel]") {
   Rig rig;
-  rig.add(buoy(1));
+  const MemberId id = rig.landed(buoy(1));
+  rig.add(in_layer(rig.add_layer(QStringLiteral("run"))));
+  rig.panel.setComparing(true);
   const auto before = rig.set.members();
-  for (const int row : {-1, 1, 6}) {
+  const auto range = mov::app::asked_of(rig.range());
+  const std::size_t sent = rig.sent();
+  for (const int row : {-1, 2, 6}) {
     rig.panel.remove(row);
     rig.panel.setShown(row, false);
     rig.panel.retry(row);
     rig.panel.cancel(row);
+    rig.panel.showRange(row);
     rig.panel.toggleHighlight(row);
     rig.panel.openDetails(row);
   }
+  rig.turn();
   CHECK(rig.set.members() == before);
+  CHECK(rig.set.highlighted() == std::nullopt);
+  CHECK_FALSE(rig.selection.active());
+  CHECK(rig.panel.comparing());
+  CHECK(mov::app::asked_of(rig.range()) == range);
+  CHECK(std::holds_alternative<mov::app::Ready>(rig.state(id)));
+  CHECK(rig.sent() == sent);
 }
 
 TEST_CASE("a new catalog names the rows again", "[app][compare_panel]") {
@@ -548,7 +564,8 @@ TEST_CASE("a row says its line's datum, interval and peak",
   // As Details' tiles have them: peak observed, and largest residual.
   const auto tiles = rig.ready(gauge).shown->text().tiles;
   CHECK(rig.cell(0, ComparePanel::PeakRole) == tiles[0].value);
-  CHECK(rig.cell(0, ComparePanel::PeakTimeRole) == tiles[0].when);
+  CHECK(rig.text(0, ComparePanel::PeakTimeRole) ==
+        "peak " + tiles[0].when.toStdString());
   CHECK(rig.text(0, ComparePanel::SentenceRole) ==
         std::format("A, Pensacola, NOAA CO-OPS, MLLW, 6-min, peak {} at {}, "
                     "shown",
@@ -556,8 +573,11 @@ TEST_CASE("a row says its line's datum, interval and peak",
 
   rig.panel.setMeasureIndex(2);
   CHECK(rig.cell(0, ComparePanel::PeakRole) == tiles[2].value);
+  CHECK(rig.text(0, ComparePanel::PeakTimeRole) ==
+        "largest " + tiles[2].when.toStdString());
   CHECK(rig.kind(1) == RowKind::NoLine);
-  CHECK(rig.text(1, ComparePanel::DetailRole) == "NDBC");
+  CHECK(rig.text(1, ComparePanel::DetailRole) ==
+        "NDBC · Sits out: no predictions");
   CHECK(rig.text(1, ComparePanel::StateTextRole) == "Sits out: no predictions");
   CHECK(rig.text(1, ComparePanel::PeakRole).empty());
 }
@@ -571,6 +591,7 @@ TEST_CASE("the peak's time is in the display zone", "[app][compare_panel]") {
                    [&](const auto&, const auto&, const QList<int>& roles) {
                      told = told or
                             roles == QList<int>{ComparePanel::PeakTimeRole,
+                                                ComparePanel::NoteRole,
                                                 ComparePanel::SentenceRole};
                    });
   rig.set_zone("America/Chicago");
@@ -605,6 +626,23 @@ TEST_CASE("Show brings the days of a file, and the peak is of the range",
   CHECK(rig.text(0, ComparePanel::PeakRole) != whole);
 }
 
+TEST_CASE("Show asks for the last year of a file, not for all of it",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.landed(mov::test::app::project_station(rig, "io/imeds/msl_years.imeds"));
+  rig.landed(buoy(1));
+  REQUIRE(rig.action(0) == RowAction::ShowRange);
+  rig.panel.showRange(0);
+  rig.time.advance(CompareFetch::range_settle);
+  using namespace std::chrono;
+  const auto asked = must(rig.compare->covered());
+  CHECK(asked.end() - asked.begin() == days{365});
+  CHECK(asked.contains(mov::core::Time{sys_days{2015y / 7 / 1}}));
+  CHECK(rig.kind(0) == RowKind::Drawn);
+  // Not the 2.5 of 2012.
+  CHECK(rig.text(0, ComparePanel::PeakRole).starts_with("0.9"));
+}
+
 TEST_CASE("a row that loads says how far, and can be cancelled and asked again",
           "[app][compare_panel]") {
   Rig rig;
@@ -617,6 +655,7 @@ TEST_CASE("a row that loads says how far, and can be cancelled and asked again",
   CHECK(rig.kind(0) == RowKind::Problem);
   CHECK(rig.text(0, ComparePanel::StateTextRole) == "Cancelled");
   CHECK(rig.action(0) == RowAction::Retry);
+  CHECK(rig.severity(0) == mov::app::Details::Severity::Info);
 
   Lines told;
   QObject::connect(&rig.panel, &ComparePanel::dataChanged, &rig.panel, [&] {
@@ -649,6 +688,10 @@ TEST_CASE("a row that failed says why, beside one without data",
   CHECK(rig.kind(0) == RowKind::Problem);
   CHECK(rig.text(0, ComparePanel::StateTextRole) ==
         "NDBC turned the request down.");
+  CHECK(rig.severity(0) == mov::app::Details::Severity::Failure);
+  // The source once.
+  CHECK(rig.text(0, ComparePanel::DetailRole) ==
+        "NDBC turned the request down.");
   CHECK(rig.kind(1) == RowKind::NoLine);
   CHECK(rig.text(1, ComparePanel::StateTextRole) == "No data in this range");
   CHECK(rig.action(1) == RowAction::Retry);
@@ -674,8 +717,10 @@ TEST_CASE("a member without predictions says that its data end today",
   REQUIRE(rig.panel.range()->setCustomRange(ms(test_now() - 24h),
                                             ms(test_now() + 48h)) ==
           mov::app::RangeField::RangeOutcome::Accepted);
-  CHECK(changes.times() > 0);
+  // The rows are of the range before until it settles, the note too.
+  CHECK(rig.text(1, ComparePanel::NoteRole).empty());
   rig.time.advance(mov::app::CompareFetch::range_settle);
+  CHECK(changes.times() > 0);
   REQUIRE(rig.land());
   CHECK(rig.text(0, ComparePanel::NoteRole).empty());
   CHECK(rig.text(1, ComparePanel::NoteRole) == "No data after today");

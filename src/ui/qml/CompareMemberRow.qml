@@ -3,19 +3,23 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import MetOceanViewer.Design
 
 // One compared station (CompareMembers.qml; docs/chart-design.md §7.3): its
 // letter, its name, where its line comes from, the highest value and when; or
-// why it has no line, with Cancel while it loads, Retry when that can help, and
-// Show when its values are of other days, which sets the range to them; then the
-// eye, which shows or hides its line, and the cross, which takes it out.
-// `compact`, for two columns, has the value, or the reason, under the name, and
-// an icon for Retry and Show.
+// why it has no line, with a button for what can be done: Cancel while it loads,
+// Retry when that can help, and "Show its days" when its values are of others,
+// which sets the range to them; then the eye, which shows or hides its line, and
+// the cross, which takes it out. `compact`, for two columns, has the value, or
+// the reason, under the name, and an icon for the button.
 //
-// A click highlights the station, a double click opens its Details. The list is
-// one Tab stop: the eye takes no focus, and screen readers get the row, named
-// with all that it says.
+// There is one button for the three, so it keeps the focus as a Retry becomes a
+// Cancel; when it goes with the focus, the row has it (buttonGone).
+//
+// A click highlights the station; a double click opens its Details, and leaves
+// the highlight as it was. The list is one Tab stop: the eye takes no focus, and
+// screen readers get the row, named with all that it says.
 Item {
     id: row
 
@@ -26,6 +30,7 @@ Item {
     required property string name
     required property bool shown
     required property int kind
+    required property int severity
     required property string detail
     required property string peak
     required property string peakTime
@@ -45,12 +50,24 @@ Item {
     // It has no line to see, for now or at all.
     readonly property bool dimmed: !row.shown || row.kind === ComparePanel.NoLine
     readonly property bool actionOffered: row.action !== ComparePanel.NoAction
-    readonly property string actionText: row.action === ComparePanel.Retry ? qsTr("Retry") : row.action === ComparePanel.ShowRange ? qsTr("Show") : qsTr("Cancel")
+    readonly property string actionText: row.action === ComparePanel.Retry ? qsTr("Retry") : row.action === ComparePanel.ShowRange ? qsTr("Show its days") : qsTr("Cancel")
     // What it does, for who does not see the row beside it.
-    readonly property string actionName: row.action === ComparePanel.ShowRange ? qsTr("Show the days of %1").arg(row.name) : qsTr("%1, %2").arg(row.actionText).arg(row.name)
+    readonly property string actionName: row.action === ComparePanel.ShowRange ? qsTr("Show the days of %1: changes the range of all stations").arg(row.name) : qsTr("%1, %2").arg(row.actionText).arg(row.name)
+
+    // What the tooltip says: a narrow row cuts its reason short.
+    readonly property string hint: row.compact && row.stateText !== "" ? row.stateText : qsTr("Click to highlight, double-click for Details")
 
     // The row was clicked: the list makes it the current one.
     signal activated
+    // Its button went away with the focus: the list gives it to the row.
+    // `byKeyboard`: the button's ring showed.
+    signal buttonGone(bool byKeyboard)
+
+    // `button` was shown or hidden, itself or with all of the row.
+    function followFocus(button: T.AbstractButton) {
+        if (!button.visible && button.activeFocus && row.visible)
+            row.buttonGone(button.visualFocus);
+    }
 
     function act() {
         switch (row.action) {
@@ -64,12 +81,6 @@ Item {
             row.panel.showRange(row.index);
             break;
         }
-    }
-
-    // The button that had the focus goes with what it offered: the row has it.
-    onActionOfferedChanged: {
-        if (!row.actionOffered && (button.activeFocus || smallButton.activeFocus))
-            row.forceActiveFocus(Qt.TabFocusReason);
     }
 
     objectName: `compareRow${row.index}`
@@ -109,7 +120,16 @@ Item {
             row.activated();
             row.panel.toggleHighlight(row.index);
         }
-        onDoubleClicked: row.panel.openDetails(row.index)
+        onDoubleClicked: {
+            // Its first click was a click.
+            row.panel.takeBackHighlight();
+            row.panel.openDetails(row.index);
+        }
+
+        ToolTip {
+            text: row.hint
+            visible: pointer.containsMouse && !pointer.pressed
+        }
     }
 
     RowLayout {
@@ -147,19 +167,18 @@ Item {
                 Layout.fillWidth: true
                 spacing: Tokens.space1
 
-                Icon {
+                SeverityIcon {
+                    objectName: "compareSeverity"
                     visible: row.problem
-                    glyph: Icons.warning
+                    severity: row.severity
                     size: Tokens.captionSize + 2
-                    color: Tokens.danger
                 }
 
                 TextLabel {
                     objectName: "compareDetail"
                     Layout.fillWidth: true
                     visible: !peakHere.visible
-                    // A problem names its source itself.
-                    text: row.stateText === "" ? row.detail : row.problem || row.compact ? row.stateText : qsTr("%1 · %2").arg(row.detail).arg(row.stateText)
+                    text: row.compact && row.stateText !== "" ? row.stateText : row.detail
                     color: Tokens.textSecondary
                     font.pixelSize: Tokens.captionSize
                     Accessible.ignored: true
@@ -208,17 +227,17 @@ Item {
             NumberLabel {
                 objectName: "comparePeakTime"
                 Layout.alignment: Qt.AlignRight
-                text: qsTr("peak %1").arg(row.peakTime)
+                text: row.peakTime
                 color: Tokens.textSecondary
                 font.pixelSize: Tokens.captionSize
                 Accessible.ignored: true
             }
         }
 
-        // Retry, Cancel and Show are the only parts that the Tab key stops at
-        // beside the list, and only in the current row. Shift Tab leads back to
-        // the row: the list, the tab stop before, would give the focus to what
-        // had it last, this button.
+        // Retry, Cancel and "Show its days" are the only parts that the Tab key
+        // stops at beside the list, and only in the current row. Shift Tab leads
+        // back to the row: the list, the tab stop before, would give the focus
+        // to what had it last, this button.
         Button {
             id: button
 
@@ -228,6 +247,7 @@ Item {
             text: row.actionText
             focusPolicy: row.current ? Qt.StrongFocus : Qt.NoFocus
             Accessible.name: row.actionName
+            onVisibleChanged: row.followFocus(button)
             onClicked: row.act()
             Keys.onBacktabPressed: row.forceActiveFocus(Qt.BacktabFocusReason)
         }
@@ -236,11 +256,12 @@ Item {
             id: smallButton
 
             objectName: "compareSmallAction"
-            visible: row.compact && (row.action === ComparePanel.Retry || row.action === ComparePanel.ShowRange)
+            visible: row.compact && row.actionOffered
             Layout.preferredWidth: Tokens.compactButtonWidth
-            glyph: row.action === ComparePanel.Retry ? Icons.refresh : Icons.calendar_today
+            glyph: row.action === ComparePanel.Retry ? Icons.refresh : row.action === ComparePanel.ShowRange ? Icons.calendar_today : Icons.stop_circle
             text: row.actionName
             focusPolicy: row.current ? Qt.StrongFocus : Qt.NoFocus
+            onVisibleChanged: row.followFocus(smallButton)
             onClicked: row.act()
             Keys.onBacktabPressed: row.forceActiveFocus(Qt.BacktabFocusReason)
         }

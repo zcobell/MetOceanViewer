@@ -31,6 +31,13 @@ enum class Years : std::uint8_t { left_out, named };
 [[nodiscard]] QString days_text(core::TimeRange range, const QTimeZone& zone,
                                 Years years);
 
+/// The day of `t` on the calendar of `zone`.
+[[nodiscard]] std::chrono::sys_days day_in(const QTimeZone& zone, core::Time t);
+
+/// "No data after today": what a range that goes on after it says of a station
+/// without predictions, under the bar and in the station's row.
+[[nodiscard]] QString no_data_after_today();
+
 /// A time range as the bar's Range field and its popover show and edit it
 /// (docs/gui-design.md §4.7): the presets, a Custom range typed or picked,
 /// and which days have no data and why. The words and the calendar's
@@ -180,12 +187,12 @@ class RangeField : public QObject {
   [[nodiscard]] const Clock& clock() const noexcept { return *clock_; }
   /// Today in the display zone, as day_limits() takes it.
   [[nodiscard]] std::chrono::sys_days today_there() const;
+
+ private:
   /// Why there are no data on the range's last day under `limits`; nullopt
   /// when there can be.
   [[nodiscard]] std::optional<view::DayProblem> end_problem(
       const view::DayLimits& limits) const;
-
- private:
   /// The range's instants at the clock's now.
   [[nodiscard]] std::optional<core::TimeRange> covered() const;
   [[nodiscard]] view::DayLimits limits_now() const;

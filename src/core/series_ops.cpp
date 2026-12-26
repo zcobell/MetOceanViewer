@@ -170,24 +170,6 @@ std::expected<SeriesMeta, ResidualErrc> residual_meta(const SeriesMeta& o,
       });
 }
 
-// The merge-join of two strictly increasing axes: calls f(i, j) for every
-// pair with a[i] == b[j], in time order. O(n + m).
-template <class F>
-void for_each_common_time(std::span<const Time> a, std::span<const Time> b,
-                          F f) {
-  std::size_t i = 0;
-  std::size_t j = 0;
-  while (i < a.size() and j < b.size()) {
-    if (a[i] < b[j]) {
-      ++i;
-    } else if (b[j] < a[i]) {
-      ++j;
-    } else {
-      f(i++, j++);
-    }
-  }
-}
-
 }  // namespace
 
 std::expected<TimeSeries, ResidualErrc> residual(const ObsVsPred& pair) {

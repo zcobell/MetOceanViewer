@@ -37,6 +37,9 @@ Menu {
         command: menu.actions.importLegacySession
     }
     CommandRow {
+        command: menu.actions.compareStations
+    }
+    CommandRow {
         command: menu.actions.exportData
     }
     MenuSeparator {}

@@ -7,6 +7,7 @@
 #include <QString>
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <set>
 
 #include "mov/app/compare_set.hpp"
@@ -35,14 +36,23 @@ struct CompareAnnouncerServices {
 
 /// Tells of what happens to the compare set (docs/chart-design.md §7.3),
 /// whoever did it: the map's Shift-click, search's Shift+Enter, the panel, or a
-/// layer that was removed.
+/// layer that was removed. All that is said of the set is said here.
 ///
-/// | What happened          | The card shows the set        | It does not |
-/// |------------------------|-------------------------------|--------------------|
-/// | a station joined       | announced: its row is there   | a toast | | one
-/// was refused        | a toast                       | a toast            | |
-/// a layer took some away | a toast, one for all of them  | the same | | a
-/// fetch ended          | announced, but for a Cancel   | nothing            |
+/// While the card shows the set, its rows show what happened, and the panel
+/// announces it to a screen reader (ComparePanel::announced):
+///
+/// - a station joined, or the user took it out;
+/// - a station's data did not come, each by itself;
+/// - "6 of 6 stations loaded", once, when the last fetch has ended and data
+///   have come since it was said last; a Cancel is the user's own, and is not
+///   told;
+/// - the selected station cannot be added, as the set is full.
+///
+/// While it does not, a toast says that a station joined or was taken out, and
+/// offers Compare. Of data nothing is said.
+///
+/// In both, a toast says that a station was refused, each time anew, and that a
+/// removed layer took its stations along, once for all of them.
 ///
 /// A toast announces itself, so nothing is said twice. There is one at a time:
 /// the next takes its place, and Compare mode takes away one that offers it.
@@ -66,8 +76,15 @@ class CompareAnnouncer final : public ToastSource {
  private:
   void on_added(const Member& member, view::CompareSlot slot);
   void on_refused(const view::StationRef& station, AddRefused why);
+  void on_taken_out(const view::StationRef& station);
   void on_layer_forgotten(view::LayerId layer, std::size_t members);
+  void on_candidate_changed();
   void on_state_changed(MemberId id);
+  /// Says `text` where the user is: in the card, or in a toast.
+  void say(const QString& text);
+  /// Says how many have loaded, when none is on its way any more and data have
+  /// come since the last time.
+  void tell_loaded();
   /// Shows `message` in place of this object's toast before it.
   void post(Message message);
   [[nodiscard]] QString name_of(const view::StationRef& station) const;
@@ -75,6 +92,10 @@ class CompareAnnouncer final : public ToastSource {
   CompareAnnouncerServices services_;
   /// The members on their way to data.
   std::set<MemberId> under_way_;
+  /// Data have come that tell_loaded has not told of.
+  bool arrived_ = false;
+  /// The candidate that has no place, once it was told.
+  std::optional<view::StationRef> no_place_;
   /// The names of the layers that members are of: a layer that is gone has
   /// none.
   std::map<view::LayerId, QString> layers_;

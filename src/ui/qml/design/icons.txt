@@ -49,6 +49,7 @@ star
 download
 open_in_full
 stacked_line_chart
+stop_circle
 close
 refresh
 

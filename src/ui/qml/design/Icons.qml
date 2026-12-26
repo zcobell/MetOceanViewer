@@ -37,6 +37,7 @@ QtObject {
             "\uea19": "\udbba\ude19",
             "\ueaf3": "\udbba\udef3",
             "\ueb60": "\udbba\udf60",
+            "\uef71": "\udbbb\udf71",
             "\uf083": "\udbbc\udc83",
             "\uf09a": "\udbbc\udc9a",
             "\uf0be": "\udbbc\udcbe",
@@ -93,6 +94,7 @@ QtObject {
     readonly property string show_chart: "\ue6e1"
     readonly property string stacked_line_chart: "\uf22b"
     readonly property string star: "\uf09a"
+    readonly property string stop_circle: "\uef71"
     readonly property string system_update: "\uf2cd"
     readonly property string table: "\uf191"
     readonly property string tune: "\ue429"

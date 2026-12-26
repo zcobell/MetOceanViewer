@@ -411,19 +411,20 @@ class DataReader {
         columns_ | std::views::transform([](core::Column& c) { return &c; }));
     const core::NormalizeReport report =
         io::detail::normalize_columns(times_, all);
-    for (std::size_t c = 0; c < layout_.columns.size(); ++c) {
-      auto meta = meta_of(layout_.columns[c], layout_.datum);
+    for (auto&& [column, samples] :
+         std::views::zip(layout_.columns, columns_)) {
+      auto meta = meta_of(column, layout_.datum);
       if (not meta) {
         return std::unexpected{std::move(meta).error()};
       }
       append(out.warnings, std::move(meta->warnings));
-      auto series = core::TimeSeries::make(times_, std::move(columns_[c]),
+      auto series = core::TimeSeries::make(times_, std::move(samples),
                                            std::move(meta->value));
       if (not series) {
-        return inconsistent(std::string{layout_.columns[c].member} + ":time");
+        return inconsistent(std::string{column.member} + ":time");
       }
       if (not out.value.insert(*std::move(series))) {
-        return inconsistent(std::string{layout_.columns[c].member});
+        return inconsistent(std::string{column.member});
       }
     }
     io::detail::add_normalize_warnings(out.warnings, report,

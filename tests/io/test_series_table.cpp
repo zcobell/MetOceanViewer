@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -468,6 +469,58 @@ TEST_CASE("assemble: one token, two generic quantities is QuantityConflict",
     CHECK(out->table.schema()[0].quantity() == generic("a"));
     CHECK(near(value_at(out->table, 1, 0, 0), 0.3048));
   }
+}
+
+TEST_CASE("the rules' representatives do not grow with the stations",
+          "[io][series_table]") {
+  // Every rule scans them for every column, so their number is what a table of
+  // many stations costs (it was every earlier column, quadratic).
+  const core::QuantityId generic{mov::test::must(core::GenericQuantity::parse(
+      {.token = "gage_height", .standard_name = ""}))};
+  const auto meta = [](core::QuantityId q, std::string_view label) {
+    return core::SeriesMeta::make(
+        {.quantity = std::move(q), .label = std::string{label}});
+  };
+  const std::vector metas{meta(Quantity::water_level, ""), meta(generic, ""),
+                          meta(generic, "gage_height"),  // its token: no label
+                          meta(generic, "Stage"),
+                          meta(Quantity::water_level, "Water level")};
+  const core::StationKey id = key("A");
+  std::vector<io::TableColumn> kept;
+  for (int station = 0; station < 100; ++station) {
+    for (const core::SeriesMeta& m : metas) {
+      io::add_representative(kept, {.station = &id, .meta = &m});
+    }
+  }
+  std::vector<const core::SeriesMeta*> kept_metas;
+  std::ranges::transform(kept, std::back_inserter(kept_metas),
+                         &io::TableColumn::meta);
+  CHECK(kept_metas == std::vector<const core::SeriesMeta*>{
+                          metas.data(), &metas[1], &metas[3], &metas[4]});
+}
+
+TEST_CASE("assemble: a label is held against the first station that has one",
+          "[io][series_table]") {
+  const auto stage = [](std::string_view label) {
+    const core::QuantityId generic{mov::test::must(core::GenericQuantity::parse(
+        {.token = "gage_height", .standard_name = ""}))};
+    return core::TimeSeries::make(
+               {utc("2026-10-01T00:00:00Z")}, {sample(1.0)},
+               core::SeriesMeta::make({.quantity = generic,
+                                       .label = std::string{label},
+                                       .unit = unit("m")}))
+        .value();
+  };
+  const auto out = io::assemble(stations({{"A", {stage("")}},
+                                          {"B", {stage("Stage")}},
+                                          {"C", {stage("Stage")}},
+                                          {"D", {stage("")}},
+                                          {"E", {stage("Pool stage")}}}));
+  REQUIRE(not out.has_value());
+  CHECK(out.error() ==
+        io::AssembleError{io::QuantityConflict{.station = key("E"),
+                                               .token = "gage_height",
+                                               .first_station = key("B")}});
 }
 
 TEST_CASE("assemble: a variable has the label all its series have",

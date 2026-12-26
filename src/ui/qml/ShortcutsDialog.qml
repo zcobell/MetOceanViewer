@@ -110,7 +110,7 @@ DialogFrame {
         },
         {
             text: qsTr("Remove it"),
-            keys: qsTr("Delete")
+            keys: qsTr("Delete, Backspace")
         }
     ]
 

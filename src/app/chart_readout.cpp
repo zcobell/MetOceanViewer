@@ -21,6 +21,7 @@
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/present.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -212,18 +213,20 @@ struct Read {
   const QString time = chart_words::moment(
       locale, crosshair.at, content.zone(),
       chart_words::year_for(drawing.viewport.span(), content.zone()));
-  QStringList read;
-  for (const auto& [row, series] : std::views::zip(rows, content.series())) {
-    if (row.drawn) {
-      read << chart_words::spoken(chart_words::name(series), row.state,
-                                  row.text);
-    }
-  }
+  const std::vector<QString> read = core::present(
+      std::views::zip(rows, content.series()) |
+      std::views::transform([](const auto& line) {
+        const auto& [row, series] = line;
+        return row.drawn ? std::optional{chart_words::spoken(
+                               chart_words::name(series), row.state, row.text)}
+                         : std::nullopt;
+      }));
   return {.shown = true,
           .keyed = crosshair.keyed,
           .x = crosshair.x,
           .time_text = time,
-          .description = chart_words::spoken_at(time, read)};
+          .description = chart_words::spoken_at(
+              time, QStringList{read.begin(), read.end()})};
 }
 
 }  // namespace

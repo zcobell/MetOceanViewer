@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/traverse.hpp"
 #include "mov/io/detail/text.hpp"
 #include "mov/io/netcdf/file.hpp"
 #include "nc_call.hpp"
@@ -29,16 +30,7 @@ namespace {
 // Every value of `from` as a T, or nullopt if one is not exact.
 template <Numeric T, class S>
 std::optional<std::vector<T>> exact_values(const std::vector<S>& from) {
-  std::vector<T> out;
-  out.reserve(from.size());
-  for (const S v : from) {
-    const std::optional<T> t = detail::exact_from<T>(v);
-    if (not t) {
-      return std::nullopt;
-    }
-    out.push_back(*t);
-  }
-  return out;
+  return core::traverse(from, [](S v) { return detail::exact_from<T>(v); });
 }
 
 template <Numeric T>

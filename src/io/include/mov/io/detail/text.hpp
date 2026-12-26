@@ -62,32 +62,8 @@ concept TemporaryString = std::same_as<std::remove_cvref_t<S>, std::string> and
   return skip_space(text).empty();
 }
 
-/// The primitive behind every whitespace-separated reader: skips the
-/// whitespace at the start of `rest`, returns the run of non-whitespace after
-/// it as a view, and moves `rest` past that run. nullopt when only whitespace
-/// remains.
-/// The same for any separator: the words of "a,b;c" with `is_separator` true
-/// for ',' and ';'. Runs of separators count as one, so no empty word comes
-/// back (use split_on_into to keep empty fields).
-template <std::predicate<char> IsSeparator>
-[[nodiscard]] constexpr std::optional<std::string_view> next_word(
-    std::string_view& rest, IsSeparator is_separator) noexcept {
-  const auto first = std::ranges::find_if_not(rest, is_separator);
-  rest.remove_prefix(static_cast<std::size_t>(first - rest.begin()));
-  if (rest.empty()) {
-    return std::nullopt;
-  }
-  const auto last = std::ranges::find_if(rest, is_separator);
-  const auto length = static_cast<std::size_t>(last - rest.begin());
-  const std::string_view word = rest.substr(0, length);
-  rest.remove_prefix(length);
-  return word;
-}
-
-[[nodiscard]] constexpr std::optional<std::string_view> next_word(
-    std::string_view& rest) noexcept {
-  return next_word(rest, core::ascii::is_space);
-}
+/// The words of a text one at a time (use split_on_into to keep empty fields).
+using core::ascii::next_word;
 
 /// The non-allocating comma-style counterpart of split_ws_into: puts the first
 /// `out.size()` fields of `text` (between `delimiter`s, empty fields kept:

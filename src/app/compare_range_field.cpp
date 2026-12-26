@@ -118,13 +118,6 @@ QString CompareRangeField::historyNote() const {
                  : QString{};
 }
 
-bool CompareRangeField::cut_at_today(const view::StationChoice& choice) const {
-  // A file's data end where they end.
-  return view::source_of(choice) and
-         end_problem(view::day_limits(choice, today_there())) ==
-             view::DayProblem::after_today;
-}
-
 void CompareRangeField::choose(const core::QueryRange& range) {
   if (range != asked_range()) {
     fetch(range);

@@ -128,6 +128,15 @@ struct TableColumn {
 [[nodiscard]] std::optional<UnitConflict> unit_conflict(
     std::span<const TableColumn> earlier, const TableColumn& later);
 
+/// Adds `accepted`, a column that the three rules above let join, to
+/// `representatives` if they need it: of every token they need the first
+/// column, and the first whose label says what a generic quantity is. Asked
+/// over the representatives, a rule gives the same answer as over all the
+/// earlier columns, at a cost that does not grow with the stations.
+/// (duplicate_quantity asks about one station's columns, not about these.)
+void add_representative(std::vector<TableColumn>& representatives,
+                        const TableColumn& accepted);
+
 /// The metadata of the table's variables: one for every quantity token, in
 /// the order first met, that of its first series. The label is kept only when
 /// every series of the token has it: a writer names every station's data with

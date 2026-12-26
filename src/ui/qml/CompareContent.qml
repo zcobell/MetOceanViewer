@@ -21,9 +21,6 @@ ColumnLayout {
     // The expanded chart is open: this one waits.
     property bool chartExpanded: false
 
-    // The candidate whose refusal was announced last.
-    property string refused: ""
-
     // Settings is wanted at `section`.
     signal settingsRequested(string section)
     // The expanded chart is wanted.
@@ -39,21 +36,13 @@ ColumnLayout {
         function onAnnounced(text: string) {
             content.Accessible.announce(text);
         }
-
-        // Each station that could not be added is said once.
-        function onCandidateChanged() {
-            const name = content.panel.candidateNote === "" ? "" : content.panel.candidateName;
-            if (name !== "" && name !== content.refused)
-                content.Accessible.announce(qsTr("%1. %2").arg(name).arg(content.panel.candidateNote));
-            content.refused = name;
-        }
     }
 
     TextLabel {
         objectName: "compareHint"
         Layout.fillWidth: true
         visible: content.panel.count === 0
-        text: content.panel.hasCandidate ? qsTr("Add the selected station, or click others on the map with Shift. Up to %1 stations share one chart.").arg(content.panel.capacity) : qsTr("Click stations on the map with Shift to compare them. Up to %1 stations share one chart.").arg(content.panel.capacity)
+        text: (content.panel.hasCandidate ? qsTr("Add the selected station, or others: click them on the map with Shift, or press Shift+Enter on them in the search. Up to %1 stations share one chart.") : qsTr("To compare stations, click them on the map with Shift, or press Shift+Enter on them in the search. Up to %1 stations share one chart.")).arg(content.panel.capacity)
         color: Tokens.textSecondary
         wrapMode: Text.WordWrap
     }

@@ -28,14 +28,8 @@ using core::ascii::is_digit;
 
 [[nodiscard]] constexpr std::string_view trim_ows(
     std::string_view text) noexcept {
-  const auto is_ows = [](char c) { return c == ' ' or c == '\t'; };
-  while (not text.empty() and is_ows(text.front())) {
-    text.remove_prefix(1);
-  }
-  while (not text.empty() and is_ows(text.back())) {
-    text.remove_suffix(1);
-  }
-  return text;
+  return core::ascii::trim_if(text,
+                              [](char c) { return c == ' ' or c == '\t'; });
 }
 
 /// Reads an HTTP-date front to back; every take_ consumes on success only.

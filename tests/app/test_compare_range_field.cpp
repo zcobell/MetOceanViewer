@@ -177,8 +177,6 @@ TEST_CASE("a file's stations have no range to ask for",
   CHECK(rig.field.rangeNote().isEmpty());
   CHECK_FALSE(rig.field.earliestDay().isValid());
   CHECK(rig.field.boundProblem(ms(test_now() + 72h)).isEmpty());
-  CHECK_FALSE(rig.field.cut_at_today(
-      view::station_choice(mov::test::must(rig.set.members()[0]).choice)));
   rig.set.toggle(buoy(1));
   CHECK_FALSE(rig.field.rangeNote().isEmpty());
 }

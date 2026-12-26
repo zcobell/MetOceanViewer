@@ -16,6 +16,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/chart_span.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
@@ -53,11 +54,11 @@ using core::provider::Coops;
 
 app::ChartContent make_content(const Scenario& scenario,
                                const QTimeZone& zone) {
-  std::vector<app::ChartSeries> series;
-  series.reserve(scenario.series);
-  for (std::size_t k = 0; k < scenario.series; ++k) {
-    series.push_back(chart_series(scenario, k));
-  }
+  std::vector<app::ChartSeries> series =
+      core::to_vector(std::views::iota(std::size_t{0}, scenario.series) |
+                      std::views::transform([&scenario](std::size_t k) {
+                        return chart_series(scenario, k);
+                      }));
   const auto span = view::chart_span(
       std::nullopt, series | std::views::transform(
                                  [](const app::ChartSeries& s) -> const auto& {
