@@ -88,6 +88,21 @@ TEST_CASE("the difference column is optional and ignored", "[io][hwm]") {
   CHECK(five == empty);
 }
 
+TEST_CASE("ADCIRCModules writes a seventh column, the distance moved",
+          "[io][hwm][regression]") {
+  // highWaterMarks --output x.csv (writeCsv): no header, six decimals, a
+  // ground of 0.0, then the difference and how far the wet node is. A mark
+  // that stayed dry has -99999, times the conversion factor asked for.
+  const auto marks = marks_of(
+      "-90.100000,29.900000,0.0,1.000000,1.500000,0.500000,125.400000\n"
+      "-90.200000,29.900000,0.0,1.000000,-99999.000000,-100000.000000,0.000000"
+      "\n");
+  REQUIRE(marks.size() == 2);
+  CHECK(marks[0].observed == m(1.0));
+  CHECK(marks[0].modeled == mov::core::WetDry{Wet{.elevation = m(1.5)}});
+  CHECK(marks[1].modeled == mov::core::WetDry{mov::core::Dry{}});
+}
+
 TEST_CASE("blanks around fields are fine", "[io][hwm]") {
   // v4 simplified the line first, so "a, b" worked.
   const auto marks = marks_of("  -90.1, 29.9 ,\t0.5,  1.0 ,1.5  \n");
@@ -159,10 +174,11 @@ TEST_CASE("a header after blank lines, and a header with other words",
   CHECK(spaced->value.size() == 1);
 }
 
-TEST_CASE("a header has the shape of a row: five or six fields", "[io][hwm]") {
+TEST_CASE("a header has the shape of a row: five to seven fields",
+          "[io][hwm]") {
   // Words with another number of fields are not a header; they are a bad row.
   for (const std::string_view first :
-       {"# lon lat", "lon,lat,ground,observed", "a,b,c,d,e,f,g", "x"}) {
+       {"# lon lat", "lon,lat,ground,observed", "a,b,c,d,e,f,g,h", "x"}) {
     INFO(first);
     const auto result =
         parse(std::string{first} + "\n-90.1,29.9,0.5,1.0,1.5\n");
@@ -170,9 +186,10 @@ TEST_CASE("a header has the shape of a row: five or six fields", "[io][hwm]") {
     CHECK(error.code() == ParseErrc::wrong_field_count);
     CHECK(error.line() == 1);
   }
-  // Five or six fields of words: a header, with six the usual.
+  // Five to seven fields of words: a header, with six the usual.
   CHECK(parse("a,b,c,d,e\n-90.1,29.9,0.5,1.0,1.5\n").has_value());
   CHECK(parse("a,b,c,d,e,f\n-90.1,29.9,0.5,1.0,1.5\n").has_value());
+  CHECK(parse("a,b,c,d,e,f,g\n-90.1,29.9,0.5,1.0,1.5\n").has_value());
 }
 
 TEST_CASE("a first line with a bad number is an error, not a header",
@@ -225,13 +242,14 @@ TEST_CASE("no marks is empty_input", "[io][hwm]") {
 
 // ---- field counts and numbers ----
 
-TEST_CASE("a row needs five or six fields (v4 filled in zeros)", "[io][hwm]") {
+TEST_CASE("a row needs five to seven fields (v4 filled in zeros)",
+          "[io][hwm]") {
   const auto four = parse(fixture_text("io/hwm/hwm_four_columns.csv"));
   const auto& error = parse_error_of(four);
   CHECK(error.code() == ParseErrc::wrong_field_count);
   CHECK(error.line() == 1);
   CHECK(not error.column().has_value());
-  CHECK(parse_error_of(parse("-90.1,29.9,0.5,1.0,1.5,0.5,7\n")).code() ==
+  CHECK(parse_error_of(parse("-90.1,29.9,0.5,1.0,1.5,0.5,7,8\n")).code() ==
         ParseErrc::wrong_field_count);
   CHECK(parse_error_of(parse("-90.1\n")).code() ==
         ParseErrc::wrong_field_count);

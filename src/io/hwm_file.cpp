@@ -40,9 +40,11 @@ using detail::fail;
 constexpr std::size_t rows_per_stop_poll = 1024;
 constexpr std::size_t header_subject_bytes = 60;
 
-// A row has this many fields; the last, the difference, may be left out.
+// A row has the five fields that are read. v4 adds the difference, and
+// ADCIRCModules after that how far away the wet node is that was taken; both
+// can be worked out or are not needed, and are ignored.
 constexpr std::size_t value_fields = 5;
-constexpr std::size_t max_fields = 6;
+constexpr std::size_t max_fields = 7;
 
 // The text of the five columns of a row; the views are into its line.
 struct RowText {
@@ -67,7 +69,7 @@ std::size_t split_fields(std::string_view line,
 }
 
 bool has_row_shape(std::size_t fields) noexcept {
-  return fields == value_fields or fields == max_fields;
+  return fields >= value_fields and fields <= max_fields;
 }
 
 // A field that is, or means to be, a number: one parse_double reads or
@@ -80,7 +82,7 @@ bool looks_numeric(std::string_view field) {
          detail::is_nonfinite_token(field);
 }
 
-// A header names the columns: it has the shape of a row (five or six fields),
+// A header names the columns: it has the shape of a row (five to seven fields),
 // something in it, and nothing that looks like a number.
 bool is_header(std::string_view line) {
   std::array<std::string_view, max_fields> fields{};

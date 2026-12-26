@@ -51,7 +51,7 @@ struct ImedsFile {
 /// docs/core-design.md section 5.2).
 ///
 ///   line 1, 2   free text
-///   line 3      <source> [<time zone> [<datum> [<unit>]]]
+///   line 3      [%] <source> [<time zone> [<datum> [<unit>]]]
 ///   then        blocks of: <name> <lat> <lon>
 ///                          <yyyy> <mm> <dd> <hh> <mi> [<ss>] <value>   (0..n)
 ///
@@ -68,11 +68,12 @@ struct ImedsFile {
 ///   `missing_header`. Years are 0000-9999.
 /// - The coordinates (latitude first!) go through `Location::make`; a
 ///   longitude in [180, 360] is wrapped.
-/// - The exact legacy sentinels -99999, -9999, -DBL_MAX and v4's printed
-///   -1.7977e+308 become Missing (one `legacy_sentinel_masked` warning with the
-///   count). `nan`, `inf`, `infinity` (any case, signed) and a Fortran `****`
-///   become Missing too (`nonfinite_masked`). Nothing else is masked: -99998.9
-///   and -999 are values (the dry rule is for model output only).
+/// - The exact legacy sentinels -99999, -9999, -DBL_MAX and its printed forms
+///   -1.7977e+308 (v4) and -1.797693e+308 (ADCIRCModules) become Missing (one
+///   `legacy_sentinel_masked` warning with the count). `nan`, `inf`, `infinity`
+///   (any case, signed) and a Fortran `****` become Missing too
+///   (`nonfinite_masked`). Nothing else is masked: -99998.9 and -999 are values
+///   (the dry rule is for model output only).
 /// - Each station's rows go through `normalize` (`times_reordered`,
 ///   `duplicate_times_dropped`, `conflicting_duplicate_times`, subject the
 ///   station id). A station without rows is `empty_station`; a station whose
@@ -83,7 +84,8 @@ struct ImedsFile {
 ///   (`invalid_utf8_replaced`).
 /// - Header warnings: `tz_assumed_utc`, `datum_unknown`, `unrecognized_unit`.
 ///   A v4 header may have a unit where the datum goes ("NOAA UTC ft"): a lone
-///   third word that is not a datum but is a unit of a family is the unit.
+///   third word that is not a datum but is a unit of a family is the unit. A
+///   percent sign that begins the line (ADCIRCModules) is not the source.
 ///
 /// `ctx.limits` is enforced here: more than `max_text_bytes` of text, or more
 /// than `max_elements` samples (a station costs as much as 16) is

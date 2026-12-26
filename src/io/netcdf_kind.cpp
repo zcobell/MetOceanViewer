@@ -87,9 +87,13 @@ std::expected<ForeignCheck, Error> check_foreign_cf(const nc::File& file) {
 }
 
 std::expected<bool, Error> is_legacy(const nc::File& file) {
-  auto four = has_var(file, "time_station_0001");
-  if (not four or *four) {
-    return four;
+  // Four digits are v4's; seven are ADCIRCModules' past 9999 stations.
+  for (const nc::NcNameRef name : {nc::NcNameRef{"time_station_0001"},
+                                   nc::NcNameRef{"time_station_0000001"}}) {
+    auto found = has_var(file, name);
+    if (not found or *found) {
+      return found;
+    }
   }
   auto six = has_var(file, "time_station_000001");
   if (not six or not *six) {
