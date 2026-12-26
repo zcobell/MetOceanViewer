@@ -481,9 +481,7 @@ Kept<StationRecord> station_of(const json::Value& station,
   if (not offer) {
     return std::unexpected{offer.error()};
   }
-  for (const auto& [sensor_name, count] : unknown_here) {
-    unknown[sensor_name] += count;
-  }
+  io::detail::add_counts(unknown, unknown_here);
   listed->validity = *validity;
   return StationRecord{.station = *std::move(listed),
                        .observed = offer->observed,

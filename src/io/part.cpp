@@ -29,6 +29,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/warning.hpp"
 
 namespace mov::io {
@@ -203,9 +204,7 @@ std::expected<void, DuplicateColumn> Part::insert(core::TimeSeries series) {
 }
 
 DropTally operator+(DropTally a, const DropTally& b) {
-  for (const auto& [key, count] : b.dropped) {
-    a.dropped[key] += count;
-  }
+  detail::add_counts(a.dropped, b.dropped);
   return a;
 }
 

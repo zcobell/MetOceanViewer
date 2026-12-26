@@ -66,4 +66,12 @@ void append_counts(std::vector<Warning>& out, WarningCode code,
   }
 }
 
+/// Adds a tally (a map of counts) to another: the sum, key by key.
+template <class Tally>
+void add_counts(Tally& to, const Tally& from) {
+  for (const auto& [key, count] : from) {
+    to[key] += count;
+  }
+}
+
 }  // namespace mov::io::detail
