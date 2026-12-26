@@ -1,8 +1,7 @@
 # MetOceanViewer v5 — Phase 6 design: model data, high-water marks and sessions
 
 Status: **approved by the owner (2026-12-25) but for the drawings** (§9). Revision 2, after three
-reviews. Nothing of it is built. The owner's answers are D130 to D141 (§10); one thing is still
-open there, the real files.
+reviews. Nothing of it is built. The owner's answers are D130 to D142 (§10).
 References to code are to commit `926aa37e` (`ui-loose-ends`, for `phase5`).
 
 **Reading order.** §0 (overview, decisions) → §1 (scope) → the parts, §2 to §8 → §9 (work
@@ -16,7 +15,7 @@ Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
 |---|---|---|
 | `D#` | owner decision | plan §6 |
 | `L#` | this page's own decision | §0.3 |
-| `Q9` | the one question still open; `CH Q#` is the chart page's | §10 |
+| `CH Q#` | a question of the chart page | CH §11 |
 | `P#` | work package | §9 |
 
 ---
@@ -25,8 +24,8 @@ Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
 
 ### 0.1 What the user gets
 
-1. **Model output through Add data.** ADCIRC (ASCII and netCDF) and D-Flow FM files, with an
-   options pane for what a file does not say.
+1. **Model output through Add data.** Station files of ADCIRC (ASCII and netCDF) and Cocoa,
+   with an options pane for what a file does not say.
 2. **Model against observation.** A model station is paired with the gauge beside it. Details
    draws both, and lists bias, RMSE, R² and the other measures of D53.
 3. **High-water marks.** Marks colored by their error on the map, a scatter plot with its
@@ -39,8 +38,8 @@ Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
 
 | Need | State | Where |
 |---|---|---|
-| Readers for ADCIRC, D-Flow FM, HWM CSV | built and tested, the text readers fuzzed | `src/io/include/mov/io/adcirc_ascii.hpp:98`, `adcirc_netcdf.hpp:87`, `dflow.hpp:154`, `hwm_file.hpp` |
-| File detection for all of them | built; Add data lists them as "later" | `file_type.hpp:130`, `src/view/include/mov/view/add_data.hpp:72` |
+| Readers for ADCIRC and HWM CSV | built and tested, the text readers fuzzed | `src/io/include/mov/io/adcirc_ascii.hpp:98`, `adcirc_netcdf.hpp:87`, `hwm_file.hpp` |
+| File detection for both | built; Add data lists them as "later" | `file_type.hpp:130`, `src/view/include/mov/view/add_data.hpp:72` |
 | HWM classes, regression, statistics | built, with exact golden values | `src/core/include/mov/core/hwm.hpp:146`, `hwm_stats.hpp:269` |
 | Time shift, scale and offset; speed from components | built, no caller in the app | `series_ops.hpp:396`, `:441`; `vector_series.hpp` |
 | Great-circle distance; the point index | built; `nearest_on_ground` is not | `great_circle.hpp:25`; GD §5.3 |
@@ -52,7 +51,7 @@ Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
 
 | # | Decision | Why |
 |---|---|---|
-| L1 | A station layer has a **role**, *Model* or *Observations*. ADCIRC and D-Flow layers are Model; station netCDF and IMEDS start as Observations and can be switched. | A station netCDF may hold either, and pairing must know. |
+| L1 | A station layer has a **role**, *Model* or *Observations*. Model output's layers are Model; station netCDF and IMEDS start as Observations and can be switched. | A station netCDF may hold either, and pairing must know. |
 | L2 | What the user states or changes about a layer is kept **beside** the file's data, per column, never written into it. | It can be undone, and a session stores both. |
 | L3 | Observations from the user's own files are paired before a network's gauge. | D134, which amends D51. |
 | L4 | A run is never shifted by itself (D52). Instead **the gauge is asked for in the run's datum**, where the network offers it. | D133: no number of ours enters the comparison. |
@@ -86,6 +85,7 @@ owner's machines and are lines in the owner's test list.
 
 | What | Why |
 |---|---|
+| D-Flow FM and Delft3D files | D142: until there is a real file. The D-Flow reader stays as it is; Add data says "D-Flow FM files cannot be read yet". What then has to be added: the choice of variables and of a layer, and a rule for dry stations, which report their bed level (`dflow.hpp:37`) and would enter every statistic |
 | Automatic datum conversion of model output | D52 |
 | Vector rotation by meridian convergence | D28: a run on a projected grid gives speeds, not directions (§2.4) |
 | Spectra, exceedance, fits over many storms (EX #15) | after Phase 6 |
@@ -110,8 +110,10 @@ in another order would put stations in the wrong places without an error.
 |---|---|---|
 | ADCIRC ASCII | what it holds; the station file; cold start (UTC); coordinate system; datum | the two kinds that fit the header's column count (elevation or pressure; velocity or wind); the station file is never guessed |
 | ADCIRC netCDF | cold start (UTC), only when the file has no usable date; coordinate system; datum | the file's date, shown and editable |
-| D-Flow FM history | variables; layer, for a 3D variable, "1 is the bottom"; coordinate system; datum | water level when the file has it. Each variable ticked becomes a layer |
 | High-water marks | the unit (the file has none); classes, under "More" | feet or metres by the display units |
+
+Cocoa's station files are read as ADCIRC's. What differs between the two is being checked against both
+programs' sources (branch `model-formats`); P8 follows what that finds.
 
 - **Coordinate system** is an EPSG number, 4326 at first, with its name beside it once known.
 - **Datum** applies to elevations only: "Not stated", or a datum that means the same at every
@@ -167,12 +169,12 @@ struct ColumnSettings { ColumnStatement stated;                    // quantity, 
 
 ### 2.3 Adding, inside
 
-`AddData` gains a stage between detection and read, *inspect*: `inspect_adcirc_netcdf` or
-`inspect_dflow` on the netCDF queue, the ASCII header on the pool. What it finds makes the form.
+`AddData` gains a stage between detection and read, *inspect*: `inspect_adcirc_netcdf` on
+the netCDF queue, the ASCII header on the pool. What it finds makes the form.
 
 ```cpp
-using AddForm = std::variant<AdcircAsciiForm, AdcircNcForm, DflowForm, MarksForm>; // each with what was found
-std::expected<std::vector<LayerPlan>, std::vector<MissingOption>> complete(const AddForm&);
+using AddForm = std::variant<AdcircAsciiForm, AdcircNcForm, MarksForm>; // each with what was found
+std::expected<LayerPlan, std::vector<MissingOption>> complete(const AddForm&);
 struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; LayerRole role; };
 ```
 
@@ -183,32 +185,28 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
   field marked, and a changed coordinate system inspects again.
 - `AddStatus` gains `needs_options`: not pending, needs the dialog, never silent. Such a row holds no
   place on the queue, and `commit_in_order` (`src/app/include/mov/app/add_data.hpp:305`) passes over it.
-- `AddRoute::later` goes; its rows become `inspect_netcdf`, `inspect_text` and `read_marks`.
+- `AddRoute::later` keeps only D-Flow (D142); the other rows become `inspect_netcdf`,
+  `inspect_text` and `read_marks`.
 
-### 2.4 Components, dry stations, limits
+### 2.4 Components, errors, limits
 
 - **Wind and currents.** ADCIRC writes components, gauges give speed and direction. A layer with a
   registered pair gets a speed column through `VectorSeries::magnitude`, and wind also the direction
   it blows *from*, derived from `cartesian_direction`. On a projected grid the components are along
   the grid's axes, which leaves the speed right and the direction unknown: speed only.
-- **Dry D-Flow stations.** Our reader says that a dry station reports its bed level
-  (`dflow.hpp:37`), and that flat line would enter every statistic. When the file has `waterdepth`,
-  the reader makes a water level `Dry` where the depth is under a threshold; when it has none, the
-  layer carries a warning. The threshold is fixed on a real file (Q9).
 - A reader's error about an option (`cold_start_required`, `station_count_mismatch`) comes back to
   the pane with the field marked. Other errors are shown as now.
 - A read is limited to 2²⁷ values and 1 GiB, of memory or of text (`read_limits.hpp:31`). In ASCII
   that is less than 500 stations for a year at six minutes (about 1.3 GB). The row then gives the
   number of stations and times. Reading some of the stations is not offered yet.
-- **No real D-Flow FM file has been read yet**, nor an ADCIRC netCDF file with a real date (D26).
 
 ### 2.5 Tests
 
 `view`: `complete` for each missing field of each kind; `StationSettings::make` for each fault;
-`adjusted` against the `core` operations and their order. `core`: `rebase`. `io`: dry D-Flow
-stations; speed and direction against hand-made winds from eight directions. `app`: each kind
-through all stages; a wrong coordinate system and its mending; cancel while waiting; a waiting row
-among others; a changed shift reaches Details, Compare and the comparison. `qt`: the pane's keys,
+`adjusted` against the `core` operations and their order. `core`: `rebase`; speed and direction
+against hand-made winds from eight directions. `app`: each kind through all stages; a D-Flow file is
+refused with its sentence; a wrong coordinate system and its mending; cancel while waiting; a waiting
+row among others; a changed shift reaches Details, Compare and the comparison. `qt`: the pane's keys,
 names, marked fields.
 
 ---
@@ -730,7 +728,8 @@ tries that folder for all the missing ones by name.
 |---|---|
 | path, relative to the session | the file; an absolute path stays absolute (B20); `\` is read as `/` |
 | kind, as a number or as a name (B22) | ignored: detection decides, and a difference is a warning |
-| cold start, station file, EPSG, D-Flow variable, layer | the file's options; the layer only for a 3D variable. The cold start is taken as UTC |
+| cold start, station file, EPSG | the file's options. The cold start is taken as UTC |
+| a D-Flow row | a row with its name and "D-Flow FM files cannot be read yet" (D142); the others are imported |
 | name, color, checked | layer name, own color (L11), shown |
 | unit multiplier, y shift | below |
 | x shift (hours) | the layer's time shift, but see below |
@@ -795,8 +794,8 @@ one leads.
 | P4 | Layers as a sum, `StationSettings`, the settings in a display's identity, own colors, the layer's menu | M | `rebase` of P2; drawing 5 for the menu | ben-deane, architecture-clarity-reviewer, uncle-bob-martin |
 | P5 | Restoring an answer (§5), without a file: wishes, `SavedAnswers`, the three sources | M | — | bryce-lelbach, ben-deane, neckbeard-nate |
 | P6 | `io`: `read_legacy_session` | S | P1 | neckbeard-nate, ben-deane |
-| P7 | Speed and direction of a run's components; dry D-Flow stations | S | — | neckbeard-nate, conor-hoekstra |
-| P8 | Add data: inspect stage, forms, the pane | L | P4, drawing 1 | architecture-clarity-reviewer, bryce-lelbach, neckbeard-nate |
+| P7 | Speed and direction of a run's components | S | — | neckbeard-nate, conor-hoekstra |
+| P8 | Add data: inspect stage, forms, the pane | M | P4, drawing 1 | architecture-clarity-reviewer, bryce-lelbach, neckbeard-nate |
 | P9 | Pairing and the request table, in `view` | M | P2, P4 | ben-deane, conor-hoekstra |
 | P10 | `ModelComparison`, `PairFetch`, Details' composed chart, the gauge's datum | L | P7, P9 | bryce-lelbach, architecture-clarity-reviewer, ben-deane |
 | P11 | The comparison in Details, all measures, changing a pair, statistics of the window | M | P10, drawing 2 | architecture-clarity-reviewer, uncle-bob-martin |
@@ -824,7 +823,7 @@ one leads.
 **Drawings,** outside the repository (D79), as in Phase 5 (D125), at 1280 × 800 and 960 × 600, light
 and dark. None is needed for P1 to P3, P5 to P7, P9 and P10.
 
-1. Add data with the options pane: an ADCIRC and a D-Flow file, a field marked wrong.
+1. Add data with the options pane: an ADCIRC file, a field marked wrong.
 2. Details with two runs: the chart, the section of §3.1 with a withheld peak, and All measures. The
    card is already full at 800 px (CH Q30), so this one most needs a picture.
 3. Marks on the map, the legend in the Data tab, a mark's card.
@@ -836,7 +835,8 @@ and dark. None is needed for P1 to P3, P5 to P7, P9 and P10.
 
 | Risk | Mitigation |
 |---|---|
-| Real D-Flow or ADCIRC files differ from our made-up ones | Q9: files from the owner before P8 ends |
+| Real ADCIRC and Cocoa files differ from our made-up ones | the check of our readers against both programs' sources, before P8 |
+| No real v4 session or HWM file | v4's own test files and `ADCIRCModules/utilities/highWaterMarks` have to do; the owner's first test shows the rest |
 | Details has no room for the comparison | drawing 2 before P11 |
 | Numbers that mislead: another datum, a gauge that stopped, spin-up | no statistics without a common datum; §3.3; n in every row; a start time in §3.6 |
 | Restore meets every view-model at once | §5 built and tested first and alone; prepare, then swap |
@@ -846,7 +846,7 @@ and dark. None is needed for P1 to P3, P5 to P7, P9 and P10.
 
 ## 10. The owner's decisions
 
-Asked and answered on 2026-12-25, every one as recommended. The text is in the plan, §6.
+Asked and answered on 2026-12-25, D130 to D141 as recommended. The text is in the plan, §6.
 
 | Decision | About | Here |
 |---|---|---|
@@ -862,10 +862,11 @@ Asked and answered on 2026-12-25, every one as recommended. The text is in the p
 | D139 | gauge data in a session | §5, §6.2 |
 | D140 | units and zone recorded, not applied | §6.2 |
 | D141 | the question before unsaved work is lost | §6.1 |
+| D142 | D-Flow FM and Delft3D wait for a real file | §1 |
 
-**Still open, Q9: real files,** asked for already and needed before P8 ends (P6 to P8, P13): a D-Flow
-FM history (2D and 3D), an ADCIRC netCDF station file with a real date, a v4 session with ADCIRC or
-D-Flow rows, and an HWM file of a study.
+**Real files.** The sources of ADCIRC and Cocoa, read-only beside this repository, stand in for model
+files. Of v4 sessions and HWM files only v4's own test files are there, with those of
+`ADCIRCModules/utilities/highWaterMarks`.
 
 ---
 

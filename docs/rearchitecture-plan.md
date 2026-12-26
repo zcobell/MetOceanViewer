@@ -1167,6 +1167,10 @@ style A). The mockups are not in the repository.
 141. **The application asks before unsaved work is lost (decided 2026-12-25, owner),** at New,
      Open and Quit, and only when there are added files or compared stations. A moved map does
      not count (`docs/phase6-design.md` §6.1).
+142. **D-Flow FM and Delft3D wait for a real file (decided 2026-12-25, owner).** The D-Flow reader
+     in `src/io` stays as it is, and Add data does not offer such files in Phase 6. The sources of
+     ADCIRC and Cocoa serve to check the formats of the model files that it does offer
+     (`docs/phase6-design.md` §1).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
