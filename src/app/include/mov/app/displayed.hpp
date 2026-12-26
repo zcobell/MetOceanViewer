@@ -63,8 +63,7 @@ struct DisplayText {
 /// for, and the zone its times are in.
 struct DisplayContext {
   view::StationRef owner;
-  /// The range that was fetched (ChartContent::Fields::requested); nullopt
-  /// for a project station.
+  /// The range that was fetched; nullopt for a project station.
   std::optional<core::TimeRange> requested;
   QTimeZone zone;
 };
@@ -200,7 +199,7 @@ using SeriesFrom = std::variant<ShareSeries, Derivation>;
 [[nodiscard]] std::shared_ptr<const view::DisplayedSeries> derive_series(
     const Derivation& of);
 
-/// The display of `series` (never null), which it shares, in `frame`. It
+/// The display of `series` (never null), which it shares, in `context`. It
 /// reads the tiles, the counts and each series' ends, not the samples, and
 /// the platform's zone rules (zone_offsets), once: the chart's zone table
 /// covers its whole span, so it lasts as long as the display. Run it on the

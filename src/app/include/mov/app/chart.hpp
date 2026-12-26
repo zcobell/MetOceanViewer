@@ -41,6 +41,12 @@
 /// chart_surface, chart_values and chart_models. From chart_drawing on they
 /// are pure functions that a surface runs.
 ///
+/// A new mark is drawn twice, once each for the screen and an image:
+///   screen  a value in chart_values that ChartSurface publishes, and an item
+///           of its own in src/ui/qml/chart (NowMark, NowLine.qml);
+///   image   a shape or a text of ChartPicture (chart_picture), and its paint
+///           in mov/ui/chart/chart_painter.hpp.
+///
 /// In the QObjects a camelCase name is QML's and a snake_case one is C++'s.
 namespace mov::app {
 

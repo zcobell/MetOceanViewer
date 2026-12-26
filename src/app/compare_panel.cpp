@@ -185,8 +185,8 @@ QVariant ComparePanel::data(const QModelIndex& index, int role) const {
 
 QVariant ComparePanel::member_data(const Row& row, const Member& member,
                                    int role) const {
-  // Never null: CompareFetch hears of a new member before this does, and
-  // `member` is in the set.
+  // Never null, as `member` is in the set: CompareFetch::state gives Waiting
+  // for one that it has not heard of yet.
   const MemberState& state = *fetch_->state(member.id);
   const bool highlighted = set_->highlighted() == member.id;
   switch (role) {
