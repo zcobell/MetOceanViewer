@@ -82,6 +82,7 @@ mov_add_test(
         test_state_keys_constexpr.cpp
         test_station_layer_constexpr.cpp
         test_tick_space_constexpr.cpp
+        test_time_span_constexpr.cpp
         test_time_steps_constexpr.cpp
         test_type_visibility_constexpr.cpp
         test_view_scale_constexpr.cpp

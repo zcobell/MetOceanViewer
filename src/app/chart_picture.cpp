@@ -25,6 +25,8 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
+#include "mov/app/to_list.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/decimate.hpp"
 #include "mov/view/letter_column.hpp"
 #include "mov/view/series_display.hpp"
@@ -263,11 +265,11 @@ class Layout {
 
   [[nodiscard]] double widest(const QStringList& texts,
                               PictureFont font) const {
-    double width = 0.0;
-    for (const QString& text : texts) {
-      width = std::max(width, size_of(text, font).width());
-    }
-    return width;
+    return std::ranges::fold_left(
+        texts | std::views::transform([&](const QString& text) {
+          return size_of(text, font).width();
+        }),
+        0.0, std::ranges::max);
   }
 
   /// The room of the widest time label of each kind, over the whole span, so
@@ -331,15 +333,16 @@ class Layout {
   /// zone's name beside a time label at the plot's very edge.
   [[nodiscard]] double gutter_width(const Drawing& drawing,
                                     double tick_label) const {
-    double widest =
+    const double zone =
         size_of(drawing.zone, PictureFont::label).width() + (tick_label / 2.0);
-    for (const PaneDrawing& pane : drawing.panes) {
-      for (const ValueTickMark& tick : pane.ticks) {
-        widest =
-            std::max(widest, size_of(tick.text, PictureFont::label).width());
-      }
-    }
-    return widest + px(gap);
+    return px(gap) +
+           std::ranges::fold_left(
+               drawing.panes | std::views::transform(&PaneDrawing::ticks) |
+                   std::views::join |
+                   std::views::transform([this](const ValueTickMark& tick) {
+                     return size_of(tick.text, PictureFont::label).width();
+                   }),
+               zone, std::ranges::max);
   }
 
   void place(const Drawing& drawing, const PaneDrawing& pane, double from) {
@@ -350,22 +353,21 @@ class Layout {
     const QRectF plot{from, y_, drawing.width_px, pane.height_px};
     axes(drawing, pane, plot);
 
-    PicturePane out{.plot = plot, .series = {}};
-    for (const std::size_t i : pane.series) {
-      PictureCurves curves{.color = in_.content.series()[i].color,
-                           .observed = has_role(i, view::SeriesRole::observed),
-                           .dashed = drawing.series[i].dashed,
-                           .lines = {},
-                           .markers = {}};
-      const auto to_page = [&](const QList<QPointF>& points) {
-        return page_points(points, drawing, pane, plot.topLeft());
-      };
-      std::ranges::transform(drawing.series[i].lines,
-                             std::back_inserter(curves.lines), to_page);
-      curves.markers = to_page(drawing.series[i].markers);
-      out.series.push_back(std::move(curves));
-    }
-    panes_.push_back(std::move(out));
+    const auto to_page = [&](const QList<QPointF>& points) {
+      return page_points(points, drawing, pane, plot.topLeft());
+    };
+    const auto curves_of = [&](std::size_t i) {
+      const SeriesLines& drawn = drawing.series[i];
+      return PictureCurves{
+          .color = in_.content.series()[i].color,
+          .observed = has_role(i, view::SeriesRole::observed),
+          .dashed = drawn.dashed,
+          .lines = to_list(drawn.lines | std::views::transform(to_page)),
+          .markers = to_page(drawn.markers)};
+    };
+    panes_.push_back({.plot = plot,
+                      .series = core::to_vector(
+                          pane.series | std::views::transform(curves_of))});
     if (not pane.empty_text.isEmpty()) {
       texts_.push_back({.at = plot.center(),
                         .align = Align::center,

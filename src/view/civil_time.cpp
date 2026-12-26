@@ -103,15 +103,17 @@ class Cursor {
   if (word.size() < short_month) {
     return std::nullopt;
   }
-  for (std::size_t m = 0; m < month_names.size(); ++m) {
-    const std::string_view name = month_names[m];
-    if (word.size() <= name.size() and
-        std::ranges::equal(word, name.substr(0, word.size()), {}, lower,
-                           lower)) {
-      return static_cast<unsigned>(m + 1);
-    }
-  }
-  return std::nullopt;
+  const auto found =
+      std::ranges::find_if(month_names, [word](std::string_view name) {
+        return word.size() <= name.size() and
+               std::ranges::equal(word, name.substr(0, word.size()), {}, lower,
+                                  lower);
+      });
+  return found != month_names.end()
+             ? std::optional{static_cast<unsigned>(found -
+                                                   month_names.begin()) +
+                             1}
+             : std::nullopt;
 }
 
 /// "HH:MM" at the cursor, or midnight at the end of the text.

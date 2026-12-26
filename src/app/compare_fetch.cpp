@@ -26,6 +26,7 @@
 #include "mov/app/query.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -690,14 +691,9 @@ void CompareFetch::on_displayed(MemberId id, std::uint64_t key, Arrival arrival,
 // ---- The entries ----
 
 std::vector<MemberId> CompareFetch::ids() const {
-  std::vector<MemberId> out;
-  out.reserve(view::CompareSlot::count);
-  for (const auto& member : set_->members()) {
-    if (member) {
-      out.push_back(member->id);
-    }
-  }
-  return out;
+  return core::filter_map(set_->members(), [](const auto& member) {
+    return member.transform([](const Member& m) { return m.id; });
+  });
 }
 
 CompareFetch::Entry* CompareFetch::entry(MemberId id) {

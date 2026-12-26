@@ -15,25 +15,25 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/app/list_row.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
+#include "mov/view/in_view.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString text(std::string_view s) {
-  return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
-}
 
 /// Whether `rows` (in node order) has `node`'s row.
 template <class Row>
@@ -141,7 +141,7 @@ void NetworkTreeListModel::setFilter(const QString& text) {
 }
 
 QString NetworkTreeListModel::filterCaption() const {
-  return text(tree_.filter_caption(tree_filter_));
+  return to_qstring(tree_.filter_caption(tree_filter_));
 }
 
 bool NetworkTreeListModel::nothingMatches() const {
@@ -202,12 +202,11 @@ int NetworkTreeListModel::firstMatch() const {
 }
 
 std::vector<NetworkTreeListModel::Row> NetworkTreeListModel::rows_now() const {
-  std::vector<Row> rows;
-  for (view::TreeRow& row : tree_.rows(shown_, groups(), tree_filter_)) {
-    const auto count = in_view(row.node);
-    rows.push_back(Row{.row = std::move(row), .count = count});
-  }
-  return rows;
+  return core::to_vector(tree_.rows(shown_, groups(), tree_filter_) |
+                         std::views::transform([this](view::TreeRow& row) {
+                           const auto count = in_view(row.node);
+                           return Row{.row = std::move(row), .count = count};
+                         }));
 }
 
 std::optional<std::uint32_t> NetworkTreeListModel::in_view(
@@ -218,13 +217,10 @@ std::optional<std::uint32_t> NetworkTreeListModel::in_view(
   return std::visit(
       core::Overloaded{
           [&](const view::CountryNode&) {
-            std::optional<std::uint32_t> sum;
-            for (const view::NodeIndex child : tree_.children(node)) {
-              if (const auto n = in_view(child)) {
-                sum = sum.value_or(0) + *n;
-              }
-            }
-            return sum;
+            return view::sum_of_known(
+                tree_.children(node) |
+                std::views::transform(
+                    [this](view::NodeIndex child) { return in_view(child); }));
           },
           [&](view::NetworkNode n) {
             return at(counts_.by_network, view::to_index(n.network));
@@ -313,24 +309,24 @@ QVariant NetworkTreeListModel::node_data(const view::TreeRow& row,
       return std::visit(
           core::Overloaded{[](const view::CountryNode&) { return QString{}; },
                            [this](view::NetworkNode n) {
-                             return text(tree_.network(n.network).token);
+                             return to_qstring(tree_.network(n.network).token);
                            },
                            [this](view::TypeNode t) {
-                             return text(tree_.network(t.network).token);
+                             return to_qstring(tree_.network(t.network).token);
                            }},
           node);
     case TypeRole: {
       const auto* const t = std::get_if<view::TypeNode>(&node);
-      return t != nullptr ? text(tree_.type_of(*t).token) : QString{};
+      return t != nullptr ? to_qstring(tree_.type_of(*t).token) : QString{};
     }
     case BadgeRole: {
       const auto* const c = std::get_if<view::CountryNode>(&node);
       const auto* const code =
           c != nullptr ? std::get_if<view::CountryCode>(&c->country) : nullptr;
-      return code != nullptr ? text(code->view()) : QString{};
+      return code != nullptr ? to_qstring(code->view()) : QString{};
     }
     case LabelRole:
-      return text(tree_.name(row.node));
+      return to_qstring(tree_.name(row.node));
     case DepthRole:
       return static_cast<int>(row.depth);
     default:
@@ -350,7 +346,7 @@ QVariant NetworkTreeListModel::row_data(const Row& at, int role) const {
     case PartlyShownRole:
       return row.coverage == view::Coverage::some;
     case CaptionRole:
-      return text(row.caption);
+      return to_qstring(row.caption);
     case InViewRole: {
       // A count is at most the catalogs' size, far below INT_MAX.
       return at.count ? QVariant{static_cast<int>(*at.count)} : QVariant{};
@@ -368,9 +364,10 @@ QList<int> NetworkTreeListModel::marks(view::NodeIndex node) const {
   const std::string_view name = tree_.name(node);
   QList<int> out;
   for (const view::NameRange range : tree_.marks(node, tree_filter_)) {
-    out.push_back(static_cast<int>(text(name.substr(0, range.start)).size()));
     out.push_back(
-        static_cast<int>(text(name.substr(range.start, range.length)).size()));
+        static_cast<int>(to_qstring(name.substr(0, range.start)).size()));
+    out.push_back(static_cast<int>(
+        to_qstring(name.substr(range.start, range.length)).size()));
   }
   return out;
 }

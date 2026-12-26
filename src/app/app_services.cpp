@@ -7,6 +7,8 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QtCore/QtGlobal>
+#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -66,13 +68,13 @@ AppServicesOptions AppServicesOptions::for_user() {
       .home_country = system_country(),
   };
   // An empty location (Qt could not name it) gives a relative path.
-  for (const std::filesystem::path& path :
-       {options.settings_file, options.catalog_cache_dir,
-        options.map_cache_dir}) {
-    if (not path.is_absolute()) {
-      qFatal("AppServices: the platform names no directory for %s",
-             qUtf8Printable(QString::fromStdU16String(path.u16string())));
-    }
+  const std::array paths{options.settings_file, options.catalog_cache_dir,
+                         options.map_cache_dir};
+  if (const auto relative =
+          std::ranges::find_if_not(paths, &std::filesystem::path::is_absolute);
+      relative != paths.end()) {
+    qFatal("AppServices: the platform names no directory for %s",
+           qUtf8Printable(QString::fromStdU16String(relative->u16string())));
   }
   return options;
 }

@@ -25,7 +25,7 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
-#include "mov/core/present.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
@@ -176,12 +176,12 @@ std::vector<ChartSeries> CompareChartFeed::lines() const {
 }
 
 std::vector<ChartSeries> CompareChartFeed::drawn_lines() const {
-  return core::present(
-      std::views::zip(view::CompareSlot::all, sources_.set.members()) |
-      std::views::transform([this](const auto& place) {
+  return core::filter_map(
+      std::views::zip(view::CompareSlot::all, sources_.set.members()),
+      [this](const auto& place) {
         const auto& [slot, member] = place;
         return member ? line_of(slot, *member) : std::nullopt;
-      }));
+      });
 }
 
 std::vector<ChartSeries> CompareChartFeed::held_lines() const {
@@ -197,7 +197,7 @@ std::vector<ChartSeries> CompareChartFeed::held_lines() const {
     same->starts_visible = member->shown;
     return same;
   };
-  return core::present(chart_.content().series() | std::views::transform(held));
+  return core::filter_map(chart_.content().series(), held);
 }
 
 std::optional<ChartSeries> CompareChartFeed::line_of(
@@ -259,16 +259,16 @@ void CompareChartFeed::show_in_set() {
     return;
   }
   // All of them first: whoever hears of one may give the chart other lines.
-  const auto changed = core::present(
-      std::views::zip(chart_.content().series(), chart_.visibility()) |
-      std::views::transform([this](const auto& shown) {
+  const auto changed = core::filter_map(
+      std::views::zip(chart_.content().series(), chart_.visibility()),
+      [this](const auto& shown) {
         const auto& [line, visible] = shown;
         const Member* const member = member_of(line);
         return member != nullptr and member->shown != visible
                    ? std::optional{std::pair<MemberId, bool>{member->id,
                                                              visible}}
                    : std::nullopt;
-      }));
+      });
   for (const auto& [id, is_shown] : changed) {
     sources_.set.set_shown(id, is_shown);
   }

@@ -7,11 +7,11 @@
 #include <algorithm>
 #include <chrono>
 #include <optional>
-#include <string>
 #include <variant>
 
 #include "mov/app/message.hpp"
 #include "mov/app/station_fetch.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/cancelled.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
@@ -166,10 +166,6 @@ struct Words {
       error);
 }
 
-[[nodiscard]] QString text(const std::string& s) {
-  return QString::fromStdString(s);
-}
-
 /// What to do about a parameter or a datum `provider` does not have for the
 /// station: `field` is the Details bar's field that offers others.
 [[nodiscard]] QString choose_another(const QString& field,
@@ -198,7 +194,7 @@ Message failure_words(const fetch::Failure& failure, const QString& provider,
   }
   return {.title = words.said,
           .body = words.next,
-          .details = text(fetch::describe(failure))};
+          .details = to_qstring(fetch::describe(failure))};
 }
 
 QString progress_words(const FetchProgress& progress) {

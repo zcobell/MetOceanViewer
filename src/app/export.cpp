@@ -44,8 +44,8 @@
 #include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
-#include "mov/core/present.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/fetch/thrown.hpp"
@@ -116,18 +116,17 @@ namespace {
             [](const view::ReadyMember& m) { return m.station.named(); }},
         member.state);
   };
-  return std::visit(
-      core::Overloaded{
-          [](const view::StationSnapshot& s) {
-            return Stations{s.station.named()};
-          },
-          [&named](const view::CompareSnapshot& s) {
-            return core::present(
-                s.members | std::views::transform([&named](const auto& member) {
-                  return member.transform(named);
-                }));
-          }},
-      snapshot);
+  return std::visit(core::Overloaded{[](const view::StationSnapshot& s) {
+                                       return Stations{s.station.named()};
+                                     },
+                                     [&named](const view::CompareSnapshot& s) {
+                                       return core::filter_map(
+                                           s.members,
+                                           [&named](const auto& member) {
+                                             return member.transform(named);
+                                           });
+                                     }},
+                    snapshot);
 }
 
 [[nodiscard]] Export::End end_of(const Exported& written,

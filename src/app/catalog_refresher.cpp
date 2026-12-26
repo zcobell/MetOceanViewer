@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <string_view>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -26,6 +25,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/to_message.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/fetch/progress.hpp"
 #include "mov/fetch/steps.hpp"
@@ -329,10 +329,8 @@ int CatalogRefresher::progressTotal() const noexcept {
 QStringList CatalogRefresher::statusLines() const {
   QStringList lines;
   view::for_each_listed_provider([this, &lines]<class P>() {
-    constexpr std::string_view label = view::network_label<P>;
     lines.push_back(QStringLiteral("%1: %2").arg(
-        QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size())),
-        refresh_status(this->state<P>())));
+        to_qstring(view::network_label<P>), refresh_status(this->state<P>())));
   });
   return lines;
 }

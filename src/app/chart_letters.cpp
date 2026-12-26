@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "mov/app/chart_drawing.hpp"
-#include "mov/core/present.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/letter_column.hpp"
@@ -111,7 +111,7 @@ struct LineEnd {
       return LineEnd{.series = index, .at = drawing.place(pane, end)};
     });
   };
-  return core::present(pane.series | std::views::transform(lettered_end));
+  return core::filter_map(pane.series, lettered_end);
 }
 
 }  // namespace

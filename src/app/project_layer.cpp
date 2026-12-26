@@ -7,11 +7,11 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "mov/app/search_fold.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
@@ -21,14 +21,6 @@
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
-
-namespace {
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-}  // namespace
 
 ProjectLayerBuild build_project_layer(
     view::LayerId id, QString name, io::FileType kind,

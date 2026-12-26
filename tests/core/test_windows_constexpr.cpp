@@ -312,6 +312,19 @@ TEST_CASE("EnumSet holds members without order or repeats",
   }());
 }
 
+TEST_CASE("EnumSet::where asks of each enumerator once",
+          "[core][enum_set][constexpr]") {
+  STATIC_REQUIRE(ColourSet::where([](Colour c) {
+                   return c != Colour::green;
+                 }) == ColourSet{Colour::red, Colour::blue});
+  STATIC_REQUIRE(ColourSet::where([](Colour) { return false; }).empty());
+  STATIC_REQUIRE([] {
+    std::size_t asked = 0;
+    const auto all = ColourSet::where([&asked](Colour) { return ++asked > 0; });
+    return asked == ColourSet::capacity and all.contains(Colour::blue);
+  }());
+}
+
 TEST_CASE("EnumSet is a monoid under union", "[core][enum_set][constexpr]") {
   constexpr ColourSet r{Colour::red};
   constexpr ColourSet g{Colour::green};

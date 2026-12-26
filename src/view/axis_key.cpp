@@ -73,12 +73,12 @@ std::vector<Indices> classes(std::span<const std::size_t> of, KeyOf key_of) {
 template <class KeyOf>
 std::vector<AxisGroup> groups_of(std::span<const std::size_t> of,
                                  KeyOf key_of) {
-  std::vector<AxisGroup> groups;
-  for (Indices& c : classes(of, key_of)) {
-    const std::size_t first = c.front();
-    groups.push_back(AxisGroup{.key = key_of(first), .series = std::move(c)});
-  }
-  return groups;
+  std::vector<Indices> members = classes(of, key_of);
+  return core::to_vector(members | std::views::transform([&key_of](Indices& c) {
+                           const std::size_t first = c.front();
+                           return AxisGroup{.key = key_of(first),
+                                            .series = std::move(c)};
+                         }));
 }
 
 }  // namespace

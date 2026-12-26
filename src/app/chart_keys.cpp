@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <variant>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/cursor_path.hpp"
 #include "mov/view/decimate.hpp"
 #include "mov/view/series_display.hpp"
@@ -30,10 +32,9 @@ using core::Time;
 [[nodiscard]] std::optional<std::size_t> primary_among(
     const ChosenPanes& panes, const ChartContent& content,
     core::TimeRange window) {
-  std::vector<std::size_t> drawn;
-  for (const ChosenPane& pane : panes.drawn) {
-    drawn.insert(drawn.end(), pane.shown.begin(), pane.shown.end());
-  }
+  std::vector<std::size_t> drawn =
+      core::to_vector(panes.drawn | std::views::transform(&ChosenPane::shown) |
+                      std::views::join);
   if (drawn.empty()) {
     return std::nullopt;
   }

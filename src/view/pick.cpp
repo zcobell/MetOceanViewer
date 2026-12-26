@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/filter_map.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/point_index.hpp"
@@ -115,13 +116,9 @@ std::optional<StationRef> pick(std::span<const PickLayer> layers,
                     .tolerance = scale.distance_of(tolerance)};
   // One search per layer, then the layers in stacking order: by (rank,
   // position), unique per layer.
-  std::vector<Candidate> found;
-  found.reserve(layers.size());
-  for (std::size_t i = 0; i < layers.size(); ++i) {
-    if (const auto c = probe.candidate(layers[i], i)) {
-      found.push_back(*c);
-    }
-  }
+  std::vector<Candidate> found = core::filter_map(
+      std::views::iota(std::size_t{0}, layers.size()),
+      [&](std::size_t i) { return probe.candidate(layers[i], i); });
   std::ranges::sort(found, {}, [](const Candidate& c) {
     return std::pair{c.rank, c.position};
   });

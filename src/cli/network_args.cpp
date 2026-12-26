@@ -40,6 +40,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/windows.hpp"
@@ -94,16 +95,9 @@ std::expected<void, UsageError> no_extra(const CommandSpec& command,
   return {};
 }
 
-std::optional<std::vector<double>> numbers(std::string_view text) {
-  std::vector<double> out;
-  for (const std::string_view part : split_commas(text)) {
-    const auto number = io::detail::parse_double(part);
-    if (not number) {
-      return std::nullopt;
-    }
-    out.push_back(*number);
-  }
-  return out;
+std::expected<std::vector<double>, io::detail::NumberError> numbers(
+    std::string_view text) {
+  return core::traverse(split_commas(text), &io::detail::parse_double);
 }
 
 // ---- providers and station types ------------------------------------------

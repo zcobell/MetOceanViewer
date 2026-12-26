@@ -21,6 +21,7 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
@@ -69,16 +70,14 @@ namespace {
   const bool dense = not view::dashes_show(
       series.series->swing(), view::step_between(window.begin(), window.end()),
       dashes);
-  SeriesLines out{.lines = {},
-                  .markers = to_points(d.markers),
-                  .series = pane,
-                  .dense = dense,
-                  .dashed = pane.predicted and not dense};
-  out.lines.reserve(static_cast<qsizetype>(d.ends.size()));
-  for (std::size_t k = 0; k < d.ends.size(); ++k) {
-    out.lines.push_back(to_points(d.line(k)));
-  }
-  return out;
+  return {.lines = to_list(std::views::iota(std::size_t{0}, d.ends.size()) |
+                           std::views::transform([&d](std::size_t k) {
+                             return to_points(d.line(k));
+                           })),
+          .markers = to_points(d.markers),
+          .series = pane,
+          .dense = dense,
+          .dashed = pane.predicted and not dense};
 }
 
 /// What the series show of their values in the window, together.
@@ -103,20 +102,21 @@ namespace {
 [[nodiscard]] bool not_observed_yet(const ChartContent& content,
                                     std::span<const std::size_t> series,
                                     core::TimeRange window, core::Time now) {
-  bool any_observed = false;
-  for (const std::size_t i : series) {
-    const view::ShownSeries& s = *content.series()[i].series;
-    if (s.role() == view::SeriesRole::predicted) {
-      continue;
-    }
-    any_observed = true;
+  auto observed =
+      series |
+      std::views::transform([&](std::size_t i) -> const view::ShownSeries& {
+        return *content.series()[i].series;
+      }) |
+      std::views::filter([](const view::ShownSeries& s) {
+        return s.role() != view::SeriesRole::predicted;
+      });
+  const auto has_sample = [&](const view::ShownSeries& s) {
     const std::span<const core::Time> times = s.series().times();
     const auto first = std::ranges::lower_bound(times, window.begin());
-    if (first != times.end() and *first <= now) {
-      return false;
-    }
-  }
-  return any_observed and now < window.end();
+    return first != times.end() and *first <= now;
+  };
+  return now < window.end() and not std::ranges::empty(observed) and
+         std::ranges::none_of(observed, has_sample);
 }
 
 /// Whether a line without a sample in the window runs through it.
@@ -275,9 +275,10 @@ Drawing make_drawing(const DrawingInputs& in) {
     drawing.panes.push_back(
         pane_drawing(in, panes.drawn[row], row, drawing.series));
   }
-  for (const ChosenPane& pane : panes.omitted) {
-    drawing.omitted_panes << title_of(in.panes, pane.group);
-  }
+  drawing.omitted_panes = to_list(
+      panes.omitted | std::views::transform([&in](const ChosenPane& pane) {
+        return title_of(in.panes, pane.group);
+      }));
   return drawing;
 }
 
@@ -293,13 +294,16 @@ Overview make_overview(const ChartContent& content,
   const view::TimeTicks ticks = view::time_ticks(
       span, {.extent_px = size.width_px, .spacing = size.time_labels},
       content.zone());
-  for (const view::TimeTick& tick : ticks.ticks()) {
-    if (tick.label != view::TickLabel::time) {
-      overview.dates.push_back(
-          {.x = tick.x,
-           .label = chart_words::tick(locale, tick, content.zone())});
-    }
-  }
+  const auto names_day = [](const view::TimeTick& tick) {
+    return tick.label != view::TickLabel::time;
+  };
+  overview.dates =
+      to_list(ticks.ticks() | std::views::filter(names_day) |
+              std::views::transform([&](const view::TimeTick& tick) {
+                return OverviewDate{
+                    .x = tick.x,
+                    .label = chart_words::tick(locale, tick, content.zone())};
+              }));
 
   const ChosenPanes panes = chosen_panes({.content = content,
                                           .visible = visible,

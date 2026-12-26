@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/filter_map.hpp"
 #include "mov/core/time.hpp"
 #include "saturated.hpp"
 
@@ -183,12 +184,11 @@ LocalInstants ZoneOffsets::instants(LocalTime l) const noexcept {
 }
 
 bool ZoneOffsets::names_tell_apart(LocalTime l) const {
-  std::vector<std::string_view> names;
-  for (const std::size_t period : periods_near(l, l)) {
-    if (reading_in(period, l, l)) {
-      names.emplace_back(clock_of(period).abbreviation);
-    }
-  }
+  auto names = core::filter_map(periods_near(l, l), [&](std::size_t period) {
+    return reading_in(period, l, l).transform([&](core::Time) {
+      return std::string_view{clock_of(period).abbreviation};
+    });
+  });
   std::ranges::sort(names);
   return std::ranges::adjacent_find(names) == names.end() and
          std::ranges::none_of(names, &std::string_view::empty);

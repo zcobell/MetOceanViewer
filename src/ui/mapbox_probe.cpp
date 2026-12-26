@@ -24,6 +24,7 @@
 
 #include "mov/app/mapbox_token.hpp"
 #include "mov/app/mapbox_token_check.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/providers/user_agent.hpp"
 #include "mov/view/basemap.hpp"
@@ -40,8 +41,7 @@ namespace {
       view::info(view::Basemap::mapbox).light_style;
   static_assert(style.starts_with(scheme));
   const std::string_view rest = style.substr(scheme.size());
-  return QStringLiteral("/styles/v1/") +
-         QString::fromUtf8(rest.data(), static_cast<qsizetype>(rest.size()));
+  return QStringLiteral("/styles/v1/") + app::to_qstring(rest);
 }
 
 /// The object name of a reply's Check, which cancel() finds.
@@ -136,10 +136,8 @@ QUrl mapbox_check_url(const QUrl& base, const app::MapboxToken& token) {
   QUrl url = base;
   url.setPath(style_path());
   QUrlQuery query;
-  const std::string_view text = token.reveal();
-  query.addQueryItem(
-      QStringLiteral("access_token"),
-      QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
+  query.addQueryItem(QStringLiteral("access_token"),
+                     app::to_qstring(token.reveal()));
   url.setQuery(query);
   return url;
 }

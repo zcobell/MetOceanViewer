@@ -12,12 +12,12 @@
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/app/chart_content.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/daily_series.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query_defaults.hpp"
@@ -41,10 +41,6 @@ namespace {
 
 using view::InputRole;
 using view::SeriesInput;
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 /// A water level is observed, its prediction predicted; anything else is
 /// other.
@@ -194,12 +190,11 @@ namespace {
 [[nodiscard]] std::vector<SeriesInput> inputs_of(const ProjectSeries& project) {
   const core::StationTable& table = *project.layer->table;
   const core::StationIndex station{project.station};
-  std::vector<SeriesInput> series;
-  series.reserve(table.schema().size());
-  for (std::size_t k = 0; k < table.schema().size(); ++k) {
-    series.push_back(input(table.series(station, core::ColumnIndex{k})));
-  }
-  return series;
+  return core::to_vector(
+      std::views::iota(std::size_t{0}, table.schema().size()) |
+      std::views::transform([&](std::size_t k) {
+        return input(table.series(station, core::ColumnIndex{k}));
+      }));
 }
 
 /// The chart of `series`, of which each ChartSeries is a part.
@@ -245,14 +240,15 @@ Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
   assert(series != nullptr);
   const QLocale locale;
   DisplayText text;
-  text.tiles.reserve(series->tiles.size());
-  for (const view::StatTile& tile : series->tiles) {
-    text.tiles.push_back(StatText{
-        .label = to_qstring(view::label(tile.kind)),
-        .value = value_text(locale, tile.value, tile.unit),
-        .when = tile.at ? time_text(locale, *tile.at, context.zone) : QString{},
-        .swatch = int{tile.swatch.index}});
-  }
+  text.tiles = core::to_vector(
+      series->tiles | std::views::transform([&](const view::StatTile& tile) {
+        return StatText{.label = to_qstring(view::label(tile.kind)),
+                        .value = value_text(locale, tile.value, tile.unit),
+                        .when = tile.at
+                                    ? time_text(locale, *tile.at, context.zone)
+                                    : QString{},
+                        .swatch = int{tile.swatch.index}};
+      }));
   if (not series->series.empty()) {
     const core::SeriesMeta& meta = series->series.front().series().meta();
     text.title = to_qstring(view::quantity_title(meta));

@@ -7,18 +7,21 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
-#include <string_view>
+#include <ranges>
 
 #include "mov/app/appearance.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/to_list.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/settings.hpp"
@@ -33,10 +36,6 @@ static_assert(
     static_cast<std::size_t>(MapSettings::Service::Mapbox) ==
         static_cast<std::size_t>(view::BasemapService::mapbox) and
     view::every_basemap_service.size() == 2);
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 /// `path` as Qt writes paths ('/' separators), as the plugin appends to it.
 [[nodiscard]] QString qt_path(const std::filesystem::path& path) {
@@ -178,11 +177,10 @@ void MapSettings::chooseIndex(int index) {
 }
 
 QStringList MapSettings::basemapNames() {
-  QStringList names;
-  for (const view::BasemapInfo& row : view::basemap_table) {
-    names.push_back(to_qstring(row.name));
-  }
-  return names;
+  return to_list(view::basemap_table |
+                 std::views::transform([](const view::BasemapInfo& row) {
+                   return to_qstring(row.name);
+                 }));
 }
 
 int MapSettings::chosenIndex() const noexcept {
@@ -192,11 +190,7 @@ int MapSettings::chosenIndex() const noexcept {
 QStringList MapSettings::styleUrls(Service service) {
   const view::ServiceStyles styles =
       view::service_styles(static_cast<view::BasemapService>(service));
-  QStringList urls;
-  for (const std::string_view style : styles.list()) {
-    urls.push_back(to_qstring(style));
-  }
-  return urls;
+  return to_list(styles.list() | std::views::transform(to_qstring));
 }
 
 MapSettings::Service MapSettings::service() const noexcept {
@@ -206,20 +200,21 @@ MapSettings::Service MapSettings::service() const noexcept {
 int MapSettings::mapTypeIndex() const noexcept { return map_type_; }
 
 QString MapSettings::attribution() const {
-  QStringList parts;
-  for (const view::AttributionLink& link : view::info(shown_).attribution) {
-    parts.push_back(to_qstring(link.text));
-  }
+  const QStringList parts =
+      to_list(view::info(shown_).attribution |
+              std::views::transform([](const view::AttributionLink& link) {
+                return to_qstring(link.text);
+              }));
   return parts.join(QLatin1Char{' '});
 }
 
 QVariantList MapSettings::attributionLinks() const {
-  QVariantList links;
-  for (const view::AttributionLink& link : view::info(shown_).attribution) {
-    links.push_back(QVariantMap{{QStringLiteral("text"), to_qstring(link.text)},
-                                {QStringLiteral("url"), to_qstring(link.url)}});
-  }
-  return links;
+  return to_list(
+      view::info(shown_).attribution |
+      std::views::transform([](const view::AttributionLink& link) -> QVariant {
+        return QVariantMap{{QStringLiteral("text"), to_qstring(link.text)},
+                           {QStringLiteral("url"), to_qstring(link.url)}};
+      }));
 }
 
 QString MapSettings::attributionLogoName() const {

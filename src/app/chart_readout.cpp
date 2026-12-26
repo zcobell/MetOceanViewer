@@ -20,8 +20,8 @@
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
-#include "mov/core/present.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -123,14 +123,14 @@ struct Found {
 [[nodiscard]] view::LabelNotation notation_of(const ChartContent& content,
                                               const Drawing& drawing,
                                               const PaneDrawing& pane) {
-  view::LabelNotation notation = pane.notation;
   const auto unit = unit_of(content, pane.key);
-  for (const PaneDrawing& other : drawing.panes) {
-    if (unit_of(content, other.key) == unit) {
-      notation = view::refined(notation, other.notation);
-    }
-  }
-  return notation;
+  const auto of_this_unit = [&](const PaneDrawing& other) {
+    return unit_of(content, other.key) == unit;
+  };
+  return std::ranges::fold_left(
+      drawing.panes | std::views::filter(of_this_unit) |
+          std::views::transform(&PaneDrawing::notation),
+      pane.notation, view::refined);
 }
 
 /// What every series is read from.
@@ -213,14 +213,13 @@ struct Read {
   const QString time = chart_words::moment(
       locale, crosshair.at, content.zone(),
       chart_words::year_for(drawing.viewport.span(), content.zone()));
-  const std::vector<QString> read = core::present(
-      std::views::zip(rows, content.series()) |
-      std::views::transform([](const auto& line) {
+  const std::vector<QString> read = core::filter_map(
+      std::views::zip(rows, content.series()), [](const auto& line) {
         const auto& [row, series] = line;
         return row.drawn ? std::optional{chart_words::spoken(
                                chart_words::name(series), row.state, row.text)}
                          : std::nullopt;
-      }));
+      });
   return {.shown = true,
           .keyed = crosshair.keyed,
           .x = crosshair.x,

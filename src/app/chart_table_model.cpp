@@ -12,7 +12,6 @@
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
-#include <QStringList>
 #include <QThreadPool>
 #include <QVariant>
 #include <algorithm>
@@ -35,6 +34,7 @@
 #include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/app/list_row.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
@@ -309,18 +309,17 @@ void ChartTableModel::say_rows_changed(const QList<int>& roles) {
 QList<ChartTableCell> ChartTableModel::cells(const Chart& chart,
                                              Time at) const {
   const QLocale locale;
-  QList<ChartTableCell> out;
-  for (const Column& c : table_.columns) {
-    const Cell cell =
-        cell_at(*chart.content().series()[c.series].series, at, chart.now());
-    out.push_back(
-        {.text = chart_words::reading(
-             cell.state,
-             cell.value ? chart_words::number(locale, *cell.value, c.notation)
-                        : QString{}),
-         .state = ReadoutListModel::state_of(cell.state)});
-  }
-  return out;
+  return to_list(
+      table_.columns | std::views::transform([&](const Column& c) {
+        const Cell cell = cell_at(*chart.content().series()[c.series].series,
+                                  at, chart.now());
+        return ChartTableCell{
+            .text = chart_words::reading(
+                cell.state, cell.value ? chart_words::number(
+                                             locale, *cell.value, c.notation)
+                                       : QString{}),
+            .state = ReadoutListModel::state_of(cell.state)};
+      }));
 }
 
 QString ChartTableModel::time_text(const Chart& chart, Time at) {
@@ -335,17 +334,18 @@ QString ChartTableModel::time_text(const Chart& chart, Time at) {
 
 QString ChartTableModel::spoken(const Chart& chart, Time at) const {
   const QLocale locale;
-  QStringList read;
-  for (const Column& c : table_.columns) {
+  const auto spoken_cell = [&](const Column& c) {
     const ChartSeries& s = chart.content().series()[c.series];
     const Cell cell = cell_at(*s.series, at, chart.now());
-    read << chart_words::spoken(
+    return chart_words::spoken(
         s.label, cell.state,
         cell.value ? chart_words::quantity(locale, *cell.value, c.notation,
                                            s.series->series().meta().unit())
                    : QString{});
-  }
-  return chart_words::spoken_at(time_text(chart, at), read);
+  };
+  return chart_words::spoken_at(
+      time_text(chart, at),
+      to_list(table_.columns | std::views::transform(spoken_cell)));
 }
 
 }  // namespace mov::app

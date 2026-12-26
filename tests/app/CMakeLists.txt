@@ -79,6 +79,7 @@ mov_add_test(
         test_station_layers.cpp
         test_station_search.cpp
         test_timer.cpp
+        test_to_list.cpp
         test_usgs_key_setting.cpp
         test_zone_offsets.cpp
     # mov_nc_fixtures: Add data's netCDF files of the kinds not read.

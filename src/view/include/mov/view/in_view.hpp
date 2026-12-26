@@ -3,9 +3,14 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <ranges>
+#include <utility>
 
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
@@ -33,6 +38,18 @@ struct InViewCounts {
   friend constexpr bool operator==(const InViewCounts&,
                                    const InViewCounts&) = default;
 };
+
+/// The sum of the counts that are known; nullopt when none is.
+template <std::ranges::input_range R>
+  requires std::same_as<std::ranges::range_value_t<R>,
+                        std::optional<std::uint32_t>>
+[[nodiscard]] constexpr std::optional<std::uint32_t> sum_of_known(R&& counts) {
+  return std::ranges::fold_left(
+      std::forward<R>(counts), std::optional<std::uint32_t>{},
+      [](std::optional<std::uint32_t> sum, std::optional<std::uint32_t> count) {
+        return count ? sum.value_or(0) + *count : sum;
+      });
+}
 
 /// The counts of `payload`'s stations inside `box` (closed; across the
 /// antimeridian when the box crosses it), with `shown` the types the user

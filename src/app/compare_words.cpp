@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <iterator>
 #include <span>
-#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -22,6 +21,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/app/station_fetch.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
@@ -34,8 +34,6 @@
 namespace mov::app::compare_words {
 
 namespace {
-
-using chart_words::from_utf8;
 
 [[nodiscard]] QString sits_out(const view::SitsOut& why) {
   return std::visit(
@@ -119,10 +117,10 @@ using chart_words::from_utf8;
   QStringList parts{subject.source};
   if (const auto* const drawn = std::get_if<Drawn>(&subject.standing)) {
     if (const auto datum = drawn->series->series().meta().datum()) {
-      parts << from_utf8(core::to_string(*datum));
+      parts << to_qstring(core::to_string(*datum));
     }
     if (const auto step = drawn->series->plot().step()) {
-      parts << from_utf8(view::interval_label(*step));
+      parts << to_qstring(view::interval_label(*step));
     }
   }
   return parts;
@@ -227,7 +225,7 @@ QString heading(const ChartContent& chart,
       [&chart, residual](const view::AxisGroup& pane) {
         // A residual's own quantity is a difference: of water levels, always
         // (core::residual).
-        return residual ? from_utf8(
+        return residual ? to_qstring(
                               core::info(core::Quantity::water_level).long_name)
                         : chart_words::pane_title(chart, pane);
       });
@@ -244,7 +242,7 @@ QString unit_line(const ChartContent& chart) {
   if (panes.empty()) {
     return {};
   }
-  return from_utf8(view::unit_line(
+  return to_qstring(view::unit_line(
       chart.series()[panes.front().series.front()].series->series().meta()));
 }
 

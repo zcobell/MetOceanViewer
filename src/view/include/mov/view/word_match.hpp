@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <ranges>
 #include <string_view>
 
@@ -17,13 +18,11 @@ namespace mov::view {
 /// spaces only, matches every text.
 [[nodiscard]] constexpr bool matches_words(std::string_view text,
                                            std::string_view query) noexcept {
-  for (const auto word : query | std::views::split(' ')) {
-    const std::string_view w{word.begin(), word.end()};
-    if (not w.empty() and not text.contains(w)) {
-      return false;
-    }
-  }
-  return true;
+  // Of two spaces in a row the word between is empty, which every text holds.
+  return std::ranges::all_of(
+      query | std::views::split(' '), [text](const auto& word) {
+        return text.contains(std::string_view{word.begin(), word.end()});
+      });
 }
 
 }  // namespace mov::view

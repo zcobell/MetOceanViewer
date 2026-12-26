@@ -17,9 +17,9 @@
 #include <iterator>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -30,9 +30,13 @@
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/search_fold.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/app/to_list.hpp"
+#include "mov/app/to_qstring.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/camera_view.hpp"
@@ -47,10 +51,6 @@ namespace mov::app {
 namespace {
 
 using Section = StationListModel::Section;
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 [[nodiscard]] QString section_title(StationRow::Section section) {
   switch (section) {
@@ -234,11 +234,10 @@ void StationSearch::setText(const QString& text) {
 }
 
 QStringList StationSearch::scopeNames() {
-  QStringList names;
-  for (const view::SearchScope& scope : view::search_scopes) {
-    names.push_back(to_qstring(view::scope_label(scope)));
-  }
-  return names;
+  return to_list(view::search_scopes |
+                 std::views::transform([](const view::SearchScope& scope) {
+                   return to_qstring(view::scope_label(scope));
+                 }));
 }
 
 int StationSearch::scopeIndex() const {
@@ -362,24 +361,18 @@ void StationSearch::rebuild_all() {
   const core::UnitSystem units = services_.display.units();
   const auto rows_of = [&](Section section,
                            const std::vector<view::SavedStation>& list) {
-    std::vector<StationRow> rows;
-    rows.reserve(list.size());
-    for (const view::SavedStation& saved : list) {
-      rows.push_back(row_of(section, view::to_station_ref(saved), false,
-                            std::nullopt, units));
-    }
-    return rows;
+    return core::to_vector(
+        list | std::views::transform([&](const view::SavedStation& saved) {
+          return row_of(section, view::to_station_ref(saved), false,
+                        std::nullopt, units);
+        }));
   };
   favorite_rows_ = rows_of(Section::Favorites, favorites_);
   recent_rows_ = rows_of(Section::Recents, recents_);
-  std::vector<view::SearchEntry> entries;
-  entries.reserve(favorites_.size());
-  for (const view::SavedStation& saved : favorites_) {
-    if (auto entry = entry_of(services_.layers, view::to_station_ref(saved))) {
-      entries.push_back(*std::move(entry));
-    }
-  }
-  favorite_index_ = view::SearchIndex{std::move(entries)};
+  favorite_index_ = view::SearchIndex{
+      core::filter_map(favorites_, [this](const view::SavedStation& saved) {
+        return entry_of(services_.layers, view::to_station_ref(saved));
+      })};
   rebuild_rows();
 }
 

@@ -9,8 +9,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
-#include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -19,6 +19,7 @@
 
 #include "mov/app/export_source.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_message.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
@@ -249,9 +250,7 @@ class ProblemWords {
 template <class Member, class Line>
 [[nodiscard]] QStringList lines_of(const std::vector<Member>& members,
                                    Line line) {
-  QStringList lines;
-  std::ranges::transform(members, std::back_inserter(lines), line);
-  return lines;
+  return to_list(members | std::views::transform(line));
 }
 
 /// "D Shell Beach".

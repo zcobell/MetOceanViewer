@@ -12,11 +12,13 @@
 #include <cstdlib>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/zone_offsets.hpp"
 
 namespace mov::app {
@@ -73,12 +75,12 @@ constexpr std::chrono::years longest_listed{view::max_zone_transitions / 2};
           static_cast<std::uint64_t>(Time::duration{longest_listed}.count())) {
     return {};
   }
-  std::vector<view::Transition> out;
-  for (const QTimeZone::OffsetData& data :
-       zone.transitions(to_qt(covered.begin()), to_qt(covered.end()))) {
-    out.push_back({.at = from_qt(data.atUtc), .clock = setting(data)});
-  }
-  return out;
+  return core::to_vector(
+      zone.transitions(to_qt(covered.begin()), to_qt(covered.end())) |
+      std::views::transform([](const QTimeZone::OffsetData& data) {
+        return view::Transition{.at = from_qt(data.atUtc),
+                                .clock = setting(data)};
+      }));
 }
 
 }  // namespace
