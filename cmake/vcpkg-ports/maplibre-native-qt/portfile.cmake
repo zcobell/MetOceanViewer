@@ -221,6 +221,23 @@ vcpkg_replace_string(
 "
 )
 
+# OpenGL: every frame of the map leaked the QSGTexture it was shown with, and
+# that one's QRhiTexture: about half a kilobyte. The node makes a new one of
+# MapLibre's GL texture for each frame and told Qt that it does not own it, to
+# keep Qt from deleting the GL texture. Qt never would: a QSGTexture made by
+# fromNative wraps the texture and does not own it ("deleting the returned
+# QSGTexture [...] will not destroy the underlying" one, says its
+# documentation). MapLibre deletes the GL texture itself, at the next frame.
+# Owned, the wrapper goes when the next frame's takes its place, or with the
+# node, both between two frames; no other code of the plugin keeps it. The
+# Metal node has always owned its wrappers.
+# Test: the map's gui tests under LeakSanitizer (the asan-qt preset). Added in
+# port-version 7.
+vcpkg_replace_string("${SOURCE_PATH}/src/quick/texture_node_opengl.cpp"
+    "setOwnsTexture(false); // Don't delete MapLibre's texture!"
+    "setOwnsTexture(true); // The wrapper, not MapLibre's texture."
+)
+
 if(VCPKG_TARGET_IS_OSX)
     # Qt Quick renders through Metal on macOS; OpenGL is deprecated there.
     set(renderer -DMLN_WITH_METAL=ON)

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Zach Cobell
+
+# What LeakSanitizer does not report (LSAN_OPTIONS in the asan-qt test preset).
+# Each entry says whose the memory is and why it is no leak of ours.
+
+# The buffer libdbus reads a message into, for the connection that Qt's D-Bus
+# thread holds until the process ends (_dbus_read under libQt6DBus): one block
+# of 2064 bytes in every program with a window on X11, however long it runs.
+# Neither library is ours, and nothing of ours is in the stack.
+leak:libdbus-1.so

@@ -104,8 +104,12 @@ if(WIN32)
 endif()
 
 # Some 650 cases, a few of which wait for the request gate's real spacing: about
-# 110 s in a debug build, more under a sanitizer.
-set_tests_properties(mov_app_tests PROPERTIES TIMEOUT 300)
+# 110 s in a debug build, 270 s with ASan and UBSan.
+set(app_tests_timeout 300)
+if(MOV_ENABLE_SANITIZER_ADDRESS)
+    set(app_tests_timeout 600)
+endif()
+set_tests_properties(mov_app_tests PROPERTIES TIMEOUT ${app_tests_timeout})
 
 # The hidden [stress] cases of the selection's fetch (test_selection_fetch.cpp;
 # docs/gui-design.md §8), as their own test, so they can be repeated alone:

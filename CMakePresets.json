@@ -156,7 +156,10 @@
         "qt"
       ],
       "displayName": "GCC debug + ASan/UBSan, Qt layers",
-      "description": "asan plus the Qt layers (providers, the app). Its tests are the qt-labelled ones (offscreen): the providers' QFuture chains, the transport's reply lifetimes (B23) and the job's tasks run instrumented."
+      "description": "asan plus the Qt layers (providers, the app). Its tests are those of the labels qt (offscreen) and gui (Xvfb on Linux): the providers' QFuture chains, the transport's reply lifetimes (B23), the job's tasks, and the map and the charts as they draw run instrumented. Two links at once: four of its test programs ran out of 15 GB.",
+      "cacheVariables": {
+        "CMAKE_JOB_POOLS": "link=2"
+      }
     },
     {
       "name": "coverage",
@@ -489,11 +492,14 @@
       "configurePreset": "asan-qt",
       "environment": {
         "UBSAN_OPTIONS": "print_stacktrace=1",
-        "QT_QPA_PLATFORM": "offscreen"
+        "LSAN_OPTIONS": "suppressions=${sourceDir}/tests/lsan-suppressions.txt:print_suppressions=0"
       },
       "filter": {
         "include": {
-          "label": "qt"
+          "label": "^(qt|gui)$"
+        },
+        "exclude": {
+          "label": "live"
         }
       }
     },
