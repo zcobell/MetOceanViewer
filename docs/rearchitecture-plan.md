@@ -747,13 +747,14 @@ style A). The mockups are not in the repository.
     hard-coded 0.00001° Euclidean distance in degrees. v5 takes the *nearest* station
     by geodesic distance in metres within a tolerance the user can change, shows the
     pairing distance, and lets the user change a pairing. Default tolerance and index
-    structure are set in the Phase 4 design document.
+    structure are set in the Phase 4 design document. *Amended by decision 134:* the user's
+    own observations go before a public gauge.
 52. **No automatic datum shift for model output.** As in v4, the user shifts a model
     series manually.
 53. **Comparison statistics: RMSE, R² and the field's standard skill measures.** The
     proposed set, fixed in the Phase 6 design document for the owner's review: mean
     error (bias), RMSE, R², Willmott index of agreement, Nash–Sutcliffe efficiency,
-    scatter index, peak error and peak timing error.
+    scatter index, peak error and peak timing error. *Fixed by decision 130.*
 54. **HWM error classes as in the code, configurable.** `core::ErrorClasses` (seven
     breaks, eight classes; `meters_default` and `feet_default`) stay the defaults; the
     user can edit the breaks.
@@ -1136,6 +1137,36 @@ style A). The mockups are not in the repository.
      that did not confirm; always for IMEDS, which holds no station ids), closes the question, and
      the app stays open with the toast (`docs/chart-design.md` §6.4). On macOS a quit whose reason
      the app does not know asks, rather than cancel the export.
+130. **The measures of model against gauge (decided 2026-12-25, owner; fixes 53).** Always shown:
+     the count of matched times, bias, RMSE, R², and the peak's difference in height and time.
+     One click away: Willmott, Nash–Sutcliffe and the scatter index (waves and speeds only).
+     Where the gauge stopped in the storm, the peak reads "not observed"
+     (`docs/phase6-design.md` §3.2, §3.3).
+131. **The model is interpolated linearly to the gauge's times (decided 2026-12-25, owner),**
+     between values at most one hour apart (`docs/phase6-design.md` §3.2).
+132. **A model's vertical datum is asked for when its file is added (decided 2026-12-25,
+     owner).** "Not stated" is allowed; without a datum there are no statistics. The last
+     answer is filled in (`docs/phase6-design.md` §2.1).
+133. **A gauge is shown on the model's datum by itself (decided 2026-12-25, owner)** where it
+     offers that datum, never against a datum the user chose (`docs/phase6-design.md` §3.4).
+134. **The user's own observation file goes before a public gauge in pairing (decided
+     2026-12-25, owner; amends 51).** The pair can be changed by hand
+     (`docs/phase6-design.md` §3.4).
+135. **USGS heights above a gauge's own zero are drawn beside the model, without statistics,
+     in v5.0 (decided 2026-12-25, owner)** (`docs/phase6-design.md` §3.4).
+136. **"Compare all stations" is in v5.0 (decided 2026-12-25, owner),** built last and the
+     first to be dropped (`docs/phase6-design.md` §3.6).
+137. **The HWM regression goes through zero first (decided 2026-12-25, owner),** in the
+     application and the command line, with a switch (`docs/phase6-design.md` §4.1).
+138. **The HWM band lies around the average error (decided 2026-12-25, owner).** It is on at
+     first, with 2 standard deviations (`docs/phase6-design.md` §4.1).
+139. **A session holds the downloaded gauge data of the stations shown when it is saved
+     (decided 2026-12-25, owner)** (`docs/phase6-design.md` §5, §6.2).
+140. **Opening a session changes neither units nor time zone (decided 2026-12-25, owner);** the
+     file records them (`docs/phase6-design.md` §6.2).
+141. **The application asks before unsaved work is lost (decided 2026-12-25, owner),** at New,
+     Open and Quit, and only when there are added files or compared stations. A moved map does
+     not count (`docs/phase6-design.md` §6.1).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

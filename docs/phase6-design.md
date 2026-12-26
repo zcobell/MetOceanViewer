@@ -1,11 +1,12 @@
 # MetOceanViewer v5 — Phase 6 design: model data, high-water marks and sessions
 
-Status: **revision 2** (2026-12-25), after three reviews. Nothing of it is built. The questions
-in §10 are open; each has a recommendation, and the text above it assumes that recommendation.
+Status: **approved by the owner (2026-12-25) but for the drawings** (§9). Revision 2, after three
+reviews. Nothing of it is built. The owner's answers are D130 to D141 (§10); one thing is still
+open there, the real files.
 References to code are to commit `926aa37e` (`ui-loose-ends`, for `phase5`).
 
 **Reading order.** §0 (overview, decisions) → §1 (scope) → the parts, §2 to §8 → §9 (work
-packages) → §10 (questions). Whoever builds sessions reads §5 before §6.
+packages) → §10 (decisions). Whoever builds sessions reads §5 before §6.
 
 Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
 `docs/chart-design.md` (CH), `docs/core-design.md` (CD), `docs/providers-design.md` (PD),
@@ -15,7 +16,7 @@ Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
 |---|---|---|
 | `D#` | owner decision | plan §6 |
 | `L#` | this page's own decision | §0.3 |
-| `Q#` | question to the owner; `CH Q#` is the chart page's | §10 |
+| `Q9` | the one question still open; `CH Q#` is the chart page's | §10 |
 | `P#` | work package | §9 |
 
 ---
@@ -53,8 +54,8 @@ Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
 |---|---|---|
 | L1 | A station layer has a **role**, *Model* or *Observations*. ADCIRC and D-Flow layers are Model; station netCDF and IMEDS start as Observations and can be switched. | A station netCDF may hold either, and pairing must know. |
 | L2 | What the user states or changes about a layer is kept **beside** the file's data, per column, never written into it. | It can be undone, and a session stores both. |
-| L3 | Observations from the user's own files are paired before a network's gauge. | Amends D51: Q11. |
-| L4 | A run is never shifted by itself (D52). Instead **the gauge is asked for in the run's datum**, where the network offers it. | No number of ours enters the comparison. Q12. |
+| L3 | Observations from the user's own files are paired before a network's gauge. | D134, which amends D51. |
+| L4 | A run is never shifted by itself (D52). Instead **the gauge is asked for in the run's datum**, where the network offers it. | D133: no number of ours enters the comparison. |
 | L5 | A high-water mark is not a station: it has its own reference type, so it cannot enter Compare or favorites. | `ProjectStationRef` leads to a time series everywhere (`station_ref.hpp:31`). |
 | L6 | An HWM layer's classes stay as they were when it was added; a change of display units converts the legend and never recolors a mark. | Colors that change with a unit would be read as changed errors. |
 | L7 | `.movs` is gzip over text lines, each a JSON document; the same lines unpacked are read too. | One line at a time bounds memory, and a user can still unpack and read the file. |
@@ -115,7 +116,7 @@ in another order would put stations in the wrong places without an error.
 - **Coordinate system** is an EPSG number, 4326 at first, with its name beside it once known.
 - **Datum** applies to elevations only: "Not stated", or a datum that means the same at every
   station (`core::comparable_across_stations`), so never a gauge's own zero (STND). It is asked for
-  because our readers find none in these files, and nothing can be compared without it (Q5).
+  because our readers find none in these files, and nothing can be compared without it (D132).
 - **Remembered** until the application closes: the coordinate system and datum used last. A cold
   start is never carried to another run by itself.
 
@@ -253,12 +254,12 @@ When there is nothing to compare, the row says why, with the way out:
 | the run's datum is not stated | "Run A's datum is not stated." State it… |
 | the gauge does not offer that datum | "This gauge has no NAVD88." Shift Run A… |
 | the gauge is shown on another datum | "The gauge is on MLLW, Run A on NAVD88." Show the gauge on NAVD88 |
-| the gauge knows only its own zero | "This gauge gives heights above its own zero, not above a common datum." (Q14) |
+| the gauge knows only its own zero | "This gauge gives heights above its own zero, not above a common datum." (D135) |
 | the gauge is shown for another quantity | "This is the wind speed." Show the water level |
 | the run is at another time | "Run A covers 8 to 18 Sep 2004." Show that time |
 | under 2 matched times | "No common times", or "Run A has a value every 3 h; an hour is the most we fill in" |
 
-### 3.2 Measures (D53, for review: Q3)
+### 3.2 Measures (D130)
 
 `o` is observed, `m` model, `e = m − o`, over the `n` matched times; a bar is a mean. Both series are
 in the display unit *before* they are matched: a gage height in feet meets a run in metres, and a
@@ -277,7 +278,7 @@ bias in °C is not converted as a temperature is.
   says so.
 - Directions have none of these: 359° and 1° are 2° apart, not 358°.
 
-**Matching times (Q4).** The model is interpolated linearly (`std::lerp`) to the observations'
+**Matching times (D131).** The model is interpolated linearly (`std::lerp`) to the observations'
 times, between consecutive values at most an hour and a minute apart, never across a Missing or Dry
 one. The minute is for runs whose step does not divide the hour: 0.7 s gives 3,600.1 s. At a common
 time that is the value itself. At a one-hour step the error is at most about 3 % of the amplitude
@@ -320,7 +321,7 @@ the table about where observations stop is shown whenever rule 4 fires.
 
 **Which station.** For a model station and its quantity, in this order; the first that exists wins:
 1. the user's own choice, or "None";
-2. a station of an Observations layer that has the quantity (L3, Q11);
+2. a station of an Observations layer that has the quantity (L3, D134);
 3. a gauge *known* to offer it: a CO-OPS station by its catalog entry, a USGS site by the
    parameters in its entry;
 4. a gauge that *may* offer it: an NDBC station, whose entry says only what platform it is.
@@ -340,7 +341,7 @@ is made, so nothing is fetched twice. `CoopsChoice` and `UsgsChoice` keep who ch
 `default`, `follows_run` or `user`. A user's choice is never changed for them. Runs on other datums
 say so in their row. Of 295 CO-OPS stations with observed levels, 168 offer NAVD88. For USGS a datum
 is a parameter: 144 sites give heights above a common datum (62620, 62619); 13,112 others give only
-gage height above their own zero, which is drawn and not compared (Q14).
+gage height above their own zero, which is drawn and not compared (D135).
 
 ### 3.5 Types and layers
 
@@ -388,7 +389,7 @@ Such a line needs a second source, the pair in that layer; a member without one 
 reason. A member that is itself a station of that layer shows its own series. When the layer goes,
 the measure is Observed again.
 
-### 3.6 All stations of a run (Q7)
+### 3.6 All stations of a run (D136)
 
 A layer's menu has "Compare all stations…": a table with a row per pair and its measures, sortable,
 where a click selects the station, and CSV export. It first asks for the **time to compare**, from
@@ -403,7 +404,8 @@ fails is a row with the reason.
   (CD §3); n of 2 and 3; constant series; feet against metres; matching against a brute-force join
   over generated times, at the hour's limit.
 - `core`, peaks: **the gauge that fails six hours before landfall and returns two days later; the one
-  that never returns**; one whose record ends while it rises; the one that fails on the falling side; a run dry at the peak; two equal
+  that never returns**; one whose record ends while it rises; the one that fails on the falling side;
+  a run dry at the peak; two equal
   spring tides; an outage far from both peaks, which must not withhold; pressure.
 - `core`: `nearest_on_ground` against `core::distance` over all points, at the poles and the
   antimeridian.
@@ -430,8 +432,9 @@ ground, the class, the position, and "Mark 37 of gustav.csv" (the file has no na
 **The scatter plot** is reached from the layer's menu and from a mark's card. It is a card of
 its own in the panel, and Expand shows it large (D58's frame):
 - modeled over observed, one scale for both axes, so that the 1:1 line is a diagonal;
-- the regression line with its equation; "Through zero" switches the intercept (Q8);
-- a band of 1, 2 or 3 standard deviations, 2 at first and shown, as in v4 (Q13);
+- the regression line with its equation; "Through zero" switches the intercept (D137);
+- a band of 1, 2 or 3 standard deviations around the mean error, `y = x + ē ± kσ`, shown at first
+  with 2 (D138);
 - discs in their class color;
 - hover or arrow keys walk the marks; the mark is ringed on the map as well, and Enter selects it;
 - below: marks, wet, dry, slope, intercept, R², mean error, standard deviation. Dry marks are
@@ -567,7 +570,7 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   and their range, pairs, the types shown. The view is saved too, but looking around changes nothing:
   the camera, the selected station with its query, the chart's window.
 - **Before unsaved work is lost** (New, Open, Quit), the application asks: Save, Don't save, Cancel
-  (Q6), only when there is a layer or a compared station. An export under way is part of the same
+  (D141), only when there is a layer or a compared station. An export under way is part of the same
   question (D129). When the save fails or is cancelled, New, Open and Quit stop there. At the end of
   the login session nothing is asked (D129).
 - **Too large to save:** said when the layer that makes it so is added, in its row and once in a
@@ -583,8 +586,8 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
 |---|---|
 | *Work:* layers in order, with data and settings; pairing tolerance and pairs by hand; types shown (D122); the compared stations with choices, slots, measure and range | theme, translucency, basemap |
 | *View:* camera, the selection with its choice, the range, the chart's window | favorites, recent stations, recent sessions |
-| the answers of what is shown (Q1, §5) | the USGS key and the Mapbox token, ever |
-| the display units and zone, for information (Q2) | cache and update settings, the harmonics file |
+| the answers of what is shown (D139, §5) | the USGS key and the Mapbox token, ever |
+| the display units and zone, for information (D140) | cache and update settings, the harmonics file |
 
 While a session file is open, the camera and the types shown are the session's: `MapCamera::remember`
 and the types' writer in `AppState` (`remember_shown_types`, `src/app/app_state.cpp:66`) ask
@@ -787,24 +790,24 @@ one leads.
 | P | What | Size | Needs | Reviewers |
 |---|---|---|---|---|
 | P1 | Both new `FileType`s through detection, Add data's table, the CLI's `convert`; `.movs` in the packages; a file named at start and `QFileOpenEvent` reach Add data | S | — | neckbeard-nate, architecture-clarity-reviewer |
-| P2 | `core`: `skill.hpp` with peaks, `PairMoments`, `nearest_on_ground`, `rebase`, golden values | M | Q3, Q4 | ben-deane, sean-parent, jason-turner, conor-hoekstra |
-| P3 | `io`: the session format, gzip in pieces, schema, fuzzing, the measurement of §6.4 | L | P1, Q1, Q2 | neckbeard-nate, ben-deane, sean-parent |
+| P2 | `core`: `skill.hpp` with peaks, `PairMoments`, `nearest_on_ground`, `rebase`, golden values | M | — | ben-deane, sean-parent, jason-turner, conor-hoekstra |
+| P3 | `io`: the session format, gzip in pieces, schema, fuzzing, the measurement of §6.4 | L | P1 | neckbeard-nate, ben-deane, sean-parent |
 | P4 | Layers as a sum, `StationSettings`, the settings in a display's identity, own colors, the layer's menu | M | `rebase` of P2; drawing 5 for the menu | ben-deane, architecture-clarity-reviewer, uncle-bob-martin |
 | P5 | Restoring an answer (§5), without a file: wishes, `SavedAnswers`, the three sources | M | — | bryce-lelbach, ben-deane, neckbeard-nate |
 | P6 | `io`: `read_legacy_session` | S | P1 | neckbeard-nate, ben-deane |
 | P7 | Speed and direction of a run's components; dry D-Flow stations | S | — | neckbeard-nate, conor-hoekstra |
-| P8 | Add data: inspect stage, forms, the pane | L | P4, drawing 1, Q5 | architecture-clarity-reviewer, bryce-lelbach, neckbeard-nate |
-| P9 | Pairing and the request table, in `view` | M | P2, P4, Q11, Q12 | ben-deane, conor-hoekstra |
+| P8 | Add data: inspect stage, forms, the pane | L | P4, drawing 1 | architecture-clarity-reviewer, bryce-lelbach, neckbeard-nate |
+| P9 | Pairing and the request table, in `view` | M | P2, P4 | ben-deane, conor-hoekstra |
 | P10 | `ModelComparison`, `PairFetch`, Details' composed chart, the gauge's datum | L | P7, P9 | bryce-lelbach, architecture-clarity-reviewer, ben-deane |
 | P11 | The comparison in Details, all measures, changing a pair, statistics of the window | M | P10, drawing 2 | architecture-clarity-reviewer, uncle-bob-martin |
 | P12 | HWM layer: payload, map style, legend, `MarkRef`, the mark's card, classes | M | P4; the unit's option needs P8; drawing 3 | architecture-clarity-reviewer, ben-deane, uncle-bob-martin |
-| P13 | HWM scatter plot and statistics; the CLI's default (Q8) | M | P12, drawing 4, Q8, Q13 | architecture-clarity-reviewer, conor-hoekstra, neckbeard-nate |
+| P13 | HWM scatter plot and statistics; the CLI's default (D137) | M | P12, drawing 4 | architecture-clarity-reviewer, conor-hoekstra, neckbeard-nate |
 | P14 | `Sessions`: snapshot, restore, what changed, open files | L | P3, P5, P9, P13's settings | bryce-lelbach, neckbeard-nate, ben-deane, architecture-clarity-reviewer |
-| P15 | Session commands, recent files, the question at New, Open and Quit | M | P14, Q6 | architecture-clarity-reviewer, uncle-bob-martin, neckbeard-nate |
+| P15 | Session commands, recent files, the question at New, Open and Quit | M | P14 | architecture-clarity-reviewer, uncle-bob-martin, neckbeard-nate |
 | P16 | `.mvs` import in the application | M | P6, P7, P8 | neckbeard-nate, architecture-clarity-reviewer |
 | P17 | Exports of §8 | M | P11, P13 | conor-hoekstra, neckbeard-nate, architecture-clarity-reviewer |
 | P18 | Compare: Model and Model − observed, peaks against the highlighted member | M | P10, C27, C29 | architecture-clarity-reviewer, ben-deane |
-| P19 | Compare all stations | M | P11, P17, drawing 6, Q7 | bryce-lelbach, architecture-clarity-reviewer |
+| P19 | Compare all stations | M | P11, P17, drawing 6 | bryce-lelbach, architecture-clarity-reviewer |
 | P20 | Phase end: pictures, screen readers, the other pages' sync, the whole gate | M | all | architecture-clarity-reviewer on the whole phase, then documentation-reviewer and prose-editor |
 
 - **At once, side by side:** P1, P2, P5 and P7, before any drawing; P3 and P6 follow P1, P4 follows
@@ -827,7 +830,7 @@ and dark. None is needed for P1 to P3, P5 to P7, P9 and P10.
 3. Marks on the map, the legend in the Data tab, a mark's card.
 4. The scatter plot in the panel and expanded, with the band and a hovered mark.
 5. A layer's row and menu, with a shift, a color of its own and a long name; the shift dialog.
-6. "Compare all stations", if Q7 is yes.
+6. "Compare all stations".
 
 **Risks**
 
@@ -841,25 +844,28 @@ and dark. None is needed for P1 to P3, P5 to P7, P9 and P10.
 
 ---
 
-## 10. Questions for the owner
+## 10. The owner's decisions
 
-| # | Question | Recommendation, and what the other answer changes | Packages |
-|---|---|---|---|
-| Q1 | **Do sessions hold the fetched observations too?** D57: a session embeds the data it shows. D86: observations are not cached on disk. | Yes, for what is shown. The session shows the same curves and numbers years later, offline, though a network has since revised its data. No: opening always needs the network, and a number in a report may no longer be found. | P3, P5 |
-| Q2 | **Does a `.movs` carry the display units and zone** (left open by D120)? | Record them, do not apply them: units and zone stay one user setting. Applying them would change the user's setting, or need a second one. | P3 |
-| Q3 | **Are §3.2's measures and §3.3's peaks right (D53)?** | As they are there. In the card: n, bias, RMSE, R², peak; the others under All measures. | P2, P11 |
-| Q4 | **May the model be interpolated to the observations' times?** | Yes, over steps of at most an hour. With equal times only, a half-hourly run would use a fifth of a 6-minute gauge's values, and some runs none. | P2 |
-| Q5 | **Must the user state a run's datum?** | Ask when adding an elevation file, with "Not stated" allowed. Not asking makes adding silent, and every comparison starts with "State it…". | P8 |
-| Q6 | **Ask before unsaved work is lost?** Project layers vanish at quit today without a word. | Yes, at New, Open and Quit; never for a moved map or another station looked at. | P15 |
-| Q7 | **"Compare all stations" of a run in v5.0?** | Yes, last, and first to cut. No: the table is made by hand, a station at a time. | P19 |
-| Q8 | **Which HWM regression is shown first?** v4's box "Force Regression Line Through Zero" was ticked by default (`MetOceanViewer/ui/mainwindow.ui:4990`), and its statistics went through zero even when it was not (LF N1). v4's command line fitted an intercept unless told `-z`; so does v5's. | Through zero, in the application and the command line alike, with a switch. With an intercept in both, the numbers differ from what v4's users have in their reports. | P13 |
-| Q9 | **Real files:** asked already. A D-Flow FM history (2D and 3D), an ADCIRC netCDF station file with a real date, a v4 session with ADCIRC or D-Flow rows, an HWM file of a study. | Before P8 ends. | P6 to P8, P13 |
-| Q11 | **Do the user's own observation files go before a network's gauge in pairing?** D51 says the nearest station. | Yes: who adds observations wants to compare with them. No: the nearest wins, and with two at one place it is chance which. | P9 |
-| Q12 | **Does a gauge change to the run's datum by itself?** | Yes, unless the user has chosen its datum. The run's numbers stay as the file has them. No: the comparison starts with "Show the gauge on NAVD88". | P9, P10 |
-| Q13 | **Where does the HWM band lie?** v4 drew it around the 1:1 line, but the standard deviation is measured around the mean error. | Around the mean error, `y = x + ē ± kσ`: then the band holds the share of marks that one expects. Around the 1:1 line it looks like v4 and is off by the bias. | P13 |
-| Q14 | **USGS gage height:** 13,112 sites give heights above their own zero only. Is it enough to draw them, without statistics? | Yes for v5.0. Else the user types the height of a gauge's zero for a pair ("0.35 m NAVD88"), saved with the session: a small package more. | P9 |
+Asked and answered on 2026-12-25, every one as recommended. The text is in the plan, §6.
 
-Q10 (drawings) is settled practice: §9 lists them.
+| Decision | About | Here |
+|---|---|---|
+| D130 | the measures; a peak that was not observed | §3.2, §3.3 |
+| D131 | the model interpolated to the gauge's times | §3.2 |
+| D132 | asking for a run's datum | §2.1 |
+| D133 | the gauge on the run's datum | §3.4 |
+| D134 | the user's own observations first; amends D51 | §3.4 |
+| D135 | USGS heights above a gauge's own zero | §3.4 |
+| D136 | "Compare all stations" | §3.6 |
+| D137 | the HWM regression through zero first. As v4's window had it, where the box was ticked at first and the statistics ignored it (LF N1); v4's command line, and v5's until P13, fit an intercept | §4.1 |
+| D138 | the HWM band around the mean error; v4 drew it around the 1:1 line | §4.1 |
+| D139 | gauge data in a session | §5, §6.2 |
+| D140 | units and zone recorded, not applied | §6.2 |
+| D141 | the question before unsaved work is lost | §6.1 |
+
+**Still open, Q9: real files,** asked for already and needed before P8 ends (P6 to P8, P13): a D-Flow
+FM history (2D and 3D), an ADCIRC netCDF station file with a real date, a v4 session with ADCIRC or
+D-Flow rows, and an HWM file of a study.
 
 ---
 
@@ -875,6 +881,6 @@ To change when this page is approved; nothing is changed yet.
 | `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; `session.hpp`; the importer |
 | `docs/adding-a-network.md` | the row of `observed_choice`; the station's rule in the session format |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |
-| `docs/cli.md` | `convert` refuses session files and says what opens them; `hwm-stats`' default (Q8) |
+| `docs/cli.md` | `convert` refuses session files and says what opens them; `hwm-stats`' default (D137) |
 | `docs/legacy-formats.md` §10 | the importer's defaults, once built |
 | new: `docs/session-format.md`, `docs/schemas/session-v1.schema.json` | the format |
