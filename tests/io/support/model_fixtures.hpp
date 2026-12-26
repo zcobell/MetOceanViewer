@@ -62,6 +62,9 @@ struct AdcircNc {
   bool write_time{true};
   /// `time:units`; no attribute if empty.
   std::optional<std::string> time_units{"seconds since 2010-01-01 00:00:00"};
+  /// `time:base_date`, where ADCIRC writes the whole NCDATE line; no attribute
+  /// if empty.
+  std::optional<std::string> time_base_date;
   /// `time:calendar`; no attribute if empty.
   std::optional<std::string> time_calendar;
   std::optional<std::string> model{"ADCIRC"};

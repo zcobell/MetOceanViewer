@@ -5,6 +5,7 @@
 #include <array>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -13,6 +14,7 @@
 #include <filesystem>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,6 +30,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/vector_series.hpp"
 #include "mov/io/adcirc_ascii.hpp"
@@ -53,6 +56,7 @@ using mov::core::StationTable;
 using mov::core::Time;
 using mov::io::AdcircKind;
 using mov::io::AdcircNcRequest;
+using mov::io::AxisOrder;
 using mov::io::Cancelled;
 using mov::io::FormatErrc;
 using mov::io::ReadContext;
@@ -429,7 +433,8 @@ TEST_CASE("kinds: partner variables and the files that are not ADCIRC's",
           "[io][adcirc][netcdf]") {
   const mov::test::ScratchDir dir;
   const auto inspect = [&](const std::string& name) {
-    return mov::io::inspect_adcirc_netcdf(dir / name, Epsg::wgs84(), {});
+    return mov::io::inspect_adcirc_netcdf(dir / name, {.crs = Epsg::wgs84()},
+                                          {});
   };
   SECTION("u-vel without v-vel") {
     AdcircNc spec;
@@ -657,8 +662,8 @@ TEST_CASE("cold start: the calendar of time is checked when the units are used",
     CHECK(warning_count(read.warnings, WarningCode::time_precision_dropped) ==
           1);
     CHECK(warning_count(read.warnings, WarningCode::epoch_used) == 1);
-    const auto inspected =
-        mov::io::inspect_adcirc_netcdf(dir / "a.nc", Epsg::wgs84(), {});
+    const auto inspected = mov::io::inspect_adcirc_netcdf(
+        dir / "a.nc", {.crs = Epsg::wgs84()}, {});
     REQUIRE(inspected.has_value());
     CHECK(warning_count(inspected->warnings,
                         WarningCode::time_precision_dropped) == 1);
@@ -859,8 +864,8 @@ TEST_CASE("cancellation between blocks, and limits before the read",
   SECTION("more stations than max_elements are not listed") {
     ReadContext ctx;
     ctx.limits.max_elements = 2;
-    const auto inspected =
-        mov::io::inspect_adcirc_netcdf(dir / "a.nc", Epsg::wgs84(), ctx);
+    const auto inspected = mov::io::inspect_adcirc_netcdf(
+        dir / "a.nc", {.crs = Epsg::wgs84()}, ctx);
     REQUIRE(not(inspected.has_value()));
     const auto* error = nc_error_in(inspected.error());
     REQUIRE(error != nullptr);
@@ -967,7 +972,7 @@ TEST_CASE("inspect: kind, variables, stations, time units",
   spec.time_units = "seconds since 2012-06-01 00:00:00";
   make_adcirc_nc(dir / "a.nc", spec);
   const auto inspected =
-      mov::io::inspect_adcirc_netcdf(dir / "a.nc", Epsg::wgs84(), {});
+      mov::io::inspect_adcirc_netcdf(dir / "a.nc", {.crs = Epsg::wgs84()}, {});
   REQUIRE(inspected.has_value());
   const auto& catalog = inspected->value;
   CHECK(catalog.kind == AdcircKind::velocity);
@@ -990,7 +995,7 @@ TEST_CASE("inspect: kind, variables, stations, time units",
   spec.time_units = "seconds since Met";
   make_adcirc_nc(dir / "b.nc", spec);
   const auto placeholder =
-      mov::io::inspect_adcirc_netcdf(dir / "b.nc", Epsg::wgs84(), {});
+      mov::io::inspect_adcirc_netcdf(dir / "b.nc", {.crs = Epsg::wgs84()}, {});
   REQUIRE(placeholder.has_value());
   CHECK(placeholder->value.time_units ==
         std::optional<mov::io::TimeUnitsAttr>{
@@ -1005,7 +1010,8 @@ TEST_CASE("the readers close their file: it can be opened again at once",
   make_adcirc_nc(dir / "a.nc", zeta_spec());
   const auto path = dir / "a.nc";
   for (int round = 0; round < 3; ++round) {
-    CHECK(mov::io::inspect_adcirc_netcdf(path, Epsg::wgs84(), {}).has_value());
+    CHECK(mov::io::inspect_adcirc_netcdf(path, {.crs = Epsg::wgs84()}, {})
+              .has_value());
     CHECK(mov::io::read_adcirc_netcdf(
               path, request(AdcircKind::elevation, everything(3)), {})
               .has_value());
@@ -1057,7 +1063,7 @@ TEST_CASE("legacy netCDF: the catalog of each output",
     CAPTURE(output.file);
     const auto path = legacy_nc(output);
     const auto inspected =
-        mov::io::inspect_adcirc_netcdf(path, Epsg::wgs84(), {});
+        mov::io::inspect_adcirc_netcdf(path, {.crs = Epsg::wgs84()}, {});
     REQUIRE(inspected.has_value());
     const auto& catalog = inspected->value;
     CHECK(catalog.kind == output.kind);
@@ -1323,8 +1329,8 @@ TEST_CASE("the global ics is checked against the CRS", "[io][adcirc][netcdf]") {
         request(AdcircKind::elevation, everything(3), cold_start(), crs));
     CHECK(warning_count(read.warnings, WarningCode::crs_mismatch) ==
           c.warnings);
-    const auto inspected =
-        mov::io::inspect_adcirc_netcdf(dir / "a.nc", crs, ReadContext{});
+    const auto inspected = mov::io::inspect_adcirc_netcdf(
+        dir / "a.nc", {.crs = crs}, ReadContext{});
     REQUIRE(inspected.has_value());
     CHECK(warning_count(inspected->warnings, WarningCode::crs_mismatch) ==
           c.warnings);
@@ -1355,7 +1361,7 @@ TEST_CASE("a model attribute that is not text is not ADCIRC's",
   spec.model_as_number = true;
   make_adcirc_nc(dir / "a.nc", spec);
   const auto inspected =
-      mov::io::inspect_adcirc_netcdf(dir / "a.nc", Epsg::wgs84(), {});
+      mov::io::inspect_adcirc_netcdf(dir / "a.nc", {.crs = Epsg::wgs84()}, {});
   CHECK(format_error_of(inspected).code == FormatErrc::not_this_format);
 }
 
@@ -1404,7 +1410,7 @@ TEST_CASE("cold start: a comment after NCDATE is not part of the date",
     CHECK(used->subject == units);
 
     const auto inspected = mov::io::inspect_adcirc_netcdf(
-        dir / "a.nc", Epsg::wgs84(), ReadContext{});
+        dir / "a.nc", {.crs = Epsg::wgs84()}, ReadContext{});
     REQUIRE(inspected.has_value());
     const auto attribute = inspected->value.time_units.value_or(
         mov::io::TimeUnitsAttr{.text = "", .parsed = std::nullopt});
@@ -1413,6 +1419,59 @@ TEST_CASE("cold start: a comment after NCDATE is not part of the date",
           std::optional{mov::io::CfTimeUnits{
               .unit = mov::io::CfTimeUnit::second, .epoch = epoch}});
   }
+}
+
+TEST_CASE("cold start: base_date has the line that units cuts short",
+          "[io][adcirc][netcdf][regression]") {
+  // ADCIRC cuts `units` at 60 characters: here inside and before the zone.
+  const mov::test::ScratchDir dir;
+  const std::size_t blanks = GENERATE(24U, 27U);
+  const std::string line =
+      "2020-04-28 00:00:00" + std::string(blanks, ' ') + "+05:30";
+  AdcircNc spec = zeta_spec();
+  spec.time_units = ("seconds since " + line).substr(0, 60);
+  spec.time_base_date = line;
+  make_adcirc_nc(dir / "a.nc", spec);
+  const auto read = read_ok(dir / "a.nc", request(AdcircKind::elevation,
+                                                  everything(3), std::nullopt));
+  const auto epoch = mov::core::parse_utc_datetime("2020-04-27T18:30:00Z");
+  REQUIRE(epoch.has_value());
+  CHECK(read.value.times(StationIndex{0})[0] ==
+        *epoch + std::chrono::seconds{600});
+  // The warning shows the text that was read.
+  const auto* used =
+      mov::test::find_warning(read.warnings, WarningCode::epoch_used);
+  REQUIRE(used != nullptr);
+  CHECK(used->subject == "seconds since " + line);
+}
+
+TEST_CASE("cold start: base_date when units is no date",
+          "[io][adcirc][netcdf]") {
+  const mov::test::ScratchDir dir;
+  AdcircNc spec = zeta_spec();
+  spec.time_units = GENERATE(std::optional<std::string>{},
+                             std::optional{"seconds since Met"s});
+  spec.time_base_date = "2020-04-28 00:00:00 ! NCDATE";
+  make_adcirc_nc(dir / "a.nc", spec);
+  const auto read = read_ok(dir / "a.nc", request(AdcircKind::elevation,
+                                                  everything(3), std::nullopt));
+  CHECK(read.value.times(StationIndex{0})[0] ==
+        mov::core::parse_utc_datetime("2020-04-28T00:10:00Z").value());
+}
+
+TEST_CASE("cold start: units when base_date is no date or another",
+          "[io][adcirc][netcdf]") {
+  // `units` is what every other program reads: a user who corrects the date
+  // of a file with NCO or xarray corrects it there.
+  const mov::test::ScratchDir dir;
+  AdcircNc spec = zeta_spec();
+  spec.time_units = "seconds since 2020-04-28 00:00:00";
+  spec.time_base_date = GENERATE("Met"s, "1970-01-01 00:00:00"s);
+  make_adcirc_nc(dir / "a.nc", spec);
+  const auto read = read_ok(dir / "a.nc", request(AdcircKind::elevation,
+                                                  everything(3), std::nullopt));
+  CHECK(read.value.times(StationIndex{0})[0] ==
+        mov::core::parse_utc_datetime("2020-04-28T00:10:00Z").value());
 }
 
 TEST_CASE("cold start: a line that is only a comment is no date",
@@ -1469,7 +1528,7 @@ TEST_CASE("a serial spherical run stores latitude in x and longitude in y",
     CHECK(read.value.station(StationIndex{s}).location.lon() == spec.y.at(s));
   }
   const auto inspected = mov::io::inspect_adcirc_netcdf(
-      dir / "fort.61.nc", Epsg::wgs84(), ReadContext{});
+      dir / "fort.61.nc", {.crs = Epsg::wgs84()}, ReadContext{});
   REQUIRE(inspected.has_value());
   REQUIRE(inspected->value.stations.size() == 3);
   CHECK(inspected->value.stations[0].location.lat() == 29.5);
@@ -1481,125 +1540,237 @@ TEST_CASE("a serial spherical run stores latitude in x and longitude in y",
         nullptr);
 }
 
-TEST_CASE("axes that may be exchanged are read as written, with a warning",
-          "[io][adcirc][netcdf]") {
-  // With another map projection (ICS 20 to 24) the centre is not in the mesh:
-  // here it is nearer to the other reading, but proves nothing.
-  const mov::test::ScratchDir dir;
+// ---- which of x and y is the longitude ----
+
+namespace {
+
+// A spherical run and its stations as (longitude, latitude): three of them, a
+// little apart, from the one given.
+struct Run {
+  int ics;
+  std::optional<mov::core::Xy> centre;
+  mov::core::Xy station;
+};
+
+enum class Written : std::uint8_t { right, exchanged };
+
+AdcircNc run_spec(const Run& run, Written written) {
   AdcircNc spec = zeta_spec();
-  spec.ics = 22;
-  spec.slam0 = -72.0;
-  spec.sfea0 = 45.0;
-  spec.x = {41.0, 40.75, 40.5};
-  spec.y = {-72.0, -72.25, -72.5};
-  make_adcirc_nc(dir / "a.nc", spec);
-  const auto read =
-      read_ok(dir / "a.nc", request(AdcircKind::elevation, everything(3)));
-  CHECK(read.value.station(StationIndex{0}).location.lon() == 41.0);
-  CHECK(warning_count(read.warnings, WarningCode::station_axes_uncertain) == 3);
-  CHECK(warning_count(read.warnings, WarningCode::station_axes_exchanged) == 0);
+  spec.ics = run.ics;
+  spec.slam0 = run.centre.transform([](mov::core::Xy p) { return p.x; });
+  spec.sfea0 = run.centre.transform([](mov::core::Xy p) { return p.y; });
+  spec.x = {run.station.x, run.station.x + 0.25, run.station.x + 0.5};
+  spec.y = {run.station.y, run.station.y + 0.25, run.station.y + 0.5};
+  if (written == Written::exchanged) {
+    std::swap(spec.x, spec.y);
+  }
+  return spec;
 }
 
-TEST_CASE("axes that are right stay as they are", "[io][adcirc][netcdf]") {
-  mov::test::configure_projection_database();
+// What a read made of a file: the first station, and which of the warnings
+// about its axes it gave.
+struct AxesRead {
+  mov::core::Xy station;
+  std::vector<WarningCode> warnings;
+  friend bool operator==(const AxesRead&, const AxesRead&) = default;
+};
+
+bool is_about_axes(WarningCode code) {
+  return code == WarningCode::station_axes_exchanged or
+         code == WarningCode::station_axes_judged_exchanged or
+         code == WarningCode::station_axes_uncertain;
+}
+
+AxesRead axes_read(const AdcircNc& spec,
+                   AxisOrder axes = AxisOrder::automatic) {
   const mov::test::ScratchDir dir;
-  struct Case {
-    std::optional<int> ics;
-    std::optional<double> slam0;
-    std::optional<double> sfea0;
-    std::vector<double> x;
-    std::vector<double> y;
+  make_adcirc_nc(dir / "a.nc", spec);
+  AdcircNcRequest asked = request(AdcircKind::elevation, everything(3));
+  asked.axes = axes;
+  const auto read = read_ok(dir / "a.nc", asked);
+  // An inspection says the same.
+  const auto inspected = mov::io::inspect_adcirc_netcdf(
+      dir / "a.nc", {.crs = Epsg::wgs84(), .axes = axes}, {});
+  REQUIRE(inspected.has_value());
+  const auto of = [](const std::vector<Warning>& warnings) {
+    return mov::core::to_vector(warnings |
+                                std::views::transform(&Warning::code) |
+                                std::views::filter(is_about_axes));
   };
-  const std::vector<Case> cases{
-      // The ordinary file, with and without a centre.
-      {.ics = 2,
-       .slam0 = -90.0,
-       .sfea0 = 29.0,
-       .x = {-95.0, -94.5, -94.0},
-       .y = {29.0, 29.5, 28.0}},
-      {.ics = 2,
-       .slam0 = std::nullopt,
-       .sfea0 = std::nullopt,
-       .x = {-85.0, -84.5, -84.0},
-       .y = {29.0, 29.5, 28.0}},
-      // Longitudes that could be latitudes, latitudes that could be longitudes.
-      {.ics = 2,
-       .slam0 = -72.5,
-       .sfea0 = 40.5,
-       .x = {-72.0, -72.25, -72.5},
-       .y = {41.0, 40.75, 40.5}},
-      // A centre on the diagonal does not tell the two apart.
-      {.ics = 2,
-       .slam0 = 0.0,
-       .sfea0 = 0.0,
-       .x = {-72.0, -72.25, -72.5},
-       .y = {41.0, 40.75, 40.5}},
-      // One longitude past 90 degrees is enough to know.
-      {.ics = 22,
-       .slam0 = 0.0,
-       .sfea0 = 45.0,
-       .x = {10.0, 20.0, 170.0},
-       .y = {-60.0, -70.0, -80.0}},
-      // Without `ics`, and in a Cartesian run, nothing is decided.
-      {.ics = std::nullopt,
-       .slam0 = -72.5,
-       .sfea0 = 40.5,
-       .x = {41.0, 40.75, 40.5},
-       .y = {-72.0, -72.25, -72.5}},
-      {.ics = 1,
-       .slam0 = -72.5,
-       .sfea0 = 40.5,
-       .x = {41.0, 40.75, 40.5},
-       .y = {-72.0, -72.25, -72.5}}};
-  for (std::size_t i = 0; i < cases.size(); ++i) {
-    CAPTURE(i);
-    const Case& c = cases[i];
-    AdcircNc spec = zeta_spec();
-    spec.ics = c.ics;
-    spec.slam0 = c.slam0;
-    spec.sfea0 = c.sfea0;
-    spec.x = c.x;
-    spec.y = c.y;
-    make_adcirc_nc(dir / "a.nc", spec);
-    const auto read =
-        read_ok(dir / "a.nc", request(AdcircKind::elevation, everything(3)));
-    CHECK(read.value.station(StationIndex{0}).location.lon() == c.x[0]);
-    CHECK(warning_count(read.warnings, WarningCode::station_axes_exchanged) ==
-          0);
-    CHECK(warning_count(read.warnings, WarningCode::station_axes_uncertain) ==
-          0);
-  }
-  // Nor is it for positions in metres.
+  const auto at = [](const auto& location) {
+    return mov::core::Xy{.x = location.lon(), .y = location.lat()};
+  };
+  AxesRead out{.station = at(read.value.station(StationIndex{0}).location),
+               .warnings = of(read.warnings)};
+  CHECK(out == AxesRead{.station = at(inspected->value.stations[0].location),
+                        .warnings = of(inspected->warnings)});
+  return out;
+}
+
+mov::core::Xy turned(mov::core::Xy p) { return {.x = p.y, .y = p.x}; }
+
+}  // namespace
+
+TEST_CASE("the axes of a run whose stations lie at its centre are known",
+          "[io][adcirc][netcdf][regression]") {
+  const auto run = GENERATE(
+      // New York, and the same with a centre and stations 20 degrees apart.
+      Run{.ics = 2,
+          .centre = mov::core::Xy{.x = -72.5, .y = 40.5},
+          .station = {.x = -72.0, .y = 41.0}},
+      Run{.ics = 2,
+          .centre = mov::core::Xy{.x = -72.5, .y = 22.0},
+          .station = {.x = -72.5, .y = 41.0}},
+      // A centre in 0 to 360 degrees.
+      Run{.ics = 2,
+          .centre = mov::core::Xy{.x = 283.95, .y = 35.5},
+          .station = {.x = -76.0, .y = 35.5}},
+      // Another map projection of the equations: the stations must be nearer.
+      Run{.ics = 22,
+          .centre = mov::core::Xy{.x = -76.05, .y = 35.49},
+          .station = {.x = -75.6, .y = 35.2}});
+  CAPTURE(run.ics, run.station.x, run.station.y);
+  CHECK(axes_read(run_spec(run, Written::right)) ==
+        AxesRead{.station = run.station, .warnings = {}});
+  CHECK(axes_read(run_spec(run, Written::exchanged)) ==
+        AxesRead{.station = run.station,
+                 .warnings = {WarningCode::station_axes_judged_exchanged}});
+}
+
+TEST_CASE("axes the file does not tell are read as written, with a warning",
+          "[io][adcirc][netcdf][regression]") {
+  // Neither way round is certain, so neither may pass in silence.
+  const auto run = GENERATE(
+      // The placeholder of a run that set no centre, and none at all.
+      Run{.ics = 2,
+          .centre = mov::core::Xy{.x = 0.0, .y = 0.0},
+          .station = {.x = -72.0, .y = 41.0}},
+      Run{.ics = 2, .centre = std::nullopt, .station = {.x = -72.0, .y = 41.0}},
+      // The Levant of a mesh of the Mediterranean: near the centre both ways.
+      Run{.ics = 2,
+          .centre = mov::core::Xy{.x = 18.0, .y = 38.0},
+          .station = {.x = 31.5, .y = 35.0}},
+      // (0, 45) is the centre of a rotated pole (ICS -2 and -22, written as 2
+      // and 22) and in rotated coordinates: Somalia is not in France.
+      Run{.ics = 2,
+          .centre = mov::core::Xy{.x = 0.0, .y = 45.0},
+          .station = {.x = 48.0, .y = 5.0}},
+      Run{.ics = 22,
+          .centre = mov::core::Xy{.x = 0.0, .y = 45.0},
+          .station = {.x = 46.0, .y = 1.0}},
+      // Ten degrees off, with a projection whose centre need not be near.
+      Run{.ics = 22,
+          .centre = mov::core::Xy{.x = -66.0, .y = 35.0},
+          .station = {.x = -76.0, .y = 35.0}});
+  CAPTURE(run.ics, run.station.x, run.station.y);
+  CHECK(axes_read(run_spec(run, Written::right)) ==
+        AxesRead{.station = run.station,
+                 .warnings = {WarningCode::station_axes_uncertain}});
+  CHECK(axes_read(run_spec(run, Written::exchanged)) ==
+        AxesRead{.station = turned(run.station),
+                 .warnings = {WarningCode::station_axes_uncertain}});
+}
+
+TEST_CASE("a value that is no latitude decides the axes",
+          "[io][adcirc][netcdf]") {
+  // Whatever the centre: one station of the file is enough, and nothing south
+  // of 86 degrees south is sea.
+  const auto run = GENERATE(
+      Run{.ics = 2, .centre = std::nullopt, .station = {.x = -95.0, .y = 29.0}},
+      Run{.ics = 2, .centre = std::nullopt, .station = {.x = -86.5, .y = 29.0}},
+      Run{.ics = 22,
+          .centre = mov::core::Xy{.x = 0.0, .y = 45.0},
+          .station = {.x = 89.75, .y = -60.0}});
+  CAPTURE(run.station.x, run.station.y);
+  CHECK(axes_read(run_spec(run, Written::right)) ==
+        AxesRead{.station = run.station, .warnings = {}});
+  CHECK(axes_read(run_spec(run, Written::exchanged)) ==
+        AxesRead{.station = run.station,
+                 .warnings = {WarningCode::station_axes_exchanged}});
+}
+
+TEST_CASE("a station without a position does not decide the axes",
+          "[io][adcirc][netcdf][regression]") {
+  // The fill and NaN are past every latitude, and no longitude.
+  const mov::test::ScratchDir dir;
+  const double nothing = GENERATE(default_fill, not_a_number, -99999.0);
+  const auto written = GENERATE(Written::right, Written::exchanged);
+  CAPTURE(nothing);
+  AdcircNc spec = run_spec({.ics = 2,
+                            .centre = mov::core::Xy{.x = -72.5, .y = 40.5},
+                            .station = {.x = -72.0, .y = 41.0}},
+                           written);
+  (written == Written::right ? spec.y : spec.x)[1] = nothing;
+  make_adcirc_nc(dir / "a.nc", spec);
+  const auto read =
+      read_ok(dir / "a.nc", request(AdcircKind::elevation, select({0, 2}, 3)));
+  CHECK(read.value.station(StationIndex{0}).location.lon() == -72.0);
+  CHECK(read.value.station(StationIndex{0}).location.lat() == 41.0);
+  CHECK(warning_count(read.warnings, WarningCode::station_axes_exchanged) == 0);
+  CHECK(warning_count(read.warnings, WarningCode::station_axes_uncertain) == 0);
+}
+
+TEST_CASE("nothing is decided of a run that is not spherical",
+          "[io][adcirc][netcdf]") {
+  mov::test::configure_projection_database();
+  AdcircNc spec = run_spec({.ics = 1,
+                            .centre = mov::core::Xy{.x = -72.5, .y = 40.5},
+                            .station = {.x = -72.0, .y = 41.0}},
+                           Written::exchanged);
+  const AxesRead as_written{.station = {.x = 41.0, .y = -72.0}, .warnings = {}};
+  CHECK(axes_read(spec) == as_written);
+  spec.ics = std::nullopt;
+  CHECK(axes_read(spec) == as_written);
+
+  // Nor of positions in metres.
+  const mov::test::ScratchDir dir;
   AdcircNc metres = projected_spec(zeta_spec());
   metres.ics = 2;
   make_adcirc_nc(dir / "a.nc", metres);
   const auto read =
       read_ok(dir / "a.nc", request(AdcircKind::elevation, everything(3),
                                     cold_start(), mov::test::epsg(26915)));
-  const auto native = read.value.station(StationIndex{0}).native;
-  REQUIRE(native.has_value());
-  if (native) {
-    CHECK(native->x() == metres.x[0]);
-  }
+  CHECK(read.value.station(StationIndex{0}).native.transform([](const auto& p) {
+    return p.x();
+  }) == metres.x[0]);
 }
 
-TEST_CASE("exchanged coordinates that would both be valid latitudes",
+TEST_CASE("the caller's word on the axes is taken, without a warning",
           "[io][adcirc][netcdf][regression]") {
-  // New York: as written, 72 degrees south; the projection's centre is the
-  // evidence.
-  const mov::test::ScratchDir dir;
-  AdcircNc spec = zeta_spec();
-  spec.ics = 2;
-  spec.slam0 = -72.5;
-  spec.sfea0 = 40.5;
-  spec.x = {41.0, 40.75, 40.5};
-  spec.y = {-72.0, -72.25, -72.5};
-  make_adcirc_nc(dir / "fort.61.nc", spec);
-  const auto read = read_ok(dir / "fort.61.nc",
-                            request(AdcircKind::elevation, everything(3)));
-  CHECK(read.value.station(StationIndex{0}).location.lat() == 41.0);
-  CHECK(read.value.station(StationIndex{0}).location.lon() == -72.0);
+  const mov::core::Xy station{.x = -72.0, .y = 41.0};
+  const auto centre =
+      GENERATE(std::optional<mov::core::Xy>{},
+               std::optional{mov::core::Xy{.x = -72.5, .y = 40.5}});
+  const Run run{.ics = 2, .centre = centre, .station = station};
+  CHECK(axes_read(run_spec(run, Written::exchanged), AxisOrder::exchanged) ==
+        AxesRead{.station = station, .warnings = {}});
+  CHECK(axes_read(run_spec(run, Written::right), AxisOrder::as_written) ==
+        AxesRead{.station = station, .warnings = {}});
+  // Also against what the file suggests.
+  CHECK(axes_read(run_spec(run, Written::exchanged), AxisOrder::as_written) ==
+        AxesRead{.station = turned(station), .warnings = {}});
+  CHECK(axes_read(run_spec(run, Written::right), AxisOrder::exchanged) ==
+        AxesRead{.station = turned(station), .warnings = {}});
 }
+
+TEST_CASE("the caller's word on the axes holds for a projected CRS too",
+          "[io][adcirc][netcdf]") {
+  mov::test::configure_projection_database();
+  const mov::test::ScratchDir dir;
+  AdcircNc metres = projected_spec(zeta_spec());
+  const double easting = metres.x[0];
+  std::swap(metres.x, metres.y);
+  make_adcirc_nc(dir / "a.nc", metres);
+  AdcircNcRequest asked = request(AdcircKind::elevation, everything(3),
+                                  cold_start(), mov::test::epsg(26915));
+  asked.axes = AxisOrder::exchanged;
+  const auto read = read_ok(dir / "a.nc", asked);
+  CHECK(read.value.station(StationIndex{0}).native.transform([](const auto& p) {
+    return p.x();
+  }) == easting);
+}
+
+// ---- units and the wind ----
 
 TEST_CASE("a run in English units keeps feet",
           "[io][adcirc][netcdf][regression]") {
@@ -1625,6 +1796,42 @@ TEST_CASE("a run in English units keeps feet",
   for (const auto& column : current.value.schema()) {
     CHECK(column.unit() == std::optional<Unit>{SpeedUnit::foot_per_second});
   }
+}
+
+TEST_CASE("wind speeds are in m s-1 also when their label says feet",
+          "[io][adcirc][netcdf][regression]") {
+  // The label follows G; the wind does not (NWS 4: knots times 0.5144).
+  const mov::test::ScratchDir dir;
+  const auto nws = GENERATE(std::optional<int>{}, std::optional{4},
+                            std::optional{-12}, std::optional{305});
+  AdcircNc spec;
+  spec.variables = {"windx", "windy"};
+  spec.nws = nws;
+  spec.data_units = {"ft s-1", "ft s-1"};
+  make_adcirc_nc(dir / "fort.72.nc", spec);
+  const auto read =
+      read_ok(dir / "fort.72.nc", request(AdcircKind::wind, everything(3)));
+  for (const auto& column : read.value.schema()) {
+    CHECK(column.unit() == std::optional<mov::core::Unit>{
+                               mov::core::SpeedUnit::meter_per_second});
+  }
+  CHECK(read.warnings ==
+        std::vector{Warning{.code = WarningCode::wind_unit_ignored,
+                            .subject = "ft s-1"}});
+}
+
+TEST_CASE("a wind stress in feet keeps them", "[io][adcirc][netcdf]") {
+  // It is what the forcing file holds, in the units of the run.
+  const mov::test::ScratchDir dir;
+  AdcircNc spec;
+  spec.variables = {"windx", "windy"};
+  spec.nws = 2;
+  spec.data_units = {"ft s-2"};
+  make_adcirc_nc(dir / "fort.72.nc", spec);
+  const auto read =
+      read_ok(dir / "fort.72.nc", request(AdcircKind::wind, everything(3)));
+  CHECK(read.warnings.empty());
+  CHECK(read.value.schema()[0].unit() == mov::core::parse_unit("ft2 s-2"));
 }
 
 TEST_CASE("the wind file of a stress-forced run is not a wind speed",
@@ -1732,8 +1939,8 @@ TEST_CASE("ice concentration and the water level correction",
       return t == 1 ? -99999.0 : static_cast<double>(s) / 4.0;
     };
     make_adcirc_nc(dir / "a.nc", spec);
-    const auto inspected =
-        mov::io::inspect_adcirc_netcdf(dir / "a.nc", Epsg::wgs84(), {});
+    const auto inspected = mov::io::inspect_adcirc_netcdf(
+        dir / "a.nc", {.crs = Epsg::wgs84()}, {});
     REQUIRE(inspected.has_value());
     CHECK(inspected->value.kind == c.kind);
     CHECK(mov::io::adcirc_variables(c.kind) == std::vector{c.variable});

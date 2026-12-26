@@ -10,15 +10,18 @@
 #include <cstdlib>
 #include <expected>
 #include <functional>
-#include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/core/ascii.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/adcirc_ascii.hpp"
 #include "mov/io/detail/adcirc_schema.hpp"
 #include "mov/io/detail/reporting.hpp"
@@ -54,22 +57,41 @@ std::expected<std::optional<T>, Error> global_number(const nc::File& file,
 
 constexpr double max_latitude = 90.0;
 constexpr double southernmost_sea = -86.0;
+constexpr double full_circle = 360.0;
 constexpr double far_from_centre = 45.0;
-constexpr double near_centre = 20.0;
+constexpr double near_centre_in_mesh = 20.0;
+constexpr double near_any_centre = 5.0;
 
-bool all_latitudes(std::span<const double> values) {
-  return std::ranges::all_of(values, [](double v) {
-    return v >= southernmost_sea and v <= max_latitude;
-  });
+// The usual centre of a run with a rotated pole, in rotated coordinates.
+constexpr core::Xy rotated_centre{.x = 0.0, .y = 45.0};
+
+// A fill value or a NaN is not a position.
+bool is_position(core::Xy p) {
+  return std::abs(p.x) <= full_circle and std::abs(p.y) <= full_circle;
 }
 
-double mean(std::span<const double> values) {
-  return std::reduce(values.begin(), values.end(), 0.0) /
-         static_cast<double>(values.size());
+bool may_be_latitude(double v) {
+  return v >= southernmost_sea and v <= max_latitude;
 }
 
+core::Xy middle_of(std::span<const core::Xy> points) {
+  const core::Xy sum = std::ranges::fold_left(
+      points, core::Xy{.x = 0.0, .y = 0.0}, [](core::Xy a, core::Xy b) {
+        return core::Xy{.x = a.x + b.x, .y = a.y + b.y};
+      });
+  const auto n = static_cast<double>(points.size());
+  return {.x = sum.x / n, .y = sum.y / n};
+}
+
+// Longitudes may be in -180 to 180 or in 0 to 360 degrees.
 double degrees_between(core::Xy a, core::Xy b) {
-  return std::hypot(a.x - b.x, a.y - b.y);
+  return std::hypot(std::remainder(a.x - b.x, full_circle), a.y - b.y);
+}
+
+// The attribute was converted from radians.
+bool is_rotated_centre(core::Xy centre) {
+  constexpr double rounding = 1e-6;
+  return degrees_between(centre, rotated_centre) <= rounding;
 }
 
 // ---- units and the wind file -----------------------------------------------
@@ -129,26 +151,36 @@ std::expected<AdcircRun, Error> read_adcirc_run(const nc::File& file) {
 
 StationAxes station_axes(const AdcircRun& run, std::span<const double> x,
                          std::span<const double> y) {
-  if (run.coordinates() != AdcircCoordinates::spherical or x.empty() or
-      y.empty() or not all_latitudes(x)) {
+  if (run.coordinates() != AdcircCoordinates::spherical) {
     return StationAxes::as_written;
   }
-  if (not all_latitudes(y)) {
+  const std::vector<core::Xy> stations = core::to_vector(
+      std::views::zip(x, y) | std::views::transform([](const auto& pair) {
+        return core::Xy{.x = std::get<0>(pair), .y = std::get<1>(pair)};
+      }) |
+      std::views::filter(is_position));
+  if (stations.empty() or
+      not std::ranges::all_of(stations, may_be_latitude, &core::Xy::x)) {
+    return StationAxes::as_written;
+  }
+  if (not std::ranges::all_of(stations, may_be_latitude, &core::Xy::y)) {
     return StationAxes::exchanged;
   }
-  if (not run.centre) {
-    return StationAxes::as_written;
+  if (not run.centre or is_rotated_centre(*run.centre)) {
+    return StationAxes::uncertain;
   }
-  const core::Xy middle{.x = mean(x), .y = mean(y)};
+  const core::Xy middle = middle_of(stations);
   const double written = degrees_between(middle, *run.centre);
   const double other =
       degrees_between({.x = middle.y, .y = middle.x}, *run.centre);
-  if (other >= written) {
+  const double at_centre = run.ics == 2 ? near_centre_in_mesh : near_any_centre;
+  if (written <= at_centre and other > far_from_centre) {
     return StationAxes::as_written;
   }
-  const bool clear = run.ics == 2 and written > far_from_centre and
-                     other <= near_centre and other < written / 2.0;
-  return clear ? StationAxes::exchanged : StationAxes::uncertain;
+  if (other <= at_centre and written > far_from_centre) {
+    return StationAxes::judged_exchanged;
+  }
+  return StationAxes::uncertain;
 }
 
 Read<AdcircColumns> adcirc_columns(const AdcircRun& run, AdcircKind kind,
@@ -159,8 +191,11 @@ Read<AdcircColumns> adcirc_columns(const AdcircRun& run, AdcircKind kind,
   const bool metric = std::ranges::contains(metric_units, text);
   const bool stress = run.nws ? is_stress_forcing(*run.nws)
                               : std::ranges::contains(stress_units, text);
+  // putUnitsAttribute labels by G; the wind is read, or made, in m s-1.
+  const bool mislabelled = kind == AdcircKind::wind and not stress and english;
   Read<AdcircColumns> out{
-      .value = {.units = english ? AdcircUnits::english : AdcircUnits::metric,
+      .value = {.units = english and not mislabelled ? AdcircUnits::english
+                                                     : AdcircUnits::metric,
                 .wind = kind == AdcircKind::wind and stress
                             ? AdcircWind::stress
                             : AdcircWind::velocity},
@@ -168,6 +203,10 @@ Read<AdcircColumns> adcirc_columns(const AdcircRun& run, AdcircKind kind,
   if (not text.empty() and not english and not metric) {
     out.warnings.push_back(
         {.code = WarningCode::unrecognized_unit, .subject = subject_of(text)});
+  }
+  if (mislabelled) {
+    out.warnings.push_back(
+        {.code = WarningCode::wind_unit_ignored, .subject = subject_of(text)});
   }
   return out;
 }

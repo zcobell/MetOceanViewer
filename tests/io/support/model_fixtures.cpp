@@ -172,6 +172,9 @@ void make_adcirc_nc(const std::filesystem::path& path, const AdcircNc& spec) {
     if (spec.time_units) {
       f.text(time, "units", *spec.time_units);
     }
+    if (spec.time_base_date) {
+      f.text(time, "base_date", *spec.time_base_date);
+    }
     if (spec.time_calendar) {
       f.text(time, "calendar", *spec.time_calendar);
     }

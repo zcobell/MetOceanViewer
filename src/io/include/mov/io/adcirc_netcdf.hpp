@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -41,11 +42,13 @@ namespace mov::io {
 /// number, in this order.
 [[nodiscard]] std::vector<std::string> adcirc_variables(AdcircKind kind);
 
-/// The `units` attribute of `time`, as written, and what it says when it is a
-/// CF time unit with a date. ADCIRC writes "seconds since <NCDATE>", where
-/// NCDATE is a whole line of its fort.15: what follows an exclamation mark in
-/// it is a comment and not parsed. When the run had no usable NCDATE it is a
-/// placeholder such as "seconds since Met" (`parsed` is then empty).
+/// The `units` attribute of `time`, and what it says when it is a CF time unit
+/// with a date. ADCIRC writes "seconds since <NCDATE>", where NCDATE is a whole
+/// line of its fort.15: what follows an exclamation mark in it is a comment and
+/// not parsed. It cuts the text at 60 characters, and writes the whole line to
+/// `time:base_date`: `text` is made of that when `units` is the beginning of it
+/// or no time unit. When the run had no usable NCDATE it is a placeholder such
+/// as "seconds since Met" (`parsed` is then empty).
 struct TimeUnitsAttr {
   std::string text;
   std::optional<CfTimeUnits> parsed;
@@ -63,23 +66,40 @@ struct AdcircNcCatalog {
   std::vector<core::FileStation> stations;
   /// The length of `time` (the unlimited dimension's current length).
   std::size_t times;
-  /// The `units` attribute of `time`, if the file has a text one.
+  /// The time unit of `time`, if the file has a text one.
   std::optional<TimeUnitsAttr> time_units;
   friend bool operator==(const AdcircNcCatalog&,
                          const AdcircNcCatalog&) = default;
 };
 
+/// Which of the variables `x` and `y` holds which coordinate. Serial runs of
+/// ADCIRC in longitude and latitude write the latitudes in `x` and the
+/// longitudes in `y`, and nothing in the file says so
+/// (docs/model-formats.md).
+enum class AxisOrder : std::uint8_t {
+  /// Decided from the file when its `ics` says spherical and the CRS given is
+  /// geographic, else as written. The two are told apart by their values and,
+  /// where both could be latitudes, by the centre of the run's projection
+  /// (`slam0`, `sfea0`); a warning says when they were taken as exchanged, and
+  /// when it cannot be known.
+  automatic,
+  as_written,  ///< `x` is the longitude or the easting, whatever the values.
+  exchanged,   ///< `y` is.
+};
+
+/// What inspect_adcirc_netcdf is told.
+struct AdcircNcInspectRequest {
+  /// The CRS of `x` and `y` (the mesh's), which the file does not say.
+  core::Epsg crs;
+  AxisOrder axes{AxisOrder::automatic};
+  friend bool operator==(const AdcircNcInspectRequest&,
+                         const AdcircNcInspectRequest&) = default;
+};
+
 /// The structure of a station output file, without its data.
 ///
-/// `crs` is the CRS of `x` and `y` (the mesh's); the positions become WGS84
-/// here, and a station in another CRS keeps its native point. The file does
-/// not say which CRS that is.
-///
-/// Serial runs of ADCIRC in longitude and latitude write the latitudes in `x`
-/// and the longitudes in `y`. When the file's `ics` says spherical and `crs`
-/// is geographic, the two are told apart by their values and, for a mesh near
-/// its projection's centre, by `slam0` and `sfea0`, and are read the right way
-/// round (docs/model-formats.md).
+/// The positions become WGS84 here, and a station in another CRS keeps its
+/// native point.
 ///
 /// Errors: FormatError `not_this_format` (no global `model` = "ADCIRC", or
 /// only `v-vel` / `windy` of a vector), `missing_dimension` (`time`,
@@ -90,15 +110,16 @@ struct AdcircNcCatalog {
 /// `bad_coordinates` (a position that PROJ cannot transform or that is not a
 /// Location, with the station); NcError (including `too_large`);
 /// Cancelled. Warnings: `invalid_utf8_replaced` (names), `crs_approximate`,
-/// `station_axes_exchanged` (as above), `station_axes_uncertain` (the
-/// positions suit the run better with `x` and `y` exchanged, but not clearly
-/// so: read as written), `crs_mismatch` (the global `ics` says Cartesian and
+/// with AxisOrder::automatic one of `station_axes_exchanged` (certain),
+/// `station_axes_judged_exchanged` and `station_axes_uncertain` (read as
+/// written), `crs_mismatch` (the global `ics` says Cartesian and
 /// `crs` is geographic, or spherical and `crs` is projected: one of them is
 /// wrong), and the ones of parse_cf_time_units for `time:units`. The whole
 /// file's stations are read (every coordinate and name), however few are
 /// selected.
 [[nodiscard]] std::expected<Read<AdcircNcCatalog>, Error> inspect_adcirc_netcdf(
-    const std::filesystem::path& path, core::Epsg crs, const ReadContext& ctx);
+    const std::filesystem::path& path, const AdcircNcInspectRequest& request,
+    const ReadContext& ctx);
 
 /// What to read. `kind` says which data variables (the file must have them),
 /// `crs` is the CRS of `x` and `y`, and `stations` is required (never an
@@ -106,15 +127,17 @@ struct AdcircNcCatalog {
 struct AdcircNcRequest {
   AdcircKind kind;
   /// The start of the model clock. ADCIRC counts seconds from its cold start,
-  /// and the file's own record of it (NCDATE) is often a placeholder: when
-  /// this is given, `time` is that many seconds after it, whatever `units`
-  /// says; if `units` parses and its epoch is more than a second from this,
-  /// `cold_start_differs` says so. Otherwise the unit and epoch of `units`
-  /// are used, with an `epoch_used` warning; if `units` is absent or no CF
-  /// time unit (a placeholder), `cold_start_required`.
+  /// and the file's own record of it (NCDATE: TimeUnitsAttr) is often a
+  /// placeholder: when this is given, `time` is that many seconds after it,
+  /// whatever the file says; if that parses and its epoch is more than a second
+  /// from this, `cold_start_differs` says so. Otherwise the file's unit and
+  /// epoch are used, with an `epoch_used` warning; without one that is a CF
+  /// time unit, `cold_start_required`.
   std::optional<core::Time> cold_start;
   core::Epsg crs;
   core::StationSelection stations;
+  /// As in AdcircNcInspectRequest: give both the same.
+  AxisOrder axes{AxisOrder::automatic};
   friend bool operator==(const AdcircNcRequest&,
                          const AdcircNcRequest&) = default;
 };
@@ -126,7 +149,8 @@ struct AdcircNcRequest {
 /// `water_level_correction` (m). A run in English units has feet and ft s-1
 /// (the `units` attribute of the data), and the wind file of a run driven by a
 /// wind stress (`nws` 1, 2 or 7) has `wind_stress_x`, `wind_stress_y`
-/// (m2 s-2), whatever its units attribute says. If `crs` is projected the
+/// (m2 s-2), whatever its units attribute says. Wind speeds are in m s-1 also
+/// when their label says feet (`wind_unit_ignored`). If `crs` is projected the
 /// vector components are along the grid's axes, not east and north, and are the
 /// generic `sea_water_x_velocity`, `sea_water_y_velocity` and `x_wind`,
 /// `y_wind` (labels "grid-relative ..."; pair them with

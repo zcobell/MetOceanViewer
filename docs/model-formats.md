@@ -61,7 +61,7 @@ time steps: an empty table, not an error.
 | `x(station)`, `y(station)` | double; degrees, or metres or feet when ICS is 1 |
 | data `(time, station)` | double, `_FillValue` = -99999.0; `dry_Value` = -99999.0 on some |
 | `model` | global, "ADCIRC": how a file is recognized |
-| `ics`, `nws` | global int, magnitudes after the options packed into them were taken off |
+| `ics`, `nws` | global int, after the options packed into them were taken off; `ics` as its magnitude, `nws` with its sign |
 | `slam0`, `sfea0` | global double, degrees: the centre of the projection |
 
 51.52 wrote `x` and `y` as float. Dry is -99999 in `zeta` and in the velocities; the
@@ -88,7 +88,10 @@ is not called for it. Found in the input files of the test suite:
 2020-04-28 00:00:00 -00:00 ! NCDASE - BASE_DATE
 ```
 
-The reader ignores an exclamation mark and what follows it, then asks for a CF date. A
+The reader takes the line from `base_date` when it has a date and `units` is the beginning
+of it (the cut can lose a time zone), or when `units` has none. A `units` with another date
+was corrected after the run, in the attribute every other program reads, and stands. An
+exclamation mark and what follows it are ignored; the rest must be a CF date. A
 text that is no date ("seconds since Met", v4's fixtures) is `cold_start_required`. The
 epoch used is always said (`epoch_used`), for a wrong date in a `fort.15` does not
 trouble a run without tides.
@@ -108,18 +111,28 @@ right. adcprep has a reader of its own, so the files of parallel runs are right.
 same case of ADCIRC's test suite, run both ways, shows it: (40.99, -72.06) serial,
 (-72.06, 40.99) parallel.
 
-The reader puts the pair right when the file says it is spherical and the caller's CRS is
-geographic. Nothing in the file says which way round it is, so the values must
-(`src/io/adcirc_run.hpp`):
+Nothing in the file says which way round it is. When the file says it is spherical and the
+caller's CRS is geographic, the reader decides from the values (`src/io/adcirc_run.hpp`),
+of the stations that have two finite coordinates within 360°:
 
-1. an `x` past ±90° is a longitude: as written;
-2. a `y` outside -86° to 90° is one too: exchanged (`station_axes_exchanged`);
-3. else, for ICS 2, where (`slam0`, `sfea0`) is a point in the mesh: exchanged when the
-   stations are more than 45° from it as written, and within 20° the other way round;
-4. else, when the other way round is merely nearer: as written, with
-   `station_axes_uncertain`.
+1. an `x` outside -86° to 90° is a longitude (nothing south of that is sea): as written;
+2. a `y` outside them is one too: exchanged, put right (`station_axes_exchanged`);
+3. else the centre of the projection, (`slam0`, `sfea0`), decides when the middle of the
+   stations is near it one way round and more than 45° from it the other: as written, or read
+   as exchanged with `station_axes_judged_exchanged`. Near is 20° for ICS 2, whose centre is by
+   convention a point in the mesh, and 5° for 20 to 24, whose centre may be anywhere;
+4. else nobody knows: as written, with `station_axes_uncertain`.
 
-Rule 2 covers the Gulf of Mexico west of 86° W, rule 3 the rest of a regional mesh.
+Rules 1 and 2 cover the Gulf of Mexico west of 86° W, rule 3 the rest of most regional meshes.
+Rule 4 is what remains: a file without a centre or with (0, 0), and a region whose longitudes
+and latitudes are alike (the Levant, the Red Sea, the Gulf of Guinea). The centre (0, 45) counts
+as none: the global cases of the test suite have it with ICS -22, a rotated pole, where the
+centre is in rotated coordinates, and ADCIRC writes the magnitude of ICS
+(`src/read_input.F:1111`), so the file does not say that it is rotated.
+
+Rule 3 is a judgement: a rotated run with another centre could deceive it. The caller can
+overrule every rule (`AxisOrder`; `--station-axes` of `metocean-data convert`), and is then not
+warned.
 
 ### 2.4 Units and attributes
 
@@ -130,8 +143,8 @@ with ICS 1 (`src/read_input.F:2481`).
 |---|---|---|---|
 | `zeta`, `dynamicWaterlevelCorrection` | `m` | `ft` | m, ft |
 | `u-vel`, `v-vel` | `m s-1` | `ft s-1` | m s-1, ft s-1 |
-| `pressure` | `meters of water` | the same | metres of water |
-| `windx`, `windy`, 2 < NWS < 100 | `m s-1` | `ft s-1` | m s-1, ft s-1; but NWS 7: stress |
+| `pressure` | `meters of water` | the same, wrongly | metres of water |
+| `windx`, `windy`, 2 < NWS < 100 | `m s-1` | `ft s-1`, wrongly | m s-1; but NWS 7: stress |
 | `windx`, other NWS (`windy` has none, `:1290`) | `m2 s-2` | `ft s-2` | stress: m2 s-2, ft2 s-2 |
 | `iceaf` | `unitless` | the same | 1 |
 
@@ -139,6 +152,16 @@ with ICS 1 (`src/read_input.F:2481`).
   and `fort.72` repeats it (AD `src/wind.F:905-950`). The columns are then
   `wind_stress_x`, `wind_stress_y`. NWS 7 is labelled `m s-1` all the same. NWS decides,
   the units only when it is absent.
+- **A wind speed is in m s-1 whatever G is**, and the label of a run in feet is wrong. No
+  NWS converts to feet: NWS 4 makes m/s of knots (`src/wind.F:3409`), and the others are
+  declared in m/s (`:881`). NWS 3, 5 and 6 (`:3278`, `:1052`, `:3496`) repeat the numbers of
+  the forcing file without a look at G; those must be m/s as well, because the drag law
+  they go into, 0.001 (0.75 + 0.067 W), is Garratt's in m/s (`:520`). The reader keeps
+  m s-1 and says so (`wind_unit_ignored`).
+- **The pressure of a run in feet is wrong, and the file does not show it.** ADCIRC divides
+  pascals by 1000 G with G in ft/s² (`src/wind.F:353`), so 1013 hPa is written as 3.15
+  "meters of water" where a metric run has 10.33. `fort.71.nc` has neither G nor feet in it:
+  the reader takes the label at its word, and the pressure comes out 3.28 times too small.
 - 51.52 writes `m s-2` for the velocities and the wind. The readers take only the system
   of units from the text.
 - A text that is none of these is `unrecognized_unit`, and metric.
@@ -199,7 +222,7 @@ GPL-3; the successor of the library in v4.
 | IMEDS | Line 3 is `% ADCIRCModules UTC <datum> <unit>`: the percent sign is not the source. The null prints as `-1.797693e+308`, which is a finite number: read as Missing | AM `src/Hmdf.cpp:292-323` |
 | IMEDS | Names have `_` for blanks and commas; rows have seconds | the same |
 | Station netCDF | Past 9999 stations the numbers in the names have seven digits (`time_station_0000001`) | `src/Hmdf.cpp:342-352` |
-| High-water marks | Seven columns and no header: `x, y, 0.0, observed, modeled, difference, distance`. Dry is -99999 times the unit factor, still below -999 | `utilities/highWaterMarks/main.cpp`, `writeCsv` |
+| High-water marks | Seven columns and no header: `x, y, 0.0, observed, modeled, difference, distance`. A row of seven is read only when the sixth is modeled less observed, to the six decimals printed: with an id in front, seven numbers would read shifted. Dry is -99999 times the unit factor, still below -999 | `utilities/highWaterMarks/main.cpp`, `writeCsv` |
 
 The statistics of `highWaterMarks` use the formulas of ours (population standard
 deviation, R² through zero). It takes a modeled value above -900 for wet, we above -999;
@@ -252,7 +275,7 @@ layout (`tests/io/test_station_netcdf_cocoa.cpp`).
 | `time:units` ends with the date | **no**: a comment may follow (§2.2) |
 | `x` is the longitude | **no**, in serial runs (§2.3) |
 | `ics` is 1 or 2 | **no**: 20 to 24 (§2.4) |
-| Metric units | **no** (§2.4) |
+| Metric units | **no** (§2.4), but the wind is |
 | `fort.72` is a wind speed | **no**, with NWS 1, 2 and 7 (§2.4) |
 | Commas in a station line only separate; the count is positive and exact | **no** (§3.1) |
 | High-water-mark files have five or six columns | **no**: seven (§4) |

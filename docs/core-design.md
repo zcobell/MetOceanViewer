@@ -1389,7 +1389,7 @@ The contract is in the header. Decisions behind it:
   say of the run (`ics`, `nws`, `slam0`, `sfea0`) is `detail::AdcircRun`
   (`src/io/adcirc_run.hpp`), read once; the rules that follow from it are pure functions
   there.
-- `AdcircNcRequest{kind, cold_start, crs, stations}`: the caller names the kind (as the
+- `AdcircNcRequest{kind, cold_start, crs, stations, axes}`: the caller names the kind (as the
   ASCII request does) and the catalog still reports the one the file has. A kind the
   file lacks is `missing_variable` (`partner_variable_missing` for a missing `v-vel` /
   `windy`). Detection is a global `model` of `ADCIRC` (cut at a NUL, trimmed); anything
@@ -1403,18 +1403,24 @@ The contract is in the header. Decisions behind it:
   floats' values.
 - **Exchanged axes.** Serial spherical runs of ADCIRC write latitudes to `x`.
   `detail::station_axes` decides from the values of the whole file (never from the
-  selection, so `inspect` and every `read` agree) and `station_axes_exchanged` or
-  `station_axes_uncertain` says so. Only for a geographic `crs`.
+  selection, so `inspect` and every `read` agree): `station_axes_exchanged` when a value is
+  no latitude, `station_axes_judged_exchanged` by the projection's centre,
+  `station_axes_uncertain` when neither tells. No doubtful case is silent, whichever way
+  round it is read. Only for a geographic `crs`. The requests' `axes` (`AxisOrder`:
+  `automatic`, `as_written`, `exchanged`) overrules it, for any `crs`, without a warning.
 - **Units and wind stress.** `detail::adcirc_columns` takes the system of units from the
   data's `units` and, for the wind file, velocity or stress from `nws`; `adcirc_schema`
-  turns both into columns.
+  turns both into columns. A wind velocity is in m s-1 whatever the label says
+  (`wind_unit_ignored`).
 - **Clock.** With `cold_start`: seconds after it, calendar proleptic Gregorian, and
   `time:units` is only looked at (if it parses and its epoch is **more than a second**
   from the cold start, `cold_start_differs`). Without: `units` and `calendar` through
   `parse_cf_time_units` with an `epoch_used` warning, less an exclamation mark and what
   follows it (a comment of the `fort.15`; the catalog and the warnings show the text as
-  written); units that are absent or do not
-  parse are the NCDATE placeholder, `cold_start_required` (never a `ParseError`); a
+  written). `time:base_date` has the same date uncut and is taken instead when `units` is the
+  beginning of it, or has no date itself; a `units` with another date was corrected and stands.
+  Units that do not parse (or are absent), without such a `base_date`,
+  are the NCDATE placeholder, `cold_start_required` (never a `ParseError`); a
   placeholder that parses (`1970-01-01`) is taken at its word and `epoch_used` is what
   tells the user.
 - **Values.** Dry is judged on the *unpacked* value before the attribute masking, so the
@@ -1693,7 +1699,8 @@ non-blank line is a header iff it has **five to seven comma fields**, something 
 **no field looks numeric**, where "looks numeric" is wider than "parses" (`1e999`, `nan`,
 `inf`, `Infinity`, `****` count), so a first line of `nan,nan,nan,nan,nan` is a
 `bad_number` error; a words-only line with another number of fields (`# lon lat`) is a
-`wrong_field_count` error, not a header. The limit counts numbers: marks × 5.
+`wrong_field_count` error, not a header. So is a row of seven whose sixth is not modeled less
+observed: only ADCIRCModules writes seven, and an id in front would read shifted. The limit counts numbers: marks × 5.
 `tests/io/test_hwm_golden.cpp` reads §3's fixtures through `parse_hwm_csv` and checks the
 parser against the test-only loader mark for mark and against `golden.txt`.
 

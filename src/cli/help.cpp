@@ -59,6 +59,11 @@ error):
                             all)
   --crs EPSG:N              model output: the CRS of the station coordinates
                             (required; EPSG:4326 for longitude and latitude)
+  --station-axes automatic|as-written|exchanged
+                            ADCIRC netCDF: whether the file has longitude and
+                            latitude exchanged, as serial runs write them
+                            (default: automatic, which warns when it is not
+                            certain)
   --cold-start T            ADCIRC: the start of the run, an ISO 8601 UTC time
                             such as 2026-09-01T00:00:00Z (required for ASCII;
                             for netCDF it replaces the epoch of time:units)
@@ -78,8 +83,9 @@ constexpr std::string_view hwm_stats_help =
     R"(Usage: metocean-data hwm-stats FILE --units ft|m [options]
 
 Statistics of a model against surveyed high-water marks. FILE has one mark
-per line: lon, lat, ground, observed, modeled[, difference]. A modeled value
-at or below -999 is dry and left out.
+per line: lon, lat, ground, observed, modeled[, difference[, distance]], the
+last as ADCIRCModules writes it. A modeled value at or below -999 is dry and
+left out.
 
   --units ft|m              the unit of the file's elevations (required);
                             the report's lengths are in it

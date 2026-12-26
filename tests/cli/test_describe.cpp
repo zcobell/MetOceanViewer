@@ -172,6 +172,14 @@ TEST_CASE("describe: warnings", "[cli][describe]") {
       "");
   CHECK(counted.message == "missing and dry samples were left out (count 12)");
   CHECK(counted.count == 12);
+
+  // The option that overrules the reader's choice is the CLI's to name.
+  for (const auto code : {mov::io::WarningCode::station_axes_exchanged,
+                          mov::io::WarningCode::station_axes_judged_exchanged,
+                          mov::io::WarningCode::station_axes_uncertain}) {
+    CHECK(mov::cli::describe(mov::io::Warning{.code = code}, "a.nc")
+              .message.ends_with("(--station-axes overrules it)"));
+  }
 }
 
 TEST_CASE("describe: HWM statistics errors", "[cli][describe]") {

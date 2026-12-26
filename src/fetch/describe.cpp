@@ -332,9 +332,17 @@ constexpr std::array warning_codes{
     Row<WarningCode>{WarningCode::station_axes_exchanged,
                      "the file has longitude and latitude exchanged: they "
                      "were put right"},
+    Row<WarningCode>{WarningCode::station_axes_judged_exchanged,
+                     "longitude and latitude were read as exchanged, judged "
+                     "by the centre of the run's projection: check the "
+                     "positions"},
     Row<WarningCode>{WarningCode::station_axes_uncertain,
-                     "longitude and latitude may be exchanged in the file: "
-                     "check the positions"},
+                     "longitude and latitude may be exchanged in the file, "
+                     "which does not tell: they were read as written, check "
+                     "the positions"},
+    Row<WarningCode>{WarningCode::wind_unit_ignored,
+                     "the wind speeds are labelled in feet, but ADCIRC writes "
+                     "them in m s-1: read as m s-1"},
     Row<WarningCode>{WarningCode::extra_station_lines,
                      "lines after the last station of the count were not "
                      "read"},

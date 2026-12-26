@@ -1502,7 +1502,8 @@ void run_station_readers(const std::filesystem::path& path,
 
 void run_model_readers(const std::filesystem::path& path,
                        const io::ReadContext& ctx) {
-  const auto adcirc = io::inspect_adcirc_netcdf(path, core::Epsg::wgs84(), ctx);
+  const auto adcirc =
+      io::inspect_adcirc_netcdf(path, {.crs = core::Epsg::wgs84()}, ctx);
   if (adcirc) {
     const io::AdcircNcRequest request{
         .kind = adcirc->value.kind,

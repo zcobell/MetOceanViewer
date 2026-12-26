@@ -47,26 +47,31 @@ struct AdcircRun {
 [[nodiscard]] std::expected<AdcircRun, Error> read_adcirc_run(
     const nc::File& file);
 
-/// Which of `x` and `y` holds the longitudes.
+/// Which of `x` and `y` holds the longitudes, and how that is known.
 enum class StationAxes : std::uint8_t {
-  as_written,  // `x`
-  exchanged,   // `y`, certainly
-  uncertain,   // `x` as far as is known, but `y` would suit the run better
+  as_written,        // `x`
+  exchanged,         // `y`: `y` has values that are no latitude
+  judged_exchanged,  // `y`, by the centre of the run's projection
+  uncertain,         // the file does not tell
 };
 
 /// Whether the coordinates of the stations of a spherical run are exchanged,
 /// as serial runs of ADCIRC write them (its readStations is called with the
 /// arrays of longitudes and latitudes the wrong way round; adcprep, which
 /// creates the files of a parallel run, is right). The attributes say nothing
-/// of it, so the values must:
-///  - an `x` past 90 degrees is no latitude: as written;
-///  - a `y` outside -86 to 90 degrees is no latitude either (nothing south of
-///    that is sea): exchanged;
-///  - else the centre of the run's projection decides. For `ics` 2 it is a
-///    point in the mesh: exchanged when the middle of the stations is over 45
-///    degrees from it as written, and within 20 degrees and less than half as
-///    far the other way round. Anything less clear, or another `ics` (whose
-///    centre need not be near the mesh), is at most uncertain.
+/// of it, so the values must. Of the stations that have both coordinates
+/// (finite, and within 360 degrees):
+///  - an `x` outside -86 to 90 degrees is no latitude (nothing south of that
+///    is sea): as written;
+///  - else a `y` outside them is none either: exchanged;
+///  - else the centre of the run's projection decides, when the middle of the
+///    stations is near it one way round and over 45 degrees from it the other.
+///    Near is 20 degrees for `ics` 2, whose centre is by convention a point in
+///    the mesh, and 5 for the others, whose centre may be anywhere;
+///  - else it is uncertain. So it is without a centre, and with the centre
+///    (0, 45): that is the usual one of a run with a rotated pole, in rotated
+///    coordinates, and such a run cannot be told from another (ADCIRC writes
+///    the magnitude of its negative ICS).
 /// A run that is not spherical, or does not say, is as written.
 [[nodiscard]] StationAxes station_axes(const AdcircRun& run,
                                        std::span<const double> x,
@@ -79,6 +84,8 @@ enum class StationAxes : std::uint8_t {
 /// feet. The rest of the text is not to be relied on (version 51 gives a speed
 /// in "m s-2"), so only the system of units is taken from it; a text that is
 /// none of ADCIRC's is an `unrecognized_unit` warning and read as metric.
+/// Wind speeds are in m s-1 also in such a run: the label "ft s-1" follows G,
+/// the wind does not, and is a `wind_unit_ignored` warning.
 ///
 /// The wind file holds a wind stress instead (m2 s-2: over the density of
 /// water) when the run is driven by one: `nws` 1, 2 or 7. A file without `nws`

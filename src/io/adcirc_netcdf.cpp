@@ -232,19 +232,43 @@ std::vector<Warning> crs_warnings(const detail::AdcircRun& run, core::Epsg crs,
        .count = 1}};
 }
 
-// The variables of the stations with the longitudes as x, whichever variable
-// holds them (detail::station_axes), and a warning when that is not `x` or not
-// certain. Only longitudes and latitudes can be told apart.
+// The warning that goes with an answer of detail::station_axes.
+std::optional<WarningCode> warning_of(detail::StationAxes axes) {
+  switch (axes) {
+    case detail::StationAxes::as_written:
+      return std::nullopt;
+    case detail::StationAxes::exchanged:
+      return WarningCode::station_axes_exchanged;
+    case detail::StationAxes::judged_exchanged:
+      return WarningCode::station_axes_judged_exchanged;
+    case detail::StationAxes::uncertain:
+      return WarningCode::station_axes_uncertain;
+  }
+  std::unreachable();  // the switch is total
+}
+
+bool are_exchanged(detail::StationAxes axes) {
+  return axes == detail::StationAxes::exchanged or
+         axes == detail::StationAxes::judged_exchanged;
+}
+
+// The variables of the stations with the longitudes (eastings) as x, whichever
+// variable holds them: as the caller says, or else as detail::station_axes
+// finds, with a warning when that is not `x` or not certain. Only longitudes
+// and latitudes can be told apart.
 std::expected<Read<detail::StationVariables>, Error> oriented_variables(
     const nc::File& file, const nc::DimInfo& dim, const detail::AdcircRun& run,
-    CrsKind grid, const StopToken& stop) {
+    CrsKind grid, AxisOrder axes, const StopToken& stop) {
   const auto names = has_names(file);
   if (not names) {
     return std::unexpected{names.error()};
   }
   Read<detail::StationVariables> out{.value = station_variables(dim, *names),
                                      .warnings = {}};
-  if (grid != CrsKind::geographic) {
+  if (axes == AxisOrder::exchanged) {
+    std::swap(out.value.x, out.value.y);
+  }
+  if (axes != AxisOrder::automatic or grid != CrsKind::geographic) {
     return out;
   }
   const auto x = detail::coordinate_values(file, out.value, out.value.x, stop);
@@ -255,19 +279,12 @@ std::expected<Read<detail::StationVariables>, Error> oriented_variables(
   if (not y) {
     return std::unexpected{y.error()};
   }
-  const auto warn = [&](WarningCode code) {
-    out.warnings.push_back({.code = code, .subject = {}, .count = dim.length});
-  };
-  switch (detail::station_axes(run, *x, *y)) {
-    case detail::StationAxes::as_written:
-      break;
-    case detail::StationAxes::exchanged:
-      std::swap(out.value.x, out.value.y);
-      warn(WarningCode::station_axes_exchanged);
-      break;
-    case detail::StationAxes::uncertain:
-      warn(WarningCode::station_axes_uncertain);
-      break;
+  const detail::StationAxes found = detail::station_axes(run, *x, *y);
+  if (are_exchanged(found)) {
+    std::swap(out.value.x, out.value.y);
+  }
+  if (const auto code = warning_of(found)) {
+    out.warnings.push_back({.code = *code, .subject = {}, .count = dim.length});
   }
   return out;
 }
@@ -281,27 +298,49 @@ std::string_view without_comment(std::string_view units) {
   return core::ascii::trim(units.substr(0, units.find('!')));
 }
 
-// The `units` of `time`, as the file has the text, and what it says if it is a
-// CF time unit.
+// The time unit of the file as text, and what it says if it is a CF time unit.
 struct UnitsOfTime {
   std::optional<std::string> text;
   std::optional<Read<CfTimeUnits>> parsed;
 };
 
+UnitsOfTime units_of(std::optional<std::string> text) {
+  UnitsOfTime out{.text = std::move(text), .parsed = std::nullopt};
+  if (out.text) {
+    if (auto parsed = parse_cf_time_units(without_comment(*out.text))) {
+      out.parsed = *std::move(parsed);
+    }
+  }
+  return out;
+}
+
+// What `time:units` says, or the line it was made of. ADCIRC writes "seconds
+// since " and the date of its fort.15 to `units`, cut at 60 characters, which
+// can lose a time zone, and the whole date to `base_date`. `base_date` counts
+// when it has a date and `units` is its beginning, or has none. A `units` with
+// another date was corrected after the run (every other program reads that
+// attribute) and stands.
 std::expected<UnitsOfTime, Error> read_units(const nc::File& file,
                                              const nc::VarInfo& time) {
   auto text = detail::optional_text(file, time.name, "units");
   if (not text) {
     return std::unexpected{std::move(text.error())};
   }
-  UnitsOfTime out{.text = std::nullopt, .parsed = std::nullopt};
-  if (*text) {
-    out.text = **text;
-    if (auto parsed = parse_cf_time_units(without_comment(*out.text))) {
-      out.parsed = *std::move(parsed);
-    }
+  const auto date = detail::optional_text(file, time.name, "base_date");
+  if (not date) {
+    return std::unexpected{date.error()};
   }
-  return out;
+  UnitsOfTime units = units_of(*std::move(text));
+  if (not *date) {
+    return units;
+  }
+  const std::string line =
+      std::format("seconds since {}", core::ascii::trim(**date));
+  const bool corrected =
+      units.parsed and
+      not line.starts_with(core::ascii::trim(units.text.value_or("")));
+  const UnitsOfTime whole = units_of(line);
+  return whole.parsed and not corrected ? whole : units;
 }
 
 // ADCIRC counts seconds from its cold start. A given one wins; the epoch of
@@ -549,7 +588,9 @@ std::expected<Setup, Error> set_up(const nc::File& file,
 // ---------------------------------------------------------------------
 
 std::expected<Read<AdcircNcCatalog>, Error> inspect_file(
-    const nc::File& file, core::Epsg crs, const StopToken& stop) {
+    const nc::File& file, const AdcircNcInspectRequest& request,
+    const StopToken& stop) {
+  const core::Epsg crs = request.crs;
   auto structure = structure_of(file);
   if (not structure) {
     return std::unexpected{std::move(structure.error())};
@@ -573,8 +614,8 @@ std::expected<Read<AdcircNcCatalog>, Error> inspect_file(
   if (not run) {
     return std::unexpected{run.error()};
   }
-  auto variables =
-      oriented_variables(file, structure->station_dim, *run, *grid, stop);
+  auto variables = oriented_variables(file, structure->station_dim, *run, *grid,
+                                      request.axes, stop);
   if (not variables) {
     return std::unexpected{std::move(variables.error())};
   }
@@ -638,8 +679,8 @@ std::expected<Read<core::StationTable>, Error> read_file(
   if (not run) {
     return std::unexpected{run.error()};
   }
-  auto variables =
-      oriented_variables(file, structure.station_dim, *run, *grid, stop);
+  auto variables = oriented_variables(file, structure.station_dim, *run, *grid,
+                                      request.axes, stop);
   if (not variables) {
     return std::unexpected{std::move(variables.error())};
   }
@@ -688,9 +729,10 @@ std::vector<std::string> adcirc_variables(AdcircKind kind) {
 }
 
 std::expected<Read<AdcircNcCatalog>, Error> inspect_adcirc_netcdf(
-    const std::filesystem::path& path, core::Epsg crs, const ReadContext& ctx) {
+    const std::filesystem::path& path, const AdcircNcInspectRequest& request,
+    const ReadContext& ctx) {
   return detail::with_file(path, ctx.limits, [&](const nc::File& file) {
-    return inspect_file(file, crs, ctx.stop);
+    return inspect_file(file, request, ctx.stop);
   });
 }
 

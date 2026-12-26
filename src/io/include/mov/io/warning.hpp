@@ -183,14 +183,20 @@ enum class WarningCode : std::uint8_t {
   station_lists_disagree,
 
   // ---- ADCIRC (docs/model-formats.md) ---------------------------------------
-  /// `x` holds the latitudes of the stations and `y` the longitudes, as serial
-  /// runs of ADCIRC write them: read the right way round. Subject: empty; the
-  /// count is the stations of the file.
+  /// `y` holds values that are no latitude: the longitudes of the stations, as
+  /// serial runs of ADCIRC write them. Read the right way round. Subject:
+  /// empty; the count is the stations of the file.
   station_axes_exchanged,
-  /// The positions would lie nearer to the centre of the run's projection with
-  /// `x` and `y` exchanged, but not clearly so: read as written. Subject and
-  /// count as above.
+  /// `x` and `y` could both be either, and were read as exchanged because the
+  /// stations then lie at the centre of the run's projection and far from it
+  /// otherwise. Subject and count as above.
+  station_axes_judged_exchanged,
+  /// Nothing in the file tells whether `x` and `y` are exchanged: read as
+  /// written. Subject and count as above.
   station_axes_uncertain,
+  /// The wind speeds are labelled in feet, which ADCIRC writes of a run with G
+  /// in feet although they are in m s-1: read as m s-1. Subject: the label.
+  wind_unit_ignored,
   /// Lines of a station file after the stations its count announces, which
   /// ADCIRC does not read either. Subject: empty; the count is the lines.
   extra_station_lines,

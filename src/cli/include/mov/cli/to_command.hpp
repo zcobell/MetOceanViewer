@@ -80,7 +80,8 @@ struct UsageError {
 ///
 ///   metocean-data (--help | -h | --version)
 ///   metocean-data convert IN -o OUT [--format netcdf|imeds|csv|json]
-///       [--stations all|I,J,...] [--crs EPSG:N] [--cold-start T]
+///       [--stations all|I,J,...] [--crs EPSG:N]
+///       [--station-axes automatic|as-written|exchanged] [--cold-start T]
 ///       [--station-file F]
 ///       [--kind elevation|velocity|pressure|wind|ice|water-level-correction]
 ///       [--variable NAME] [--layer N]
