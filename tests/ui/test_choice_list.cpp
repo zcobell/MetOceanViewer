@@ -275,8 +275,16 @@ TEST_CASE("A disabled ChoiceList is skipped and ignores clicks",
   CHECK(formats(harness)->property("currentIndex").toInt() == 0);
 }
 
+// In a list, as every row is. With no ChoiceList in the engine, Qt 6.11.3 has
+// no QMetaObject for the row's `as ChoiceList` and calls a member of the null
+// pointer: harmless, the cast is null, but UBSan stops the program (asan-qt).
 TEST_CASE("A ChoiceRow needs a glyph, a text and a caption", "[ui][controls]") {
-  check_requires(R"(ChoiceRow { text: "CSV"; caption: "" })", "glyph");
-  check_requires(R"(ChoiceRow { glyph: Icons.table; caption: "" })", "text");
-  check_requires(R"(ChoiceRow { glyph: Icons.table; text: "CSV" })", "caption");
+  check_requires(R"(ChoiceList { ChoiceRow { text: "CSV"; caption: "" } })",
+                 "glyph");
+  check_requires(
+      R"(ChoiceList { ChoiceRow { glyph: Icons.table; caption: "" } })",
+      "text");
+  check_requires(
+      R"(ChoiceList { ChoiceRow { glyph: Icons.table; text: "CSV" } })",
+      "caption");
 }
