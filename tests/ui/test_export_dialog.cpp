@@ -686,7 +686,10 @@ TEST_CASE("The export dialog names the stations that a file would not have",
   REQUIRE(lines.size() == 1);
   CHECK(lines.front().contains(QStringLiteral("9999999")));
   CHECK(rig.item("leftOutList").isVisible());
-  CHECK(text_item(rig.item("leftOutList"), lines.front())->isVisible());
+  const auto shown = rig.item("leftOutList").childItems();
+  CHECK(std::ranges::any_of(shown, [&](const QQuickItem* line) {
+    return line->isVisible() and line->property("text") == lines.front();
+  }));
   CHECK(rig.item("exportButton").isEnabled());
   // The station's own file leaves nothing out.
   rig.choose("scopeControl", 0);

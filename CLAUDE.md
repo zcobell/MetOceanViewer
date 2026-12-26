@@ -206,7 +206,8 @@ tools/dev/run.sh pre-commit run --all-files
   `mov_add_test(<name> GUI ...)` (label `gui`, renders; `xvfb-run` on Linux);
   `PARTS <tag>...` splits a GUI program into ctest entries by Catch2 tag, so
   `mov_ui_tests` runs as `mov_ui_tests_<tag>` and `mov_ui_tests_rest`.
-  They also build `chart_bench` (`tools/bench/chart_bench/`,
-  `MOV_BUILD_CHART_BENCH`), whose smoke test is labeled `gui`.
+  The `-qt` presets and `tidy` also build `chart_bench`
+  (`tools/bench/chart_bench/`, `MOV_BUILD_CHART_BENCH`), whose smoke test is
+  labeled `gui`.
 - New files need the two-line `SPDX-License-Identifier: GPL-3.0-or-later` /
   `Copyright (c) <year> Zach Cobell` header (`tools/check_license_header.py`).

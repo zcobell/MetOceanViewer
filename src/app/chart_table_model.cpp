@@ -65,7 +65,7 @@ using MergeResult = std::expected<core::TimeAxis, fetch::Thrown>;
   return providers::run_guarded(
       *QThreadPool::globalInstance(),
       [merge_times, series = std::move(series), window]() -> MergeResult {
-        return merge_times(core::to_vector(
+        core::TimeAxis merged = merge_times(core::to_vector(
             series |
             std::views::transform(
                 [window](const std::shared_ptr<const view::ShownSeries>& s) {
@@ -73,6 +73,9 @@ using MergeResult = std::expected<core::TimeAxis, fetch::Thrown>;
                   const auto [lo, hi] = core::index_window(times, window);
                   return times.subspan(lo, hi - lo);
                 })));
+        // Room for no time in common was made; the table is kept.
+        merged.shrink_to_fit();
+        return merged;
       },
       [](fetch::Thrown thrown) noexcept -> MergeResult {
         return std::unexpected{thrown};
@@ -118,7 +121,10 @@ void ChartTableModel::setChart(Chart* chart) {
     connect(chart_, &Chart::contentAboutToChange, this,
             &ChartTableModel::drop_rows);
     connect(chart_, &Chart::contentChanged, this, &ChartTableModel::merge);
-    connect(chart_, &Chart::visibilityChanged, this, &ChartTableModel::merge);
+    connect(chart_, &Chart::visibilityChanged, this, [this] {
+      ++series_key_;
+      merge();
+    });
     connect(chart_, &Chart::viewportChanged, this, &ChartTableModel::merge);
     // What was not observed yet may be missing now.
     connect(chart_, &Chart::nowChanged, this,
@@ -181,7 +187,10 @@ int ChartTableModel::rowFrom(double at) const {
 }
 
 void ChartTableModel::merge() {
-  const std::uint64_t key = ++merge_key_;
+  if (merging_) {
+    again_ = true;
+    return;
+  }
   const Chart* const chart = chart_;
   if (chart == nullptr) {
     show({}, {});
@@ -190,9 +199,6 @@ void ChartTableModel::merge() {
   const std::optional<view::Viewport>& viewport = chart->viewport();
   if (not viewport) {
     show({}, chart_words::no_values_here());
-    return;
-  }
-  if (merging_) {
     return;
   }
   merging_ = true;
@@ -204,32 +210,38 @@ void ChartTableModel::merge() {
                                   return content.series()[c.series].series;
                                 })),
                 viewport->window())
-      .then(this, [this, key,
+      .then(this, [this, key = series_key_,
                    next = std::move(next)](QFuture<MergeResult> f) mutable {
-        MergeResult times = providers::take_finished(f);
         merging_ = false;
-        if (key != merge_key_) {  // asked for again since
-          if (chart_) {
-            merge();
-          }
-        } else if (times) {
-          next.times = *std::move(times);
-          const QString empty_text = next.columns.empty()
-                                         ? chart_words::every_series_hidden()
-                                         : chart_words::no_values_here();
-          show(std::move(next), empty_text);
-        } else {
-          qWarning("chart table: merging the times failed (%s)",
-                   times.error() == fetch::Thrown::out_of_memory
-                       ? "out of memory"
-                       : "a bug");
-          show(std::move(next), chart_words::no_table());
+        MergeResult times = providers::take_finished(f);
+        // Of other series its columns are not the chart's any more. Of another
+        // window it is newer than what the table has.
+        if (key == series_key_) {
+          show_merged(std::move(next), std::move(times));
+        }
+        if (std::exchange(again_, false)) {
+          merge();
         }
       });
 }
 
+void ChartTableModel::show_merged(Table next, MergeResult times) {
+  if (not times) {
+    qWarning("chart table: merging the times failed (%s)",
+             times.error() == fetch::Thrown::out_of_memory ? "out of memory"
+                                                           : "a bug");
+    show(std::move(next), chart_words::no_table());
+    return;
+  }
+  next.times = *std::move(times);
+  const QString empty_text = next.columns.empty()
+                                 ? chart_words::every_series_hidden()
+                                 : chart_words::no_values_here();
+  show(std::move(next), empty_text);
+}
+
 void ChartTableModel::drop_rows() {
-  ++merge_key_;
+  ++series_key_;
   show({}, {});
 }
 
@@ -253,25 +265,38 @@ ChartTableModel::Table ChartTableModel::table_of(const Chart& chart) {
 }
 
 void ChartTableModel::show(Table next, const QString& empty_text) {
-  // The same times keep their rows, and the view its place in them.
-  const bool same_rows = next.times == table_.times;
+  const bool same_times = next.times == table_.times;
   const bool columns_changed = next.heads != table_.heads;
-  if (not same_rows) {
-    beginResetModel();
+  if (not same_times) {
+    Q_EMIT timesAboutToChange();
   }
-  table_ = std::move(next);
-  if (not same_rows) {
-    endResetModel();
-  }
+  replace_table(std::move(next));
   if (columns_changed) {
     Q_EMIT columnsChanged();
   }
-  if (same_rows) {
-    say_rows_changed({TimeRole, CellsRole, SpokenRole});
-  }
+  say_rows_changed({TimeRole, CellsRole, SpokenRole});
   const QString text = table_.times.empty() ? empty_text : QString{};
   if (std::exchange(empty_text_, text) != text) {
     Q_EMIT emptyTextChanged();
+  }
+  if (not same_times) {
+    Q_EMIT timesChanged();
+  }
+}
+
+void ChartTableModel::replace_table(Table next) {
+  const int had = rowCount({});
+  const int has = static_cast<int>(next.times.size());
+  if (has > had) {
+    beginInsertRows({}, had, has - 1);
+    table_ = std::move(next);
+    endInsertRows();
+  } else if (has < had) {
+    beginRemoveRows({}, has, had - 1);
+    table_ = std::move(next);
+    endRemoveRows();
+  } else {
+    table_ = std::move(next);
   }
 }
 

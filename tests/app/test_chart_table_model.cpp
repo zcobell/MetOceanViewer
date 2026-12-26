@@ -69,11 +69,11 @@ struct Rig {
   /// rows may come within it, when the pool is quick.
   template <class F>
   void after(F change) {
-    const SignalCount resets{model, &QAbstractItemModel::modelReset};
+    const SignalCount times{model, &ChartTableModel::timesChanged};
     const SignalCount columns{model, &ChartTableModel::columnsChanged};
     change();
     REQUIRE(mov::test::drive_until(
-        [&] { return resets.count + columns.count > 0; }, 5s));
+        [&] { return times.count + columns.count > 0; }, 5s));
   }
 
   [[nodiscard]] QString text(int row, int role) const {
@@ -185,12 +185,15 @@ TEST_CASE("the table follows the window and what is hidden",
   CHECK(rig.model.emptyText() == QStringLiteral("Every series is hidden"));
 }
 
-TEST_CASE("only the last merge asked for is shown",
+TEST_CASE("while the window goes on the table shows one of a moment ago",
           "[app][chart][chart_table]") {
   GlobalPool pool{1};
   Rig rig{content_from(gauge_specs())};
   rig.merged();
-  const SignalCount resets{rig.model, &QAbstractItemModel::modelReset};
+  const SignalCount changes{rig.model, &ChartTableModel::timesChanged};
+  std::vector<int> rows;
+  QObject::connect(&rig.model, &ChartTableModel::timesChanged, &rig.model,
+                   [&] { rows.push_back(rig.model.rowCount({})); });
   pool.hold(1);
   rig.chart.zoomAt(0.0, 0.5);
   rig.chart.zoomAt(0.0, 0.5);
@@ -198,9 +201,50 @@ TEST_CASE("only the last merge asked for is shown",
   // The table stays as it was until its rows come.
   CHECK(rig.model.rowCount({}) == 721);
   pool.release();
-  REQUIRE(mov::test::drive_until([&] { return resets.count > 0; }, 5s));
-  REQUIRE(rig.model.rowCount({}) < 100);
-  CHECK(resets.count == 1);
+  REQUIRE(mov::test::drive_until([&] { return changes.count == 2; }, 5s));
+  // The first of the three, whose merge was under way, then the last.
+  REQUIRE(rows.size() == 2);
+  CHECK(rows[0] > 300);
+  CHECK(rows[1] < 100);
+}
+
+TEST_CASE("a merge of other series than are shown is not shown",
+          "[app][chart][chart_table]") {
+  GlobalPool pool{1};
+  Rig rig{content_from(gauge_specs())};
+  rig.merged();
+  std::vector<std::size_t> columns;
+  QObject::connect(&rig.model, &ChartTableModel::timesChanged, &rig.model, [&] {
+    columns.push_back(static_cast<std::size_t>(rig.model.columns().size()));
+  });
+  pool.hold(1);
+  rig.chart.zoomAt(0.0, 0.5);  // of two series, under way
+  rig.chart.setVisible(gauge::predicted, false);
+  pool.release();
+  REQUIRE(mov::test::drive_until([&] { return not columns.empty(); }, 5s));
+  CHECK(columns == std::vector<std::size_t>{1});
+}
+
+TEST_CASE("another window changes the rows and resets none",
+          "[app][chart][chart_table]") {
+  Rig rig{content_from(gauge_specs())};
+  rig.merged();
+  const SignalCount resets{rig.model, &QAbstractItemModel::modelReset};
+  const SignalCount removed{rig.model, &QAbstractItemModel::rowsRemoved};
+  const SignalCount inserted{rig.model, &QAbstractItemModel::rowsInserted};
+  const SignalCount changed{rig.model, &QAbstractItemModel::dataChanged};
+  rig.after([&] { rig.chart.zoomAt(0.0, 0.5); });
+  CHECK(removed.count == 1);
+  CHECK(changed.count == 1);
+  const int half = rig.model.rowCount({});
+  rig.after([&] { rig.chart.panBy(0.5); });
+  // It begins just after a sample now, where it began at one.
+  CHECK(rig.model.rowCount({}) == half - 1);
+  CHECK(removed.count == 2);
+  CHECK(changed.count == 2);
+  rig.after([&] { rig.chart.resetZoom(); });
+  CHECK(inserted.count == 1);
+  CHECK(resets.count == 0);
 }
 
 TEST_CASE(
@@ -212,7 +256,7 @@ TEST_CASE(
   rig.merged();
   pool.hold(1);
   rig.chart.zoomAt(0.0, 0.5);  // under way when the content goes
-  const SignalCount resets{rig.model, &QAbstractItemModel::modelReset};
+  const SignalCount changes{rig.model, &ChartTableModel::timesChanged};
   rig.chart.set_content(two_steps(), app::Reset{});
   CHECK(rig.model.rowCount({}) == 0);
   CHECK(rig.model.columns().isEmpty());
@@ -220,7 +264,7 @@ TEST_CASE(
   pool.release();
   rig.merged();
   CHECK(rig.model.rowCount({}) == 8);
-  CHECK(resets.count == 2);
+  CHECK(changes.count == 2);
 
   // No content has no rows, and that is known.
   rig.chart.set_content(app::ChartContent{}, app::Reset{});
@@ -242,7 +286,7 @@ TEST_CASE("a model that goes, or whose chart does, leaves a merge to end alone",
   gone.reset();
   chart.reset();
   CHECK(model.chart() == nullptr);
-  const SignalCount resets{model, &QAbstractItemModel::modelReset};
+  const SignalCount changes{model, &ChartTableModel::timesChanged};
   pool.release();
   REQUIRE(mov::test::drive_until(
       [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
@@ -252,7 +296,7 @@ TEST_CASE("a model that goes, or whose chart does, leaves a merge to end alone",
   QMetaObject::invokeMethod(
       &model, [&delivered] { delivered = true; }, Qt::QueuedConnection);
   REQUIRE(mov::test::drive_until([&] { return delivered; }, 5s));
-  CHECK(resets.count == 0);
+  CHECK(changes.count == 0);
   CHECK(model.rowCount({}) == 0);
 }
 
@@ -281,11 +325,11 @@ TEST_CASE("a series shown among the same times leaves the rows be",
           "[app][chart][chart_table]") {
   Rig rig{content_from(gauge_specs())};
   rig.merged();
-  const SignalCount resets{rig.model, &QAbstractItemModel::modelReset};
+  const SignalCount changes{rig.model, &ChartTableModel::timesChanged};
   rig.after([&] { rig.chart.setVisible(gauge::residual, true); });
   CHECK(rig.model.columns().size() == 3);
   CHECK(rig.cells(0).size() == 3);
-  CHECK(resets.count == 0);
+  CHECK(changes.count == 0);
 }
 
 TEST_CASE("a value has the digits of its series, whatever the window and boxes",

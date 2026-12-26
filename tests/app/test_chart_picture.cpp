@@ -301,12 +301,15 @@ TEST_CASE("a picture dashes a predicted line at any resolution as a chart does",
 TEST_CASE("a picture's legend has blocks for the pane of a solid prediction",
           "[app][chart][chart_picture]") {
   // Sixty days: the observed line and the predicted one are bands there. The
-  // residual, in a pane of its own, is a line.
+  // residual, in a pane of its own, rises once: a line.
   auto observed = hourly_tide(60);
   observed.role = view::SeriesRole::observed;
   observed.quantity = core::Quantity::water_level;
   auto residual = gauge_specs()[gauge::residual];
   residual.count = 60 * 240;
+  residual.sample = [](std::size_t i) {
+    return core::finite_or_missing(static_cast<double>(i) / 14400.0);
+  };
   auto in = inputs(content_from({observed, hourly_tide(60), residual}),
                    {true, true, true});
   const auto shapes = [&in] {
@@ -376,7 +379,8 @@ TEST_CASE("a picture has a compared station's letter at its line's end",
                           [i](std::size_t) {
                             return core::finite_or_missing(
                                 i == 2 ? 5.0 : 0.01 * static_cast<double>(i));
-                          }},
+                          },
+                      .datum = core::VerticalDatum::mllw},
                      station(std::to_string(8729840 + i))));
     members.back().color = mov::test::must(view::CompareSlot::make(i));
   }

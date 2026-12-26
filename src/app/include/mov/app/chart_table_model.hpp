@@ -14,6 +14,7 @@
 #include <QVariant>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <span>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/view/value_axis.hpp"
 
 namespace mov::app {
@@ -74,10 +76,13 @@ struct ChartTableCell {
 /// window or on what else is shown.
 ///
 /// The rows' times are merged on the pool, anew for another window, visibility
-/// or content; the table stays as it was until they come, but for other
-/// content, which empties it at once, and for a merge that fails, which leaves
-/// no rows and says so (`emptyText`). The same times keep their rows: there is
-/// no reset, and a view stays where it is. A cell is looked up when it is asked
+/// or content. Until they come the table stays as it was, or as it was a moment
+/// ago while the window goes on moving; but other content empties it at once,
+/// and a merge that fails leaves no rows and says so (`emptyText`).
+///
+/// Rows come and go at the end and the others change what they show: there is
+/// no reset, so a view keeps its delegates. It keeps its place in the times by
+/// timesAboutToChange and timesChanged. A cell is looked up when it is asked
 /// for, so the rows cost their times and no more.
 ///
 /// GUI thread. Made by the view that shows it: no table, no merging.
@@ -143,6 +148,10 @@ class ChartTableModel : public QAbstractListModel {
   void chartChanged();
   void columnsChanged();
   void emptyTextChanged();
+  /// Around a change of the rows' times, all of whose other signals come
+  /// between the two.
+  void timesAboutToChange();
+  void timesChanged();
 
  private:
   /// A shown series of the chart's content.
@@ -159,12 +168,17 @@ class ChartTableModel : public QAbstractListModel {
   };
 
   /// Merges the times for the chart as it is now. One merge at a time: while
-  /// one is under way this waits for it, drops its rows and goes on with what
-  /// the chart is then, so a pan does not fill the pool.
+  /// one is under way this waits for it and then goes on with what the chart is
+  /// by then, so a pan does not fill the pool.
   void merge();
+  void show_merged(Table next,
+                   std::expected<core::TimeAxis, fetch::Thrown> times);
   /// Shows `next`, made from the content that the chart has, and `empty_text`
   /// where it has no rows.
   void show(Table next, const QString& empty_text);
+  /// table_ becomes `next`; rows come and go at the end, and no other is said
+  /// to have changed.
+  void replace_table(Table next);
   /// No rows until the next merge, and none of an earlier one.
   void drop_rows();
   /// The columns of `chart`, and no times yet.
@@ -180,8 +194,10 @@ class ChartTableModel : public QAbstractListModel {
   Table table_;
   QString empty_text_;
   bool merging_ = false;
-  /// Of the last merge asked for: the only one whose times are shown.
-  std::uint64_t merge_key_ = 0;
+  /// Something was changed while a merge was under way.
+  bool again_ = false;
+  /// Of the shown series of the content: a merge of others is not shown.
+  std::uint64_t series_key_ = 0;
 };
 
 }  // namespace mov::app

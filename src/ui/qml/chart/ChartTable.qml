@@ -24,6 +24,8 @@ Item {
     // ← → have something to scroll.
     readonly property bool columnsScroll: table.columnsWidth + scrollMark.implicitWidth > table.width
     readonly property int columnCount: values.columns.length
+    // Without a text; never set.
+    property chartTableCell noCell
     readonly property real columnWidth: {
         const room = table.width - scrollMark.implicitWidth - Tokens.tableTimeWidth;
         const even = Math.floor(room / Math.max(1, table.columnCount));
@@ -103,11 +105,11 @@ Item {
         id: values
 
         chart: table.chart
-        onModelAboutToBeReset: place.keep()
-        onModelReset: {
-            place.due = true;
-            // The list hears of the new rows after this.
-            Qt.callLater(place.take);
+        onTimesAboutToChange: place.keep()
+        onTimesChanged: {
+            // A row that the user went to, not the one in its place now.
+            rested.stop();
+            place.take();
         }
     }
 
@@ -121,11 +123,9 @@ Item {
         property real currentTime: NaN
         property real topTime: NaN
         property bool currentInView: true
-        // The list is not at its place among the last rows yet.
-        property bool due: false
 
         function keep() {
-            if (place.due || list.count === 0)
+            if (list.count === 0)
                 return;
             const top = list.contentY - list.originY;
             const currentTop = list.currentIndex * Tokens.tableRowHeight;
@@ -137,7 +137,6 @@ Item {
         function take() {
             if (list.count === 0)
                 return;
-            place.due = false;
             list.currentIndex = values.rowFrom(place.currentTime);
             list.positionViewAtIndex(values.rowFrom(place.topTime), ListView.Beginning);
             if (place.currentInView)
@@ -149,6 +148,7 @@ Item {
     Timer {
         id: rested
 
+        objectName: "rowRested"
         interval: 150
         onTriggered: {
             const row = list.currentItem as SampleRow;
@@ -201,18 +201,21 @@ Item {
         }
 
         Repeater {
-            model: row.cells
+            // Not the cells: it would make them all anew with each other window.
+            model: table.columnCount
 
             delegate: Cell {
                 required property int index
-                required property chartTableCell modelData
-                readonly property bool isValue: modelData.valueState === ReadoutListModel.Value
+                // Read once, as each read makes the list anew. The columns and
+                // the cells do not change at once.
+                readonly property chartTableCell cell: row.cells[index] ?? table.noCell
+                readonly property bool isValue: cell.valueState === ReadoutListModel.Value
 
                 objectName: `tableCell${index}`
                 x: Tokens.tableTimeWidth + index * table.columnWidth
                 // No anchor: a cell loses its parent before it goes.
                 y: (Tokens.tableRowHeight - height) / 2
-                text: modelData.text
+                text: cell.text
                 color: isValue ? Tokens.textPrimary : Tokens.textSecondary
             }
         }
@@ -312,6 +315,8 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         reuseItems: true
+        // Each row out of view would follow every move of the window, too.
+        cacheBuffer: 0
         highlightFollowsCurrentItem: false
         model: values
         delegate: SampleRow {}
