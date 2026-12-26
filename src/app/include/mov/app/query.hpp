@@ -111,7 +111,7 @@ class Query : public RangeField {
   /// CompareSet): the next selection starts with it when it is of that
   /// station, and one of another station forgets it. For the station selected
   /// already it is an edit, at once.
-  void start_with(view::MemberChoice choice);
+  void start_with(view::MemberChoice made);
 
   [[nodiscard]] bool rangeApplies() const;
   /// Why the Range field is off for a project station; empty while it is not.

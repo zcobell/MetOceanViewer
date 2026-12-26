@@ -1501,7 +1501,9 @@ the Details card in Compare mode, over the set, the fetches, the chart feed, the
   `peak` and `peakTime` (in the set's range), `stateText`, `note`, `sentence` for a screen reader.
   QML names a member by its row (`remove(row)`, `setShown(row, shown)`). No role is called "slot",
   which could be passed as a row. `app::compare_words` has the words, each a pure function.
-- `retry(row)` and `cancel(row)` are offered by `can_retry` and `can_cancel`. `showRange(row)` is for
+- `action` is what the row's button does: `retry(row)` and `cancel(row)`, by `can_retry` and
+  `can_cancel`, or `showRange(row)`. One role, so that a button which goes from Cancel to Retry
+  keeps the focus: a row's roles change one by one. `showRange(row)` is for
   a member that is `Elsewhere`: it sets the set's range to the time that its values cover.
 - **For the card:** `chart` (the feed's), `title`, `memberNames`, `chartTitle`, `unitLine`,
   `loadedText`, `noChartText` (why no line is drawn), `measureNames` and `measureIndex`.

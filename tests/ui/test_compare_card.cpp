@@ -34,6 +34,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/station.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -151,6 +152,10 @@ struct Rig {
   [[nodiscard]] std::string focused() {
     return mov::test::focused_name(harness()).toStdString();
   }
+  /// Whether A, which must be there, is shown.
+  [[nodiscard]] bool first_shown() {
+    return mov::test::must(state().compare_set().members()[0]).shown;
+  }
   /// The letters of the rows, "ACD".
   [[nodiscard]] std::string letters() {
     std::string out;
@@ -174,7 +179,7 @@ struct Rig {
 /// The first row has the focus, brought there by the keyboard. (Tab reaches
 /// the current row, the one that joined last.)
 void focus_list(Rig& rig) {
-  QQuickItem& list = rig.item("compareMembers");
+  const QQuickItem& list = rig.item("compareMembers");
   for (int tabs = 0; tabs < 40 and not list.hasActiveFocus(); ++tabs) {
     mov::test::tab(rig.harness());
   }
@@ -262,7 +267,7 @@ TEST_CASE("the list is one tab stop, with a key for all a row does",
   SECTION("Space hides the line and shows it again") {
     rig.press(Qt::Key_Space);
     CHECK(rig.focused().ends_with("hidden"));
-    CHECK_FALSE(rig.state().compare_set().members()[0]->shown);
+    CHECK_FALSE(rig.first_shown());
     rig.press(Qt::Key_Space);
     CHECK(rig.focused().ends_with("shown"));
   }
@@ -318,7 +323,7 @@ TEST_CASE("a row's eye and cross work by hand, and take no focus",
   Rig rig;
   rig.compare({1, 2});
   rig.harness().click(*item_in(rig.row(0), "compareEye"));
-  CHECK_FALSE(rig.state().compare_set().members()[0]->shown);
+  CHECK_FALSE(rig.first_shown());
   CHECK_FALSE(rig.row(0).property("highlighted").toBool());
   rig.harness().click(*item_in(rig.row(0), "compareRemove"));
   CHECK(rig.letters() == "B");
@@ -364,18 +369,18 @@ TEST_CASE("Show goes to the days of a file that has none in the range",
   rig.state().compare_set().add(storm);
   rig.compare({});
   CHECK(rig.shows("compareChart"));
-  QQuickItem& range = rig.range();
+  const QQuickItem& range = rig.range();
   CHECK_FALSE(range.property("available").toBool());
   CHECK(range.property("unavailableReason") ==
         QStringLiteral("The data come from a file"));
 
   rig.compare({1});
   CHECK(range.property("available").toBool());
-  QQuickItem& row = rig.row(0);
+  const QQuickItem& row = rig.row(0);
   CHECK(text_of(*item_in(row, "compareDetail"))
             .ends_with("No values in this range"));
   CHECK(text_of(*item_in(row, "compareNote")) == "Its values: Jul 1, 2015");
-  QQuickItem& show = *item_in(row, "compareAction");
+  const QQuickItem& show = *item_in(row, "compareAction");
   REQUIRE(show.isVisible());
   rig.harness().click(show);
   REQUIRE(mov::test::drive_until(

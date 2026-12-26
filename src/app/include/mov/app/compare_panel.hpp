@@ -145,11 +145,9 @@ class ComparePanel : public QAbstractListModel {
     PeakTimeRole,
     StateTextRole,
     NoteRole,
-    /// Whether retry() and cancel() do anything.
-    CanRetryRole,
-    CanCancelRole,
-    /// showRange does something: its values are all outside the set's range.
-    CanShowRangeRole,
+    /// Its RowAction. One role: the button that shows it goes from Cancel to
+    /// Retry with the focus on it.
+    ActionRole,
     HighlightedRole,
     /// The row in a sentence, for a screen reader.
     SentenceRole,
@@ -164,6 +162,15 @@ class ComparePanel : public QAbstractListModel {
     Problem,  ///< its data did not come
   };
   Q_ENUM(RowKind)
+
+  /// What a row's button does: the slot of the same name.
+  enum class RowAction : quint8 {
+    NoAction,
+    Retry,
+    Cancel,
+    ShowRange,  ///< its values are all outside the set's range
+  };
+  Q_ENUM(RowAction)
 
   explicit ComparePanel(ComparePanelServices services,
                         QObject* parent = nullptr);

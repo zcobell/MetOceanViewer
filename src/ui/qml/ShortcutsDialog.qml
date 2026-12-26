@@ -89,12 +89,8 @@ DialogFrame {
             keys: "← →"
         },
         {
-            text: qsTr("Zoom in or out"),
-            keys: "+ -"
-        },
-        {
-            text: qsTr("Show the whole range"),
-            keys: "0"
+            text: qsTr("Zoom as on the chart"),
+            keys: "+ - 0"
         }
     ]
 

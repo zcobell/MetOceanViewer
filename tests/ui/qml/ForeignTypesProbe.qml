@@ -46,6 +46,7 @@ Item {
     readonly property RangeField compareRange: probe.comparePanel.range
     readonly property string compareMeasure: probe.comparePanel.measureNames[probe.comparePanel.measureIndex] ?? ""
     readonly property int problemRow: ComparePanel.Problem
+    readonly property int retryAction: ComparePanel.Retry
     readonly property Details details: probe.appState.details
     readonly property bool detailsEmpty: probe.details.kind === Details.Empty
     readonly property SeriesListModel series: probe.details.series

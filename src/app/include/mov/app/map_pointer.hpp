@@ -5,7 +5,7 @@
 
 #include <QObject>
 #include <QPointF>
-#include <Qt>
+#include <QtCore/Qt>
 #include <optional>
 
 #include "mov/app/station_facts.hpp"

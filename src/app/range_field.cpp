@@ -105,7 +105,7 @@ QString days_text(core::TimeRange range, const QTimeZone& zone, Years years) {
   const QDate last = day_of(ms_of(range.end()) - 1);
   const QString day = QStringLiteral("MMM d");
   const QString day_and_year = QStringLiteral("MMM d, yyyy");
-  const QString end = last.toString(years == Years::named ? day_and_year : day);
+  QString end = last.toString(years == Years::named ? day_and_year : day);
   if (first == last) {
     return end;
   }

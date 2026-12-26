@@ -162,13 +162,13 @@ QString card_title(const ChartContent& chart, view::Measure measure,
   if (members == 0) {
     return QStringLiteral("Compare stations");
   }
-  const auto panes = chart.panes(PaneLayout::overlay);
+  const auto& panes = chart.panes(PaneLayout::overlay);
   return panes.size() == 1 ? chart_words::pane_title(chart, panes.front())
                            : measure_name(measure);
 }
 
 QString chart_title(const ChartContent& chart, view::Measure measure) {
-  const auto panes = chart.panes(PaneLayout::overlay);
+  const auto& panes = chart.panes(PaneLayout::overlay);
   if (panes.empty()) {
     return {};
   }
@@ -182,7 +182,7 @@ QString chart_title(const ChartContent& chart, view::Measure measure) {
 }
 
 QString unit_line(const ChartContent& chart) {
-  const auto panes = chart.panes(PaneLayout::overlay);
+  const auto& panes = chart.panes(PaneLayout::overlay);
   if (panes.empty()) {
     return {};
   }

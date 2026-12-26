@@ -32,7 +32,6 @@ namespace {
 
 using mov::app::CompareFetch;
 using mov::app::CompareRangeField;
-using mov::app::Fetching;
 using mov::app::RangeField;
 using mov::app::SettlingRange;
 using mov::test::app::Ndbc;

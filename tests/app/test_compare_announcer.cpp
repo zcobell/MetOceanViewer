@@ -34,7 +34,6 @@ namespace {
 using mov::app::ComparePanel;
 using mov::app::CompareSet;
 using mov::app::NotificationListModel;
-using mov::test::app::Coops;
 using mov::test::app::Ndbc;
 using mov::test::app::ref;
 using mov::test::app::test_now;

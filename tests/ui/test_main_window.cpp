@@ -1594,8 +1594,9 @@ TEST_CASE("Screenshots of the compared stations",
   add({"8729840", "8735180", "8761305", "8747437"}, 2);
   REQUIRE(mov::test::drive_until(
       [&] {
-        return panel.data(panel.index(2), mov::app::ComparePanel::CanRetryRole)
-            .toBool();
+        return panel.data(panel.index(2), mov::app::ComparePanel::ActionRole)
+                   .value<mov::app::ComparePanel::RowAction>() ==
+               mov::app::ComparePanel::RowAction::Retry;
       },
       30s));
   shoot_all("compare-mixed");

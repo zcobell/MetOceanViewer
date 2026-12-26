@@ -31,9 +31,7 @@ Item {
     required property string peakTime
     required property string stateText
     required property string note
-    required property bool canRetry
-    required property bool canCancel
-    required property bool canShowRange
+    required property int action
     required property bool highlighted
     required property string sentence
     // The model, which acts.
@@ -46,26 +44,31 @@ Item {
     readonly property bool problem: row.kind === ComparePanel.Problem
     // It has no line to see, for now or at all.
     readonly property bool dimmed: !row.shown || row.kind === ComparePanel.NoLine
-    readonly property bool actionOffered: row.canRetry || row.canCancel || row.canShowRange
-    readonly property string actionText: row.canRetry ? qsTr("Retry") : row.canShowRange ? qsTr("Show") : qsTr("Cancel")
+    readonly property bool actionOffered: row.action !== ComparePanel.NoAction
+    readonly property string actionText: row.action === ComparePanel.Retry ? qsTr("Retry") : row.action === ComparePanel.ShowRange ? qsTr("Show") : qsTr("Cancel")
     // What it does, for who does not see the row beside it.
-    readonly property string actionName: row.canShowRange ? qsTr("Show the days of %1").arg(row.name) : qsTr("%1, %2").arg(row.actionText).arg(row.name)
+    readonly property string actionName: row.action === ComparePanel.ShowRange ? qsTr("Show the days of %1").arg(row.name) : qsTr("%1, %2").arg(row.actionText).arg(row.name)
 
     // The row was clicked: the list makes it the current one.
     signal activated
 
     function act() {
-        if (row.canRetry)
+        switch (row.action) {
+        case ComparePanel.Retry:
             row.panel.retry(row.index);
-        else if (row.canShowRange)
-            row.panel.showRange(row.index);
-        else
+            break;
+        case ComparePanel.Cancel:
             row.panel.cancel(row.index);
+            break;
+        case ComparePanel.ShowRange:
+            row.panel.showRange(row.index);
+            break;
+        }
     }
 
     // The button that had the focus goes with what it offered: the row has it.
     onActionOfferedChanged: {
-        if (!row.actionOffered && (action.activeFocus || smallAction.activeFocus))
+        if (!row.actionOffered && (button.activeFocus || smallButton.activeFocus))
             row.forceActiveFocus(Qt.TabFocusReason);
     }
 
@@ -217,7 +220,7 @@ Item {
         // the row: the list, the tab stop before, would give the focus to what
         // had it last, this button.
         Button {
-            id: action
+            id: button
 
             objectName: "compareAction"
             visible: !row.compact && row.actionOffered
@@ -230,12 +233,12 @@ Item {
         }
 
         IconButton {
-            id: smallAction
+            id: smallButton
 
             objectName: "compareSmallAction"
-            visible: row.compact && (row.canRetry || row.canShowRange)
+            visible: row.compact && (row.action === ComparePanel.Retry || row.action === ComparePanel.ShowRange)
             Layout.preferredWidth: Tokens.compactButtonWidth
-            glyph: row.canRetry ? Icons.refresh : Icons.calendar_today
+            glyph: row.action === ComparePanel.Retry ? Icons.refresh : Icons.calendar_today
             text: row.actionName
             focusPolicy: row.current ? Qt.StrongFocus : Qt.NoFocus
             onClicked: row.act()

@@ -69,6 +69,18 @@ constexpr std::array measures{view::Measure::observed, view::Measure::predicted,
       row);
 }
 
+[[nodiscard]] ComparePanel::RowAction action_of(const MemberState& state,
+                                                const MemberRow& row) {
+  using enum ComparePanel::RowAction;
+  if (can_retry(state)) {
+    return Retry;
+  }
+  if (can_cancel(state)) {
+    return Cancel;
+  }
+  return std::holds_alternative<Elsewhere>(row) ? ShowRange : NoAction;
+}
+
 }  // namespace
 
 ComparePanel::ComparePanel(ComparePanelServices services, QObject* parent)
@@ -173,12 +185,8 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
       return highlighted;
     case KindRole:
       return QVariant::fromValue(kind_of(row_of(row)));
-    case CanRetryRole:
-      return can_retry(state);
-    case CanCancelRole:
-      return can_cancel(state);
-    case CanShowRangeRole:
-      return std::holds_alternative<Elsewhere>(row_of(row));
+    case ActionRole:
+      return QVariant::fromValue(action_of(state, row_of(row)));
     case DetailRole:
       return text_of(row, member).detail;
     case PeakRole:
@@ -236,9 +244,7 @@ QHash<int, QByteArray> ComparePanel::roleNames() const {
           {PeakTimeRole, "peakTime"},
           {StateTextRole, "stateText"},
           {NoteRole, "note"},
-          {CanRetryRole, "canRetry"},
-          {CanCancelRole, "canCancel"},
-          {CanShowRangeRole, "canShowRange"},
+          {ActionRole, "action"},
           {HighlightedRole, "highlighted"},
           {SentenceRole, "sentence"}};
 }

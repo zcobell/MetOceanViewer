@@ -520,10 +520,8 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       QStringLiteral("Home, End"),
                       QStringLiteral("Scroll the columns"),
                       QStringLiteral("← →"),
-                      QStringLiteral("Zoom in or out"),
-                      QStringLiteral("+ -"),
-                      QStringLiteral("Show the whole range"),
-                      QStringLiteral("0")});
+                      QStringLiteral("Zoom as on the chart"),
+                      QStringLiteral("+ - 0")});
     // It fits the smallest window (decision 100).
     const QObject& dialog = *popup_named(harness, "shortcutsDialog");
     CHECK(dialog.property("implicitWidth").toDouble() <= 960 - 32);

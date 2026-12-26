@@ -54,6 +54,7 @@ namespace {
 
 using mov::app::AddRefused;
 using mov::app::Candidate;
+using mov::app::CompareFetch;
 using mov::app::ComparePanel;
 using mov::app::CompareSet;
 using mov::app::MemberId;
@@ -70,13 +71,13 @@ using mov::test::providers::FakeTransport;
 using mov::test::providers::HttpRequest;
 using mov::test::providers::json;
 using mov::view::StationRef;
+using RowAction = ComparePanel::RowAction;
 using RowKind = ComparePanel::RowKind;
 using namespace std::chrono_literals;
 
 /// Texts as std::string, which a failed CHECK prints.
 using Lines = std::vector<std::string>;
 
-const auto panama_city = [] { return ref<Coops>("8729108"); };
 /// Buoys no catalog lists: a member needs none.
 const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
 
@@ -146,6 +147,9 @@ struct Rig : mov::test::app::CompareFetchRig {
   }
   [[nodiscard]] RowKind kind(int row) const {
     return cell(row, ComparePanel::KindRole).value<RowKind>();
+  }
+  [[nodiscard]] RowAction action(int row) const {
+    return cell(row, ComparePanel::ActionRole).value<RowAction>();
   }
   /// The letters of the rows, "ACD".
   [[nodiscard]] std::string row_letters() const {
@@ -562,10 +566,43 @@ TEST_CASE("the peak's time is in the display zone", "[app][compare_panel]") {
   Rig rig;
   rig.landed(buoy(1));
   const std::string before = rig.text(0, ComparePanel::PeakTimeRole);
-  const Count changes{rig.panel, &ComparePanel::dataChanged};
+  bool told = false;
+  QObject::connect(&rig.panel, &ComparePanel::dataChanged, &rig.panel,
+                   [&](const auto&, const auto&, const QList<int>& roles) {
+                     told = told or
+                            roles == QList<int>{ComparePanel::PeakTimeRole,
+                                                ComparePanel::SentenceRole};
+                   });
   rig.set_zone("America/Chicago");
-  CHECK(changes.times() > 0);
+  CHECK(told);
   CHECK(rig.text(0, ComparePanel::PeakTimeRole) != before);
+}
+
+TEST_CASE("Show brings the days of a file, and the peak is of the range",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.landed(in_layer(rig.add_layer(QStringLiteral("run"))));
+  const std::string whole = rig.text(0, ComparePanel::PeakRole);
+  CHECK_FALSE(whole.empty());
+  CHECK(rig.action(0) == RowAction::NoAction);
+
+  // Beside a buoy the range is the set's, years after the file.
+  rig.landed(buoy(1));
+  CHECK(rig.action(0) == RowAction::ShowRange);
+  CHECK(rig.text(0, ComparePanel::PeakRole).empty());
+
+  rig.panel.showRange(0);
+  rig.time.advance(CompareFetch::range_settle);
+  CHECK(rig.action(0) == RowAction::NoAction);
+  CHECK(rig.text(0, ComparePanel::PeakRole) == whole);
+  // Without the first value, which is the highest, another is.
+  const auto start = rig.panel.range()->rangeStartMs().toLongLong();
+  const auto end = rig.panel.range()->rangeEndMs().toLongLong();
+  REQUIRE(rig.panel.range()->setCustomRange(start + 60'000, end) ==
+          mov::app::RangeField::RangeOutcome::Accepted);
+  rig.time.advance(CompareFetch::range_settle);
+  CHECK_FALSE(rig.text(0, ComparePanel::PeakRole).empty());
+  CHECK(rig.text(0, ComparePanel::PeakRole) != whole);
 }
 
 TEST_CASE("a row that loads says how far, and can be cancelled and asked again",
@@ -574,14 +611,12 @@ TEST_CASE("a row that loads says how far, and can be cancelled and asked again",
   rig.add(buoy(1));
   CHECK(rig.kind(0) == RowKind::Loading);
   CHECK(rig.text(0, ComparePanel::StateTextRole) == "Starting");
-  CHECK(rig.cell(0, ComparePanel::CanCancelRole).toBool());
-  CHECK_FALSE(rig.cell(0, ComparePanel::CanRetryRole).toBool());
+  CHECK(rig.action(0) == RowAction::Cancel);
   rig.turn();
   rig.panel.cancel(0);
   CHECK(rig.kind(0) == RowKind::Problem);
   CHECK(rig.text(0, ComparePanel::StateTextRole) == "Cancelled");
-  CHECK_FALSE(rig.cell(0, ComparePanel::CanCancelRole).toBool());
-  CHECK(rig.cell(0, ComparePanel::CanRetryRole).toBool());
+  CHECK(rig.action(0) == RowAction::Retry);
 
   Lines told;
   QObject::connect(&rig.panel, &ComparePanel::dataChanged, &rig.panel, [&] {
@@ -616,7 +651,7 @@ TEST_CASE("a row that failed says why, beside one without data",
         "NDBC turned the request down.");
   CHECK(rig.kind(1) == RowKind::NoLine);
   CHECK(rig.text(1, ComparePanel::StateTextRole) == "No data in this range");
-  CHECK(rig.cell(1, ComparePanel::CanRetryRole).toBool());
+  CHECK(rig.action(1) == RowAction::Retry);
   // The one that failed has not loaded; the one without data has.
   CHECK(rig.panel.loadedText() == "2 of 3 stations loaded");
   CHECK_FALSE(rig.panel.allLoaded());
@@ -754,9 +789,14 @@ TEST_CASE("a member's Details show what its row did, and end the mode",
   int reveals = 0;
   QObject::connect(&rig.selection, &mov::app::Selection::revealRequested,
                    &rig.panel, [&] { ++reveals; });
+  // Station mode begins with the station, not with the one before it.
+  std::optional<StationRef> first;
+  QObject::connect(&rig.panel, &ComparePanel::comparingChanged, &rig.panel,
+                   [&] { first = rig.selection.current(); });
   rig.panel.openDetails(0);
   CHECK(rig.selection.current() == pensacola());
   CHECK(reveals == 1);
+  CHECK(first == pensacola());
   CHECK(rig.query.request().station == choice);
   CHECK_FALSE(rig.panel.comparing());
   CHECK(rig.letters() == "AB");
