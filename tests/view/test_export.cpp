@@ -307,14 +307,14 @@ TEST_CASE("a comparison's whole chart ends where the chart does",
   // A gauge's data and a file's, which go on after the chart's three hours; and
   // a file's that are all of ten days later.
   const auto from = [](core::Time begin, std::size_t count) {
-    return std::vector{hourly_samples(observed_at(VerticalDatum::mllw),
-                              std::vector(count, core::finite_or_missing(1.0)), begin)};
+    return std::vector{hourly_samples(
+        observed_at(VerticalDatum::mllw),
+        std::vector(count, core::finite_or_missing(1.0)), begin)};
   };
-  auto chart = compare_chart({member(gauge("8729840", "Pensacola"), from(t0, 3)),
-                              member(gauge("8761724", "Grand Isle"),
-                                     from(t0, 48)),
-                              member(gauge("8735180", "Dauphin Island"),
-                                     from(t0 + 240h, 5))});
+  auto chart = compare_chart(
+      {member(gauge("8729840", "Pensacola"), from(t0, 3)),
+       member(gauge("8761724", "Grand Isle"), from(t0, 48)),
+       member(gauge("8735180", "Dauphin Island"), from(t0 + 240h, 5))});
   chart.window = core::TimeRange::make(t0, t0 + 1h).value();
   const std::vector<view::SkippedMember> elsewhere{
       {.slot = slot(2),
@@ -322,8 +322,8 @@ TEST_CASE("a comparison's whole chart ends where the chart does",
        .why = view::NoSamples{}}};
   const auto rows = [&] {
     std::size_t count = 0;
-    for (const auto& table :
-         tables_of(data_of(view::plan_export(shown_as(DataFormat::csv), chart)))) {
+    for (const auto& table : tables_of(
+             data_of(view::plan_export(shown_as(DataFormat::csv), chart)))) {
       for (std::size_t i = 0; i < table.stations().size(); ++i) {
         count += table.times(core::StationIndex{i}).size();
       }

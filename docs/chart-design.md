@@ -1756,7 +1756,8 @@ using ExportSnapshot = std::variant<StationSnapshot, CompareSnapshot>;
 request has none of its own, so it cannot name the other one. All values and shared series:
 - `StationSnapshot`: the `ExportStation`, each of the chart's series with whether it is shown,
   and the window;
-- `CompareSnapshot`: the measure, the window, and by slot the members, each with whether its row
+- `CompareSnapshot`: the measure, the window, the time that the comparison covers
+  (`CompareFetch::covered()`, §6.3), and by slot the members, each with whether its row
   is shown and either its `ExportStation` with its `DisplayedSeries` (`Displayed::shared()`), or
   its id and name with why it has none: `NotReady` (loading, failed, stalled, cancelled, not
   offered, unlisted), or `NoSamples` when its station answered that it has no data in the range.
@@ -1799,6 +1800,10 @@ checked: it adds no rows, and it cannot make a format refuse the others (IMEDS o
 down holds its tide). A sample is one the format writes. For CSV and station netCDF a Missing one
 is, so an all-Missing series stays in: the gauge did report. IMEDS writes values only, so there a
 series without a value is left out, and the days in the file's name are those of values.
+
+**A comparison's whole chart** is the time it covers. A project station's data are its whole file's:
+beside a gauge's last day, those of a storm years ago are not on the chart, and not in the file.
+Such a member is `NoSamples`, for an image too. Project stations alone give all they have.
 
 The checks run in this order, which is that of `ExportProblem`'s alternatives:
 1. `NothingToExport{why, skipped}`: nothing there, all hidden, a member that is not ready or sits

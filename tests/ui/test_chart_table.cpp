@@ -531,8 +531,7 @@ TEST_CASE("The reader keeps their time when the rows change",
   SECTION("content replaced over the same window") {
     const int top = rig.top();
     rig.chart().set_content(
-        content(),
-        app::Restore{.state = mov::test::must(rig.chart().state())});
+        content(), app::Restore{.state = mov::test::must(rig.chart().state())});
     REQUIRE(rig.count() == 0);
     rig.merged_to(all);
     CHECK(rig.current() == all - 301);

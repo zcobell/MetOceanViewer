@@ -90,11 +90,10 @@ template <class Snapshot>
 Wanted wanted_of(const Snapshot& chart, const DataExport& request) {
   const Extent in_window = chart.window ? Extent{*chart.window} : NoSample{};
   return {.series = request.series,
-          .samples = Samples{.extent = request.range == RangeChoice::window
-                                           ? in_window
-                                           : whole(chart),
-                             .values_only =
-                                 request.format == DataFormat::imeds}};
+          .samples = Samples{
+              .extent = request.range == RangeChoice::window ? in_window
+                                                             : whole(chart),
+              .values_only = request.format == DataFormat::imeds}};
 }
 
 Wanted wanted_of(const StationSnapshot& /*chart*/,
@@ -168,8 +167,7 @@ Selection select(const StationSnapshot& chart, const Wanted& wanted) {
                       .asked = asked.size(),
                       .contributors = {},
                       .skipped = {}};
-  std::vector<SharedSeries> series =
-      with_samples(std::move(asked), wanted);
+  std::vector<SharedSeries> series = with_samples(std::move(asked), wanted);
   if (not series.empty()) {
     selection.contributors.push_back(Contributor{.slot = std::nullopt,
                                                  .station = chart.station,
@@ -515,8 +513,7 @@ Problem problem_of(DataFormat format, std::span<const Contributor> contributors,
       .or_else(
           [&] { return imeds ? imeds_one_name(contributors) : std::nullopt; })
       .or_else([&] { return schema_refused(format, columns); })
-      .or_else(
-          [&] { return time_refused(format, contributors, wanted); });
+      .or_else([&] { return time_refused(format, contributors, wanted); });
 }
 
 // ---- The tables ----
@@ -775,12 +772,11 @@ struct ExportPlanner {
       return std::unexpected{*std::move(problem)};
     }
     const auto* const only = std::get_if<core::TimeRange>(&wanted.extent);
-    return ExportPlan{
-        DataPlan{tables_of(request.format, contributors),
-                 only != nullptr ? Window{*only} : std::nullopt},
-        std::move(chosen.skipped),
-        proposed_name(contributors, ends_of(contributors, wanted),
-                      extension(request.format))};
+    return ExportPlan{DataPlan{tables_of(request.format, contributors),
+                               only != nullptr ? Window{*only} : std::nullopt},
+                      std::move(chosen.skipped),
+                      proposed_name(contributors, ends_of(contributors, wanted),
+                                    extension(request.format))};
   }
 
   static std::expected<ExportPlan, ExportProblem> plan(
