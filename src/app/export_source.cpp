@@ -126,22 +126,20 @@ struct WhyNoData {
     return std::unexpected{NoSnapshot{NothingSelected{}}};
   }
   return std::visit(
-      core::Overloaded{
-          [&](const Ready& /*ready*/) -> Out {
-            // nullopt when its layer has just gone, and the selection with it.
-            return station_snapshot(chart, stations)
-                .transform([](view::StationSnapshot s) -> Out {
-                  return view::ExportSnapshot{std::move(s)};
-                })
-                .value_or(std::unexpected{NoSnapshot{NothingSelected{}}});
-          },
-          [](const Empty& /*empty*/) -> Out {
-            return std::unexpected{NoSnapshot{NothingSelected{}}};
-          },
-          [](const auto& none) -> Out {
-            return std::unexpected{std::visit(
-                [](auto why) { return NoSnapshot{why}; }, WhyNoData{}(none))};
-          }},
+      core::Overloaded{[&](const Ready& /*ready*/) -> Out {
+                         return station_snapshot(chart, stations)
+                             .transform([](view::StationSnapshot s) {
+                               return view::ExportSnapshot{std::move(s)};
+                             });
+                       },
+                       [](const Empty& /*empty*/) -> Out {
+                         return std::unexpected{NoSnapshot{NothingSelected{}}};
+                       },
+                       [](const auto& none) -> Out {
+                         return std::unexpected{std::visit(
+                             [](auto why) { return NoSnapshot{why}; },
+                             WhyNoData{}(none))};
+                       }},
       details.state());
 }
 
@@ -176,18 +174,23 @@ void follow_chart(const Chart& chart, QObject* receiver,
 
 }  // namespace
 
-std::optional<view::StationSnapshot> station_snapshot(const Chart& chart,
-                                                      StationSources stations) {
-  // One chart, one station: every series of Details' has the same owner. Asked
-  // of the content, not of the selection, which may be ahead of it.
+std::expected<view::StationSnapshot, NoSnapshot> station_snapshot(
+    const Chart& chart, StationSources stations) {
+  // Of the content, not of the selection, which may be ahead of it.
   const std::span<const ChartSeries> series = chart.content().series();
   if (series.empty()) {
-    return std::nullopt;
+    return std::unexpected{NoSnapshot{NothingSelected{}}};
   }
-  std::optional<view::ExportStation> station =
-      export_station(stations, series.front().owner);
+  const view::StationRef& owner = series.front().owner;
+  if (not std::ranges::all_of(series, [&owner](const ChartSeries& s) {
+        return s.owner == owner;
+      })) {
+    return std::unexpected{NoSnapshot{SeveralStations{}}};
+  }
+  // None when its layer has just gone, and the selection with it.
+  std::optional<view::ExportStation> station = export_station(stations, owner);
   if (not station) {
-    return std::nullopt;
+    return std::unexpected{NoSnapshot{NothingSelected{}}};
   }
   auto charted = core::to_vector(
       std::views::zip(series, chart.visibility()) |

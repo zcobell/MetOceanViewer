@@ -173,6 +173,14 @@ class Meeting {
   std::shared_ptr<State> state_ = std::make_shared<State>();
 };
 
+/// station_snapshot of a chart that has one.
+[[nodiscard]] view::StationSnapshot snapshot_of(
+    const Chart& chart, const app::StationSources& stations) {
+  auto snapshot = station_snapshot(chart, stations);
+  REQUIRE(snapshot.has_value());
+  return *std::move(snapshot);
+}
+
 /// An Export of a chart of Pensacola's three days, with the services it uses.
 struct Rig {
   explicit Rig(ChartContent content = content_from(gauge_specs()),
@@ -228,8 +236,8 @@ struct Rig {
   }
   /// The tables the chart's export holds, made here.
   [[nodiscard]] view::PreparedExport tables(view::DataExport request) const {
-    const auto snapshot = must(
-        station_snapshot(chart, {.catalogs = layers, .projects = projects}));
+    const auto snapshot =
+        snapshot_of(chart, {.catalogs = layers, .projects = projects});
     const auto plan = view::plan_export(request, snapshot);
     REQUIRE(plan.has_value());
     return view::prepare_export(std::get<view::DataPlan>(plan->task()));
@@ -250,10 +258,7 @@ struct Rig {
                                        .projects = projects};
     return {.chart = chart,
             .snapshot = [this, stations]() -> Snapshot {
-              if (auto taken = station_snapshot(chart, stations)) {
-                return *std::move(taken);
-              }
-              return std::unexpected{app::NoSnapshot{app::NothingSelected{}}};
+              return station_snapshot(chart, stations);
             },
             .words =
                 [this, stations] {
@@ -325,8 +330,8 @@ TEST_CASE("a snapshot is the chart: its station, series and window",
   Rig rig;
   rig.chart.setVisible(gauge::predicted, false);
   rig.chart.zoomAt(0.5, 0.5);
-  const auto snapshot = must(station_snapshot(
-      rig.chart, {.catalogs = rig.layers, .projects = rig.projects}));
+  const auto snapshot = snapshot_of(
+      rig.chart, {.catalogs = rig.layers, .projects = rig.projects});
   CHECK(snapshot.station.ref() == mov::test::chart::station("8729840"));
   CHECK(snapshot.station.named().name.view() == "Pensacola");
   CHECK(snapshot.station.place().has_value());
@@ -348,12 +353,12 @@ TEST_CASE("a station that its catalog does not hold is its id",
   Rig rig{content_from(gauge_specs(), std::nullopt, "9999999")};
   const app::StationSources sources{.catalogs = rig.layers,
                                     .projects = rig.projects};
-  const auto dropped = must(station_snapshot(rig.chart, sources));
+  const auto dropped = snapshot_of(rig.chart, sources);
   CHECK(dropped.station.named().id.view() == "9999999");
   CHECK(dropped.station.named().name.empty());
   CHECK_FALSE(dropped.station.place().has_value());
   rig.layers.install<mov::test::app::Coops>(nullptr);
-  const auto without = must(station_snapshot(rig.chart, sources));
+  const auto without = snapshot_of(rig.chart, sources);
   CHECK(without.station == dropped.station);
   // Without a position only the CSV can be written.
   CHECK(rig.file().refusal(Scope::Station, Format::Csv, Series::Shown,
@@ -375,13 +380,36 @@ TEST_CASE("a project station is its file's", "[app][export]") {
       app::Reset{});
   const app::StationSources sources{.catalogs = rig.layers,
                                     .projects = rig.projects};
-  const auto snapshot = must(station_snapshot(rig.chart, sources));
+  const auto snapshot = snapshot_of(rig.chart, sources);
   const core::FileStation* const in_file = rig.projects.station(ref);
   REQUIRE(in_file != nullptr);
   CHECK(snapshot.station == view::ExportStation{ref, *in_file});
 
   rig.projects.remove(0);
-  CHECK_FALSE(station_snapshot(rig.chart, sources).has_value());
+  const auto gone = station_snapshot(rig.chart, sources);
+  REQUIRE_FALSE(gone.has_value());
+  CHECK(gone.error() == app::NoSnapshot{app::NothingSelected{}});
+}
+
+TEST_CASE("a chart of several stations is not exported as the first one's",
+          "[app][export]") {
+  using mov::test::chart::chart_series;
+  using mov::test::chart::station;
+  const Rig rig{mov::test::chart::content_of(
+      {chart_series(gauge_specs()[0], station("8729840")),
+       chart_series(gauge_specs()[1], station("8729108"))})};
+  const auto snapshot = station_snapshot(
+      rig.chart, {.catalogs = rig.layers, .projects = rig.projects});
+  REQUIRE_FALSE(snapshot.has_value());
+  CHECK(snapshot.error() == app::NoSnapshot{app::SeveralStations{}});
+  for (const Format format : {Format::Csv, Format::Imeds, Format::Png}) {
+    CHECK(rig.file()
+              .refusal(Scope::Station, format, Series::All, Range::Fetched)
+              .contains(QStringLiteral("series of several stations")));
+    CHECK(rig.file()
+              .propose(Scope::Station, format, Series::All, Range::Fetched)
+              .isEmpty());
+  }
 }
 
 TEST_CASE("a chart without series exports nothing", "[app][export]") {

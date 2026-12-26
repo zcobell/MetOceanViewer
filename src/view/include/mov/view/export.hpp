@@ -144,7 +144,10 @@ struct ChartedSeries {
 };
 
 /// The Details chart as it is when the snapshot is taken: again and again
-/// while the export dialog is open, and at the press of Export.
+/// while the export dialog is open, and at the press of Export. All of its
+/// series are `station`'s, and a file or an image names no other: a chart with
+/// series of several stations has no such snapshot (app::station_snapshot
+/// refuses it), and needs a type of its own here.
 struct StationSnapshot {
   ExportStation station;
   /// In the chart's order.
