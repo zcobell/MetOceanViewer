@@ -94,6 +94,7 @@ tools/dev/run.sh cmake --workflow --preset dev-clang  # same with Clang 20
 tools/dev/run.sh cmake --workflow --preset dev-qt     # dev + providers + Qt app + Qt/GUI tests (installs Qt 6.11.3
                                                       # into ~/Qt on first use; vcpkg builds MapLibre once, then caches it)
 tools/dev/run.sh cmake --workflow --preset asan       # ASan + UBSan
+tools/dev/run.sh cmake --workflow --preset asan-qt    # asan with the Qt layers: the qt and gui tests (about 35 min on 6 cores)
 tools/dev/run.sh cmake --workflow --preset fuzz       # Clang libFuzzer targets, MOV_FUZZ_SECONDS each
 tools/dev/run.sh cmake --workflow --preset release    # as shipped (no stdlib hardening)
 tools/dev/run.sh cmake --workflow --preset coverage   # report in build/coverage/coverage-report/;
