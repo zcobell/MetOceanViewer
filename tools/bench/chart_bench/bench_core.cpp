@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "mov/core/filter_map.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/to_vector.hpp"
 #include "scenario.hpp"
 
@@ -70,13 +71,10 @@ template <typename T, std::size_t N>
   if (found != names.end()) {
     return found->value;
   }
-  std::string expected;
-  for (const Named<T>& named : names) {
-    expected += expected.empty() ? "" : ", ";
-    expected += named.name;
-  }
-  return std::unexpected{std::format("{}: expected one of {}, got \"{}\"",
-                                     option, expected, text)};
+  return std::unexpected{std::format(
+      "{}: expected one of {}, got \"{}\"", option,
+      core::joined(names | std::views::transform(&Named<T>::name), ", "),
+      text)};
 }
 
 // A whole decimal number in [low, high].
