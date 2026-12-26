@@ -169,8 +169,12 @@ target_compile_definitions(mov_ui_quick_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CM
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
 # 70 s on four free cores; the default 120 s leaves too little for a loaded
-# machine or an instrumented build.
-set_tests_properties(mov_ui_quick_tests PROPERTIES TIMEOUT 400)
+# machine or an instrumented build (290 s with ASan and UBSan).
+set(quick_tests_timeout 400)
+if(MOV_ENABLE_SANITIZER_ADDRESS)
+    set(quick_tests_timeout 600)
+endif()
+set_tests_properties(mov_ui_quick_tests PROPERTIES TIMEOUT ${quick_tests_timeout})
 # The sprites of a ratio-2 screen (docs/gui-design.md §5.5): the "[sprite]"
 # cases again, with Qt scaling the offscreen screen by 2.
 add_test(NAME mov_ui_quick_tests_dpr2 COMMAND mov_ui_quick_tests "[sprite]")
@@ -226,10 +230,10 @@ mov_add_test(
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
 # For the slowest part, the pictures: 86 s with the others beside it on six
-# cores. The coverage build is about twice as slow.
+# cores. The coverage and the ASan builds are about twice as slow.
 get_target_property(ui_tests mov_ui_tests MOV_CTEST_NAMES)
 set(ui_tests_timeout 300)
-if(MOV_ENABLE_COVERAGE)
+if(MOV_ENABLE_COVERAGE OR MOV_ENABLE_SANITIZER_ADDRESS)
     set(ui_tests_timeout 600)
 endif()
 set_tests_properties(${ui_tests} PROPERTIES TIMEOUT ${ui_tests_timeout})

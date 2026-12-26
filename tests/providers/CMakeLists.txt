@@ -29,6 +29,8 @@ mov_add_test(
         bench_finish.cpp
     LIBRARIES mov::providers mov::test_providers Qt6::Core Qt6::Network Qt6::Concurrent
 )
+# 88 s with ASan and UBSan and two other tests beside it.
+set_tests_properties(mov_providers_tests PROPERTIES TIMEOUT 300)
 
 # The hidden [stress] cases (test_chain.cpp: both chain shapes the app keeps,
 # reselected at random points; docs/gui-design.md §8), as their own test, so
