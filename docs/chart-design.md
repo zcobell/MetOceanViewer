@@ -2606,10 +2606,10 @@ seconds: a year of a gauge with several series as station netCDF, to a slow USB 
 
 `ChartKeys` is the one place that knows them (those that zoom are its `ZoomKeys`, which the table
 has too), but for Enter (`DetailsPanel`) and, in the expanded chart, Escape wherever the focus is
-(`ExpandedChart`). The Keyboard shortcuts dialog lists them; the table's are a list's, and its hint
-names them. A zoom key makes the window half or twice as wide, the step of the map's. The zoom pill
-is a button for the pointer and for screen readers but no tab stop, since 0 does the same. A press
-on the plots focuses the chart without the ring, as on the map.
+(`ExpandedChart`). The Keyboard shortcuts dialog lists them, and the table's (§7.2), which the
+table's hint names too. A zoom key makes the window half or twice as wide, the step of the map's.
+The zoom pill is a button for the pointer and for screen readers but no tab stop, since 0 does the
+same. A press on the plots focuses the chart without the ring, as on the map.
 
 **Accessibility.**
 - The pane column is `Accessible.Chart`, named "<title> chart, <station or set>", in the panel and in
