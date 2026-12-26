@@ -19,11 +19,11 @@
 #include <expected>
 #include <optional>
 #include <ranges>
-#include <string_view>
 #include <utility>
 
 #include "mov/app/clock.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/civil_time.hpp"
@@ -34,10 +34,6 @@
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString text_of(std::string_view s) {
-  return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
-}
 
 [[nodiscard]] RangeField::RangeOutcome outcome_of(
     view::CustomRangeError error) {
@@ -197,7 +193,8 @@ std::optional<view::DayProblem> RangeField::end_problem(
 }
 
 QStringList RangeField::rangeNames() {
-  const auto names = view::range_menu_labels | std::views::transform(&text_of);
+  const auto names =
+      view::range_menu_labels | std::views::transform(&to_qstring);
   return {names.begin(), names.end()};
 }
 
@@ -207,11 +204,11 @@ int RangeField::rangeIndex() const {
 
 QString RangeField::rangeText() const {
   if (const auto preset = view::preset_of(asked_range())) {
-    return text_of(view::info(*preset).label);
+    return to_qstring(view::info(*preset).label);
   }
   const auto range = covered();
   if (not range) {
-    return text_of(view::custom_range_label);
+    return to_qstring(view::custom_range_label);
   }
   const auto year_of = [this](qint64 ms) { return zoned(ms).date().year(); };
   const int current = year_of(ms_of(clock_->now()));

@@ -16,12 +16,12 @@
 #include <iterator>
 #include <ranges>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "mov/app/list_row.hpp"
 #include "mov/app/search_fold.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/word_match.hpp"
@@ -30,15 +30,11 @@ namespace mov::app {
 
 namespace {
 
-[[nodiscard]] QString text_of(std::string_view s) {
-  return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
-}
-
 /// What the filter searches in a row, folded.
 [[nodiscard]] std::string searched(const view::MenuRow& row) {
-  return fold_for_search(text_of(row.label) + QLatin1Char{' '} +
-                         text_of(row.detail) + QLatin1Char{' '} +
-                         text_of(row.group));
+  return fold_for_search(to_qstring(row.label) + QLatin1Char{' '} +
+                         to_qstring(row.detail) + QLatin1Char{' '} +
+                         to_qstring(row.group));
 }
 
 }  // namespace
@@ -153,7 +149,8 @@ QString MenuListModel::hiddenGroup() const {
   const auto rows = std::views::iota(std::size_t{0}, menu_.rows.size());
   const auto hidden = std::ranges::find_if(
       rows, [this](std::size_t row) { return tucked_away(row); });
-  return hidden == rows.end() ? QString{} : text_of(menu_.rows[*hidden].group);
+  return hidden == rows.end() ? QString{}
+                              : to_qstring(menu_.rows[*hidden].group);
 }
 
 int MenuListModel::chosenIndex() const {
@@ -167,11 +164,12 @@ int MenuListModel::chosenIndex() const {
 }
 
 QString MenuListModel::chosenLabel() const {
-  return menu_.chosen ? text_of(menu_.rows[*menu_.chosen].label) : QString{};
+  return menu_.chosen ? to_qstring(menu_.rows[*menu_.chosen].label) : QString{};
 }
 
 QString MenuListModel::chosenDetail() const {
-  return menu_.chosen ? text_of(menu_.rows[*menu_.chosen].detail) : QString{};
+  return menu_.chosen ? to_qstring(menu_.rows[*menu_.chosen].detail)
+                      : QString{};
 }
 
 int MenuListModel::rowCount(const QModelIndex& parent) const {
@@ -187,11 +185,11 @@ QVariant MenuListModel::data(const QModelIndex& index, int role) const {
   switch (role) {
     case Qt::DisplayRole:
     case LabelRole:
-      return text_of(item.label);
+      return to_qstring(item.label);
     case DetailRole:
-      return text_of(item.detail);
+      return to_qstring(item.detail);
     case GroupRole:
-      return text_of(item.group);
+      return to_qstring(item.group);
     case ChosenRole:
       return menu_.chosen == row;
     case RowRole:

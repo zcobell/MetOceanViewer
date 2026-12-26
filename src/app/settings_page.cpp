@@ -13,18 +13,14 @@
 #include <iterator>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 
+#include "mov/app/to_qstring.hpp"
 #include "mov/view/basemap.hpp"
 
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 /// A size as a picker shows it: "64 MiB", "1 GiB", "1.5 GiB".
 [[nodiscard]] QString size_name(view::TileCacheMiB size) {

@@ -19,6 +19,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/settings.hpp"
@@ -33,10 +34,6 @@ static_assert(
     static_cast<std::size_t>(MapSettings::Service::Mapbox) ==
         static_cast<std::size_t>(view::BasemapService::mapbox) and
     view::every_basemap_service.size() == 2);
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 /// `path` as Qt writes paths ('/' separators), as the plugin appends to it.
 [[nodiscard]] QString qt_path(const std::filesystem::path& path) {

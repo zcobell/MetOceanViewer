@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/search.hpp"
@@ -20,17 +21,13 @@ namespace mov::app {
 
 namespace {
 
-[[nodiscard]] QString from_utf8(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
 /// The id users know a station by besides its own: a USGS id without its
 /// agency ("01646500" for "USGS-01646500"). Empty for the others.
 template <io::CatalogProvider P>
 [[nodiscard]] std::string id_alias(const core::StationId<P>& id) {
   if constexpr (std::same_as<P, core::provider::Usgs>) {
     const std::string_view text = id.value();
-    return fold_for_search(from_utf8(text.substr(text.find('-') + 1)));
+    return fold_for_search(to_qstring(text.substr(text.find('-') + 1)));
   } else {
     return {};
   }
@@ -54,9 +51,9 @@ template <io::CatalogProvider P>
 view::SearchEntry search_entry_of(const core::GaugeStation<P>& station) {
   return view::SearchEntry{
       .ref = view::CatalogRef<P>{.id = station.id},
-      .id = fold_for_search(from_utf8(station.id.value())),
+      .id = fold_for_search(to_qstring(station.id.value())),
       .id_alias = id_alias(station.id),
-      .name = fold_for_search(from_utf8(station.name.view())),
+      .name = fold_for_search(to_qstring(station.name.view())),
       .location = station.location};
 }
 

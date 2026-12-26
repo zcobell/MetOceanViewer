@@ -17,6 +17,7 @@
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/search_fold.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
@@ -37,8 +38,7 @@ using core::provider::Usgs;
 
 /// A name folded as station search folds it.
 [[nodiscard]] std::string fold(std::string_view name) {
-  return fold_for_search(
-      QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size())));
+  return fold_for_search(to_qstring(name));
 }
 
 /// The catalog's network tree, the home country first.
@@ -179,9 +179,7 @@ QStringList StationLayers::shownTypes() const {
   QStringList tokens;
   for (const core::StationType t : core::every_station_type) {
     if (shown_.contains(t)) {
-      const std::string_view token = core::to_token(t);
-      tokens.push_back(QString::fromUtf8(token.data(),
-                                         static_cast<qsizetype>(token.size())));
+      tokens.push_back(to_qstring(core::to_token(t)));
     }
   }
   return tokens;

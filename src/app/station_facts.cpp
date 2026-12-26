@@ -13,6 +13,7 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
@@ -23,10 +24,6 @@
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 /// The label of the first of `types` in P's order; empty for none.
 template <io::CatalogProvider P>

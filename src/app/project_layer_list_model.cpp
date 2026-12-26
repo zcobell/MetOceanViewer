@@ -21,11 +21,11 @@
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "mov/app/list_row.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/to_vector.hpp"
@@ -37,10 +37,6 @@
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 [[nodiscard]] QDateTime utc(core::Time t) {
   return QDateTime::fromMSecsSinceEpoch(t.time_since_epoch().count(),

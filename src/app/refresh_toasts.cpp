@@ -13,6 +13,7 @@
 #include "mov/app/message.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/to_message.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/overloaded.hpp"
 
@@ -41,8 +42,7 @@ namespace {
 
 std::optional<Toast> refresh_toast(std::string_view network,
                                    const RefreshOutcome& outcome) {
-  const QString name =
-      QString::fromUtf8(network.data(), static_cast<qsizetype>(network.size()));
+  const QString name = to_qstring(network);
   const QString not_updated =
       QStringLiteral("The %1 station list was not updated").arg(name);
   return std::visit(

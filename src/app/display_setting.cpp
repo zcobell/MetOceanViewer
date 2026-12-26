@@ -16,13 +16,13 @@
 #include <iterator>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/app/clock.hpp"
 #include "mov/app/settings_store.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/app/zone_source.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/display.hpp"
@@ -179,8 +179,7 @@ QTimeZone DisplaySetting::time_zone() const {
 QStringList DisplaySetting::unitNames() {
   QStringList names;
   for (const view::UnitSystemRow& row : view::unit_system_menu) {
-    names.push_back(QString::fromUtf8(
-        row.label.data(), static_cast<qsizetype>(row.label.size())));
+    names.push_back(to_qstring(row.label));
   }
   return names;
 }

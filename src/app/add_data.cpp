@@ -28,7 +28,6 @@
 #include <optional>
 #include <ranges>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -42,6 +41,7 @@
 #include "mov/app/read_error.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/to_message.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
@@ -64,10 +64,6 @@ namespace mov::app {
 namespace {
 
 using view::AddStatus;
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 [[nodiscard]] std::filesystem::path to_path(const QString& path) {
   return std::filesystem::path{path.toStdU16String()};

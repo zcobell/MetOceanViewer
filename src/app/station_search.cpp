@@ -19,7 +19,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -30,6 +29,7 @@
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/search_fold.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
@@ -48,10 +48,6 @@ namespace mov::app {
 namespace {
 
 using Section = StationListModel::Section;
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 [[nodiscard]] QString section_title(StationRow::Section section) {
   switch (section) {

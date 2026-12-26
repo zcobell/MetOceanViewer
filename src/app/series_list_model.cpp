@@ -12,27 +12,19 @@
 #include <QVariant>
 #include <cstddef>
 #include <memory>
-#include <string_view>
 #include <utility>
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/list_row.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace mov::app {
-
-namespace {
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-}  // namespace
 
 // ---- SeriesListModel ----
 

@@ -12,12 +12,12 @@
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/app/chart_content.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/daily_series.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query_defaults.hpp"
@@ -41,10 +41,6 @@ namespace {
 
 using view::InputRole;
 using view::SeriesInput;
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 /// A water level is observed, its prediction predicted; anything else is
 /// other.
