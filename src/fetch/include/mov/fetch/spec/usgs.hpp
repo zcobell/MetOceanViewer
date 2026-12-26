@@ -193,7 +193,7 @@ struct SeriesSpec {
   [[nodiscard]] static ParseResult<Parsed> parse(const Target& target,
                                                  const Body& body,
                                                  const io::ReadContext& ctx) {
-    return parse_series_page(target, std::move(body), ctx);
+    return parse_series_page(target, body, ctx);
   }
 };
 
@@ -203,12 +203,12 @@ struct Resolve {
   [[nodiscard]] static std::expected<DataRequest<core::usgs::Continuous>,
                                      Failure>
   bind(const core::usgs::Continuous& request,
-       std::vector<core::usgs::SeriesInfo> rows) {
+       const std::vector<core::usgs::SeriesInfo>& rows) {
     return usgs::bind(request, rows);
   }
   [[nodiscard]] static std::expected<DataRequest<core::usgs::Daily>, Failure>
   bind(const core::usgs::Daily& request,
-       std::vector<core::usgs::SeriesInfo> rows) {
+       const std::vector<core::usgs::SeriesInfo>& rows) {
     return usgs::bind(request, rows);
   }
 };

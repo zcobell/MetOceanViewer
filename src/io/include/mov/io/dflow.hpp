@@ -103,7 +103,7 @@ class AtLayer {
       const Layered& v, std::size_t one_based);
 
   [[nodiscard]] const DflowSource& source() const& noexcept { return source_; }
-  const DflowSource& source() const&& = delete;
+  [[nodiscard]] const DflowSource& source() const&& = delete;
   [[nodiscard]] std::size_t zero_based() const noexcept { return index_; }
   friend bool operator==(const AtLayer&, const AtLayer&) = default;
 

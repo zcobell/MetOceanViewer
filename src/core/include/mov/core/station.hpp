@@ -108,7 +108,7 @@ class StationText {
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
     return text_;
   }
-  std::string_view view() const&& = delete;
+  [[nodiscard]] std::string_view view() const&& = delete;
   [[nodiscard]] constexpr bool empty() const noexcept { return text_.empty(); }
 
   friend constexpr auto operator<=>(const StationText&,
@@ -146,11 +146,11 @@ class StationKey {
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
     return text_.view();
   }
-  std::string_view view() const&& = delete;
+  [[nodiscard]] std::string_view view() const&& = delete;
   [[nodiscard]] constexpr const StationText& text() const& noexcept {
     return text_;
   }
-  const StationText& text() const&& = delete;
+  [[nodiscard]] const StationText& text() const&& = delete;
 
   friend constexpr auto operator<=>(const StationKey&,
                                     const StationKey&) = default;
@@ -275,11 +275,11 @@ class StationId {
   [[nodiscard]] constexpr std::string_view value() const& noexcept {
     return key_.view();
   }
-  std::string_view value() const&& = delete;
+  [[nodiscard]] std::string_view value() const&& = delete;
   [[nodiscard]] constexpr const StationKey& key() const& noexcept {
     return key_;
   }
-  const StationKey& key() const&& = delete;
+  [[nodiscard]] const StationKey& key() const&& = delete;
 
   /// Ordered by the id text: map keys and sorted lists.
   friend constexpr auto operator<=>(const StationId&,
@@ -296,6 +296,8 @@ class StationId {
 /// (mov/core/provider/capabilities.hpp): a USGS or NDBC station has no datum
 /// table.
 template <Provider P>
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct GaugeStation {
   StationId<P> id;
   StationText name;
@@ -309,6 +311,8 @@ struct GaugeStation {
 /// not WGS84. The name is the file's and may be empty: no reader makes one
 /// up. A display shows the id instead; the station netCDF writer, whose
 /// format needs a name, writes "Station <id>".
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct FileStation {
   StationKey id;
   StationText name;

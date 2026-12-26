@@ -109,9 +109,9 @@ class NcName {
 
   /// The C string netCDF-C takes; valid while this NcName lives.
   [[nodiscard]] const char* c_str() const& noexcept { return s_.c_str(); }
-  const char* c_str() const&& = delete;
+  [[nodiscard]] const char* c_str() const&& = delete;
   [[nodiscard]] std::string_view view() const& noexcept { return s_; }
-  std::string_view view() const&& = delete;
+  [[nodiscard]] std::string_view view() const&& = delete;
 
   friend bool operator==(const NcName&, const NcName&) = default;
   /// Compares the bytes: `name == "time"`.

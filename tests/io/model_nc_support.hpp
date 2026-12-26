@@ -44,7 +44,7 @@ inline void configure_projection_database() {
                                      "MetOceanViewer" / "function_tests" /
                                      relative;
   if (std::filesystem::is_regular_file(path)) {
-    return path;
+    return std::optional{path};
   }
 #endif
   static_cast<void>(relative);

@@ -76,7 +76,8 @@ template <Numeric T>
   } else {
     // [-2^(n-1), 2^(n-1)): both ends are exact doubles; NaN fails here.
     constexpr auto lowest = static_cast<double>(std::numeric_limits<T>::min());
-    if (not(v >= lowest and v < -lowest)) {
+    const bool fits = v >= lowest and v < -lowest;
+    if (not fits) {
       return std::nullopt;
     }
     const auto t = static_cast<T>(v);  // truncates

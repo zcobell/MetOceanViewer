@@ -50,13 +50,13 @@ class SeriesMeta {
   [[nodiscard]] const QuantityId& quantity() const& noexcept {
     return f_.quantity;
   }
-  const QuantityId& quantity() const&& = delete;
+  [[nodiscard]] const QuantityId& quantity() const&& = delete;
   [[nodiscard]] std::string_view label() const& noexcept { return f_.label; }
-  std::string_view label() const&& = delete;
+  [[nodiscard]] std::string_view label() const&& = delete;
   [[nodiscard]] const std::optional<Unit>& unit() const& noexcept {
     return f_.unit;
   }
-  const std::optional<Unit>& unit() const&& = delete;
+  [[nodiscard]] const std::optional<Unit>& unit() const&& = delete;
   [[nodiscard]] std::optional<VerticalDatum> datum() const noexcept {
     return datum_;
   }

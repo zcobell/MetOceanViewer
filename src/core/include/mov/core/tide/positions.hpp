@@ -27,6 +27,8 @@ template <class Key, class Less = std::ranges::less>
                                                               Key key,
                                                               Less less = {}) {
   std::vector<std::size_t> order(n);
+  // libc++ has no std::ranges::iota.
+  // NOLINTNEXTLINE(modernize-use-ranges)
   std::iota(order.begin(), order.end(), std::size_t{0});
   std::ranges::sort(order, [&](std::size_t a, std::size_t b) {
     if (less(key(a), key(b))) {

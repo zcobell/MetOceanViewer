@@ -177,7 +177,7 @@ class ErrorClasses {
   [[nodiscard]] constexpr std::span<const Length, 7> breaks() const& noexcept {
     return breaks_;
   }
-  std::span<const Length, 7> breaks() const&& = delete;
+  [[nodiscard]] std::span<const Length, 7> breaks() const&& = delete;
 
   friend constexpr bool operator==(const ErrorClasses&,
                                    const ErrorClasses&) = default;

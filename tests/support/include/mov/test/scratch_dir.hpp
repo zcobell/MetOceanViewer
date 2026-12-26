@@ -66,7 +66,7 @@ inline void write_bytes(const std::filesystem::path& path,
 
 /// The whole file, or "" when it cannot be read.
 [[nodiscard]] inline std::string read_bytes(const std::filesystem::path& path) {
-  std::ifstream in{path, std::ios::binary};
+  const std::ifstream in{path, std::ios::binary};
   std::ostringstream content;
   content << in.rdbuf();
   return content.str();

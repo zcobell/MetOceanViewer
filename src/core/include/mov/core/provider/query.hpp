@@ -51,6 +51,8 @@ struct RangeOutOfBounds {
 };
 
 /// The instants a query range covers at `now`. Between ignores `now`.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr std::expected<TimeRange, RangeOutOfBounds> range_at(
     const QueryRange& range, Time now) noexcept {
   using Out = std::expected<TimeRange, RangeOutOfBounds>;
@@ -93,6 +95,8 @@ using QueryProblem =
 }
 template <class... A>
   requires(std::constructible_from<QueryProblem, A> and ...)
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr QueryProblem to_query_problem(
     const std::variant<A...>& problem) noexcept {
   // RangeOutOfBounds is made anew, not copied: see make_request.
@@ -121,6 +125,8 @@ namespace mov::core::coops {
 
 /// The product a choice is at a datum. The datum is used by water level
 /// only: a met product and air gap have none.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr Product product_of(const ProductChoice& choice,
                                            Datum datum) noexcept {
   const auto level = [datum](LevelKind kind) -> Product {
@@ -169,13 +175,14 @@ class SiteSeries {
   [[nodiscard]] const SeriesSet& series() const& noexcept {
     return caps_.series;
   }
-  const SeriesSet& series() const&& = delete;
+  [[nodiscard]] const SeriesSet& series() const&& = delete;
   /// The set as capabilities, for offered().
   [[nodiscard]] const Capabilities<provider::Usgs>& capabilities()
       const& noexcept {
     return caps_;
   }
-  const Capabilities<provider::Usgs>& capabilities() const&& = delete;
+  [[nodiscard]] const Capabilities<provider::Usgs>& capabilities() const&& =
+      delete;
 
   friend bool operator==(const SiteSeries&, const SiteSeries&) = default;
 

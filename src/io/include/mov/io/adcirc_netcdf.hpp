@@ -89,6 +89,8 @@ enum class AxisOrder : std::uint8_t {
 };
 
 /// What inspect_adcirc_netcdf is told.
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct AdcircNcInspectRequest {
   /// The CRS of `x` and `y` (the mesh's), which the file does not say.
   core::Epsg crs;
@@ -125,6 +127,8 @@ struct AdcircNcInspectRequest {
 /// What to read. `kind` says which data variables (the file must have them),
 /// `crs` is the CRS of `x` and `y`, and `stations` is required (never an
 /// implicit "all"); it must be made for the file's station count.
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct AdcircNcRequest {
   AdcircKind kind;
   /// The start of the model clock. ADCIRC counts seconds from its cold start,

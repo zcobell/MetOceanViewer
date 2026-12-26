@@ -83,7 +83,7 @@ class ToyWorld {
     return ToyWorld{r};
   }
 
-  explicit ToyWorld(ToyRequest r) : request_{std::move(r)} {}
+  explicit ToyWorld(ToyRequest r) : request_{r} {}
 
   [[nodiscard]] Started start(const Options& o, core::Time now) {
     max_attempts_ = o.retry.max_attempts();
@@ -102,8 +102,8 @@ class ToyWorld {
     return parsed_event(p.id, a, page_for(p.target), p.target.origin);
   }
 
-  [[nodiscard]] Event merge(const Merge<ToyRequest, Values>& m,
-                            std::uint8_t arg) const {
+  [[nodiscard]] static Event merge(const Merge<ToyRequest, Values>& m,
+                                   std::uint8_t arg) {
     constexpr std::uint8_t fail_one_in = 16;
     if (arg % fail_one_in == 1) {
       return event::Merged<Values>{.value = std::unexpected{Error{NoData{}}}};
@@ -230,8 +230,8 @@ class UsgsWorld {
     return out;
   }
 
-  [[nodiscard]] Event parse(const Parse<UsgsResolveSpec::Target>& p,
-                            std::uint8_t arg, ParseAnswer a) const {
+  [[nodiscard]] static Event parse(const Parse<UsgsResolveSpec::Target>& p,
+                                   std::uint8_t arg, ParseAnswer a) {
     std::vector<cu::SeriesInfo> rows;
     switch (arg % 5) {
       case 0:
@@ -261,8 +261,8 @@ class UsgsWorld {
                         Origin::usgs);
   }
 
-  [[nodiscard]] Event parse(const Parse<UsgsDataSpec::Target>& p,
-                            std::uint8_t arg, ParseAnswer a) const {
+  [[nodiscard]] static Event parse(const Parse<UsgsDataSpec::Target>& p,
+                                   std::uint8_t arg, ParseAnswer a) {
     const auto& unit = p.target;
     const auto page = unit.page.guard.taken();
     const core::Time first =

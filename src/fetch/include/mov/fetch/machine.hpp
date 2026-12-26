@@ -166,11 +166,15 @@ class Machine {
   struct InFlight {
     ExchangeId id;
   };
+  // Not initialized here: each field is named where one is made.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Waiting {
     TimerId id;
     core::Time not_before;  // a timer that fires early waits again
     PauseFrom from;
   };
+  // Not initialized here: each field is named where one is made.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Parsing {
     ExchangeId id;
     /// The answer's status when it is not 2xx (a CO-OPS 400, decision 40):
@@ -184,6 +188,8 @@ class Machine {
   using SlotState =
       std::variant<Idle, InFlight, Waiting, Parsing, Done, Dropped>;
 
+  // Not initialized here: each field is named where one is made.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Slot {
     Target target;
     Origin origin;
@@ -221,6 +227,8 @@ class Machine {
     std::size_t slot;
   };
 
+  // Not initialized here: each field is named where one is made.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Context {
     core::Time now;
     Jitter jitter;
@@ -262,7 +270,7 @@ class Machine {
     }
     const Context cx{.now = now, .jitter = Jitter::from_bits(0), .out = out};
     if (options_.deadline) {
-      arm_deadline(cx);
+      arm_deadline(*options_.deadline, cx);
     }
     for (std::uint32_t i = 0; Unit& u : *units) {
       add_node(std::move(u), {i++});
@@ -301,9 +309,9 @@ class Machine {
   }
 
   void handle(event::WaitElapsed w, const Context& cx) {
-    if (deadline_timer_ == w.id) {
+    if (options_.deadline and deadline_timer_ == w.id) {
       // Early: the deadline itself is checked before every event.
-      arm_deadline(cx);
+      arm_deadline(*options_.deadline, cx);
       return;
     }
     const auto it = waiting_.find(w.id);
@@ -583,18 +591,20 @@ class Machine {
                                      .priority = options_.priority});
   }
 
-  void arm_deadline(const Context& cx) {
+  void arm_deadline(core::Time deadline, const Context& cx) {
     const TimerId timer{fresh()};
     deadline_timer_ = timer;
-    cx.out.emplace_back(Wait{.id = timer,
-                             .delay = std::max(*options_.deadline - cx.now,
-                                               std::chrono::milliseconds{0}),
-                             .pause = std::nullopt});
+    cx.out.emplace_back(
+        Wait{.id = timer,
+             .delay = std::max(deadline - cx.now, std::chrono::milliseconds{0}),
+             .pause = std::nullopt});
   }
 
   // ---- units ----------------------------------------------------------------
 
   /// Appends a unit's node; launch() starts it.
+  // `path` is moved below, which the check does not see in a template.
+  // NOLINTNEXTLINE(performance-unnecessary-value-param)
   void add_node(Unit unit, std::vector<std::uint32_t> path) {
     auto exchanges = core::to_vector(
         S::targets(request_, unit) | std::views::transform([](Target& t) {
@@ -855,9 +865,8 @@ class Machine {
     Merge<typename S::Request, Part> merge{.request = std::move(request_),
                                            .in_plan_order = {}};
     for (const std::size_t i : order) {
-      if (nodes_[i].part) {
-        merge.in_plan_order.push_back(*std::move(nodes_[i].part));
-        nodes_[i].part.reset();
+      if (auto part = std::exchange(nodes_[i].part, std::nullopt)) {
+        merge.in_plan_order.push_back(*std::move(part));
       }
     }
     phase_ = Phase::merging;
@@ -878,8 +887,8 @@ class Machine {
     parsing_.clear();
     deadline_timer_.reset();
     phase_ = Phase::finished;
-    out.emplace_back(Finish<Value>{std::unexpected{
-        Failure{.error = std::move(error), .unit = std::move(unit)}}});
+    out.emplace_back(Finish<Value>{
+        std::unexpected{Failure{.error = std::move(error), .unit = unit}}});
   }
 
   typename S::Request request_;

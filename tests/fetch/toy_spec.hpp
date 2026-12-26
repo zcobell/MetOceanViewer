@@ -11,12 +11,14 @@
 #include <chrono>
 #include <cstdint>
 #include <expected>
+#include <ranges>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/origin.hpp"
 #include "mov/fetch/steps.hpp"
@@ -105,19 +107,19 @@ struct ToySpec {
     if (r.fail_initial) {
       return std::unexpected{Error{NoData{}}};
     }
-    std::vector<Unit> units;
-    for (std::uint32_t i = 0; i < r.units; ++i) {
-      units.push_back({.path = {i}, .depth = 0, .fallbacks = 0});
-    }
-    return units;
+    return core::to_vector(std::views::iota(std::uint32_t{0}, r.units) |
+                           std::views::transform([](std::uint32_t i) {
+                             return Unit{
+                                 .path = {i}, .depth = 0, .fallbacks = 0};
+                           }));
   }
 
   static std::vector<Target> targets(const Request& r, const Unit& u) {
-    std::vector<Target> out;
-    for (std::uint32_t s = 0; s < r.slots; ++s) {
-      out.push_back({.path = u.path, .slot = s, .origin = r.origin});
-    }
-    return out;
+    return core::to_vector(std::views::iota(std::uint32_t{0}, r.slots) |
+                           std::views::transform([&](std::uint32_t s) {
+                             return Target{
+                                 .path = u.path, .slot = s, .origin = r.origin};
+                           }));
   }
 
   static Origin origin(const Target& t) { return t.origin; }
