@@ -11,6 +11,7 @@
 #include <QTime>
 #include <QtCore/QtTypes>
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <optional>
 #include <ranges>
@@ -141,6 +142,7 @@ struct WallClock {
 [[nodiscard]] view::FactInputs fact_inputs(const ChartContent& content,
                                            const std::vector<bool>& visible,
                                            core::TimeRange window) {
+  assert(visible.size() == content.series().size());
   const auto drawn = [window](const auto& series) -> view::SeriesDrawn {
     const auto& [shown, is_visible] = series;
     if (not is_visible) {
