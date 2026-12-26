@@ -282,6 +282,7 @@ layout (`tests/io/test_station_netcdf_cocoa.cpp`).
 | High-water-mark files have five or six columns | **no**: seven (§4) |
 
 The readers were run over 71 station files of ADCIRC's test cases and compared with an
-independent reading of the values, times and positions. Those files are not in this
-repository; the tests write synthetic ones in the same layout
-(`tests/io/support/model_fixtures.cpp`).
+independent reading of the values, times and positions. Nine files of those cases are in this
+repository (`tests/fixtures/io/adcirc_real/`): every kind but ice, both ways round of `x` and
+`y`, netCDF and ASCII. None is an ICS 22 run. The other tests write synthetic files in the
+same layout (`tests/io/support/model_fixtures.cpp`).
