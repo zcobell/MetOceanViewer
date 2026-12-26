@@ -460,7 +460,7 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
 
   SECTION(
       "Keyboard shortcuts lists every enabled command with keys, then "
-      "the map's keys, the compared stations' and the chart's") {
+      "the keys of the chart, the map, a compared station and the table") {
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
@@ -478,24 +478,6 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       keys_of("settings"),
                       QStringLiteral("Quit"),
                       keys_of("quit"),
-                      QStringLiteral("On the map"),
-                      QStringLiteral("Pan the map"),
-                      QStringLiteral("Arrow keys"),
-                      QStringLiteral("Zoom in"),
-                      QStringLiteral("+"),
-                      QStringLiteral("Zoom out"),
-                      QStringLiteral("-"),
-                      QStringLiteral("Reset the view"),
-                      QStringLiteral("Home"),
-                      QStringLiteral("On a compared station"),
-                      QStringLiteral("Show or hide its line"),
-                      QStringLiteral("Space"),
-                      QStringLiteral("Highlight it"),
-                      QStringLiteral("Enter"),
-                      QStringLiteral("Open its details"),
-                      QStringLiteral("Ctrl+Enter"),
-                      QStringLiteral("Remove it"),
-                      QStringLiteral("Delete"),
                       QStringLiteral("On the chart"),
                       QStringLiteral("Move the crosshair"),
                       QStringLiteral("← →"),
@@ -514,7 +496,34 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       QStringLiteral("Expand the chart"),
                       QStringLiteral("Enter"),
                       QStringLiteral("Scroll the expanded chart"),
-                      QStringLiteral("↑ ↓")});
+                      QStringLiteral("↑ ↓"),
+                      QStringLiteral("On the map"),
+                      QStringLiteral("Pan the map"),
+                      QStringLiteral("Arrow keys"),
+                      QStringLiteral("Zoom in or out"),
+                      QStringLiteral("+ -"),
+                      QStringLiteral("Reset the view"),
+                      QStringLiteral("Home"),
+                      QStringLiteral("On a compared station"),
+                      QStringLiteral("Show or hide its line"),
+                      QStringLiteral("Space"),
+                      QStringLiteral("Highlight it"),
+                      QStringLiteral("Enter"),
+                      QStringLiteral("Open its details"),
+                      QStringLiteral("Ctrl+Enter"),
+                      QStringLiteral("Remove it"),
+                      QStringLiteral("Delete"),
+                      QStringLiteral("On the chart's table"),
+                      QStringLiteral("Go to another row"),
+                      QStringLiteral("↑ ↓, Page Up, Page Down"),
+                      QStringLiteral("Go to the first or last row"),
+                      QStringLiteral("Home, End"),
+                      QStringLiteral("Scroll the columns"),
+                      QStringLiteral("← →"),
+                      QStringLiteral("Zoom in or out"),
+                      QStringLiteral("+ -"),
+                      QStringLiteral("Show the whole range"),
+                      QStringLiteral("0")});
     // It fits the smallest window (decision 100).
     const QObject& dialog = *popup_named(harness, "shortcutsDialog");
     CHECK(dialog.property("implicitWidth").toDouble() <= 960 - 32);

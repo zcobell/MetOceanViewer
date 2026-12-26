@@ -2636,10 +2636,10 @@ seconds: a year of a gauge with several series as station netCDF, to a slow USB 
 
 `ChartKeys` is the one place that knows them (those that zoom are its `ZoomKeys`, which the table
 has too), but for Enter (`DetailsPanel`) and, in the expanded chart, Escape wherever the focus is
-(`ExpandedChart`). The Keyboard shortcuts dialog lists them; the table's are a list's, and its hint
-names them. A zoom key makes the window half or twice as wide, the step of the map's. The zoom pill
-is a button for the pointer and for screen readers but no tab stop, since 0 does the same. A press
-on the plots focuses the chart without the ring, as on the map.
+(`ExpandedChart`). The Keyboard shortcuts dialog lists them, and the table's (§7.2), which the
+table's hint names too. A zoom key makes the window half or twice as wide, the step of the map's.
+The zoom pill is a button for the pointer and for screen readers but no tab stop, since 0 does the
+same. A press on the plots focuses the chart without the ring, as on the map.
 
 **Accessibility.**
 - The pane column is `Accessible.Chart`, named "<title> chart, <station or set>", in the panel and in
@@ -2943,6 +2943,7 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `docs/gui-design.md` §4.6 | Exports raise toasts; the `progress` role; a toast that becomes another is announced again | C21, done |
 | `docs/gui-design.md` §4.7, §6.4, §6.6 | The Export button in Details and the command enabled; `ChoiceList` | C22, done |
 | `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18, C27 (done) |
+| §7.3 here | In a window of 960 × 600 three or four rows leave no room for the whole chart, and the card scrolls. The two-column chips could come from three members on where they are what fits. What fits changes while the stations load, and the rows must not jump between the two | open |
 | `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
@@ -2955,7 +2956,7 @@ applied. C5's, C9's, C11's, C21's and C22's are done.
 | `src/ui/qml/chart/` (`LineLayer`, `GridLines`, `TimeAxis`, `ChartView`) | They read the screen's device pixel ratio, and Qt sizes a layer's texture by the window's. The two differ under Wayland's fractional scaling, where a line may then be a device pixel off (read, not run; the AppImage uses X11). Qt 6.11's `Window.devicePixelRatio` in all four at once | open |
 | `src/ui/qml/chart/ChartTable.qml` | Rows past 2.4 million stand up to 8 px off (§7.2), from four and a half years of one-minute data on | open (C20's review); nothing more unless a source sends as much |
 | `src/ui/qml/design/` | One scroll indicator, `ScrollMark` | C23, C20 (done) |
-| `src/ui/qml/design/` | One scroller that has room for focus rings and follows the focus (`DetailsFrame`, `SidePanel`, `ExportDialog` and `ChartLegend`) | C31 (C19's and C20's reviews) |
+| `src/ui/qml/design/` | One scroller that has room for focus rings and follows the keyboard's focus, `FocusScroller` | `DetailsFrame`, `SidePanel` and `ChartLegend` done; open: `ExportDialog`, whose room is the dialog's padding, and `SettingsDialog`'s pages, which do not follow the focus |
 | `FocusReturn.qml` | A fetch with the focus on the chart or on Expand, and no dialog open: the focus stays on the hidden chart's slot or on the frame, where no ring shows it. `FocusReturn` does not count the fall to a scope inside its area | open (C19's review; older than it) |
 | `CLAUDE.md` Build | the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6 |
 

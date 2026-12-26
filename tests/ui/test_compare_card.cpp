@@ -8,7 +8,9 @@
 // (test_compare_panel.cpp, test_compare_words.cpp); the letters and the
 // highlighted line are the chart's (test_chart_compare.cpp).
 
+#include <QPointF>
 #include <QQuickItem>
+#include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -468,6 +470,31 @@ TEST_CASE("the measure is chosen in the bar", "[ui][compare_card]") {
   rig.press(Qt::Key_Right);
   CHECK(rig.panel().measureIndex() == 1);
   CHECK(rig.text("compareChartTitle") == "Predicted");
+}
+
+TEST_CASE("In the smallest window the card scrolls to its foot, from the chart",
+          "[ui][compare_card]") {
+  Rig rig{mov::test::providers::answer, mov::test::ShellWindow::narrowest};
+  rig.compare({1, 2, 5, 6});
+  QQuickItem& chart = rig.item("compareChart");
+  QQuickItem* scroller = &chart;
+  while (scroller != nullptr and not scroller->inherits("QQuickFlickable")) {
+    scroller = scroller->parentItem();
+  }
+  REQUIRE(scroller != nullptr);
+  REQUIRE(mov::test::drive_until(
+      [&] { return scroller->property("interactive").toBool(); }, 5s));
+  const auto seen = [scroller](const QQuickItem& item) {
+    return scroller->boundingRect().contains(item.mapRectToItem(
+        scroller, QRectF{0, 0, item.width(), item.height()}));
+  };
+  const QQuickItem& foot = rig.item("compareLoaded");
+  CHECK_FALSE(seen(foot));
+  // The wheel over what shows of the chart is the card's.
+  const QPointF at = chart.mapToScene(QPointF{chart.width() / 2, 12});
+  REQUIRE(seen(rig.item("compareChartTitle")));
+  rig.harness().pointer().wheel(at, -120 * 10);
+  CHECK(mov::test::drive_until([&] { return seen(foot); }, 5s));
 }
 
 TEST_CASE("without a line the chart's place says why", "[ui][compare_card]") {

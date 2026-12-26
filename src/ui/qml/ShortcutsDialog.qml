@@ -10,11 +10,11 @@ import MetOceanViewer.Design
 // Help's "Keyboard shortcuts" (decision 101): every enabled command with
 // keys, and its keys as the platform writes them. Built from the shell's
 // commands (ShellActions.all), so it lists what the keys do now; a command
-// not built yet is left out with its keys. Then the keys of the map and of the
-// chart, which work while that has the focus (StationMap.qml's mapKey,
-// docs/gui-design.md §5.6; chart/ChartKeys.qml, docs/chart-design.md §7.5), and
-// of the compared stations' list (CompareMembers.qml): they are no commands, so
-// they are listed here, as those read them.
+// not built yet is left out with its keys. Then the keys of the chart, the map,
+// the compared stations' list and the chart's table, which work while that has
+// the focus (chart/ChartKeys.qml and chart/ChartTable.qml, docs/chart-design.md
+// §7.5; StationMap.qml's mapKey, docs/gui-design.md §5.6; CompareMembers.qml):
+// they are no commands, so they are listed here, as those four read them.
 DialogFrame {
     id: dialog
 
@@ -27,12 +27,8 @@ DialogFrame {
             keys: qsTr("Arrow keys")
         },
         {
-            text: qsTr("Zoom in"),
-            keys: "+"
-        },
-        {
-            text: qsTr("Zoom out"),
-            keys: "-"
+            text: qsTr("Zoom in or out"),
+            keys: "+ -"
         },
         {
             text: qsTr("Reset the view"),
@@ -76,6 +72,29 @@ DialogFrame {
         {
             text: qsTr("Scroll the expanded chart"),
             keys: "↑ ↓"
+        }
+    ]
+    // The same of the table's, in step with ChartTable.qml.
+    readonly property var tableKeys: [
+        {
+            text: qsTr("Go to another row"),
+            keys: qsTr("↑ ↓, Page Up, Page Down")
+        },
+        {
+            text: qsTr("Go to the first or last row"),
+            keys: qsTr("Home, End")
+        },
+        {
+            text: qsTr("Scroll the columns"),
+            keys: "← →"
+        },
+        {
+            text: qsTr("Zoom in or out"),
+            keys: "+ -"
+        },
+        {
+            text: qsTr("Show the whole range"),
+            keys: "0"
         }
     ]
 
@@ -165,44 +184,52 @@ DialogFrame {
         }
     }
 
-    ColumnLayout {
+    // In two columns: in one they are taller than the smallest window.
+    RowLayout {
         objectName: "shortcutList"
-        spacing: Tokens.space2
+        spacing: Tokens.space6
 
-        Repeater {
-            model: dialog.actions.all.filter(command => command.enabled && command.keys !== "")
+        ColumnLayout {
+            Layout.alignment: Qt.AlignTop
+            spacing: Tokens.space2
 
-            delegate: ShortcutRow {
-                required property Command modelData
+            Repeater {
+                model: dialog.actions.all.filter(command => command.enabled && command.keys !== "")
 
-                text: modelData.text
-                keys: modelData.keysText
-            }
-        }
+                delegate: ShortcutRow {
+                    required property Command modelData
 
-        // Side by side: in one column they are taller than the smallest window.
-        RowLayout {
-            Layout.topMargin: Tokens.space2
-            spacing: Tokens.space6
-
-            ColumnLayout {
-                Layout.alignment: Qt.AlignTop
-                spacing: Tokens.space4
-
-                KeySection {
-                    heading: qsTr("On the map")
-                    keyRows: dialog.mapKeys
-                }
-
-                KeySection {
-                    heading: qsTr("On a compared station")
-                    keyRows: dialog.compareKeys
+                    text: modelData.text
+                    keys: modelData.keysText
                 }
             }
 
             KeySection {
+                Layout.topMargin: Tokens.space2
                 heading: qsTr("On the chart")
                 keyRows: dialog.chartKeys
+            }
+        }
+
+        ColumnLayout {
+            Layout.alignment: Qt.AlignTop
+            spacing: Tokens.space2
+
+            KeySection {
+                heading: qsTr("On the map")
+                keyRows: dialog.mapKeys
+            }
+
+            KeySection {
+                Layout.topMargin: Tokens.space2
+                heading: qsTr("On a compared station")
+                keyRows: dialog.compareKeys
+            }
+
+            KeySection {
+                Layout.topMargin: Tokens.space2
+                heading: qsTr("On the chart's table")
+                keyRows: dialog.tableKeys
             }
         }
     }

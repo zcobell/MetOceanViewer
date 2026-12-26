@@ -2439,7 +2439,8 @@ every change, so the first frame has a view (and counts) without a pan.
     not a press) shows a `FocusRing` just inside the map's edge (an Item has no
     `focusReason`: `pressFocused` marks a press's focus). The Keyboard shortcuts dialog lists
     the map's keys under "On the map" (`ShortcutsDialog.mapKeys`, kept in step with
-    `mapKey` by hand: they are not commands), and the chart's likewise (`chartKeys`).
+    `mapKey` by hand: they are not commands), and those of the chart and its table
+    likewise (`chartKeys`, `tableKeys`).
   - **Camera.** `MapCamera` takes `setPosition(center, zoomLevel)` with each view report;
     a new position restarts the settle, as a new view does, and the position is stored
     in `state/camera` when the view settles, and by the camera's destructor for a move
@@ -2604,6 +2605,7 @@ controls not restyled.
 | | `Card` (solid) | `T.Pane` | `Pane` |
 | | `ProgressBar` (determinate, indeterminate; G13) | `T.ProgressBar` | `ProgressBar` |
 | | `ScrollMark` (C23), attached to a `Flickable` or beside it | `T.ScrollIndicator` | none |
+| | `FocusScroller`: a column of controls that scrolls to the one the keyboard is on, with room for its ring | `Flickable` | none |
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
 | | `ChoiceList`, `ChoiceRow` (C22) | `FocusScope`, `T.AbstractButton` | `Grouping` of `RadioButton` |

@@ -6,6 +6,7 @@
 
 #include <QColor>
 #include <QCoreApplication>
+#include <QCursor>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEvent>
@@ -24,6 +25,7 @@
 #include <QQuickWindow>
 #include <QRect>
 #include <QRectF>
+#include <QScreen>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QString>
@@ -631,6 +633,9 @@ class PictureRig {
       : root_{options(dir_.path(), std::move(answers), clock_start),
               mov::ui::NoMapboxCheck{}},
         window_{&load_main_window(root_)} {
+    // The screen's own pointer, which Xvfb starts in the middle, enters the
+    // window whenever that is resized under it. No window reaches this corner.
+    QCursor::setPos(window_->screen()->geometry().bottomRight());
     root_.start_catalogs_when_shown(*window_);
     wait_for_map(*window_);
     set_theme(mov::app::Appearance::Theme::Light);
@@ -656,6 +661,16 @@ class PictureRig {
   void shoot(const char* name,
              const std::chrono::milliseconds quiet = map_quiet) {
     ::shoot(*window_, name, quiet);
+  }
+
+  // The crosshair at `fraction` of `surface`, for the next pictures. Plots
+  // that still change their width take it away again: no pointer is on them.
+  void point_at(mov::app::ChartSurface& surface, double fraction) {
+    if (not wait_for_settled_frames(*window_, 10s, cards_quiet)) {
+      WARN("The window was still changing after 10 s");
+    }
+    surface.setHover(fraction);
+    REQUIRE(mov::test::drive_until([&] { return surface.cursor().shown; }, 5s));
   }
 
   // Makes an edit that starts a fetch, and waits for its data. The card shows
@@ -994,7 +1009,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
 
   // The hand on the chart: the crosshair, zoomed, and both.
   mov::app::Chart& chart = *state.details()->chart();
-  chart.panel()->setHover(0.72);
+  rig.point_at(*chart.panel(), 0.72);
   rig.shoot("chart-crosshair-light.png", cards_quiet);
   rig.set_theme(Theme::Dark);
   rig.shoot("chart-crosshair-dark.png");
@@ -1003,7 +1018,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   rig.shoot("chart-zoomed-dark.png", cards_quiet);
   rig.set_theme(Theme::Light);
   rig.shoot("chart-zoomed-light.png");
-  chart.panel()->setHover(0.45);
+  rig.point_at(*chart.panel(), 0.45);
   rig.shoot("chart-zoomed-crosshair.png", cards_quiet);
   chart.panel()->clearHover();
   chart.resetZoom();
@@ -1049,7 +1064,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   rig.shoot("chart-future-light.png", cards_quiet);
   rig.set_theme(Theme::Dark);
   rig.shoot("chart-future-dark.png");
-  chart.panel()->setHover(0.6);
+  rig.point_at(*chart.panel(), 0.6);
   rig.shoot("chart-future-crosshair.png", cards_quiet);
   chart.panel()->clearHover();
   chart.zoomAt(0.43, 0.3);
@@ -1092,7 +1107,7 @@ TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
     rig.shoot(dark);
     rig.set_theme(Theme::Light);
   };
-  chart.expanded()->setHover(0.72);
+  rig.point_at(*chart.expanded(), 0.72);
   both("expanded-light.png", "expanded-dark.png");
   chart.expanded()->clearHover();
 
@@ -1104,11 +1119,13 @@ TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
     const QPointF from = handle->mapToScene(
         QPointF{handle->width() / 2.0, handle->height() / 2.0});
     hand.drag(from, QPointF{by, 0.0});
+    // Not left where a smaller window's plots come to lie.
+    hand.hover(QPointF{-1.0, -1.0});
     static_cast<void>(wait_for_settled_frames(window, 10s));
   };
   drag_handle("brushStart", 260.0);
   drag_handle("brushEnd", -300.0);
-  chart.expanded()->setHover(0.4);
+  rig.point_at(*chart.expanded(), 0.4);
   both("expanded-zoomed-light.png", "expanded-zoomed-dark.png");
   chart.expanded()->clearHover();
   auto* const view =
@@ -1161,11 +1178,11 @@ TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
   chart_data::show_next(chart, chart_data::content_of(std::move(series)));
   chart.setVisible(3, true);
   chart.resetZoom();
-  chart.expanded()->setHover(0.3);
+  rig.point_at(*chart.expanded(), 0.3);
   both("expanded-panes-light.png", "expanded-panes-dark.png");
   window.resize(960, 600);
   static_cast<void>(wait_for_settled_frames(window, 10s));
-  chart.expanded()->setHover(0.3);
+  rig.point_at(*chart.expanded(), 0.3);
   rig.shoot("expanded-small.png");
   // The panel's chart has one of that name too.
   auto* const panes = view->findChild<QObject*>("panesScroller");
