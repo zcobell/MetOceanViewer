@@ -1459,8 +1459,8 @@ TEST_CASE("A minimized main window comes back to ask", "[export][quit]") {
 namespace {
 
 // The recorded gauge under other names, each at a level and a range of its own,
-// which leaves the real one's shape: 8735180 stands `raised`, and so on. A
-// station of `refused` is refused, one of `silent` never answered.
+// which leaves the real one's shape: 8735180 stands `raised`, and so on.
+// 8761305 is refused, 8747437 never answered, and 8741533 has no observations.
 class ComparedAnswers {
  public:
   [[nodiscard]] mov::test::providers::FakeResponse operator()(
@@ -1477,6 +1477,11 @@ class ComparedAnswers {
     }
     if (station == QStringLiteral("8747437")) {
       return mov::test::providers::hang(r);
+    }
+    if (station == QStringLiteral("8741533") and
+        not r.url.toString().contains(QStringLiteral("product=predictions"))) {
+      return mov::test::providers::json(
+          mov::test::providers::bytes_of("io/coops/error_no_data.json"));
     }
     const auto* const made = std::ranges::find(gauges, station, &Gauge::id);
     auto* const answer = std::get_if<FakeAnswer>(&response.what);
@@ -1609,7 +1614,10 @@ TEST_CASE("Screenshots of the compared stations",
 // - expanded-stacked-{light,dark}.png: each in its pane;
 //   expanded-stacked-small.png: in the smallest window;
 // - expanded-compare-table-{light,dark}.png: as a table;
-// - export-compare.png: the export dialog over it.
+// - export-compare.png: the export dialog over it;
+// - export-compare-notes.png, -small.png: the same with a station that is
+//   refused, and one with predictions alone;
+//   export-compare-notes-file.png: the PNG that it exports.
 TEST_CASE("Screenshots of the comparison over the window",
           "[screenshot][chart_window][compare]") {
   PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
@@ -1661,4 +1669,23 @@ TEST_CASE("Screenshots of the comparison over the window",
   both("expanded-compare-table");
   click("expandedExportButton");
   rig.shoot("export-compare.png");
+
+  state.compare_set().add(coops("8761305"));
+  state.compare_set().add(coops("8741533"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return chart.content().series().size() == members.size() + 1; },
+      30s));
+  rig.shoot("export-compare-notes.png");
+  window.resize(960, 600);
+  rig.shoot("export-compare-notes-small.png");
+  using mov::app::Export;
+  Export& exporter = *state.exporter();
+  REQUIRE_FALSE(exporter
+                    .propose(Export::Scope::Comparison, Export::Format::Png,
+                             Export::Series::Shown, Export::Range::Window)
+                    .isEmpty());
+  exporter.saveTo(QUrl::fromLocalFile(
+      QDir(QStringLiteral(MOV_SCREENSHOT_DIR))
+          .filePath(QStringLiteral("export-compare-notes-file.png"))));
+  REQUIRE(mov::test::drive_until([&] { return not exporter.busy(); }, 30s));
 }

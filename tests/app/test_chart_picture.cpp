@@ -351,6 +351,32 @@ TEST_CASE("a picture names its series in the legend",
   CHECK(has_text(compare, QStringLiteral("B  Sabine Pass")));
 }
 
+TEST_CASE("a picture's legend says which series has nothing in its window",
+          "[app][chart][chart_picture]") {
+  // Hours 0 to 4 beside 0 to 24, seen from the 12th on.
+  const auto hours = [](std::size_t count) {
+    return mov::test::chart::SeriesSpec{
+        .step = 1h, .count = count, .sample = [](std::size_t) {
+          return core::finite_or_missing(1.0);
+        }};
+  };
+  auto in = inputs(content_from({hours(5), hours(25)}), {true, true});
+  in.viewport = in.viewport.zoomed(t0 + 18h, 0.5);
+  const QString ends = QStringLiteral(" · no data in this window");
+  const auto said = [&ends](const app::ChartPicture& picture) {
+    return std::ranges::count_if(picture.texts,
+                                 [&ends](const app::PictureText& text) {
+                                   return text.text.endsWith(ends);
+                                 });
+  };
+  CHECK(said(app::chart_picture(in)) == 1);
+  // A name that has no room gives way to it.
+  in.legend_notes = {QString(300, u'x'), QString{}};
+  CHECK(said(app::chart_picture(in)) == 1);
+  in.viewport = in.viewport.zoomed(t0 + 12h, 10.0);
+  CHECK(said(app::chart_picture(in)) == 0);
+}
+
 TEST_CASE("a picture's legend adds a series' note to its name",
           "[app][chart][chart_picture]") {
   auto member =

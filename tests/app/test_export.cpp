@@ -244,6 +244,34 @@ struct Rig {
             .tables);
   }
 
+  /// The chart without a Details, whose station it is.
+  [[nodiscard]] app::ExportSource chart_alone() const {
+    const app::StationSources stations{.catalogs = layers,
+                                       .projects = projects};
+    return {.chart = chart,
+            .snapshot = [this, stations]() -> Snapshot {
+              if (auto taken = station_snapshot(chart, stations)) {
+                return *std::move(taken);
+              }
+              return std::unexpected{app::NoSnapshot{app::NothingSelected{}}};
+            },
+            .words =
+                [this, stations] {
+                  return app::station_words(app::facts_of(
+                      stations, chart.content().series().front().owner));
+                },
+            .on_change = [](QObject*, const std::function<void()>&) {}};
+  }
+  [[nodiscard]] app::ExportSource nothing_selected() const {
+    return {.chart = chart,
+            .snapshot = []() -> Snapshot {
+              return std::unexpected{app::NoSnapshot{app::NothingSelected{}}};
+            },
+            .words = [] { return app::PictureWords{}; },
+            .on_change = [](QObject*, const std::function<void()>&) {}};
+  }
+
+  using Snapshot = std::expected<view::ExportSnapshot, app::NoSnapshot>;
   mov::test::ManualTime time{core::Time{std::chrono::sys_days{
       std::chrono::year{2026} / std::chrono::December / 24}}};
   app::StationLayers layers;
@@ -256,12 +284,9 @@ struct Rig {
   Chart chart{time, time};
   std::unique_ptr<Export> exporter =
       std::make_unique<Export>(app::ExportServices{
-          .station = app::station_source(
-              chart, {.catalogs = layers, .projects = projects}),
-          // Of a comparison: test_compare_export.cpp.
-          .comparison = {.chart = chart,
-                         .snapshot = [] { return std::nullopt; },
-                         .words = [] { return app::PictureWords{}; }},
+          .station = chart_alone(),
+          // Of Details and of a comparison: test_compare_export.cpp.
+          .comparison = nothing_selected(),
           .netcdf = queue,
           .image_page = page.source(),
           .image_pool = image_pool,

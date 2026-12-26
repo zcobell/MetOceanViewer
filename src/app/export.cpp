@@ -130,25 +130,13 @@ namespace {
       snapshot);
 }
 
-/// The members an answer of plan_export leaves out.
-[[nodiscard]] std::span<const view::SkippedMember> left_out_by(
-    const std::expected<view::ExportPlan, view::ExportProblem>& planned) {
-  if (planned) {
-    return planned->skipped();
-  }
-  const auto* const nothing =
-      std::get_if<view::NothingToExport>(&planned.error());
-  return nothing != nullptr ? std::span{nothing->skipped}
-                            : std::span<const view::SkippedMember>{};
-}
-
 [[nodiscard]] Export::End end_of(const Exported& written,
-                                 std::span<const view::SkippedMember> skipped) {
+                                 const view::MemberNotes& notes) {
   if (not written) {
     return Export::End::NotSaved;
   }
   const bool remarks = written->not_durable.has_value() or
-                       not written->warnings.empty() or not skipped.empty();
+                       not written->warnings.empty() or not notes.empty();
   return remarks ? Export::End::SavedWithRemarks : Export::End::Saved;
 }
 
@@ -193,6 +181,10 @@ Export::Export(const ExportServices& services, QObject* parent)
         finish(written.isCanceled() ? Written{cancelled()}
                                     : providers::take_finished(written));
       });
+  for (const Scope scope : {Scope::Station, Scope::Comparison}) {
+    source(scope).on_change(this,
+                            [this, scope] { Q_EMIT sourceChanged(scope); });
+  }
 }
 
 Export::~Export() {
@@ -215,34 +207,61 @@ const ExportSource& Export::source(Scope scope) const noexcept {
 
 Export::Answer Export::ask(Scope scope,
                            const view::ExportRequest& request) const {
-  const std::optional<view::ExportSnapshot> snapshot = source(scope).snapshot();
+  const std::expected<view::ExportSnapshot, NoSnapshot> snapshot =
+      source(scope).snapshot();
   if (not snapshot) {
-    return {
-        .stations = {},
-        .planned = std::unexpected{view::ExportProblem{view::NothingToExport{
-            .why = view::NothingReason::nothing_there, .skipped = {}}}}};
+    return {.stations = {},
+            .planned = std::unexpected{Refused{snapshot.error()}}};
   }
   return {.stations = stations_in(*snapshot),
-          .planned = view::plan_export(request, *snapshot)};
+          .planned = view::plan_export(request, *snapshot)
+                         .transform_error([](view::ExportProblem problem) {
+                           return Refused{std::move(problem)};
+                         })};
+}
+
+view::MemberNotes Export::notes_of(
+    const std::expected<view::ExportPlan, Refused>& planned) {
+  if (planned) {
+    return planned->notes();
+  }
+  const auto* const problem =
+      std::get_if<view::ExportProblem>(&planned.error());
+  const auto* const nothing = problem != nullptr
+                                  ? std::get_if<view::NothingToExport>(problem)
+                                  : nullptr;
+  return {.skipped = nothing != nullptr ? nothing->skipped
+                                        : std::vector<view::SkippedMember>{},
+          .stand_ins = {},
+          .out_of_view = {}};
 }
 
 QString Export::refusal(Scope scope, Format format, Series series,
                         Range range) const {
   const view::ExportRequest request = request_of(format, series, range);
   const Answer answer = ask(scope, request);
-  return answer.planned
-             ? QString{}
-             : to_message(answer.planned.error(), request, answer.stations)
-                   .body;
+  if (answer.planned) {
+    return {};
+  }
+  return std::visit(
+      core::Overloaded{
+          [](const NoSnapshot& why) { return no_snapshot(why); },
+          [&](const view::ExportProblem& problem) {
+            return to_message(problem, request, answer.stations).body;
+          }},
+      answer.planned.error());
 }
 
 QStringList Export::leftOut(Scope scope, Format format, Series series,
                             Range range) const {
-  const Answer answer = ask(scope, request_of(format, series, range));
-  QStringList lines;
-  std::ranges::transform(left_out_by(answer.planned), std::back_inserter(lines),
-                         skipped_line);
-  return lines;
+  return left_out_lines(
+      notes_of(ask(scope, request_of(format, series, range)).planned));
+}
+
+QString Export::standIns(Scope scope, Format format, Series series,
+                         Range range) const {
+  return stand_ins_line(
+      notes_of(ask(scope, request_of(format, series, range)).planned));
 }
 
 QUrl Export::propose(Scope scope, Format format, Series series, Range range) {
@@ -259,12 +278,12 @@ QUrl Export::propose(Scope scope, Format format, Series series, Range range) {
           core::Overloaded{
               [](const view::DataPlan& data)
                   -> std::variant<view::DataPlan, ImageTask> { return data; },
-              [this, scope](const view::ImagePlan& image)
+              [&](const view::ImagePlan& image)
                   -> std::variant<view::DataPlan, ImageTask> {
-                return image_task(source(scope), image);
+                return image_task(source(scope), image, planned->notes());
               }},
           planned->task()),
-      .skipped = {planned->skipped().begin(), planned->skipped().end()}};
+      .notes = planned->notes()};
   // It may be gone since, with the drive it was on.
   const QDir folder = QFileInfo{folder_}.isDir() ? QDir{folder_} : QDir::home();
   // Not a QUrl of the text: a "#" or "%" in the folder's name is no syntax.
@@ -273,7 +292,8 @@ QUrl Export::propose(Scope scope, Format format, Series series, Range range) {
 }
 
 Export::ImageTask Export::image_task(const ExportSource& of,
-                                     const view::ImagePlan& plan) const {
+                                     const view::ImagePlan& plan,
+                                     const view::MemberNotes& notes) const {
   ImagePage page = services_.image_page(plan.format(), picture_panes(of.chart));
   PictureInputs inputs =
       picture_inputs(of.chart,
@@ -281,6 +301,9 @@ Export::ImageTask Export::image_task(const ExportSource& of,
                      of.chart.viewport().value_or(
                          view::Viewport::make(plan.window(), std::nullopt)),
                      of.words(), page, services_.clock.now());
+  // Whoever gets the image has neither the dialog nor the toast.
+  std::ranges::transform(notes.skipped, std::back_inserter(inputs.title_lines),
+                         not_shown_line);
   return {.inputs = std::move(inputs),
           .paint = std::move(page.paint),
           .paint_on = page.paint_on};
@@ -312,7 +335,7 @@ void Export::start(Proposal proposal, std::filesystem::path file) {
     token = services_.watch_stop(std::move(token));
   }
   running_.emplace(Running{.file = file,
-                           .skipped = std::move(proposal.skipped),
+                           .notes = std::move(proposal.notes),
                            .stop = stop,
                            .token = token});
   ++generation_;
@@ -463,12 +486,12 @@ void Export::finish(const Exported& written) {
   if (written) {
     folder_ = QString::fromStdU16String(run.file.parent_path().u16string());
   }
-  show(export_toast(run.file, written, run.skipped), {});
+  show(export_toast(run.file, written, run.notes), {});
   Q_EMIT busyChanged();
   if (was_saving) {
     Q_EMIT savingChanged();
   }
-  Q_EMIT ended(end_of(written, run.skipped));
+  Q_EMIT ended(end_of(written, run.notes));
 }
 
 bool Export::saving() const noexcept {

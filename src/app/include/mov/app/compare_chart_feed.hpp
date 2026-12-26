@@ -130,10 +130,16 @@ class CompareChartFeed : public QObject {
   /// Draws another measure of every member. Fetches nothing.
   void set_measure(view::Measure measure);
 
+  /// Whether some members' displays are still in the units before: the chart
+  /// has the old lines, or none (above), and the members two units.
+  [[nodiscard]] bool units_are_changing() const;
+
  Q_SIGNALS:
   /// The chart no longer shows the measure before: it has the lines of the new
   /// one, or none while the units change (above).
   void measureChanged();
+  /// units_are_changing() did, and the chart has followed.
+  void unitsAreChangingChanged();
 
  private:
   /// Brings the chart to the members as they are now, and forgets it when the
@@ -155,8 +161,6 @@ class CompareChartFeed : public QObject {
   [[nodiscard]] std::vector<ChartSeries> drawn_lines() const;
   /// The chart's lines, but for those whose member has no data any more.
   [[nodiscard]] std::vector<ChartSeries> held_lines() const;
-  /// Whether some members' displays are still in the units before.
-  [[nodiscard]] bool units_are_changing() const;
   /// The time of the members' data now. While another range settles it is still
   /// the one before.
   [[nodiscard]] ComparedTime time_now() const;
@@ -176,6 +180,8 @@ class CompareChartFeed : public QObject {
   view::Measure drawn_ = view::Measure::observed;
   /// The chart sets the flags that the set told of.
   bool chart_follows_ = false;
+  /// units_are_changing() as it was told last.
+  bool told_changing_ = false;
   /// The chart when its lines were last replaced; nullopt since the set was
   /// empty.
   std::optional<LastCompareChart> last_;

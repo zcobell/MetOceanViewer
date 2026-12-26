@@ -135,6 +135,10 @@ void CompareChartFeed::follow() {
   if (sources_.fetch.range() == nullptr) {
     last_.reset();
   }
+  if (const bool changing = units_are_changing();
+      std::exchange(told_changing_, changing) != changing) {
+    Q_EMIT unitsAreChangingChanged();
+  }
 }
 
 void CompareChartFeed::update_lines() {

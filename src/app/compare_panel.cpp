@@ -463,6 +463,12 @@ QString ComparePanel::chartTitle() const {
                                     feed_->measure());
 }
 
+QString ComparePanel::heading() const {
+  const ChartContent& content = feed_->chart()->content();
+  return compare_words::heading(content, content.panes(PaneLayout::overlay),
+                                feed_->measure());
+}
+
 QString ComparePanel::unitLine() const {
   return compare_words::unit_line(feed_->chart()->content());
 }

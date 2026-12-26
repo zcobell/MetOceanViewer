@@ -98,19 +98,6 @@ void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                    &CompareSet::forget_layer);
 }
 
-/// What the export of the comparison can say changes with the members, beside
-/// what their chart tells.
-void follow_comparison(const CompareSet& set, const CompareFetch& fetch,
-                       const CompareChartFeed& feed, Export& exporter) {
-  const auto changed = [&exporter] { Q_EMIT exporter.comparisonChanged(); };
-  QObject::connect(&set, &CompareSet::added, &exporter, changed);
-  QObject::connect(&set, &CompareSet::removed, &exporter, changed);
-  QObject::connect(&set, &CompareSet::shownChanged, &exporter, changed);
-  QObject::connect(&fetch, &CompareFetch::stateChanged, &exporter, changed);
-  QObject::connect(&feed, &CompareChartFeed::measureChanged, &exporter,
-                   changed);
-}
-
 }  // namespace
 
 AppState::AppState(AppStateServices services)
@@ -168,7 +155,7 @@ AppState::AppState(AppStateServices services)
                           .panel = compare_panel_,
                           .stations = stations(),
                           .toasts = notifications_}},
-      export_{{.station = station_source(*details_.chart(), stations()),
+      export_{{.station = station_source(details_, stations()),
                .comparison = comparison_source({.set = compare_set_,
                                                 .fetch = compare_fetch_,
                                                 .feed = compare_chart_},
@@ -224,7 +211,6 @@ void AppState::connect_parts(const AppStateServices& services) {
   remember_shown_types(station_layers_, services.settings_store);
   forget_removed_layers(project_layers_, selection_, compare_set_);
   count_in_view(map_camera_, station_layers_);
-  follow_comparison(compare_set_, compare_fetch_, compare_chart_, export_);
 }
 
 }  // namespace mov::app

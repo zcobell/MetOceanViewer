@@ -217,7 +217,13 @@ using ExportSnapshot = std::variant<StationSnapshot, CompareSnapshot>;
 
 // ---- Members left out ----
 
-using SkipReason = std::variant<NotReady, SitsOut, NoSamples>;
+/// Observations are asked for and the member has only predictions
+/// (is_stand_in), which an IMEDS file cannot mark as such station by station.
+struct OnlyPredictions {
+  friend constexpr bool operator==(OnlyPredictions, OnlyPredictions) = default;
+};
+
+using SkipReason = std::variant<NotReady, SitsOut, NoSamples, OnlyPredictions>;
 
 /// A member that the request asks for and that gives nothing. With
 /// SeriesChoice::shown a hidden member is not asked for, so it is not one.
@@ -227,6 +233,28 @@ struct SkippedMember {
   SkipReason why;
   friend bool operator==(const SkippedMember&, const SkippedMember&) = default;
 };
+/// A member that the file has.
+struct NamedMember {
+  CompareSlot slot;
+  NamedStation station;
+  friend bool operator==(const NamedMember&, const NamedMember&) = default;
+};
+
+/// What a comparison's file differs in from what the user may think it holds,
+/// each by slot. For the dialog, the done toast (Q24) and an image's own text.
+struct MemberNotes {
+  std::vector<SkippedMember> skipped;
+  /// In the file with predictions where observations are asked for
+  /// (is_stand_in).
+  std::vector<NamedMember> stand_ins;
+  /// An image's: in its legend, without a value in its window.
+  std::vector<NamedMember> out_of_view;
+
+  [[nodiscard]] bool empty() const noexcept {
+    return skipped.empty() and stand_ins.empty() and out_of_view.empty();
+  }
+  friend bool operator==(const MemberNotes&, const MemberNotes&) = default;
+};
 
 // ---- Why there is no plan ----
 
@@ -234,10 +262,15 @@ struct SkippedMember {
 enum class NothingReason : std::uint8_t {
   /// The compare set has no members, or the chart no series.
   nothing_there,
-  /// Every member, or every series, is hidden.
+  /// Every series of the station is hidden.
   all_hidden,
+  /// Every member is.
+  members_hidden,
   /// A member is not ready or sits out: NothingToExport::skipped says which.
   members_left_out,
+  /// The members have predictions alone, and the format takes none for
+  /// observations (OnlyPredictions).
+  only_predictions,
   /// The window is asked for, as an image always does, and the chart has none.
   no_window,
   /// Nothing asked for has a sample in the range (NoSamples).
@@ -273,7 +306,7 @@ struct ImedsOneSeriesPerStation {
   friend bool operator==(const ImedsOneSeriesPerStation&,
                          const ImedsOneSeriesPerStation&) = default;
 };
-/// An IMEDS file does not name its quantity, so it holds only one: `station`
+/// An IMEDS file names one quantity, in its header (io::write_imeds): `station`
 /// has another than the first station.
 struct ImedsOneQuantity {
   core::StationKey station;
@@ -384,19 +417,17 @@ class ExportPlan {
   [[nodiscard]] const Task& task() const& noexcept { return task_; }
   const Task& task() const&& = delete;
 
-  /// The compare members it leaves out, by slot; none for a station. For the
-  /// done toast (Q24).
-  [[nodiscard]] std::span<const SkippedMember> skipped() const& noexcept {
-    return skipped_;
-  }
-  std::span<const SkippedMember> skipped() const&& = delete;
+  /// Of the compare members; empty for a station.
+  [[nodiscard]] const MemberNotes& notes() const& noexcept { return notes_; }
+  const MemberNotes& notes() const&& = delete;
 
   /// The file name to propose, `<stem>-<YYYYMMDD>-<YYYYMMDD>.<extension>`:
   /// file_stem of the station, or `compare-<n>-stations` with the number
-  /// exported (`compare-1-station` for one), then the UTC days of the first and
-  /// last sample written (for an image, of its window). Without the days when
-  /// there are none, or when a year is outside 0000-9999. Valid UTF-8 of at
-  /// most 200 bytes, and a legal name on Windows, macOS and Linux.
+  /// exported (`compare-1-station` for one), then `-predicted` or `-residual`
+  /// when that is all the file has, then the UTC days of the first and last
+  /// sample written (for an image, of its window). Without the days when there
+  /// are none, or when a year is outside 0000-9999. Valid UTF-8 of at most 200
+  /// bytes, and a legal name on Windows, macOS and Linux.
   [[nodiscard]] const std::string& file_name() const& noexcept {
     return file_name_;
   }
@@ -404,14 +435,13 @@ class ExportPlan {
 
  private:
   friend struct detail::ExportPlanner;
-  ExportPlan(Task task, std::vector<SkippedMember> skipped,
-             std::string file_name)
+  ExportPlan(Task task, MemberNotes notes, std::string file_name)
       : task_{std::move(task)},
-        skipped_{std::move(skipped)},
+        notes_{std::move(notes)},
         file_name_{std::move(file_name)} {}
 
   Task task_;
-  std::vector<SkippedMember> skipped_;
+  MemberNotes notes_;
   std::string file_name_;
 };
 

@@ -10,12 +10,15 @@
 #include <QCoreApplication>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 #include <QThread>
 #include <QUrl>
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <new>
 #include <optional>
@@ -57,6 +60,10 @@ class FakePage {
             painted->on_gui_thread = QThread::currentThread() ==
                                      QCoreApplication::instance()->thread();
             ++painted->times;
+            painted->texts.clear();
+            std::ranges::transform(picture.texts,
+                                   std::back_inserter(painted->texts),
+                                   &mov::app::PictureText::text);
             if (stop.stop_requested()) {
               return std::unexpected{mov::app::export_cancelled()};
             }
@@ -79,6 +86,8 @@ class FakePage {
            QByteArray::number(picture.legend.size()) + " series";
   }
   [[nodiscard]] int times_painted() const { return painted_->times; }
+  /// The texts of the last picture. Once its export has ended.
+  [[nodiscard]] const QStringList& texts() const { return painted_->texts; }
   [[nodiscard]] bool painted_on_gui_thread() const {
     return painted_->on_gui_thread;
   }
@@ -95,6 +104,7 @@ class FakePage {
   struct Painted {
     std::atomic<int> times{0};
     std::atomic<bool> on_gui_thread{false};
+    QStringList texts;
   };
   std::shared_ptr<Painted> painted_ = std::make_shared<Painted>();
 };

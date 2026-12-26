@@ -68,6 +68,7 @@ struct ExportServices {
 ///
 ///   refusal(...)     for each format: why it cannot hold the chart, or ""
 ///   leftOut(...)     the compared stations that a file would not have
+///   standIns(...)    those it has with predictions for observations
 ///   propose(...)     at the press: takes the snapshot and the plan, and gives
 ///                    the file to propose in the save dialog
 ///   saveTo(file)     the save dialog was accepted, or
@@ -150,17 +151,23 @@ class Export : public ToastSource {
   [[nodiscard]] bool busy() const noexcept { return running_.has_value(); }
   [[nodiscard]] bool saving() const noexcept;
 
-  /// Why the chart as it is now cannot be exported so, in a sentence or two;
-  /// empty when it can. It reads no sample. Ask again when the chart's
-  /// content, visibility or window changes.
+  /// Why the scope as it is now cannot be exported so, in a sentence or two;
+  /// empty when it can. It reads no sample. Ask again when sourceChanged says
+  /// so.
   [[nodiscard]] Q_INVOKABLE QString refusal(Scope scope, Format format,
                                             Series series, Range range) const;
-  /// The compared stations asked for that such a file would not have, each with
-  /// the reason, as the toast says at the end; those that make it refused, too.
-  /// None for a station's.
+  /// The compared stations asked for whose data such a file would not have,
+  /// each with the reason: "D Shell Beach: still loading"; those that make it
+  /// refused, too. None for a station's.
   [[nodiscard]] Q_INVOKABLE QStringList leftOut(Scope scope, Format format,
                                                 Series series,
                                                 Range range) const;
+  /// The compared stations that such a file has with predictions where
+  /// observations are asked for, in one sentence, as the toast says at the end:
+  /// "Predicted, not observed: A Pensacola, C Shell Beach". Empty without one,
+  /// and for a station's.
+  [[nodiscard]] Q_INVOKABLE QString standIns(Scope scope, Format format,
+                                             Series series, Range range) const;
   /// Takes the chart as it is now for saveTo, in place of an earlier
   /// proposal, and gives the file to propose: a local URL in the folder of the
   /// last export of this session, first the user's documents folder. Empty,
@@ -185,10 +192,9 @@ class Export : public ToastSource {
   void savingChanged();
   /// An export has ended: busy() is false, and its toast is shown.
   void ended(mov::app::Export::End end);
-  /// A compared station came or went, was shown or hidden, or its data did or
-  /// will not come: refusal() and leftOut() of the comparison may differ. Not
-  /// each of these changes its chart. The composition emits it (AppState).
-  void comparisonChanged();
+  /// What refusal(), leftOut() and standIns() say of `scope` may differ
+  /// (ExportSource::on_change).
+  void sourceChanged(mov::app::Export::Scope scope);
 
  private:
   /// Read by the task, raised by Cancel and the destructor.
@@ -202,7 +208,7 @@ class Export : public ToastSource {
   /// What propose() took.
   struct Proposal {
     std::variant<view::DataPlan, ImageTask> task;
-    std::vector<view::SkippedMember> skipped;
+    view::MemberNotes notes;
   };
 
   /// A station netCDF table on its way from the pool to the queue. Never null.
@@ -221,7 +227,7 @@ class Export : public ToastSource {
   /// The export under way.
   struct Running {
     std::filesystem::path file;
-    std::vector<view::SkippedMember> skipped;
+    view::MemberNotes notes;
     StopFlag stop;
     /// `stop` as the tasks ask it.
     core::StopToken token;
@@ -235,18 +241,27 @@ class Export : public ToastSource {
   [[nodiscard]] static PoolStage lay_out_and_write(
       const ImageTask& image, const std::filesystem::path& file,
       const core::StopToken& stop);
+  /// Why there is no plan: the scope has nothing now, or the request cannot be
+  /// carried out.
+  using Refused = std::variant<NoSnapshot, view::ExportProblem>;
   /// What view::plan_export says of a scope as it is now, and the stations
   /// there, for the words.
   struct Answer {
     std::vector<view::NamedStation> stations;
-    std::expected<view::ExportPlan, view::ExportProblem> planned;
+    std::expected<view::ExportPlan, Refused> planned;
   };
   [[nodiscard]] const ExportSource& source(Scope scope) const noexcept;
   [[nodiscard]] Answer ask(Scope scope,
                            const view::ExportRequest& request) const;
-  /// The chart of `of` as it is now, to be painted. `plan` is of its state now.
+  /// What a file of `planned` does not show by itself; of a refused one, whom
+  /// it would leave out.
+  [[nodiscard]] static view::MemberNotes notes_of(
+      const std::expected<view::ExportPlan, Refused>& planned);
+  /// The chart of `of` as it is now, to be painted. `plan` and `notes` are of
+  /// its state now.
   [[nodiscard]] ImageTask image_task(const ExportSource& of,
-                                     const view::ImagePlan& plan) const;
+                                     const view::ImagePlan& plan,
+                                     const view::MemberNotes& notes) const;
   void start(Proposal proposal, std::filesystem::path file);
   /// Runs `task` on `pool`, then on_pool_stage. The pool may be done
   /// before the continuation is attached: then the export goes on, and may end,

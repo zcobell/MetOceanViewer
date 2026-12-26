@@ -5,14 +5,19 @@
 
 #include <QString>
 #include <QStringList>
+#include <QtCore/QtTypes>
 #include <algorithm>
+#include <cstddef>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
+#include "mov/app/export_source.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/to_message.hpp"
 #include "mov/app/toast.hpp"
@@ -116,8 +121,18 @@ namespace {
                  : QStringLiteral(
                        "Every series is hidden. Show one, or export all "
                        "series.");
+    case members_hidden:
+      return std::holds_alternative<view::ImageExport>(request)
+                 ? QStringLiteral("Every station is hidden. Show one first.")
+                 : QStringLiteral(
+                       "Every station is hidden. Show one, or export "
+                       "everything fetched.");
     case members_left_out:
       return QStringLiteral("None of the stations has data ready to export.");
+    case only_predictions:
+      return QStringLiteral(
+          "The stations have only predictions, and an IMEDS file could not say "
+          "so. Compare Predicted, or export CSV.");
     case no_window:
       return QStringLiteral("The chart has no data, and so no time range.");
     case no_samples:
@@ -136,7 +151,12 @@ class ProblemWords {
         format_{format_name(request)} {}
 
   QString operator()(const view::NothingToExport& e) const {
-    return nothing_words(e.why, *request_);
+    const bool some_load = std::ranges::contains(
+        e.skipped, view::SkipReason{view::NotReady::loading},
+        &view::SkippedMember::why);
+    return e.why == view::NothingReason::members_left_out and some_load
+               ? QStringLiteral("The stations' data are still loading.")
+               : nothing_words(e.why, *request_);
   }
   QString operator()(const view::DuplicateStation& e) const {
     return QStringLiteral(
@@ -225,13 +245,36 @@ class ProblemWords {
   QString format_;
 };
 
-[[nodiscard]] QStringList skipped_lines(
-    std::span<const view::SkippedMember> skipped) {
+/// `line` of each of `members`.
+template <class Member, class Line>
+[[nodiscard]] QStringList lines_of(const std::vector<Member>& members,
+                                   Line line) {
   QStringList lines;
-  for (const view::SkippedMember& member : skipped) {
-    lines.push_back(skipped_line(member));
-  }
+  std::ranges::transform(members, std::back_inserter(lines), line);
   return lines;
+}
+
+/// "D Shell Beach".
+[[nodiscard]] QString called(view::CompareSlot slot,
+                             const view::NamedStation& station) {
+  return QStringLiteral("%1 %2").arg(
+      letter(slot),
+      station.name.empty() ? id_of(station.id) : shown(station.name.view()));
+}
+
+[[nodiscard]] QString out_of_view_line(const view::NamedMember& member) {
+  return QStringLiteral("%1: no data in the visible window")
+      .arg(called(member.slot, member.station));
+}
+
+/// " 1 station was left out.", or `several` with their number in it; "" for
+/// none.
+[[nodiscard]] QString counted(std::size_t count, const QString& one,
+                              const QString& several) {
+  if (count == 0) {
+    return {};
+  }
+  return count == 1 ? one : several.arg(static_cast<qulonglong>(count));
 }
 
 // ---- Why a member is left out ----
@@ -268,6 +311,19 @@ class ProblemWords {
                     why);
 }
 
+[[nodiscard]] QString skip_words(const view::SkipReason& why) {
+  return std::visit(
+      core::Overloaded{[](view::NotReady w) { return not_ready_words(w); },
+                       [](const view::SitsOut& w) { return sits_out_words(w); },
+                       [](view::NoSamples) {
+                         return QStringLiteral("no data in the range");
+                       },
+                       [](view::OnlyPredictions) {
+                         return QStringLiteral("only predictions");
+                       }},
+      why);
+}
+
 // ---- The toasts ----
 
 /// The file's name and its folder, as the user knows them.
@@ -292,26 +348,34 @@ class ProblemWords {
       .work = ToastWork{}};
 }
 
-[[nodiscard]] Toast written_toast(
-    const std::filesystem::path& file, const io::FileWritten& written,
-    std::span<const view::SkippedMember> skipped) {
+[[nodiscard]] Toast written_toast(const std::filesystem::path& file,
+                                  const io::FileWritten& written,
+                                  const view::MemberNotes& notes) {
+  // The details are closed at first: the counts show at once.
   QString body =
-      QStringLiteral("Saved %1 in %2.").arg(name_of(file), folder_of(file));
-  if (not skipped.empty()) {
-    // The details are closed at first: this much shows at once.
-    body += skipped.size() == 1
-                ? QStringLiteral(" 1 station was left out.")
-                : QStringLiteral(" %1 stations were left out.")
-                      .arg(static_cast<qulonglong>(skipped.size()));
-  }
+      QStringLiteral("Saved %1 in %2.").arg(name_of(file), folder_of(file)) +
+      counted(notes.skipped.size(), QStringLiteral(" 1 station was left out."),
+              QStringLiteral(" %1 stations were left out.")) +
+      counted(
+          notes.stand_ins.size(),
+          QStringLiteral(" 1 station has predictions, not observations."),
+          QStringLiteral(" %1 stations have predictions, not observations.")) +
+      counted(notes.out_of_view.size(),
+              QStringLiteral(" 1 station has no data in the window."),
+              QStringLiteral(" %1 stations have no data in the window."));
   if (written.not_durable) {
     body += QStringLiteral(
         " The system could not confirm that it reached the disk.");
   }
-  QStringList details = skipped_lines(skipped);
-  for (const io::Warning& warning : written.warnings) {
-    details.push_back(QString::fromStdString(fetch::describe(warning)));
+  QStringList details = lines_of(notes.skipped, skipped_line);
+  if (const QString predicted = stand_ins_line(notes);
+      not predicted.isEmpty()) {
+    details.push_back(predicted);
   }
+  details += lines_of(notes.out_of_view, out_of_view_line);
+  details += lines_of(written.warnings, [](const io::Warning& warning) {
+    return QString::fromStdString(fetch::describe(warning));
+  });
   return toast(
       written.not_durable ? Toast::Kind::warning : Toast::Kind::success,
       {.title = QStringLiteral("Export finished"),
@@ -363,29 +427,68 @@ Message to_message(const view::ExportProblem& problem,
                    const view::ExportRequest& request,
                    std::span<const view::NamedStation> stations) {
   const auto* const nothing = std::get_if<view::NothingToExport>(&problem);
-  return Message{.title = nothing != nullptr
-                              ? QStringLiteral("Nothing to export")
-                              : QStringLiteral("This cannot be exported as %1")
-                                    .arg(format_name(request)),
-                 .body = std::visit(ProblemWords{request, stations}, problem),
-                 .details = nothing != nullptr
-                                ? skipped_lines(nothing->skipped).join(u'\n')
-                                : QString{}};
+  return Message{
+      .title = nothing != nullptr
+                   ? QStringLiteral("Nothing to export")
+                   : QStringLiteral("This cannot be exported as %1")
+                         .arg(format_name(request)),
+      .body = std::visit(ProblemWords{request, stations}, problem),
+      .details = nothing != nullptr
+                     ? lines_of(nothing->skipped, skipped_line).join(u'\n')
+                     : QString{}};
+}
+
+QString no_snapshot(const NoSnapshot& why) {
+  return std::visit(
+      core::Overloaded{
+          [](NothingSelected) {
+            return QStringLiteral("No station is selected.");
+          },
+          [](view::NotReady w) {
+            return w == view::NotReady::loading
+                       ? QStringLiteral("The station's data are still loading.")
+                       : QStringLiteral(
+                             "The station has no data to export: %1.")
+                             .arg(not_ready_words(w));
+          },
+          [](view::NoSamples) {
+            return QStringLiteral("The station has no data in this range.");
+          },
+          [](UnitsChanging) {
+            return QStringLiteral(
+                "The units are changing. This takes a moment.");
+          }},
+      why);
 }
 
 QString skipped_line(const view::SkippedMember& member) {
-  const view::NamedStation& station = member.station;
-  const QString name =
-      station.name.empty() ? id_of(station.id) : shown(station.name.view());
-  const QString why = std::visit(
-      core::Overloaded{[](view::NotReady w) { return not_ready_words(w); },
-                       [](const view::SitsOut& w) { return sits_out_words(w); },
-                       [](view::NoSamples) {
-                         return QStringLiteral("no data in the range");
-                       }},
-      member.why);
-  return QStringLiteral("%1 %2: %3; not exported")
-      .arg(letter(member.slot), name, why);
+  return QStringLiteral("%1: %2; not exported")
+      .arg(called(member.slot, member.station), skip_words(member.why));
+}
+
+QStringList left_out_lines(const view::MemberNotes& notes) {
+  return lines_of(notes.skipped,
+                  [](const view::SkippedMember& member) {
+                    return QStringLiteral("%1: %2").arg(
+                        called(member.slot, member.station),
+                        skip_words(member.why));
+                  }) +
+         lines_of(notes.out_of_view, out_of_view_line);
+}
+
+QString stand_ins_line(const view::MemberNotes& notes) {
+  const QStringList names =
+      lines_of(notes.stand_ins, [](const view::NamedMember& member) {
+        return called(member.slot, member.station);
+      });
+  return names.isEmpty() ? QString{}
+                         : QStringLiteral("Predicted, not observed: %1")
+                               .arg(names.join(QStringLiteral(", ")));
+}
+
+QString not_shown_line(const view::SkippedMember& member) {
+  return QStringLiteral("Not shown: %1 (%2)")
+      .arg(called(member.slot, member.station), skip_words(member.why));
 }
 
 Toast exporting_toast() { return work_toast(QStringLiteral("Exporting…")); }
@@ -393,9 +496,9 @@ Toast exporting_toast() { return work_toast(QStringLiteral("Exporting…")); }
 Toast cancelling_toast() { return work_toast(QStringLiteral("Cancelling…")); }
 
 Toast export_toast(const std::filesystem::path& file, const Exported& written,
-                   std::span<const view::SkippedMember> skipped) {
+                   const view::MemberNotes& notes) {
   if (written) {
-    return written_toast(file, *written, skipped);
+    return written_toast(file, *written, notes);
   }
   if (const auto* const image = std::get_if<ImageExportError>(&written.error());
       image != nullptr) {

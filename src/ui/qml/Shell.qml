@@ -568,7 +568,7 @@ Item {
 
         objectName: "expandedChart"
         comparing: expandedChart.panel.comparing
-        title: expandedChart.comparing ? qsTr("%1 · %2").arg(expandedChart.panel.title).arg(expandedChart.panel.chartTitle) : qsTr("%1 · %2").arg(expandedChart.details.stationName).arg(expandedChart.details.seriesTitle)
+        title: expandedChart.comparing ? expandedChart.panel.heading : qsTr("%1 · %2").arg(expandedChart.details.stationName).arg(expandedChart.details.seriesTitle)
         subtitle: expandedChart.comparing ? expandedChart.panel.unitLine : expandedChart.details.unitLine === "" ? expandedChart.station : qsTr("%1 · %2").arg(expandedChart.station).arg(expandedChart.details.unitLine)
         chartName: expandedChart.comparing ? qsTr("%1 chart, %2").arg(expandedChart.panel.chartTitle).arg(expandedChart.panel.memberNames) : qsTr("%1 chart, %2").arg(expandedChart.details.seriesTitle).arg(expandedChart.details.stationName)
         focusFallback: shell.focusFallback

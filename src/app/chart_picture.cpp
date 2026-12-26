@@ -25,6 +25,7 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
+#include "mov/view/decimate.hpp"
 #include "mov/view/letter_column.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/time_ticks.hpp"
@@ -163,8 +164,14 @@ class Layout {
         continue;
       }
       const ChartSeries& s = in_.content.series()[i];
-      const QString name = fitted(legend_name(i), PictureFont::label,
-                                  right_ - left_ - px(swatch_width + gap));
+      // A series that ends before the window has no line to go with its name.
+      const bool seen =
+          view::visible_range(s.series->plot(), in_.viewport.window())
+              .has_value();
+      const QString name = fitted(
+          legend_name(i), PictureFont::label,
+          right_ - left_ - px(swatch_width + gap),
+          seen ? QString{} : QStringLiteral(" · no data in this window"));
       const double width =
           px(swatch_width + gap) + size_of(name, PictureFont::label).width();
       if (x > left_ and x + width > right_) {

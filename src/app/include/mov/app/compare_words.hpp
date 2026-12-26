@@ -8,9 +8,11 @@
 #include <QTimeZone>
 #include <cstddef>
 #include <optional>
+#include <span>
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/compare_fetch.hpp"
+#include "mov/view/axis_key.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/coops_menus.hpp"
 
@@ -70,6 +72,13 @@ struct RowText {
 /// measure where the card has the quantity already, else that pane's quantity.
 [[nodiscard]] QString chart_title(const ChartContent& chart,
                                   view::Measure measure);
+/// The comparison in one line, for a title that has no other beside it: the
+/// quantities of `panes`, panes of `chart` in overlay, and the measure. "Water
+/// level · Observed", "Water level, Wind speed · Observed", "Water level ·
+/// Observed minus predicted"; the measure alone without panes.
+[[nodiscard]] QString heading(const ChartContent& chart,
+                              std::span<const view::AxisGroup> panes,
+                              view::Measure measure);
 /// The first pane's unit line: "m above MLLW".
 [[nodiscard]] QString unit_line(const ChartContent& chart);
 

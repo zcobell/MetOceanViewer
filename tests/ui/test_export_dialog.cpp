@@ -14,6 +14,7 @@
 #include <private/qguiapplication_p.h>
 #include <private/qobject_p.h>
 
+#include <QAccessible>
 #include <QByteArray>
 #include <QColor>
 #include <QCoreApplication>
@@ -37,10 +38,12 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include "../app/chart_test_support.hpp"
 #include "control_checklist.hpp"
@@ -407,7 +410,7 @@ TEST_CASE("The formats are asked again as the choices and the chart change",
   SECTION("content") {
     rig.shell.state().selection()->clear();
     CHECK_FALSE(rig.format(imeds).isEnabled());
-    CHECK(rig.caption(csv) == QStringLiteral("The chart has no data."));
+    CHECK(rig.caption(csv) == QStringLiteral("No station is selected."));
   }
   SECTION("range and window") {
     // A window after the last observation: nothing observed is in it.
@@ -447,7 +450,7 @@ TEST_CASE("A closed export dialog asks nothing while the chart is panned",
   rig.harness().press_key(Qt::Key_Escape);
   REQUIRE(wait_until_closed(rig.dialog()));
   const auto asked = [&rig] {
-    return rig.dialog().property("chartRevision").toInt();
+    return rig.dialog().property("sourceRevision").toInt();
   };
   const int before = asked();
   rig.chart().zoomAt(0.5, 0.5);
@@ -677,6 +680,70 @@ TEST_CASE("With a comparison the export dialog asks which of the two",
   CHECK_FALSE(csv.contains("water_level_prediction"));
 }
 
+TEST_CASE("The export dialog keeps its scope as a chart comes and goes",
+          "[ui][export][compare]") {
+  CompareExportRig rig;
+  rig.shell.state().stationLayers()->install<mov::core::provider::Coops>(
+      four_coops_layer());
+  rig.compare(CompareExportRig::gauge("8729840"));
+  const auto scope = [&rig] {
+    return rig.dialog().property("scope").value<mov::app::Export::Scope>();
+  };
+  using enum mov::app::Export::Scope;
+  // Another station is on its way.
+  GlobalPool pool{1};
+  pool.hold(1);
+  REQUIRE(drive_until([&] { return pool.holding() == 1; }, patience));
+  rig.shell.state().selection()->select(CompareExportRig::gauge("8729108"));
+  REQUIRE_FALSE(rig.shell.state().details()->has_chart());
+
+  SECTION("in the station's card it is the station, and says that it loads") {
+    rig.open();
+    CHECK(scope() == Station);
+    CHECK(rig.item("scopeControl").isVisible());
+    CHECK_FALSE(rig.item("exportButton").isEnabled());
+    CHECK(rig.caption(csv).contains(QStringLiteral("still loading")));
+    pool.release();
+    REQUIRE(drive_until(
+        [&] { return rig.shell.state().details()->has_chart(); }, patience));
+    CHECK(scope() == Station);
+    CHECK(rig.format(csv).isEnabled());
+  }
+  SECTION("in compare it is the comparison, also once the station is there") {
+    rig.shell.state().comparePanel()->setComparing(true);
+    rig.open();
+    CHECK(scope() == Comparison);
+    CHECK(rig.item("scopeControl").isVisible());
+    pool.release();
+    REQUIRE(drive_until(
+        [&] { return rig.shell.state().details()->has_chart(); }, patience));
+    CHECK(scope() == Comparison);
+    // And once the comparison is gone, which is the user's to leave.
+    mov::app::CompareSet& set = rig.shell.state().compare_set();
+    set.remove(must(set.members()[0]).id);
+    CHECK(scope() == Comparison);
+    CHECK_FALSE(rig.item("exportButton").isEnabled());
+    REQUIRE(rig.item("scopeControl").isVisible());
+    rig.choose("scopeControl", 0);
+    CHECK(scope() == Station);
+    CHECK(rig.format(csv).isEnabled());
+  }
+}
+
+TEST_CASE("The export dialog without a station is about the comparison",
+          "[ui][export][compare]") {
+  CompareExportRig rig;
+  rig.compare(CompareExportRig::gauge("8729840"));
+  rig.shell.state().selection()->clear();
+  REQUIRE(
+      QMetaObject::invokeMethod(command(rig.shell, "exportData"), "trigger"));
+  REQUIRE(wait_until_opened(rig.dialog()));
+  CHECK(rig.dialog().property("scope").value<mov::app::Export::Scope>() ==
+        mov::app::Export::Scope::Comparison);
+  CHECK_FALSE(rig.item("scopeControl").isVisible());
+  CHECK(rig.format(csv).isEnabled());
+}
+
 TEST_CASE("The export dialog names the stations that a file would not have",
           "[ui][export][compare]") {
   CompareExportRig rig;
@@ -685,6 +752,7 @@ TEST_CASE("The export dialog names the stations that a file would not have",
   rig.open();
   CHECK(rig.left_out().isEmpty());
   CHECK_FALSE(rig.item("leftOutList").isVisible());
+  const Announcements announcements;
   // One that its catalog does not list joins while the dialog is open: the
   // chart does not change, the list does.
   rig.compare(CompareExportRig::gauge("9999999"));
@@ -698,9 +766,85 @@ TEST_CASE("The export dialog names the stations that a file would not have",
     return line->isVisible() and line->property("text") == lines.front();
   }));
   CHECK(rig.item("exportButton").isEnabled());
+  // Under a heading, so that nobody takes it for something that has happened.
+  CHECK_FALSE(lines.front().contains(QStringLiteral("not exported")));
+  const std::string tree = rig.harness().accessibility_tree().toStdString();
+  INFO(tree);
+  CHECK(
+      tree.contains("    Grouping \"Not in this file\"\n"
+                    "      StaticText \"B 9999999: "));
+  // Said when it came, and again with the button.
+  // The compare panel tells of its stations by itself.
+  std::vector<Announcements::Heard> about_the_file;
+  std::ranges::copy_if(announcements.heard(),
+                       std::back_inserter(about_the_file),
+                       [](const Announcements::Heard& said) {
+                         return said.message.contains(QStringLiteral("file"));
+                       });
+  REQUIRE(about_the_file.size() == 1);
+  CHECK(about_the_file[0].message ==
+        QStringLiteral("1 station is not in this file"));
+  CHECK(about_the_file[0].politeness ==
+        QAccessible::AnnouncementPoliteness::Polite);
+  CHECK(QAccessible::queryAccessibleInterface(&rig.item("exportButton"))
+            ->text(QAccessible::Description) ==
+        QStringLiteral("1 station is not in this file"));
   // The station's own file leaves nothing out.
   rig.choose("scopeControl", 0);
   CHECK(rig.left_out().isEmpty());
+}
+
+TEST_CASE("The export dialog names the stations with predictions alone",
+          "[ui][export][compare]") {
+  CompareExportRig rig;
+  rig.shell.state().stationLayers()->install<mov::core::provider::Coops>(
+      four_coops_layer());
+  rig.compare(CompareExportRig::gauge("8729840"));
+  rig.compare(CompareExportRig::gauge("8729108"));
+  rig.shell.state().comparePanel()->setComparing(true);
+  rig.open();
+  const QQuickItem& label = rig.item("standInsLabel");
+  CHECK(label.isVisible());
+  CHECK(label.property("text").toString() ==
+        QStringLiteral("Predicted, not observed: B Panama City"));
+  CHECK(rig.left_out().isEmpty());
+  // An IMEDS file does not have them.
+  rig.harness().click(rig.format(imeds));
+  CHECK_FALSE(label.isVisible());
+  CHECK(rig.left_out() ==
+        QStringList{QStringLiteral("B Panama City: only predictions")});
+}
+
+TEST_CASE("The export dialog names the choices by what they are of",
+          "[ui][export][compare]") {
+  CompareExportRig rig;
+  rig.compare(CompareExportRig::gauge("8729840"));
+  rig.open();
+  // As they stand on the control.
+  const auto labels = [&rig] {
+    QStringList shown;
+    for (const QQuickItem* const segment :
+         container_items(rig.item("seriesControl"))) {
+      if (segment->isVisible() and segment->width() > 0.0 and
+          inside(*segment, rig.item("seriesControl"))) {
+        shown.push_back(segment->property("text").toString());
+      }
+    }
+    return shown;
+  };
+  CHECK(labels() ==
+        QStringList{QStringLiteral("Shown"), QStringLiteral("All")});
+  rig.choose("scopeControl", 1);
+  CHECK(labels() == QStringList{QStringLiteral("As shown"),
+                                QStringLiteral("Everything fetched")});
+  CHECK(rig.caption(png).contains(QStringLiteral("overlaid")));
+  CHECK(rig.caption(pdf).contains(QStringLiteral("overlaid")));
+  // Only the expanded chart stacks, and only while it is open.
+  auto& expanded = *rig.shell.state().comparePanel()->chart()->expanded();
+  expanded.setStacked(true);
+  CHECK(rig.caption(png).contains(QStringLiteral("overlaid")));
+  expanded.setActive(true);
+  CHECK(rig.caption(png).contains(QStringLiteral("stacked")));
 }
 
 TEST_CASE("The export dialog without a comparison asks nothing of it",

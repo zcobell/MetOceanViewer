@@ -3,10 +3,13 @@
 
 #include "mov/app/export_source.hpp"
 
+#include <QObject>
 #include <QString>
 #include <QStringList>
 #include <algorithm>
 #include <cstddef>
+#include <expected>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -17,10 +20,10 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
-#include "mov/app/chart_words.hpp"
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/compare_words.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/image_page.hpp"
@@ -73,68 +76,82 @@ template <io::CatalogProvider P>
       ref);
 }
 
+/// Why a station in a state without data has none, or not yet: Details' states
+/// and a member's.
+struct WhyNoData {
+  using Why = std::variant<view::NotReady, view::NoSamples>;
+
+  Why operator()(const Loading& /*state*/) const { return loading; }
+  Why operator()(const Waiting& /*state*/) const { return loading; }
+  Why operator()(const Fetching& /*state*/) const { return loading; }
+  Why operator()(const Displaying& /*state*/) const { return loading; }
+  Why operator()(const Failed& state) const {
+    // It answered: no download failed.
+    if (std::holds_alternative<fetch::NoData>(state.failure.error)) {
+      return view::NoSamples{};
+    }
+    return failed;
+  }
+  Why operator()(const Stalled& /*state*/) const { return stalled; }
+  Why operator()(const Cancelled& /*state*/) const { return cancelled; }
+  Why operator()(const NotOffered& /*state*/) const { return not_offered; }
+  Why operator()(const Unlisted& /*state*/) const { return unlisted; }
+
+ private:
+  using enum view::NotReady;
+};
+
 /// `station` as a member in `state`: its data, or why it has none.
 [[nodiscard]] std::variant<view::WaitingMember, view::ReadyMember> member_in(
     const MemberState& state, const view::ExportStation& station) {
   using Out = std::variant<view::WaitingMember, view::ReadyMember>;
-  using enum view::NotReady;
-  const auto waiting = [&station](auto why) -> Out {
-    return view::WaitingMember{.station = station.named(), .why = why};
-  };
+  return std::visit(core::Overloaded{[&station](const Ready& ready) -> Out {
+                                       return view::ReadyMember{
+                                           .station = station,
+                                           .display = ready.shown->shared()};
+                                     },
+                                     [&station](const auto& none) -> Out {
+                                       return view::WaitingMember{
+                                           .station = station.named(),
+                                           .why = WhyNoData{}(none)};
+                                     }},
+                    state);
+}
+
+/// Details' station, or why there is nothing of it.
+[[nodiscard]] std::expected<view::ExportSnapshot, NoSnapshot> selected_station(
+    const Details& details, const Chart& chart, StationSources stations) {
+  using Out = std::expected<view::ExportSnapshot, NoSnapshot>;
+  // Details is Loading for a turn after its station went, too.
+  if (details.stationId().isEmpty()) {
+    return std::unexpected{NoSnapshot{NothingSelected{}}};
+  }
   return std::visit(
       core::Overloaded{
-          [&](const Ready& ready) -> Out {
-            return view::ReadyMember{.station = station,
-                                     .display = ready.shown->shared()};
+          [&](const Ready& /*ready*/) -> Out {
+            // nullopt when its layer has just gone, and the selection with it.
+            return station_snapshot(chart, stations)
+                .transform([](view::StationSnapshot s) -> Out {
+                  return view::ExportSnapshot{std::move(s)};
+                })
+                .value_or(std::unexpected{NoSnapshot{NothingSelected{}}});
           },
-          [&](const Waiting&) { return waiting(loading); },
-          [&](const Fetching&) { return waiting(loading); },
-          [&](const Displaying&) { return waiting(loading); },
-          [&](const Failed& e) {
-            return std::holds_alternative<fetch::NoData>(e.failure.error)
-                       ? waiting(view::NoSamples{})
-                       : waiting(failed);
+          [](const Empty& /*empty*/) -> Out {
+            return std::unexpected{NoSnapshot{NothingSelected{}}};
           },
-          [&](const Stalled&) { return waiting(stalled); },
-          [&](const Cancelled&) { return waiting(cancelled); },
-          [&](const NotOffered&) { return waiting(not_offered); },
-          [&](const Unlisted&) { return waiting(unlisted); }},
-      state);
+          [](const auto& none) -> Out {
+            return std::unexpected{std::visit(
+                [](auto why) { return NoSnapshot{why}; }, WhyNoData{}(none))};
+          }},
+      details.state());
 }
 
-[[nodiscard]] QString measure_word(view::Measure measure) {
-  switch (measure) {
-    case view::Measure::observed:
-      return QStringLiteral("Observed");
-    case view::Measure::predicted:
-      return QStringLiteral("Predicted");
-    case view::Measure::residual:
-      break;
-  }
-  return QStringLiteral("Residual · Observed minus predicted");
-}
-
-/// "Water level · Observed": the quantities shown, each once, and the measure.
-/// A stacked pane's title is its station's, so nothing else in the image may
-/// name them. A residual's word names what it is.
-[[nodiscard]] QString measure_line(const CompareChartFeed& feed) {
-  QString measure = measure_word(feed.measure());
-  if (feed.measure() == view::Measure::residual) {
-    return measure;
-  }
-  const ChartContent& content = feed.chart().content();
-  QStringList quantities;
-  std::ranges::transform(view::shown_groups(content.panes(PaneLayout::overlay),
-                                            feed.chart().visibility()),
-                         std::back_inserter(quantities),
-                         [&content](const view::AxisGroup& pane) {
-                           return chart_words::pane_title(content, pane);
-                         });
-  quantities.removeDuplicates();
-  return quantities.isEmpty()
-             ? measure
-             : QStringLiteral("%1 · %2").arg(
-                   quantities.join(QStringLiteral(", ")), measure);
+/// Calls `changed` when what a picture of `chart` shows does.
+void follow_chart(const Chart& chart, QObject* receiver,
+                  const std::function<void()>& changed) {
+  QObject::connect(&chart, &Chart::contentChanged, receiver, changed);
+  QObject::connect(&chart, &Chart::visibilityChanged, receiver, changed);
+  QObject::connect(&chart, &Chart::viewportChanged, receiver, changed);
 }
 
 /// The legend names each station and where it is from, so the title only
@@ -151,7 +168,11 @@ template <io::CatalogProvider P>
   return {.title = shown == 1
                        ? QStringLiteral("Comparison of 1 station")
                        : QStringLiteral("Comparison of %1 stations").arg(shown),
-          .line = measure_line(feed),
+          .line = compare_words::heading(
+              chart.content(),
+              view::shown_groups(chart.content().panes(PaneLayout::overlay),
+                                 chart.visibility()),
+              feed.measure()),
           .legend_notes = std::move(notes)};
 }
 
@@ -210,28 +231,64 @@ view::CompareSnapshot compare_snapshot(const ComparisonSources& comparison,
   return snapshot;
 }
 
-ExportSource station_source(const Chart& chart, StationSources stations) {
-  return {
-      .chart = chart,
-      .snapshot = [&chart, stations]() -> std::optional<view::ExportSnapshot> {
-        return station_snapshot(chart, stations);
-      },
-      .words =
-          [&chart, stations] {
-            return station_words(
-                facts_of(stations, chart.content().series().front().owner));
-          }};
+ExportSource station_source(Details& details, StationSources stations) {
+  const Chart& chart = *details.chart();
+  return {.chart = chart,
+          .snapshot =
+              [&details, &chart, stations] {
+                return selected_station(details, chart, stations);
+              },
+          .words =
+              [&chart, stations] {
+                return station_words(
+                    facts_of(stations, chart.content().series().front().owner));
+              },
+          .on_change =
+              [&details, &chart, stations](
+                  QObject* receiver, const std::function<void()>& changed) {
+                follow_chart(chart, receiver, changed);
+                QObject::connect(&details, &Details::stateChanged, receiver,
+                                 changed);
+                QObject::connect(&details, &Details::headerChanged, receiver,
+                                 changed);
+                QObject::connect(&stations.catalogs, &StationLayers::installed,
+                                 receiver, changed);
+              }};
 }
 
 ExportSource comparison_source(ComparisonSources comparison,
                                StationSources stations) {
+  using Snapshot = std::expected<view::ExportSnapshot, NoSnapshot>;
   return {.chart = comparison.feed.chart(),
-          .snapshot = [comparison,
-                       stations]() -> std::optional<view::ExportSnapshot> {
+          .snapshot = [comparison, stations]() -> Snapshot {
+            if (comparison.feed.units_are_changing()) {
+              return std::unexpected{NoSnapshot{UnitsChanging{}}};
+            }
             return compare_snapshot(comparison, stations);
           },
           .words = [&feed = comparison.feed,
-                    stations] { return comparison_words(feed, stations); }};
+                    stations] { return comparison_words(feed, stations); },
+          .on_change =
+              [comparison, stations](QObject* receiver,
+                                     const std::function<void()>& changed) {
+                const auto& [set, fetch, feed] = comparison;
+                follow_chart(feed.chart(), receiver, changed);
+                // What the chart does not show: a member that joins, waits or
+                // fails.
+                QObject::connect(&set, &CompareSet::added, receiver, changed);
+                QObject::connect(&set, &CompareSet::removed, receiver, changed);
+                QObject::connect(&set, &CompareSet::shownChanged, receiver,
+                                 changed);
+                QObject::connect(&fetch, &CompareFetch::stateChanged, receiver,
+                                 changed);
+                QObject::connect(&feed, &CompareChartFeed::measureChanged,
+                                 receiver, changed);
+                QObject::connect(&feed,
+                                 &CompareChartFeed::unitsAreChangingChanged,
+                                 receiver, changed);
+                QObject::connect(&stations.catalogs, &StationLayers::installed,
+                                 receiver, changed);
+              }};
 }
 
 }  // namespace mov::app

@@ -6,14 +6,19 @@
 // each state, the files, the members that they leave out, and what an image
 // says.
 
+#include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QThreadPool>
 #include <QUrl>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
+#include <iterator>
+#include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <variant>
@@ -26,12 +31,22 @@
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/export_source.hpp"
 #include "mov/app/image_page.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/toast.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/series_ops.hpp"
+#include "mov/core/station_table.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/io/csv_export.hpp"
+#include "mov/io/series_table.hpp"
+#include "mov/io/station_netcdf.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
@@ -41,6 +56,7 @@
 #include "mov/test/time_range_strings.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/export.hpp"
+#include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {
@@ -60,8 +76,10 @@ using mov::test::app::ref;
 using mov::test::app::river;
 using mov::test::app::url_of;
 using mov::test::providers::any_buoy;
+using mov::test::providers::bytes_of;
 using mov::test::providers::FakeTransport;
 using mov::test::providers::HttpRequest;
+using mov::test::providers::is_coops;
 using mov::test::providers::json;
 using mov::view::Measure;
 using mov::view::NotReady;
@@ -70,6 +88,8 @@ using Format = Export::Format;
 using Series = Export::Series;
 using Range = Export::Range;
 namespace app = mov::app;
+namespace core = mov::core;
+namespace io = mov::io;
 namespace view = mov::view;
 using namespace std::chrono_literals;
 using Why = std::variant<NotReady, view::NoSamples>;
@@ -107,10 +127,10 @@ struct Rig : mov::test::app::CompareFetchRig {
   }
   /// Exports the comparison, and gives the file back.
   [[nodiscard]] std::string written(Format format,
-                                    Series series = Series::Shown) {
-    REQUIRE(
-        not exporter.propose(Scope::Comparison, format, series, Range::Fetched)
-                .isEmpty());
+                                    Series series = Series::Shown,
+                                    Range range = Range::Fetched) {
+    REQUIRE(not exporter.propose(Scope::Comparison, format, series, range)
+                    .isEmpty());
     exporter.saveTo(url_of(dir / "target"));
     REQUIRE(
         mov::test::drive_until([this] { return not exporter.busy(); }, 60s));
@@ -135,7 +155,7 @@ struct Rig : mov::test::app::CompareFetchRig {
   app::NetcdfQueue queue;
   QThreadPool image_pool;
   Export exporter{app::ExportServices{
-      .station = station_source(*details.chart(), stations()),
+      .station = station_source(details, stations()),
       .comparison = comparison_source(comparison(), stations()),
       .netcdf = queue,
       .image_page = page.source(),
@@ -294,6 +314,86 @@ TEST_CASE("the export says which members a file leaves out",
   CHECK(rig.left_out(Format::Csv).isEmpty());
 }
 
+TEST_CASE("predictions that stand in for observations are not left unsaid",
+          "[app][export][compare]") {
+  // Pensacola's observations did not come, its predictions did (PartialPair).
+  Rig rig{[](const HttpRequest& r) {
+    return is_coops(r) and not r.url.toString().contains(
+                               QStringLiteral("product=predictions"))
+               ? json(bytes_of("io/coops/error_no_data.json"))
+               : any_buoy(r);
+  }};
+  rig.landed(pensacola());
+  const auto stand_ins = [&rig](Format format) {
+    return rig.exporter.standIns(Scope::Comparison, format, Series::Shown,
+                                 Range::Fetched);
+  };
+  const auto proposed = [&rig](Format format) {
+    return rig.exporter
+        .propose(Scope::Comparison, format, Series::Shown, Range::Fetched)
+        .fileName();
+  };
+  const QString named = QStringLiteral("Predicted, not observed: A Pensacola");
+
+  // An IMEDS file could not say it of one station among others.
+  CHECK(rig.refusal(Format::Imeds).contains(QStringLiteral("predictions")));
+  CHECK(proposed(Format::Imeds).isEmpty());
+  REQUIRE(rig.left_out(Format::Imeds).size() == 1);
+  CHECK(rig.left_out(Format::Imeds)
+            .front()
+            .contains(QStringLiteral("only predictions")));
+  CHECK(stand_ins(Format::Imeds).isEmpty());
+
+  // The others keep them and say so: the dialog, the file's name, the toast.
+  for (const Format format :
+       {Format::Csv, Format::StationNetcdf, Format::Png, Format::Pdf}) {
+    CHECK(rig.left_out(format).isEmpty());
+    CHECK(stand_ins(format) == named);
+    CHECK(proposed(format).startsWith(
+        QStringLiteral("compare-1-station-predicted-")));
+  }
+  CHECK(rig.written(Format::Csv).contains("water_level_prediction"));
+  const auto toast = [&rig](int role) {
+    return rig.toasts.data(rig.toasts.index(0), role).toString();
+  };
+  CHECK(toast(NotificationListModel::DetailsRole).contains(named));
+  CHECK(toast(NotificationListModel::BodyRole)
+            .contains(QStringLiteral("predictions")));
+
+  // Asked for themselves they go into any file, which names them.
+  rig.feed.set_measure(Measure::predicted);
+  CHECK(rig.refusal(Format::Imeds) == QString{});
+  CHECK(stand_ins(Format::Csv).isEmpty());
+  CHECK(rig.written(Format::Imeds)
+            .contains("MetOceanViewer_water_level_prediction    UTC"));
+}
+
+TEST_CASE("while the units change nothing is exported",
+          "[app][export][compare]") {
+  mov::test::GlobalPool pool{1};
+  Rig rig;
+  rig.landed(pensacola());
+  rig.landed(river());
+  REQUIRE(rig.refusal(Format::Csv) == QString{});
+  // Of the file proposed before, nothing changes.
+  pool.hold(1);
+  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
+  rig.display.chooseUnits(1);
+  for (const Format format : {Format::Csv, Format::Imeds, Format::StationNetcdf,
+                              Format::Png, Format::Pdf}) {
+    CHECK(rig.refusal(format).contains(QStringLiteral("units are changing")));
+    CHECK(rig.exporter
+              .propose(Scope::Comparison, format, Series::Shown, Range::Fetched)
+              .isEmpty());
+  }
+  pool.release();
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.refusal(Format::Csv).isEmpty(); }, 30s));
+  const std::string csv = rig.written(Format::Csv);
+  CHECK(csv.contains(",ft,"));
+  CHECK_FALSE(csv.contains(",m,"));
+}
+
 TEST_CASE("a file's data outside the comparison's range are not exported",
           "[app][export][compare]") {
   Rig rig;
@@ -310,6 +410,217 @@ TEST_CASE("a file's data outside the comparison's range are not exported",
     CHECK(lines.front().contains(QStringLiteral("no data in the range")));
   }
   CHECK_FALSE(rig.written(Format::Csv).contains("2015-07"));
+}
+
+TEST_CASE("a comparison's files read back as its series",
+          "[app][export][compare]") {
+  Rig rig;
+  // With its position: a netCDF file has each station's.
+  rig.layers.install<Ndbc>(
+      mov::test::app::layer_of<Ndbc>(mov::test::app::two_ndbc_stations()));
+  rig.landed(pensacola());  // a water level in m
+  // An air pressure, as Details shows it of the buoy.
+  rig.select(ref<Ndbc>("41002"));
+  REQUIRE(rig.settle());
+  rig.query.chooseProduct(static_cast<int>(view::NdbcColumn::air_pressure));
+  rig.landed(ref<Ndbc>("41002"));
+  const view::CompareSnapshot taken = rig.snapshot();
+  const auto member = [&taken](std::size_t i) {
+    return std::get<view::ReadyMember>(must(taken.members.at(i)).state);
+  };
+  // The member's line, as the plan takes it.
+  const auto line = [&](std::size_t i) {
+    const auto shown = view::member_series(taken.measure, member(i).display);
+    REQUIRE(shown.has_value());
+    return (*shown)->series();
+  };
+  const Range range = GENERATE(Range::Fetched, Range::Window);
+  CAPTURE(range);
+  // About a sample of the buoy's.
+  const auto whole = must(rig.feed.chart()->viewport()).window();
+  const core::TimeSeries pressure = line(1);
+  const core::Time middle = pressure.times()[pressure.size() / 2];
+  rig.feed.chart()->zoomAt(
+      std::chrono::duration<double>{middle - whole.begin()} /
+          (whole.end() - whole.begin()),
+      0.05);
+  const auto window = must(rig.feed.chart()->viewport()).window();
+  const auto expected = [&](std::size_t i) {
+    return range == Range::Window ? core::slice(line(i), window) : line(i);
+  };
+  const core::TimeSeries level = line(0);
+  REQUIRE(level.meta().unit() != pressure.meta().unit());
+  // The buoy has samples in the window and past it.
+  REQUIRE(core::slice(pressure, window).size() < pressure.size());
+  REQUIRE_FALSE(core::slice(pressure, window).empty());
+
+  SECTION("CSV") {
+    const std::string csv = rig.written(Format::Csv, Series::Shown, range);
+    // A CSV says no position.
+    const core::Location anywhere =
+        core::Location::make({.lat = 0.0, .lon = 0.0}).value();
+    std::string rows;
+    for (const std::size_t i : {std::size_t{0}, std::size_t{1}}) {
+      const core::TimeSeries series = expected(i);
+      if (series.empty()) {
+        continue;
+      }
+      const view::ReadyMember ready = member(i);
+      const auto table =
+          io::assemble({{.station = {.id = ready.station.named().id,
+                                     .name = ready.station.named().name,
+                                     .location = anywhere,
+                                     .native = std::nullopt,
+                                     .source = std::nullopt},
+                         .columns = {series}}});
+      REQUIRE(table.has_value());
+      const std::string text = io::format_csv(table->table);
+      // Its rows, without the header.
+      rows += text.substr(text.find('\n') + 1);
+    }
+    CHECK(csv.substr(csv.find('\n') + 1) == rows);
+    CHECK(csv.contains(",hPa,"));
+  }
+  SECTION("station netCDF") {
+    const std::string bytes =
+        rig.written(Format::StationNetcdf, Series::Shown, range);
+    REQUIRE_FALSE(bytes.empty());
+    const auto read =
+        io::read_station_netcdf(rig.dir / "target", io::AllStations{}, {});
+    REQUIRE(read.has_value());
+    const core::StationTable& table = read->value.table;
+    // The gauge has nothing in the window.
+    std::vector<core::TimeSeries> of_stations{expected(0), expected(1)};
+    std::erase_if(of_stations, &core::TimeSeries::empty);
+    REQUIRE(table.size() == of_stations.size());
+    REQUIRE(table.size() == (range == Range::Fetched ? 2 : 1));
+    for (std::size_t i = 0; i < table.size(); ++i) {
+      CAPTURE(i);
+      const core::TimeSeries& series = of_stations[i];
+      const core::StationIndex at{i};
+      const auto column = must(table.column_of(series.meta().quantity()));
+      const core::SeriesMeta& meta = table.schema()[column.value()];
+      CHECK(meta.unit() == series.meta().unit());
+      CHECK(meta.datum() == series.meta().datum());
+      CHECK(std::ranges::equal(table.times(at), series.times()));
+      CHECK(std::ranges::equal(table.column(at, column), series.samples()));
+    }
+  }
+}
+
+TEST_CASE("a comparison's file is of the press of Export",
+          "[app][export][compare]") {
+  Rig rig;
+  const MemberId a = rig.landed(pensacola());
+  const MemberId b = rig.landed(river());
+  rig.landed(buoy(1));
+  const std::string at_press = rig.written(Format::Csv);
+  const std::string image = rig.written(Format::Png);
+  const Format format = GENERATE(Format::Csv, Format::Png);
+  REQUIRE(
+      not rig.exporter
+              .propose(Scope::Comparison, format, Series::Shown, Range::Fetched)
+              .isEmpty());
+  rig.set.remove(a);
+  rig.set.set_shown(b, false);
+  rig.feed.set_measure(Measure::residual);
+  rig.exporter.saveTo(url_of(rig.dir / "later"));
+  REQUIRE(mov::test::drive_until([&] { return not rig.exporter.busy(); }, 60s));
+  CHECK(read_bytes(rig.dir / "later") ==
+        (format == Format::Csv ? at_press : image));
+}
+
+TEST_CASE("a file leaves out exactly the members without a line",
+          "[app][export][compare]") {
+  Rig rig{[](const HttpRequest& r) {
+    return r.url.toString().contains(QStringLiteral("42002"))
+               ? json("Not Found", 404)
+               : any_buoy(r);
+  }};
+  const std::vector members{rig.landed(pensacola()),
+                            rig.landed(ref<Coops>("8729108")),
+                            rig.landed(buoy(1)), rig.landed(buoy(2)),
+                            rig.landed(project_station(rig))};
+  for (const Measure measure :
+       {Measure::observed, Measure::predicted, Measure::residual}) {
+    CAPTURE(measure);
+    rig.feed.set_measure(measure);
+    const auto planned = view::plan_export(
+        view::ImageExport{view::ImageFormat::png}, rig.snapshot());
+    REQUIRE(planned.has_value());
+    std::vector<std::size_t> left_out;
+    std::ranges::transform(
+        planned->notes().skipped, std::back_inserter(left_out),
+        [](const view::SkippedMember& m) { return m.slot.index(); });
+    std::vector<std::size_t> without;
+    std::ranges::copy_if(std::views::iota(std::size_t{0}, members.size()),
+                         std::back_inserter(without), [&](std::size_t i) {
+                           return not rig.shows<app::Drawn>(members[i],
+                                                            measure);
+                         });
+    CHECK(left_out == without);
+  }
+}
+
+TEST_CASE("the export tells when what it says of a scope may change",
+          "[app][export][compare]") {
+  Rig rig;
+  std::vector<Scope> told;
+  QObject::connect(&rig.exporter, &Export::sourceChanged, &rig.context,
+                   [&told](Scope scope) { told.push_back(scope); });
+  const auto about = [&told](Scope scope, auto change) {
+    told.clear();
+    change();
+    return std::ranges::contains(told, scope);
+  };
+  // It joins; then it fails, which changes nothing on the comparison's chart.
+  CHECK(about(Scope::Comparison, [&] { rig.add(ref<Ndbc>("42099")); }));
+  CHECK(about(Scope::Comparison, [&] {
+    rig.turn();
+    REQUIRE(rig.land());
+  }));
+  CHECK(about(Scope::Comparison, [&] { rig.landed(pensacola()); }));
+  const MemberId a = must(rig.set.members()[1]).id;
+  CHECK(about(Scope::Comparison, [&] { rig.set.set_shown(a, false); }));
+  CHECK(about(Scope::Comparison, [&] { rig.set.set_shown(a, true); }));
+  CHECK(about(Scope::Comparison,
+              [&] { rig.feed.set_measure(Measure::predicted); }));
+  CHECK(about(Scope::Comparison, [&] { rig.feed.chart()->zoomAt(0.5, 0.5); }));
+  CHECK(about(Scope::Comparison, [&] { rig.display.chooseUnits(1); }));
+  CHECK(about(Scope::Comparison, [&] { rig.set.remove(a); }));
+
+  CHECK(about(Scope::Station, [&] { rig.select(pensacola()); }));
+  CHECK(about(Scope::Station, [&] { REQUIRE(rig.settle()); }));
+  CHECK_FALSE(std::ranges::contains(told, Scope::Comparison));
+  CHECK(about(Scope::Station, [&] { rig.details.chart()->zoomAt(0.5, 0.5); }));
+  CHECK(about(Scope::Station,
+              [&] { rig.details.chart()->setVisible(1, false); }));
+  CHECK(about(Scope::Station, [&] { rig.selection.clear(); }));
+}
+
+TEST_CASE("a station without a chart is refused in its own words",
+          "[app][export]") {
+  Rig rig{[](const HttpRequest& r) {
+    return is_coops(r) ? json("nothing here", 404) : any_buoy(r);
+  }};
+  const auto why = [&rig] {
+    return rig.exporter.refusal(Scope::Station, Format::Csv, Series::Shown,
+                                Range::Fetched);
+  };
+  CHECK(why() == QStringLiteral("No station is selected."));
+  rig.select(pensacola());
+  CHECK(why() == QStringLiteral("The station's data are still loading."));
+  REQUIRE(rig.settle());
+  CHECK(why() == QStringLiteral("The station has no data to export: its "
+                                "download failed."));
+  // At once, though Details needs a turn.
+  rig.selection.clear();
+  REQUIRE(rig.details.kind() == app::Details::Kind::Loading);
+  CHECK(why() == QStringLiteral("No station is selected."));
+  // And of a comparison that loads.
+  rig.add(river());
+  CHECK(rig.refusal(Format::Csv) ==
+        QStringLiteral("The stations' data are still loading."));
 }
 
 TEST_CASE("each scope asks its own chart", "[app][export][compare]") {
@@ -351,12 +662,47 @@ TEST_CASE("an image of the comparison says what it is of",
                     QStringLiteral("USGS")});
   rig.feed.set_measure(Measure::residual);
   CHECK(rig.words().line ==
-        QStringLiteral("Residual · Observed minus predicted"));
+        QStringLiteral("Water level · Observed minus predicted"));
 
   const Format format = GENERATE(Format::Png, Format::Pdf);
   rig.feed.set_measure(Measure::observed);
   CHECK(rig.written(format) ==
         "an image of Comparison of 2 stations with 2 series");
+}
+
+TEST_CASE("an image names the stations that it does not show",
+          "[app][export][compare][image]") {
+  Rig rig{[](const HttpRequest& r) {
+    return r.url.toString().contains(QStringLiteral("8729108"))
+               ? json("nothing here", 404)
+               : any_buoy(r);
+  }};
+  rig.landed(pensacola());
+  rig.landed(ref<Coops>("8729108"));
+  rig.landed(river());
+  const Format format = GENERATE(Format::Png, Format::Pdf);
+  static_cast<void>(rig.written(format));
+  CHECK(rig.page.texts().contains(
+      QStringLiteral("Not shown: B Panama City (its download failed)")));
+  CHECK(rig.left_out(format) ==
+        QStringList{QStringLiteral("B Panama City: its download failed")});
+
+  // The site's three values are half an hour of the latest day, the gauge's
+  // are at its start.
+  const auto of_window = [&rig](const QString& name) {
+    const auto text = std::ranges::find_if(
+        rig.page.texts(),
+        [&name](const QString& t) { return t.contains(name); });
+    REQUIRE(text != rig.page.texts().end());
+    return text->endsWith(QStringLiteral("no data in this window"));
+  };
+  CHECK_FALSE(of_window(QStringLiteral("A  Pensacola")));
+  rig.feed.chart()->zoomAt(1.0, 0.05);
+  rig.feed.chart()->panToEnd();
+  static_cast<void>(rig.written(format));
+  CHECK(of_window(QStringLiteral("A  Pensacola")));
+  CHECK(rig.left_out(format).contains(
+      QStringLiteral("A Pensacola: no data in the visible window")));
 }
 
 TEST_CASE("an image of the comparison is laid out as the expanded chart",

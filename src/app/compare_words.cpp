@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <iterator>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -23,6 +24,8 @@
 #include "mov/app/station_fetch.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/view/axis_key.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/coops_menus.hpp"
@@ -180,6 +183,27 @@ QString chart_title(const ChartContent& chart, view::Measure measure) {
   return measure == view::Measure::residual
              ? QStringLiteral("Observed minus predicted")
              : measure_name(measure);
+}
+
+QString heading(const ChartContent& chart,
+                std::span<const view::AxisGroup> panes, view::Measure measure) {
+  const bool residual = measure == view::Measure::residual;
+  QStringList quantities;
+  std::ranges::transform(
+      panes, std::back_inserter(quantities),
+      [&chart, residual](const view::AxisGroup& pane) {
+        // A residual's own quantity is a difference: of water levels, always
+        // (core::residual).
+        return residual ? from_utf8(
+                              core::info(core::Quantity::water_level).long_name)
+                        : chart_words::pane_title(chart, pane);
+      });
+  quantities.removeDuplicates();
+  const QString of = residual ? QStringLiteral("Observed minus predicted")
+                              : measure_name(measure);
+  return quantities.isEmpty() ? of
+                              : QStringLiteral("%1 · %2").arg(
+                                    quantities.join(QStringLiteral(", ")), of);
 }
 
 QString unit_line(const ChartContent& chart) {

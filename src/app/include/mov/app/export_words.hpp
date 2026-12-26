@@ -4,9 +4,11 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <filesystem>
 #include <span>
 
+#include "mov/app/export_source.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
@@ -26,8 +28,20 @@ namespace mov::app {
     const view::ExportProblem& problem, const view::ExportRequest& request,
     std::span<const view::NamedStation> stations = {});
 
-/// "D Shell Beach: still loading; not exported".
+/// The same of a scope that has nothing now: "The station's data are still
+/// loading."
+[[nodiscard]] QString no_snapshot(const NoSnapshot& why);
+
+/// Of a file that is written: "D Shell Beach: still loading; not exported".
 [[nodiscard]] QString skipped_line(const view::SkippedMember& member);
+/// Of a file to be: "D Shell Beach: still loading" for each member left out,
+/// then "B Pensacola: no data in the visible window" for each that an image
+/// names without a line.
+[[nodiscard]] QStringList left_out_lines(const view::MemberNotes& notes);
+/// "Predicted, not observed: A Pensacola, C Shell Beach"; empty without one.
+[[nodiscard]] QString stand_ins_line(const view::MemberNotes& notes);
+/// In an image: "Not shown: D Shell Beach (still loading)".
+[[nodiscard]] QString not_shown_line(const view::SkippedMember& member);
 
 /// The toasts of an export under way, without an origin: while it is saved,
 /// and once it was told to stop. They have no progress, which the writers do
@@ -36,8 +50,9 @@ namespace mov::app {
 [[nodiscard]] Toast cancelling_toast();
 
 /// The toast an export to `file` ends in, without an origin:
-/// - written: success, with a line of details for each member left out and
-///   each of the writer's warnings;
+/// - written: success, with a line of details for each member left out, for
+///   the stand-ins, for each member out of an image's window and for each of
+///   the writer's warnings;
 /// - written, but the system did not confirm that it reached the disk
 ///   (io::FileWritten::not_durable): the same as a warning that says so;
 /// - cancelled: info;
@@ -45,7 +60,7 @@ namespace mov::app {
 ///   dismissed.
 [[nodiscard]] Toast export_toast(const std::filesystem::path& file,
                                  const Exported& written,
-                                 std::span<const view::SkippedMember> skipped);
+                                 const view::MemberNotes& notes);
 
 /// The error toast of a save dialog that named no file of this computer.
 [[nodiscard]] Toast not_a_file_toast();
