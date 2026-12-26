@@ -143,6 +143,7 @@ DetailsFrame {
     width: 520
     height: 900
     contentFocus: panel.mainItem
+    expandOffered: frame.details.hasChart
     DetailsPanel {
         id: panel
         objectName: "detailsPanel"

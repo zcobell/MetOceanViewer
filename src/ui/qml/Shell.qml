@@ -414,7 +414,9 @@ Item {
         exportOffered: shell.exportOffered
         expandOffered: shell.appState.details.hasChart && !details.comparing
         focusFallback: shell.focusFallback
-        contentFocus: detailsPanel.mainItem
+        // Compare has no one item to act on: its button has it, as when what the
+        // card shows changes (below).
+        contentFocus: details.comparing ? details.modeButton : detailsPanel.mainItem
         onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
         pinned: [
