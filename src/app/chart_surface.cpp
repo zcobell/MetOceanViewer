@@ -130,6 +130,7 @@ ChartSurface::ChartSurface(Chart& chart, TimerSource& timers,
       tick_samples_{chart_words::widest_ticks(QLocale{}, std::nullopt,
                                               view::ZoneOffsets::utc())} {
   connect(chart_, &Chart::contentChanged, this, [this] {
+    waiting_ = keyed();
     panes_are_new_ = true;
     on_series_changed({.drawing = true, .overview = true});
   });
@@ -246,6 +247,8 @@ void ChartSurface::clearHover() {
 }
 
 bool ChartSurface::clearKeyedCursor() {
+  // Nobody sees one that waits: it is no reason to keep the key.
+  waiting_.reset();
   if (not std::holds_alternative<view::KeyedAt>(cursor_)) {
     return false;
   }
@@ -269,7 +272,7 @@ void ChartSurface::stepCursorByTick(int ticks) {
 
 std::optional<Time> ChartSurface::keyed() const {
   const auto* const keyed = std::get_if<view::KeyedAt>(&cursor_);
-  return keyed != nullptr ? std::optional{keyed->at} : std::nullopt;
+  return keyed != nullptr ? std::optional{keyed->at} : waiting_;
 }
 
 void ChartSurface::restore_keyed(std::optional<Time> at) {
@@ -300,6 +303,7 @@ void ChartSurface::step(const KeyStep& step) {
 }
 
 void ChartSurface::set_cursor(const view::Cursor& cursor) {
+  waiting_.reset();
   if (std::exchange(cursor_, cursor) != cursor) {
     invalidate({});
   }
@@ -307,12 +311,16 @@ void ChartSurface::set_cursor(const view::Cursor& cursor) {
 
 void ChartSurface::on_series_changed(Stale what) {
   // The sample the keyboard was at may be gone: the nearest one now.
-  if (const auto* const keyed = std::get_if<view::KeyedAt>(&cursor_)) {
+  if (const std::optional<Time> from = keyed()) {
     const auto& viewport = chart_->viewport();
-    const std::optional<Time> at =
-        viewport ? anchored(panes_drawn(), *viewport, keyed->at) : std::nullopt;
-    cursor_ = at ? view::Cursor{view::KeyedAt{.at = *at}}
-                 : view::Cursor{view::NoCursor{}};
+    if (const std::optional<Time> at =
+            viewport ? anchored(panes_drawn(), *viewport, *from)
+                     : std::nullopt) {
+      cursor_ = view::KeyedAt{.at = *at};
+      waiting_.reset();
+    } else {
+      cursor_ = view::NoCursor{};
+    }
     drop_unseen_keyed();
   }
   invalidate(what);
@@ -323,6 +331,7 @@ void ChartSurface::drop_unseen_keyed() {
   const auto& viewport = chart_->viewport();
   if (at and not(viewport and viewport->window().contains(*at))) {
     cursor_ = view::NoCursor{};
+    waiting_.reset();
   }
 }
 

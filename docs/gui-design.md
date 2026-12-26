@@ -1153,9 +1153,10 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     (`fresh_data`).
 - **Another station closes the bar's popups** (`Query::stationChanged`); a USGS site's series
   arriving do not.
-- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Dec 19 – Dec 25",
-  "Dec 19"), an end at midnight naming the day before; the year comes once, at the end, when
-  either is not in the current one, and on both when they differ. `rangeDescription` has a
+- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Nov 28 – Dec 4",
+  "Dec 19 – 25" within one month, "Dec 19"), an end at midnight naming the day before; the year
+  comes once, at the end ("Sep 12 – 18, 2004"), when either is not in the current one, and on
+  both when they differ. `rangeDescription` has a
   Custom range's times, years and zone, and none of a preset's bounds, which move with the
   clock.
 - **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit
@@ -2430,7 +2431,8 @@ every change, so the first frame has a view (and counts) without a pan.
     not a press) shows a `FocusRing` just inside the map's edge (an Item has no
     `focusReason`: `pressFocused` marks a press's focus). The Keyboard shortcuts dialog lists
     the map's keys under "On the map" (`ShortcutsDialog.mapKeys`, kept in step with
-    `mapKey` by hand: they are not commands), and the chart's likewise (`chartKeys`).
+    `mapKey` by hand: they are not commands), and those of the chart and its table
+    likewise (`chartKeys`, `tableKeys`).
   - **Camera.** `MapCamera` takes `setPosition(center, zoomLevel)` with each view report;
     a new position restarts the settle, as a new view does, and the position is stored
     in `state/camera` when the view settles, and by the camera's destructor for a move
@@ -2595,6 +2597,7 @@ controls not restyled.
 | | `Card` (solid) | `T.Pane` | `Pane` |
 | | `ProgressBar` (determinate, indeterminate; G13) | `T.ProgressBar` | `ProgressBar` |
 | | `ScrollMark` (C23), attached to a `Flickable` or beside it | `T.ScrollIndicator` | none |
+| | `FocusScroller`: a column of controls that scrolls to the one the keyboard is on, with room for its ring | `Flickable` | none |
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
 | | `ChoiceList`, `ChoiceRow` (C22) | `FocusScope`, `T.AbstractButton` | `Grouping` of `RadioButton` |
@@ -3125,7 +3128,11 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   last item outside the area that had it, or, if that item is destroyed or hidden, to the
   map (`focusFallback`), with the ring only if the keyboard had brought it there. Details
   closing with the focus inside (Close, or the selection cleared elsewhere) and the
-  first-run card's Dismiss give it to the map; Hide panel gives it to the current rail
+  first-run card's Dismiss give it to the map. When a part of Details goes and Details
+  stays, the focus goes to the part in its place, so it is never where no ring shows it:
+  a fetch takes it from the chart, a chip or Expand to Cancel, and the landing to the chart;
+  a failure or a cancel takes it to Retry, and a message without Retry to Close. Hide panel
+  gives it to the current rail
   tab; a dialog gives it back to its opener.
 
 ---

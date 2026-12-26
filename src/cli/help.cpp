@@ -115,7 +115,7 @@ Selection (one of):
   --bbox W,S,E,N            the stations in the box that offer the request
                             (W < E: a box cannot cross the 180th meridian)
   --near LON,LAT[,KM]       the nearest station that offers the request
-                            (within KM kilometres)
+                            (within KM kilometers)
   --type T[,T...]           with --bbox or --near: only the stations of any
                             of these types (default: every type; the
                             types of 'stations --help')

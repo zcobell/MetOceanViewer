@@ -57,6 +57,8 @@ Item {
     }
 
     focusPolicy: Qt.TabFocus
+    // The Keyboard shortcuts dialog lists them (ShortcutsDialog.tableKeys): keep
+    // it in step.
     Keys.onPressed: event => {
         // One with Ctrl, Alt or Meta is a shortcut's.
         if ((event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) !== 0) {

@@ -9,12 +9,14 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <variant>
@@ -66,7 +68,12 @@ using mov::test::app::river;
 using mov::test::app::test_now;
 using mov::test::providers::answer;
 using mov::test::providers::any_buoy;
+using mov::test::providers::coops_answer;
+using mov::test::providers::FakeResponse;
 using mov::test::providers::FakeTransport;
+using mov::test::providers::Hang;
+using mov::test::providers::HttpRequest;
+using mov::test::providers::is_coops;
 using mov::view::Measure;
 namespace app = mov::app;
 namespace core = mov::core;
@@ -381,6 +388,49 @@ TEST_CASE("the same range fetched again leaves the window as it was",
   // As it does when a member leaves.
   rig.set.remove(first);
   CHECK(rig.window() == zoomed);
+}
+
+TEST_CASE("the keyboard's crosshair waits for a line that is shown",
+          "[app][compare_chart]") {
+  bool late = false;
+  Rig rig{[&late](const HttpRequest& r) {
+    return late and is_coops(r) ? FakeResponse{.when = Hang{}} : answer(r);
+  }};
+  rig.landed(pensacola());
+  const MemberId hidden = rig.landed(river());
+  rig.set.set_shown(hidden, false);
+  app::ChartSurface& panel = *rig.chart->panel();
+  panel.setGeometry({.width_px = 440.0, .pane_heights_px = {140.0}});
+  panel.setActive(true);
+  rig.turn();
+  panel.stepCursor(1);
+  const core::Time keyed = must(panel.keyed());
+
+  // Fetched again, and the hidden one is there first.
+  late = true;
+  rig.time.advance(6min);
+  rig.compare->refresh();
+  rig.turn();
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.shows<Drawn>(hidden); }, 30s));
+  REQUIRE(rig.content().series().size() == 1);
+  REQUIRE(rig.shown().isEmpty());
+  rig.turn();
+  CHECK_FALSE(panel.cursor().shown);
+
+  std::ranges::for_each(
+      rig.fake.log->requests | std::views::filter(is_coops),
+      [&rig](const HttpRequest& r) {
+        // False for those answered before.
+        static_cast<void>(rig.fake.transport->complete(
+            r.url.toString(QUrl::FullyEncoded), coops_answer(r)));
+      });
+  late = false;
+  REQUIRE(rig.land());
+  REQUIRE(rig.shown() == QStringLiteral("A"));
+  rig.turn();
+  CHECK(panel.cursor().keyed);
+  CHECK(panel.keyed() == keyed);
 }
 
 TEST_CASE("another range, and another set, show their whole span",

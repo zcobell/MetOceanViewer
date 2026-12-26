@@ -316,12 +316,18 @@ QString Query::rangeText() const {
   const bool years = first.year() != current or last.year() != current;
   const QString day = QStringLiteral("MMM d");
   const QString day_and_year = QStringLiteral("MMM d, yyyy");
-  QString end = last.toString(years ? day_and_year : day);
   if (first == last) {
-    return end;
+    return last.toString(years ? day_and_year : day);
+  }
+  // Within one month, the month once: "Aug 25 – 31, 2005".
+  if (first.year() == last.year() and first.month() == last.month()) {
+    return QStringLiteral("%1 – %2").arg(
+        first.toString(day),
+        last.toString(years ? QStringLiteral("d, yyyy") : QStringLiteral("d")));
   }
   return QStringLiteral("%1 – %2").arg(
-      first.toString(first.year() == last.year() ? day : day_and_year), end);
+      first.toString(first.year() == last.year() ? day : day_and_year),
+      last.toString(years ? day_and_year : day));
 }
 
 QString Query::rangeDescription() const {

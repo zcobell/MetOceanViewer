@@ -18,7 +18,9 @@ import MetOceanViewer.Design
 // frame is shorter than it.
 //
 // When it hides with the focus inside (Close, or the selection cleared
-// elsewhere), the focus goes to `focusFallback`, the map (FocusReturn).
+// elsewhere), the focus goes to `focusFallback`, the map (FocusReturn). When
+// only the item with the focus goes, as the chart does for a fetch, the focus
+// stays in the frame: on `contentFocus`, else on Close.
 Card {
     id: frame
 
@@ -34,6 +36,9 @@ Card {
     property bool exportOffered: false
     // Where the focus goes when the frame hides with it.
     property Item focusFallback: null
+    // The content's item to go on from when the one with the focus is gone; null
+    // while it has none.
+    property Item contentFocus: null
     // The content, under the header.
     default property alias content: slot.data
     // Pinned under the header, above the content: the Details bar.
@@ -141,6 +146,8 @@ Card {
                 }
 
                 IconButton {
+                    id: closeButton
+
                     objectName: "detailsCloseButton"
                     glyph: Icons.close
                     text: qsTr("Close details")
@@ -159,29 +166,19 @@ Card {
         }
 
         // The content scrolls when the Shell's cap leaves it less height
-        // than it asks. It is clipped a little outside the content, whose
-        // controls and chart have their focus rings around them.
-        Flickable {
+        // than it asks.
+        FocusScroller {
             id: scroller
 
-            readonly property int ringRoom: Tokens.space1 + Tokens.focusRingWidth
-
+            // The chart's ring stands off it.
+            room: Tokens.space3
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.leftMargin: -scroller.ringRoom
-            Layout.rightMargin: -scroller.ringRoom
-            implicitHeight: slot.implicitHeight
-            contentWidth: width
-            contentHeight: slot.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: scroller.contentHeight > scroller.height
+            Layout.margins: -scroller.room
 
             ColumnLayout {
                 id: slot
 
-                x: scroller.ringRoom
-                width: scroller.width - 2 * scroller.ringRoom
                 spacing: Tokens.space4
             }
         }
@@ -190,5 +187,6 @@ Card {
     readonly property FocusReturn focusReturn: FocusReturn {
         area: frame
         fallback: frame.focusFallback
+        inside: frame.contentFocus ?? closeButton
     }
 }
