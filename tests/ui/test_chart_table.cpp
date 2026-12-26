@@ -180,7 +180,7 @@ TEST_CASE("Compared stations have a column each, under their letters",
                                    "m above MLLW", "m above MLLW",
                                    "m above MLLW"});
   QStringList letters;
-  for (const QQuickItem* const disc : rig.all(rig.table(), "letterDisc")) {
+  for (const QQuickItem* const disc : TableRig::all(rig.table(), "letterDisc")) {
     letters << disc->childItems().front()->property("text").toString();
   }
   CHECK(letters == QStringList{"A", "B", "C"});

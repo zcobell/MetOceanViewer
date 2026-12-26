@@ -364,7 +364,7 @@ TEST_CASE("an image of the comparison is laid out as the expanded chart",
   // Both on their own zero, so in two panes either way; the third shares one.
   rig.landed(buoy(1));
   rig.landed(buoy(2));
-  app::Chart& chart = *rig.feed.chart();
+  const app::Chart& chart = *rig.feed.chart();
   CHECK(app::picture_panes(chart) == 1);
   chart.expanded()->setStacked(true);
   // The panel shows it overlaid while the expanded chart is closed.

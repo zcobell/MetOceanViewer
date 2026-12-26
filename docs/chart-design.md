@@ -1982,6 +1982,10 @@ machine's fonts, embedded too, and are boxes where it has none.
 | a year of tides, 1 m apart | 193 ms, 121 kB | 89 ms, 220 kB |
 | five years of the same | 263 ms, 111 kB | 119 ms, 293 kB |
 | a year of noise, each over the whole pane | 916 ms, 122 kB | 106 ms, 346 kB |
+| 27 days of predictions, in dashes (C29) | 257 ms, 554 kB | 93 ms, 352 kB |
+
+Beside the letters' column the plot of a PNG is 816 px wide, and a tide of 12.4 hours has dashes there
+for up to 28 days (§5.2).
 
 The layout, on the pool, takes 2 to 5 ms. The PDF is about at Q25's 100 ms: the window pauses once,
 right after the file is chosen. It stays on `QPdfWriter`. A gauge's observed and predicted lines

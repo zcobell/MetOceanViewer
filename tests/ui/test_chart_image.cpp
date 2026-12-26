@@ -841,6 +841,9 @@ TEST_CASE("Six series in one pane as images", "[.][benchmark][chart_image]") {
         std::sin((hours * 12.9898) + static_cast<double>(slot)) * 43758.5453;
     return wild - std::floor(wild);
   };
+  const Level plain_tides = [](std::size_t slot, double hours) {
+    return static_cast<double>(slot) + (0.7 * std::sin(hours / 1.977));
+  };
   const Load load =
       GENERATE_COPY(Load{.name = "a year of tides",
                          .days = 365,
@@ -854,11 +857,12 @@ TEST_CASE("Six series in one pane as images", "[.][benchmark][chart_image]") {
                          .days = 365,
                          .role = view::SeriesRole::observed,
                          .level = noise},
-                    // As long as they are in dashes, each a single stroke.
-                    Load{.name = "29 days of dashed predictions",
-                         .days = 29,
+                    // About as long as dashes show beside the letters' column
+                    // (view::dashes_show); each is a single stroke.
+                    Load{.name = "27 days of dashed predictions",
+                         .days = 27,
                          .role = view::SeriesRole::predicted,
-                         .level = tides_apart});
+                         .level = plain_tides});
   ImageRig rig{compared(6, load.days, load.role, load.level)};
   for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
     const std::string name =
