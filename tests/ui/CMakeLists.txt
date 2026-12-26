@@ -117,6 +117,7 @@ mov_add_test(
         test_export_dialog.cpp
         test_field_button.cpp
         test_focus_ring.cpp
+        test_focus_scroller.cpp
         test_icon_button.cpp
         test_menu.cpp
         test_menu_field.cpp
