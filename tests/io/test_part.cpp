@@ -109,6 +109,22 @@ TEST_CASE("a part is keyed by each series' own quantity", "[io][part]") {
       ColumnKey{.quantity = core::Quantity::wind_speed});
 }
 
+TEST_CASE("merge adds the columns a part has not, and unites no rows",
+          "[io][part]") {
+  const core::TimeSeries level = series(
+      meta(meter), {{.s = 0, .sample = v(1.0)}, {.s = 60, .sample = v(2.0)}});
+  const core::TimeSeries speed =
+      series(meta(knot, "ws", core::Quantity::wind_speed),
+             {{.s = 0, .sample = v(9.0)}});
+  Part part = part_of(level);
+  Part later = part_of(series(meta(meter), {{.s = 120, .sample = v(3.0)}}));
+  REQUIRE(later.insert(speed));
+  part.merge(std::move(later));
+  REQUIRE(part.columns().size() == 2);
+  CHECK(part.columns().at(wl_key) == level);
+  CHECK(part.columns().at(ColumnKey::of(speed)) == speed);
+}
+
 TEST_CASE("the empty part is the identity of combine", "[io][part]") {
   const Part p = part_of(series(
       meta(meter), {{.s = 0, .sample = v(1)}, {.s = 60, .sample = v(2)}}));
