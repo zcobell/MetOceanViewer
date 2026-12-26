@@ -164,13 +164,7 @@ void StationLayers::update_rows() {
 }
 
 std::optional<std::uint32_t> StationLayers::drawn_in_view() const noexcept {
-  std::optional<std::uint32_t> sum;
-  for (const std::optional<view::InViewCounts>& counts : counts_) {
-    if (counts) {
-      sum = sum.value_or(0) + counts->drawn;
-    }
-  }
-  return sum;
+  return view::sum_of_known(counts_ | std::views::transform(drawn_of));
 }
 
 LayerSource* StationLayers::source(const QString& token) {

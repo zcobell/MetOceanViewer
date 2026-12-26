@@ -27,6 +27,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
+#include "mov/view/in_view.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 
@@ -216,13 +217,10 @@ std::optional<std::uint32_t> NetworkTreeListModel::in_view(
   return std::visit(
       core::Overloaded{
           [&](const view::CountryNode&) {
-            std::optional<std::uint32_t> sum;
-            for (const view::NodeIndex child : tree_.children(node)) {
-              if (const auto n = in_view(child)) {
-                sum = sum.value_or(0) + *n;
-              }
-            }
-            return sum;
+            return view::sum_of_known(
+                tree_.children(node) |
+                std::views::transform(
+                    [this](view::NodeIndex child) { return in_view(child); }));
           },
           [&](view::NetworkNode n) {
             return at(counts_.by_network, view::to_index(n.network));
