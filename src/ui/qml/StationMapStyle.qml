@@ -58,8 +58,9 @@ Style {
     required property MapMarks mapMarks
     // The project layers: one source, one circle layer (G13).
     required property ProjectLayerListModel projectLayers
-    // The screen's, for the sprites: each is drawn at it, and shown at
-    // 1 / the ratio it was drawn at (StationStyle.glyphLayout).
+    // The window's (DevicePixels.ratioOf), as the plugin draws the map, for
+    // the sprites: each is drawn at it, and shown at 1 / the ratio it was
+    // drawn at (StationStyle.glyphLayout).
     required property real devicePixelRatio
 
     // A source before its catalog's layer is installed: a layer must find
@@ -200,7 +201,7 @@ Style {
 
         // ---- glyph sprites and their images -----------------------------
         // A provider's sprite, by its token: its name, the theme's colour on
-        // its marker, the screen's ratio. Parented to the style, which keeps
+        // its marker, the window's ratio. Parented to the style, which keeps
         // it.
         const sprites = {};
         for (const source of sources) {

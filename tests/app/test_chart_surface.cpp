@@ -1309,6 +1309,63 @@ TEST_CASE("series hidden under a keyboard crosshair",
   CHECK_FALSE(rig.panel().cursor().shown);
 }
 
+TEST_CASE("a keyboard crosshair waits while the new content shows no series",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  app::ChartSurface& panel = rig.panel();
+  const auto series =
+      content_from({{.step = 1h, .count = 101}}, range(t0, t0 + 100h + 1ms));
+  rig.show(series);
+  rig.chart.zoomAt(0.0, 0.1);
+  panel.stepCursor(1);
+  app::ChartState hidden = mov::test::must(rig.chart.state());
+  REQUIRE(hidden.keyed == t0 + 5h);
+  hidden.visible = {false};
+  rig.show({});
+  rig.show(series, app::Restore{hidden});
+  REQUIRE_FALSE(panel.cursor().shown);
+  const auto shown_again = [&] {
+    rig.chart.setVisible(0, true);
+    rig.turn();
+    return panel.cursor().shown;
+  };
+
+  SECTION("a series is shown: where it was") {
+    CHECK(shown_again());
+    CHECK(panel.keyed() == t0 + 5h);
+  }
+  SECTION("more content without a shown one: it waits on") {
+    CHECK(mov::test::must(rig.chart.state()).keyed == t0 + 5h);
+    rig.show(series, app::Restore{mov::test::must(rig.chart.state())});
+    CHECK(shown_again());
+  }
+  SECTION("Escape: gone, and the key is another's") {
+    CHECK_FALSE(panel.clearKeyedCursor());
+    CHECK_FALSE(shown_again());
+  }
+  SECTION("the pointer has come and gone") {
+    panel.setHover(0.2);
+    panel.clearHover();
+    CHECK_FALSE(shown_again());
+  }
+  SECTION("the window has left it") {
+    rig.chart.panBy(3.0);
+    rig.chart.panToStart();
+    CHECK_FALSE(shown_again());
+  }
+  SECTION("the chart was cleared") {
+    rig.show({});
+    rig.show(series, app::Restore{.state = {.viewport = hidden.viewport,
+                                            .visible = {true}}});
+    CHECK_FALSE(panel.cursor().shown);
+  }
+  SECTION("the user hides the last shown series: it does not wait for that") {
+    CHECK(shown_again());
+    rig.chart.setVisible(0, false);
+    CHECK_FALSE(shown_again());
+  }
+}
+
 TEST_CASE("content replaced under the pointer", "[app][chart][chart_surface]") {
   Rig rig;
   rig.show(content_from({{.count = 241}}));

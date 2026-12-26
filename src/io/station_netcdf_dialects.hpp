@@ -35,7 +35,15 @@ namespace mov::io::detail::station_nc {
 
 /// The digits of a station number in variable names.
 [[nodiscard]] constexpr int digits_of(StationNumberWidth width) noexcept {
-  return width == StationNumberWidth::four ? 4 : 6;
+  switch (width) {
+    case StationNumberWidth::four:
+      return 4;
+    case StationNumberWidth::six:
+      return 6;
+    case StationNumberWidth::seven:
+      break;
+  }
+  return 7;
 }
 
 /// An opened legacy file: the width of its station numbers, the epoch of each

@@ -16,6 +16,7 @@
 # Before qt_add_qml_module, which writes the qmldir.
 set_source_files_properties(
     ChoiceOrder.qml
+    DevicePixels.qml
     Icons.qml
     ItemTree.qml
     QuietFocus.qml
@@ -57,6 +58,7 @@ qt_add_qml_module(
         ChoiceRow.qml
         Chip.qml
         DateField.qml
+        DevicePixels.qml
         DialogFrame.qml
         Divider.qml
         Elevation.qml

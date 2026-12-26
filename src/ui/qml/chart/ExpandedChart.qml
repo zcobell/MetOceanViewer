@@ -49,6 +49,18 @@ DialogFrame {
         property bool showsTable: false
     }
 
+    // Wherever the focus is in the dialog, Close included: its own Escape
+    // closes it. It does not fire while the export dialog is open: Qt keeps a
+    // shortcut from firing under a modal popup. Not in the Body: unloaded, that
+    // stays until the event loop's next pass, out of the window and so under no
+    // popup, its bindings dead, and an enabled shortcut in it would take the
+    // Escape meant for the dialog on top.
+    Shortcut {
+        sequence: "Esc"
+        enabled: dialog.opened && dialog.chart.expanded.cursor.keyed
+        onActivated: dialog.chart.expanded.clearKeyedCursor()
+    }
+
     // Whoever presses Chart | Table has the focus there.
     function showTable(shown: bool) {
         // Under the table nobody would see it.
@@ -90,15 +102,6 @@ DialogFrame {
         // The one that shows, the chart or the table.
         readonly property Item view: own.showsTable ? table.item as Item : chartView
         readonly property string chartHint: chartView.panesScroll ? qsTr("Drag to pan, wheel to zoom. ← → step the crosshair, ↑ ↓ scroll, 0 resets.") : qsTr("Drag to pan, wheel to zoom. ← → step the crosshair, 0 resets.")
-
-        // Wherever the focus is in the dialog, Close included: its own Escape
-        // closes it. It does not fire while the export dialog is open: Qt keeps a
-        // shortcut from firing under a modal popup.
-        Shortcut {
-            sequence: "Esc"
-            enabled: dialog.chart.expanded.cursor.keyed
-            onActivated: dialog.chart.expanded.clearKeyedCursor()
-        }
 
         ChartLegend {
             anchors.top: parent.top

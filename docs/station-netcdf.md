@@ -464,13 +464,13 @@ file type, legacy-formats.md §6); the variable exists so the format does not ne
 
 ## 11. Legacy dialect mapping (reader side, legacy-formats.md §5)
 
-"NNNN" is the 1-based, zero-padded station number (`%04i` in A/B, `%06i` in C; both widths accepted by the reader; widening beyond 9999 is handled by
+"NNNN" is the 1-based, zero-padded station number (`%04i` in A/B, `%06i` in C, `%07i` from ADCIRCModules past 9999 stations; every width accepted by the reader; widening beyond 9999 is handled by
 lookup, never by assuming a width). All legacy values become the v5 in-memory model first; only the v5 writer ever produces the new layout. Legacy fills are masked per §8.1
 (no `-99999` heuristic, [B9]).
 
 | New field | A: `Hmdf::writeNetcdf` | B: `NetcdfTimeseries` reader | C: CRMS | Conversion |
 |---|---|---|---|---|
-| Detection | variable `time_station_0001` | same | `time_station_000001` | Order: `metoceanviewer_format` attribute (new) -> A/B -> C |
+| Detection | variable `time_station_0001` or `time_station_0000001` | same | `time_station_000001` | Order: `metoceanviewer_format` attribute (new) -> A/B -> C |
 | `station` dim | `numStations` | `numStations` (required) | `nstation` | station i = number NNNN minus 1 |
 | `station_id` | `stationId` char `(numStations, 200)` | not read | none (use NNNNNN) | trimmed (trailing NUL/space); missing => `station_name`, else the decimal index (`station_id_substituted` when the file has `stationId`); duplicates get `#2`, `#3` suffixes (legacy files are lenient, new files are not, §12.4) |
 | `station_name` | `stationName` char | `stationName` | attribute `station_name` on data/time var | row stride = actual `stationNameLen` [B7] (A hard-codes 200), trim NUL/space; B keeps legacy `simplified()` whitespace collapse (legacy-formats.md A8) |
@@ -583,7 +583,7 @@ successful result (`Read`).
 - **Out-of-order and repeated times.** A series is stably sorted by time and, of equal times, the first row is kept (`W-TIMES-REORDERED`: descents, `W-DUPLICATE-TIMES-DROPPED`,
   `W-CONFLICTING-DUPLICATE-TIMES`: dropped rows that differ), as IMEDS does. The shared axis of an orthogonal file is sorted for all stations together. A catalog (`inspect`) counts
   what the file holds; a read can return fewer samples.
-- **Quantities.** A standard name that is a registry quantity's, with a unit that converts to the canonical one (Kelvin is a unit of core), gives that quantity. The two water levels share
+- **Quantities.** A standard name that is a registry quantity's, with a unit that converts to the canonical one (Kelvin is a unit of core), gives that quantity. So do `sea_surface_height_above_geoid` (water level) and `air_pressure_at_mean_sea_level` (air pressure), which Cocoa writes, unless another variable of the file has the registry's own name. The two water levels share
   `water_surface_height_above_reference_datum`: a variable whose name or `long_name` contains `predict`, `tide`, `astronomical` or `harmonic` is `water_level_prediction`, any other
   `water_level`; a variable whose quantity is taken (or whose unit does not convert) is generic with `W-UNKNOWN-QUANTITY`. Generic tokens are the variable names where those are columns the
   writer would write (not a name the format uses, nor `<token>_status` of a column, nor 250 bytes or more); the others get substitutes (`W-VARIABLE-RENAMED`, subject: the variable's name),

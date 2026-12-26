@@ -98,6 +98,9 @@ Tests: golden read of both fixtures (counts below §12); write->read round trip;
 
 ## 3. ADCIRC station output
 
+What ADCIRC, Cocoa and ADCIRCModules themselves write, and what v5 reads beyond v4:
+`docs/model-formats.md`.
+
 Sources: `MetOceanViewer/src/adcircstationoutput.cpp`. Output kinds by file suffix/variable: fort.61 elevation (1 col), fort.62 velocity (2 col u,v), fort.71 pressure (1), fort.72 wind (2: x,y).
 
 ### 3.1 ASCII (`readAscii`, `:53-133`) + station file
@@ -232,6 +235,8 @@ Plain text, **no header**, comma-separated, one HWM per line:
 | 3 | Station **Measurement** (observed HWM) | `observedElevation` |
 | 4 | **Modeled** elevation | `modeledElevation` |
 | 5 | Difference = Modeled - Measured | **ignored on read**; recomputed (`modeledError()`) |
+
+ADCIRCModules writes a seventh column (`docs/model-formats.md` §4).
 
 - Line handling: `simplified()` (whitespace collapsed; so spaces after commas OK); `split(",")`; `toDouble()` with failure -> 0.0 silently; missing columns -> 0.0. Blank line mid-file creates a (0,0,0,0,0) HWM [N20]. Intended: skip blank lines, `ParseError{line,col}` on non-numeric; accept header line if first token is non-numeric (A12).
 - Units: file is unit-agnostic (no unit field); GUI combo "Feet"/"Meters" selects default class breaks + legend label only; **no conversion** (`uihwmtab.cpp:57-80`). Intended: `Units` is metadata passed in.

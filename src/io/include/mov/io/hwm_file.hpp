@@ -17,7 +17,9 @@
 namespace mov::io {
 
 // The high-water-mark file (LF section 6.1): one mark per line, comma
-// separated, `lon, lat, ground, observed, modeled[, difference]`.
+// separated, `lon, lat, ground, observed, modeled[, difference[, distance]]`.
+// v4's own files have the difference; ADCIRCModules' highWaterMarks writes the
+// distance to the wet node as well (docs/model-formats.md).
 
 /// Parses the marks of `text`; `unit` is the unit of the ground, observed and
 /// modeled columns (the file does not say; nothing is converted until the
@@ -25,12 +27,15 @@ namespace mov::io {
 ///
 ///  - Blank lines are skipped (v4 made a zero mark of each).
 ///  - The first non-blank line is a header, skipped with a
-///    `header_line_skipped` warning, when it has five or six fields, something
-///    in them, and none that looks like a number. A first line with any
-///    numeric-looking field, or with another number of fields, is data, and a
-///    bad one is a ParseError, not a header.
-///  - A row has five fields, or six: the sixth, the difference, is ignored
-///    (it is recomputed from the others). Fields are trimmed.
+///    `header_line_skipped` warning, when it has five to seven fields,
+///    something in them, and none that looks like a number. A first line with
+///    any numeric-looking field, or with another number of fields, is data, and
+///    a bad one is a ParseError, not a header.
+///  - A row has five to seven fields: the sixth, the difference (recomputed
+///    from the others), and the seventh, the distance, are ignored. Fields are
+///    trimmed. In a row of seven the sixth must be the modeled less the
+///    observed elevation, to the six decimals ADCIRCModules prints: else its
+///    columns have another meaning (an id before the longitude, say).
 ///  - The position goes through `Location::make`. The ground and observed
 ///    elevations go through `core::checked_elevation` (finite, at most 1e4 m
 ///    in magnitude), the modeled value through `core::model_value`: a value at
@@ -38,7 +43,8 @@ namespace mov::io {
 ///    `checked_elevation`. NaN and infinities are never accepted (the
 ///    statistics rely on that).
 ///
-/// Errors: `wrong_field_count` (not five or six fields), `bad_number`,
+/// Errors: `wrong_field_count` (not five to seven fields, or seven without the
+/// difference), `bad_number`,
 /// `out_of_range` (a number that does not fit a double, a position that is
 /// not a Location, or an elevation beyond +-1e4 m), `too_large` (more than
 /// `ctx.limits.max_elements` numbers: five per mark), `empty_input` (no mark

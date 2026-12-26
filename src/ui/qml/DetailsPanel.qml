@@ -28,6 +28,9 @@ import MetOceanViewer.Design
 // the one units and zone setting (DisplaySetting), as Settings › Units & time
 // does. Its "All time zones…" row asks for that page (settingsRequested).
 // Enter on the chart asks for the expanded one (expandRequested).
+//
+// A part that goes may have the focus: the frame then gives it to `mainItem`,
+// so that a fetch takes it from the chart to Cancel, and back when it lands.
 ColumnLayout {
     id: panel
 
@@ -39,6 +42,9 @@ ColumnLayout {
 
     readonly property bool loading: panel.details.kind === Details.Loading
     readonly property bool ready: panel.details.hasChart
+    // The one item to act on in the part that shows; null in a message without
+    // Retry.
+    readonly property Item mainItem: panel.loading ? cancelButton : panel.ready ? chartSlot.item as Item : panel.details.canRetry ? retryButton : null
 
     // Settings is wanted at `section`.
     signal settingsRequested(string section)
@@ -86,6 +92,8 @@ ColumnLayout {
                 }
 
                 Button {
+                    id: cancelButton
+
                     objectName: "detailsCancelButton"
                     variant: Button.Quiet
                     text: qsTr("Cancel")
@@ -199,6 +207,8 @@ ColumnLayout {
         }
 
         Button {
+            id: retryButton
+
             objectName: "detailsRetryButton"
             visible: panel.details.canRetry
             glyph: Icons.refresh
@@ -374,6 +384,8 @@ ColumnLayout {
     }
 
     Loader {
+        id: chartSlot
+
         objectName: "detailsChartSlot"
         visible: panel.ready
         active: panel.ready

@@ -6,10 +6,11 @@
 // quality-flag variables say about its samples.
 //
 // A standard name that is exactly a registry quantity's (and whose units
-// convert to its canonical unit) gives that quantity; anything else is a
-// generic quantity named after the variable, with a deterministic substitute
-// when the name cannot be a column. Tokens are made in two passes
-// so that a substitute never takes the name a later variable has itself.
+// convert to its canonical unit), or one of the two narrower names
+// registry_name knows, gives that quantity; anything else is a generic quantity
+// named after the variable, with a deterministic substitute when the name
+// cannot be a column. Tokens are made in two passes so that a substitute never
+// takes the name a later variable has itself.
 
 #include <algorithm>
 #include <array>
@@ -30,6 +31,7 @@
 #include "mov/core/ascii.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/text.hpp"
@@ -111,20 +113,37 @@ bool hints_prediction(const Raw& r) {
   });
 }
 
+/// The registry's CF standard name for a narrower one of the same quantity:
+/// the height above the geoid, and the pressure at sea level (where a station
+/// on the water is). Both are what Cocoa writes. Any other name is its own, and
+/// so are these in a file that has a variable of the registry's name (`names`:
+/// the standard names of the file's variables), which is then the better one.
+std::string_view registry_name(std::string_view standard,
+                               std::span<const std::string_view> names) {
+  const std::string_view wider =
+      standard == "sea_surface_height_above_geoid"
+          ? core::info(core::Quantity::water_level).standard_name
+      : standard == "air_pressure_at_mean_sea_level"
+          ? core::info(core::Quantity::air_pressure).standard_name
+          : standard;
+  return std::ranges::contains(names, wider) ? standard : wider;
+}
+
 /// The registry quantity of the variable, if its standard name is one's, its
 /// unit converts to the canonical one and the column is free. Of the two
 /// quantities that share the water level standard name, the hints of the
 /// variable's name pick the prediction; a variable that finds its quantity
 /// taken, or whose unit does not fit, warns `unknown_quantity` and stays
 /// generic.
-std::optional<core::Quantity> registry_choice(const Raw& r,
-                                              const TokenSet& taken,
-                                              std::vector<Warning>& warnings) {
-  const auto first = core::quantity_for_standard_name(r.standard);
+std::optional<core::Quantity> registry_choice(
+    const Raw& r, std::span<const std::string_view> names,
+    const TokenSet& taken, std::vector<Warning>& warnings) {
+  const std::string_view name = registry_name(r.standard, names);
+  const auto first = core::quantity_for_standard_name(name);
   if (not first) {
     return std::nullopt;
   }
-  const auto second = core::quantity_for_standard_name(r.standard, first);
+  const auto second = core::quantity_for_standard_name(name, first);
   const core::Quantity q = second and hints_prediction(r) ? *second : *first;
   const std::optional<core::Unit> canonical = core::canonical_unit(q);
   const bool convertible = r.unit.value and canonical and
@@ -188,12 +207,16 @@ std::expected<core::QuantityId, Error> generic_quantity(
 /// order. Pass two: the others get substitutes (`variable_renamed`).
 std::expected<std::vector<core::QuantityId>, Error> quantities_of(
     std::span<const Raw> raws, std::vector<Warning>& warnings) {
+  const std::vector<std::string_view> names =
+      core::to_vector(raws | std::views::transform([](const Raw& r) {
+                        return std::string_view{r.standard};
+                      }));
   std::vector<std::optional<core::QuantityId>> chosen(raws.size());
   TokenSet taken;
   for (std::size_t k = 0; k < raws.size(); ++k) {
     const Raw& r = raws[k];
     const std::string_view name = r.facts->var.name.view();
-    if (const auto registry = registry_choice(r, taken, warnings)) {
+    if (const auto registry = registry_choice(r, names, taken, warnings)) {
       chosen[k] = *registry;
       taken.insert(std::string{core::token(*registry)});
     } else if (usable_token(name, taken)) {
