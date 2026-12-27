@@ -282,6 +282,8 @@ class Job final : public JobBase {
   using FinalSpec = std::tuple_element_t<std::tuple_size_v<Specs> - 1, Specs>;
 
   /// An exchange under way: its body's bytes so far.
+  // Not initialized here: each field is named where one is made.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct InFlight {
     Exchange exchange;
     fetch::Origin origin;
@@ -315,6 +317,8 @@ class Job final : public JobBase {
       Queued q = std::move(events_.front());
       events_.pop_front();
       auto steps =
+          // begin() made it: an event comes from a step of the machine.
+          // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
           machine_->on(std::move(q.event), NetworkAccess::now(network()),
                        NetworkAccess::jitter(network()));
       perform_all(steps);

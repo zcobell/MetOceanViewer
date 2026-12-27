@@ -52,14 +52,14 @@ using TraverseParts = Fallible<std::remove_cvref_t<
 /// `views::zip` with one) to walk positions. There is deliberately no
 /// for-each variant: a fallible loop without results stays a loop.
 template <std::ranges::input_range R, class F>
-[[nodiscard]] constexpr auto traverse(R&& range, F&& f) ->
+[[nodiscard]] constexpr auto traverse(R&& range, F f) ->
     typename detail::TraverseParts<R, F>::all {
   using Parts = detail::TraverseParts<R, F>;
   std::vector<typename Parts::value> out;
   if constexpr (std::ranges::sized_range<R>) {
     out.reserve(std::ranges::size(range));
   }
-  for (auto&& element : range) {
+  for (auto&& element : std::forward<R>(range)) {
     auto result = std::invoke(f, std::forward<decltype(element)>(element));
     if (not result) {
       return Parts::failure(std::move(result));

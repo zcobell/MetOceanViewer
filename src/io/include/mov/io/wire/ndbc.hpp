@@ -78,6 +78,8 @@ using File = std::variant<Historical, Monthly, LatestMonth, Realtime>;
 
 /// The kind of a file, which sets its parse's unit defaults and warning
 /// subjects (section 4.4).
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr core::ndbc::FileKind kind(const File& file) noexcept {
   using core::ndbc::FileKind;
   return std::visit(

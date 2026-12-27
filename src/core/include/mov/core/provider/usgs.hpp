@@ -78,7 +78,7 @@ class ParameterCode {
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
     return {chars_.data(), chars_.size()};
   }
-  std::string_view view() const&& = delete;
+  [[nodiscard]] std::string_view view() const&& = delete;
 
   friend constexpr auto operator<=>(const ParameterCode&,
                                     const ParameterCode&) = default;
@@ -147,7 +147,7 @@ class StatisticId {
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
     return {chars_.data(), chars_.size()};
   }
-  std::string_view view() const&& = delete;
+  [[nodiscard]] std::string_view view() const&& = delete;
 
   friend constexpr auto operator<=>(const StatisticId&,
                                     const StatisticId&) = default;
@@ -175,7 +175,7 @@ class TimeSeriesId {
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
     return {chars_.data(), chars_.size()};
   }
-  std::string_view view() const&& = delete;
+  [[nodiscard]] std::string_view view() const&& = delete;
 
   friend constexpr auto operator<=>(const TimeSeriesId&,
                                     const TimeSeriesId&) = default;
@@ -207,7 +207,7 @@ class Sublocation {
       std::string text);
 
   [[nodiscard]] std::string_view view() const& noexcept { return text_; }
-  std::string_view view() const&& = delete;
+  [[nodiscard]] std::string_view view() const&& = delete;
 
   friend auto operator<=>(const Sublocation&, const Sublocation&) = default;
 
@@ -324,27 +324,28 @@ class SeriesSet {
   [[nodiscard]] std::span<const SeriesInfo> items() const& noexcept {
     return series_;
   }
-  std::span<const SeriesInfo> items() const&& = delete;
+  [[nodiscard]] std::span<const SeriesInfo> items() const&& = delete;
   [[nodiscard]] std::size_t size() const noexcept { return series_.size(); }
   [[nodiscard]] bool empty() const noexcept { return series_.empty(); }
 
   /// The series with this id (a binary search), or nullptr. Points into the
   /// set.
   [[nodiscard]] const SeriesInfo* find(const TimeSeriesId& id) const& noexcept;
-  const SeriesInfo* find(const TimeSeriesId& id) const&& = delete;
+  [[nodiscard]] const SeriesInfo* find(const TimeSeriesId& id) const&& = delete;
 
   /// The keys of the site's logical series (those with a Primary epoch),
   /// sorted.
   [[nodiscard]] std::span<const SeriesKey> keys() const& noexcept {
     return keys_;
   }
-  std::span<const SeriesKey> keys() const&& = delete;
+  [[nodiscard]] std::span<const SeriesKey> keys() const&& = delete;
 
   /// The Primary epochs of a key, sorted by the day their validity begins
   /// (unknown first), then by id; empty for a key the set does not have.
   [[nodiscard]] std::span<const SeriesInfo> epochs(
       const SeriesKey& key) const& noexcept;
-  std::span<const SeriesInfo> epochs(const SeriesKey& key) const&& = delete;
+  [[nodiscard]] std::span<const SeriesInfo> epochs(
+      const SeriesKey& key) const&& = delete;
 
   friend bool operator==(const SeriesSet&, const SeriesSet&) = default;
 
@@ -419,7 +420,7 @@ class Epoch {
       : series_{std::move(series)}, range_{range} {}
 
   [[nodiscard]] const SeriesInfo& series() const& noexcept { return series_; }
-  const SeriesInfo& series() const&& = delete;
+  [[nodiscard]] const SeriesInfo& series() const&& = delete;
   [[nodiscard]] Range range() const noexcept { return range_; }
 
   friend bool operator==(const Epoch&, const Epoch&) = default;
@@ -464,11 +465,11 @@ class Resolved {
       : key_{std::move(series)}, epochs_{std::move(epochs)} {}
 
   [[nodiscard]] const SeriesKey& key() const& noexcept { return key_; }
-  const SeriesKey& key() const&& = delete;
+  [[nodiscard]] const SeriesKey& key() const&& = delete;
   [[nodiscard]] std::span<const Epoch<C>> epochs() const& noexcept {
     return epochs_;
   }
-  std::span<const Epoch<C>> epochs() const&& = delete;
+  [[nodiscard]] std::span<const Epoch<C>> epochs() const&& = delete;
 
   friend bool operator==(const Resolved&, const Resolved&) = default;
 

@@ -169,7 +169,7 @@ bool OriginGate::HostState::waiting() const {
 }
 
 void OriginGate::HostState::forget_empty_turns() {
-  for (const auto& [queue, passed] : std::views::zip(classes, passed_over)) {
+  for (auto&& [queue, passed] : std::views::zip(classes, passed_over)) {
     if (queue.empty()) {
       passed = 0;
     }
@@ -201,8 +201,9 @@ std::vector<Admit> OriginGate::pump(core::Time now) {
 }
 
 std::optional<std::size_t> OriginGate::next_class(const HostState& s) const {
-  // The longest passed over of the classes that are due, else the most urgent:
-  // the first of equals, and none that is not due counts.
+  // The class passed over longest, of those due a turn (turn_after_); a class
+  // not yet due counts as 0, so without one the first waiting, the most
+  // urgent, goes.
   auto waiting = std::views::iota(std::size_t{0}, s.classes.size()) |
                  std::views::filter(
                      [&s](std::size_t i) { return not s.classes[i].empty(); });
@@ -223,9 +224,8 @@ void OriginGate::pump_host(Host h, core::Time now, std::vector<Admit>& out) {
     }
     const Key key = s.classes[*turn].pop();
     s.passed_over[*turn] = 0;
-    for (const auto& [queue, passed] :
-         std::views::zip(s.classes, s.passed_over) |
-             std::views::drop(*turn + 1)) {
+    for (auto&& [queue, passed] : std::views::zip(s.classes, s.passed_over) |
+                                      std::views::drop(*turn + 1)) {
       passed = queue.empty() ? 0 : passed + 1;
     }
     s.in_flight.insert(key);

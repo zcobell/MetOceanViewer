@@ -31,7 +31,7 @@ class ApiKey {
 
   /// The key itself, for the request header.
   [[nodiscard]] std::string_view reveal() const& noexcept { return key_; }
-  std::string_view reveal() const&& = delete;
+  [[nodiscard]] std::string_view reveal() const&& = delete;
 
   friend bool operator==(const ApiKey&, const ApiKey&) = default;
 

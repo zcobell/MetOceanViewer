@@ -106,6 +106,8 @@ template <class F>
 /// (every coordinate and every name) whatever `which` selects below: the
 /// variables are small next to the data, and a slab of a char variable would
 /// need the wrapper to read one.
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct StationVariables {
   const nc::DimInfo& dim;  // the station dimension
   nc::NcNameRef x;         // double (station)
@@ -229,7 +231,7 @@ read_stations(const nc::File& file, const StationVariables& vars,
 /// types a model reader refuses.
 template <class Run>
 [[nodiscard]] std::expected<void, Error> dispatch_model_numeric(
-    const nc::File& file, const nc::VarInfo& var, Run&& run) {
+    const nc::File& file, const nc::VarInfo& var, Run run) {
   if (nc::sample_readable(var.type)) {
     switch (var.type) {
       case nc::Type::double_:

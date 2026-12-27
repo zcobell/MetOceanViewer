@@ -126,21 +126,23 @@ using type_at = std::tuple_element_t<I, apply_types<L, std::tuple>>;
 
 /// Calls `f.template operator()<T>()` for each T of the list, in order.
 template <class... T, class F>
-constexpr void for_each_type(TypeList<T...> /*list*/, F&& f) {
+constexpr void for_each_type(TypeList<T...> /*list*/, [[maybe_unused]] F f) {
   (f.template operator()<T>(), ...);
 }
 
 /// Whether `f.template operator()<T>()` is true for every T of the list:
 /// an `and` fold, so it stops at the first false one; true for no type.
 template <class... T, class F>
-[[nodiscard]] constexpr bool all_of_types(TypeList<T...> /*list*/, F&& f) {
+[[nodiscard]] constexpr bool all_of_types(TypeList<T...> /*list*/,
+                                          [[maybe_unused]] F f) {
   return (static_cast<bool>(f.template operator()<T>()) and ...);
 }
 
 /// Whether `f.template operator()<T>()` is true for some T of the list: an
 /// `or` fold, so it stops at the first true one; false for no type.
 template <class... T, class F>
-[[nodiscard]] constexpr bool any_of_types(TypeList<T...> /*list*/, F&& f) {
+[[nodiscard]] constexpr bool any_of_types(TypeList<T...> /*list*/,
+                                          [[maybe_unused]] F f) {
   return (static_cast<bool>(f.template operator()<T>()) or ...);
 }
 

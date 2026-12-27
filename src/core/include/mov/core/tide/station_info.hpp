@@ -103,6 +103,8 @@ class HarmonicConstant {
     double amplitude_m;
     double phase_deg;
   };
+  // Not initialized here: each field is named where one is made.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Values {
     double amplitude_m;
     double phase_deg;
@@ -116,7 +118,9 @@ class HarmonicConstant {
     if (not non_negative(v.amplitude_m)) {
       return std::unexpected(HarmonicConstantError::amplitude);
     }
-    if (not(v.phase_deg >= 0.0 and v.phase_deg < 360.0)) {
+    // Written as what must hold, so NaN fails.
+    const bool reduced = v.phase_deg >= 0.0 and v.phase_deg < 360.0;
+    if (not reduced) {
       return std::unexpected(HarmonicConstantError::phase);
     }
     std::optional<Uncertainty> sd;
@@ -124,7 +128,9 @@ class HarmonicConstant {
       if (not non_negative(v.sd->amplitude_m)) {
         return std::unexpected(HarmonicConstantError::amplitude_sd);
       }
-      if (not(v.sd->phase_deg >= 0.0 and v.sd->phase_deg <= 360.0)) {
+      const bool at_most_a_turn =
+          v.sd->phase_deg >= 0.0 and v.sd->phase_deg <= 360.0;
+      if (not at_most_a_turn) {
         return std::unexpected(HarmonicConstantError::phase_sd);
       }
       sd = Uncertainty{
@@ -144,7 +150,8 @@ class HarmonicConstant {
       const& noexcept {
     return sd_;
   }
-  const std::optional<Uncertainty>& sd() const&& = delete;  // would dangle
+  [[nodiscard]] const std::optional<Uncertainty>& sd() const&& =
+      delete;  // would dangle
 
   friend constexpr bool operator==(const HarmonicConstant&,
                                    const HarmonicConstant&) = default;
@@ -164,6 +171,8 @@ class HarmonicConstant {
 };
 
 /// A reference station's constant of one constituent of the file's set.
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct Constant {
   ConstituentIndex constituent;
   HarmonicConstant value;
@@ -237,11 +246,12 @@ class SubordinateOffsets {
       const& noexcept {
     return time_;
   }
-  const HighLow<std::chrono::milliseconds>& time() const&& = delete;
+  [[nodiscard]] const HighLow<std::chrono::milliseconds>& time() const&& =
+      delete;
   [[nodiscard]] constexpr const HeightAdjustment& height() const& noexcept {
     return height_;
   }
-  const HeightAdjustment& height() const&& = delete;
+  [[nodiscard]] const HeightAdjustment& height() const&& = delete;
   /// D: the datum the reference heights are taken relative to, and the
   /// subordinate's heights are relative to.
   [[nodiscard]] constexpr VerticalDatum datum() const noexcept {
@@ -266,6 +276,8 @@ class SubordinateOffsets {
     bool high;
     bool low;
   };
+  // std::get follows holds_alternative.
+  // NOLINTNEXTLINE(bugprone-exception-escape)
   [[nodiscard]] static constexpr HeightsOk heights_ok(
       const HeightAdjustment& h) noexcept {
     if (std::holds_alternative<HeightRatio>(h)) {

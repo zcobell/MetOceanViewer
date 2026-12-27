@@ -15,7 +15,7 @@ namespace mov::test {
 
 /// The bytes of a file; fails the test if it cannot be opened.
 [[nodiscard]] inline std::string file_text(const std::filesystem::path& path) {
-  std::ifstream in{path, std::ios::binary};
+  const std::ifstream in{path, std::ios::binary};
   CAPTURE(path.string());
   REQUIRE(in.good());
   std::ostringstream text;

@@ -106,13 +106,21 @@ TEST_CASE("Warning defaults to a count of one and compares by value",
   CHECK(w != warning(WarningCode::epoch_used, "x"));
 }
 
-TEST_CASE("append_counts: a warning per subject that was counted",
+TEST_CASE("append_counts: a warning per reason that was counted",
           "[io][warning]") {
-  constexpr std::array subjects{std::string_view{"id"},
-                                std::string_view{"name"},
-                                std::string_view{"dates"}};
+  enum class Why : std::uint8_t { id, name, dates };
+  using mov::io::detail::names_every_reason;
+  using Row = mov::io::detail::ReasonToken<Why>;
+  constexpr Row id{.reason = Why::id, .token = "id"};
+  constexpr Row name{.reason = Why::name, .token = "name"};
+  constexpr Row dates{.reason = Why::dates, .token = "dates"};
+  constexpr std::array table{id, name, dates};
+  STATIC_REQUIRE(names_every_reason(table, Why::dates));
+  STATIC_REQUIRE_FALSE(
+      names_every_reason(std::array{id, dates, name}, Why::dates));
+  STATIC_REQUIRE_FALSE(names_every_reason(std::array{id, name}, Why::dates));
   std::vector<Warning> out{{.code = WarningCode::minor_newer}};
-  mov::io::detail::append_counts(out, WarningCode::station_skipped, subjects,
+  mov::io::detail::append_counts(out, WarningCode::station_skipped, table,
                                  std::array<std::size_t, 3>{2, 0, 1});
   CHECK(out ==
         std::vector<Warning>{

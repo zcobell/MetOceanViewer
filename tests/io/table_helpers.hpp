@@ -26,6 +26,7 @@
 #include "mov/io/error.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/test/must.hpp"
 
 namespace mov::test {
 
@@ -42,9 +43,7 @@ namespace mov::test {
 
 /// A sample that is a value (a test input is always finite).
 [[nodiscard]] inline core::Sample value(double v) {
-  const std::optional<core::Sample> sample = core::Sample::of(v);
-  REQUIRE(sample.has_value());
-  return *sample;
+  return mov::test::must(core::Sample::of(v));
 }
 
 [[nodiscard]] inline core::Location location(double lat, double lon) {

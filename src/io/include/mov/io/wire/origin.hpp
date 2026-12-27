@@ -54,6 +54,8 @@ struct QueryParam {
 /// A request the app composes: an absolute path on `origin` and its
 /// parameters, unencoded and in a fixed order, so a recorded exchange matches
 /// byte for byte.
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct Composed {
   Origin origin;
   std::string path;
@@ -129,6 +131,8 @@ class Verbatim {
 using Target = std::variant<Composed, Verbatim>;
 
 /// The origin a target goes to.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] inline Origin origin_of(const Target& target) noexcept {
   struct Of {
     Origin operator()(const Composed& c) const noexcept { return c.origin; }

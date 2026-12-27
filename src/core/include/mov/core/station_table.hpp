@@ -77,7 +77,7 @@ class StationSelection {
   [[nodiscard]] std::span<const std::size_t> indices() const& noexcept {
     return indices_;
   }
-  std::span<const std::size_t> indices() const&& = delete;
+  [[nodiscard]] std::span<const std::size_t> indices() const&& = delete;
   [[nodiscard]] std::size_t station_count() const noexcept {
     return station_count_;
   }
@@ -128,6 +128,8 @@ enum class SchemaErrc : std::uint8_t {
   station_count_mismatch,  // per_station.size() != number of stations
 };
 
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct SchemaError {
   SchemaErrc code;
   ColumnIndex column;
@@ -218,7 +220,7 @@ class StationTable {
   [[nodiscard]] std::span<const SeriesMeta> schema() const& noexcept {
     return schema_;
   }
-  std::span<const SeriesMeta> schema() const&& = delete;
+  [[nodiscard]] std::span<const SeriesMeta> schema() const&& = delete;
 
   /// The column whose quantity has this token, if any.
   [[nodiscard]] std::optional<ColumnIndex> column_of(
@@ -239,17 +241,17 @@ class StationTable {
   [[nodiscard]] const FileStation& station(StationIndex i) const& {
     return rows_[i.value()].station;
   }
-  const FileStation& station(StationIndex i) const&& = delete;
+  [[nodiscard]] const FileStation& station(StationIndex i) const&& = delete;
   [[nodiscard]] std::span<const Time> times(StationIndex i) const& {
     return axes_[rows_[i.value()].axis];
   }
-  std::span<const Time> times(StationIndex i) const&& = delete;
+  [[nodiscard]] std::span<const Time> times(StationIndex i) const&& = delete;
   [[nodiscard]] std::span<const Sample> column(StationIndex i,
                                                ColumnIndex k) const& {
     return columns_[k.value()][i.value()];
   }
-  std::span<const Sample> column(StationIndex i,
-                                 ColumnIndex k) const&& = delete;
+  [[nodiscard]] std::span<const Sample> column(StationIndex i,
+                                               ColumnIndex k) const&& = delete;
 
   /// A copy of station i's column k as a series with meta schema()[k].
   [[nodiscard]] TimeSeries series(StationIndex i, ColumnIndex k) const;

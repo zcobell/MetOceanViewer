@@ -38,16 +38,17 @@ class DailySeries {
       std::vector<Sample> samples, usgs::StatisticId statistic);
 
   [[nodiscard]] const SeriesMeta& meta() const& noexcept { return meta_; }
-  const SeriesMeta& meta() const&& = delete;
+  [[nodiscard]] const SeriesMeta& meta() const&& = delete;
   [[nodiscard]] std::span<const std::chrono::local_days> days()
       const& noexcept {
     return days_;
   }
-  std::span<const std::chrono::local_days> days() const&& = delete;
+  [[nodiscard]] std::span<const std::chrono::local_days> days() const&& =
+      delete;
   [[nodiscard]] std::span<const Sample> samples() const& noexcept {
     return samples_;
   }
-  std::span<const Sample> samples() const&& = delete;
+  [[nodiscard]] std::span<const Sample> samples() const&& = delete;
   [[nodiscard]] usgs::StatisticId statistic() const noexcept {
     return statistic_;
   }

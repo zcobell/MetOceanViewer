@@ -58,6 +58,8 @@ enum class FileType : std::uint8_t {
 /// The kind of file a station netCDF read gave, as detect_file would have
 /// said: total, so a reader that gains an origin does not compile until its
 /// kind is named.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr FileType file_type_of(
     const StationFileOrigin& origin) noexcept {
   return std::visit(
@@ -92,6 +94,8 @@ using FileDetection =
     std::variant<FileType, AdcircAsciiDetected, OtherFormatDetected>;
 
 /// The FileType of a detection: total, like the one above.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr FileType file_type_of(
     const FileDetection& detection) noexcept {
   return std::visit(core::Overloaded{[](FileType type) { return type; },

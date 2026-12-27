@@ -124,10 +124,8 @@ class Cdf {
 
   void put_i64(std::string_view name, std::span<const std::int64_t> values) {
     data();
-    check(
-        nc_put_var_longlong(ncid(), varid(name),
-                            reinterpret_cast<const long long*>(values.data())),
-        std::string{name});
+    check(nc_put_var_longlong(ncid(), varid(name), long_longs(values)),
+          std::string{name});
   }
 
   /// `count` elements from `start` of a 1-D numeric variable.
@@ -144,10 +142,9 @@ class Cdf {
                      std::span<const std::int64_t> values) {
     data();
     const std::size_t count = values.size();
-    check(
-        nc_put_vara_longlong(ncid(), varid(name), &start, &count,
-                             reinterpret_cast<const long long*>(values.data())),
-        std::string{name});
+    check(nc_put_vara_longlong(ncid(), varid(name), &start, &count,
+                               long_longs(values)),
+          std::string{name});
   }
 
   /// A block of a 2-D numeric variable: `rows` x `cols` values at
@@ -195,6 +192,8 @@ class Cdf {
   /// A 1-D char variable (a scalar station's name).
   void put_text(std::string_view name, std::string_view bytes) {
     data();
+    // netCDF reads the length of the variable, no terminator.
+    // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
     check(nc_put_var_text(ncid(), varid(name), bytes.data()),
           std::string{name});
   }
@@ -205,6 +204,7 @@ class Cdf {
                    const std::vector<bool>& is_null = {}) {
     data();
     std::vector<const char*> ptrs;
+    ptrs.reserve(v.size());
     for (std::size_t i = 0; i < v.size(); ++i) {
       ptrs.push_back(i < is_null.size() and is_null[i] ? nullptr
                                                        : v[i].c_str());
@@ -218,6 +218,13 @@ class Cdf {
   [[nodiscard]] int ncid() const { return file_.id(); }
 
  private:
+  /// The values as netCDF's 64-bit type, a type of its own beside int64_t.
+  [[nodiscard]] static const long long* long_longs(
+      std::span<const std::int64_t> values) {
+    static_assert(sizeof(long long) == sizeof(std::int64_t));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return reinterpret_cast<const long long*>(values.data());
+  }
   [[nodiscard]] int varid(std::string_view name) const {
     int id = NC_GLOBAL;
     if (not name.empty()) {

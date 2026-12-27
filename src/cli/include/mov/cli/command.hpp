@@ -60,7 +60,7 @@ class StationIndices {
   [[nodiscard]] std::span<const std::size_t> values() const& noexcept {
     return indices_;
   }
-  std::span<const std::size_t> values() const&& = delete;
+  [[nodiscard]] std::span<const std::size_t> values() const&& = delete;
 
   friend bool operator==(const StationIndices&,
                          const StationIndices&) = default;
@@ -124,11 +124,11 @@ class ClassBreaks {
   [[nodiscard]] static ClassBreaks default_for(core::LengthUnit unit);
 
   [[nodiscard]] const Values& as_given() const& noexcept { return values_; }
-  const Values& as_given() const&& = delete;
+  [[nodiscard]] const Values& as_given() const&& = delete;
   [[nodiscard]] const core::ErrorClasses& classes() const& noexcept {
     return classes_;
   }
-  const core::ErrorClasses& classes() const&& = delete;
+  [[nodiscard]] const core::ErrorClasses& classes() const&& = delete;
 
   friend bool operator==(const ClassBreaks&, const ClassBreaks&) = default;
 

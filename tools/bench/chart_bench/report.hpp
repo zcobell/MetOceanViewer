@@ -45,6 +45,8 @@ struct Rendering {
 [[nodiscard]] double screen_hz(const QQuickWindow& window);
 
 /// Frames to report: a run's, or a scenario's runs pooled.
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct Measured {
   const Options& options;
   const Scenario& scenario;

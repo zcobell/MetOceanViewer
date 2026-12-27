@@ -16,6 +16,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +32,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
@@ -119,10 +121,12 @@ inline const Sample missing{};
 /// its own axis, with the samples given.
 [[nodiscard]] inline StationTable water_levels(
     std::vector<core::TimeAxis> axes, std::vector<core::Column> columns) {
-  std::vector<core::StationRow> rows;
-  for (std::size_t i = 0; i < axes.size(); ++i) {
-    rows.push_back({.station = station("S" + std::to_string(i)), .axis = i});
-  }
+  auto rows = core::to_vector(std::views::iota(std::size_t{0}, axes.size()) |
+                              std::views::transform([](std::size_t i) {
+                                return core::StationRow{
+                                    .station = station("S" + std::to_string(i)),
+                                    .axis = i};
+                              }));
   return table({{.meta = meta(core::Quantity::water_level, "water level", "m",
                               core::VerticalDatum::mllw),
                  .per_station = std::move(columns)}},
@@ -346,11 +350,10 @@ class Inspect {
     const std::size_t len = dim(dims[1].c_str());
     std::string all(n * len, '\0');
     ncgen::check(nc_get_var_text(file_.id(), varid(var), all.data()), var);
-    std::vector<std::string> out;
-    for (std::size_t i = 0; i < n; ++i) {
-      out.push_back(all.substr(i * len, len));
-    }
-    return out;
+    return core::to_vector(std::views::iota(std::size_t{0}, n) |
+                           std::views::transform([&](std::size_t i) {
+                             return all.substr(i * len, len);
+                           }));
   }
 
  private:

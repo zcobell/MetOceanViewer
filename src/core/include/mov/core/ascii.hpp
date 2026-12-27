@@ -126,6 +126,11 @@ template <std::predicate<char> IsSeparator>
   return out;
 }
 
+/// The same between white space: trimmed, and each inner run of it one space.
+[[nodiscard]] constexpr std::string collapsed(std::string_view text) {
+  return collapsed(text, is_space);
+}
+
 /// Equal ignoring ASCII case; a non-ASCII byte must match exactly.
 [[nodiscard]] constexpr bool equal_ignore_case(std::string_view a,
                                                std::string_view b) noexcept {
