@@ -1545,7 +1545,7 @@ TEST_CASE("Screenshots of the compared stations",
   state.query()->chooseRange(last_3_days);
   rig.select(coops("8729840"));
 
-  mov::app::CompareSet& set = state.compare_set();
+  mov::app::CompareSet& set = state.compare().set();
   mov::app::ComparePanel& panel = *state.comparePanel();
   const auto add = [&](std::initializer_list<const char*> stations,
                        std::size_t loaded) {
@@ -1554,7 +1554,7 @@ TEST_CASE("Screenshots of the compared stations",
     }
     REQUIRE(mov::test::drive_until(
         [&] {
-          return state.compare_feed().chart()->content().series().size() ==
+          return state.comparePanel()->chart()->content().series().size() ==
                  loaded;
         },
         30s));
@@ -1632,9 +1632,9 @@ TEST_CASE("Screenshots of the comparison over the window",
   rig.select(coops("8729840"));
   const std::array members{"8729840", "8735180", "8729108"};
   std::ranges::for_each(
-      members, [&](const char* id) { state.compare_set().add(coops(id)); });
+      members, [&](const char* id) { state.compare().set().add(coops(id)); });
   state.comparePanel()->setComparing(true);
-  const mov::app::Chart& chart = *state.compare_feed().chart();
+  const mov::app::Chart& chart = *state.comparePanel()->chart();
   REQUIRE(mov::test::drive_until(
       [&] { return chart.content().series().size() == members.size(); }, 30s));
   const auto click = [&window](const char* name) {
@@ -1674,8 +1674,8 @@ TEST_CASE("Screenshots of the comparison over the window",
   click("expandedExportButton");
   rig.shoot("export-compare.png");
 
-  state.compare_set().add(coops("8761305"));
-  state.compare_set().add(coops("8741533"));
+  state.compare().set().add(coops("8761305"));
+  state.compare().set().add(coops("8741533"));
   REQUIRE(mov::test::drive_until(
       [&] { return chart.content().series().size() == members.size() + 1; },
       30s));

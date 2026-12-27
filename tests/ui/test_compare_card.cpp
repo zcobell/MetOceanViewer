@@ -137,7 +137,7 @@ struct Rig {
 
   /// A file's station, whose values are of one day in 2015.
   void add_storm() {
-    state().compare_set().add(mov::view::ProjectStationRef{
+    state().compare().set().add(mov::view::ProjectStationRef{
         .layer = mov::test::app::add_project(*state().projectLayers(),
                                              "io/imeds/msl_small.imeds",
                                              QStringLiteral("run.imeds")),
@@ -145,7 +145,7 @@ struct Rig {
   }
   void add(const std::vector<int>& stations) {
     for (const int n : stations) {
-      state().compare_set().add(gauge(n));
+      state().compare().set().add(gauge(n));
     }
   }
   /// In Compare mode with `stations`, each with its data or without.
@@ -155,10 +155,10 @@ struct Rig {
     REQUIRE(mov::test::drive_until(
         [&] {
           return std::ranges::none_of(
-              state().compare_set().members(), [&](const auto& m) {
+              state().compare().set().members(), [&](const auto& m) {
                 return m and
                        mov::app::can_cancel(
-                           *state().compare_data().state(m->id)) and
+                           *state().compare().data().state(m->id)) and
                        mov::view::station_of(m->choice) != gauge(4);
               });
         },
@@ -183,7 +183,7 @@ struct Rig {
   }
   /// Whether A, which must be there, is shown.
   [[nodiscard]] bool first_shown() {
-    return mov::test::must(state().compare_set().members()[0]).shown;
+    return mov::test::must(state().compare().set().members()[0]).shown;
   }
   /// The letters of the rows, "ACD".
   [[nodiscard]] std::string letters() {
@@ -352,9 +352,9 @@ TEST_CASE("Ctrl Enter and a double click open the station's Details",
     if (other) {
       rig.panel().toggleHighlight(0);
     }
-    const auto before = rig.state().compare_set().highlighted();
+    const auto before = rig.state().compare().set().highlighted();
     rig.harness().double_click(rig.row(1));
-    CHECK(rig.state().compare_set().highlighted() == before);
+    CHECK(rig.state().compare().set().highlighted() == before);
   }
   CHECK_FALSE(rig.panel().comparing());
   CHECK(rig.state().selection()->current() == gauge(2));
@@ -641,14 +641,14 @@ TEST_CASE("the measure is chosen in the bar", "[ui][compare_card]") {
 TEST_CASE("the bar says that a range goes past the stations' data",
           "[ui][compare_card]") {
   Rig rig;
-  rig.state().compare_set().add(
+  rig.state().compare().set().add(
       mov::test::app::ref<mov::test::app::Ndbc>("42001"));
   rig.compare({});
   CHECK_FALSE(rig.shows("compareRangeNote"));
   const auto now = QDateTime::currentMSecsSinceEpoch();
   constexpr qint64 day = 86'400'000;
   // The calendar offers no such day: a range from before the zone changed.
-  rig.state().compare_data().set_range(mov::core::Between{
+  rig.state().compare().data().set_range(mov::core::Between{
       .range = mov::core::TimeRange::make(
                    mov::core::Time{std::chrono::milliseconds{now - day}},
                    mov::core::Time{std::chrono::milliseconds{now + 2 * day}})

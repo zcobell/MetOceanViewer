@@ -630,13 +630,13 @@ TEST_CASE("The export dialog scrolls its choices when they are too long",
 struct CompareExportRig : ExportRig {
   /// Compares `station` and waits for its data, or for its failure.
   void compare(const mov::view::StationRef& station) {
-    mov::app::CompareSet& set = shell.state().compare_set();
+    mov::app::CompareSet& set = shell.state().compare().set();
     set.add(station);
     const auto slot = must(set.slot_of(station));
     const auto id = must(set.members()[slot.index()]).id;
     REQUIRE(drive_until(
         [&] {
-          const auto* const state = shell.state().compare_data().state(id);
+          const auto* const state = shell.state().compare().data().state(id);
           return state != nullptr and
                  not std::holds_alternative<mov::app::Waiting>(*state) and
                  not mov::app::can_cancel(*state);
@@ -719,7 +719,7 @@ TEST_CASE("The export dialog keeps its scope as a chart comes and goes",
         [&] { return rig.shell.state().details()->has_chart(); }, patience));
     CHECK(scope() == Compare);
     // And once the comparison is gone, which is the user's to leave.
-    mov::app::CompareSet& set = rig.shell.state().compare_set();
+    mov::app::CompareSet& set = rig.shell.state().compare().set();
     set.remove(must(set.members()[0]).id);
     CHECK(scope() == Compare);
     CHECK_FALSE(rig.item("exportButton").isEnabled());

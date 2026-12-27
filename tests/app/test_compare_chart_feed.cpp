@@ -889,9 +889,9 @@ TEST_CASE("AppState's compare chart follows its set", "[app][compare_chart]") {
   mov::test::app::AppStateRig rig{answer, mov::app::no_usgs_key, test_now()};
   rig.state->stationLayers()->install<Coops>(
       mov::test::app::layer_of<Coops>(mov::test::app::coops_stations()));
-  rig.state->compare_set().add(pensacola());
+  rig.state->compare().set().add(pensacola());
   rig.time.advance(0ms);
-  const app::Chart& chart = *rig.state->compare_feed().chart();
+  const app::Chart& chart = *rig.state->comparePanel()->chart();
   REQUIRE(mov::test::drive_until(
       [&] { return not chart.content().series().empty(); }, 30s));
   CHECK(chart.content().series()[0].label == QStringLiteral("Pensacola"));

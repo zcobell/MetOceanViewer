@@ -1452,7 +1452,12 @@ Built (C14): `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`.
 
 ### 6.3 Compare (D59, D88; K18)
 
-**Set (C24, built).** `app::CompareSet` (a plain `QObject`, `AppState::compare_set()`) holds
+**The parts.** `app::Compare` (`mov/app/compare.hpp`, `AppState::compare()`) owns the set, the data,
+the chart feed, the panel and the announcer, each of which knows those before it only. It decides
+nothing itself. The map and the search take its set, QML its panel, and `Export` its
+`export_source()`.
+
+**Set (C24, built).** `app::CompareSet` (a plain `QObject`, `Compare::set()`) holds
 `std::array<std::optional<Member>, 6>`, indexed by `view::CompareSlot`, with
 `Member{MemberId id; view::MemberChoice choice; bool shown}`. It has the members and nothing of the
 panel: no rows, no mode, no candidate. `CompareData` (C25), the chart feed (C26) and the map marks
@@ -1558,7 +1563,7 @@ and does not throw.
 - **A fetch is never destroyed inside its own signals or sink.** Removal stops it at once
   and hands it to `deleteLater`.
 
-**Data (C25, built).** `app::CompareData` (`AppState::compare_data()`) holds one `StationFetch`
+**Data (C25, built).** `app::CompareData` (`Compare::data()`) holds one `StationFetch`
 and one display per member. It follows the set by itself; the UI gives it a range, a refresh, a
 Retry and a Cancel, and reads `state(id)` and `range()`.
 - **It tells nothing and starts nothing while the set tells.** A member that joins is `Waiting` at
@@ -1695,7 +1700,7 @@ member_series(Measure, const std::shared_ptr<const DisplayedSeries>&);
 - A member that sits out stays in the set, dimmed, with its reason worded.
 - Mixed quantities are allowed and fall into their own panes (Q8).
 
-**Chart feed (C26, built).** `app::CompareChartFeed` (`AppState::compare_feed()`) owns a `Chart` and
+**Chart feed (C26, built).** `app::CompareChartFeed` owns a `Chart` and
 the measure. It sets the chart's content from the members' lines: of each `Ready` member the series
 that `CompareData::standing_of` draws, in slot order, in its slot's color, named after its station.
 - **A prediction that stands in for observations says so** in its name, "Shell Beach (predicted)",

@@ -92,7 +92,7 @@ struct Rig : mov::test::app::AppStateRig {
         [this] {
           return std::ranges::none_of(set.members(), [this](const auto& m) {
             return m and
-                   mov::app::can_cancel(*state->compare_data().state(m->id));
+                   mov::app::can_cancel(*state->compare().data().state(m->id));
           });
         },
         30s);
@@ -103,7 +103,7 @@ struct Rig : mov::test::app::AppStateRig {
     }
   }
 
-  CompareSet& set = state->compare_set();
+  CompareSet& set = state->compare().set();
   ComparePanel& panel = *state->comparePanel();
   Lines said;
 };
@@ -145,7 +145,8 @@ TEST_CASE("the card tells of a station that joins, and of its data",
   rig.said.clear();
   rig.state->displaySetting()->chooseUnits(1);
   REQUIRE(mov::test::drive_until(
-      [&] { return rig.state->compare_data().displays_running() == 0; }, 30s));
+      [&] { return rig.state->compare().data().displays_running() == 0; },
+      30s));
   CHECK(rig.said.empty());
 }
 
@@ -201,7 +202,7 @@ TEST_CASE("the last station on its way can be taken out",
   rig.set.add(buoy(3));  // it waits for the time to go on
   const auto has_landed = [&] {
     return not mov::app::can_cancel(
-        *rig.state->compare_data().state(must(rig.set.members().front()).id));
+        *rig.state->compare().data().state(must(rig.set.members().front()).id));
   };
   REQUIRE(mov::test::drive_until(has_landed, 30s));
   rig.said.clear();

@@ -899,7 +899,7 @@ TEST_CASE("AppState's panel hears of the selection, the catalogs, the layers",
   app.state->selection()->select(station);
   CHECK(panel.candidate() == Candidate{.station = station, .slot = slot('A')});
   panel.addCandidate();
-  app.state->compare_set().add(pensacola());
+  app.state->compare().set().add(pensacola());
   app.state->stationLayers()->install<Coops>(
       layer_of<Coops>(mov::test::app::coops_stations()));
   CHECK(std::ranges::contains(column(panel, ComparePanel::NameRole),

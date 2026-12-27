@@ -386,7 +386,7 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
   REQUIRE(pensacola.has_value());
   const std::string compare{mov::ui::compare_source_id};
   CHECK(data_of(compare) == empty);
-  state.compare_set().add(mov::view::CatalogRef<Ndbc>{.id = *pensacola});
+  state.compare().set().add(mov::view::CatalogRef<Ndbc>{.id = *pensacola});
   CHECK(data_of(compare) == state.mapMarks()->compared());
   CHECK(data_of(compare) != empty);
   // The other providers' sources are untouched.

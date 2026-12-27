@@ -218,8 +218,8 @@ TEST_CASE("a Shift click compares the station and leaves the selection",
   REQUIRE(rig.selected() == ref<Coops>("8729840"));
 
   rig.harness.click(beside(buoy, 3), Qt::LeftButton, Qt::ShiftModifier);
-  CHECK(rig.state().compare_set().slot_of(ref<Ndbc>("PNSB1")).has_value());
+  CHECK(rig.state().compare().set().slot_of(ref<Ndbc>("PNSB1")).has_value());
   CHECK(rig.selected() == ref<Coops>("8729840"));
   rig.harness.click(beside(buoy, 3), Qt::LeftButton, Qt::ShiftModifier);
-  CHECK_FALSE(rig.state().compare_set().slot_of(ref<Ndbc>("PNSB1")));
+  CHECK_FALSE(rig.state().compare().set().slot_of(ref<Ndbc>("PNSB1")));
 }

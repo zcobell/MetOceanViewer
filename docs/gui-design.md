@@ -475,10 +475,12 @@ MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's Mapbox
 FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
-  Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details,
-  CompareData, CompareChartFeed, CompareAnnouncer, Export, StationSearch, Favorites, Recents,
+  Query, SelectionFetch, Details, Compare, MapPointer, MapMarks, Export, StationSearch,
+  Favorites, Recents,
   NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
   CatalogStartup
+Compare      (composition only, owned by AppState)
+  CompareSet, CompareData, CompareChartFeed, ComparePanel, CompareAnnouncer
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 ```
 
