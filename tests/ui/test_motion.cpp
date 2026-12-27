@@ -271,6 +271,11 @@ TEST_CASE("A second click turns a menu round from where it is",
     CHECK(wait_until_nothing_leaves(clock, harness));
     CHECK(is_open(menu));
     CHECK(clock.pass_until([&] { return opacity_of(menu) == 1.0; }));
+    // Still in the window, once the picture has let go of it.
+    const QQuickItem& row = *container_item(menu, 1);
+    CHECK(row.window() == &harness.window());
+    harness.click(row);
+    CHECK(menu.property("triggered").toInt() == 2);
   }
 }
 
