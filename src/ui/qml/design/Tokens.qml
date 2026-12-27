@@ -39,6 +39,8 @@ QtObject {
     property bool dark: false
     property bool highContrast: false
     property bool frosted: false
+    // Off, every duration is 0: nothing moves but what follows the hand.
+    property bool motion: false
 
     // ---- the chart's colors ------------------------------------------------
     // The one source of the colors a chart is drawn with, some of which the
@@ -366,8 +368,9 @@ QtObject {
 
     // ---- motion (Qt 6.11 has no reduced-motion hint: keep it short) --------
 
-    readonly property int durationShort: 120
-    readonly property int durationLong: 300
+    readonly property int durationShort: tokens.motion ? 120 : 0
+    readonly property int durationMedium: tokens.motion ? 200 : 0
+    readonly property int durationLong: tokens.motion ? 300 : 0
     // A wheel's zoom, of the map and of the chart, closes on its target with
     // this time constant: about two thirds of the way gone after it, all of it
     // after three.

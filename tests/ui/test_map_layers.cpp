@@ -373,6 +373,13 @@ class MapRig {
         });
   }
 
+  /// Tokens.motion, which starts off: a flight then arrives at once.
+  void set_motion(bool on) {
+    auto* const tokens = root_.engine().singletonInstance<QObject*>(
+        "MetOceanViewer.Design", "Tokens");
+    REQUIRE(tokens != nullptr);
+    REQUIRE(tokens->setProperty("motion", on));
+  }
   [[nodiscard]] mov::app::AppState& state() { return root_.state(); }
   [[nodiscard]] mov::ui::CompositionRoot& root() { return root_; }
   [[nodiscard]] mov::app::StationLayers& layers() {
@@ -1668,6 +1675,7 @@ TEST_CASE("A click on a station stops a flight", "[map-layers][aside]") {
   mov::test::require_maplibre_provider();
   MapRig rig;
   ClickRig click{rig};
+  rig.set_motion(true);
   click.click_gauge_at({500, 400});
   rig.state().selection()->clear();
   const QVariant before = rig.map().property("center");

@@ -27,6 +27,7 @@ qt_add_qml_module(
         AddDataDialog.qml
         AddDataDropArea.qml
         BrandMenu.qml
+        CardGrowth.qml
         CardHeading.qml
         CardShown.qml
         Command.qml
@@ -47,6 +48,7 @@ qt_add_qml_module(
         FocusReturn.qml
         HelpMenu.qml
         MacMenuBar.qml
+        LagsBehind.qml
         Main.qml
         MapAttribution.qml
         MapControls.qml
@@ -90,9 +92,11 @@ qt_add_qml_module(
         chart/ChartView.qml
         chart/Crosshair.qml
         chart/ExpandedChart.qml
+        chart/FadingSnapshot.qml
         chart/GridLines.qml
         chart/LetterColumn.qml
         chart/LetterDisc.qml
+        chart/LineDebuts.qml
         chart/LineLayer.qml
         chart/NowLine.qml
         chart/OverviewBrush.qml

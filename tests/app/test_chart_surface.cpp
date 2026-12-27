@@ -758,6 +758,25 @@ TEST_CASE("the panel shows three panes and names the rest",
   CHECK(rig.chart.expanded()->omittedPanes().isEmpty());
 }
 
+TEST_CASE("a pane goes with the last of its series that is shown",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  rig.show(content_from(gauge_specs()));
+  rig.chart.setVisible(gauge::residual, true);
+  rig.turn();
+  REQUIRE(rig.panel().panes()->rowCount({}) == 2);
+  CHECK_FALSE(rig.panel().paneGoesWith(gauge::observed));
+  CHECK_FALSE(rig.panel().paneGoesWith(gauge::predicted));
+  CHECK(rig.panel().paneGoesWith(gauge::residual));
+  rig.chart.setVisible(gauge::observed, false);
+  rig.turn();
+  CHECK(rig.panel().paneGoesWith(gauge::predicted));
+  // Hidden already, or no series at all.
+  CHECK_FALSE(rig.panel().paneGoesWith(gauge::observed));
+  CHECK_FALSE(rig.panel().paneGoesWith(-1));
+  CHECK_FALSE(rig.panel().paneGoesWith(3));
+}
+
 TEST_CASE("each surface has its own layout of the panes",
           "[app][chart][chart_surface]") {
   Rig rig;

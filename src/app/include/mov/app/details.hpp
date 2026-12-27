@@ -303,6 +303,11 @@ class Details : public QObject {
   /// Any state but a display's: drops a display under way.
   void set_state(DetailsState state);
   void install(Ready ready);
+  /// The debut of the data of `next`: a new one for data that have just landed
+  /// and that the user has not seen (another station, parameter or range, or
+  /// Retry); the last display's for the same data shown again and for a
+  /// refresh. Call it before `next` is the last display.
+  [[nodiscard]] std::optional<Debut> debut_of(const Ready& next);
   /// Puts state_ on the chart and the models, then emits stateChanged.
   /// Nothing may follow it that takes the state for the one put on: a slot
   /// may have changed it.
@@ -345,6 +350,13 @@ class Details : public QObject {
   /// shown a later state.
   std::uint64_t shows_ = 0;
   Chart chart_;
+  /// A display under way is of data that have just landed, not of those shown
+  /// already.
+  bool landed_ = false;
+  /// The fetch under way was asked for again after it failed or was stopped.
+  bool retried_ = false;
+  /// Of the data on the chart, or last on it.
+  std::optional<Debut> debut_;
   /// chart_'s series.
   SeriesListModel series_;
   StatListModel stats_;

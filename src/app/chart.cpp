@@ -3,6 +3,7 @@
 
 #include "mov/app/chart.hpp"
 
+#include <QList>
 #include <QLocale>
 #include <QObject>
 #include <QString>
@@ -24,6 +25,7 @@
 #include "mov/app/chart_words.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
@@ -110,10 +112,31 @@ void Chart::set_content(ChartContent content, const ContentPolicy& policy) {
   }
   follow_now();
   const bool described = refresh_description();
+  find_debuts();
   Q_EMIT contentChanged();
   if (described) {
     Q_EMIT descriptionChanged();
   }
+}
+
+void Chart::find_debuts() {
+  std::vector<int> unseen =
+      core::filter_map(content_.series(), [this](const ChartSeries& s) {
+        return s.debut and s.debut->serial > seen_debut_
+                   ? std::optional{s.debut->serial}
+                   : std::nullopt;
+      });
+  std::ranges::sort(unseen);
+  const auto twice = std::ranges::unique(unseen);
+  const QList<int> next(unseen.begin(), twice.begin());
+  if (std::exchange(unseen_debuts_, next) != next) {
+    Q_EMIT debutsChanged();
+  }
+}
+
+void Chart::seeDebuts() {
+  seen_debut_ = debuts_;
+  find_debuts();
 }
 
 std::optional<ChartState> Chart::state() const {

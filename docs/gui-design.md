@@ -2499,7 +2499,7 @@ the next.
 | Type (Inter) | sizes: overline 10 (upper case, tracked), caption 11, label 12, body 13, title 17, headline 22; weights 400, 500 and 600; numbers use `font.features: {"tnum": 1}` |
 | Spacing | 4, 8, 12, 16, 20, 24; radii 6, 10, 16; control height 34 |
 | Elevation | `elevationCard`, `elevationMenu` (menus, dialogs) |
-| Motion | 120, 200 and 300 ms with `OutCubic` easing. Qt 6.11 has no reduced-motion hint, so motion is kept short. |
+| Motion | 120, 200 and 300 ms with `OutCubic` easing. Qt 6.11 has no reduced-motion hint, so motion is kept short, and only for a change that comes from somewhere (decision 144; the chart's: `docs/chart-design.md` §7.1). |
 
 **Contrast test** (G3a), computing WCAG ratios from the loaded tokens in both themes:
 - Text roles against the surfaces they sit on: at least 4.5:1. `textTertiary` needs only
@@ -2514,7 +2514,8 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   `titleSize` and `headlineSize`, with `overlineTracking`, `weightRegular`, `weightMedium`
   and `weightSemiBold`. Spacing is `space1` to `space6` (4 to 24), radii `radiusSmall`,
   `radiusMedium` and `radiusLarge`, then `controlHeight`, `focusRingWidth` (2) and `iconSize`
-  (20). Motion is `durationShort`, `durationLong` and `easing`. Each
+  (20). Motion is `durationShort`, `durationMedium`, `durationLong` and
+  `easing`; the three are 0 unless the input `motion` is on, and it starts off. Each
   elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in MultiEffect's
   terms. `frostOpacity` is the frosted `surface`'s opacity, and `mapOverlayOpacity` that of
   the labels laid on the map.

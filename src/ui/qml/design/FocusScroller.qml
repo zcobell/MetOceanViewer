@@ -29,6 +29,9 @@ Flickable {
     property real room: Tokens.space2
     // Under the content, where what follows it stands closer.
     property real roomBelow: scroller.room
+    // This much of its height is not there yet, or is there still (below 0):
+    // what it is in grows to it.
+    property real lag: 0
 
     // Scrolls no further than shows all of `item`; of a taller one, its top.
     function reveal(item: Item) {
@@ -38,9 +41,9 @@ Flickable {
     }
 
     implicitWidth: column.implicitWidth + 2 * scroller.room
-    implicitHeight: scroller.contentHeight
+    implicitHeight: column.implicitHeight + scroller.room + scroller.roomBelow
     contentWidth: scroller.width
-    contentHeight: column.implicitHeight + scroller.room + scroller.roomBelow
+    contentHeight: scroller.implicitHeight - scroller.lag
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     interactive: scroller.contentHeight > scroller.height

@@ -29,6 +29,8 @@ Item {
     // The letter of the compared station whose line stands out: wider, and over
     // the others. Empty for none.
     property string highlightedLetter: ""
+    // Draws the lines of new data in; null for all of them at once.
+    property LineDebuts debuts: null
 
     // How many lines are drawn now: a series has one more than its gaps.
     readonly property int drawnLines: feeder.lineCount
@@ -62,46 +64,57 @@ Item {
             Repeater {
                 model: feeder.lines
 
-                Shape {
+                // As much of the line as shows, from the left. Its edge is a
+                // scissor's, and the line stays as it is laid out.
+                Item {
                     id: series
 
                     required property var polylines
                     required property chartColor seriesColor
                     required property bool observed
                     required property bool dashed
+                    required property int debut
 
                     readonly property bool highlighted: series.seriesColor.hasLetter && series.seriesColor.letter === lines.highlightedLetter
+                    readonly property real share: lines.debuts?.shareOf(series.debut) ?? 1
 
-                    objectName: "series"
+                    objectName: "seriesReveal"
                     z: series.highlighted ? 1 : 0
-                    // The places count upwards from the plot's bottom.
-                    y: lines.height
-                    // Qt draws only the dashes that are in the item's bounds,
-                    // unless they are empty, and every line here is above them.
-                    // The height would be the path's own otherwise: 1 px or
-                    // more once a line leaves the plot downwards, and all its
-                    // dashes gone.
-                    height: 0
-                    // The other renderer has smooth edges of its own, and takes
-                    // about ten times as long for a year of samples.
-                    preferredRendererType: Shape.GeometryRenderer
+                    width: Math.round(series.share * lines.width)
+                    height: lines.height
+                    clip: series.share < 1
 
-                    ShapePath {
-                        scale: Qt.size(lines.width, -lines.height)
-                        fillColor: "transparent"
-                        strokeColor: Tokens.seriesColor(series.seriesColor)
-                        strokeWidth: series.highlighted ? Tokens.chartHighlightLineWidth : series.observed ? Tokens.chartLineWidth : Tokens.chartSecondaryLineWidth
-                        strokeStyle: series.dashed ? ShapePath.DashLine : ShapePath.SolidLine
-                        dashPattern: Tokens.predictedDash
-                        // A square or round cap would reach half a line width
-                        // into a gap.
-                        capStyle: ShapePath.FlatCap
-                        // Round joins of this renderer make a dense line three
-                        // times as thick as it should be.
-                        joinStyle: ShapePath.BevelJoin
+                    Shape {
+                        objectName: "series"
+                        // The places count upwards from the plot's bottom.
+                        y: lines.height
+                        // Qt draws only the dashes that are in the item's bounds,
+                        // unless they are empty, and every line here is above them.
+                        // The height would be the path's own otherwise: 1 px or
+                        // more once a line leaves the plot downwards, and all its
+                        // dashes gone.
+                        height: 0
+                        // The other renderer has smooth edges of its own, and takes
+                        // about ten times as long for a year of samples.
+                        preferredRendererType: Shape.GeometryRenderer
 
-                        PathMultiline {
-                            paths: series.polylines
+                        ShapePath {
+                            scale: Qt.size(lines.width, -lines.height)
+                            fillColor: "transparent"
+                            strokeColor: Tokens.seriesColor(series.seriesColor)
+                            strokeWidth: series.highlighted ? Tokens.chartHighlightLineWidth : series.observed ? Tokens.chartLineWidth : Tokens.chartSecondaryLineWidth
+                            strokeStyle: series.dashed ? ShapePath.DashLine : ShapePath.SolidLine
+                            dashPattern: Tokens.predictedDash
+                            // A square or round cap would reach half a line width
+                            // into a gap.
+                            capStyle: ShapePath.FlatCap
+                            // Round joins of this renderer make a dense line three
+                            // times as thick as it should be.
+                            joinStyle: ShapePath.BevelJoin
+
+                            PathMultiline {
+                                paths: series.polylines
+                            }
                         }
                     }
                 }
@@ -116,7 +129,9 @@ Item {
             required property real across
             required property real up
             required property chartColor seriesColor
+            required property int debut
 
+            visible: across <= (lines.debuts?.shareOf(debut) ?? 1)
             x: across * lines.width - width / 2
             y: (1 - up) * lines.height - height / 2
             width: Tokens.chartPointSize

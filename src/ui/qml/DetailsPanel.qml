@@ -36,6 +36,26 @@ ColumnLayout {
 
     // The expanded chart is open: this one waits.
     property bool chartExpanded: false
+    // What stands under the plots is this far above its place (CardGrowth).
+    property int lag: 0
+    // The height of the plots; 0 without a chart.
+    readonly property real plotsHeight: own.chart?.plotsHeight ?? 0
+
+    // A series whose pane goes with it takes it away gently. Any other comes and
+    // goes at once.
+    function showSeries(index: int, shown: bool) {
+        const change = () => panel.details.series.setVisible(index, shown);
+        if (own.chart && !shown && panel.details.chart.panel.paneGoesWith(index))
+            own.chart.dropPane(change);
+        else
+            change();
+    }
+
+    QtObject {
+        id: own
+
+        readonly property ChartView chart: panel.ready ? chartSlot.item as ChartView : null
+    }
 
     readonly property bool loading: panel.details.kind === Details.Loading
     readonly property bool ready: panel.details.hasChart
@@ -277,7 +297,7 @@ ColumnLayout {
                 checkable: true
                 checked: chip.shown
                 leftPadding: Tokens.space3 + Tokens.space4
-                onToggled: panel.details.series.setVisible(chip.index, chip.checked)
+                onToggled: panel.showSeries(chip.index, chip.checked)
 
                 SeriesSwatch {
                     x: Tokens.space3
@@ -303,6 +323,7 @@ ColumnLayout {
             chart: panel.details.chart
             surface: panel.details.chart.panel
             paused: panel.chartExpanded
+            lag: panel.lag
             onExpandRequested: panel.expandRequested()
             Accessible.name: panel.chartName
         }
@@ -312,6 +333,9 @@ ColumnLayout {
         objectName: "detailsObservedNote"
         Layout.fillWidth: true
         visible: text !== ""
+        transform: LagsBehind {
+            lag: panel.lag
+        }
         text: panel.details.observedNote
         color: Tokens.textSecondary
         font.pixelSize: Tokens.captionSize
@@ -323,12 +347,18 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: Tokens.outlineWidth
         color: Tokens.divider
+        transform: LagsBehind {
+            lag: panel.lag
+        }
     }
 
     RowLayout {
         visible: panel.ready
         Layout.fillWidth: true
         spacing: Tokens.space2
+        transform: LagsBehind {
+            lag: panel.lag
+        }
 
         Icon {
             glyph: Icons.check_circle

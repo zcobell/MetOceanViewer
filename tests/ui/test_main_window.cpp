@@ -53,6 +53,7 @@
 #include <vector>
 
 #include "../app/chart_test_support.hpp"
+#include "control_checklist.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
@@ -90,6 +91,7 @@
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/global_pool.hpp"
+#include "mov/test/manual_animation.hpp"
 #include "mov/test/plain_text.hpp"
 #include "mov/test/pointer.hpp"
 #include "mov/test/providers/fake_transport.hpp"
@@ -124,6 +126,11 @@ QQuickWindow& load_main_window(mov::ui::CompositionRoot& root,
   INFO((loaded ? QString{} : loaded.error()).toStdString());
   REQUIRE(loaded.has_value());
   QQuickWindow& window = **loaded;
+  // What a test does is done when it returns. Main.qml may turn motion on.
+  auto* const tokens = root.engine().singletonInstance<QObject*>(
+      "MetOceanViewer.Design", "Tokens");
+  REQUIRE(tokens != nullptr);
+  tokens->setProperty("motion", false);
   // The window's required property is the root's AppState.
   const std::string state_property{
       mov::ui::app_identity::main_window_state_property};
@@ -1452,6 +1459,65 @@ TEST_CASE("A minimized main window comes back to ask", "[export][quit]") {
   CHECK_FALSE(rig.window().close());
   CHECK(rig.window().visibility() != QWindow::Minimized);
   CHECK(rig.window().isVisible());
+}
+
+// Saves, as above, what moves in a chart (docs/chart-design.md §7.1), each 0,
+// 100, 200 and 300 ms after it began:
+// - motion-lines-{000,100,200,300}.png: a station's lines draw in as the card
+//   grows from its size while it loaded;
+// - motion-residual-*.png: the residual's pane comes;
+// - motion-residual-off-*.png: and goes.
+TEST_CASE("Screenshots of a chart's motion", "[screenshot][chart_motion]") {
+  mov::test::ManualAnimation clock;  // before the window, whose clock it is
+  PictureRig rig{mov::test::ui::RecordedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  window.resize(1280, 1000);
+  state.query()->chooseRange(last_3_days);
+  // The light basemap has come, and nothing else is to.
+  rig.shoot("motion-before.png");
+  const auto shoot_steps = [&](const std::string& name) {
+    for (const char* const at : {"000", "100", "200", "300"}) {
+      if (std::string_view{at} != "000") {
+        clock.pass(100ms);
+      }
+      rig.shoot((name + "-" + at + ".png").c_str(), cards_quiet);
+    }
+  };
+
+  REQUIRE(rig.tokens().setProperty("motion", true));
+  rig.select(coops("8729840"));
+  mov::app::Chart& chart = *state.details()->chart();
+  // The view has begun to draw them in.
+  REQUIRE(mov::test::drive_until([&] { return chart.unseenDebuts().isEmpty(); },
+                                 5s));
+  shoot_steps("motion-lines");
+  clock.pass(300ms);
+
+  const auto toggle = [&window](bool shown) {
+    QQuickItem* const chip =
+        mov::test::item_in(*window.contentItem(), "seriesChip2");
+    REQUIRE(chip->property("checked").toBool() != shown);
+    REQUIRE(QMetaObject::invokeMethod(chip, "click"));
+  };
+  const auto panes = [&](int count) {
+    REQUIRE(mov::test::drive_until(
+        [&] { return chart.panel()->panes()->rowCount({}) == count; }, 5s));
+  };
+  const QQuickItem& card =
+      *mov::test::item_in(*window.contentItem(), "detailsFrame");
+  const double low = card.height();
+  toggle(true);
+  panes(2);
+  shoot_steps("motion-residual");
+  CHECK(card.height() == low + 130.0);
+  toggle(false);
+  panes(1);
+  shoot_steps("motion-residual-off");
+  CHECK(card.height() == low);
+  // Nothing is left of it.
+  CHECK_FALSE(
+      mov::test::item_in(*window.contentItem(), "plotsSnapshot")->isVisible());
 }
 
 // ---- Compare mode ----
