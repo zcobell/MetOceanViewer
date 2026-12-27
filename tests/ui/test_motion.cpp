@@ -180,7 +180,7 @@ TEST_CASE("Nothing takes time unless Tokens.motion is on", "[ui][motion]") {
     INFO(duration);
     CHECK(token(harness, duration).toInt() == 0);
   }
-  QObject& menu = *popup_named(harness, "menu");
+  const QObject& menu = *popup_named(harness, "menu");
   harness.click(*item_named(harness, "opener"));
   CHECK(is_open(menu));
   CHECK(opacity_of(menu) == 1.0);
@@ -298,7 +298,7 @@ TEST_CASE("A closed menu takes no click, not even while it fades",
 TEST_CASE("A submenu grows out of its row, from the side", "[ui][motion]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, menu_over_button));
-  ManualAnimation clock;
+  const ManualAnimation clock;
   let_move(harness);
   QObject& menu = *popup_named(harness, "menu");
   harness.click(*item_named(harness, "opener"));
