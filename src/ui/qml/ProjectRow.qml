@@ -97,6 +97,13 @@ RowLayout {
         Layout.leftMargin: -row.spacing
         glyph: Icons.close
         text: qsTr("Remove %1").arg(row.name)
-        onClicked: row.layers.remove(row.index)
+        onClicked: motion.remove()
+    }
+
+    RowMotion {
+        id: motion
+
+        item: row
+        onRemoved: row.layers.remove(row.index)
     }
 }

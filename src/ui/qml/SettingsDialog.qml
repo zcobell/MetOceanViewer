@@ -185,6 +185,19 @@ DialogFrame {
                         onActivated: index => dialog.appState.appearance.theme = index
                     }
                 }
+                Setting {
+                    label: qsTr("Reduce motion")
+                    hint: qsTr("Panels, menus, messages and charts change at once, without animation.")
+
+                    Toggle {
+                        id: reduceMotionToggle
+
+                        objectName: "reduceMotionToggle"
+                        Accessible.name: qsTr("Reduce motion")
+                        checked: dialog.appState.appearance.reduceMotion
+                        onToggled: dialog.appState.appearance.reduceMotion = reduceMotionToggle.checked
+                    }
+                }
             }
 
             // ---- Units and time --------------------------------------------

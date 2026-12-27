@@ -11,6 +11,8 @@
 
 namespace mov::app {
 
+/// How the application looks: light or dark, and whether it moves.
+///
 /// Light or dark (docs/gui-design.md §6.2, decision 49): the user's theme
 /// preference, kept in the settings (`appearance/theme`), and the answer
 /// view::resolve_dark gives for it and the platform's color scheme.
@@ -21,6 +23,9 @@ namespace mov::app {
 /// now and on every change. Until then it is Unknown, which reads as light.
 /// `setTheme` is camelCase because it is the QML property's writer;
 /// `set_system_scheme` is a C++ API for ui, in the house style.
+/// `reduceMotion` is the user's wish that nothing move
+/// (`appearance/reduceMotion`, docs/gui-design.md §6.7), off at first;
+/// `Main.qml` binds `Tokens.motion` to it and the renderer.
 /// Registered for QML by ui as the uncreatable type `Appearance`
 /// (src/ui/qml_types/app_types.hpp). Not final: QML's registration derives
 /// from it.
@@ -28,6 +33,8 @@ class Appearance : public QObject {
   Q_OBJECT
   Q_PROPERTY(Theme theme READ theme WRITE setTheme NOTIFY themeChanged FINAL)
   Q_PROPERTY(bool dark READ dark NOTIFY darkChanged FINAL)
+  Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY
+                 reduceMotionChanged FINAL)
 
  public:
   /// view::ThemePreference, as QML names it (`Appearance.System`, ...).
@@ -53,6 +60,11 @@ class Appearance : public QObject {
   /// Whether the theme is dark now.
   [[nodiscard]] bool dark() const noexcept { return dark_; }
 
+  [[nodiscard]] bool reduceMotion() const noexcept { return reduce_motion_; }
+  /// Stores the choice in the settings, which save it; reduceMotionChanged
+  /// follows when it differs from the current one.
+  void setReduceMotion(bool reduce);
+
   /// The platform's color scheme, from ui. Never stored: the platform says
   /// it again at the next start.
   ///
@@ -65,10 +77,11 @@ class Appearance : public QObject {
  Q_SIGNALS:
   void themeChanged();
   void darkChanged();
+  void reduceMotionChanged();
 
  private:
-  /// Takes the preference from the store and resolves dark again; updates
-  /// both before it emits, so a themeChanged slot already sees the new
+  /// Takes the preferences from the store and resolves dark again; updates
+  /// all before it emits, so a themeChanged slot already sees the new
   /// dark.
   void on_inputs_changed();
 
@@ -76,6 +89,7 @@ class Appearance : public QObject {
   view::ThemePreference preference_;
   view::SystemScheme system_scheme_ = view::SystemScheme::unknown;
   bool dark_;
+  bool reduce_motion_;
 };
 
 /// The two names of a theme preference: app's for QML, view's for the

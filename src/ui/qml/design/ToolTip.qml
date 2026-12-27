@@ -8,7 +8,8 @@ import QtQuick.Templates as T
 // surface, centered above its parent, shown Tokens.toolTipDelay after it
 // is asked to. A control declares its own, rather than the attached
 // ToolTip.text, which would make a Basic tooltip, and closes it on Escape
-// (a tooltip never has the focus to see the key; IconButton shows how).
+// (a tooltip never has the focus to see the key; IconButton shows how). It fades
+// in, and goes at once.
 T.ToolTip {
     id: control
 
@@ -21,6 +22,17 @@ T.ToolTip {
     verticalPadding: Tokens.space1
     delay: Tokens.toolTipDelay
     closePolicy: T.Popup.CloseOnPressOutsideParent | T.Popup.CloseOnReleaseOutsideParent
+
+    enter: Tokens.motion ? control.fadeIn : null
+    readonly property Transition fadeIn: Transition {
+        NumberAnimation {
+            property: "opacity"
+            from: 0
+            to: 1
+            duration: Tokens.durationShort
+            easing.type: Tokens.easing
+        }
+    }
 
     contentItem: TextLabel {
         text: control.text

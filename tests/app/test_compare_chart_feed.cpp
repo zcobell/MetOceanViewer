@@ -6,6 +6,7 @@
 // one measure, in one zone and one system of units; what the window does as
 // members come and go; and who is shown, from the set to the chart and back.
 
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -125,6 +126,13 @@ struct Rig : mov::test::app::CompareDataRig {
       }
     }
     return out;
+  }
+  /// Each line's debut, in order.
+  [[nodiscard]] std::vector<int> debuts() const {
+    return core::to_vector(content().series() |
+                           std::views::transform([](const ChartSeries& s) {
+                             return must(s.debut).serial;
+                           }));
   }
   [[nodiscard]] core::TimeRange window() const {
     return must(chart->viewport()).window();
@@ -360,6 +368,55 @@ TEST_CASE("the window stays as members land, leave and change",
   CHECK_FALSE(rig.chart->viewport());
   rig.feed.set_measure(Measure::observed);
   CHECK(rig.window() == zoomed);
+}
+
+// Its line draws in from the left (decision 144).
+TEST_CASE("a compared line is new to the chart when its own data land",
+          "[app][compare_chart][debut]") {
+  Rig rig{answer};
+  rig.landed(pensacola());
+  const std::vector<int> alone = rig.debuts();
+  REQUIRE(alone.size() == 1);
+  CHECK(rig.chart->unseenDebuts() == QList<int>{alone[0]});
+  rig.chart->seeDebuts();
+
+  // The second leaves the first one's as it is.
+  rig.landed(panama_city());
+  const std::vector<int> both = rig.debuts();
+  REQUIRE(both.size() == 2);
+  CHECK(both[0] == alone[0]);
+  CHECK(both[1] > alone[0]);
+  CHECK(rig.chart->unseenDebuts() == QList<int>{both[1]});
+  rig.chart->seeDebuts();
+
+  SECTION("not another measure") {
+    rig.feed.set_measure(Measure::predicted);
+    rig.turn();
+    CHECK(rig.debuts() == both);
+  }
+  SECTION("not other units") {
+    rig.display.chooseUnits(1);
+    REQUIRE(rig.land());
+    CHECK(rig.debuts() == both);
+  }
+  SECTION("not a refresh") {
+    rig.time.advance(6min);
+    rig.compare->refresh();
+    rig.turn();
+    REQUIRE(rig.land());
+    CHECK(rig.debuts() == both);
+  }
+  SECTION("another range: every line") {
+    rig.compare->set_range(core::Between{
+        mov::test::providers::span(test_now() - 51h, test_now() - 3h)});
+    CHECK(rig.debuts() == both);
+    rig.time.advance(CompareData::range_settle);
+    rig.turn();
+    REQUIRE(rig.land());
+    const std::vector<int> anew = rig.debuts();
+    REQUIRE(anew.size() == 2);
+    CHECK(std::ranges::min(anew) > both[1]);
+  }
 }
 
 TEST_CASE("the same range fetched again leaves the window as it was",

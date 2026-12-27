@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Templates as T
 
@@ -48,6 +50,14 @@ T.Dialog {
 
     // Takes the focus when the item it came from cannot; null for none.
     property Item focusFallback: null
+    // Where it grows from as it opens (PopupMotion).
+    property int growsFrom: PopupMotion.Center
+
+    readonly property PopupMotion motion: PopupMotion {
+        popup: host
+        from: host.growsFrom
+        dims: true
+    }
 
     // Where the focus goes back to: set as the host opens, cleared as it
     // closes. An Item property, so it turns null if the item is destroyed
@@ -115,7 +125,7 @@ T.Dialog {
 
     T.Overlay.modal: Rectangle {
         objectName: "scrim" // what the tests look for
-        color: Tokens.scrim
+        color: host.motion.scrimNow(Tokens.scrim)
 
         // Qt keeps a press and the wheel from what the scrim covers.
         PinchStop {

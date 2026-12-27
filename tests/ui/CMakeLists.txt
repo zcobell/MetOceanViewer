@@ -123,6 +123,7 @@ mov_add_test(
         test_menu_field.cpp
         test_modal_host.cpp
         test_month_calendar.cpp
+        test_motion.cpp
         test_picker_field.cpp
         test_popover.cpp
         test_progress_bar.cpp
@@ -149,6 +150,7 @@ mov_add_test(
         test_chart_compare.cpp
         test_compare_card.cpp
         test_chart_interaction.cpp
+        test_chart_motion.cpp
         test_chart_table.cpp
         test_chart_view.cpp
         test_expanded_chart.cpp
@@ -198,12 +200,14 @@ endif()
 # (test_chart_view_pixels.cpp). bench_catalog_refresh.cpp and
 # bench_map_layers.cpp are hidden benchmarks ("[.][benchmark]"), run by name;
 # the chart's is tools/bench/chart_bench.
-# In parts of about a minute or less: the review pictures (of the chart, then
-# the others), the map's stillness, its layers, its keys, and the rest.
+# In parts of about a minute or less: the chart's motion, whose clock has to be
+# there before Qt's (mov/test/manual_animation.hpp), the review pictures (of the
+# chart, then the others), the map's stillness, its layers, its keys, and the
+# rest.
 mov_add_test(
     mov_ui_tests
     GUI
-    PARTS chart_window screenshot map-still map-layers map-keys
+    PARTS chart_motion chart_window screenshot map-still map-layers map-keys
     SOURCES
         main.cpp
         test_main_window.cpp
@@ -211,6 +215,7 @@ mov_add_test(
         test_map_keys.cpp
         test_chart_image.cpp
         test_chart_interaction_pixels.cpp
+        test_chart_motion_pixels.cpp
         test_chart_view_pixels.cpp
         test_expanded_chart_pixels.cpp
         test_line_layer_pixels.cpp

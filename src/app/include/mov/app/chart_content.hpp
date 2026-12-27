@@ -26,6 +26,16 @@
 /// are shared.
 namespace mov::app {
 
+/// The first showing of data that a fetch has just brought: a view draws the
+/// lines of a debut in from left to right, once (docs/chart-design.md §7.1,
+/// decision 144). Later ones have a higher serial. Data that are shown again,
+/// in other units or on another datum or as a refresh, keep theirs.
+struct Debut {
+  /// From 1.
+  int serial;
+  friend constexpr auto operator<=>(const Debut&, const Debut&) = default;
+};
+
 /// One series of a chart.
 struct ChartSeries {
   /// Never null. It aliases into its owner's Displayed::shared().
@@ -39,6 +49,8 @@ struct ChartSeries {
   /// series but the residual (ShownSeries::visible), in compare as the set has
   /// it (Member::shown).
   bool starts_visible = true;
+  /// nullopt for lines that are there at once.
+  std::optional<Debut> debut = std::nullopt;
 };
 
 /// Whether two contents' series are the same one, perhaps in other units or
@@ -115,6 +127,9 @@ class ChartContent {
     return layout == PaneLayout::overlay ? overlay_ : stacked_;
   }
   const std::vector<view::AxisGroup>& panes(PaneLayout layout) const&& = delete;
+
+  /// The same with `debut` as every series'.
+  [[nodiscard]] ChartContent with_debut(std::optional<Debut> debut) const;
 
   /// The smallest median step of the series (PlotSeries::step), hidden ones
   /// included, so that hiding one never moves the window; nullopt when none

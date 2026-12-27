@@ -172,5 +172,9 @@ T.ComboBox {
             elevation: Tokens.elevationMenu
             color: Tokens.surfaceSolid
         }
+
+        readonly property PopupMotion motion: PopupMotion {
+            popup: optionList
+        }
     }
 }

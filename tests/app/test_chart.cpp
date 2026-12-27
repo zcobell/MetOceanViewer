@@ -5,6 +5,7 @@
 // the content, the visibility and the window.
 
 #include <QAbstractItemModel>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <catch2/catch_test_macros.hpp>
@@ -83,6 +84,36 @@ TEST_CASE("Reset shows the whole span and each series at its first",
   chart.set_content(content_from(gauge_specs()), app::Reset{});
   CHECK(window_of(chart) == chart.content().span());
   CHECK(chart.visibility() == Flags{true, true, false});
+}
+
+TEST_CASE("a debut is unseen until a view has shown it",
+          "[app][chart][debut]") {
+  ManualTime time{after_the_data};
+  app::Chart chart{time, time};
+  const SignalCount told{chart, &app::Chart::debutsChanged};
+  const app::Debut first = chart.new_debut();
+  const app::ChartContent content =
+      content_from(gauge_specs()).with_debut(first);
+  chart.set_content(content, app::Reset{});
+  // One for the three series of a fetch.
+  CHECK(chart.unseenDebuts() == QList<int>{first.serial});
+  CHECK(told.count == 1);
+  // The same data again, not shown yet: nothing new to tell.
+  chart.set_content(content, app::Reset{});
+  CHECK(told.count == 1);
+  chart.seeDebuts();
+  CHECK(chart.unseenDebuts().isEmpty());
+  CHECK(told.count == 2);
+  chart.set_content(content, app::Reset{});
+  CHECK(chart.unseenDebuts().isEmpty());
+
+  const app::Debut second = chart.new_debut();
+  CHECK(second.serial > first.serial);
+  chart.set_content(content.with_debut(second), app::Reset{});
+  CHECK(chart.unseenDebuts() == QList<int>{second.serial});
+  // It left before it was shown.
+  chart.set_content(app::ChartContent{}, app::Reset{});
+  CHECK(chart.unseenDebuts().isEmpty());
 }
 
 TEST_CASE("the same series again keep the window and their visibility",

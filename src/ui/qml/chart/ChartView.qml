@@ -52,7 +52,13 @@ Item {
     // Another view shows the chart meanwhile: nothing is drawn here, and no
     // hand and no key here moves the window.
     property bool paused: false
+    // How far the time axis still is above its place, where the card around the
+    // chart grows with it (CardGrowth.plotsLag): the plots are laid out whole
+    // and end there.
+    property int lag: 0
 
+    // The height the plots take, once they are where they stay.
+    readonly property real plotsHeight: plots.implicitHeight
     // Where the plots begin, and their width: the same for every pane and the
     // time axis.
     readonly property real plotLeft: own.gutter
@@ -80,6 +86,17 @@ Item {
         if (view.sharedHeight > 0)
             return row === 0 ? own.firstShare : own.furtherShare;
         return row === 0 ? Tokens.chartHeight : Tokens.chartPaneHeight;
+    }
+
+    // Makes `change`, another view of the same data, and the plots' old look
+    // fades out over the new one. The value labels are the new ones at once.
+    function changeView(change: var) {
+        snapshot.over(plots, Qt.rect(own.gutter, 0, view.width - own.gutter, plots.height), Tokens.durationShort, change);
+    }
+    // Makes `change`, which takes a pane away: the pane fades out, title and
+    // labels too.
+    function dropPane(change: var) {
+        snapshot.over(plots, Qt.rect(0, 0, plots.width, plots.height), Tokens.durationShort * 2 / 3, change);
     }
 
     // What is under way, a glide or a fling, ends here.
@@ -133,6 +150,18 @@ Item {
         readonly property ChartPane firstPane: panes.count > 0 ? panes.itemAt(0) as ChartPane : null
     }
 
+    LineDebuts {
+        id: lineDebuts
+
+        chart: view.chart
+    }
+
+    // Lines draw in where someone sees it.
+    function beginDebuts() {
+        if (own.settled && view.visible && !view.paused)
+            lineDebuts.begin();
+    }
+
     ChartKeys {
         id: keys
 
@@ -144,7 +173,11 @@ Item {
 
     implicitHeight: column.implicitHeight
     onRoomChanged: view.surface.setGeometry(view.room)
-    onPausedChanged: view.stop()
+    onPausedChanged: {
+        view.stop();
+        view.beginDebuts();
+    }
+    onVisibleChanged: view.beginDebuts()
 
     // One tab stop: Tab or a press on the plots. The press's focus shows no ring.
     focusPolicy: Qt.TabFocus
@@ -176,6 +209,9 @@ Item {
         function onContentChanged() {
             own.contentIsNew = true;
         }
+        function onDebutsChanged() {
+            view.beginDebuts();
+        }
     }
     Connections {
         target: view.surface
@@ -185,6 +221,7 @@ Item {
             own.contentIsNew = false;
             own.settled = own.settled || own.gutter === own.framedGutter;
             own.framedGutter = own.gutter;
+            view.beginDebuts();
         }
         // Where the user has gone meanwhile, that is what is read out.
         function onAnnounced(text: string) {
@@ -229,67 +266,115 @@ Item {
             implicitWidth: column.width
             implicitHeight: view.sharedHeight > 0 ? view.sharedHeight - timeAxis.height : Math.max(Tokens.chartHeight, stack.implicitHeight)
 
-            Flickable {
-                id: scroller
+            // The room there is for them, while the card grows.
+            Item {
+                width: parent.width
+                height: plots.height - Math.max(0, view.lag)
+                clip: view.lag > 0
 
-                // Not for the last bit of a fraction.
-                readonly property bool isShort: stack.implicitHeight > scroller.height + 0.5
+                Flickable {
+                    id: scroller
 
-                objectName: "panesScroller"
-                anchors.fill: parent
-                contentWidth: width
-                // Scrolled to its end, the last pane's lowest value label, which
-                // stands half under its plot, is whole.
-                contentHeight: scroller.isShort ? stack.implicitHeight + Tokens.space2 : height
-                clip: scroller.isShort
-                boundsBehavior: Flickable.StopAtBounds
-                interactive: scroller.isShort
+                    // Not for the last bit of a fraction.
+                    readonly property bool isShort: stack.implicitHeight > scroller.height + 0.5
 
-                Column {
-                    id: stack
+                    objectName: "panesScroller"
+                    width: plots.width
+                    height: plots.height
+                    contentWidth: width
+                    // Scrolled to its end, the last pane's lowest value label, which
+                    // stands half under its plot, is whole.
+                    contentHeight: scroller.isShort ? stack.implicitHeight + Tokens.space2 : height
+                    clip: scroller.isShort
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: scroller.isShort
 
-                    width: scroller.width
+                    Column {
+                        id: stack
 
-                    Repeater {
-                        id: panes
+                        width: scroller.width
 
-                        model: view.surface.panes
+                        Repeater {
+                            id: panes
 
-                        delegate: ChartPane {
-                            required property int index
-                            required property bool leadsContent
+                            model: view.surface.panes
 
-                            objectName: `pane${index}`
-                            width: stack.width
-                            surface: view.surface
-                            row: index
-                            // The heading names the content's first series, shown
-                            // or not: no other pane goes without its own title.
-                            titled: !(leadsContent && view.headingOutside)
-                            titleWidth: index === 0 && pill.visible && !view.headingOutside ? width - pill.width - Tokens.space3 : width
-                            labelsNow: index === 0 && !own.pillInPlot
-                            gutter: own.gutter
-                            plotWidth: view.plotWidth
-                            plotHeight: view.plotHeight(row)
-                            lettered: view.lettersAtEnds
-                            highlightedLetter: view.chart.highlightedLetter
+                            delegate: ChartPane {
+                                id: pane
+
+                                required property int index
+                                required property bool leadsContent
+
+                                objectName: `pane${index}`
+                                width: stack.width
+                                surface: view.surface
+                                row: index
+                                // The heading names the content's first series, shown
+                                // or not: no other pane goes without its own title.
+                                titled: !(leadsContent && view.headingOutside)
+                                titleWidth: index === 0 && pill.visible && !view.headingOutside ? width - pill.width - Tokens.space3 : width
+                                labelsNow: index === 0 && !own.pillInPlot
+                                gutter: own.gutter
+                                plotWidth: view.plotWidth
+                                plotHeight: view.plotHeight(row)
+                                lettered: view.lettersAtEnds
+                                highlightedLetter: view.chart.highlightedLetter
+                                debuts: lineDebuts
+                                // A series shown again brings its pane: it fades into
+                                // the room that the card makes. On a new chart the
+                                // panes are there with it.
+                                Component.onCompleted: {
+                                    if (!Tokens.motion || view.sharedHeight > 0 || own.contentIsNew || !own.settled)
+                                        return;
+                                    pane.opacity = 0;
+                                    arrival.start();
+                                }
+
+                                SequentialAnimation {
+                                    id: arrival
+
+                                    // Not a PauseAnimation: that has a timer of its own,
+                                    // which does not wait for the frames, as the card's
+                                    // growth does.
+                                    NumberAnimation {
+                                        target: pane
+                                        property: "opacity"
+                                        to: 0
+                                        duration: Tokens.durationShort
+                                    }
+                                    NumberAnimation {
+                                        target: pane
+                                        property: "opacity"
+                                        to: 1
+                                        // Never below 0, not while the two are set.
+                                        duration: Math.max(0, Tokens.durationLong - Tokens.durationShort)
+                                        easing.type: Tokens.easing
+                                    }
+                                }
+                            }
                         }
                     }
-                }
 
-                ChartGestures {
-                    id: gestures
+                    ChartGestures {
+                        id: gestures
 
-                    objectName: "chartGestures"
-                    x: own.gutter
-                    width: view.plotWidth
-                    height: stack.height
-                    chart: view.chart
-                    surface: view.surface
-                    wheelZooms: view.wheelZooms
-                    covered: pill.hovered
-                    onPressed: QuietFocus.give(view, Qt.MouseFocusReason)
+                        objectName: "chartGestures"
+                        x: own.gutter
+                        width: view.plotWidth
+                        height: stack.height
+                        chart: view.chart
+                        surface: view.surface
+                        wheelZooms: view.wheelZooms
+                        covered: pill.hovered
+                        onPressed: QuietFocus.give(view, Qt.MouseFocusReason)
+                    }
                 }
+            }
+
+            FadingSnapshot {
+                id: snapshot
+
+                objectName: "plotsSnapshot"
             }
 
             // Right of the chart, clear of its focus ring.
@@ -330,7 +415,7 @@ Item {
                     maximumWidth: view.plotWidth
                     onClicked: {
                         view.stop();
-                        view.chart.resetZoom();
+                        gestures.showWhole();
                     }
                 }
 
@@ -354,6 +439,9 @@ Item {
             gutter: own.gutter
             plotWidth: view.plotWidth
             labelsNow: own.pillInPlot
+            transform: LagsBehind {
+                lag: view.lag
+            }
             flagsCursor: view.readoutOutside
             // Its name follows the same signal as onDrawingChanged above, in no
             // promised order.
@@ -373,6 +461,9 @@ Item {
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
             wrapMode: Text.Wrap
+            transform: LagsBehind {
+                lag: view.lag
+            }
         }
     }
 

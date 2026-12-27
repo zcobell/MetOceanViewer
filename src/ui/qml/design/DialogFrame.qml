@@ -50,8 +50,8 @@ ModalHost {
     // into bodyPane, not here.
     contentData: Item {
         anchors.fill: parent
-        implicitWidth: Math.max(header.implicitWidth, bodyPane.implicitWidth, footer.visible ? footer.implicitWidth : 0)
-        implicitHeight: header.implicitHeight + bodyPane.implicitHeight + (footer.visible ? footer.implicitHeight : 0)
+        implicitWidth: Math.max(header.implicitWidth, bodyPane.implicitWidth, footer.hasButtons ? footer.implicitWidth : 0)
+        implicitHeight: header.implicitHeight + bodyPane.implicitHeight + (footer.hasButtons ? footer.implicitHeight : 0)
 
         Item {
             id: header
@@ -61,6 +61,9 @@ ModalHost {
             readonly property real leading: Tokens.space6
             readonly property real gap: Tokens.space3
             readonly property real trailing: Tokens.space4
+            // Asked instead of the tile's `visible`, which is false once the
+            // dialog has closed and only its picture shows (Leaving).
+            readonly property bool hasTile: frame.glyph !== ""
 
             objectName: "header"
             anchors.top: parent.top
@@ -68,7 +71,7 @@ ModalHost {
             anchors.right: parent.right
             // Its widest: the margins, the tile, the longer title line, the
             // controls and the Close button, each gap once.
-            implicitWidth: header.leading + (tile.visible ? tile.width + header.gap : 0) + Math.max(titleLabel.implicitWidth, subtitleLabel.implicitWidth) + header.gap + (controlRow.implicitWidth > 0 ? controlRow.implicitWidth + controlRow.spacing : 0) + closeButton.implicitWidth + header.trailing
+            implicitWidth: header.leading + (header.hasTile ? tile.width + header.gap : 0) + Math.max(titleLabel.implicitWidth, subtitleLabel.implicitWidth) + header.gap + (controlRow.implicitWidth > 0 ? controlRow.implicitWidth + controlRow.spacing : 0) + closeButton.implicitWidth + header.trailing
             implicitHeight: Math.max(tile.height, titles.implicitHeight, controlRow.implicitHeight, closeButton.implicitHeight) + 2 * Tokens.space5
             height: header.implicitHeight
 
@@ -81,7 +84,7 @@ ModalHost {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Tokens.controlHeight
                 height: Tokens.controlHeight
-                visible: frame.glyph !== ""
+                visible: header.hasTile
                 radius: Tokens.radiusMedium
                 color: Tokens.accentSoft
 
@@ -95,8 +98,8 @@ ModalHost {
             Column {
                 id: titles
 
-                anchors.left: tile.visible ? tile.right : parent.left
-                anchors.leftMargin: tile.visible ? header.gap : header.leading
+                anchors.left: header.hasTile ? tile.right : parent.left
+                anchors.leftMargin: header.hasTile ? header.gap : header.leading
                 anchors.right: controlRow.left
                 anchors.rightMargin: header.gap
                 anchors.verticalCenter: parent.verticalCenter
@@ -159,7 +162,7 @@ ModalHost {
 
             objectName: "body"
             anchors.top: header.bottom
-            anchors.bottom: footer.visible ? footer.top : parent.bottom
+            anchors.bottom: footer.hasButtons ? footer.top : parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             implicitWidth: bodyPane.implicitContentWidth + bodyPane.leftPadding + bodyPane.rightPadding
@@ -174,6 +177,9 @@ ModalHost {
         Item {
             id: footer
 
+            // As header.hasTile.
+            readonly property bool hasButtons: buttonRow.children.length > 0
+
             objectName: "footer"
             anchors.bottom: parent.bottom
             anchors.left: parent.left
@@ -181,7 +187,7 @@ ModalHost {
             implicitWidth: buttonRow.implicitWidth + 2 * Tokens.space6
             implicitHeight: buttonRow.implicitHeight + 2 * Tokens.space4
             height: footer.implicitHeight
-            visible: buttonRow.children.length > 0
+            visible: footer.hasButtons
 
             Divider {
                 objectName: "footerDivider"

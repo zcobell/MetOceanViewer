@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <chrono>
@@ -119,6 +120,11 @@ class Chart : public QObject {
   /// Whether an image of the chart is laid out stacked (image_layout).
   Q_PROPERTY(
       bool imageStacked READ imageStacked NOTIFY imageLayoutChanged FINAL)
+  /// The debuts (Debut::serial) among the content's series that no view has
+  /// begun to show, in rising order. The view that shows the chart draws their
+  /// lines in and calls seeDebuts().
+  Q_PROPERTY(
+      QList<int> unseenDebuts READ unseenDebuts NOTIFY debutsChanged FINAL)
 
  public:
   /// How long the window must be still before the description follows it.
@@ -168,6 +174,15 @@ class Chart : public QObject {
   [[nodiscard]] bool imageStacked() const {
     return image_layout() == PaneLayout::stacked;
   }
+
+  /// The debut of data that a fetch has just brought, for the series of a
+  /// content to come: later than any before.
+  [[nodiscard]] Debut new_debut() noexcept { return {.serial = ++debuts_}; }
+  [[nodiscard]] const QList<int>& unseenDebuts() const noexcept {
+    return unseen_debuts_;
+  }
+  /// A view has begun to show the content: no line of it makes a debut again.
+  Q_INVOKABLE void seeDebuts();
 
   /// Shows or hides series `index` of the content; one that is not there is
   /// ignored.
@@ -230,6 +245,7 @@ class Chart : public QObject {
   void imageLayoutChanged();
   /// A minute passed while the span was not all in the past.
   void nowChanged();
+  void debutsChanged();
 
  private:
   /// The window shown is `next`, if that is another one.
@@ -237,6 +253,8 @@ class Chart : public QObject {
   /// Words the description anew, and stops waiting for the window to settle.
   /// Whether it changed, for the caller to signal.
   [[nodiscard]] bool refresh_description();
+  /// Brings unseen_debuts_ to the content.
+  void find_debuts();
   /// Has the minute timer run on while now is before the span's end.
   void follow_now();
 
@@ -246,6 +264,10 @@ class Chart : public QObject {
   std::optional<view::CompareSlot> highlighted_;
   std::optional<view::Viewport> viewport_;
   QString description_;
+  /// The serials given out, and the last one that a view has shown.
+  int debuts_ = 0;
+  int seen_debut_ = 0;
+  QList<int> unseen_debuts_;
   std::unique_ptr<Timer> settled_;
   std::unique_ptr<Timer> minute_;
   /// Last, so that they go first: they read this chart.

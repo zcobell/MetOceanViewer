@@ -39,6 +39,8 @@ QtObject {
     property bool dark: false
     property bool highContrast: false
     property bool frosted: false
+    // Things may move (docs/gui-design.md §6.7). Off, every duration below is 0.
+    property bool motion: false
 
     // ---- the chart's colors ------------------------------------------------
     // The one source of the colors a chart is drawn with, some of which the
@@ -349,22 +351,22 @@ QtObject {
     readonly property int letterColumnWidth: 24
     readonly property int letterLeaderWidth: tokens.highContrast ? 2 : 1
 
-    // ---- elevation (MultiEffect shadows) -----------------------------------
+    // ---- elevation (shadows) -----------------------------------------------
 
     readonly property Elevation elevationCard: Elevation {
-        blur: 0.9
+        blur: 33
         verticalOffset: 6
         color: tokens.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.alpha(tokens._ink, 0.22)
     }
-    // Menus and dialogs: twice a card's offset, in the card's shadow color;
-    // MultiEffect's blur stops at 1.
+    // Menus and dialogs: twice a card's offset, in the card's shadow color.
     readonly property Elevation elevationMenu: Elevation {
-        blur: 1.0
+        blur: 37
         verticalOffset: 12
         color: tokens.elevationCard.color
     }
-    // MultiEffect.blurMax of every shadow: the blur at `blur` 1, in pixels.
-    readonly property int shadowBlurMax: 48
+    // How far any shadow reaches past its surface, at most: what a picture of
+    // the surface takes in (Leaving).
+    readonly property int shadowReach: 60
 
     // ---- stacking -------------------------------------------------------------
     // The popups' overlay stacks them by z from 0, one more for each popup
@@ -374,8 +376,10 @@ QtObject {
 
     // ---- motion (Qt 6.11 has no reduced-motion hint: keep it short) --------
 
-    readonly property int durationShort: 120
-    readonly property int durationLong: 300
+    // How long something takes to change (docs/gui-design.md §6.7).
+    readonly property int durationShort: tokens.motion ? 120 : 0
+    readonly property int durationMedium: tokens.motion ? 200 : 0
+    readonly property int durationLong: tokens.motion ? 300 : 0
     // A wheel's zoom, of the map and of the chart, closes on its target with
     // this time constant: about two thirds of the way gone after it, all of it
     // after three.

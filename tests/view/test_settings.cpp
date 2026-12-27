@@ -227,6 +227,7 @@ TEST_CASE("the user's settings round-trip", "[view][settings]") {
             for (const bool dismissed : {true, false}) {
               const UserSettings settings{
                   .preferences = {.theme = theme,
+                                  .reduce_motion = not updates,
                                   .updates_enabled = updates,
                                   .display = display,
                                   .basemap = basemap,
@@ -285,7 +286,8 @@ TEST_CASE("a newer version's key is neither used nor reported",
 
 TEST_CASE("the user's settings as the file's text", "[view][settings]") {
   CHECK(serialize_user_settings(UserSettings{}) ==
-        SettingsEntries{{"appearance/theme", "System"},
+        SettingsEntries{{"appearance/reduceMotion", "false"},
+                        {"appearance/theme", "System"},
                         {"defaults/displayZone", "System"},
                         {"defaults/units", "metric"},
                         {"map/basemap", "followTheme"},
@@ -320,6 +322,8 @@ TEST_CASE("a first run takes every default, with no problem",
   const ParsedSettings first = parse_user_settings({});
   CHECK(first.settings == UserSettings{});
   CHECK(first.settings.preferences.updates_enabled);  // decision 76
+  // Things move until the user says otherwise (decision 147).
+  CHECK_FALSE(first.settings.preferences.reduce_motion);
   // The system's scheme until the user chooses (decision 49).
   CHECK(first.settings.preferences.theme == ThemePreference::system);
   // Metric, in the system's zone (docs/gui-design.md §4.10).

@@ -78,9 +78,20 @@ class QuickHarness {
   /// as a screen reader would see them, and hover effects, which desktop
   /// platforms have and the offscreen one does not, so controls are
   /// hovered as on a desktop.
+  ///
+  /// Nothing moves unless a test turns motion on (Tokens.motion starts off), so
+  /// what it does is done when it returns. A test of a motion has a clock of
+  /// its own too (mov/test/manual_animation.hpp).
   QuickHarness() {
     QAccessible::setActive(true);
     QGuiApplication::styleHints()->setUseHoverEffects(true);
+  }
+  /// Tokens.motion. Nothing in an engine without the design system.
+  void set_motion(bool on) {
+    if (auto* const tokens = engine_.singletonInstance<QObject*>(
+            "MetOceanViewer.Design", "Tokens")) {
+      tokens->setProperty("motion", on);
+    }
   }
   QuickHarness(const QuickHarness&) = delete;
   QuickHarness& operator=(const QuickHarness&) = delete;
