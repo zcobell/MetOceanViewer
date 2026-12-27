@@ -48,7 +48,7 @@ class EntityTag {
   }
 
   [[nodiscard]] std::string_view view() const& noexcept { return text_; }
-  std::string_view view() const&& = delete;
+  [[nodiscard]] std::string_view view() const&& = delete;
 
   friend bool operator==(const EntityTag&, const EntityTag&) = default;
 

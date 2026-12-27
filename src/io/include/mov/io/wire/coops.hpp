@@ -87,6 +87,8 @@ struct Pair {
 
 using ProductSeries = std::variant<Single, Pair>;
 
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr ProductSeries series_of(
     const core::coops::Product& product) noexcept {
   using namespace core::coops;
@@ -140,6 +142,8 @@ using ProductSeries = std::variant<Single, Pair>;
 }
 
 /// The datagetter `product=` value of a series.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr std::string_view product_name(
     const Series& series) noexcept {
   using namespace core::coops;
@@ -201,6 +205,8 @@ using ProductSeries = std::variant<Single, Pair>;
 /// The `interval=` value of a series; nullopt where the default is meant or
 /// the product takes none (observed water level, whose interval is its
 /// product, and air gap).
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr std::optional<std::string_view> interval_token(
     const Series& series) noexcept {
   using Token = std::optional<std::string_view>;
@@ -216,6 +222,8 @@ using ProductSeries = std::variant<Single, Pair>;
 }
 
 /// The datagetter `datum=` value of a series: water levels only.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr std::optional<core::coops::Datum> datum_of(
     const Series& series) noexcept {
   using Datum = std::optional<core::coops::Datum>;
@@ -237,6 +245,8 @@ enum class TargetErrc : std::uint8_t {
   outside_four_digit_years  // `yyyyMMdd` spells years 0000-9999 only
 };
 
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct TargetError {
   TargetErrc reason;
   core::TimeRange window;
@@ -252,6 +262,8 @@ struct SingleTarget {
 
 /// The two exchanges of observed versus predicted over one window; their
 /// series are pair.observed() and pair.predicted().
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct PairTargets {
   Pair pair;
   Composed observed;

@@ -78,10 +78,9 @@ bool same_quantity(const core::SeriesMeta& a, const core::SeriesMeta& b) {
 }
 
 /// The first rule that `later` breaks, in assemble's order: against the
-/// earlier columns `at_station` of its station and the representatives
-/// `earlier` of the table's.
+/// earlier columns `at_station` of its station and the table's.
 std::optional<AssembleError> refusal(std::span<const TableColumn> at_station,
-                                     std::span<const TableColumn> earlier,
+                                     const TableRepresentatives& earlier,
                                      const TableColumn& later) {
   using Refusal = std::optional<AssembleError>;
   return Refusal{duplicate_quantity(at_station, later)}
@@ -94,7 +93,7 @@ std::optional<AssembleError> refusal(std::span<const TableColumn> at_station,
 std::expected<std::vector<TableColumn>, AssembleError> checked_columns(
     std::span<const StationColumns> stations) {
   std::vector<TableColumn> columns;
-  std::vector<TableColumn> representatives;
+  TableRepresentatives representatives;
   for (const StationColumns& s : stations) {
     const std::size_t station_begin = columns.size();
     for (const core::TimeSeries& c : s.columns) {
@@ -104,7 +103,7 @@ std::expected<std::vector<TableColumn>, AssembleError> checked_columns(
         return std::unexpected{*std::move(refused)};
       }
       columns.push_back(column);
-      add_representative(representatives, column);
+      representatives.add(column);
     }
   }
   return columns;
@@ -121,15 +120,30 @@ std::optional<DuplicateQuantity> duplicate_quantity(
                            .quantity = later.meta->quantity()};
 }
 
+TableRepresentatives::TableRepresentatives(
+    std::span<const TableColumn> columns) {
+  std::ranges::for_each(columns, [this](const TableColumn& c) { add(c); });
+}
+
+void TableRepresentatives::add(const TableColumn& accepted) {
+  const auto stands_for = [&accepted](const TableColumn& c) {
+    return token_of(c) == token_of(accepted) and
+           (tells_more(*c.meta) or not tells_more(*accepted.meta));
+  };
+  if (std::ranges::none_of(columns_, stands_for)) {
+    columns_.push_back(accepted);
+  }
+}
+
 std::optional<QuantityConflict> quantity_conflict(
-    std::span<const TableColumn> earlier, const TableColumn& later) {
+    const TableRepresentatives& earlier, const TableColumn& later) {
   // Not only the first of the token: that one may have no label.
   const auto other =
-      std::ranges::find_if(earlier, [&later](const TableColumn& c) {
+      std::ranges::find_if(earlier.columns(), [&later](const TableColumn& c) {
         return token_of(c) == token_of(later) and
                not same_quantity(*c.meta, *later.meta);
       });
-  if (other == earlier.end()) {
+  if (other == earlier.columns().end()) {
     return std::nullopt;
   }
   return QuantityConflict{.station = *later.station,
@@ -137,9 +151,9 @@ std::optional<QuantityConflict> quantity_conflict(
                           .first_station = *other->station};
 }
 
-std::optional<DatumConflict> datum_conflict(
-    std::span<const TableColumn> earlier, const TableColumn& later) {
-  const TableColumn* first = first_alike(earlier, later);
+std::optional<DatumConflict> datum_conflict(const TableRepresentatives& earlier,
+                                            const TableColumn& later) {
+  const TableColumn* first = first_alike(earlier.columns(), later);
   if (first == nullptr or first->meta->datum() == later.meta->datum()) {
     return std::nullopt;
   }
@@ -150,9 +164,9 @@ std::optional<DatumConflict> datum_conflict(
                        .expected = first->meta->datum()};
 }
 
-std::optional<UnitConflict> unit_conflict(std::span<const TableColumn> earlier,
+std::optional<UnitConflict> unit_conflict(const TableRepresentatives& earlier,
                                           const TableColumn& later) {
-  const TableColumn* first = first_alike(earlier, later);
+  const TableColumn* first = first_alike(earlier.columns(), later);
   if (first == nullptr) {
     return std::nullopt;
   }
@@ -167,17 +181,6 @@ std::optional<UnitConflict> unit_conflict(std::span<const TableColumn> earlier,
                       .found = from,
                       .first_station = *first->station,
                       .expected = to};
-}
-
-void add_representative(std::vector<TableColumn>& representatives,
-                        const TableColumn& accepted) {
-  const auto stands_for = [&accepted](const TableColumn& c) {
-    return token_of(c) == token_of(accepted) and
-           (tells_more(*c.meta) or not tells_more(*accepted.meta));
-  };
-  if (std::ranges::none_of(representatives, stands_for)) {
-    representatives.push_back(accepted);
-  }
 }
 
 std::vector<core::SeriesMeta> table_schema(

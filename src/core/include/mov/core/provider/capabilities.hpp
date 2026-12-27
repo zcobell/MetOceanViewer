@@ -116,6 +116,8 @@ struct Capabilities<provider::Ndbc> {
 /// lacks the observed series or has only high/low predictions. A met
 /// product, and air gap, need their sensor. The product menu asks this
 /// (view::offered_rows); the datum form below builds on it.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr std::expected<void, coops::NotOffered> offered(
     const Capabilities<provider::Coops>& caps,
     const coops::ProductChoice& choice) noexcept {
@@ -169,6 +171,8 @@ struct Capabilities<provider::Ndbc> {
 /// app's picker. The product's choice first (the datum-free offered above:
 /// product, interval, predictions), then, for water level, the datum
 /// (serves).
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr std::expected<void, coops::NotOffered> offered(
     const Capabilities<provider::Coops>& caps,
     const coops::Product& product) noexcept {

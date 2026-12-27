@@ -24,6 +24,7 @@
 #include "mov/io/error.hpp"
 #include "mov/io/warning.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/scratch_dir.hpp"
 
 namespace mov::test {
@@ -124,9 +125,7 @@ template <class Result>
 }
 
 [[nodiscard]] inline core::Sample sample(double v) {
-  const auto s = core::Sample::of(v);
-  REQUIRE(s.has_value());
-  return *s;
+  return must(core::Sample::of(v));
 }
 
 }  // namespace mov::test

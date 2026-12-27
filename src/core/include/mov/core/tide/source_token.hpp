@@ -47,7 +47,7 @@ class SourceToken {
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
     return {chars_.data(), size_};
   }
-  std::string_view view() const&& = delete;  // would dangle
+  [[nodiscard]] std::string_view view() const&& = delete;  // would dangle
 
   friend constexpr auto operator<=>(const SourceToken&,
                                     const SourceToken&) = default;

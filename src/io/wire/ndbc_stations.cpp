@@ -46,8 +46,14 @@ enum class Skip : std::uint8_t {
   text,
   feeds
 };
-constexpr std::array<std::string_view, 6> skip_subjects{
-    "id", "duplicate", "position", "elevation", "text", "feeds"};
+constexpr auto skip_subjects = std::to_array<io::detail::ReasonToken<Skip>>(
+    {{.reason = Skip::id, .token = "id"},
+     {.reason = Skip::duplicate, .token = "duplicate"},
+     {.reason = Skip::position, .token = "position"},
+     {.reason = Skip::elevation, .token = "elevation"},
+     {.reason = Skip::text, .token = "text"},
+     {.reason = Skip::feeds, .token = "feeds"}});
+static_assert(io::detail::names_every_reason(skip_subjects, Skip::feeds));
 
 [[nodiscard]] const std::string* attribute(const xml::Element& element,
                                            std::string_view name) {

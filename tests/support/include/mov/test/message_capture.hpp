@@ -30,11 +30,14 @@ class MessageCapture {
   ~MessageCapture() { qInstallMessageHandler(previous_); }
 
   /// The messages so far.
+  // The log is one for the process, but only a capture may be asked for it.
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
   [[nodiscard]] std::vector<std::string> messages() const {
     const std::lock_guard lock{state().mutex};
     return state().messages;
   }
   /// Whether any message so far contains `text`.
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
   [[nodiscard]] bool any_contains(std::string_view text) const {
     const std::lock_guard lock{state().mutex};
     return std::ranges::any_of(state().messages, [text](const std::string& m) {

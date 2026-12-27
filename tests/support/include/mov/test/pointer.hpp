@@ -30,6 +30,8 @@
 namespace mov::test {
 
 /// A finger on a touch screen, in window coordinates.
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct Finger {
   int id;
   QPointF at;
@@ -179,7 +181,7 @@ class Pointer {
         QInputDevice::Capability::Position, most_fingers, 0);
   }
 
-  [[nodiscard]] unsigned long tick() {
+  [[nodiscard]] static unsigned long tick() {
     clock_ += std::chrono::milliseconds{16};
     return static_cast<unsigned long>(clock_.count());
   }

@@ -62,7 +62,7 @@ class PropertyName {
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
     return {chars_.data(), size_};
   }
-  std::string_view view() const&& = delete;
+  [[nodiscard]] std::string_view view() const&& = delete;
 
   friend constexpr bool operator==(const PropertyName& a,
                                    const PropertyName& b) noexcept {
@@ -109,7 +109,7 @@ class PropertySchema {
       const& noexcept {
     return names_;
   }
-  std::span<const PropertyName> names() const&& = delete;
+  [[nodiscard]] std::span<const PropertyName> names() const&& = delete;
 
   /// The column of a name; nullopt when the schema does not have it.
   [[nodiscard]] constexpr std::optional<std::size_t> column(
@@ -137,6 +137,8 @@ using PropertyValues =
     std::array<std::optional<bool>, PropertySchema::max_properties>;
 
 /// A point and its property values, columns of the collection's schema.
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct PointFeature {
   core::Location location;
   PropertyValues values;

@@ -44,7 +44,7 @@ class FakeMapboxCheck final : public mov::app::MapboxTokenCheck {
     if (pending_.empty()) {
       return false;
     }
-    Done done = std::move(pending_.front());
+    const Done done = std::move(pending_.front());
     pending_.erase(pending_.begin());
     done(verdict);
     return true;

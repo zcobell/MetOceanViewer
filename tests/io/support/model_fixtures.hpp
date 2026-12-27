@@ -31,6 +31,8 @@ enum class TimeType { float64, int64 };
 /// namelen)`, and one data variable per entry of `variables`, over (time,
 /// station), in `type`. Global attributes `model = "ADCIRC"`, `dt`, and the
 /// junk `base_date` the legacy files carry.
+// In the order a test reads them, not the smallest.
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 struct AdcircNc {
   std::vector<std::string> variables{"zeta"};
   std::size_t stations{3};

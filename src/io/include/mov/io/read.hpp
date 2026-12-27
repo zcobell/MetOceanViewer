@@ -163,7 +163,8 @@ template <class F, class G, class... Rest>
       typename detail::thunk_result_t<F>::error_type>;
   return std::invoke(f).and_then([&](T&& head) -> Out {
     return collect(g, rest...).transform([&](auto&& tail) {
-      return std::tuple_cat(std::tuple<T>{std::move(head)}, std::move(tail));
+      return std::tuple_cat(std::tuple<T>{std::move(head)},
+                            std::forward<decltype(tail)>(tail));
     });
   });
 }
@@ -176,7 +177,7 @@ template <class F>
     Read<std::tuple<detail::read_value_t<detail::thunk_result_t<F>>>>,
     typename detail::thunk_result_t<F>::error_type> {
   using T = detail::read_value_t<detail::thunk_result_t<F>>;
-  return std::invoke(f).transform([](Read<T>&& r) {
+  return std::invoke(f).transform([](Read<T> r) {
     return Read<std::tuple<T>>{.value = std::tuple<T>{std::move(r.value)},
                                .warnings = std::move(r.warnings)};
   });
@@ -197,7 +198,7 @@ template <class F, class G, class... Rest>
                  detail::read_value_t<detail::thunk_result_t<Rest>>...>;
   using Out = std::expected<Read<Tuple>,
                             typename detail::thunk_result_t<F>::error_type>;
-  return std::invoke(f).and_then([&](Read<T>&& head) -> Out {
+  return std::invoke(f).and_then([&](Read<T> head) -> Out {
     return collect_read(g, rest...).transform([&](auto&& tail) {
       append(head.warnings, std::move(tail.warnings));
       return Read<Tuple>{

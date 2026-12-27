@@ -486,14 +486,14 @@ TEST_CASE("the rules' representatives do not grow with the stations",
                           meta(generic, "Stage"),
                           meta(Quantity::water_level, "Water level")};
   const core::StationKey id = key("A");
-  std::vector<io::TableColumn> kept;
+  io::TableRepresentatives kept;
   for (int station = 0; station < 100; ++station) {
     for (const core::SeriesMeta& m : metas) {
-      io::add_representative(kept, {.station = &id, .meta = &m});
+      kept.add({.station = &id, .meta = &m});
     }
   }
   std::vector<const core::SeriesMeta*> kept_metas;
-  std::ranges::transform(kept, std::back_inserter(kept_metas),
+  std::ranges::transform(kept.columns(), std::back_inserter(kept_metas),
                          &io::TableColumn::meta);
   CHECK(kept_metas == std::vector<const core::SeriesMeta*>{
                           metas.data(), &metas[1], &metas[3], &metas[4]});

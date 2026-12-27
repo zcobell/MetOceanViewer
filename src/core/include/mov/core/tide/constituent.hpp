@@ -84,7 +84,7 @@ class ConstituentName {
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
     return {chars_.data(), size_};
   }
-  std::string_view view() const&& = delete;  // would dangle
+  [[nodiscard]] std::string_view view() const&& = delete;  // would dangle
 
   friend constexpr auto operator<=>(const ConstituentName&,
                                     const ConstituentName&) = default;
@@ -191,7 +191,7 @@ class CompoundTerms {
   [[nodiscard]] constexpr std::span<const Term> terms() const& noexcept {
     return {terms_.data(), size_};
   }
-  std::span<const Term> terms() const&& = delete;  // would dangle
+  [[nodiscard]] std::span<const Term> terms() const&& = delete;  // would dangle
 
   friend constexpr bool operator==(const CompoundTerms& a,
                                    const CompoundTerms& b) noexcept {
@@ -341,9 +341,8 @@ class Argument {
   [[nodiscard]] friend constexpr Argument scale(std::int8_t k,
                                                 const Argument& a) noexcept {
     using detail::checked_int32;
-    const std::int64_t factor = k;
-    const std::uint64_t magnitude =
-        static_cast<std::uint64_t>(k < 0 ? -factor : factor);
+    const auto factor = std::int64_t{k};
+    const auto magnitude = static_cast<std::uint64_t>(k < 0 ? -factor : factor);
     Argument scaled;
     for (std::size_t i = 0; i < scaled.v_.size(); ++i) {
       scaled.v_[i] = checked_int32(factor * a.v_[i]);

@@ -9,6 +9,11 @@ compile database (the `tidy` configure preset writes build/tidy). Only files
 under src/, tests/ and tools/ are checked: legacy v4 code, thirdparty/ and
 vcpkg-installed headers are not. --export-fixes turns the sweep into a fixer.
 
+Findings in first-party headers count too. clang-tidy 20 drops them all ("in
+non-user code") when it finds .clang-tidy by itself, though --dump-config shows
+the right HeaderFilterRegex, so the file is named to it. Every run first plants
+a finding in a header and stops if clang-tidy does not report it.
+
 CAUTION when applying exported fixes: clang-tidy spells each fix's FilePath
 through the include chain (src/a/../b/x.hpp), so one file can appear under
 several aliases and clang-apply-replacements would apply the same edit once
@@ -24,6 +29,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -31,6 +37,18 @@ from pathlib import Path
 FIRST_PARTY_DIRS = ("src", "tests", "tools")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+CONFIG_FILE = REPO_ROOT / ".clang-tidy"
+
+# Layers whose headers (src/<layer>/, tests/<layer>/) still have findings from
+# the time the gate did not see them, and are left out until those are fixed.
+# Their .cpp files are checked. Remove a layer here when its headers are clean;
+# with the last one, remove EXCLUDED_HEADERS too, and .clang-tidy's own
+# ExcludeHeaderFilterRegex applies again.
+UNCHECKED_HEADER_LAYERS = ("view", "app", "ui")
+EXCLUDED_HEADERS = (
+    "/(_deps|thirdparty|vcpkg_installed)/"  # as .clang-tidy
+    f"|/(src|tests)/({'|'.join(UNCHECKED_HEADER_LAYERS)})/"
+)
 
 
 def first_party_sources(build_dir: Path) -> list[Path]:
@@ -57,6 +75,8 @@ def run_one(
         clang_tidy,
         "-p",
         str(build_dir),
+        f"--config-file={CONFIG_FILE}",  # not left to its search: see above
+        f"--exclude-header-filter={EXCLUDED_HEADERS}",
         "--quiet",
         "--extra-arg=-Wno-unknown-warning-option",
     ]
@@ -65,6 +85,26 @@ def run_one(
     command.append(str(source))
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     return source, result.returncode, result.stdout + result.stderr
+
+
+def reports_header_findings(clang_tidy: str, build_dir: Path) -> tuple[bool, str]:
+    """Whether a finding planted in a header (modernize-use-nullptr) fails a run."""
+    with tempfile.TemporaryDirectory(dir=build_dir, prefix="gate-probe-") as probe:
+        src = Path(probe).resolve() / "src"  # a path HeaderFilterRegex names
+        src.mkdir()
+        header = src / "planted.hpp"
+        header.write_text("#pragma once\ninline int* planted() { return 0; }\n")
+        source = src / "planted.cpp"
+        source.write_text(f'#include "{header.name}"\n')
+        entry = {
+            "directory": str(src),
+            "file": str(source),
+            "command": f"clang++ -std=c++23 -c {source}",
+        }
+        (src / "compile_commands.json").write_text(json.dumps([entry]))
+        _, code, output = run_one(clang_tidy, src, source, None)
+    found = f"{header}:2:" in output and "modernize-use-nullptr" in output
+    return code != 0 and found, output
 
 
 def main() -> None:
@@ -101,6 +141,13 @@ def main() -> None:
     if not sources:
         sys.stderr.write("no first-party translation units in the compile database\n")
         sys.exit(1)
+    sighted, output = reports_header_findings(args.clang_tidy, args.build_dir)
+    if not sighted:
+        sys.stderr.write(
+            "clang-tidy does not report a finding planted in a header, so this "
+            f"gate would miss every header's findings\n{output}\n"
+        )
+        sys.exit(1)
     if args.export_fixes is not None:
         args.export_fixes.mkdir(parents=True, exist_ok=True)
 
@@ -132,6 +179,7 @@ def main() -> None:
         else:
             sys.stderr.write(f"== {rel} ==\n{output}\n")
     print(f"{total} translation units checked, {len(failures)} with findings")
+    print(f"headers not checked yet: layers {', '.join(UNCHECKED_HEADER_LAYERS)}")
     sys.exit(1 if failures else 0)
 
 

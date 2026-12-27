@@ -20,6 +20,8 @@ namespace mov::io::detail {
 /// `text` as station text (well-formed UTF-8 without NUL): every byte that is
 /// not part of a well-formed sequence, and every NUL, becomes U+FFFD.
 /// `replaced` says whether any did.
+// Not initialized here: each field is named where one is made.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct CleanedText {
   core::StationText text;
   bool replaced;

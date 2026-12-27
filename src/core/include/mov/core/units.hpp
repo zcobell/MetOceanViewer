@@ -192,7 +192,7 @@ class OtherUnit {
   [[nodiscard]] constexpr std::string_view symbol() const& noexcept {
     return symbol_;
   }
-  std::string_view symbol() const&& = delete;
+  [[nodiscard]] std::string_view symbol() const&& = delete;
 
   friend constexpr bool operator==(const OtherUnit&,
                                    const OtherUnit&) = default;

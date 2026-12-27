@@ -28,12 +28,12 @@ struct Reply {
   [[nodiscard]] std::string_view text() const& noexcept {
     return {body.constData(), static_cast<std::size_t>(body.size())};
   }
-  std::string_view text() const&& = delete;
+  [[nodiscard]] std::string_view text() const&& = delete;
   [[nodiscard]] std::string_view type() const& noexcept {
     return {content_type.constData(),
             static_cast<std::size_t>(content_type.size())};
   }
-  std::string_view type() const&& = delete;
+  [[nodiscard]] std::string_view type() const&& = delete;
 };
 
 /// The USGS key of the environment's MOV_USGS_API_KEY (the CLI's variable,

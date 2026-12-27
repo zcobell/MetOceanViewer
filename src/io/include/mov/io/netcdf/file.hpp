@@ -70,13 +70,15 @@ using AttNumbers = std::variant<std::vector<std::int64_t>, std::vector<double>>;
 /// The netCDF id, the path errors name and the limits, with the inquiries
 /// File and NewFile share. Not part of the API.
 class Dataset {
+ public:
+  Dataset(const Dataset&) = delete;
+  Dataset& operator=(const Dataset&) = delete;
+
  protected:
   Dataset(int ncid, std::filesystem::path path,
           const ReadLimits& limits) noexcept;
   Dataset(Dataset&& other) noexcept;
   Dataset& operator=(Dataset&& other) noexcept;
-  Dataset(const Dataset&) = delete;
-  Dataset& operator=(const Dataset&) = delete;
   ~Dataset() = default;
 
   struct AttShape {
@@ -170,9 +172,9 @@ class File : private detail::Dataset {
   [[nodiscard]] const std::filesystem::path& path() const& noexcept {
     return path_;
   }
-  const std::filesystem::path& path() const&& = delete;
+  [[nodiscard]] const std::filesystem::path& path() const&& = delete;
   [[nodiscard]] const ReadLimits& limits() const& noexcept { return limits_; }
-  const ReadLimits& limits() const&& = delete;
+  [[nodiscard]] const ReadLimits& limits() const&& = delete;
 
   // ---- structure ----------------------------------------------------------
   // An absent dimension or variable is nullopt, never id 0 (v4's lookup
@@ -337,6 +339,8 @@ class File : private detail::Dataset {
       AttTarget on, NcNameRef name, Type type, std::size_t element_size) const;
 
   using AttNumbers = detail::AttNumbers;
+  // Not initialized here: each field is named where one is made.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct MaskingPlan {
     int varid;
     bool has_fill;
@@ -378,7 +382,7 @@ class NewFile : private detail::Dataset {
   [[nodiscard]] const std::filesystem::path& path() const& noexcept {
     return path_;
   }
-  const std::filesystem::path& path() const&& = delete;
+  [[nodiscard]] const std::filesystem::path& path() const&& = delete;
 
   /// A dimension of `length` > 0 (0 would make it unlimited:
   /// `zero_length_dim`).
@@ -478,6 +482,8 @@ class NewFile : private detail::Dataset {
 
   [[nodiscard]] std::expected<int, NcError> plan_put_att(
       AttTarget on, NcNameRef name, std::size_t bytes) const;
+  // Not initialized here: each field is named where one is made.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct PutPlan {
     int varid;
     detail::Hyperslab slab;

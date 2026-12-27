@@ -218,6 +218,8 @@ class Driver {
   }
 
   /// What a fed response must make the machine cool down.
+  // Not initialized here: each field is named where one is made.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct ExpectedCool {
     Origin origin;
     std::optional<std::chrono::milliseconds> exactly;
@@ -440,7 +442,7 @@ class Driver {
         }
       }
     }
-    feed(event::Completed{.id = id, .outcome = std::move(outcome)}, cool);
+    feed(event::Completed{.id = id, .outcome = outcome}, cool);
   }
 
   void respond(std::uint8_t arg) {
