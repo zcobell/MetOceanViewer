@@ -178,7 +178,10 @@ tools/dev/run.sh pre-commit run --all-files
   text when the harness is destroyed (`mov/test/plain_text.hpp`). Test-only QML goes in the
   `MetOceanViewerTests` module (`tests/ui/qml/`), linted with the app's QML.
   App tests take their time from `mov::test::ManualTime`
-  (`mov::test_manual_time`), both Clock and TimerSource.
+  (`mov::test_manual_time`), both Clock and TimerSource. `Tokens.motion` starts
+  off; a test of a motion turns it on and moves time with
+  `mov::test::ManualAnimation` (`mov/test/manual_animation.hpp`), GPU ones
+  tagged `[chart_motion]`.
 - Source gates (ctest, each with a `_rejects_violations` twin over
   `tests/cmake/`): `no_blocking_calls` (no nested event loop or blocking
   wait), `no_ignore_ssl_errors`, `third_party_include_gate` (nlohmann/json and
