@@ -10,8 +10,8 @@ import QtQuick.Effects
 // elevation token. The background of Card, Toast, ModalHost, Menu and
 // PickerField's list, whose background it fills, and of what stands over a
 // chart (ReadoutCard, ZoomPill). Every surface laid over the map has one: it
-// takes each press and wheel that reaches it past its controls, so the map
-// under it does not zoom (Main.qml keeps the map from panning under it). One
+// takes each press, wheel and pinch that reaches it past its controls, so the
+// map under it does not zoom (StationMap.qml keeps the map from panning under it). One
 // that lets them through is not enabled.
 Item {
     id: surface
@@ -42,11 +42,16 @@ Item {
         }
     }
 
+    // A touchpad's pinch, likewise.
+    PinchStop {
+        anchors.fill: parent
+    }
+
     // Behind the controls, which take their own events first: a press
     // (kept: an item asking for the grab is refused) and a wheel, taken so
     // they never reach the map. A press the control itself takes (a Pane,
     // a Popup) does not reach this; the map's DragHandlers take no drag
-    // over from an item (Main.qml).
+    // over from anything (StationMap.qml).
     MouseArea {
         objectName: "pointerStop"
         anchors.fill: parent

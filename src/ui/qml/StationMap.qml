@@ -109,17 +109,19 @@ Item {
         }
     }
 
-    // The map pans only from a press it got itself. A surface over the
-    // map (a card, a dialog) takes a press on its empty part, but Qt
-    // still offers that press to the handlers under it, and MapView's
-    // DragHandlers, allowed by default to take a drag over from an item,
-    // panned the map under a dragged dialog. Here they take over from no
-    // item; on the bare map no item holds the press, so they still pan.
-    // (MapView names no handler: they are found among the map's data.)
-    function yieldDragsToItems() {
+    // The map pans only from a press that nothing else holds. What lies over
+    // the map takes the presses on it, a surface with an item and the chart
+    // with a DragHandler, but Qt still offers them to the handlers under it,
+    // and MapView's DragHandlers may by default take a drag over from both.
+    // (From "handlers of different type", which another DragHandler is as
+    // well: Qt compares the names of their classes, and each one that QML
+    // gives a property or a signal has a class of its own.) On the bare map
+    // nothing holds the press. (MapView names no handler: they are found among
+    // the map's data.)
+    function takeNoDragOver() {
         for (const handler of mapView.map.data) {
             if (handler instanceof DragHandler)
-                handler.grabPermissions = PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything;
+                handler.grabPermissions &= ~PointerHandler.CanTakeOverFromAnything;
         }
     }
 
@@ -447,7 +449,7 @@ Item {
     // Once the map is ready, so the first frame has a view (and counts)
     // without a pan; then on every change.
     Component.onCompleted: {
-        mapView.yieldDragsToItems();
+        mapView.takeNoDragOver();
         mapView.replaceWheelZoom();
         mapView.keepWhereHandRests();
         mapView.showBasemap();
