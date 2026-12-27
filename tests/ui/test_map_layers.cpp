@@ -1674,6 +1674,8 @@ TEST_CASE("A click on a station stops a flight", "[map-layers][aside]") {
   click.click_gauge_at({500, 400});
   rig.state().selection()->clear();
   const QVariant before = rig.map().property("center");
+  // The other cases' flights take no time.
+  REQUIRE(rig.window().setProperty("motion", true));
   REQUIRE(QMetaObject::invokeMethod(&rig.map_view(), "resetView"));
   REQUIRE(mov::test::drive_until(
       [&] { return rig.map().property("center") != before; }, 5s));
