@@ -71,8 +71,20 @@ inline double layout_number(const ShellRig& rig, const char* name) {
   return value.toDouble();
 }
 
-/// Selects a gauge and waits until its chart is drawn and the card, which has
-/// been no taller since it opened, is laid out.
+/// Whether the Details chart is on the screen as a user finds it: its plots
+/// stand where they stay, and take a press over their whole height. That height
+/// is the panes' column's, which only the next frame's polish gives it: after
+/// the chart has its size, but before a frame has shown it.
+inline bool chart_takes_a_press(const QuickHarness& harness) {
+  const auto* const chart = harness.find("detailsChart");
+  const auto* const plots = harness.find("chartGestures");
+  return chart != nullptr and plots != nullptr and
+         chart->property("settled").toBool() and plots->width() > 0 and
+         plots->height() > 0;
+}
+
+/// Selects a gauge and waits until its chart is drawn, takes a press, and the
+/// card, which has been no taller since it opened, is laid out.
 inline void open_chart(ShellRig& rig, const char* station) {
   select_a_station(rig, station);
   const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
@@ -85,7 +97,8 @@ inline void open_chart(ShellRig& rig, const char* station) {
                rig.state().details()->chart()->panel()->panes()->rowCount({}) >
                    0 and
                chart->height() == chart->implicitHeight() and
-               frame->implicitHeight() == layout_number(rig, "neededHeight");
+               frame->implicitHeight() == layout_number(rig, "neededHeight") and
+               chart_takes_a_press(rig.harness);
       },
       std::chrono::seconds{30}));
 }
