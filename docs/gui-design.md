@@ -120,7 +120,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | Seam | Phase 4 provides | Used by |
 |---|---|---|
 | `app::SeriesListModel` | the selection's series as values, each with label, quantity, unit, datum, color role and visibility | Phase 5 chart model, export |
-| Details chart slot | a `Loader`, active while there are data, of a placeholder; since Phase 5 (C17) of `ChartView`, which takes the `Chart` and its panel surface, whose content carries the units and the zone | `docs/chart-design.md` §7.1 |
+| Details chart slot | a `Loader`, active while there are data, of `ChartView`, which takes the `Chart` and its panel surface; the chart's content carries the units and the zone | `docs/chart-design.md` §7.1 |
 | `ModalHost` | an in-window modal with a scrim, Escape and focus return | expanded chart (D58) |
 | `view::StationRef` | the identity of anything selectable on the map | D59 compare, Phase 6 layers |
 | `app::ProjectLayerListModel` | project layers with kind, palette slot, visibility and payload | Phase 6 model and HWM layers |
@@ -205,7 +205,7 @@ design change never touches what the CLI links (D77).
 | `providers` | GP: `SerialQueue` (§3.4); `keep` and `KeptChain` (rule 2 as a type) and `run_guarded`, from `src/cli/qt/session.hpp:79-103`; cache hits finished on the Network's thread; `CatalogStore::refresh` reworked (§4.5) |
 | `view` | `StationRef` and `LayerId`; each type's default visibility (§5.2); the marker radius table, the station-layer table and `pick` (§5.3); `build_station_payload` and `build_project_payload` (§5.2); time-range presets; CO-OPS product menu rows; palette slots; `resolve_dark` and `frosting_enabled` (§6); `parse_user_settings` and `serialize_user_settings` (§4.10); the watchdog decision (§6.5) |
 | `app` | composition objects and view-models (§4), `SettingsStore`, `SettingsWriter`, `SecretStore`, `Clock` and timers, search folding, messages |
-| `ui` | QML modules `MetOceanViewer.Design` and `MetOceanViewer`; the composition function; font registration; `QML_FOREIGN` registrations; map glue (sprite files and `GlyphSprite`, style expressions, `css()`); `RenderEnvironment` and the frame watchdog |
+| `ui` | QML modules `MetOceanViewer.Design` and `MetOceanViewer`; the composition function; font registration; `QML_FOREIGN` registrations; map glue (sprite files and `GlyphSprite`, style expressions, `css()`); the renderer's facts and, with G8, the frame watchdog |
 
 The packaged-`proj.db` startup step, which `ui` and the CLI each had, lives in `io`
 (`io::use_projection_data_dir_if_present`), not in `app` as revision 2 planned: the CLI calls
@@ -406,9 +406,8 @@ still has (PD §6.4).
 states the order; this is the same list:
 0. **Export raises its stop** (`AppState`'s, in its destructor), and waits for nothing. Whether
    the user was asked before is decided as the window closes, or as the session ends (decision 129,
-   `docs/chart-design.md` §6.4). A file
-   being written on the pool or the netCDF queue stops at the writer's next poll, and the file it
-   was to replace stays as it was (`docs/chart-design.md` §4). An image is made on a pool of its
+   `docs/chart-design.md` §6.4). A file being written on the pool or the netCDF queue stops at the
+   writer's next poll, and the file it was to replace stays as it was. An image is made on a pool of its
    own, `CompositionRoot::image_pool_`, a member declared before `state_`: it joins right after
    `AppState` is gone, so its task, which uses fonts, ends before `~QGuiApplication` removes them.
    A paint asks for the stop every few strokes.
@@ -474,11 +473,11 @@ AppServices  (owner; seen only by run_application)
 MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's MapboxCheckChoice)
 FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
-  Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
-  Query, SelectionFetch, Details, Compare, MapPointer, MapMarks, Export, StationSearch,
-  Favorites, Recents,
-  NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
-  CatalogStartup
+  Appearance, NotificationListModel, StationLayers, ProjectLayerListModel, MapCamera,
+  MapboxSetting, MapSettings, Selection, DisplaySetting, Query, MapScale, SelectionFetch,
+  Details, Compare, MapPointer, MapMarks, Export, QuitGuard, CatalogRefresher, CatalogStartup,
+  FirstRun, Favorites, Recents, StationSearch, ReleaseCheck, SettingsPage, SidePanelState,
+  UsgsKeySetting, AddData
 Compare      (composition only, owned by AppState)
   CompareSet, CompareData, CompareChartFeed, ComparePanel, CompareAnnouncer
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
@@ -500,9 +499,9 @@ QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
   G7d): the settings file, the catalog cache directory, the transport factory and what the
   application's clock starts at (`clock_start`: the computer's time, or the day of the recorded
   data that a test shows), as `cli::qt::RunnerConfig` does for the CLI, and how the Mapbox token
-  is checked, which has no default (`MapboxApi` for the application, `NoMapboxCheck` for the self-test and most
-  tests; §5.1). `AppServicesOptions::for_user()` is the application's (`settings.ini` in
-  `QStandardPaths::AppConfigLocation`, `CatalogStore::default_cache_dir()`,
+  is checked, which has no default (`MapboxApi` for the application, `NoMapboxCheck` for the
+  self-test and most tests; §5.1). `AppServicesOptions::for_user()` is the application's
+  (`settings.ini` in `QStandardPaths::AppConfigLocation`, `CatalogStore::default_cache_dir()`,
   `QnamTransport`). It reads no file: constructing a user-scope `QSettings` only to ask its
   file name would read the INI files; `in_directory(dir)` puts both
   files in a scratch directory, for the render self-test and the tests, which must not touch
@@ -550,7 +549,7 @@ marked ★ and ★★):
 | `CompareData`, `CompareChartFeed` and its `Chart` | `stateChanged`, `rangeChanged`; `measureChanged`; `contentChanged` | `ComparePanel` (the rows' words, the title, the unit) |
 | `CompareSet`, `CompareData` | `added`, `addRefused`, `takenOut`, `layerForgotten`; `stateChanged` | `CompareAnnouncer` → `ComparePanel::announced` (QML) or `NotificationListModel` |
 | `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareData` (its members' fetches, on the next turn) |
-| `DisplaySetting` | `changed` | `CompareData` (displays its members again) |
+| `DisplaySetting` | `changed` | `Details`, `CompareData` (they display what they hold again) |
 | `CompareData` | `stateChanged`, `rangeChanged` | `CompareChartFeed` (the lines, the window) |
 | `CompareSet` | `added`, `removed`, `shownChanged` | `CompareChartFeed` (the span, the lines, all flags to its `Chart`) |
 | `DisplaySetting`, `StationLayers` | `changed`; `installed(source)` | `CompareChartFeed` (the zone, the lines' names) |
@@ -561,13 +560,14 @@ marked ★ and ★★):
 | `ComparePanel` | `start_with(choice)`, then `select(ref, fly_to)` | `Query`, `Selection` (a member's Details) |
 | `ProjectLayerListModel` | `removed(id)` | `Selection`, `CompareSet` (`forget_layer`) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
-| `Query` | `displayChanged` (units, zone, NDBC column) | `Details` (re-derive) |
+| `Query` | `displayChanged` (NDBC column) | `Details` (displays again) |
+| `Query` | `fetchAsked` ("Fetch range") | `SelectionFetch` |
 | `SelectionFetch` | calls `Query::adopt(id, SiteSeries)` ★ | `Query` (USGS menus; emits neither signal) |
-| `SelectionFetch` | `outcome(generation, FetchOutcome)` | `Details` |
+| `SelectionFetch` | `started`, `progressed`, `outcome`, each with its generation | `Details` |
 | `Details` | `retry()`, `cancel()` | `SelectionFetch` |
 | any view-model | `post(Toast)` | `NotificationListModel` |
 | `Appearance` | `dark`, `reduceMotion`, `frosted` | `Tokens` inputs (bound once in `Main.qml`; `frosted` from G8) |
-| `RenderEnvironment` (ui) | renderer facts, watchdog trips | `Appearance` |
+| `ui::tell_renderer` | whether the renderer is a GPU | `Tokens.motion` (through `Main.qml`, §6.7) |
 | `StationLayers`, `ProjectLayerListModel` | payload changes | map glue (ui) |
 
 ★ `Query::adopt` installs the USGS series menu and chooses its series (`core::usgs::default_series`,
@@ -592,8 +592,8 @@ neither side tells of a flag that it had already (`docs/chart-design.md` §6.3).
    - `SelectionFetch` coalesces the change with any query change made in the same turn and
      starts one fetch.
 4. The fetch's GUI stage (§4.3) emits `outcome(Fetched{raw})`.
-5. `Details` starts a pool derivation keyed on (raw, units, zone) and installs the result in
-   a GUI continuation (§4.4).
+5. `Details` derives the display on the pool and installs the result in a GUI continuation
+   (§4.4).
 6. The panel's bindings update.
 
 **One search, end to end** (§4.8):
@@ -637,59 +637,67 @@ neither side tells of a flag that it had already (`docs/chart-design.md` §6.3).
   `QueryProblem` is shown in Details and never sent. A query is state, not a
   request: whether to fetch again is decided by comparing the requests, not the queries.
   A Latest range resolves at `now` floored to the minute, so requests compare equal only
-  when made at the same `now`: `SelectionFetch` keeps the `now` of the request it sent and
-  makes `view::edited_request(query.request(), sent_now)` again to compare.
+  when made at the same `now`: `SelectionFetch` keeps the `now` of the request it sent
+  (`SentRequest`) and makes `view::edited_request` at it again to compare.
 
 ### 4.3 The selection fetch
 
-`SelectionFetch` owns the fetch of the current selection and nothing else:
-- `pending_` (a `KeptChain`, §3.4 rule 2);
-- the generation;
-- the stall timer.
+Two objects share the work:
+- **`app::StationFetch`** (`mov/app/station_fetch.hpp`) fetches one station's data: one request at a
+  time, given to it whole. It knows no `Selection` and no `Query`, so the compare set holds one for
+  each member (`docs/chart-design.md` §6.3).
+- **`app::SelectionFetch`** (`mov/app/selection_fetch.hpp`) drives one for the current selection:
+  it turns changes of `Selection` and `Query` into requests. `AppState::selection_fetch()` is C++
+  only, not registered for QML. Its signals, `generation()`, `loading()` and `stale_dropped()` are
+  its `StationFetch`'s.
 
-The progress watch is the `KeptChain`'s own (`keep` with a progress callback, below).
+**`SelectionFetch`:**
+- **One fetch per turn.** `Selection::changed` stops the fetch in its own turn, so a result for the
+  previous station cannot land in between. `Query::requestEdited` stops it only when
+  `view::edited_request` at the sent request's `now` differs from the request sent (`sent()`,
+  §4.2). Either schedules one restart, on a zero-delay timer from the `TimerSource`, so a selection
+  that also changes the query costs one fetch. `Query::fetchAsked` restarts as §4.7 says.
+- **`cancel()`** (the panel's button) stops the fetch in flight, or the restart due this turn, and
+  ends it `Cancelled`; it does nothing when neither is there. What `Details` shows then is in §4.7.
+- **`retry()`** restarts now, with the current selection and query.
 
-Its typed outcome is a variant: `Fetched{shared_ptr<const RawSeries>}`, `Failed{fetch::Failure}`,
-`Stalled`, `Cancelled`, or `NotOffered{QueryProblem}`. Every kept chain is a `KeptChain`:
-the owner cancels it but never reads it.
-
-```cpp
-void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // GUI thread
-  Head<Result<RawSeries>> head = provider.fetch(request, options);  // Network's thread (GP)
-  const auto stage = ++stage_;
-  KeptChain chain = keep(std::move(head), *this,
-      [this, gen](QFuture<Result<RawSeries>> f) {
-        auto result = take_finished(f);
-        if (gen != generation_) { ++stale_dropped_; Q_EMIT staleDropped(); return; }
-        finish(gen, std::move(result));          // outcome(Fetched or Failed)
-      },
-      [this, gen](fetch::Progress p) { on_progress(gen, p); });  // see Progress below
-  if (stage_ == stage) pending_ = std::move(chain);  // a continuation that ran inside
-}                                                     // then() may have started a later stage
-```
-
-- **One fetch per turn.** `Selection::changed` and `Query::requestEdited` mark the fetch
-  dirty. A zero-delay timer then calls `restart()` once, so a selection that also changes
-  the query costs one fetch.
-- **`restart()`** first stops the current fetch:
-  - `pending_.cancel()`, which also drops the chain's watch and its queued calls;
-  - stop the stall timer;
-  - increment the generation.
-
-  Then it builds the request. A `QueryProblem` gives `NotOffered`, and nothing is fetched.
-- **USGS is two explicit stages.** `view::edited_request` gives `SeriesFirst{id}` for a site
-  whose series are not adopted yet. The first stage is `usgs.series(id).then(this, f)`,
-  stored in `pending_`. `f` drops the result if the generation changed. Otherwise it calls
-  `query.adopt(id, site)` (the id and the `SiteSeries` travel as one value from the fetch),
-  which chooses the series: the user's on a second adoption (Retry, refresh) when the site
-  still has it, else `core::usgs::default_series` (`core`'s default order, at the
-  sublocation `usgs::map_default` picks). `f` then makes
-  `view::edited_request(query.request(), now)` again: a `QueryProblem` (no series to
-  ask: `usgs::NotOffered::parameter`) gives `NotOffered`; a `ProviderRequest` goes to
-  `start_data(gen, …)`, which replaces `pending_`.
-  So one `pending_.cancel()` stops whichever stage is running. `unwrap()` is not used: it
-  cancels the nested future only when the outer one was already cancelled
-  (`qfuture_impl.h:871-875`).
+**`StationFetch`:**
+- **Requests.** `start(EditedRequest, now)` stops the fetch in flight and makes the request.
+  `sent()` is the request last made and its `now`. `stop()` ends the fetch without an outcome.
+- **Providers.** `FetchProviders` is `providers::DataProviderRefs`, a reference per
+  `DataProviders` entry. A request goes to the provider whose `Request` is its alternative
+  (`providers::provider_for`); `core::ProviderRequest` is checked to have one alternative per
+  provider, in the list's order (decision 105).
+- **Outcome.** `FetchOutcome` is `Idle` (nothing selected), `InMemory{station}` (a project station,
+  which is not fetched), `Unlisted{view::CoopsUnlisted}`, `NotOffered{QueryProblem}`, `Fetched`,
+  `Failed{fetch::Failure}`, `Stalled` or `Cancelled`. `Fetched` holds the `RawSeries` (a variant of
+  `fetch::Fetched<P::Value>` for each `P` of `providers::DataProviders`, the trail included) as a
+  non-null `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the pool.
+- **Signals.** `started(gen)` (loading, progress unknown), `progressed(gen, FetchProgress)`, then
+  one `outcome(gen, FetchOutcome)`. All three carry the generation of the fetch they belong to.
+  - Each stop moves `generation()` on, so after `Cancelled` or `Stalled` it is past the outcome's.
+  - `Idle`, `InMemory`, `Unlisted` and `NotOffered` have no `started`, and neither has a
+    `Cancelled` for a restart that was due but had not begun.
+  - A fetch stopped by a later `start()` or by `stop()` emits no outcome.
+  - Signals are synchronous, so a slot that starts another fetch from inside an emission makes the
+    new generation's signals reach the later slots first. A listener among several drops a signal
+    older than the last one it saw.
+  - A generation belongs to one object: two fetches count from the same start.
+- **One chain.** The fetch in flight is one `KeptChain` (§3.4 rule 2), `pending_`: one cancel stops
+  whichever stage runs. A stage that `keep()` runs at once may have started the next one, so
+  `keep_stage` stores a chain only if no later stage has begun meanwhile.
+- **USGS is two stages.** `view::edited_request` gives `SeriesFirst{id}` for a site whose series are
+  not adopted yet. The first stage fetches them and hands the id and the `SiteSeries`, as one value,
+  to the `AdoptSeries` sink, `(id, SiteSeries, now) -> EditedRequest`, at the clock's `now` then.
+  - `SelectionFetch`'s sink calls `Query::adopt`, which chooses the series: the user's on a second
+    adoption (Retry, refresh) when the site still has it, else `core::usgs::default_series`
+    (`core`'s default order, at the sublocation `usgs::map_default` picks). It then makes the
+    query's request again.
+  - A `QueryProblem` (no series to ask: `usgs::NotOffered::parameter`) ends in `NotOffered`; a
+    `ProviderRequest` is the second stage, and becomes the request sent.
+  - A sink that stops or restarts the fetch ends that stage.
+  - `unwrap()` is not used: it cancels the nested future only when the outer one was already
+    cancelled (`qfuture_impl.h:871-875`).
 - **Stall timeout** (S8). One rule for every fetch, the selected station's, a compared one's and a
   catalog refresh: `app::StallClock`, 120 s, which `StationFetch` and `CatalogRefresher` each hold.
   - It starts again at each sign of life (`fetch::Progress::signs`, PD §6.4): the fetch's own
@@ -699,146 +707,71 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   - Being let through the gate is no sign, nor is a timeout. A silent host is therefore told of
     after 120 s to everyone who waits for it, while six buoys at 25 s a file wait their turns.
   - It stands still only in a pause the server asked for (Retry-After; `Activity::held`), and starts
-    again when that is over. A pause above `RetryPolicy::max_retry_after` (120 s too, but a limit of its own) is
-    waited out by nobody: each fetch that needs the host fails `RateLimited` at once, until no more
-    than that is left. One that waits out a shorter pause of its own hears of it when that is over.
-    The words say when to try again: in so many minutes, or in an hour, the longest a host is held
-    (PD §5.3).
+    again when that is over. A pause above `RetryPolicy::max_retry_after` (120 s too, but a limit of
+    its own) is waited out by nobody: each fetch that needs the host fails `RateLimited` at once,
+    until no more than that is left. One that waits out a shorter pause of its own hears of it when
+    that is over. The words say when to try again: in so many minutes, or in an hour, the longest a
+    host is held (PD §5.3).
 
-  When it runs out it cancels as `restart()` does and emits `Stalled`. The duration comes from
+  When it runs out the fetch is stopped and ends `Stalled`. The duration comes from
   `TimerSource` (§4.11), so tests drive it. The `Network`'s own limits still apply per exchange
   (30 s without a byte, the throughput floor, PD §5.3). No deadline is set in `FetchOptions` (§12).
 - **Progress** (D82): `done of total` from the head's read-only `ProgressView` (PD §6.4),
-  through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch`. The
-  stage drops the watch, hands on the latest progress if it was not heard yet (that one
-  call synchronously, with the stage's rules), then calls `f`; `cancel()` drops the watch
-  too. So the last change is always heard before the result, and none after the result
-  or the cancel, whatever order Qt dispatches queued calls in. A cancel made in that
-  last call stops `f`. With a plain `head.progress().watch()` neither holds. A job
-  finishes in the turn that reports its last change always when the last unit ends a
-  fetch that fails, and when its merge finishes before the continuation is attached.
-  The last `{n, n}` then arrives after the stage (PD §6.4).
-  Progress is mapped to the state only while it is `Loading` for the current generation.
-  `StationFetch::progressed` carries `FetchProgress{step, units, wait}`, and comes only when that
-  changed. `wait` says "Waiting for other requests", or that the service asked for a pause, once
-  the fetch has waited for a second (`wait_told_after`, PROVISIONAL): the spacing between a
-  fetch's own requests is never told.
-- **Cancel** (the panel's button) stops the fetch as `restart()` does. If the last `Ready`
-  result has the current `StationRef` and query, `Details` shows it again. Otherwise the
-  state is `Cancelled`, which has a Retry button.
-- **Retry** runs `restart()` with the current selection and query.
-- **Stale results are observable.** `stale_dropped()` counts them and `staleDropped` signals
-  each one, so tests assert the drop rather than the absence of a change.
-
-**As built (G10b).** `mov/app/selection_fetch.hpp`; `AppState::selection_fetch()` (C++ only,
-not registered for QML).
-- **Outcome.** `FetchOutcome` is `Idle` (nothing selected), `InMemory{station}` (a project station,
-  which is not fetched), `Unlisted{view::CoopsUnlisted}`, `NotOffered{QueryProblem}`, `Fetched`,
-  `Failed{fetch::Failure}`, `Stalled` or `Cancelled`. `Fetched` holds the `RawSeries` (a variant of
-  `fetch::Fetched<P::Value>` for each `P` of `providers::DataProviders`, the trail included) as a
-  non-null `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the pool.
-- **Providers.** `FetchProviders` is `providers::DataProviderRefs`, a reference per
-  `DataProviders` entry. A request goes to the provider whose `Request` is its alternative
-  (`providers::provider_for`); `core::ProviderRequest` is checked to have one alternative per
-  provider, in the list's order (decision 105).
-- **Signals.** `started(gen)` (loading, progress unknown), `progressed(gen, FetchStep,
-  fetch::Progress)`, then one `outcome(gen, FetchOutcome)`. All three carry the generation
-  of the fetch they belong to, so Details can pair an outcome with its `started`. Each stop
-  moves `generation()` on, so after `Cancelled` or `Stalled` it is past the outcome's.
-  `Idle`, `Unlisted` and `NotOffered` have no `started`, and neither has a `Cancelled` for
-  a restart that was due but had not begun. A fetch stopped by a later change emits no
-  outcome; the next restart's signals follow.
-- **Progress is per step.** `FetchStep{number, count}`: a USGS site whose series are not
-  adopted yet takes two steps (the series 1 of 2, the data 2 of 2), any other fetch one.
-  Within a step `done` and `total` never decrease; the next step starts from its own start.
-- **Calls.** `cancel()` stops the fetch in flight, or the restart due this turn, and ends it
-  `Cancelled`; it does nothing when neither is there. `retry()` restarts now. `loading()`
-  and `generation()` read the state.
-- **Stops at once.** `Selection::changed` stops the fetch in its own turn, not at the
-  restart: a result for the previous station must not land in between. `requestEdited`
-  stops it only when `edited_request` at the sent request's `now` differs from the request
-  sent. Either schedules the one restart (a zero-delay timer from the `TimerSource`).
-- **USGS.** The series stage's value is the id and the `SiteSeries` together; the data
-  request after `adopt` uses the clock's `now` then, and becomes the request sent.
-- **Stale drops.** A cancelled chain never runs its stage, but a head that has already
-  finished at `keep()` runs its stage inside `keep()`, before `pending_` holds the chain.
-  A job that ends in its first steps does that: an NDBC range wholly after now plans no
-  units. A stop made from the progress told there (a `progressed` slot) reaches no chain,
-  and the stage's result is dropped as stale. The drop keeps the runtime check from
-  being an assertion: without it an outcome would follow the stop. Elsewhere the count
-  stays 0; the tests and the `[stress]` cases (`mov_app_selection_fetch_stress`) assert
-  it.
-
-**As built (C11, Phase 5).** The fetch itself is `app::StationFetch`
-(`mov/app/station_fetch.hpp`), which knows no `Selection` and no `Query`, so the compare set
-can hold one per member (docs/chart-design.md §6.3). `SelectionFetch` is a thin owner over
-one; its signals, generation, Cancel, Retry and tests are unchanged.
-- `start(EditedRequest, now)` stops the fetch in flight and makes the request; `sent()` is
-  the request last made and its `now`, which `SelectionFetch` compares an edit against.
-- The USGS series go to an `AdoptSeries` sink, `(id, SiteSeries, now) -> EditedRequest`,
-  called synchronously in the series stage at the clock's `now` then. `SelectionFetch`'s
-  sink calls `Query::adopt` and makes the query's request again. A sink that stops or
-  restarts the fetch ends that stage.
-- `stop()` ends the fetch without an outcome; `cancel()` ends it `Cancelled`, and does
-  nothing when nothing is loading. A restart due is `SelectionFetch`'s: its `cancel()`
-  stops the StationFetch and emits that `Cancelled` itself, as before.
-- **One outcome per generation**, and generations grow in the order of their `started`.
-  Signals are synchronous, so a slot that starts another fetch from inside an emission
-  makes the new generation's signals reach the later slots first. A listener among
-  several drops a signal older than the last one it saw.
-- The fetch's outcome types (`FetchOutcome`, `FetchGeneration`, `FetchStep`, `RawSeries`)
-  live in its header. A generation belongs to one object: two fetches count from the
-  same start.
-- **It is never destroyed from inside its own signals or its sink**: the stage goes on
-  using the object after it emits. An owner that drops one from there stops it and calls
-  `deleteLater()`. The destructor checks the rule (`qFatal`) and `notifying()` reports it.
-  A fetch waiting for its deferred delete still holds its sink, which captures its owner:
-  it is a `QObject` child of that owner, or is never started again.
-- Its tests (`test_station_fetch.cpp`) drop a fetch from `started`, `progressed`, the
-  outcome, the stall's outcome and the sink. The `[stress]` cases
-  (`mov_app_station_fetch_stress`) add, restart, cancel and drop up to six fetches at
-  random, some from their own signals and sink, at the gate's pace too. They check one
-  outcome per generation, and they check that every fetch ends by itself before the
-  final restart. They do not reach QTBUG-151272's path (a stage attached to a finished
-  head, then cancelled), which rule 2 excludes.
+  through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch`.
+  - The stage drops the watch, hands on the latest progress if it was not heard yet (that one call
+    synchronously, with the stage's rules), then calls `f`; `cancel()` drops the watch too. So the
+    last change is always heard before the result, and none after the result or the cancel, whatever
+    order Qt dispatches queued calls in. A cancel made in that last call stops `f`.
+  - With a plain `head.progress().watch()` neither holds. A job finishes in the turn that reports
+    its last change always when the last unit ends a fetch that fails, and when its merge finishes
+    before the continuation is attached. The last `{n, n}` then arrives after the stage (PD §6.4).
+  - `progressed` carries `FetchProgress{step, units, wait}`, and comes only when that changed.
+    `step` is a `FetchStep{number, count}`: a USGS site whose series are not adopted yet takes two
+    steps, any other fetch one. Within a step the units done and known never decrease.
+  - `wait` says "Waiting for other requests", or that the service asked for a pause, once the fetch
+    has waited for a second (`wait_told_after`, PROVISIONAL): the spacing between a fetch's own
+    requests is never told.
+- **Stale drops.** A cancelled chain never runs its stage, but a head that has already finished at
+  `keep()` runs its stage inside `keep()`, before `pending_` holds the chain. A job that ends in its
+  first steps does that: an NDBC range wholly after now plans no units. A stop made from the
+  progress told there (a `progressed` slot) reaches no chain, and the stage's result is dropped as
+  stale; without the check an outcome would follow the stop. `stale_dropped()` counts the drops and
+  `staleDropped` signals each, so tests assert the drop rather than the absence of a change.
+  Elsewhere the count stays 0.
+- **It is never destroyed from inside its own signals or its sink**: the stage goes on using the
+  object after it emits. An owner that drops one from there stops it and calls `deleteLater()`. The
+  destructor checks the rule (`qFatal`) and `notifying()` reports it. A fetch waiting for its
+  deferred delete still holds its sink, which captures its owner: it is a `QObject` child of that
+  owner, or is never started again.
+- **Tests.** `test_station_fetch.cpp` drops a fetch from `started`, `progressed`, the outcome, the
+  stall's outcome and the sink. The `[stress]` cases (`mov_app_station_fetch_stress`) add, restart,
+  cancel and drop up to six fetches at random, some from their own signals and sink, at the gate's
+  pace too. They check one outcome per generation, and that every fetch ends by itself before the
+  final restart. They do not reach QTBUG-151272's path (a stage attached to a finished head, then
+  cancelled), which rule 2 excludes. `test_selection_fetch.cpp` has the selection's side, and
+  `mov_app_selection_fetch_stress`.
 
 ### 4.4 Display derivation
 
-`Details` derives what the panel shows from `Fetched{raw}`: series in display units, labels,
-`quick_stats`, and `residual` for an observed/predicted pair. It reads units and zone from
-`Query` when it starts a derivation:
+`Details` derives what the panel shows from a `Fetched` outcome, or from a project layer's table:
+series in display units, labels, the tiles, the residual of an observed and predicted pair, and the
+chart's content (`docs/chart-design.md` §6.2). §4.7 has the rules of a display. Its inputs are
+`DisplayInputs`: the units and the zone, which `DisplaySetting` holds, and the NDBC column, which
+the `Query` holds with the station (`view::shown_column(choice, has)` is the one shown).
 
-```cpp
-const auto key = ++display_generation_;
-QtConcurrent::run(derive, raw /* shared_ptr<const> */, units, zone)
-  .then(this, [this, key](QFuture<Displayed> f) {
-    auto d = take_finished(f);
-    if (key != display_generation_) return;      // superseded: dropped
-    install(std::move(d));
-  });
-```
+- It runs on the pool, with the inputs read when it starts. A generation (`display_generation_`)
+  drops a result that something newer has overtaken; the task is never cancelled, and its future
+  never stored in a chain.
+- `DisplaySetting::changed` and `Query::displayChanged` run it again on the raw series held.
+  Nothing is fetched.
+- Statistics are computed from the converted series.
 
-- The derivation's future is never stored in `pending_` and never cancelled. A superseded one
-  finishes on the pool and is dropped.
-- `Query::displayChanged` (units, zone, NDBC column) re-runs the derivation on the raw data
-  already held. The zone is `Query::display_zone()`; the NDBC series shown is
-  `view::shown_column(choice, has)`.
-  Nothing is fetched again.
-- Statistics are converted as scalars where the conversion is affine, so they are not
-  recomputed.
-
-**State.** `Details::state()` returns `const DetailsState&`, the variant that tests assert on:
-`Empty`, `NotOffered{QueryProblem}`, `Loading{done, total}`, `Ready{shared_ptr<const Displayed>,
-StationRef, RequestState}`, `Cancelled`, `Stalled`, or `Failed{Message}`. QML sees a projection:
-- `kind`, a `Q_ENUM` that the panel switches on with a `StackLayout`;
-- `progressDone`, `progressTotal`, `messageTitle`, `messageBody`, `canRetry`; as built
-  (G13a) the messages of Failed, Stalled, NotOffered and Unlisted are plain sentences
-  naming the provider, with a next step where one helps ("Couldn't reach NOAA CO-OPS." /
-  "Check your internet connection."), from `mov/app/details_words.hpp`; the technical
-  account (`fetch::describe`: the window, the host, the reason) is `messageDetails`,
-  which the panel keeps behind a "Details" button, collapsed for each new message;
-- the header fields;
-- `stats` and `series`, two list models.
+`Details::state()` returns `const DetailsState&`, the variant that tests assert on (§4.7). QML sees
+a projection of it. The messages of `Failed`, `Stalled`, `NotOffered` and `Unlisted` are plain
+sentences naming the provider, with a next step where one helps ("Couldn't reach NOAA CO-OPS." /
+"Check your internet connection."), from `mov/app/details_words.hpp`; the technical account
+(`fetch::describe`: the window, the host, the reason) is `messageDetails`, which the panel keeps
+behind a "Details" button, collapsed for each new message.
 
 ### 4.5 Startup, catalogs and refresh
 
@@ -976,7 +909,8 @@ Errors stay values up to `app`. `app::to_message` (`mov/app/to_message.hpp`) bui
 `Message{title, body, details}` (`mov/app/message.hpp`) from `fetch::describe` (PD §6.9),
 `io::Error`, a netCDF queue's `ReadError`, `RefreshProblem`, `QueryProblem` and the settings
 file's errors. An export's words are `mov/app/export_words.hpp`'s. For a span of rejected
-settings it returns `optional<Message>`: none when the span is empty. QML shows messages as plain text only.
+settings it returns `optional<Message>`: none when the span is empty. QML shows messages as plain
+text only.
 
 `NotificationListModel` holds toasts, shown bottom center. Its rows are the visible toasts
 (roles `kind`, `title`, `body`, `details`, `actions`, `progress`); QML calls `dismiss(row)` and
@@ -1045,7 +979,7 @@ offer):
 - **USGS:** 62620, 62619 or 00065 before 00060.
 - **NDBC:** `WSPD`, then `WVHT`, `PRES`, `ATMP`, `WTMP`.
 
-**The Range field** is `app::RangeField` (C27): the presets, the custom range, the days offered and
+**The Range field** is `app::RangeField`: the presets, the custom range, the days offered and
 their reasons. The `Query` is one, for the selected station, and `ComparePanel::range` another, for
 the compared ones, so `RangeButton.qml` and `RangePopover.qml` serve both bars.
 
@@ -1060,7 +994,8 @@ one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
   every product and datum it holds is one the station offers. Its only constructors are
   `start` (the defaults) and `relisted` (a refreshed catalog). `NdbcChoice::column` is a row
   of `ndbc_column_menu` (`view::NdbcColumn`): a display choice kept in the station's choice
-  because it starts anew with each station. The range carries over to the next station. A session starts at the 24 h preset, as v4 started at the last day.
+  because it starts anew with each station. The range carries over to the next station. A session
+  starts at the 24 h preset, as v4 started at the last day.
 - **Menus.** Computed from the state when read (`view::product_menu`, `datum_menu`: rows
   of a label and a detail, and the chosen row). The datum menu lists the `coops_datum_menu`
   rows the station serves: the tidal datums high to low, then NAVD88, STND and IGLD85. The
@@ -1122,13 +1057,16 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 - **Fields.** At the card's width (520 px) none elides with its default choice: Parameter
   shows a glyph in place of its label, and the CO-OPS rows say "Water level" (observed
   against predicted, 6 min), "Water level, hourly", "Observed only, …", "Predicted only, …",
-  the group naming what they measure. Parameter: busy while a USGS site's series load (`seriesPending`), off with
-  `parameterNote` when there is no menu (a CO-OPS station not in the list, a project
-  station: "Every series of the file"); filterable past eight rows; an NDBC buoy with no
-  column chosen reads "Automatic". Datum: shown when the station has datums, off with
-  `datumNote` ("Wind takes no datum") while the product takes none. Range: `rangeText`,
-  `rangeDescription` in its tooltip and accessible name, 212 px at most; off for a project station. A field that is off
-  keeps its tab stop and gives its reason in its tooltip and description.
+  the group naming what they measure. A field that is off keeps its tab stop and gives its reason
+  in its tooltip and description.
+  - Parameter: busy while a USGS site's series load (`seriesPending`), off with
+    `parameterNote` when there is no menu (a CO-OPS station not in the list, a project
+    station: "Every series of the file"); filterable past eight rows; an NDBC buoy with no
+    column chosen reads "Automatic".
+  - Datum: shown when the station has datums, off with `datumNote` ("Wind takes no datum")
+    while the product takes none.
+  - Range: `rangeText`, 212 px at most, with `rangeDescription` in its tooltip and accessible
+    name; off for a project station.
 - **Range popover.** The four presets with `presetSpans()` ("Dec 21, 21:12 – now"), applied
   on a click; From and To `DateField`s ("Dec 19, 2026 21:12" or ISO, a year of four digits,
   `view::parse_civil_time`); the `MonthCalendar` over day numbers in the display zone, for
@@ -1143,10 +1081,10 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     display zone: before the provider's first (`view::history_table`: CO-OPS and USGS keep
     their whole record, NDBC begins in 1970), and after today unless the parameter includes
     predictions (`view::includes_predictions`, decision 121: the CO-OPS "Water level" and
-    "Predicted only" rows; these stop two years after it, `view::prediction_reach`). The calendar draws those days off; a
-    typed one gets the same reason under its field, and `setCustomRange` refuses it. A range
-    carried over from another station or parameter is kept, with the reason under the bar
-    (`rangeLimitNote`). Today and the limits are read each time the popover opens and on a
+    "Predicted only" rows; these stop two years after it, `view::prediction_reach`). The calendar
+    draws those days off; a typed one gets the same reason under its field, and `setCustomRange`
+    refuses it. A range carried over from another station or parameter is kept, with the reason
+    under the bar (`rangeLimitNote`). Today and the limits are read each time the popover opens and on a
     zone change.
   - **Past now.** A "Water level" range past now shows the observations so far and the
     predictions to its end; one wholly after now the predictions alone. CO-OPS answers the
@@ -1167,9 +1105,8 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 - **Texts.** `rangeText` is a preset's name or a Custom range's days ("Nov 28 – Dec 4",
   "Dec 19 – 25" within one month, "Dec 19"), an end at midnight naming the day before; the year
   comes once, at the end ("Sep 12 – 18, 2004"), when either is not in the current one, and on
-  both when they differ. `rangeDescription` has a
-  Custom range's times, years and zone, and none of a preset's bounds, which move with the
-  clock.
+  both when they differ. `rangeDescription` has a Custom range's times, years and zone, and none
+  of a preset's bounds, which move with the clock.
 - **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit
   and datum never elide, the zone shows as `zoneAbbreviation` and elides first; screen
   readers hear the zone's full name) opening a `Menu`: Metric, English, the quick zones, and
@@ -1187,19 +1124,21 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 Project stations select the same way. Their Details come from memory, with no fetch.
 
 **As built (G10c).** `mov/app/details.hpp`, `data_state.hpp`, `displayed.hpp`, `series_list_model.hpp`;
-`mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile` and, since
-C17, `chart/ChartView`.
-- **State.** `DetailsState` is `Empty`, `Loading{FetchStep, optional<Progress>}`, `Ready{shown,
-  arrival, inputs}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
+`mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile` and
+`chart/ChartView`.
+- **State.** `DetailsState` is `Empty`, `Loading{FetchProgress}`, `Ready{shown, arrival,
+  inputs}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
   `NotOffered`, `Failed` (the `fetch::Failure`, worded at the projection), `Stalled`,
   `Cancelled`. An `Arrival` is `FetchedArrival{raw, station, request, requested, fetched}` or, of a
   project station, `ProjectArrival{raw, station}`. `Loading`, `Arrival`, `Ready` and `severity_of`
-  are in `mov/app/data_state.hpp`, since the compared stations have them too. `Ready` keeps the raw series to display again and the time it arrived (the
-  footer's "Updated 2 min ago", re-worded every 30 s from the `TimerSource`). A selection
+  are in `mov/app/data_state.hpp`, since the compared stations have them too. `Ready` keeps the raw
+  series to display again and the time it arrived (the footer's "Updated 2 min ago", re-worded
+  every 30 s from the `TimerSource`). A selection
   change makes the state `Loading` at once, which also drops a display under way, so the
   previous station's data never shows under the new header. Cancel shows the last `Ready`
-  again, with its chart as it was left (`docs/chart-design.md` §6.2), when `view::edited_request` makes the same request of
-  it and of the current query (the NDBC column is not part of a request).
+  again, with its chart as it was left (`docs/chart-design.md` §6.2), when `view::edited_request`
+  makes the same request of it and of the current query (the NDBC column is not part of a
+  request). Otherwise the state is `Cancelled`, which offers Retry.
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
   predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and
@@ -1210,36 +1149,29 @@ C17, `chart/ChartView`.
   (`ShownSeries::notation`, as in the chart's table), whatever the zoom: a pane's digits follow its
   ticks. Its time is short, "Dec 21, 20:54", but never in doubt (`app::time_text`): with the year
   when that is not the current one, and with the zone's letters in the hour that clocks read twice.
-  Its inputs are `DisplayInputs`: the units, the zone and the NDBC column,
-  which the query holds with the station; `Query::displayChanged` covers all three. It runs
-  on the pool through `run_guarded` with the inputs read when it starts, and a display that
-  finishes in inputs no longer current is made again. A change of the zone alone shares the
+  It runs on the pool through `run_guarded`, and a display that finishes in inputs
+  (`DisplayInputs`, §4.4) no longer current is made again. A change of the zone alone shares the
   series shown, or those of the display under way, and words the tiles again
   (`docs/chart-design.md` §5.1). Each series has a `view::SeriesColor`, an index into
   `Tokens.seriesColors`: observed, predicted and residual have their own, the other series
   (CO-OPS wind's three) take the rest in turn.
 - **Projection.** `kind` (`Details.Ready`, …), `loadingTitle`, `progressKnown`,
-  `progressFraction` (over the steps) and `progressText` in place of `progressDone` and
-  `progressTotal`, the message's title, body and details, `canRetry`, the header fields,
+  `progressFraction` (over the steps), `progressText`, the message's title, body and details,
+  `canRetry`, the header fields,
   `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
   (`SeriesListModel`: label, unit, datum, `swatch` (the color index), `shown`,
   `predicted`;
-  `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats` (`StatListModel`)
-  and, since C14, `chart` (`Chart`).
+  `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats`
+  (`StatListModel`) and `chart` (`Chart`).
 - **QML.** The frame's header is the station's (the star, bound to `Favorites`; Export and
   Expand, which ask the Shell for the export dialog and the expanded chart); its content scrolls
   under it when the Shell's cap is shorter. The
   panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
   as the part shown. The chart slot is a `Loader` of `ChartView`, made with the data and
   gone with them: loading, errors and "no data" are the panel's other parts, never the
-  chart's. A chip's swatch (`SeriesSwatch`) is dashed where the chart dashes the line.
-- **The chart under the hand (C18; `docs/chart-design.md` §7.1, §7.5).** A hover shows the
-  crosshair and its readout card; a drag pans, Ctrl or ⌘ with the wheel or a pinch zooms, and the
-  wheel alone scrolls the card. While zoomed a pill in the first pane, "Showing Dec 21, 06:00 to
-  Dec 22, 02:00 · Reset", gives the fetched range back; the Range field keeps naming that range.
-  A line marks now while it lies in the window. The chart is one tab stop; its keys are listed
-  under "On the chart" in the Keyboard shortcuts dialog. The frame clips its scrolled content a
-  little outside it, so no focus ring is cut off.
+  chart's. A chip's swatch (`SeriesSwatch`) is dashed where the chart dashes the line. The frame
+  clips its scrolled content a little outside it, so no focus ring is cut off. The chart under the
+  pointer and the keys: `docs/chart-design.md` §7.1, §7.5.
 
 ### 4.8 Search, favorites, recents
 
@@ -1552,7 +1484,8 @@ and `ReleaseCheck`. The keychain's bound is the key step's own (`load_usgs_key` 
 wall time.
 
 **`ReleaseCheck`** runs `UpdateCheck::fetch({etag})` at background priority with an explicit
-30 s timeout, after `CatalogStartup::ready()` (startup phase 3) and on "Check now". `classify_update` decides the outcome:
+30 s timeout, after `CatalogStartup::ready()` (startup phase 3) and on "Check now".
+`classify_update` decides the outcome:
 - **`NotModified`** keeps the stored outcome.
 - **`CheckSkipped`** shows nothing, except after "Check now", where it says the check could
   not run.
@@ -1967,16 +1900,17 @@ in no other list (`src/io/include/mov/io/wire/coops_catalog.hpp:44-48`). GC chan
 - **CLI** (D70): `stations list` lists every type by default and gains `--type T[,T...]`,
   taking the type tokens of the table above or their names (`water_level`). A station is
   listed when it has any of the given types. A token or name that is unknown, or not one of
-  the provider's types, is a usage error naming the provider's types. The text and CSV outputs gain a `types` column; the JSON output
-  has none: it stays a valid catalog file, whose stations' types follow from their
-  capabilities.
+  the provider's types, is a usage error naming the provider's types. The text and CSV outputs gain
+  a `types` column; the JSON output has none: it stays a valid catalog file, whose stations' types
+  follow from their capabilities.
 
 **Sources and layers** (S7). There is one GeoJSON source per provider (three), plus one for
 the project layers (as built in G13: one source of every project layer's stations, each
 feature marked `{"layer_<id>": true}` by `view::project_property`, and one circle layer whose
 filter and stroke colors are keyed by that property; MapLibre Qt's style parameters are
-declared once, so a layer added or removed changes the data, not the parameters). Each feature carries one boolean property per type it has, and `active: false`
-for a USGS site that is not current (D92; the rule is under **Payload** below):
+declared once, so a layer added or removed changes the data, not the parameters). Each feature
+carries one boolean property per type it has, and `active: false` for a USGS site that is not
+current (D92; the rule is under **Payload** below):
 
 ```json
 {"type":"Feature","geometry":{"type":"Point","coordinates":[-87.2112,30.4044]},
@@ -2374,9 +2308,9 @@ every change, so the first frame has a view (and counts) without a pan.
     animates `zoomLevel` and `center` together over `Tokens.durationLong` (300 ms,
     `InOutQuad`), the center from `MapCamera::centerFor`. A tap on a station
     (`MapPointer::stationTapped`) moves the map only when Details or the controls beside it
-    cover the station (`MapCamera::nearestCenterFor`). "Zoom 9" is read as the style zoom where the glyphs start (D99):
-    `StationStyle.glyphMinZoomLevel`, Qt Location's `zoomLevel` 10 (`zoom_level_of`).
-    A station of an installed catalog is flown to at once. A catalog station whose
+    cover the station (`MapCamera::nearestCenterFor`). "Zoom 9" is read as the style zoom where the
+    glyphs start (D99): `StationStyle.glyphMinZoomLevel`, Qt Location's `zoomLevel` 10
+    (`zoom_level_of`). A station of an installed catalog is flown to at once. A catalog station whose
     provider has no layer yet (a recent chosen during the startup) waits: that provider's
     first install flies to it if the layer has it, and ends the wait either way; another
     selection ends it too (G11, `MapMarks::on_installed`). A station an installed layer
@@ -2394,7 +2328,7 @@ every change, so the first frame has a view (and counts) without a pan.
   each `Popover`, `Menu` and `PickerField` list counts itself while it shows (a tooltip does
   not); it passes `MapPointer::Press::ClosedPopup` to `tapAt`. On a station that tap still
   selects it.
-- **Sprites** (`src/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
+- **Sprites** (`mov/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
   `GlyphSprite`) for provider glyphs, project squares and, in Phase 6, HWM classes:
   - drawn on the GUI thread with `QPainter` into a `QImage` at the window's device pixel
     ratio;
@@ -2408,8 +2342,8 @@ every change, so the first frame has a view (and counts) without a pan.
   name is reused. The style's image names are not the files': an image whose colors follow the
   theme has a name for each theme (the rule and its reason are at `GlyphSprite`).
 
-  As built (G7a): free functions and `GlyphSprite`, not the `SpriteAtlas` class this page
-  first planned: there is no state shared between sprites. One `GlyphSprite` per provider
+  As built (G7a): free functions and `GlyphSprite`; there is no state shared between sprites. One
+  `GlyphSprite` per provider
   glyph (`glyphSprite` in `StationMapStyle.qml`), its inputs bound to `Tokens`, `Icons`
   and `DevicePixels.ratioOf`. A change of inputs draws once per event-loop turn; the
   write's answer comes back through `then(this, ...)` (§3.4). Every drawing makes the
@@ -2495,8 +2429,8 @@ every change, so the first frame has a view (and counts) without a pan.
 
 ### 6.1 Tokens
 
-`Tokens` is a QML singleton in `MetOceanViewer.Design`, and it replaces `Theme.qml`. Every
-color, size, radius, shadow and duration comes from it; controls hard-code none.
+`Tokens` is a QML singleton in `MetOceanViewer.Design`. Every color, size, radius, shadow and
+duration comes from it; controls hard-code none.
 
 A QML singleton cannot take required properties. `Tokens` therefore exposes two plain inputs,
 `dark`, which `Main.qml` binds once from `appState.appearance`, and `frosted`, unbound
@@ -2583,9 +2517,9 @@ dark. `ThemePreference` (`system`, `light`, `dark`) is the `appearance/theme` se
 `Appearance` calls it with the preference and the current `styleHints.colorScheme`, and
 updates on `colorSchemeChanged`. The answer is never read back from `styleHints`.
 
-`ui::RenderEnvironment` also passes the preference to `styleHints.colorScheme`, for native
-dialogs and title bars only. That write is a request, and `System` writes `Unknown`. The
-basemap follows `dark` (D61).
+From G8 on, `ui` also passes the preference to `styleHints.colorScheme`, for native dialogs and
+title bars only. That write is a request, and `System` writes `Unknown`. The basemap follows
+`dark` (D61).
 
 As built (G3a):
 - **`app::Appearance`** keeps the last value it announced, refreshed on every
@@ -2635,12 +2569,12 @@ controls not restyled.
 | | `ToolTip` | `T.ToolTip` | `ToolTip` |
 | | `Card` (solid) | `T.Pane` | `Pane` |
 | | `ProgressBar` (determinate, indeterminate; G13) | `T.ProgressBar` | `ProgressBar` |
-| | `ScrollMark` (C23), attached to a `Flickable` or beside it | `T.ScrollIndicator` | none |
+| | `ScrollMark`, attached to a `Flickable` or beside it | `T.ScrollIndicator` | none |
 | | `DashedOutline`: the outline of a place that takes a drop | `Shape` | ignored |
 | | `FocusScroller`: a column of controls that scrolls to the one the keyboard is on, with room for its ring | `Flickable` | none |
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
-| | `ChoiceList`, `ChoiceRow` (C22) | `FocusScope`, `T.AbstractButton` | `Grouping` of `RadioButton` |
+| | `ChoiceList`, `ChoiceRow` | `FocusScope`, `T.AbstractButton` | `Grouping` of `RadioButton` |
 | | `PickerField` | `T.ComboBox` | `ComboBox` |
 | | `FieldButton`, `MenuField` (G18) | `T.AbstractButton`, `FieldButton` | `ComboBox`; a list of `ListItem`s |
 | | `DateField` (G18) | `TextField` | `EditableText` |
@@ -2729,8 +2663,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
 - **`Card`** is a `T.Pane`, not an `Item`: it keeps clicks from the map under it, sizes
   itself from one child's implicit size plus `padding`, and is a `Pane` to screen readers
   already. The shadow is a `RectangularShadow` under the face: no texture, so nothing is
-  blurred again while a surface changes its size (§6.7);
-  once G8 makes the face translucent, G8 must keep it from showing through.
+  blurred again while a surface changes its size (§6.7). Once G8 makes the face translucent, G8
+  must keep it from showing through.
 - **Tokens added**: the input `highContrast` (bound in `Main.qml` to
   `Application.styleHints.accessibility.contrastPreference`), which makes `outlineWidth`
   2 instead of 1 and `focusRingWidth` 3 instead of 2; `textAccent`; `outlineControl`
@@ -2774,7 +2708,7 @@ As built (G4b; the composite group):
   is disabled whole. `activated(index)` is the
   user's choice only (a click, Space, Enter, an arrow): a model is written there, not in
   `onCurrentIndexChanged`, which also fires while the bar is built.
-- **`ChoiceList` and `ChoiceRow` (C22)** are for options that need explaining: stacked, each an
+- **`ChoiceList` and `ChoiceRow`** are for options that need explaining: stacked, each an
   icon, a text and a caption that wraps. A row can be disabled alone; its caption then says why,
   and only its icon and text are dimmed, so the reason stays readable. Screen readers hear the
   caption as the row's description. Focus and arrow keys are a `ChoiceBar`'s (`ChoiceOrder` has
@@ -2812,10 +2746,10 @@ As built (G4b; the composite group):
   `PickerField` is named by the label it sits under; its value and its `detail` are its
   description, and `textRole` picks the model's role to show. Its outline shows while it is
   hovered or focused, as a `TextField`'s, on the same internal `FieldBackground`.
-  A `Menu` sits in the control that opens it, `Tokens.space1` from it as every popup, and that control's click
-  calls its `toggle()`: the first opens it, the next closes it. A press on the control does
-  not close it (`CloseOnPressOutsideParent`), or its click would open it again. A `Popover`
-  has both too.
+  A `Menu` sits in the control that opens it, `Tokens.space1` from it as every popup, and that
+  control's click calls its `toggle()`: the first opens it, the next closes it. A press on the
+  control does not close it (`CloseOnPressOutsideParent`), or its click would open it again. A
+  `Popover` has both too.
   `MenuRow.shortcutHint` is text only; the shortcut is the caller's. A row's `detail` and
   hint are its description. A checkable row shows a check in the icon's place while
   checked and no glyph. A nested `Menu` gets a row with a chevron (`delegate`) and
@@ -2856,9 +2790,9 @@ As built (G4b; the composite group):
   harness checks its rows' text; they use G4c's popup helpers (`popup_named`,
   `open_from_keyboard`, `wait_until_opened`, `wait_until_closed`, `face_of`,
   `check_drawn_in_window`) and `check_requires`. A `PickerField` in a `DialogFrame` closes
-  its list on the first Escape, keeping the focus, and the dialog on the second. A later harness check could fail on any unnamed
-  interactive node; today a required name is enforced by `required` (`RailTab.text`) or by
-  each test's exact tree.
+  its list on the first Escape, keeping the focus, and the dialog on the second. A later harness
+  check could fail on any unnamed interactive node; today a required name is enforced by `required`
+  (`RailTab.text`) or by each test's exact tree.
 - **Tokens added**: `railTabWidth`, `railTabHeight`, `badgeSize`, `badgeRing`.
 - **Values** are A2's (`Segmented`, `Rail`, `Field`, `MenuRow`, `AppMenu`), apart from
   these:
@@ -2946,12 +2880,12 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   `open_popup`, `wait_until_opened`, `wait_until_closed`, `open_from_keyboard`,
   `check_drawn_in_window`); `face_of`, the face of a raised surface; `check_requires`, a
   required property's load failure; and `Announcements`, which catches
-  `Accessible.announce` through QAccessible's update handler. The plain-text check (`mov/test/plain_text.hpp`) now also
-  walks the popups declared in every item it reaches, so a popup in a delegate, or one
-  shown in a window of its own, is checked too. `QuickHarness::accessibility_tree` leaves
-  out invisible nodes and their subtrees, as the platforms do (macOS's bridge ignores
-  them; AT-SPI and UI Automation report them as not showing): Qt lists an item hidden
-  with `visible: false` among its parent's accessible children.
+  `Accessible.announce` through QAccessible's update handler. The plain-text check
+  (`mov/test/plain_text.hpp`) now also walks the popups declared in every item it reaches, so a
+  popup in a delegate, or one shown in a window of its own, is checked too.
+  `QuickHarness::accessibility_tree` leaves out invisible nodes and their subtrees, as the platforms
+  do (macOS's bridge ignores them; AT-SPI and UI Automation report them as not showing): Qt lists an
+  item hidden with `visible: false` among its parent's accessible children.
 - **Values** are A2's (`DialogFrame`, `Toast`, the scrim of `Main`), apart from these:
 
   | What | A2 | Now | Why |
@@ -2993,7 +2927,7 @@ The costs behind this design are in §2.2.
      `Basic Render Driver`;
   3. `contrastPreference` is not `HighContrast`;
   4. the watchdog has not tripped.
-- **Renderer facts and the watchdog** (`ui::RenderEnvironment`):
+- **Renderer facts and the watchdog** (G8; the facts are there, `ui::renderer_facts`):
   - **Driver info.** It reads `rhi()->driverInfo()` on the render thread in
     `sceneGraphInitialized` (direct connection) and posts the values to the GUI thread.
   - **Lifetime.** It stops sampling on `sceneGraphInvalidated`.
@@ -3029,9 +2963,9 @@ The approved mockup, described:
 - **Left:** a narrow rail with the Data tab (a labeled icon with a project-count badge),
   which opens and closes one collapsible panel. The Query tab is gone (decision 120).
   - **Data tab:** "Projects" first: the project layers and a drop hint. With no project
-    the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row (`ProjectRow.qml`): a palette
-    ring, the file's name, "N stations · span" (UTC), then the eye (filled while shown,
-    struck while hidden), Zoom to and Remove.
+    the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row
+    (`ProjectRow.qml`): a palette ring, the file's name, "N stations · span" (UTC), then the eye
+    (filled while shown, struck while hidden), Zoom to and Remove.
     The Data tab's badge counts the layers. The Add data button is the tab's footer.
   - **Then "Observation networks"** (D113): a heading with the network count and
     Collapse all, a filter, and the network tree. A tree row is a country (its code in a
@@ -3040,10 +2974,10 @@ The approved mockup, described:
     for every type under it: filled while all are shown, an outline while some are, struck
     while none is. A type has a switch. Names start in one column, a type's under its
     network's, and counts end in one: the eyes and switches share a column as wide as a
-    switch's track. Rows are 34 px apart, networks 4 px more. A type row counts its type's stations in view even
-    while its switch is off: what switching it on would draw. A network row counts the
-    stations drawn, each once, so it is not the sum of its type rows; a country row sums
-    its networks.
+    switch's track. Rows are 34 px apart, networks 4 px more. A type row counts its type's
+    stations in view even while its switch is off: what switching it on would draw. A network
+    row counts the stations drawn, each once, so it is not the sum of its type rows; a country
+    row sums its networks.
 - **Right:** the Details panel (§4.7), its height capped. Under its header the Details bar
   (decision 118): Parameter, Datum (CO-OPS) and Range, kept through a failed fetch. The
   chart's units line opens the units quick menu; units and zone live in Settings › Units &
@@ -3089,16 +3023,16 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   Disabled until their phase: the session commands and Import legacy session (Phase 6).
   Export is enabled with a chart to export, or an export to cancel (`Shell.exportOffered`), and
   not while its save dialog is open (`ShellActions.canOpenExport`). Settings
-  opens a placeholder `SettingsDialog` until G12, through one function,
-  `Shell.openSettings(section)`; the dialog forgets the section on close. Dialogs open
+  opens through one function, `Shell.openSettings(section)`; the dialog forgets the section on
+  close. Dialogs open
   through `Qt.callLater`, so a menu row lets its menu close first and the dialog gives the
   focus back to the menu button.
 - **Help** (D101) is a menu: Show welcome card (the first-run card again, still
   dismissed), Keyboard shortcuts (`ShortcutsDialog`, every enabled command with keys, from
-  `ShellActions.all`) and Documentation (`documentationRequested(url)`, which `Main.qml`
-  opens in the browser). The brand menu and the macOS Help menu hold the three too.
-- **Theme.** The theme button sets Light or Dark explicitly; System returns with Settings
-  (G12).
+  `ShellActions.all`) and Documentation (`Shell.openLink`, which passes only the project's pages
+  on to `linkRequested`; `Main.qml` opens them in the browser). The brand menu and the macOS Help
+  menu hold the three too.
+- **Theme.** The theme button sets Light or Dark explicitly; System is in Settings.
 - **Rail and panel: a drawer (D104, D146).** One `Card` (`drawer`) holds the
   rail and, while open, `SidePanel` (a surface-less `T.Pane`: title, Hide panel, a
   default content slot of pages, which `Shell.qml` declares (one,
@@ -3145,8 +3079,8 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
     where it is in a name, accents or not ("hydrometrie" marks "Hydrométrie").
     While there is text, a row shows if it, an ancestor or a descendant matches, and the
     groups above each match are open; the user may still close one, but that is not
-    saved. Clearing the text gives back the saved state. The caption reads "4 types match in 3 networks", or with no match "No network or type
-    matches “xyz”" and a Clear button.
+    saved. Clearing the text gives back the saved state. The caption reads "4 types match in 3
+    networks", or with no match "No network or type matches “xyz”" and a Clear button.
   - *Which types are on* is remembered (`state/networkTypes`, D122; `view::TypeStates`).
     A first run, one whose settings are all at their defaults, starts with the default
     types, but only the home country's networks when the tree has a country level and the
@@ -3171,9 +3105,9 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
     `NetworkTreeRow.qml` is a `TreeItem` named "NOAA CO-OPS, some types shown, 2 in
     view, expanded" and described "level 1", checked or mixed with its coverage: Qt
     Quick's `Accessible` has no expanded state or level, so the name and description
-    carry them. Its eye and switch take no focus; a screen reader's
-    toggle action flips them, and its press opens or closes a group. ↓ in the filter moves into the tree,
-    onto the first match.
+    carry them. Its eye and switch take no focus; a screen reader's toggle action flips them,
+    and its press opens or closes a group. ↓ in the filter moves into the tree, onto the first
+    match.
   - Tests: `tests/view/test_network_tree.cpp`, `tests/view/test_type_states.cpp`,
     `tests/app/test_locale_country.cpp`, `tests/app/test_network_tree_list_model.cpp`,
     `tests/ui/test_network_tree.cpp` (the country tree on made-up networks, and the
@@ -3236,7 +3170,7 @@ and leaving is quicker than arriving. And what is done often or from the keyboar
 | Tooltip | fade 120, after its delay | none |
 | Switch's knob | 120 | 120 |
 | Map's flight | 300 | |
-| Chart: new data | lines revealed left to right, 300 (decision 144) | |
+| Chart: new data | lines revealed left to right, 300 | |
 | Chart: residual pane | the card grows, 300; the pane fades in over the last 180 | pane 80, card 200 |
 | Chart: the compare measure, Chart or Table, Overlay or Stacked | the old view fades out over the new, 120 | |
 | Chart: "whole range" | the wheel's glide | |
@@ -3664,7 +3598,8 @@ G14 (session seam) of revision 1 is removed (D78).
 Each wave depends only on earlier waves. The total is about 82 days of work. The critical
 path takes about 28.5 working days:
 
-`G0 (or GP) → G5 → G3a → G4a → G4b → G9 → G10c → G13 → G16` (3 + 3.5 + 2.5 + 3 + 2.5 + 4 + 3 + 4.5 + 2.5)
+`G0 (or GP) → G5 → G3a → G4a → G4b → G9 → G10c → G13 → G16` (3 + 3.5 + 2.5 + 3 + 2.5 + 4 + 3 + 4.5 +
+2.5)
 
 The fetch path `G5 → G6 → G10a → G10b` finishes at day 16, before G9 does at day 18.5, so it
 has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, GH2 and GM.
@@ -3703,8 +3638,8 @@ settled G7a's first two: the tile cache is 64–2,047 MiB, 1,024 by default, and
 show from zoom 9. G9's questions were settled by D100 (the minimum window, 960 × 600, and
 toasts capped to it), D101 (Help is a menu) and D102 (macOS menu items show their key
 equivalents). Replaceable without a decision: the Documentation command opens the
-project's GitHub page (`Shell.documentationUrl`, `Shell.projectUrl`) until the user documentation has a site
-of its own. Open, from G7a's reviews:
+project's GitHub page (`Shell.documentationUrl`, `Shell.projectUrl`) until the user documentation
+has a site of its own. Open, from G7a's reviews:
 
 1. **USGS chunking.** USGS's install is at the 100 ms rule on llvmpipe: 5 of 20 idle
    reinstalls went over it, none while panning (§5.2, Measured). G7a defers the call to
@@ -3757,8 +3692,8 @@ Follow-ups from G10c's review, no decision needed:
 8. **The chart's display inputs** (before Phase 5). `DetailsPanel` gives the chart slot
    `unitSystem` and `displayZone` from `Query`: a menu row and a menu label, and during a
    re-display the new choice beside the old series. Expose the unit system and zone of the
-   `Ready` display from `Details` instead. *Done in C14:* `Details::chart`'s content carries
-   the units and zone of the display it is of; C17's `ChartView` draws it.
+   `Ready` display from `Details` instead. *Done:* `Details::chart`'s content carries the units
+   and zone of the display it is of, and `ChartView` draws it.
 9. **Provider colors and glyphs written twice.** `DetailsFrame` copies `ProviderRow`'s
    provider → color switch and adds a provider → glyph ternary. Add
    `Tokens.providerColor(token)` and a glyph sibling, and use them in both. *Done in G13:*
