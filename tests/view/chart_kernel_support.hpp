@@ -95,14 +95,14 @@ struct SeriesShape {
   samples.reserve(shape.size);
   std::int64_t t = shape.start_ms;
   for (std::size_t i = 0; i < shape.size; ++i) {
-    times.push_back(core::Time{std::chrono::milliseconds{t}});
+    times.emplace_back(std::chrono::milliseconds{t});
     const std::uint64_t roll = rng.below(1000);
     if (roll < shape.missing_per_mille) {
       samples.emplace_back(core::Missing{});
     } else if (roll < shape.missing_per_mille + shape.dry_per_mille) {
       samples.emplace_back(core::Dry{});
     } else {
-      samples.emplace_back(core::finite_or_missing(
+      samples.push_back(core::finite_or_missing(
           static_cast<double>(rng.below(shape.levels))));
     }
     const auto step = 1 + static_cast<std::int64_t>(rng.below(

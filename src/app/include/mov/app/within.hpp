@@ -147,7 +147,7 @@ class BoundedWait final : public QObject {
 /// destroyed first, both finish cancelled then. Consume them with
 /// then(context, f).
 template <class T>
-[[nodiscard]] Bounded<T> bounded(QFuture<T> work, TimerSource& timers,
+[[nodiscard]] Bounded<T> bounded(const QFuture<T>& work, TimerSource& timers,
                                  QObject& context,
                                  std::chrono::milliseconds bound) {
   if (context.thread() != QThread::currentThread()) {
@@ -157,7 +157,7 @@ template <class T>
   auto* wait = new detail::BoundedWait<T>{timers, context};
   Bounded<T> futures = wait->futures();
   wait->arm(bound);
-  wait->watch(std::move(work));
+  wait->watch(work);
   return futures;
 }
 
