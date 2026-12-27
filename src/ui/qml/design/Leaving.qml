@@ -58,7 +58,10 @@ Item {
         }
     }
 
-    NumberAnimation on remaining {
+    NumberAnimation {
+        target: leaving
+        property: "remaining"
+        running: true
         to: 0
         duration: Tokens.durationShort
         easing.type: Tokens.easing
