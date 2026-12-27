@@ -119,7 +119,6 @@ QHash<int, QByteArray> ChartListModel::roleNames() const {
 
 TimeTickListModel::TimeTickListModel(QObject* parent)
     : ChartListModel{{"x", "label", "namesDate"}, parent} {}
-TimeTickListModel::~TimeTickListModel() = default;
 
 std::vector<ChartListModel::Row> TimeTickListModel::rows(
     std::span<const TimeTickMark> ticks) {
@@ -134,7 +133,6 @@ std::vector<ChartListModel::Row> TimeTickListModel::rows(
 
 ValueTickListModel::ValueTickListModel(QObject* parent)
     : ChartListModel{{"y", "label", "zeroLine"}, parent} {}
-ValueTickListModel::~ValueTickListModel() = default;
 
 std::vector<ChartListModel::Row> ValueTickListModel::rows(
     std::span<const ValueTickMark> ticks) {
@@ -148,7 +146,6 @@ PaneListModel::PaneListModel(QObject* parent)
     : ChartListModel{
           {"title", "unit", "leadsContent", "valueTicks", "emptyText"},
           parent} {}
-PaneListModel::~PaneListModel() = default;
 
 std::vector<ChartListModel::Row> PaneListModel::rows(
     std::span<const PaneDrawing> panes,
@@ -166,7 +163,6 @@ LetterListModel::LetterListModel(QObject* parent)
     : ChartListModel{
           {"pane", "seriesColor", "discY", "leaderShown", "leaderX", "leaderY"},
           parent} {}
-LetterListModel::~LetterListModel() = default;
 
 std::vector<ChartListModel::Row> LetterListModel::rows(
     std::span<const LineLetter> letters) {
@@ -185,7 +181,6 @@ ReadoutListModel::ReadoutListModel(QObject* parent)
           {"label", "seriesColor", "predicted", "seriesVisible", "drawn",
            "valueState", "valueText", "dotShown", "dotPane", "dotX", "dotY"},
           parent} {}
-ReadoutListModel::~ReadoutListModel() = default;
 
 ReadoutListModel::State ReadoutListModel::state_of(ReadoutState state) {
   switch (state) {

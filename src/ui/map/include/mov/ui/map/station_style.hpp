@@ -389,14 +389,16 @@ class MapLayer {
 
   /// The layer's FilterParameter expression (layer_filter) for the shown
   /// types' tokens (StationLayers::shownTypes).
-  Q_INVOKABLE QVariantList filter(const QStringList& shownTypes) const;
+  Q_INVOKABLE [[nodiscard]] QVariantList filter(
+      const QStringList& shownTypes) const;
   /// The circle layer's layout: its visibility.
-  Q_INVOKABLE QJsonObject circleLayout(const QStringList& shownTypes) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject circleLayout(
+      const QStringList& shownTypes) const;
   /// The circle layer's paint: a disc of `fill` with a `stroke` ring, or
   /// for a prediction layer a ring of `fill` and no disc; dimmed where
   /// `active` is false.
-  Q_INVOKABLE QJsonObject circlePaint(const QColor& fill,
-                                      const QColor& stroke) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject circlePaint(const QColor& fill,
+                                                    const QColor& stroke) const;
   /// The glyph layer's layout: its provider's glyph image at
   /// glyphPixelSize / pixel ratio (the sprite is drawn at a pixel ratio,
   /// GlyphSprite's pathDevicePixelRatio, and MapLibre takes every image at
@@ -405,8 +407,8 @@ class MapLayer {
   /// images once and lays its symbols out without the missing ones, and an
   /// image that comes later is not drawn there until something else lays the
   /// tile out again. The change to visible does.
-  Q_INVOKABLE QJsonObject glyphLayout(const QStringList& shownTypes,
-                                      double devicePixelRatio) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject glyphLayout(
+      const QStringList& shownTypes, double devicePixelRatio) const;
 
   friend bool operator==(const MapLayer&, const MapLayer&) = default;
 
@@ -492,37 +494,40 @@ class StationStyle : public QObject {
   // NOLINTBEGIN(readability-convert-member-functions-to-static)
 
   /// css(color).
-  Q_INVOKABLE QString css(const QColor& color) const;
+  Q_INVOKABLE [[nodiscard]] QString css(const QColor& color) const;
 
   /// The glyph layer's paint: dimmed where `active` is false.
-  Q_INVOKABLE QJsonObject glyphPaint() const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject glyphPaint() const;
   /// The hover's or the selection's paint: no fill, a stroke of `color`
   /// (ring_width) at ring_radius_expression.
-  Q_INVOKABLE QJsonObject ringPaint(RingLayer ring, const QColor& color) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject ringPaint(RingLayer ring,
+                                                  const QColor& color) const;
   /// style_ids(ring): the ring's circle layer and its source.
-  Q_INVOKABLE QString ringLayerId(RingLayer ring) const;
-  Q_INVOKABLE QString ringSourceId(RingLayer ring) const;
+  Q_INVOKABLE [[nodiscard]] QString ringLayerId(RingLayer ring) const;
+  Q_INVOKABLE [[nodiscard]] QString ringSourceId(RingLayer ring) const;
 
   // The compared stations' marks (CompareLayer).
 
   // Each layer is there twice: the highlighted member's, and the others'.
 
-  Q_INVOKABLE QString compareLayerId(CompareMarkLayer layer,
-                                     bool highlighted) const;
-  Q_INVOKABLE QString compareSourceId() const;
+  Q_INVOKABLE [[nodiscard]] QString compareLayerId(CompareMarkLayer layer,
+                                                   bool highlighted) const;
+  Q_INVOKABLE [[nodiscard]] QString compareSourceId() const;
   /// The filter of the highlighted member's layers, or of the others'.
-  Q_INVOKABLE QVariantList compareFilter(bool highlighted) const;
+  Q_INVOKABLE [[nodiscard]] QVariantList compareFilter(bool highlighted) const;
   /// The style image, and the sprite's name, of a slot's letter in a theme:
   /// "compare-A-dark". A name per theme, as GlyphSprite asks of an image whose
   /// pixels follow it.
-  Q_INVOKABLE QString compareImage(const QString& letter, bool dark) const;
+  Q_INVOKABLE [[nodiscard]] QString compareImage(const QString& letter,
+                                                 bool dark) const;
   /// The halo's paint, in `color`.
-  Q_INVOKABLE QJsonObject compareHaloPaint(const QColor& color) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject compareHaloPaint(
+      const QColor& color) const;
   /// The members' rings, each in its slot's color of `slotColors`
   /// (Tokens.compareSlots); the highlighted member's fills the gap to the
   /// marker too.
-  Q_INVOKABLE QJsonObject compareRingPaint(const QList<QColor>& slotColors,
-                                           bool highlighted) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject compareRingPaint(
+      const QList<QColor>& slotColors, bool highlighted) const;
   /// The letters' layout: each feature's image in the theme, at 1 / the pixel
   /// ratio that its slot's sprite of that theme was drawn at
   /// (`devicePixelRatios`, by slot; 0 without a sprite), as many discs up as
@@ -531,10 +536,10 @@ class StationStyle : public QObject {
   /// 0, not the layer's `visibility`, so it hides no other; the size changes
   /// when the sprite comes, and MapLibre lays the tile out again (as
   /// MapLayer::glyphLayout).
-  Q_INVOKABLE QJsonObject
-  compareLetterLayout(const QList<double>& devicePixelRatios, bool dark) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject compareLetterLayout(
+      const QList<double>& devicePixelRatios, bool dark) const;
   /// The letters' paint: the place beside the station of one at level 0.
-  Q_INVOKABLE QJsonObject compareLetterPaint() const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject compareLetterPaint() const;
 
   // The project layers (G13): one source holds every layer's stations, each
   // feature marked with its layer's property (view::project_property), and
@@ -543,19 +548,21 @@ class StationStyle : public QObject {
   // view::project_map_layer's keys.
 
   /// project_style_ids: the project circle layer and its source.
-  Q_INVOKABLE QString projectLayerId() const;
-  Q_INVOKABLE QString projectSourceId() const;
+  Q_INVOKABLE [[nodiscard]] QString projectLayerId() const;
+  Q_INVOKABLE [[nodiscard]] QString projectSourceId() const;
   /// `["any", ["has", "layer_7"], ...]` over the shown layers; a filter
   /// that keeps nothing when none is.
-  Q_INVOKABLE QVariantList projectFilter(const QVariantList& mapLayers) const;
+  Q_INVOKABLE [[nodiscard]] QVariantList projectFilter(
+      const QVariantList& mapLayers) const;
   /// Visible while a layer is shown.
-  Q_INVOKABLE QJsonObject projectLayout(const QVariantList& mapLayers) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject projectLayout(
+      const QVariantList& mapLayers) const;
   /// A ring (no fill: a hollow marker, told from a catalog's disc) in the
   /// layer's palette color, `palette[slot]`, at the project radii; a slot
   /// outside the palette is `fallback` (Tokens.sourceStyle's policy).
-  Q_INVOKABLE QJsonObject projectPaint(const QVariantList& mapLayers,
-                                       const QVariantList& palette,
-                                       const QColor& fallback) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject projectPaint(
+      const QVariantList& mapLayers, const QVariantList& palette,
+      const QColor& fallback) const;
 
   // NOLINTEND(readability-convert-member-functions-to-static)
 };

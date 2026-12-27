@@ -81,11 +81,11 @@ class AxisKey {
   [[nodiscard]] const core::QuantityId& quantity() const& noexcept {
     return f_.quantity;
   }
-  const core::QuantityId& quantity() const&& = delete;
+  [[nodiscard]] const core::QuantityId& quantity() const&& = delete;
   [[nodiscard]] const AxisUnit& unit() const& noexcept { return f_.unit; }
-  const AxisUnit& unit() const&& = delete;
+  [[nodiscard]] const AxisUnit& unit() const&& = delete;
   [[nodiscard]] const AxisDatum& datum() const& noexcept { return f_.datum; }
-  const AxisDatum& datum() const&& = delete;
+  [[nodiscard]] const AxisDatum& datum() const&& = delete;
 
   friend bool operator==(const AxisKey&, const AxisKey&) = default;
 
@@ -142,9 +142,9 @@ class MemberAxis {
       : key_{axis_key(meta, member)}, member_{std::move(member)} {}
 
   [[nodiscard]] const StationRef& member() const& noexcept { return member_; }
-  const StationRef& member() const&& = delete;
+  [[nodiscard]] const StationRef& member() const&& = delete;
   [[nodiscard]] const AxisKey& key() const& noexcept { return key_; }
-  const AxisKey& key() const&& = delete;
+  [[nodiscard]] const AxisKey& key() const&& = delete;
 
   friend bool operator==(const MemberAxis&, const MemberAxis&) = default;
 

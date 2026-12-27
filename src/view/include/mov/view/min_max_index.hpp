@@ -80,7 +80,7 @@ class MinMaxIndex {
   [[nodiscard]] constexpr std::span<const double> values() const& noexcept {
     return values_;
   }
-  std::span<const double> values() const&& = delete;
+  [[nodiscard]] std::span<const double> values() const&& = delete;
 
   [[nodiscard]] constexpr std::size_t size() const noexcept {
     return values_.size();

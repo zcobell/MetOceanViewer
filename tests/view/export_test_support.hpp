@@ -26,6 +26,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/export.hpp"
 #include "mov/view/layer_id.hpp"
@@ -68,7 +69,7 @@ struct Kind {
 }
 
 [[nodiscard]] inline core::Sample sample(std::optional<double> value) {
-  return value ? core::Sample::of(*value).value()
+  return value ? mov::test::must(core::Sample::of(*value))
                : core::Sample{core::Missing{}};
 }
 
@@ -97,8 +98,8 @@ inline const Kind discharge{
 
 [[nodiscard]] inline core::QuantityId generic(std::string_view token,
                                               std::string_view name = "") {
-  return core::GenericQuantity::parse({.token = token, .standard_name = name})
-      .value();
+  return mov::test::must(
+      core::GenericQuantity::parse({.token = token, .standard_name = name}));
 }
 
 [[nodiscard]] inline view::InputRole role_of(const core::TimeSeries& s) {
@@ -156,7 +157,7 @@ using CoopsRef = view::CatalogRef<core::provider::Coops>;
   return {.id = core::StationId<core::provider::Coops>::make(id).value()};
 }
 
-[[nodiscard]] inline view::ExportStation gauge(std::string id,
+[[nodiscard]] inline view::ExportStation gauge(const std::string& id,
                                                std::string name) {
   const core::FileStation file = file_station(id, std::move(name));
   return view::ExportStation{
@@ -174,7 +175,7 @@ using CoopsRef = view::CatalogRef<core::provider::Coops>;
 /// The station as a file's table has it.
 [[nodiscard]] inline core::FileStation in_a_file(
     const view::ExportStation& station) {
-  const view::StationPlace place = station.place().value();
+  const view::StationPlace place = mov::test::must(station.place());
   return {.id = station.named().id,
           .name = station.named().name,
           .location = place.location,

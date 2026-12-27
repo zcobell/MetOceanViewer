@@ -76,7 +76,7 @@ class BoundedWait final : public QObject {
   // context: destroyed with this, it reports nothing after (a continuation
   // with this as context would: Qt cancels it, and its onCanceled runs,
   // while this is being destroyed).
-  void watch(QFuture<T> work) {
+  void watch(const QFuture<T>& work) {
     auto* watcher = new QFutureWatcher<T>{this};
     QObject::connect(watcher, &QFutureWatcherBase::finished, this,
                      [this, watcher] {
@@ -87,7 +87,7 @@ class BoundedWait final : public QObject {
                        }
                        answered(providers::take_finished(done));
                      });
-    watcher->setFuture(std::move(work));
+    watcher->setFuture(work);
   }
 
  private:

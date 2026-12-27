@@ -89,6 +89,8 @@ namespace detail {
 
 /// Whether the renderer draws on a GPU: not the software adaptation, not a
 /// cpu device, and not a device named like a software rasterizer.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr bool renders_on_gpu(
     const RendererFacts& renderer) noexcept {
   return std::visit(

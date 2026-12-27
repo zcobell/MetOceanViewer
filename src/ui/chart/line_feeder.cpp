@@ -116,11 +116,9 @@ void show(app::ChartListModel& model, std::vector<Row> rows) {
 LineListModel::LineListModel(QObject* parent)
     : ChartListModel{{"polylines", "seriesColor", "observed", "dashed"},
                      parent} {}
-LineListModel::~LineListModel() = default;
 
 LineMarkerListModel::LineMarkerListModel(QObject* parent)
     : ChartListModel{{"across", "up", "seriesColor"}, parent} {}
-LineMarkerListModel::~LineMarkerListModel() = default;
 
 LineFeeder::LineFeeder(QObject* parent) : QObject{parent} {}
 LineFeeder::~LineFeeder() = default;

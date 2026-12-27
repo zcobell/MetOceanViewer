@@ -80,20 +80,21 @@ class Displayed {
   [[nodiscard]] const view::DisplayedSeries& series() const& noexcept {
     return *series_;
   }
-  const view::DisplayedSeries& series() const&& = delete;
+  [[nodiscard]] const view::DisplayedSeries& series() const&& = delete;
   /// The same, to share (never null): displays that differ in the zone only
   /// share one.
   [[nodiscard]] const std::shared_ptr<const view::DisplayedSeries>& shared()
       const& noexcept {
     return series_;
   }
-  const std::shared_ptr<const view::DisplayedSeries>& shared() const&& = delete;
+  [[nodiscard]] const std::shared_ptr<const view::DisplayedSeries>& shared()
+      const&& = delete;
   [[nodiscard]] const DisplayText& text() const& noexcept { return text_; }
-  const DisplayText& text() const&& = delete;
+  [[nodiscard]] const DisplayText& text() const&& = delete;
   /// The chart of the same series, which it shares: to copy it copies no
   /// sample.
   [[nodiscard]] const ChartContent& chart() const& noexcept { return chart_; }
-  const ChartContent& chart() const&& = delete;
+  [[nodiscard]] const ChartContent& chart() const&& = delete;
 
  private:
   friend Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,

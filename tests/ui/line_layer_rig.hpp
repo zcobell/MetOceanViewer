@@ -28,6 +28,7 @@
 #include <cstdlib>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -39,6 +40,7 @@
 #include "mov/app/chart_surface.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/test/design.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -118,7 +120,10 @@ class LineRig {
   [[nodiscard]] app::ChartSurface& surface() noexcept {
     return *chart_.panel();
   }
-  [[nodiscard]] LineView& view() noexcept { return *view_; }
+  [[nodiscard]] LineView& view() noexcept {
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the constructor's.
+    return *view_;
+  }
 
   /// The event-loop turn in which the surface computes and publishes a frame.
   void turn() { time_.advance(0ms); }
@@ -215,17 +220,25 @@ class PlotShot {
   /// of the last; nullopt without any. What digits are high.
   [[nodiscard]] std::optional<std::pair<double, double>> rows_of(
       QColor ink) const {
-    std::optional<std::pair<double, double>> rows;
-    for (double y = 0.5 * step(); y < plot_.height(); y += step()) {
-      for (double x = 0.5 * step(); x < plot_.width(); x += step()) {
-        if (share({x, y}, ink) > 0.4) {
-          const double top = y - (0.5 * step());
-          rows = {rows ? rows->first : top, top + step()};
-          break;
-        }
-      }
+    // The middles of the pixels along `extent`.
+    const auto middles = [half = 0.5 * step()](double extent) {
+      return std::views::iota(0) | std::views::transform([half](int i) {
+               return half * ((2 * i) + 1);
+             }) |
+             std::views::take_while(
+                 [extent](double at) { return at < extent; });
+    };
+    const std::vector<double> inked = core::to_vector(
+        middles(plot_.height()) | std::views::filter([&](double y) {
+          return std::ranges::any_of(middles(plot_.width()), [&](double x) {
+            return share({x, y}, ink) > 0.4;
+          });
+        }));
+    if (inked.empty()) {
+      return std::nullopt;
     }
-    return rows;
+    return std::pair{inked.front() - (0.5 * step()),
+                     inked.back() + (0.5 * step())};
   }
 
   /// The pixel that holds this point of the plot; paper past the picture.

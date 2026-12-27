@@ -25,7 +25,7 @@ class FakeTileCacheClearer final : public app::TileCacheClearer {
     if (pending_.empty()) {
       return false;
     }
-    Done done = std::move(pending_.front());
+    const Done done = std::move(pending_.front());
     pending_.erase(pending_.begin());
     done(std::move(outcome));
     return true;

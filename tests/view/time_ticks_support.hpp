@@ -175,13 +175,12 @@ struct ScanPeriod {
       const auto minute = floor<minutes>(l - date).count();
       const std::string clock =
           std::format("{:02}:{:02}", minute / 60, minute % 60);
-      if (not tick.offset) {
-        return clock;
-      }
-      return std::format("{} {}", clock,
-                         scan_names_tell_apart(scan_periods(zone), l)
-                             ? zone.clock_at(tick.at).abbreviation
-                             : offset_text(*tick.offset));
+      return tick.offset
+                 ? std::format("{} {}", clock,
+                               scan_names_tell_apart(scan_periods(zone), l)
+                                   ? zone.clock_at(tick.at).abbreviation
+                                   : offset_text(*tick.offset))
+                 : clock;
     }
     case TickLabel::day:
       return std::format("{} {}", name, unsigned{ymd.day()});
@@ -446,7 +445,8 @@ struct Answer {
     if (not window.contains(t.at)) {
       return "a tick outside the window";
     }
-    if (not(t.x >= 0.0 and t.x <= space.extent_px)) {
+    const bool on_axis = t.x >= 0.0 and t.x <= space.extent_px;
+    if (not on_axis) {
       return "x outside the axis";
     }
     if (t.offset and (t.label != TickLabel::time or

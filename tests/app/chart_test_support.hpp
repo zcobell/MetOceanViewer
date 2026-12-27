@@ -49,6 +49,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/time_range_strings.hpp"
@@ -215,11 +216,11 @@ inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
     const std::vector<SeriesSpec>& specs,
     std::optional<core::TimeRange> requested = std::nullopt,
     const std::string& owner = "8729840") {
-  std::vector<app::ChartSeries> series;
-  for (const SeriesSpec& spec : specs) {
-    series.push_back(chart_series(spec, station(owner)));
-  }
-  return content_of(std::move(series), requested);
+  return content_of(
+      core::to_vector(specs | std::views::transform([&](const SeriesSpec& s) {
+                        return chart_series(s, station(owner));
+                      })),
+      requested);
 }
 
 /// Shows `next` on `chart` as its feeds do for the same station in other units
@@ -349,11 +350,12 @@ class ModelMirror : public QObject {
 /// What the pure functions take beside a content, to be changed by a test.
 struct Scene {
   explicit Scene(app::ChartContent shown_content)
-      : content{std::move(shown_content)}, visible(content.series().size()) {
+      : content{std::move(shown_content)},
+        visible(content.series().size()),
+        viewport{view::Viewport::make(mov::test::must(content.span()),
+                                      content.smallest_step())} {
     std::ranges::transform(content.series(), visible.begin(),
                            &app::ChartSeries::starts_visible);
-    REQUIRE(content.span().has_value());
-    viewport = view::Viewport::make(*content.span(), content.smallest_step());
   }
 
   [[nodiscard]] app::PaneChoice panes() const {
@@ -365,7 +367,7 @@ struct Scene {
   [[nodiscard]] app::Drawing draw(
       const app::Drawing* previous = nullptr) const {
     return app::make_drawing({.panes = panes(),
-                              .viewport = *viewport,
+                              .viewport = viewport,
                               .size = size,
                               .now = now,
                               .previous = previous,
@@ -385,16 +387,16 @@ struct Scene {
     const auto width = [](core::TimeRange r) {
       return static_cast<double>((r.end() - r.begin()).count());
     };
-    viewport = viewport->reset().zoomed(
-        viewport->span().begin(), width(window) / width(viewport->span()));
-    viewport = viewport->panned(window.begin() - viewport->window().begin());
-    REQUIRE(viewport->window().begin() == window.begin());
+    viewport = viewport.reset().zoomed(viewport.span().begin(),
+                                       width(window) / width(viewport.span()));
+    viewport = viewport.panned(window.begin() - viewport.window().begin());
+    REQUIRE(viewport.window().begin() == window.begin());
   }
 
   app::ChartContent content;
   std::vector<bool> visible;
-  /// Of the whole span at first; never empty.
-  std::optional<view::Viewport> viewport;
+  /// Of the whole span at first.
+  view::Viewport viewport;
   app::PaneLayout layout = app::PaneLayout::overlay;
   std::optional<std::size_t> max_panes = std::nullopt;
   app::DrawingSize size = panel_size();

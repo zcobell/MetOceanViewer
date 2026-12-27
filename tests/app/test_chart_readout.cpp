@@ -177,7 +177,7 @@ TEST_CASE("a lone sample is read within half a column",
   // 44 hours over 440 pixels: half a column is 3 minutes.
   const auto pointer = [&scene](core::Time at) {
     return scene
-        .read(view::PointerAt{.fraction = scene.viewport->fraction_of(at)})
+        .read(view::PointerAt{.fraction = scene.viewport.fraction_of(at)})
         .rows[0]
         .state;
   };

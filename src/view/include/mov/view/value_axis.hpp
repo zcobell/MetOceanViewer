@@ -241,6 +241,8 @@ class ValueTicks {
 /// with one digit more, at most max_value_decimals fixed decimals or
 /// max_significant_digits significant digits. Never fewer digits than the
 /// tick labels.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr LabelNotation value_notation(
     const ValueTicks& ticks) noexcept {
   struct OneMore {

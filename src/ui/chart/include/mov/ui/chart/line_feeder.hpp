@@ -36,7 +36,6 @@ class LineListModel : public app::ChartListModel {
   };
 
   explicit LineListModel(QObject* parent = nullptr);
-  ~LineListModel() override;
 };
 
 /// The markers (app::SeriesLines) of every series in a pane, for LineLayer's
@@ -55,7 +54,6 @@ class LineMarkerListModel : public app::ChartListModel {
   };
 
   explicit LineMarkerListModel(QObject* parent = nullptr);
-  ~LineMarkerListModel() override;
 };
 
 /// Reads the lines and markers of one pane of an app::ChartSurface into two

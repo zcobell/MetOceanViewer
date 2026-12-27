@@ -30,7 +30,7 @@ namespace {
 [[nodiscard]] std::optional<core::Time> step(const Scene& scene,
                                              const view::Cursor& from,
                                              const app::KeyStep& by) {
-  return app::stepped(scene.panes(), must(scene.viewport), from, by);
+  return app::stepped(scene.panes(), scene.viewport, from, by);
 }
 
 [[nodiscard]] std::optional<core::Time> step_from(const Scene& scene,
@@ -166,7 +166,7 @@ TEST_CASE("a crosshair is anchored again where the keys now go",
           "[app][chart][chart_keys]") {
   Scene scene = past_now();
   const auto anchored = [&scene](core::Time at) {
-    return app::anchored(scene.panes(), *scene.viewport, at);
+    return app::anchored(scene.panes(), scene.viewport, at);
   };
   // After now it stays in the prediction, though the observations lead.
   CHECK(anchored(t0 + 48h) == t0 + 48h);

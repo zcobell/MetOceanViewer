@@ -78,22 +78,22 @@ class MapCamera : public QObject {
   /// Where a map made now opens: the position setPosition last took, else
   /// the start. A map made again (a switch to or from Mapbox, §5.1) opens
   /// where the last one was.
-  Q_INVOKABLE mov::app::GeoPoint openingCenter() const noexcept;
-  Q_INVOKABLE double openingZoomLevel() const noexcept;
+  Q_INVOKABLE [[nodiscard]] mov::app::GeoPoint openingCenter() const noexcept;
+  Q_INVOKABLE [[nodiscard]] double openingZoomLevel() const noexcept;
 
   /// The center of a flight to `station` that zooms the map in by
   /// `levelsIn` (out when negative) and shows the station in the middle
   /// of `freeMap`, the part of the map no card covers, in its pixels
   /// (view::center_for). `station` itself, the middle of the map, before
   /// the first view, for no position and for a zoom no map has.
-  Q_INVOKABLE mov::app::GeoPoint centerFor(const mov::app::GeoPoint& station,
-                                           const QRectF& freeMap,
-                                           double levelsIn) const;
+  Q_INVOKABLE [[nodiscard]] mov::app::GeoPoint centerFor(
+      const mov::app::GeoPoint& station, const QRectF& freeMap,
+      double levelsIn) const;
   /// The center the least pan that brings `station` into `freeMap` gives
   /// the map (view::nearest_center_for): the present one when the station
   /// is there already or nothing is free. The opening one before the first
   /// view and for no position.
-  Q_INVOKABLE mov::app::GeoPoint nearestCenterFor(
+  Q_INVOKABLE [[nodiscard]] mov::app::GeoPoint nearestCenterFor(
       const mov::app::GeoPoint& station, const QRectF& freeMap) const;
 
   [[nodiscard]] GeoPoint startCenter() const noexcept;

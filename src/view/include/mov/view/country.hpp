@@ -99,6 +99,8 @@ static_assert(unique_country_codes(), "country_table names each code once");
 
 /// Whether country_table has a name for `country` (International always
 /// has one).
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr bool has_name(const Country& country) noexcept {
   // By reference, not std::get_if: with -fsanitize=undefined GCC 14 takes
   // no comparison of a table element's address with null as constant.

@@ -8,6 +8,7 @@
 #include <concepts>
 #include <optional>
 #include <ranges>
+#include <utility>
 
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -69,10 +70,11 @@ template <std::ranges::input_range R>
                                const ShownSeries&>
 [[nodiscard]] std::optional<core::TimeRange> chart_span(
     std::optional<core::TimeRange> requested, R&& shown) {
-  for (const ShownSeries& s : shown) {
-    requested = join_spans(requested, samples_span(s.series()));
-  }
-  return requested;
+  return std::ranges::fold_left(
+      std::forward<R>(shown), requested,
+      [](const std::optional<core::TimeRange>& span, const ShownSeries& s) {
+        return join_spans(span, samples_span(s.series()));
+      });
 }
 
 }  // namespace mov::view

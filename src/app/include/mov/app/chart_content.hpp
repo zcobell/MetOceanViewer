@@ -96,12 +96,12 @@ class ChartContent {
   [[nodiscard]] std::span<const ChartSeries> series() const& noexcept {
     return series_;
   }
-  std::span<const ChartSeries> series() const&& = delete;
+  [[nodiscard]] std::span<const ChartSeries> series() const&& = delete;
 
   [[nodiscard]] const view::ZoneOffsets& zone() const& noexcept {
     return zone_;
   }
-  const view::ZoneOffsets& zone() const&& = delete;
+  [[nodiscard]] const view::ZoneOffsets& zone() const&& = delete;
 
   /// The time the chart spans (Fields::span).
   [[nodiscard]] const std::optional<core::TimeRange>& span() const noexcept {
@@ -114,7 +114,8 @@ class ChartContent {
       PaneLayout layout) const& noexcept {
     return layout == PaneLayout::overlay ? overlay_ : stacked_;
   }
-  const std::vector<view::AxisGroup>& panes(PaneLayout layout) const&& = delete;
+  [[nodiscard]] const std::vector<view::AxisGroup>& panes(
+      PaneLayout layout) const&& = delete;
 
   /// The smallest median step of the series (PlotSeries::step), hidden ones
   /// included, so that hiding one never moves the window; nullopt when none
