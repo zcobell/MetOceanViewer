@@ -28,6 +28,10 @@ T.Popup {
     property bool byKeyboard: false
     // Closing gives the focus back to the parent.
     property bool returnsFocus: true
+    // Open, it counts in OpenPopups.
+    readonly property PopupCount openCount: PopupCount {
+        shown: control.visible
+    }
 
     // For the control that opens it: a click opens it, the next one closes it.
     function toggle() {

@@ -399,6 +399,40 @@ TEST_CASE("Closing Details with a click gives the map its focus without a ring",
   CHECK(rig.item("mapFocusRing").isVisible());
 }
 
+// Decision 145, the owner's report from their Mac: only Details' close button
+// closed it. A click on the map off the stations does too, the focus going
+// where Close sends it; a drag there pans and leaves it open.
+TEST_CASE("A click on empty map closes Details, as its close button does",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  const auto battery =
+      mov::core::StationId<mov::core::provider::Coops>::make("8518750");
+  REQUIRE(battery.has_value());
+  rig.state().selection()->select(
+      mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
+  const QQuickItem& frame = rig.item("detailsFrame");
+  REQUIRE(mov::test::drive_until([&] { return frame.isVisible(); }, 5s));
+  rig.item("detailsCloseButton").forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(focus_within(rig.window(), frame));
+  // Between the drawer and the card: no catalog, so no station anywhere.
+  const QRectF card = mov::test::scene_rect(frame);
+  const QRectF drawer = mov::test::scene_rect(rig.item("drawer"));
+  REQUIRE(card.left() - drawer.right() > 100.0);
+  const QPointF empty{(drawer.right() + card.left()) / 2, card.center().y()};
+
+  rig.pointer().drag(empty, {40.0, 0.0});
+  CHECK(rig.state().selection()->active());
+  CHECK(frame.isVisible());
+
+  rig.pointer().click(empty);
+  CHECK(not rig.state().selection()->active());
+  REQUIRE(mov::test::drive_until([&] { return not frame.isVisible(); }, 5s));
+  CHECK(rig.map_view().hasActiveFocus());
+  CHECK(not rig.item("mapFocusRing").isVisible());
+}
+
 // The owner's report: the wheel's zoom jumped. A notch glides one zoom
 // level over several frames, about the point under the pointer; notches
 // that come before the glide settles add to it.

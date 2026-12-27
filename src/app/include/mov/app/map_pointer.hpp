@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QtCore/Qt>
+#include <QtCore/QtTypes>
 #include <optional>
 
 #include "mov/app/station_facts.hpp"
@@ -26,7 +27,9 @@ class Selection;
 /// is a target for its station too, and before any marker: it is drawn above
 /// them, beside its own and often on another's (view::pick_letter,
 /// docs/chart-design.md §7.3). A tap on a station selects it; a tap on empty
-/// map keeps the selection. A hover on a station makes it hovered(). Nothing is
+/// map clears the selection, which closes Details as its Close does (decision
+/// 145), unless its press closed a popover or a menu. A hover on a station
+/// makes it hovered(). Nothing is
 /// picked before the first view. The handlers take only a passive grab, so
 /// what lies over the map decides what reaches it: the shell's cards take
 /// the pointer, and a click or hover on one never picks the marker below
@@ -51,10 +54,23 @@ class MapPointer : public QObject {
   MapPointer& operator=(MapPointer&&) = delete;
   ~MapPointer() override;
 
+  /// What a tap's press did besides: QML knows, from the window's overlay.
+  enum class Press : quint8 {
+    /// Nothing.
+    Plain,
+    /// It closed a popover or a menu, which a press outside them closes.
+    ClosedPopup,
+  };
+  Q_ENUM(Press)
+
   /// A tap at `point`: selects the station there, if any (in place: it is
-  /// in view already), then stationTapped(). With Shift among `modifiers`, as
-  /// QML hands them on, it is CompareSet::toggle, and the selection stays.
-  Q_INVOKABLE void tapAt(QPointF point, int modifiers = Qt::NoModifier);
+  /// in view already), then stationTapped(). Where there is none it clears
+  /// the selection, unless `press` closed a popup: that press did what the
+  /// user meant. With Shift among `modifiers`, as QML hands them on, it is
+  /// CompareSet::toggle, or nothing where there is no station, and the
+  /// selection stays.
+  Q_INVOKABLE void tapAt(QPointF point, int modifiers = Qt::NoModifier,
+                         Press press = Press::Plain);
   /// The pointer moved to `point` with no button down: the station there,
   /// if any, is hovered().
   Q_INVOKABLE void hoverAt(QPointF point);
@@ -78,7 +94,8 @@ class MapPointer : public QObject {
  Q_SIGNALS:
   /// hovered() is another station, or none.
   void hoveredChanged();
-  /// A tap selected a station, or found the one selected already. After
+  /// A tap selected a station, or found the one selected already (not a tap
+  /// that cleared the selection). After
   /// Selection::changed(), so MapMarks::selected() is its mark.
   void stationTapped();
 

@@ -140,6 +140,11 @@ T.ComboBox {
     popup: T.Popup {
         id: optionList
 
+        // Open, it counts in OpenPopups.
+        readonly property PopupCount openCount: PopupCount {
+            shown: optionList.visible
+        }
+
         y: control.height + Tokens.space1
         width: control.width
         implicitHeight: optionList.implicitContentHeight + optionList.topPadding + optionList.bottomPadding
