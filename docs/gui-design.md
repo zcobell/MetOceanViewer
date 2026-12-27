@@ -2658,10 +2658,16 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   backs (a Pane, a Popup) takes a press on its empty part without keeping it, Qt still
   offers the press to the handlers below, and MapView's `DragHandler`s, allowed by
   default to take a drag over from an item, panned the map under a dragged dialog.
-  `Main.qml` therefore takes `CanTakeOverFromItems` out of their `grabPermissions`:
-  the map pans only from a press no item holds. (A `DragHandler` in the surface,
-  tried first, broke the clicks of the controls on it.) Test:
-  `tests/ui/test_map_keys.cpp`, "A drag or a wheel on an overlay leaves the map's camera".
+  They were also allowed to take one over from a handler of another type, and Qt counts
+  two `DragHandler`s as such where QML gave either a property or a signal, so the map
+  took each drag of the chart. `StationMap.qml` therefore takes all of
+  `CanTakeOverFromAnything` out of their `grabPermissions`: the map pans only from a
+  press that nothing else holds. (A `DragHandler` in the surface, tried first, broke the
+  clicks of the controls on it.) A touchpad's pinch is no press: Qt offers it to every
+  `PinchHandler` under the pointer until an item accepts it, so the surface, and the
+  scrim behind a dialog, hold a `PinchStop` (C++), which does. Tests:
+  `tests/ui/test_map_keys.cpp`, "A drag, a wheel or a pinch on an overlay leaves the
+  map's camera" and "The pointer on a chart leaves the map's camera".
 - **Shared pieces.** Each control's ring is a `FocusRing` in its background, or around its
   indicator, with `visible` bound to `visualFocus`. `TextField` has no `visualFocus` of
   its own, so it declares one from `focusReason` (Tab, Backtab, shortcut). The hover and
