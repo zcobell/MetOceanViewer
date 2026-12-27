@@ -21,10 +21,10 @@ namespace mov::view {
 /// broken: there the crosshair has a gap to tell of. Missing rows that the
 /// line runs across (waves every 30 minutes in 10-minute rows) are none.
 ///
-/// Before the first stop of the first series and after its last the path goes
-/// on along the first of the others that has an earlier or a later one, and
-/// past the end of that one along the next that goes further. So from the
-/// last observation it leads into the prediction, and back the same way.
+/// Past either end of the first series the path goes on along the first of the
+/// others that has a stop further out, and past the end of that one along the
+/// next that goes further still. So from the last observation it leads into the
+/// prediction, and back the same way.
 ///
 /// Times and not indices, since a time stays meaningful when the series are
 /// replaced. A path is made for one key press and refers to the series.

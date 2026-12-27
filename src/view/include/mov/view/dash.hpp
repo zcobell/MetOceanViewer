@@ -46,9 +46,9 @@ struct DashScale {
 /// width: when its swing time is min_swing_px wide or wider. Else it is drawn
 /// solid.
 ///
-/// It asks the scale of the time axis, and nothing of what the window shows. So
-/// a pan that leaves the plot its width never changes the answer, nor does the
-/// value axis; and zooming in changes it once.
+/// The answer depends on the scale of the time axis, and on nothing that the
+/// window shows. So a pan that leaves the plot its width never changes the
+/// answer, nor does the value axis; and zooming in changes it once.
 [[nodiscard]] constexpr bool dashes_show(std::optional<SwingTime> swing,
                                          core::Time::duration window,
                                          DashScale scale) noexcept {

@@ -36,8 +36,8 @@
 
 namespace mov::app {
 
-/// The selected station while the panel is in Compare mode and add() would
-/// take it, but for a full set: the row that offers to add it.
+/// The selected station while the panel is in Compare mode and add() would take
+/// it, or would if the set were not full: the row that offers to add it.
 struct Candidate {
   view::StationRef station;
   /// The slot it would take; nullopt when the set is full.
@@ -62,9 +62,9 @@ struct ComparePanelServices {
 /// it: a row per member of the CompareSet, the candidate row, the measure, the
 /// range, the chart, and the words of the header and the footer. Of the
 /// comparison it owns the mode, and the field that edits the range
-/// (CompareRangeField); a member is the set's, its data and the range
-/// CompareData's, its line CompareChartFeed's, asked when a row is read, as
-/// SeriesListModel asks its Chart. The words are compare_words.hpp's.
+/// (CompareRangeField). The set owns the members, CompareData their data and
+/// the range, and CompareChartFeed their lines; each is asked when a row is
+/// read, as SeriesListModel asks its Chart. The words are compare_words.hpp's.
 ///
 /// Rows are in slot order. A row is not a slot: with A and C taken, C's row
 /// is 1. QML names members by row, checked here; a row that is not there

@@ -69,8 +69,8 @@ struct ChartTableCell {
 
 /// The samples of a chart's window as a table (docs/chart-design.md §7.2): a
 /// column per shown series, a row per time that any of them has a sample at.
-/// Every sample counts, the Missing rows that the chart's line runs across
-/// too. A value has the digits of its series (view::ShownSeries::notation),
+/// Every sample counts, even the Missing rows that the chart's line runs
+/// across. A value has the digits of its series (view::ShownSeries::notation),
 /// and a time its year when the chart's span needs it: neither depends on the
 /// window or on what else is shown.
 ///

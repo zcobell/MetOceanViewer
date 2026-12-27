@@ -56,10 +56,10 @@ DialogFrame {
 
     // Wherever the focus is in the dialog, Close included: its own Escape
     // closes it. It does not fire while the export dialog is open: Qt keeps a
-    // shortcut from firing under a modal popup. Not in the Body: unloaded, that
-    // stays until the event loop's next pass, out of the window and so under no
-    // popup, its bindings dead, and an enabled shortcut in it would take the
-    // Escape meant for the dialog on top.
+    // shortcut from firing under a modal popup. It is not in the Body, because
+    // an unloaded Body stays until the event loop's next pass, its bindings
+    // dead, out of the window and so under no popup. An enabled shortcut in it
+    // would take the Escape meant for the dialog on top.
     Shortcut {
         sequence: "Esc"
         enabled: dialog.opened && dialog.chart.expanded.cursor.keyed

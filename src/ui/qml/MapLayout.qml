@@ -89,10 +89,10 @@ QtObject {
     // Whether they share the bottom of the window with the controls aside:
     // then they stand left of them.
     readonly property bool toastsAside: layout.controlsAside && layout.controlsFit
-    // The room they are centered in: the window's middle, clear of the
-    // controls and the scale bar in the corner and as much on the other
-    // side; or the room left of the controls aside, clear of the drawer, or
-    // over it when that leaves too little.
+    // The room they are centered in. With toastsAside it is the room left of
+    // the controls, clear of the drawer, or over the drawer when that leaves
+    // too little. Otherwise it is the window's middle, clear of the controls
+    // and the scale bar in the corner and of as much on the other side.
     readonly property real toastsRight: layout.toastsAside ? layout.asideLeft - Tokens.space3 : layout.controlsLeft - Tokens.space3 - Tokens.mapScaleWidth - Tokens.space2
     readonly property real toastsLeft: {
         if (!layout.toastsAside)

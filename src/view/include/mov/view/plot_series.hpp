@@ -206,13 +206,14 @@ class Runs {
 ///   and Dry included.
 ///
 /// The interval at a step between values is that of the sustained stretch
-/// (sustained_steps like steps or more) the step lies in; else the shortest
-/// of the stretches right beside it and the usual interval of the whole
-/// series. The usual interval is the median step between values, of
-/// usual_interval_steps or more; a series with fewer has none, and every
-/// Missing sample breaks its line. Every second reading lost for
-/// sustained_steps in a row, or one lost at a change so that its step is
-/// the slower interval's, reads as an interval and is drawn through (§5.1).
+/// (sustained_steps like steps or more) the step lies in. A step in no such
+/// stretch has the shortest of these: the intervals of the stretches right
+/// beside it, and the usual interval of the whole series. The usual interval is
+/// the median step between values, of usual_interval_steps or more; a series
+/// with fewer has none, and every Missing sample breaks its line. Every second
+/// reading lost for sustained_steps in a row, or one lost at a change so that
+/// its step is the slower interval's, reads as an interval and is drawn through
+/// (§5.1).
 ///
 /// The local step is the larger of the medians of the gap_step_neighbours
 /// steps before and after (fewer near the ends; one side alone when the

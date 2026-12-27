@@ -11,8 +11,8 @@ import MetOceanViewer.Design
 // tick, days in semibold, and the zone's name at the left, under the value
 // labels. While `labelsNow` the label "Now" stands among them, under the line
 // at now, in place of any it would touch. While `flagsCursor` a flag has the
-// time under the crosshair, in place of those: where they stand does not depend
-// on it, so they come back as they were.
+// time under the crosshair, in place of the time labels it would touch. Where
+// the labels stand does not depend on the flag, so they come back as they were.
 Item {
     id: axis
 
@@ -24,8 +24,8 @@ Item {
     required property bool flagsCursor
 
     // What the zone's name asks of the gutter. The names on both sides of a
-    // clock change may be cut off ("UTC−05:00/UTC−04:00"), one name never: it
-    // would read as another zone's.
+    // clock change may be cut off ("UTC−05:00/UTC−04:00"). A single name never
+    // is: it would read as another zone's.
     readonly property real zoneWidth: zone.text.includes("/") ? Math.min(zone.implicitWidth, Tokens.chartZoneMaxWidth) : zone.implicitWidth
     // The labels' bottom, 1 px clear of what stands under the axis.
     readonly property real labelBottom: axis.height - 1

@@ -8,7 +8,7 @@ import MetOceanViewer.Design
 
 // What of the fetched range a zoomed chart shows, and the way back to all of it
 // (docs/chart-design.md §7.1, D119): "Showing Dec 21, 06:00 to Dec 22, 02:00 ·
-// Reset". "Showing" goes where there is no room for it.
+// Reset". "Showing" is left out where there is no room for it.
 //
 // No tab stop: the chart is one, and its key 0 does the same (§7.5).
 T.AbstractButton {

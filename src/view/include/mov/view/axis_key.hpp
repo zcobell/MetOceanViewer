@@ -109,7 +109,7 @@ class AxisKey {
 ///
 /// It is at least as strict as io::assemble, which puts an export's series
 /// in one variable: series of one token with equal keys never give a
-/// QuantityConflict, DatumConflict or UnitConflict, but for one case: two
+/// QuantityConflict, DatumConflict or UnitConflict, with one exception: two
 /// generic series that differ in their labels alone share an axis, where a
 /// table, which has one label for both, refuses them. The converse does not
 /// hold. A table lets two stations share STND, an unset datum or an unset
