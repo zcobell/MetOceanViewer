@@ -6,8 +6,8 @@ import QtQuick.Templates as T
 
 // A popup menu of MenuRows (docs/gui-design.md §6.4), as wide as its
 // widest row, drawn in the window in the house style on every platform
-// (never a native menu). Put it in the control that opens it, below that
-// control (`y: parent.height`), and toggle() it:
+// (never a native menu). Put it in the control that opens it, Tokens.space1
+// below that control, and toggle() it:
 //
 //     IconButton {
 //         glyph: Icons.menu
@@ -15,7 +15,7 @@ import QtQuick.Templates as T
 //         onClicked: appMenu.toggle()
 //         Menu {
 //             id: appMenu
-//             y: parent.height
+//             y: parent.height + Tokens.space1
 //             MenuRow { glyph: Icons.settings; text: qsTr("Settings"); shortcutHint: "Ctrl ," }
 //             MenuSeparator {}
 //             MenuRow { text: qsTr("Quit"); shortcutHint: "Ctrl Q" }
@@ -46,6 +46,8 @@ T.Menu {
     // A submenu opens beside its row, its parent open; Qt's default
     // depends on the platform.
     cascade: true
+    // Its distance from that menu, as a menu's from its button.
+    overlap: -Tokens.space1
 
     // Set by the row of a submenu when a key opens the submenu: Qt gives
     // the submenu's first row the same focus reason from a key as from a

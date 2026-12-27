@@ -61,6 +61,7 @@ qt_add_qml_module(
         ChoiceRow.qml
         Chip.qml
         CountBadge.qml
+        DashedOutline.qml
         DateField.qml
         DevicePixels.qml
         DialogFrame.qml

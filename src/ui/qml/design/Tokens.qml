@@ -83,6 +83,9 @@ QtObject {
     // surfaceSolid's value by coincidence: a thumb and a card are restyled
     // for different reasons.
     readonly property color surfaceSelected: tokens.dark ? "#343a45" : "#ffffff"
+    // The rail's column beside the open panel, which the open tab is cut out
+    // of: a step below the card, as the light theme's surfaceSunken is.
+    readonly property color railStrip: tokens.dark ? "#15181d" : tokens.surfaceSunken
     // Behind a modal.
     readonly property color scrim: tokens.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.alpha(tokens._ink, 0.32)
     // Small labels laid straight on the map (the basemap attribution).
@@ -206,6 +209,8 @@ QtObject {
     readonly property color switchKnob: "#ffffff"
     readonly property int railTabWidth: 48
     readonly property int railTabHeight: 52
+    // The rail with the room round its tabs: the closed drawer's width.
+    readonly property int railWidth: tokens.railTabWidth + 2 * tokens.space2
     // A count on a rail tab's icon, and the ring of the surface around it.
     readonly property int badgeSize: 16
     readonly property int badgeRing: 2
@@ -229,7 +234,7 @@ QtObject {
     readonly property int windowMinimumWidth: 960
     readonly property int windowMinimumHeight: 600
     // The left panel beside the rail, and the Details panel.
-    readonly property int sidePanelWidth: 320
+    readonly property int sidePanelWidth: 328
     readonly property int detailsPanelWidth: 520
     // The room at the window's bottom right corner for the map controls,
     // the scale bar and the attribution (§5.6): a Details card that needs
@@ -268,6 +273,9 @@ QtObject {
     readonly property int providerDotSize: 12
     // The Data tab's network tree (decision 113): the indent of each level.
     readonly property int treeIndent: 16
+    // The Data tab's drop zone: the hint, and the line it is under projects.
+    readonly property int dropZoneHeight: 84
+    readonly property int dropLineHeight: 36
 
     // ---- the chart (docs/chart-design.md §7.1, §7.5) -----------------------
 

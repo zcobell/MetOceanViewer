@@ -11,9 +11,11 @@ import MetOceanViewer.Design
 // §6.6, decision 113), indented by its depth: a country (its code, or a
 // globe for International), a network (its color dot) or a station type.
 // A country or network has a chevron that opens and closes it, a caption
-// under its name, and an eye for every type under it: on while all are
-// shown, an open eye while some are, a struck one while none is. A type has
-// a switch. Each row counts its stations in view. The filter's
+// under its name, and an eye for every type under it: filled while all are
+// shown, an outline while some are, a struck one while none is. A type has
+// a switch; its name starts under its network's. Each row counts its stations
+// in view, the counts ending at one edge: the eyes and switches have one
+// column. The filter's
 // words are marked where they are in the name. The model holds every value: a click
 // asks it (show, toggle), and the row shows what it then says.
 //
@@ -66,8 +68,11 @@ Item {
     }
 
     objectName: `networkRow${row.index}`
+    // Between networks; the first row stands at the tree's top.
+    readonly property real gapAbove: row.isType || row.index === 0 ? 0 : Tokens.space1
+
     // The design note's 34 px pitch, a caption or not.
-    implicitHeight: Tokens.controlHeight
+    implicitHeight: Tokens.controlHeight + row.gapAbove
 
     Accessible.role: Accessible.TreeItem
     Accessible.name: [row.label, row.stateText, row.caption, row.countText, row.expandable ? (row.expanded ? qsTr("expanded") : qsTr("collapsed")) : ""].filter(part => part !== "").join(", ")
@@ -83,6 +88,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
+        anchors.topMargin: row.gapAbove
         radius: Tokens.radiusSmall
         color: pointer.containsMouse ? Tokens.surfaceHover : "transparent"
 
@@ -100,6 +106,7 @@ Item {
 
         objectName: "rowArea"
         anchors.fill: parent
+        anchors.topMargin: row.gapAbove
         hoverEnabled: true
         Accessible.ignored: true
         onClicked: {
@@ -113,16 +120,18 @@ Item {
         id: content
 
         anchors.fill: parent
+        anchors.topMargin: row.gapAbove
         anchors.leftMargin: row.depth * Tokens.treeIndent
         spacing: Tokens.space2
 
         Icon {
             objectName: "chevron"
-            Layout.preferredWidth: Tokens.treeIndent
+            // A type has no chevron, but the room of its network's chevron and
+            // dot, less its own indent.
+            Layout.preferredWidth: row.isType ? Tokens.providerDotSize + content.spacing : Tokens.treeIndent
             glyph: row.expanded ? Icons.expand_more : Icons.chevron_right
             size: Tokens.treeIndent
             color: Tokens.textSecondary
-            // A type has no chevron, but keeps its room.
             opacity: row.expandable ? 1 : 0
         }
 
@@ -171,6 +180,7 @@ Item {
             TextLabel {
                 id: name
 
+                objectName: "name"
                 Layout.fillWidth: true
                 text: row.label
                 color: row.anyShown ? Tokens.textPrimary : Tokens.textSecondary
@@ -228,41 +238,52 @@ Item {
         }
 
         NumberLabel {
+            objectName: "count"
             text: row.countText
             color: Tokens.textSecondary
             font.pixelSize: Tokens.labelSize
             Accessible.ignored: true
         }
 
-        IconButton {
-            id: eye
+        // The eye or the switch, each in the middle of one column, a switch's
+        // track wide.
+        Item {
+            implicitWidth: Tokens.switchTrackWidth
+            implicitHeight: Tokens.controlHeight
 
-            objectName: "eye"
-            visible: !row.isType
-            checkable: true
-            focusPolicy: Qt.NoFocus
-            glyph: row.anyShown ? Icons.visibility : Icons.visibility_off
-            text: row.isCountry ? qsTr("Show the networks of %1").arg(row.label) : qsTr("Show %1 stations").arg(row.label)
-            Accessible.ignored: true
-            onToggled: row.show(eye.checked)
+            IconButton {
+                id: eye
 
-            // Not a plain binding, which a click would break.
-            Binding {
-                eye.checked: row.shown
+                objectName: "eye"
+                anchors.centerIn: parent
+                visible: !row.isType
+                checkable: true
+                fillsWhenChecked: true
+                focusPolicy: Qt.NoFocus
+                glyph: row.anyShown ? Icons.visibility : Icons.visibility_off
+                text: row.isCountry ? qsTr("Show the networks of %1").arg(row.label) : qsTr("Show %1 stations").arg(row.label)
+                Accessible.ignored: true
+                onToggled: row.show(eye.checked)
+
+                // Not a plain binding, which a click would break.
+                Binding {
+                    eye.checked: row.shown
+                }
             }
-        }
 
-        Toggle {
-            id: typeSwitch
+            Toggle {
+                id: typeSwitch
 
-            objectName: "typeSwitch"
-            visible: row.isType
-            focusPolicy: Qt.NoFocus
-            Accessible.ignored: true
-            onToggled: row.show(typeSwitch.checked)
+                objectName: "typeSwitch"
+                anchors.centerIn: parent
+                visible: row.isType
+                focusPolicy: Qt.NoFocus
+                Accessible.ignored: true
+                onToggled: row.show(typeSwitch.checked)
 
-            Binding {
-                typeSwitch.checked: row.shown
+                Binding {
+                    typeSwitch.checked: row.shown
+                }
             }
         }
     }
