@@ -12,7 +12,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/clock.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/station_facts.hpp"
@@ -26,7 +26,7 @@ namespace mov::app {
 
 /// The time that a comparison's lines are of: the set's range as it was asked
 /// for, and its instants. Neither for files' stations alone, which have all of
-/// their data (CompareFetch::covered).
+/// their data (CompareData::covered).
 struct ComparedTime {
   std::optional<core::QueryRange> asked;
   std::optional<core::TimeRange> instants;
@@ -65,14 +65,14 @@ struct LastCompareChart {
 /// What a CompareChartFeed reads. Each must outlive it.
 struct CompareChartSources {
   CompareSet& set;
-  const CompareFetch& fetch;
+  const CompareData& data;
   const DisplaySetting& display;
   StationSources stations;
 };
 
 /// The compared stations' chart (docs/chart-design.md §6.3). It owns a Chart
 /// and the measure, and keeps the chart's content at the lines of the set's
-/// members: of each Ready one the series that CompareFetch::standing_of draws,
+/// members: of each Ready one the series that CompareData::standing_of draws,
 /// in slot order, in its slot's color, named after its station. A prediction
 /// that stands in for the observations a station does not have
 /// (view::is_stand_in) says so in its name: "Shell Beach (predicted)".
@@ -80,7 +80,7 @@ struct CompareChartSources {
 /// **The chart spans** the set's range, not all that its lines have: a file's
 /// data can lie years from it (Elsewhere), and would press all the others into
 /// a sliver. Only files' stations among themselves show all they have
-/// (CompareFetch::covered). What happens to the window is compare_policy's.
+/// (CompareData::covered). What happens to the window is compare_policy's.
 ///
 /// **Who is shown.** Member::shown, the set's, is the one flag, since a member
 /// has it before it has a line. The chart's flags are kept equal to it. A

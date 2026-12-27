@@ -31,7 +31,7 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_color.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
@@ -158,7 +158,7 @@ struct Rig {
               state().compare_set().members(), [&](const auto& m) {
                 return m and
                        mov::app::can_cancel(
-                           *state().compare_fetch().state(m->id)) and
+                           *state().compare_data().state(m->id)) and
                        mov::view::station_of(m->choice) != gauge(4);
               });
         },
@@ -648,7 +648,7 @@ TEST_CASE("the bar says that a range goes past the stations' data",
   const auto now = QDateTime::currentMSecsSinceEpoch();
   constexpr qint64 day = 86'400'000;
   // The calendar offers no such day: a range from before the zone changed.
-  rig.state().compare_fetch().set_range(mov::core::Between{
+  rig.state().compare_data().set_range(mov::core::Between{
       .range = mov::core::TimeRange::make(
                    mov::core::Time{std::chrono::milliseconds{now - day}},
                    mov::core::Time{std::chrono::milliseconds{now + 2 * day}})
@@ -793,7 +793,7 @@ TEST_CASE("the comparison's chart opens over the window",
       *mov::test::popup_named(rig.harness(), "exportDialog");
   REQUIRE(mov::test::wait_until_opened(exporting));
   CHECK(exporting.property("scope").toInt() ==
-        static_cast<int>(mov::app::Export::Scope::Comparison));
+        static_cast<int>(mov::app::Export::Scope::Compare));
 }
 
 TEST_CASE("Expand follows the chart that the card shows",

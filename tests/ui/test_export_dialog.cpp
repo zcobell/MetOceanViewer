@@ -52,7 +52,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
@@ -179,7 +179,7 @@ void start_export(
   using mov::app::Export;
   REQUIRE_FALSE(rig.exporter()
                     .propose(Export::Scope::Station, format,
-                             Export::Series::Shown, Export::Range::Fetched)
+                             Export::Series::Shown, Export::Range::Whole)
                     .isEmpty());
   rig.exporter().saveTo(
       QUrl::fromLocalFile(QString::fromStdU16String(file.generic_u16string())));
@@ -373,7 +373,7 @@ TEST_CASE("A format the chart does not fit is disabled and says why",
   using mov::app::Export;
   const QString why =
       rig.exporter().refusal(Export::Scope::Station, Export::Format::Imeds,
-                             Export::Series::Shown, Export::Range::Fetched);
+                             Export::Series::Shown, Export::Range::Whole);
   REQUIRE(why.contains(QStringLiteral("one series per station")));
   // As the header does.
   CHECK(why.contains(QStringLiteral("station Pensacola ")));
@@ -636,7 +636,7 @@ struct CompareExportRig : ExportRig {
     const auto id = must(set.members()[slot.index()]).id;
     REQUIRE(drive_until(
         [&] {
-          const auto* const state = shell.state().compare_fetch().state(id);
+          const auto* const state = shell.state().compare_data().state(id);
           return state != nullptr and
                  not std::holds_alternative<mov::app::Waiting>(*state) and
                  not mov::app::can_cancel(*state);
@@ -712,16 +712,16 @@ TEST_CASE("The export dialog keeps its scope as a chart comes and goes",
   SECTION("in compare it is the comparison, also once the station is there") {
     rig.shell.state().comparePanel()->setComparing(true);
     rig.open();
-    CHECK(scope() == Comparison);
+    CHECK(scope() == Compare);
     CHECK(rig.item("scopeControl").isVisible());
     pool.release();
     REQUIRE(drive_until(
         [&] { return rig.shell.state().details()->has_chart(); }, patience));
-    CHECK(scope() == Comparison);
+    CHECK(scope() == Compare);
     // And once the comparison is gone, which is the user's to leave.
     mov::app::CompareSet& set = rig.shell.state().compare_set();
     set.remove(must(set.members()[0]).id);
-    CHECK(scope() == Comparison);
+    CHECK(scope() == Compare);
     CHECK_FALSE(rig.item("exportButton").isEnabled());
     REQUIRE(rig.item("scopeControl").isVisible());
     rig.choose("scopeControl", 0);
@@ -739,7 +739,7 @@ TEST_CASE("The export dialog without a station is about the comparison",
       QMetaObject::invokeMethod(command(rig.shell, "exportData"), "trigger"));
   REQUIRE(wait_until_opened(rig.dialog()));
   CHECK(rig.dialog().property("scope").value<mov::app::Export::Scope>() ==
-        mov::app::Export::Scope::Comparison);
+        mov::app::Export::Scope::Compare);
   CHECK_FALSE(rig.item("scopeControl").isVisible());
   CHECK(rig.format(csv).isEnabled());
 }

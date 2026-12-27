@@ -38,8 +38,8 @@ DialogFrame {
     required property Details details
     // The comparison's chart, null while no station is compared, and what the
     // dialog calls the comparison.
-    property Chart comparison: null
-    property string comparisonName: ""
+    property Chart compareChart: null
+    property string compareName: ""
     // Compare is what the user looks at: its scope is the first choice then.
     property bool comparing: false
 
@@ -54,10 +54,10 @@ DialogFrame {
             series: [qsTr("Shown"), qsTr("All")]
         },
         ExportScope {
-            scope: Export.Comparison
+            scope: Export.Compare
             label: qsTr("Comparison")
-            name: dialog.comparisonName
-            chart: dialog.comparison
+            name: dialog.compareName
+            chart: dialog.compareChart
             // All of a comparison are its hidden stations too, and what the
             // measure does not show.
             series: [qsTr("As shown"), qsTr("Everything fetched")]
@@ -72,7 +72,7 @@ DialogFrame {
     // it fits again.
     property int wantedRow: 0
     property int series: Export.Shown
-    property int range: Export.Fetched
+    property int range: Export.Whole
 
     // Counted up when the source changed, for the three below to ask again.
     property int sourceRevision: 0
@@ -204,7 +204,7 @@ DialogFrame {
     bodyPadding: 0
 
     onAboutToShow: {
-        const shown = dialog.comparing ? Export.Comparison : Export.Station;
+        const shown = dialog.comparing ? Export.Compare : Export.Station;
         const row = dialog.scopes.findIndex(s => s.scope === shown && s.chart !== null);
         // The other one's, when the card has none.
         dialog.scopeRow = row >= 0 ? row : Math.max(0, dialog.scopes.findIndex(s => s.chart !== null));

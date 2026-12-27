@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
-#include "compare_fetch_rig.hpp"
+#include "compare_data_rig.hpp"
 #include "details_rig.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_color.hpp"
@@ -55,7 +55,7 @@ namespace {
 
 using mov::app::AddRefused;
 using mov::app::Candidate;
-using mov::app::CompareFetch;
+using mov::app::CompareData;
 using mov::app::ComparePanel;
 using mov::app::CompareSet;
 using mov::app::MemberId;
@@ -116,10 +116,10 @@ std::string letters_of(const ComparePanel& panel) {
 
 /// The panel over a compare set with its fetches and its chart. No CO-OPS
 /// catalog is there at first.
-struct Rig : mov::test::app::CompareFetchRig {
+struct Rig : mov::test::app::CompareDataRig {
   explicit Rig(FakeTransport::Script script = any_buoy)
-      : CompareFetchRig{std::move(script), mov::fetch::RetryPolicy::defaults(),
-                        false} {}
+      : CompareDataRig{std::move(script), mov::fetch::RetryPolicy::defaults(),
+                       false} {}
 
   /// The member in slot `letter`, which must be taken.
   [[nodiscard]] mov::app::Member member(char letter) const {
@@ -173,14 +173,14 @@ struct Rig : mov::test::app::CompareFetchRig {
 
   mov::app::CompareChartFeed feed{
       {.set = set,
-       .fetch = *compare,
+       .data = *compare,
        .display = display,
        .stations = {.catalogs = layers, .projects = projects}},
       time,
       time};
   mov::app::ComparePanelServices services{
       .set = set,
-      .fetch = *compare,
+      .data = *compare,
       .feed = feed,
       .selection = selection,
       .query = query,
@@ -621,7 +621,7 @@ TEST_CASE("Show brings the days of a file, and the peak is of the range",
   CHECK(rig.text(0, ComparePanel::PeakRole).empty());
 
   rig.panel.showRange(0);
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   CHECK(rig.action(0) == RowAction::NoAction);
   CHECK(rig.text(0, ComparePanel::PeakRole) == whole);
   // Without the first value, which is the highest, another is.
@@ -629,7 +629,7 @@ TEST_CASE("Show brings the days of a file, and the peak is of the range",
   const auto end = rig.panel.range()->rangeEndMs().toLongLong();
   REQUIRE(rig.panel.range()->setCustomRange(start + 60'000, end) ==
           mov::app::RangeField::RangeOutcome::Accepted);
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   CHECK_FALSE(rig.text(0, ComparePanel::PeakRole).empty());
   CHECK(rig.text(0, ComparePanel::PeakRole) != whole);
 }
@@ -641,7 +641,7 @@ TEST_CASE("Show asks for the last year of a file, not for all of it",
   rig.landed(buoy(1));
   REQUIRE(rig.action(0) == RowAction::ShowRange);
   rig.panel.showRange(0);
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   using namespace std::chrono;
   const auto asked = must(rig.compare->covered());
   CHECK(asked.end() - asked.begin() == days{365});
@@ -727,7 +727,7 @@ TEST_CASE("a member without predictions says that its data end today",
           mov::app::RangeField::RangeOutcome::Accepted);
   // The rows are of the range before until it settles, the note too.
   CHECK(rig.text(1, ComparePanel::NoteRole).empty());
-  rig.time.advance(mov::app::CompareFetch::range_settle);
+  rig.time.advance(mov::app::CompareData::range_settle);
   CHECK(changes.times() > 0);
   REQUIRE(rig.land());
   CHECK(rig.text(0, ComparePanel::NoteRole).empty());

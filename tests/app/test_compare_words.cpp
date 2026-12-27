@@ -16,7 +16,7 @@
 
 #include "catalog_test_support.hpp"
 #include "chart_test_support.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_words.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/station_fetch.hpp"

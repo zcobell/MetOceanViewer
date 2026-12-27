@@ -15,9 +15,9 @@
 #include <variant>
 
 #include "catalog_test_support.hpp"
-#include "compare_fetch_rig.hpp"
+#include "compare_data_rig.hpp"
 #include "details_rig.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_range_field.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/core/provider/query.hpp"
@@ -30,7 +30,7 @@
 
 namespace {
 
-using mov::app::CompareFetch;
+using mov::app::CompareData;
 using mov::app::CompareRangeField;
 using mov::app::RangeField;
 using mov::app::SettlingRange;
@@ -50,8 +50,8 @@ const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
   return static_cast<qint64>(t.time_since_epoch().count());
 }
 
-struct Rig : mov::test::app::CompareFetchRig {
-  Rig() : CompareFetchRig{answer} {
+struct Rig : mov::test::app::CompareDataRig {
+  Rig() : CompareDataRig{answer} {
     QObject::connect(&field, &RangeField::rangeChanged, &context,
                      [this] { ++told; });
     QObject::connect(&field, &RangeField::rangeNotesChanged, &context,
@@ -109,7 +109,7 @@ TEST_CASE("a preset and a custom range are the whole set's",
         RangeField::RangeOutcome::Accepted);
   CHECK(rig.field.rangeStartMs() == QVariant{ms(begin)});
   CHECK(rig.field.rangeEndMs() == QVariant{ms(end)});
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   CHECK(rig.on_its_way(a));
   CHECK(rig.on_its_way(b));
   // The Query's is the selected station's, and stays.
@@ -127,7 +127,7 @@ TEST_CASE("the same custom range asks again for who has no data",
   const qint64 end = ms(test_now() - 26h);
   REQUIRE(rig.field.setCustomRange(begin, end) ==
           RangeField::RangeOutcome::Accepted);
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   rig.compare->cancel(id);
   const auto late = rig.add(pensacola());
   rig.turn();
@@ -135,7 +135,7 @@ TEST_CASE("the same custom range asks again for who has no data",
   REQUIRE(rig.field.setCustomRange(begin, end) ==
           RangeField::RangeOutcome::Accepted);
   CHECK(std::holds_alternative<SettlingRange>(rig.range()));
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   CHECK_FALSE(rig.on_its_way(late));
 }
 

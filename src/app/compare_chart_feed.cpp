@@ -18,7 +18,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/clock.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/display_task.hpp"
@@ -93,9 +93,9 @@ CompareChartFeed::CompareChartFeed(CompareChartSources sources,
                    &CompareChartFeed::show_in_chart);
   QObject::connect(&sources_.set, &CompareSet::highlightedChanged, this,
                    &CompareChartFeed::highlight_in_chart);
-  QObject::connect(&sources_.fetch, &CompareFetch::stateChanged, this,
+  QObject::connect(&sources_.data, &CompareData::stateChanged, this,
                    &CompareChartFeed::follow);
-  QObject::connect(&sources_.fetch, &CompareFetch::rangeChanged, this,
+  QObject::connect(&sources_.data, &CompareData::rangeChanged, this,
                    &CompareChartFeed::follow);
   QObject::connect(&sources_.display, &DisplaySetting::changed, this,
                    &CompareChartFeed::follow);
@@ -120,19 +120,19 @@ void CompareChartFeed::set_measure(view::Measure measure) {
 // ---- The content ----
 
 ComparedTime CompareChartFeed::time_now() const {
-  const CompareRange* const range = sources_.fetch.range();
+  const CompareRange* const range = sources_.data.range();
   if (range == nullptr or not sources_.set.any_fetched()) {
     return {};
   }
   const auto* const settled = std::get_if<SettledRange>(range);
   return {
       .asked = settled != nullptr ? std::optional{settled->asked} : of_.asked,
-      .instants = sources_.fetch.covered()};
+      .instants = sources_.data.covered()};
 }
 
 void CompareChartFeed::follow() {
   update_lines();
-  if (sources_.fetch.range() == nullptr) {
+  if (sources_.data.range() == nullptr) {
     last_.reset();
   }
   if (const bool changing = units_are_changing();
@@ -153,7 +153,7 @@ void CompareChartFeed::update_lines() {
     last_ = {.of = of_, .state = *std::move(left)};
   }
   // Freed on the pool: the last owner of a member's series is often the chart
-  // (CompareFetch lets go of what it replaces when it has told of it).
+  // (CompareData lets go of what it replaces when it has told of it).
   ChartContent before = chart_.content();
   if (next.empty()) {
     chart_.set_content({}, Reset{});
@@ -188,7 +188,7 @@ std::vector<ChartSeries> CompareChartFeed::held_lines() const {
   const auto held = [this](const ChartSeries& line) {
     const Member* const member = member_of(line);
     const MemberState* const state =
-        member != nullptr ? sources_.fetch.state(member->id) : nullptr;
+        member != nullptr ? sources_.data.state(member->id) : nullptr;
     if (state == nullptr or not std::holds_alternative<Ready>(*state)) {
       return std::optional<ChartSeries>{};
     }
@@ -203,7 +203,7 @@ std::vector<ChartSeries> CompareChartFeed::held_lines() const {
 std::optional<ChartSeries> CompareChartFeed::line_of(
     view::CompareSlot slot, const Member& member) const {
   const std::optional<MemberStanding> shown =
-      sources_.fetch.standing_of(member.id, measure_);
+      sources_.data.standing_of(member.id, measure_);
   const auto* const drawn = shown ? std::get_if<Drawn>(&*shown) : nullptr;
   if (drawn == nullptr) {
     return std::nullopt;
@@ -222,7 +222,7 @@ bool CompareChartFeed::units_are_changing() const {
   return std::ranges::any_of(
       sources_.set.members(), [this](const std::optional<Member>& member) {
         const MemberState* const state =
-            member ? sources_.fetch.state(member->id) : nullptr;
+            member ? sources_.data.state(member->id) : nullptr;
         const auto* const ready =
             state != nullptr ? std::get_if<Ready>(state) : nullptr;
         return ready != nullptr and

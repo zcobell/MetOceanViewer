@@ -76,8 +76,8 @@ namespace {
 
 [[nodiscard]] view::RangeChoice to_view(Export::Range range) noexcept {
   switch (range) {
-    case Export::Range::Fetched:
-      return view::RangeChoice::fetched;
+    case Export::Range::Whole:
+      return view::RangeChoice::whole;
     case Export::Range::Window:
       break;
   }
@@ -180,7 +180,7 @@ Export::Export(const ExportServices& services, QObject* parent)
         finish(written.isCanceled() ? Written{cancelled()}
                                     : providers::take_finished(written));
       });
-  for (const Scope scope : {Scope::Station, Scope::Comparison}) {
+  for (const Scope scope : {Scope::Station, Scope::Compare}) {
     source(scope).on_change(this,
                             [this, scope] { Q_EMIT sourceChanged(scope); });
   }
@@ -198,10 +198,10 @@ const ExportSource& Export::source(Scope scope) const noexcept {
   switch (scope) {
     case Scope::Station:
       return services_.station;
-    case Scope::Comparison:
+    case Scope::Compare:
       break;
   }
-  return services_.comparison;
+  return services_.compare;
 }
 
 Export::Answer Export::ask(Scope scope,

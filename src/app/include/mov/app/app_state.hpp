@@ -14,7 +14,7 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/compare_announcer.hpp"
 #include "mov/app/compare_chart_feed.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
@@ -220,12 +220,10 @@ class AppState : public QObject {
   /// The compared stations; ComparePanel shows them to QML.
   [[nodiscard]] CompareSet& compare_set() noexcept { return compare_set_; }
   /// The compared stations' data.
-  [[nodiscard]] CompareFetch& compare_fetch() noexcept {
-    return compare_fetch_;
-  }
+  [[nodiscard]] CompareData& compare_data() noexcept { return compare_data_; }
   /// The compared stations' chart.
   [[nodiscard]] CompareChartFeed& compare_feed() noexcept {
-    return compare_chart_;
+    return compare_feed_;
   }
   /// The composition starts it when the window is first exposed (§4.5).
   [[nodiscard]] CatalogStartup& catalog_startup() noexcept {
@@ -258,8 +256,8 @@ class AppState : public QObject {
   MapScale map_scale_;
   SelectionFetch selection_fetch_;
   Details details_;
-  CompareFetch compare_fetch_;
-  CompareChartFeed compare_chart_;
+  CompareData compare_data_;
+  CompareChartFeed compare_feed_;
   ComparePanel compare_panel_;
   CompareAnnouncer compare_announcer_;
   Export export_;

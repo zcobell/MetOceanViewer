@@ -20,7 +20,7 @@
 
 namespace mov::app {
 
-class CompareFetch;
+class CompareData;
 class ComparePanel;
 class NotificationListModel;
 
@@ -28,7 +28,7 @@ class NotificationListModel;
 /// it.
 struct CompareAnnouncerServices {
   const CompareSet& set;
-  const CompareFetch& fetch;
+  const CompareData& data;
   ComparePanel& panel;
   StationSources stations;
   NotificationListModel& toasts;

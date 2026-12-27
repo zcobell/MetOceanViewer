@@ -22,7 +22,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/compare_chart_feed.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_range_field.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compare_words.hpp"
@@ -48,7 +48,7 @@ struct Candidate {
 /// What a ComparePanel shows and acts on. Each must outlive it.
 struct ComparePanelServices {
   CompareSet& set;
-  CompareFetch& fetch;
+  CompareData& data;
   CompareChartFeed& feed;
   /// For the candidate, and for a member's Details.
   Selection& selection;
@@ -63,7 +63,7 @@ struct ComparePanelServices {
 /// range, the chart, and the words of the header and the footer. Of the
 /// comparison it owns the mode, and the field that edits the range
 /// (CompareRangeField); a member is the set's, its data and the range
-/// CompareFetch's, its line CompareChartFeed's, asked when a row is read, as
+/// CompareData's, its line CompareChartFeed's, asked when a row is read, as
 /// SeriesListModel asks its Chart. The words are compare_words.hpp's.
 ///
 /// Rows are in slot order. A row is not a slot: with A and C taken, C's row
@@ -203,7 +203,7 @@ class ComparePanel : public QAbstractListModel {
 
   Q_INVOKABLE void remove(int row);
   Q_INVOKABLE void setShown(int row, bool shown);
-  /// CompareFetch::retry and cancel of the row's member.
+  /// CompareData::retry and cancel of the row's member.
   Q_INVOKABLE void retry(int row);
   Q_INVOKABLE void cancel(int row);
   /// Sets the set's range to the time that the row's values cover, when they
@@ -299,7 +299,7 @@ class ComparePanel : public QAbstractListModel {
                                                const Member& member) const;
 
   CompareSet* set_;
-  CompareFetch* fetch_;
+  CompareData* data_;
   CompareChartFeed* feed_;
   Selection* selection_;
   Query* query_;

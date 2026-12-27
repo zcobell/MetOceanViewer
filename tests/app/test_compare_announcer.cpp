@@ -16,7 +16,7 @@
 
 #include "catalog_test_support.hpp"
 #include "mov/app/app_state.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -92,7 +92,7 @@ struct Rig : mov::test::app::AppStateRig {
         [this] {
           return std::ranges::none_of(set.members(), [this](const auto& m) {
             return m and
-                   mov::app::can_cancel(*state->compare_fetch().state(m->id));
+                   mov::app::can_cancel(*state->compare_data().state(m->id));
           });
         },
         30s);
@@ -145,7 +145,7 @@ TEST_CASE("the card tells of a station that joins, and of its data",
   rig.said.clear();
   rig.state->displaySetting()->chooseUnits(1);
   REQUIRE(mov::test::drive_until(
-      [&] { return rig.state->compare_fetch().displays_running() == 0; }, 30s));
+      [&] { return rig.state->compare_data().displays_running() == 0; }, 30s));
   CHECK(rig.said.empty());
 }
 
@@ -176,7 +176,7 @@ TEST_CASE("a whole set's data are one message, when the last has settled",
   SECTION("a new range, and one of them cancelled") {
     rig.said.clear();
     rig.panel.range()->chooseRange(1);
-    rig.time.advance(mov::app::CompareFetch::range_settle);
+    rig.time.advance(mov::app::CompareData::range_settle);
     rig.panel.cancel(0);
     REQUIRE(rig.land());
     CHECK(rig.said == Lines{"5 of 6 stations loaded"});
@@ -184,7 +184,7 @@ TEST_CASE("a whole set's data are one message, when the last has settled",
   SECTION("a new range, and one of them taken out") {
     rig.said.clear();
     rig.panel.range()->chooseRange(1);
-    rig.time.advance(mov::app::CompareFetch::range_settle);
+    rig.time.advance(mov::app::CompareData::range_settle);
     rig.set.toggle(buoy(1));
     REQUIRE(rig.land());
     CHECK(rig.said ==
@@ -201,7 +201,7 @@ TEST_CASE("the last station on its way can be taken out",
   rig.set.add(buoy(3));  // it waits for the time to go on
   const auto has_landed = [&] {
     return not mov::app::can_cancel(
-        *rig.state->compare_fetch().state(must(rig.set.members().front()).id));
+        *rig.state->compare_data().state(must(rig.set.members().front()).id));
   };
   REQUIRE(mov::test::drive_until(has_landed, 30s));
   rig.said.clear();

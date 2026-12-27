@@ -11,7 +11,7 @@
 #include <variant>
 
 #include "mov/app/chart_color.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compare_words.hpp"
@@ -49,7 +49,7 @@ CompareAnnouncer::CompareAnnouncer(CompareAnnouncerServices services,
                    &CompareAnnouncer::on_taken_out);
   QObject::connect(&services_.set, &CompareSet::layerForgotten, this,
                    &CompareAnnouncer::on_layer_forgotten);
-  QObject::connect(&services_.fetch, &CompareFetch::stateChanged, this,
+  QObject::connect(&services_.data, &CompareData::stateChanged, this,
                    &CompareAnnouncer::on_state_changed);
   QObject::connect(&services_.panel, &ComparePanel::comparingChanged, this,
                    [this] {
@@ -169,7 +169,7 @@ void CompareAnnouncer::on_layer_forgotten(view::LayerId layer,
 }
 
 void CompareAnnouncer::on_state_changed(MemberId id) {
-  const MemberState* const state = services_.fetch.state(id);
+  const MemberState* const state = services_.data.state(id);
   if (state == nullptr) {
     return;  // a listener before this one took it out
   }

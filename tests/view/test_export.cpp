@@ -69,7 +69,7 @@ namespace {
 view::DataExport shown_as(DataFormat format) {
   return {.format = format,
           .series = SeriesChoice::shown,
-          .range = RangeChoice::fetched};
+          .range = RangeChoice::whole};
 }
 
 view::DataExport asking(DataFormat format, SeriesChoice series,
@@ -163,7 +163,7 @@ TEST_CASE("all of a station's series include the hidden ones",
   const auto planned =
       view::plan_export(view::DataExport{.format = DataFormat::csv,
                                          .series = SeriesChoice::all,
-                                         .range = RangeChoice::fetched},
+                                         .range = RangeChoice::whole},
                         chart);
   const auto tables = tables_of(data_of(planned));
   REQUIRE(tables.size() == 1);
@@ -237,7 +237,7 @@ TEST_CASE("the measure decides what a compare export holds", "[view][export]") {
   const auto all =
       view::plan_export(view::DataExport{.format = DataFormat::csv,
                                          .series = SeriesChoice::all,
-                                         .range = RangeChoice::fetched},
+                                         .range = RangeChoice::whole},
                         chart);
   CHECK(planned_tables(all).size() == 4);  // two gauges' three, and waves
   CHECK(all->notes().skipped.empty());
@@ -278,7 +278,7 @@ TEST_CASE("a plan names the members with predictions for observations",
   }
   // Everything, the hidden one's too; the gauge's own prediction is none.
   const auto all = view::plan_export(
-      asking(DataFormat::csv, SeriesChoice::all, RangeChoice::fetched), chart);
+      asking(DataFormat::csv, SeriesChoice::all, RangeChoice::whole), chart);
   REQUIRE(all.has_value());
   CHECK(all->notes().stand_ins ==
         std::vector{member_in(1, "8729840", "Pensacola"),
@@ -304,8 +304,7 @@ TEST_CASE("an IMEDS file takes no predictions for observations",
   const std::vector tides{left_out(0, "8729840", "Pensacola"),
                           left_out(2, "8735180", "Dauphin Island")};
   for (const SeriesChoice series : {SeriesChoice::shown, SeriesChoice::all}) {
-    const auto request =
-        asking(DataFormat::imeds, series, RangeChoice::fetched);
+    const auto request = asking(DataFormat::imeds, series, RangeChoice::whole);
     chart.measure = view::Measure::observed;
     auto observed = chart;
     const auto planned = view::plan_export(request, observed);
@@ -345,7 +344,7 @@ TEST_CASE("a file's name says that all it has are predictions or residuals",
         "compare-2-stations-predicted-20261001-20261001.csv");
   CHECK(name(view::ImageExport{ImageFormat::png}, chart) ==
         "compare-2-stations-predicted-20261001-20261003.png");
-  CHECK(name(asking(DataFormat::csv, SeriesChoice::all, RangeChoice::fetched),
+  CHECK(name(asking(DataFormat::csv, SeriesChoice::all, RangeChoice::whole),
              chart) == "compare-2-stations-20261001-20261001.csv");
   chart.measure = view::Measure::residual;
   CHECK(name(shown_as(DataFormat::imeds), chart) ==
@@ -866,9 +865,8 @@ TEST_CASE("a file is refused, or holds exactly what the members have",
     for (const SeriesChoice choice : {SeriesChoice::shown, SeriesChoice::all}) {
       for (const DataFormat format :
            {DataFormat::csv, DataFormat::imeds, DataFormat::station_netcdf}) {
-        const auto planned =
-            view::plan_export(asking(format, choice, RangeChoice::fetched),
-                              compare_chart(members));
+        const auto planned = view::plan_export(
+            asking(format, choice, RangeChoice::whole), compare_chart(members));
         ++(planned ? plans : refusals);
         const std::string fault =
             fault_of(planned, format, chosen_columns(members, choice, format));
@@ -910,7 +908,7 @@ TEST_CASE("of two problems the earlier one is reported", "[view][export]") {
   const auto all = [](DataFormat format, std::vector<view::CompareMember> set) {
     return view::plan_export(view::DataExport{.format = format,
                                               .series = SeriesChoice::all,
-                                              .range = RangeChoice::fetched},
+                                              .range = RangeChoice::whole},
                              compare_chart(std::move(set)));
   };
   // Each set has the problem named and the next one of its format.
@@ -1251,11 +1249,10 @@ TEST_CASE("a series without a sample in the range is not written",
                                    SeriesChoice::all, RangeChoice::window),
                             chart)
               .has_value());
-    CHECK_FALSE(
-        view::plan_export(asking(DataFormat::station_netcdf, SeriesChoice::all,
-                                 RangeChoice::fetched),
-                          chart)
-            .has_value());
+    CHECK_FALSE(view::plan_export(asking(DataFormat::station_netcdf,
+                                         SeriesChoice::all, RangeChoice::whole),
+                                  chart)
+                    .has_value());
   }
 }
 

@@ -455,7 +455,7 @@ core <- io <- fetch <- providers <- view <- app <- ui        cli: core, io, fetc
 | `core` | `axis_quantity(QuantityId)` beside `datum_applicable`; `comparable_across_stations(VerticalDatum)` |
 | `io` | `assemble`, `in_system` (both overloads), `InstantSeries`, `StationColumns`, `AssembleError` (+ `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`), `UnitConflict`, `UnitRefused`, moved from `cli`; multi-table `write_csv` (§6.4) |
 | `view` | `MinMaxIndex`, `Columns`, `ColumnGrid`, `PlotSeries`, `decimate` (§5.1–5.3); `Viewport`, `Cursor` (§5.4); `ZoneOffsets`, `time_ticks`, `PlotRange`, `autoscale`, `value_ticks` (§5.5–5.6); `AxisDatum`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`, `chart_facts`, `nearest_time` (§5.6–5.7); `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series` (§6.3); `ExportRequest`, `ExportSnapshot`, `plan_export`, `ExportPlan`, `prepare_export`, `file_stem` (§6.4) |
-| `app` | `Chart`, `ChartSurface` and their list models and gadgets; `chart_picture`; `zone_offsets(QTimeZone, TimeRange)`; `Details::chart`; `StationFetch` (from `SelectionFetch`), `CompareSet`, `ComparePanel`, `CompareFetch`, `CompareChartFeed`; `Export`; `NetcdfQueue::write`; label, readout and error wording with `QLocale` |
+| `app` | `Chart`, `ChartSurface` and their list models and gadgets; `chart_picture`; `zone_offsets(QTimeZone, TimeRange)`; `Details::chart`; `StationFetch` (from `SelectionFetch`), `CompareSet`, `ComparePanel`, `CompareData`, `CompareChartFeed`; `Export`; `NetcdfQueue::write`; label, readout and error wording with `QLocale` |
 | `ui` | `ChartView`, `LineLayer` and `LineFeeder`, the overlays (`GridLines`, `TimeAxis`, `ValueLabels`, `Crosshair`, `ReadoutCard`), `ExpandedChart`, `OverviewBrush`, `ChartTable`; compare panel QML and map marks; `ExportDialog`; `ChartPainter` (PNG on a `QImage`, PDF on a `QPdfWriter`) |
 
 Rules for review, beyond GD §3.1's:
@@ -622,7 +622,7 @@ own, `docs/adding-a-network.md`.) What stops the build is a switch without a def
 - **No chain is cancelled through a pool stage** (S3: a kept future ends in a GUI stage and
   `cancelChain` never crosses a pool stage). Pool results are dropped by generation:
   - `Details`' display generation already does so (`details.cpp:159-176`);
-  - `CompareFetch` keys results by `MemberId` and the member's display key (§6.3);
+  - `CompareData` keys results by `MemberId` and the member's display key (§6.3);
   - the Table view by the last merge asked for (§7.2).
 - **A user cancel never cancels a running export's future** (K16): a cancelled future has no
   value, so nobody could say what became of the file. Export's stop flag is read by the writers
@@ -1455,7 +1455,7 @@ Built (C14): `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`.
 **Set (C24, built).** `app::CompareSet` (a plain `QObject`, `AppState::compare_set()`) holds
 `std::array<std::optional<Member>, 6>`, indexed by `view::CompareSlot`, with
 `Member{MemberId id; view::MemberChoice choice; bool shown}`. It has the members and nothing of the
-panel: no rows, no mode, no candidate. `CompareFetch` (C25), the chart feed (C26) and the map marks
+panel: no rows, no mode, no candidate. `CompareData` (C25), the chart feed (C26) and the map marks
 (C28) listen to it, and none of them needs a panel.
 - `view::MemberChoice` (`query_state.hpp`) is `StationChoice`'s alternatives without `NoStation`.
   The type is derived from `StationChoice`, so a new network's choice needs no edit. Its
@@ -1511,7 +1511,7 @@ panel: no rows, no mode, no candidate. `CompareFetch` (C25), the chart feed (C26
 the Details card in Compare mode, over the set, the fetches, the chart feed, the `Selection` and the
 `Query`. QML sees the panel, not the set.
 - **Rows.** One per member, in slot order: `seriesColor` (its slot's, with the letter; §7.5),
-  `name`, `sourceName`, `shown`, `highlighted`, and what `CompareFetch::standing_of`
+  `name`, `sourceName`, `shown`, `highlighted`, and what `CompareData::standing_of`
   says of it, worded: `kind` (Loading, Drawn, NoLine, Problem), `severity`, `detail` (source ·
   datum · interval, or source · state), `peak` and `peakTime` ("peak Sep 11, 19:00", in the set's
   range), `stateText`, `note`, `sentence` for a screen reader.
@@ -1552,13 +1552,13 @@ see an edit where there is none and fetch again. The sink adopts (it never retur
 and does not throw.
 - `SelectionFetch` becomes the `Selection`/`Query` adapter over one `StationFetch`; its sink
   calls `Query::adopt`. Its tests pass unchanged.
-- `CompareFetch`'s sink calls `CompareSet::adopt`.
+- `CompareData`'s sink calls `CompareSet::adopt`.
 - Generations count per object: two members' generations can be equal. So compare keys on
   `MemberId` with the generation, never on a generation alone.
 - **A fetch is never destroyed inside its own signals or sink.** Removal stops it at once
   and hands it to `deleteLater`.
 
-**Data (C25, built).** `app::CompareFetch` (`AppState::compare_fetch()`) holds one `StationFetch`
+**Data (C25, built).** `app::CompareData` (`AppState::compare_data()`) holds one `StationFetch`
 and one display per member. It follows the set by itself; the UI gives it a range, a refresh, a
 Retry and a Cancel, and reads `state(id)` and `range()`.
 - **It tells nothing and starts nothing while the set tells.** A member that joins is `Waiting` at
@@ -1593,7 +1593,7 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   | 1 | `ProjectLayerListModel::remove` | its own share of the layer's data; `find(id)` is null from here on |
   | 2 | `removed` → `Selection::forget_layer` → `Details` | what Details showed of it, on the pool |
   | 3 | `removed` → `CompareSet::forget_layer` | all of the layer's members leave, then `CompareSet::removed` tells of each |
-  | 4 | `CompareFetch`, for each | its fetch stops and is deleted on a later turn; its state and its display go to the pool |
+  | 4 | `CompareData`, for each | its fetch stops and is deleted on a later turn; its state and its display go to the pool |
   | 5 | a display that was being made lands | it finds no member and is dropped on the pool |
 
   `AppState` makes both connections. The compare feed lets go of its line in step 4 too.
@@ -1632,7 +1632,7 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   | a year of minutes, observed and predicted, two displays at once | 520 MB | 690 MB | 800 MB |
   | the same, six at once | 520 MB | 1,020 MB | 1,040 MB |
 
-  Through `CompareFetch`, with what can be asked for: CO-OPS pairs observations with predictions
+  Through `CompareData`, with what can be asked for: CO-OPS pairs observations with predictions
   only at six minutes or an hour, so a year of minutes is one series.
 
   | Six members of | Heap at rest | Heap, peak | Process, peak |
@@ -1660,7 +1660,7 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   catalog. **Retry** goes by the state alone, by one rule with Details (`can_retry`): `Failed`, a
   station without data among them, `Stalled` and `Cancelled`. On a `Ready` member it is refused:
   `refresh` is the way to newer data, for the whole set.
-- **Politeness.** `CompareFetch` has no limit of its own: every request passes the request gate,
+- **Politeness.** `CompareData` has no limit of its own: every request passes the request gate,
   which lets one at a time through to NDBC and two to CO-OPS, whoever asks. The selected station
   goes before the compared ones (`fetch::Priority::secondary`), and they before a catalog refresh;
   none starves (PD §5.3).
@@ -1697,14 +1697,14 @@ member_series(Measure, const std::shared_ptr<const DisplayedSeries>&);
 
 **Chart feed (C26, built).** `app::CompareChartFeed` (`AppState::compare_feed()`) owns a `Chart` and
 the measure. It sets the chart's content from the members' lines: of each `Ready` member the series
-that `CompareFetch::standing_of` draws, in slot order, in its slot's color, named after its station.
+that `CompareData::standing_of` draws, in slot order, in its slot's color, named after its station.
 - **A prediction that stands in for observations says so** in its name, "Shell Beach (predicted)",
   under the measure Observed alone. `view::is_stand_in(measure, series)` is the one rule; the list's
   row and the export's names (C29) ask it too.
 - **Panes.** Overlay makes one pane per axis group, and Stacked one pane per member
   (`member_panes`). The switch is `ChartSurface::stacked` of the expanded surface; the feed has no
   part in it, and the panel always overlays.
-- **Span.** `CompareFetch::covered()` decides it by the members' stations, not by the lines at hand.
+- **Span.** `CompareData::covered()` decides it by the members' stations, not by the lines at hand.
   With at least one member that is fetched (`CompareSet::any_fetched`) the chart spans the set's
   range, always: a project station has all of its file's data, which can lie years from it, and a
   2008 storm beside a gauge's last day would press both into slivers. A member without a value there
@@ -1776,7 +1776,7 @@ The compare panel shows this chart. Expand in Compare mode opens the same chart 
 enum class DataFormat : std::uint8_t { csv, imeds, station_netcdf };
 enum class ImageFormat : std::uint8_t { png, pdf };
 enum class SeriesChoice : std::uint8_t { shown, all };
-enum class RangeChoice : std::uint8_t { fetched, window };
+enum class RangeChoice : std::uint8_t { whole, window };
 struct DataExport { DataFormat format; SeriesChoice series; RangeChoice range; };
 struct ImageExport { ImageFormat format; };
 using ExportRequest = std::variant<DataExport, ImageExport>;
@@ -1790,7 +1790,7 @@ request has none of its own, so it cannot name the other one. All values and sha
 - `StationSnapshot`: the `ExportStation`, each of the chart's series with whether it is shown,
   and the window;
 - `CompareSnapshot`: the measure, the window, the time that the comparison covers
-  (`CompareFetch::covered()`, §6.3), and by slot the members, each with whether its row
+  (`CompareData::covered()`, §6.3), and by slot the members, each with whether its row
   is shown and either its `ExportStation` with its `DisplayedSeries` (`Displayed::shared()`), or
   its id and name with why it has none: `NotReady` (loading, failed, stalled, cancelled, not
   offered, unlisted), or `NoSamples` when its station answered that it has no data in the range.
@@ -1800,7 +1800,7 @@ its snapshot or why there is none (`NoSnapshot`: nothing selected, the station's
 failed, units that are changing, a Details chart with series of several stations, which a file of one
 would file under the first), an image's words, and `on_change`, which tells when any of these
 may differ. `Export` has two, by `Export::Scope`: `station_source`, over Details, and
-`comparison_source`, over the compare set, its fetches and its chart's feed. It connects both and
+`compare_source`, over the compare set, its fetches and its chart's feed. It connects both and
 passes them on as `sourceChanged(scope)`.
 
 **While the units change** (`CompareChartFeed::units_are_changing()`) the members' displays are in two
@@ -2820,7 +2820,7 @@ readout, line end), as GM proposed (Q6).
 | `view`: compare, export (built, C10) | `as_member`, `station_of`, `start_member`, `relist_member` and `adopt_member` over every choice; `member_series` per measure and `SitsOut`; `plan_export` for each problem, and the pinned order (a request with two problems reports the first); over every set of up to three members, refused exactly when `io::assemble`, the writer or the CSV's precondition would, else the same table, sample by sample; compare tables grouped by column key; a mixed-datum compare CSV as whole text, station netCDF and IMEDS samples read back; two stations of one name in IMEDS; two labels of one token; skipped members with their reasons; `file_stem` for every `StationRef` kind and over hostile names; the names' days | every preset; 90 % gate |
 | `io` | `assemble` and `in_system` moved with their tests; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
 | Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: equal to the oracle, bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held; `fuzz_file_stem` (bytes → a project station's id and name): a legal, short, valid UTF-8 name | `fuzz` preset |
-| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `drawingChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, on a Missing row inside an unbroken line, and after now; the keyboard past the last observation, into the prediction and back; the now line in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` (built, C24) slots, cap, refusals, a station that comes back as another member, adopt and relist, a removed layer, what each change tells, and the state at each signal; `ComparePanel` (built, C24) rows against slots, the model inside its own begin and end, the mode, the candidate; `CompareFetch` (built, C25) with `FakeTransport` and `ManualTime`: nothing told while the set tells, members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel at every poll of the stop token and while the write is queued (target unchanged, lock released, toast "cancelled"), Export destroyed at every poll (target unchanged, no temp file left), a read-only target, a missing folder, a folder as target, a link, skipped members listed, warnings and `not_durable` worded, the 1 s toast; `ChartTableModel`: rows, digits and years, only the last merge shown, a failed one said | `qt`, every CI OS; 80 % gate |
+| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `drawingChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, on a Missing row inside an unbroken line, and after now; the keyboard past the last observation, into the prediction and back; the now line in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` (built, C24) slots, cap, refusals, a station that comes back as another member, adopt and relist, a removed layer, what each change tells, and the state at each signal; `ComparePanel` (built, C24) rows against slots, the model inside its own begin and end, the mode, the candidate; `CompareData` (built, C25) with `FakeTransport` and `ManualTime`: nothing told while the set tells, members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel at every poll of the stop token and while the write is queued (target unchanged, lock released, toast "cancelled"), Export destroyed at every poll (target unchanged, no temp file left), a read-only target, a missing folder, a folder as target, a link, skipped members listed, warnings and `not_durable` worded, the 1 s toast; `ChartTableModel`: rows, digits and years, only the last merge shown, a failed one said | `qt`, every CI OS; 80 % gate |
 | QML | `QuickHarness` with the real `LineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; the zoom pill's text and Reset; the pill's wording per case (one day, whole days, two years); the layout and flight cases of §7.1 (C32); the header with five buttons and a long name; the Compare button's badge and both ways; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; the table (what a row reads, its keys, columns at 960 × 600, the crosshair and the overview under it); plain text over each | `qt` |
 | GUI | Xvfb and Mesa, the chart's pixels at ratios of 1, 1.25, 1.5 and 2: a line's color at a sample; the background at a gap wider than a column; a stroke through one narrower; markers; the crosshair pixel; the now line, with no observed pixel after it; no line pixel under the zoom pill or "Now"; dark theme; high-contrast width; residual pane stacked; Overlay and Stacked; compare rings and letters on the map; PNG export decoded (size, a line pixel); PDF export: the plot is paths (no image object in the file), page size by locale, the title's text present; the plain-text check over the chart; screenshots saved for review (D85) | `gui` |
 | Bench | `tools/bench/chart_bench` on the application's chart; the stages of a frame, p50 and p95; the adversaries; 6 × 87,600 (a 6-minute year) in overlay and 6 stacked panes; reported, not judged. Its smoke test checks the report's shape | by hand, Release; the smoke test `gui` |
@@ -2865,7 +2865,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C21 | `app::Export` for data: `station_snapshot`, a plan taken at the press, one export at a time, the stop flag, the one end; `NetcdfQueue::write`; `export_words` (refusals, skipped members, the toast of each end); `io::target_refused`; `io::FileWritten`; a station netCDF built in memory and written as bytes (CD §4.4); a link at the target followed; `TaskStop::drop_if_queued`; a progress toast without a bar; teardown step 0 (§6.4). A compare snapshot is C29's, images are C23's | `mov/app/export.hpp`, `export_words.hpp`, `write_error.hpp`, `netcdf_queue.hpp`, `toast.hpp`, `app_state.hpp`; `mov/io/error.hpp`, `file_written.hpp`; `src/io/atomic_file.cpp`, `src/io/netcdf/write.cpp`, `image.cpp`; `mov/providers/serial_queue.hpp` | `tests/app/test_export.cpp`, `test_export_words.cpp`, `test_netcdf_queue.cpp`; `tests/io/test_atomic_file.cpp`, `test_nc_write.cpp`; `tests/providers/test_serial_queue.cpp` |
 | C17 | `ChartView` in Details: `ChartPane` (title, `ValueLabels`, `GridLines`, `LineLayer`), `TimeAxis`, one gutter; `SeriesSwatch`; `ChartPalette` behind `Tokens.palette`, `Tokens.seriesColor(series)`, the chart's sizes, line colors at 3:1 | `src/ui/qml/chart/*.qml`, `src/ui/qml/design/ChartPalette.qml`, `Tokens.qml`, `DetailsPanel.qml` | `tests/ui/test_chart_view.cpp`, `test_tokens.cpp`, `test_details_panel.cpp`; GUI `test_chart_view_pixels.cpp`, `test_main_window.cpp` (`[chart_window]`, pictures over recorded data) |
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, toggle, `shown`, adopt, relist, removed layers. `ComparePanel`: rows, the mode, the candidate; `AppState::comparePanel`, registered for QML (§6.3). `choice_catalog`, shared with the `Query`. No network | `mov/app/compare_set.hpp`, `compare_panel.hpp`, `choice_catalog.hpp`; `src/ui/qml_types/app_types.hpp` | `tests/app/test_compare_set.cpp`, `test_compare_panel.cpp`; `tests/ui/test_app_types.cpp` |
-| C25 | `CompareFetch`: the range once and settled, starts on the next turn, the seed, states and `row`, a changed choice, Retry and Cancel, two displays at a time (§6.3). `display_task.hpp`, shared with Details. `StallClock`: one rule for every fetch, by the signs of life of a fetch and of the host it waits for (Q31). `fetch::Priority::secondary` | `mov/app/compare_fetch.hpp`, `display_task.hpp`, `stall_clock.hpp`; `mov/fetch/progress.hpp`, `gate.hpp`, `mov/providers/detail/job.hpp` | `tests/app/test_compare_fetch.cpp` (`[stress]`: `mov_app_compare_fetch_stress`), `test_station_fetch.cpp`; `tests/providers/test_progress.cpp`, `tests/fetch/test_gate.cpp` |
+| C25 | `CompareData`: the range once and settled, starts on the next turn, the seed, states and `row`, a changed choice, Retry and Cancel, two displays at a time (§6.3). `display_task.hpp`, shared with Details. `StallClock`: one rule for every fetch, by the signs of life of a fetch and of the host it waits for (Q31). `fetch::Priority::secondary` | `mov/app/compare_data.hpp`, `display_task.hpp`, `stall_clock.hpp`; `mov/fetch/progress.hpp`, `gate.hpp`, `mov/providers/detail/job.hpp` | `tests/app/test_compare_data.cpp` (`[stress]`: `mov_app_compare_data_stress`), `test_station_fetch.cpp`; `tests/providers/test_progress.cpp`, `tests/fetch/test_gate.cpp` |
 | C15 | The bench on the application's chart: scenarios (GH1's, the adversaries, compare, most lines, the card), the stages of a frame, a pointer's rate, a cold cache; its numbers (§2.3) and GH1's commands (§2.5); one turn a frame, `ui::FrameTimerSource` (§6.1); Qt Graphs gone from the tree | `tools/bench/chart_bench/`, `mov/ui/chart/frame_timers.hpp` | `tests/chart_bench/`, `test_frame_timers.cpp`, `test_main_window.cpp` |
 | C2 | The chart in the packages (§3.3): `--self-test=render` draws a line with the real `LineLayer`; the sizes in docs/packaging.md | `src/ui/render_self_test.cpp`, `packaging/smoke-test.sh` | `metoceanviewer_self_test_render`; the Linux package's smoke test (macOS and Windows not run yet) |
 | C22 | `ExportDialog`, `ExportFileDialog`, the Export button in Details and the command enabled, `ChoiceList` and `ChoiceRow`; the overwrite question names the file that is written (§7.4); quitting while an export is saved asks first (D129, §6.4): `QuitGuard`, `QuitDialog`, `session_end`. To try on a Mac: §7.4's steps | `src/ui/qml/ExportDialog.qml`, `ExportFileDialog.qml`, `Shell.qml`, `ShellActions.qml`, `DetailsFrame.qml`, `Main.qml`, `QuitDialog.qml`; `src/ui/qml/design/ChoiceList.qml`, `ChoiceRow.qml`; `mov/app/quit_guard.hpp`; `mov/ui/session_end.hpp`, `src/ui/session_end_mac.mm` | `tests/ui/test_export_dialog.cpp`, `test_choice_list.cpp`, `test_shell_commands.cpp`, `test_main_window.cpp` (`[quit]`); `tests/app/test_export.cpp` (`[quit]`) |
@@ -2874,7 +2874,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C27 | The Compare panel (§7.3): the header's Compare button, `CompareBar` (the measure, the set's Range), the member list, the candidate row, the chart with its letters and the highlighted line; Shift-click, Shift+Enter; what is said. `RangeField` out of `Query`; `Query::start_with` | `mov/app/compare_panel.hpp`, `compare_words.hpp`, `compare_announcer.hpp`, `range_field.hpp`, `compare_range_field.hpp`; `src/ui/qml/Compare*.qml`, `chart/LetterColumn.qml`, `chart/LetterDisc.qml`, `RangeButton.qml`, `UnitsField.qml`, `design/CountBadge.qml` | `tests/app/test_compare_panel.cpp`, `test_compare_words.cpp`, `test_compare_announcer.cpp`, `test_compare_range_field.cpp`; `tests/ui/test_compare_card.cpp`, `test_chart_compare.cpp`; `test_main_window.cpp` (pictures) |
 | C28 | The compared stations on the map: `MapMarks::compared`, rings on halos, letters, the filled ring, and the order of the marks on one station (§7.3). `GlyphSprite` draws a letter on a disc | `mov/app/map_marks.hpp`, `compared_marks.hpp`, `mov/view/compare_feature.hpp`, `compare_mark.hpp`; `mov/ui/map/station_style.hpp`, `sprite_file.hpp`, `StationMapStyle.qml` | `tests/view/test_compare_mark.cpp`; `tests/app/test_map_marks.cpp`, `test_map_pointer.cpp`; `tests/ui/test_station_style.cpp`, `test_station_map_style.cpp`, `test_glyph_sprite.cpp`, `test_tokens.cpp`; `test_map_layers.cpp` (`[compare-marks]`, pixels) |
 | C29 | The comparison in the expanded chart (Overlay \| Stacked, §7.2) and as a file or an image (§6.4, §7.4): `ExportSource`, the scope and the stations left out, letters at the lines' ends in PNG and PDF, stacked panes titled by their stations (§7.1); the map asks the set for the highlighted member (§7.3); `CardChart` | `mov/app/export_source.hpp`, `export.hpp`, `chart_picture.hpp`, `chart_letters.hpp`, `map_pointer.hpp`; `mov/view/export.hpp`; `src/ui/qml/ExportDialog.qml`, `Shell.qml`, `chart/ExpandedChart.qml`, `chart/CardChart.qml` | `tests/app/test_compare_export.cpp`, `test_chart_picture.cpp`, `test_chart_drawing.cpp`, `test_map_pointer.cpp`; `tests/view/test_export.cpp`; `tests/ui/test_compare_card.cpp`, `test_expanded_chart.cpp`, `test_chart_table.cpp`, `test_export_dialog.cpp`; GUI `test_chart_image.cpp`, `test_main_window.cpp` (pictures) |
-| C30 | Project stations in compare: `CompareFetch` shows one from its layer's data, or shares Details' display, with no fetch; a new range and a refresh leave it alone (§6.3) | `mov/app/compare_fetch.hpp` | `tests/app/test_compare_fetch.cpp` (also in its `[stress]` case) |
+| C30 | Project stations in compare: `CompareData` shows one from its layer's data, or shares Details' display, with no fetch; a new range and a refresh leave it alone (§6.3) | `mov/app/compare_data.hpp` | `tests/app/test_compare_data.cpp` (also in its `[stress]` case) |
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` (`ChartGestures`, `ChartKeys`, `ChartMotion`, `Crosshair`, `NowLine`, `ReadoutCard`, `ZoomPill`), `tick_label_places.*`, `chart_surface.*`, `ShortcutsDialog.qml` | `tests/ui/test_chart_interaction.cpp`, `test_shell.cpp` (the wheel and a drag over the card), `test_shell_commands.cpp`; GUI `test_chart_interaction_pixels.cpp`, `test_main_window.cpp` (pictures) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush sets the window through `Chart` | `src/ui/qml/chart/*.qml` (`ExpandedChart`, `ChartLegend`, `OverviewBrush`, `ChartView`, `TimeAxis`), `viewport.*`, `chart.*`, `chart_surface.*`, `chart_drawing.*`, `Shell.qml`, `DetailsFrame.qml` | `tests/ui/test_expanded_chart.cpp`, `test_shell.cpp`; GUI `test_expanded_chart_pixels.cpp`, `test_main_window.cpp` (pictures) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`, Chart \| Table in the header | `chart_table_model.*`, `ChartTable.qml`, `ExpandedChart.qml`, `series_ops.*` (`merged_times`) | `tests/app/test_chart_table_model.cpp`, `tests/ui/test_chart_table.cpp` |
@@ -3010,11 +3010,10 @@ Other documents are in step with this page. What is still open, and when it is d
 | **One station per Details chart.** An export files the whole chart under one station, and refuses a chart with several (`app::station_snapshot`). Phase 6 lays model lines beside a gauge's (its P10), and then the station belongs in `view::ChartedSeries` | `mov/view/export.hpp`, `src/app/export_source.cpp` | P10 |
 | **The compare feed finds a member by its line's owner** (`CompareChartFeed::member_of`). A line of another station than its member's, as a model's may be, would not be found: hiding it in the legend would do nothing. The line's color holds its slot, which is the member's | `src/app/compare_chart_feed.cpp` | before Phase 6 |
 | **A layer has no color of its own.** `app::ChartColor` is a series' or a compared station's | `mov/app/chart_content.hpp` | P4 |
-| **`CompareFetch` becomes `CompareData`** (decided): it holds the range, the states, the displays, and data that nobody fetched | `mov/app/compare_fetch.hpp` | after the branches of C31's review, in a commit of its own |
 | **`Arrival` becomes a variant** (decided), of fetched series and a project's: a project station then has no request and no time of a fetch by its type, where a `nullopt` in `requested` and a comment say so now | `mov/app/details.hpp` | with the header that Details and compare share, after the rename |
 | **The time that project stations span** (PROVISIONAL, for the owner to confirm). Their data can lie years from the set's range, a storm of 2008 beside the latest 24 hours. As built (§6.3, "Span"): the set's range with a fetched member, else the hull of the files' data. A member with nothing in the range says so in its row, with its own days and a way to show them; with project stations only, the Range field is disabled with the reason | §6.3 | the owner |
-| **A compared station that Details is still fetching** is asked for a second time. Joining the fetch under way would save the request | `src/app/compare_fetch.cpp` | when it is felt |
-| **No test has a compared station whose display fails**: nothing outside `CompareFetch` can make one fail, so it needs a seam | `tests/app/test_compare_fetch.cpp` | with that seam |
+| **A compared station that Details is still fetching** is asked for a second time. Joining the fetch under way would save the request | `src/app/compare_data.cpp` | when it is felt |
+| **No test has a compared station whose display fails**: nothing outside `CompareData` can make one fail, so it needs a seam | `tests/app/test_compare_data.cpp` | with that seam |
 | **Memory after long members leave.** glibc returns little of it. With `MALLOC_MMAP_THRESHOLD_` at 1 MiB, six members with a year of minutes peaked at 374 MB instead of 623 MB, and the process kept 92 MB instead of 200 MB. `mallopt` at start-up could do the same, once its cost in speed is measured in Release | the application's start | to be measured |
 | **An export makes all its tables before it writes the first:** by arithmetic, not measured, some 190 MB for six members with three series each of five years of six-minute data. One table at a time would need less | §6.4 | when minute data over years or model output comes through (Phase 6) |
 | **`view::prepare_export` copies every sample once** for `io::assemble`, which takes `StationColumns` that own their columns and moves them: about 125 MB for as long as the shaping takes, with six series of a year of minutes. Columns that borrow their series would save it, at the price of a second `assemble` | `src/view/export.cpp` | with the point above |

@@ -57,7 +57,7 @@ struct Displaying {
 using MemberState = std::variant<Waiting, Fetching, Displaying, Ready, Unlisted,
                                  NotOffered, Failed, Stalled, Cancelled>;
 
-/// Whether CompareFetch::cancel does anything: the member is on its way to
+/// Whether CompareData::cancel does anything: the member is on its way to
 /// data. (can_retry, station_fetch.hpp, says whether retry does.)
 [[nodiscard]] bool can_cancel(const MemberState& state);
 
@@ -119,8 +119,8 @@ using CompareRange = std::variant<SettlingRange, SettledRange>;
 [[nodiscard]] std::optional<core::TimeRange> instants_of(
     const CompareRange& range);
 
-/// What a CompareFetch reads. Each must outlive it.
-struct CompareFetchSources {
+/// What a CompareData reads. Each must outlive it.
+struct CompareDataSources {
   CompareSet& set;
   const Query& query;
   const DisplaySetting& display;
@@ -191,7 +191,7 @@ struct CompareFetchSources {
 /// own.
 ///
 /// GUI thread, the Network's.
-class CompareFetch : public QObject {
+class CompareData : public QObject {
   Q_OBJECT
 
  public:
@@ -204,15 +204,15 @@ class CompareFetch : public QObject {
   static constexpr std::size_t max_displays = 2;
 
   /// The providers and `clock` must outlive the object.
-  CompareFetch(CompareFetchSources sources, FetchProviders providers,
-               const Clock& clock, TimerSource& timers,
-               QObject* parent = nullptr);
-  CompareFetch(const CompareFetch&) = delete;
-  CompareFetch& operator=(const CompareFetch&) = delete;
-  CompareFetch(CompareFetch&&) = delete;
-  CompareFetch& operator=(CompareFetch&&) = delete;
+  CompareData(CompareDataSources sources, FetchProviders providers,
+              const Clock& clock, TimerSource& timers,
+              QObject* parent = nullptr);
+  CompareData(const CompareData&) = delete;
+  CompareData& operator=(const CompareData&) = delete;
+  CompareData(CompareData&&) = delete;
+  CompareData& operator=(CompareData&&) = delete;
   /// Not from inside its own signals: its fetches are destroyed with it.
-  ~CompareFetch() override;
+  ~CompareData() override;
 
   /// The state of member `id`, or null exactly when it is not in the set. A
   /// member is Waiting from the moment the set has it, whichever of the set's

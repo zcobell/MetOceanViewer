@@ -48,7 +48,7 @@ mov_add_module(
         choice_catalog.cpp
         compare_announcer.cpp
         compare_chart_feed.cpp
-        compare_fetch.cpp
+        compare_data.cpp
         compare_panel.cpp
         compare_range_field.cpp
         compare_set.cpp
@@ -128,7 +128,7 @@ mov_add_module(
         include/mov/app/chart_values.hpp
         include/mov/app/compare_announcer.hpp
         include/mov/app/compare_chart_feed.hpp
-        include/mov/app/compare_fetch.hpp
+        include/mov/app/compare_data.hpp
         include/mov/app/compare_panel.hpp
         include/mov/app/compare_range_field.hpp
         include/mov/app/compare_set.hpp

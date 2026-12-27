@@ -53,7 +53,7 @@ Item {
     readonly property StatListModel stats: probe.details.stats
     readonly property Export exporter: probe.appState.exporter
     readonly property bool exporting: probe.exporter.busy
-    readonly property string csvRefusal: probe.exporter.refusal(Export.Station, Export.Csv, Export.Shown, Export.Fetched)
+    readonly property string csvRefusal: probe.exporter.refusal(Export.Station, Export.Csv, Export.Shown, Export.Whole)
     readonly property bool refreshing: probe.catalogRefresher.refreshing
     readonly property FirstRun firstRun: probe.appState.firstRun
     readonly property bool firstRunShown: probe.firstRun.shown

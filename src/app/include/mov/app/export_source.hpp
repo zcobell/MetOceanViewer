@@ -21,22 +21,22 @@ namespace mov::app {
 
 class Chart;
 class CompareChartFeed;
-class CompareFetch;
+class CompareData;
 class CompareSet;
 class Details;
 
 /// The compare set's members, their data, and the chart of them. Each must
 /// outlive what holds this.
-struct ComparisonSources {
+struct CompareSources {
   const CompareSet& set;
-  const CompareFetch& fetch;
+  const CompareData& data;
   const CompareChartFeed& feed;
 };
 
 /// The comparison as an export takes it: the measure and the window of its
 /// chart, and each member in its slot, with its data or why it has none.
 [[nodiscard]] view::CompareSnapshot compare_snapshot(
-    const ComparisonSources& comparison, StationSources stations);
+    const CompareSources& compare, StationSources stations);
 
 /// No station is selected.
 struct NothingSelected {
@@ -87,8 +87,8 @@ struct ExportSource {
 /// the source.
 [[nodiscard]] ExportSource station_source(Details& details,
                                           StationSources stations);
-/// `comparison` and `stations` must outlive the source.
-[[nodiscard]] ExportSource comparison_source(ComparisonSources comparison,
-                                             StationSources stations);
+/// `compare` and `stations` must outlive the source.
+[[nodiscard]] ExportSource compare_source(CompareSources compare,
+                                          StationSources stations);
 
 }  // namespace mov::app

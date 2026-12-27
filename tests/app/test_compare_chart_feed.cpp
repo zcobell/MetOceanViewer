@@ -23,7 +23,7 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
-#include "compare_fetch_rig.hpp"
+#include "compare_data_rig.hpp"
 #include "details_rig.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
@@ -31,7 +31,7 @@
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/compare_chart_feed.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
@@ -54,7 +54,7 @@ namespace {
 
 using mov::app::ChartSeries;
 using mov::app::CompareChartFeed;
-using mov::app::CompareFetch;
+using mov::app::CompareData;
 using mov::app::Drawn;
 using mov::app::Fetching;
 using mov::app::MemberId;
@@ -86,11 +86,11 @@ const auto panama_city = [] { return ref<Coops>("8729108"); };
 const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
 
 /// The members' fetches with their chart.
-struct Rig : mov::test::app::CompareFetchRig {
+struct Rig : mov::test::app::CompareDataRig {
   /// Pensacola with observations and predictions, Panama City with predictions
   /// only, both at MLLW.
   explicit Rig(FakeTransport::Script script)
-      : CompareFetchRig{std::move(script)} {
+      : CompareDataRig{std::move(script)} {
     layers.install<Coops>(
         mov::test::app::layer_of<Coops>(mov::test::app::catalog_of<Coops>(
             mov::test::app::catalog_text("noaa_coops", R"(
@@ -146,7 +146,7 @@ struct Rig : mov::test::app::CompareFetchRig {
   int contents = 0;
   CompareChartFeed feed{
       {.set = set,
-       .fetch = *compare,
+       .data = *compare,
        .display = display,
        .stations = {.catalogs = layers, .projects = projects}},
       time,
@@ -226,7 +226,7 @@ TEST_CASE("a feed made late has the lines there are", "[app][compare_chart]") {
   rig.set.set_shown(rig.landed(pensacola()), false);
   CompareChartFeed late{
       {.set = rig.set,
-       .fetch = *rig.compare,
+       .data = *rig.compare,
        .display = rig.display,
        .stations = {.catalogs = rig.layers, .projects = rig.projects}},
       rig.time,
@@ -446,7 +446,7 @@ TEST_CASE("another range, and another set, show their whole span",
     rig.compare->set_range(core::Between{range});
     // Until it settles the lines of the range before stay.
     CHECK(rig.content().series().size() == 1);
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     rig.turn();
     REQUIRE(rig.land());
     CHECK(rig.window() == range);
@@ -494,7 +494,7 @@ TEST_CASE("files' stations alone show all their data, beside a gauge its range",
     const auto range =
         mov::test::providers::span(own.begin() - 1h, own.end() + 1h);
     rig.compare->set_range(core::Between{range});
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     // The file's line is there while the gauge loads.
     CHECK(rig.content().series().size() == 1);
     CHECK(rig.content().series()[0].owner == view::StationRef{file});
@@ -539,7 +539,7 @@ TEST_CASE(
        {span(now - 240h, now - 48h), span(now - 120h, now - 96h),
         span(now - 100h, now - 2h)}) {
     rig.compare->set_range(core::Between{range});
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     rig.turn();
     REQUIRE(rig.land());
     CHECK(rig.content().span() == range);
@@ -632,7 +632,7 @@ TEST_CASE("a member that lands while the units change waits for the others",
   const MemberId newcomer = rig.add(pensacola());
   bool chosen = false;
   QObject::connect(
-      rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+      rig.compare.get(), &CompareData::stateChanged, &rig.context,
       [&](MemberId id) {
         if (id == newcomer and not chosen and rig.shows<app::Displaying>(id)) {
           chosen = true;
@@ -643,7 +643,7 @@ TEST_CASE("a member that lands while the units change waits for the others",
   QObject::connect(rig.chart, &app::Chart::contentChanged, &rig.context,
                    [&] { told.push_back(rig.lines()); });
   bool alone = false;
-  QObject::connect(rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+  QObject::connect(rig.compare.get(), &CompareData::stateChanged, &rig.context,
                    [&](MemberId id) {
                      alone |= id == newcomer and rig.shows<Drawn>(id) and
                               rig.lines().size() == 2;
@@ -774,7 +774,7 @@ TEST_CASE(
                    });
   CompareChartFeed later{
       {.set = rig.set,
-       .fetch = *rig.compare,
+       .data = *rig.compare,
        .display = rig.display,
        .stations = {.catalogs = rig.layers, .projects = rig.projects}},
       rig.time,
@@ -808,7 +808,7 @@ TEST_CASE("the set's highlighted member stands out on the chart",
   CHECK(told == 1);
   CompareChartFeed late{
       {.set = rig.set,
-       .fetch = *rig.compare,
+       .data = *rig.compare,
        .display = rig.display,
        .stations = {.catalogs = rig.layers, .projects = rig.projects}},
       rig.time,

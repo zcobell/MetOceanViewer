@@ -19,7 +19,7 @@
 
 #include "catalog_test_support.hpp"
 #include "details_rig.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/fetch/retry.hpp"
 #include "mov/providers/network.hpp"
@@ -35,32 +35,32 @@ namespace mov::test::app {
 /// Details' rig with a compare set and its fetches. It notes in
 /// told_inside_set whether a stateChanged or rangeChanged came while the set
 /// was telling, which none may.
-struct CompareFetchRig : DetailsRig {
-  explicit CompareFetchRig(
+struct CompareDataRig : DetailsRig {
+  explicit CompareDataRig(
       FakeTransport::Script script,
       fetch::RetryPolicy retry = fetch::RetryPolicy::defaults(),
       bool coops_catalog = true)
       : DetailsRig{std::move(script), coops_catalog, test_now(), retry},
         compare{make()} {
-    QObject::connect(compare.get(), &mov::app::CompareFetch::stateChanged,
+    QObject::connect(compare.get(), &mov::app::CompareData::stateChanged,
                      &context, [this](mov::app::MemberId id) {
                        told_inside_set |= set.notifying();
                        ++changes[id];
                      });
-    QObject::connect(compare.get(), &mov::app::CompareFetch::rangeChanged,
+    QObject::connect(compare.get(), &mov::app::CompareData::rangeChanged,
                      &context, [this] {
                        told_inside_set |= set.notifying();
                        ++ranges;
                      });
   }
 
-  [[nodiscard]] std::unique_ptr<mov::app::CompareFetch> make() {
-    return std::make_unique<mov::app::CompareFetch>(
-        mov::app::CompareFetchSources{.set = set,
-                                      .query = query,
-                                      .display = display,
-                                      .details = details,
-                                      .projects = projects},
+  [[nodiscard]] std::unique_ptr<mov::app::CompareData> make() {
+    return std::make_unique<mov::app::CompareData>(
+        mov::app::CompareDataSources{.set = set,
+                                     .query = query,
+                                     .display = display,
+                                     .details = details,
+                                     .projects = projects},
         providers.refs(), time, time);
   }
 
@@ -130,7 +130,7 @@ struct CompareFetchRig : DetailsRig {
   std::map<mov::app::MemberId, int> changes;
   int ranges = 0;
   bool told_inside_set = false;
-  std::unique_ptr<mov::app::CompareFetch> compare;
+  std::unique_ptr<mov::app::CompareData> compare;
 };
 
 /// The first station of a project layer added to `rig`: of msl_small, 42

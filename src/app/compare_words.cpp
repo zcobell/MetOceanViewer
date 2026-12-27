@@ -16,7 +16,7 @@
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_words.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/details_words.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/range_field.hpp"

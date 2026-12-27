@@ -1358,7 +1358,7 @@ class ExportWindow {
     pool_.hold(1);
     const QUrl proposed = state().exporter()->propose(
         Export::Scope::Station, Export::Format::Csv, Export::Series::Shown,
-        Export::Range::Fetched);
+        Export::Range::Whole);
     REQUIRE(proposed.isLocalFile());
     state().exporter()->saveTo(
         QUrl::fromLocalFile(QFileInfo{file()}.absoluteFilePath()));
@@ -1685,7 +1685,7 @@ TEST_CASE("Screenshots of the comparison over the window",
   using mov::app::Export;
   Export& exporter = *state.exporter();
   REQUIRE_FALSE(exporter
-                    .propose(Export::Scope::Comparison, Export::Format::Png,
+                    .propose(Export::Scope::Compare, Export::Format::Png,
                              Export::Series::Shown, Export::Range::Window)
                     .isEmpty());
   exporter.saveTo(QUrl::fromLocalFile(
