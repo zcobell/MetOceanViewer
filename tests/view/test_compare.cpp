@@ -4,6 +4,8 @@
 // Which of a compare member's series a measure draws, or why none
 // (mov/view/compare.hpp; docs/chart-design.md section 6.3).
 
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <expected>
@@ -131,6 +133,16 @@ TEST_CASE("a measure draws one series of a member, or says why none",
     CHECK(drawn(Measure::predicted) == c.predicted);
     CHECK(drawn(Measure::residual) == c.residual);
   }
+}
+
+TEST_CASE("the measures are offered in order, and one is a difference",
+          "[view][compare]") {
+  CHECK(std::ranges::equal(
+      view::measures,
+      std::array{Measure::observed, Measure::predicted, Measure::residual}));
+  CHECK_FALSE(view::is_difference(Measure::observed));
+  CHECK_FALSE(view::is_difference(Measure::predicted));
+  CHECK(view::is_difference(Measure::residual));
 }
 
 TEST_CASE("a member's series keeps its display alive", "[view][compare]") {

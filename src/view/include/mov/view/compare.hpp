@@ -3,9 +3,14 @@
 
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
+#include <ranges>
 #include <variant>
 
 #include "mov/core/series_ops.hpp"
@@ -18,9 +23,51 @@
 /// (compare_slot.hpp).
 namespace mov::view {
 
-/// What a compare chart draws of every member. A display choice: changing it
-/// fetches nothing (K11).
+/// What a compare chart draws of every member, in the order that the user is
+/// offered them (measures). A display choice: changing it fetches nothing
+/// (K11).
 enum class Measure : std::uint8_t { observed, predicted, residual };
+
+/// What a measure is, for whoever words a line under it. (Which series it
+/// draws is member_series'.)
+struct MeasureFacts {
+  /// It is the difference of two series. So its extreme is no peak but the
+  /// largest one, up or down, and it can have the quantity `difference`, which
+  /// does not say of what.
+  bool is_difference;
+};
+
+/// nullopt for a value that is no Measure. The compiler asks for the case of a
+/// new one, and with it `measures` has it.
+[[nodiscard]] constexpr std::optional<MeasureFacts> measure_facts(
+    Measure measure) noexcept {
+  switch (measure) {
+    case Measure::observed:
+    case Measure::predicted:
+      return MeasureFacts{.is_difference = false};
+    case Measure::residual:
+      return MeasureFacts{.is_difference = true};
+  }
+  return std::nullopt;
+}
+
+[[nodiscard]] constexpr bool is_difference(Measure measure) noexcept {
+  const std::optional<MeasureFacts> facts = measure_facts(measure);
+  return facts and facts->is_difference;
+}
+
+/// Every measure, in order. From 0 up to the first value without facts, so that
+/// a new enumerator is among them by itself.
+inline constexpr auto measures = [] {
+  constexpr auto at = [](std::size_t i) { return static_cast<Measure>(i); };
+  constexpr std::size_t count = *std::ranges::find_if_not(
+      std::views::iota(std::size_t{0}),
+      [at](std::size_t i) { return measure_facts(at(i)).has_value(); });
+  std::array<Measure, count> out{};
+  std::ranges::transform(std::views::iota(std::size_t{0}, count), out.begin(),
+                         at);
+  return out;
+}();
 
 /// The member has nothing observed.
 struct NoObservations {

@@ -569,7 +569,7 @@ own, `docs/adding-a-network.md`.) What stops the build is a switch without a def
 
 | To add | Stops the build until it is done | To remember |
 |---|---|---|
-| **A measure** of the comparison (`view::Measure`) | `member_series` (`src/view/compare.cpp`): which of a member's series it is, or why there is none. `measure_name` (`src/app/compare_words.cpp`) | The array `measures` in `src/app/compare_panel.cpp`: one that is not there is never offered. The comparisons with `Measure::residual` in `compare_words.cpp` (`row_text`, `chart_title`, `heading`) mean "is a difference", and `heading` calls every difference one of water levels. `part_in_name` (`src/view/export.cpp`), which names a file by the series' role. `is_stand_in` |
+| **A measure** of the comparison (`view::Measure`) | `measure_facts` (`mov/view/compare.hpp`): whether it is a difference. `measures`, what the bar offers, is made from it. `member_series` (`src/view/compare.cpp`): which of a member's series it is, or why there is none. `measure_name` and `measure_in_full` (`src/app/compare_words.cpp`). `role_in_name` (`src/view/export.cpp`), if its series have a role of their own: a file is named by what it holds | `is_stand_in`. `heading` calls a series of the quantity `difference` one of water levels, as `core::residual`'s are. One that comes and goes, as a model's: `ComparePanel::measureNamesChanged` |
 | **An export format** | Data: the switches over `DataFormat` in `src/view/export.cpp` (its schema, its tables, its extension) and `export_words.cpp`. An image: the words alone | `Export::Format` and `request_of` (`src/app/export.cpp`), and the dialog's list `formats` (`ExportDialog.qml`), which is by hand. In `src/view/export.cpp` a comparison with `csv` or `imeds` stands for a property that the new one has or has not: values only, a position, one name for a station, stand-ins allowed. For an image, "png, else pdf" there and in `src/ui/chart/chart_image.cpp`. A read-back test, and one of cancelling it at every poll |
 | **A chart mark**, as the line at now | Nothing | It is drawn twice. On screen: a value in `mov/app/chart_values.hpp` that `ChartSurface` publishes, and an item in `src/ui/qml/chart/` (`NowMark`, `NowLine.qml`). In an image: a shape or a text that `chart_picture.cpp` lays out, with a `PictureInk` of its own if its color is, and `ChartPainter` with `PictureStyle`. The description, if a screen reader should hear of it (`view::chart_facts`). A pixel test of each path |
 | **A kind of file** (`io::FileType`) | Its row in `view::file_kind_table` (`mov/view/add_data.hpp`); `reader_of` in `src/app/add_data.cpp`, for a kind whose route reads it; the CLI's `load_type` (`src/cli/convert_command.cpp`); `io::to_token` | `io::detect_file`, which must recognize it, and the reader itself. The route says only where the reader runs: `read_netcdf` for all that calls netCDF-C, `read_text` for the others. `tests/io/test_file_type.cpp`; a fuzz target for a parser |
@@ -1673,7 +1673,7 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   member waits for others: `FetchProgress::wait`.
 
 **Measure (K11).** `view::Measure{observed, predicted, residual}` is a closed enum
-(Q7).
+(Q7). `measure_facts` says what each one is, and `measures` lists them in the order of the bar.
 
 ```cpp
 struct NoObservations {}; struct NoPredictions {};

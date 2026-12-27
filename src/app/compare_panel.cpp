@@ -15,7 +15,6 @@
 #include <QTimeZone>
 #include <QVariant>
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <iterator>
@@ -40,6 +39,7 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
@@ -52,10 +52,6 @@
 namespace mov::app {
 
 namespace {
-
-/// The measures in the order of the bar's segments.
-constexpr std::array measures{view::Measure::observed, view::Measure::predicted,
-                              view::Measure::residual};
 
 [[nodiscard]] ComparePanel::RowKind kind_of(const MemberStanding& row) {
   using enum ComparePanel::RowKind;
@@ -458,19 +454,19 @@ void ComparePanel::addCandidate() {
 // ---- The bar, the chart and the words ----
 
 QStringList ComparePanel::measureNames() {
-  const auto names =
-      measures | std::views::transform(&compare_words::measure_name);
-  return {names.begin(), names.end()};
+  return to_list(view::measures |
+                 std::views::transform(&compare_words::measure_name));
 }
 
 int ComparePanel::measureIndex() const {
-  return static_cast<int>(std::distance(
-      measures.begin(), std::ranges::find(measures, feed_->measure())));
+  return static_cast<int>(
+      std::distance(view::measures.begin(),
+                    std::ranges::find(view::measures, feed_->measure())));
 }
 
 void ComparePanel::setMeasureIndex(int index) {
-  if (index >= 0 and std::cmp_less(index, measures.size())) {
-    feed_->set_measure(measures[static_cast<std::size_t>(index)]);
+  if (index >= 0 and std::cmp_less(index, view::measures.size())) {
+    feed_->set_measure(view::measures[static_cast<std::size_t>(index)]);
   }
 }
 

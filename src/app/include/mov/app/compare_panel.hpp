@@ -104,8 +104,9 @@ class ComparePanel : public QAbstractListModel {
       QString candidateNote READ candidateNote NOTIFY candidateChanged FINAL)
 
   /// What the chart draws of every member: "Observed", "Predicted",
-  /// "Residual".
-  Q_PROPERTY(QStringList measureNames READ measureNames CONSTANT FINAL)
+  /// "Residual" (view::measures).
+  Q_PROPERTY(QStringList measureNames READ measureNames NOTIFY
+                 measureNamesChanged FINAL)
   Q_PROPERTY(int measureIndex READ measureIndex WRITE setMeasureIndex NOTIFY
                  measureChanged FINAL)
   /// The set's one range.
@@ -260,6 +261,8 @@ class ComparePanel : public QAbstractListModel {
   void countChanged();
   void comparingChanged();
   void candidateChanged();
+  /// Never yet. The measures of a model's layer (Phase 6) come and go with it.
+  void measureNamesChanged();
   void measureChanged();
   void wordsChanged();
   /// `text` is to be announced, politely.
