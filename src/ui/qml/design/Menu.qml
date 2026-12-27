@@ -93,4 +93,8 @@ T.Menu {
         elevation: Tokens.elevationMenu
         color: Tokens.surfaceSolid
     }
+
+    readonly property PopupMotion motion: PopupMotion {
+        popup: control
+    }
 }

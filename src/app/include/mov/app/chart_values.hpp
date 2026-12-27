@@ -263,6 +263,8 @@ struct PaneSeries {
   /// The predicted series, whose swatch is dashed (and its line:
   /// SeriesLines::dashed).
   bool predicted = false;
+  /// Debut::serial, as QML has it: 0 for a line that is there at once.
+  int debut = 0;
 
   friend bool operator==(const PaneSeries&, const PaneSeries&) = default;
 };

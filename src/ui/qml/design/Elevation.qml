@@ -4,9 +4,9 @@
 import QtQuick
 
 // A shadow token (Tokens.elevationCard, Tokens.elevationMenu), in the terms of
-// MultiEffect's shadow: shadowBlur, shadowVerticalOffset, shadowColor.
+// RectangularShadow.
 QtObject {
-    // 0 to 1, as MultiEffect.shadowBlur.
+    // In pixels, as RectangularShadow.blur.
     required property real blur
     // In pixels, downwards.
     required property real verticalOffset

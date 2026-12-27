@@ -53,7 +53,7 @@ FocusScope {
     function removeCurrent() {
         if (repeater.count === 1)
             members.nextItemInFocusChain(false)?.forceActiveFocus(Qt.BacktabFocusReason);
-        members.panel.remove(members.currentIndex);
+        (repeater.itemAt(members.currentIndex) as CompareMemberRow)?.remove();
     }
 
     implicitHeight: grid.implicitHeight

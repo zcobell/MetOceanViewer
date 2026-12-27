@@ -62,6 +62,8 @@ T.Control {
     // The fraction done, 0 to 1, of the work the toast is about, shown as
     // a bar; undefined for a toast about no work under way.
     property var progress: undefined
+    // It says nothing to screen readers: the picture of one that left.
+    property bool silent: false
 
     signal actionRequested(int index)
     signal dismissRequested
@@ -100,13 +102,16 @@ T.Control {
                 };
             }
         }
+        // Asked instead of the body's `visible`, which is false in the picture
+        // of a toast that left (Leaving).
+        readonly property bool hasBody: control.body !== ""
         // The room beside the icon, under the cap.
         readonly property real lineRoom: control.maximumWidth - control.leftPadding - control.rightPadding - kindIcon.width - head.gap
         // The room the title and the body share on one line with the
         // buttons, and the least they take whole.
-        readonly property real inlineRoom: look.lineRoom - buttons.width - head.gap * (bodyText.visible ? 2 : 1)
+        readonly property real inlineRoom: look.lineRoom - buttons.width - head.gap * (look.hasBody ? 2 : 1)
         readonly property real titleNeed: Math.min(titleText.implicitWidth, Tokens.toastTextMaxWidth)
-        readonly property real bodyNeed: bodyText.visible ? Math.min(bodyText.implicitWidth, Tokens.toastBodyMinWidth) : 0
+        readonly property real bodyNeed: look.hasBody ? Math.min(bodyText.implicitWidth, Tokens.toastBodyMinWidth) : 0
         readonly property bool stacked: look.inlineRoom < look.titleNeed + look.bodyNeed
         // Details and Close alone stay beside the stacked text.
         readonly property bool buttonsUnder: look.stacked && control.actions.length > 0
@@ -118,6 +123,8 @@ T.Control {
         property bool complete: false
 
         function announce() {
+            if (control.silent)
+                return;
             control.Accessible.announce(look.announcement, control.kind === Toast.Error ? Accessible.AnnouncementPoliteness.Assertive : Accessible.AnnouncementPoliteness.Polite);
         }
         // Once for all that changes in this turn.
@@ -156,8 +163,8 @@ T.Control {
 
             readonly property real gap: Tokens.space2
             readonly property real textX: kindIcon.width + head.gap
-            readonly property real bodyWidth: bodyText.visible ? bodyText.width : 0
-            readonly property real bodyHeight: bodyText.visible ? bodyText.height : 0
+            readonly property real bodyWidth: look.hasBody ? bodyText.width : 0
+            readonly property real bodyHeight: look.hasBody ? bodyText.height : 0
             // While stacked: the text's right and bottom.
             readonly property real stackedRight: head.textX + Math.max(titleText.width, head.bodyWidth)
             readonly property real stackedBottom: head.gap + titleText.height + head.bodyHeight
@@ -167,7 +174,7 @@ T.Control {
                     return Math.max(head.stackedRight, buttons.width);
                 if (look.stacked)
                     return head.stackedRight + head.gap + buttons.width;
-                const inlineRight = head.textX + titleText.width + (bodyText.visible ? head.gap + bodyText.width : 0);
+                const inlineRight = head.textX + titleText.width + (look.hasBody ? head.gap + bodyText.width : 0);
                 return inlineRight + head.gap + buttons.width;
             }
             implicitHeight: {

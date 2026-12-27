@@ -33,6 +33,8 @@ class LineListModel : public app::ChartListModel {
     ObservedRole,
     /// As in app::SeriesLines.
     DashedRole,
+    /// As in app::PaneSeries.
+    DebutRole,
   };
 
   explicit LineListModel(QObject* parent = nullptr);
@@ -51,6 +53,8 @@ class LineMarkerListModel : public app::ChartListModel {
     UpRole,
     /// An app::ChartColor. QML's name is `seriesColor`.
     ColorRole,
+    /// As in app::PaneSeries.
+    DebutRole,
   };
 
   explicit LineMarkerListModel(QObject* parent = nullptr);

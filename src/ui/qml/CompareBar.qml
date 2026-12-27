@@ -15,6 +15,9 @@ ColumnLayout {
     required property ComparePanel panel
     required property DisplaySetting display
 
+    // Another measure is wanted.
+    signal measureChosen(int index)
+
     spacing: Tokens.space1
 
     onVisibleChanged: {
@@ -32,7 +35,7 @@ ColumnLayout {
             Accessible.name: qsTr("Measure")
             model: bar.panel.measureNames
             currentIndex: bar.panel.measureIndex
-            onActivated: index => bar.panel.measureIndex = index
+            onActivated: index => bar.measureChosen(index)
         }
 
         RangeButton {

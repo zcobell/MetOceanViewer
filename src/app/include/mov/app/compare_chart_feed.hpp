@@ -161,6 +161,8 @@ class CompareChartFeed : public QObject {
   [[nodiscard]] std::vector<ChartSeries> drawn_lines() const;
   /// The chart's lines, but for those whose member has no data any more.
   [[nodiscard]] std::vector<ChartSeries> held_lines() const;
+  /// Brings landed_ to the members as they are now.
+  void note_landings();
   /// The time of the members' data now. While another range settles it is still
   /// the one before.
   [[nodiscard]] ComparedTime time_now() const;
@@ -181,6 +183,18 @@ class CompareChartFeed : public QObject {
   ComparedTime of_;
   QTimeZone zone_;
   view::Measure drawn_ = view::Measure::observed;
+  /// What each Ready member's data answer, and their debut: a new one for its
+  /// first data and for another range, whatever the measure that draws them. A
+  /// refresh and other units keep it, and so does a member that is asked again
+  /// until it has failed or was stopped.
+  struct Landed {
+    MemberId id;
+    /// The range as the user asked for it, not its instants, which a refresh
+    /// moves. nullopt for a file's station, whose data are of no range.
+    std::optional<core::QueryRange> asked;
+    Debut debut;
+  };
+  std::vector<Landed> landed_;
   /// The chart sets the flags that the set told of.
   bool chart_follows_ = false;
   /// units_are_changing() as it was told last.

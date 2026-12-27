@@ -566,7 +566,7 @@ marked ★ and ★★):
 | `SelectionFetch` | `outcome(generation, FetchOutcome)` | `Details` |
 | `Details` | `retry()`, `cancel()` | `SelectionFetch` |
 | any view-model | `post(Toast)` | `NotificationListModel` |
-| `Appearance` | `dark`, `frosted` | `Tokens` inputs (bound once in `Main.qml`; `frosted` from G8) |
+| `Appearance` | `dark`, `reduceMotion`, `frosted` | `Tokens` inputs (bound once in `Main.qml`; `frosted` from G8) |
 | `RenderEnvironment` (ui) | renderer facts, watchdog trips | `Appearance` |
 | `StationLayers`, `ProjectLayerListModel` | payload changes | map glue (ui) |
 
@@ -1471,6 +1471,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | Key | Value | Default | Kind | Scope (D73) | WP |
 |---|---|---|---|---|---|
 | `appearance/theme` | `System`, `Light`, `Dark` | `System` | preference | user | G3a |
+| `appearance/reduceMotion` | bool: nothing moves (D147, §6.7) | false | preference | user | G20 |
 | `appearance/translucentPanels` | Auto, On, Off | Auto | preference | user | G8 |
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
 | `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
@@ -1506,7 +1507,7 @@ question), favorites, recents, update and cache settings, secrets, and the harmo
 **The dialog (G12).** `SettingsDialog.qml` has a rail of sections and one page per section:
 Appearance, Units and time, Map, Data sources, Updates and About. `openAt(name)` shows a
 section. Each page reads one view-model:
-- the theme: `Appearance`;
+- the theme and Reduce motion: `Appearance`;
 - the units and zone, applied at once: `app::DisplaySetting`, which the Details units line's
   quick menu edits too (§4.7);
 - the basemap, the tile cache's size and Clear: `app::SettingsPage`;
@@ -2516,7 +2517,7 @@ the next.
 | Type (Inter) | sizes: overline 10 (upper case, tracked), caption 11, label 12, body 13, title 17, headline 22; weights 400, 500 and 600; numbers use `font.features: {"tnum": 1}` |
 | Spacing | 4, 8, 12, 16, 20, 24; radii 6, 10, 16; control height 34 |
 | Elevation | `elevationCard`, `elevationMenu` (menus, dialogs) |
-| Motion | 120, 200 and 300 ms with `OutCubic` easing. Qt 6.11 has no reduced-motion hint, so motion is kept short. |
+| Motion | 120, 200 and 300 ms with `OutCubic` easing, all 0 without `Tokens.motion` (§6.7) |
 
 **Contrast test** (G3a), computing WCAG ratios from the loaded tokens in both themes:
 - Text roles against the surfaces they sit on: at least 4.5:1. `textTertiary` needs only
@@ -2531,8 +2532,9 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   `titleSize` and `headlineSize`, with `overlineTracking`, `weightRegular`, `weightMedium`
   and `weightSemiBold`. Spacing is `space1` to `space6` (4 to 24), radii `radiusSmall`,
   `radiusMedium` and `radiusLarge`, then `controlHeight`, `focusRingWidth` (2) and `iconSize`
-  (20). Motion is `durationShort`, `durationLong` and `easing`. Each
-  elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in MultiEffect's
+  (20). Motion is `durationShort`, `durationMedium`, `durationLong` and
+  `easing`, and the input `motion` (§6.7). Each
+  elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in RectangularShadow's
   terms. `frostOpacity` is the frosted `surface`'s opacity, and `mapOverlayOpacity` that of
   the labels laid on the map.
 - **Values** are the approved mockup's (style A, revision A2), in both themes. An A2 color
@@ -2726,15 +2728,16 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   for the platform's contrast preference, so the tests set the token input directly.
 - **`Card`** is a `T.Pane`, not an `Item`: it keeps clicks from the map under it, sizes
   itself from one child's implicit size plus `padding`, and is a `Pane` to screen readers
-  already. The shadow is a `MultiEffect` on a separate, solid rectangle under the face;
-  once G8 makes the face translucent, G8 must keep that rectangle from showing through.
+  already. The shadow is a `RectangularShadow` under the face: no texture, so nothing is
+  blurred again while a surface changes its size (§6.7);
+  once G8 makes the face translucent, G8 must keep it from showing through.
 - **Tokens added**: the input `highContrast` (bound in `Main.qml` to
   `Application.styleHints.accessibility.contrastPreference`), which makes `outlineWidth`
   2 instead of 1 and `focusRingWidth` 3 instead of 2; `textAccent`; `outlineControl`
   (D97); `chipHeight`,
   `checkBoxSize`, `checkMarkSize`, the switch's `switchTrackWidth`, `switchTrackHeight`,
   `switchKnobSize` and `switchKnob`; `hoverOpacity`, `pressedOpacity`, `disabledOpacity`;
-  `shadowBlurMax`; `toolTipDelay`.
+  `shadowReach`; `toolTipDelay`.
 - **Values** are A2's (`PrimaryButton`, `IconButton`, `Toggle`, `CheckBox_`, `Field`,
   `SeriesChip`, `Card`, the search field of `TopBar`), apart from these:
 
@@ -3202,6 +3205,76 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   a failure or a cancel takes it to Retry, and a message without Retry to Close. Hide panel
   gives it to the current rail
   tab; a dialog gives it back to its opener.
+
+### 6.7 Motion
+
+Decision 147. An animation does one of three jobs, or there is none:
+
+- **origin:** it shows what brought a thing: a menu from its button, a toast from the edge;
+- **change:** it shows what is new: a line that arrived, a row that was added;
+- **continuity:** it keeps one thing in sight while it changes: a card that grows.
+
+Two rules limit it. It never makes anyone wait: input and focus are live from the first frame,
+and leaving is quicker than arriving. And what is done often or from the keyboard is instant.
+
+**Durations:** `durationShort` 120 ms, `durationMedium` 200, `durationLong` 300, all with
+`Tokens.easing` (OutCubic). In: opacity 120, movement or scale 200. Out: opacity 120.
+
+| What | In | Out |
+|---|---|---|
+| Data panel | the card grows from the tab, 200; the page fades in over the last 120 and slides 8 px | page 60, card 120 |
+| Menus, field lists, popovers | fade 120; 8 px out of the opener and scale .96 → 1 about the corner at it, 200 | fade 120 |
+| Submenu | the same, from its row's side | fade 120 |
+| Dialogs | scrim 200; fade 120, scale .96 → 1 about the center, 200 | fade 120 |
+| Expanded chart | the same, about its top right, where the Expand button is | fade 120 |
+| Details or Compare card, when nothing was shown | from 24 px right: fade 120, move 200 | fade 120, 24 px right |
+| Details card's height | 300 | 200 |
+| Toast | rises 16 px: fade 120, move 200; those above move up with it | fade 120, sinks 8 px; the rest close up, 200 |
+| First-run card | rises 8 px: fade 120, move 200 | fade 120 |
+| Drop overlay | fade 120 | fade 120 when the drag leaves, none on a drop |
+| Project row, compare row | fade 200 | fade 120 |
+| Tooltip | fade 120, after its delay | none |
+| Switch's knob | 120 | 120 |
+| Map's flight | 300 | |
+| Chart: new data | lines revealed left to right, 300 (decision 144) | |
+| Chart: residual pane | the card grows, 300; the pane fades in over the last 180 | pane 80, card 200 |
+| Chart: the compare measure, Chart or Table, Overlay or Stacked | the old view fades out over the new, 120 | |
+| Chart: "whole range" | the wheel's glide | |
+
+How the chart's rows and the card's height are made: `docs/chart-design.md` §7.1. The first
+Details card slides in and grows at once, when its data come before it has arrived.
+
+**Instant, on purpose:** the rail tab's look; the tree's rows, chevrons and Collapse all; eyes;
+typing, the filter's marks and the search panel; hover, press and the focus ring; the map's
+controls going aside, its rings and labels; the theme; a chart's datum, units and zone, a
+refresh that appends, the crosshair, a series' chip, the overview's window.
+
+**When things move.** `Tokens.motion` is an input, off until something turns it on, so tests
+stand still unless they ask. `Main.qml` turns it on when the renderer is a GPU
+(`ui::tell_renderer` reads the driver once the scene graph is up, `view::renders_on_gpu`
+judges it) and Settings' Reduce motion is off. Off, every duration is 0 and nothing is
+pictured. Qt 6.11 cannot tell what the platform's own reduced-motion setting is.
+
+**How.** Motion is drawn over a state that has already changed:
+- **Popups** (`PopupMotion`) open and close at once, as without motion. Their items are moved,
+  scaled and faded in; what fades out is a picture of them (`Leaving`). Qt's own `enter` and
+  `exit` transitions are not used: `opened`, what waits for it (the first focus in a dialog, a
+  menu's shortcuts) and the focus going back would come only when they end, and a popup on its
+  way out would still count as open (`OpenPopups`).
+- **`Leaving`** is one `ShaderEffectSource` picture, taken in the next frame. It takes no event,
+  is not in the accessibility tree and destroys itself. What comes back meanwhile goes on from
+  the picture's opacity.
+  The popup is closed by the time the picture is taken, and `visible` is false for everything
+  in it: a layout in a popup or a toast asks for the reason an item shows
+  (`control.detail !== ""`), never for its `visible`.
+- **Cards over the map** (`CardMotion`: Details, the first-run card) do the same with their
+  `visible`; toasts in `ToastArea`, whose rows go with the model's. Details is emptied as it
+  hides, so what fades is an empty card of its last size.
+- **The drawer** (`DrawerMotion`) grows its card; the page has its final size from the start and
+  is clipped. `MapLayout` takes the size the drawer is going to, so the map's controls move once.
+- **Rows** (`RowMotion`) are the one thing that waits: a removed row leaves its model after its
+  fade. A second Remove meanwhile takes it out at once.
+- Animations have `to` and no `from`, so a change of mind goes on from where things are.
 
 ---
 

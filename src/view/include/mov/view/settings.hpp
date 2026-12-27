@@ -396,6 +396,9 @@ struct Preferences {
   /// `appearance/theme`: light, dark, or the system's scheme (decision 49;
   /// docs/gui-design.md §6.2).
   ThemePreference theme = ThemePreference::system;
+  /// `appearance/reduceMotion`: nothing moves (decision 147;
+  /// docs/gui-design.md §6.7).
+  bool reduce_motion = false;
   /// `updates/enabled`: check for a new release (on from the first launch,
   /// decision 76).
   bool updates_enabled = true;

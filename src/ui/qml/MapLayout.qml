@@ -53,8 +53,13 @@ QtObject {
     property real neededHeight: 0
     // The card's height: what it asks for, short of the attribution. The
     // controls do not limit it: they stay below only a card that ends above
-    // them.
-    readonly property real detailsHeight: Math.max(0, Math.min(layout.detailsImplicitHeight, layout.windowHeight - layout.detailsY - layout.bottomInset - Tokens.space2))
+    // them. This is where it ends up; while it grows it has less, and nothing
+    // else moves with it (heightOf, the Shell's).
+    readonly property real detailsHeight: layout.heightOf(layout.detailsImplicitHeight)
+    // The height of a card that asks for `asked`.
+    function heightOf(asked: real): real {
+        return Math.max(0, Math.min(asked, layout.windowHeight - layout.detailsY - layout.bottomInset - Tokens.space2));
+    }
 
     // The top of the controls' part of the window, in the corner or aside.
     readonly property real controlsTop: layout.windowHeight - Tokens.detailsBottomClearance

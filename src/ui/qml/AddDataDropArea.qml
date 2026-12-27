@@ -20,6 +20,8 @@ DropArea {
     required property AddData addData
     // A drag that would be taken is over the window.
     readonly property bool dragging: area.containsDrag
+    // The last drag ended in a drop: what says where to drop goes at once.
+    property bool dropped: false
 
     objectName: "addDataDropArea"
     anchors.fill: parent
@@ -27,9 +29,11 @@ DropArea {
     keys: ["text/uri-list"]
 
     onEntered: drag => {
+        area.dropped = false;
         drag.accepted = area.addData.accepts(drag.urls);
     }
     onDropped: drop => {
+        area.dropped = true;
         if (!area.addData.accepts(drop.urls))
             return;
         drop.acceptProposedAction();
@@ -39,8 +43,18 @@ DropArea {
     Rectangle {
         objectName: "dropOverlay"
         anchors.fill: parent
-        visible: area.dragging
+        opacity: area.dragging ? 1 : 0
+        visible: opacity > 0
         color: Tokens.scrim
+
+        Behavior on opacity {
+            enabled: Tokens.motion && !area.dropped
+
+            NumberAnimation {
+                duration: Tokens.durationShort
+                easing.type: Tokens.easing
+            }
+        }
 
         // The window's edge, outlined: the drop lands anywhere inside.
         Rectangle {

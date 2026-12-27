@@ -114,6 +114,8 @@ void Details::cancel() { fetch_->cancel(); }
 
 void Details::on_started(FetchGeneration generation) {
   fetching_ = generation;
+  landed_ = false;
+  retried_ = can_retry(state_);
   set_state(Loading{});
 }
 
@@ -142,6 +144,7 @@ void Details::on_outcome(FetchGeneration /*generation*/,
               set_state(Empty{});
               return;
             }
+            landed_ = true;
             display(FetchedArrival{.raw = fetched.shared(),
                                    .station = *station,
                                    .request = query_->request(),
@@ -172,6 +175,7 @@ void Details::show_project(const view::ProjectStationRef& ref) {
     set_state(Empty{});
     return;
   }
+  landed_ = true;
   display(ProjectArrival{.raw = {.layer = layer->data, .station = ref.station},
                          .station = ref},
           std::nullopt);
@@ -278,7 +282,16 @@ void Details::set_state(DetailsState state) {
   show_state(Reset{});
 }
 
+std::optional<Debut> Details::debut_of(const Ready& next) {
+  const bool landed = std::exchange(landed_, false);
+  const bool retried = std::exchange(retried_, false);
+  const bool known =
+      last_ and subject_of(last_->ready) == subject_of(next) and not retried;
+  return landed and not known ? chart_.new_debut() : debut_;
+}
+
 void Details::install(Ready ready) {
+  debut_ = debut_of(ready);
   const ContentPolicy policy = content_policy(last_chart(), subject_of(ready),
                                               ready.shown->chart().series());
   std::optional<LastReady> replaced =
@@ -300,8 +313,9 @@ void Details::show_state(const ContentPolicy& policy) {
       now != nullptr ? now->shown : nullptr;
   // An empty chart stays as it is through a fetch's progress.
   if (shown != nullptr or not chart_.content().series().empty()) {
-    chart_.set_content(shown != nullptr ? shown->chart() : ChartContent{},
-                       policy);
+    chart_.set_content(
+        shown != nullptr ? shown->chart().with_debut(debut_) : ChartContent{},
+        policy);
   }
   if (turn != shows_) {
     drop_on_pool(std::move(shown));  // perhaps its last owner

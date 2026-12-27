@@ -97,7 +97,8 @@ void add_markers(std::vector<Row>& rows, const PlotAxes& axes,
     if (at.x() >= 0.0 and at.x() <= 1.0) {
       rows.push_back(
           {.key = 0,
-           .cells = {at.x(), at.y(), QVariant::fromValue(drawn.series.color)}});
+           .cells = {at.x(), at.y(), QVariant::fromValue(drawn.series.color),
+                     drawn.series.debut}});
     }
   }
 }
@@ -114,11 +115,12 @@ void show(app::ChartListModel& model, std::vector<Row> rows) {
 }  // namespace
 
 LineListModel::LineListModel(QObject* parent)
-    : ChartListModel{{"polylines", "seriesColor", "observed", "dashed"},
-                     parent} {}
+    : ChartListModel{
+          {"polylines", "seriesColor", "observed", "dashed", "debut"},
+          parent} {}
 
 LineMarkerListModel::LineMarkerListModel(QObject* parent)
-    : ChartListModel{{"across", "up", "seriesColor"}, parent} {}
+    : ChartListModel{{"across", "up", "seriesColor", "debut"}, parent} {}
 
 LineFeeder::LineFeeder(QObject* parent) : QObject{parent} {}
 LineFeeder::~LineFeeder() = default;
@@ -192,7 +194,7 @@ void LineFeeder::feed() {
           lines.push_back({.key = static_cast<std::size_t>(s.index),
                            .cells = {QVariant::fromValue(seen),
                                      QVariant::fromValue(s.color), s.observed,
-                                     drawn->dashed}});
+                                     drawn->dashed, s.debut}});
         }
         add_markers(markers, plot->axes, *drawn);
       }

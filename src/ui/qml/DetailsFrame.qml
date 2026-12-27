@@ -54,6 +54,16 @@ Card {
     property alias pinned: pinnedSlot.data
     // There is a chart to show over the window.
     property bool expandOffered: false
+    // The height of the plots in the content, 0 without a chart: they give way
+    // while the card grows.
+    property real plotsHeight: 0
+    // How far the card's lower edge and what stands under the plots still are
+    // from their places. The card is `cardLag` shorter than it asks to be.
+    readonly property CardGrowth growth: CardGrowth {
+        cardHeight: frame.implicitHeight
+        plotsHeight: frame.plotsHeight
+        steady: frame.visible && own.drawn
+    }
 
     // Expand was pressed.
     signal expandRequested
@@ -63,6 +73,22 @@ Card {
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
     Accessible.name: frame.comparing ? qsTr("Compare") : qsTr("Details")
+
+    readonly property QtObject painted: QtObject {
+        id: own
+
+        // A frame has shown the card since it opened.
+        property bool drawn: false
+    }
+    onVisibleChanged: own.drawn = false
+    readonly property Connections frames: Connections {
+        target: frame.Window.window
+        enabled: frame.visible && !own.drawn
+
+        function onFrameSwapped() {
+            own.drawn = true;
+        }
+    }
 
     // Set, not declared as a child: a child of this file would go to the
     // content slot.
@@ -185,6 +211,7 @@ Card {
 
             // The chart's ring stands off it.
             room: Tokens.space3
+            lag: frame.growth.cardLag
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: -scroller.room

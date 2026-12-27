@@ -33,6 +33,11 @@ Item {
         motion.stop();
     }
 
+    // The window glides to the whole span.
+    function showWhole() {
+        motion.showWhole(gestures.surface.window);
+    }
+
     // A place or a length as a share of the plot's width.
     function share(x: real): real {
         return x / gestures.width;

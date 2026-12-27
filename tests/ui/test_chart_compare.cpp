@@ -211,12 +211,12 @@ TEST_CASE("The highlighted station's line is wider, and over the others",
   REQUIRE(lines().size() == 3);
   for (const QQuickItem* const line : lines()) {
     CHECK(stroke_of(*line) == 2.0);
-    CHECK(line->z() == 0);
+    CHECK(line->parentItem()->z() == 0);
   }
   rig.chart().set_highlighted(mov::view::CompareSlot::make(1));
   CHECK(stroke_of(*lines()[0]) == 2.0);
   CHECK(stroke_of(*lines()[1]) == 3.5);
-  CHECK(lines()[1]->z() > lines()[2]->z());
+  CHECK(lines()[1]->parentItem()->z() > lines()[2]->parentItem()->z());
   rig.set_token("highContrast", true);
   CHECK(stroke_of(*lines()[1]) == 5.0);
 }

@@ -16,7 +16,8 @@ Appearance::Appearance(SettingsStore& settings, QObject* parent)
     : QObject{parent},
       settings_{&settings},
       preference_{settings.current().preferences.theme},
-      dark_{view::resolve_dark(preference_, system_scheme_)} {
+      dark_{view::resolve_dark(preference_, system_scheme_)},
+      reduce_motion_{settings.current().preferences.reduce_motion} {
   QObject::connect(settings_, &SettingsStore::changed, this,
                    &Appearance::on_inputs_changed);
 }
@@ -38,6 +39,12 @@ void Appearance::setTheme(Theme theme) {
   });
 }
 
+void Appearance::setReduceMotion(bool reduce) {
+  settings_->update([reduce](view::UserSettings& settings) {
+    settings.preferences.reduce_motion = reduce;
+  });
+}
+
 void Appearance::set_system_scheme(view::SystemScheme scheme) {
   system_scheme_ = scheme;
   on_inputs_changed();
@@ -51,11 +58,17 @@ void Appearance::on_inputs_changed() {
   const bool dark_changed = dark != dark_;
   preference_ = preference;
   dark_ = dark;
+  const bool reduce_motion = settings_->current().preferences.reduce_motion;
+  const bool reduce_motion_changed = reduce_motion != reduce_motion_;
+  reduce_motion_ = reduce_motion;
   if (theme_changed) {
     Q_EMIT themeChanged();
   }
   if (dark_changed) {
     Q_EMIT darkChanged();
+  }
+  if (reduce_motion_changed) {
+    Q_EMIT reduceMotionChanged();
   }
 }
 

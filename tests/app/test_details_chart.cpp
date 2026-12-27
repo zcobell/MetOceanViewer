@@ -7,6 +7,7 @@
 // test_content_policy.cpp's.
 
 #include <QByteArray>
+#include <QList>
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
@@ -125,6 +126,18 @@ ChartState leave_changed(Rig& rig) {
   // Catch2 and calls them out of range.
   REQUIRE(not state.viewport.at_full_span());
   return state;
+}
+
+/// The debut of the lines shown: one for all of a station's.
+int debut(Rig& rig) {
+  const auto series = rig.details.chart()->content().series();
+  // Not REQUIRE_FALSE: see leave_changed.
+  REQUIRE(not series.empty());
+  const std::optional<mov::app::Debut> first = series.front().debut;
+  CHECK(std::ranges::all_of(series, [&first](const mov::app::ChartSeries& s) {
+    return s.debut == first;
+  }));
+  return mov::test::must(first).serial;
 }
 
 /// Whether the chart is as on a new selection.
@@ -540,6 +553,104 @@ TEST_CASE("a cancelled fetch gives the chart back as it was left",
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   CHECK(chart.content().series().size() == 3);
   CHECK(chart.state() == left);
+}
+
+// Its lines draw in from the left (decision 144).
+TEST_CASE("data that a fetch brings for another subject are new to the chart",
+          "[app][details][chart][debut]") {
+  bool refuse = false;
+  Rig rig{[&refuse](const HttpRequest& r) {
+    return refuse
+               ? json(bytes_of("io/coops/error_datum_not_at_station.json"), 400)
+               : answer(r);
+  }};
+  rig.set_zone("UTC");
+  show(rig, pensacola());
+  Chart& chart = *rig.details.chart();
+  const int first = debut(rig);
+  CHECK(chart.unseenDebuts() == QList<int>{first});
+  chart.seeDebuts();
+  CHECK(chart.unseenDebuts().isEmpty());
+
+  SECTION("another station") { show(rig, river()); }
+  SECTION("another product") {
+    rig.query.chooseProduct(1);
+    rig.time.advance(0ms);
+    REQUIRE(rig.settle());
+  }
+  SECTION("another range") {
+    rig.query.chooseRange(1);  // 3 d
+    rig.time.advance(0ms);
+    REQUIRE(rig.settle());
+  }
+  SECTION("Retry after a failure") {
+    refuse = true;
+    rig.details.retry();
+    REQUIRE(rig.settle());
+    REQUIRE(rig.details.kind() == Details::Kind::Failed);
+    refuse = false;
+    rig.details.retry();
+    REQUIRE(rig.settle());
+  }
+  SECTION("the station again, after another one") {
+    show(rig, river());
+    show(rig, pensacola());
+  }
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK(debut(rig) > first);
+  CHECK(chart.unseenDebuts() == QList<int>{debut(rig)});
+}
+
+TEST_CASE("the same data in another form are not new to the chart",
+          "[app][details][chart][debut]") {
+  bool hang = false;
+  Rig rig{[&hang](const HttpRequest& r) {
+    return hang ? FakeResponse{.when = Hang{}} : answer(r);
+  }};
+  rig.set_zone("UTC");
+  show(rig, pensacola());
+  Chart& chart = *rig.details.chart();
+  const int first = debut(rig);
+  chart.seeDebuts();
+
+  SECTION("other units") {
+    rig.display.chooseUnits(1);
+    REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
+  }
+  SECTION("another zone") {
+    rig.set_zone("America/Chicago");
+    REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
+  }
+  SECTION("another datum, though it is a fetch") {
+    rig.query.chooseDatum(0);
+    rig.time.advance(0ms);
+    REQUIRE(rig.details.kind() == Details::Kind::Loading);
+    REQUIRE(rig.settle());
+  }
+  SECTION("a later refresh") {
+    rig.time.advance(2h);
+    rig.details.retry();
+    REQUIRE(rig.settle());
+  }
+  SECTION("a cancelled fetch") {
+    hang = true;
+    rig.details.retry();
+    REQUIRE(rig.details.kind() == Details::Kind::Loading);
+    rig.details.cancel();
+  }
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK(debut(rig) == first);
+  CHECK(chart.unseenDebuts().isEmpty());
+}
+
+TEST_CASE("a buoy's other column, already fetched, is not new to the chart",
+          "[app][details][chart][debut]") {
+  Rig rig{answer};
+  show(rig, buoy());
+  const int first = debut(rig);
+  rig.query.chooseProduct(static_cast<int>(view::NdbcColumn::air_pressure));
+  REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
+  CHECK(debut(rig) == first);
 }
 
 TEST_CASE("a closed panel's chart holds no content and runs no timer",
