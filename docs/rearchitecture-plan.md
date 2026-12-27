@@ -1145,6 +1145,13 @@ style A). The mockups are not in the repository.
      datum, and a refresh that appends points stay instant; images and exports never animate
      (`docs/chart-design.md` §7). Decisions 130 to 143 are on the branch `phase6-design` until
      Phase 6 starts.
+145. **A click on empty map clears the selection (decided 2026-12-26, owner; overrules
+     `docs/gui-design.md` §5.5's "a tap on empty map keeps the selection").** The owner, on
+     their Mac: only Details' close button closed it. A tap where the pick hits no station
+     (rings, labels and project stations are hits) closes Details as Close does: the focus goes
+     where Close sends it, a running fetch is cancelled. A drag or a pan is no tap; a Shift tap
+     there does nothing; Compare mode stays open; a press that closes an open popover or menu
+     does only that (`OpenPopups`).
 146. **The open Data panel is a joined tab (decided 2026-12-26, owner; refines 104).** Rail and
      panel stay one card. While the panel is open the rail's column is a step darker
      (`Tokens.railStrip`, dark #15181d), and the open tab is cut from the panel's own surface and

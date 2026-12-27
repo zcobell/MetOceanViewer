@@ -116,6 +116,11 @@ T.Dialog {
     T.Overlay.modal: Rectangle {
         objectName: "scrim" // what the tests look for
         color: Tokens.scrim
+
+        // Qt keeps a press and the wheel from what the scrim covers.
+        PinchStop {
+            anchors.fill: parent
+        }
     }
 
     background: RaisedSurface {

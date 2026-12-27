@@ -81,8 +81,12 @@ class MapboxTokenCheck {
  public:
   using Done = std::function<void(MapboxVerdict)>;
 
-  /// The longest a check waits for Mapbox's answer, in all: past it the
-  /// answer is unreachable.
+  /// The longest a check listens for Mapbox's answer, in all. Without one it
+  /// is unreachable then. It is counted in ten parts, each when the calling
+  /// thread's event loop hears that it is over, so a stretch in which the
+  /// thread turns no loop, and no answer could be heard, costs at most one
+  /// part. In wall time a check ends within the deadline plus ten times the
+  /// longest such stretch.
   static constexpr std::chrono::seconds deadline{15};
 
   MapboxTokenCheck() = default;

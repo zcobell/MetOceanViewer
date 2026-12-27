@@ -55,13 +55,18 @@ MapPointer::MapPointer(const MapCamera& camera, StationSources sources,
 
 MapPointer::~MapPointer() = default;
 
-void MapPointer::tapAt(QPointF point, int modifiers) {
+void MapPointer::tapAt(QPointF point, int modifiers, Press press) {
   const auto picked = pick_at(point);
-  if (not picked) {
+  if ((modifiers & int{Qt::ShiftModifier}) != 0) {
+    if (picked) {
+      set_.toggle(*picked);
+    }
     return;
   }
-  if ((modifiers & int{Qt::ShiftModifier}) != 0) {
-    set_.toggle(*picked);
+  if (not picked) {
+    if (press == Press::Plain) {
+      selection_.clear();
+    }
     return;
   }
   selection_.select(*picked);

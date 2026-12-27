@@ -1815,7 +1815,12 @@ KWallet, and a keychain that prompts.
       Mapbox's JSON error (an object with a string `message`), since a filtering proxy's
       403 says nothing of the token; any other status is unverified; no answer is
       unreachable. It follows no redirect, retries nothing (a 429 is not sent again on the
-      user's account) and has one deadline for all of it. `cancel()`, called when a check
+      user's account) and has one deadline for all of it, 15 s, counted in ten parts of 1.5 s,
+      each when the GUI thread's loop hears it is over. Making the map at the start holds the
+      thread, no answer is heard meanwhile, and a plain timer would have a refused token pass
+      for a server out of reach; a stretch without a turn of the loop costs one part at most.
+      A check ends within 15 s plus ten times the longest such stretch. A 403 without its
+      whole body by then is unverified. `cancel()`, called when a check
       is superseded and when `MapboxSetting` goes, aborts it unanswered. It is outside
       `providers::Network`; providers-design P1 records the exception.
       `ui::CompositionRoot` owns it, chosen by its second argument (`MapboxApi` for the
@@ -2374,8 +2379,16 @@ every change, so the first frame has a view (and counts) without a pan.
     never moves the map from where the user took it. A project station is selected in
     place. Search, favorites and recents (G11) are its first
     callers.
-- **Clearing.** A tap on empty map keeps the selection. Esc or the panel's close button clears
-  it.
+- **Clearing.** A tap on empty map clears the selection (decision 145), as Esc and the panel's
+  close button do: Details closes, the focus goes where Close sends it (`FocusReturn`), and a
+  running fetch is cancelled (`SelectionFetch` hears `Selection::changed`). Empty is what the
+  pick (§5.3) does not hit; a ring, a label and a project station are hits. A drag or a pan is
+  no tap. A Shift tap on empty map does nothing, and Compare mode stays open. A press outside
+  an open popover or menu closes it and does nothing more on empty map: `MapPointerArea` hears
+  the press from the window's overlay before the popup closes and asks `OpenPopups`, in which
+  each `Popover`, `Menu` and `PickerField` list counts itself while it shows (a tooltip does
+  not); it passes `MapPointer::Press::ClosedPopup` to `tapAt`. On a station that tap still
+  selects it.
 - **Sprites** (`src/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
   `GlyphSprite`) for provider glyphs, project squares and, in Phase 6, HWM classes:
   - drawn on the GUI thread with `QPainter` into a `QImage` at the window's device pixel
@@ -2634,7 +2647,9 @@ controls not restyled.
 **Which list.** `PickerField` for a short flat list (a setting's values); `MenuField` for one
 with groups, details or a filter (the Details bar), over a model with `MenuListModel`'s roles
 and properties; `Menu` for commands. A popup of any other content is a `Popover`: `MenuField`'s
-list and the Range popover are ones.
+list and the Range popover are ones. Each of these counts itself in the singleton `OpenPopups`
+while it shows (the internal `PopupCount`), so the map can tell a press that closed one
+(§5.5, Clearing).
 
 Every control passes this checklist, each item tested:
 1. It is built on Templates.
@@ -2660,10 +2675,16 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   backs (a Pane, a Popup) takes a press on its empty part without keeping it, Qt still
   offers the press to the handlers below, and MapView's `DragHandler`s, allowed by
   default to take a drag over from an item, panned the map under a dragged dialog.
-  `Main.qml` therefore takes `CanTakeOverFromItems` out of their `grabPermissions`:
-  the map pans only from a press no item holds. (A `DragHandler` in the surface,
-  tried first, broke the clicks of the controls on it.) Test:
-  `tests/ui/test_map_keys.cpp`, "A drag or a wheel on an overlay leaves the map's camera".
+  They were also allowed to take one over from a handler of another type, and Qt counts
+  two `DragHandler`s as such where QML gave either a property or a signal, so the map
+  took each drag of the chart. `StationMap.qml` therefore takes all of
+  `CanTakeOverFromAnything` out of their `grabPermissions`: the map pans only from a
+  press that nothing else holds. (A `DragHandler` in the surface, tried first, broke the
+  clicks of the controls on it.) A touchpad's pinch is no press: Qt offers it to every
+  `PinchHandler` under the pointer until an item accepts it, so the surface, and the
+  scrim behind a dialog, hold a `PinchStop` (C++), which does. Tests:
+  `tests/ui/test_map_keys.cpp`, "A drag, a wheel or a pinch on an overlay leaves the
+  map's camera" and "The pointer on a chart leaves the map's camera".
 - **Shared pieces.** Each control's ring is a `FocusRing` in its background, or around its
   indicator, with `visible` bound to `visualFocus`. `TextField` has no `visualFocus` of
   its own, so it declares one from `focusReason` (Tab, Backtab, shortcut). The hover and

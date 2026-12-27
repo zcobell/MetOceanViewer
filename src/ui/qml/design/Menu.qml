@@ -53,6 +53,10 @@ T.Menu {
     // the submenu's first row the same focus reason from a key as from a
     // click, and only the keyboard's shows the ring.
     property bool openedFromKeyboard: false
+    // Open, it counts in OpenPopups.
+    readonly property PopupCount openCount: PopupCount {
+        shown: control.visible
+    }
 
     // For the control that opens it: a click opens it, the next one closes it.
     function toggle() {

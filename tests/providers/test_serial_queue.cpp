@@ -550,6 +550,12 @@ TEST_CASE(
     REQUIRE(mov::test::drive_until(
         [&] { return chaos_done.load() and posters_done.load() == posters_n; },
         60s));
+    // The queue still runs what comes after. (How many of the others finish
+    // before a cancel reaches them is up to the threads' timing: maybe none.)
+    Posted<int> after = queue.post(Priority::normal,
+                                   [](const StopToken&) noexcept { return 7; });
+    await(after.result);
+    CHECK(take_finished(after.result) == 7);
     REQUIRE(mov::test::drive_until(
         [&] {
           const std::scoped_lock lock{posted_mutex};
@@ -565,22 +571,15 @@ TEST_CASE(
   }
   CHECK(log.overlaps.load() == 0);
   REQUIRE(posted.size() == std::size_t{posters_n * per_poster});
-  std::size_t with_value = 0;
+  // Each finished, with a value or cancelled, never both.
   for (const Posted<int>& p : posted) {
     CHECK(p.result.isFinished());
-    if (p.result.resultCount() == 1) {
-      ++with_value;
-      CHECK(not p.result.isCanceled());
-    } else {
-      CHECK(p.result.isCanceled());
-    }
+    CHECK(p.result.isCanceled() == (p.result.resultCount() == 0));
   }
   for (const auto& [key, seqs] : log.ran) {
     INFO("poster " << key.first << " priority " << key.second);
     CHECK(std::ranges::is_sorted(seqs));
   }
-  INFO(with_value << " of " << posted.size() << " finished with a value");
-  CHECK(with_value > 0);
   REQUIRE(mov::test::drive_until(
       [&] {
         return std::ranges::all_of(
