@@ -128,8 +128,6 @@ enum class SchemaErrc : std::uint8_t {
   station_count_mismatch,  // per_station.size() != number of stations
 };
 
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct SchemaError {
   SchemaErrc code;
   ColumnIndex column;

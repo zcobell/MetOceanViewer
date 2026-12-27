@@ -90,8 +90,6 @@ struct StationGroup {
 /// along the stations: stations in different chunk columns are never grouped,
 /// because the group would read the columns in between as well, which costs
 /// what separate reads cost and adds the discarded stations.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct GroupingPolicy {
   std::size_t stride;
   std::optional<std::size_t> chunk{};

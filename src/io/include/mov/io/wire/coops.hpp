@@ -245,8 +245,6 @@ enum class TargetErrc : std::uint8_t {
   outside_four_digit_years  // `yyyyMMdd` spells years 0000-9999 only
 };
 
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct TargetError {
   TargetErrc reason;
   core::TimeRange window;
@@ -262,8 +260,6 @@ struct SingleTarget {
 
 /// The two exchanges of observed versus predicted over one window; their
 /// series are pair.observed() and pair.predicted().
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct PairTargets {
   Pair pair;
   Composed observed;

@@ -300,8 +300,6 @@ inline constexpr std::array count_fields{
     Field<std::size_t>{.name = "points", .member = &FrameRecord::points},
     Field<std::size_t>{.name = "dashed", .member = &FrameRecord::dashed}};
 
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct FrameAnalysis {
   Summary interval;
   /// One for one with stage_fields and count_fields.
@@ -416,8 +414,6 @@ namespace detail {
 /// - so is a run that draws less than GH1's: another window, fewer frames, a
 ///   pixel ratio under 2 (half the columns, a quarter of the pixels), and a
 ///   build that is not the shipped one's (Debug, or hardened).
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct D69Rule {
   Scenario scenario;
   double limit_ms;
@@ -490,8 +486,6 @@ enum class Verdict : std::uint8_t { pass, fail, unconfirmed, not_applicable };
 }
 
 /// What a verdict is judged on.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct D69Input {
   Scenario scenario;
   Parts parts;

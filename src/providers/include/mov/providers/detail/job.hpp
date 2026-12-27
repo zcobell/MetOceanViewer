@@ -282,8 +282,6 @@ class Job final : public JobBase {
   using FinalSpec = std::tuple_element_t<std::tuple_size_v<Specs> - 1, Specs>;
 
   /// An exchange under way: its body's bytes so far.
-  // Not initialized here: each field is named where one is made.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct InFlight {
     Exchange exchange;
     fetch::Origin origin;

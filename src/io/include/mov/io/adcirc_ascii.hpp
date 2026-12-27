@@ -109,8 +109,6 @@ read_adcirc_station_file(const std::filesystem::path& path, core::Epsg crs,
 /// What to read from an output file. `stations` is required (never an
 /// implicit "all"); its station count must be the file's, and the table's
 /// stations follow its order.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct AdcircAsciiRequest {
   AdcircKind kind;
   /// The start of the model clock: the record times are seconds after it. A

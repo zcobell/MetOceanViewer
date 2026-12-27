@@ -39,8 +39,6 @@ enum class StationsFileErrc : std::uint8_t {
   empty,
 };
 
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct StationsFileError {
   StationsFileErrc code;
   /// 1-based; 0 for `empty`.

@@ -194,8 +194,6 @@ int_att(const nc::File& file, nc::AttTarget on, nc::NcNameRef att,
 
 /// Where a station is: its WGS 84 Location and, when the file's CRS is
 /// another one, its point in that CRS.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct Position {
   core::Location location;
   std::optional<core::NativePoint> native;

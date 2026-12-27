@@ -108,8 +108,6 @@ class ParseError {
   static constexpr std::size_t max_context_bytes = 120;
 
   /// Where the problem is; the column is left out for whole-line errors.
-  // Not initialized here: each field is named where one is made.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Where {
     std::size_t line;
     std::optional<std::size_t> column{};

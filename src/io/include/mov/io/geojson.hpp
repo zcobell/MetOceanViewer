@@ -137,8 +137,6 @@ using PropertyValues =
     std::array<std::optional<bool>, PropertySchema::max_properties>;
 
 /// A point and its property values, columns of the collection's schema.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct PointFeature {
   core::Location location;
   PropertyValues values;

@@ -53,8 +53,6 @@ struct DatumStations {
 };
 
 /// One station's datums.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct DatumStation {
   std::uint32_t index;
   core::StationId<core::provider::Coops> station;

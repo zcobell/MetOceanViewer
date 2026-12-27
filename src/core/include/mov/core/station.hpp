@@ -296,8 +296,6 @@ class StationId {
 /// (mov/core/provider/capabilities.hpp): a USGS or NDBC station has no datum
 /// table.
 template <Provider P>
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct GaugeStation {
   StationId<P> id;
   StationText name;
@@ -311,8 +309,6 @@ struct GaugeStation {
 /// not WGS84. The name is the file's and may be empty: no reader makes one
 /// up. A display shows the id instead; the station netCDF writer, whose
 /// format needs a name, writes "Station <id>".
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct FileStation {
   StationKey id;
   StationText name;

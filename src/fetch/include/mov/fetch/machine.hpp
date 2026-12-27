@@ -166,15 +166,11 @@ class Machine {
   struct InFlight {
     ExchangeId id;
   };
-  // Not initialized here: each field is named where one is made.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Waiting {
     TimerId id;
     core::Time not_before;  // a timer that fires early waits again
     PauseFrom from;
   };
-  // Not initialized here: each field is named where one is made.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Parsing {
     ExchangeId id;
     /// The answer's status when it is not 2xx (a CO-OPS 400, decision 40):
@@ -188,8 +184,6 @@ class Machine {
   using SlotState =
       std::variant<Idle, InFlight, Waiting, Parsing, Done, Dropped>;
 
-  // Not initialized here: each field is named where one is made.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Slot {
     Target target;
     Origin origin;
@@ -227,8 +221,6 @@ class Machine {
     std::size_t slot;
   };
 
-  // Not initialized here: each field is named where one is made.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Context {
     core::Time now;
     Jitter jitter;

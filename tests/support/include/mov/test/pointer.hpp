@@ -30,8 +30,6 @@
 namespace mov::test {
 
 /// A finger on a touch screen, in window coordinates.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct Finger {
   int id;
   QPointF at;

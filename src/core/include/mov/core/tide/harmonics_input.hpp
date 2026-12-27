@@ -80,8 +80,6 @@ struct SourceInput {
 
 /// One element of `constituents`: the entry and its checksum speed
 /// (E-SPEED-MISMATCH).
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct ConstituentInput {
   DictionaryEntry entry;
   double speed;

@@ -54,8 +54,6 @@ struct QueryParam {
 /// A request the app composes: an absolute path on `origin` and its
 /// parameters, unencoded and in a fixed order, so a recorded exchange matches
 /// byte for byte.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct Composed {
   Origin origin;
   std::string path;

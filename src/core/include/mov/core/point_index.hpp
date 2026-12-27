@@ -306,8 +306,6 @@ class PointIndex {
   };
 
   template <class F>
-  // Not initialized here: each field is named where one is made.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Within {
     const PointIndex& index;
     MercatorPoint center;
@@ -339,8 +337,6 @@ class PointIndex {
   // distance, so far subtrees are pruned. It stays inclusive, so an equally
   // near point with a lower id is still visited and wins.
   template <class Accept>
-  // Not initialized here: each field is named where one is made.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Nearest {
     const PointIndex& index;
     MercatorPoint center;

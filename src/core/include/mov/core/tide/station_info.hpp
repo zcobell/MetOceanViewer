@@ -103,8 +103,6 @@ class HarmonicConstant {
     double amplitude_m;
     double phase_deg;
   };
-  // Not initialized here: each field is named where one is made.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct Values {
     double amplitude_m;
     double phase_deg;
@@ -171,8 +169,6 @@ class HarmonicConstant {
 };
 
 /// A reference station's constant of one constituent of the file's set.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct Constant {
   ConstituentIndex constituent;
   HarmonicConstant value;

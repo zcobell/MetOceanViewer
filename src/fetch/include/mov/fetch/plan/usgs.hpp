@@ -161,8 +161,6 @@ class DataRequest {
 
 /// A page of one window of one epoch's instantaneous values.
 template <class Link>
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct ContinuousUnit {
   /// The epoch fetched: an index into the request's series().epochs().
   std::uint32_t epoch;
@@ -174,8 +172,6 @@ struct ContinuousUnit {
 
 /// A page of one epoch's daily values.
 template <class Link>
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct DailyUnit {
   /// The epoch fetched: an index into the request's series().epochs().
   std::uint32_t epoch;

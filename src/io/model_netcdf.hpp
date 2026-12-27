@@ -106,8 +106,6 @@ template <class F>
 /// (every coordinate and every name) whatever `which` selects below: the
 /// variables are small next to the data, and a slab of a char variable would
 /// need the wrapper to read one.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct StationVariables {
   const nc::DimInfo& dim;  // the station dimension
   nc::NcNameRef x;         // double (station)

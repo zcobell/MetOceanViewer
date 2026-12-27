@@ -335,8 +335,6 @@ struct ValueStats {
 /// Counts and, when the series has a value, its extremes and mean. The number
 /// of values lives in `stats`, so "no stats but some values" cannot be
 /// written.
-// Not initialized here: each field is named where one is made.
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 struct QuickStats {
   std::size_t missing;
   std::size_t dry;
