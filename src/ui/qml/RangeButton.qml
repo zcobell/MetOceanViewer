@@ -31,7 +31,7 @@ FieldButton {
     text: button.range.rangeText
     fullText: button.range.rangeDescription
     unavailableReason: button.range.rangeNote
-    onOpenRequested: popover.open()
+    onOpenRequested: popover.toggle()
 
     RangePopover {
         id: popover

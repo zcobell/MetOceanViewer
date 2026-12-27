@@ -33,7 +33,7 @@ const QByteArray field_with_popover = R"(
     width: 160
     label: "Range"
     text: "Last 24 hours"
-    onOpenRequested: popover.open()
+    onOpenRequested: popover.toggle()
     Popover {
       id: popover
       objectName: "popover"
@@ -98,6 +98,14 @@ TEST_CASE("Escape closes a Popover, the focus back as it came",
     CHECK(rig.field()->hasActiveFocus());
     CHECK_FALSE(focus_ring_shown(*rig.field()));
   }
+}
+
+TEST_CASE("A second click on its field closes a Popover", "[ui][controls]") {
+  Rig rig;
+  check_clicks_toggle(rig.harness, *rig.field(), *rig.popover());
+  rig.harness.click(*rig.field());
+  REQUIRE(wait_until_closed(*rig.popover()));
+  CHECK(rig.field()->hasActiveFocus());
 }
 
 TEST_CASE("dismiss() gives the focus back only when the Popover has it",

@@ -62,7 +62,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: Icons.menu
                 text: qsTr("Menu")
-                onClicked: brandMenu.open()
+                onClicked: brandMenu.toggle()
 
                 BrandMenu {
                     id: brandMenu
@@ -143,7 +143,7 @@ Item {
                 objectName: "helpButton"
                 glyph: Icons.help
                 text: qsTr("Help")
-                onClicked: helpMenu.open()
+                onClicked: helpMenu.toggle()
 
                 HelpMenu {
                     id: helpMenu

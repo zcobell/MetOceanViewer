@@ -140,13 +140,18 @@ using ShellAnswers =
 }
 
 /// `dir`'s options over a FakeTransport answering with `answers`: the
-/// tests never reach the real network.
+/// tests never reach the real network. `made`, if any, is told of it.
 [[nodiscard]] inline mov::app::AppServicesOptions shell_options(
-    const std::filesystem::path& dir, ShellAnswers answers) {
+    const std::filesystem::path& dir, ShellAnswers answers,
+    providers::FakeTransport** made = nullptr) {
   mov::app::AppServicesOptions options =
       mov::app::AppServicesOptions::in_directory(dir);
-  options.transport = [answers = std::move(answers)] {
-    return std::make_unique<providers::FakeTransport>(answers);
+  options.transport = [answers = std::move(answers), made] {
+    auto transport = std::make_unique<providers::FakeTransport>(answers);
+    if (made != nullptr) {
+      *made = transport.get();
+    }
+    return transport;
   };
   // Not the machine's.
   options.home_country = view::united_states;
@@ -159,7 +164,8 @@ struct ShellRig {
   explicit ShellRig(const std::filesystem::path& dir,
                     ShellWindow size = ShellWindow::usual,
                     ShellAnswers answers = not_found())
-      : root{shell_options(dir, std::move(answers)), mov::ui::NoMapboxCheck{}} {
+      : root{shell_options(dir, std::move(answers), &transport),
+             mov::ui::NoMapboxCheck{}} {
     static_cast<void>(require_loaded(harness.load_source(
         shell_in_window,
         {{QStringLiteral("appState"),
@@ -174,6 +180,8 @@ struct ShellRig {
     return shell().property(name).toInt();
   }
 
+  /// The network's, which `root` owns.
+  providers::FakeTransport* transport = nullptr;
   mov::ui::CompositionRoot root;
   QuickHarness harness;
 };

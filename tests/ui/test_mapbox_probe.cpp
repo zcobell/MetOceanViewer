@@ -8,6 +8,7 @@
 // in no log. The check that asks nobody, too.
 
 #include <QByteArray>
+#include <QDeadlineTimer>
 #include <QString>
 #include <QTcpServer>
 #include <QUrl>
@@ -160,6 +161,36 @@ TEST_CASE("a server that never answers: unreachable at the deadline",
   REQUIRE(
       mov::test::drive_until([&verdict] { return verdict.has_value(); }, 10s));
   CHECK(verdict == MapboxVerdict::unreachable);
+}
+
+// Of a 401 Qt says nothing before its body is here: that one is unreachable.
+TEST_CASE("a refusal cut short is an answer all the same",
+          "[ui][mapbox_probe]") {
+  const LocalHttpServer server{[](const ReceivedRequest&) {
+    ServerReply reply = mapbox_refusal(403);
+    reply.hang_after_headers = true;
+    return reply;
+  }};
+  mov::ui::MapboxProbe probe{base_of(server), 300ms};
+  CHECK(verdict_of(probe) == MapboxVerdict::unverified);
+}
+
+// The application makes the map right after it asks, which can hold this thread
+// for seconds. The server is on this thread too, so nobody has answered yet
+// when it goes on, as over TLS, where the request waits for this thread.
+TEST_CASE("a thread that stood still past the deadline still hears the refusal",
+          "[ui][mapbox_probe]") {
+  const LocalHttpServer server{
+      [](const ReceivedRequest&) { return mapbox_refusal(401); }};
+  mov::ui::MapboxProbe probe{base_of(server), 500ms};
+  std::optional<MapboxVerdict> verdict;
+  probe.check(token(), [&verdict](MapboxVerdict v) { verdict = v; });
+  const QDeadlineTimer still{700ms};
+  while (not still.hasExpired()) {
+  }
+  REQUIRE(
+      mov::test::drive_until([&verdict] { return verdict.has_value(); }, 10s));
+  CHECK(verdict == MapboxVerdict::rejected);
 }
 
 TEST_CASE("a probe destroyed or cancelled while it waits never answers",

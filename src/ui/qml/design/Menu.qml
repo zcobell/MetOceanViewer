@@ -7,12 +7,12 @@ import QtQuick.Templates as T
 // A popup menu of MenuRows (docs/gui-design.md §6.4), as wide as its
 // widest row, drawn in the window in the house style on every platform
 // (never a native menu). Put it in the control that opens it, below that
-// control (`y: parent.height`), and open() it:
+// control (`y: parent.height`), and toggle() it:
 //
 //     IconButton {
 //         glyph: Icons.menu
 //         text: qsTr("Menu")
-//         onClicked: appMenu.open()
+//         onClicked: appMenu.toggle()
 //         Menu {
 //             id: appMenu
 //             y: parent.height
@@ -24,7 +24,8 @@ import QtQuick.Templates as T
 //
 // It takes the focus when it opens. Up and Down highlight the previous or
 // next enabled row, Space and Enter trigger the highlighted one, which
-// closes the menu; Escape closes it. Either way the focus goes back to
+// closes the menu; Escape and a press outside it and its button close it.
+// Either way the focus goes back to
 // where it was. A nested Menu is a submenu, its row made by `delegate`
 // and marked with a chevron; it opens beside its row (cascading) on
 // Right, Space, Enter or a click, and Left or Escape closes it (Right and
@@ -39,6 +40,9 @@ T.Menu {
     margins: Tokens.space2
     // The style decides the default, which may be a native menu.
     popupType: T.Popup.Item
+    // Not a press on the button that opens it: its click would open the menu
+    // again. That click calls toggle().
+    closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
     // A submenu opens beside its row, its parent open; Qt's default
     // depends on the platform.
     cascade: true
@@ -47,6 +51,18 @@ T.Menu {
     // the submenu's first row the same focus reason from a key as from a
     // click, and only the keyboard's shows the ring.
     property bool openedFromKeyboard: false
+    // Open, it counts in OpenPopups.
+    readonly property PopupCount openCount: PopupCount {
+        shown: control.visible
+    }
+
+    // For the control that opens it: a click opens it, the next one closes it.
+    function toggle() {
+        if (control.visible)
+            control.close();
+        else
+            control.open();
+    }
 
     onClosed: control.openedFromKeyboard = false
 

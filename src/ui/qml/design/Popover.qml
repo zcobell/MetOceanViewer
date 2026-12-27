@@ -11,11 +11,12 @@ import QtQuick.Templates as T
 //
 //     FieldButton {
 //         id: field
-//         onOpenRequested: popover.open()
+//         onOpenRequested: popover.toggle()
 //         Popover { id: popover; y: field.height; contentItem: ... }
 //     }
 //
-// Escape and a press outside it and its parent close it. Closing gives the
+// Escape and a press outside it and its parent close it; the parent's own
+// click does through toggle(). Closing gives the
 // focus to the parent, for the keyboard's reason when the keyboard opened
 // it, so the ring shows. dismiss() is for what closes it from elsewhere (the
 // thing it edits is gone): it gives the focus back only if the popup has it,
@@ -27,6 +28,18 @@ T.Popup {
     property bool byKeyboard: false
     // Closing gives the focus back to the parent.
     property bool returnsFocus: true
+    // Open, it counts in OpenPopups.
+    readonly property PopupCount openCount: PopupCount {
+        shown: control.visible
+    }
+
+    // For the control that opens it: a click opens it, the next one closes it.
+    function toggle() {
+        if (control.visible)
+            control.close();
+        else
+            control.open();
+    }
 
     function dismiss() {
         control.returnsFocus = control.activeFocus;

@@ -18,12 +18,15 @@
 #include <QModelIndex>
 #include <QObject>
 #include <QPointF>
+#include <QPointer>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
 #include <algorithm>
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -60,6 +63,7 @@
 #include "mov/test/catalogs.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/pointer.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
@@ -74,6 +78,7 @@
 using namespace mov::test;
 using mov::core::StationType;
 using mov::core::provider::Coops;
+using mov::test::providers::HttpRequest;
 
 namespace {
 
@@ -1191,7 +1196,10 @@ namespace {
 class ExpandRig {
  public:
   ExpandRig()
-      : shell_{dir_.path(), ShellWindow::usual, mov::test::providers::answer} {
+      : shell_{dir_.path(), ShellWindow::usual, [this](const HttpRequest& r) {
+                 return held_ ? mov::test::providers::hang(r)
+                              : mov::test::providers::answer(r);
+               }} {
     shell_.state().stationLayers()->install<Coops>(four_coops_layer());
     CHECK_FALSE(button().isEnabled());
     open_chart(shell_, "8729840");
@@ -1217,8 +1225,18 @@ class ExpandRig {
     harness().press_key(Qt::Key_Return);
     REQUIRE(wait_until_opened(dialog()));
   }
+  /// Requests wait from now on, until answer_held().
+  void hold_answers() { held_ = true; }
+  void answer_held() {
+    // Details says that it loads before the request is out.
+    REQUIRE(drive_until([&] { return shell_.transport->hanging() > 0; },
+                        std::chrono::seconds{30}));
+    held_ = false;
+    REQUIRE(shell_.transport->complete_all(mov::test::providers::answer));
+  }
 
  private:
+  bool held_ = false;
   ScratchDir dir_;
   ShellRig shell_;
 };
@@ -1290,6 +1308,46 @@ TEST_CASE("Without a chart the expanded one closes, and the map has the focus",
   CHECK(item_named(rig.harness(), "fallback")->hasActiveFocus());
 }
 
+// The plots get their height from the frame that first shows them: a hand on a
+// slow machine finds none that a press would miss.
+TEST_CASE("No frame shows a chart that does not take a press", "[ui][shell]") {
+  ExpandRig rig;
+  std::atomic<int> shown = 0;
+  std::atomic<int> deaf = 0;
+  // Goes before all that the frames look at.
+  const QObject watch;
+  // After the frame's polish, with this thread waiting where another renders.
+  QObject::connect(
+      &rig.harness().window(), &QQuickWindow::beforeSynchronizing, &watch,
+      [&] {
+        const auto* const chart = rig.harness().find("detailsChart");
+        if (chart == nullptr or not chart->isVisible() or
+            not chart->property("settled").toBool()) {
+          return;
+        }
+        ++shown;
+        deaf += mov::test::chart_takes_a_press(rig.harness()) ? 0 : 1;
+      },
+      Qt::DirectConnection);
+  // A new chart each time.
+  for (const int range : {1, 0, 1}) {
+    const QPointer<QQuickItem> last{&rig.panel()};
+    rig.state().query()->chooseRange(range);
+    REQUIRE(drive_until(
+        [&] {
+          const auto* const chart = rig.harness().find("detailsChart");
+          return last.isNull() and chart != nullptr and
+                 chart->property("settled").toBool();
+        },
+        std::chrono::seconds{30}));
+    const int before = shown;
+    rig.harness().window().update();
+    REQUIRE(
+        drive_until([&] { return shown > before; }, std::chrono::seconds{30}));
+  }
+  CHECK(deaf == 0);
+}
+
 TEST_CASE("A fetch takes the focus to Cancel, and its landing to the chart",
           "[ui][shell]") {
   ExpandRig rig;
@@ -1301,6 +1359,7 @@ TEST_CASE("A fetch takes the focus to Cancel, and its landing to the chart",
   } else {
     mov::test::tab_to(rig.harness(), rig.button());
   }
+  rig.hold_answers();
   rig.state().query()->chooseRange(1);
   // The ring shows as it did before.
   const auto has_focus = [&](const char* name) {
@@ -1314,6 +1373,7 @@ TEST_CASE("A fetch takes the focus to Cancel, and its landing to the chart",
         std::chrono::seconds{30});
   };
   CHECK(has_focus("detailsCancelButton"));
+  rig.answer_held();
   CHECK(has_focus("detailsChart"));
 }
 

@@ -1205,6 +1205,8 @@ TEST_CASE("A start with a refused token falls back to OpenFreeMap",
       10s));
   REQUIRE(mov::test::drive_until([&] { return rig.maps_made() == 2; }, 30s));
   CHECK(rig.toast_said("Mapbox refused your access token."));
+  // However long the map took to make: nobody is sent to look at the network.
+  CHECK_FALSE(rig.toast_said("Mapbox cannot be reached."));
 }
 
 // A Mapbox map made while its style cannot load (offline at start: the

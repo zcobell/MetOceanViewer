@@ -26,7 +26,7 @@ UnitsButton {
     visible: unitsButton.text !== ""
     zoneName: unitsButton.displaySetting.zoneName
     zoneAbbreviation: unitsButton.displaySetting.zoneAbbreviation
-    onClicked: unitsMenu.open()
+    onClicked: unitsMenu.toggle()
 
     Menu {
         id: unitsMenu

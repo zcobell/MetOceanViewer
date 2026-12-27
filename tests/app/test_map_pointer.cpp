@@ -3,7 +3,8 @@
 
 // MapPointer (docs/gui-design.md §4.1, §5.3, §5.5): a tap selects the
 // station under the pointer, the top layer's where markers overlap, and
-// keeps the selection on empty map; a hover makes the station hovered.
+// clears the selection on empty map, unless its press closed a popover or a
+// menu; a hover makes the station hovered.
 // view::pick's own rules are test_pick.cpp's; these follow a position from
 // the map's pixels to a selection.
 
@@ -69,12 +70,64 @@ TEST_CASE("a tap selects the station under it", "[app][pointer]") {
   CHECK(changes == 2);
   CHECK(taps == 3);
 
-  // Empty map keeps the selection.
-  rig.pointer.tapAt(beside(pensacola, -12));
-  rig.pointer.tapAt({1, 1});
-  CHECK(rig.selection.current() == ref<Coops>("8729840"));
-  CHECK(changes == 2);
   CHECK(taps == 3);
+}
+
+// Decision 145: a click off the stations closes Details, as its Close does.
+TEST_CASE("a tap on empty map clears the selection", "[app][pointer]") {
+  PointerRig rig;
+  rig.show();
+  int changes = 0;
+  QObject::connect(&rig.selection, &mov::app::Selection::changed,
+                   &rig.selection, [&] { ++changes; });
+  int taps = 0;
+  QObject::connect(&rig.pointer, &mov::app::MapPointer::stationTapped,
+                   &rig.pointer, [&] { ++taps; });
+  rig.pointer.tapAt(beside(buoy, 3));
+  REQUIRE(rig.selection.current() == ref<Ndbc>("PNSB1"));
+
+  // Just past the 8 px tolerance of the gauge's disc.
+  rig.pointer.tapAt(beside(pensacola, -12));
+  CHECK_FALSE(rig.selection.active());
+  CHECK(changes == 2);
+  // Nothing selected: nothing changes.
+  rig.pointer.tapAt({1, 1});
+  CHECK(changes == 2);
+  CHECK(taps == 1);
+}
+
+TEST_CASE("a tap on empty map whose press closed a popup keeps the selection",
+          "[app][pointer]") {
+  using enum mov::app::MapPointer::Press;
+  PointerRig rig;
+  rig.show();
+  rig.pointer.tapAt(beside(buoy, 3));
+  REQUIRE(rig.selection.current() == ref<Ndbc>("PNSB1"));
+
+  rig.pointer.tapAt(beside(pensacola, -12), Qt::NoModifier, ClosedPopup);
+  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  // On a station such a tap selects all the same.
+  rig.pointer.tapAt(beside(buoy, 0), Qt::NoModifier, ClosedPopup);
+  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  rig.pointer.tapAt(beside(pensacola, -12), Qt::NoModifier, Plain);
+  CHECK_FALSE(rig.selection.active());
+}
+
+TEST_CASE("a tap with Shift on empty map changes nothing", "[app][pointer]") {
+  PointerRig rig;
+  rig.show();
+  rig.pointer.tapAt(beside(buoy, 3), Qt::ShiftModifier);
+  rig.pointer.tapAt(beside(pensacola, 0));
+  REQUIRE(rig.selection.current() == ref<Coops>("8729840"));
+  REQUIRE(rig.compared.slot_of(ref<Ndbc>("PNSB1")).has_value());
+
+  rig.pointer.tapAt(beside(pensacola, -12), Qt::ShiftModifier);
+  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(rig.compared.slot_of(ref<Ndbc>("PNSB1")).has_value());
+  // Without Shift the comparison stays as it is too.
+  rig.pointer.tapAt(beside(pensacola, -12));
+  CHECK_FALSE(rig.selection.active());
+  CHECK(rig.compared.slot_of(ref<Ndbc>("PNSB1")).has_value());
 }
 
 TEST_CASE("a tap with Shift compares the station, and selects nothing",

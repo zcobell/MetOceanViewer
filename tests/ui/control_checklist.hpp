@@ -486,6 +486,18 @@ inline void open_from_keyboard(QuickHarness& harness, const QQuickItem& opener,
   REQUIRE(wait_until_opened(popup));
 }
 
+/// A click on `opener` opens `popup`, a second closes it (not by its press
+/// alone, which its release would undo), and a third opens it again.
+inline void check_clicks_toggle(QuickHarness& harness, const QQuickItem& opener,
+                                const QObject& popup) {
+  harness.click(opener);
+  REQUIRE(wait_until_opened(popup));
+  harness.click(opener);
+  CHECK(wait_until_closed(popup));
+  harness.click(opener);
+  CHECK(wait_until_opened(popup));
+}
+
 /// `popup` (open) is drawn inside the harness's window, never in a window
 /// of its own: `popupType` is Popup.Item, and its content is in the
 /// window, so the map's window draws it under the same scrim on every

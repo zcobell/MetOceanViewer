@@ -513,6 +513,18 @@ TEST_CASE("A dialog the Shell does not know holds the keys and the menu bar",
   CHECK(entry_enabled());
 }
 
+TEST_CASE("A second click on the menu and help buttons closes their menus",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  check_clicks_toggle(rig.harness, *item_named(rig.harness, "menuButton"),
+                      *popup_named(rig.harness, "brandMenu"));
+  // A click on another button closes the one and opens the other.
+  check_clicks_toggle(rig.harness, *item_named(rig.harness, "helpButton"),
+                      *popup_named(rig.harness, "helpMenu"));
+  CHECK_FALSE(is_open(*popup_named(rig.harness, "brandMenu")));
+}
+
 TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};

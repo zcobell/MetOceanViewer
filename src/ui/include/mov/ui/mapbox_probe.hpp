@@ -34,8 +34,10 @@ namespace mov::ui {
 /// Mapbox's (app::mapbox_error_body); any other status is unverified. The
 /// reply is then aborted. No redirect is followed and no request retried:
 /// a 429 is not sent again on the user's account. A check has one deadline
-/// for all of it (`deadline`), past which it is unreachable, like a
-/// network error.
+/// for all of it (`deadline`), counted in parts while this thread turns its
+/// event loop (app::MapboxTokenCheck::deadline): past it, a check without a
+/// status is unreachable, like a network error, and a 403 without its whole
+/// body is unverified.
 ///
 /// It lives in ui beside the map, which sends the same token to the same
 /// API, not in providers::Network (providers-design P1 records the
