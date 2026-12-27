@@ -125,12 +125,6 @@ struct TableColumn {
 /// a cost that does not grow with the stations.
 class TableRepresentatives {
  public:
-  TableRepresentatives() = default;
-  /// Of `columns`, each added in order. Implicit while view::plan_export asks
-  /// the rules over a span of its own.
-  // NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions)
-  TableRepresentatives(std::span<const TableColumn> columns);
-
   /// Adds a column that the rules let join the table, if they need it.
   void add(const TableColumn& accepted);
 
