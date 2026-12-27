@@ -78,9 +78,9 @@ class NetcdfQueue {
         std::invoke_result_t<R&, const io::ReadContext&>>::type;
     return post<V>(
         providers::SerialQueue::Priority::normal,
-        [reader = std::move(reader), limits](core::StopToken stop) mutable {
-          return reader(
-              io::ReadContext{.limits = limits, .stop = std::move(stop)});
+        [reader = std::move(reader),
+         limits](const core::StopToken& stop) mutable {
+          return reader(io::ReadContext{.limits = limits, .stop = stop});
         });
   }
 
@@ -109,9 +109,9 @@ class NetcdfQueue {
       providers::SerialQueue::Priority priority, Task task) {
     return providers::run_guarded(
         queue_, priority,
-        [task =
-             std::move(task)](core::StopToken stop) mutable -> QueuedRead<V> {
-          auto value = task(std::move(stop));
+        [task = std::move(task)](
+            const core::StopToken& stop) mutable -> QueuedRead<V> {
+          auto value = task(stop);
           if (not value) {
             return std::unexpected{ReadError{std::move(value).error()}};
           }

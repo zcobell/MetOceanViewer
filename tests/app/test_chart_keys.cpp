@@ -15,14 +15,12 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_keys.hpp"
 #include "mov/app/chart_panes.hpp"
-#include "mov/test/must.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
 namespace core = mov::core;
 namespace view = mov::view;
-using mov::test::must;
 using namespace mov::test::chart;
 
 namespace {
