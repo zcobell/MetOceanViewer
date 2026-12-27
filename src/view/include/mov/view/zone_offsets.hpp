@@ -98,7 +98,7 @@ using LocalInstants = std::variant<Unique, Nonexistent, Ambiguous>;
 /// a guess there. So covers() is the chart's span and a day more at each
 /// end: a table that stops with the chart cannot know that the chart's last
 /// hour is repeated just after it. The chart's content checks this once
-/// (C13), not each function per frame.
+/// (app::ChartContent), not each function per frame.
 ///
 /// Local times saturate at LocalTime's limits, 292 million years out; a
 /// saturated reading does not map back to its instant.

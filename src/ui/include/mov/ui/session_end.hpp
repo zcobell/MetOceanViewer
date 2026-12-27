@@ -28,8 +28,8 @@ namespace mov::ui {
 /// Qt says so (QGuiApplication::commitDataRequest) on Windows and on X11 with a
 /// session manager, and on macOS (quit_ends_session). It says nothing on
 /// Wayland, nor on X11 without a session manager: there an ending session
-/// either ends the process, or closes the window as its button does, which is
-/// asked about.
+/// either ends the process, or closes the window as its close button does, and
+/// then the question is asked.
 ///
 /// A session whose end another application then refuses goes on, with the
 /// export cancelled.

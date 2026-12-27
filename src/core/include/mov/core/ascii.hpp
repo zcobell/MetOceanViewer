@@ -111,7 +111,7 @@ template <std::predicate<char> IsSeparator>
 }
 
 /// The words of `text` between separators (next_word) with one space between
-/// neighbours: every run of separators collapsed, none at the ends.
+/// neighbors: every run of separators collapsed, none at the ends.
 template <std::predicate<char> IsSeparator>
 [[nodiscard]] constexpr std::string collapsed(std::string_view text,
                                               IsSeparator is_separator) {

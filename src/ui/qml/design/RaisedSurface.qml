@@ -11,8 +11,8 @@ import QtQuick.Effects
 // PickerField's list, whose background it fills, and of what stands over a
 // chart (ReadoutCard, ZoomPill). Every surface laid over the map has one: it
 // takes each press, wheel and pinch that reaches it past its controls, so the
-// map under it does not zoom (StationMap.qml keeps the map from panning under it). One
-// that lets them through is not enabled.
+// map under it does not zoom (StationMap.qml keeps the map from panning under
+// it). One that lets them through is not enabled.
 Item {
     id: surface
 
@@ -25,7 +25,7 @@ Item {
 
     // Computed for a rounded rectangle, with no texture to blur: a surface may
     // change its size on every frame (docs/gui-design.md §6.7). It is dark under
-    // the face too: once G8 makes the face translucent, it would show through.
+    // the face too, and would show through a translucent one.
     RectangularShadow {
         id: shadow
 

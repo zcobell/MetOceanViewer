@@ -6,19 +6,17 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import MetOceanViewer.Design
 
-// The drawer's panel beside the rail (docs/gui-design.md §6.6, decision
-// 104), drawn on the drawer's card (Shell.qml), so it has no surface of its
-// own: a frame with
-// the current tab's title, a button that hides the panel, and the pages,
-// the items declared inside it (a default content slot), one per rail tab
-// in the rail's order; the page at `currentIndex` shows. Under the pages,
-// pinned outside the scroller, the current tab's footer, if any: the
-// items of `footers`, one per tab in the same order (an empty Item for a
-// tab with none); a line over it shows while the page goes on under it. A
-// pane to screen readers, named by its tab. Its title and hide button are level
-// with the rail's first tab, which stands at the panel's top. A page
-// taller than the panel scrolls, with a scroll indicator, and follows the
-// keyboard's focus.
+// The drawer's panel beside the rail (docs/gui-design.md §6.6, decision 104),
+// drawn on the drawer's card (Shell.qml), so it has no surface of its own: a
+// frame with the current tab's title, a button that hides the panel, and the
+// pages, the items declared inside it (a default content slot), one per rail
+// tab in the rail's order; the page at `currentIndex` shows. Under the pages,
+// pinned outside the scroller, the current tab's footer, if any: the items of
+// `footers`, one per tab in the same order (an empty Item for a tab with none);
+// a line over it shows while the page goes on under it. A pane to screen
+// readers, named by its tab. Its title and hide button are level with the
+// rail's first tab, which stands at the panel's top. A page taller than the
+// panel scrolls, with a scroll indicator, and follows the keyboard's focus.
 T.Pane {
     id: panel
 

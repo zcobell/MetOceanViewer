@@ -38,7 +38,7 @@ class PlotRange;
 /// join of its shown series' visible ranges (view::visible_range), padded
 /// by 5 % of its width on each side and kept finite (data at +-1e308 is
 /// padded only up to the largest double). A flat or near-flat range (one
-/// too narrow to be a PlotRange) is centred in plus or minus one power of
+/// too narrow to be a PlotRange) is centered in plus or minus one power of
 /// ten at its order of magnitude: 1.23 shows from 0.23 to 2.23, 0 from -1
 /// to 1, 5e15 from 4e15 to 6e15. nullopt when nothing is visible and for a
 /// range that is not finite or has min > max; the surface keeps the last
@@ -118,7 +118,7 @@ struct ScientificNotation {
 using LabelNotation = std::variant<FixedNotation, ScientificNotation>;
 
 /// The most decimals a fixed tick label gets. A step that needs more (below
-/// 1e-10) is labelled in scientific notation.
+/// 1e-10) is labeled in scientific notation.
 inline constexpr int max_tick_decimals = 10;
 
 /// From this |tick| up, labels are scientific: fixed ones would run past 15
@@ -155,7 +155,7 @@ class ValueTicks;
 /// magnitude: at most one tick (at most three at +-1e308). When the rule's
 /// step has no multiple in the range but the pane has room for one label, the
 /// step is the widest candidate with a multiple in it, which gives one tick:
-/// [1.104, 1.896] on 22 px, 20 px a label, is labelled 1.5.
+/// [1.104, 1.896] on 22 px, 20 px a label, is labeled 1.5.
 ///
 /// The ticks number at most max(tick_intervals(space) + 1, 3), whatever
 /// the input. The notation is the step's: fixed with its decimals, or

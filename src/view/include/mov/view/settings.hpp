@@ -490,8 +490,8 @@ struct ParsedSettings {
 /// Keys an earlier version wrote that this one no longer reads: the
 /// settings file removes them as it writes, and parse_user_settings ignores
 /// them, as it does any key it does not know.
-/// - `state/tileCacheClearPending` (G12): Clear's mark for the next start,
-///   before decision 103 made Clear immediate. A leftover mark clears
+/// - `state/tileCacheClearPending`: a mark for the next start to clear the
+///   tile cache. Clear acts at once (decision 103), so a leftover mark clears
 ///   nothing.
 inline constexpr std::array<std::string_view, 1> retired_setting_keys{
     "state/tileCacheClearPending"};

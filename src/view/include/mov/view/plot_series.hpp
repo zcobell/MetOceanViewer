@@ -26,7 +26,7 @@
 /// the pool; decimation reads it on the GUI thread every frame.
 namespace mov::view {
 
-/// The gap rule (K2; PlotSeries states it in full). Between two neighbouring
+/// The gap rule (K2; PlotSeries states it in full). Between two neighboring
 /// samples, both values, a step longer than `gap_step_factor` times the
 /// local step breaks the line: the larger of the medians of the
 /// `gap_step_neighbours` steps on each side.
@@ -168,7 +168,7 @@ class Runs {
 ///
 /// Given a TimeSeries' own times it finds Missing and Dry samples too, as the
 /// chart's readout must (K21): PlotSeries::nearest, over the value samples
-/// alone, would give a neighbour's value inside an outage.
+/// alone, would give a neighbor's value inside an outage.
 [[nodiscard]] constexpr std::optional<std::size_t> nearest_time(
     std::span<const core::Time> times, core::Time at,
     core::Time::duration tolerance) noexcept {
@@ -206,19 +206,20 @@ class Runs {
 ///   and Dry included.
 ///
 /// The interval at a step between values is that of the sustained stretch
-/// (sustained_steps like steps or more) the step lies in; else the shortest
-/// of the stretches right beside it and the usual interval of the whole
-/// series. The usual interval is the median step between values, of
-/// usual_interval_steps or more; a series with fewer has none, and every
-/// Missing sample breaks its line. Every second reading lost for
-/// sustained_steps in a row, or one lost at a change so that its step is
-/// the slower interval's, reads as an interval and is drawn through (§5.1).
+/// (sustained_steps like steps or more) the step lies in. A step in no such
+/// stretch has the shortest of these: the intervals of the stretches right
+/// beside it, and the usual interval of the whole series. The usual interval is
+/// the median step between values, of usual_interval_steps or more; a series
+/// with fewer has none, and every Missing sample breaks its line. Every second
+/// reading lost for sustained_steps in a row, or one lost at a change so that
+/// its step is the slower interval's, reads as an interval and is drawn through
+/// (§5.1).
 ///
 /// The local step is the larger of the medians of the gap_step_neighbours
 /// steps before and after (fewer near the ends; one side alone when the
 /// other has none; no break when neither has one). Each median of an even
 /// count is its lower middle (the 1st of 2, the 4th of 8), so one outage
-/// among the neighbours cannot raise the threshold and hide the next. The
+/// among the neighbors cannot raise the threshold and hide the next. The
 /// larger of the two keeps a 60 to 15 minute cadence change inside one
 /// series (USGS sites make them) from breaking the line at every step of the
 /// minority cadence: one side of a change is pure. Nothing uses another

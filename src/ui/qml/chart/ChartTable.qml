@@ -13,7 +13,8 @@ import MetOceanViewer.Design
 //
 // One tab stop. ↑ ↓, Page Up, Page Down, Home and End move the current row,
 // which is read out once the key has rested; + − and 0 zoom the window; ← →
-// scroll the columns when they do not fit, down to their least width. When the rows change, the reader stays at the time they were at.
+// scroll the columns when they do not fit, down to their least width. When the
+// rows change, the reader stays at the time they were at.
 Item {
     id: table
 

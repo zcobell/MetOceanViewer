@@ -56,10 +56,10 @@ Research on the candidate networks is in `research/gauge-networks.md`.
    `accept_refresh` (`src/io/station_catalog.cpp`). A missing one is a link error naming
    the function.
 9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz
-   targets and tests (house rule: every parser gets a test). A quantity outside the registry
-   is generic, and the chart keeps each station's in its own pane unless it names a datum. One
-   that cannot be a height goes in `core::detail::datum_free_tokens` (`quantity.hpp`), after a
-   check of the network's official description of it.
+   targets and tests (house rule: every parser gets a test). A quantity outside the registry is
+   generic, and the chart gives each station its own pane for it unless the series names a datum. A
+   generic quantity that cannot be a height goes in `core::detail::datum_free_tokens`
+   (`quantity.hpp`), after a check of the network's official description of it.
 10. **[unchecked]** The format docs and schemas that list provider tokens:
     `station-catalog.md` §4 and §6 and `schemas/station-catalog-v1.schema.json` (the
     `provider` enum and the block), `series-json.md` §4 and `schemas/series-v1.schema.json`
@@ -67,8 +67,9 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 
 ## 4. fetch and providers
 
-11. **[unchecked]** The request plan and its spec (`src/fetch/spec/`), verified against
-    the network's current official documentation (CLAUDE.md).
+11. **[unchecked]** The request plan and its spec (`src/fetch/<network>_plan.cpp`,
+    `spec_<network>.cpp`), verified against the network's current official documentation
+    (CLAUDE.md).
 12. **[compile]** The provider class (`data_providers.hpp`) with `Station`, `Request` and
     `Value`, and its entry in `providers::DataProviders`. The static_asserts there check
     that it is a `Fetcher`, that `ProviderRequest` and `CatalogProviders` follow the list,
@@ -141,11 +142,11 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 
 ## 7. ui
 
-25. **[test]** A colour in `Tokens.qml` (`readonly property color <name>`, light and dark)
+25. **[test]** A color in `Tokens.qml` (`readonly property color <name>`, light and dark)
     and a row of `Tokens.sourceStyles` keyed by the token, with its glyph.
-    `tests/ui/test_tokens.cpp` fails without the row, and checks every row's colour for
+    `tests/ui/test_tokens.cpp` fails without the row, and checks every row's color for
     contrast on both basemaps (WCAG 3:1) and that the networks of one country have
-    different colours (decision 113). Tests that state the tree's literal rows or totals
+    different colors (decision 113). Tests that state the tree's literal rows or totals
     need the new network's: `tests/ui/test_shell.cpp` (the Data tab),
     `tests/app/test_station_layers.cpp` (`row_of`'s rows) and the chips in
     `tests/view/test_search_scope_constexpr.cpp`.

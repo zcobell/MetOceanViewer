@@ -179,13 +179,13 @@ class ChartSurface : public QObject {
   Q_INVOKABLE void stepCursor(int samples);
   /// The same by `ticks` steps of the time axis, at least one sample.
   Q_INVOKABLE void stepCursorByTick(int ticks);
-  /// Takes the keyboard's crosshair away, and says whether there was one: for
-  /// Escape, which is another's key when there was none. The pointer's
-  /// crosshair is no reason to keep the key, and stays.
+  /// Takes the keyboard's crosshair away, and returns whether there was one.
+  /// This is for Escape: when there was none, the key is left to others. The
+  /// pointer's crosshair stays, and is no reason to keep the key.
   ///
-  /// One rule with it: a keyboard's crosshair is always in the window. When the
-  /// window leaves it, by a pan or a zoom about another place, it is gone, and
-  /// the next step starts at the window's middle.
+  /// One rule with it: a keyboard's crosshair is always in the window. A pan,
+  /// or a zoom about another place, that would leave it outside takes it away,
+  /// and the next step starts at the window's middle.
   Q_INVOKABLE bool clearKeyedCursor();
   /// Whether hiding the content's series `index` takes a pane away: it is drawn
   /// in one alone, and there is another.

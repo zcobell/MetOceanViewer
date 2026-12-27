@@ -76,9 +76,9 @@ QtObject {
         return Qt.alpha(scrim, scrim.a * motion.dimmed);
     }
 
-    // The popup's item is back in the overlay. Qt gave it its window for that only
-    // if it had none, but it had the picture's, which goes with the picture: it
-    // enters once more, without the picture.
+    // The popup's item is back in the overlay. Qt gives an item the overlay's
+    // window only if it has none. This one still had the picture's window,
+    // which goes with the picture, so it enters once more, without the picture.
     function discardPicture() {
         if (!motion.picture)
             return;

@@ -22,8 +22,8 @@
 /// app's AddData runs them; nothing here touches a file.
 namespace mov::view {
 
-/// What Add data does with a file of a kind (decision 74: Phase 4 reads
-/// only the kinds that need no input).
+/// What Add data does with a file of a kind (decision 74: only the kinds
+/// that need no input are read).
 ///
 /// The two that read a file say where, not with what: the kind chooses the
 /// reader (reader_of in src/app/add_data.cpp).
@@ -34,7 +34,7 @@ enum class AddRoute : std::uint8_t {
   /// Read on the pool, as a project layer: a reader of text.
   read_text,
   /// A reader exists, but the file needs input that the Add data options
-  /// pane asks for (Phase 6): listed as arriving in a later version.
+  /// pane is to ask for: listed as arriving in a later version.
   later,
   /// No reader: listed as one that can't be read.
   unreadable,

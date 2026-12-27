@@ -516,8 +516,7 @@ inline constexpr std::string_view cadence_is_instants = "instant";
 /// Reads the stations `which` of a daily file (SN 16). Round trip: what
 /// write_station_netcdf wrote without a warning reads back equal, element for
 /// element. inspect_station_netcdf gives a daily file's catalog (its origin's
-/// `daily` engaged). Errors: read_station_netcdf's for a v5 file (SN 12.9),
-/// and
+/// `daily` engaged). Errors: read_station_netcdf's for a v5 file (SN 12.9), and
 ///  - `unsupported_cadence`: a file of instants (v5 without `time_basis`,
 ///    foreign CF, legacy; subject cadence_is_instants), or a `time_basis`
 ///    other than "local_calendar_day" (subject `time:time_basis`), which a

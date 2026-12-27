@@ -231,7 +231,7 @@ struct Feeds {
 
 /// One station of the list: id, name and position as listed (validity
 /// unknown and ongoing: the list has no dates); owner, `pgm` (program),
-/// `type` (platform) and `elev` (metres above mean sea level) as its
+/// `type` (platform) and `elev` (meters above mean sea level) as its
 /// capabilities. The texts are the server's, with the references decoded
 /// (`&lt;b&gt;` is `<b>`): whatever shows them renders them as plain text.
 struct StationRecord {

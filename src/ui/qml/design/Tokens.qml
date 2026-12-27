@@ -13,10 +13,9 @@ import QtQuick
 // `dark`, which Main.qml binds once to appState.appearance.dark;
 // `highContrast`, which Main.qml binds to the platform's contrast preference
 // and which thickens outlines and the focus ring (§6.4, item 12); and
-// `frosted`, which turns `surface` translucent for the frosted cards. G8
-// binds `frosted`; until then it stays false and the cards are solid. Each
-// QML engine has its own instance, so a test that sets them leaks nothing
-// into the next one.
+// `frosted`, which turns `surface` translucent for the frosted cards (§6.5).
+// Nothing binds `frosted`, so the cards are solid. Each QML engine has its own
+// instance, so a test that sets them leaks nothing into the next one.
 //
 // The values are the approved mockup's (style A, revision A2), except
 // where its colors failed the contrast test (tests/ui/test_tokens.cpp,
@@ -156,7 +155,7 @@ QtObject {
     // The first ones are the compare slots'.
     readonly property list<color> projectPalette: [...tokens.compareSlots, ...(tokens.dark ? ["#b0b8c4", "#6aa9ff"] : ["#4b5361", "#1257c4"])]
 
-    // ---- high-water marks (Phase 6): one per class of core::ErrorClasses,
+    // ---- high-water marks: one per class of core::ErrorClasses,
     // lowest first, blue through gray to red (decision 54) -------------------
 
     readonly property list<color> hwmClasses: tokens.dark ? ["#4f8fe8", "#74a9ed", "#8fb6e4", "#8c9db4", "#a99795", "#e3a083", "#ec8968", "#e2654a"] : ["#1f5fbf", "#578ed7", "#85afe1", "#9aabc2", "#bba8a4", "#e6a283", "#e07b59", "#c8452c"]

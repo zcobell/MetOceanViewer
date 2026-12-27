@@ -8,10 +8,10 @@ import MetOceanViewer
 import MetOceanViewer.Design
 
 // The compared stations' letters at their lines' ends, for one pane of a chart
-// (docs/chart-design.md §7.3): a disc a line in the column right of the plot,
-// and a leader from the line's end to it. ChartSurface::letters says where, so
-// that no two discs meet. Laid over the plot, whose width it has; the column
-// (Tokens.letterColumnWidth) lies past its right edge.
+// (docs/chart-design.md §7.3): one disc per line in the column right of the
+// plot, and a leader from the line's end to its disc. ChartSurface::letters
+// says where, so that no two discs meet. Laid over the plot, whose width it
+// has; the column (Tokens.letterColumnWidth) lies past its right edge.
 Item {
     id: letters
 

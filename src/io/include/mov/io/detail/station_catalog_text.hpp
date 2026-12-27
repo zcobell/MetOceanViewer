@@ -87,7 +87,7 @@ inline constexpr auto every_kind =
 // ---- values
 // -------------------------------------------------------------------
 
-/// Decimals of what a file holds: positions in degrees, heights in metres.
+/// Decimals of what a file holds: positions in degrees, heights in meters.
 inline constexpr int position_decimals = 6;
 inline constexpr int height_decimals = 4;
 
@@ -208,7 +208,7 @@ template <class E, std::size_t N>
   return rounded.value_or(location);
 }
 
-/// A height as a file holds it: metres rounded to height_decimals.
+/// A height as a file holds it: meters rounded to height_decimals.
 [[nodiscard]] inline core::Length canonical(core::Length height) {
   return core::Length::in(
       json_text::rounded(height.as(core::LengthUnit::meter), height_decimals),

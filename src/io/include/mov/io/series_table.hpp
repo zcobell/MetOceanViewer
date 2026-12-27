@@ -70,7 +70,7 @@ struct QuantityConflict {
 /// A quantity whose series at a later station (`station`, against `found`)
 /// is against another datum than at the first station that has it
 /// (`first_station`, against `expected`); nullopt is no datum. A table's
-/// variable carries one datum, so the later station would be labelled with
+/// variable carries one datum, so the later station would be labeled with
 /// the first one's.
 struct DatumConflict {
   core::StationKey station;

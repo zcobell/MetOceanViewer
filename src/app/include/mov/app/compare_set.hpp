@@ -27,10 +27,10 @@ namespace mov::app {
 /// it never makes the same one twice: a station that leaves and comes back,
 /// into the same slot even, is another member.
 ///
-/// It tells the stay, not what was asked: the member's choice can change
-/// during it (CompareSet::choiceChanged). So a late result is the member's
-/// only when its MemberId and its fetch's generation, or its request, both
-/// match.
+/// It identifies the stay, not the request: the member's choice can change
+/// during the stay (CompareSet::choiceChanged). So a late result is the
+/// member's only when its MemberId and its fetch's generation, or its request,
+/// both match.
 class MemberId {
  public:
   friend constexpr auto operator<=>(MemberId, MemberId) = default;
@@ -110,12 +110,12 @@ class CompareSet : public QObject {
   [[nodiscard]] std::optional<view::CompareSlot> slot_of(
       const view::StationRef& station) const;
   /// Whether the set has a member whose data are asked of a network
-  /// (view::is_fetched). Without one the set's range is nobody's: the set is
+  /// (view::is_fetched). Without one the set's range is no member's: the set is
   /// empty, or has project stations only.
   [[nodiscard]] bool any_fetched() const;
   /// What add() would do with `station` now: the slot it would take, the
-  /// lowest free one, or why it would be refused. A member is refused as one
-  /// also when the set is full.
+  /// lowest free one, or why it would be refused. A station that is a member
+  /// already is refused for that reason, also when the set is full.
   [[nodiscard]] std::expected<view::CompareSlot, AddRefused> place_for(
       const view::StationRef& station) const;
 
@@ -143,10 +143,10 @@ class CompareSet : public QObject {
 
   /// Gives member `id` the series of its site `station`, which its fetch has
   /// asked for first (view::SeriesFirst). `now` is the instant the fetch read
-  /// for its sink: the menu tells by its day which series are recent. The
-  /// member with its menu, for the request to make of it; null, and nothing
-  /// changed, when it has left or is not that site. Emits nothing: its fetch
-  /// calls it, and a signal would lead back to that fetch.
+  /// for its sink: its day decides which series the menu calls recent. Returns
+  /// the member with its menu, for the request to make of it; null, with
+  /// nothing changed, when it has left or is not that site. Emits nothing: its
+  /// fetch calls it, and a signal would lead back to that fetch.
   ///
   /// For USGS, the one network that is asked in two stages; another one would
   /// need its own.

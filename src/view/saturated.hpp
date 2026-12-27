@@ -20,9 +20,8 @@ inline constexpr double saturation_limit = 0x1.0p60;
 /// `v` rounded to the nearest integer (half away from zero), saturated at
 /// plus or minus 2^60 (NaN at +2^60): defined for every double.
 ///
-/// C3's view::checked_count converts to an unsigned count and returns
-/// nullopt out of range; it has no signed form. Once it lands, this
-/// becomes its signed, saturating sibling beside it, not a second copy.
+/// Its unsigned sibling view::checked_count (column_grid.hpp) returns nullopt
+/// out of range instead.
 [[nodiscard]] inline std::int64_t saturated_int64(double v) noexcept {
   constexpr std::int64_t limit = std::int64_t{1} << 60;
   if (not(std::abs(v) < saturation_limit)) {

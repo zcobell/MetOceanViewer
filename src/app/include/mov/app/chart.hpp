@@ -87,9 +87,9 @@ using ContentPolicy = std::variant<Reset, Restore>;
 /// Details chips, the expanded chart's legend) reads and writes the flags
 /// here.
 ///
-/// In Details these are the only ones. In compare who is shown is the
-/// CompareSet's to say, since a member has its flag before it has a line, and
-/// CompareChartFeed keeps the two equal, whichever is written.
+/// In Details these are the only flags. In compare the CompareSet decides who
+/// is shown, since a member has its flag before it has a line. CompareChartFeed
+/// keeps the two flags equal, whichever is written.
 ///
 /// Every setter changes all of its state first and then emits, so a slot
 /// always sees a whole chart and may call any setter. set_content may run at
@@ -218,7 +218,7 @@ class Chart : public QObject {
   Q_INVOKABLE void setWindowEnd(qint64 end_ms);
   /// The whole span again.
   Q_INVOKABLE void resetZoom();
-  /// Brings `at` into the window: half a window its way, or centred on it
+  /// Brings `at` into the window: half a window its way, or centered on it
   /// where that is not enough. Nothing when it is inside already.
   void bring_into_window(core::Time at);
 

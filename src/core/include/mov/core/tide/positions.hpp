@@ -64,7 +64,7 @@ first_occurrence(std::size_t n, Key key, Less less = {}) {
   std::vector<std::optional<std::size_t>> first(n);
   // Sorted, so equivalent keys form runs; a run's front is its earliest
   // position (sorted_index breaks ties by position). chunk_by tests only
-  // neighbours, a <= b in sorted order, so not (a < b) means a ~ b.
+  // neighbors, a <= b in sorted order, so not (a < b) means a ~ b.
   const auto not_ascending = [&](std::size_t a, std::size_t b) {
     return not less(key(a), key(b));
   };

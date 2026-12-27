@@ -86,7 +86,7 @@ template <std::ranges::forward_range Rows, class Group>
   return true;
 }
 
-/// The menu of `rows`, each labelled by `label`, detailed by `detail` and
+/// The menu of `rows`, each labeled by `label`, detailed by `detail` and
 /// grouped by `group` (projections to something a std::string is made
 /// from).
 template <std::ranges::input_range Rows, class Label, class Detail, class Group>

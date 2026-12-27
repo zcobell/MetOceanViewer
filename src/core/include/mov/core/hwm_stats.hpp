@@ -21,13 +21,13 @@
 // Statistics of a model against surveyed high-water marks: a linear fit of
 // modeled (y) on observed (x), its R^2, and the mean and spread of the error
 // e = y - x. Dry marks are left out; a set with no wet mark has no statistics.
-// Everything is computed in metres, so a slope or R^2 does not depend on the
+// Everything is computed in meters, so a slope or R^2 does not depend on the
 // unit of the file.
 
 namespace mov::core {
 
 /// Running central moments of the wet marks, x = observed, y = modeled and
-/// e = y - x (metres, metres squared), plus how many marks were looked at.
+/// e = y - x (meters, meters squared), plus how many marks were looked at.
 ///
 /// Holds `seen` (every mark folded in, wet or dry), n (the wet ones), the
 /// three means, and the "M2" sums about the means:
@@ -218,8 +218,8 @@ struct HwmStats {
   std::size_t total;  ///< all marks, wet and dry (never less than `wet`)
   std::size_t wet;    ///< marks that went into the statistics
   LinearFit fit;      ///< the alternative matches the requested Intercept
-  /// Free fit: the Pearson r^2. Through the origin: the uncentred
-  /// 1 - SSres / sum(y^2), as R and statsmodels report it (v4 centred the
+  /// Free fit: the Pearson r^2. Through the origin: the uncentered
+  /// 1 - SSres / sum(y^2), as R and statsmodels report it (v4 centered the
   /// denominator, which can make a good origin fit look negative). In [0, 1].
   /// nullopt when the fit has no degrees of freedom left (free fit with at
   /// most 2 wet marks, origin fit with 1: the line passes through the data

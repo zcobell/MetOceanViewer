@@ -40,11 +40,11 @@ enum class PictureFont : std::uint8_t {
   label,   ///< everything else
 };
 
-/// A text, centred on or beginning or ending at its place.
+/// A text, centered on or beginning or ending at its place.
 struct PictureText {
   enum class Align : std::uint8_t { left, center, right };
   /// The point its box touches: the middle of the box's left edge, its
-  /// centre, or the middle of its right edge.
+  /// center, or the middle of its right edge.
   QPointF at;
   Align align;
   PictureFont font;

@@ -56,9 +56,9 @@ struct ExportServices {
   NotificationListModel& toasts;
   const Clock& clock;
   TimerSource& timers;
-  /// For tests: given the token an export's tasks poll, the one they poll
-  /// instead, on the pool and on the netCDF queue. So a test can meet a task
-  /// at any of its polls.
+  /// For tests: takes the token that an export's tasks would poll and returns
+  /// the one they poll instead, on the pool and on the netCDF queue. So a test
+  /// can meet a task at any of its polls.
   std::function<core::StopToken(core::StopToken)> watch_stop = {};
 };
 
@@ -157,8 +157,8 @@ class Export : public ToastSource {
   [[nodiscard]] Q_INVOKABLE QString refusal(Scope scope, Format format,
                                             Series series, Range range) const;
   /// The compared stations asked for whose data such a file would not have,
-  /// each with the reason: "D Shell Beach: still loading"; those that make it
-  /// refused, too. None for a station's.
+  /// each with the reason: "D Shell Beach: still loading". They include those
+  /// that make refusal() refuse the file. None for a station's.
   [[nodiscard]] Q_INVOKABLE QStringList leftOut(Scope scope, Format format,
                                                 Series series,
                                                 Range range) const;

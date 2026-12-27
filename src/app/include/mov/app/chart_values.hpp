@@ -135,7 +135,7 @@ struct TimeLabelPlace {
   Q_GADGET
   /// Whether it has a place. shiftPx means nothing if not.
   Q_PROPERTY(bool shown MEMBER shown FINAL)
-  /// From its tick to its centre: 0, but for a label that would leave the plot.
+  /// From its tick to its center: 0, but for a label that would leave the plot.
   Q_PROPERTY(double shiftPx MEMBER shift_px FINAL)
 
  public:

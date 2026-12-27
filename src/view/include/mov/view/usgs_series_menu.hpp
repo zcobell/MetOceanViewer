@@ -158,7 +158,7 @@ static_assert(
           return core::usgs::ParameterCode::make(row.code).has_value();
         }));
 
-/// The groups in menu order; usgs_group_rank is a place in it.
+/// The groups in menu order.
 inline constexpr std::array usgs_group_order{
     usgs_flow_group, usgs_quality_group, usgs_weather_group, usgs_other_group,
     usgs_dormant_group};

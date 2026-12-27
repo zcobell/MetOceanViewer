@@ -7,16 +7,18 @@ import QtQuick.Templates as T
 import MetOceanViewer.Design
 
 // One compared station (CompareMembers.qml; docs/chart-design.md §7.3): its
-// letter, its name, where its line comes from, the highest value and when; or
-// why it has no line, with a button for what can be done: Cancel while it loads,
-// Retry when that can help, and "Show its days" when its values are of others,
-// which sets the range to them; then the eye, which shows or hides its line
-// (filled while it shows, struck while it is hidden), and
-// the cross, which takes it out. `compact`, for two columns, has the value, or
-// the reason, under the name, and an icon for the button.
+// letter, its name, where its line comes from, the highest value and when.
+// Without a line it has the reason instead, and a button for what can be done:
+// Cancel while it loads, Retry when that can help, and "Show its days" when its
+// values are of other days, which sets the range to those. At the end are the
+// eye, which shows or hides its line (filled while it shows, struck while it is
+// hidden), and the cross, which takes the station out. `compact`, for two
+// columns, has the value, or the reason, under the name, and an icon for the
+// button.
 //
 // There is one button for the three, so it keeps the focus as a Retry becomes a
-// Cancel; when it goes with the focus, the row has it (buttonGone).
+// Cancel. When the button goes while it has the focus, the row takes the focus
+// (buttonGone).
 //
 // A click highlights the station; a double click opens its Details, and leaves
 // the highlight as it was. The list is one Tab stop: the eye takes no focus, and
