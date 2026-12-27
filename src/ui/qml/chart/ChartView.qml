@@ -91,12 +91,12 @@ Item {
     // Makes `change`, another view of the same data, and the plots' old look
     // fades out over the new one. The value labels are the new ones at once.
     function changeView(change: var) {
-        snapshot.over(plots, Qt.rect(own.gutter, 0, view.width - own.gutter, plots.height), Tokens.durationShort, change);
+        snapshot.over(shownPanes, Qt.rect(own.gutter, 0, view.width - own.gutter, plots.height), Tokens.durationShort, change);
     }
     // Makes `change`, which takes a pane away: the pane fades out, title and
     // labels too.
     function dropPane(change: var) {
-        snapshot.over(plots, Qt.rect(0, 0, plots.width, plots.height), Tokens.durationShort * 2 / 3, change);
+        snapshot.over(shownPanes, Qt.rect(0, 0, plots.width, plots.height), Tokens.durationShort * 2 / 3, change);
     }
 
     // What is under way, a glide or a fling, ends here.
@@ -268,6 +268,8 @@ Item {
 
             // The room there is for them, while the card grows.
             Item {
+                id: shownPanes
+
                 width: parent.width
                 height: plots.height - Math.max(0, view.lag)
                 clip: view.lag > 0

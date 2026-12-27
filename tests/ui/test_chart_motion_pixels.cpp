@@ -9,11 +9,13 @@
 #include <QColor>
 #include <QImage>
 #include <QMetaObject>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QRectF>
 #include <QString>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 
 #include "control_checklist.hpp"
@@ -57,6 +59,16 @@ bool has_line(const QImage& image, const QRectF& plot, double begin, double end,
 void press_segment(ExpandedRig& rig, const char* name, int index) {
   REQUIRE(QMetaObject::invokeMethod(item_named(rig.harness(), name),
                                     "activated", Q_ARG(int, index)));
+}
+
+/// Checks that `picture` shows something, and stands outside it. Inside, it is
+/// drawn into its own texture while that is read: OpenGL shows nothing of that,
+/// Metal a pink box.
+void check_outside_its_source(const QQuickItem& picture) {
+  const auto* const source =
+      picture.property("sourceItem").value<QQuickItem*>();
+  REQUIRE(source != nullptr);
+  CHECK_FALSE(source->isAncestorOf(&picture));
 }
 
 }  // namespace
@@ -104,6 +116,7 @@ TEST_CASE("Chart and table change over under a picture that fades",
       5s));
   CHECK(picture.isVisible());
   CHECK(picture.opacity() == 1.0);
+  check_outside_its_source(picture);
   clock.pass(60ms);
   CHECK(picture.opacity() > 0.0);
   CHECK(picture.opacity() < 0.5);
@@ -135,4 +148,19 @@ TEST_CASE("Two changes in one turn are both made", "[ui][chart_motion]") {
         return not rig.shown("chartTable").isEmpty();
       },
       5s));
+}
+
+TEST_CASE("The picture of the plots is not in itself", "[ui][chart_motion]") {
+  const ManualAnimation clock;
+  ChartViewRig rig{whole_gauge()};
+  rig.harness().set_motion(true);
+  const char* const change = GENERATE("changeView", "dropPane");
+  CAPTURE(change);
+  QQmlExpression begin{qmlContext(&rig.view()), &rig.view(),
+                       QStringLiteral("%1(() => {})").arg(change)};
+  begin.evaluate();
+  REQUIRE_FALSE(begin.hasError());
+  const QQuickItem& picture = *item_named(rig.harness(), "plotsSnapshot");
+  REQUIRE(picture.isVisible());
+  check_outside_its_source(picture);
 }

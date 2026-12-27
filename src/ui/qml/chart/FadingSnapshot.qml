@@ -8,13 +8,19 @@ import MetOceanViewer.Design
 // change, fading out: the same data in another form (docs/chart-design.md §7.1).
 // One texture copy a change, and no second layout. It takes no input.
 //
+// It stands beside what it pictures, or further out, never inside: it shows
+// from the frame that draws its texture on, and would be in its own picture. A
+// texture that is read while it is drawn into is whatever the GPU has there:
+// nothing on OpenGL, a pink box on Metal.
+//
 // The picture is taken as the next frame is drawn, and only then is the change
 // made: one frame later than it was asked for.
 ShaderEffectSource {
     id: snapshot
 
     // Makes `change` under a picture of `area` of `item`, which fades out in
-    // `duration`; at once where nothing moves.
+    // `duration`; at once where nothing moves. `item` does not contain the
+    // picture.
     function over(item: Item, area: rect, duration: int, change: var) {
         own.make();
         fade.stop();

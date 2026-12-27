@@ -2387,7 +2387,9 @@ once.
   card.
 - **The picture** (`FadingSnapshot`) is taken as the next frame is drawn, and the change is made
   then: a frame later than the press. If a second change comes before that, the first is made at
-  once. The value labels beside the plots are the new ones at once.
+  once. The value labels beside the plots are the new ones at once. A picture stands outside the item
+  it shows. Inside, it would be drawn into the texture it is read from, which OpenGL shows as nothing
+  and Metal as a pink box over the plots.
 - Images and exports do not animate: `ChartPainter` draws the content, not the view.
 - Tests: `tests/app/test_details_chart.cpp`, `test_compare_chart_feed.cpp` ("[debut]": what is new and
   what is not), `tests/ui/test_chart_motion.cpp` and, for the pictures, GUI
