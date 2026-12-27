@@ -16,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLatin1String>
+#include <QList>
 #include <QMetaEnum>
 #include <QMetaObject>
 #include <QObject>
@@ -32,6 +33,7 @@
 #include <QStringList>
 #include <QUrl>
 #include <QUrlQuery>
+#include <QVariant>
 #include <QVariantMap>
 #include <QWindow>
 #include <algorithm>
@@ -85,6 +87,7 @@
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/app/toast.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
@@ -103,12 +106,15 @@
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/application.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
+#include "mov/ui/renderer.hpp"
 #include "mov/view/basemap.hpp"
+#include "mov/view/frosting.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "recorded_answers.hpp"
 #include "shell_rig.hpp"
+#include "slow_motion.hpp"
 #include "station_rig.hpp"
 
 using namespace std::chrono_literals;
@@ -121,8 +127,13 @@ const QColor fixture_background{0x12, 0xab, 0x34};
 // Loads the composition root's main window and waits until it is exposed.
 // The caller holds a mov::test::QmlWarnings on root.engine(), so every QML
 // warning fails the test.
+// Nothing moves in it, on a machine with a GPU either, unless `properties` say
+// so.
 QQuickWindow& load_main_window(mov::ui::CompositionRoot& root,
-                               const QVariantMap& properties = {}) {
+                               QVariantMap properties = {}) {
+  if (not properties.contains(QStringLiteral("motion"))) {
+    properties.insert(QStringLiteral("motion"), false);
+  }
   const auto loaded = root.load_main_window(properties);
   INFO((loaded ? QString{} : loaded.error()).toStdString());
   REQUIRE(loaded.has_value());
@@ -802,6 +813,165 @@ TEST_CASE("Screenshots of the open Data panel",
   // NDBC's eye, over its two types.
   rows.setShown(rows.rowCount(QModelIndex{}) - 3, false);
   shoot_all("data-panel-project");
+}
+
+// Frames of the Data panel and of the session menu as they open and close
+// (docs/gui-design.md §6.7), at the start, about the middle and the end:
+// motion-{panel,menu}-{opening,closing}-{0,1,2}.png. For the review of their
+// look; by hand:
+//   build/<preset>/tests/ui/mov_ui_tests "[motion-frames]"
+TEST_CASE("Frames of the Data panel and a menu in motion",
+          "[.][screenshot][motion-frames]") {
+  PictureRig rig{mov::test::providers::answer};
+  QQuickWindow& window = rig.window();
+  rig.set_theme(mov::app::Appearance::Theme::Dark);
+  rig.shoot("motion-warm-up.png");
+  REQUIRE(window.setProperty("motion", true));
+  const mov::test::SlowMotion slow;
+  // `change` starts it; `amount` goes from 0 to 1 as it comes in.
+  const auto frames = [&](const std::string& name, const auto& change,
+                          const auto& amount) {
+    const auto shoot_now = [&](const char* moment) {
+      save_screenshot(window,
+                      ("motion-" + name + "-" + moment + ".png").c_str());
+    };
+    change();
+    shoot_now("0");
+    const bool coming = amount() < 0.5;
+    REQUIRE(mov::test::drive_until(
+        [&] { return coming ? amount() >= 0.6 : amount() <= 0.4; }, 10s));
+    shoot_now("1");
+    REQUIRE(mov::test::drive_until(
+        [&] { return amount() == (coming ? 1.0 : 0.0); }, 10s));
+    // The page's fade ends after the card's growth.
+    static_cast<void>(wait_for_settled_frames(window, 10s, 300ms));
+    shoot_now("2");
+  };
+  mov::app::SidePanelState& panel = *rig.state().sidePanel();
+  const QObject& drawer =
+      *named(window, "drawer")->property("motion").value<QObject*>();
+  const auto growth = [&] { return drawer.property("growth").toDouble(); };
+  frames("panel-opening", [&] { panel.setOpen(true); }, growth);
+  frames("panel-closing", [&] { panel.setOpen(false); }, growth);
+
+  QObject& menu = *named(window, "brandMenu");
+  const auto toggle = [&] {
+    REQUIRE(QMetaObject::invokeMethod(&menu, "toggle"));
+  };
+  frames("menu-opening", toggle, [&] {
+    return menu.property("motion").value<QObject*>()->property("arrived")
+        .toDouble();
+  });
+  frames("menu-closing", toggle, [&] {
+    const auto* const picture = menu.property("motion")
+                                    .value<QObject*>()
+                                    ->property("picture")
+                                    .value<QObject*>();
+    return picture == nullptr ? 0.0
+                              : picture->property("remaining").toDouble();
+  });
+
+  // A card over the map, and a dialog.
+  const auto leaving = [&] {
+    const auto* const picture =
+        window.findChild<QObject*>(QStringLiteral("leaving"));
+    return picture == nullptr ? 0.0
+                              : picture->property("remaining").toDouble();
+  };
+  const QObject& details = *named(window, "detailsFrame");
+  frames("details-opening",
+         [&] { rig.state().selection()->select(coops("8729840")); },
+         [&] { return details.property("opacity").toDouble(); });
+  QObject& expanded = *named(window, "expandedChart");
+  frames("chart-opening",
+         [&] { REQUIRE(QMetaObject::invokeMethod(&expanded, "open")); },
+         [&] {
+           return expanded.property("motion")
+               .value<QObject*>()
+               ->property("arrived")
+               .toDouble();
+         });
+  frames("chart-closing",
+         [&] { REQUIRE(QMetaObject::invokeMethod(&expanded, "close")); },
+         leaving);
+  frames("details-closing", [&] { rig.state().selection()->clear(); }, leaving);
+  const auto message = [](const char* title) {
+    return mov::app::Toast{
+        .kind = mov::app::Toast::Kind::success,
+        .message = {.title = QString::fromLatin1(title),
+                    .body = QStringLiteral("Beside another."),
+                    .details = {}},
+        .origin = std::nullopt};
+  };
+  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  toasts.post(message("The first"));
+  static_cast<void>(wait_for_settled_frames(window, 10s, 300ms));
+  const QQuickItem& area =
+      *qobject_cast<QQuickItem*>(named(window, "toastArea"));
+  frames("toast-opening", [&] { toasts.post(message("The second")); },
+         [&] {
+           const QList<QQuickItem*> items = area.childItems();
+           return (*std::ranges::find(
+                       items, QVariant{QStringLiteral("The second")},
+                       [](const QQuickItem* item) {
+                         return item->property("title");
+                       }))
+               ->opacity();
+         });
+  frames("toast-closing", [&] { toasts.dismiss(1); }, leaving);
+  QObject& settings = *named(window, "settingsDialog");
+  frames("dialog-opening",
+         [&] { REQUIRE(QMetaObject::invokeMethod(&settings, "open")); },
+         [&] {
+           return settings.property("motion")
+               .value<QObject*>()
+               ->property("arrived")
+               .toDouble();
+         });
+  frames("dialog-closing",
+         [&] { REQUIRE(QMetaObject::invokeMethod(&settings, "close")); },
+         leaving);
+}
+
+// Main.qml's rule for Tokens.motion (docs/gui-design.md §6.7, decision 147):
+// a GPU, and no Reduce motion. The renderer is this machine's.
+TEST_CASE("The main window moves on a GPU, unless the user reduces motion",
+          "[ui][motion]") {
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  const auto loaded = root.load_main_window(
+      {{QStringLiteral("openFreeMapStyles"),
+        every_basemap(QUrl::fromLocalFile(
+                          QString::fromStdString(
+                              mov::test::fixture("ui/background-style.json")
+                                  .generic_string()))
+                          .toString())}});
+  REQUIRE(loaded.has_value());
+  QQuickWindow& window = **loaded;
+  const QObject* const tokens = root.engine().singletonInstance<QObject*>(
+      "MetOceanViewer.Design", "Tokens");
+  REQUIRE(tokens != nullptr);
+  const auto moves = [&] { return tokens->property("motion").toBool(); };
+  // Not before the renderer is known.
+  CHECK_FALSE(moves());
+  int frames = 0;
+  QObject::connect(&window, &QQuickWindow::afterAnimating, &window,
+                   [&frames] { ++frames; });
+  REQUIRE(mov::test::drive_until([&] { return frames > 1; }, 10s));
+  CHECK(window.property("rendersOnGpu").toBool() ==
+        mov::view::renders_on_gpu(mov::ui::renderer_facts(window)));
+
+  REQUIRE(window.setProperty("rendersOnGpu", true));
+  CHECK(moves());
+  root.state().appearance()->setReduceMotion(true);
+  CHECK_FALSE(moves());
+  root.state().appearance()->setReduceMotion(false);
+  CHECK(moves());
+  REQUIRE(window.setProperty("rendersOnGpu", false));
+  CHECK_FALSE(moves());
 }
 
 // Saves, beside main-window.png, the station search and the favorite stars

@@ -371,6 +371,12 @@ TEST_CASE("A layer without lines has no texture", "[ui][lines]") {
   };
   CHECK(textured("pane0"));
   CHECK(textured("overview"));
+  // Hidden, it would be missing from the picture of a closing chart (Leaving).
+  QQuickItem& all = *rig.view().layer(QStringLiteral("pane0")).parentItem();
+  all.setVisible(false);
+  CHECK_FALSE(textured("pane0"));
+  all.setVisible(true);
+  CHECK(textured("pane0"));
   rig.chart().set_content({}, app::Reset{});
   rig.turn();
   CHECK_FALSE(textured("overview"));

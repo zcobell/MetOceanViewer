@@ -262,7 +262,7 @@ FieldButton {
 
                     contentItem: Item {
                         implicitWidth: Math.max(optionText.implicitWidth, optionDetail.implicitWidth) + option.spacing + check.implicitWidth
-                        implicitHeight: optionText.implicitHeight + (optionDetail.visible ? optionDetail.implicitHeight : 0)
+                        implicitHeight: optionText.implicitHeight + (option.detail !== "" ? optionDetail.implicitHeight : 0)
 
                         TextLabel {
                             id: optionText
@@ -309,7 +309,7 @@ FieldButton {
 
                 footer: Item {
                     width: ListView.view ? ListView.view.width : 0
-                    height: showHidden.visible ? showHidden.height + Tokens.space1 : 0
+                    height: rowList.hiddenCount > 0 ? showHidden.height + Tokens.space1 : 0
 
                     T.ItemDelegate {
                         id: showHidden

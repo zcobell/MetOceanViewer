@@ -109,8 +109,9 @@ Item {
         windowWidth: shell.width
         windowHeight: shell.height
         topRowBottom: topRow.y + topRow.height
-        railRight: drawer.x + Tokens.railWidth
-        drawerRight: drawer.x + drawer.width
+        // Where the drawer is going, not where it is on the way.
+        railRight: drawer.x + drawer.closedSize.width
+        drawerRight: drawer.x + (shell.panelOpen ? drawer.openSize : drawer.closedSize).width
         bottomInset: shell.mapBottomInset
         detailsOpen: details.visible
         detailsX: details.x
@@ -294,8 +295,14 @@ Item {
         anchors.left: topRow.left
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
-        width: shell.panelOpen ? Tokens.railWidth + Tokens.sidePanelWidth : Tokens.railWidth
-        height: shell.panelOpen ? shell.height - drawer.y - Tokens.space4 : rail.height + 2 * rail.y
+        readonly property size closedSize: Qt.size(Tokens.railWidth, rail.height + 2 * rail.y)
+        readonly property size openSize: Qt.size(Tokens.railWidth + Tokens.sidePanelWidth, shell.height - drawer.y - Tokens.space4)
+        readonly property DrawerMotion motion: DrawerMotion {
+            open: shell.panelOpen
+        }
+
+        width: drawer.closedSize.width + (drawer.openSize.width - drawer.closedSize.width) * drawer.motion.growth
+        height: drawer.closedSize.height + (drawer.openSize.height - drawer.closedSize.height) * drawer.motion.growth
         padding: 0
         // The rail and the panel speak for themselves.
         Accessible.ignored: true
@@ -307,8 +314,12 @@ Item {
         }
 
         contentItem: Item {
+            // The page has its final size while the card grows.
+            clip: drawer.motion.growth < 1
+
             RailStrip {
-                visible: shell.panelOpen
+                // Not before the card's round corners are past it.
+                visible: drawer.width >= Tokens.railWidth + Tokens.radiusLarge
                 height: parent.height
                 tabLeft: rail.x
                 tabTop: rail.y + (rail.currentItem?.y ?? 0)
@@ -348,10 +359,11 @@ Item {
                 id: sidePanel
 
                 objectName: "sidePanel"
-                visible: shell.panelOpen
-                x: Tokens.railWidth
+                visible: shell.panelOpen || drawer.motion.pageOpacity > 0
+                opacity: drawer.motion.pageOpacity
+                x: Tokens.railWidth - Tokens.space2 * (1 - drawer.motion.pageArrived)
                 width: Tokens.sidePanelWidth
-                height: parent.height
+                height: drawer.openSize.height
                 currentIndex: rail.currentIndex
                 title: (rail.currentItem as RailTab)?.text ?? ""
                 onHideRequested: drawer.closePanel()
@@ -376,6 +388,22 @@ Item {
                 ]
             }
         }
+    }
+
+    CardMotion {
+        card: details
+        away: Qt.point(Tokens.space6, 0)
+        goesBack: true
+        // The station is gone from it at once: an empty card fades.
+        standIn: Component {
+            RaisedSurface {
+                elevation: Tokens.elevationCard
+            }
+        }
+    }
+    CardMotion {
+        card: firstRunCard
+        away: Qt.point(0, Tokens.space2)
     }
 
     DetailsFrame {

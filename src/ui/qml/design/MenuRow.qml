@@ -53,7 +53,7 @@ T.MenuItem {
     }
 
     contentItem: Item {
-        implicitWidth: leading.width + control.spacing + Math.max(label.implicitWidth, detailLabel.visible ? detailLabel.implicitWidth : 0) + trailing.implicitWidth
+        implicitWidth: leading.width + control.spacing + Math.max(label.implicitWidth, control.detail !== "" ? detailLabel.implicitWidth : 0) + trailing.implicitWidth
         // The text's: the icon is centered on it.
         implicitHeight: texts.implicitHeight
 
@@ -104,7 +104,7 @@ T.MenuItem {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            implicitWidth: control.subMenu !== null ? chevron.implicitWidth : hint.visible ? hint.implicitWidth : 0
+            implicitWidth: control.subMenu !== null ? chevron.implicitWidth : control.shortcutHint !== "" ? hint.implicitWidth : 0
 
             TextLabel {
                 id: hint

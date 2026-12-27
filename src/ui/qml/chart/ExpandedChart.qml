@@ -43,6 +43,8 @@ DialogFrame {
     width: (dialog.parent?.width ?? 0) - 2 * dialog.margins
     height: (dialog.parent?.height ?? 0) - 2 * dialog.margins
     bodyPadding: 0
+    // Where the Expand button is.
+    growsFrom: PopupMotion.TopRight
 
     QtObject {
         id: own
@@ -199,7 +201,8 @@ DialogFrame {
         id: made
 
         anchors.fill: parent
-        active: dialog.visible
+        // And while its picture is taken and fades.
+        active: dialog.visible || dialog.motion.picture !== null
         sourceComponent: Body {}
     }
 }

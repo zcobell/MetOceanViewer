@@ -51,12 +51,14 @@ Item {
         // texture that takes four samples a pixel. Its texels must be the
         // screen's pixels: it would be stretched otherwise, and the lines with
         // it (DevicePixels.whole). A platform without multisampling draws the
-        // lines with steps. Without lines there is no texture.
+        // lines with steps. Without lines there is no texture, nor once the chart
+        // is hidden: Qt leaves a texture in a hidden item out of the picture that
+        // fades as the expanded chart closes (Leaving), but not the shapes.
         Item {
             objectName: "canvas"
             width: DevicePixels.whole(lines.width, DevicePixels.ratioOf(lines))
             height: DevicePixels.whole(lines.height, DevicePixels.ratioOf(lines))
-            layer.enabled: feeder.lineCount > 0
+            layer.enabled: feeder.lineCount > 0 && lines.visible
             layer.samples: 4
 
             Repeater {

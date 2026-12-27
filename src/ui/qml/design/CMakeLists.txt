@@ -52,6 +52,7 @@ qt_add_qml_module(
     QML_FILES
         Button.qml
         Card.qml
+        CardMotion.qml
         ChartPalette.qml
         CheckBox.qml
         ChoiceBar.qml
@@ -76,6 +77,7 @@ qt_add_qml_module(
         Icons.qml
         IndicatorLabel.qml
         ItemTree.qml
+        Leaving.qml
         Menu.qml
         MenuField.qml
         MenuRow.qml
@@ -87,6 +89,7 @@ qt_add_qml_module(
         OpenPopups.qml
         PickerField.qml
         Popover.qml
+        PopupMotion.qml
         PopupCount.qml
         ProgressBar.qml
         QuietFocus.qml

@@ -59,6 +59,11 @@ Item {
 
     // The row was clicked: the list makes it the current one.
     signal activated
+
+    // Takes the station out, as the cross does.
+    function remove() {
+        motion.remove();
+    }
     // Its button went away with the focus: the list gives it to the row.
     // `byKeyboard`: the button's ring showed.
     signal buttonGone(bool byKeyboard)
@@ -293,7 +298,14 @@ Item {
             focusPolicy: Qt.NoFocus
             glyph: Icons.close
             text: qsTr("Remove %1 from compare").arg(row.name)
-            onClicked: row.panel.remove(row.index)
+            onClicked: row.remove()
         }
+    }
+
+    RowMotion {
+        id: motion
+
+        item: row
+        onRemoved: row.panel.remove(row.index)
     }
 }

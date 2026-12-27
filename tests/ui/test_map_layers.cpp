@@ -324,8 +324,9 @@ class MapRig {
                     .count));
     const auto loaded = root_.load_main_window(
         options.real_basemaps
-            ? QVariantMap{}
-            : QVariantMap{{QStringLiteral("openFreeMapStyles"), styles},
+            ? QVariantMap{{QStringLiteral("motion"), false}}
+            : QVariantMap{{QStringLiteral("motion"), false},
+                          {QStringLiteral("openFreeMapStyles"), styles},
                           {QStringLiteral("mapboxStyles"), mapbox_styles}});
     INFO((loaded ? QString{} : loaded.error()).toStdString());
     REQUIRE(loaded.has_value());

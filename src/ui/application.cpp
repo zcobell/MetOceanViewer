@@ -34,6 +34,7 @@
 #include "mov/ui/color_scheme.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/ui/mapbox_probe.hpp"
+#include "mov/ui/renderer.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/ui/session_end.hpp"
 #include "mov/ui/startup.hpp"
@@ -106,6 +107,7 @@ std::expected<QQuickWindow*, QString> CompositionRoot::load_main_window(
         QStringLiteral("the main window's root is not a Window")};
   }
   chart_timers_.follow(*window);
+  tell_renderer(*window);
   return window;
 }
 

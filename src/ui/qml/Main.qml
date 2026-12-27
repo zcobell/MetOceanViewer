@@ -32,6 +32,11 @@ Basic.ApplicationWindow {
     // settled, and for the moment a switch of service makes it again.
     readonly property StationMap mapView: mapLoader.item as StationMap
 
+    // The renderer has a GPU (mov/ui/renderer.hpp), set once it is known.
+    property bool rendersOnGpu: false
+    // Things may move (docs/gui-design.md §6.7). The tests set it.
+    property bool motion: window.rendersOnGpu && !window.appState.appearance.reduceMotion
+
     width: 1280
     height: 800
     minimumWidth: Tokens.windowMinimumWidth
@@ -67,6 +72,11 @@ Basic.ApplicationWindow {
         target: Tokens
         property: "highContrast"
         value: Application.styleHints.accessibility.contrastPreference === Qt.HighContrast
+    }
+    Binding {
+        target: Tokens
+        property: "motion"
+        value: window.motion
     }
 
     // The map, made with the shown basemap's service (§5.1). A map's plugin

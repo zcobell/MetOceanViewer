@@ -89,7 +89,8 @@ class KeysRig {
                                        mov::view::BasemapService::openfreemap)
                                        .count));
     const auto loaded = root_.load_main_window(
-        QVariantMap{{QStringLiteral("openFreeMapStyles"), styles}});
+        QVariantMap{{QStringLiteral("openFreeMapStyles"), styles},
+                    {QStringLiteral("motion"), false}});
     INFO((loaded ? QString{} : loaded.error()).toStdString());
     REQUIRE(loaded.has_value());
     window_ = *loaded;

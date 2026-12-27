@@ -41,6 +41,7 @@ qt_add_qml_module(
         DataPanel.qml
         DetailsFrame.qml
         DetailsPanel.qml
+        DrawerMotion.qml
         ExportDialog.qml
         ExportFileDialog.qml
         FirstRunCard.qml
@@ -63,6 +64,7 @@ qt_add_qml_module(
         RangeButton.qml
         RangePopover.qml
         ReleaseNotesDialog.qml
+        RowMotion.qml
         ScaleBar.qml
         SearchPanel.qml
         SectionHeading.qml
