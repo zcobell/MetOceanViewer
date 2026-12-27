@@ -30,6 +30,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <string>
@@ -170,6 +171,12 @@ QQuickItem* row_at(QQuickItem& list, int index) {
   return row;
 }
 
+/// Has every item laid out now: a layout sizes and places its children only as
+/// the window's next frame is made.
+void lay_out(QuickHarness& harness) {
+  REQUIRE_FALSE(harness.window().grabWindow().isNull());
+}
+
 /// Opens the drawer, as a click on its current tab does, and waits until
 /// it is laid out round the panel: the shell's cases that look into the
 /// panel start with it open.
@@ -183,6 +190,7 @@ void open_drawer(mov::test::ShellRig& rig) {
                scene_rect(*drawer).contains(scene_rect(*panel));
       },
       std::chrono::seconds{5}));
+  lay_out(rig.harness);
 }
 
 /// Closes Details and waits until the card, a few frames later, is back to its
@@ -341,19 +349,63 @@ TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
     const QRectF surface = scene_rect(*drawer);
     CHECK(surface.contains(scene_rect(*panel)));
     CHECK(surface.contains(scene_rect(*data)));
-    // The join runs from under the current tab to the panel, at its height.
-    const QRectF join = scene_rect(*item_named(harness, "drawerJoin"));
+    // The tab is cut from the panel's surface: no tint, no seam. The strip
+    // round it, the rail's column, is a step darker.
+    const QQuickItem* const strip = item_named(harness, "railStrip");
+    const QQuickItem* const joined = item_named(harness, "openTab");
+    CHECK(strip->isVisible());
+    CHECK(color_of(*strip) == token_color(harness, "railStrip"));
+    CHECK(color_of(*joined) == token_color(harness, "surfaceSolid"));
     const QRectF tab = scene_rect(*data);
-    CHECK(join.top() == tab.top());
-    CHECK(join.bottom() == tab.bottom());
-    CHECK(join.left() == tab.left());
-    CHECK(join.right() >= scene_rect(*panel).left());
-    // One tint: the joined tab draws none of its own, which would darken
-    // where the two translucent tints overlap.
-    const auto* const tint =
+    CHECK(scene_rect(*joined).topLeft() == tab.topLeft());
+    CHECK(scene_rect(*joined).bottom() == tab.bottom());
+    CHECK(scene_rect(*joined).right() == scene_rect(*panel).left());
+    CHECK(scene_rect(*strip).right() == scene_rect(*panel).left());
+    const auto* const background =
         data->findChild<QQuickItem*>(QStringLiteral("railTabBackground"));
-    REQUIRE(tint != nullptr);
-    CHECK(tint->property("color").value<QColor>().alpha() == 0);
+    REQUIRE(background != nullptr);
+    CHECK(color_of(*background).alpha() == 0);
+    CHECK(icon_of(harness, *data, "database")->property("filled").toBool());
+    // The title and Hide panel are level with the tab, to half a pixel.
+    lay_out(harness);
+    const auto level = [&](const char* name) {
+      return std::abs(scene_rect(*item_named(harness, name)).center().y() -
+                      tab.center().y()) <= 0.5;
+    };
+    CHECK(level("panelTitle"));
+    CHECK(level("hidePanelButton"));
+  }
+
+  SECTION("open, it runs the full height, whatever its groups do") {
+    harness.click(*data);
+    const double bottom = rig.shell().property("height").toDouble() -
+                          token(harness, "space4").toDouble();
+    const QQuickItem* const add = item_named(harness, "addDataButton");
+    REQUIRE(drive_until([&] { return scene_rect(*drawer).bottom() == bottom; },
+                        std::chrono::seconds{5}));
+    lay_out(harness);
+    const double before = scene_rect(*add).top();
+    harness.click(*item_named(harness, "collapseAllButton"));
+    lay_out(harness);
+    CHECK(scene_rect(*drawer).bottom() == bottom);
+    CHECK(scene_rect(*add).top() == before);
+  }
+
+  SECTION("closed, its tab is a plain button") {
+    const auto plain = [&] {
+      return not icon_of(harness, *data, "database")
+                     ->property("filled")
+                     .toBool() and
+             color_of(*icon_of(harness, *data, "database")) ==
+                 token_color(harness, "textSecondary") and
+             color_of(*part(*data, "background")).alpha() == 0;
+    };
+    CHECK(plain());
+    CHECK_FALSE(item_named(harness, "railStrip")->isVisible());
+    harness.click(*data);
+    CHECK_FALSE(plain());
+    harness.click(*data);
+    CHECK(plain());
   }
 
   SECTION("the current tab closes it") {
@@ -398,6 +450,79 @@ TEST_CASE("The drawer's open state is remembered by the next start",
   }
   const ShellRig last{dir.path()};
   CHECK_FALSE(item_named(last.harness, "sidePanel")->isVisible());
+}
+
+TEST_CASE("Add data has a line over it while the list goes on under it",
+          "[ui][shell][drawer]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::narrowest};
+  open_drawer(rig);
+  QuickHarness& harness = rig.harness;
+  const QQuickItem* const line = item_named(harness, "footerLine");
+  // At the least window the groups do not fit.
+  CHECK(
+      drive_until([&] { return line->isVisible(); }, std::chrono::seconds{5}));
+  tab_to(harness, *item_named(harness, "networkTree"));
+  harness.press_key(Qt::Key_End);
+  CHECK_FALSE(line->isVisible());
+  // Its mark is in the margin, clear of the switches.
+  const QQuickItem* const mark = item_named(harness, "scrollMark");
+  CHECK(scene_rect(*mark).left() >=
+        scene_rect(*item_named(harness, "networkFilter")).right());
+  // The filter is above what shows now: Tab back to it scrolls up.
+  backtab(harness);
+  backtab(harness);
+  CHECK(line->isVisible());
+}
+
+// A type's name starts under its network's, and every count ends at one edge,
+// left of an eye or of a switch.
+TEST_CASE("The Data tab has one column of names and one of counts",
+          "[ui][shell][tree]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  open_drawer(rig);
+  QuickHarness& harness = rig.harness;
+  mov::app::StationLayers& layers = *rig.state().stationLayers();
+  layers.install<Coops>(four_coops_layer());
+  layers.set_count_box(degrees(-90.0, -84.0, 31.0, 29.0));
+  const mov::app::NetworkTreeListModel& rows = *layers.network_tree();
+  const QQuickItem& network =
+      *network_row(harness, row_of(rows, mov::core::DataSource::noaa_coops));
+  const QQuickItem& type =
+      *network_row(harness, row_of(rows, StationType::coops_water_level));
+  const QQuickItem& last =
+      *network_row(harness, row_of(rows, StationType::coops_predictions));
+  const QQuickItem& next =
+      *network_row(harness, row_of(rows, mov::core::DataSource::usgs));
+  const auto box = [](const QQuickItem& row, const char* name) {
+    return scene_rect(*item_in(row, name));
+  };
+  REQUIRE(drive_until([&] { return box(type, "count").width() > 0; },
+                      std::chrono::seconds{5}));
+  CHECK(box(type, "name").left() == box(network, "name").left());
+  CHECK(box(type, "count").right() == box(network, "count").right());
+  // The eye is over the switches' middle.
+  CHECK(box(network, "eye").center().x() ==
+        box(type, "typeSwitch").center().x());
+  // Rows are 34 px apart, networks 4 px more.
+  const auto top = [&box](const QQuickItem& row) {
+    return box(row, "rowArea").top();
+  };
+  const double pitch = token(harness, "controlHeight").toDouble();
+  CHECK(top(type) - top(network) == pitch);
+  CHECK(top(next) - top(last) == pitch + token(harness, "space1").toDouble());
+}
+
+TEST_CASE("The drop zone is a dashed hint", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  open_drawer(rig);
+  const QQuickItem* const zone = item_named(rig.harness, "dropZone");
+  CHECK(drive_until([&] { return zone->height() == 84.0; },
+                    std::chrono::seconds{5}));
+  const QQuickItem* const outline = item_in(*zone, "dashedOutline");
+  CHECK(color_of(*outline) == token_color(rig.harness, "outlineControl"));
 }
 
 TEST_CASE("The Data tab's rows show StationLayers and switch its types",
@@ -446,6 +571,12 @@ TEST_CASE("The Data tab's rows show StationLayers and switch its types",
   CHECK_FALSE(coops_eye->property("checked").toBool());
   CHECK(coops_eye->property("glyph") ==
         QVariant{icon_glyph(harness, "visibility")});
+  // The glyph says it, an outline here, and no tile does.
+  const auto filled = [coops_eye] {
+    CHECK(color_of(*part(*coops_eye, "background")).alpha() == 0);
+    return part(*coops_eye, "contentItem")->property("filled").toBool();
+  };
+  CHECK_FALSE(filled());
   CHECK(row_name(harness, coops) ==
         QStringLiteral("NOAA CO-OPS, some types shown, 2 in view, expanded"));
   CHECK(row_name(harness, coops_predictions) ==
@@ -459,6 +590,7 @@ TEST_CASE("The Data tab's rows show StationLayers and switch its types",
     CHECK(predictions->property("checked").toBool());
     // All CO-OPS types now: the eye is on, and Panama City is drawn.
     CHECK(coops_eye->property("checked").toBool());
+    CHECK(filled());
     CHECK(count_text(coops) == QStringLiteral("3 in view"));
     harness.click(*predictions);
     CHECK_FALSE(layers.shown().contains(StationType::coops_predictions));
@@ -474,6 +606,7 @@ TEST_CASE("The Data tab's rows show StationLayers and switch its types",
     CHECK(
         (layers.shown() & mov::test::types_of(DataSource::noaa_coops)).empty());
     CHECK_FALSE(coops_eye->property("checked").toBool());
+    CHECK_FALSE(filled());
     CHECK(coops_eye->property("glyph") ==
           QVariant{icon_glyph(harness, "visibility_off")});
     CHECK_FALSE(

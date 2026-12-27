@@ -15,11 +15,12 @@ import MetOceanViewer.Design
 // - Top row: the brand card with its menu, the station search with its
 //   panel of results, favorites and recents, and the theme, help (a menu,
 //   decision 101) and settings buttons (TopRow).
-// - Left: the drawer (decision 104), one card holding the rail and, while
-//   open, the panel (SidePanel) grown out of it, with one page per tab,
-//   declared here in the rail's order; the current tab is joined to the
-//   panel. The rail has one tab, Data (decision 120): it opens and closes
-//   the panel.
+// - Left: the drawer (decisions 104 and 146), one card holding the rail and,
+//   while open, the panel (SidePanel) grown out of it, with one page per tab,
+//   declared here in the rail's order; the open tab is cut from the panel's
+//   surface (RailStrip). Open, it runs down to the window's margin, so nothing
+//   in it moves with its content. The rail has one tab, Data (decision 120): it
+//   opens and closes the panel.
 //   Choosing a tab opens the drawer on it or swaps its page; choosing the
 //   current tab again, the panel's hide button or Esc inside the drawer
 //   closes it. Never on hover. Open or closed is remembered
@@ -108,7 +109,7 @@ Item {
         windowWidth: shell.width
         windowHeight: shell.height
         topRowBottom: topRow.y + topRow.height
-        railRight: drawer.x + drawer.leftPadding + rail.width + drawer.rightPadding
+        railRight: drawer.x + Tokens.railWidth
         drawerRight: drawer.x + drawer.width
         bottomInset: shell.mapBottomInset
         detailsOpen: details.visible
@@ -293,8 +294,9 @@ Item {
         anchors.left: topRow.left
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
-        height: shell.panelOpen ? Math.min(drawer.implicitHeight, shell.height - drawer.y - Tokens.space4) : drawer.implicitHeight
-        padding: Tokens.space2
+        width: shell.panelOpen ? Tokens.railWidth + Tokens.sidePanelWidth : Tokens.railWidth
+        height: shell.panelOpen ? shell.height - drawer.y - Tokens.space4 : rail.height + 2 * rail.y
+        padding: 0
         // The rail and the panel speak for themselves.
         Accessible.ignored: true
         Keys.onEscapePressed: event => {
@@ -304,8 +306,14 @@ Item {
                 event.accepted = false;
         }
 
-        contentItem: RowLayout {
-            spacing: 0
+        contentItem: Item {
+            RailStrip {
+                visible: shell.panelOpen
+                height: parent.height
+                tabLeft: rail.x
+                tabTop: rail.y + (rail.currentItem?.y ?? 0)
+                tabHeight: rail.currentItem?.height ?? 0
+            }
 
             Rail {
                 id: rail
@@ -316,9 +324,8 @@ Item {
                 property int shownTab: 0
 
                 objectName: "rail"
-                Layout.alignment: Qt.AlignTop
-                // Over the join, which runs under the current tab.
-                z: 1
+                x: Tokens.space2
+                y: Tokens.space2
                 Accessible.name: qsTr("Panels")
                 onActivated: index => {
                     shell.appState.sidePanel.setOpen(!(shell.panelOpen && index === rail.shownTab));
@@ -327,7 +334,8 @@ Item {
 
                 // One tab per page of the side panel, in its order.
                 RailTab {
-                    joined: shell.panelOpen
+                    panelOpen: shell.panelOpen
+                    joined: true
                     glyph: Icons.database
                     text: qsTr("Data")
                     // The number of project layers, described for screen
@@ -336,59 +344,14 @@ Item {
                 }
             }
 
-            // The seam between the rail and the panel: a divider, open at
-            // the current tab. The join is the current tab's tint, drawn
-            // here as one shape from the tab's left edge to the panel (the
-            // joined tab draws none), so the tab and the panel read as one.
-            Item {
-                id: seam
-
-                readonly property Item tab: rail.currentItem
-                readonly property real tabTop: seam.tab ? seam.tab.mapToItem(seam, 0, 0).y : 0
-                readonly property real tabBottom: seam.tabTop + (seam.tab?.height ?? 0)
-
-                visible: shell.panelOpen
-                Layout.fillHeight: true
-                implicitWidth: Tokens.space2
-
-                Rectangle {
-                    objectName: "drawerJoin"
-                    // From the tab's left edge to the panel, rounded where
-                    // the tab is. From geometry the layout sets, not
-                    // mapToItem, which is not re-evaluated when the layout
-                    // moves the items (the rail has no padding, so its tabs
-                    // start at its left edge).
-                    x: rail.x - seam.x
-                    y: seam.tabTop
-                    width: seam.width - x
-                    height: seam.tabBottom - seam.tabTop
-                    radius: Tokens.radiusMedium
-                    topRightRadius: 0
-                    bottomRightRadius: 0
-                    color: Tokens.accentSoft
-                }
-                Rectangle {
-                    x: seam.width / 2
-                    width: 1
-                    height: seam.tabTop
-                    color: Tokens.divider
-                }
-                Rectangle {
-                    x: seam.width / 2
-                    y: seam.tabBottom
-                    width: 1
-                    height: Math.max(0, seam.height - seam.tabBottom)
-                    color: Tokens.divider
-                }
-            }
-
             SidePanel {
                 id: sidePanel
 
                 objectName: "sidePanel"
                 visible: shell.panelOpen
-                Layout.fillHeight: true
-                Layout.preferredWidth: Tokens.sidePanelWidth
+                x: Tokens.railWidth
+                width: Tokens.sidePanelWidth
+                height: parent.height
                 currentIndex: rail.currentIndex
                 title: (rail.currentItem as RailTab)?.text ?? ""
                 onHideRequested: drawer.closePanel()

@@ -254,10 +254,17 @@ TEST_CASE("A project's Data row shows, hides, zooms to and removes it",
     REQUIRE(found != nullptr);
     return found;
   };
+  mov::test::check_eye_says_it(*child("eye"), true);
   harness.click(*child("eye"));
   CHECK_FALSE(projects.layers()[0].shown);
+  mov::test::check_eye_says_it(*child("eye"), false);
+  CHECK(harness.accessibility_tree().contains(
+      QStringLiteral("Button \"Show msl_small.imeds\" focused\n")));
   harness.click(*child("eye"));
   CHECK(projects.layers()[0].shown);
+  // The drop zone is a line now.
+  CHECK(mov::test::drive_until(
+      [&] { return item_named(harness, "dropZone")->height() == 36.0; }, 5s));
 
   int zooms = 0;
   QObject::connect(&projects, &mov::app::ProjectLayerListModel::zoomRequested,

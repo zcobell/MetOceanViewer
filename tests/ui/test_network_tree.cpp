@@ -163,9 +163,9 @@ Rectangle {
     color: Tokens.surfaceSolid
     DataPanel {
         objectName: "panel"
-        x: Tokens.space2
+        x: Tokens.space4
         y: Tokens.space2
-        width: host.width - 2 * Tokens.space2 - Tokens.scrollIndicatorWidth
+        width: host.width - 2 * Tokens.space4
         networks: host.networks
         projectLayers: host.projectLayers
     }
@@ -282,9 +282,12 @@ TEST_CASE("The country tree's rows", "[ui][tree]") {
   CHECK(rig.row("France") == australia + 2);
   CHECK(rig.row("Germany") == australia + 3);
   CHECK(rig.row("International") == australia + 4);
-  // Every row at the 34 px pitch, a caption or not (decision 113).
-  CHECK(row_item(harness, australia)->height() == 34.0);
+  // Every row 34 px high, a caption or not (decision 113), and 4 px over each
+  // network and country but the first.
+  CHECK(row_item(harness, us)->height() == 34.0);
   CHECK(row_item(harness, us + 1)->y() - row_item(harness, us)->y() == 34.0);
+  CHECK(row_item(harness, us + 1)->height() == 38.0);
+  CHECK(row_item(harness, australia)->height() == 38.0);
   // The code, and International's globe.
   CHECK(text_item(*row_item(harness, us), QStringLiteral("US")) != nullptr);
   CHECK(row_item(harness, rig.row("International"))->property("badge") ==

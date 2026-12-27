@@ -27,6 +27,8 @@ Flickable {
     default property alias content: column.data
     // More where a control's ring stands off it.
     property real room: Tokens.space2
+    // Right of the content, where the scroll mark stands farther out.
+    property real roomRight: scroller.room
     // Under the content, where what follows it stands closer.
     property real roomBelow: scroller.room
 
@@ -37,7 +39,7 @@ Flickable {
         scroller.contentY = Math.min(top, Math.max(scroller.contentY, bottom - scroller.height));
     }
 
-    implicitWidth: column.implicitWidth + 2 * scroller.room
+    implicitWidth: column.implicitWidth + scroller.room + scroller.roomRight
     implicitHeight: scroller.contentHeight
     contentWidth: scroller.width
     contentHeight: column.implicitHeight + scroller.room + scroller.roomBelow
@@ -50,7 +52,7 @@ Flickable {
 
         x: scroller.room
         y: scroller.room
-        width: scroller.width - 2 * scroller.room
+        width: scroller.width - scroller.room - scroller.roomRight
         spacing: 0
     }
 
@@ -59,6 +61,7 @@ Flickable {
 
         // As far out as it goes: the rings are beside it.
         rightPadding: 1
+        implicitWidth: Tokens.scrollIndicatorWidth + mark.rightPadding
     }
 
     Connections {

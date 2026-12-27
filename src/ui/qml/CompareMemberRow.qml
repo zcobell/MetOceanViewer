@@ -10,7 +10,8 @@ import MetOceanViewer.Design
 // letter, its name, where its line comes from, the highest value and when; or
 // why it has no line, with a button for what can be done: Cancel while it loads,
 // Retry when that can help, and "Show its days" when its values are of others,
-// which sets the range to them; then the eye, which shows or hides its line, and
+// which sets the range to them; then the eye, which shows or hides its line
+// (filled while it shows, struck while it is hidden), and
 // the cross, which takes it out. `compact`, for two columns, has the value, or
 // the reason, under the name, and an icon for the button.
 //
@@ -272,6 +273,7 @@ Item {
             Layout.preferredWidth: row.compact ? Tokens.compactButtonWidth : implicitWidth
             Layout.rightMargin: -Tokens.space2
             checkable: true
+            fillsWhenChecked: true
             focusPolicy: Qt.NoFocus
             glyph: row.shown ? Icons.visibility : Icons.visibility_off
             text: qsTr("Show the line of %1").arg(row.name)

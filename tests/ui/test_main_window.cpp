@@ -54,6 +54,7 @@
 
 #include "../app/chart_test_support.hpp"
 #include "maplibre_provider.hpp"
+#include "mov/app/add_data.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
@@ -70,7 +71,9 @@
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
+#include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
 #include "mov/app/refresh_outcome.hpp"
@@ -763,6 +766,43 @@ class PictureRig {
 };
 
 }  // namespace
+
+// Saves the open Data panel for review (docs/gui-design.md §6.6, decision 146),
+// each light and dark, at 1280 x 800 and in the smallest window (-small):
+// - data-panel-*.png: every network's types on but the tide predictions;
+// - data-panel-project-*.png: with a project layer, and a network whose
+//   types are all off.
+// On the default basemap (network), so hidden; run it by name:
+//   build/<preset>/tests/ui/mov_ui_tests "[panel-screenshot]"
+TEST_CASE("Screenshots of the open Data panel",
+          "[.][screenshot][panel-screenshot]") {
+  PictureRig rig{mov::test::providers::answer};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  using Theme = mov::app::Appearance::Theme;
+  const auto shoot_all = [&](const std::string& name) {
+    for (const auto& [theme, word] :
+         {std::pair{Theme::Light, "light"}, std::pair{Theme::Dark, "dark"}}) {
+      rig.set_theme(theme);
+      window.resize(1280, 800);
+      rig.shoot((name + "-" + word + ".png").c_str());
+      window.resize(960, 600);
+      rig.shoot((name + "-small-" + word + ".png").c_str());
+    }
+    window.resize(1280, 800);
+  };
+  state.sidePanel()->setOpen(true);
+  shoot_all("data-panel");
+
+  state.addData()->addFiles({QUrl::fromLocalFile(QString::fromStdString(
+      mov::test::fixture("io/imeds/msl_small.imeds").generic_string()))});
+  REQUIRE(mov::test::drive_until(
+      [&] { return state.projectLayers()->count() == 1; }, 30s));
+  mov::app::NetworkTreeListModel& rows = *state.stationLayers()->network_tree();
+  // NDBC's eye, over its two types.
+  rows.setShown(rows.rowCount(QModelIndex{}) - 3, false);
+  shoot_all("data-panel-project");
+}
 
 // Saves, beside main-window.png, the station search and the favorite stars
 // (docs/gui-design.md §4.8), light unless named dark:

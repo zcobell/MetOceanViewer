@@ -24,6 +24,7 @@ T.ScrollIndicator {
     Accessible.ignored: true
 
     contentItem: Rectangle {
+        objectName: "scrollMark"
         implicitWidth: Tokens.scrollIndicatorWidth
         implicitHeight: Tokens.scrollIndicatorWidth
         radius: width / 2
