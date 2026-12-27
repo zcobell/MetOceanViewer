@@ -202,8 +202,8 @@ import MetOceanViewer.Design
 Window {
     id: window
     required property ChartSurface surface
-    // Of the first series of a chart that compares nothing.
-    readonly property color lineColor: Tokens.seriesColor(0, "")
+    // The one line is an observed series'.
+    readonly property color lineColor: Tokens.observed
     color: "#ffffff"
     visible: true
     LineLayer {

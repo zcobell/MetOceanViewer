@@ -46,7 +46,8 @@ namespace mov::test {
 /// macOS. `asideMoves` counts how often the map's controls went beside Details
 /// or back. The map keeps `mapBottomInset` at the bottom for its attribution.
 /// `narrowest` makes the window the narrowest the app allows. The export's save
-/// dialog, wired as in Main.qml, opens only `withSaveDialog`.
+/// dialog, wired as in Main.qml, opens only `withSaveDialog`. `strangerDialog`
+/// is one that the Shell does not have.
 inline const QByteArray shell_in_window = R"(
 import QtQuick
 import MetOceanViewer
@@ -104,12 +105,15 @@ Shell {
         id: fallback
         objectName: "fallback"
     }
+    ModalHost {
+        objectName: "strangerDialog"
+        title: "A stranger"
+    }
     Loader {
         active: shell.withMenuBar
         sourceComponent: MacMenuBar {
             objectName: "macMenuBar"
             actions: shell.actions
-            dialogOpen: shell.dialogOpen
         }
     }
 }

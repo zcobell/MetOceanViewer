@@ -331,7 +331,7 @@ TEST_CASE("a compared value names its datum, and its station's letter aloud",
   const Scene scene{content_of({std::move(gauge), std::move(waves)})};
   const app::Readout readout = scene.read_at(t0);
   CHECK(readout.rows[0].label == QStringLiteral("Pensacola"));
-  CHECK(readout.rows[0].letter == QStringLiteral("A"));
+  CHECK(readout.rows[0].color.letter() == QStringLiteral("A"));
   CHECK(readout.rows[0].text == QStringLiteral("0.05 m MLLW"));
   // It has none to name.
   CHECK(readout.rows[1].text == QStringLiteral("0.00 m"));

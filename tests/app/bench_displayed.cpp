@@ -112,7 +112,8 @@ TEST_CASE("a year pair's display dropped on this thread",
                        mov::view::ProjectStationRef{
                            .layer = mov::view::LayerId{1}, .station = 0},
                    .requested = {},
-                   .zone = QTimeZone::utc()}));
+                   .zone = QTimeZone::utc(),
+                   .now = {}}));
         });
     REQUIRE(mov::test::drive_until([&] { return made.isFinished(); }, 60s));
     Shown next = mov::providers::take_finished(made);

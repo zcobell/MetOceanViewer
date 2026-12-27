@@ -150,6 +150,11 @@ DetailsFrame {
         Layout.fillWidth: true
         details: frame.details
         display: frame.display
+        chartName: shown.chartName
+    }
+    StationShown {
+        id: shown
+        details: frame.details
     }
 }
 )";
@@ -222,7 +227,7 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
         node->text(QAccessible::Name).startsWith(QStringLiteral("Highest"))) {
       const QString name = node->text(QAccessible::Name);
       INFO("name: " << name.toStdString());
-      CHECK(name.startsWith(QStringLiteral("Highest, 0.30 m, Sep 30, ")));
+      CHECK(name.startsWith(QStringLiteral("Highest, 0.3 m, Sep 30, ")));
     }
     tiles += child->property("number").isValid() ? 1 : 0;
   }
@@ -259,6 +264,26 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
   CHECK_FALSE(
       series.data(series.index(0), mov::app::SeriesListModel::VisibleRole)
           .toBool());
+}
+
+TEST_CASE("A tile shows the whole of a long time", "[ui][details]") {
+  QuickHarness harness;
+  // Narrower than the card has them.
+  static_cast<void>(require_loaded(harness.load_source(R"(
+import MetOceanViewer
+StatTile {
+    width: 126
+    title: "Peak observed"
+    number: "1.254 m"
+    time: "Nov 2, 2008, 01:30 CDT"
+}
+)",
+                                                       {})));
+  REQUIRE(harness.show());
+  const QQuickItem* const time = mov::test::item_named(harness, "statTime");
+  CHECK_FALSE(time->property("truncated").toBool());
+  CHECK(time->property("lineCount").toInt() == 2);
+  CHECK(time->property("contentWidth").toDouble() <= time->width());
 }
 
 TEST_CASE("A chip dashes its swatch as the chart dashes the line",

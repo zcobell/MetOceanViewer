@@ -16,16 +16,19 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_words.hpp"
 #include "mov/app/to_qstring.hpp"
+#include "mov/app/zone_offsets.hpp"
 #include "mov/core/daily_series.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
-#include "mov/core/units.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/io/part.hpp"
@@ -34,6 +37,7 @@
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/zone_offsets.hpp"
 
 namespace mov::app {
 
@@ -131,19 +135,24 @@ using view::SeriesInput;
 
 }  // namespace
 
-QString value_text(const QLocale& locale, double value,
-                   const std::optional<core::Unit>& unit) {
-  QString text = locale.toString(value, 'f', 2);
-  if (unit) {
-    text += QLatin1Char(' ') + to_qstring(core::symbol(*unit));
+QString time_text(const QLocale& locale, core::Time at, const QTimeZone& zone,
+                  core::Time now) {
+  const auto in_zone = [&zone](core::Time t) {
+    return QDateTime::fromMSecsSinceEpoch(t.time_since_epoch().count(), zone);
+  };
+  const QDateTime when = in_zone(at);
+  const bool this_year = when.date().year() == in_zone(now).date().year();
+  const view::ZoneOffsets clocks = zone_offsets(
+      zone, core::TimeRange::make(at, at + core::Time::duration{1}).value());
+  if (std::holds_alternative<view::Ambiguous>(
+          clocks.instants(clocks.local(at)))) {
+    return chart_words::moment(
+        locale, at, clocks,
+        this_year ? chart_words::Year::left_out : chart_words::Year::named);
   }
-  return text;
-}
-
-QString time_text(const QLocale& locale, core::Time at, const QTimeZone& zone) {
-  const QDateTime when =
-      QDateTime::fromMSecsSinceEpoch(at.time_since_epoch().count(), zone);
-  return locale.toString(when, QStringLiteral("MMM d, HH:mm"));
+  return locale.toString(when, this_year
+                                   ? QStringLiteral("MMM d, HH:mm")
+                                   : QStringLiteral("MMM d, yyyy, HH:mm"));
 }
 
 DisplayInputs display_inputs(const view::DisplayChoice& choice,
@@ -243,11 +252,12 @@ Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
   text.tiles = core::to_vector(
       series->tiles | std::views::transform([&](const view::StatTile& tile) {
         return StatText{.label = to_qstring(view::label(tile.kind)),
-                        .value = value_text(locale, tile.value, tile.unit),
-                        .when = tile.at
-                                    ? time_text(locale, *tile.at, context.zone)
-                                    : QString{},
-                        .swatch = int{tile.swatch.index}};
+                        .value = chart_words::quantity(
+                            locale, tile.value, tile.notation, tile.unit),
+                        .when = tile.at ? time_text(locale, *tile.at,
+                                                    context.zone, context.now)
+                                        : QString{},
+                        .color = tile.swatch};
       }));
   if (not series->series.empty()) {
     const core::SeriesMeta& meta = series->series.front().series().meta();

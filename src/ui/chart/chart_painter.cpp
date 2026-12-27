@@ -18,10 +18,15 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <variant>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/core/overloaded.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/letter_column.hpp"
+#include "mov/view/series_display.hpp"
 
 namespace mov::ui {
 
@@ -221,7 +226,7 @@ void ChartPainter::letter(QPainter& painter, const app::PictureLetter& letter,
   const QFont font = font_of(style_.faces.family, style_.faces.letter_px,
                              QFont::DemiBold, scale);
   const QFontMetricsF metrics{font};
-  const QString text = app::letter_of(letter.color);
+  const QString text = letter.color.letter();
   painter.setFont(font);
   painter.setPen(style_.letter);
   // A capital stands on the baseline: its middle is the disc's.
@@ -304,10 +309,15 @@ QColor ChartPainter::color_of(app::PictureInk ink) const {
 }
 
 QColor ChartPainter::color_of(const app::ChartColor& color) const {
-  const QList<QColor>& colors = app::letter_of(color).isEmpty()
-                                    ? style_.series_colors
-                                    : style_.compare_slots;
-  return colors.value(app::swatch_of(color));
+  return std::visit(
+      core::Overloaded{[this](view::SeriesColor c) {
+                         return style_.series_colors.value(c.index);
+                       },
+                       [this](view::CompareSlot s) {
+                         return style_.compare_slots.value(
+                             static_cast<qsizetype>(s.index()));
+                       }},
+      color.kind());
 }
 
 }  // namespace mov::ui

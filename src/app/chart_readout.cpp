@@ -193,8 +193,7 @@ struct Read {
                            const auto& [s, shown] = line;
                            return ReadoutRow{
                                .label = s.label,
-                               .swatch = swatch_of(s.color),
-                               .letter = letter_of(s.color),
+                               .color = s.color,
                                .predicted = s.series->role() ==
                                             view::SeriesRole::predicted,
                                .visible = shown,

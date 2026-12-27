@@ -222,6 +222,8 @@ struct StatTile {
   SeriesColor swatch;
   double value;
   std::optional<core::Unit> unit;
+  /// How the series' values are written (ShownSeries::notation).
+  LabelNotation notation;
   /// When the value was measured; none for the mean.
   std::optional<core::Time> at;
   friend bool operator==(const StatTile&, const StatTile&) = default;

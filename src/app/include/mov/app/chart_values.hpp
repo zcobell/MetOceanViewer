@@ -8,6 +8,7 @@
 #include <QString>
 #include <QStringList>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/view/dash.hpp"
 #include "mov/view/time_ticks.hpp"
 
@@ -231,11 +232,6 @@ struct NowMark {
 
 /// The value axis of the overview's lines.
 struct OverviewAxis {
-  Q_GADGET
-  Q_PROPERTY(double minValue MEMBER min_value FINAL)
-  Q_PROPERTY(double maxValue MEMBER max_value FINAL)
-
- public:
   double min_value = 0.0;
   double max_value = 1.0;
 
@@ -261,11 +257,7 @@ struct OverviewDate {
 struct PaneSeries {
   /// Its index in the content.
   int index = 0;
-  /// Its color: in Tokens.compareSlots when it has a letter, else in
-  /// Tokens.seriesColors (Tokens.seriesColor).
-  int swatch = 0;
-  /// Its station's letter in compare, else empty.
-  QString letter;
+  ChartColor color;
   /// The observed series, drawn wider than the others.
   bool observed = false;
   /// The predicted series, whose swatch is dashed (and its line:

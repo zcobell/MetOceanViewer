@@ -130,8 +130,4 @@ using FileDetection =
 [[nodiscard]] std::expected<FileDetection, Error> detect_file(
     const std::filesystem::path& path, const ReadLimits& limits = {});
 
-/// detect_file, and only the kind.
-[[nodiscard]] std::expected<FileType, Error> detect_file_type(
-    const std::filesystem::path& path, const ReadLimits& limits = {});
-
 }  // namespace mov::io

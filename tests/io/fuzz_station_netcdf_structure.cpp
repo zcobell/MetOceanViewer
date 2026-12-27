@@ -4,7 +4,7 @@
 // libFuzzer target, the structure fuzzer of core-design.md 7.5: the input bytes
 // choose a netCDF *schema* (dimensions, variables, attribute types and values,
 // a little data), which is written to a file under the build directory with
-// netCDF-C, and every netCDF reader of mov::io is run on it: detect_file_type,
+// netCDF-C, and every netCDF reader of mov::io is run on it: detect_file,
 // inspect_station_netcdf, read_station_netcdf (v5, foreign CF and legacy v4
 // files) and read_daily_station_netcdf (v5 daily files, SN 16), and the
 // ADCIRC and D-Flow FM readers. The input is not netCDF bytes: the readers'
@@ -1464,7 +1464,7 @@ void run_station_readers(const std::filesystem::path& path,
                         *detected == io::FileType::foreign_cf_netcdf or
                         *detected == io::FileType::legacy_station_netcdf);
       if (refused and station_file) {
-        fail();  // detect_file_type named a station kind the reader refuses
+        fail();  // detect_file named a station kind the reader refuses
       }
       continue;
     }

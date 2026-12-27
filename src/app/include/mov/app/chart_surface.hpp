@@ -106,8 +106,6 @@ class ChartSurface : public QObject {
   Q_PROPERTY(mov::app::PaneListModel* panes READ panes CONSTANT FINAL)
   /// The stations' letters at the lines' ends, in compare.
   Q_PROPERTY(mov::app::LetterListModel* letters READ letters CONSTANT FINAL)
-  Q_PROPERTY(mov::app::OverviewAxis overview READ overview NOTIFY
-                 overviewChanged FINAL)
   Q_PROPERTY(QList<mov::app::OverviewDate> overviewDates READ overviewDates
                  NOTIFY overviewChanged FINAL)
 

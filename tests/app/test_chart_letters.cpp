@@ -19,6 +19,7 @@
 
 #include "chart_test_support.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_letters.hpp"
@@ -76,7 +77,7 @@ namespace {
 [[nodiscard]] QString letters_of(const std::vector<LineLetter>& letters) {
   QString out;
   for (const LineLetter& l : letters) {
-    out += l.letter;
+    out += l.color.letter();
   }
   return out;
 }
@@ -99,7 +100,7 @@ TEST_CASE("a letter stands at its line's end, joined to it",
     const LineLetter& l = letters[i];
     CHECK(l.series == i);
     CHECK(l.pane == 0);
-    CHECK(std::cmp_equal(l.swatch, i));
+    CHECK(std::cmp_equal(l.color.index(), i));
     CHECK(l.y == disc_at(pane, i == 0 ? 0.2 : 0.8));
     const QPointF end = must(l.leader_from);
     CHECK(end.x() == Approx(440.0).margin(0.01));
@@ -299,8 +300,8 @@ TEST_CASE("a surface lists the letters, and none for a station's own chart",
     return model.data(model.index(row), role);
   };
   using enum app::LetterListModel::Role;
-  CHECK(cell(1, LetterRole) == QStringLiteral("B"));
-  CHECK(cell(1, SwatchRole) == 1);
+  CHECK(cell(1, ColorRole).value<app::ChartColor>() ==
+        must(view::CompareSlot::make(1)));
   CHECK(cell(1, PaneRole) == 0);
   CHECK(cell(1, LeaderShownRole) == true);
   CHECK(cell(1, LeaderXRole).toDouble() == Approx(440.0).margin(0.01));

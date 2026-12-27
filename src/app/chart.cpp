@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_words.hpp"
@@ -64,9 +65,19 @@ Chart::Chart(const Clock& clock, TimerSource& timers, QObject* parent)
       })},
       panel_{std::make_unique<ChartSurface>(*this, timers,
                                             ChartSurface::max_panel_panes)},
-      expanded_{std::make_unique<ChartSurface>(*this, timers, std::nullopt)} {}
+      expanded_{std::make_unique<ChartSurface>(*this, timers, std::nullopt)} {
+  connect(expanded_.get(), &ChartSurface::activeChanged, this,
+          &Chart::imageLayoutChanged);
+  connect(expanded_.get(), &ChartSurface::stackedChanged, this,
+          &Chart::imageLayoutChanged);
+}
 
 Chart::~Chart() = default;
+
+PaneLayout Chart::image_layout() const {
+  return expanded_->active() and expanded_->stacked() ? PaneLayout::stacked
+                                                      : PaneLayout::overlay;
+}
 
 void Chart::set_content(ChartContent content, const ContentPolicy& policy) {
   Q_EMIT contentAboutToChange();

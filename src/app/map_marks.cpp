@@ -15,7 +15,7 @@
 #include <utility>
 #include <variant>
 
-#include "mov/app/chart_content.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compared_marks.hpp"
 #include "mov/app/map_pointer.hpp"

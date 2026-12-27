@@ -24,8 +24,6 @@ Item {
     readonly property bool nowShown: probe.now.shown
     readonly property timeLabelSamples tickSamples: probe.surface.tickSamples
     readonly property string sampleText: probe.tickSamples.times[0] + "|" + probe.tickSamples.days[0] + "|" + probe.tickSamples.months[0]
-    readonly property overviewAxis overview: probe.surface.overview
-    readonly property real overviewMax: probe.overview.maxValue
     readonly property list<string> omittedPanes: probe.surface.omittedPanes
     readonly property string zoneText: probe.surface.zoneText
     readonly property string description: probe.chart.description
@@ -123,8 +121,7 @@ Item {
 
     component LetterProbe: Item {
         required property int pane
-        required property int swatch
-        required property string letter
+        required property chartColor seriesColor
         required property real discY
         required property bool leaderShown
         required property real leaderX
@@ -133,8 +130,7 @@ Item {
 
     component ReadoutProbe: Item {
         required property string label
-        required property int swatch
-        required property string letter
+        required property chartColor seriesColor
         required property bool predicted
         required property bool seriesVisible
         required property bool drawn

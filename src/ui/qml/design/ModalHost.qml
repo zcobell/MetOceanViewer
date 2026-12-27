@@ -24,6 +24,8 @@ import QtQuick.Templates as T
 // not draw. A Templates Dialog, not a bare Popup, because only a Dialog
 // gives screen readers a name (a Popup takes no Accessible properties);
 // it has no header or footer unless given one.
+//
+// It counts itself in OpenDialogs while it shows.
 T.Dialog {
     id: host
 
@@ -59,6 +61,20 @@ T.Dialog {
         property bool covered: false
     }
 
+    // Its place in OpenDialogs.
+    QtObject {
+        id: entry
+
+        property bool counted: false
+
+        function count(shown: bool) {
+            if (entry.counted === shown)
+                return;
+            entry.counted = shown;
+            OpenDialogs.count += shown ? 1 : -1;
+        }
+    }
+
     // The focus is in another popup: a question that opened over this one.
     function isCovered(): bool {
         const overlay = T.Overlay.overlay;
@@ -69,6 +85,11 @@ T.Dialog {
             item = item.parent;
         return item === overlay;
     }
+
+    onVisibleChanged: entry.count(host.visible)
+    // One made open says nothing of it, nor does one that goes while it is.
+    Component.onCompleted: entry.count(host.visible)
+    Component.onDestruction: entry.count(false)
 
     onAboutToHide: opener.covered = host.isCovered()
     onAboutToShow: {

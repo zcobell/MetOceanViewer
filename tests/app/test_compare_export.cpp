@@ -713,11 +713,17 @@ TEST_CASE("an image of the comparison is laid out as the expanded chart",
   rig.landed(buoy(2));
   const app::Chart& chart = *rig.feed.chart();
   CHECK(app::picture_panes(chart) == 1);
+  int told = 0;
+  QObject::connect(&chart, &app::Chart::imageLayoutChanged, &chart,
+                   [&told] { ++told; });
   chart.expanded()->setStacked(true);
   // The panel shows it overlaid while the expanded chart is closed.
   CHECK(app::picture_panes(chart) == 1);
+  CHECK_FALSE(chart.imageStacked());
   chart.expanded()->setActive(true);
   CHECK(app::picture_panes(chart) == 2);
+  CHECK(chart.imageStacked());
+  CHECK(told == 2);
   static_cast<void>(rig.exporter.propose(Scope::Comparison, Format::Png,
                                          Series::Shown, Range::Fetched));
   CHECK(rig.page.asked_panes == 2);

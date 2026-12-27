@@ -28,6 +28,7 @@ qt_add_qml_module(
         AddDataDropArea.qml
         BrandMenu.qml
         CardHeading.qml
+        CardShown.qml
         Command.qml
         CommandRow.qml
         CompareBar.qml
@@ -36,6 +37,7 @@ qt_add_qml_module(
         CompareHeading.qml
         CompareMemberRow.qml
         CompareMembers.qml
+        CompareShown.qml
         DataPanel.qml
         DetailsFrame.qml
         DetailsPanel.qml
@@ -73,6 +75,7 @@ qt_add_qml_module(
         StationHeading.qml
         StationMap.qml
         StationMapStyle.qml
+        StationShown.qml
         ToastArea.qml
         TopRow.qml
         UnitsButton.qml

@@ -59,11 +59,15 @@ Rectangle {
             Accessible.ignored: true
         }
 
+        // With its year, or the zone of an hour that comes twice, a time can
+        // be wider than the tile: on two lines then, never cut.
         NumberLabel {
+            objectName: "statTime"
             Layout.fillWidth: true
             text: tile.time
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
+            wrapMode: Text.WordWrap
             Accessible.ignored: true
         }
     }

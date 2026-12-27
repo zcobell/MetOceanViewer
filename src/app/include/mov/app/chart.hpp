@@ -23,6 +23,7 @@
 ///
 ///   chart_content   what a chart shows: series, zone, span. A feed (Details,
 ///                   compare) makes one;
+///   chart_color     whose color a series has, for Tokens and the painter;
 ///   chart           Chart holds it, with the visibility and the window;
 ///   chart_surface   ChartSurface, one drawing of a Chart: size, crosshair and
 ///                   the frame that QML and the line feeder read;
@@ -40,6 +41,12 @@
 /// A feed needs the first two, a line layer chart_surface, the QML panes
 /// chart_surface, chart_values and chart_models. From chart_drawing on they
 /// are pure functions that a surface runs.
+///
+/// A new mark is drawn twice, once each for the screen and an image:
+///   screen  a value in chart_values that ChartSurface publishes, and an item
+///           of its own in src/ui/qml/chart (NowMark, NowLine.qml);
+///   image   a shape or a text of ChartPicture (chart_picture), and its paint
+///           in mov/ui/chart/chart_painter.hpp.
 ///
 /// In the QObjects a camelCase name is QML's and a snake_case one is C++'s.
 namespace mov::app {
@@ -109,6 +116,9 @@ class Chart : public QObject {
   /// The letter of the compared station whose line stands out; empty for none.
   Q_PROPERTY(QString highlightedLetter READ highlightedLetter NOTIFY
                  highlightedChanged FINAL)
+  /// Whether an image of the chart is laid out stacked (image_layout).
+  Q_PROPERTY(
+      bool imageStacked READ imageStacked NOTIFY imageLayoutChanged FINAL)
 
  public:
   /// How long the window must be still before the description follows it.
@@ -150,6 +160,13 @@ class Chart : public QObject {
   }
   [[nodiscard]] const QString& description() const noexcept {
     return description_;
+  }
+  /// How an image of the chart lays it out: as the user sees it. So stacked
+  /// only while the expanded chart is open and stacked, since the panel always
+  /// overlays.
+  [[nodiscard]] PaneLayout image_layout() const;
+  [[nodiscard]] bool imageStacked() const {
+    return image_layout() == PaneLayout::stacked;
   }
 
   /// Shows or hides series `index` of the content; one that is not there is
@@ -208,6 +225,9 @@ class Chart : public QObject {
   void viewportChanged();
   void descriptionChanged();
   void highlightedChanged();
+  /// The expanded chart opened, closed or was laid out anew, and with it
+  /// perhaps image_layout().
+  void imageLayoutChanged();
   /// A minute passed while the span was not all in the past.
   void nowChanged();
 

@@ -155,8 +155,7 @@ namespace {
 [[nodiscard]] QString title_of(const PaneChoice& panes,
                                const view::AxisGroup& group) {
   const ChartSeries& first = panes.content.series()[group.series.front()];
-  return panes.layout == PaneLayout::stacked and
-                 not letter_of(first.color).isEmpty()
+  return panes.layout == PaneLayout::stacked and first.color.has_letter()
              ? chart_words::station_pane_title(panes.content, group)
              : chart_words::pane_title(panes.content, group);
 }
@@ -218,8 +217,7 @@ namespace {
 PaneSeries pane_series(const ChartSeries& series, std::size_t index) {
   const view::SeriesRole role = series.series->role();
   return {.index = static_cast<int>(index),
-          .swatch = swatch_of(series.color),
-          .letter = letter_of(series.color),
+          .color = series.color,
           .observed = role == view::SeriesRole::observed,
           .predicted = role == view::SeriesRole::predicted};
 }

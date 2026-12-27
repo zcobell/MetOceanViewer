@@ -15,12 +15,12 @@
 #include <utility>
 
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/list_row.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/datum.hpp"
-#include "mov/core/quantity.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/series_display.hpp"
 
@@ -73,15 +73,13 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
   switch (role) {
     case LabelRole:
       return shown.label;
-    case QuantityRole:
-      return to_qstring(core::token(meta.quantity()));
     case UnitRole:
       return meta.unit() ? to_qstring(core::symbol(*meta.unit())) : QString{};
     case DatumRole:
       return meta.datum() ? to_qstring(core::to_string(*meta.datum()))
                           : QString{};
     case ColorRole:
-      return swatch_of(shown.color);
+      return QVariant::fromValue(shown.color);
     case VisibleRole:
       return bool{chart_->visibility()[row]};
     case PredictedRole:
@@ -92,10 +90,9 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
 }
 
 QHash<int, QByteArray> SeriesListModel::roleNames() const {
-  return {{LabelRole, "label"},        {QuantityRole, "quantity"},
-          {UnitRole, "unit"},          {DatumRole, "datum"},
-          {ColorRole, "swatch"},       {VisibleRole, "shown"},
-          {PredictedRole, "predicted"}};
+  return {{LabelRole, "label"},   {UnitRole, "unit"},
+          {DatumRole, "datum"},   {ColorRole, "seriesColor"},
+          {VisibleRole, "shown"}, {PredictedRole, "predicted"}};
 }
 
 // ---- StatListModel ----
@@ -132,8 +129,8 @@ QVariant StatListModel::data(const QModelIndex& index, int role) const {
       return tile.value;
     case WhenRole:
       return tile.when;
-    case SwatchRole:
-      return tile.swatch;
+    case ColorRole:
+      return QVariant::fromValue(tile.color);
     default:
       return {};
   }
@@ -143,7 +140,7 @@ QHash<int, QByteArray> StatListModel::roleNames() const {
   return {{LabelRole, "label"},
           {ValueRole, "value"},
           {WhenRole, "when"},
-          {SwatchRole, "swatch"}};
+          {ColorRole, "seriesColor"}};
 }
 
 }  // namespace mov::app

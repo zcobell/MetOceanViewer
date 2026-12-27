@@ -164,8 +164,7 @@ TEST_CASE("the chart models' role names", "[app][chart][chart_models]") {
                                      {Panes::EmptyTextRole, "emptyText"}});
   using Readout = app::ReadoutListModel;
   CHECK(Readout{}.roleNames() == Names{{Readout::LabelRole, "label"},
-                                       {Readout::SwatchRole, "swatch"},
-                                       {Readout::LetterRole, "letter"},
+                                       {Readout::ColorRole, "seriesColor"},
                                        {Readout::PredictedRole, "predicted"},
                                        {Readout::VisibleRole, "seriesVisible"},
                                        {Readout::DrawnRole, "drawn"},

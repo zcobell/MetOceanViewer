@@ -85,7 +85,8 @@ void write_imeds(const std::filesystem::path& path, int seed) {
                  mov::view::ProjectStationRef{.layer = mov::view::LayerId{1},
                                               .station = 0},
              .requested = {},
-             .zone = QTimeZone::utc()});
+             .zone = QTimeZone::utc(),
+             .now = {}});
         return made.series().series.size();
       });
   // Stamped when the result reaches this thread's loop, not when the

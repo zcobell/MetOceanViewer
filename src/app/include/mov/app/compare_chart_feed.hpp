@@ -72,7 +72,7 @@ struct CompareChartSources {
 
 /// The compared stations' chart (docs/chart-design.md §6.3). It owns a Chart
 /// and the measure, and keeps the chart's content at the lines of the set's
-/// members: of each Ready one the series that `row` draws under the measure,
+/// members: of each Ready one the series that CompareFetch::standing_of draws,
 /// in slot order, in its slot's color, named after its station. A prediction
 /// that stands in for the observations a station does not have
 /// (view::is_stand_in) says so in its name: "Shell Beach (predicted)".

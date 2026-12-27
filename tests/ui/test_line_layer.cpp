@@ -33,6 +33,7 @@
 
 #include "line_layer_rig.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/core/datum.hpp"
@@ -427,14 +428,12 @@ TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
   using Markers = ui::LineMarkerListModel;
   using Names = QHash<int, QByteArray>;
   CHECK(Lines{}.roleNames() == Names{{Lines::PolylinesRole, "polylines"},
-                                     {Lines::SwatchRole, "swatch"},
-                                     {Lines::LetterRole, "letter"},
+                                     {Lines::ColorRole, "seriesColor"},
                                      {Lines::ObservedRole, "observed"},
                                      {Lines::DashedRole, "dashed"}});
   CHECK(Markers{}.roleNames() == Names{{Markers::AcrossRole, "across"},
                                        {Markers::UpRole, "up"},
-                                       {Markers::SwatchRole, "swatch"},
-                                       {Markers::LetterRole, "letter"}});
+                                       {Markers::ColorRole, "seriesColor"}});
 
   // Station C's three hours, a sample in the middle of an outage.
   const chart::SeriesSpec spec = lines::with_outages(
@@ -442,7 +441,8 @@ TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
       [](std::size_t i) { return i > 10 and i < 20 and i != 15; });
   app::ChartSeries series =
       chart::chart_series(spec, chart::station("8729840"));
-  series.color = mov::test::must(view::CompareSlot::make(2));
+  const app::ChartColor color = mov::test::must(view::CompareSlot::make(2));
+  series.color = color;
   std::vector<app::ChartSeries> all;
   all.push_back(std::move(series));
   LineRig rig{chart::content_of(std::move(all))};
@@ -451,8 +451,7 @@ TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
     return feeder.lines()->data(feeder.lines()->index(0), role);
   };
   CHECK(line(Lines::PolylinesRole).value<QList<QList<QPointF>>>().size() == 2);
-  CHECK(line(Lines::SwatchRole).toInt() == 2);
-  CHECK(line(Lines::LetterRole).toString() == QStringLiteral("C"));
+  CHECK(line(Lines::ColorRole).value<app::ChartColor>() == color);
   CHECK(line(Lines::ObservedRole).toBool());
   CHECK_FALSE(line(Lines::DashedRole).toBool());
   REQUIRE(feeder.markers()->rowCount({}) == 1);
@@ -463,8 +462,7 @@ TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
   CHECK(std::abs(marker(Markers::AcrossRole).toDouble() - 0.5) < 1e-6);
   CHECK(marker(Markers::UpRole).toDouble() > 0.0);
   CHECK(marker(Markers::UpRole).toDouble() < 1.0);
-  CHECK(marker(Markers::SwatchRole).toInt() == 2);
-  CHECK(marker(Markers::LetterRole).toString() == QStringLiteral("C"));
+  CHECK(marker(Markers::ColorRole).value<app::ChartColor>() == color);
 }
 
 TEST_CASE("The layer takes no input and shows no text", "[ui][lines]") {

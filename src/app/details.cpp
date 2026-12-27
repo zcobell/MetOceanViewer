@@ -215,7 +215,8 @@ void Details::display(Arrival arrival,
   // Nothing may follow the then(): see the declaration.
   display_on_pool(*std::move(from), {.owner = arrival.station,
                                      .requested = arrival.requested,
-                                     .zone = display_->time_zone()})
+                                     .zone = display_->time_zone(),
+                                     .now = clock_->now()})
       .then(this, [this, key, arrival = std::move(arrival),
                    inputs](QFuture<DisplayResult> f) mutable {
         DisplayResult shown = providers::take_finished(f);

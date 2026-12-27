@@ -211,8 +211,6 @@ view::DayLimits Query::day_limits(std::chrono::sys_days today) const {
   return view::day_limits(request_.station, today);
 }
 
-bool Query::rangeApplies() const { return network().has_value(); }
-
 QString Query::rangeNote() const {
   return std::holds_alternative<view::ProjectStation>(request_.station)
              ? QStringLiteral("A file's series cover their own times")

@@ -237,7 +237,6 @@ TEST_CASE("the CO-OPS menus and defaults follow the selected station type",
   CHECK(names(products).last() == "Wind");
   CHECK(products.data(products.index(products.count() - 1),
                       mov::app::MenuListModel::GroupRole) == "Meteorological");
-  CHECK(q.rangeApplies());
   CHECK_FALSE(q.earliestDay().isValid());  // CO-OPS keeps each record whole
   CHECK(q.historyNote().isEmpty());
 }
@@ -252,14 +251,12 @@ TEST_CASE("USGS, NDBC and project stations have their own menus",
     CHECK(q.productMenu()->chosenIndex() == -1);
     CHECK(q.datumMenu()->chosenIndex() == -1);
     CHECK(q.parameterNote().isEmpty());
-    CHECK_FALSE(q.rangeApplies());
   }
   SECTION("a USGS site: the series menu is loading") {
     rig.selection.select(ref<Usgs>("USGS-07374000"));
     CHECK(q.seriesPending());
     CHECK(q.productMenu()->total() == 0);
     CHECK(q.parameterNote() == "Loading the site's series…");
-    CHECK(q.rangeApplies());
     CHECK(q.rangeNote().isEmpty());
   }
   SECTION("an NDBC station: the columns, none chosen; data since 1970") {
@@ -281,7 +278,6 @@ TEST_CASE("USGS, NDBC and project stations have their own menus",
     CHECK(
         std::holds_alternative<mov::view::ProjectStation>(q.request().station));
     CHECK(q.parameterNote() == "Every series of the file");
-    CHECK_FALSE(q.rangeApplies());
     CHECK(q.rangeNote() == "A file's series cover their own times");
     CHECK(q.historyNote().isEmpty());
   }

@@ -54,7 +54,7 @@ namespace view = mov::view;
                    .source = QStringLiteral("NOAA CO-OPS"),
                    .published = published,
                    .cut_at_today = cut_at_today},
-                  QLocale::c(), QTimeZone::utc());
+                  QLocale::c(), QTimeZone::utc(), chart::t0);
 }
 
 }  // namespace
@@ -153,6 +153,7 @@ TEST_CASE("a row whose values are of another time says which",
 TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
   const auto series = chart::shown(chart::gauge_specs()[0]);
   const auto times = series->plot().times();
+  core::Time now = chart::t0;
   const auto said_in = [&](core::Time from, core::Time to) {
     return row_text({.standing = app::Drawn{.series = series},
                      .range = core::TimeRange::make(from, to).value(),
@@ -160,14 +161,13 @@ TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
                      .source = QStringLiteral("NOAA CO-OPS"),
                      .published = view::Published::at_once,
                      .cut_at_today = false},
-                    QLocale::c(), QTimeZone::utc());
+                    QLocale::c(), QTimeZone::utc(), now);
   };
   const auto one = said_in(times[3], times[4]);
-  CHECK(one.peak == mov::app::value_text(QLocale::c(),
-                                         series->plot().values()[3],
-                                         series->series().meta().unit()));
-  CHECK(one.peak_time ==
-        mov::app::time_text(QLocale::c(), times[3], QTimeZone::utc()));
+  CHECK(one.peak == "0.062 m");
+  CHECK(one.peak_time == "Dec 19, 06:18");
+  now += std::chrono::days{30};
+  CHECK(said_in(times[3], times[4]).peak_time == "Dec 19, 2026, 06:18");
 }
 
 TEST_CASE("the comparison's heading names its quantities and its measure",

@@ -39,8 +39,7 @@ Item {
     component SeriesRow: RowLayout {
         id: row
 
-        required property int swatch
-        required property string letter
+        required property chartColor seriesColor
         required property bool predicted
         required property string label
         required property bool drawn
@@ -52,8 +51,7 @@ Item {
         spacing: Tokens.space2
 
         SeriesMark {
-            swatch: row.swatch
-            letter: row.letter
+            seriesColor: row.seriesColor
             predicted: row.predicted
         }
 

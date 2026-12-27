@@ -15,6 +15,7 @@
 #include <functional>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/viewport.hpp"
@@ -133,7 +134,7 @@ struct PictureInputs {
   ChartContent content;
   /// One flag per series of the content.
   std::vector<bool> visible;
-  /// As the drawing it is a picture of (ChartSurface::stacked).
+  /// Chart::image_layout.
   PaneLayout layout;
   /// The window drawn.
   view::Viewport viewport;

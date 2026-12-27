@@ -10,7 +10,7 @@
 #include <utility>
 #include <variant>
 
-#include "mov/app/chart_content.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"

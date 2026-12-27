@@ -66,12 +66,11 @@ Item {
                     id: series
 
                     required property var polylines
-                    required property int swatch
-                    required property string letter
+                    required property chartColor seriesColor
                     required property bool observed
                     required property bool dashed
 
-                    readonly property bool highlighted: series.letter !== "" && series.letter === lines.highlightedLetter
+                    readonly property bool highlighted: series.seriesColor.hasLetter && series.seriesColor.letter === lines.highlightedLetter
 
                     objectName: "series"
                     z: series.highlighted ? 1 : 0
@@ -90,7 +89,7 @@ Item {
                     ShapePath {
                         scale: Qt.size(lines.width, -lines.height)
                         fillColor: "transparent"
-                        strokeColor: Tokens.seriesColor(series.swatch, series.letter)
+                        strokeColor: Tokens.seriesColor(series.seriesColor)
                         strokeWidth: series.highlighted ? Tokens.chartHighlightLineWidth : series.observed ? Tokens.chartLineWidth : Tokens.chartSecondaryLineWidth
                         strokeStyle: series.dashed ? ShapePath.DashLine : ShapePath.SolidLine
                         dashPattern: Tokens.predictedDash
@@ -116,15 +115,14 @@ Item {
         Rectangle {
             required property real across
             required property real up
-            required property int swatch
-            required property string letter
+            required property chartColor seriesColor
 
             x: across * lines.width - width / 2
             y: (1 - up) * lines.height - height / 2
             width: Tokens.chartPointSize
             height: Tokens.chartPointSize
             radius: Tokens.chartPointSize / 2
-            color: Tokens.seriesColor(swatch, letter)
+            color: Tokens.seriesColor(seriesColor)
         }
     }
 }

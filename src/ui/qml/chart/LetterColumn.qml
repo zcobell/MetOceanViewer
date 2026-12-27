@@ -26,8 +26,7 @@ Item {
             id: mark
 
             required property int pane
-            required property int swatch
-            required property string letter
+            required property chartColor seriesColor
             required property real discY
             required property bool leaderShown
             required property real leaderX
@@ -50,7 +49,7 @@ Item {
                 transformOrigin: Item.Left
                 rotation: Math.atan2(mark.rise, mark.run) * 180 / Math.PI
                 antialiasing: true
-                color: Tokens.seriesColor(mark.swatch, mark.letter)
+                color: Tokens.seriesColor(mark.seriesColor)
             }
 
             SeriesMark {
@@ -59,8 +58,7 @@ Item {
                 objectName: "endLetter"
                 x: letters.width + Tokens.letterColumnWidth - width
                 y: mark.discY - height / 2
-                swatch: mark.swatch
-                letter: mark.letter
+                seriesColor: mark.seriesColor
                 predicted: false
             }
         }

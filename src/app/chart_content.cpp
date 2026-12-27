@@ -3,7 +3,6 @@
 
 #include "mov/app/chart_content.hpp"
 
-#include <QChar>
 #include <QString>
 #include <QTimeZone>
 #include <algorithm>
@@ -21,7 +20,6 @@
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/axis_key.hpp"
-#include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/zone_offsets.hpp"
 
@@ -49,19 +47,6 @@ namespace {
 }
 
 }  // namespace
-
-int swatch_of(const ChartColor& color) {
-  return std::visit(
-      core::Overloaded{
-          [](view::SeriesColor c) { return int{c.index}; },
-          [](view::CompareSlot s) { return static_cast<int>(s.index()); }},
-      color);
-}
-
-QString letter_of(const ChartColor& color) {
-  const auto* const slot = std::get_if<view::CompareSlot>(&color);
-  return slot == nullptr ? QString{} : QString{QLatin1Char{slot->letter()}};
-}
 
 bool same_series(const ChartSeries& a, const ChartSeries& b) {
   return a.owner == b.owner and a.label == b.label and

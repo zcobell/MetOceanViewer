@@ -29,6 +29,7 @@
 #include "compare_fetch_rig.hpp"
 #include "details_rig.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
@@ -101,6 +102,18 @@ Lines column(const ComparePanel& panel, int role) {
   return out;
 }
 
+/// The letters of the rows, "ACD".
+std::string letters_of(const ComparePanel& panel) {
+  std::string out;
+  for (int row = 0; row < panel.rowCount({}); ++row) {
+    out += panel.data(panel.index(row), ComparePanel::ColorRole)
+               .value<mov::app::ChartColor>()
+               .letter()
+               .toStdString();
+  }
+  return out;
+}
+
 /// The panel over a compare set with its fetches and its chart. No CO-OPS
 /// catalog is there at first.
 struct Rig : mov::test::app::CompareFetchRig {
@@ -156,13 +169,7 @@ struct Rig : mov::test::app::CompareFetchRig {
     return cell(row, ComparePanel::ActionRole).value<RowAction>();
   }
   /// The letters of the rows, "ACD".
-  [[nodiscard]] std::string row_letters() const {
-    std::string out;
-    for (const std::string& letter : column(ComparePanel::LetterRole)) {
-      out += letter;
-    }
-    return out;
-  }
+  [[nodiscard]] std::string row_letters() const { return letters_of(panel); }
 
   mov::app::CompareChartFeed feed{
       {.set = set,
@@ -238,8 +245,7 @@ TEST_CASE("a row shows its member's color, letter, name and source",
   // In slot order, whatever the order they joined in.
   CHECK(rig.panel.count() == 2);
   CHECK(rig.panel.capacity() == 6);
-  CHECK(rig.column(ComparePanel::LetterRole) == Lines{"A", "B"});
-  CHECK(rig.column(ComparePanel::ColorRole) == Lines{"0", "1"});
+  CHECK(rig.row_letters() == "AB");
   // No catalog has the river: its id stands for its name.
   CHECK(rig.column(ComparePanel::NameRole) ==
         Lines{"USGS-01646500", "Pensacola"});
@@ -250,7 +256,7 @@ TEST_CASE("a row shows its member's color, letter, name and source",
   CHECK(rig.panel.rowCount(rig.panel.index(0)) == 0);
   const QList<QByteArray> roles = rig.panel.roleNames().values();
   for (const char* const role :
-       {"swatch", "letter", "name", "sourceName", "shown"}) {
+       {"seriesColor", "name", "sourceName", "shown"}) {
     CHECK(roles.contains(QByteArray{role}));
   }
 }
@@ -271,7 +277,7 @@ TEST_CASE("a panel made over a set shows its members", "[app][compare_panel]") {
   rig.add(buoy(3));
   rig.remove('B');
   const ComparePanel later{rig.services};
-  CHECK(column(later, ComparePanel::LetterRole) == Lines{"A", "C"});
+  CHECK(letters_of(later) == "AC");
   CHECK(column(later, ComparePanel::NameRole) == Lines{"42001", "42003"});
 }
 
@@ -406,13 +412,15 @@ TEST_CASE("a removed layer's rows go, and the others stay",
   std::vector<QVariant> waiting;
   QObject::connect(&rig.panel, &ComparePanel::rowsRemoved, &rig.panel, [&] {
     if (rig.panel.count() == 2) {
-      waiting = {rig.panel.data(rig.panel.index(1), ComparePanel::LetterRole),
+      waiting = {rig.panel.data(rig.panel.index(1), ComparePanel::ColorRole),
                  rig.panel.data(rig.panel.index(1), ComparePanel::ShownRole)};
     }
   });
   rig.projects.remove(0);
   rig.set.forget_layer(layer);
-  CHECK(waiting == std::vector{QVariant{QStringLiteral("C")}, QVariant{}});
+  CHECK(waiting ==
+        std::vector{QVariant::fromValue(mov::app::ChartColor{slot('C')}),
+                    QVariant{}});
   CHECK(rig.row_letters() == "B");
 }
 

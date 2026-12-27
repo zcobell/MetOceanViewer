@@ -20,11 +20,10 @@ Basic.MenuBar {
     id: bar
 
     required property ShellActions actions
-    // A dialog is open. The native menu bar is not under its scrim, so its
-    // items are disabled, as the keys are elsewhere: nothing may open over the
-    // dialog. But for Quit, which asks its own question.
-    property bool dialogOpen: false
 
+    // The native menu bar is not under a dialog's scrim, so its items are
+    // disabled while one is open, as the keys are elsewhere: nothing may open
+    // over the dialog. But for Quit, which asks its own question.
     readonly property Instantiator holder: Instantiator {
         model: bar.actions.all
 
@@ -33,7 +32,7 @@ Basic.MenuBar {
 
             target: modelData
             property: "heldInMenuBar"
-            value: bar.dialogOpen && modelData !== bar.actions.quit
+            value: OpenDialogs.anyOpen && modelData !== bar.actions.quit
         }
     }
 

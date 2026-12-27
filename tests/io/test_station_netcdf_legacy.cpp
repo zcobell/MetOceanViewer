@@ -817,7 +817,8 @@ TEST_CASE("legacy: a classic file with int seconds; none without its times",
   spec.stations.push_back(st("B", "B", {0, 60}, {15.0, 16.0}));
   const auto classic = dir / "classic.nc";
   gen::make_legacy_nc(classic, spec);
-  CHECK(io::detect_file_type(classic) == io::FileType::legacy_station_netcdf);
+  CHECK(io::detect_file(classic) ==
+        io::FileDetection{io::FileType::legacy_station_netcdf});
   const auto read = must_read(read_all(classic));
   const core::StationTable& t = read.value.table;
   REQUIRE(t.size() == 2);
@@ -828,8 +829,8 @@ TEST_CASE("legacy: a classic file with int seconds; none without its times",
   spec.omit_time_of = 1;
   const auto no_first_time = dir / "no_first_time.nc";
   gen::make_legacy_nc(no_first_time, spec);
-  CHECK(io::detect_file_type(no_first_time) ==
-        io::FileType::unsupported_netcdf);
+  CHECK(io::detect_file(no_first_time) ==
+        io::FileDetection{io::FileType::unsupported_netcdf});
   CHECK(format_error_of(read_all(no_first_time)).code ==
         FormatErrc::not_this_format);
 }

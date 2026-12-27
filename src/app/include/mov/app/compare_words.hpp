@@ -13,6 +13,7 @@
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/compare_fetch.hpp"
+#include "mov/core/time.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/coops_menus.hpp"
@@ -45,8 +46,9 @@ struct RowText {
   /// and the interval, else `state`. A state that names the source stands for
   /// it.
   QStringList parts;
-  /// The highest value, or a residual's largest, when, and which of the two it
-  /// is ("peak", "largest"); empty without a line.
+  /// The highest value, or a residual's largest, with the digits of its series;
+  /// when (time_text); and which of the two it is ("peak", "largest"). Empty
+  /// without a line.
   QString peak;
   QString peak_time;
   QString peak_word;
@@ -58,8 +60,9 @@ struct RowText {
   QString note;
 };
 
+/// `now` decides whether the peak's time needs its year (time_text).
 [[nodiscard]] RowText row_text(const RowSubject& subject, const QLocale& locale,
-                               const QTimeZone& zone);
+                               const QTimeZone& zone, core::Time now);
 
 /// "NOAA CO-OPS · MLLW · 6-min", "NDBC · Sits out: no predictions".
 [[nodiscard]] QString second_line(const RowText& text);

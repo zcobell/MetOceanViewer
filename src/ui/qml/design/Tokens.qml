@@ -119,7 +119,6 @@ QtObject {
     readonly property color accentSoft: tokens.dark ? Qt.rgba(0.30, 0.60, 1.0, 0.16) : Qt.rgba(0.12, 0.44, 0.92, 0.10)
     readonly property color focusRing: tokens.dark ? "#4c9aff" : "#1668e3"
     readonly property color positive: tokens.dark ? "#3fb68b" : "#12805c"
-    readonly property color positiveSoft: tokens.dark ? Qt.rgba(0.25, 0.71, 0.55, 0.14) : "#e5f5ee"
     readonly property color warning: tokens.dark ? "#e0a33a" : "#b26b00"
     readonly property color warningSoft: tokens.dark ? Qt.rgba(0.88, 0.64, 0.23, 0.14) : "#fff4e0"
     readonly property color danger: tokens.dark ? "#f0716b" : "#c4322b"
@@ -368,7 +367,6 @@ QtObject {
     // ---- motion (Qt 6.11 has no reduced-motion hint: keep it short) --------
 
     readonly property int durationShort: 120
-    readonly property int durationMedium: 200
     readonly property int durationLong: 300
     // A wheel's zoom, of the map and of the chart, closes on its target with
     // this time constant: about two thirds of the way gone after it, all of it
@@ -384,12 +382,19 @@ QtObject {
     // Hovering this long shows a tooltip.
     readonly property int toolTipDelay: 600
 
-    // A series' color, wherever it shows (line, chip, tile, readout, legend):
-    // `swatch` is its station's slot in compare, where the series has its
-    // station's `letter` ("A"), else its view::SeriesColor.
-    function seriesColor(swatch: int, letter: string): color {
-        const colors = letter === "" ? tokens.seriesColors : tokens.compareSlots;
-        return colors[swatch] ?? tokens.observed;
+    // The color of a series, wherever it shows (line, chip, tile, readout,
+    // legend): `series` is the app's chartColor, a value that says whose color
+    // it is. A palette with no case has the fallback, with a warning;
+    // test_tokens has a row for every kind the app knows.
+    function seriesColor(series: var): color {
+        switch (series.palette) {
+        case "series":
+            return tokens.seriesColors[series.index] ?? tokens.observed;
+        case "compare":
+            return tokens.compareSlots[series.index] ?? tokens.observed;
+        }
+        console.warn("Tokens: no palette of series colors", series.palette);
+        return tokens.observed;
     }
 
     // ---- sources (decision 105) --------------------------------------------

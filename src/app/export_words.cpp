@@ -456,6 +456,11 @@ QString no_snapshot(const NoSnapshot& why) {
           [](UnitsChanging) {
             return QStringLiteral(
                 "The units are changing. This takes a moment.");
+          },
+          [](SeveralStations) {
+            return QStringLiteral(
+                "The chart has series of several stations, and a file of it "
+                "names only one.");
           }},
       why);
 }

@@ -31,6 +31,8 @@ ColumnLayout {
 
     required property Details details
     required property DisplaySetting display
+    // The chart's name for screen readers.
+    required property string chartName
 
     // The expanded chart is open: this one waits.
     property bool chartExpanded: false
@@ -220,14 +222,16 @@ ColumnLayout {
                 required property string label
                 required property string value
                 required property string when
-                required property int swatch
+                required property chartColor seriesColor
 
                 Layout.fillWidth: true
+                // As high as the one beside it whose time takes two lines.
+                Layout.fillHeight: true
                 Layout.preferredWidth: 1
                 title: tile.label
                 number: tile.value
                 time: tile.when
-                swatchColor: Tokens.seriesColor(tile.swatch, "")
+                swatchColor: Tokens.seriesColor(tile.seriesColor)
             }
         }
     }
@@ -264,7 +268,7 @@ ColumnLayout {
 
                 required property int index
                 required property string label
-                required property int swatch
+                required property chartColor seriesColor
                 required property bool predicted
                 required property bool shown
 
@@ -278,7 +282,7 @@ ColumnLayout {
                 SeriesSwatch {
                     x: Tokens.space3
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Tokens.seriesColor(chip.swatch, "")
+                    color: Tokens.seriesColor(chip.seriesColor)
                     dashed: chip.predicted
                 }
             }
@@ -300,7 +304,7 @@ ColumnLayout {
             surface: panel.details.chart.panel
             paused: panel.chartExpanded
             onExpandRequested: panel.expandRequested()
-            Accessible.name: qsTr("%1 chart, %2").arg(panel.details.seriesTitle).arg(panel.details.stationName)
+            Accessible.name: panel.chartName
         }
     }
 

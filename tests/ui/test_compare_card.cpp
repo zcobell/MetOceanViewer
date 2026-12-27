@@ -30,6 +30,7 @@
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/compare_fetch.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
@@ -189,8 +190,9 @@ struct Rig {
     std::string out;
     for (int i = 0; i < panel().count(); ++i) {
       out += panel()
-                 .data(panel().index(i), ComparePanel::LetterRole)
-                 .toString()
+                 .data(panel().index(i), ComparePanel::ColorRole)
+                 .value<mov::app::ChartColor>()
+                 .letter()
                  .toStdString();
     }
     return out;

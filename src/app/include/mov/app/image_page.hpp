@@ -78,10 +78,6 @@ struct PictureWords {
 /// Of the Details chart, which is one station's.
 [[nodiscard]] PictureWords station_words(const StationFacts& station);
 
-/// How a picture of `chart` lays it out: stacked only while the expanded chart
-/// is open and stacked, since the panel always overlays.
-[[nodiscard]] PaneLayout picture_layout(const Chart& chart);
-
 /// How many panes a picture of `chart` as it is now has.
 [[nodiscard]] std::size_t picture_panes(const Chart& chart);
 

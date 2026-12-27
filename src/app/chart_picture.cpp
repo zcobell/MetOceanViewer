@@ -145,9 +145,9 @@ class Layout {
   /// series' name and its note, as far as it has them.
   [[nodiscard]] QString legend_name(std::size_t series) const {
     const ChartSeries& s = in_.content.series()[series];
-    const QString letter = letter_of(s.color);
     const QString note = in_.legend_notes.value(static_cast<qsizetype>(series));
-    return (letter.isEmpty() ? QString{} : letter + QStringLiteral("  ")) +
+    return (s.color.has_letter() ? s.color.letter() + QStringLiteral("  ")
+                                 : QString{}) +
            s.label +
            (note.isEmpty() ? QString{} : QStringLiteral(" · ") + note);
   }
@@ -430,8 +430,7 @@ class Layout {
     const bool compared = std::ranges::any_of(
         std::views::zip(in_.content.series(), in_.visible),
         [](const auto& shown) {
-          return std::get<1>(shown) and
-                 not letter_of(std::get<0>(shown).color).isEmpty();
+          return std::get<1>(shown) and std::get<0>(shown).color.has_letter();
         });
     return compared ? px(view::letter_column_px) : 0.0;
   }

@@ -4,11 +4,11 @@
 #pragma once
 
 #include <QPointF>
-#include <QString>
 #include <cstddef>
 #include <optional>
 #include <vector>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_drawing.hpp"
 
 /// The letters at the ends of a compare chart's lines (docs/chart-design.md
@@ -21,9 +21,8 @@ struct LineLetter {
   std::size_t series;
   /// The pane's position in Drawing::panes.
   std::size_t pane;
-  /// As in PaneSeries.
-  int swatch;
-  QString letter;
+  /// Its station's, which has the letter.
+  ChartColor color;
   /// The disc's centre, in pixels from the pane's top.
   double y;
   /// Where a leader to the disc begins, in pixels from the top left of the

@@ -17,6 +17,8 @@ ColumnLayout {
 
     required property ComparePanel panel
     required property DisplaySetting display
+    // The chart's name for screen readers.
+    required property string chartName
 
     // The expanded chart is open: this one waits.
     property bool chartExpanded: false
@@ -101,7 +103,7 @@ ColumnLayout {
             lettersAtEnds: true
             paused: content.chartExpanded
             onExpandRequested: content.expandRequested()
-            Accessible.name: qsTr("%1 chart, %2").arg(content.panel.chartTitle).arg(content.panel.memberNames)
+            Accessible.name: content.chartName
         }
     }
 

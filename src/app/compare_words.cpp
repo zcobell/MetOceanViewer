@@ -141,7 +141,7 @@ QString measure_name(view::Measure measure) {
 }
 
 RowText row_text(const RowSubject& subject, const QLocale& locale,
-                 const QTimeZone& zone) {
+                 const QTimeZone& zone, core::Time now) {
   const QString state = state_text(subject);
   RowText text{.parts = parts_of(subject, state),
                .peak = {},
@@ -155,8 +155,9 @@ RowText row_text(const RowSubject& subject, const QLocale& locale,
   }
   if (const auto peak = view::peak_of(*drawn->series, subject.range)) {
     text.peak =
-        value_text(locale, peak->value, drawn->series->series().meta().unit());
-    text.peak_time = time_text(locale, peak->time, zone);
+        chart_words::quantity(locale, peak->value, drawn->series->notation(),
+                              drawn->series->series().meta().unit());
+    text.peak_time = time_text(locale, peak->time, zone, now);
     text.peak_word = subject.measure == view::Measure::residual
                          ? QStringLiteral("largest")
                          : QStringLiteral("peak");

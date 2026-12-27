@@ -425,7 +425,7 @@ TEST_CASE("a picture has a compared station's letter at its line's end",
     CHECK(l.center.y() - radius >= plot.top());
     CHECK(l.center.y() + radius <= plot.bottom());
   }
-  CHECK(app::letter_of(picture.letters[1].color) == QStringLiteral("B"));
+  CHECK(picture.letters[1].color.letter() == QStringLiteral("B"));
   CHECK(
       std::abs(picture.letters[0].center.y() - picture.letters[1].center.y()) ==
       Approx(scale * view::letter_spacing_px));
