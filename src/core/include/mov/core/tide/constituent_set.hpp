@@ -179,23 +179,23 @@ class ConstituentSet {
       ConstituentIndex i) const& noexcept {
     return at(i).entry.name;
   }
-  const ConstituentName& name(ConstituentIndex) const&& = delete;
+  [[nodiscard]] const ConstituentName& name(ConstituentIndex) const&& = delete;
   [[nodiscard]] constexpr const Definition& definition(
       ConstituentIndex i) const& noexcept {
     return at(i).entry.definition;
   }
-  const Definition& definition(ConstituentIndex) const&& = delete;
+  [[nodiscard]] const Definition& definition(ConstituentIndex) const&& = delete;
   [[nodiscard]] constexpr const std::optional<std::string>& description(
       ConstituentIndex i) const& noexcept {
     return at(i).entry.description;
   }
-  const std::optional<std::string>& description(ConstituentIndex) const&& =
-      delete;
+  [[nodiscard]] const std::optional<std::string>& description(
+      ConstituentIndex) const&& = delete;
   [[nodiscard]] constexpr const Argument& argument(
       ConstituentIndex i) const& noexcept {
     return at(i).argument;
   }
-  const Argument& argument(ConstituentIndex) const&& = delete;
+  [[nodiscard]] const Argument& argument(ConstituentIndex) const&& = delete;
   /// Degrees per hour, derived from the definition (the file's `speed` is a
   /// checksum).
   [[nodiscard]] constexpr double speed(ConstituentIndex i) const noexcept {

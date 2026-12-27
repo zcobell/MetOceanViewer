@@ -42,13 +42,13 @@ class VectorSeries {
   assume_components(TimeSeries u, TimeSeries v);
 
   [[nodiscard]] const TimeSeries& u() const& noexcept { return u_; }
-  const TimeSeries& u() const&& = delete;
+  [[nodiscard]] const TimeSeries& u() const&& = delete;
   [[nodiscard]] const TimeSeries& v() const& noexcept { return v_; }
-  const TimeSeries& v() const&& = delete;
+  [[nodiscard]] const TimeSeries& v() const&& = delete;
   [[nodiscard]] VectorKind kind() const noexcept { return kind_; }
   /// The components' unit.
   [[nodiscard]] const Unit& unit() const& noexcept { return unit_; }
-  const Unit& unit() const&& = delete;
+  [[nodiscard]] const Unit& unit() const&& = delete;
 
   /// hypot(u, v) under the combine rule (Missing, then Dry, wins).
   /// Wind: quantity wind_speed, label "wind speed". Otherwise the generic

@@ -256,7 +256,9 @@ class Licence {
     if (const auto error = parser.run()) {
       return std::unexpected(*error);
     }
+    // Each of the two moves its own member out.
     return Licence{std::string{expr}, std::move(parser).identifiers(),
+                   // NOLINTNEXTLINE(bugprone-use-after-move)
                    std::move(parser).exceptions()};
   }
 
@@ -264,21 +266,21 @@ class Licence {
   [[nodiscard]] constexpr std::string_view text() const& noexcept {
     return text_;
   }
-  std::string_view text() const&& = delete;  // would dangle
+  [[nodiscard]] std::string_view text() const&& = delete;  // would dangle
 
   /// The licence identifiers, in order of appearance (never empty).
   [[nodiscard]] constexpr std::span<const std::string> identifiers()
       const& noexcept {
     return identifiers_;
   }
-  std::span<const std::string> identifiers() const&& = delete;
+  [[nodiscard]] std::span<const std::string> identifiers() const&& = delete;
 
   /// The exception identifiers after WITH, in order of appearance.
   [[nodiscard]] constexpr std::span<const std::string> exceptions()
       const& noexcept {
     return exceptions_;
   }
-  std::span<const std::string> exceptions() const&& = delete;
+  [[nodiscard]] std::span<const std::string> exceptions() const&& = delete;
 
   /// Whether any identifier, licence or exception, has a "-NC" component
   /// (CC-BY-NC-4.0, CC-BY-NC-SA-4.0), compared ignoring case so that an

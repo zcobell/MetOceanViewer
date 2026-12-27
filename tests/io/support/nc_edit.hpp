@@ -122,6 +122,8 @@ class Editor {
     enddef();
     const std::size_t start[2]{row, 0};  // NOLINT(modernize-avoid-c-arrays)
     const std::size_t count[2]{1, bytes.size()};  // NOLINT
+    // `count` is the length.
+    // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
     check(nc_put_vara_text(ncid_, varid(var), start, count, bytes.data()), var);
   }
 

@@ -90,11 +90,11 @@ class GenericQuantity {
   [[nodiscard]] constexpr std::string_view token() const& noexcept {
     return token_;
   }
-  std::string_view token() const&& = delete;
+  [[nodiscard]] std::string_view token() const&& = delete;
   [[nodiscard]] constexpr std::string_view standard_name() const& noexcept {
     return standard_name_;
   }
-  std::string_view standard_name() const&& = delete;
+  [[nodiscard]] std::string_view standard_name() const&& = delete;
 
   friend bool operator==(const GenericQuantity&,
                          const GenericQuantity&) = default;

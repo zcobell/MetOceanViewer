@@ -82,9 +82,9 @@ class Part {
       core::TimeSeries series);
 
   /// The columns of `other` that this part has not (std::map::merge): of a
-  /// repeated column this part's series stays, whole. combine unites the rows
-  /// instead.
-  void merge(Part&& other) { columns_.merge(std::move(other.columns_)); }
+  /// repeated column this part's series stays, whole, and `other` is left with
+  /// its own. combine unites the rows instead.
+  void merge(Part&& other) { columns_.merge(std::move(other).columns_); }
 
   [[nodiscard]] const Columns& columns() const& noexcept { return columns_; }
   const Columns& columns() && = delete;
@@ -180,7 +180,9 @@ struct Combined {
 /// and converted to its unit (to_unit_of). The result keeps `first`'s
 /// metadata and statistic; dropped days are one duplicate_times_dropped
 /// (subject: the quantity's token). Associative when every series has one
-/// unit, with an empty series of `first`'s metadata as identity.
+/// unit, with an empty series of `first`'s metadata as identity. Series in
+/// time order cost O(total days); k that overlap cost up to k passes over the
+/// days so far.
 [[nodiscard]] std::expected<Read<core::DailySeries>, MergeError> fold_daily(
     const core::DailySeries& first, std::vector<core::DailySeries> rest);
 

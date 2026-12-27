@@ -125,6 +125,8 @@ TEST_CASE("A second click on its button closes the basemap picker",
   ControlsRig rig{dir.path()};
   check_clicks_toggle(rig.harness, *item_named(rig.harness, "basemapButton"),
                       *popup_named(rig.harness, "basemapMenu"));
+  check_popup_gap(rig.harness, *item_named(rig.harness, "basemapButton"),
+                  *popup_named(rig.harness, "basemapMenu"));
 }
 
 TEST_CASE("The basemap picker lists the theme's and every basemap",

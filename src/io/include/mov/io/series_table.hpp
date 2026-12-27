@@ -119,23 +119,38 @@ struct TableColumn {
 [[nodiscard]] std::optional<DuplicateQuantity> duplicate_quantity(
     std::span<const TableColumn> earlier, const TableColumn& later);
 
+/// The columns a table has so far, as the three rules below read them: of
+/// every token the first column, and the first whose label says what a generic
+/// quantity is. A rule gives the same answer as over all the columns added, at
+/// a cost that does not grow with the stations.
+class TableRepresentatives {
+ public:
+  TableRepresentatives() = default;
+  /// Of `columns`, each added in order. Implicit while view::plan_export asks
+  /// the rules over a span of its own.
+  // NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions)
+  TableRepresentatives(std::span<const TableColumn> columns);
+
+  /// Adds a column that the rules let join the table, if they need it.
+  void add(const TableColumn& accepted);
+
+  [[nodiscard]] std::span<const TableColumn> columns() const& noexcept {
+    return columns_;
+  }
+  std::span<const TableColumn> columns() && = delete;
+
+ private:
+  std::vector<TableColumn> columns_;
+};
+
 /// Why `later` cannot join the `earlier` columns of its table, by one rule.
 /// The datum and the unit are held against the first column of its token.
 [[nodiscard]] std::optional<QuantityConflict> quantity_conflict(
-    std::span<const TableColumn> earlier, const TableColumn& later);
+    const TableRepresentatives& earlier, const TableColumn& later);
 [[nodiscard]] std::optional<DatumConflict> datum_conflict(
-    std::span<const TableColumn> earlier, const TableColumn& later);
+    const TableRepresentatives& earlier, const TableColumn& later);
 [[nodiscard]] std::optional<UnitConflict> unit_conflict(
-    std::span<const TableColumn> earlier, const TableColumn& later);
-
-/// Adds `accepted`, a column that the three rules above let join, to
-/// `representatives` if they need it: of every token they need the first
-/// column, and the first whose label says what a generic quantity is. Asked
-/// over the representatives, a rule gives the same answer as over all the
-/// earlier columns, at a cost that does not grow with the stations.
-/// (duplicate_quantity asks about one station's columns, not about these.)
-void add_representative(std::vector<TableColumn>& representatives,
-                        const TableColumn& accepted);
+    const TableRepresentatives& earlier, const TableColumn& later);
 
 /// The metadata of the table's variables: one for every quantity token, in
 /// the order first met, that of its first series. The label is kept only when

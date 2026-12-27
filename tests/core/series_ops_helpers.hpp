@@ -83,12 +83,7 @@ namespace mov::test {
       core::SeriesMeta::make({.quantity = std::move(quantity),
                               .label = std::move(label),
                               .unit = std::move(unit)});
-  if (not datum) {
-    return base;
-  }
-  auto with_datum = base.assume_datum(*datum);
-  REQUIRE(with_datum.has_value());
-  return with_datum.value_or(base);
+  return datum ? base.assume_datum(*datum).value() : base;
 }
 
 /// A series that must be valid.

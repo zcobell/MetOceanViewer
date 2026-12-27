@@ -28,6 +28,7 @@
 #include "mov/cli/series_output.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qt_drive.hpp"
 
@@ -156,7 +157,7 @@ class QtCli {
               },
           .write_series =
               writer_ ? writer_ : qt::WriteSeries{cli::write_series}}};
-      Services services{
+      const Services services{
           .write_stdout = [&result](std::string_view bytes)
               -> std::expected<void, std::error_code> {
             result.out += bytes;
@@ -190,7 +191,7 @@ class QtCli {
           },
           60s);
       REQUIRE(done);
-      result.code = *code;
+      result.code = mov::test::must(code);
       if (settle_exchanges_ and *transport_log) {
         std::ignore = mov::test::drive_until(
             [&] { return (*transport_log)->live == 0; }, 30s);

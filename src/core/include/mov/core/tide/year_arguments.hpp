@@ -70,7 +70,8 @@ class YearAstronomy {
   [[nodiscard]] const NodeFactorValues& node_factors() const& noexcept {
     return factors_;
   }
-  const NodeFactorValues& node_factors() const&& = delete;  // would dangle
+  [[nodiscard]] const NodeFactorValues& node_factors() const&& =
+      delete;  // would dangle
 
   friend bool operator==(const YearAstronomy&, const YearAstronomy&) = default;
 

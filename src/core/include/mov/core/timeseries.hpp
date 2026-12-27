@@ -124,20 +124,20 @@ class TimeSeries {
   }
 
   [[nodiscard]] std::span<const Time> times() const& noexcept { return times_; }
-  std::span<const Time> times() const&& = delete;
+  [[nodiscard]] std::span<const Time> times() const&& = delete;
   [[nodiscard]] std::span<const Sample> samples() const& noexcept {
     return samples_;
   }
-  std::span<const Sample> samples() const&& = delete;
+  [[nodiscard]] std::span<const Sample> samples() const&& = delete;
   [[nodiscard]] const SeriesMeta& meta() const& noexcept { return meta_; }
-  const SeriesMeta& meta() const&& = delete;
+  [[nodiscard]] const SeriesMeta& meta() const&& = delete;
   /// (time, sample) Points, computed from views into this series.
   [[nodiscard]] PointsView points() const& {
     return std::views::iota(std::size_t{0}, size()) |
            std::views::transform(
                detail::PointAt{.times = times_, .samples = samples_});
   }
-  PointsView points() const&& = delete;
+  [[nodiscard]] PointsView points() const&& = delete;
 
   [[nodiscard]] std::size_t size() const noexcept { return times_.size(); }
   [[nodiscard]] bool empty() const noexcept { return times_.empty(); }

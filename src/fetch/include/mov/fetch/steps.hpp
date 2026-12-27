@@ -144,7 +144,8 @@ class Received {
       const& noexcept {
     return slot_results_;
   }
-  std::span<const SlotResult<Parsed>> slot_results() const&& = delete;
+  [[nodiscard]] std::span<const SlotResult<Parsed>> slot_results() const&& =
+      delete;
   /// The results, moved out.
   [[nodiscard]] std::vector<SlotResult<Parsed>> into_slot_results() && {
     return std::move(slot_results_);
@@ -155,7 +156,7 @@ class Received {
   [[nodiscard]] const Parsed& first() const& {
     return std::get<Parsed>(slot_results_[first_]);
   }
-  const Parsed& first() const&& = delete;
+  [[nodiscard]] const Parsed& first() const&& = delete;
   /// That page, moved out.
   [[nodiscard]] Parsed into_first() && {
     return std::get<Parsed>(std::move(slot_results_[first_]));

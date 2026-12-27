@@ -32,7 +32,7 @@ UnitsButton {
         id: unitsMenu
 
         objectName: "unitsMenu"
-        y: unitsButton.height
+        y: unitsButton.height + Tokens.space1
 
         // The units come first, the zones between the
         // separators: each row is put in its place.

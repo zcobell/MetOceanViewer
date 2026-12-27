@@ -95,14 +95,17 @@ enum class Skip : std::uint8_t {
   position,
 };
 
-// The warning subject of each reason, in the order above.
-constexpr std::array skip_tokens{
-    std::string_view{"id"},        std::string_view{"parameter"},
-    std::string_view{"statistic"}, std::string_view{"sublocation"},
-    std::string_view{"member"},    std::string_view{"station"},
-    std::string_view{"name"},      std::string_view{"position"}};
-static_assert(skip_tokens.size() ==
-              static_cast<std::size_t>(Skip::position) + 1);
+// The warning subject of each reason.
+constexpr auto skip_tokens = std::to_array<io::detail::ReasonToken<Skip>>(
+    {{.reason = Skip::id, .token = "id"},
+     {.reason = Skip::parameter, .token = "parameter"},
+     {.reason = Skip::statistic, .token = "statistic"},
+     {.reason = Skip::sublocation, .token = "sublocation"},
+     {.reason = Skip::member, .token = "member"},
+     {.reason = Skip::station, .token = "station"},
+     {.reason = Skip::name, .token = "name"},
+     {.reason = Skip::position, .token = "position"}});
+static_assert(io::detail::names_every_reason(skip_tokens, Skip::position));
 
 class Skipped {
  public:

@@ -277,8 +277,7 @@ TEST_CASE(
   CHECK(focus_ring_shown(*hindcast));
   // Cascading: the menu stays open, the submenu beside it.
   CHECK(is_open(*popup_named(harness, "menu")));
-  CHECK(scene_rect(*submenu).left() >
-        scene_rect(*popup_named(harness, "menu")).left());
+  check_popup_gap(harness, *face_of(*popup_named(harness, "menu")), *submenu);
   harness.press_key(Qt::Key_Left);
   CHECK(wait_until_closed(*submenu));
   CHECK(is_open(*popup_named(harness, "menu")));

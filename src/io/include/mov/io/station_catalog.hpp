@@ -110,17 +110,18 @@ class Catalog {
   [[nodiscard]] const CatalogHeader& header() const& noexcept {
     return header_;
   }
-  const CatalogHeader& header() const&& = delete;
+  [[nodiscard]] const CatalogHeader& header() const&& = delete;
   [[nodiscard]] std::span<const Entry> entries() const& noexcept {
     return entries_;
   }
-  std::span<const Entry> entries() const&& = delete;
+  [[nodiscard]] std::span<const Entry> entries() const&& = delete;
   [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
   [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }
 
   /// The entry of the station, or nullptr. Points into the catalog.
   [[nodiscard]] const Entry* find(const core::StationId<P>& id) const& noexcept;
-  const Entry* find(const core::StationId<P>& id) const&& = delete;
+  [[nodiscard]] const Entry* find(const core::StationId<P>& id) const&& =
+      delete;
 
   friend bool operator==(const Catalog&, const Catalog&) = default;
 

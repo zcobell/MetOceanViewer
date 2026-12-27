@@ -12,7 +12,7 @@ import QtQuick.Templates as T
 //     FieldButton {
 //         id: field
 //         onOpenRequested: popover.toggle()
-//         Popover { id: popover; y: field.height; contentItem: ... }
+//         Popover { id: popover; y: field.height + Tokens.space1; contentItem: ... }
 //     }
 //
 // Escape and a press outside it and its parent close it; the parent's own

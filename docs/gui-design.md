@@ -2504,7 +2504,7 @@ the next.
 
 | Group | Tokens (initial values from the approved mockup, refined by the contrast test) |
 |---|---|
-| Surfaces | `surface` (translucent when frosted), `surfaceSolid`, `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `scrim` |
+| Surfaces | `surface` (translucent when frosted), `surfaceSolid`, `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `railStrip` (the rail's column beside the open panel), `scrim` |
 | Lines | `outline`, `outlineStrong`, `divider` |
 | Text | `textPrimary`, `textSecondary`, `textTertiary`, `textOnAccent` |
 | Accent and state | `accent`, `accentSoft`, `focusRing`, `positive`, `warning`, `danger` and their `…Soft` fills |
@@ -2552,12 +2552,13 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   | dark | `textTertiary` | `#6f7888` | `#7a8494` | on `surfaceSelected` | 2.57 → 3.02 |
   | dark | `accent` | `#4c9aff` | `#2676d8` | `textOnAccent` (`#ffffff`) on it | 2.85 → 4.50 |
 
-  Not in A2: `residual`, `hoverRing`, the durations, `projectPalette` indexes 3 to 7
+  Not in A2: `railStrip` (the light `surfaceSunken`; dark `#15181d`, a step below the
+  card; decision 146), `residual`, `hoverRing`, the durations, `projectPalette` indexes 3 to 7
   (0 to 2 are A2's ADCIRC, D-Flow FM and tides colors), `hwmClasses` (A2's five-stop ramp
   sampled at eight points in OKLab) and `elevationMenu` (twice the card's offset, blur
   capped at 1.0).
-- **What the test checks.** Text on the four solid surfaces (`surfaceSolid`,
-  `surfaceSunken`, `surfaceHover`, `surfaceSelected`), plus `textOnAccent` on `accent`
+- **What the test checks.** Text on the solid surfaces (`surfaceSolid`,
+  `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `railStrip`), plus `textOnAccent` on `accent`
   at 4.5:1. The frosted `surface` sits over the blurred map, which no fixed color stands
   for, so it is not checked. "Both basemaps" means each theme against the basemap it
   shows by default (D61): light against `positron`, dark against `dark`. A user who picks
@@ -2605,7 +2606,7 @@ As built (G3a):
 Material Symbols Rounded are addressed by codepoint (S11): `Icons.search` is `"\uef7a"`.
 - The generated `Icons.qml` lists only the icons the app uses, so qmllint rejects an unknown
   name. The list is `src/ui/qml/design/icons.txt`; `Icons.fontFamily` is the font's family.
-- The `Icon` control sets the family, `font.variableAxes` (`FILL` 1 for the active rail tab,
+- The `Icon` control sets the family, `font.variableAxes` (`FILL` 1 for the open rail tab,
   `wght`, `opsz`, `GRAD`) and a color role.
 - An icon is `Accessible.ignored`. The button around it carries the name.
 - As built (G3a): `Icon { glyph: Icons.search }`, with `filled`, `weight` (`wght`), `grade`
@@ -2633,6 +2634,7 @@ controls not restyled.
 | | `Card` (solid) | `T.Pane` | `Pane` |
 | | `ProgressBar` (determinate, indeterminate; G13) | `T.ProgressBar` | `ProgressBar` |
 | | `ScrollMark` (C23), attached to a `Flickable` or beside it | `T.ScrollIndicator` | none |
+| | `DashedOutline`: the outline of a place that takes a drop | `Shape` | ignored |
 | | `FocusScroller`: a column of controls that scrolls to the one the keyboard is on, with room for its ring | `Flickable` | none |
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
@@ -2699,8 +2701,9 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   variants an enum, `Secondary` by default. `IconButton` requires `glyph` and `text`; the
   text is drawn only as its `ToolTip`, shown on hover and on keyboard focus. A checkable
   `IconButton` with `fillsWhenChecked` shows its state in the glyph instead of a tint:
-  checked, the icon filled in `filledColor` (the favorite stars: `Tokens.warning`);
-  unchecked, the outline in the normal icon color. `Toggle` and
+  checked, the icon filled in `filledColor` (the favorite stars: `Tokens.warning`; every eye
+  that shows or hides something: `textAccent`); unchecked, the outline in the normal icon
+  color. `Toggle` and
   `CheckBox` without text need an `Accessible.name`. A `TextField` is named by its
   placeholder unless it sets `Accessible.name`. `SearchField` adds the search icon, a key
   cap from `shortcutHint` shown while unfocused, and Escape: it clears the text, or on an
@@ -2783,12 +2786,13 @@ As built (G4b; the composite group):
                      currentIndex: display.unitIndex; onActivated: index => display.chooseUnits(index) }
   Card { padding: Tokens.space2
          Rail { Accessible.name: qsTr("Panels")
-                RailTab { glyph: Icons.database; text: qsTr("Data"); badge: projects.count }
+                RailTab { glyph: Icons.database; text: qsTr("Data"); badge: projects.count
+                          panelOpen: sidePanel.visible; joined: true }
                 RailTab { glyph: Icons.layers; text: qsTr("Map") } } }
   PickerField { Accessible.name: qsTr("Time zone"); model: display.zoneNames
                 currentIndex: display.zoneIndex; onActivated: index => display.chooseZone(index) }
-  IconButton { glyph: Icons.menu; text: qsTr("Menu"); onClicked: appMenu.open()
-               Menu { id: appMenu; y: parent.height
+  IconButton { glyph: Icons.menu; text: qsTr("Menu"); onClicked: appMenu.toggle()
+               Menu { id: appMenu; y: parent.height + Tokens.space1
                       MenuRow { glyph: Icons.settings; text: qsTr("Settings"); shortcutHint: "Ctrl ," }
                       MenuSeparator {}
                       MenuRow { checkable: true; text: qsTr("Light basemap") } } }
@@ -2797,12 +2801,15 @@ As built (G4b; the composite group):
   A `SegmentedControl` and a `Rail` need an `Accessible.name`. The segments share the
   track's width equally, each asking for the widest label's room, so none elides at the
   control's own width. The `Rail` draws no surface: the shell puts it in a `Card`. A
-  `RailTab` requires `glyph` and `text`; its `badge` count (shown above 0) is not seen by
+  `RailTab` requires `glyph` and `text`. The current tab takes the accent, a
+  filled icon and a tint while its panel shows (`panelOpen`, true unless the panel can close);
+  closed, it is a plain button. `joined`: the panel's own surface runs under the open tab, which
+  then draws neither tint nor hover (the drawer's). Its `badge` count (shown above 0) is not seen by
   screen readers, so its meaning goes in the tab's `Accessible.description`. A
   `PickerField` is named by the label it sits under; its value and its `detail` are its
   description, and `textRole` picks the model's role to show. Its outline shows while it is
   hovered or focused, as a `TextField`'s, on the same internal `FieldBackground`.
-  A `Menu` sits in the control that opens it, `y: parent.height`, and that control's click
+  A `Menu` sits in the control that opens it, `Tokens.space1` from it as every popup, and that control's click
   calls its `toggle()`: the first opens it, the next closes it. A press on the control does
   not close it (`CloseOnPressOutsideParent`), or its click would open it again. A `Popover`
   has both too.
@@ -2861,7 +2868,7 @@ As built (G4b; the composite group):
   | Rail tab | 52 × 56, 2 px inset, 2 apart | 48 × 52, `space1` apart | the 4/8 grid |
   | Rail and menu icons, field icon and chevron | 22, 18, 16 | `iconSize` (20) | one icon size |
   | Rail label | 10 | `captionSize` (11) | 10 is the overline's size, which is upper case |
-  | Current rail tab's icon and label | `accent` | `textAccent` | as G4a: `accent` on `accentSoft` fails 4.5:1 |
+  | Current rail tab's icon and label | `accent` | `textAccent` | as G4a: `accent` on `accentSoft` fails 4.5:1. The drawer's open tab has no tint (decision 146) |
   | Badge digits | 9, bold | `captionSize`, `weightSemiBold` | the type scale |
   | Field height | 36 | `controlHeight` (34) | as G4a |
   | Field outline | on hover | on hover and focus | as `TextField` |
@@ -3019,15 +3026,18 @@ The approved mockup, described:
 - **Left:** a narrow rail with the Data tab (a labeled icon with a project-count badge),
   which opens and closes one collapsible panel. The Query tab is gone (decision 120).
   - **Data tab:** "Projects" first: the project layers and a drop hint. With no project
-    the section is a large drop zone. Each layer's row (`ProjectRow.qml`): a palette
-    ring, the file's name, "N stations · span" (UTC), then the eye, Zoom to and Remove.
+    the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row (`ProjectRow.qml`): a palette
+    ring, the file's name, "N stations · span" (UTC), then the eye (filled while shown,
+    struck while hidden), Zoom to and Remove.
     The Data tab's badge counts the layers. The Add data button is the tab's footer.
   - **Then "Observation networks"** (D113): a heading with the network count and
     Collapse all, a filter, and the network tree. A tree row is a country (its code in a
     badge, a globe for International), a network (its color dot) or a station type
     (§5.2), indented by level. A country or network has a chevron, a caption, and an eye
-    for every type under it: on while all are shown, open while some are, struck while
-    none is. A type has a switch. A type row counts its type's stations in view even
+    for every type under it: filled while all are shown, an outline while some are, struck
+    while none is. A type has a switch. Names start in one column, a type's under its
+    network's, and counts end in one: the eyes and switches share a column as wide as a
+    switch's track. Rows are 34 px apart, networks 4 px more. A type row counts its type's stations in view even
     while its switch is off: what switching it on would draw. A network row counts the
     stations drawn, each once, so it is not the sum of its type rows; a country row sums
     its networks.
@@ -3086,22 +3096,28 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   opens in the browser). The brand menu and the macOS Help menu hold the three too.
 - **Theme.** The theme button sets Light or Dark explicitly; System returns with Settings
   (G12).
-- **Rail and panel: a drawer (D104; as built in G13a).** One `Card` (`drawer`) holds the
+- **Rail and panel: a drawer (D104, D146).** One `Card` (`drawer`) holds the
   rail and, while open, `SidePanel` (a surface-less `T.Pane`: title, Hide panel, a
   default content slot of pages, which `Shell.qml` declares (one,
-  `DataPanel`, since decision 120), in the rail's order, and `footers`, one per page in the same order, pinned under the
-  scrolling page: the Data tab's is the Add data button). A page taller than the panel
-  scrolls, with a scroll indicator in a strip kept clear at its right. The card grows out of the rail when the panel opens; a divider
-  between the rail and the panel is broken at the current tab, and the tab's tint
-  (`drawerJoin`) is drawn as one shape from the tab's left edge to the panel, rounded on
-  the tab's side, so the tab and the panel read as one surface. The joined tab
-  (`RailTab.joined`) draws no tint of its own: two translucent tints darken where they
-  overlap. A tab opens the drawer on its page; another tab swaps the page; the
-  current tab, Hide panel or Esc with the focus inside closes it, the focus going to the
-  current tab. It never opens on hover. Open or closed is `app::SidePanelState`
-  (`state/sidePanelOpen`), closed at first. One Tab stop on the rail, the current tab. The
-  Data badge is 0 until G13 counts projects. Tests: `tests/ui/test_shell.cpp` ("The drawer
-  …" cases), `tests/app/test_side_panel_state.cpp`.
+  `DataPanel`, since decision 120), in the rail's order, and `footers`, one per page in the
+  same order, pinned under the scrolling page: the Data tab's is the Add data button).
+  - *The joined tab.* `RailStrip` lies under the rail while the panel is open: the rail's
+    column in `Tokens.railStrip`, and the open tab cut from `surfaceSolid`, running into the
+    panel with concave corners (`radiusSmall`) above and below. No tint, no line between
+    rail and panel. The title and Hide panel are level with the tab.
+  - *Size.* `Tokens.railWidth` closed, and `sidePanelWidth` more when open. The open drawer
+    runs down to `space4` above the window's bottom, so Add data and the bottom edge stay
+    where they are as groups open and close.
+  - *The page.* The content is 296 px wide with `space4` at each side, the scroll indicator
+    in the right one. A page taller than the panel scrolls; a hairline across the panel,
+    over the footer, shows only while the page goes on under it.
+  - *Opening.* A tab opens the drawer on its page; another tab swaps the page; the
+    current tab, Hide panel or Esc with the focus inside closes it, the focus going to the
+    current tab. It never opens on hover. Open or closed is `app::SidePanelState`
+    (`state/sidePanelOpen`), closed at first. One Tab stop on the rail, the current tab. The
+    Data badge counts the project layers.
+  - *Tests:* `tests/ui/test_shell.cpp` ("The drawer …" cases), `tests/ui/test_rail.cpp`,
+    `tests/app/test_side_panel_state.cpp`; pictures by `mov_ui_tests "[panel-screenshot]"`.
 - **Data tab (G17, D113).** Projects first, then Observation networks.
   - *The tree's rows* are a pure function in `view`: `view::NetworkTree`
     (`network_tree.hpp`) over a `NetworkList`, the networks with their country

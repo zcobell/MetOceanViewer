@@ -23,9 +23,12 @@ ColumnLayout {
 
     readonly property bool hasProjects: panel.projectLayers.count > 0
 
-    spacing: Tokens.space3
+    // Each part sets its distance from the one over it.
+    spacing: 0
 
     SectionHeading {
+        Layout.preferredHeight: Tokens.space5
+        verticalAlignment: Text.AlignVCenter
         text: qsTr("Projects")
     }
 
@@ -33,19 +36,24 @@ ColumnLayout {
         model: panel.projectLayers
 
         delegate: ProjectRow {
+            Layout.topMargin: Tokens.space1
             layers: panel.projectLayers
         }
     }
 
-    // The drop zone: the empty state, or a line after the rows.
+    // The drop zone: the empty state, or a line after the rows. Taller only
+    // for a text that needs it.
     Rectangle {
         objectName: "dropZone"
         Layout.fillWidth: true
-        implicitHeight: (panel.hasProjects ? dropLine.implicitHeight : dropHint.implicitHeight) + 2 * (panel.hasProjects ? Tokens.space2 : Tokens.space5)
+        Layout.topMargin: panel.hasProjects ? Tokens.space2 : Tokens.space1
+        implicitHeight: panel.hasProjects ? Math.max(Tokens.dropLineHeight, dropLine.implicitHeight + 2 * Tokens.space2) : Math.max(Tokens.dropZoneHeight, dropHint.implicitHeight + 2 * Tokens.space1)
         radius: Tokens.radiusMedium
-        color: Tokens.surfaceSunken
-        border.color: Tokens.outlineStrong
-        border.width: Tokens.outlineWidth
+        color: panel.hasProjects ? "transparent" : Tokens.surfaceSunken
+
+        DashedOutline {
+            radius: parent.radius
+        }
 
         TextLabel {
             id: dropLine
@@ -66,7 +74,7 @@ ColumnLayout {
             anchors.centerIn: parent
             visible: !panel.hasProjects
             width: parent.width - 2 * Tokens.space4
-            spacing: Tokens.space1
+            spacing: Tokens.space1 / 2
 
             Icon {
                 Layout.alignment: Qt.AlignHCenter
@@ -93,13 +101,14 @@ ColumnLayout {
 
     Rectangle {
         Layout.fillWidth: true
-        Layout.topMargin: Tokens.space1
+        Layout.topMargin: Tokens.space4
         implicitHeight: Tokens.outlineWidth
         color: Tokens.divider
     }
 
     RowLayout {
         Layout.fillWidth: true
+        Layout.topMargin: Tokens.space2
         spacing: Tokens.space2
 
         SectionHeading {
@@ -116,6 +125,8 @@ ColumnLayout {
 
         IconButton {
             objectName: "collapseAllButton"
+            // Over the eyes.
+            Layout.rightMargin: (Tokens.switchTrackWidth - Tokens.controlHeight) / 2
             glyph: Icons.unfold_less
             text: qsTr("Collapse all")
             onClicked: panel.networks.collapseAll()
@@ -127,6 +138,7 @@ ColumnLayout {
 
         objectName: "networkFilter"
         Layout.fillWidth: true
+        Layout.topMargin: Tokens.space1
         // Far more than any name; a paste cannot be a book.
         maximumLength: 100
         placeholderText: panel.networks.countryLevel ? qsTr("Filter countries, networks and types") : qsTr("Filter networks and types")
@@ -147,6 +159,7 @@ ColumnLayout {
     TextLabel {
         objectName: "filterCaption"
         Layout.fillWidth: true
+        Layout.topMargin: Tokens.space2
         visible: panel.networks.filtering
         text: panel.networks.nothingMatches ? panel.networks.filterCaption : panel.networks.filterCaption + "\n" + qsTr("↓ moves into the list · Esc clears")
         color: Tokens.textSecondary
@@ -156,6 +169,7 @@ ColumnLayout {
 
     Button {
         objectName: "clearFilterButton"
+        Layout.topMargin: Tokens.space2
         visible: panel.networks.nothingMatches
         variant: Button.Quiet
         text: qsTr("Clear")
@@ -170,6 +184,7 @@ ColumnLayout {
 
         objectName: "networkTree"
         Layout.fillWidth: true
+        Layout.topMargin: Tokens.space2
         rows: panel.networks
         onTyped: text => {
             filter.forceActiveFocus(Qt.ShortcutFocusReason);

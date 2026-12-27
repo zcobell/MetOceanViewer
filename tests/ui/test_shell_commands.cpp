@@ -341,6 +341,7 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   QObject* const menu = popup_named(harness, "brandMenu");
   open_from_keyboard(harness, *button, *menu);
   check_drawn_in_window(harness, *menu);
+  check_popup_gap(harness, *button, *menu);
   CHECK(harness.accessibility_tree().contains(
       QStringLiteral("  PopupMenu \"\" focused\n"
                      "    MenuItem \"New session\" disabled\n"
@@ -525,6 +526,20 @@ TEST_CASE("A second click on the menu and help buttons closes their menus",
   CHECK_FALSE(is_open(*popup_named(rig.harness, "brandMenu")));
 }
 
+TEST_CASE("The search's sources open just under their chip", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QuickHarness& harness = rig.harness;
+  harness.click(*item_named(harness, "searchField"));
+  const QQuickItem* const chip = item_named(harness, "scopeChip");
+  REQUIRE(drive_until([&] { return chip->isVisible() and chip->width() > 0; },
+                      std::chrono::seconds{5}));
+  harness.click(*chip);
+  const QObject* const menu = popup_named(harness, "scopeMenu");
+  REQUIRE(wait_until_opened(*menu));
+  check_popup_gap(harness, *chip, *menu);
+}
+
 TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
@@ -532,6 +547,7 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
   QObject* const menu = popup_named(harness, "helpMenu");
   open_from_keyboard(harness, *item_named(harness, "helpButton"), *menu);
   check_drawn_in_window(harness, *menu);
+  check_popup_gap(harness, *item_named(harness, "helpButton"), *menu);
   CHECK(menu_commands(*menu, commands_of(actions_of(rig))) ==
         QStringList{QStringLiteral("showFirstRunCard"),
                     QStringLiteral("keyboardShortcuts"),

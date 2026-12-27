@@ -70,7 +70,7 @@ Column {
                 id: basemapMenu
 
                 objectName: "basemapMenu"
-                x: -basemapMenu.width - Tokens.space2
+                x: -basemapMenu.width - Tokens.space1
                 y: basemapButton.height - basemapMenu.height
 
                 MenuRow {

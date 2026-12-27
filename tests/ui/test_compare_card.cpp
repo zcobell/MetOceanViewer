@@ -398,9 +398,12 @@ TEST_CASE("a row's eye and cross work by hand, and take no focus",
           "[ui][compare_card]") {
   Rig rig;
   rig.compare({1, 2});
-  rig.harness().click(*item_in(rig.row(0), "compareEye"));
+  const QQuickItem& eye = *item_in(rig.row(0), "compareEye");
+  mov::test::check_eye_says_it(eye, true);
+  rig.harness().click(eye);
   CHECK_FALSE(rig.first_shown());
   CHECK_FALSE(rig.row(0).property("highlighted").toBool());
+  mov::test::check_eye_says_it(eye, false);
   rig.harness().click(*item_in(rig.row(0), "compareRemove"));
   CHECK(rig.letters() == "B");
   CHECK_FALSE(rig.item("compareMembers").hasActiveFocus());

@@ -53,11 +53,15 @@ template <class P>
   return std::get<BlockName<P>>(block_names).name;
 }
 
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr std::string_view block_name(CatalogKind kind) noexcept {
   return std::visit([]<class P>(P /*provider*/) { return block_name<P>(); },
                     kind);
 }
 
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr core::DataSource source_of(CatalogKind kind) noexcept {
   return std::visit([]<class P>(P /*provider*/) { return P::source; }, kind);
 }

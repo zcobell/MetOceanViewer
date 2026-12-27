@@ -69,6 +69,7 @@ class TaskStop {
   /// cancel() for a task that has not started, and nothing for one that has:
   /// for a caller that must know what a running task did, which a cancelled
   /// future does not tell. Whether it took the task out.
+  // NOLINTNEXTLINE(modernize-use-nodiscard): the answer may not matter
   bool drop_if_queued() const;
 
  private:
@@ -76,6 +77,7 @@ class TaskStop {
   struct Core;
   /// Takes the task out of the queue; for one that runs, cancels its future if
   /// `running_too`. Whether it took it out.
+  // NOLINTNEXTLINE(modernize-use-nodiscard): cancel() has no use for it
   bool stop(bool running_too) const;
   TaskStop(std::weak_ptr<Core> core, std::uint64_t id) noexcept
       : core_{std::move(core)}, id_{id} {}
@@ -254,6 +256,8 @@ template <class Task, class OnThrow>
     SerialQueue& queue, SerialQueue::Priority priority, Task task,
     OnThrow on_throw) {
   return queue.post(priority,
+                    // guarded() turns a throw into a value.
+                    // NOLINTNEXTLINE(bugprone-exception-escape)
                     [task = std::move(task), on_throw = std::move(on_throw)](
                         core::StopToken stop) mutable noexcept {
                       auto call = [&] { return task(std::move(stop)); };

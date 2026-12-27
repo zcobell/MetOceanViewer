@@ -115,7 +115,7 @@ Card {
                     id: scopeMenu
 
                     objectName: "scopeMenu"
-                    y: parent.height
+                    y: parent.height + Tokens.space1
                     x: parent.width - scopeMenu.width
                 }
 

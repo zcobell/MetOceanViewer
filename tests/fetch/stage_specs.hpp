@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <expected>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <variant>
@@ -20,6 +21,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/paging.hpp"
 #include "mov/fetch/plan/coops.hpp"
@@ -143,7 +145,7 @@ struct UsgsDataSpec {
 
 struct UsgsBind {
   static std::expected<UsgsDataSpec::Request, Failure> bind(
-      const cu::Continuous& request, std::vector<cu::SeriesInfo> rows) {
+      const cu::Continuous& request, const std::vector<cu::SeriesInfo>& rows) {
     return usgs::bind(request, rows);
   }
 };
@@ -178,11 +180,10 @@ struct CoopsStationsSpec {
 
   static std::expected<std::vector<Unit>, Error> initial(const Request& r,
                                                          core::Time /*now*/) {
-    std::vector<Unit> units;
-    for (std::uint32_t i = 0; i < r.lists; ++i) {
-      units.push_back({.index = i});
-    }
-    return units;
+    return core::to_vector(std::views::iota(std::uint32_t{0}, r.lists) |
+                           std::views::transform([](std::uint32_t i) {
+                             return Unit{.index = i};
+                           }));
   }
   static std::vector<Target> targets(const Request& /*r*/, const Unit& u) {
     return {u};

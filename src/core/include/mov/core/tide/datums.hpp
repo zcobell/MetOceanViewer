@@ -351,17 +351,19 @@ class Datums {
   [[nodiscard]] constexpr const DatumHeights& published() const& noexcept {
     return published_;
   }
-  const DatumHeights& published() const&& = delete;
+  [[nodiscard]] const DatumHeights& published() const&& = delete;
   [[nodiscard]] constexpr const std::optional<ComputedDatums>& computed()
       const& noexcept {
     return computed_;
   }
-  const std::optional<ComputedDatums>& computed() const&& = delete;
+  [[nodiscard]] const std::optional<ComputedDatums>& computed() const&& =
+      delete;
   [[nodiscard]] constexpr const std::optional<std::string>& published_epoch()
       const& noexcept {
     return published_epoch_;
   }
-  const std::optional<std::string>& published_epoch() const&& = delete;
+  [[nodiscard]] const std::optional<std::string>& published_epoch() const&& =
+      delete;
 
   /// Both sets as a core DatumTable, for shift (CD 2.11).
   [[nodiscard]] constexpr DatumTable table() const noexcept {

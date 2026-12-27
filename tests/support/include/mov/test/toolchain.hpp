@@ -16,6 +16,8 @@
 // constexpr variant destructor (P2231R1, __cpp_lib_variant 202106L). Apple
 // libc++ 16 and 17 (LLVM 17 to 19) lack it, so a constexpr Unit or QuantityId
 // is ill-formed there.
+// Macros, since they choose a declaration keyword and a Catch2 macro.
+// NOLINTBEGIN(cppcoreguidelines-macro-usage)
 #if defined(__cpp_lib_variant) && __cpp_lib_variant >= 202106L
 #define MOV_TEST_CONSTEXPR_VARIANT 1
 #else
@@ -32,3 +34,4 @@
 #define MOV_STATIC_REQUIRE_VARIANT(...) REQUIRE(__VA_ARGS__)
 #define MOV_STATIC_REQUIRE_FALSE_VARIANT(...) REQUIRE_FALSE(__VA_ARGS__)
 #endif
+// NOLINTEND(cppcoreguidelines-macro-usage)
