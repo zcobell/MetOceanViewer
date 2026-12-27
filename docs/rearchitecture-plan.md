@@ -923,7 +923,8 @@ style A). The mockups are not in the repository.
      follow-up).** It grows out of the rail as one surface with the active tab joined to it;
      a click on the active tab, the close button or Esc closes it, another tab swaps its
      content; it does not open on hover. Open or closed is remembered (`state/`), and after
-     the first run it starts closed, so the map gets the space by default.
+     the first run it starts closed, so the map gets the space by default. *Refined by
+     decision 146:* how the tab is joined, and the panel's height.
 105. **More gauge networks will be added later (decided 2026-12-19).** None is scheduled; the
      candidates and their APIs, licences and caveats are in `docs/research/gauge-networks.md`
      (NWPS, ECCC, UK EA, PEGELONLINE, Hub'Eau, Kartverket, OPW, NZ Hilltop and others). Design
@@ -1136,13 +1137,32 @@ style A). The mockups are not in the repository.
      that did not confirm; always for IMEDS, which holds no station ids), closes the question, and
      the app stays open with the toast (`docs/chart-design.md` §6.4). On macOS a quit whose reason
      the app does not know asks, rather than cancel the export.
-144. **A chart's lines draw in from left to right (decided 2026-12-26, owner).** When a chart's
-     data is new (a station's first display, a new range, datum or measure, a compare member's
-     first line) its lines are revealed from the left over `Tokens.durationLong` with
-     `Tokens.easing`, and the card grows to the chart's height instead of jumping. A pan, a zoom,
-     a resize, a theme or units change of data already shown, and a refresh that appends points
-     stay instant; images and exports never animate (`docs/chart-design.md` §7). Decisions
-     130 to 143 are on the branch `phase6-design` until Phase 6 starts.
+144. **A chart's lines draw in from left to right (decided 2026-12-26, owner; amended by 147).**
+     When a chart's data is new (a station's first display, a new parameter or range, Retry, a
+     compare member's first line) its lines are revealed from the left over
+     `Tokens.durationLong` with `Tokens.easing`, and the card grows to the chart's height instead
+     of jumping. A pan, a zoom, a resize, a theme or units change of data already shown, another
+     datum, and a refresh that appends points stay instant; images and exports never animate
+     (`docs/chart-design.md` §7). Decisions 130 to 143 are on the branch `phase6-design` until
+     Phase 6 starts.
+146. **The open Data panel is a joined tab (decided 2026-12-26, owner; refines 104).** Rail and
+     panel stay one card. While the panel is open the rail's column is a step darker
+     (`Tokens.railStrip`, dark #15181d), and the open tab is cut from the panel's own surface and
+     runs into it, with no tint and no line between them. A closed tab is a plain button. The
+     panel runs the full height of the window while open, with Add data pinned at its foot. An
+     eye says its state by its glyph alone: filled for all, outline for some, struck for none.
+     A popup stands `Tokens.space1` from the control that opens it
+     (`docs/gui-design.md` §6.6).
+147. **Motion only where it says something (decided 2026-12-26, owner; amends 144).** An
+     animation shows where something came from, what is new, or keeps one thing in sight while it
+     changes; whatever does none of these is instant. In the owner's words: "so we don't appear
+     to have animations for animations sake", and "that goes for all animations". Typing, arrow
+     keys, hover, the crosshair and the tree's rows are always instant. Leaving is quicker than
+     arriving, input works from the first frame, and a second click turns a motion round from
+     where it is. `docs/gui-design.md` §6.7 has the list; nothing outside it moves. Another datum
+     is instant (the observations are the same); the Compare card's measure, Chart or Table, and
+     Overlay or Stacked fade from the old view in 120 ms. Settings › Appearance has "Reduce
+     motion", off at first: on, nothing moves. Nothing moves on a software renderer either.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
