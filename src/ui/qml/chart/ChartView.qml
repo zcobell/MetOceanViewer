@@ -309,8 +309,9 @@ Item {
                                 width: stack.width
                                 surface: view.surface
                                 row: index
-                                // The heading names the content's first series, shown
-                                // or not: no other pane goes without its own title.
+                                // The heading names the content's first series,
+                                // shown or not: no other pane goes without its
+                                // own title.
                                 titled: !(leadsContent && view.headingOutside)
                                 titleWidth: index === 0 && pill.visible && !view.headingOutside ? width - pill.width - Tokens.space3 : width
                                 labelsNow: index === 0 && !own.pillInPlot
@@ -320,9 +321,9 @@ Item {
                                 lettered: view.lettersAtEnds
                                 highlightedLetter: view.chart.highlightedLetter
                                 debuts: lineDebuts
-                                // A series shown again brings its pane: it fades into
-                                // the room that the card makes. On a new chart the
-                                // panes are there with it.
+                                // A series shown again brings its pane: it
+                                // fades into the room that the card makes. On a
+                                // new chart the panes are there with it.
                                 Component.onCompleted: {
                                     if (!Tokens.motion || view.sharedHeight > 0 || own.contentIsNew || !own.settled)
                                         return;
@@ -333,9 +334,9 @@ Item {
                                 SequentialAnimation {
                                     id: arrival
 
-                                    // Not a PauseAnimation: that has a timer of its own,
-                                    // which does not wait for the frames, as the card's
-                                    // growth does.
+                                    // Not a PauseAnimation: that has a timer of
+                                    // its own, which does not wait for the
+                                    // frames, as the card's growth does.
                                     NumberAnimation {
                                         target: pane
                                         property: "opacity"

@@ -131,7 +131,7 @@ Item {
             spacing: Tokens.space1
 
             // Light or dark: the user's choice from now on, over the
-            // system's (Settings brings System back, G12).
+            // system's (Settings brings System back).
             IconButton {
                 objectName: "themeButton"
                 glyph: row.appearance.dark ? Icons.light_mode : Icons.dark_mode

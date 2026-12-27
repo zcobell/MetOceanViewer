@@ -28,7 +28,7 @@ or by running the prototype of §1.
 | E2 | Constituent model | SP 98 Darwin arguments and integer compounds of them, combined through a named monoid (`Argument`, §2.2). A constexpr NOS catalogue lives in core; the file's own dictionary is authoritative at run time (HJ §7.3). |
 | E3 | Time base | `Time` (`sys_time<ms>`, UTC). Each sample's argument is `σ·Δh + (V₀+u)` with Δh = hours since 1 January of the sample's own year (≤ 8,784 h), wrapped into [0°, 360°) before the trig call. Sample grids are anchored to the Unix epoch with floor division, so they are correct before 1970. |
 | E4 | Extremes | Per year segment (no extremum at the New Year step), on an epoch-anchored grid, with **guaranteed** root isolation: a cell is excluded only when the Lipschitz bound M = Σ f·H·ω² proves h′ has no root in it. Classified by the direction of the sign change. Then CO-OPS's 2-hour separation filter (HJ §5.5), measured on a year of CO-OPS data. |
-| E5 | Subordinates | NOAA's rule (verified exact): time offsets, then a ratio or additive height relative to the offsets datum. Inverted pairs are dropped as a unit. The curve between events is XTide's warp, with a clamped ratio, labelled interpolated. |
+| E5 | Subordinates | NOAA's rule (verified exact): time offsets, then a ratio or additive height relative to the offsets datum. Inverted pairs are dropped as a unit. The curve between events is XTide's warp, with a clamped ratio, labeled interpolated. |
 | E6 | Datums | A reference series comes out relative to MSL, a subordinate series relative to `offsets.datum`, and both carry their datum as data (`TimeSeries` meta, `Events::datum`). Conversion goes through `shift` (CD §2.11, decision 18). `VerticalDatum` gains `hat`, `lat`, `dtl`. Each datum height records whether it was published or computed from harmonics. |
 | E7 | Types | Resolved, read-only **views** (`ReferenceView`, `SubordinateView`) are the only inputs of prediction, and only `HarmonicsFile` builds them. Subordinates point at references through `ReferenceIndex`, so a chain cannot be expressed; the reference's offsets-datum height is checked once, so prediction has no "missing datum" error. |
 | E8 | Reader | nlohmann/json `parse` with a **parser callback** that decodes and discards each station (measured: no memory growth over the input text). The decode is lenient into raw records that keep unknown members as data; strictness is decided after `version` is known. Errors are `SyntaxError{offset}` or `LocatedError{pointer, value}`. `parse_harmonics` stops at the first error in a pinned order; `validate_harmonics` accumulates. |
@@ -620,7 +620,7 @@ struct TooMuchWork { std::uint64_t estimated, limit; friend constexpr bool opera
 using PredictionError = std::variant<YearOutOfRange, TooMuchWork, Cancelled>;
 
 /// Heights above the station's MSL at t = k·step (k integer, counted from 1970-01-01T00:00Z with floor
-/// division, also before 1970) within [begin, end). Meta: water_level_prediction, metre, datum msl.
+/// division, also before 1970) within [begin, end). Meta: water_level_prediction, meter, datum msl.
 std::expected<TimeSeries, PredictionError>
 predict(const ReferenceView& station, TimeRange range, Interval step, const PredictionLimits& limits = {}, StopToken stop = {});
 
@@ -652,7 +652,7 @@ readers poll too (io names it `io::StopToken`); CD §1.1 rules `std::stop_token`
    `h = z0 + Σ A·cos(rad(wrap(ω·Δh + φ₀)))`, where `wrap` is `Phase::wrap`: fmod, then +360 if
    negative, then 0 if the result rounded to 360. Check `stop` once per segment and every 2¹⁶
    samples (`Cancelled`).
-5. **Output.** `TimeSeries::make` (always finite samples) with meta `{water_level_prediction, metre,
+5. **Output.** `TimeSeries::make` (always finite samples) with meta `{water_level_prediction, meter,
    msl}`. The caller relabels it with the station name.
 
 ### 3.2 Numerical concerns
@@ -756,7 +756,7 @@ Gulf reference.
 std::expected<TimeSeries, PredictionError>
 subordinate_predict(const SubordinateView& station, TimeRange range, Interval step,
                     const PredictionLimits& l = {}, StopToken stop = {});
-// meta: water_level_prediction, metre, datum = offsets.datum, label suffix " (interpolated)"
+// meta: water_level_prediction, meter, datum = offsets.datum, label suffix " (interpolated)"
 ```
 
 This is XTide's warp, restated from `thirdparty/xtide-2.15.1/libxtide/SubordinateStation.cc:209-218`
@@ -796,10 +796,10 @@ curve would overshoot its own events.
 
 - **Units.** `convert(series, Unit{LengthUnit::foot})`, exact 0.3048. v4 used ×3.28084.
 - **Origin labels.** `Datums::origin(X)` tells the UI and exporters whether X was published or
-  computed from harmonics. Computed datums are labelled "computed from harmonics, not observed" in
+  computed from harmonics. Computed datums are labeled "computed from harmonics, not observed" in
   the datum selector, the chart axis and export metadata (HJ §8.4, owner decision 2026-10-08).
 - **Offered datums.** The app offers exactly what `Datums::table()` can deliver, plus MSL for
-  reference stations. This fixes v4's "always MLLW" labelling (§9.1).
+  reference stations. This fixes v4's "always MLLW" labeling (§9.1).
 
 ---
 
@@ -1086,7 +1086,7 @@ python -I tools/check_harmonics_schema.py harmonics-2026-10-08.json.gz          
    `source:record` go to the winner's `provenance.also_in`.
 5. **Inconsistency guard.** Cluster members matched by id whose M2 phases differ by more than 30°
    give the winner the flag `possible_datum_issues` and are logged. This catches local time
-   labelled as UTC.
+   labeled as UTC.
 6. Records within the radius whose M2 disagrees stay distinct and are logged as near-duplicates.
 7. **Tests.** Shuffle the inputs (10 random permutations): byte-identical output. Run the whole
    build under `PYTHONHASHSEED=0` and `PYTHONHASHSEED=12345`: byte-identical output apart from
@@ -1250,7 +1250,7 @@ incidentally (bug 4 below).
 | Fixed 300 s interval | `xtidedata.cpp:33` | User-selectable 1/5/6/10/15/30/60 min, default 6 (CO-OPS default), plus high/low only |
 | Whole-day range, [start 00:00, end + 1 d 00:00) | `MetOceanViewer/src/xtide.cpp:60-66` | `TimeRange` from the left panel, UTC |
 | Units m/ft via ×3.28084 | `xtide.cpp:125-130` | `convert`, exact 0.3048 ft |
-| Datums MLLW, MLW, MSL, MHW, MHHW, NGVD29, NAVD88 from CSV offsets relative to MLLW | `stationlocations.cpp:166-186`, `hmdfstation.cpp:158-184` | `Datums` from the file (§5); only the datums present, labelled published or computed |
+| Datums MLLW, MLW, MSL, MHW, MHHW, NGVD29, NAVD88 from CSV offsets relative to MLLW | `stationlocations.cpp:166-186`, `hmdfstation.cpp:158-184` | `Datums` from the file (§5); only the datums present, labeled published or computed |
 | Save data (IMEDS/netCDF) and plot (JPG/PDF) | `uixtidetab.cpp:51-124` | SN/IMEDS/CSV writers (Phase 2) and Phase 5 export |
 
 v4 bugs **not** to reproduce (each gets a regression test where it maps onto v5 code):
@@ -1259,13 +1259,13 @@ v4 bugs **not** to reproduce (each gets a regression test where it maps onto v5 
    names. v5 uses ids.
 2. Start and end are built in the **station's local zone** (`tideprediction.cpp:76-81`) while the
    output is parsed as UTC (`:91-96`). v5 is UTC end to end.
-3. The datum is labelled `"mllw"` regardless of the TCD's datum (`tideprediction.cpp:104`). The CLI
+3. The datum is labeled `"mllw"` regardless of the TCD's datum (`tideprediction.cpp:104`). The CLI
    labels "MLLW" after shifting to another datum, and also when the shift failed
    (`MetOceanData/metoceandata.cpp:335-345`, plan bug 24). v5 sets the meta datum from §5;
    `[regression][B24]`.
 4. The list included 1,042 XTide **current** stations (names ending in "Current"; 1,049 rows
-   contain the word) and plotted them as water levels: every series is labelled "Water Surface
-   Elevation" (`xtide.cpp:139-141`) and requested and labelled in metres
+   contain the word) and plotted them as water levels: every series is labeled "Water Surface
+   Elevation" (`xtide.cpp:139-141`) and requested and labeled in meters
    (`tideprediction.cpp:83,103`). v5's format 1.0 has no current stations, and a future 1.1 would
    need a distinct quantity.
 5. `-999999` offset sentinels tested with `< -900` (`stationlocations.cpp:174-179`, also `:90-95`).

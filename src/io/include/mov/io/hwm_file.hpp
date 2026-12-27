@@ -44,12 +44,12 @@ namespace mov::io {
 ///    statistics rely on that).
 ///
 /// Errors: `wrong_field_count` (not five to seven fields, or seven without the
-/// difference), `bad_number`,
-/// `out_of_range` (a number that does not fit a double, a position that is
-/// not a Location, or an elevation beyond +-1e4 m), `too_large` (more than
-/// `ctx.limits.max_elements` numbers: five per mark), `empty_input` (no mark
-/// at all, a header alone included), Cancelled (`ctx.stop`, polled every 1024
-/// rows). The line and the byte column of the field are in the ParseError.
+/// difference), `bad_number`, `out_of_range` (a number that does not fit a
+/// double, a position that is not a Location, or an elevation beyond +-1e4 m),
+/// `too_large` (more than `ctx.limits.max_elements` numbers: five per mark),
+/// `empty_input` (no mark at all, a header alone included), Cancelled
+/// (`ctx.stop`, polled every 1024 rows). The line and the byte column of the
+/// field are in the ParseError.
 [[nodiscard]] std::expected<Read<std::vector<core::HighWaterMark>>, Error>
 parse_hwm_csv(std::string_view text, core::LengthUnit unit,
               const ReadContext& ctx);

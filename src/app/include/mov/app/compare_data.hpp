@@ -72,9 +72,9 @@ struct Drawn {
 struct NoValues {
   friend constexpr bool operator==(NoValues, NoValues) = default;
 };
-/// It has values, and none in the time that the comparison covers. So can a
-/// project station's be, whose data are its whole file's: a storm of years ago
-/// beside a gauge's last day.
+/// It has values, but none in the time that the comparison covers. A project
+/// station can be in this state too, because its data are its whole file's: a
+/// storm of years ago beside a gauge's last day.
 struct Elsewhere {
   /// From its first value to its last.
   core::TimeRange values;
@@ -116,8 +116,8 @@ using CompareRange = std::variant<SettlingRange, SettledRange>;
 /// The range as it was asked for last.
 [[nodiscard]] const core::QueryRange& asked_of(const CompareRange& range);
 /// The instants the fetched members' data are of, or will be. A project
-/// station's are of its file, so without a fetched member
-/// (CompareSet::any_fetched) they are nobody's.
+/// station's data are of its file's instants, so without a fetched member
+/// (CompareSet::any_fetched) these instants are no member's.
 [[nodiscard]] std::optional<core::TimeRange> instants_of(
     const CompareRange& range);
 
@@ -134,17 +134,17 @@ struct CompareDataSources {
 /// StationFetch and one display each. It follows the set by itself, and is
 /// told only of a range, a refresh, a Retry and a Cancel.
 ///
-/// **It tells nothing and starts nothing while the set tells.** A member that
+/// **It emits nothing and starts nothing while the set emits.** A member that
 /// joins is Waiting at once; its fetch starts on the next turn of the event
 /// loop. A cache hit or a seed ends inside that start, so every stateChanged
 /// comes after all of the set's listeners have heard of the member, and a
 /// listener of stateChanged or rangeChanged may do anything to the set and to
 /// this object but destroy it. The set's own listeners may not call this
-/// object's set_range, refresh, retry or cancel, which tell (asserted).
+/// object's set_range, refresh, retry or cancel, since these emit (asserted).
 ///
-/// **State before signals.** Whatever happens to several members happens to
-/// all of them before the first is told of. At every signal the data of each
-/// Ready fetched member are of instants_of(range()).
+/// **State before signals.** A change to several members is made to all of them
+/// before the first signal about it. At every signal the data of each Ready
+/// fetched member are of instants_of(range()).
 ///
 /// **Fetched members** are all but the project stations (view::is_fetched).
 ///
@@ -163,16 +163,16 @@ struct CompareDataSources {
 ///   what loads goes on loading, and nothing new starts.
 /// - **What a range that settled starts again:** every fetched member when its
 ///   instants changed; and of all members those that failed or stalled, and
-///   those whose range went on after they were fetched. refresh() settles the
-///   range at once, a Latest one at the new now, and starts cancelled members
-///   as well.
+///   those whose range was not over when they were fetched. refresh() settles
+///   the range at once, a Latest one at the new now, and starts cancelled
+///   members as well.
 /// - **Cancel stays:** a member the user cancelled is started again only by
 ///   retry() and refresh(), not by a new range or a new catalog.
-/// - **Seed.** A member whose request over the set's range is the one Details
-///   shows the answer of takes Details' series, and sends nothing. The first
-///   member then brings Details' range too, a Latest one while it is younger
-///   than seed_age. A request that Details is still waiting for is sent a
-///   second time.
+/// - **Seed.** Details may already show the answer to the request that a member
+///   would send over the set's range. The member then takes Details' series and
+///   sends nothing. The first member then brings Details' range too, a Latest
+///   one while it is younger than seed_age. A request that Details is still
+///   waiting for is sent a second time.
 /// - **A changed choice** (CompareSet::choiceChanged) fetches again only when
 ///   it makes another request of the same range.
 /// - **Displays.** A changed DisplaySetting displays the series held again and
@@ -180,12 +180,12 @@ struct CompareDataSources {
 ///   max_displays are made at once, in slot order, for the memory each takes
 ///   (docs/chart-design.md §6.3 has the figures).
 /// - **Results** are a member's only while its MemberId is here and its
-///   display key is the one the result was made for. The key moves on with
-///   every start of its fetch too, so an answer to an older request never
+///   display key is the one the result was made for. The key also changes with
+///   every start of the member's fetch, so an answer to an older request never
 ///   lands.
 /// - **A member that leaves** stops its fetch at once and deletes it on a later
-///   turn (StationFetch's class comment). Nothing is told of it here:
-///   CompareSet::removed is.
+///   turn (StationFetch's class comment). This class emits nothing for it:
+///   CompareSet::removed is the signal.
 ///
 /// The members share the request gate with the rest of the app, which admits
 /// a few requests per host at a time (fetch::policy), the selected station's

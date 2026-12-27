@@ -118,7 +118,7 @@ struct SeriesTarget {
     const SeriesTarget& target, const Body& body, const io::ReadContext& ctx);
 
 /// A site's series as a set: unique ids (a repeated one is
-/// DuplicateSeries{id}, labelled Resolution{0}).
+/// DuplicateSeries{id}, labeled Resolution{0}).
 [[nodiscard]] std::expected<io::Read<core::usgs::SeriesSet>, Error>
 series_set_of(std::vector<core::usgs::SeriesInfo> rows);
 
@@ -198,7 +198,7 @@ struct SeriesSpec {
 };
 
 /// The bind between the stages: the rows to the data request
-/// (usgs::bind; its failures are labelled Resolution{0}).
+/// (usgs::bind; its failures are labeled Resolution{0}).
 struct Resolve {
   [[nodiscard]] static std::expected<DataRequest<core::usgs::Continuous>,
                                      Failure>

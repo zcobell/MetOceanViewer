@@ -37,7 +37,7 @@ struct AdcircRun {
   /// The global `nws`, the meteorological forcing.
   std::optional<int> nws;
   /// The globals `slam0`, `sfea0`: longitude (x) and latitude (y) of the
-  /// centre of the projection; nullopt unless both are there and finite.
+  /// center of the projection; nullopt unless both are there and finite.
   std::optional<core::Xy> centre;
 
   /// nullopt: the file does not say.
@@ -51,7 +51,7 @@ struct AdcircRun {
 enum class StationAxes : std::uint8_t {
   as_written,        // `x`
   exchanged,         // `y`: `y` has values that are no latitude
-  judged_exchanged,  // `y`, by the centre of the run's projection
+  judged_exchanged,  // `y`, by the center of the run's projection
   uncertain,         // the file does not tell
 };
 
@@ -64,15 +64,15 @@ enum class StationAxes : std::uint8_t {
 ///  - an `x` outside -86 to 90 degrees is no latitude (nothing south of that
 ///    is sea): as written;
 ///  - else a `y` outside them is none either: exchanged;
-///  - else the centre of the run's projection decides, when the middle of the
+///  - else the center of the run's projection decides, when the middle of the
 ///    stations is near it one way round and over 45 degrees from it the other.
-///    Near is 20 degrees for `ics` 2, whose centre is by convention a point in
-///    the mesh, and 5 for the others, whose centre may be anywhere;
-///  - else it is uncertain. So it is without a centre, and with the centre
+///    Near is 20 degrees for `ics` 2, whose center is by convention a point in
+///    the mesh, and 5 for the others, whose center may be anywhere;
+///  - else it is uncertain. So it is without a center, and with the center
 ///    (0, 45): that is the usual one of a run with a rotated pole, in rotated
 ///    coordinates, and such a run cannot be told from another (ADCIRC writes
 ///    the magnitude of its negative ICS), and of a run that does not say its
-///    coordinates, whose centre is of an unknown projection.
+///    coordinates, whose center is of an unknown projection.
 /// A Cartesian run is as written.
 [[nodiscard]] StationAxes station_axes(const AdcircRun& run,
                                        std::span<const double> x,

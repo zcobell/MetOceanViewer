@@ -50,10 +50,10 @@ struct Decimated {
 
 /// The lines and markers of `series` over the grid's columns.
 ///
-/// Polylines. With q the column duration, two neighbouring value samples in
+/// Polylines. With q the column duration, two neighboring value samples in
 /// the grid lie on one polyline when they are in one run or the gap between
 /// their runs is shorter than q. So a gap of a column or more is drawn, and
-/// a shorter one is a stroke within a column or between two neighbouring
+/// a shorter one is a stroke within a column or between two neighboring
 /// ones.
 ///
 /// The cap. When that leaves more than max_polylines, only the gaps wider

@@ -8,7 +8,7 @@ import MetOceanViewer
 import MetOceanViewer.Design
 
 // The numbers of a pane's value axis (docs/chart-design.md K12): one per
-// value tick, centred on it, right-aligned in this item, which stands left of
+// value tick, centered on it, right-aligned in this item, which stands left of
 // the plot and is as high.
 Item {
     id: labels

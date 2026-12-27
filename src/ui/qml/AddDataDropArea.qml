@@ -5,15 +5,14 @@ import QtQuick
 import MetOceanViewer.Design
 
 // The window's one drop target for Add data (docs/gui-design.md §4.9): a
-// DropArea over the whole window, in the popups' overlay and above every
-// popup, so a modal's scrim, the cards and the map never take a drop
-// first. Its parent is the overlay, which the Shell gives it: an item's
-// own Overlay.overlay is null until the item is in a window, and this
-// item is in none until it is parented there. A drag that carries no
-// local file is refused at drag-enter, so the cursor says so (AddData.accepts); a drop goes to AddData.addFiles,
-// which joins it to the dialog's list while the dialog is open. While a
-// drag that would be taken is over the window, the overlay says where it
-// goes.
+// DropArea over the whole window, in the popups' overlay and above every popup,
+// so a modal's scrim, the cards and the map never take a drop first. Its parent
+// is the overlay, which the Shell gives it: an item's own Overlay.overlay is
+// null until the item is in a window, and this item is in none until it is
+// parented there. A drag that carries no local file is refused at drag-enter,
+// so the cursor says so (AddData.accepts); a drop goes to AddData.addFiles,
+// which joins it to the dialog's list while the dialog is open. While a drag
+// that would be taken is over the window, the overlay says where it goes.
 DropArea {
     id: area
 

@@ -7,10 +7,10 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Settings dialog (docs/gui-design.md §4.10, §9 G12): a rail of
+// The Settings dialog (docs/gui-design.md §4.10): a rail of
 // sections at the left, the chosen section's page at the right. Changes
-// apply at once and are kept (SettingsStore); the tile cache's size and
-// Clear take effect at the next start. The shell opens it from the brand
+// apply at once and are kept (SettingsStore), but for the tile cache's size,
+// which takes effect at the next start. The shell opens it from the brand
 // menu, the settings button, its keys and the first-run card's update
 // note, at a section by name (openAt).
 DialogFrame {

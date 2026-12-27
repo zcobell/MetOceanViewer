@@ -43,7 +43,7 @@ class Selection : public QObject {
     /// away from the map (search, favorites, recents). A catalog station
     /// whose layer is not installed yet (a recent chosen during the
     /// startup) is flown to when its provider's layer installs with it
-    /// (MapMarks); a project station is selected, not flown to (G13).
+    /// (MapMarks).
     fly_to,
   };
 

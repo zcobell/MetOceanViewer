@@ -61,7 +61,7 @@ inline constexpr std::array<double, 6> length_factors{1.0,    0.3048,   0.0254,
                                                       1000.0, 1609.344, 1852.0};
 inline constexpr std::array<double, 5> speed_factors{
     1.0, 0.3048, 1852.0 / 3600.0, 1609.344 / 3600.0, 1000.0 / 3600.0};
-// 9806.65 Pa per metre of water; v4 used 9806.38, a documented non-goal.
+// 9806.65 Pa per meter of water; v4 used 9806.38, a documented non-goal.
 inline constexpr std::array<double, 4> pressure_factors{1.0, 100.0, 100.0,
                                                         9806.65};
 inline constexpr std::array<double, 2> discharge_factors{1.0, 0.028316846592};

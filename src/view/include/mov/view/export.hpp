@@ -243,8 +243,9 @@ struct NamedMember {
   friend bool operator==(const NamedMember&, const NamedMember&) = default;
 };
 
-/// What a comparison's file differs in from what the user may think it holds,
-/// each by slot. For the dialog, the done toast (Q24) and an image's own text.
+/// Where a comparison's file differs from what the user may think it holds,
+/// each list by slot. For the dialog, the done toast (Q24) and an image's own
+/// text.
 struct MemberNotes {
   std::vector<SkippedMember> skipped;
   /// In the file with predictions where observations are asked for

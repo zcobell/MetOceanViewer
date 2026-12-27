@@ -53,11 +53,10 @@ struct LastCompareChart {
 /// | instead of a range, or back; the first member of   |                 |
 /// | an empty set                                       |                 |
 ///
-/// "The last day" fetched again is the same range, though its instants moved,
-/// and the same instants asked for by another name are no other ones to see.
-/// Whether the chart was cleared in between makes no difference, nor which
-/// members had to be fetched. Each series is shown as `starts_visible` says,
-/// which is the set's flag.
+/// "The last day" fetched again is the same range, though its instants moved.
+/// So are the same instants asked for by another name. Whether the chart was
+/// cleared in between makes no difference, nor which members had to be fetched.
+/// Each series is shown as `starts_visible` says, which is the set's flag.
 [[nodiscard]] ContentPolicy compare_policy(
     const std::optional<LastCompareChart>& last, const ComparedTime& of,
     std::span<const ChartSeries> series);
@@ -87,9 +86,9 @@ struct CompareChartSources {
 /// change of either is passed on to the other here: a box in the member list
 /// writes to the set, and a box in the chart's legend to the Chart
 /// (Chart::setVisible), as it does in Details, without knowing of a set. The
-/// chart always takes all of the set's flags at once, and is not heard while it
-/// does, so that a member whose change is still being told of is not changed
-/// back.
+/// chart always takes all of the set's flags at once. Its own signals are
+/// ignored meanwhile: they would change back a member whose change the set is
+/// still announcing.
 ///
 /// **Who stands out.** The set's highlighted member; the chart is told its slot
 /// (Chart::set_highlighted), also while that member has no line.
@@ -100,9 +99,10 @@ struct CompareChartSources {
 /// **One system of units.** Other units reach the members one after the other,
 /// as each display is made. Until the last has them the chart stays in the old
 /// ones: in two units the lines of one quantity would stand in two panes. A
-/// member that lands meanwhile waits for that too. Another measure does not:
-/// the lines of the one before go at once, and the chart is empty until the
-/// last member has the units. It never shows another measure than measure().
+/// member that lands meanwhile waits for that too. A change of the measure does
+/// not wait: the lines of the old measure go at once, and the chart is empty
+/// until the last member has the units. It never shows another measure than
+/// measure().
 ///
 /// The chart follows inside the signals of the set, the fetches, the catalogs
 /// and the display setting. So its signals can come inside the set's, where no

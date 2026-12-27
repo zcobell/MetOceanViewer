@@ -24,10 +24,10 @@ namespace mov::ui {
 /// app sees no Qt Gui, so ui does this for it; the composition root calls
 /// it with QGuiApplication::styleHints().
 ///
-/// Nothing here writes the scheme back to `hints` yet. That writer (G8)
-/// belongs in this unit, so that one object both reads and writes the
-/// hints: once the app requests a scheme, colorSchemeChanged reports the
-/// request, which must not reach Appearance::set_system_scheme.
+/// Nothing writes the scheme back to `hints`. A writer belongs in this unit,
+/// so that one object both reads and writes the hints: once the app requests
+/// a scheme, colorSchemeChanged reports the request, which must not reach
+/// Appearance::set_system_scheme.
 QMetaObject::Connection follow_system_color_scheme(const QStyleHints& hints,
                                                    app::Appearance& appearance);
 

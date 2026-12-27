@@ -23,11 +23,10 @@
 #include "mov/view/value_digits.hpp"
 
 /// What the Details panel shows of a fetched station's series
-/// (docs/gui-design.md §4.4, §4.7): the series in the display units with
-/// their drawings (docs/chart-design.md §5.1), the stat tiles and the
-/// footer's count and interval. A pure function of the
-/// series and the unit system, run on a worker (§3.4 rule 1); app formats
-/// the result for display.
+/// (docs/gui-design.md §4.4, §4.7): the series in the display units with their
+/// drawings (docs/chart-design.md §5.1), the stat tiles and the footer's count
+/// and interval. A pure function of the series and the unit system, run on a
+/// worker (§3.4 rule 1); app formats the result for display.
 namespace mov::view {
 
 /// A series' part in the panel: its color in the chart (Tokens' series

@@ -56,7 +56,7 @@ Style {
     required property MapSettings mapSettings
     // The ring sources: the hovered, the selected and the compared stations'.
     required property MapMarks mapMarks
-    // The project layers: one source, one circle layer (G13).
+    // The project layers: one source, one circle layer.
     required property ProjectLayerListModel projectLayers
     // The window's (DevicePixels.ratioOf), as the plugin draws the map, for
     // the sprites: each is drawn at it, and shown at 1 / the ratio it was
@@ -200,7 +200,7 @@ Style {
         });
 
         // ---- glyph sprites and their images -----------------------------
-        // A provider's sprite, by its token: its name, the theme's colour on
+        // A provider's sprite, by its token: its name, the theme's color on
         // its marker, the window's ratio. Parented to the style, which keeps
         // it.
         const sprites = {};

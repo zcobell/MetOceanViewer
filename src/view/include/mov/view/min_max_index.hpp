@@ -31,7 +31,7 @@ struct Extrema {
 
 /// Finite values and a pyramid of their extremes. Level 0 holds one node per
 /// whole block of block_size values, {min, max, imin, imax} in 24 bytes;
-/// each level above joins neighbouring nodes in pairs (an odd last node has
+/// each level above joins neighboring nodes in pairs (an odd last node has
 /// no parent and is never needed). The levels add up to under two nodes per
 /// block: about 3 bytes a value beside the values' 8.
 ///
@@ -229,7 +229,7 @@ class MinMaxIndex {
   }
 
   /// Appends the parents of the `count` nodes from `start`: each pair of
-  /// neighbours joined, and no parent for an odd last node. By index, not
+  /// neighbors joined, and no parent for an odd last node. By index, not
   /// by span, so the growing vector invalidates nothing.
   constexpr void append_parents(std::size_t start, std::size_t count) {
     for (std::size_t j = 0; j < count / 2; ++j) {

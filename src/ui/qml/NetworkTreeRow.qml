@@ -8,16 +8,15 @@ import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // One row of the Data tab's network tree (NetworkTree.qml; docs/gui-design.md
-// §6.6, decision 113), indented by its depth: a country (its code, or a
-// globe for International), a network (its color dot) or a station type.
-// A country or network has a chevron that opens and closes it, a caption
-// under its name, and an eye for every type under it: filled while all are
-// shown, an outline while some are, a struck one while none is. A type has
-// a switch; its name starts under its network's. Each row counts its stations
-// in view, the counts ending at one edge: the eyes and switches have one
-// column. The filter's
-// words are marked where they are in the name. The model holds every value: a click
-// asks it (show, toggle), and the row shows what it then says.
+// §6.6, decision 113), indented by its depth: a country (its code, or a globe
+// for International), a network (its color dot) or a station type. A country or
+// network has a chevron that opens and closes it, a caption under its name, and
+// an eye for every type under it: filled while all are shown, an outline while
+// some are, a struck one while none is. A type has a switch; its name starts
+// under its network's. Each row counts its stations in view, the counts ending
+// at one edge: the eyes and switches have one column. The filter's words are
+// marked where they are in the name. The model holds every value: a click asks
+// it (show, toggle), and the row shows what it then says.
 //
 // The tree is one Tab stop: neither the eye nor the switch takes the focus,
 // and screen readers get the row, a tree item named with its state.

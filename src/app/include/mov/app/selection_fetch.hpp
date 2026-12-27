@@ -48,7 +48,7 @@ namespace mov::app {
 /// StationFetch's, which enforces the rule (the qFatal names StationFetch).
 ///
 /// GUI thread, the Network's: keep() checks it. Not registered for QML:
-/// Details (G10c) shows the outcome and calls cancel() and retry().
+/// Details shows the outcome and calls cancel() and retry().
 class SelectionFetch : public QObject {
   Q_OBJECT
 

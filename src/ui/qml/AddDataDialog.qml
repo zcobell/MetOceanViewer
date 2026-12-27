@@ -13,8 +13,7 @@ import MetOceanViewer.Design
 // name. It opens when AddData asks (a batch that needs the user). Closing
 // it (Done, Close, Escape) tells AddData at once, as the close starts
 // (aboutToHide), not after the exit transition: the files that ended go,
-// and a file that ends meanwhile belongs to the silent batch. The options
-// pane comes with Phase 6.
+// and a file that ends meanwhile belongs to the silent batch.
 DialogFrame {
     id: dialog
 

@@ -7,8 +7,8 @@ import MetOceanViewer.Design
 
 // The bar in Compare mode (docs/chart-design.md §7.3), pinned under the header
 // where Station mode has the QueryBar: what the chart draws of every station,
-// and the one range they are fetched over. The range is off, with the reason,
-// while no station that is compared has one.
+// and the one range they are fetched over. The range is disabled, with the
+// reason, while no compared station has one.
 ColumnLayout {
     id: bar
 

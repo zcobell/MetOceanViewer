@@ -38,8 +38,7 @@ namespace mov::io {
 
 /// The names of the data variables of a kind: `zeta`; `u-vel`, `v-vel`;
 /// `pressure`; `windx`, `windy`; `iceaf`; `dynamicWaterlevelCorrection`. The
-/// columns of the table read have the same
-/// number, in this order.
+/// columns of the table read have the same number, in this order.
 [[nodiscard]] std::vector<std::string> adcirc_variables(AdcircKind kind);
 
 /// The `units` attribute of `time`, and what it says when it is a CF time unit
@@ -79,10 +78,9 @@ struct AdcircNcCatalog {
 enum class AxisOrder : std::uint8_t {
   /// As written when the CRS given is projected or the file's `ics` says
   /// Cartesian, else decided from the file. The two are told apart by their
-  /// values and,
-  /// where both could be latitudes, by the centre of the run's projection
-  /// (`slam0`, `sfea0`); a warning says when they were taken as exchanged, and
-  /// when it cannot be known.
+  /// values and, where both could be latitudes, by the center of the run's
+  /// projection (`slam0`, `sfea0`); a warning says when they were taken as
+  /// exchanged, and when it cannot be known.
   automatic,
   as_written,  ///< `x` is the longitude or the easting, whatever the values.
   exchanged,   ///< `y` is.

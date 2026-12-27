@@ -79,14 +79,21 @@ Card {
 
         // A frame has shown the card since it opened.
         property bool drawn: false
+
+        function show() {
+            own.drawn = frame.visible;
+        }
     }
     onVisibleChanged: own.drawn = false
     readonly property Connections frames: Connections {
         target: frame.Window.window
         enabled: frame.visible && !own.drawn
 
-        function onFrameSwapped() {
-            own.drawn = true;
+        // On this thread, before the frame is laid out; the call comes after it.
+        // frameSwapped comes from the render thread, and QML leaks an object for
+        // each signal it handles from another thread.
+        function onAfterAnimating() {
+            Qt.callLater(own.show);
         }
     }
 

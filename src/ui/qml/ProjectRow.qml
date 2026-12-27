@@ -7,11 +7,11 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// One project layer of the Data tab's "Projects" (docs/gui-design.md §6.6):
-// its palette swatch (a ring, as its markers are drawn), its name and the
-// line under it (stations and time span), then its eye (filled while the layer
-// is shown, struck while it is hidden), Zoom to and Remove. The model holds every value: a button asks the model, and the
-// row shows what the model then says.
+// One project layer of the Data tab's "Projects" (docs/gui-design.md §6.6): its
+// palette swatch (a ring, as its markers are drawn), its name and the line
+// under it (stations and time span), then its eye (filled while the layer is
+// shown, struck while it is hidden), Zoom to and Remove. The model holds every
+// value: a button asks the model, and the row shows what the model then says.
 RowLayout {
     id: row
 

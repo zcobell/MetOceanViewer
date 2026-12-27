@@ -34,9 +34,9 @@ struct CompareAnnouncerServices {
   NotificationListModel& toasts;
 };
 
-/// Tells of what happens to the compare set (docs/chart-design.md §7.3),
-/// whoever did it: the map's Shift-click, search's Shift+Enter, the panel, or a
-/// layer that was removed. All that is said of the set is said here.
+/// Announces what happens to the compare set (docs/chart-design.md §7.3),
+/// whatever caused it: the map's Shift-click, search's Shift+Enter, the panel,
+/// or a layer that was removed. Every announcement about the set is made here.
 ///
 /// While the card shows the set, its rows show what happened, and the panel
 /// announces it to a screen reader (ComparePanel::announced):
@@ -48,8 +48,8 @@ struct CompareAnnouncerServices {
 ///   told;
 /// - the selected station cannot be added, as the set is full.
 ///
-/// While it does not, a toast says that a station joined or was taken out, and
-/// offers Compare. Of data nothing is said.
+/// While the card does not show the set, a toast says that a station joined or
+/// was taken out, and offers Compare. Nothing is said about data.
 ///
 /// In both, a toast says that a station was refused, each time anew, and that a
 /// removed layer took its stations along, once for all of them.

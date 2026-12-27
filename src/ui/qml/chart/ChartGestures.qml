@@ -43,8 +43,9 @@ Item {
         return x / gestures.width;
     }
 
-    // Only a hand takes the crosshair from the keyboard, not plots that move
-    // under a pointer at rest (another gutter), nor a pill that leaves it.
+    // Only a hand takes the crosshair from the keyboard. Plots that move under
+    // a pointer at rest (another gutter) do not, nor does a pill that leaves
+    // it.
     function followPointer() {
         if (!gestures.pointed) {
             gestures.surface.clearHover();

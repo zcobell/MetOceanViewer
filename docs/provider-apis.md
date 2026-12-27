@@ -3,9 +3,9 @@
 Status: **verified reference**, researched 2026-10-06 (all "accessed" dates below are
 2026-10-06 unless marked otherwise; live requests were made against the real services that
 day, so the request/response examples are real). **Corrections of 2026-10-09** (re-checked
-for `docs/providers-design.md` §1) are marked "Corrected 2026-10-09" where they apply. Legacy references are to commit `e5a4e0af`
-(v4.5.1). Recorded samples live in `docs/provider-apis/` (every file < 6 KB) and are
-named in each section.
+for `docs/providers-design.md` §1) are marked "Corrected 2026-10-09" where they apply. Legacy
+references are to commit `e5a4e0af` (v4.5.1). Recorded samples live in `docs/provider-apis/` (every
+file < 6 KB) and are named in each section.
 
 Contents: [1 USGS](#1-usgs-water-data-apis--highest-priority) |
 [2 NOAA CO-OPS](#2-noaa-co-ops) | [3 NDBC](#3-ndbc) | [4 CRMS](#4-crms) |
@@ -100,7 +100,8 @@ Legacy to new mapping (from the official migration guide):
   station table must store the hyphenated id. Station ids may be 8 to 15 digits.
 - **Parameter codes** are 5-digit strings (`"00060"` discharge ft3/s, `"00065"` gage
   height ft, `"62620"` ocean/estuary elevation NAVD88 ft, `"63680"` turbidity FNU);
-  look up with `/collections/parameter-codes/items?id=00060,00065&properties=id,parameter_name,unit_of_measure`.
+  look up with
+  `/collections/parameter-codes/items?id=00060,00065&properties=id,parameter_name,unit_of_measure`.
   Keep them as strings (leading zeros) in a strong `ParameterCode` type.
 - **Statistic ids** are 5-digit strings (`00001` max, `00002` min, `00003` mean,
   `00011` instantaneous). `continuous` data is statistic `00011`; `daily` is usually
@@ -339,8 +340,8 @@ request that ends after now gives the observations so far; one wholly after now 
 data was found" (HTTP 200).
 
 **`hourly_height` is verified data only**: on 2026-12-23 its last value at Pensacola was
-2026-11-30 23:00, and a request for December alone gave "No data was found". The app says so when these are
-missing (`view::Published`).
+2026-11-30 23:00, and a request for December alone gave "No data was found". The app says so when
+these are missing (`view::Published`).
 
 Chunking rule for v5: split `[begin, end]` into windows of at most 31 days (v4 used 30,
 which is safe but the next window began at the previous end, producing a duplicate
@@ -356,8 +357,8 @@ throttles heavy single-client use; no numeric limit is published.
 Datum values are: ..."); it must be omitted/ignored for met products (v4 omits it when
 `datum == "Stnd"`; sending `datum` on `wind` was accepted in testing). Station datums
 differ per station: `GET .../mdapi/prod/webapi/stations/{id}/datums.json?units=metric`
-returns `{"epoch","units","OrthometricDatum","datums":[{"name":"MSL","description":"Mean Sea Level","value":2.757},...]}`
-(values are relative to STND; `docs/provider-apis/coops_datums.json`). Some stations
+returns
+`{"epoch","units","OrthometricDatum","datums":[{"name":"MSL","description":"Mean Sea Level","value":2.757},...]}` (values are relative to STND; `docs/provider-apis/coops_datums.json`). Some stations
 lack some datums and return an error for them.
 
 **Interval**: v4 sent an empty `interval=`. Predictions default to 6-minute; valid values
@@ -576,7 +577,8 @@ since 2021. Anything v5 builds on top of this file serves five-year-old data.
     Dictionary exist on CIMS.
 - Header of the hourly CSV (`crms_hourly_head.csv`), verified:
   `Station ID,Date (mm/dd/yyyy),Time (hh:mm:ss),Time Zone,Sensor Environment,Raw Water Temperature (°C),Adjusted Water Temperature (°C),Raw Specific Conductance (uS/cm),Adjusted ...,Raw Salinity (ppt),Adjusted Salinity (ppt),Raw Water Level (ft),Adjusted Water Level (ft),Raw Water Elevation to Marsh (ft),... Elevation to Datum (ft),Raw Marsh Mat Elevation (ft),...,Geoid,Raw Battery (V),...,Raw Wind Speed (mph),...,Raw Wind Direction (degrees),...,Raw Velocity (ft/sec),...,Raw Precipitation (tips/hour),Adjusted Precipitation (inches),Raw Air Pressure (mm of Hg),...,Raw Total Chlorophyll (micrograms/L),...,Organization Name,Comments,Latitude,Longitude`
-  - Sample row: `CRMS0002-H01,9/29/2007,09:00:00,CST,Surface Water,26.29,26.29,17718.10,...,GEOID99,6.20,...,COASTAL ESTUARY SERVICES LLC,,30.10031149,-89.79156699`
+  - Sample row:
+    `CRMS0002-H01,9/29/2007,09:00:00,CST,Surface Water,26.29,26.29,17718.10,...,GEOID99,6.20,...,COASTAL ESTUARY SERVICES LLC,,30.10031149,-89.79156699`
   - **Dates are `m/d/yyyy` (not zero padded), time `HH:mm:ss`, `Time Zone` column is `CST`/`CDT`**
     (v4 assumption; whether CRMS stays CST year-round needs verification against the
     Data Dictionary before the converter trusts `CDT` rows). Encoding is **not UTF-8**
@@ -759,11 +761,12 @@ Status 2026-10-09: questions 1, 2, 3, 6, 7 and 8 are answered by plan §6 decisi
 3. **Historic stations.** v4's NOAA list includes ~2,360 retired stations with archived
    data; the metadata API's `type=waterlevels` returns only active ones. Keep the
    historical set (needs a one-time list from another source, e.g. the legacy CSV)?
-4. **CRMS hosting.** *(Moot if CRMS is fetched live per station; see the investigation section.)* The S3 `crms.nc` is stale since 2021-09-20. Who hosts the refreshed
-   artifact (GitHub Releases asset vs S3 bucket, weekly CI job)? Is it acceptable to
-   publish a derived 1+ GB file, given the CIMS disclaimer?
-5. **CRMS time zone.** *(RESOLVED: CST year-round, see the investigation section.)* Confirm from the CIMS Data Dictionary whether `CST`/`CDT` rows
-   are truly local-with-DST or CST year-round.
+4. **CRMS hosting.** *(Moot if CRMS is fetched live per station; see the investigation section.)*
+   The S3 `crms.nc` is stale since 2021-09-20. Who hosts the refreshed artifact (GitHub Releases
+   asset vs S3 bucket, weekly CI job)? Is it acceptable to publish a derived 1+ GB file, given the
+   CIMS disclaimer?
+5. **CRMS time zone.** *(RESOLVED: CST year-round, see the investigation section.)* Confirm from the
+   CIMS Data Dictionary whether `CST`/`CDT` rows are truly local-with-DST or CST year-round.
 6. **NDBC current-year data.** Accept the `realtime2` 45-day window plus monthly files to
    cover the gap, or only historical complete years as v4 effectively did?
 7. **XTide.** Approve moving to 2.16 + libtcd 2.2.7-r3 + `harmonics-dwf-20251228-free`
@@ -913,7 +916,7 @@ Evidence:
 3. **Fall back, 3 Nov 2024.** Pull 2024-10-25..11-10: 408 rows = 17 x 24 hours, 408 unique
    timestamps, zero gaps, all `CST`, and no duplicated 01:00 on 11/3.
 4. The first bulk CSV rows (2007-09-29 09:00 `CST`, a date inside US daylight time) are also
-   labelled CST.
+   labeled CST.
 
 Conclusion: timestamps are **local standard time, UTC-6, with no DST adjustment**, so
 `UTC = local + 6 h` always. v4's `CDT -> +5 h` branch is dead code for current CIMS output;

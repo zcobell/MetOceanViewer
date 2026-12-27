@@ -26,7 +26,7 @@
 namespace mov::io {
 
 // D-Flow FM history ("his") output (LF section 4): dimensions `time`,
-// `stations` and `name_len`, and for a 3-D model `laydim` (layer centres) and
+// `stations` and `name_len`, and for a 3-D model `laydim` (layer centers) and
 // `laydimw` (layer interfaces); variables `time(time)`, `station_name(stations,
 // name_len)`, `station_x_coordinate(stations)`,
 // `station_y_coordinate(stations)` and the data, `(time, stations)` or `(time,

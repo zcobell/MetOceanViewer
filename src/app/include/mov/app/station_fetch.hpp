@@ -69,7 +69,7 @@ struct Unlisted {
   friend bool operator==(const Unlisted&, const Unlisted&) = default;
 };
 
-/// The query makes no request (shown in the Query tab, never sent).
+/// The query makes no request (the reason is shown, nothing is sent).
 struct NotOffered {
   core::QueryProblem problem;
   friend bool operator==(const NotOffered&, const NotOffered&) = default;
@@ -225,12 +225,12 @@ using AdoptSeries = std::function<view::EditedRequest(
 /// - progressed comes only when there is something new to tell: a request
 ///   done, or a wait for others that has lasted wait_told_after.
 /// - A stage of an older generation drops its result and counts it
-///   (stale_dropped, staleDropped). A cancelled chain never runs its
-///   stage, but a head that has already finished at keep() (a job that
-///   ends in its first steps, such as a plan of no units, or a cache hit
-///   whose copy the pool finished first) runs its stage inside keep(),
-///   before pending_ holds the chain: a stop made from the progress told
-///   there drops that stage's result as stale.
+///   (stale_dropped, staleDropped). A cancelled chain never runs its stage. But
+///   the head can have finished already at keep(): a job that ends in its first
+///   steps, such as a plan of no units, or a cache hit whose copy the pool
+///   finished first. Its stage then runs inside keep(), before pending_ holds
+///   the chain, and a stop made from the progress told there drops that stage's
+///   result as stale.
 ///
 /// **Never destroyed from inside its own signals or its sink**: a stage
 /// goes on using the object after it emits or calls the sink. To drop a

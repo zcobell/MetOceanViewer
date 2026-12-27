@@ -119,9 +119,9 @@ line per check and exits non-zero if one fails:
 `--self-test=render` runs those checks, then loads the main window with a
 local one-color style and, in a window of its own, a chart's line, drawn by
 the application's `LineLayer`. It passes when a map frame shows the color and
-the other window one level line, halfway up and in the series' color (at most
-30 s). `--self-test` already fails on a package without `QtQuick.Shapes`; this
-one shows that the line reaches the screen. It needs a display and GL: Xvfb
+the other window shows one level line, halfway up and in the series' color (at
+most 30 s). `--self-test` already fails on a package without `QtQuick.Shapes`;
+this one shows that the line reaches the screen. It needs a display and GL: Xvfb
 with Mesa on Linux, the runner's session on macOS, and Qt's `opengl32sw.dll`
 on Windows (`QT_OPENGL=software`; the runners have no OpenGL driver).
 
@@ -409,9 +409,9 @@ Verified on 2026-10-07 with the AppImage built here. `--self-test` and
 Also on 24.04, `QT_QPA_PLATFORM=wayland` is rewritten and the self-test passes.
 The CI job repeats the 24.04 runs and the bare 22.04 run.
 
-Size on 2026-12-24: 79 MB, 251 MB unpacked. `QtQuick.Shapes`, which draws the
-chart's lines, is 0.7 MB of the latter and about 0.2 MB of the former. There is
-no Qt Graphs, Qt Quick 3D or Qt Shader Tools in it.
+The AppImage's size on 2026-12-24: 79 MB, 251 MB unpacked. `QtQuick.Shapes`,
+which draws the chart's lines, takes 0.7 MB unpacked and about 0.2 MB of the 79.
+Qt Graphs, Qt Quick 3D and Qt Shader Tools are not in it.
 
 **linuxdeploy.** `packaging/linux/appimage.cmake` is CPack's External
 generator script. CPack stages the install tree with the prefix `/usr`, and
@@ -668,8 +668,8 @@ package-macos`.
    Before a release, run `mov_io_netcdf_tests` once on a real Windows. HDF5
    does not run under Wine (`tools/dev/README.md`), so there the tests skip, and
    the code that asks HDF5 for a new file's bytes (`src/io/netcdf/image.cpp`) has
-   never run on Windows. If netCDF and the application had an HDF5 each, it
-   would find no file and every netCDF export would fail.
+   never run on Windows. If netCDF and the application each had their own HDF5,
+   that code would find no file and every netCDF export would fail.
 4. **The `release` environment and tags.** GitHub creates the environment on
    its first use. Protect it (Settings, Environments, `release`): under
    deployment branches and tags allow only tags matching `v*`, and optionally

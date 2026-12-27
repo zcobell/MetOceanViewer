@@ -29,7 +29,7 @@ QtObject {
     // shortcuts list shows (tests/ui/test_shell.cpp checks it is whole).
     readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.importLegacySession, actions.compareStations, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
 
-    // Sessions: phase 6 (decisions 57, 78).
+    // Sessions (decisions 57, 78): not built, so off.
     readonly property Command newSession: Command {
         text: qsTr("New session")
         glyph: Icons.note_add
@@ -71,7 +71,7 @@ QtObject {
         keysInMenuBar: actions.keysInMenuBar
         keys: "Ctrl+Shift+O"
     }
-    // Phase 6.
+    // Not built, so off.
     readonly property Command importLegacySession: Command {
         text: qsTr("Import legacy session (.mvs)…")
         glyph: Icons.file_open

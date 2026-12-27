@@ -77,10 +77,11 @@ class RangeField : public QObject {
   Q_PROPERTY(QVariant rangeEndMs READ rangeEndMs NOTIFY rangeChanged FINAL)
   /// Why the Range field is off; empty while it is not.
   Q_PROPERTY(QString rangeNote READ rangeNote NOTIFY rangeNotesChanged FINAL)
-  /// Why some days of the range, one carried over from another station or
-  /// parameter, have no data here: the provider's history limit ("NDBC data
-  /// begin in 1970"), or "No data after today" when nothing asked for has
-  /// predictions, or their reach. Empty when the range is within both.
+  /// Why some days of the range have no data here, as can happen with a range
+  /// carried over from another station or parameter: the provider's history
+  /// limit ("NDBC data begin in 1970"), or "No data after today" when nothing
+  /// asked for has predictions, or their reach. Empty when the range is within
+  /// both.
   Q_PROPERTY(
       QString rangeLimitNote READ rangeLimitNote NOTIFY rangeNotesChanged FINAL)
   /// Why the days before earliestDay() are off ("NDBC data begin in 1970").

@@ -39,13 +39,20 @@ ShaderEffectSource {
 
     live: false
     visible: false
-    onScheduledUpdateCompleted: own.make()
 
     QtObject {
         id: own
 
         // What is still to be made; null for nothing.
         property var change: null
+        // The change whose picture the frame being drawn takes.
+        property var pictured: null
+
+        function makePictured() {
+            if (own.pictured === own.change)
+                own.make();
+            own.pictured = null;
+        }
 
         function make() {
             const change = own.change;
@@ -55,6 +62,20 @@ ShaderEffectSource {
             noFrame.stop();
             change();
             fade.start();
+        }
+    }
+
+    // The picture is taken from the scene as this frame hands it to the render
+    // thread, which is done by the time of the call. scheduledUpdateCompleted
+    // comes from that thread, and QML leaks an object for each signal it handles
+    // from another thread.
+    Connections {
+        target: snapshot.Window.window
+        enabled: own.change !== null
+
+        function onAfterAnimating() {
+            own.pictured = own.change;
+            Qt.callLater(own.makePictured);
         }
     }
 

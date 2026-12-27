@@ -34,8 +34,8 @@ UnitsButton {
         objectName: "unitsMenu"
         y: unitsButton.height + Tokens.space1
 
-        // The units come first, the zones between the
-        // separators: each row is put in its place.
+        // The units come first, the zones between the separators: each row is
+        // put in its place.
         function indexOf(row: Item): int {
             for (let i = 0; i < unitsMenu.count; ++i) {
                 if (unitsMenu.itemAt(i) === row)

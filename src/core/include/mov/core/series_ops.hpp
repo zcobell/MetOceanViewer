@@ -378,7 +378,7 @@ enum class ResidualErrc : std::uint8_t {
 /// datums must be engaged and equal.
 ///
 /// The result is the `difference` quantity in the common unit with no datum,
-/// labelled "<observed> - <predicted>" with a U+2212 minus sign; the samples
+/// labeled "<observed> - <predicted>" with a U+2212 minus sign; the samples
 /// follow the combine rule (Missing, then Dry, then the difference). A
 /// `difference` is not datum_applicable, so it cannot be shifted; two
 /// differences are the same quantity, so residual accepts them.

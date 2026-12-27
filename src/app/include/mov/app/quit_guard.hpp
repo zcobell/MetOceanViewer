@@ -21,10 +21,10 @@ namespace mov::app {
 /// - An export told to stop has nothing left to save: no question. So a quit
 ///   that was agreed to needs no state of its own, and neither does the end of
 ///   the session, where ui cancels the export (mov/ui/session_end.hpp).
-/// - An export that ends while the question is open answers it. Saved with
-///   nothing to add, the application goes on to quit, as the user asked. Not
-///   saved, or saved with a remark (Export::End), it stays open, for the
-///   export's toast to be read.
+/// - An export that ends while the question is open answers it. If the file was
+///   saved with nothing to add, the application goes on to quit, as the user
+///   asked. If it was not saved, or was saved with a remark (Export::End), the
+///   application stays open, for the export's toast to be read.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `QuitGuard`.
 /// Not final: QML's registration derives from it.

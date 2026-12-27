@@ -9,9 +9,9 @@ import QtQuick
 //
 // Current, it takes the accent on a tint of it and its icon fills, while its
 // panel shows (`panelOpen`, true unless the panel can close); with its panel
-// closed it is a plain button. A `badge` above 0 shows that count at the icon's corner; say what it
-// counts in Accessible.description, since screen readers do not see it.
-// Space, Enter and a click make it current; the focus ring shows on
+// closed it is a plain button. A `badge` above 0 shows that count at the icon's
+// corner; say what it counts in Accessible.description, since screen readers do
+// not see it. Space, Enter and a click make it current; the focus ring shows on
 // keyboard focus. `joined`: the open tab is drawn on its panel's own surface,
 // which runs under it (RailStrip), so it draws no tint and no hover.
 ChoiceButton {

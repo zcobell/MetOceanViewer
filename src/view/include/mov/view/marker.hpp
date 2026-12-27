@@ -47,7 +47,7 @@ namespace detail {
                     .radius = *Pixels::make(radius)};
 }
 
-// Tuned in G7a against the rendered markers; GH2 checks them on real
+// Tuned against the rendered markers, and still to be checked on real
 // hardware (docs/gui-design.md section 9). Up to zoom 8 the markers stay
 // small, the way the whole network reads at a glance. From zoom 9 a gauge
 // is big enough to hold its provider's glyph (the map glue draws it from

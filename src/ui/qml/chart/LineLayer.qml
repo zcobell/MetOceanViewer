@@ -92,9 +92,9 @@ Item {
                         y: lines.height
                         // Qt draws only the dashes that are in the item's bounds,
                         // unless they are empty, and every line here is above them.
-                        // The height would be the path's own otherwise: 1 px or
-                        // more once a line leaves the plot downwards, and all its
-                        // dashes gone.
+                        // Otherwise the height would be the path's own: 1 px or
+                        // more once a line leaves the plot downwards, and all
+                        // its dashes would be gone.
                         height: 0
                         // The other renderer has smooth edges of its own, and takes
                         // about ten times as long for a year of samples.

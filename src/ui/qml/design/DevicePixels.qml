@@ -21,8 +21,8 @@ QtObject {
     // The device pixels to a logical one in the window that `item` is in. Not
     // the screen's: Qt sizes a layer's texture by the window's, and the map
     // plugin its map; under Wayland's fractional scaling the two differ (1.5
-    // and 2, say). The screen's
-    // is the best guess for an item that has no window yet.
+    // and 2, say). The screen's is the best guess for an item that has no
+    // window yet.
     function ratioOf(item: Item): real {
         const window = item.Window.window;
         return window ? window.devicePixelRatio : item.Screen.devicePixelRatio;
@@ -37,7 +37,7 @@ QtObject {
         return Math.max(1, Math.round(length * ratio)) / ratio;
     }
 
-    // The left or top edge of a line of that thickness centred on `center`,
+    // The left or top edge of a line of that thickness centered on `center`,
     // or as near to it as the pixels allow.
     function edge(center: real, thickness: real, ratio: real): real {
         return Math.round((center - thickness / 2) * ratio) / ratio;

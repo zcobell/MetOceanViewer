@@ -42,7 +42,7 @@ namespace mov::app {
 /// announced after those**: the panes last.
 ///
 /// The signals are the least that turn the old rows into the new ones when a
-/// frame adds or drops one run of neighbouring rows: those rows, then
+/// frame adds or drops one run of neighboring rows: those rows, then
 /// dataChanged for the cells that differ. Rows that stay keep their
 /// delegates.
 ///
@@ -189,7 +189,7 @@ class LetterListModel : public ChartListModel {
     PaneRole = first_role,
     /// A ChartColor, with the letter. QML's name is `seriesColor`.
     ColorRole,
-    /// The disc's centre, in pixels from the pane's top. QML's name is
+    /// The disc's center, in pixels from the pane's top. QML's name is
     /// `discY`.
     DiscYRole,
     /// Whether a leader joins the line's end to the disc, and where in the

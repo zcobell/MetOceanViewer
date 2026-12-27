@@ -229,7 +229,7 @@ in any message or error value (`fetch::Failure` carries none either). It can mov
 - The three gates take `-DMOV_REPO=<root>` and share one line scanner
   (`cmake/SourceScan.cmake`): it masks string and character literals before it removes
   comments, and keeps `;`, brackets and backslashes from joining or splitting lines.
-- **`live` label:** `mov_add_test(<name> LIVE [QT] …)` registers one ctest test labelled
+- **`live` label:** `mov_add_test(<name> LIVE [QT] …)` registers one ctest test labeled
   `live` with Catch2's skip exit code (4); every test preset and the coverage run exclude
   the label; `mov::test::require_live_api()` (`mov/test/live.hpp`) skips a test case
   unless `MOV_LIVE_API=1`. A preset's label filter also applies to `-L`, so the live
@@ -484,7 +484,7 @@ class DailySeries {
   `io::Part` (and of the daily merge) keeps the earlier part's rows, so the rule needs
   no code of its own. Without a named sublocation the request means the group without
   one if the site has it, else the site's only group, else `AmbiguousSeries` with the
-  candidate keys (the picker offers them, labelled with the sublocation and
+  candidate keys (the picker offers them, labeled with the sublocation and
   `web_description`). `ByTimeSeries` is one epoch over the whole range, Primary or not.
 - The statistic of a continuous request is `00011` by construction; a daily request by
   parameter must name a daily statistic (00011 is `wrong_collection`).
@@ -965,7 +965,7 @@ unknown attributes are ignored.
 
 - `station`: id, name and position as listed. The list has no dates, so validity is
   unknown and ongoing.
-- `caps`: `owner`, `pgm` (program), `type` (platform) and `elev` (metres above mean
+- `caps`: `owner`, `pgm` (program), `type` (platform) and `elev` (meters above mean
   sea level).
 - `feeds`: `Feeds{met, currents, water_quality, dart}`, each `optional<bool>`, nullopt
   where the element has no such attribute. A flag is the list's word only: 41002 and
@@ -1288,10 +1288,10 @@ wait (or a backoff), at least `min_cool_down` (1 s), so other jobs do not hammer
 origin one job saw refuse. An accepted response with `X-RateLimit-Remaining` ≤ 0 cools
 the origin for its `Retry-After`, else the policy's `base`, and is kept: the data is
 good. The machine also holds its own sends to a cooling origin; a hold longer than
-`max_retry_after` fails the unit `RateLimited`. The same goes for an exchange queued at the
-gate for a host that another fetch heard ask for so long a pause: the job answers it with
-`Withheld{pause}`, an `Outcome` beside the response and the transport's error, and the
-machine fails its unit, whether it was queued before the pause began or during it.
+`max_retry_after` fails the unit `RateLimited`. Another fetch may be the one that heard the host ask
+for so long a pause. Then an exchange queued at the gate for that host fails too, whether it was
+queued before the pause began or during it: the job answers it with `Withheld{pause}`, an `Outcome`
+beside the response and the transport's error, and the machine fails its unit.
 
 What a pause does to the fetches that need the host (`PauseFrom` says who asked for it):
 
@@ -1304,12 +1304,12 @@ What a pause does to the fetches that need the host (`PauseFrom` says who asked 
 | has a request in flight | that request goes on | goes on | goes on |
 
 - A refused fetch also ends when its attempts are used up.
-- `Machine::send` applies the limit whoever asked for the pause, so a retry policy whose own
-  backoff is longer than `max_retry_after` ends there too.
+- `Machine::send` applies the limit no matter who asked for the pause. So a fetch whose own backoff
+  is longer than `max_retry_after` ends there too.
 - **No pause holds a host for more than an hour** (`longest_host_pause`, in the gate; PROVISIONAL).
   A Retry-After can be a Unix time by mistake, some 56 years, and the host would then stay closed
   until the app is started again. The fetch that was refused still reports the server's number.
-  After the hour one request asks, and a server that still means it says so again.
+  After the hour one request goes out, and a server that still means it says so again.
 
 **Host limits.** Admission is per server: `host_of(Origin) -> Host`, and
 `policy(Host, KeyPresence) -> HostPolicy{max_in_flight, min_spacing}`, across every job
@@ -1341,11 +1341,11 @@ pauses both, and an interactive `coops_data` ticket goes ahead of a background
 
 Within a host the most urgent class goes first (`fetch::Priority`): `interactive`, the
 selected station and the CLI; `secondary`, the compared stations (chart-design §6.3);
-`background`, the catalog refreshes and the update check. None starves: a class that waits
-while 4 tickets of others go is next (`turn_after`), the one passed over longest first. The
-count goes with the class's last ticket: one that comes later has not waited.
-Within a class the jobs take turns, each job's tickets in the order queued. After any call
-nothing the rules allow is left waiting.
+`background`, the catalog refreshes and the update check. None starves: a class that has waited
+while 4 tickets of other classes went is next (`turn_after`); of several such classes, the one
+passed over longest goes first. The count ends with the class's last ticket, because a ticket that
+comes later has not waited. Within a class the jobs take turns, each job's tickets in the order
+queued. After any call nothing the rules allow is left waiting.
 
 **Exchange limits** (`limits.hpp`). There is no fixed per-exchange deadline: a large
 page on a slow link is legitimate.
@@ -1815,27 +1815,29 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
   watch hears no change after it.
 - Progress is advisory: a delivery that cannot allocate (`std::bad_alloc` while queueing
   the call) is dropped, not fatal (`ProgressFeed::publish` is `noexcept`).
-- **Units, activity and signs** (`mov/fetch/progress.hpp`; G6, and C25 in Phase 5). The machine's
-  step says the units, `Units{done, total}`. The job adds what a watchdog and a reader need, and
-  publishes `Progress{units, activity, signs}` after each change.
-  - `Activity` is what the fetch waits for now, the most hopeful of its exchanges, tasks and pauses
-    (`combine`, a maximum with `none` as its identity): `held`, a pause the server asked for
-    (Retry-After), its own or its host's; `waiting`, the origin gate, for a place or the spacing;
-    `active`, an answer awaited, read, parsed or merged, or a backoff of our own. It goes back and
-    forth: a fetch alone at its host `waits` for 200 ms before each request.
-  - `signs` counts signs of life and only grows. A fetch's own are a unit done, an answer whatever
-    its status, and the bytes of a body (told once a second at most), so a 21 MB USGS page on a slow
-    link is alive. While one of its exchanges waits at the gate, that host's answers to any other
-    fetch count too, and each full 64 KiB of a body: the `Network` tells its jobs
-    (`JobBase::host_heard`). A body's first bytes say nothing to those who wait: a host whose answers
-    begin and never end would keep them for 20 minutes. A timeout is no sign, and neither is being
-    let through.
+- **Units, activity and signs** (`mov/fetch/progress.hpp`). The machine's
+  step says the units, `Units{done, total}`. The job adds what a stall clock and a person reading
+  the progress need, and publishes `Progress{units, activity, signs}` after each change.
+  - `Activity` is what the fetch waits for now: the most hopeful of its exchanges, tasks and pauses
+    (`combine`, a maximum with `none` as its identity). `held` is a pause the server asked for
+    (Retry-After), of this fetch or of its host. `waiting` is for a place at the origin gate, or for
+    the spacing there. `active` is an answer awaited, read, parsed or merged, or a backoff of our
+    own. The activity goes back and forth: even a fetch alone at its host is `waiting` for 200 ms
+    before each request.
+  - `signs` counts signs of life and only grows. A fetch's own signs are a unit done, an answer
+    whatever its status, and the bytes of a body (reported once a second at most), so a 21 MB USGS
+    page on a slow link is alive. While one of its exchanges waits at the gate, that host's answers
+    to any other fetch count too, and so does each full 64 KiB of a body: the `Network` tells its
+    jobs (`JobBase::host_heard`). A body's first bytes do not count for those who wait: with a host
+    whose answers begin and never end, they would wait 20 minutes. A timeout is no sign, and neither
+    is being let through.
   - A Retry-After longer than the policy waits (`RetryPolicy::max_retry_after`, 120 s) fails the
-    exchange at once, `RateLimited`, and every exchange queued for that host with it, during the
-    pause too (§5.3): nobody is `held` for an hour, or told that the host fell silent. (A fetch in a
-    shorter pause of its own ends when that is over, 120 s later at most.)
-  - The price of the 64 KiB: a neighbor can be told that the host is silent while a body still
-    comes, if it comes so slowly that 64 KiB take longer than the stall clock. The transport's floor
+    exchange at once, `RateLimited`. Every exchange queued for that host fails with it, and so does
+    one that is queued during the pause (§5.3). So nobody is `held` for an hour, or told that the
+    host fell silent. (A fetch in a shorter pause of its own ends when that is over, 120 s later at
+    most.)
+  - The price of the 64 KiB: a waiting fetch can be told that the host is silent while a body still
+    arrives for another one, if 64 KiB of it take longer than the stall clock. The transport's floor
     lets that happen only after a fast start, so it is very unlikely.
 - `CatalogRefresh::progress` is the view of the refresh's build head, taken before the
   settle (§6.7); the settle reports no progress of its own.
@@ -2364,8 +2366,8 @@ stable code to each (`fetch.<error>`, `fetch.<warning>`, `warning.<code>`, …;
 | `-d INDEX` (incl. LWI/HWI) | `--datum NAME`, required for water level, only offered datums |
 | `--vdatum` | removed (D32) |
 | `-o FILE` (`.imeds`/`.nc`) | `-o FILE` + `--format` (also CSV, JSON) |
-| XTide output labelled MLLW whatever happened (B24) | the series meta carries the real datum |
-| `MetOceanHWMStats -f FILE`, `-z` | `hwm-stats FILE`, `--through-origin` (σ with n − 1, D17; uncentred origin R², D25) |
+| XTide output labeled MLLW whatever happened (B24) | the series meta carries the real datum |
+| `MetOceanHWMStats -f FILE`, `-z` | `hwm-stats FILE`, `--through-origin` (σ with n − 1, D17; uncentered origin R², D25) |
 
 ---
 
@@ -2498,7 +2500,7 @@ Appendix B §10.7.
 - **Workflow.** `.github/workflows/live-api.yml` runs nightly (06:17 UTC) on `dev-qt`,
   `continue-on-error` and never required. It builds the `live_api_tests` target and
   runs `ctest --test-dir build/dev-qt -L live -V`. It lists every skipped check in the
-  run's summary. After a failure it opens **one** issue labelled `live-api` ("Nightly
+  run's summary. After a failure it opens **one** issue labeled `live-api` ("Nightly
   live-API check failed"), or comments on the open one, with the run's link. Scheduled
   runs come from the default branch only.
 
@@ -2518,7 +2520,7 @@ toward the 80 % overall.
 | Bug | Prevention | Test |
 |---|---|---|
 | B23 `updatedialog.cpp`: inconsistent version order, reply never deleted, unescaped rich text | core `Version`; replies owned by `Exchange`; plain text in the UI (Phase 4) | `[regression][B23]` order table; no reply children and no live job after `drive` (§10.2); Phase 4 plain-text test |
-| B24 CLI menu bounds; XTide labelled MLLW; `station(i)` after skips | names; datum from series meta (H8); results keyed by `StationId` | product rule table; a 3-station run whose middle station fails keeps ids aligned; tides datum label |
+| B24 CLI menu bounds; XTide labeled MLLW; `station(i)` after skips | names; datum from series meta (H8); results keyed by `StationId` | product rule table; a 3-station run whose middle station fails keeps ids aligned; tides datum label |
 | B25 `checkIntegerString`; the station CSV re-parsed per line | typed `to_command`; catalog loaded once | `--product 0`, `-1`, `99` are usage errors; one catalog parse for 100 stations |
 | §1.1 nested `QEventLoop::exec()` (`noaacoops.cpp:141`, `usgswaterdata.cpp:78`, `ndbcdata.cpp:96`, `updatedialog.cpp:123`), `Generic::delay()` | futures and timers | `no_blocking_calls` gate |
 | §1.1 startup GET to google.com | no startup network (P14) | Phase 4 startup test with no network |
@@ -2998,7 +3000,7 @@ share). The specs are `docs/station-catalog.md` and `docs/series-json.md`, with
 
 | §4.6, §4.7, §7 say | Built | Why |
 |---|---|---|
-| `"datums":{"reference":"STND","heights_m":{…}}` | `"datums":{"MHHW":0.195,…}`: metres above the station's MSL by datum token, MSL omitted (absent or 0), and `datums_offered` beside it | The harmonics format's convention (HJ H6) and `DatumTable`'s pivot: a height reads back exactly, where a STND reference would be rebased on every read. The example of §4.6 also left out the offered datums, which `offered()` needs. |
+| `"datums":{"reference":"STND","heights_m":{…}}` | `"datums":{"MHHW":0.195,…}`: meters above the station's MSL by datum token, MSL omitted (absent or 0), and `datums_offered` beside it | The harmonics format's convention (HJ H6) and `DatumTable`'s pivot: a height reads back exactly, where a STND reference would be rebased on every read. The example of §4.6 also left out the offered datums, which `offered()` needs. |
 | `read_station_catalog(bytes, ctx)` | `parse_station_catalog(text, now, ctx)` and `read_station_catalog(path, now, ctx)`; `catalog_of<P>(Read<StationCatalog>)` gives `FormatError{wrong_provider}` | io's names (`parse_x` text, `read_x` file); the future-dated rule needs a clock, passed in so the reader stays pure. A cache of another provider is the third invalid-cache case of §7. |
 | provider dispatch | `detail::catalog::CatalogKind`, a variant of the provider tags, with the block names in one table shared by the reader and the writer; dispatch by `visit` | No index arithmetic or `default:` to keep in step with the variant (P5 review). |
 | `Catalog<P>` | a class built by `make` (sorted by id, `DuplicateStation` otherwise), with `find` by binary search; `CatalogHeader{generated, sources}`, `CatalogEntry<P>{station, caps}` | A catalog with a repeated station cannot exist, and the id-indexed table of §7 (B25) is the catalog itself. |
@@ -3170,9 +3172,9 @@ P9a built the skeleton and the commands that need no network: `convert` and `hwm
 | SIGINT: flag plus a self-pipe byte (POSIX), a queued call (Windows); exit 130 because the flag is set | The handler counts the signal in a lock-free atomic; the second ends the process with `_Exit(130)` (Windows: `SetConsoleCtrlHandler`, the second Ctrl-C `TerminateProcess(130)`). A SIGINT ignored at start (a background job) stays ignored. There is no self-pipe yet: the commands poll the flag through io's `StopToken`. The commit of a file output is the decision point: a run that committed before the flag took effect exits 0, so 130 always means the target is untouched. | There is no event loop to wake in P9a; P9b adds the wake-up (a self-pipe watched by a `QSocketNotifier`, or a queued call). After the commit, 130 would claim an untouched target that is not. |
 | `convert IN -o OUT [--format] [--crs] [--stations] [--cold-start]` | Adds `--station-file`, `--kind` (ADCIRC), `--variable` and `--layer` (D-Flow FM). `--crs` is required for model output. Each option applies to some input kinds; given for any other kind, or missing where required, it is a usage error after detection (exit 2). | The ADCIRC ASCII and D-Flow readers need these values, and the readers take no default CRS (CD §5). Ignoring an option silently would hide a mistake. |
 | `hwm-stats FILE [--units ft\|m] ...` | `--units` is required. The text report keeps v4's lines and adds the mean error and the error classes. `--format json` writes `metoceanviewer-hwm-stats` 1.0 (`docs/cli.md` §2). No wet mark is exit 3; the other `HwmStatsError`s are exit 1. | The file does not say its unit, and a silent default would mislabel the report (the `--datum` argument of §9.1). |
-| CSV, JSON and IMEDS stream into the output | `convert` writes files through io's writers, which take a `core::StopToken` (the interrupt flag): checked between the 64 KiB chunks of the text writers, between the data variables of the station netCDF writer, and right before every rename (`write_file_atomic`, `write_netcdf_atomic_impl`). A stop is `Cancelled` with the target as it was. Standard output is still formatted whole (it is written only on success). Measured (release, 2,000,000 samples, 58 MB of IMEDS in): peak RSS CSV 190 → 109 MiB, JSON 175 → 109 MiB, IMEDS 150 → 109 MiB, netCDF 109 → 109 MiB; what remains is the input table. Since C21 a netCDF file is built in memory before its bytes are written (CD §4.4), which adds about three times the file's size at the peak. | The streaming the design asked for, and an interrupt honored mid-write. |
+| CSV, JSON and IMEDS stream into the output | `convert` writes files through io's writers, which take a `core::StopToken` (the interrupt flag): checked between the 64 KiB chunks of the text writers, between the data variables of the station netCDF writer, and right before every rename (`write_file_atomic`, `write_netcdf_atomic_impl`). A stop is `Cancelled` with the target as it was. Standard output is still formatted whole (it is written only on success). Measured (release, 2,000,000 samples, 58 MB of IMEDS in): peak RSS CSV 190 → 109 MiB, JSON 175 → 109 MiB, IMEDS 150 → 109 MiB, netCDF 109 → 109 MiB; what remains is the input table. A netCDF file is now built in memory before its bytes are written (CD §4.4), which adds about three times the file's size at the peak. | The streaming the design asked for, and an interrupt honored mid-write. |
 | EPIPE: SIGPIPE ignored, a write that fails with EPIPE ends quietly | Also on Windows: a failed `_write` whose `_doserrno` is `ERROR_NO_DATA` or `ERROR_BROKEN_PIPE` is EPIPE. A write that makes no progress is EIO. | The CRT does not map a closed pipe to EPIPE everywhere. |
-| `-o FILE` | An existing target that is not a regular file (directory, FIFO, device) is a usage error, a symbolic link is followed and stays (since C21); `-` as an input is refused. | The atomic write could not write a FIFO; standard input is not an input format. |
+| `-o FILE` | An existing target that is not a regular file (directory, FIFO, device) is a usage error, a symbolic link is followed and stays; `-` as an input is refused. | The atomic write could not write a FIFO; standard input is not an input format. |
 | `describe()` per error type | One place, `src/cli/describe.cpp` (since the Phase 3 fix round the sentences are fetch's, `mov/fetch/describe.hpp`, and the CLI keeps the tokens): the variants are visited, and each enum has a table checked against its enumerator order at compile time. A netCDF-C status prints as netCDF-C's text (`io::nc::status_text`, `nc_strerror`) and its number. | Keeps lizard's complexity bound; the CLI may not include `<netcdf.h>`. |
 | `convert` input | Daily station netCDF files (SN 16) are read with `read_daily_station_netcdf` and written as daily station netCDF, daily CSV or series JSON; IMEDS output of daily input is a usage error (`io::accepts_daily`), before the data is read. | Decision 34. |
 
@@ -3278,7 +3280,7 @@ test support to `tests/support/providers/`, and found the root cause of the 6.11
 | `cancel_unfinished`: cancel when `isValid()` and not `isFinished()` (the CLI's, §6.4) | `KeptChain::cancel()`: cancel when not `isFinished()` | `QFuture::isValid()` is false for a continuation that has not started, so the CLI never cancelled a pending fetch: an interrupt or a strict failure left the other stations' exchanges running until the runner's `Network` went. Regression tests: `test_chain.cpp` (the head is cancelled) and the CLI's interrupt case (no exchange open once the run has ended, before the runner goes). |
 | `run_guarded` "turns a throw into a value" | `fetch::guarded(task, on_throw)` (Qt-free, `mov/fetch/thrown.hpp`) calls `on_throw(Thrown)` (`out_of_memory` for `std::bad_alloc`, else `other`); `on_throw` must be noexcept and return the task's type. `fetch::error_of(Thrown)` gives `OutOfMemory` or `TaskFailed`, `thrown_of(const Error&)` the inverse. `run_guarded(SerialQueue&, Priority, task, on_throw)` and `run_guarded(QThreadPool&, task, on_throw)`. `detail::guarded_fetch<R>` (the jobs' tasks) and the catalog settle use it. The CLI's `diagnosed(make)` pre-builds both `Ending`s, so its out-of-memory path does not allocate; `thrown_diagnostic` switches over `Thrown` exhaustively; `cli::guarded` is gone | One guard for every layer, with the narrowest type that says what happened; the CLI keeps its tokens. |
 | Qt Concurrent private to providers | Public | `run_guarded(QThreadPool&, …)` and the jobs' pool tasks are templates in public headers; their users compile `QtConcurrent::run`. |
-| `SerialQueue`: `stop()` cancels the running task's promise | No `stop()`. `post()` returns `Posted<T>{result, stop}`; `TaskStop::cancel()` takes a queued task out at once or cancels the running task only if it is that one, under the queue's mutex; `drop_if_queued()` (C21) does only the first; `clear()` and `cancel_all()` for the owner. The worker adds a task's value after clearing the running task, so a stop never lands on a future finished with a value | A stop that landed on a finished future would mark it cancelled, and a context continuation not yet run would then be dropped though the value is there. `cancel()` on a task's own future, which the owner may also use, has that window. Per-task stops serve Add data's per-file Cancel. |
+| `SerialQueue`: `stop()` cancels the running task's promise | No `stop()`. `post()` returns `Posted<T>{result, stop}`; `TaskStop::cancel()` takes a queued task out at once or cancels the running task only if it is that one, under the queue's mutex; `drop_if_queued()` does only the first; `clear()` and `cancel_all()` for the owner. The worker adds a task's value after clearing the running task, so a stop never lands on a future finished with a value | A stop that landed on a finished future would mark it cancelled, and a context continuation not yet run would then be dropped though the value is there. `cancel()` on a task's own future, which the owner may also use, has that window. Per-task stops serve Add data's per-file Cancel. |
 | `SerialQueue` destructor: drains, cancels nothing | `OnDestroy { drain, cancel }` and a thread name, both required. The destructor marks the queue closing first; a later post comes back finished cancelled. The worker runnable is made once and the pool's thread never expires. Adding a value that throws ends the process | The netCDF queue cancels at teardown, the settings writer drains; a debugger tells the threads apart; a task that reposts itself cannot keep the join alive; no allocation in the worker's noexcept frames. |
 | `SerialQueue::post` takes `T(StopToken)` | It also requires the task to be `noexcept`; a task that may throw goes through `run_guarded` | Nothing may escape the queue's thread. |
 | `CatalogStore::refresh` returns the build head and the settled result separately | `CatalogRefresh<P>{RefreshStop stop; ProgressView progress; QFuture<Refreshed<P>> settled}`; `Refreshed{expected<Accepted<P>, RefreshProblem> outcome; Trail trail}` | `RefreshStop` only cancels: no owner reads or chains on the build, whose value belongs to the settle. An accepted catalog and its write error exist only together. |
