@@ -419,8 +419,14 @@ TEST_CASE("The focus goes with the parts of Details", "[ui][details]") {
   REQUIRE(has_focus(from, by_keyboard));
 
   SECTION("a fetch, and its landing") {
+    late = true;
     fetch_again();
     CHECK(has_focus("detailsCancelButton", by_keyboard));
+    // Details says that it loads before the request is out.
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.fake.transport->hanging() > 0; }, 30s));
+    late = false;
+    REQUIRE(rig.fake.transport->complete_all(mov::test::providers::answer));
     REQUIRE(lands());
     CHECK(has_focus("detailsChart", by_keyboard));
   }

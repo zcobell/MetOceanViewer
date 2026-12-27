@@ -90,6 +90,9 @@ class FakeTransport final : public Transport {
   /// timer races another.
   [[nodiscard]] bool complete(const QString& url_part,
                               const FakeResponse& response);
+  /// Answers every hanging exchange as `script` answers its request; false
+  /// when none is hanging.
+  [[nodiscard]] bool complete_all(const Script& script);
   /// Reports `bytes` of body arriving on the oldest hanging exchange whose
   /// URL contains `url_part` (queued on its receiver, as a real transport's
   /// reads are); false when none is hanging.
