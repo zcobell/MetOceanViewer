@@ -149,7 +149,7 @@ template <class NameOf>
 /// The order countries are listed in, everywhere: A to Z by name, then by
 /// code, International last. (The Data tab puts the home country before them.)
 /// A strict total order: only equal countries tie, so equal ones are
-/// neighbours in a sorted list, even where two codes share a name.
+/// neighbors in a sorted list, even where two codes share a name.
 [[nodiscard]] constexpr bool country_before(const Country& a,
                                             const Country& b) {
   return detail::country_before(a, b, country_name);

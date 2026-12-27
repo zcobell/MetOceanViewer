@@ -129,8 +129,7 @@ using MemberChoice = detail::WithoutNoStation<StationChoice>::type;
 /// The member's station decides it, so it holds for the whole of its stay.
 [[nodiscard]] bool is_fetched(const MemberChoice& member);
 
-/// The range a session starts at: the latest 24 hours (the first preset;
-/// v4 started at the last day).
+/// The range a session starts at: the latest 24 hours, the first preset.
 inline constexpr core::QueryRange default_range =
     range_of(RangePreset::last_24_hours);
 
@@ -296,10 +295,9 @@ struct SeriesFirst {
 };
 
 /// What the request state asks: nothing, a project station's series from
-/// memory, nothing yet of a CO-OPS station
-/// without menus (CoopsUnlisted says why), the USGS series first, a
-/// request to send, or why there is none (a QueryProblem: shown, never
-/// sent).
+/// memory, nothing yet of a CO-OPS station without menus (CoopsUnlisted says
+/// why), the USGS series first, a request to send, or why there is none (a
+/// QueryProblem: shown, never sent).
 using EditedRequest =
     std::variant<NothingToFetch, InMemory, CoopsUnlisted, SeriesFirst,
                  core::ProviderRequest, core::QueryProblem>;

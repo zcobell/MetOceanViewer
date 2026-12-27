@@ -17,9 +17,9 @@
 
 /// Which station the pointer is on (docs/gui-design.md section 5.3, S6).
 ///
-/// The map glue (G7a) builds the PickLayers for each pick from the style
+/// The caller (app::MapPointer) builds the PickLayers for each pick from the
 /// layers that are visible at that moment, and does not keep them: they
-/// refer to payloads the glue replaces when a catalog is refreshed or a
+/// refer to payloads that are replaced when a catalog is refreshed or a
 /// project layer is added.
 namespace mov::view {
 
@@ -46,7 +46,7 @@ using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
 
 /// The pick tolerance, for a click and for hover alike: a pointer this
 /// near a marker's center selects it when it hits no marker. Callers pass
-/// this. Provisional until GH2 tries it on real hardware
+/// this. Provisional until it is tried on real hardware
 /// (docs/gui-design.md section 9).
 inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 

@@ -85,7 +85,7 @@ struct ProjectionAccuracy {
   std::size_t points{};          // points converted
   std::size_t sampled_points{};  // of those, the ones whose operation was asked
   std::size_t ballpark_points{};  // of the sampled, converted by a ballpark one
-  /// The largest accuracy in metres that PROJ states for an operation used
+  /// The largest accuracy in meters that PROJ states for an operation used
   /// by a sampled point; nullopt when none states one.
   std::optional<double> worst_stated_m{};
 };
@@ -124,7 +124,7 @@ class Projector {
   /// The `crs_approximate` warning a reader emits after converting its points:
   /// present when a sampled point went through a ballpark transformation (a
   /// datum shift PROJ could not do with a grid) or the stated accuracy is worse
-  /// than a metre. Its subject is the CRS, its count the number of points
+  /// than a meter. Its subject is the CRS, its count the number of points
   /// converted.
   [[nodiscard]] std::optional<Warning> approximation_warning() const;
 

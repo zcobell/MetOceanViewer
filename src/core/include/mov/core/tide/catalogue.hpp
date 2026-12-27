@@ -448,7 +448,7 @@ using CatalogueSpan = std::span<const tide::CatalogueEntry>;
 }
 
 /// No two names, catalogue names and aliases together, are equal ignoring
-/// case: sorted, then neighbours compared. std::sort with a plain comparator
+/// case: sorted, then neighbors compared. std::sort with a plain comparator
 /// (n log n) is the cheapest form in constant evaluation, where these
 /// predicates run; std::ranges and an all-pairs loop cost several times more.
 [[nodiscard]] constexpr bool names_unique(

@@ -8,11 +8,11 @@ import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // The export dialog (docs/chart-design.md §7.4): the data of the Details chart
-// or of the comparison as a file, or that chart as an image. It asks for which of
-// the two when there are both, for the format, which series and which
-// time range, then for a place to save it: Export takes the chart as it is at the press
-// (Export::propose) and closes the dialog, and the Shell has Main.qml open the
-// save dialog (saveRequested). A toast tells how it ended.
+// or of the comparison as a file, or that chart as an image. It asks for which
+// of the two when there are both, for the format, which series and which time
+// range, then for a place to save it: Export takes the chart as it is at the
+// press (Export::propose) and closes the dialog, and the Shell has Main.qml
+// open the save dialog (saveRequested). A toast tells how it ended.
 //
 // It opens on what the card shows, and stays there until the user chooses the
 // other: a station whose data land, or fail to, changes only what can be done.
@@ -84,10 +84,11 @@ DialogFrame {
     readonly property string standIns: dialog.askStandIns(dialog.sourceRevision)
     // Both in short, for a screen reader; "" when the file is what is asked for.
     readonly property string remarks: [dialog.leftOut.length === 0 ? "" : dialog.leftOut.length === 1 ? qsTr("1 station is not in this file") : qsTr("%1 stations are not in this file").arg(dialog.leftOut.length), dialog.standIns].filter(said => said !== "").join(". ")
-    // The row of the format chosen: the user's, or while that one is refused the first of
-    // data that is not. So the list does not rest on a disabled row, which the
-    // keyboard could not leave. An image never stands in: it would take away
-    // the choice of series and range that the refusal comes from.
+    // The row of the format chosen: the user's, or while that one is refused
+    // the first of data that is not. So the list does not rest on a disabled
+    // row, which the keyboard could not leave. An image never stands in: it
+    // would take away the choice of series and range that the refusal comes
+    // from.
     readonly property int chosenRow: {
         if (dialog.refusals[dialog.wantedRow] === "")
             return dialog.wantedRow;

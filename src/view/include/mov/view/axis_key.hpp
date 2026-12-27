@@ -113,7 +113,7 @@ class AxisKey {
 /// generic series that differ in their labels alone share an axis, where a
 /// table, which has one label for both, refuses them. The converse does not
 /// hold. A table lets two stations share STND, an unset datum or an unset
-/// unit, because each column is labelled with its own station, and it
+/// unit, because each column is labeled with its own station, and it
 /// converts a unit where the chart compares the units as displayed.
 [[nodiscard]] AxisKey axis_key(const core::SeriesMeta& meta,
                                const StationRef& owner);

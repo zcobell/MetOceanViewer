@@ -23,7 +23,7 @@ struct LineLetter {
   std::size_t pane;
   /// Its station's, which has the letter.
   ChartColor color;
-  /// The disc's centre, in pixels from the pane's top.
+  /// The disc's center, in pixels from the pane's top.
   double y;
   /// Where a leader to the disc begins, in pixels from the top left of the
   /// plot, always inside the pane: where the line ends, or at the pane's edge

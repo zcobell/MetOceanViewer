@@ -29,7 +29,7 @@ struct AxisLabelBox {
   AxisLabelRank rank;
 };
 
-/// Where the centre of each label stands, one for one; nullopt for a label
+/// Where the center of each label stands, one for one; nullopt for a label
 /// that is left out. A label stands under its tick. One that would leave the
 /// plot there moves just inside it. Two labels closer than `gap_px` do not
 /// both stay: "Now" stays before any other and a date before a time of day, as

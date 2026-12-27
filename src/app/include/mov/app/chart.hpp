@@ -218,7 +218,7 @@ class Chart : public QObject {
   Q_INVOKABLE void setWindowEnd(qint64 end_ms);
   /// The whole span again.
   Q_INVOKABLE void resetZoom();
-  /// Brings `at` into the window: half a window its way, or centred on it
+  /// Brings `at` into the window: half a window its way, or centered on it
   /// where that is not enough. Nothing when it is inside already.
   void bring_into_window(core::Time at);
 

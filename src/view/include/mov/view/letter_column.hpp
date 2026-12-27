@@ -11,14 +11,14 @@
 /// section 7.3): a column of discs right of each pane.
 namespace mov::view {
 
-/// A disc's diameter, how far apart two discs' centres are where there is
+/// A disc's diameter, how far apart two discs' centers are where there is
 /// room, and the width kept free for the column. A line that ends farther than
 /// the column's width before the plot's right edge is not joined to its disc.
 inline constexpr double letter_disc_px = 15.0;
 inline constexpr double letter_spacing_px = 17.0;
 inline constexpr double letter_column_px = 24.0;
 
-/// Where the centre of each disc stands in a pane `pane_px` high, in pixels
+/// Where the center of each disc stands in a pane `pane_px` high, in pixels
 /// from its top, one for one with `wanted`, the heights of the lines' ends:
 ///
 /// - inside the pane, and no two closer than letter_spacing_px, or than what

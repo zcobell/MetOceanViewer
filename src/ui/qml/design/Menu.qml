@@ -22,14 +22,13 @@ import QtQuick.Templates as T
 //         }
 //     }
 //
-// It takes the focus when it opens. Up and Down highlight the previous or
-// next enabled row, Space and Enter trigger the highlighted one, which
-// closes the menu; Escape and a press outside it and its button close it.
-// Either way the focus goes back to
-// where it was. A nested Menu is a submenu, its row made by `delegate`
-// and marked with a chevron; it opens beside its row (cascading) on
-// Right, Space, Enter or a click, and Left or Escape closes it (Right and
-// Left swap in a right-to-left layout).
+// It takes the focus when it opens. Up and Down highlight the previous or next
+// enabled row, Space and Enter trigger the highlighted one, which closes the
+// menu; Escape and a press outside it and its button close it. Either way the
+// focus goes back to where it was. A nested Menu is a submenu, its row made by
+// `delegate` and marked with a chevron; it opens beside its row (cascading) on
+// Right, Space, Enter or a click, and Left or Escape closes it (Right and Left
+// swap in a right-to-left layout).
 T.Menu {
     id: control
 

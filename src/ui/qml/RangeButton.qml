@@ -14,7 +14,7 @@ FieldButton {
     required property RangeField range
     required property DisplaySetting displaySetting
 
-    // Its dates only, and no wider than this: its neighbours need the room.
+    // Its dates only, and no wider than this: its neighbors need the room.
     // The tooltip has the times.
     readonly property real shownWidth: Math.min(implicitWidth, 212)
 

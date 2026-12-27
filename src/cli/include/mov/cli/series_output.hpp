@@ -34,11 +34,11 @@ using SeriesData =
 /// What a writer tells about the file it wrote, or why it did not write.
 using Written = std::expected<io::FileWritten, io::Error>;
 
-/// The data streamed into its file by the io writer: on any error the target
-/// is untouched. `stop` is checked between the
-/// writer's chunks and before the rename (a stop is io::Cancelled). `now` is
-/// what a station netCDF file records as its creation. IMEDS of daily values is
-/// FormatError unsupported_cadence.
+/// The data streamed into its file by the io writer: on any error the target is
+/// untouched. `stop` is checked between the writer's chunks and before the
+/// rename (a stop is io::Cancelled). `now` is what a station netCDF file
+/// records as its creation. IMEDS of daily values is FormatError
+/// unsupported_cadence.
 [[nodiscard]] Written write_series(const FileOutput& output,
                                    const SeriesData& data,
                                    std::chrono::sys_seconds now,

@@ -17,7 +17,7 @@ namespace mov::view {
 /// The box that holds a layer's stations: the least and the greatest
 /// latitude and longitude. A layer across the antimeridian gets the box
 /// the long way round (west of -170 to east of 170), which Zoom to shows
-/// whole; acceptable for Phase 4's station files.
+/// whole.
 struct GeoBounds {
   core::Location south_west;
   core::Location north_east;

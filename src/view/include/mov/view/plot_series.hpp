@@ -26,7 +26,7 @@
 /// the pool; decimation reads it on the GUI thread every frame.
 namespace mov::view {
 
-/// The gap rule (K2; PlotSeries states it in full). Between two neighbouring
+/// The gap rule (K2; PlotSeries states it in full). Between two neighboring
 /// samples, both values, a step longer than `gap_step_factor` times the
 /// local step breaks the line: the larger of the medians of the
 /// `gap_step_neighbours` steps on each side.
@@ -168,7 +168,7 @@ class Runs {
 ///
 /// Given a TimeSeries' own times it finds Missing and Dry samples too, as the
 /// chart's readout must (K21): PlotSeries::nearest, over the value samples
-/// alone, would give a neighbour's value inside an outage.
+/// alone, would give a neighbor's value inside an outage.
 [[nodiscard]] constexpr std::optional<std::size_t> nearest_time(
     std::span<const core::Time> times, core::Time at,
     core::Time::duration tolerance) noexcept {
@@ -218,7 +218,7 @@ class Runs {
 /// steps before and after (fewer near the ends; one side alone when the
 /// other has none; no break when neither has one). Each median of an even
 /// count is its lower middle (the 1st of 2, the 4th of 8), so one outage
-/// among the neighbours cannot raise the threshold and hide the next. The
+/// among the neighbors cannot raise the threshold and hide the next. The
 /// larger of the two keeps a 60 to 15 minute cadence change inside one
 /// series (USGS sites make them) from breaking the line at every step of the
 /// minority cadence: one side of a change is pure. Nothing uses another

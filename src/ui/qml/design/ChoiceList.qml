@@ -24,9 +24,9 @@ import QtQuick.Templates as T
 // looks for its list there, and one inside another item chooses nothing.
 //
 // The list is one tab stop, its current row; the arrow keys choose the previous
-// or next enabled row, wrapping around, as a ChoiceBar's do. A disabled current row takes no focus,
-// so while another row is enabled, make that one current. Give the list its
-// width: the captions wrap in it, and its height follows.
+// or next enabled row, wrapping around, as a ChoiceBar's do. A disabled current
+// row takes no focus, so while another row is enabled, make that one current.
+// Give the list its width: the captions wrap in it, and its height follows.
 //
 // Not a ChoiceBar, as the other choice groups are: its T.TabBar centers members
 // of unequal height on one line.

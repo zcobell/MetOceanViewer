@@ -18,25 +18,23 @@ class CompareSet;
 class MapCamera;
 class Selection;
 
-/// The pointer over the map (docs/gui-design.md §4.1, §5.3, §5.5). The
-/// map's TapHandler and HoverHandler pass the pointer's position, in the
-/// map item's logical pixels; MapPointer places it on the Mercator plane
-/// with the camera's current view (view::mercator_at) and picks among the
-/// installed catalog layers and the shown types, and the shown project
-/// layers (view::pick, with view::pick_tolerance). A compared station's letter
-/// is a target for its station too, and before any marker: it is drawn above
-/// them, beside its own and often on another's (view::pick_letter,
-/// docs/chart-design.md §7.3). A tap on a station selects it; a tap on empty
-/// map clears the selection, which closes Details as its Close does (decision
-/// 145), unless its press closed a popover or a menu. A hover on a station
-/// makes it hovered(). Nothing is
-/// picked before the first view. The handlers take only a passive grab, so
-/// what lies over the map decides what reaches it: the shell's cards take
-/// the pointer, and a click or hover on one never picks the marker below
-/// (test_map_pointer_area.cpp). QML holds no handles: the station is
-/// found here, from the position. Registered for QML by ui as the
-/// uncreatable type `MapPointer`. GUI thread. Not final: QML's registration
-/// derives from it.
+/// The pointer over the map (docs/gui-design.md §4.1, §5.3, §5.5). The map's
+/// TapHandler and HoverHandler pass the pointer's position, in the map item's
+/// logical pixels; MapPointer places it on the Mercator plane with the camera's
+/// current view (view::mercator_at) and picks among the installed catalog
+/// layers and the shown types, and the shown project layers (view::pick, with
+/// view::pick_tolerance). A compared station's letter is a target for its
+/// station too, and before any marker: it is drawn above them, beside its own
+/// and often on another's (view::pick_letter, docs/chart-design.md §7.3). A tap
+/// on a station selects it; a tap on empty map clears the selection, which
+/// closes Details as its Close does (decision 145), unless its press closed a
+/// popover or a menu. A hover on a station makes it hovered(). Nothing is
+/// picked before the first view. The handlers take only a passive grab, so what
+/// lies over the map decides what reaches it: the shell's cards take the
+/// pointer, and a click or hover on one never picks the marker below
+/// (test_map_pointer_area.cpp). QML holds no handles: the station is found
+/// here, from the position. Registered for QML by ui as the uncreatable type
+/// `MapPointer`. GUI thread. Not final: QML's registration derives from it.
 class MapPointer : public QObject {
   Q_OBJECT
   /// Whether the pointer is over a station: the map shows the pointing
@@ -77,12 +75,11 @@ class MapPointer : public QObject {
   /// The pointer left the map: nothing is hovered.
   Q_INVOKABLE void hoverExited();
 
-  /// The station under the pointer's last position: picked again when the
-  /// map settles after moving under a still pointer (MapCamera::settled),
-  /// when the shown types change, when a catalog is installed and when
-  /// the project layers change, so it
-  /// never names a station no longer drawn there. Between a camera change
-  /// and its settle it may lag the map.
+  /// The station under the pointer's last position: picked again when the map
+  /// settles after moving under a still pointer (MapCamera::settled), when the
+  /// shown types change, when a catalog is installed and when the project
+  /// layers change, so it never names a station no longer drawn there. Between
+  /// a camera change and its settle it may lag the map.
   [[nodiscard]] const std::optional<view::StationRef>& hovered()
       const noexcept {
     return hovered_;
@@ -95,8 +92,8 @@ class MapPointer : public QObject {
   /// hovered() is another station, or none.
   void hoveredChanged();
   /// A tap selected a station, or found the one selected already (not a tap
-  /// that cleared the selection). After
-  /// Selection::changed(), so MapMarks::selected() is its mark.
+  /// that cleared the selection). After Selection::changed(), so
+  /// MapMarks::selected() is its mark.
   void stationTapped();
 
  private:

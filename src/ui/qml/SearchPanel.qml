@@ -6,14 +6,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import MetOceanViewer.Design
 
-// The station search's list under the search field (docs/gui-design.md
-// §4.8, mockup A2's SearchDropdown): with an empty field the favorites,
-// then the recents; with text the favorites that match it, then the other
-// matches. The provider chip limits the matches; a line of the keys ends
-// it. Each row's star adds or removes a favorite. The Shell places it under the search field; its
-// keys arrive through the field, which keeps the focus (TopRow): ↑ ↓ move,
-// Enter chooses, Ctrl Enter toggles the favorite, Shift Enter adds the station
-// to compare, Esc closes. A click
+// The station search's list under the search field (docs/gui-design.md §4.8):
+// with an empty field the favorites, then the recents; with text the favorites
+// that match it, then the other matches. The provider chip limits the matches;
+// a line of the keys ends it. Each row's star adds or removes a favorite. The
+// Shell places it under the search field; its keys arrive through the field,
+// which keeps the focus (TopRow): ↑ ↓ move, Enter chooses, Ctrl Enter toggles
+// the favorite, Shift Enter adds the station to compare, Esc closes. A click
 // chooses a row, and moving the pointer over one makes it current. Rows are
 // named to C++ by index only (§4.2).
 Card {

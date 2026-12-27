@@ -8,12 +8,12 @@ import MetOceanViewer.Design
 
 // One compared station (CompareMembers.qml; docs/chart-design.md §7.3): its
 // letter, its name, where its line comes from, the highest value and when; or
-// why it has no line, with a button for what can be done: Cancel while it loads,
-// Retry when that can help, and "Show its days" when its values are of others,
-// which sets the range to them; then the eye, which shows or hides its line
-// (filled while it shows, struck while it is hidden), and
-// the cross, which takes it out. `compact`, for two columns, has the value, or
-// the reason, under the name, and an icon for the button.
+// why it has no line, with a button for what can be done: Cancel while it
+// loads, Retry when that can help, and "Show its days" when its values are of
+// others, which sets the range to them; then the eye, which shows or hides its
+// line (filled while it shows, struck while it is hidden), and the cross, which
+// takes it out. `compact`, for two columns, has the value, or the reason, under
+// the name, and an icon for the button.
 //
 // There is one button for the three, so it keeps the focus as a Retry becomes a
 // Cancel; when it goes with the focus, the row has it (buttonGone).

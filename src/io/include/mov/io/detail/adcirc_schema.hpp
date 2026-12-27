@@ -38,8 +38,8 @@ struct AdcircColumns {
 /// the registry long names. No datum. The ASCII and the netCDF reader share
 /// it, so the same run read from either file gives equal tables.
 ///
-/// `columns.units` english: feet and ft s-1 for metres and m s-1 (a pressure
-/// stays in metres of water, which is what ADCIRC says in either system).
+/// `columns.units` english: feet and ft s-1 for meters and m s-1 (a pressure
+/// stays in meters of water, which is what ADCIRC says in either system).
 /// `columns.wind` stress: the wind output is the generic `wind_stress_x`,
 /// `wind_stress_y` (m2 s-2 or ft2 s-2, the stress over the density of water),
 /// which is no wind speed.

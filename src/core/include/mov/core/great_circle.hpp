@@ -11,7 +11,7 @@
 // Great-circle geometry on a sphere of the WGS 84 mean radius (decision 71):
 // the distance that pairing and the CLI's --near use, and the initial
 // bearing. Errors against the ellipsoid are up to about 0.5 %, far below
-// what a tolerance of metres to kilometres notices.
+// what a tolerance of meters to kilometers notices.
 
 namespace mov::core {
 

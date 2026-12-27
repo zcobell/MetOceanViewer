@@ -21,9 +21,8 @@
 /// draws new pixels, hence a new file; nothing is ever rewritten in place. The
 /// style's image names are another matter: GlyphSprite.
 ///
-/// Free functions, not the `SpriteAtlas` class the design first planned:
-/// there is no state to share between sprites (GlyphSprite holds one
-/// sprite's).
+/// Free functions: there is no state to share between sprites (GlyphSprite
+/// holds one sprite's).
 namespace mov::ui {
 
 /// A disc under a sprite's glyph: as wide as the sprite, `outline_width` of
@@ -45,7 +44,7 @@ struct GlyphSpec {
   QString font_family;
   QFont::Weight weight = QFont::Normal;
   QColor color;
-  /// The sprite's side in logical px; the glyph fills it, centred on its
+  /// The sprite's side in logical px; the glyph fills it, centered on its
   /// ink.
   double pixel_size = 0;
   /// The screen's: the image is pixel_size × ratio device px wide.
@@ -56,7 +55,7 @@ struct GlyphSpec {
 /// The largest side render_glyph draws, in device px.
 inline constexpr int max_sprite_side = 4096;
 
-/// The glyph, filled (the font's FILL axis at 1), centred on its ink in a
+/// The glyph, filled (the font's FILL axis at 1), centered on its ink in a
 /// square image of ceil(pixel_size × device_pixel_ratio) px, whose
 /// devicePixelRatio is set, on the spec's disc or on nothing. A null image when
 /// the size, the ratio or a disc's glyph size is not a positive finite number,

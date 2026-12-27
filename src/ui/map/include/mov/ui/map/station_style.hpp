@@ -536,7 +536,7 @@ class StationStyle : public QObject {
   /// The letters' paint: the place beside the station of one at level 0.
   Q_INVOKABLE QJsonObject compareLetterPaint() const;
 
-  // The project layers (G13): one source holds every layer's stations, each
+  // The project layers: one source holds every layer's stations, each
   // feature marked with its layer's property (view::project_property), and
   // one circle layer draws them, its filter and colors keyed by that
   // property. `mapLayers` is ProjectLayerListModel.mapLayers, read by

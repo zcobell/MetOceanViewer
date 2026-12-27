@@ -15,12 +15,12 @@ import QtQuick.Templates as T
 //         Popover { id: popover; y: field.height + Tokens.space1; contentItem: ... }
 //     }
 //
-// Escape and a press outside it and its parent close it; the parent's own
-// click does through toggle(). Closing gives the
-// focus to the parent, for the keyboard's reason when the keyboard opened
-// it, so the ring shows. dismiss() is for what closes it from elsewhere (the
-// thing it edits is gone): it gives the focus back only if the popup has it,
-// so it never takes it from where the user went.
+// Escape and a press outside it and its parent close it; the parent's own click
+// does through toggle(). Closing gives the focus to the parent, for the
+// keyboard's reason when the keyboard opened it, so the ring shows. dismiss()
+// is for what closes it from elsewhere (the thing it edits is gone): it gives
+// the focus back only if the popup has it, so it never takes it from where the
+// user went.
 T.Popup {
     id: control
 

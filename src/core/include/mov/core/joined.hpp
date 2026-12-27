@@ -16,7 +16,7 @@
 namespace mov::core {
 
 /// Appends each element of `parts` to `out` through `emit(out, element)`,
-/// with `sep` between neighbours (not before the first one, even when `out`
+/// with `sep` between neighbors (not before the first one, even when `out`
 /// is not empty, and not after the last). An element that emits nothing
 /// still gets its separators. `emit` writes in place, so a number needs no
 /// temporary string: `[](std::string& o, int v) { std::format_to(
@@ -48,7 +48,7 @@ constexpr void append_joined(std::string& out, R&& parts,
 }
 
 /// The elements of `parts`, emitted with `emit`, with `sep` between
-/// neighbours: append_joined into an empty string.
+/// neighbors: append_joined into an empty string.
 template <std::ranges::input_range R, class Emit>
   requires std::invocable<Emit&, std::string&,
                           std::ranges::range_reference_t<R>>
@@ -59,7 +59,7 @@ template <std::ranges::input_range R, class Emit>
   return out;
 }
 
-/// The text elements of `parts` with `sep` between neighbours.
+/// The text elements of `parts` with `sep` between neighbors.
 template <std::ranges::input_range R>
   requires std::convertible_to<std::ranges::range_reference_t<R>,
                                std::string_view>

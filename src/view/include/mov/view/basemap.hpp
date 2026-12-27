@@ -75,7 +75,7 @@ enum class Basemap : std::uint8_t {
   positron,
   /// OpenFreeMap "dark": the dark theme's.
   dark,
-  /// OpenFreeMap "liberty": the skeleton's, in colour; the user's pick only.
+  /// OpenFreeMap "liberty": the skeleton's, in color; the user's pick only.
   liberty,
   /// Mapbox "light" and "dark", following the theme (decision 61).
   mapbox,

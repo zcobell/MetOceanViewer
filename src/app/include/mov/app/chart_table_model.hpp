@@ -100,8 +100,7 @@ class ChartTableModel : public QAbstractListModel {
  public:
   enum Role : int {
     /// "Dec 21, 20:54 CST", with the year where the span needs it. QML's name
-    /// is
-    /// `timeText`.
+    /// is `timeText`.
     TimeRole = Qt::UserRole,
     /// A QList<ChartTableCell>, one per column.
     CellsRole,

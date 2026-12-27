@@ -7,8 +7,7 @@ import QtQuick.Templates as T
 // A card (docs/gui-design.md §6.4): a rounded surface with an outline and
 // the card shadow (Tokens.elevationCard), its content inside its padding.
 // A Pane, so a click on it never reaches the map under it, and a pane to
-// screen readers, named by its Accessible.name. Solid for now; G8 lets
-// the map show through Tokens.surface.
+// screen readers, named by its Accessible.name.
 //
 //     Card { Accessible.name: qsTr("Details"); ColumnLayout { ... } }
 T.Pane {

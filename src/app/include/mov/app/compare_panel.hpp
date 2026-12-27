@@ -261,7 +261,7 @@ class ComparePanel : public QAbstractListModel {
   void countChanged();
   void comparingChanged();
   void candidateChanged();
-  /// Never yet. The measures of a model's layer (Phase 6) come and go with it.
+  /// Never emitted: the measures are view::measures, which do not change.
   void measureNamesChanged();
   void measureChanged();
   void wordsChanged();

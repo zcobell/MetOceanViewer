@@ -77,13 +77,12 @@ struct DetailsSubject {
 ///   or the selection meanwhile (a generation, §3.4); the pool task is
 ///   never cancelled, a superseded one is dropped. The state stays Loading
 ///   until then.
-/// - DisplaySetting::changed and Query::displayChanged display the Ready
-///   series again in the new
-///   units, zone or column, from the raw series held: nothing is fetched.
-///   A display that finishes in a choice no longer current is made again.
-///   The same series are never derived twice (series_plan): a new zone
-///   alone words the series shown again, or those of the display under way
-///   when they land.
+/// - DisplaySetting::changed and Query::displayChanged display the Ready series
+///   again in the new units, zone or column, from the raw series held: nothing
+///   is fetched. A display that finishes in a choice no longer current is made
+///   again. The same series are never derived twice (series_plan): a new zone
+///   alone words the series shown again, or those of the display under way when
+///   they land.
 /// - Cancelled shows the last Ready again, its chart as the user left it,
 ///   when it is of the selected station and the current request (the same
 ///   view::edited_request); otherwise the state is Cancelled.

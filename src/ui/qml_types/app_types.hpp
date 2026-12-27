@@ -193,8 +193,8 @@ struct RangeFieldForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// The query: the Details bar's range, product and datum menus, and the
-/// units and zone setting (AppState::query).
+/// The query: the Details bar's range, product and datum menus
+/// (AppState::query).
 struct QueryForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Query)
@@ -229,8 +229,9 @@ QML_FOREIGN_NAMESPACE(mov::app::Severity)
 QML_NAMED_ELEMENT(Severity)
 }  // namespace severity_foreign
 
-/// Saving the Details chart's data (AppState::exporter). QML names its choices
-/// `Export.Csv`, `Export.Shown`, `Export.Window` and so on.
+/// Saving a chart's data or its image, the Details chart's or the comparison's
+/// (AppState::exporter). QML names its choices `Export.Csv`, `Export.Shown`,
+/// `Export.Window` and so on.
 struct ExportForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Export)

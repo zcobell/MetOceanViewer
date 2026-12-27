@@ -261,7 +261,7 @@ struct DatumsPage {
 };
 
 /// Stage 2: one datums.json per asked station (fetch::coops::DatumStation,
-/// labelled DatumsPart). The value is the catalog: every listed station,
+/// labeled DatumsPart). The value is the catalog: every listed station,
 /// each with its datums (io::wire::coops::with_datums) where they came
 /// back, else its kept ones (DatumsRequest::kept), else none. So in a full
 /// sweep a station whose datums.json failed (lenient) stays without a

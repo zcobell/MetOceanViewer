@@ -18,14 +18,14 @@ import QtQuick.Templates as T
 //         onActivated: row => query.chooseProduct(row)
 //     }
 //
-// The model is app's MenuListModel, or any list model with its roles
-// (label, detail, group, chosen, row), properties (filter, showDormant,
-// hiddenCount, hiddenGroup, chosenIndex) and signal rowsChanged: the field
-// writes what is typed to its `filter` and the model shows the rows that
-// match. Rows the model hides until asked (a USGS series with no recent
-// data) are behind a row at the end that shows them. New rows while it is
-// open start it over, unfiltered. `activated` gives the chosen row's `row` role, its
-// row in the whole list, whatever the filter shows.
+// The model is app's MenuListModel, or any list model with its roles (label,
+// detail, group, chosen, row), properties (filter, showDormant, hiddenCount,
+// hiddenGroup, chosenIndex) and signal rowsChanged: the field writes what is
+// typed to its `filter` and the model shows the rows that match. Rows the model
+// hides until asked (a USGS series with no recent data) are behind a row at the
+// end that shows them. New rows while it is open start it over, unfiltered.
+// `activated` gives the chosen row's `row` role, its row in the whole list,
+// whatever the filter shows.
 //
 // Open, the filter field has the focus: typing filters, Up and Down move
 // the highlight through the rows, Enter chooses the highlighted one, and

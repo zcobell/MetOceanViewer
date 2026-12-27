@@ -37,7 +37,7 @@ inline constexpr double dry_threshold = -999.0;
   return not detail::is_nan(raw) and raw <= dry_threshold;
 }
 
-/// The largest elevation a mark may have, in metres, above or below the
+/// The largest elevation a mark may have, in meters, above or below the
 /// datum. Far beyond any real water level (Everest is 8849 m) and small enough
 /// that no square, product or sum of marks can overflow a double.
 inline constexpr double max_elevation_m = 1e4;
@@ -45,7 +45,7 @@ inline constexpr double max_elevation_m = 1e4;
 enum class ElevationError : std::uint8_t { not_finite, out_of_range };
 
 /// The boundary for observed and ground elevations (and the wet half of
-/// model_value): finite and at most max_elevation_m in magnitude, in metres.
+/// model_value): finite and at most max_elevation_m in magnitude, in meters.
 /// A reader of an HWM file must build every Length through this, so the
 /// statistics never see a value that can overflow.
 [[nodiscard]] constexpr std::expected<Length, ElevationError> checked_elevation(
@@ -114,13 +114,13 @@ struct HighWaterMark {
 
 namespace detail {
 
-/// Class breaks and errors are compared on a 1 nm grid: the metres value times
+/// Class breaks and errors are compared on a 1 nm grid: the meters value times
 /// 1e9, rounded half away from zero, after saturating at +-1e6 m (monotone, and
 /// it keeps the product within round_half_away's range). A decimal tie such as
 /// 2.3 - 1.8 against 0.5 is 0.4999999999999998 in doubles, and a feet error
 /// goes through 0.3048 on each side; rounding to the grid removes that noise,
 /// which is about 1e-12 m at the largest allowed elevation, far below half a
-/// nanometre. The input must be finite (asserted); in a release build a NaN is
+/// nanometer. The input must be finite (asserted); in a release build a NaN is
 /// saturated high rather than reaching the integer conversion.
 [[nodiscard]] constexpr std::int64_t grid_nm(Length v) noexcept {
   constexpr double limit_m = 1e6;
@@ -148,7 +148,7 @@ class ErrorClasses {
   using Breaks = std::array<Length, 7>;
 
   /// not_finite is reported before the order, so a NaN is never blamed on a
-  /// neighbour.
+  /// neighbor.
   [[nodiscard]] static constexpr std::expected<ErrorClasses, ClassBreaksError>
   make(const Breaks& b) noexcept {
     if (not std::ranges::all_of(b, is_finite_length)) {
@@ -219,7 +219,7 @@ enum class HwmCategory : std::uint8_t {
 /// error, so the index counts the breaks at or below it.
 ///
 /// The comparison is on the 1 nm grid (detail::grid_nm), so the tie rule holds
-/// for decimal data: exact for inputs with at most 9 decimal places in metres
+/// for decimal data: exact for inputs with at most 9 decimal places in meters
 /// or 5 in feet or inches, whatever the unit, which is what a survey or a
 /// model writes. v4 compared raw doubles and put some ties below the break
 /// (observed -9.94 ft, modeled -6.44 ft is 3.499999999999999, under 3.5).
