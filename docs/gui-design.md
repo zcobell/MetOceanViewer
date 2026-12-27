@@ -404,13 +404,13 @@ still has (PD §6.4).
 **Teardown order** (after `exec()` returns; the engine, then `AppState`, then
 `AppServices`, §4.1). `AppServices`' header (`src/app/include/mov/app/app_services.hpp`)
 states the order; this is the same list:
-0. **Export raises its stop** (`AppState`'s, in its destructor), and waits for nothing. Whether
-   the user was asked before is decided as the window closes, or as the session ends (decision 129,
-   `docs/chart-design.md` §6.4). A file being written on the pool or the netCDF queue stops at the
-   writer's next poll, and the file it was to replace stays as it was. An image is made on a pool of its
-   own, `CompositionRoot::image_pool_`, a member declared before `state_`: it joins right after
-   `AppState` is gone, so its task, which uses fonts, ends before `~QGuiApplication` removes them.
-   A paint asks for the stop every few strokes.
+0. **`Export` raises its stop flag** (in its destructor, as `AppState` goes), and waits for nothing.
+   Whether to ask the user is settled earlier, as the window closes or as the session ends (decision
+   129, `docs/chart-design.md` §6.4). A file being written on the pool or the netCDF queue stops at
+   the writer's next poll, and the file it was to replace stays as it was. An image is made on a
+   pool of its own, `CompositionRoot::image_pool_`, a member declared before `state_`. That pool
+   joins right after `AppState` is gone. So its task, which uses fonts, ends before
+   `~QGuiApplication` removes them. A paint polls the stop every few strokes.
 1. **Both queues' shutdowns start, in the destructor's body,** so neither waits behind the
    other's join. The netCDF queue cancels every task (`NetcdfQueue::cancel_all()`); the
    running read stops at its next poll. The settings writer (`SettingsWriter::shut_down()`)
@@ -575,9 +575,9 @@ or the user's series on a second adoption). It does not emit `requestEdited`, so
 to `SelectionFetch`. A test asserts that.
 
 ★★ Who is shown goes both ways: `CompareSet::shownChanged` → `CompareChartFeed` →
-`Chart::visibilityChanged` → `CompareChartFeed` → `CompareSet::set_shown`. It ends there, since
-the feed gives the chart all of the set's flags at once, does not hear the chart while it does, and
-neither side tells of a flag that it had already (`docs/chart-design.md` §6.3).
+`Chart::visibilityChanged` → `CompareChartFeed` → `CompareSet::set_shown`. It ends there, for two
+reasons. The feed gives the chart all of the set's flags at once, and does not listen to the chart
+while it does. And neither side emits for a flag that it had already (`docs/chart-design.md` §6.3).
 
 **A click, end to end:**
 1. The map's `TapHandler` (`MapPointerArea.qml`) calls `mapPointer.tapAt(point)`.
@@ -657,8 +657,9 @@ Two objects share the work:
   `view::edited_request` at the sent request's `now` differs from the request sent (`sent()`,
   §4.2). Either schedules one restart, on a zero-delay timer from the `TimerSource`, so a selection
   that also changes the query costs one fetch. `Query::fetchAsked` restarts as §4.7 says.
-- **`cancel()`** (the panel's button) stops the fetch in flight, or the restart due this turn, and
-  ends it `Cancelled`; it does nothing when neither is there. What `Details` shows then is in §4.7.
+- **`cancel()`** (the panel's button) stops the fetch in flight, or the restart due this turn, with
+  the outcome `Cancelled`. It does nothing when neither is there. What `Details` shows then is in
+  §4.7.
 - **`retry()`** restarts now, with the current selection and query.
 
 **`StationFetch`:**
@@ -675,20 +676,21 @@ Two objects share the work:
   non-null `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the pool.
 - **Signals.** `started(gen)` (loading, progress unknown), `progressed(gen, FetchProgress)`, then
   one `outcome(gen, FetchOutcome)`. All three carry the generation of the fetch they belong to.
-  - Each stop moves `generation()` on, so after `Cancelled` or `Stalled` it is past the outcome's.
+  - Each stop increases `generation()`, so after `Cancelled` or `Stalled` it is higher than the
+    outcome's.
   - `Idle`, `InMemory`, `Unlisted` and `NotOffered` have no `started`, and neither has a
     `Cancelled` for a restart that was due but had not begun.
   - A fetch stopped by a later `start()` or by `stop()` emits no outcome.
-  - Signals are synchronous, so a slot that starts another fetch from inside an emission makes the
-    new generation's signals reach the later slots first. A listener among several drops a signal
+  - Signals are synchronous. When a slot starts another fetch from inside an emission, the new
+    generation's signals reach the later slots first. So where several listen, each drops a signal
     older than the last one it saw.
   - A generation belongs to one object: two fetches count from the same start.
 - **One chain.** The fetch in flight is one `KeptChain` (§3.4 rule 2), `pending_`: one cancel stops
   whichever stage runs. A stage that `keep()` runs at once may have started the next one, so
   `keep_stage` stores a chain only if no later stage has begun meanwhile.
 - **USGS is two stages.** `view::edited_request` gives `SeriesFirst{id}` for a site whose series are
-  not adopted yet. The first stage fetches them and hands the id and the `SiteSeries`, as one value,
-  to the `AdoptSeries` sink, `(id, SiteSeries, now) -> EditedRequest`, at the clock's `now` then.
+  not adopted yet. The first stage fetches them. It hands the id, the `SiteSeries` and the clock's
+  `now` of that moment to the `AdoptSeries` sink, `(id, SiteSeries, now) -> EditedRequest`.
   - `SelectionFetch`'s sink calls `Query::adopt`, which chooses the series: the user's on a second
     adoption (Retry, refresh) when the site still has it, else `core::usgs::default_series`
     (`core`'s default order, at the sublocation `usgs::map_default` picks). It then makes the
@@ -698,51 +700,53 @@ Two objects share the work:
   - A sink that stops or restarts the fetch ends that stage.
   - `unwrap()` is not used: it cancels the nested future only when the outer one was already
     cancelled (`qfuture_impl.h:871-875`).
-- **Stall timeout** (S8). One rule for every fetch, the selected station's, a compared one's and a
-  catalog refresh: `app::StallClock`, 120 s, which `StationFetch` and `CatalogRefresher` each hold.
-  - It starts again at each sign of life (`fetch::Progress::signs`, PD §6.4): the fetch's own
-    progress, any byte of its answers included, and, while the fetch waits at the origin gate, an
-    answer or a full 64 KiB of one from the host it waits for, to anyone. It also starts again at
-    the USGS stage switch.
-  - Being let through the gate is no sign, nor is a timeout. A silent host is therefore told of
-    after 120 s to everyone who waits for it, while six buoys at 25 s a file wait their turns.
-  - It stands still only in a pause the server asked for (Retry-After; `Activity::held`), and starts
-    again when that is over. A pause above `RetryPolicy::max_retry_after` (120 s too, but a limit of
-    its own) is waited out by nobody: each fetch that needs the host fails `RateLimited` at once,
-    until no more than that is left. One that waits out a shorter pause of its own hears of it when
-    that is over. The words say when to try again: in so many minutes, or in an hour, the longest a
-    host is held (PD §5.3).
+- **Stall timeout** (S8). One rule covers every fetch: the selected station's, a compared one's and a
+  catalog refresh. It is `app::StallClock`, 120 s, which `StationFetch` and `CatalogRefresher` each
+  hold.
+  - The clock starts again at each sign of life (`fetch::Progress::signs`, PD §6.4): the fetch's own
+    progress, any byte of its answers included. While the fetch waits at the origin gate, the host's
+    answers to anyone count too: an answer, or each full 64 KiB of one. The clock also starts again
+    when a USGS fetch goes to its second stage.
+  - Being let through the gate is no sign, nor is a timeout. So everyone who waits for a silent host
+    hears of it after 120 s, while six buoys at 25 s a file can wait their turns.
+  - The clock stands still only in a pause that the server asked for (Retry-After;
+    `Activity::held`), and starts again when that is over. No fetch waits out a pause longer than
+    `RetryPolicy::max_retry_after` (120 s too, but a limit of its own). Each fetch that needs the
+    host fails `RateLimited` at once, until no more than that limit is left. A fetch that is waiting
+    out a shorter pause of its own fails when that is over. The message says when to try again: in
+    so many minutes, or in an hour, the longest a host is held (PD §5.3).
 
-  When it runs out the fetch is stopped and ends `Stalled`. The duration comes from
-  `TimerSource` (§4.11), so tests drive it. The `Network`'s own limits still apply per exchange
-  (30 s without a byte, the throughput floor, PD §5.3). No deadline is set in `FetchOptions` (§12).
+  When the clock runs out the fetch is stopped and ends `Stalled`. The timer comes from
+  `TimerSource` (§4.11), so tests drive it. The `Network`'s own limits still apply per exchange (30
+  s without a byte, the throughput floor, PD §5.3). No deadline is set in `FetchOptions` (§12).
 - **Progress** (D82): `done of total` from the head's read-only `ProgressView` (PD §6.4),
   through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch`.
-  - The stage drops the watch, hands on the latest progress if it was not heard yet (that one call
-    synchronously, with the stage's rules), then calls `f`; `cancel()` drops the watch too. So the
-    last change is always heard before the result, and none after the result or the cancel, whatever
-    order Qt dispatches queued calls in. A cancel made in that last call stops `f`.
-  - With a plain `head.progress().watch()` neither holds. A job finishes in the turn that reports
-    its last change always when the last unit ends a fetch that fails, and when its merge finishes
-    before the continuation is attached. The last `{n, n}` then arrives after the stage (PD §6.4).
+  - The stage drops the watch. If the latest progress was not heard yet, it hands that on in one
+    synchronous call, with the stage's rules. Then it calls `f`. `cancel()` drops the watch too. So
+    the last change is always heard before the result, and none after the result or the cancel,
+    whatever order Qt dispatches queued calls in. A cancel made in that last call stops `f`.
+  - With a plain `head.progress().watch()` neither holds, because a job can finish in the same turn
+    that reports its last change. That is always so when the last unit ends a fetch that fails, and
+    also when the merge finishes before the continuation is attached. The last `{n, n}` then arrives
+    after the stage (PD §6.4).
   - `progressed` carries `FetchProgress{step, units, wait}`, and comes only when that changed.
     `step` is a `FetchStep{number, count}`: a USGS site whose series are not adopted yet takes two
     steps, any other fetch one. Within a step the units done and known never decrease.
   - `wait` says "Waiting for other requests", or that the service asked for a pause, once the fetch
-    has waited for a second (`wait_told_after`, PROVISIONAL): the spacing between a fetch's own
-    requests is never told.
+    has waited for a second (`wait_told_after`, PROVISIONAL). So the spacing between a fetch's own
+    requests never shows.
 - **Stale drops.** A cancelled chain never runs its stage, but a head that has already finished at
   `keep()` runs its stage inside `keep()`, before `pending_` holds the chain. A job that ends in its
-  first steps does that: an NDBC range wholly after now plans no units. A stop made from the
-  progress told there (a `progressed` slot) reaches no chain, and the stage's result is dropped as
-  stale; without the check an outcome would follow the stop. `stale_dropped()` counts the drops and
+  first steps does that: an NDBC range wholly after now plans no units. A `progressed` slot that
+  stops the fetch at that point reaches no chain. The generation check then drops the stage's result
+  as stale; without it an outcome would follow the stop. `stale_dropped()` counts the drops and
   `staleDropped` signals each, so tests assert the drop rather than the absence of a change.
   Elsewhere the count stays 0.
 - **It is never destroyed from inside its own signals or its sink**: the stage goes on using the
   object after it emits. An owner that drops one from there stops it and calls `deleteLater()`. The
-  destructor checks the rule (`qFatal`) and `notifying()` reports it. A fetch waiting for its
-  deferred delete still holds its sink, which captures its owner: it is a `QObject` child of that
-  owner, or is never started again.
+  destructor checks the rule (`qFatal`), and `notifying()` says whether the fetch is inside such a
+  call. A fetch waiting for its deferred delete still holds its sink, and the sink captures the
+  owner. So the fetch is a `QObject` child of that owner, or is never started again.
 - **Tests.** `test_station_fetch.cpp` drops a fetch from `started`, `progressed`, the outcome, the
   stall's outcome and the sink. The `[stress]` cases (`mov_app_station_fetch_stress`) add, restart,
   cancel and drop up to six fetches at random, some from their own signals and sink, at the gate's
@@ -756,8 +760,9 @@ Two objects share the work:
 `Details` derives what the panel shows from a `Fetched` outcome, or from a project layer's table:
 series in display units, labels, the tiles, the residual of an observed and predicted pair, and the
 chart's content (`docs/chart-design.md` §6.2). §4.7 has the rules of a display. Its inputs are
-`DisplayInputs`: the units and the zone, which `DisplaySetting` holds, and the NDBC column, which
-the `Query` holds with the station (`view::shown_column(choice, has)` is the one shown).
+`DisplayInputs`: the units and the zone, which `DisplaySetting` holds, and the NDBC column. The
+`Query` holds the choice of column with the station; `view::shown_column(choice, has)` gives the
+column shown.
 
 - It runs on the pool, with the inputs read when it starts. A generation (`display_generation_`)
   drops a result that something newer has overtaken; the task is never cancelled, and its future
@@ -1057,16 +1062,16 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 - **Fields.** At the card's width (520 px) none elides with its default choice: Parameter
   shows a glyph in place of its label, and the CO-OPS rows say "Water level" (observed
   against predicted, 6 min), "Water level, hourly", "Observed only, …", "Predicted only, …",
-  the group naming what they measure. A field that is off keeps its tab stop and gives its reason
-  in its tooltip and description.
-  - Parameter: busy while a USGS site's series load (`seriesPending`), off with
-    `parameterNote` when there is no menu (a CO-OPS station not in the list, a project
-    station: "Every series of the file"); filterable past eight rows; an NDBC buoy with no
+  the group naming what they measure. A disabled field keeps its tab stop and gives its reason in
+  its tooltip and description.
+  - Parameter: busy while a USGS site's series load (`seriesPending`). Without a menu it is
+    disabled, with `parameterNote` as the reason (a CO-OPS station not in the list, a project
+    station: "Every series of the file"). It is filterable past eight rows. An NDBC buoy with no
     column chosen reads "Automatic".
-  - Datum: shown when the station has datums, off with `datumNote` ("Wind takes no datum")
-    while the product takes none.
-  - Range: `rangeText`, 212 px at most, with `rangeDescription` in its tooltip and accessible
-    name; off for a project station.
+  - Datum: shown when the station has datums. While the product takes none it is disabled, with
+    `datumNote` as the reason ("Wind takes no datum").
+  - Range: `rangeText`, 212 px at most, with `rangeDescription` in its tooltip and accessible name.
+    It is disabled for a project station.
 - **Range popover.** The four presets with `presetSpans()` ("Dec 21, 21:12 – now"), applied
   on a click; From and To `DateField`s ("Dec 19, 2026 21:12" or ISO, a year of four digits,
   `view::parse_civil_time`); the `MonthCalendar` over day numbers in the display zone, for
@@ -1092,8 +1097,8 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     predicted" is over the whole range, the residual only where both halves have a value.
   - **Hourly water levels** are published only once verified (provider-apis §2.2). The two
     product rows with hourly observations say so (`view::Published::once_verified` in
-    `coops_product_menu`). With no data, "Observed only, hourly" shows that sentence as its
-    empty state, and "Water level, hourly" shows its predictions with it below
+    `coops_product_menu`). With no data, "Observed only, hourly" shows that sentence as its empty
+    state. "Water level, hourly" shows its predictions, with the sentence below them
     (`Details.observedNote`).
   - **"Fetch range" always asks** (`Query::fetchAsked`): on the range set already,
     `SelectionFetch` fetches again unless its data are here or on their way, so it is a way
@@ -1102,11 +1107,11 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     (`fresh_data`).
 - **Another station closes the bar's popups** (`Query::stationChanged`); a USGS site's series
   arriving do not.
-- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Nov 28 – Dec 4",
-  "Dec 19 – 25" within one month, "Dec 19"), an end at midnight naming the day before; the year
-  comes once, at the end ("Sep 12 – 18, 2004"), when either is not in the current one, and on
-  both when they differ. `rangeDescription` has a Custom range's times, years and zone, and none
-  of a preset's bounds, which move with the clock.
+- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Nov 28 – Dec 4", "Dec 19 –
+  25" within one month, "Dec 19"). An end at midnight names the day before. When either day is not
+  in the current year, the year comes once, at the end ("Sep 12 – 18, 2004"); when the two years
+  differ, both days have theirs. `rangeDescription` has a Custom range's times, years and zone. It
+  has no bounds for a preset, since those move with the clock.
 - **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit
   and datum never elide, the zone shows as `zoneAbbreviation` and elides first; screen
   readers hear the zone's full name) opening a `Menu`: Metric, English, the quick zones, and
@@ -1135,10 +1140,10 @@ Project stations select the same way. Their Details come from memory, with no fe
   series to display again and the time it arrived (the footer's "Updated 2 min ago", re-worded
   every 30 s from the `TimerSource`). A selection
   change makes the state `Loading` at once, which also drops a display under way, so the
-  previous station's data never shows under the new header. Cancel shows the last `Ready`
-  again, with its chart as it was left (`docs/chart-design.md` §6.2), when `view::edited_request`
-  makes the same request of it and of the current query (the NDBC column is not part of a
-  request). Otherwise the state is `Cancelled`, which offers Retry.
+  previous station's data never shows under the new header. Cancel shows the last `Ready` again,
+  with its chart as it was left (`docs/chart-design.md` §6.2), if that still answers the current
+  query: `view::edited_request` must make the same request for both (the NDBC column is not part of
+  a request). Otherwise the state is `Cancelled`, which offers Retry.
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
   predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and
@@ -1146,12 +1151,12 @@ Project stations select the same way. Their Details come from memory, with no fe
   count and the median step. `app::derive_display` picks the series from the `RawSeries`
   (CO-OPS shapes, the USGS instantaneous series, the NDBC shown column) and words the tiles in
   the display zone. A tile's value has the digits that its series comes with
-  (`ShownSeries::notation`, as in the chart's table), whatever the zoom: a pane's digits follow its
-  ticks. Its time is short, "Dec 21, 20:54", but never in doubt (`app::time_text`): with the year
-  when that is not the current one, and with the zone's letters in the hour that clocks read twice.
-  It runs on the pool through `run_guarded`, and a display that finishes in inputs
-  (`DisplayInputs`, §4.4) no longer current is made again. A change of the zone alone shares the
-  series shown, or those of the display under way, and words the tiles again
+  (`ShownSeries::notation`, as in the chart's table), whatever the zoom; a pane's digits follow its
+  ticks instead. The tile's time is short, "Dec 21, 20:54", but never ambiguous (`app::time_text`):
+  it has the year when that is not the current one, and the zone's letters in the hour that clocks
+  read twice. `derive_display` runs on the pool through `run_guarded`. A display whose inputs
+  (`DisplayInputs`, §4.4) are no longer current when it finishes is made again. A change of the zone
+  alone shares the series shown, or those of the display under way, and words the tiles again
   (`docs/chart-design.md` §5.1). Each series has a `view::SeriesColor`, an index into
   `Tokens.seriesColors`: observed, predicted and residual have their own, the other series
   (CO-OPS wind's three) take the rest in turn.
@@ -1163,15 +1168,14 @@ Project stations select the same way. Their Details come from memory, with no fe
   `predicted`;
   `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats`
   (`StatListModel`) and `chart` (`Chart`).
-- **QML.** The frame's header is the station's (the star, bound to `Favorites`; Export and
-  Expand, which ask the Shell for the export dialog and the expanded chart); its content scrolls
-  under it when the Shell's cap is shorter. The
-  panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
-  as the part shown. The chart slot is a `Loader` of `ChartView`, made with the data and
-  gone with them: loading, errors and "no data" are the panel's other parts, never the
-  chart's. A chip's swatch (`SeriesSwatch`) is dashed where the chart dashes the line. The frame
-  clips its scrolled content a little outside it, so no focus ring is cut off. The chart under the
-  pointer and the keys: `docs/chart-design.md` §7.1, §7.5.
+- **QML.** The frame's header is the station's. It has the star, bound to `Favorites`, and Export
+  and Expand, which ask the Shell for the export dialog and the expanded chart. The content scrolls
+  under the header when the Shell's cap is shorter than the panel. The panel shows one part per kind
+  in one column rather than a `StackLayout`, so it is as tall as the part shown. The chart slot is a
+  `Loader` of `ChartView`, made with the data and gone with them: loading, errors and "no data" are
+  the panel's other parts, never the chart's. A chip's swatch (`SeriesSwatch`) is dashed where the
+  chart dashes the line. The frame clips its scrolled content a little outside it, so no focus ring
+  is cut off. The chart under the pointer and the keys: `docs/chart-design.md` §7.1, §7.5.
 
 ### 4.8 Search, favorites, recents
 
@@ -1752,15 +1756,15 @@ KWallet, and a keychain that prompts.
       body is not read; 401 or 403 is a refusal only when its body (read up to 4 KiB) is
       Mapbox's JSON error (an object with a string `message`), since a filtering proxy's
       403 says nothing of the token; any other status is unverified; no answer is
-      unreachable. It follows no redirect, retries nothing (a 429 is not sent again on the
-      user's account) and has one deadline for all of it, 15 s, counted in ten parts of 1.5 s,
-      each when the GUI thread's loop hears it is over. Making the map at the start holds the
-      thread, no answer is heard meanwhile, and a plain timer would have a refused token pass
-      for a server out of reach; a stretch without a turn of the loop costs one part at most.
-      A check ends within 15 s plus ten times the longest such stretch. A 403 without its
-      whole body by then is unverified. `cancel()`, called when a check
-      is superseded and when `MapboxSetting` goes, aborts it unanswered. It is outside
-      `providers::Network`; providers-design P1 records the exception.
+      unreachable. It follows no redirect, retries nothing (a 429 is not sent again on the user's
+      account) and has one deadline of 15 s for the whole check. The deadline is counted in ten
+      parts of 1.5 s, each of which ends when the GUI thread's loop hears of it. The reason is that
+      making the map at the start blocks the thread, and no answer is heard meanwhile: with one
+      plain timer a refused token would then pass for a server out of reach. Counted in parts, a
+      stretch without a turn of the loop costs one part at most. A check ends within 15 s plus ten
+      times the longest such stretch. A 403 without its whole body by then is unverified.
+      `cancel()`, called when a check is superseded and when `MapboxSetting` goes, aborts it
+      unanswered. It is outside `providers::Network`; providers-design P1 records the exception.
       `ui::CompositionRoot` owns it, chosen by its second argument (`MapboxApi` for the
       application; `NoMapboxCheck`, which asks nobody and answers unverified, for the
       self-test and the tests).
@@ -1795,11 +1799,10 @@ KWallet, and a keychain that prompts.
       unpatched plugin OpenFreeMap's empty land went blank (#e6e6e6, in the dark theme too)
       from about zoom 13. Test: "The main window renders its map with MapLibre"
       (`tests/ui/test_main_window.cpp`).
-    - A map that moves takes no more memory with each frame (port-version 7). The unpatched
-      plugin leaked the `QSGTexture` wrapper of every map frame under OpenGL (Linux, Windows):
-      about half a kilobyte of heap, 32 MB over 63,568 frames of a moving map, and none now
-      over 74,630.
-      Test: the map's gui tests under LeakSanitizer (preset `asan-qt`).
+    - A map that moves takes no more memory with each frame (port-version 7). Under OpenGL (Linux,
+      Windows) the unpatched plugin leaked the `QSGTexture` wrapper of every map frame, about half a
+      kilobyte of heap: 32 MB over 63,568 frames of a moving map. The patched one leaks nothing over
+      74,630. Test: the map's gui tests under LeakSanitizer (preset `asan-qt`).
     - `MapAttribution.qml` shows each part as a link (`Accessible.Link`) and the logo beside
       them, on the map.
     - Tests: `tests/view/test_basemap_constexpr.cpp`, `tests/app/test_mapbox_setting.cpp`,
@@ -1952,7 +1955,7 @@ table.
 | 3 | NDBC | as USGS, in `Tokens.ndbc` |
 | 4 | CO-OPS gauges | as USGS, in `Tokens.coops` |
 | 5 | project stations | circle: a ring in the layer's palette color, no fill (D108) |
-| 6 | compared stations' halos and rings | one source, a feature a member; a circle layer each, and one each for the highlighted member's above them |
+| 6 | compared stations' halos and rings | one source, with a feature for each member; one circle layer for the halos and one for the rings, and above them the same two for the highlighted member |
 | 7 | hover | one-feature source, ring |
 | 8 | selection | one-feature source, ring in `Tokens.selectionRing` |
 | 9 | compared stations' letters | the same source as 6; symbol, a sprite for each slot and theme |
@@ -2320,14 +2323,15 @@ every change, so the first frame has a view (and counts) without a pan.
     callers.
 - **Clearing.** A tap on empty map clears the selection (decision 145), as Esc and the panel's
   close button do: Details closes, the focus goes where Close sends it (`FocusReturn`), and a
-  running fetch is cancelled (`SelectionFetch` hears `Selection::changed`). Empty is what the
-  pick (§5.3) does not hit; a ring, a label and a project station are hits. A drag or a pan is
-  no tap. A Shift tap on empty map does nothing, and Compare mode stays open. A press outside
-  an open popover or menu closes it and does nothing more on empty map: `MapPointerArea` hears
-  the press from the window's overlay before the popup closes and asks `OpenPopups`, in which
-  each `Popover`, `Menu` and `PickerField` list counts itself while it shows (a tooltip does
-  not); it passes `MapPointer::Press::ClosedPopup` to `tapAt`. On a station that tap still
-  selects it.
+  running fetch is cancelled (`SelectionFetch` hears `Selection::changed`). Map is empty where the
+  pick (§5.3) hits nothing; a ring, a label and a project station are hits. A drag or a pan is no
+  tap. A Shift tap on empty map does nothing, and Compare mode stays open.
+
+  A press outside an open popover or menu closes the popup, and on empty map does nothing more. On
+  a station that tap still selects the station. `MapPointerArea` hears the press from the window's
+  overlay before the popup closes, and asks `OpenPopups`: each `Popover`, `Menu` and `PickerField`
+  list counts itself there while it shows (a tooltip does not). The area then passes
+  `MapPointer::Press::ClosedPopup` to `tapAt`.
 - **Sprites** (`mov/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
   `GlyphSprite`) for provider glyphs, project squares and, in Phase 6, HWM classes:
   - drawn on the GUI thread with `QPainter` into a `QImage` at the window's device pixel
@@ -2350,17 +2354,16 @@ every change, so the first frame has a view (and counts) without a pan.
   answers to older ones stale, even one whose inputs cannot be drawn, so `path` only moves
   to the latest inputs' sprite. `pathDevicePixelRatio` is the ratio the sprite at `path`
   was drawn at, and the glyph layer's `icon-size` divides by it, so the size never runs
-  ahead of the image after a ratio change. It is 0 before the first sprite, and the glyph
-  layer hidden: MapLibre lays a tile's symbols out without an image it does not have, and does
-  not do it again when the image comes. With a `discColor`, the glyph is drawn on an
-  outlined disc: the compared stations' letters. The hash is the first 16 hexadecimal digits of
-  SHA-256 over the image's size, ratio and pixels, as premultiplied ARGB32. A file of the
-  name is reused once it decodes to an image of the right size (a damaged one is written
-  again); the name is trusted for the pixels. A rename that fails while a valid file of the
-  name is there (another writer) counts as written. After a store the other files of the
-  same `<name>-<dpr>-<theme>` stem and their stray temporaries are deleted; files of other
-  themes and ratios stay for a switch back. The plugin reads each file on the GUI thread
-  (§3.4).
+  ahead of the image after a ratio change. Before the first sprite the ratio is 0 and the glyph
+  layer is hidden, because MapLibre lays a tile's symbols out without an image that it does not have
+  yet, and does not lay them out again when the image comes. With a `discColor`, the glyph is drawn
+  on an outlined disc: the compared stations' letters. The hash is the first 16 hexadecimal digits
+  of SHA-256 over the image's size, ratio and pixels, as premultiplied ARGB32. A file of the name is
+  reused once it decodes to an image of the right size (a damaged one is written again); the name is
+  trusted for the pixels. A rename that fails while a valid file of the name is there (another
+  writer) counts as written. After a store the other files of the same `<name>-<dpr>-<theme>` stem
+  and their stray temporaries are deleted; files of other themes and ratios stay for a switch back.
+  The plugin reads each file on the GUI thread (§3.4).
 
 ### 5.6 Controls and keyboard
 
@@ -2615,14 +2618,13 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   backs (a Pane, a Popup) takes a press on its empty part without keeping it, Qt still
   offers the press to the handlers below, and MapView's `DragHandler`s, allowed by
   default to take a drag over from an item, panned the map under a dragged dialog.
-  They were also allowed to take one over from a handler of another type, and Qt counts
-  two `DragHandler`s as such where QML gave either a property or a signal, so the map
-  took each drag of the chart. `StationMap.qml` therefore takes all of
-  `CanTakeOverFromAnything` out of their `grabPermissions`: the map pans only from a
-  press that nothing else holds. (A `DragHandler` in the surface, tried first, broke the
-  clicks of the controls on it.) A touchpad's pinch is no press: Qt offers it to every
-  `PinchHandler` under the pointer until an item accepts it, so the surface, and the
-  scrim behind a dialog, hold a `PinchStop` (C++), which does. Tests:
+  They were also allowed to take a drag over from a handler of another type. Qt counts two
+  `DragHandler`s as of different types where QML gave either a property or a signal, so the map took
+  each drag of the chart. `StationMap.qml` therefore takes all of `CanTakeOverFromAnything` out of
+  their `grabPermissions`: the map pans only from a press that nothing else holds. (A `DragHandler`
+  in the surface, tried first, broke the clicks of the controls on it.) A touchpad's pinch is no
+  press: Qt offers it to every `PinchHandler` under the pointer until an item accepts it. So the
+  surface, and the scrim behind a dialog, hold a `PinchStop` (C++), which accepts it. Tests:
   `tests/ui/test_map_keys.cpp`, "A drag, a wheel or a pinch on an overlay leaves the
   map's camera" and "The pointer on a chart leaves the map's camera".
 - **Shared pieces.** Each control's ring is a `FocusRing` in its background, or around its
@@ -2711,11 +2713,11 @@ As built (G4b; the composite group):
 - **`ChoiceList` and `ChoiceRow`** are for options that need explaining: stacked, each an
   icon, a text and a caption that wraps. A row can be disabled alone; its caption then says why,
   and only its icon and text are dimmed, so the reason stays readable. Screen readers hear the
-  caption as the row's description. Focus and arrow keys are a `ChoiceBar`'s (`ChoiceOrder` has
-  the one rule of who is next), but not its base:
-  a `T.TabBar` centers members of unequal height on one line. The list shows `currentIndex` and
-  never sets it; its owner takes `activated`. A disabled current row leaves the list without a tab
-  stop, so the owner makes another row current (`ExportDialog.chosenRow`).
+  caption as the row's description. Focus and arrow keys work as in a `ChoiceBar` (`ChoiceOrder` has
+  the one rule of which button is next). The base is not `ChoiceBar`'s, because a `T.TabBar` centers
+  members of unequal height on one line. The list shows `currentIndex` and never sets it; its owner
+  takes `activated`. A disabled current row leaves the list without a tab stop, so the owner makes
+  another row current (`ExportDialog.chosenRow`).
 - **API.**
 
   ```qml
@@ -2738,26 +2740,24 @@ As built (G4b; the composite group):
   A `SegmentedControl` and a `Rail` need an `Accessible.name`. The segments share the
   track's width equally, each asking for the widest label's room, so none elides at the
   control's own width. The `Rail` draws no surface: the shell puts it in a `Card`. A
-  `RailTab` requires `glyph` and `text`. The current tab takes the accent, a
-  filled icon and a tint while its panel shows (`panelOpen`, true unless the panel can close);
-  closed, it is a plain button. `joined`: the panel's own surface runs under the open tab, which
-  then draws neither tint nor hover (the drawer's). Its `badge` count (shown above 0) is not seen by
-  screen readers, so its meaning goes in the tab's `Accessible.description`. A
-  `PickerField` is named by the label it sits under; its value and its `detail` are its
-  description, and `textRole` picks the model's role to show. Its outline shows while it is
-  hovered or focused, as a `TextField`'s, on the same internal `FieldBackground`.
-  A `Menu` sits in the control that opens it, `Tokens.space1` from it as every popup, and that
-  control's click calls its `toggle()`: the first opens it, the next closes it. A press on the
-  control does not close it (`CloseOnPressOutsideParent`), or its click would open it again. A
-  `Popover` has both too.
-  `MenuRow.shortcutHint` is text only; the shortcut is the caller's. A row's `detail` and
-  hint are its description. A checkable row shows a check in the icon's place while
-  checked and no glyph. A nested `Menu` gets a row with a chevron (`delegate`) and
-  cascades: Right opens it beside its row, Left closes it (`cascade: true`, which Qt
-  otherwise sets by platform). Qt focuses the submenu's first row with the same reason
-  after a key as after a click, so the row of a submenu sets the submenu's
-  `openedFromKeyboard` on Right, Space or Enter, and the first row shows the ring only
-  then. `MenuSeparator` is the third piece of the menu group.
+  `RailTab` requires `glyph` and `text`. While its panel shows, the current tab takes the accent, a
+  filled icon and a tint (`panelOpen`, true unless the panel can close). With the panel closed it is
+  a plain button. `joined` is for the drawer: the panel's own surface runs under the open tab, which
+  then draws neither tint nor hover. Its `badge` count (shown above 0) is not seen by screen
+  readers, so its meaning goes in the tab's `Accessible.description`. A `PickerField` is named by
+  the label it sits under; its value and its `detail` are its description, and `textRole` picks the
+  model's role to show. Its outline shows while it is hovered or focused, as a `TextField`'s, on the
+  same internal `FieldBackground`. A `Menu` sits in the control that opens it, `Tokens.space1` away
+  as every popup. That control's click calls the menu's `toggle()`: the first click opens the menu,
+  the next closes it. The press alone does not close the menu (`CloseOnPressOutsideParent`), or the
+  click that follows would open it again. A `Popover` works the same way. `MenuRow.shortcutHint` is
+  text only; the shortcut is the caller's. A row's `detail` and hint are its description. A
+  checkable row shows a check in the icon's place while checked and no glyph. A nested `Menu` gets a
+  row with a chevron (`delegate`) and cascades: Right opens it beside its row, Left closes it
+  (`cascade: true`, which Qt otherwise sets by platform). Qt focuses the submenu's first row with
+  the same reason after a key as after a click, so the row of a submenu sets the submenu's
+  `openedFromKeyboard` on Right, Space or Enter, and the first row shows the ring only then.
+  `MenuSeparator` is the third piece of the menu group.
 - **Popups.** `Menu` and the `PickerField`'s list set `popupType: Popup.Item`, since the
   style may otherwise choose a native menu or window, and both draw on `RaisedSurface`
   (internal; G4c) with `elevationMenu` and `surfaceSolid`. Their rows draw
@@ -2828,26 +2828,24 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   controls (Qt makes a popup's item a tab fence). As it opens it remembers the window's
   active focus item and whether that item showed its ring; once it has closed, by any
   route, it gives the focus back for the same reason, so the opener's ring shows again after
-  a keyboard open and not after a click. An opener that is destroyed, hidden or disabled by
-  then cannot take it: `focusFallback` does, if the caller set one. A dialog that closes under
-  another one (the quit question) leaves that the focus. On open
-  the focus is on the dialog itself; a caller that wants a field focused calls its
-  `forceActiveFocus()` in `onOpened`. A bare `ModalHost` closes by Escape only, so its
-  content supplies a pointer way to close it (a button that calls `close()`). While it shows
-  it counts itself in the singleton `OpenDialogs`; what has to wait for a dialog reads
-  `OpenDialogs.anyOpen`, so that no list of the dialogs is kept.
+  a keyboard open and not after a click. An opener that is destroyed, hidden or disabled by then
+  cannot take the focus: `focusFallback` takes it, if the caller set one. A dialog that closes under
+  another one (the quit question) leaves the focus to that one. On open the focus is on the dialog
+  itself; a caller that wants a field focused calls its `forceActiveFocus()` in `onOpened`. A bare
+  `ModalHost` closes by Escape only, so its content supplies a pointer way to close it (a button
+  that calls `close()`). While a `ModalHost` shows it counts itself in the singleton `OpenDialogs`.
+  Code that has to wait for a dialog reads `OpenDialogs.anyOpen`, so nobody keeps a list of the
+  dialogs.
 - **`DialogFrame`** is a `ModalHost`, so there is one way to make a dialog; the About
-  dialog is one. Its header holds an optional icon tile (`glyph`), the title, an
-  optional `subtitle`, the `headerControls`, if any, and a Close `IconButton`, in Tab's
-  order too; its footer the `buttons`, laid out at its right end, and shows only when it
-  holds one. Both are laid out in the dialog's
-  content, not in `T.Dialog`'s `header` and `footer`, which Qt adds after the content
-  among the popup's children, so that Tab and screen readers would reach the body
-  first. Callers do not set `header`, `footer` or `standardButtons`: `buttons` is the
-  way to add buttons. The body is the dialog's children,
-  inside `bodyPadding` (`space6`; 0 for a body that lays out its own edges); a dialog
-  without a set size takes its body's implicit size, as a `Card` does. The lines
-  under the header and over the footer are `Divider`s (internal: `divider` at
+  dialog is one. Its header holds an optional icon tile (`glyph`), the title, an optional
+  `subtitle`, the `headerControls`, if any, and a Close `IconButton`; Tab goes through them in that
+  order. Its footer holds the `buttons`, laid out at its right end, and shows only when there is
+  one. Both are laid out in the dialog's content, not in `T.Dialog`'s `header` and `footer`, which
+  Qt adds after the content among the popup's children, so that Tab and screen readers would reach
+  the body first. Callers do not set `header`, `footer` or `standardButtons`: `buttons` is the way
+  to add buttons. The body is the dialog's children, inside `bodyPadding` (`space6`; 0 for a body
+  that lays out its own edges); a dialog without a set size takes its body's implicit size, as a
+  `Card` does. The lines under the header and over the footer are `Divider`s (internal: `divider` at
   `outlineWidth`). The title label is ignored by screen readers (it is the
   dialog's name); the subtitle is read as text, since a `Dialog` cannot take an
   `Accessible.description` either.
@@ -2856,21 +2854,19 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   (`Secondary` first, `Quiet` after), a Details `IconButton` when `details` is not empty,
   which shows them under the toast (checked to screen readers while shown), and a Close
   `IconButton`. It never removes itself: Close and Escape signal `dismissRequested`, an
-  action `actionRequested(index)`. It announces itself when created, and again when its
-  kind or title changes (`Accessible.announce`), assertively for an error: the toast area need
-  not. Created
-  means shown, so the area must not recreate the delegate of a toast already on screen
-  (no model reset, no recycling `ListView`). Its `kind` enum (`Toast.Info`, `.Success`,
-  `.Warning`, `.Error`) has `app::Toast::Kind`'s order, which a test pins, so the
-  model's `kind` role binds as an int. QML cannot name the app's enum: its keys are
-  lower case, and QML reaches only enum keys that start with a capital. The toast area
-  (`src/ui/qml/ToastArea.qml`, §6.6) binds a model row with `required` on each role's
-  property, `dismissRequested` to `dismiss(index)` and `actionRequested` to
-  `act(index, action)`, and gives the focus back when a toast holding it leaves. Its
-  owner may cap a toast's width (`maximumWidth`, decision 100): the body gives up width
-  first and wraps, down to `Tokens.toastBodyMinWidth`. Then the toast is
-  stacked: the body goes under the title, and the buttons of a toast with actions under
-  both. The title elides only past that; the buttons always show.
+  action `actionRequested(index)`. It announces itself when created, and again when its kind or
+  title changes (`Accessible.announce`), assertively for an error. The toast area announces nothing.
+  Created means shown, so the area must not recreate the delegate of a toast already on screen (no
+  model reset, no recycling `ListView`). Its `kind` enum (`Toast.Info`, `.Success`, `.Warning`,
+  `.Error`) has `app::Toast::Kind`'s order, which a test pins, so the model's `kind` role binds as
+  an int. QML cannot name the app's enum: its keys are lower case, and QML reaches only enum keys
+  that start with a capital. The toast area (`src/ui/qml/ToastArea.qml`, §6.6) binds a model row
+  with `required` on each role's property, `dismissRequested` to `dismiss(index)` and
+  `actionRequested` to `act(index, action)`, and gives the focus back when a toast holding it
+  leaves. Its owner may cap a toast's width (`maximumWidth`, decision 100): the body gives up width
+  first and wraps, down to `Tokens.toastBodyMinWidth`. Below that the toast is stacked: the body
+  goes under the title, and the buttons of a toast with actions go under both. The title elides only
+  past that; the buttons always show.
 - **Shared pieces.** `RaisedSurface` is the face, outline and shadow of `Card`, `Toast`,
   `ModalHost` and the chart's readout card. Tokens added: `toastHeight` (48; the pill's ends are half
   circles of it) and `toastTextMaxWidth` (360; the title elides, the body wraps past
@@ -2883,9 +2879,9 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   `Accessible.announce` through QAccessible's update handler. The plain-text check
   (`mov/test/plain_text.hpp`) now also walks the popups declared in every item it reaches, so a
   popup in a delegate, or one shown in a window of its own, is checked too.
-  `QuickHarness::accessibility_tree` leaves out invisible nodes and their subtrees, as the platforms
-  do (macOS's bridge ignores them; AT-SPI and UI Automation report them as not showing): Qt lists an
-  item hidden with `visible: false` among its parent's accessible children.
+  Qt lists an item hidden with `visible: false` among its parent's accessible children.
+  `QuickHarness::accessibility_tree` leaves such nodes and their subtrees out, as the platforms do
+  (macOS's bridge ignores them; AT-SPI and UI Automation report them as not showing).
 - **Values** are A2's (`DialogFrame`, `Toast`, the scrim of `Main`), apart from these:
 
   | What | A2 | Now | Why |
@@ -2972,12 +2968,12 @@ The approved mockup, described:
     badge, a globe for International), a network (its color dot) or a station type
     (§5.2), indented by level. A country or network has a chevron, a caption, and an eye
     for every type under it: filled while all are shown, an outline while some are, struck
-    while none is. A type has a switch. Names start in one column, a type's under its
-    network's, and counts end in one: the eyes and switches share a column as wide as a
-    switch's track. Rows are 34 px apart, networks 4 px more. A type row counts its type's
-    stations in view even while its switch is off: what switching it on would draw. A network
-    row counts the stations drawn, each once, so it is not the sum of its type rows; a country
-    row sums its networks.
+    while none is. A type has a switch. All names start in one column, a type's under its network's.
+    All counts end in one, since the eyes and switches share a column as wide as a switch's track.
+    Rows are 34 px apart, networks 4 px more. A type row counts its type's stations in view even
+    while its switch is off: that is what switching it on would draw. A network row counts the
+    stations drawn, each once, so its count is not the sum of its type rows. A country row sums its
+    networks.
 - **Right:** the Details panel (§4.7), its height capped. Under its header the Details bar
   (decision 118): Parameter, Datum (CO-OPS) and Range, kept through a failed fetch. The
   chart's units line opens the units quick menu; units and zone live in Settings › Units &
@@ -3014,19 +3010,17 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   one place (D102): without a native menu bar, by the command's own `Shortcut`, never
   `Action.shortcut`, which an Action also registers through each menu row; on macOS
   (`keysInMenuBar`, set by `Main.qml`) by the native menu bar's items, which show the key
-  equivalents: the keys are `Command.menuBarAction`'s, and the `Shortcut` is off
+  equivalents. There the keys belong to `Command.menuBarAction`, and the `Shortcut` is off
   (unverified on a Mac, as is Qt moving Settings, About and Quit to the application menu). The
-  `Shortcut`s are the window's, inert while a modal popup holds the focus; the menu bar is not
-  under the scrim, so its items but Quit are disabled while a dialog is open
-  (`OpenDialogs.anyOpen`). `BrandMenu` and
-  `MacMenuBar` hold the same commands; the tests load `MacMenuBar` on every OS and check.
-  Disabled until their phase: the session commands and Import legacy session (Phase 6).
-  Export is enabled with a chart to export, or an export to cancel (`Shell.exportOffered`), and
-  not while its save dialog is open (`ShellActions.canOpenExport`). Settings
-  opens through one function, `Shell.openSettings(section)`; the dialog forgets the section on
-  close. Dialogs open
-  through `Qt.callLater`, so a menu row lets its menu close first and the dialog gives the
-  focus back to the menu button.
+  `Shortcut`s belong to the window and are inert while a modal popup holds the focus. The menu bar
+  is not under the scrim, so all its items but Quit are disabled while a dialog is open
+  (`OpenDialogs.anyOpen`). `BrandMenu` and `MacMenuBar` hold the same commands; the tests load
+  `MacMenuBar` on every OS and check. Disabled until their phase: the session commands and Import
+  legacy session (Phase 6). Export is enabled with a chart to export, or an export to cancel
+  (`Shell.exportOffered`), and not while its save dialog is open (`ShellActions.canOpenExport`).
+  Settings opens through one function, `Shell.openSettings(section)`; the dialog forgets the section
+  on close. Dialogs open through `Qt.callLater`, so a menu row lets its menu close first and the
+  dialog gives the focus back to the menu button.
 - **Help** (D101) is a menu: Show welcome card (the first-run card again, still
   dismissed), Keyboard shortcuts (`ShortcutsDialog`, every enabled command with keys, from
   `ShellActions.all`) and Documentation (`Shell.openLink`, which passes only the project's pages
@@ -3048,10 +3042,10 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   - *The page.* The content is 296 px wide with `space4` at each side, the scroll indicator
     in the right one. A page taller than the panel scrolls; a hairline across the panel,
     over the footer, shows only while the page goes on under it.
-  - *Opening.* A tab opens the drawer on its page; another tab swaps the page; the
-    current tab, Hide panel or Esc with the focus inside closes it, the focus going to the
-    current tab. It never opens on hover. Open or closed is `app::SidePanelState`
-    (`state/sidePanelOpen`), closed at first. One Tab stop on the rail, the current tab. The
+  - *Opening.* A tab opens the drawer on its page; another tab swaps the page. The current tab, Hide
+    panel, or Esc with the focus inside closes the drawer, and the focus goes to the current tab.
+    The drawer never opens on hover. `app::SidePanelState` remembers whether it is open
+    (`state/sidePanelOpen`); at first it is closed. The rail has one Tab stop, the current tab. The
     Data badge counts the project layers.
   - *Tests:* `tests/ui/test_shell.cpp` ("The drawer …" cases), `tests/ui/test_rail.cpp`,
     `tests/app/test_side_panel_state.cpp`; pictures by `mov_ui_tests "[panel-screenshot]"`.
@@ -3118,9 +3112,9 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
 - **First-run card.** `FirstRun` (app) shows it until `dismiss()`, which stores
   `state/firstRunDismissed` (§4.10) and does nothing once dismissed; `updateCheckOn`
   follows the update setting, and the update note shows only while the check is on (D76).
-  Its "Update settings" button opens Settings at `updates`. It sits right of the side
-  panel, narrower in a narrow window, and hides (not dismissed) while Details, or the map's
-  controls beside it, leave it no room, returning when Details closes.
+  Its "Update settings" button opens Settings at `updates`. It sits right of the side panel,
+  narrower in a narrow window. While Details, or the map's controls beside Details, leave it no
+  room, it hides without being dismissed, and it returns when Details closes.
 - **Toast area.** A `Column` over a `Repeater`, not a `ListView`: a row that comes or goes
   never remakes the delegates on screen, so no toast is announced for being moved. Each `Toast` binds
   its row's roles as `required` properties and dismisses and acts through
@@ -3133,12 +3127,11 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   last item outside the area that had it, or, if that item is destroyed or hidden, to the
   map (`focusFallback`), with the ring only if the keyboard had brought it there. Details
   closing with the focus inside (Close, or the selection cleared elsewhere) and the
-  first-run card's Dismiss give it to the map. When a part of Details goes and Details
-  stays, the focus goes to the part in its place, so it is never where no ring shows it:
-  a fetch takes it from the chart, a chip or Expand to Cancel, and the landing to the chart;
-  a failure or a cancel takes it to Retry, and a message without Retry to Close. Hide panel
-  gives it to the current rail
-  tab; a dialog gives it back to its opener.
+  first-run card's Dismiss give it to the map. When a part of Details goes and Details stays, the
+  focus goes to the part in its place, so it is never on an item that cannot show its ring. A fetch
+  takes it from the chart, a chip or Expand to Cancel, and when the data land it goes to the chart.
+  A failure or a cancel takes it to Retry, and a message without Retry to Close. Hide panel gives it
+  to the current rail tab; a dialog gives it back to its opener.
 
 ### 6.7 Motion
 
@@ -3148,8 +3141,8 @@ Decision 147. An animation does one of three jobs, or there is none:
 - **change:** it shows what is new: a line that arrived, a row that was added;
 - **continuity:** it keeps one thing in sight while it changes: a card that grows.
 
-Two rules limit it. It never makes anyone wait: input and focus are live from the first frame,
-and leaving is quicker than arriving. And what is done often or from the keyboard is instant.
+Two rules limit motion. It never makes anyone wait: input and focus work from the first frame, and
+leaving is quicker than arriving. And what is done often or from the keyboard is instant.
 
 **Durations:** `durationShort` 120 ms, `durationMedium` 200, `durationLong` 300, all with
 `Tokens.easing` (OutCubic). In: opacity 120, movement or scale 200. Out: opacity 120.
@@ -3157,7 +3150,7 @@ and leaving is quicker than arriving. And what is done often or from the keyboar
 | What | In | Out |
 |---|---|---|
 | Data panel | the card grows from the tab, 200; the page fades in over the last 120 and slides 8 px | page 60, card 120 |
-| Menus, field lists, popovers | fade 120; 8 px out of the opener and scale .96 → 1 about the corner at it, 200 | fade 120 |
+| Menus, field lists, popovers | fade 120; 8 px away from the opener and scale .96 → 1 about the corner next to it, 200 | fade 120 |
 | Submenu | the same, from its row's side | fade 120 |
 | Dialogs | scrim 200; fade 120, scale .96 → 1 about the center, 200 | fade 120 |
 | Expanded chart | the same, about its top right, where the Expand button is | fade 120 |
@@ -3175,40 +3168,43 @@ and leaving is quicker than arriving. And what is done often or from the keyboar
 | Chart: the compare measure, Chart or Table, Overlay or Stacked | the old view fades out over the new, 120 | |
 | Chart: "whole range" | the wheel's glide | |
 
-How the chart's rows and the card's height are made: `docs/chart-design.md` §7.1. The first
-Details card slides in and grows at once, when its data come before it has arrived.
+`docs/chart-design.md` §7.1 says how the chart's rows and the card's height are made. If the first
+card's data come while it still slides in, the card slides and grows at the same time.
 
-**Instant, on purpose:** the rail tab's look; the tree's rows, chevrons and Collapse all; eyes;
-typing, the filter's marks and the search panel; hover, press and the focus ring; the map's
-controls going aside, its rings and labels; the theme; a chart's datum, units and zone, a
-refresh that appends, the crosshair, a series' chip, the overview's window.
+**Instant, on purpose:**
+- in the data panel: the rail tab's look, the tree's rows, chevrons and Collapse all, the eyes;
+- on input: typing, the filter's marks and the search panel, hover, press and the focus ring;
+- on the map: its controls going aside, its rings and labels;
+- on a chart: its datum, units and zone, a refresh that appends, the crosshair, a series' chip, the
+  overview's window;
+- the theme.
 
-**When things move.** `Tokens.motion` is an input, off until something turns it on, so tests
-stand still unless they ask. `Main.qml` turns it on when the renderer is a GPU
-(`ui::tell_renderer` reads the driver once the scene graph is up, `view::renders_on_gpu`
-judges it) and Settings' Reduce motion is off. Off, every duration is 0 and nothing is
-pictured. Qt 6.11 cannot tell what the platform's own reduced-motion setting is.
+**When things move.** `Tokens.motion` is an input, off until something turns it on, so nothing moves
+in a test unless the test asks for it. `Main.qml` turns it on when Settings' Reduce motion is off
+and the renderer is a GPU (`ui::tell_renderer` reads the driver once the scene graph is up,
+`view::renders_on_gpu` judges it). While `motion` is off every duration is 0 and no pictures are
+taken. Qt 6.11 cannot tell what the platform's own reduced-motion setting is.
 
 **How.** Motion is drawn over a state that has already changed:
 - **Popups** (`PopupMotion`) open and close at once, as without motion. Their items are moved,
-  scaled and faded in; what fades out is a picture of them (`Leaving`). Qt's own `enter` and
-  `exit` transitions are not used: `opened`, what waits for it (the first focus in a dialog, a
-  menu's shortcuts) and the focus going back would come only when they end, and a popup on its
+  scaled and faded in; what fades out is a picture of them (`Leaving`). Qt's own `enter` and `exit`
+  transitions are not used, because too much would come only when they end: `opened`, what waits for
+  it (the first focus in a dialog, a menu's shortcuts), and the focus going back. And a popup on its
   way out would still count as open (`OpenPopups`).
-- **`Leaving`** is one `ShaderEffectSource` picture, taken in the next frame. It takes no event,
-  is not in the accessibility tree and destroys itself. What comes back meanwhile goes on from
-  the picture's opacity.
-  The popup is closed by the time the picture is taken, and `visible` is false for everything
-  in it: a layout in a popup or a toast asks for the reason an item shows
-  (`control.detail !== ""`), never for its `visible`.
+- **`Leaving`** is one `ShaderEffectSource` picture, taken in the next frame. It takes no event, is
+  not in the accessibility tree and destroys itself. A popup or a card that comes back meanwhile
+  fades in from the picture's opacity. By the time the picture is taken the popup is closed, and
+  `visible` is false for everything in it. So a layout in a popup or a toast must test the reason
+  that an item shows (`control.detail !== ""`), never the item's `visible`.
 - **Cards over the map** (`CardMotion`: Details, the first-run card) do the same with their
-  `visible`; toasts in `ToastArea`, whose rows go with the model's. Details is emptied as it
-  hides, so what fades is an empty card of its last size.
-- **The drawer** (`DrawerMotion`) grows its card; the page has its final size from the start and
-  is clipped. `MapLayout` takes the size the drawer is going to, so the map's controls move once.
+  `visible`. So do toasts, in `ToastArea`, whose rows go when the model's do. Details is emptied as
+  it hides, so what fades is an empty card of its last size.
+- **The drawer** (`DrawerMotion`) grows its card; the page has its final size from the start and is
+  clipped. `MapLayout` uses the drawer's final size, so the map's controls move once.
 - **Rows** (`RowMotion`) are the one thing that waits: a removed row leaves its model after its
   fade. A second Remove meanwhile takes it out at once.
-- Animations have `to` and no `from`, so a change of mind goes on from where things are.
+- Animations have `to` and no `from`, so when the user changes their mind a motion turns round from
+  where things are.
 
 ---
 

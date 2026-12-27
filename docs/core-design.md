@@ -293,7 +293,7 @@ drawn on (chart-design.md §5.6); it is not the residual's pairing rule (§2.10)
 `detail::datum_free_tokens`: USGS parameters whose description in the official parameter-codes
 collection is not a height. The rule is by token, so a series read back from a file has the same
 answer as one just fetched. A listed quantity cannot be given a datum (`assume_datum` returns
-`not_applicable`) and its residual needs none.
+`not_applicable`), and its residual does not need one.
 
 ### 2.6 Series metadata — `meta.hpp` (C3)
 
@@ -1012,31 +1012,31 @@ all six types. `NcError`, `NcOp`, `WrapperFault` and `LibraryStatus` are in `err
 
 The mechanism is `detail/atomic_file.hpp`, shared with the text writer
 (`write_file_atomic`): stage 0 `check_target_replaceable`, 1 create, 2 body, 3 close,
-4 `fsync_file`, 5 permissions, 6 rename, 7 `fsync_dir`; stages 4–7 are
-`commit_temp`, which polls the stop between 5 and 6, the last moment a stop can leave the target
-as it was. A `FaultInjector{.fail_at, .code, .temp_suffix}` can fail any stage
-(a `body` or `close` fault happens after the real stage ran; the `fsync_dir` exemption
-below applies to injected codes too, which is how it is tested). Errors always name the *target*,
-as the caller spelled it.
+4 `fsync_file`, 5 permissions, 6 rename, 7 `fsync_dir`; stages 4–7 are `commit_temp`, which polls
+the stop between 5 and 6. That is the last moment at which a stop can leave the target as it was. A
+`FaultInjector{.fail_at, .code, .temp_suffix}` can fail any stage (a `body` or `close` fault happens
+after the real stage ran; the `fsync_dir` exemption below applies to injected codes too, which is
+how it is tested). Errors always name the *target*, as the caller spelled it.
 
 **A netCDF file is built in memory** and its bytes are written as a text's are, in 64 KiB chunks
-with a stop poll before each. On a full disk HDF5 cannot let go of a file it failed to write:
-`nc_abort` ends the process, and the space stays taken. So no HDF5 handle touches the disk, the
-error is the system's (`ENOSPC`), and one `FaultInjector` serves both formats.
+with a stop poll before each. The reason is a full disk: HDF5 cannot let go of a file it failed to
+write, `nc_abort` ends the process, and the space stays taken. Built in memory, no HDF5 handle
+touches the disk, the error is the system's (`ENOSPC`), and one `FaultInjector` serves both formats.
 - `NewFile` is `nc__create(NC_NETCDF4 | NC_DISKLESS)` without `NC_PERSIST`, under a made-up name;
   `finish()` syncs, copies the bytes with HDF5's `H5Fget_file_image` (`netcdf/image.cpp`, the only
   HDF5 call of our own) and closes. The file is byte for byte the one `nc_create` writes to a
   disk, which a test pins. The copy, `open_file_image`, refuses with `NC_EDISKLESS` unless exactly
-  one open file has the name: HDF5 tells its files apart by it, and another netCDF file open under
-  the same relative name would give its bytes.
+  one open file has the made-up name. We can find the file in HDF5 only by its name, and if another
+  netCDF file were open under the same relative name, the copy would have that file's bytes.
 - `nc_create_mem` is not usable: netCDF-C 4.9.3 creates its file without the order of creation
   (`NC4_image_init`), so a reader lists the variables by name, and no program can open the
   file to edit it (`nc_open(NC_WRITE)` is `NC_ECANTWRITE`).
 - While the file is built there is no disk, so `EACCES` (netCDF-C's word for any failed
   `H5Fcreate`), `NC_ENOMEM` and `NC_EHDFERR` are taken to mean that memory ran out: the error is
   `FileError{write, not_enough_memory}`. Then HDF5 has lost part of the file and `nc_abort` would
-  end the process, so the id is given up, with what memory the file has. A debug HDF5 may abort when
-  such a process exits. After any other error the file is whole and is aborted, which frees it.
+  end the process, so the id is given up, along with the memory that the file holds. A debug HDF5
+  may abort when such a process exits. After any other error the file is whole and is aborted, which
+  frees it.
 - Ten of 71 allocations, failed one at a time, still end the process: netCDF-C and HDF5 do not
   check them, mostly in `nc__create`.
 - The cost is memory: HDF5's copy, which grows by reallocation, and ours. For six series with a
@@ -1057,8 +1057,8 @@ error is the system's (`ENOSPC`), and one `FaultInjector` serves both formats.
   file gets the existing file's permission bits before the rename (`FileOp::permissions`
   on failure). Nothing is set when the bits already match, and a file system without modes
   (`ENOTSUP`) has none to keep. A directory is `is_a_directory`, before anything is written.
-- **Links:** a symbolic link at the target stays, and what it names is written, there yet or not,
-  through up to 40 links; the temporary file is beside the file named.
+- **Links:** a symbolic link at the target stays, and the file it names is written, whether or not
+  that file exists yet. Up to 40 links are followed. The temporary file is beside the file named.
 - **Not kept:** the inode (hard links to the old file keep the old content), the owner, ACLs and
   extended attributes.
 - **After a crash** the temporary file stays. `remove_abandoned_writes(target)` removes those in
@@ -1068,8 +1068,8 @@ error is the system's (`ENOSPC`), and one `FaultInjector` serves both formats.
   such operation and are **success** (no durability flag; plan §6, open items). Any other
   failure comes *after* the rename: the target is the complete new file, the temporary
   file is gone, the error says the rename may not survive a crash. The series writers (station
-  netCDF, IMEDS) return `FileWritten{warnings, not_durable}` for it, `io::file_written` makes one
-  of any write's result, so the warnings are not lost.
+  netCDF, IMEDS) return `FileWritten{warnings, not_durable}` for this case, so the warnings are not
+  lost; `io::file_written` makes one from the result of any write.
 - **macOS:** `fcntl(F_FULLFSYNC)` first; `fsync` only if that fails with `ENOTSUP` /
   `EINVAL` / `ENOTTY`. **Windows:** `FlushFileBuffers` on the temporary file;
   `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` with up to 5 attempts 20 ms apart on
@@ -1260,12 +1260,12 @@ The header carries the full read and write contract. The v5 rules it applies, an
   arrays; an IMEDS name is a token and cutting could leave it empty).
 - The driver polls `ctx.stop` every 4096 lines and 4096 stations; the header lines are
   neither validated nor kept (lines 1 and 2 are free text).
-- The format has no field for what is measured, so predictions could pass for
-  observations. The writer puts the quantity's token into the source, the one word a
-  reader leaves alone, and our reader takes a registry quantity from there: only after
-  its own name, since `NOAA_water_level` may be another program's word for something
-  else, and not beside a datum that the quantity cannot have. Any other file's column is
-  the generic `value`.
+- The format has no field for what is measured, so predictions could pass for observations. The
+  writer therefore puts the quantity's token into the source, the one word that readers leave alone.
+  Our reader takes a registry quantity from there under two conditions. It must stand after our own
+  name, since `NOAA_water_level` may be another program's word for something else. And it must not
+  stand beside a datum that the quantity cannot have. Any other file's column is the generic
+  `value`.
 
 Write format (D15), byte-pinned by `tests/io/test_imeds_format.cpp`:
 
@@ -1394,10 +1394,9 @@ station it is a matter of seconds and 16 bytes per sample of memory.
 
 The contract is in the header. Decisions behind it:
 
-- What ADCIRC writes, by version: `docs/model-formats.md` §2. What the global attributes
-  say of the run (`ics`, `nws`, `slam0`, `sfea0`) is `detail::AdcircRun`
-  (`src/io/adcirc_run.hpp`), read once; the rules that follow from it are pure functions
-  there.
+- What ADCIRC writes, by version: `docs/model-formats.md` §2. `detail::AdcircRun`
+  (`src/io/adcirc_run.hpp`) holds what the global attributes say of the run (`ics`, `nws`, `slam0`,
+  `sfea0`), read once. The rules that follow from it are pure functions there.
 - `AdcircNcRequest{kind, cold_start, crs, stations, axes}`: the caller names the kind (as the
   ASCII request does) and the catalog still reports the one the file has. A kind the
   file lacks is `missing_variable` (`partner_variable_missing` for a missing `v-vel` /
@@ -1414,9 +1413,9 @@ The contract is in the header. Decisions behind it:
   `detail::station_axes` decides from the values of the whole file (never from the
   selection, so `inspect` and every `read` agree): `station_axes_exchanged` when a value is
   no latitude, `station_axes_judged_exchanged` by the projection's center,
-  `station_axes_uncertain` when neither tells. No doubtful case is silent, whichever way
-  round it is read. Only for a geographic `crs`. The requests' `axes` (`AxisOrder`:
-  `automatic`, `as_written`, `exchanged`) overrules it, for any `crs`, without a warning.
+  `station_axes_uncertain` when neither tells. No doubtful case is silent, whichever way round it is
+  read. This applies only for a geographic `crs`. The requests' `axes` (`AxisOrder`: `automatic`,
+  `as_written`, `exchanged`) overrules it, for any `crs`, without a warning.
 - **Units and wind stress.** `detail::adcirc_columns` takes the system of units from the
   data's `units` and, for the wind file, velocity or stress from `nws`; `adcirc_schema`
   turns both into columns. A wind velocity is in m s-1 whatever the label says
@@ -1426,13 +1425,11 @@ The contract is in the header. Decisions behind it:
   from the cold start, `cold_start_differs`). Without: `units` and `calendar` through
   `parse_cf_time_units` with an `epoch_used` warning, less an exclamation mark and what
   follows it (a comment of the `fort.15`; the catalog and the warnings show the text as
-  written). `time:base_date` has the same date uncut and is taken instead when `units` is
-  what a cut at 60 characters leaves of it, or has no date itself; any other `units` was
-  changed after the run and stands.
-  Units that do not parse (or are absent), without such a `base_date`,
-  are the NCDATE placeholder, `cold_start_required` (never a `ParseError`); a
-  placeholder that parses (`1970-01-01`) is taken at its word and `epoch_used` is what
-  tells the user.
+  written). `time:base_date` has the same date uncut. It is taken instead when `units` is what a cut
+  at 60 characters leaves of it, or when `units` has no date. Any other `units` was changed after
+  the run and stands. Units that do not parse (or are absent), without such a `base_date`, are the
+  NCDATE placeholder, `cold_start_required` (never a `ParseError`); a placeholder that parses
+  (`1970-01-01`) is taken at its word and `epoch_used` is what tells the user.
 - **Values.** Dry is judged on the *unpacked* value before the attribute masking, so the
   file's `_FillValue = -99999` gives `Dry`, not `Missing`, while the library's default
   fill (9.97e36) and `missing_value` are `Missing`. Each component is read into
@@ -1709,10 +1706,11 @@ non-blank line is a header iff it has **five to seven comma fields**, something 
 **no field looks numeric**, where "looks numeric" is wider than "parses" (`1e999`, `nan`,
 `inf`, `Infinity`, `****` count), so a first line of `nan,nan,nan,nan,nan` is a
 `bad_number` error; a words-only line with another number of fields (`# lon lat`) is a
-`wrong_field_count` error, not a header. So is a row of seven whose sixth is not modeled less
-observed: only ADCIRCModules writes seven, and an id in front would read shifted. The limit counts numbers: marks × 5.
-`tests/io/test_hwm_golden.cpp` reads §3's fixtures through `parse_hwm_csv` and checks the
-parser against the test-only loader mark for mark and against `golden.txt`.
+`wrong_field_count` error, not a header. So is a row of seven whose sixth field is not modeled less
+observed: only ADCIRCModules writes seven, and a row with an id in front would be read one column
+off. The limit counts numbers: marks × 5. `tests/io/test_hwm_golden.cpp` reads §3's fixtures through
+`parse_hwm_csv` and checks the parser against the test-only loader mark for mark and against
+`golden.txt`.
 
 ### 5.8 CSV export — `csv_export.hpp` (D27, §9.1)
 

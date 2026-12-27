@@ -1,8 +1,8 @@
 # Station files of ADCIRC, Cocoa and ADCIRCModules
 
-What the programs write, from their sources, and what the v5 readers do with it.
-`docs/legacy-formats.md` describes v4's readers; this page corrects it where v4 (and
-so our first readers) had only its own few files to go by.
+This page says what the three programs write, taken from their sources, and what the v5
+readers do with it. `docs/legacy-formats.md` describes v4's readers. This page corrects it
+where v4, and so our first readers, had only a few files of their own to go by.
 
 Sources, read in December 2026. `file:line` is of these versions:
 
@@ -41,15 +41,15 @@ The sign and size of NOUTE (61), NOUTV (62), NOUTM (71, 72, 91), NOUTC (81) in t
 | `fort.51`, `52` harmonic constituents | `amp`, `phs`; `u-vel-amp`, ... | per constituent | not read |
 | `fort.75` bathymetry, `fort.81` concentration | none | 1 | not read |
 
-A netCDF file of a kind not read is the error `missing_variable: zeta`. The ASCII files
-hold no name of what is in them: `--kind` says it, and a `fort.75` or `fort.81` would
-read under any kind of one column.
+A netCDF file of a kind that v5 does not read gives the error `missing_variable: zeta`. The
+ASCII files do not name what they hold; `--kind` says it. So a `fort.75` or `fort.81` would
+read as any kind with one column.
 
 ## 2. ADCIRC netCDF
 
 `initStationFile`, AD `src/netcdfio.F90:563-1454`. In a parallel run adcprep creates the
-file (`createNetCDFOutputFile`, `:3843`), so a run that stopped early leaves one with no
-time steps: an empty table, not an error.
+file (`createNetCDFOutputFile`, `:3843`), so a run that stopped early leaves a file with no
+time steps. That reads as an empty table, not an error.
 
 ### 2.1 Layout
 
@@ -64,22 +64,22 @@ time steps: an empty table, not an error.
 | `ics`, `nws` | global int, after the options packed into them were taken off; `ics` as its magnitude, `nws` with its sign |
 | `slam0`, `sfea0` | global double, degrees: the center of the projection |
 
-51.52 wrote `x` and `y` as float. Dry is -99999 in `zeta` and in the velocities; the
-readers take anything at or below -999 for it.
+51.52 wrote `x` and `y` as float. Dry is -99999 in `zeta` and in the velocities; the readers
+take any value at or below -999 as dry.
 
 ### 2.2 The cold start
 
-The last of the metadata lines of a `fort.15` with netCDF output is NCDATE. ADCIRC reads
-the **whole line**, 80 characters (AD `src/read_input.F:4804`, `src/control.F:604`,
+In a `fort.15` with netCDF output, the last metadata line is NCDATE. ADCIRC reads the
+**whole line**, 80 characters (AD `src/read_input.F:4804`, `src/control.F:604`,
 `prep/read_global.F:2056`), and writes (`defineTimeAttributes`, `src/netcdfio.F90:10051`):
 
-- `time:units` = `"seconds since "` and the line, together cut at 60 characters;
+- `time:units` = `"seconds since "` followed by the line, the whole cut at 60 characters;
 - `time:base_date` = the line.
 
 There is no `calendar`. Only a build with `DATETIME` checks the line, against
 `%Y-%m-%d %H:%M:%S` (`src/read_input.F:4808`); the manual asks for
-`yyyy-MM-dd hh:mm:ss tz`. The function that would cut a comment (`metalength`, `:10310`)
-is not called for it. Found in the input files of the test suite:
+`yyyy-MM-dd hh:mm:ss tz`. The function that would cut a comment (`metalength`, `:10310`) is
+not called for this line. The input files of the test suite have:
 
 ```
 2020-04-28 00:00:00
@@ -88,16 +88,17 @@ is not called for it. Found in the input files of the test suite:
 2020-04-28 00:00:00 -00:00 ! NCDASE - BASE_DATE
 ```
 
-The reader takes the line from `base_date` when it has a date and `units` is what the cut left
-of it (the cut can lose a time zone), or when `units` has none. Any other `units`, a shorter one
-included, was changed after the run, in the attribute every other program reads, and stands. An
-exclamation mark and what follows it are ignored; the rest must be a CF date. A
-text that is no date ("seconds since Met", v4's fixtures) is `cold_start_required`. The
-epoch used is always said (`epoch_used`), for a wrong date in a `fort.15` does not
-trouble a run without tides.
+The reader has to choose between the two attributes. It takes the date from `base_date` when
+`units` has no date, or when `units` is just what the cut left of that line (the cut can
+lose a time zone). Any other `units`, a shorter one included, was changed after the run. It
+stands, because every other program reads that attribute. An exclamation mark and what
+follows it are ignored; the rest must be a CF date. A text that is no date ("seconds since
+Met", v4's fixtures) is `cold_start_required`. The reader always reports the epoch it used
+(`epoch_used`), because a wrong date in a `fort.15` does not disturb a run without tides,
+and so can go unnoticed.
 
-`time` counts from the cold start also after a hot start (AD `src/timestep.F:257`), and a
-hot start continues the file at the matching time (`:5151`), so times do not repeat.
+After a hot start `time` still counts from the cold start (AD `src/timestep.F:257`). The run
+continues the file at the matching time (`:5151`), so times do not repeat.
 
 ### 2.3 Exchanged coordinates
 
@@ -112,28 +113,30 @@ same case of ADCIRC's test suite, run both ways, shows it: (40.99, -72.06) seria
 (-72.06, 40.99) parallel.
 
 Nothing in the file says which way round it is. When the caller's CRS is geographic and the
-file does not say it is Cartesian, the reader decides from the values (`src/io/adcirc_run.hpp`),
-of the stations that have two finite coordinates within 360°:
+file does not say it is Cartesian, the reader decides from the values
+(`src/io/adcirc_run.hpp`). It looks at the stations that have two finite coordinates within
+360°:
 
 1. an `x` outside -86° to 90° is a longitude (nothing south of that is sea): as written;
-2. a `y` outside them is one too: exchanged, put right (`station_axes_exchanged`);
-3. else the center of the projection, (`slam0`, `sfea0`), decides when the middle of the
-   stations is near it one way round and more than 45° from it the other: as written, or read
-   as exchanged with `station_axes_judged_exchanged`. Near is 20° for ICS 2, whose center is by
-   convention a point in the mesh, and 5° for 20 to 24, whose center may be anywhere;
-4. else nobody knows: as written, with `station_axes_uncertain`.
+2. a `y` outside those limits is a longitude too: exchanged, and put right
+   (`station_axes_exchanged`);
+3. else the center of the projection, (`slam0`, `sfea0`), decides, if the middle of the
+   stations is near it one way round and more than 45° from it the other way round. The
+   positions are read as written, or as exchanged with the warning
+   `station_axes_judged_exchanged`. Near is 20° for ICS 2, whose center is by convention a
+   point in the mesh, and 5° for 20 to 24, whose center may be anywhere;
+4. else the file does not tell: as written, with the warning `station_axes_uncertain`.
 
 Rules 1 and 2 cover the Gulf of Mexico west of 86° W, rule 3 the rest of most regional meshes.
 Rule 4 is what remains: a file without `ics`, without a center or with (0, 0), and a region whose longitudes
-and latitudes are alike (the Levant, the Red Sea, the Gulf of Guinea). The center (0, 45) counts
-as none: the global cases of the test suite have it with ICS -22, a rotated pole, where the
-center is in rotated coordinates, and ADCIRC writes the magnitude of ICS
-(`src/read_input.F:1111`), so the file does not say that it is rotated.
+and latitudes are alike (the Levant, the Red Sea, the Gulf of Guinea). The center (0, 45)
+counts as none. The global cases of the test suite have it with ICS -22, a rotated pole,
+where the center is in rotated coordinates. ADCIRC writes only the magnitude of ICS
+(`src/read_input.F:1111`), so the file does not say that the pole is rotated.
 
-Rule 3 is a judgment: a global or rotated run with an unusual center can deceive it, and where
-it takes the file as written it does so without a warning. The caller can
-overrule every rule (`AxisOrder`; `--station-axes` of `metocean-data convert`), and is then not
-warned.
+Rule 3 is a judgment. A global or rotated run with an unusual center can deceive it, and
+when it reads the file as written it gives no warning. The caller can overrule every rule
+(`AxisOrder`; `--station-axes` of `metocean-data convert`), and is then not warned.
 
 ### 2.4 Units and attributes
 
@@ -162,14 +165,14 @@ with ICS 1 (`src/read_input.F:2481`).
 - **The pressure of a run in feet is wrong, and the file does not show it.** ADCIRC divides
   pascals by 1000 G with G in ft/s² (`src/wind.F:353`), so 1013 hPa is written as 3.15
   "meters of water" where a metric run has 10.33. `fort.71.nc` has neither G nor feet in it:
-  the reader takes the label at its word, and the pressure comes out 3.28 times too small.
-- 51.52 writes `m s-2` for the velocities and the wind. The readers take only the system
-  of units from the text.
-- A text that is none of these is `unrecognized_unit`, and metric.
+  the reader trusts the label, and the pressure comes out 3.28 times too small.
+- 51.52 writes `m s-2` for the velocities and the wind. From this text the readers take only
+  whether the units are metric or English.
+- A text that is none of these gives the warning `unrecognized_unit` and is read as metric.
 
 `ics`: 1 Cartesian; 2 and 20 to 24 longitude and latitude (`src/read_input.F:1109-1139`),
-a rotated pole (negative) written as its magnitude. A CRS of the other sort is
-`crs_mismatch`.
+a rotated pole (negative) written as its magnitude. When the caller's CRS is of the other
+sort, the reader gives the warning `crs_mismatch`.
 
 ## 3. ADCIRC ASCII
 
@@ -201,8 +204,8 @@ The station lines are in the `fort.15` or in a file beside it: `elev_stat.151`,
   the other file) and ignores the rest of its line;
 - reads that many lines and ignores any after them: `extra_station_lines` counts them;
 - separates the two coordinates at a blank, tab or comma; they may have a `D` exponent;
-- takes the rest as the name, commas included, runs of blanks made one: without the
-  exclamation mark that may begin it, and up to the next one;
+- takes the rest as the name, commas included, with each run of blanks made one. It drops an
+  exclamation mark that begins the name, and ends the name at the next one;
 - reads 132 characters of a line and keeps 50 of the name (v5 keeps all).
 
 ```
@@ -225,9 +228,9 @@ GPL-3; the successor of the library in v4.
 | Station netCDF | Past 9999 stations the numbers in the names have seven digits (`time_station_0000001`) | `src/Hmdf.cpp:342-352` |
 | High-water marks | Seven columns and no header: `x, y, 0.0, observed, modeled, difference, distance`. A row of seven is read only when the sixth is modeled less observed, to the six decimals printed: with an id in front, seven numbers would read shifted. Dry is -99999 times the unit factor, still below -999 | `utilities/highWaterMarks/main.cpp`, `writeCsv` |
 
-The statistics of `highWaterMarks` use the formulas of ours (population standard
-deviation, R² through zero). It takes a modeled value above -900 for wet, we above -999;
-no value lies between.
+The statistics of `highWaterMarks` use the formulas of ours (population standard deviation,
+R² through zero). It takes a modeled value above -900 as wet, and we take one above -999; no
+value lies between.
 
 ## 5. Cocoa
 
@@ -257,9 +260,10 @@ state.
 | `ice_concentration`, `water_level_correction`, `tide_potential` | 1, m, m | by their own names |
 | `bpg_effective_x/y`, `wave_force_x/y` | m s-2, m2 s-2 | by their own names |
 
-The two standard names of water level and pressure are narrower than the registry's and
-are taken for them only when no other variable of the file has the registry's. No datum
-is assumed for "above geoid". The station's one name becomes its id.
+Cocoa's standard names for water level and pressure are narrower than the registry's. The
+reader takes them for the registry's quantities only when no other variable of the file has
+the registry's own name. No datum is assumed for "above geoid". The station's one name
+becomes its id.
 
 No station file that Cocoa wrote was at hand: the test writes one with netCDF-C in this
 layout (`tests/io/test_station_netcdf_cocoa.cpp`).
@@ -282,7 +286,7 @@ layout (`tests/io/test_station_netcdf_cocoa.cpp`).
 | High-water-mark files have five or six columns | **no**: seven (§4) |
 
 The readers were run over 71 station files of ADCIRC's test cases and compared with an
-independent reading of the values, times and positions. Nine files of those cases are in this
-repository (`tests/fixtures/io/adcirc_real/`): every kind but ice, both ways round of `x` and
-`y`, netCDF and ASCII. None is an ICS 22 run. The other tests write synthetic files in the
-same layout (`tests/io/support/model_fixtures.cpp`).
+independent reading of the values, times and positions. Nine files of those cases are in
+this repository (`tests/fixtures/io/adcirc_real/`). They cover every kind but ice, `x` and
+`y` both ways round, and both netCDF and ASCII. None is an ICS 22 run. The other tests write
+synthetic files in the same layout (`tests/io/support/model_fixtures.cpp`).

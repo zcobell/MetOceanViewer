@@ -1288,10 +1288,10 @@ wait (or a backoff), at least `min_cool_down` (1 s), so other jobs do not hammer
 origin one job saw refuse. An accepted response with `X-RateLimit-Remaining` ≤ 0 cools
 the origin for its `Retry-After`, else the policy's `base`, and is kept: the data is
 good. The machine also holds its own sends to a cooling origin; a hold longer than
-`max_retry_after` fails the unit `RateLimited`. The same goes for an exchange queued at the
-gate for a host that another fetch heard ask for so long a pause: the job answers it with
-`Withheld{pause}`, an `Outcome` beside the response and the transport's error, and the
-machine fails its unit, whether it was queued before the pause began or during it.
+`max_retry_after` fails the unit `RateLimited`. Another fetch may be the one that heard the host ask
+for so long a pause. Then an exchange queued at the gate for that host fails too, whether it was
+queued before the pause began or during it: the job answers it with `Withheld{pause}`, an `Outcome`
+beside the response and the transport's error, and the machine fails its unit.
 
 What a pause does to the fetches that need the host (`PauseFrom` says who asked for it):
 
@@ -1304,12 +1304,12 @@ What a pause does to the fetches that need the host (`PauseFrom` says who asked 
 | has a request in flight | that request goes on | goes on | goes on |
 
 - A refused fetch also ends when its attempts are used up.
-- `Machine::send` applies the limit whoever asked for the pause, so a retry policy whose own
-  backoff is longer than `max_retry_after` ends there too.
+- `Machine::send` applies the limit no matter who asked for the pause. So a fetch whose own backoff
+  is longer than `max_retry_after` ends there too.
 - **No pause holds a host for more than an hour** (`longest_host_pause`, in the gate; PROVISIONAL).
   A Retry-After can be a Unix time by mistake, some 56 years, and the host would then stay closed
   until the app is started again. The fetch that was refused still reports the server's number.
-  After the hour one request asks, and a server that still means it says so again.
+  After the hour one request goes out, and a server that still means it says so again.
 
 **Host limits.** Admission is per server: `host_of(Origin) -> Host`, and
 `policy(Host, KeyPresence) -> HostPolicy{max_in_flight, min_spacing}`, across every job
@@ -1341,11 +1341,11 @@ pauses both, and an interactive `coops_data` ticket goes ahead of a background
 
 Within a host the most urgent class goes first (`fetch::Priority`): `interactive`, the
 selected station and the CLI; `secondary`, the compared stations (chart-design §6.3);
-`background`, the catalog refreshes and the update check. None starves: a class that waits
-while 4 tickets of others go is next (`turn_after`), the one passed over longest first. The
-count goes with the class's last ticket: one that comes later has not waited.
-Within a class the jobs take turns, each job's tickets in the order queued. After any call
-nothing the rules allow is left waiting.
+`background`, the catalog refreshes and the update check. None starves: a class that has waited
+while 4 tickets of other classes went is next (`turn_after`); of several such classes, the one
+passed over longest goes first. The count ends with the class's last ticket, because a ticket that
+comes later has not waited. Within a class the jobs take turns, each job's tickets in the order
+queued. After any call nothing the rules allow is left waiting.
 
 **Exchange limits** (`limits.hpp`). There is no fixed per-exchange deadline: a large
 page on a slow link is legitimate.
@@ -1816,26 +1816,28 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
 - Progress is advisory: a delivery that cannot allocate (`std::bad_alloc` while queueing
   the call) is dropped, not fatal (`ProgressFeed::publish` is `noexcept`).
 - **Units, activity and signs** (`mov/fetch/progress.hpp`). The machine's
-  step says the units, `Units{done, total}`. The job adds what a watchdog and a reader need, and
-  publishes `Progress{units, activity, signs}` after each change.
-  - `Activity` is what the fetch waits for now, the most hopeful of its exchanges, tasks and pauses
-    (`combine`, a maximum with `none` as its identity): `held`, a pause the server asked for
-    (Retry-After), its own or its host's; `waiting`, the origin gate, for a place or the spacing;
-    `active`, an answer awaited, read, parsed or merged, or a backoff of our own. It goes back and
-    forth: a fetch alone at its host `waits` for 200 ms before each request.
-  - `signs` counts signs of life and only grows. A fetch's own are a unit done, an answer whatever
-    its status, and the bytes of a body (told once a second at most), so a 21 MB USGS page on a slow
-    link is alive. While one of its exchanges waits at the gate, that host's answers to any other
-    fetch count too, and each full 64 KiB of a body: the `Network` tells its jobs
-    (`JobBase::host_heard`). A body's first bytes say nothing to those who wait: a host whose answers
-    begin and never end would keep them for 20 minutes. A timeout is no sign, and neither is being
-    let through.
+  step says the units, `Units{done, total}`. The job adds what a stall clock and a person reading
+  the progress need, and publishes `Progress{units, activity, signs}` after each change.
+  - `Activity` is what the fetch waits for now: the most hopeful of its exchanges, tasks and pauses
+    (`combine`, a maximum with `none` as its identity). `held` is a pause the server asked for
+    (Retry-After), of this fetch or of its host. `waiting` is for a place at the origin gate, or for
+    the spacing there. `active` is an answer awaited, read, parsed or merged, or a backoff of our
+    own. The activity goes back and forth: even a fetch alone at its host is `waiting` for 200 ms
+    before each request.
+  - `signs` counts signs of life and only grows. A fetch's own signs are a unit done, an answer
+    whatever its status, and the bytes of a body (reported once a second at most), so a 21 MB USGS
+    page on a slow link is alive. While one of its exchanges waits at the gate, that host's answers
+    to any other fetch count too, and so does each full 64 KiB of a body: the `Network` tells its
+    jobs (`JobBase::host_heard`). A body's first bytes do not count for those who wait: with a host
+    whose answers begin and never end, they would wait 20 minutes. A timeout is no sign, and neither
+    is being let through.
   - A Retry-After longer than the policy waits (`RetryPolicy::max_retry_after`, 120 s) fails the
-    exchange at once, `RateLimited`, and every exchange queued for that host with it, during the
-    pause too (§5.3): nobody is `held` for an hour, or told that the host fell silent. (A fetch in a
-    shorter pause of its own ends when that is over, 120 s later at most.)
-  - The price of the 64 KiB: a neighbor can be told that the host is silent while a body still
-    comes, if it comes so slowly that 64 KiB take longer than the stall clock. The transport's floor
+    exchange at once, `RateLimited`. Every exchange queued for that host fails with it, and so does
+    one that is queued during the pause (§5.3). So nobody is `held` for an hour, or told that the
+    host fell silent. (A fetch in a shorter pause of its own ends when that is over, 120 s later at
+    most.)
+  - The price of the 64 KiB: a waiting fetch can be told that the host is silent while a body still
+    arrives for another one, if 64 KiB of it take longer than the stall clock. The transport's floor
     lets that happen only after a fast start, so it is very unlikely.
 - `CatalogRefresh::progress` is the view of the refresh's build head, taken before the
   settle (§6.7); the settle reports no progress of its own.
