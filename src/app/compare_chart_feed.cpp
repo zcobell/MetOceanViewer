@@ -233,7 +233,7 @@ bool CompareChartFeed::units_are_changing() const {
 // ---- Who is shown ----
 
 const Member* CompareChartFeed::member_of(const ChartSeries& line) const {
-  const auto slot = sources_.set.slot_of(line.owner);
+  const std::optional<view::CompareSlot> slot = line.color.slot();
   if (not slot) {
     return nullptr;
   }

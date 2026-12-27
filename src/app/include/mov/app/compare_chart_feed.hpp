@@ -167,7 +167,10 @@ class CompareChartFeed : public QObject {
   /// The line that `member` has under the measure; nullopt without one.
   [[nodiscard]] std::optional<ChartSeries> line_of(view::CompareSlot slot,
                                                    const Member& member) const;
-  /// The member whose line `line` is; null once it has left.
+  /// The member whose line `line` is; null once it has left. By the slot in
+  /// the line's color: the line's owner is the station whose data it draws,
+  /// and a member's line may be of another's. A slot is given to no newcomer
+  /// before the line has left the chart.
   [[nodiscard]] const Member* member_of(const ChartSeries& line) const;
 
   CompareChartSources sources_;

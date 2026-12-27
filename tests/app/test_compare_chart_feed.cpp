@@ -35,6 +35,7 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/global_pool.hpp"
 #include "mov/test/must.hpp"
@@ -699,6 +700,42 @@ TEST_CASE("hiding goes by the member, not by the line's place",
     CHECK(rig.set.find(b)->shown);
     CHECK_FALSE(rig.set.find(c)->shown);
     CHECK(rig.shown() == QStringLiteral("B"));
+  }
+}
+
+TEST_CASE("a member's line may be of another station's data",
+          "[app][compare_chart]") {
+  GlobalPool pool{1};
+  Rig rig{answer};
+  const MemberId a = rig.landed(pensacola());
+  const MemberId b = rig.landed(panama_city());
+  // B's line, as it would be with the data of a station that is no member.
+  std::vector<ChartSeries> lines =
+      core::to_vector(std::views::all(rig.content().series()));
+  lines[1].owner = river();
+  rig.chart->set_content(
+      app::content_in_zone(std::move(lines), rig.display.time_zone(),
+                           rig.content().span()),
+      app::Reset{});
+  SECTION("hidden in the chart, it hides the member") {
+    rig.chart->setVisible(1, false);
+    CHECK(rig.set.find(a)->shown);
+    CHECK_FALSE(rig.set.find(b)->shown);
+  }
+  SECTION("a member hidden in the set hides it") {
+    rig.set.set_shown(b, false);
+    CHECK(rig.shown() == QStringLiteral("A"));
+  }
+  SECTION("it stays while the units change") {
+    pool.hold(1);
+    REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
+    rig.display.chooseUnits(1);
+    REQUIRE(rig.feed.units_are_changing());
+    REQUIRE(rig.shown() == QStringLiteral("AB"));
+    CHECK(rig.content().series()[1].owner == river());
+    pool.release();
+    REQUIRE(mov::test::drive_until(
+        [&] { return not rig.feed.units_are_changing(); }, 30s));
   }
 }
 

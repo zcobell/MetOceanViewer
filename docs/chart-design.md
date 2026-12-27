@@ -1722,8 +1722,8 @@ that `CompareData::standing_of` draws, in slot order, in its slot's color, named
 - **Who is shown.** The set's flag is the one, since a member has it before it has a line. A box in
   the list writes to the set, and the feed passes it to the `Chart`. A box in the chart's legend
   writes to the `Chart`, as in Details, and the feed passes it to the set (it hears
-  `visibilityChanged`). So the legend and `ChartView` need not know of a set, and no box disagrees
-  with another. When the set speaks, the chart takes all of its flags in one step
+  `visibilityChanged`). A line is the member's whose slot is in its color, whichever station's data it
+  draws. So the legend and `ChartView` need not know of a set, and no box disagrees with another. When the set speaks, the chart takes all of its flags in one step
   (`Chart::set_visibility`), and the feed does not hear the chart meanwhile: one at a time, the way
   back would undo a member's change that is still being told of.
 - **Who stands out.** The set's highlighted member. The feed gives its slot to the `Chart`
@@ -3008,7 +3008,6 @@ Other documents are in step with this page. What is still open, and when it is d
 | Point | Where | When |
 |---|---|---|
 | **One station per Details chart.** An export files the whole chart under one station, and refuses a chart with several (`app::station_snapshot`). Phase 6 lays model lines beside a gauge's (its P10), and then the station belongs in `view::ChartedSeries` | `mov/view/export.hpp`, `src/app/export_source.cpp` | P10 |
-| **The compare feed finds a member by its line's owner** (`CompareChartFeed::member_of`). A line of another station than its member's, as a model's may be, would not be found: hiding it in the legend would do nothing. The line's color holds its slot, which is the member's | `src/app/compare_chart_feed.cpp` | before Phase 6 |
 | **A layer has no color of its own.** `app::ChartColor` is a series' or a compared station's | `mov/app/chart_content.hpp` | P4 |
 | **The time that project stations span** (PROVISIONAL, for the owner to confirm). Their data can lie years from the set's range, a storm of 2008 beside the latest 24 hours. As built (§6.3, "Span"): the set's range with a fetched member, else the hull of the files' data. A member with nothing in the range says so in its row, with its own days and a way to show them; with project stations only, the Range field is disabled with the reason | §6.3 | the owner |
 | **A compared station that Details is still fetching** is asked for a second time. Joining the fetch under way would save the request | `src/app/compare_data.cpp` | when it is felt |
