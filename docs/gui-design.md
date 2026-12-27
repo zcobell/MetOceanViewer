@@ -2374,8 +2374,16 @@ every change, so the first frame has a view (and counts) without a pan.
     never moves the map from where the user took it. A project station is selected in
     place. Search, favorites and recents (G11) are its first
     callers.
-- **Clearing.** A tap on empty map keeps the selection. Esc or the panel's close button clears
-  it.
+- **Clearing.** A tap on empty map clears the selection (decision 145), as Esc and the panel's
+  close button do: Details closes, the focus goes where Close sends it (`FocusReturn`), and a
+  running fetch is cancelled (`SelectionFetch` hears `Selection::changed`). Empty is what the
+  pick (§5.3) does not hit; a ring, a label and a project station are hits. A drag or a pan is
+  no tap. A Shift tap on empty map does nothing, and Compare mode stays open. A press outside
+  an open popover or menu closes it and does nothing more on empty map: `MapPointerArea` hears
+  the press from the window's overlay before the popup closes and asks `OpenPopups`, in which
+  each `Popover`, `Menu` and `PickerField` list counts itself while it shows (a tooltip does
+  not); it passes `MapPointer::Press::ClosedPopup` to `tapAt`. On a station that tap still
+  selects it.
 - **Sprites** (`src/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
   `GlyphSprite`) for provider glyphs, project squares and, in Phase 6, HWM classes:
   - drawn on the GUI thread with `QPainter` into a `QImage` at the window's device pixel
@@ -2632,7 +2640,9 @@ controls not restyled.
 **Which list.** `PickerField` for a short flat list (a setting's values); `MenuField` for one
 with groups, details or a filter (the Details bar), over a model with `MenuListModel`'s roles
 and properties; `Menu` for commands. A popup of any other content is a `Popover`: `MenuField`'s
-list and the Range popover are ones.
+list and the Range popover are ones. Each of these counts itself in the singleton `OpenPopups`
+while it shows (the internal `PopupCount`), so the map can tell a press that closed one
+(§5.5, Clearing).
 
 Every control passes this checklist, each item tested:
 1. It is built on Templates.
