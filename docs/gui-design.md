@@ -2777,7 +2777,10 @@ As built (G4b; the composite group):
   `PickerField` is named by the label it sits under; its value and its `detail` are its
   description, and `textRole` picks the model's role to show. Its outline shows while it is
   hovered or focused, as a `TextField`'s, on the same internal `FieldBackground`.
-  A `Menu` sits in the control that opens it, `y: parent.height`, and opens with `open()`.
+  A `Menu` sits in the control that opens it, `y: parent.height`, and that control's click
+  calls its `toggle()`: the first opens it, the next closes it. A press on the control does
+  not close it (`CloseOnPressOutsideParent`), or its click would open it again. A `Popover`
+  has both too.
   `MenuRow.shortcutHint` is text only; the shortcut is the caller's. A row's `detail` and
   hint are its description. A checkable row shows a check in the icon's place while
   checked and no glyph. A nested `Menu` gets a row with a chevron (`delegate`) and

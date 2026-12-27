@@ -109,7 +109,7 @@ Card {
                 focusPolicy: Qt.NoFocus
                 text: panel.search.scopeNames[panel.search.scopeIndex] + " ▾"
                 Accessible.name: qsTr("Sources: %1").arg(panel.search.scopeNames[panel.search.scopeIndex])
-                onClicked: scopeMenu.open()
+                onClicked: scopeMenu.toggle()
 
                 Menu {
                     id: scopeMenu

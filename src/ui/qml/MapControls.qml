@@ -63,7 +63,7 @@ Column {
             anchors.horizontalCenter: parent.horizontalCenter
             glyph: Icons.layers
             text: qsTr("Basemap")
-            onClicked: basemapMenu.open()
+            onClicked: basemapMenu.toggle()
 
             // Opens to the left of the button, its bottom at the button's.
             Menu {

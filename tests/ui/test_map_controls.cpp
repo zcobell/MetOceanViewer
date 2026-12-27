@@ -119,6 +119,14 @@ bool checked(const QQuickItem& row) { return row.property("checked").toBool(); }
 
 }  // namespace
 
+TEST_CASE("A second click on its button closes the basemap picker",
+          "[ui][map_controls]") {
+  const ScratchDir dir;
+  ControlsRig rig{dir.path()};
+  check_clicks_toggle(rig.harness, *item_named(rig.harness, "basemapButton"),
+                      *popup_named(rig.harness, "basemapMenu"));
+}
+
 TEST_CASE("The basemap picker lists the theme's and every basemap",
           "[ui][map_controls]") {
   const ScratchDir dir;

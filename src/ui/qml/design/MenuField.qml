@@ -61,7 +61,7 @@ FieldButton {
         rowList.dismiss();
     }
 
-    onOpenRequested: rowList.open()
+    onOpenRequested: rowList.toggle()
     onAvailableChanged: {
         if (!control.available)
             control.dismiss();
