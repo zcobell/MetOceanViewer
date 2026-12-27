@@ -68,9 +68,14 @@ DialogFrame {
 
     // Whoever presses Chart | Table has the focus there.
     function showTable(shown: bool) {
-        // Under the table nobody would see it.
-        dialog.chart.expanded.clearKeyedCursor();
-        own.showsTable = shown;
+        (made.item as Body).changeView(() => {
+            // Under the table nobody would see it.
+            dialog.chart.expanded.clearKeyedCursor();
+            own.showsTable = shown;
+        });
+    }
+    function showStacked(stacked: bool) {
+        (made.item as Body).changeView(() => dialog.chart.expanded.stacked = stacked);
     }
 
     onAboutToShow: {
@@ -86,7 +91,7 @@ DialogFrame {
             visible: dialog.comparing && !own.showsTable
             model: [qsTr("Overlay"), qsTr("Stacked")]
             currentIndex: dialog.chart.expanded.stacked ? 1 : 0
-            onActivated: index => dialog.chart.expanded.stacked = index === 1
+            onActivated: index => dialog.showStacked(index === 1)
         },
         SegmentedControl {
             objectName: "chartOrTable"
@@ -110,6 +115,13 @@ DialogFrame {
         function tableHint(): string {
             const columns = (table.item as ChartTable)?.columnsScroll ? qsTr("↑ ↓ move from time to time, ← → scroll the columns, + − zoom, 0 resets.") : qsTr("↑ ↓ move from time to time, + − zoom, 0 resets.");
             return `${columns} ${qsTr("A dash: no value at that time.")}`;
+        }
+
+        // Makes `change`, and the chart or the table that showed fades out over
+        // what shows then.
+        function changeView(change: var) {
+            const shown = content.view;
+            snapshot.over(shown, Qt.rect(0, 0, shown.width, shown.height), Tokens.durationShort, change);
         }
 
         // The one that shows, the chart or the table.
@@ -177,6 +189,12 @@ DialogFrame {
                 surface: dialog.chart.expanded
                 Accessible.name: qsTr("%1, as a table").arg(dialog.chartName)
             }
+        }
+
+        FadingSnapshot {
+            id: snapshot
+
+            objectName: "viewSnapshot"
         }
 
         OverviewBrush {

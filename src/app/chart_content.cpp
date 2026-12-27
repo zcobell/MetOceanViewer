@@ -93,6 +93,13 @@ ChartContent content_in_zone(std::vector<ChartSeries> series,
       .value();
 }
 
+ChartContent ChartContent::with_debut(std::optional<Debut> debut) const {
+  ChartContent content = *this;
+  std::ranges::for_each(content.series_,
+                        [&](ChartSeries& s) { s.debut = debut; });
+  return content;
+}
+
 std::optional<core::Time::duration> ChartContent::smallest_step() const {
   const auto steps = core::filter_map(
       series_, [](const ChartSeries& s) { return shown(s).plot().step(); });

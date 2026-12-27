@@ -706,15 +706,30 @@ TEST_CASE("Frosted, a card's fill is its solid surface at frostOpacity",
   }
 }
 
+TEST_CASE("Without motion every duration is 0", "[ui][tokens]") {
+  constexpr std::array durations{std::pair{"durationShort", 120},
+                                 std::pair{"durationMedium", 200},
+                                 std::pair{"durationLong", 300}};
+  Tokens tokens;
+  for (const bool motion : {true, false}) {
+    tokens.set("motion", motion);
+    for (const auto& [name, usual] : durations) {
+      CHECK(tokens.value(name).toInt() == (motion ? usual : 0));
+    }
+  }
+}
+
 TEST_CASE("Each engine starts with fresh token inputs", "[ui][tokens]") {
   {
     Tokens tokens;
     tokens.set("dark", true);
     tokens.set("frosted", true);
+    tokens.set("motion", true);
   }
   const Tokens fresh;
   CHECK_FALSE(fresh.value("dark").toBool());
   CHECK_FALSE(fresh.value("frosted").toBool());
+  CHECK_FALSE(fresh.value("motion").toBool());
 }
 
 TEST_CASE("Two networks of one country have different colors", "[ui][tokens]") {

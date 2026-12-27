@@ -187,6 +187,9 @@ class ChartSurface : public QObject {
   /// window leaves it, by a pan or a zoom about another place, it is gone, and
   /// the next step starts at the window's middle.
   Q_INVOKABLE bool clearKeyedCursor();
+  /// Whether hiding the content's series `index` takes a pane away: it is drawn
+  /// in one alone, and there is another.
+  [[nodiscard]] Q_INVOKABLE bool paneGoesWith(int index) const;
   /// A key moved the window: it is announced once the keys rest, in place of
   /// the crosshair.
   Q_INVOKABLE void announceWindow();

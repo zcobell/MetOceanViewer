@@ -22,6 +22,25 @@ ColumnLayout {
 
     // The expanded chart is open: this one waits.
     property bool chartExpanded: false
+    // What stands under the plots is this far above its place (CardGrowth).
+    property int lag: 0
+    // The height of the plots; 0 without a chart.
+    readonly property real plotsHeight: own.chart?.plotsHeight ?? 0
+
+    // The chart fades from the measure before.
+    function showMeasure(index: int) {
+        const change = () => content.panel.measureIndex = index;
+        if (own.chart)
+            own.chart.changeView(change);
+        else
+            change();
+    }
+
+    QtObject {
+        id: own
+
+        readonly property ChartView chart: chartSlot.visible ? chartSlot.item as ChartView : null
+    }
 
     // Settings is wanted at `section`.
     signal settingsRequested(string section)
@@ -91,6 +110,8 @@ ColumnLayout {
     }
 
     Loader {
+        id: chartSlot
+
         objectName: "compareChartSlot"
         Layout.fillWidth: true
         visible: content.panel.hasChart
@@ -102,6 +123,7 @@ ColumnLayout {
             surface: content.panel.chart.panel
             lettersAtEnds: true
             paused: content.chartExpanded
+            lag: content.lag
             onExpandRequested: content.expandRequested()
             Accessible.name: content.chartName
         }
@@ -131,11 +153,17 @@ ColumnLayout {
         visible: content.panel.count > 0
         implicitHeight: Tokens.outlineWidth
         color: Tokens.divider
+        transform: LagsBehind {
+            lag: content.lag
+        }
     }
 
     RowLayout {
         Layout.fillWidth: true
         visible: content.panel.count > 0
+        transform: LagsBehind {
+            lag: content.lag
+        }
         spacing: Tokens.space2
 
         Icon {

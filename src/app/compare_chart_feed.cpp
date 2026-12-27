@@ -23,6 +23,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/display_task.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/filter_map.hpp"
@@ -130,7 +131,34 @@ ComparedTime CompareChartFeed::time_now() const {
       .instants = sources_.fetch.covered()};
 }
 
+void CompareChartFeed::note_landings() {
+  const std::optional<core::QueryRange> fetched = time_now().asked;
+  landed_ = core::filter_map(
+      sources_.set.members(),
+      [&](const std::optional<Member>& member) -> std::optional<Landed> {
+        const MemberState* const state =
+            member ? sources_.fetch.state(member->id) : nullptr;
+        if (state == nullptr or can_retry(*state)) {
+          return std::nullopt;
+        }
+        const auto last = std::ranges::find(landed_, member->id, &Landed::id);
+        const std::optional<Landed> before =
+            last != landed_.end() ? std::optional{*last} : std::nullopt;
+        if (not std::holds_alternative<Ready>(*state)) {
+          return before;
+        }
+        const auto asked =
+            view::is_fetched(member->choice) ? fetched : std::nullopt;
+        return before and before->asked == asked
+                   ? before
+                   : std::optional{Landed{.id = member->id,
+                                          .asked = asked,
+                                          .debut = chart_.new_debut()}};
+      });
+}
+
 void CompareChartFeed::follow() {
+  note_landings();
   update_lines();
   if (sources_.fetch.range() == nullptr) {
     last_.reset();
@@ -209,13 +237,16 @@ std::optional<ChartSeries> CompareChartFeed::line_of(
     return std::nullopt;
   }
   const view::StationRef station = view::station_of(member.choice);
+  const auto landed = std::ranges::find(landed_, member.id, &Landed::id);
   return ChartSeries{
       .series = drawn->series,
       .owner = station,
       .color = slot,
       .label = label_of(facts_of(sources_.stations, station).name,
                         *drawn->series, measure_),
-      .starts_visible = member.shown};
+      .starts_visible = member.shown,
+      .debut = landed != landed_.end() ? std::optional{landed->debut}
+                                       : std::nullopt};
 }
 
 bool CompareChartFeed::units_are_changing() const {

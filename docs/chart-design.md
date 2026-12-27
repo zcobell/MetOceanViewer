@@ -367,6 +367,13 @@ the expanded chart could be, or the Details card's three over 441 × 720:
   and 6.6 / 10.1 in the same job. With a pointer of 1,000 Hz a frame had 86 moves and one drawing.
   The bench sets the window through `Chart::zoomAt`; the brush sets it through `panStartTo`, and
   from there on a pan is the same. The overview is not drawn again in either (§7.2).
+- **Lines that draw in** (§7.1; 2026-12-27, Release, 1,280 × 720 at a pixel ratio of 1, load
+  average 16, medians / p95 of 230 frames): the chart computes nothing, and the GUI thread has
+  0.01 / 0.03 ms a frame. What is left is drawing the pixels, here on the CPU (llvmpipe): 13 / 18
+  ms a frame for the card with a year of minutes, 14 / 46 for six series of it, where a pan takes
+  19 / 22 and 49 / 52. In the application, 1,280 × 1,000 over the map (a debug build), the 300 ms
+  had 20 frames of 14 / 16 ms, and with the card growing 15 of 17 / 19: its shadow is drawn again
+  for every height.
 - C16 measured the same layer at 140 px of height, and Qt Graphs beside it. Its pans took 1.2 to
   12.6 ms on the `Shape`, and 7.3 to 308 ms on Qt Graphs.
 
@@ -2257,7 +2264,7 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
   - Ctrl + wheel is taken from a touchpad on every platform: Windows sends its pinch as that.
 - **The zoom pill (D119).** While zoomed, a pill at the top right of the first pane reads
   "Showing Dec 21, 06:00 to Dec 22, 02:00 · Reset", in the display zone. Pressing it, or the 0 key,
-  returns to the fetched range (K8's span).
+  returns to the fetched range (K8's span); the pill glides there, the key does not.
   - **Wording.** Within one day: "Showing Dec 21, 06:00 – 14:00". When the window starts and ends
     at midnight, whole days: "Showing Dec 3 to Dec 4", the last day included. Years show only when
     the two ends differ in year. If the text is wider than the plot, "Showing" is left out. The
@@ -2372,6 +2379,41 @@ help.
     `test_shell.cpp` (with the real chart: its time axis inside the card's viewport at 960 × 600,
     and that Residual switched on a second time moves nothing), and on a map `test_map_keys.cpp`
     and `test_map_layers.cpp` ("[aside]").
+
+**What moves (decision 144).** Motion shows where something comes from or goes to; nothing else in a
+chart moves. The times are `Tokens.durationShort` (120 ms), `durationMedium` (200) and
+`durationLong` (300), all 0 while `Tokens.motion` is off, and everything below is then there at once.
+
+| Change | Motion |
+|---|---|
+| Data that a fetch brought: a station's first display, another station, parameter or range, Retry, a compared station's first line or another range's | The lines draw in from left to right in 300 ms, while the card grows. A lone point shows as the edge passes it. The axes, labels and tiles are there at once |
+| A series shown again brings its pane | The card grows by the pane (130 px) in 300 ms. The pane is laid out at its place and fades in over the last 180 ms; its line does not draw in |
+| The last series of a pane is hidden | A picture of the pane fades in 80 ms, the card shrinks in 200 |
+| Chart \| Table, Overlay \| Stacked, Compare's measure | A picture of the old view fades over the new one in 120 ms |
+| The zoom pill | The window glides to the whole span as for the wheel |
+| Everything else: a pan, a zoom, a resize, the theme, units, zone, datum, a refresh, a buoy's other column (fetched already), a series shown in a pane that is there | None |
+
+- **Which data are new** the application says, not the view. `Details` and `CompareChartFeed` give
+  the series of such a fetch a `Debut`, a number from `Chart::new_debut()`; the same data in another
+  form keep theirs. `Chart::unseenDebuts` has those that no view has shown yet. So the lines draw in
+  once, where someone looks: a chart that is hidden meanwhile draws them in when it shows, and the
+  expanded chart, opened after that, shows them at once.
+- **The lines are laid out once.** `LineLayer` clips each line to a share of the plot's width that
+  `LineDebuts` animates. The surface computes no frame for it. Each debut has its own run, so a
+  compared station that lands leaves the others alone. The pointer and the keys work from the first
+  frame.
+- **The card** (`CardGrowth`): the content has its final layout at once, and `MapLayout` its final
+  height, so the map's controls move once. What lags is the card's lower edge, and with it the time
+  axis, what stands under the chart and the footer, which are drawn above their places. A change on
+  the way goes on from where the last one is. Nothing lags before a frame has shown the card.
+- **The picture** (`FadingSnapshot`) is taken as the next frame is drawn, and the change is made then:
+  a frame later than the press. A second change on the way makes the first at once. The value labels
+  beside the plots are the new ones at once.
+- Images and exports do not animate: `ChartPainter` draws the content, not the view.
+- Tests: `tests/app/test_details_chart.cpp`, `test_compare_chart_feed.cpp` ("[debut]": what is new and
+  what is not), `tests/ui/test_chart_motion.cpp` and, for the pictures, GUI
+  `test_chart_motion_pixels.cpp`, on a clock of their own (`mov/test/manual_animation.hpp`).
+  `Tokens.motion` starts off, so nothing moves in the others. `motion-*.png` show the steps.
 
 **The Range field (a note for G18).** A custom range with times ("Dec 19, 09:00 – Dec 25, 09:00")
 makes the field about 264 px wide, and the bar 532 of its 480 px. Parameter (at least 120), Datum
@@ -2879,6 +2921,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush sets the window through `Chart` | `src/ui/qml/chart/*.qml` (`ExpandedChart`, `ChartLegend`, `OverviewBrush`, `ChartView`, `TimeAxis`), `viewport.*`, `chart.*`, `chart_surface.*`, `chart_drawing.*`, `Shell.qml`, `DetailsFrame.qml` | `tests/ui/test_expanded_chart.cpp`, `test_shell.cpp`; GUI `test_expanded_chart_pixels.cpp`, `test_main_window.cpp` (pictures) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`, Chart \| Table in the header | `chart_table_model.*`, `ChartTable.qml`, `ExpandedChart.qml`, `series_ops.*` (`merged_times`) | `tests/app/test_chart_table_model.cpp`, `tests/ui/test_chart_table.cpp` |
 | C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `MapLayout.qml`, `Shell.qml`, `Main.qml`, `StationMap.qml`, `MapControls.qml`, `ScaleBar.qml`, `ToastArea.qml`, `design/Toast.qml`, `mov/view/camera_view.hpp`, `mov/app/map_camera.hpp`, `map_pointer.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes |
+| — | What moves in a chart (§7.1, decision 144) | `Debut` in `chart_content.hpp`, `chart.*`, `details.*`, `compare_chart_feed.*`; `chart/LineDebuts.qml`, `FadingSnapshot.qml`, `CardGrowth.qml`, `LagsBehind.qml` | `tests/ui/test_chart_motion.cpp`, GUI `test_chart_motion_pixels.cpp`, `test_main_window.cpp` (pictures); app `[debut]` |
 
 **To do:**
 

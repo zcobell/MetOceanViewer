@@ -413,7 +413,7 @@ Item {
         anchors.right: topRow.right
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
-        height: shell.mapLayout.detailsHeight
+        height: shell.mapLayout.heightOf(details.implicitHeight - details.growth.cardLag)
         visible: shell.appState.selection.active || shell.appState.comparePanel.comparing
         selection: shell.appState.selection
         details: shell.appState.details
@@ -421,6 +421,7 @@ Item {
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
         expandOffered: shell.cardShown.hasChart
+        plotsHeight: details.comparing ? compareContent.plotsHeight : detailsPanel.plotsHeight
         focusFallback: shell.focusFallback
         // Compare has no one item to act on: its button has it, as when what the
         // card shows changes (below).
@@ -445,6 +446,7 @@ Item {
                 visible: details.comparing
                 panel: shell.appState.comparePanel
                 display: shell.appState.displaySetting
+                onMeasureChosen: index => compareContent.showMeasure(index)
             }
         ]
 
@@ -456,6 +458,7 @@ Item {
             visible: !details.comparing
             details: shell.appState.details
             chartName: shell.stationShown.chartName
+            lag: details.growth.plotsLag
             display: shell.appState.displaySetting
             chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
@@ -470,6 +473,7 @@ Item {
             visible: details.comparing
             panel: shell.appState.comparePanel
             chartName: shell.compareShown.chartName
+            lag: details.growth.plotsLag
             display: shell.appState.displaySetting
             chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)

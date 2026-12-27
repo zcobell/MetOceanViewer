@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+import QtQuick
+import MetOceanViewer.Design
+
+// A picture of how a part of the window looked, over how it looks after a
+// change, fading out: the same data in another form (docs/chart-design.md §7.1).
+// One texture copy a change, and no second layout. It takes no input.
+//
+// The picture is taken as the next frame is drawn, and only then is the change
+// made: one frame later than it was asked for.
+ShaderEffectSource {
+    id: snapshot
+
+    // Makes `change` under a picture of `area` of `item`, which fades out in
+    // `duration`; at once where nothing moves.
+    function over(item: Item, area: rect, duration: int, change: var) {
+        own.make();
+        fade.stop();
+        if (duration === 0 || !item.visible || area.width <= 0 || area.height <= 0) {
+            change();
+            return;
+        }
+        const place = snapshot.parent.mapFromItem(item, area.x, area.y);
+        snapshot.x = place.x;
+        snapshot.y = place.y;
+        snapshot.width = area.width;
+        snapshot.height = area.height;
+        snapshot.sourceRect = area;
+        snapshot.sourceItem = item;
+        fade.duration = duration;
+        own.change = change;
+        snapshot.opacity = 1;
+        snapshot.visible = true;
+        snapshot.scheduleUpdate();
+        noFrame.restart();
+    }
+
+    live: false
+    visible: false
+    onScheduledUpdateCompleted: own.make()
+
+    QtObject {
+        id: own
+
+        // What is still to be made; null for nothing.
+        property var change: null
+
+        function make() {
+            const change = own.change;
+            if (!change)
+                return;
+            own.change = null;
+            noFrame.stop();
+            change();
+            fade.start();
+        }
+    }
+
+    // A window that draws nothing takes no picture. The change is made all the
+    // same.
+    Timer {
+        id: noFrame
+
+        interval: Tokens.durationLong
+        onTriggered: own.make()
+    }
+
+    NumberAnimation {
+        id: fade
+
+        target: snapshot
+        property: "opacity"
+        to: 0
+        easing.type: Tokens.easing
+        onFinished: {
+            snapshot.visible = false;
+            snapshot.sourceItem = null;
+        }
+    }
+}

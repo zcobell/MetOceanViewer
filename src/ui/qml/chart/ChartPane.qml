@@ -39,6 +39,8 @@ Item {
     required property bool lettered
     // LineLayer.highlightedLetter.
     required property string highlightedLetter
+    // LineLayer.debuts.
+    required property LineDebuts debuts
 
     // Where the plot is, in the pane.
     readonly property rect plotArea: Qt.rect(pane.gutter, pane.height - pane.plotHeight, pane.plotWidth, pane.plotHeight)
@@ -116,6 +118,7 @@ Item {
         surface: pane.surface
         pane: pane.row
         highlightedLetter: pane.highlightedLetter
+        debuts: pane.debuts
     }
 
     Loader {

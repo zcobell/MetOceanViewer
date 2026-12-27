@@ -254,6 +254,14 @@ bool ChartSurface::clearKeyedCursor() {
   return true;
 }
 
+bool ChartSurface::paneGoesWith(int index) const {
+  return drawing_ and drawing_->panes.size() > 1 and
+         std::ranges::any_of(drawing_->panes, [index](const PaneDrawing& pane) {
+           return pane.series.size() == 1 and
+                  std::cmp_equal(pane.series.front(), index);
+         });
+}
+
 void ChartSurface::announceWindow() { rest_then_announce(Keyed::window); }
 
 void ChartSurface::stepCursor(int samples) {

@@ -219,7 +219,8 @@ PaneSeries pane_series(const ChartSeries& series, std::size_t index) {
   return {.index = static_cast<int>(index),
           .color = series.color,
           .observed = role == view::SeriesRole::observed,
-          .predicted = role == view::SeriesRole::predicted};
+          .predicted = role == view::SeriesRole::predicted,
+          .debut = series.debut ? series.debut->serial : 0};
 }
 
 NowAndWindow now_and_window(core::TimeRange window, core::Time now) noexcept {
