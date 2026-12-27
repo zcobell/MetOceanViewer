@@ -13,7 +13,7 @@
 #include "mov/fetch/thrown.hpp"
 
 /// A display made and freed off the GUI thread: what Details does for the
-/// selected station and CompareFetch for each member.
+/// selected station and CompareData for each member.
 namespace mov::app {
 
 using DisplayResult = std::expected<Displayed, fetch::Thrown>;

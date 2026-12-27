@@ -12,7 +12,7 @@
 #include <span>
 
 #include "mov/app/chart_content.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/compare.hpp"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 
 #include <QFuture>
 #include <QObject>
@@ -18,6 +18,7 @@
 
 #include "mov/app/clock.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/display_task.hpp"
@@ -72,7 +73,7 @@ using namespace std::chrono_literals;
 
 /// The series of `ready` and what they were derived from.
 [[nodiscard]] DerivedSeries series_at_hand(const Ready& ready) {
-  return DerivedSeries{.of = {.source = ready.arrival.raw,
+  return DerivedSeries{.of = {.source = source_of(ready.arrival),
                               .inputs = derivation_inputs(ready.inputs)},
                        .series = ready.shown->shared()};
 }
@@ -92,10 +93,20 @@ using namespace std::chrono_literals;
       a);
 }
 
+/// The data that `state`, Details' or a member's, displays, when a fetch
+/// brought them; else null.
+template <class... States>
+[[nodiscard]] const FetchedArrival* fetched_in(
+    const std::variant<States...>& state) {
+  const auto* const ready = std::get_if<Ready>(&state);
+  return ready != nullptr ? std::get_if<FetchedArrival>(&ready->arrival)
+                          : nullptr;
+}
+
 /// Whether `arrival`'s range went on after it was fetched: more of its data
 /// have come since.
-[[nodiscard]] bool reached_past(const Arrival& arrival) {
-  return arrival.requested and arrival.requested->end() > arrival.fetched;
+[[nodiscard]] bool reached_past(const FetchedArrival& arrival) {
+  return arrival.requested.end() > arrival.fetched;
 }
 
 /// For what cannot happen, should it.
@@ -144,9 +155,9 @@ std::optional<core::TimeRange> instants_of(const CompareRange& range) {
       range);
 }
 
-CompareFetch::CompareFetch(CompareFetchSources sources,
-                           FetchProviders providers, const Clock& clock,
-                           TimerSource& timers, QObject* parent)
+CompareData::CompareData(CompareDataSources sources, FetchProviders providers,
+                         const Clock& clock, TimerSource& timers,
+                         QObject* parent)
     : QObject{parent},
       set_{&sources.set},
       query_{&sources.query},
@@ -158,13 +169,13 @@ CompareFetch::CompareFetch(CompareFetchSources sources,
       timers_{&timers},
       turn_timer_{timers.make_timer([this] { run_turn(); })},
       settle_timer_{timers.make_timer([this] { settle(SettledBy::time); })} {
-  QObject::connect(set_, &CompareSet::added, this, &CompareFetch::on_added);
+  QObject::connect(set_, &CompareSet::added, this, &CompareData::on_added);
   QObject::connect(set_, &CompareSet::removed, this,
                    [this](const Member& member) { on_removed(member.id); });
   QObject::connect(set_, &CompareSet::choiceChanged, this,
-                   &CompareFetch::on_choice_changed);
+                   &CompareData::on_choice_changed);
   QObject::connect(display_, &DisplaySetting::changed, this,
-                   &CompareFetch::on_display_changed);
+                   &CompareData::on_display_changed);
   for (const auto& member : set_->members()) {
     if (member) {
       on_added(*member);
@@ -172,9 +183,9 @@ CompareFetch::CompareFetch(CompareFetchSources sources,
   }
 }
 
-CompareFetch::~CompareFetch() = default;
+CompareData::~CompareData() = default;
 
-const MemberState* CompareFetch::state(MemberId id) const {
+const MemberState* CompareData::state(MemberId id) const {
   if (set_->find(id) == nullptr) {
     return nullptr;  // perhaps the set is telling so, and has not told here
   }
@@ -186,12 +197,12 @@ const MemberState* CompareFetch::state(MemberId id) const {
   return &joining;
 }
 
-std::optional<core::TimeRange> CompareFetch::covered() const {
+std::optional<core::TimeRange> CompareData::covered() const {
   const CompareRange* const r = range();
   return r != nullptr and set_->any_fetched() ? instants_of(*r) : std::nullopt;
 }
 
-std::optional<MemberStanding> CompareFetch::standing_of(
+std::optional<MemberStanding> CompareData::standing_of(
     MemberId id, view::Measure measure) const {
   const MemberState* const s = state(id);
   if (s == nullptr) {
@@ -200,7 +211,7 @@ std::optional<MemberStanding> CompareFetch::standing_of(
   return standing(*s, measure, covered());
 }
 
-const CompareRange* CompareFetch::range() const {
+const CompareRange* CompareData::range() const {
   const bool empty = std::ranges::none_of(
       set_->members(), [](const auto& member) { return member.has_value(); });
   return range_ and not empty ? &*range_ : nullptr;
@@ -208,7 +219,7 @@ const CompareRange* CompareFetch::range() const {
 
 // ---- What the set tells: noted here, acted on in the next turn ----
 
-void CompareFetch::on_added(const Member& member) {
+void CompareData::on_added(const Member& member) {
   const MemberId id = member.id;
   auto* const fetch = new StationFetch{
       providers_,
@@ -236,7 +247,7 @@ void CompareFetch::on_added(const Member& member) {
   turn_timer_->start(0ms);
 }
 
-void CompareFetch::on_removed(MemberId id) {
+void CompareData::on_removed(MemberId id) {
   auto left = entries_.extract(id);
   if (left.empty()) {
     return;
@@ -255,7 +266,7 @@ void CompareFetch::on_removed(MemberId id) {
   }
 }
 
-void CompareFetch::on_choice_changed(MemberId id) {
+void CompareData::on_choice_changed(MemberId id) {
   if (Entry* const changed = entry(id)) {
     changed->choice_due = true;
     turn_timer_->start(0ms);
@@ -264,7 +275,7 @@ void CompareFetch::on_choice_changed(MemberId id) {
 
 // ---- What the user asks ----
 
-void CompareFetch::set_range(const core::QueryRange& range) {
+void CompareData::set_range(const core::QueryRange& range) {
   Q_ASSERT(not set_->notifying());
   if (entries_.empty()) {
     return;
@@ -278,12 +289,12 @@ void CompareFetch::set_range(const core::QueryRange& range) {
   }
 }
 
-void CompareFetch::refresh() {
+void CompareData::refresh() {
   Q_ASSERT(not set_->notifying());
   settle(SettledBy::refresh);
 }
 
-void CompareFetch::retry(MemberId id) {
+void CompareData::retry(MemberId id) {
   Q_ASSERT(not set_->notifying());
   Entry* const member = entry(id);
   if (member == nullptr or not can_retry(member->state)) {
@@ -293,7 +304,7 @@ void CompareFetch::retry(MemberId id) {
   tell(one(halt(id, *member, StartDue{}, Waiting{})));
 }
 
-void CompareFetch::cancel(MemberId id) {
+void CompareData::cancel(MemberId id) {
   Q_ASSERT(not set_->notifying());
   Entry* const member = entry(id);
   if (member == nullptr or not can_cancel(member->state)) {
@@ -304,7 +315,7 @@ void CompareFetch::cancel(MemberId id) {
 
 // ---- The range and the starts ----
 
-void CompareFetch::settle(SettledBy by) {
+void CompareData::settle(SettledBy by) {
   if (not range_) {
     return;
   }
@@ -327,9 +338,9 @@ void CompareFetch::settle(SettledBy by) {
     if (withdrawn ? by == SettledBy::refresh
                   : (moved and view::is_fetched(set_->find(id)->choice)) or
                         out_of_date(member->state)) {
-      const auto* const old = std::get_if<Ready>(&member->state);
+      const auto* const old = fetched_in(member->state);
       const StartDue due{.newer_than = old != nullptr and not moved
-                                           ? std::optional{old->arrival.fetched}
+                                           ? std::optional{old->fetched}
                                            : std::nullopt};
       replaced.push_back(halt(id, *member, due, Waiting{}));
     }
@@ -340,18 +351,17 @@ void CompareFetch::settle(SettledBy by) {
   tell(std::move(replaced));
 }
 
-bool CompareFetch::out_of_date(const MemberState& state) {
-  const auto* const ready = std::get_if<Ready>(&state);
-  return ready != nullptr ? reached_past(ready->arrival) : can_retry(state);
+bool CompareData::out_of_date(const MemberState& state) {
+  const auto* const old = fetched_in(state);
+  return old != nullptr ? reached_past(*old) : can_retry(state);
 }
 
-SettledRange CompareFetch::first_range() const {
+SettledRange CompareData::first_range() const {
   const core::QueryRange& asked = query_->request().range;
   const core::Time now = clock_->now();
-  if (const auto* const shown = std::get_if<Ready>(&details_->state());
-      shown != nullptr and shown->arrival.requested and
-      shown->arrival.request.range == asked) {
-    const core::TimeRange& range = *shown->arrival.requested;
+  if (const auto* const shown = fetched_in(details_->state());
+      shown != nullptr and shown->request.range == asked) {
+    const core::TimeRange& range = shown->requested;
     const bool moves_on = std::holds_alternative<core::Latest>(asked);
     const bool seeds =
         not(moves_on and now - range.end() >= seed_age) and
@@ -366,11 +376,11 @@ SettledRange CompareFetch::first_range() const {
   return {.asked = asked, .at = core::range_at(asked, now)};
 }
 
-const SettledRange* CompareFetch::settled() const {
+const SettledRange* CompareData::settled() const {
   return range_ ? std::get_if<SettledRange>(&*range_) : nullptr;
 }
 
-void CompareFetch::run_turn() {
+void CompareData::run_turn() {
   if (entries_.empty()) {
     return;
   }
@@ -405,7 +415,7 @@ void CompareFetch::run_turn() {
   }
 }
 
-bool CompareFetch::asks_anew(MemberId id) const {
+bool CompareData::asks_anew(MemberId id) const {
   const auto* const asked = std::get_if<Asked>(&entries_.at(id).question);
   if (asked == nullptr) {
     return false;  // it starts anyway, or the user withdrew it
@@ -416,7 +426,7 @@ bool CompareFetch::asks_anew(MemberId id) const {
   return view::edited_request(now, asked->sent.now) != asked->sent.request;
 }
 
-void CompareFetch::start(MemberId id, const SettledRange& range) {
+void CompareData::start(MemberId id, const SettledRange& range) {
   Entry& member = *entry(id);
   const auto* const due = std::get_if<StartDue>(&member.question);
   const std::optional<core::Time> newer_than =
@@ -442,7 +452,7 @@ void CompareFetch::start(MemberId id, const SettledRange& range) {
   member.fetch->start(std::move(sent.request), now);
 }
 
-view::EditedRequest CompareFetch::adopt(
+view::EditedRequest CompareData::adopt(
     MemberId id, const core::StationId<core::provider::Usgs>& station,
     core::usgs::SiteSeries series, core::Time now) {
   const Member* const member = set_->adopt(id, station, std::move(series), now);
@@ -459,77 +469,68 @@ view::EditedRequest CompareFetch::adopt(
   return asked->sent.request;
 }
 
-void CompareFetch::on_outcome(MemberId id, const FetchOutcome& outcome) {
+void CompareData::on_outcome(MemberId id, const FetchOutcome& outcome) {
   std::visit(
       core::Overloaded{
           [&](const Fetched& fetched) { on_fetched(id, fetched); },
           [&](const InMemory& memory) { show_project(id, memory.station); },
           [&](const Idle&) {  // unreachable: a member names a station
-            qWarning("CompareFetch: a member asked for nothing");
+            qWarning("CompareData: a member asked for nothing");
             set_state(id, task_failed());
           },
           [&](const auto& shown_as_is) { set_state(id, shown_as_is); }},
       outcome);
 }
 
-void CompareFetch::on_fetched(MemberId id, const Fetched& fetched) {
+void CompareData::on_fetched(MemberId id, const Fetched& fetched) {
   const auto* const asked = std::get_if<Asked>(&entry(id)->question);
-  if (asked == nullptr) {
-    return;  // unreachable: a halted fetch has no outcome
+  if (asked == nullptr or not asked->range) {
+    return;  // unreachable: a halted fetch and one over no range do not land
   }
   // What was asked, whatever the choice has become since.
   to_display(id,
-             {.raw = SeriesSource{fetched.shared()},
-              .station = view::station_of(set_->find(id)->choice),
-              .request = asked->state,
-              .requested = asked->range,
-              .fetched = clock_->now()},
+             FetchedArrival{.raw = fetched.shared(),
+                            .station = view::station_of(set_->find(id)->choice),
+                            .request = asked->state,
+                            .requested = *asked->range,
+                            .fetched = clock_->now()},
              std::nullopt);
 }
 
-void CompareFetch::show_project(MemberId id,
-                                const view::ProjectStationRef& station) {
-  const auto* const asked = std::get_if<Asked>(&entry(id)->question);
-  if (asked == nullptr) {
+void CompareData::show_project(MemberId id,
+                               const view::ProjectStationRef& station) {
+  if (not std::holds_alternative<Asked>(entry(id)->question)) {
     return;  // unreachable: a halted fetch has no outcome
   }
   const ProjectLayer* const layer = projects_->find(station.layer);
   if (layer == nullptr) {
     // Unreachable: AppState has CompareSet::forget_layer follow
     // ProjectLayerListModel::removed, so a layer's members leave with it.
-    qWarning("CompareFetch: a member of no layer");
+    qWarning("CompareData: a member of no layer");
     set_state(id, task_failed());
     return;
   }
-  const SeriesSource raw =
-      ProjectSeries{.layer = layer->data, .station = station.station};
+  const ProjectSeries raw{.layer = layer->data, .station = station.station};
   if (const auto* const shown = std::get_if<Ready>(&details_->state());
-      shown != nullptr and shown->arrival.raw == raw) {
+      shown != nullptr and source_of(shown->arrival) == SeriesSource{raw}) {
     take_seed(id, *shown);
     return;
   }
-  to_display(id,
-             {.raw = raw,
-              .station = station,
-              .request = asked->state,
-              .requested = std::nullopt,
-              .fetched = clock_->now()},
-             std::nullopt);
+  to_display(id, ProjectArrival{.raw = raw, .station = station}, std::nullopt);
 }
 
 // ---- The seed ----
 
-const Ready* CompareFetch::seed_for(
-    const view::MemberChoice& choice, const core::TimeRange& range,
-    std::optional<core::Time> newer_than) const {
-  const auto* const shown = std::get_if<Ready>(&details_->state());
-  if (shown == nullptr or shown->arrival.requested != range) {
+const Ready* CompareData::seed_for(const view::MemberChoice& choice,
+                                   const core::TimeRange& range,
+                                   std::optional<core::Time> newer_than) const {
+  const FetchedArrival* const shown = fetched_in(details_->state());
+  if (shown == nullptr or shown->requested != range) {
     return nullptr;
   }
   const core::Time now = clock_->now();
-  const core::Time fetched = shown->arrival.fetched;
-  const bool stale = reached_past(shown->arrival) and now - fetched >= seed_age;
-  if (stale or (newer_than and fetched <= *newer_than)) {
+  const bool stale = reached_past(*shown) and now - shown->fetched >= seed_age;
+  if (stale or (newer_than and shown->fetched <= *newer_than)) {
     return nullptr;
   }
   // Both over the same instants, whatever names them.
@@ -539,14 +540,16 @@ const Ready* CompareFetch::seed_for(
   };
   const view::EditedRequest request = request_of(view::station_choice(choice));
   const bool same = std::holds_alternative<core::ProviderRequest>(request) and
-                    request == request_of(shown->arrival.request.station);
-  return same ? shown : nullptr;
+                    request == request_of(shown->request.station);
+  return same ? std::get_if<Ready>(&details_->state()) : nullptr;
 }
 
-void CompareFetch::take_seed(MemberId id, const Ready& seed) {
+void CompareData::take_seed(MemberId id, const Ready& seed) {
   Arrival arrival = seed.arrival;
-  if (const auto* const asked = std::get_if<Asked>(&entry(id)->question)) {
-    arrival.request = asked->state;
+  auto* const fetched = std::get_if<FetchedArrival>(&arrival);
+  const auto* const asked = std::get_if<Asked>(&entry(id)->question);
+  if (fetched != nullptr and asked != nullptr) {
+    fetched->request = asked->state;
   }
   if (seed.inputs == inputs_of(id)) {
     set_state(id, Ready{.shown = seed.shown,
@@ -559,12 +562,12 @@ void CompareFetch::take_seed(MemberId id, const Ready& seed) {
 
 // ---- The displays ----
 
-DisplayInputs CompareFetch::inputs_of(MemberId id) const {
+DisplayInputs CompareData::inputs_of(MemberId id) const {
   return display_inputs(display_->choice(),
                         view::station_choice(set_->find(id)->choice));
 }
 
-void CompareFetch::on_display_changed() {
+void CompareData::on_display_changed() {
   for (const MemberId id : ids()) {
     Entry* const member = entry(id);
     const auto* const ready =
@@ -581,28 +584,28 @@ void CompareFetch::on_display_changed() {
   pump_displays();
 }
 
-void CompareFetch::to_display(MemberId id, Arrival arrival,
-                              std::optional<DerivedSeries> held) {
+void CompareData::to_display(MemberId id, Arrival arrival,
+                             std::optional<DerivedSeries> held) {
   Entry& member = *entry(id);
   put_due(id, member, std::move(arrival), std::move(held));
   tell(one(replace(id, member, Displaying{})));
   pump_displays();
 }
 
-CompareFetch::Display CompareFetch::take_display(Entry& entry) {
+CompareData::Display CompareData::take_display(Entry& entry) {
   ++entry.display_key;
   return std::exchange(entry.display, std::monostate{});
 }
 
-void CompareFetch::drop(Display display) {
+void CompareData::drop(Display display) {
   if (std::holds_alternative<DisplayDue>(display)) {
     drop_on_pool(std::move(display));
   }
 }
 
-void CompareFetch::put_due(MemberId id, Entry& entry, Arrival arrival,
-                           std::optional<DerivedSeries> held) const {
-  const Derivation wanted{.source = arrival.raw,
+void CompareData::put_due(MemberId id, Entry& entry, Arrival arrival,
+                          std::optional<DerivedSeries> held) const {
+  const Derivation wanted{.source = source_of(arrival),
                           .inputs = derivation_inputs(inputs_of(id))};
   const auto* const under_way = std::get_if<Derivation>(&entry.display);
   if (not series_plan(
@@ -615,12 +618,12 @@ void CompareFetch::put_due(MemberId id, Entry& entry, Arrival arrival,
       DisplayDue{.arrival = std::move(arrival), .held = std::move(held)};
 }
 
-void CompareFetch::pump_displays() {
+void CompareData::pump_displays() {
   while (displays_running_ < max_displays and make_next_display()) {
   }
 }
 
-bool CompareFetch::make_next_display() {
+bool CompareData::make_next_display() {
   const std::vector<MemberId> all = ids();
   const auto next = std::ranges::find_if(all, [this](MemberId id) {
     const Entry* const member = entry(id);
@@ -636,9 +639,9 @@ bool CompareFetch::make_next_display() {
   return true;
 }
 
-void CompareFetch::make_display(MemberId id, Entry& entry, DisplayDue due) {
+void CompareData::make_display(MemberId id, Entry& entry, DisplayDue due) {
   const DisplayInputs inputs = inputs_of(id);
-  const Derivation wanted{.source = due.arrival.raw,
+  const Derivation wanted{.source = source_of(due.arrival),
                           .inputs = derivation_inputs(inputs)};
   entry.display = wanted;
   const std::uint64_t key = entry.display_key;
@@ -648,8 +651,8 @@ void CompareFetch::make_display(MemberId id, Entry& entry, DisplayDue due) {
   if (due.held) {
     drop_on_pool(std::move(due.held));
   }
-  const DisplayContext context{.owner = due.arrival.station,
-                               .requested = due.arrival.requested,
+  const DisplayContext context{.owner = station_of(due.arrival),
+                               .requested = requested_of(due.arrival),
                                .zone = display_->time_zone(),
                                .now = clock_->now()};
   // Nothing may follow the then(): it can run inside the call.
@@ -661,9 +664,9 @@ void CompareFetch::make_display(MemberId id, Entry& entry, DisplayDue due) {
       });
 }
 
-void CompareFetch::on_displayed(MemberId id, std::uint64_t key, Arrival arrival,
-                                const DisplayInputs& inputs,
-                                DisplayResult shown) {
+void CompareData::on_displayed(MemberId id, std::uint64_t key, Arrival arrival,
+                               const DisplayInputs& inputs,
+                               DisplayResult shown) {
   --displays_running_;
   Entry* const member = entry(id);
   if (member == nullptr or member->display_key != key) {  // superseded
@@ -691,19 +694,19 @@ void CompareFetch::on_displayed(MemberId id, std::uint64_t key, Arrival arrival,
 
 // ---- The entries ----
 
-std::vector<MemberId> CompareFetch::ids() const {
+std::vector<MemberId> CompareData::ids() const {
   return core::filter_map(set_->members(), [](const auto& member) {
     return member.transform([](const Member& m) { return m.id; });
   });
 }
 
-CompareFetch::Entry* CompareFetch::entry(MemberId id) {
+CompareData::Entry* CompareData::entry(MemberId id) {
   const auto it = entries_.find(id);
   return it != entries_.end() ? &it->second : nullptr;
 }
 
-CompareFetch::Replaced CompareFetch::replace(MemberId id, Entry& entry,
-                                             MemberState state) {
+CompareData::Replaced CompareData::replace(MemberId id, Entry& entry,
+                                           MemberState state) {
   const bool changed = not same_state(entry.state, state);
   return {.id = id,
           .state = std::exchange(entry.state, std::move(state)),
@@ -711,9 +714,8 @@ CompareFetch::Replaced CompareFetch::replace(MemberId id, Entry& entry,
           .changed = changed};
 }
 
-CompareFetch::Replaced CompareFetch::halt(MemberId id, Entry& entry,
-                                          Question question,
-                                          MemberState state) {
+CompareData::Replaced CompareData::halt(MemberId id, Entry& entry,
+                                        Question question, MemberState state) {
   entry.fetch->stop();
   entry.question = std::move(question);
   Replaced replaced = replace(id, entry, std::move(state));
@@ -721,13 +723,13 @@ CompareFetch::Replaced CompareFetch::halt(MemberId id, Entry& entry,
   return replaced;
 }
 
-std::vector<CompareFetch::Replaced> CompareFetch::one(Replaced replaced) {
+std::vector<CompareData::Replaced> CompareData::one(Replaced replaced) {
   std::vector<Replaced> out;
   out.push_back(std::move(replaced));
   return out;
 }
 
-void CompareFetch::tell(std::vector<Replaced> replaced) {
+void CompareData::tell(std::vector<Replaced> replaced) {
   for (const Replaced& r : replaced) {
     if (r.changed and set_->find(r.id) != nullptr) {
       Q_EMIT stateChanged(r.id);
@@ -742,7 +744,7 @@ void CompareFetch::tell(std::vector<Replaced> replaced) {
   }
 }
 
-void CompareFetch::set_state(MemberId id, MemberState state) {
+void CompareData::set_state(MemberId id, MemberState state) {
   if (Entry* const member = entry(id)) {
     tell(one(replace(id, *member, std::move(state))));
   }

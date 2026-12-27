@@ -15,7 +15,6 @@
 #include <QTimeZone>
 #include <QVariant>
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <iterator>
@@ -28,10 +27,10 @@
 #include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/compare_chart_feed.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compare_words.hpp"
-#include "mov/app/details.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/list_row.hpp"
 #include "mov/app/query.hpp"
@@ -40,6 +39,7 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
@@ -52,10 +52,6 @@
 namespace mov::app {
 
 namespace {
-
-/// The measures in the order of the bar's segments.
-constexpr std::array measures{view::Measure::observed, view::Measure::predicted,
-                              view::Measure::residual};
 
 [[nodiscard]] ComparePanel::RowKind kind_of(const MemberStanding& row) {
   using enum ComparePanel::RowKind;
@@ -92,14 +88,14 @@ constexpr std::array measures{view::Measure::observed, view::Measure::predicted,
 ComparePanel::ComparePanel(ComparePanelServices services, QObject* parent)
     : QAbstractListModel{parent},
       set_{&services.set},
-      fetch_{&services.fetch},
+      data_{&services.data},
       feed_{&services.feed},
       selection_{&services.selection},
       query_{&services.query},
       display_{&services.display},
       clock_{&services.clock},
       stations_{services.stations},
-      range_{services.set, services.fetch, services.query, services.clock,
+      range_{services.set, services.data, services.query, services.clock,
              services.display} {
   rows_ = core::filter_map(
       std::views::zip(view::CompareSlot::all, set_->members()),
@@ -126,7 +122,7 @@ void ComparePanel::follow() {
                    [this] { tell_rows({HighlightedRole, SentenceRole}); });
   QObject::connect(set_, &CompareSet::choiceChanged, this,
                    [this](MemberId id) { tell_row(id); });
-  QObject::connect(fetch_, &CompareFetch::stateChanged, this,
+  QObject::connect(data_, &CompareData::stateChanged, this,
                    [this](MemberId id) {
                      tell_row(id);
                      Q_EMIT wordsChanged();
@@ -139,7 +135,7 @@ void ComparePanel::follow() {
   QObject::connect(feed_->chart(), &Chart::contentChanged, this,
                    &ComparePanel::wordsChanged);
   // Who has a value in covered(), and whose data end before it does.
-  QObject::connect(fetch_, &CompareFetch::rangeChanged, this, [this] {
+  QObject::connect(data_, &CompareData::rangeChanged, this, [this] {
     tell_rows();
     Q_EMIT wordsChanged();
   });
@@ -184,9 +180,9 @@ QVariant ComparePanel::data(const QModelIndex& index, int role) const {
 
 QVariant ComparePanel::member_data(const Row& row, const Member& member,
                                    int role) const {
-  // Never null, as `member` is in the set: CompareFetch::state gives Waiting
+  // Never null, as `member` is in the set: CompareData::state gives Waiting
   // for one that it has not heard of yet.
-  const MemberState& state = *fetch_->state(member.id);
+  const MemberState& state = *data_->state(member.id);
   const bool highlighted = set_->highlighted() == member.id;
   switch (role) {
     case ShownRole:
@@ -221,14 +217,14 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
 MemberStanding ComparePanel::standing_of(const Row& row) const {
   // None for a member that has left, whose row is still to go: a removed
   // layer's leave together, before the first of their rows.
-  return fetch_->standing_of(row.id, feed_->measure())
+  return data_->standing_of(row.id, feed_->measure())
       .value_or(MemberStanding{Waiting{}});
 }
 
 compare_words::RowText ComparePanel::text_of(const Row& row,
                                              const Member& member) const {
   const view::StationChoice choice = view::station_choice(member.choice);
-  const std::optional<core::TimeRange> covered = fetch_->covered();
+  const std::optional<core::TimeRange> covered = data_->covered();
   const QTimeZone zone = display_->time_zone();
   const core::Time now = clock_->now();
   return compare_words::row_text(
@@ -289,13 +285,13 @@ void ComparePanel::setShown(int row, bool shown) {
 
 void ComparePanel::retry(int row) {
   if (const Row* const asked = at(row)) {
-    fetch_->retry(asked->id);
+    data_->retry(asked->id);
   }
 }
 
 void ComparePanel::cancel(int row) {
   if (const Row* const asked = at(row)) {
-    fetch_->cancel(asked->id);
+    data_->cancel(asked->id);
   }
 }
 
@@ -311,7 +307,7 @@ void ComparePanel::showRange(int row) {
     const core::TimeRange& values = elsewhere->values;
     const core::Time begin =
         std::max(values.begin(), values.end() - show_at_most);
-    fetch_->set_range(core::Between{
+    data_->set_range(core::Between{
         .range = core::TimeRange::make(begin, values.end()).value_or(values)});
   }
 }
@@ -366,7 +362,7 @@ void ComparePanel::on_removed(const Member& member) {
 }
 
 void ComparePanel::tell_row(MemberId id, const QList<int>& roles) {
-  // A listener before this one may have taken the member out (CompareFetch).
+  // A listener before this one may have taken the member out (CompareData).
   const auto found = std::ranges::find(rows_, id, &Row::id);
   if (found != rows_.end()) {
     const QModelIndex changed =
@@ -458,19 +454,19 @@ void ComparePanel::addCandidate() {
 // ---- The bar, the chart and the words ----
 
 QStringList ComparePanel::measureNames() {
-  const auto names =
-      measures | std::views::transform(&compare_words::measure_name);
-  return {names.begin(), names.end()};
+  return to_list(view::measures |
+                 std::views::transform(&compare_words::measure_name));
 }
 
 int ComparePanel::measureIndex() const {
-  return static_cast<int>(std::distance(
-      measures.begin(), std::ranges::find(measures, feed_->measure())));
+  return static_cast<int>(
+      std::distance(view::measures.begin(),
+                    std::ranges::find(view::measures, feed_->measure())));
 }
 
 void ComparePanel::setMeasureIndex(int index) {
-  if (index >= 0 and std::cmp_less(index, measures.size())) {
-    feed_->set_measure(measures[static_cast<std::size_t>(index)]);
+  if (index >= 0 and std::cmp_less(index, view::measures.size())) {
+    feed_->set_measure(view::measures[static_cast<std::size_t>(index)]);
   }
 }
 
@@ -504,7 +500,7 @@ QString ComparePanel::unitLine() const {
 std::size_t ComparePanel::count_of(std::initializer_list<RowKind> kinds) const {
   return static_cast<std::size_t>(
       std::ranges::count_if(rows_, [this, kinds](const Row& row) {
-        const auto shown = fetch_->standing_of(row.id, feed_->measure());
+        const auto shown = data_->standing_of(row.id, feed_->measure());
         return shown and std::ranges::contains(kinds, kind_of(*shown));
       }));
 }

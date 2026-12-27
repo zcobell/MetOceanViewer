@@ -81,7 +81,7 @@ enum class AddRefused : std::uint8_t {
 ///
 /// **No listener of the set's signals adds or removes a member** (qFatal), so
 /// each signal is still true when the last listener hears it. adopt(),
-/// set_shown() and highlight() are allowed there. CompareFetch starts nothing
+/// set_shown() and highlight() are allowed there. CompareData starts nothing
 /// until the set has finished telling, so its own listeners may add and remove.
 ///
 /// GUI thread.

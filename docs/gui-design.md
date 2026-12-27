@@ -475,10 +475,12 @@ MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's Mapbox
 FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, DisplaySetting,
-  Query, CompareSet, ComparePanel, MapPointer, MapMarks, SelectionFetch, Details,
-  CompareFetch, CompareChartFeed, CompareAnnouncer, Export, StationSearch, Favorites, Recents,
+  Query, SelectionFetch, Details, Compare, MapPointer, MapMarks, Export, StationSearch,
+  Favorites, Recents,
   NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
   CatalogStartup
+Compare      (composition only, owned by AppState)
+  CompareSet, CompareData, CompareChartFeed, ComparePanel, CompareAnnouncer
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 ```
 
@@ -545,17 +547,17 @@ marked ★ and ★★):
 | `StationLayers` | `installed(source)` | `CompareSet` (relists its members), `ComparePanel` (names its rows again) |
 | `Selection` | `changed` | `ComparePanel` (the candidate row) |
 | `CompareSet` | `added`, `removed`, `shownChanged`, `highlightedChanged` | `ComparePanel` (its rows, the candidate) |
-| `CompareFetch`, `CompareChartFeed` and its `Chart` | `stateChanged`, `rangeChanged`; `measureChanged`; `contentChanged` | `ComparePanel` (the rows' words, the title, the unit) |
-| `CompareSet`, `CompareFetch` | `added`, `addRefused`, `takenOut`, `layerForgotten`; `stateChanged` | `CompareAnnouncer` → `ComparePanel::announced` (QML) or `NotificationListModel` |
-| `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareFetch` (its members' fetches, on the next turn) |
-| `DisplaySetting` | `changed` | `CompareFetch` (displays its members again) |
-| `CompareFetch` | `stateChanged`, `rangeChanged` | `CompareChartFeed` (the lines, the window) |
+| `CompareData`, `CompareChartFeed` and its `Chart` | `stateChanged`, `rangeChanged`; `measureChanged`; `contentChanged` | `ComparePanel` (the rows' words, the title, the unit) |
+| `CompareSet`, `CompareData` | `added`, `addRefused`, `takenOut`, `layerForgotten`; `stateChanged` | `CompareAnnouncer` → `ComparePanel::announced` (QML) or `NotificationListModel` |
+| `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareData` (its members' fetches, on the next turn) |
+| `DisplaySetting` | `changed` | `CompareData` (displays its members again) |
+| `CompareData` | `stateChanged`, `rangeChanged` | `CompareChartFeed` (the lines, the window) |
 | `CompareSet` | `added`, `removed`, `shownChanged` | `CompareChartFeed` (the span, the lines, all flags to its `Chart`) |
 | `DisplaySetting`, `StationLayers` | `changed`; `installed(source)` | `CompareChartFeed` (the zone, the lines' names) |
 | `CompareChartFeed`'s `Chart` | `visibilityChanged` (the chart's legend) | `CompareChartFeed`, which calls `CompareSet::set_shown` ★★ |
-| `CompareFetch` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) and `ProjectLayerListModel::find` (a project station's data) | `CompareSet` (USGS menus; emits nothing) |
+| `CompareData` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) and `ProjectLayerListModel::find` (a project station's data) | `CompareSet` (USGS menus; emits nothing) |
 | `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)`, `highlight(id)` | `CompareSet` |
-| `ComparePanel` | `set_measure`; `retry(id)`, `cancel(id)`, `set_range` | `CompareChartFeed`; `CompareFetch` |
+| `ComparePanel` | `set_measure`; `retry(id)`, `cancel(id)`, `set_range` | `CompareChartFeed`; `CompareData` |
 | `ComparePanel` | `start_with(choice)`, then `select(ref, fly_to)` | `Query`, `Selection` (a member's Details) |
 | `ProjectLayerListModel` | `removed(id)` | `Selection`, `CompareSet` (`forget_layer`) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
@@ -1184,13 +1186,15 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 
 Project stations select the same way. Their Details come from memory, with no fetch.
 
-**As built (G10c).** `mov/app/details.hpp`, `displayed.hpp`, `series_list_model.hpp`;
+**As built (G10c).** `mov/app/details.hpp`, `data_state.hpp`, `displayed.hpp`, `series_list_model.hpp`;
 `mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile` and, since
 C17, `chart/ChartView`.
 - **State.** `DetailsState` is `Empty`, `Loading{FetchStep, optional<Progress>}`, `Ready{shown,
-  Arrival{raw, station, request, requested, fetched}, inputs}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
+  arrival, inputs}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
   `NotOffered`, `Failed` (the `fetch::Failure`, worded at the projection), `Stalled`,
-  `Cancelled`. `Ready` keeps the raw series to display again and the time it arrived (the
+  `Cancelled`. An `Arrival` is `FetchedArrival{raw, station, request, requested, fetched}` or, of a
+  project station, `ProjectArrival{raw, station}`. `Loading`, `Arrival`, `Ready` and `severity_of`
+  are in `mov/app/data_state.hpp`, since the compared stations have them too. `Ready` keeps the raw series to display again and the time it arrived (the
   footer's "Updated 2 min ago", re-worded every 30 s from the `TimerSource`). A selection
   change makes the state `Loading` at once, which also drops a display under way, so the
   previous station's data never shows under the new header. Cancel shows the last `Ready`

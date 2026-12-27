@@ -16,7 +16,7 @@
 
 #include "mov/app/clock.hpp"
 #include "mov/app/compare_set.hpp"
-#include "mov/app/details.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
@@ -34,6 +34,8 @@
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
+
+class Details;
 
 /// It has not started: it does on the next turn, or once the range has
 /// settled.
@@ -57,7 +59,7 @@ struct Displaying {
 using MemberState = std::variant<Waiting, Fetching, Displaying, Ready, Unlisted,
                                  NotOffered, Failed, Stalled, Cancelled>;
 
-/// Whether CompareFetch::cancel does anything: the member is on its way to
+/// Whether CompareData::cancel does anything: the member is on its way to
 /// data. (can_retry, station_fetch.hpp, says whether retry does.)
 [[nodiscard]] bool can_cancel(const MemberState& state);
 
@@ -119,8 +121,8 @@ using CompareRange = std::variant<SettlingRange, SettledRange>;
 [[nodiscard]] std::optional<core::TimeRange> instants_of(
     const CompareRange& range);
 
-/// What a CompareFetch reads. Each must outlive it.
-struct CompareFetchSources {
+/// What a CompareData reads. Each must outlive it.
+struct CompareDataSources {
   CompareSet& set;
   const Query& query;
   const DisplaySetting& display;
@@ -147,7 +149,7 @@ struct CompareFetchSources {
 /// **Fetched members** are all but the project stations (view::is_fetched).
 ///
 /// - **A project station** is never fetched: its data are its file's, all of
-///   them, whatever the range (its Arrival::requested is nullopt). It starts in
+///   them, whatever the range (ProjectArrival). It starts in
 ///   the same turn as the others, so it too waits for a range to settle, and
 ///   then takes Details' display of it or has one made. After that a new range
 ///   and a refresh leave it as it is, but for the rules on failed and cancelled
@@ -191,7 +193,7 @@ struct CompareFetchSources {
 /// own.
 ///
 /// GUI thread, the Network's.
-class CompareFetch : public QObject {
+class CompareData : public QObject {
   Q_OBJECT
 
  public:
@@ -204,15 +206,15 @@ class CompareFetch : public QObject {
   static constexpr std::size_t max_displays = 2;
 
   /// The providers and `clock` must outlive the object.
-  CompareFetch(CompareFetchSources sources, FetchProviders providers,
-               const Clock& clock, TimerSource& timers,
-               QObject* parent = nullptr);
-  CompareFetch(const CompareFetch&) = delete;
-  CompareFetch& operator=(const CompareFetch&) = delete;
-  CompareFetch(CompareFetch&&) = delete;
-  CompareFetch& operator=(CompareFetch&&) = delete;
+  CompareData(CompareDataSources sources, FetchProviders providers,
+              const Clock& clock, TimerSource& timers,
+              QObject* parent = nullptr);
+  CompareData(const CompareData&) = delete;
+  CompareData& operator=(const CompareData&) = delete;
+  CompareData(CompareData&&) = delete;
+  CompareData& operator=(CompareData&&) = delete;
   /// Not from inside its own signals: its fetches are destroyed with it.
-  ~CompareFetch() override;
+  ~CompareData() override;
 
   /// The state of member `id`, or null exactly when it is not in the set. A
   /// member is Waiting from the moment the set has it, whichever of the set's

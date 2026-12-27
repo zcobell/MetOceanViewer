@@ -31,6 +31,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/details_chart.hpp"
 #include "mov/app/displayed.hpp"
@@ -57,7 +58,6 @@
 #include "mov/view/layer_id.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
-#include "mov/view/range_preset.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
@@ -85,10 +85,6 @@ using mov::test::providers::HttpRequest;
 using mov::test::providers::json;
 using Rig = mov::test::app::DetailsRig;
 using namespace std::chrono_literals;
-
-core::QueryRange preset(view::RangePreset which) {
-  return view::range_of(which);
-}
 
 const Ready& ready(const Rig& rig) {
   const auto* const state = std::get_if<Ready>(&rig.details.state());
@@ -139,6 +135,20 @@ bool at_first_sight(const Rig& rig, Chart& chart) {
                             std::identity{});
 }
 
+/// The subject of a fetch's answer to `request`, of which it reads no series.
+ChartSubject subject_of(const view::StationRef& station,
+                        const view::RequestState& request,
+                        const view::DisplayedSeries& shown) {
+  return mov::app::chart_subject(
+      mov::app::FetchedArrival{
+          .raw = nullptr,
+          .station = station,
+          .request = request,
+          .requested = *core::range_at(request.range, test_now()),
+          .fetched = test_now()},
+      shown);
+}
+
 }  // namespace
 
 TEST_CASE("chart_subject: the station, its parameter and the range",
@@ -148,8 +158,7 @@ TEST_CASE("chart_subject: the station, its parameter and the range",
   const view::RequestState gauge{
       .range = view::default_range,
       .station = view::start_choice(pensacola(), catalog.get())};
-  const ChartSubject subject =
-      mov::app::chart_subject(pensacola(), gauge, nothing);
+  const ChartSubject subject = subject_of(pensacola(), gauge, nothing);
   CHECK(subject.station == pensacola());
   CHECK(subject.range == view::default_range);
   CHECK(std::holds_alternative<core::coops::ProductChoice>(subject.parameter));
@@ -158,10 +167,10 @@ TEST_CASE("chart_subject: the station, its parameter and the range",
     view::RequestState edited = gauge;
     REQUIRE(view::choose_datum(edited, 0) == view::EditEffect::request_edited);
     REQUIRE(edited != gauge);
-    CHECK(mov::app::chart_subject(pensacola(), edited, nothing) == subject);
+    CHECK(subject_of(pensacola(), edited, nothing) == subject);
     REQUIRE(view::choose_product(edited, 1) ==
             view::EditEffect::request_edited);
-    CHECK(mov::app::chart_subject(pensacola(), edited, nothing) != subject);
+    CHECK(subject_of(pensacola(), edited, nothing) != subject);
   }
   SECTION("a buoy's is the column shown, however it was chosen") {
     const view::DisplayedSeries wind = view::display_series(
@@ -174,7 +183,7 @@ TEST_CASE("chart_subject: the station, its parameter and the range",
                         const view::DisplayedSeries& shown) {
       view::StationChoice choice = view::start_choice(buoy(), nullptr);
       std::get<view::NdbcChoice>(choice).column = column;
-      return mov::app::chart_subject(
+      return subject_of(
           buoy(), {.range = view::default_range, .station = choice}, shown);
     };
     CHECK(of(std::nullopt, wind) == of(view::NdbcColumn::wind_speed, wind));
@@ -183,24 +192,20 @@ TEST_CASE("chart_subject: the station, its parameter and the range",
     CHECK(of(std::nullopt, nothing).parameter == ChartParameter{});
   }
   SECTION("a site whose series are not known has none") {
-    CHECK(mov::app::chart_subject(
-              river(),
-              {.range = view::default_range,
-               .station = view::start_choice(river(), nullptr)},
-              nothing)
+    CHECK(subject_of(river(),
+                     {.range = view::default_range,
+                      .station = view::start_choice(river(), nullptr)},
+                     nothing)
               .parameter == ChartParameter{});
   }
   SECTION("a project station has no range: its series are whole") {
     const view::ProjectStationRef ref{.layer = view::LayerId{1}, .station = 0};
-    const auto of = [&](view::RangePreset range) {
-      return mov::app::chart_subject(
-          ref,
-          {.range = preset(range), .station = view::ProjectStation{.ref = ref}},
-          nothing);
-    };
-    CHECK(of(view::RangePreset::last_24_hours) ==
-          of(view::RangePreset::last_30_days));
-    CHECK_FALSE(of(view::RangePreset::last_24_hours).range.has_value());
+    CHECK(mov::app::chart_subject(
+              mov::app::ProjectArrival{
+                  .raw = {.layer = nullptr, .station = ref.station},
+                  .station = ref},
+              nothing) ==
+          ChartSubject{.station = ref, .parameter = {}, .range = std::nullopt});
   }
 }
 
@@ -454,7 +459,7 @@ TEST_CASE("another station is a new chart", "[app][details][chart]") {
     CHECK(chart.content().series().empty());
     rig.time.advance(0ms);
     REQUIRE(rig.settle());
-    CHECK(ready(rig).arrival.station == buoy());
+    CHECK(station_of(ready(rig).arrival) == buoy());
     CHECK(chart.content().series().front().owner == buoy());
   }
   SECTION("the first station again, after another whose data never came") {

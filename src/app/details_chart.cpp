@@ -13,6 +13,7 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/coops_choice.hpp"
@@ -50,14 +51,22 @@ namespace {
 
 }  // namespace
 
-ChartSubject chart_subject(const view::StationRef& station,
-                           const view::RequestState& request,
+ChartSubject chart_subject(const Arrival& arrival,
                            const view::DisplayedSeries& shown) {
-  const bool from_memory =
-      std::holds_alternative<view::ProjectStationRef>(station);
-  return {.station = station,
-          .parameter = parameter_of(request.station, shown),
-          .range = from_memory ? std::nullopt : std::optional{request.range}};
+  return std::visit(
+      core::Overloaded{[&shown](const FetchedArrival& fetched) {
+                         const view::RequestState& request = fetched.request;
+                         return ChartSubject{
+                             .station = fetched.station,
+                             .parameter = parameter_of(request.station, shown),
+                             .range = request.range};
+                       },
+                       [](const ProjectArrival& project) {
+                         return ChartSubject{.station = project.station,
+                                             .parameter = {},
+                                             .range = std::nullopt};
+                       }},
+      arrival);
 }
 
 ContentPolicy content_policy(const std::optional<LastChart>& last,

@@ -44,7 +44,7 @@ class NotificationListModel;
 struct ExportServices {
   /// Details' station (Export::Scope::Station), and the comparison.
   ExportSource station;
-  ExportSource comparison;
+  ExportSource compare;
   NetcdfQueue& netcdf;
   /// The pages of images, and their painter.
   ImagePageSource image_page;
@@ -120,7 +120,7 @@ class Export : public ToastSource {
 
  public:
   /// What is exported: the Details chart's station, or the compared ones.
-  enum class Scope : quint8 { Station, Comparison };
+  enum class Scope : quint8 { Station, Compare };
   Q_ENUM(Scope)
   /// view::DataFormat and then view::ImageFormat, view::SeriesChoice and
   /// view::RangeChoice for QML, each in its order. An image has no choice of
@@ -129,7 +129,7 @@ class Export : public ToastSource {
   Q_ENUM(Format)
   enum class Series : quint8 { Shown, All };
   Q_ENUM(Series)
-  enum class Range : quint8 { Fetched, Window };
+  enum class Range : quint8 { Whole, Window };
   Q_ENUM(Range)
   /// How an export ended: its file was written with nothing to add; written,
   /// and its toast has a remark (a warning of the writer's, a station left out,

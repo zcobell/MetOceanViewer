@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
-#include "compare_fetch_rig.hpp"
+#include "compare_data_rig.hpp"
 #include "export_test_support.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_surface.hpp"
@@ -97,18 +97,18 @@ using Why = std::variant<NotReady, view::NoSamples>;
 const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
 
 /// The compared stations with their chart, and an Export of it.
-struct Rig : mov::test::app::CompareFetchRig {
+struct Rig : mov::test::app::CompareDataRig {
   explicit Rig(FakeTransport::Script script = any_buoy)
-      : CompareFetchRig{std::move(script)} {}
+      : CompareDataRig{std::move(script)} {}
 
   [[nodiscard]] app::StationSources stations() const {
     return {.catalogs = layers, .projects = projects};
   }
-  [[nodiscard]] app::ComparisonSources comparison() const {
-    return {.set = set, .fetch = *compare, .feed = feed};
+  [[nodiscard]] app::CompareSources sources() const {
+    return {.set = set, .data = *compare, .feed = feed};
   }
   [[nodiscard]] view::CompareSnapshot snapshot() const {
-    return compare_snapshot(comparison(), stations());
+    return compare_snapshot(sources(), stations());
   }
   /// Why the member in slot `i` has no series.
   [[nodiscard]] Why why(std::size_t i) const {
@@ -118,19 +118,19 @@ struct Rig : mov::test::app::CompareFetchRig {
     return std::get<view::WaitingMember>(member.state).why;
   }
   [[nodiscard]] QString refusal(Format format) const {
-    return exporter.refusal(Scope::Comparison, format, Series::Shown,
-                            Range::Fetched);
+    return exporter.refusal(Scope::Compare, format, Series::Shown,
+                            Range::Whole);
   }
   [[nodiscard]] QStringList left_out(Format format) const {
-    return exporter.leftOut(Scope::Comparison, format, Series::Shown,
-                            Range::Fetched);
+    return exporter.leftOut(Scope::Compare, format, Series::Shown,
+                            Range::Whole);
   }
   /// Exports the comparison, and gives the file back.
   [[nodiscard]] std::string written(Format format,
                                     Series series = Series::Shown,
-                                    Range range = Range::Fetched) {
-    REQUIRE(not exporter.propose(Scope::Comparison, format, series, range)
-                    .isEmpty());
+                                    Range range = Range::Whole) {
+    REQUIRE(
+        not exporter.propose(Scope::Compare, format, series, range).isEmpty());
     exporter.saveTo(url_of(dir / "target"));
     REQUIRE(
         mov::test::drive_until([this] { return not exporter.busy(); }, 60s));
@@ -140,13 +140,13 @@ struct Rig : mov::test::app::CompareFetchRig {
   }
   /// What an image of the comparison says.
   [[nodiscard]] app::PictureWords words() const {
-    return comparison_source(comparison(), stations()).words();
+    return compare_source(sources(), stations()).words();
   }
 
   ScratchDir dir;
   NotificationListModel toasts{time};
   app::CompareChartFeed feed{{.set = set,
-                              .fetch = *compare,
+                              .data = *compare,
                               .display = display,
                               .stations = stations()},
                              time,
@@ -154,15 +154,15 @@ struct Rig : mov::test::app::CompareFetchRig {
   mov::test::app::FakePage page;
   app::NetcdfQueue queue;
   QThreadPool image_pool;
-  Export exporter{app::ExportServices{
-      .station = station_source(details, stations()),
-      .comparison = comparison_source(comparison(), stations()),
-      .netcdf = queue,
-      .image_page = page.source(),
-      .image_pool = image_pool,
-      .toasts = toasts,
-      .clock = time,
-      .timers = time}};
+  Export exporter{
+      app::ExportServices{.station = station_source(details, stations()),
+                          .compare = compare_source(sources(), stations()),
+                          .netcdf = queue,
+                          .image_page = page.source(),
+                          .image_pool = image_pool,
+                          .toasts = toasts,
+                          .clock = time,
+                          .timers = time}};
 };
 
 /// The rows of `csv` of station `id`, and those of them that end in `end`.
@@ -279,7 +279,7 @@ TEST_CASE("a comparison's CSV has every member with its own datum",
     const QString why = rig.refusal(format);
     CHECK(why.contains(QStringLiteral("USGS-01646500")));
     CHECK(rig.exporter
-              .propose(Scope::Comparison, format, Series::Shown, Range::Fetched)
+              .propose(Scope::Compare, format, Series::Shown, Range::Whole)
               .isEmpty());
   }
 }
@@ -325,12 +325,12 @@ TEST_CASE("predictions that stand in for observations are not left unsaid",
   }};
   rig.landed(pensacola());
   const auto stand_ins = [&rig](Format format) {
-    return rig.exporter.standIns(Scope::Comparison, format, Series::Shown,
-                                 Range::Fetched);
+    return rig.exporter.standIns(Scope::Compare, format, Series::Shown,
+                                 Range::Whole);
   };
   const auto proposed = [&rig](Format format) {
     return rig.exporter
-        .propose(Scope::Comparison, format, Series::Shown, Range::Fetched)
+        .propose(Scope::Compare, format, Series::Shown, Range::Whole)
         .fileName();
   };
   const QString named = QStringLiteral("Predicted, not observed: A Pensacola");
@@ -383,7 +383,7 @@ TEST_CASE("while the units change nothing is exported",
                               Format::Png, Format::Pdf}) {
     CHECK(rig.refusal(format).contains(QStringLiteral("units are changing")));
     CHECK(rig.exporter
-              .propose(Scope::Comparison, format, Series::Shown, Range::Fetched)
+              .propose(Scope::Compare, format, Series::Shown, Range::Whole)
               .isEmpty());
   }
   pool.release();
@@ -434,7 +434,7 @@ TEST_CASE("a comparison's files read back as its series",
     REQUIRE(shown.has_value());
     return (*shown)->series();
   };
-  const Range range = GENERATE(Range::Fetched, Range::Window);
+  const Range range = GENERATE(Range::Whole, Range::Window);
   CAPTURE(range);
   // About a sample of the buoy's.
   const auto whole = must(rig.feed.chart()->viewport()).window();
@@ -493,7 +493,7 @@ TEST_CASE("a comparison's files read back as its series",
     std::vector<core::TimeSeries> of_stations{expected(0), expected(1)};
     std::erase_if(of_stations, &core::TimeSeries::empty);
     REQUIRE(table.size() == of_stations.size());
-    REQUIRE(table.size() == (range == Range::Fetched ? 2 : 1));
+    REQUIRE(table.size() == (range == Range::Whole ? 2 : 1));
     for (std::size_t i = 0; i < table.size(); ++i) {
       CAPTURE(i);
       const core::TimeSeries& series = of_stations[i];
@@ -517,10 +517,9 @@ TEST_CASE("a comparison's file is of the press of Export",
   const std::string at_press = rig.written(Format::Csv);
   const std::string image = rig.written(Format::Png);
   const Format format = GENERATE(Format::Csv, Format::Png);
-  REQUIRE(
-      not rig.exporter
-              .propose(Scope::Comparison, format, Series::Shown, Range::Fetched)
-              .isEmpty());
+  REQUIRE(not rig.exporter
+                  .propose(Scope::Compare, format, Series::Shown, Range::Whole)
+                  .isEmpty());
   rig.set.remove(a);
   rig.set.set_shown(b, false);
   rig.feed.set_measure(Measure::residual);
@@ -574,24 +573,24 @@ TEST_CASE("the export tells when what it says of a scope may change",
     return std::ranges::contains(told, scope);
   };
   // It joins; then it fails, which changes nothing on the comparison's chart.
-  CHECK(about(Scope::Comparison, [&] { rig.add(ref<Ndbc>("42099")); }));
-  CHECK(about(Scope::Comparison, [&] {
+  CHECK(about(Scope::Compare, [&] { rig.add(ref<Ndbc>("42099")); }));
+  CHECK(about(Scope::Compare, [&] {
     rig.turn();
     REQUIRE(rig.land());
   }));
-  CHECK(about(Scope::Comparison, [&] { rig.landed(pensacola()); }));
+  CHECK(about(Scope::Compare, [&] { rig.landed(pensacola()); }));
   const MemberId a = must(rig.set.members()[1]).id;
-  CHECK(about(Scope::Comparison, [&] { rig.set.set_shown(a, false); }));
-  CHECK(about(Scope::Comparison, [&] { rig.set.set_shown(a, true); }));
-  CHECK(about(Scope::Comparison,
-              [&] { rig.feed.set_measure(Measure::predicted); }));
-  CHECK(about(Scope::Comparison, [&] { rig.feed.chart()->zoomAt(0.5, 0.5); }));
-  CHECK(about(Scope::Comparison, [&] { rig.display.chooseUnits(1); }));
-  CHECK(about(Scope::Comparison, [&] { rig.set.remove(a); }));
+  CHECK(about(Scope::Compare, [&] { rig.set.set_shown(a, false); }));
+  CHECK(about(Scope::Compare, [&] { rig.set.set_shown(a, true); }));
+  CHECK(
+      about(Scope::Compare, [&] { rig.feed.set_measure(Measure::predicted); }));
+  CHECK(about(Scope::Compare, [&] { rig.feed.chart()->zoomAt(0.5, 0.5); }));
+  CHECK(about(Scope::Compare, [&] { rig.display.chooseUnits(1); }));
+  CHECK(about(Scope::Compare, [&] { rig.set.remove(a); }));
 
   CHECK(about(Scope::Station, [&] { rig.select(pensacola()); }));
   CHECK(about(Scope::Station, [&] { REQUIRE(rig.settle()); }));
-  CHECK_FALSE(std::ranges::contains(told, Scope::Comparison));
+  CHECK_FALSE(std::ranges::contains(told, Scope::Compare));
   CHECK(about(Scope::Station, [&] { rig.details.chart()->zoomAt(0.5, 0.5); }));
   CHECK(about(Scope::Station,
               [&] { rig.details.chart()->setVisible(1, false); }));
@@ -605,7 +604,7 @@ TEST_CASE("a station without a chart is refused in its own words",
   }};
   const auto why = [&rig] {
     return rig.exporter.refusal(Scope::Station, Format::Csv, Series::Shown,
-                                Range::Fetched);
+                                Range::Whole);
   };
   CHECK(why() == QStringLiteral("No station is selected."));
   rig.select(pensacola());
@@ -627,19 +626,19 @@ TEST_CASE("each scope asks its own chart", "[app][export][compare]") {
   Rig rig;
   const auto refused = [&rig](Scope scope) {
     return not rig.exporter
-                   .refusal(scope, Format::Csv, Series::Shown, Range::Fetched)
+                   .refusal(scope, Format::Csv, Series::Shown, Range::Whole)
                    .isEmpty();
   };
   CHECK(refused(Scope::Station));
-  CHECK(refused(Scope::Comparison));
+  CHECK(refused(Scope::Compare));
   rig.landed(river());
   CHECK(refused(Scope::Station));
-  CHECK_FALSE(refused(Scope::Comparison));
+  CHECK_FALSE(refused(Scope::Compare));
   rig.select(pensacola());
   REQUIRE(rig.settle());
   CHECK_FALSE(refused(Scope::Station));
   CHECK(rig.exporter
-            .leftOut(Scope::Station, Format::Csv, Series::Shown, Range::Fetched)
+            .leftOut(Scope::Station, Format::Csv, Series::Shown, Range::Whole)
             .isEmpty());
 }
 
@@ -724,7 +723,7 @@ TEST_CASE("an image of the comparison is laid out as the expanded chart",
   CHECK(app::picture_panes(chart) == 2);
   CHECK(chart.imageStacked());
   CHECK(told == 2);
-  static_cast<void>(rig.exporter.propose(Scope::Comparison, Format::Png,
-                                         Series::Shown, Range::Fetched));
+  static_cast<void>(rig.exporter.propose(Scope::Compare, Format::Png,
+                                         Series::Shown, Range::Whole));
   CHECK(rig.page.asked_panes == 2);
 }

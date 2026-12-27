@@ -9,11 +9,11 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
-#include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -42,10 +42,8 @@ struct ChartSubject {
   friend bool operator==(const ChartSubject&, const ChartSubject&) = default;
 };
 
-/// The subject of `station`'s display: `request` is what its series were
-/// fetched for, `shown` the series displayed.
-[[nodiscard]] ChartSubject chart_subject(const view::StationRef& station,
-                                         const view::RequestState& request,
+/// The subject of the display of `arrival`, whose series are `shown`.
+[[nodiscard]] ChartSubject chart_subject(const Arrival& arrival,
                                          const view::DisplayedSeries& shown);
 
 /// The last display on the chart, and how the user left it: as it is now, or

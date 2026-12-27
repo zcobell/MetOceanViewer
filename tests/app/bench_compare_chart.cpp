@@ -3,7 +3,7 @@
 
 // What a compared station's landing costs on the GUI thread
 // (docs/chart-design.md §6.3): six gauges with a year of 6-minute pairs, from
-// answers made here, through CompareFetch and CompareChartFeed to the frame
+// answers made here, through CompareData and CompareChartFeed to the frame
 // after. Hidden; by name:
 //   mov_app_tests "[benchmark][compare_chart]"
 
@@ -26,13 +26,13 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
-#include "compare_fetch_rig.hpp"
+#include "compare_data_rig.hpp"
 #include "details_rig.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/compare_chart_feed.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
@@ -123,7 +123,7 @@ template <class Work>
 
 TEST_CASE("six gauges with a year of 6-minute values land on the chart",
           "[.][benchmark][compare_chart]") {
-  mov::test::app::CompareFetchRig rig{six_minutes};
+  mov::test::app::CompareDataRig rig{six_minutes};
   std::string catalog;
   for (int i = 0; i < gauges; ++i) {
     catalog += std::format(
@@ -138,11 +138,11 @@ TEST_CASE("six gauges with a year of 6-minute values land on the chart",
   // Around the feed's own slot, which is connected between these two.
   Clock::time_point heard;
   std::vector<double> landings;
-  QObject::connect(rig.compare.get(), &app::CompareFetch::stateChanged,
+  QObject::connect(rig.compare.get(), &app::CompareData::stateChanged,
                    &rig.context, [&] { heard = Clock::now(); });
   app::CompareChartFeed feed{
       {.set = rig.set,
-       .fetch = *rig.compare,
+       .data = *rig.compare,
        .display = rig.display,
        .stations = {.catalogs = rig.layers, .projects = rig.projects}},
       rig.time,
@@ -153,7 +153,7 @@ TEST_CASE("six gauges with a year of 6-minute values land on the chart",
   std::size_t lines = 0;
   std::vector<double> frames;
   QObject::connect(
-      rig.compare.get(), &app::CompareFetch::stateChanged, &rig.context, [&] {
+      rig.compare.get(), &app::CompareData::stateChanged, &rig.context, [&] {
         const std::size_t now = feed.chart()->content().series().size();
         if (std::exchange(lines, now) != now) {
           landings.push_back(ms(Clock::now() - heard));
@@ -166,7 +166,7 @@ TEST_CASE("six gauges with a year of 6-minute values land on the chart",
   rig.turn();
   rig.compare->set_range(core::Between{
       mov::test::providers::span(test_now() - (24h * 366), test_now() - 24h)});
-  rig.time.advance(app::CompareFetch::range_settle);
+  rig.time.advance(app::CompareData::range_settle);
   const auto cost_of = [](app::ChartSurface& surface) {
     const app::SurfaceCosts c = surface.take_costs();
     return std::pair{ms(c.drawing + c.readout + c.publishing), ms(c.overview)};

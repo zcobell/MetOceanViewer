@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The data of the compare set's members (mov/app/compare_fetch.hpp;
+// The data of the compare set's members (mov/app/compare_data.hpp;
 // docs/chart-design.md §6.3): when members start, and that nothing is told
 // while the set tells; the range, resolved once and settled before it is
 // fetched; the seed from Details; what a row shows; a changed choice; Retry
 // and Cancel; displays, two at a time; members that leave; project stations,
 // from memory; the request gate; and a hidden [stress] case (ctest
-// mov_app_compare_fetch_stress; MOV_STRESS_SEED replays the actions).
+// mov_app_compare_data_stress; MOV_STRESS_SEED replays the actions).
 
 #include <QObject>
 #include <QString>
@@ -35,10 +35,11 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
-#include "compare_fetch_rig.hpp"
+#include "compare_data_rig.hpp"
 #include "details_rig.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/selection.hpp"
@@ -71,13 +72,14 @@ using mov::app::asked_of;
 using mov::app::can_cancel;
 using mov::app::can_retry;
 using mov::app::Cancelled;
-using mov::app::CompareFetch;
+using mov::app::CompareData;
 using mov::app::CompareRange;
 using mov::app::CompareSet;
 using mov::app::Displaying;
 using mov::app::Drawn;
 using mov::app::Elsewhere;
 using mov::app::Failed;
+using mov::app::FetchedArrival;
 using mov::app::Fetching;
 using mov::app::instants_of;
 using mov::app::Member;
@@ -132,7 +134,7 @@ const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
 }
 
 using mov::test::app::project_station;
-using Rig = mov::test::app::CompareFetchRig;
+using Rig = mov::test::app::CompareDataRig;
 
 /// A CO-OPS catalog of Pensacola alone, with `capabilities`.
 void install_pensacola(Rig& rig, std::string_view capabilities) {
@@ -171,7 +173,7 @@ void install_pensacola(Rig& rig, std::string_view capabilities) {
 // ---- Joining ----
 
 TEST_CASE("a member waits at once, and starts on the next turn",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const MemberId id = rig.add(pensacola());
   CHECK(rig.shows<Waiting>(id));
@@ -187,17 +189,17 @@ TEST_CASE("a member waits at once, and starts on the next turn",
   REQUIRE(rig.land());
   CHECK(rig.shows<Drawn>(id));
   const Ready ready = rig.ready(id);
-  CHECK(ready.arrival.station == pensacola());
-  CHECK(ready.arrival.requested == instants_of(rig.range()));
+  CHECK(station_of(ready.arrival) == pensacola());
+  CHECK(requested_of(ready.arrival) == instants_of(rig.range()));
   CHECK(ready.shown->series().series.size() == 3);
   CHECK_FALSE(rig.told_inside_set);
 }
 
 TEST_CASE("state() and range() say what the set says, whoever asks first",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   // Connected before the fetches: the set tells it first.
-  std::unique_ptr<CompareFetch> late;
+  std::unique_ptr<CompareData> late;
   std::size_t heard = 0;
   const auto agrees = [&] {
     ++heard;
@@ -237,13 +239,13 @@ TEST_CASE("state() and range() say what the set says, whoever asks first",
 }
 
 TEST_CASE("a turn starts nothing for a set or a range it has just told away",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const MemberId first = rig.add(pensacola());
   std::optional<MemberId> second;
   bool once = false;
   SECTION("the set emptied and filled again from the first rangeChanged") {
-    QObject::connect(rig.compare.get(), &CompareFetch::rangeChanged,
+    QObject::connect(rig.compare.get(), &CompareData::rangeChanged,
                      &rig.context, [&] {
                        if (not std::exchange(once, true)) {
                          rig.set.remove(first);
@@ -259,10 +261,10 @@ TEST_CASE("a turn starts nothing for a set or a range it has just told away",
     REQUIRE(rig.time.fire_one());
     CHECK(rig.compare->range() != nullptr);
     REQUIRE(rig.land());
-    CHECK(rig.ready(here).arrival.requested == instants_of(rig.range()));
+    CHECK(rig.fetched(here).requested == instants_of(rig.range()));
   }
   SECTION("another range asked for from the first rangeChanged") {
-    QObject::connect(rig.compare.get(), &CompareFetch::rangeChanged,
+    QObject::connect(rig.compare.get(), &CompareData::rangeChanged,
                      &rig.context, [&] {
                        if (not std::exchange(once, true)) {
                          rig.compare->set_range(settled_range());
@@ -273,14 +275,14 @@ TEST_CASE("a turn starts nothing for a set or a range it has just told away",
     CHECK(rig.shows<Waiting>(first));
     rig.turn();
     CHECK(rig.shows<Waiting>(first));
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     REQUIRE(rig.land());
-    CHECK(rig.ready(first).arrival.requested == settled_range().range);
+    CHECK(rig.fetched(first).requested == settled_range().range);
     CHECK(coops_dates(rig).size() == 1);
   }
   SECTION("another range asked for as the first member is told of") {
     rig.add(panama_city());
-    QObject::connect(rig.compare.get(), &CompareFetch::stateChanged,
+    QObject::connect(rig.compare.get(), &CompareData::stateChanged,
                      &rig.context, [&](MemberId) {
                        if (not std::exchange(once, true)) {
                          rig.compare->set_range(settled_range());
@@ -292,14 +294,14 @@ TEST_CASE("a turn starts nothing for a set or a range it has just told away",
           return m and rig.template shows<Waiting>(m->id);
         });
     CHECK(waiting == 1);  // the second was not started over the old range
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     REQUIRE(rig.land());
   }
   CHECK_FALSE(rig.told_inside_set);
 }
 
 TEST_CASE("members there before their fetches are fetched",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const MemberId id = rig.add(pensacola());
   rig.compare.reset();
@@ -310,7 +312,7 @@ TEST_CASE("members there before their fetches are fetched",
 }
 
 TEST_CASE("nothing lands while the set tells, not even a cache hit",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   rig.query.setCustomRange(
       settled_range().range.begin().time_since_epoch().count(),
@@ -320,7 +322,7 @@ TEST_CASE("nothing lands while the set tells, not even a cache hit",
   // A listener that takes out what has landed: the set ends the process when
   // it is told so from inside one of its signals.
   std::vector<MemberId> taken;
-  QObject::connect(rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+  QObject::connect(rig.compare.get(), &CompareData::stateChanged, &rig.context,
                    [&](MemberId id) {
                      if (not rig.on_its_way(id)) {
                        rig.set.remove(id);
@@ -340,7 +342,7 @@ TEST_CASE("nothing lands while the set tells, not even a cache hit",
 }
 
 TEST_CASE("members are independent: one fails, and is retried alone",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   bool broken = true;
   Rig rig{[&broken](const HttpRequest& r) {
     const bool is_panama = r.url.toString().contains(QStringLiteral("8729108"));
@@ -373,7 +375,7 @@ TEST_CASE("members are independent: one fails, and is retried alone",
 }
 
 TEST_CASE("a USGS member adopts its site's series, then has its data",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const MemberId id = rig.landed(river());
   CHECK(rig.shows<Drawn>(id));
@@ -382,14 +384,14 @@ TEST_CASE("a USGS member adopts its site's series, then has its data",
   const auto* const site = std::get_if<view::UsgsChoice>(&member->choice);
   REQUIRE(site != nullptr);
   CHECK(site->series.has_value());
-  CHECK(rig.ready(id).arrival.request.station ==
+  CHECK(rig.fetched(id).request.station ==
         view::station_choice(member->choice));
 }
 
 // ---- What a row shows ----
 
 TEST_CASE("a member has values of the measure, sits out, or is empty",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{[](const HttpRequest& r) {
     if (r.url.toString().contains(QStringLiteral("42002"))) {
       return json("Not Found", 404);
@@ -416,10 +418,10 @@ TEST_CASE("a member has values of the measure, sits out, or is empty",
 }
 
 TEST_CASE("a member goes through its states, and a row says them",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   std::vector<std::size_t> seen;
-  QObject::connect(rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+  QObject::connect(rig.compare.get(), &CompareData::stateChanged, &rig.context,
                    [&](MemberId id) {
                      const std::size_t now = rig.state(id).index();
                      if (seen.empty() or seen.back() != now) {
@@ -434,7 +436,7 @@ TEST_CASE("a member goes through its states, and a row says them",
 }
 
 TEST_CASE("a comparison covers the set's range once a member is fetched",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   CHECK_FALSE(rig.compare->covered());
   rig.landed(project_station(rig));
@@ -448,7 +450,7 @@ TEST_CASE("a comparison covers the set's range once a member is fetched",
 }
 
 TEST_CASE("a member with no value in the set's range is elsewhere",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   // A file's data are the whole file's. Here a gauge's stand for them, asked
   // for its row in ranges that it was not fetched over.
   Rig rig{answer};
@@ -477,7 +479,7 @@ TEST_CASE("a member with no value in the set's range is elsewhere",
 }
 
 TEST_CASE("a row says each state it does not draw as it is",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   const mov::app::FetchProgress progress{
       .step = {}, .units = fetch::Units{.done = 1, .total = 3}};
   const auto as_is = []<class S>(const S& state) {
@@ -502,14 +504,14 @@ TEST_CASE("a row says each state it does not draw as it is",
 // ---- The range ----
 
 TEST_CASE("the range is resolved once, for whoever joins",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   rig.landed(pensacola());
   const CompareRange range = rig.range();
   rig.time.advance(2h);
   const MemberId later = rig.landed(panama_city());
   CHECK(rig.range() == range);
-  CHECK(rig.ready(later).arrival.requested == instants_of(range));
+  CHECK(rig.fetched(later).requested == instants_of(range));
   CHECK(coops_dates(rig).size() == 1);
   // The Query's range is Details', not the set's.
   rig.query.setCustomRange(
@@ -520,7 +522,7 @@ TEST_CASE("the range is resolved once, for whoever joins",
 }
 
 TEST_CASE("an empty set has no range; its next member takes the Query's",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   rig.set.remove(rig.landed(pensacola()));
   CHECK(rig.compare->range() == nullptr);
@@ -533,7 +535,7 @@ TEST_CASE("an empty set has no range; its next member takes the Query's",
 }
 
 TEST_CASE("a dragged range is fetched once, when it has settled",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{any_buoy};
   const MemberId a = rig.add(pensacola());
   const MemberId b = rig.add(panama_city());
@@ -555,14 +557,14 @@ TEST_CASE("a dragged range is fetched once, when it has settled",
   CHECK(instants_of(rig.range()) == old);
   // One that joins meanwhile waits too, or it would be asked twice.
   const MemberId c = rig.add(river());
-  rig.time.advance(CompareFetch::range_settle - 51ms);
+  rig.time.advance(CompareData::range_settle - 51ms);
   CHECK(rig.sent() == before);
   rig.time.advance(1ms);
   CHECK(instants_of(rig.range()) == last.range);
   CHECK(rig.on_its_way(a));
   REQUIRE(rig.land());
   for (const MemberId id : {a, b, c}) {
-    CHECK(rig.ready(id).arrival.requested == last.range);
+    CHECK(rig.fetched(id).requested == last.range);
   }
   // Observed and predicted of one, predicted of the other: once.
   const auto& sent = rig.fake.log->requests;
@@ -571,7 +573,7 @@ TEST_CASE("a dragged range is fetched once, when it has settled",
                             sent.end(), is_coops) == 3);
 }
 
-TEST_CASE("a range put back is not fetched again", "[app][compare_fetch]") {
+TEST_CASE("a range put back is not fetched again", "[app][compare_data]") {
   Rig rig{answer};
   const MemberId id = rig.landed(pensacola());
   const std::size_t before = rig.sent();
@@ -584,7 +586,7 @@ TEST_CASE("a range put back is not fetched again", "[app][compare_fetch]") {
   rig.time.advance(100ms);
   rig.compare->set_range(asked);
   CHECK(rig.ranges == ranges + 2);
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   CHECK(rig.ranges == ranges + 3);  // it is settled now
   CHECK(std::holds_alternative<SettledRange>(rig.range()));
   CHECK(rig.shows<Drawn>(id));
@@ -593,7 +595,7 @@ TEST_CASE("a range put back is not fetched again", "[app][compare_fetch]") {
 }
 
 TEST_CASE("a refresh moves a Latest range on, and leaves a fixed one",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const MemberId id = rig.landed(pensacola());
   rig.time.advance(1h);
@@ -601,11 +603,11 @@ TEST_CASE("a refresh moves a Latest range on, and leaves a fixed one",
   rig.turn();
   CHECK(rig.on_its_way(id));
   REQUIRE(rig.land());
-  CHECK(rig.ready(id).arrival.requested ==
+  CHECK(rig.fetched(id).requested ==
         core::range_at(rig.query.request().range, test_now() + 1h));
 
   rig.compare->set_range(settled_range());
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   REQUIRE(rig.land());
   const std::size_t before = rig.sent();
   rig.time.advance(1h);
@@ -616,7 +618,7 @@ TEST_CASE("a refresh moves a Latest range on, and leaves a fixed one",
 }
 
 TEST_CASE("a refresh asks again for what is missing or went on",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   bool broken = true;
   Rig rig{[&broken](const HttpRequest& r) {
     return broken and is_coops(r) ? json("nothing here", 404) : answer(r);
@@ -629,7 +631,7 @@ TEST_CASE("a refresh asks again for what is missing or went on",
       rig.compare->refresh();
     } else {
       rig.compare->set_range(asked_of(rig.range()));
-      rig.time.advance(CompareFetch::range_settle);
+      rig.time.advance(CompareData::range_settle);
     }
     rig.turn();
   };
@@ -638,7 +640,7 @@ TEST_CASE("a refresh asks again for what is missing or went on",
   rig.turn();
   SECTION("a member that failed, over the same instants") {
     rig.compare->set_range(settled_range());
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     REQUIRE(rig.land());
     REQUIRE(rig.shows<Failed>(gauge));
     const int site_changes = rig.changes[site];
@@ -648,14 +650,14 @@ TEST_CASE("a refresh asks again for what is missing or went on",
     CHECK(rig.on_its_way(gauge));
     REQUIRE(rig.land());
     CHECK(rig.shows<Drawn>(gauge));
-    CHECK(rig.ready(gauge).arrival.requested == settled_range().range);
+    CHECK(rig.fetched(gauge).requested == settled_range().range);
     CHECK(rig.changes[site] == site_changes);
     CHECK(rig.sent() == before + 2);  // observed and predicted
   }
   SECTION("a range that went on after they were fetched") {
     broken = false;
     rig.compare->set_range(between(test_now() - 24h, test_now() + 12h));
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     REQUIRE(rig.land());
     rig.time.advance(1h);
     const core::Time now = rig.time.now();
@@ -663,19 +665,19 @@ TEST_CASE("a refresh asks again for what is missing or went on",
     CHECK(rig.on_its_way(gauge));
     CHECK(rig.on_its_way(site));
     REQUIRE(rig.land());
-    CHECK(rig.ready(gauge).arrival.fetched >= now);
-    CHECK(rig.ready(site).arrival.fetched >= now);
+    CHECK(rig.fetched(gauge).fetched >= now);
+    CHECK(rig.fetched(site).fetched >= now);
   }
 }
 
 TEST_CASE("a range that fits no time: nothing is asked, and it is said why",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const MemberId id = rig.landed(pensacola());
   const std::size_t before = rig.sent();
   const core::QueryRange endless = endless_range();
   rig.compare->set_range(endless);
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   CHECK(asked_of(rig.range()) == endless);
   CHECK(std::holds_alternative<SettledRange>(rig.range()));
   CHECK_FALSE(instants_of(rig.range()));
@@ -684,13 +686,13 @@ TEST_CASE("a range that fits no time: nothing is asked, and it is said why",
   CHECK(rig.sent() == before);
   // And back.
   rig.compare->set_range(settled_range());
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   REQUIRE(rig.land());
   CHECK(rig.shows<Drawn>(id));
 }
 
 TEST_CASE("a range that settles changes every member before it tells of one",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const MemberId a = rig.landed(pensacola());
   const MemberId b = rig.landed(panama_city());
@@ -702,12 +704,12 @@ TEST_CASE("a range that settles changes every member before it tells of one",
   };
   rig.compare->set_range(settled_range());
   const auto on_range = QObject::connect(
-      rig.compare.get(), &CompareFetch::rangeChanged, &rig.context, [&] {
+      rig.compare.get(), &CompareData::rangeChanged, &rig.context, [&] {
         ++told;
         all_wait();
       });
   const auto on_state =
-      QObject::connect(rig.compare.get(), &CompareFetch::stateChanged,
+      QObject::connect(rig.compare.get(), &CompareData::stateChanged,
                        &rig.context, [&](MemberId) {
                          if (++told > 3) {
                            return;  // the fetches of the next turn
@@ -718,7 +720,7 @@ TEST_CASE("a range that settles changes every member before it tells of one",
                          rig.display.chooseUnits(1);
                          CHECK(rig.compare->displays_running() == 0);
                        });
-  rig.time.advance(CompareFetch::range_settle - 1ms);
+  rig.time.advance(CompareData::range_settle - 1ms);
   CHECK(told == 0);
   rig.time.advance(1ms);
   CHECK(told >= 3);
@@ -726,13 +728,13 @@ TEST_CASE("a range that settles changes every member before it tells of one",
   QObject::disconnect(on_state);
   REQUIRE(rig.land());
   for (const MemberId id : {a, b}) {
-    CHECK(rig.ready(id).arrival.requested == settled_range().range);
+    CHECK(rig.fetched(id).requested == settled_range().range);
     CHECK(rig.ready(id).inputs.choice == rig.inputs().choice);
   }
 }
 
 TEST_CASE("no display of the range before lands on the new one",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   // Two displays are being made, and one waits for its turn.
   GlobalPool pool{4};
   Rig rig{any_buoy};
@@ -743,16 +745,16 @@ TEST_CASE("no display of the range before lands on the new one",
   rig.display.chooseUnits(1);
   REQUIRE(rig.compare->displays_running() == 2);
   rig.compare->set_range(settled_range());
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   bool old_data = false;
-  QObject::connect(
-      rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
-      [&](MemberId id) {
-        const MemberState s = rig.state(id);
-        const auto* const ready = std::get_if<Ready>(&s);
-        old_data = old_data or (ready != nullptr and ready->arrival.requested !=
-                                                         settled_range().range);
-      });
+  QObject::connect(rig.compare.get(), &CompareData::stateChanged, &rig.context,
+                   [&](MemberId id) {
+                     const MemberState s = rig.state(id);
+                     const auto* const ready = std::get_if<Ready>(&s);
+                     old_data = old_data or (ready != nullptr and
+                                             requested_of(ready->arrival) !=
+                                                 settled_range().range);
+                   });
   for (const MemberId id : all) {
     CHECK(rig.on_its_way(id));
   }
@@ -761,7 +763,7 @@ TEST_CASE("no display of the range before lands on the new one",
   REQUIRE(rig.land());
   CHECK_FALSE(old_data);
   for (const MemberId id : all) {
-    CHECK(rig.ready(id).arrival.requested == settled_range().range);
+    CHECK(rig.fetched(id).requested == settled_range().range);
     CHECK(rig.ready(id).inputs.choice == rig.inputs().choice);
   }
 }
@@ -769,27 +771,28 @@ TEST_CASE("no display of the range before lands on the new one",
 // ---- The seed ----
 
 TEST_CASE("the selected station's member takes Details' series",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   rig.select(pensacola());
   REQUIRE(rig.settle());
   const Ready shown = std::get<Ready>(rig.details.state());
+  const auto arrived = std::get<FetchedArrival>(shown.arrival);
   const std::size_t before = rig.sent();
-  rig.time.advance(CompareFetch::seed_age - 1ms);
+  rig.time.advance(CompareData::seed_age - 1ms);
 
   SECTION("as they are shown, with Details' range") {
     const MemberId id = rig.add(pensacola());
     CHECK(rig.on_its_way(id));
     rig.turn();
     CHECK(rig.ready(id).shown == shown.shown);
-    CHECK(rig.ready(id).arrival.fetched == shown.arrival.fetched);
-    CHECK(instants_of(rig.range()) == shown.arrival.requested);
+    CHECK(rig.fetched(id).fetched == arrived.fetched);
+    CHECK(instants_of(rig.range()) == arrived.requested);
     CHECK(rig.sent() == before);
     CHECK_FALSE(rig.told_inside_set);
 
     // The others are asked for the same instants.
     const MemberId other = rig.landed(panama_city());
-    CHECK(rig.ready(other).arrival.requested == shown.arrival.requested);
+    CHECK(rig.fetched(other).requested == arrived.requested);
     CHECK(rig.sent() == before + 1);
   }
   SECTION("when it is not the first to join, in the same turn") {
@@ -797,11 +800,11 @@ TEST_CASE("the selected station's member takes Details' series",
     const MemberId id = rig.add(pensacola());
     rig.turn();
     CHECK(rig.ready(id).shown == shown.shown);
-    CHECK(instants_of(rig.range()) == shown.arrival.requested);
+    CHECK(instants_of(rig.range()) == arrived.requested);
   }
   SECTION("over another range it is fetched") {
     rig.landed(panama_city());
-    REQUIRE(instants_of(rig.range()) != shown.arrival.requested);
+    REQUIRE(instants_of(rig.range()) != arrived.requested);
     const std::size_t sent = rig.sent();
     rig.landed(pensacola());
     CHECK(rig.sent() == sent + 2);
@@ -812,7 +815,7 @@ TEST_CASE("the selected station's member takes Details' series",
     rig.turn();
     REQUIRE(rig.land());
     CHECK(rig.ready(id).inputs == rig.inputs());
-    CHECK(rig.ready(id).arrival.raw == shown.arrival.raw);
+    CHECK(source_of(rig.ready(id).arrival) == source_of(shown.arrival));
     CHECK(rig.sent() == before);
   }
   SECTION("a Query already at another range gives that one") {
@@ -824,12 +827,12 @@ TEST_CASE("the selected station's member takes Details' series",
     rig.turn();
     CHECK(instants_of(rig.range()) == settled_range().range);
     REQUIRE(rig.land());
-    CHECK(rig.ready(id).arrival.requested == settled_range().range);
+    CHECK(rig.fetched(id).requested == settled_range().range);
   }
 }
 
 TEST_CASE("Details' series are no seed once they are out of date",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const core::Between reaches = between(test_now() - 24h, test_now() + 12h);
   const bool latest = GENERATE(true, false);
@@ -843,51 +846,50 @@ TEST_CASE("Details' series are no seed once they are out of date",
   const Ready shown = std::get<Ready>(rig.details.state());
   const std::size_t before = rig.sent();
   SECTION("ten minutes old") {
-    rig.time.advance(CompareFetch::seed_age);
+    rig.time.advance(CompareData::seed_age);
     const MemberId id = rig.landed(pensacola());
     CHECK(rig.sent() > before);
-    CHECK(rig.ready(id).arrival.fetched == rig.time.now());
+    CHECK(rig.fetched(id).fetched == rig.time.now());
     CHECK(instants_of(rig.range()) ==
           core::range_at(rig.query.request().range, rig.time.now()));
   }
   SECTION("those the member has, when a refresh asks for newer ones") {
     const MemberId id = rig.landed(pensacola());
     REQUIRE(rig.sent() == before);
-    rig.time.advance(CompareFetch::seed_age / 2);
+    rig.time.advance(CompareData::seed_age / 2);
     rig.compare->refresh();
     rig.turn();
     REQUIRE(rig.land());
     CHECK(rig.sent() > before);
-    CHECK(rig.ready(id).arrival.fetched == rig.time.now());
+    CHECK(rig.fetched(id).fetched == rig.time.now());
   }
 }
 
 TEST_CASE("a seeded member is fetched for another range",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   rig.select(pensacola());
   REQUIRE(rig.settle());
   const MemberId id = rig.landed(pensacola());
   const std::size_t before = rig.sent();
   rig.compare->set_range(settled_range());
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   REQUIRE(rig.land());
   CHECK(rig.sent() == before + 2);
-  CHECK(rig.ready(id).arrival.requested == settled_range().range);
-  CHECK(rig.ready(id).arrival.request.range ==
-        core::QueryRange{settled_range()});
+  CHECK(rig.fetched(id).requested == settled_range().range);
+  CHECK(rig.fetched(id).request.range == core::QueryRange{settled_range()});
   // A changed choice then asks again over that range.
   install_pensacola(rig, R"({"observed": ["six_minute"],
       "datums_offered": ["MSL"], "datums": {}})");
   rig.turn();
   REQUIRE(rig.land());
-  CHECK(rig.ready(id).arrival.requested == settled_range().range);
+  CHECK(rig.fetched(id).requested == settled_range().range);
 }
 
 // ---- A changed choice ----
 
 TEST_CASE("a new catalog fetches again only for another request",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const bool seeded = GENERATE(false, true);
   CAPTURE(seeded);
@@ -925,7 +927,7 @@ TEST_CASE("a new catalog fetches again only for another request",
 }
 
 TEST_CASE("a changed choice aborts the request before it",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{hang};
   const MemberId id = rig.add(pensacola());
   rig.turn();
@@ -949,7 +951,7 @@ TEST_CASE("a changed choice aborts the request before it",
 }
 
 TEST_CASE("data are labelled with the request that brought them",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   // The choice changes, and the old answer comes before the turn that acts on
   // it: a range is settling.
   Rig rig{hang};
@@ -971,14 +973,14 @@ TEST_CASE("data are labelled with the request that brought them",
         return not rig.on_its_way(id);
       },
       30s));
-  CHECK(rig.ready(id).arrival.request.station == asked);
+  CHECK(rig.fetched(id).request.station == asked);
   CHECK(rig.ready(id).shown->series().series.size() == 3);
 }
 
 // ---- Cancel, Retry and a member that stops ----
 
 TEST_CASE("cancel ends a member's fetch, and nothing else",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{hang};
   const MemberId a = rig.add(pensacola());
   const MemberId b = rig.add(river());
@@ -1008,7 +1010,7 @@ TEST_CASE("cancel ends a member's fetch, and nothing else",
 }
 
 TEST_CASE("cancel ends a member wherever it is on its way",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   // From inside each state's own signal, or before the first turn.
   const std::size_t at =
       GENERATE(MemberState{Waiting{}}.index(), MemberState{Fetching{}}.index(),
@@ -1027,7 +1029,7 @@ TEST_CASE("cancel ends a member wherever it is on its way",
       after.push_back(rig.state(told).index());
     }
   };
-  QObject::connect(rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+  QObject::connect(rig.compare.get(), &CompareData::stateChanged, &rig.context,
                    cancel_there);
   cancel_there(id);
   rig.turn();
@@ -1045,7 +1047,7 @@ TEST_CASE("cancel ends a member wherever it is on its way",
   // It stays so whatever else changes, until the user asks.
   const std::size_t sent = rig.sent();
   rig.compare->set_range(settled_range());
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   install_pensacola(rig, R"({"observed": ["six_minute"],
       "datums_offered": ["MSL"], "datums": {}})");
   rig.display.chooseUnits(1);
@@ -1056,11 +1058,11 @@ TEST_CASE("cancel ends a member wherever it is on its way",
   SECTION("for all") { rig.compare->refresh(); }
   rig.turn();
   REQUIRE(rig.land());
-  CHECK(rig.ready(id).arrival.requested == settled_range().range);
+  CHECK(rig.fetched(id).requested == settled_range().range);
 }
 
 TEST_CASE("a Retry is told of once, and refused where there are data",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   bool broken = true;
   Rig rig{[&broken](const HttpRequest& r) {
     return broken ? json("nothing here", 404) : answer(r);
@@ -1085,7 +1087,7 @@ TEST_CASE("a Retry is told of once, and refused where there are data",
 }
 
 TEST_CASE("a member whose host is silent stalls, and can be retried",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   bool silent = true;
   Rig rig{
       [&silent](const HttpRequest& r) { return silent ? hang(r) : answer(r); }};
@@ -1103,7 +1105,7 @@ TEST_CASE("a member whose host is silent stalls, and can be retried",
 }
 
 TEST_CASE("cancel leaves data that came, and one that left",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const MemberId id = rig.landed(pensacola());
   rig.compare->cancel(id);
@@ -1119,7 +1121,7 @@ TEST_CASE("cancel leaves data that came, and one that left",
 // ---- Displays ----
 
 TEST_CASE("units and zone show the series held again, and fetch nothing",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   GlobalPool pool{1};
   Rig rig{answer};
   const MemberId gauge = rig.landed(pensacola());
@@ -1140,7 +1142,7 @@ TEST_CASE("units and zone show the series held again, and fetch nothing",
   REQUIRE(mov::test::drive_until(all_current, 30s));
   const Ready english = rig.ready(gauge);
   CHECK(english.shown->text().unit_line == QStringLiteral("ft above MLLW"));
-  CHECK(english.arrival.raw == metric.arrival.raw);
+  CHECK(source_of(english.arrival) == source_of(metric.arrival));
   // A zone alone words the same series.
   rig.set_zone("UTC");
   REQUIRE(mov::test::drive_until(all_current, 30s));
@@ -1148,7 +1150,7 @@ TEST_CASE("units and zone show the series held again, and fetch nothing",
   CHECK(rig.sent() == before);
 }
 
-TEST_CASE("at most two displays are made at once", "[app][compare_fetch]") {
+TEST_CASE("at most two displays are made at once", "[app][compare_data]") {
   GlobalPool pool{4};
   Rig rig{any_buoy};
   std::vector<MemberId> all;
@@ -1159,15 +1161,15 @@ TEST_CASE("at most two displays are made at once", "[app][compare_fetch]") {
   pool.hold(4);
   REQUIRE(mov::test::drive_until([&] { return pool.holding() == 4; }, 10s));
   rig.display.chooseUnits(1);
-  CHECK(rig.compare->displays_running() == CompareFetch::max_displays);
+  CHECK(rig.compare->displays_running() == CompareData::max_displays);
   // Superseded ones count until they are done, however often it changes.
   rig.display.chooseUnits(0);
-  CHECK(rig.compare->displays_running() == CompareFetch::max_displays);
+  CHECK(rig.compare->displays_running() == CompareData::max_displays);
   rig.display.chooseUnits(1);
-  CHECK(rig.compare->displays_running() == CompareFetch::max_displays);
+  CHECK(rig.compare->displays_running() == CompareData::max_displays);
   std::size_t most = 0;
   QObject::connect(
-      rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+      rig.compare.get(), &CompareData::stateChanged, &rig.context,
       [&] { most = std::max(most, rig.compare->displays_running()); });
   pool.release();
   REQUIRE(mov::test::drive_until(
@@ -1177,12 +1179,12 @@ TEST_CASE("at most two displays are made at once", "[app][compare_fetch]") {
         });
       },
       30s));
-  CHECK(most <= CompareFetch::max_displays);
+  CHECK(most <= CompareData::max_displays);
   REQUIRE(mov::test::drive_until(
       [&] { return rig.compare->displays_running() == 0; }, 30s));
 }
 
-TEST_CASE("units put back drop the display under way", "[app][compare_fetch]") {
+TEST_CASE("units put back drop the display under way", "[app][compare_data]") {
   GlobalPool pool{1};
   Rig rig{answer};
   const MemberId id = rig.landed(pensacola());
@@ -1200,7 +1202,7 @@ TEST_CASE("units put back drop the display under way", "[app][compare_fetch]") {
 }
 
 TEST_CASE("a zone changed while a display is made is in the display",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   GlobalPool pool{1};
   Rig rig{answer};
   const MemberId id = rig.landed(pensacola());
@@ -1218,24 +1220,25 @@ TEST_CASE("a zone changed while a display is made is in the display",
 
 // ---- Project stations ----
 
-TEST_CASE("a project station's data come from memory", "[app][compare_fetch]") {
+TEST_CASE("a project station's data come from memory", "[app][compare_data]") {
   Rig rig{answer};
   const view::ProjectStationRef station = project_station(rig);
   std::vector<std::size_t> seen;
-  QObject::connect(rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+  QObject::connect(rig.compare.get(), &CompareData::stateChanged, &rig.context,
                    [&](MemberId id) { seen.push_back(rig.state(id).index()); });
   const MemberId id = rig.landed(station);
   CHECK(seen ==
         std::vector{MemberState{Displaying{}}.index(), rig.state(id).index()});
   CHECK(rig.shows<Drawn>(id));
   const Ready ready = rig.ready(id);
-  CHECK(ready.arrival.station == view::StationRef{station});
+  CHECK(station_of(ready.arrival) == view::StationRef{station});
   const mov::app::ProjectLayer* const layer = rig.projects.find(station.layer);
   REQUIRE(layer != nullptr);
-  CHECK(ready.arrival.raw == mov::app::SeriesSource{mov::app::ProjectSeries{
-                                 .layer = layer->data, .station = 0}});
+  CHECK(source_of(ready.arrival) ==
+        mov::app::SeriesSource{
+            mov::app::ProjectSeries{.layer = layer->data, .station = 0}});
   // All of its file, whatever the set's range is.
-  CHECK_FALSE(ready.arrival.requested.has_value());
+  CHECK_FALSE(requested_of(ready.arrival).has_value());
   CHECK_FALSE(can_retry(rig.state(id)));
   CHECK(rig.sent() == 0);
   CHECK(Network::live_jobs() == 0);
@@ -1243,14 +1246,14 @@ TEST_CASE("a project station's data come from memory", "[app][compare_fetch]") {
 }
 
 TEST_CASE("a project station is Details' display when Details shows it",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const view::ProjectStationRef station = project_station(rig);
   rig.select(station);
   REQUIRE(rig.settle());
   const Ready shown = std::get<Ready>(rig.details.state());
   // It never goes out of date.
-  rig.time.advance(CompareFetch::seed_age * 2);
+  rig.time.advance(CompareData::seed_age * 2);
   SECTION("as it is shown") {
     const MemberId id = rig.add(station);
     rig.turn();
@@ -1272,7 +1275,7 @@ TEST_CASE("a project station is Details' display when Details shows it",
     const MemberId id = rig.landed(
         view::ProjectStationRef{.layer = station.layer, .station = 1});
     CHECK(rig.ready(id).shown != shown.shown);
-    CHECK(rig.ready(id).arrival.raw != shown.arrival.raw);
+    CHECK(source_of(rig.ready(id).arrival) != source_of(shown.arrival));
   }
   SECTION("not when Details shows the same station of another layer") {
     const MemberId id = rig.landed(project_station(rig));
@@ -1281,7 +1284,7 @@ TEST_CASE("a project station is Details' display when Details shows it",
 }
 
 TEST_CASE("a new range and a refresh leave a project station alone",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   GlobalPool pool{1};
   Rig rig{answer};
   const MemberId gauge = rig.landed(pensacola());
@@ -1293,12 +1296,12 @@ TEST_CASE("a new range and a refresh leave a project station alone",
     // Shown while the range is told of, when the gauge no longer is.
     int told = 0;
     const auto on_range = QObject::connect(
-        rig.compare.get(), &CompareFetch::rangeChanged, &rig.context, [&] {
+        rig.compare.get(), &CompareData::rangeChanged, &rig.context, [&] {
           ++told;
           CHECK(rig.shows<Waiting>(gauge));
           CHECK(rig.ready(id).shown == shown);
         });
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     CHECK(told == 1);
     QObject::disconnect(on_range);
     CHECK(rig.on_its_way(gauge));
@@ -1319,7 +1322,7 @@ TEST_CASE("a new range and a refresh leave a project station alone",
     rig.turn();
     REQUIRE(rig.shows<Displaying>(id));
     rig.compare->set_range(settled_range());
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     CHECK(rig.shows<Displaying>(id));
     CHECK(rig.compare->displays_running() == 1);
     pool.release();
@@ -1332,7 +1335,7 @@ TEST_CASE("a new range and a refresh leave a project station alone",
     const MemberId id = rig.add(project_station(rig));
     rig.compare->cancel(id);
     rig.compare->set_range(settled_range());
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     REQUIRE(rig.land());
     CHECK(rig.shows<Drawn>(gauge));
     CHECK(rig.shows<Cancelled>(id));
@@ -1346,7 +1349,7 @@ TEST_CASE("a new range and a refresh leave a project station alone",
     const MemberId id = rig.add(project_station(rig));
     rig.turn();
     CHECK(rig.shows<Waiting>(id));
-    rig.time.advance(CompareFetch::range_settle);
+    rig.time.advance(CompareData::range_settle);
     REQUIRE(rig.land());
     // Its data are here, and end before the gauge's range.
     CHECK(rig.shows<Elsewhere>(id));
@@ -1354,13 +1357,13 @@ TEST_CASE("a new range and a refresh leave a project station alone",
 }
 
 TEST_CASE("a project station is shown under a range that fits no time",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const MemberId gauge = rig.landed(pensacola());
   const MemberId before = rig.landed(project_station(rig));
   const auto shown = rig.ready(before).shown;
   rig.compare->set_range(endless_range());
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   const MemberId after = rig.landed(project_station(rig));
   CHECK(rig.shows<NotOffered>(gauge));
   CHECK(rig.ready(before).shown == shown);
@@ -1368,7 +1371,7 @@ TEST_CASE("a project station is shown under a range that fits no time",
 }
 
 TEST_CASE("units, Cancel and Retry of a project station ask nothing",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   const MemberId id =
       rig.add(project_station(rig, "io/imeds/header_unit_ft.imeds"));
@@ -1384,12 +1387,12 @@ TEST_CASE("units, Cancel and Retry of a project station ask nothing",
       [&] { return rig.ready(id).inputs == rig.inputs(); }, 30s));
   CHECK(metric.shown->text().unit_line.startsWith(QStringLiteral("m")));
   CHECK(rig.ready(id).shown->text().unit_line.startsWith(QStringLiteral("ft")));
-  CHECK(rig.ready(id).arrival.raw == metric.arrival.raw);
+  CHECK(source_of(rig.ready(id).arrival) == source_of(metric.arrival));
   CHECK(rig.sent() == 0);
 }
 
 TEST_CASE("a removed layer leaves nothing, and touches nothing else",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   GlobalPool pool{1};
   Rig rig{answer};
   // As AppState has it.
@@ -1438,7 +1441,7 @@ TEST_CASE("a removed layer leaves nothing, and touches nothing else",
 
 // ---- Leaving ----
 
-TEST_CASE("a member that leaves cancels its requests", "[app][compare_fetch]") {
+TEST_CASE("a member that leaves cancels its requests", "[app][compare_data]") {
   Rig rig{hang};
   std::vector<MemberId> all{rig.add(pensacola()), rig.add(river()),
                             rig.add(buoy(1))};
@@ -1464,7 +1467,7 @@ TEST_CASE("a member that leaves cancels its requests", "[app][compare_fetch]") {
 }
 
 TEST_CASE("a station taken out and put back gets nothing of its last stay",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   GlobalPool pool{1};
   Rig rig{answer};
   const MemberId first = rig.landed(pensacola());
@@ -1486,8 +1489,7 @@ TEST_CASE("a station taken out and put back gets nothing of its last stay",
   CHECK(rig.changes[first] == changes);
 }
 
-TEST_CASE("a member can be taken out as it is told of",
-          "[app][compare_fetch]") {
+TEST_CASE("a member can be taken out as it is told of", "[app][compare_data]") {
   // As its fetch starts, its data come, its display lands, or it fails.
   constexpr std::size_t ready = 3;
   static_assert(
@@ -1501,7 +1503,7 @@ TEST_CASE("a member can be taken out as it is told of",
     return refuses ? json("nothing here", 404) : answer(r);
   }};
   bool taken = false;
-  QObject::connect(rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+  QObject::connect(rig.compare.get(), &CompareData::stateChanged, &rig.context,
                    [&](MemberId id) {
                      if (rig.state(id).index() == at) {
                        rig.set.remove(id);
@@ -1516,12 +1518,12 @@ TEST_CASE("a member can be taken out as it is told of",
 }
 
 TEST_CASE("everyone can be taken out as the range is told of",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{answer};
   rig.add(pensacola());
   rig.add(buoy(1));
   QObject::connect(
-      rig.compare.get(), &CompareFetch::rangeChanged, &rig.context, [&] {
+      rig.compare.get(), &CompareData::rangeChanged, &rig.context, [&] {
         for (const auto& member : CompareSet::Members{rig.set.members()}) {
           if (member) {
             rig.set.remove(member->id);
@@ -1536,7 +1538,7 @@ TEST_CASE("everyone can be taken out as the range is told of",
 
 // ---- The request gate ----
 
-TEST_CASE("six members stay within the request gate", "[app][compare_fetch]") {
+TEST_CASE("six members stay within the request gate", "[app][compare_data]") {
   Rig rig{[](const HttpRequest& r) {
     FakeResponse response = any_buoy(r);
     response.when = 5ms;
@@ -1551,7 +1553,7 @@ TEST_CASE("six members stay within the request gate", "[app][compare_fetch]") {
   REQUIRE(rig.land());
   // Another range for all six: one batch more, through the same gate.
   rig.compare->set_range(settled_range());
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   REQUIRE(rig.land());
   // The most requests of `host` in flight at once.
   const auto most_at = [&rig](const QString& host) {
@@ -1572,7 +1574,7 @@ TEST_CASE("six members stay within the request gate", "[app][compare_fetch]") {
 }
 
 TEST_CASE("the selected station goes before the compared ones",
-          "[app][compare_fetch]") {
+          "[app][compare_data]") {
   Rig rig{hang};
   for (const int n : {1, 2, 3}) {
     rig.add(buoy(n));
@@ -1588,7 +1590,7 @@ TEST_CASE("the selected station goes before the compared ones",
 }
 
 TEST_CASE("the selected station behind silent compared ones is told in time",
-          "[app][compare_fetch][stall]") {
+          "[app][compare_data][stall]") {
   Rig rig{hang, *fetch::RetryPolicy::make(
                     {.max_attempts = 8, .base = 1ms, .cap = 1ms})};
   std::vector<MemberId> compared;
@@ -1639,7 +1641,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("compared stations come and go at random points",
-          "[.][stress][app][compare_fetch]") {
+          "[.][stress][app][compare_data]") {
   // Members added, removed, retried and cancelled, the range, the units and
   // the zone changed, a station selected in Details, a project layer removed
   // and another added, 0 to 40 ms apart and from the members' own signals, some
@@ -1776,7 +1778,7 @@ TEST_CASE("compared stations come and go at random points",
     expect(layer != nullptr, "a member of a removed layer");
     const auto* const ready = std::get_if<Ready>(&state);
     if (ready != nullptr and layer != nullptr) {
-      expect(ready->arrival.raw ==
+      expect(source_of(ready->arrival) ==
                  mov::app::SeriesSource{mov::app::ProjectSeries{
                      .layer = layer->data, .station = project->ref.station}},
              "another project station's series");
@@ -1797,24 +1799,24 @@ TEST_CASE("compared stations come and go at random points",
              "a fetch without a range");
       check_project(member->choice, *state);
       if (const auto* const ready = std::get_if<Ready>(state)) {
-        expect(ready->arrival.station == view::station_of(member->choice),
+        expect(station_of(ready->arrival) == view::station_of(member->choice),
                "another station's data");
         expect(range != nullptr and
-                   ready->arrival.requested == (view::is_fetched(member->choice)
-                                                    ? instants_of(*range)
-                                                    : std::nullopt),
+                   requested_of(ready->arrival) ==
+                       (view::is_fetched(member->choice) ? instants_of(*range)
+                                                         : std::nullopt),
                "data of another range");
       }
     }
   };
-  QObject::connect(rig.compare.get(), &CompareFetch::rangeChanged, &rig.context,
+  QObject::connect(rig.compare.get(), &CompareData::rangeChanged, &rig.context,
                    check_all);
   int inside = 0;
   QObject::connect(
-      rig.compare.get(), &CompareFetch::stateChanged, &rig.context,
+      rig.compare.get(), &CompareData::stateChanged, &rig.context,
       [&](MemberId id) {
         expect(not gone.contains(id), "told of a member that left");
-        expect(rig.compare->displays_running() <= CompareFetch::max_displays,
+        expect(rig.compare->displays_running() <= CompareData::max_displays,
                "too many displays at once");
         const MemberState* const state = rig.compare->state(id);
         const Member* const member = rig.set.find(id);
@@ -1850,7 +1852,7 @@ TEST_CASE("compared stations come and go at random points",
       rig.time.advance(mov::app::StationFetch::stall_timeout);
     } else {
       // Mostly just the turn; now and then the range settles.
-      rig.time.advance(pick(4) == 0 ? CompareFetch::range_settle : 0ms);
+      rig.time.advance(pick(4) == 0 ? CompareData::range_settle : 0ms);
     }
     ++actions;
     acting = actions < 500 or landed < 40;
@@ -1864,7 +1866,7 @@ TEST_CASE("compared stations come and go at random points",
   INFO("actions " << actions << ", landed " << landed);
   REQUIRE(reached);
   inside = 2;  // no more acts from the signals
-  rig.time.advance(CompareFetch::range_settle);
+  rig.time.advance(CompareData::range_settle);
   CHECK(rig.land());
   rig.compare->refresh();
   rig.turn();

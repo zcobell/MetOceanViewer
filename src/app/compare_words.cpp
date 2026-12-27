@@ -16,7 +16,7 @@
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_words.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/details_words.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/range_field.hpp"
@@ -140,6 +140,22 @@ QString measure_name(view::Measure measure) {
   std::unreachable();  // the switch is total
 }
 
+namespace {
+
+/// `measure` where its name alone would not say what it is.
+[[nodiscard]] QString measure_in_full(view::Measure measure) {
+  switch (measure) {
+    case view::Measure::observed:
+    case view::Measure::predicted:
+      return measure_name(measure);
+    case view::Measure::residual:
+      return QStringLiteral("Observed minus predicted");
+  }
+  std::unreachable();  // the switch is total
+}
+
+}  // namespace
+
 RowText row_text(const RowSubject& subject, const QLocale& locale,
                  const QTimeZone& zone, core::Time now) {
   const QString state = state_text(subject);
@@ -158,7 +174,7 @@ RowText row_text(const RowSubject& subject, const QLocale& locale,
         chart_words::quantity(locale, peak->value, drawn->series->notation(),
                               drawn->series->series().meta().unit());
     text.peak_time = time_text(locale, peak->time, zone, now);
-    text.peak_word = subject.measure == view::Measure::residual
+    text.peak_word = view::is_difference(subject.measure)
                          ? QStringLiteral("largest")
                          : QStringLiteral("peak");
   }
@@ -212,27 +228,26 @@ QString chart_title(const ChartContent& chart, view::Measure measure) {
     return chart_words::pane_title(chart, panes.front());
   }
   // "Residual" is the card's title then, and says nothing twice.
-  return measure == view::Measure::residual
-             ? QStringLiteral("Observed minus predicted")
-             : measure_name(measure);
+  return measure_in_full(measure);
 }
 
 QString heading(const ChartContent& chart,
                 std::span<const view::AxisGroup> panes, view::Measure measure) {
-  const bool residual = measure == view::Measure::residual;
+  const bool difference = view::is_difference(measure);
   QStringList quantities;
   std::ranges::transform(
       panes, std::back_inserter(quantities),
-      [&chart, residual](const view::AxisGroup& pane) {
-        // A residual's own quantity is a difference: of water levels, always
-        // (core::residual).
-        return residual ? to_qstring(
-                              core::info(core::Quantity::water_level).long_name)
-                        : chart_words::pane_title(chart, pane);
+      [&chart, difference](const view::AxisGroup& pane) {
+        // A line whose own quantity is a difference is one of water levels,
+        // always (core::residual).
+        return difference and pane.key.quantity() ==
+                                  core::QuantityId{core::Quantity::difference}
+                   ? to_qstring(
+                         core::info(core::Quantity::water_level).long_name)
+                   : chart_words::pane_title(chart, pane);
       });
   quantities.removeDuplicates();
-  const QString of = residual ? QStringLiteral("Observed minus predicted")
-                              : measure_name(measure);
+  const QString of = measure_in_full(measure);
   return quantities.isEmpty() ? of
                               : QStringLiteral("%1 · %2").arg(
                                     quantities.join(QStringLiteral(", ")), of);

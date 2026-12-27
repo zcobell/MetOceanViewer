@@ -46,14 +46,16 @@ mov_add_module(
         chart_words.cpp
         clock.cpp
         choice_catalog.cpp
+        compare.cpp
         compare_announcer.cpp
         compare_chart_feed.cpp
-        compare_fetch.cpp
+        compare_data.cpp
         compare_panel.cpp
         compare_range_field.cpp
         compare_set.cpp
         compare_words.cpp
         compared_marks.cpp
+        data_state.cpp
         details.cpp
         details_chart.cpp
         details_words.cpp
@@ -126,13 +128,15 @@ mov_add_module(
         include/mov/app/chart_surface.hpp
         include/mov/app/chart_table_model.hpp
         include/mov/app/chart_values.hpp
+        include/mov/app/compare.hpp
         include/mov/app/compare_announcer.hpp
         include/mov/app/compare_chart_feed.hpp
-        include/mov/app/compare_fetch.hpp
+        include/mov/app/compare_data.hpp
         include/mov/app/compare_panel.hpp
         include/mov/app/compare_range_field.hpp
         include/mov/app/compare_set.hpp
         include/mov/app/compare_words.hpp
+        include/mov/app/data_state.hpp
         include/mov/app/details.hpp
         include/mov/app/display_setting.hpp
         include/mov/app/export.hpp

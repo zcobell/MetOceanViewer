@@ -5,12 +5,12 @@ import QtQuick
 import MetOceanViewer.Design
 
 // The icon beside a message about a station's data, in Details and in a
-// compared station's row: red only for a failure (Details.Severity).
+// compared station's row: red only for a failure (Severity).
 Icon {
     id: icon
 
     required property int severity
 
-    glyph: icon.severity === Details.Info ? Icons.info : Icons.warning
-    color: icon.severity === Details.Failure ? Tokens.danger : Tokens.textSecondary
+    glyph: icon.severity === Severity.Info ? Icons.info : Icons.warning
+    color: icon.severity === Severity.Failure ? Tokens.danger : Tokens.textSecondary
 }

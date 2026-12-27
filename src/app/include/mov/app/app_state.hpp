@@ -12,11 +12,8 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
-#include "mov/app/compare_announcer.hpp"
-#include "mov/app/compare_chart_feed.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare.hpp"
 #include "mov/app/compare_panel.hpp"
-#include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
@@ -185,7 +182,7 @@ class AppState : public QObject {
   }
   [[nodiscard]] Query* query() noexcept { return &query_; }
   [[nodiscard]] ComparePanel* comparePanel() noexcept {
-    return &compare_panel_;
+    return &compare_.panel();
   }
   [[nodiscard]] MapScale* mapScale() noexcept { return &map_scale_; }
   [[nodiscard]] Details* details() noexcept { return &details_; }
@@ -217,16 +214,8 @@ class AppState : public QObject {
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
     return selection_fetch_;
   }
-  /// The compared stations; ComparePanel shows them to QML.
-  [[nodiscard]] CompareSet& compare_set() noexcept { return compare_set_; }
-  /// The compared stations' data.
-  [[nodiscard]] CompareFetch& compare_fetch() noexcept {
-    return compare_fetch_;
-  }
-  /// The compared stations' chart.
-  [[nodiscard]] CompareChartFeed& compare_feed() noexcept {
-    return compare_chart_;
-  }
+  /// The compared stations; its panel shows them to QML.
+  [[nodiscard]] Compare& compare() noexcept { return compare_; }
   /// The composition starts it when the window is first exposed (§4.5).
   [[nodiscard]] CatalogStartup& catalog_startup() noexcept {
     return catalog_startup_;
@@ -252,16 +241,12 @@ class AppState : public QObject {
   Selection selection_;
   DisplaySetting display_setting_;
   Query query_;
-  CompareSet compare_set_;
-  MapPointer map_pointer_;
-  MapMarks map_marks_;
   MapScale map_scale_;
   SelectionFetch selection_fetch_;
   Details details_;
-  CompareFetch compare_fetch_;
-  CompareChartFeed compare_chart_;
-  ComparePanel compare_panel_;
-  CompareAnnouncer compare_announcer_;
+  Compare compare_;
+  MapPointer map_pointer_;
+  MapMarks map_marks_;
   Export export_;
   QuitGuard quit_guard_;
   CatalogRefresher catalog_refresher_;

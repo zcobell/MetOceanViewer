@@ -31,6 +31,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
@@ -71,6 +72,7 @@ namespace {
 
 using Catch::Approx;
 using mov::app::Details;
+using mov::app::FetchedArrival;
 using mov::app::Ready;
 using mov::test::GlobalPool;
 using mov::test::app::buoy;
@@ -103,8 +105,10 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   REQUIRE(rig.settle());
   const auto* ready = std::get_if<Ready>(&rig.details.state());
   REQUIRE(ready != nullptr);
-  CHECK(ready->arrival.station == pensacola());
-  CHECK(ready->arrival.request == rig.query.request());
+  CHECK(station_of(ready->arrival) == pensacola());
+  const auto* const arrival = std::get_if<FetchedArrival>(&ready->arrival);
+  REQUIRE(arrival != nullptr);
+  CHECK(arrival->request == rig.query.request());
   CHECK(ready->inputs == rig.inputs());
 
   // The header.
@@ -234,7 +238,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   const std::size_t sent = rig.sent();
-  const auto raw = std::get<Ready>(rig.details.state()).arrival.raw;
+  const auto raw = source_of(std::get<Ready>(rig.details.state()).arrival);
   // The residual shown: a visibility kept across the units change.
   rig.details.series()->setVisible(2, true);
 
@@ -247,7 +251,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
   CHECK(rig.details.kind() == Details::Kind::Ready);
   CHECK(rig.stat_values().front() == QStringLiteral("1.0 ft"));
   CHECK(rig.details.unitLine() == QStringLiteral("ft above MLLW"));
-  CHECK(std::get<Ready>(rig.details.state()).arrival.raw == raw);
+  CHECK(source_of(std::get<Ready>(rig.details.state()).arrival) == raw);
   const mov::app::SeriesListModel& series = *rig.details.series();
   CHECK(series.data(series.index(2), Role::VisibleRole).toBool());
 
@@ -408,10 +412,10 @@ TEST_CASE("Details' pool work: series derived once, freed off this thread",
   const auto check_shown = [&rig] {
     const auto& ready = std::get<Ready>(rig.details.state());
     const mov::app::Displayed anew = mov::app::derive_display(
-        {.source = ready.arrival.raw,
+        {.source = source_of(ready.arrival),
          .inputs = mov::app::derivation_inputs(ready.inputs)},
-        {.owner = ready.arrival.station,
-         .requested = ready.arrival.requested,
+        {.owner = station_of(ready.arrival),
+         .requested = requested_of(ready.arrival),
          .zone = rig.display.time_zone(),
          .now = rig.time.now()});
     CHECK(ready.shown->series() == anew.series());
@@ -738,7 +742,7 @@ TEST_CASE("a new selection never shows the previous station's data",
   CHECK(rig.details.stats()->rowCount({}) == 0);
   rig.time.advance(0ms);
   REQUIRE(rig.settle());
-  CHECK(std::get<Ready>(rig.details.state()).arrival.station == buoy());
+  CHECK(station_of(std::get<Ready>(rig.details.state()).arrival) == buoy());
 }
 
 TEST_CASE("a selection change while the series are displayed drops them",
@@ -766,8 +770,9 @@ TEST_CASE("a selection change while the series are displayed drops them",
   bool mismatch = false;
   QObject::connect(&rig.details, &Details::stateChanged, [&] {
     const auto* ready = std::get_if<Ready>(&rig.details.state());
-    mismatch = mismatch or (ready != nullptr and
-                            rig.selection.current() != ready->arrival.station);
+    mismatch =
+        mismatch or (ready != nullptr and
+                     rig.selection.current() != station_of(ready->arrival));
   });
   rig.select(pensacola());
   // The pool's display finishes in this time; ManualTime does not move,
@@ -781,7 +786,7 @@ TEST_CASE("a selection change while the series are displayed drops them",
   if (clear) {
     CHECK(rig.details.kind() == Details::Kind::Empty);
   } else {
-    CHECK(std::get<Ready>(rig.details.state()).arrival.station == buoy());
+    CHECK(station_of(std::get<Ready>(rig.details.state()).arrival) == buoy());
   }
 }
 

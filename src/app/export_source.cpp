@@ -19,9 +19,10 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/compare_chart_feed.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compare_words.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/image_page.hpp"
@@ -153,8 +154,8 @@ void follow_chart(const Chart& chart, QObject* receiver,
 
 /// The legend names each station and where it is from, so the title only
 /// counts them.
-[[nodiscard]] PictureWords comparison_words(const CompareChartFeed& feed,
-                                            StationSources stations) {
+[[nodiscard]] PictureWords compare_picture_words(const CompareChartFeed& feed,
+                                                 StationSources stations) {
   const Chart& chart = feed.chart();
   const auto shown = std::ranges::count(chart.visibility(), true);
   return {.title = shown == 1
@@ -204,19 +205,19 @@ std::expected<view::StationSnapshot, NoSnapshot> station_snapshot(
       .window = chart.viewport().transform(&view::Viewport::window)};
 }
 
-view::CompareSnapshot compare_snapshot(const ComparisonSources& comparison,
+view::CompareSnapshot compare_snapshot(const CompareSources& compare,
                                        StationSources stations) {
   view::CompareSnapshot snapshot{
-      .measure = comparison.feed.measure(),
+      .measure = compare.feed.measure(),
       .members = {},
-      .span = comparison.fetch.covered(),
-      .window = comparison.feed.chart().viewport().transform(
-          &view::Viewport::window)};
+      .span = compare.data.covered(),
+      .window =
+          compare.feed.chart().viewport().transform(&view::Viewport::window)};
   const auto exported =
       [&](const Member& member) -> std::optional<view::CompareMember> {
     // Both are there: the fetches have a state for each member, and the set
     // drops the stations of a layer with it.
-    const MemberState* const state = comparison.fetch.state(member.id);
+    const MemberState* const state = compare.data.state(member.id);
     const auto station =
         export_station(stations, view::station_of(member.choice));
     if (state == nullptr or not station) {
@@ -225,7 +226,7 @@ view::CompareSnapshot compare_snapshot(const ComparisonSources& comparison,
     return view::CompareMember{.state = member_in(*state, *station),
                                .shown = member.shown};
   };
-  std::ranges::transform(comparison.set.members(), snapshot.members.begin(),
+  std::ranges::transform(compare.set.members(), snapshot.members.begin(),
                          [&exported](const std::optional<Member>& member) {
                            return member.and_then(exported);
                          });
@@ -257,22 +258,21 @@ ExportSource station_source(Details& details, StationSources stations) {
               }};
 }
 
-ExportSource comparison_source(ComparisonSources comparison,
-                               StationSources stations) {
+ExportSource compare_source(CompareSources compare, StationSources stations) {
   using Snapshot = std::expected<view::ExportSnapshot, NoSnapshot>;
-  return {.chart = comparison.feed.chart(),
-          .snapshot = [comparison, stations]() -> Snapshot {
-            if (comparison.feed.units_are_changing()) {
+  return {.chart = compare.feed.chart(),
+          .snapshot = [compare, stations]() -> Snapshot {
+            if (compare.feed.units_are_changing()) {
               return std::unexpected{NoSnapshot{UnitsChanging{}}};
             }
-            return compare_snapshot(comparison, stations);
+            return compare_snapshot(compare, stations);
           },
-          .words = [&feed = comparison.feed,
-                    stations] { return comparison_words(feed, stations); },
+          .words = [&feed = compare.feed,
+                    stations] { return compare_picture_words(feed, stations); },
           .on_change =
-              [comparison, stations](QObject* receiver,
-                                     const std::function<void()>& changed) {
-                const auto& [set, fetch, feed] = comparison;
+              [compare, stations](QObject* receiver,
+                                  const std::function<void()>& changed) {
+                const auto& [set, data, feed] = compare;
                 follow_chart(feed.chart(), receiver, changed);
                 // What the chart does not show: a member that joins, waits or
                 // fails.
@@ -280,7 +280,7 @@ ExportSource comparison_source(ComparisonSources comparison,
                 QObject::connect(&set, &CompareSet::removed, receiver, changed);
                 QObject::connect(&set, &CompareSet::shownChanged, receiver,
                                  changed);
-                QObject::connect(&fetch, &CompareFetch::stateChanged, receiver,
+                QObject::connect(&data, &CompareData::stateChanged, receiver,
                                  changed);
                 QObject::connect(&feed, &CompareChartFeed::measureChanged,
                                  receiver, changed);

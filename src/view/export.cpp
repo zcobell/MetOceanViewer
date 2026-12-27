@@ -755,18 +755,34 @@ std::string_view extension(ImageFormat format) {
   return format == ImageFormat::png ? "png" : "pdf";
 }
 
-/// What a file's name says of its series when all of them have one part that is
-/// not observed; else "".
+/// What a file's name says of a series of `role`; "" for what anyone would
+/// expect in it.
+std::string_view role_in_name(SeriesRole role) {
+  switch (role) {
+    case SeriesRole::predicted:
+      return "-predicted";
+    case SeriesRole::residual:
+      return "-residual";
+    case SeriesRole::observed:
+    case SeriesRole::other:
+      break;
+  }
+  return "";
+}
+
+/// What a file's name says of its series, when it says the same of all of them;
+/// else "". By what the file holds and not by the measure: a chart of
+/// observations can have nothing but stand-ins. Precondition: a contributor.
 std::string_view part_in_name(std::span<const Contributor> contributors) {
-  const auto all_are = [contributors](SeriesRole role) {
-    return std::ranges::all_of(
-        contributors | std::views::transform(&Contributor::series) |
-            std::views::join,
-        [role](const SharedSeries& s) { return s->role() == role; });
-  };
-  return all_are(SeriesRole::predicted)  ? "-predicted"
-         : all_are(SeriesRole::residual) ? "-residual"
-                                         : "";
+  const std::string_view part =
+      role_in_name(contributors.front().series.front()->role());
+  const bool same = std::ranges::all_of(
+      contributors | std::views::transform(&Contributor::series) |
+          std::views::join,
+      [part](const SharedSeries& s) {
+        return role_in_name(s->role()) == part;
+      });
+  return same ? part : "";
 }
 
 /// ExportPlan::file_name. Precondition: a contributor.

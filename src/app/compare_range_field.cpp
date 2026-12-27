@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "mov/app/clock.hpp"
-#include "mov/app/compare_fetch.hpp"
+#include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/query.hpp"
@@ -27,20 +27,20 @@
 
 namespace mov::app {
 
-CompareRangeField::CompareRangeField(const CompareSet& set, CompareFetch& fetch,
+CompareRangeField::CompareRangeField(const CompareSet& set, CompareData& data,
                                      const Query& query, const Clock& clock,
                                      const DisplaySetting& display,
                                      QObject* parent)
     : RangeField{clock, display, parent},
       set_{&set},
-      fetch_{&fetch},
+      data_{&data},
       query_{&query} {
-  QObject::connect(fetch_, &CompareFetch::rangeChanged, this,
+  QObject::connect(data_, &CompareData::rangeChanged, this,
                    &RangeField::rangeChanged);
   // The Query's range is shown while the set has none.
   QObject::connect(query_, &Query::rangeChanged, this,
                    &RangeField::rangeChanged);
-  // The last member takes the range with it, untold by CompareFetch.
+  // The last member takes the range with it, untold by CompareData.
   QObject::connect(set_, &CompareSet::removed, this, &RangeField::rangeChanged);
   QObject::connect(set_, &CompareSet::added, this,
                    &RangeField::rangeNotesChanged);
@@ -69,7 +69,7 @@ bool CompareRangeField::has_file() const {
 }
 
 core::QueryRange CompareRangeField::asked_range() const {
-  const CompareRange* const range = fetch_->range();
+  const CompareRange* const range = data_->range();
   return range != nullptr ? asked_of(*range) : query_->request().range;
 }
 
@@ -124,7 +124,7 @@ void CompareRangeField::choose(const core::QueryRange& range) {
 }
 
 void CompareRangeField::fetch(const core::QueryRange& range) {
-  fetch_->set_range(range);
+  data_->set_range(range);
 }
 
 }  // namespace mov::app

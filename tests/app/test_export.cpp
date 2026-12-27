@@ -201,7 +201,7 @@ struct Rig {
   [[nodiscard]] Export& file() const { return *exporter; }
   /// Presses Export and accepts the save dialog with `target`.
   void save(Format format, const std::filesystem::path& target,
-            Series series = Series::Shown, Range range = Range::Fetched) const {
+            Series series = Series::Shown, Range range = Range::Whole) const {
     REQUIRE(exporter->refusal(Scope::Station, format, series, range) ==
             QString{});
     REQUIRE(
@@ -244,7 +244,7 @@ struct Rig {
   }
   [[nodiscard]] std::string csv(
       view::SeriesChoice series = view::SeriesChoice::shown,
-      view::RangeChoice range = view::RangeChoice::fetched) const {
+      view::RangeChoice range = view::RangeChoice::whole) const {
     return io::format_csv(
         std::get<view::CsvTables>(tables({.format = view::DataFormat::csv,
                                           .series = series,
@@ -291,7 +291,7 @@ struct Rig {
       std::make_unique<Export>(app::ExportServices{
           .station = chart_alone(),
           // Of Details and of a comparison: test_compare_export.cpp.
-          .comparison = nothing_selected(),
+          .compare = nothing_selected(),
           .netcdf = queue,
           .image_page = page.source(),
           .image_pool = image_pool,
@@ -362,10 +362,10 @@ TEST_CASE("a station that its catalog does not hold is its id",
   CHECK(without.station == dropped.station);
   // Without a position only the CSV can be written.
   CHECK(rig.file().refusal(Scope::Station, Format::Csv, Series::Shown,
-                           Range::Fetched) == QString{});
+                           Range::Whole) == QString{});
   CHECK(rig.file()
             .refusal(Scope::Station, Format::StationNetcdf, Series::Shown,
-                     Range::Fetched)
+                     Range::Whole)
             .contains(QStringLiteral("9999999")));
 }
 
@@ -404,10 +404,10 @@ TEST_CASE("a chart of several stations is not exported as the first one's",
   CHECK(snapshot.error() == app::NoSnapshot{app::SeveralStations{}});
   for (const Format format : {Format::Csv, Format::Imeds, Format::Png}) {
     CHECK(rig.file()
-              .refusal(Scope::Station, format, Series::All, Range::Fetched)
+              .refusal(Scope::Station, format, Series::All, Range::Whole)
               .contains(QStringLiteral("series of several stations")));
     CHECK(rig.file()
-              .propose(Scope::Station, format, Series::All, Range::Fetched)
+              .propose(Scope::Station, format, Series::All, Range::Whole)
               .isEmpty());
   }
 }
@@ -419,10 +419,10 @@ TEST_CASE("a chart without series exports nothing", "[app][export]") {
                   .has_value());
   CHECK_FALSE(
       rig.file()
-          .refusal(Scope::Station, Format::Csv, Series::All, Range::Fetched)
+          .refusal(Scope::Station, Format::Csv, Series::All, Range::Whole)
           .isEmpty());
   CHECK(rig.file()
-            .propose(Scope::Station, Format::Csv, Series::All, Range::Fetched)
+            .propose(Scope::Station, Format::Csv, Series::All, Range::Whole)
             .isEmpty());
 }
 
@@ -486,7 +486,7 @@ TEST_CASE("an export writes station netCDF in canonical units, and says so",
   // Byte for byte io's file of the clock's time.
   const auto prepared = rig.tables({.format = view::DataFormat::station_netcdf,
                                     .series = view::SeriesChoice::shown,
-                                    .range = view::RangeChoice::fetched});
+                                    .range = view::RangeChoice::whole});
   REQUIRE(io::write_station_netcdf(
               dir / "direct.nc",
               std::get<view::StationNetcdfTable>(prepared).table, {},
@@ -504,7 +504,7 @@ TEST_CASE("an export writes the chart as an image", "[app][export][image]") {
   Rig rig;
   rig.chart.zoomAt(0.5, 1.0 / 3.0);
   const QUrl proposed =
-      rig.file().propose(Scope::Station, format, Series::All, Range::Fetched);
+      rig.file().propose(Scope::Station, format, Series::All, Range::Whole);
   // The days of the window, whatever range the data's choice names.
   CHECK(proposed.fileName() ==
         QStringLiteral("noaa_coops-8729840-20261220-20261221") +
@@ -530,7 +530,7 @@ TEST_CASE("a series in a pane of its own is told to the image's page",
   Rig rig;
   rig.chart.setVisible(gauge::residual, true);
   static_cast<void>(rig.file().propose(Scope::Station, Format::Png,
-                                       Series::Shown, Range::Fetched));
+                                       Series::Shown, Range::Whole));
   CHECK(rig.page.asked_panes == 2);
 }
 
@@ -553,10 +553,10 @@ TEST_CASE("a station without a row has no image", "[app][export][image]") {
   REQUIRE_FALSE(rig.chart.viewport().has_value());
   const Format format = GENERATE(Format::Png, Format::Pdf);
   CHECK(rig.file()
-            .refusal(Scope::Station, format, Series::Shown, Range::Fetched)
+            .refusal(Scope::Station, format, Series::Shown, Range::Whole)
             .contains(QStringLiteral("no data")));
   CHECK(rig.file()
-            .propose(Scope::Station, format, Series::Shown, Range::Fetched)
+            .propose(Scope::Station, format, Series::Shown, Range::Whole)
             .isEmpty());
   CHECK_FALSE(rig.page.asked_for.has_value());
 }
@@ -569,10 +569,10 @@ TEST_CASE("an image needs a shown series", "[app][export][image]") {
   const Format format = GENERATE(Format::Png, Format::Pdf);
   // All is a choice of the data formats.
   CHECK(rig.file()
-            .refusal(Scope::Station, format, Series::All, Range::Fetched)
+            .refusal(Scope::Station, format, Series::All, Range::Whole)
             .contains(QStringLiteral("hidden")));
   CHECK(rig.file()
-            .propose(Scope::Station, format, Series::All, Range::Fetched)
+            .propose(Scope::Station, format, Series::All, Range::Whole)
             .isEmpty());
   CHECK_FALSE(rig.page.asked_for.has_value());
 }
@@ -661,10 +661,10 @@ TEST_CASE("an export is of the chart at the press of Export", "[app][export]") {
   const ScratchDir dir;
   Rig rig;
   const std::string at_press = rig.csv();
-  REQUIRE(not rig.file()
-                  .propose(Scope::Station, Format::Csv, Series::Shown,
-                           Range::Fetched)
-                  .isEmpty());
+  REQUIRE(
+      not rig.file()
+              .propose(Scope::Station, Format::Csv, Series::Shown, Range::Whole)
+              .isEmpty());
   // While the save dialog is open, another station's data come.
   rig.chart.set_content(content_from(gauge_specs(), std::nullopt, "8729108"),
                         app::Reset{});
@@ -682,15 +682,14 @@ TEST_CASE("a format that cannot hold the chart says why", "[app][export]") {
   Rig rig;
   const auto refusal = [&](Format format) {
     return rig.file().refusal(Scope::Station, format, Series::Shown,
-                              Range::Fetched);
+                              Range::Whole);
   };
   CHECK(refusal(Format::Csv) == QString{});
   CHECK(refusal(Format::StationNetcdf) == QString{});
   CHECK(refusal(Format::Imeds).contains(QStringLiteral("one series")));
-  CHECK(
-      rig.file()
-          .propose(Scope::Station, Format::Imeds, Series::Shown, Range::Fetched)
-          .isEmpty());
+  CHECK(rig.file()
+            .propose(Scope::Station, Format::Imeds, Series::Shown, Range::Whole)
+            .isEmpty());
   // Nothing was taken, so nothing is written, and that is told.
   {
     const MessageCapture messages;
@@ -715,7 +714,7 @@ TEST_CASE("the proposed file is a URL in the last export's folder",
   Rig rig;
   const auto propose = [&] {
     return rig.file().propose(Scope::Station, Format::Csv, Series::Shown,
-                              Range::Fetched);
+                              Range::Whole);
   };
   const QUrl first = propose();
   CHECK(first.isLocalFile());
@@ -740,7 +739,7 @@ TEST_CASE("a folder that is gone is not proposed again", "[app][export]") {
   rig.finish();
   std::filesystem::remove_all(folder);
   const QUrl proposed = rig.file().propose(Scope::Station, Format::Csv,
-                                           Series::Shown, Range::Fetched);
+                                           Series::Shown, Range::Whole);
   CHECK(QFileInfo{proposed.toLocalFile()}.absolutePath() == QDir::homePath());
 }
 
@@ -762,10 +761,10 @@ TEST_CASE("an export removes what a crash left of an earlier one",
 TEST_CASE("a dismissed save dialog writes nothing", "[app][export]") {
   const ScratchDir dir;
   Rig rig;
-  REQUIRE(not rig.file()
-                  .propose(Scope::Station, Format::Csv, Series::Shown,
-                           Range::Fetched)
-                  .isEmpty());
+  REQUIRE(
+      not rig.file()
+              .propose(Scope::Station, Format::Csv, Series::Shown, Range::Whole)
+              .isEmpty());
   const std::weak_ptr<const view::ShownSeries> series =
       rig.chart.content().series()[0].series;
   rig.chart.set_content(ChartContent{}, app::Reset{});
@@ -784,7 +783,7 @@ TEST_CASE("one export at a time", "[app][export]") {
   pool.hold(1);
   rig.save(Format::Csv, dir / "a.csv");
   CHECK(rig.file()
-            .propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched)
+            .propose(Scope::Station, Format::Csv, Series::Shown, Range::Whole)
             .isEmpty());
   pool.release();
   rig.finish();
@@ -900,7 +899,7 @@ TEST_CASE("cancel before the pool runs the export", "[app][export]") {
   rig.file().cancel();
   CHECK(cancelling());
   CHECK(rig.file()
-            .propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched)
+            .propose(Scope::Station, Format::Csv, Series::Shown, Range::Whole)
             .isEmpty());
   // It stays as long as that takes.
   rig.time.advance(NotificationListModel::lifetime * 2);
@@ -1110,7 +1109,7 @@ TEST_CASE("an export that cannot be written says why", "[app][export]") {
   SECTION("not a file of this computer") {
     REQUIRE(
         not rig.file()
-                .propose(Scope::Station, format, Series::Shown, Range::Fetched)
+                .propose(Scope::Station, format, Series::Shown, Range::Whole)
                 .isEmpty());
     rig.file().saveTo(QUrl{QStringLiteral("https://example.org/a.csv")});
     CHECK_FALSE(rig.file().busy());
@@ -1153,7 +1152,7 @@ TEST_CASE("quitting asks nothing when no export is being saved",
   // The save dialog is open: nothing is being saved yet.
   REQUIRE_FALSE(
       rig.file()
-          .propose(Scope::Station, Format::Csv, Series::Shown, Range::Fetched)
+          .propose(Scope::Station, Format::Csv, Series::Shown, Range::Whole)
           .isEmpty());
   CHECK(rig.guard.requestQuit());
   rig.file().saveTo(url_of(dir / "target"));

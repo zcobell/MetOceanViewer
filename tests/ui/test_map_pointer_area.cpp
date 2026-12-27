@@ -240,7 +240,7 @@ TEST_CASE("a click on empty map leaves Compare open", "[map-pointer]") {
   rig.harness.click(beside(pensacola, -40));
   CHECK(not rig.state().selection()->active());
   CHECK(rig.state().comparePanel()->comparing());
-  CHECK(rig.state().compare_set().slot_of(ref<Ndbc>("PNSB1")).has_value());
+  CHECK(rig.state().compare().set().slot_of(ref<Ndbc>("PNSB1")).has_value());
 }
 
 // A press outside a popover or a menu closes it, and that is all it does:
@@ -356,10 +356,10 @@ TEST_CASE("a Shift click compares the station and leaves the selection",
   REQUIRE(rig.selected() == ref<Coops>("8729840"));
 
   rig.harness.click(beside(buoy, 3), Qt::LeftButton, Qt::ShiftModifier);
-  CHECK(rig.state().compare_set().slot_of(ref<Ndbc>("PNSB1")).has_value());
+  CHECK(rig.state().compare().set().slot_of(ref<Ndbc>("PNSB1")).has_value());
   CHECK(rig.selected() == ref<Coops>("8729840"));
   rig.harness.click(beside(buoy, 3), Qt::LeftButton, Qt::ShiftModifier);
-  CHECK_FALSE(rig.state().compare_set().slot_of(ref<Ndbc>("PNSB1")));
+  CHECK_FALSE(rig.state().compare().set().slot_of(ref<Ndbc>("PNSB1")));
 
   // On empty map it does nothing.
   rig.harness.click(beside(pensacola, -40), Qt::LeftButton, Qt::ShiftModifier);

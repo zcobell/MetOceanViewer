@@ -566,9 +566,9 @@ Item {
         exporter: shell.appState.exporter
         details: shell.appState.details
         // Its stations may still load: the dialog says of each what it lacks.
-        comparison: shell.comparePanel.count > 0 ? shell.comparePanel.chart : null
+        compareChart: shell.comparePanel.count > 0 ? shell.comparePanel.chart : null
         // As short as a station's name: six names would set the dialog's width.
-        comparisonName: shell.comparePanel.count === 1 ? shell.comparePanel.memberNames : qsTr("%1 stations").arg(shell.comparePanel.count)
+        compareName: shell.comparePanel.count === 1 ? shell.comparePanel.memberNames : qsTr("%1 stations").arg(shell.comparePanel.count)
         comparing: shell.comparePanel.comparing
         // The expanded chart it was opened from may close under it.
         focusFallback: shell.focusFallback

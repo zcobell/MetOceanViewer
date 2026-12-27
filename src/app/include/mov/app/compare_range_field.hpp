@@ -17,12 +17,12 @@
 
 namespace mov::app {
 
-class CompareFetch;
+class CompareData;
 class CompareSet;
 class Query;
 
 /// The Range field of Compare mode (docs/chart-design.md §7.3): the one range
-/// of the set, CompareFetch's.
+/// of the set, CompareData's.
 ///
 /// - Without members there is none to edit: the field is off, says why, and
 ///   shows the Query's range, which the first member brings.
@@ -31,7 +31,7 @@ class Query;
 ///   predictions (decision 121). A member whose data end sooner says so in its
 ///   row. A file's station can have data on any day: with one, all are offered.
 /// - "Fetch range" with the range that is there asks again for the members that
-///   have no data (CompareFetch::set_range).
+///   have no data (CompareData::set_range).
 ///
 /// QML reads it as a RangeField.
 class CompareRangeField final : public RangeField {
@@ -39,7 +39,7 @@ class CompareRangeField final : public RangeField {
 
  public:
   /// Each reference must outlive the object.
-  CompareRangeField(const CompareSet& set, CompareFetch& fetch,
+  CompareRangeField(const CompareSet& set, CompareData& data,
                     const Query& query, const Clock& clock,
                     const DisplaySetting& display, QObject* parent = nullptr);
   CompareRangeField(const CompareRangeField&) = delete;
@@ -65,7 +65,7 @@ class CompareRangeField final : public RangeField {
   [[nodiscard]] std::vector<view::StationChoice> served() const;
 
   const CompareSet* set_;
-  CompareFetch* fetch_;
+  CompareData* data_;
   const Query* query_;
 };
 

@@ -75,7 +75,7 @@ const std::filesystem::path file{"/home/u/out/a.csv"};
 [[nodiscard]] view::ExportRequest as(DataFormat format) {
   return view::DataExport{.format = format,
                           .series = view::SeriesChoice::shown,
-                          .range = view::RangeChoice::fetched};
+                          .range = view::RangeChoice::whole};
 }
 
 /// A sentence or more of plain text.
