@@ -1815,7 +1815,12 @@ KWallet, and a keychain that prompts.
       Mapbox's JSON error (an object with a string `message`), since a filtering proxy's
       403 says nothing of the token; any other status is unverified; no answer is
       unreachable. It follows no redirect, retries nothing (a 429 is not sent again on the
-      user's account) and has one deadline for all of it. `cancel()`, called when a check
+      user's account) and has one deadline for all of it, 15 s, counted in ten parts of 1.5 s,
+      each when the GUI thread's loop hears it is over. Making the map at the start holds the
+      thread, no answer is heard meanwhile, and a plain timer would have a refused token pass
+      for a server out of reach; a stretch without a turn of the loop costs one part at most.
+      A check ends within 15 s plus ten times the longest such stretch. A 403 without its
+      whole body by then is unverified. `cancel()`, called when a check
       is superseded and when `MapboxSetting` goes, aborts it unanswered. It is outside
       `providers::Network`; providers-design P1 records the exception.
       `ui::CompositionRoot` owns it, chosen by its second argument (`MapboxApi` for the
