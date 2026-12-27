@@ -27,7 +27,7 @@ struct Block {
 };
 
 /// The non-decreasing values nearest to `wanted` in the least squares
-/// (isotonic regression, by pooling neighbours that are out of order).
+/// (isotonic regression, by pooling neighbors that are out of order).
 [[nodiscard]] std::vector<double> nearest_in_order(
     std::span<const double> wanted) {
   std::vector<Block> blocks;
@@ -59,7 +59,7 @@ std::optional<std::vector<double>> spread_labels(std::span<const double> wanted,
   if (not(static_cast<double>(count) * letter_disc_px <= pane_px)) {
     return std::nullopt;
   }
-  // From the first centre there can be to the last.
+  // From the first center there can be to the last.
   const double room = pane_px - letter_disc_px;
   const auto gaps = static_cast<double>(count - 1);
   const double apart =

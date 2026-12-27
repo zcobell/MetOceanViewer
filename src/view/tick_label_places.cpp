@@ -20,7 +20,7 @@ namespace mov::view {
 
 namespace {
 
-// The centre nearest its tick at which the label is inside the plot; nullopt
+// The center nearest its tick at which the label is inside the plot; nullopt
 // where there is none. The first comparison is false for a NaN too.
 std::optional<double> inside(const AxisLabelBox& label, double plot_width_px) {
   if (not(label.width_px <= plot_width_px) or

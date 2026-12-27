@@ -68,10 +68,10 @@ bool report(std::ostream& out, std::string_view name, const Outcome& outcome) {
   return outcome.has_value();
 }
 
-// The colour of the render check's style, and how close a pixel must be.
+// The color of the render check's style, and how close a pixel must be.
 constexpr std::string_view render_style_json = R"({
   "version": 8,
-  "name": "MetOceanViewer self-test: one opaque colour, no sources",
+  "name": "MetOceanViewer self-test: one opaque color, no sources",
   "sources": {},
   "layers": [{"id": "background", "type": "background",
               "paint": {"background-color": "#12ab34"}}]
@@ -141,7 +141,7 @@ class MapCheck {
                                        : frame.pixelColor(frame.width() / 2,
                                                           frame.height() / 2);
     if (seen.isValid() and same_colour(seen, render_colour)) {
-      return seen.name().toStdString() + " at the map's centre";
+      return seen.name().toStdString() + " at the map's center";
     }
     return std::unexpected{
         "no frame showed " + render_colour.name().toStdString() + " (last " +

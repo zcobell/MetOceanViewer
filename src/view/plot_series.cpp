@@ -53,7 +53,7 @@ std::optional<Duration> lower_median(
   return *middle;
 }
 
-/// Whether steps[k], between two neighbouring samples, breaks the line:
+/// Whether steps[k], between two neighboring samples, breaks the line:
 /// longer than gap_step_factor times the local step, the larger of the lower
 /// medians of the up to gap_step_neighbours steps on either side.
 bool breaks_between_rows(std::span<const Duration> steps,
@@ -77,7 +77,7 @@ bool breaks_between_rows(std::span<const Duration> steps,
   const std::optional<Duration> before_median = lower_median(before);
   const std::optional<Duration> after_median = lower_median(after);
   if (not before_median and not after_median) {
-    return false;  // no neighbouring step to judge it by
+    return false;  // no neighboring step to judge it by
   }
   const Duration local = std::max({before_median.value_or(Duration::zero()),
                                    after_median.value_or(Duration::zero())});

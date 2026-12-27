@@ -151,10 +151,10 @@ std::optional<PlotRange> PlotRange::holding(core::ValueRange visible) noexcept {
   if (wide_enough(lo, hi)) {
     return PlotRange{lo, hi};
   }
-  // Flat or near-flat: plus or minus a power of ten at the centre's order
+  // Flat or near-flat: plus or minus a power of ten at the center's order
   // of magnitude (one at zero), at least 128 subnormal steps. That is more
-  // than a tenth of |centre|, so the range holds [a, b] and is wide enough.
-  // std::midpoint keeps a subnormal centre (a / 2 + b / 2 rounds
+  // than a tenth of |center|, so the range holds [a, b] and is wide enough.
+  // std::midpoint keeps a subnormal center (a / 2 + b / 2 rounds
   // denorm_min to 0).
   const double centre = std::midpoint(a, b);
   const double size = std::abs(centre);

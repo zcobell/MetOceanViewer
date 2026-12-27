@@ -23,7 +23,7 @@ namespace {
 
 using core::Time;
 
-/// The later of two neighbouring times when it is the nearer to `at`.
+/// The later of two neighboring times when it is the nearer to `at`.
 [[nodiscard]] Time nearer(Time earlier, Time later, Time at) noexcept {
   return detail::distance(later, at) < detail::distance(earlier, at) ? later
                                                                      : earlier;

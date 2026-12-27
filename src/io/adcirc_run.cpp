@@ -62,7 +62,7 @@ constexpr double far_from_centre = 45.0;
 constexpr double near_centre_in_mesh = 20.0;
 constexpr double near_any_centre = 5.0;
 
-// The usual centre of a run with a rotated pole, in rotated coordinates.
+// The usual center of a run with a rotated pole, in rotated coordinates.
 constexpr core::Xy rotated_centre{.x = 0.0, .y = 45.0};
 
 // A fill value or a NaN is not a position.

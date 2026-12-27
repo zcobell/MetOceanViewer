@@ -469,7 +469,7 @@ class Decoder {
     return caps;
   }
 
-  // Heights in metres above MSL, by datum token; MSL itself, if listed, is 0.
+  // Heights in meters above MSL, by datum token; MSL itself, if listed, is 0.
   [[nodiscard]] Decoded<core::DatumTable> datums_of(const Value& object) {
     const auto members = object_of(object);
     if (not members) {

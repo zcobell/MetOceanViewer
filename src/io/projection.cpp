@@ -143,7 +143,7 @@ std::string epsg_name(core::Epsg crs) {
   return std::format("EPSG:{}", crs.code());
 }
 
-// The accuracy, in metres, above which a transformation is called approximate.
+// The accuracy, in meters, above which a transformation is called approximate.
 constexpr double approximate_above_m = 1.0;
 
 }  // namespace

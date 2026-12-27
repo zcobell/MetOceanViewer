@@ -114,14 +114,14 @@ QImage render_glyph(const GlyphSpec& spec) {
   constexpr double opsz_min = 20;
   font.setVariableAxis(QFont::Tag{"opsz"},
                        static_cast<float>(std::max(opsz_min, glyph_size)));
-  // Centred on the glyph's ink, not its advance and line box, which an icon
+  // Centered on the glyph's ink, not its advance and line box, which an icon
   // font does not fill evenly. The font's tight bounds place it first; the
   // ink as drawn then corrects that, as the bounds are the default
   // instance's on some platforms (CoreText: the ink stood two device
-  // pixels off centre on macOS) and ignore the rasterizer's rounding.
+  // pixels off center on macOS) and ignore the rasterizer's rounding.
   const QFontMetricsF metrics{font};
   const QRectF bounds = metrics.tightBoundingRect(spec.glyph);
-  // The centre of the image in logical px: side / ratio, which ceil() may
+  // The center of the image in logical px: side / ratio, which ceil() may
   // make a little more than pixel_size.
   const double logical_side = side / spec.device_pixel_ratio;
   const QPointF centre{logical_side / 2, logical_side / 2};
@@ -138,7 +138,7 @@ QImage render_glyph(const GlyphSpec& spec) {
   if (ink.isNull()) {
     return drawn(spec, font, side, origin, disc);
   }
-  // Where the ink's centre is, against the trial's centre (side device px).
+  // Where the ink's center is, against the trial's center (side device px).
   const QPointF ink_centre{(ink.left() + ink.right() + 1) / 2.0,
                            (ink.top() + ink.bottom() + 1) / 2.0};
   const QPointF off_centre =

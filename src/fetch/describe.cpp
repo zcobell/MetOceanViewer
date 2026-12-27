@@ -334,7 +334,7 @@ constexpr std::array warning_codes{
                      "were put right"},
     Row<WarningCode>{WarningCode::station_axes_judged_exchanged,
                      "longitude and latitude were read as exchanged, judged "
-                     "by the centre of the run's projection: check the "
+                     "by the center of the run's projection: check the "
                      "positions"},
     Row<WarningCode>{WarningCode::station_axes_uncertain,
                      "longitude and latitude may be exchanged in the file, "

@@ -122,7 +122,7 @@ using Flag = std::expected<std::optional<bool>, Skip>;
       .transform_error([](core::LocationError) { return Skip::position; });
 }
 
-// The elevation in metres above mean sea level; absent is nullopt.
+// The elevation in meters above mean sea level; absent is nullopt.
 [[nodiscard]] std::expected<std::optional<core::Length>, Skip> elevation_of(
     const xml::Element& e) {
   const std::string* text = attribute(e, "elev");
