@@ -344,8 +344,8 @@ TEST_CASE("The card grows by a pane, and what is under the plots goes with it",
   CHECK(rig.bottom("detailsSummary") == summary);
 }
 
-// The two motions of the first card are drawn on different things: its place and
-// its height.
+// The two motions of the first card are drawn on different things: its place
+// and its height.
 TEST_CASE("A card that comes grows on its way in", "[ui][chart_motion]") {
   CardRig rig;
   const double home = rig.left();

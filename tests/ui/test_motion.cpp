@@ -259,10 +259,9 @@ TEST_CASE("A second click turns a menu round from where it is",
     REQUIRE(clock.pass_until([&] { return opacity_of(menu) == 1.0; }));
     toggle(menu);
     REQUIRE(leaving(harness) != nullptr);
-    REQUIRE(clock.pass_until(
-        [&] {
-          return leaving(harness)->property("remaining").toDouble() < 1.0;
-        }));
+    REQUIRE(clock.pass_until([&] {
+      return leaving(harness)->property("remaining").toDouble() < 1.0;
+    }));
     const double left = leaving(harness)->property("remaining").toDouble();
     toggle(menu);
     CHECK(is_open(menu));
@@ -580,7 +579,8 @@ TEST_CASE("A project's row fades in, and out on Remove", "[ui][motion]") {
 
   harness.click(*item_in(*row(), "remove"));
   CHECK(rig.state().projectLayers()->count() == 1);
-  CHECK(clock.pass_until([&] { return rig.state().projectLayers()->count() == 0; }));
+  CHECK(clock.pass_until(
+      [&] { return rig.state().projectLayers()->count() == 0; }));
 }
 
 TEST_CASE("A tooltip fades in and goes at once", "[ui][motion]") {
