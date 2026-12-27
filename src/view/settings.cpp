@@ -47,6 +47,8 @@ constexpr Choice theme_tokens{
                std::pair{ThemePreference::dark, std::string_view{"Dark"}}}};
 constexpr SettingKey<ThemePreference, decltype(theme_tokens)> theme_key{
     .name = "appearance/theme", .codec = theme_tokens};
+constexpr SettingKey<bool, Flag> reduce_motion_key{
+    .name = "appearance/reduceMotion", .codec = {}};
 constexpr SettingKey<bool, Flag> updates_enabled_key{.name = "updates/enabled",
                                                      .codec = {}};
 constexpr Choice unit_tokens{std::array{
@@ -328,6 +330,8 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
   const UserSettings settings{
       .preferences =
           {.theme = reader.read(theme_key, defaults.preferences.theme),
+           .reduce_motion = reader.read(reduce_motion_key,
+                                        defaults.preferences.reduce_motion),
            .updates_enabled = reader.read(updates_enabled_key,
                                           defaults.preferences.updates_enabled),
            .display = {.units = reader.read(units_key,
@@ -362,6 +366,7 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       record.and_then(&UpdateRecord::latest);
   return {
       theme_key.entry(settings.preferences.theme),
+      reduce_motion_key.entry(settings.preferences.reduce_motion),
       updates_enabled_key.entry(settings.preferences.updates_enabled),
       units_key.entry(settings.preferences.display.units),
       display_zone_key.entry(settings.preferences.display.zone),

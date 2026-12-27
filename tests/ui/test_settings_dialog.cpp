@@ -118,6 +118,13 @@ TEST_CASE("Settings' controls write the settings", "[ui][settings]") {
     click_laid_out(rig.harness, *item_named(rig.harness, "updatesToggle"));
     CHECK_FALSE(check->enabled());
   }
+  SECTION("Reduce motion") {
+    open_at(*dialog, "appearance");
+    CHECK_FALSE(rig.state().appearance()->reduceMotion());  // decision 147
+    click_laid_out(rig.harness,
+                   *item_named(rig.harness, "reduceMotionToggle"));
+    CHECK(rig.state().appearance()->reduceMotion());
+  }
   SECTION("the tile cache's Clear: at once, and says when it is done") {
     using Clear = mov::app::SettingsPage::TileCacheClear;
     const mov::app::SettingsPage& page = *rig.state().settingsPage();
