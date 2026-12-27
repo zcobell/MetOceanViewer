@@ -1136,6 +1136,13 @@ style A). The mockups are not in the repository.
      that did not confirm; always for IMEDS, which holds no station ids), closes the question, and
      the app stays open with the toast (`docs/chart-design.md` §6.4). On macOS a quit whose reason
      the app does not know asks, rather than cancel the export.
+144. **A chart's lines draw in from left to right (decided 2026-12-26, owner).** When a chart's
+     data is new (a station's first display, a new range, datum or measure, a compare member's
+     first line) its lines are revealed from the left over `Tokens.durationLong` with
+     `Tokens.easing`, and the card grows to the chart's height instead of jumping. A pan, a zoom,
+     a resize, a theme or units change of data already shown, and a refresh that appends points
+     stay instant; images and exports never animate (`docs/chart-design.md` §7). Decisions
+     130 to 143 are on the branch `phase6-design` until Phase 6 starts.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
