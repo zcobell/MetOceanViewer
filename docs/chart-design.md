@@ -372,8 +372,11 @@ the expanded chart could be, or the Details card's three over 441 × 720:
   0.01 / 0.03 ms a frame. What is left is drawing the pixels, here on the CPU (llvmpipe): 13 / 18
   ms a frame for the card with a year of minutes, 14 / 46 for six series of it, where a pan takes
   19 / 22 and 49 / 52. In the application, 1,280 × 1,000 over the map (a debug build), the 300 ms
-  had 20 frames of 14 / 16 ms, and with the card growing 15 of 17 / 19: its shadow is drawn again
-  for every height.
+  had 20 frames of 14 / 16 ms, and with the card growing 15 of 17 / 19.
+- **The card that grows** (2026-12-27, the application, `QSG_RENDERER_DEBUG=render`): over ten
+  runs of the residual's pane coming and going, 13 to 18 frames each, the window was drawn once a
+  frame. Beside that only the pane's lines were drawn, once as they came, and the picture of the
+  pane, once as it went. The card's shadow is computed in the window's own pass (`RaisedSurface`).
 - C16 measured the same layer at 140 px of height, and Qt Graphs beside it. Its pans took 1.2 to
   12.6 ms on the `Shape`, and 7.3 to 308 ms on Qt Graphs.
 

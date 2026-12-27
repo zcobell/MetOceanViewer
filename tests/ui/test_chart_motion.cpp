@@ -25,6 +25,7 @@
 #include "mov/app/chart_models.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/test/manual_animation.hpp"
@@ -292,6 +293,12 @@ struct CardRig {
   [[nodiscard]] double card() const {
     return item_named(shell.harness, "detailsFrame")->height();
   }
+  /// Where the card's left edge is drawn.
+  [[nodiscard]] double left() const {
+    return item_named(shell.harness, "detailsFrame")
+        ->mapToScene(QPointF{0, 0})
+        .x();
+  }
   void pass(std::chrono::milliseconds by) {
     clock.pass(by);
     draw();
@@ -335,6 +342,46 @@ TEST_CASE("The card grows by a pane, and what is under the plots goes with it",
   CHECK(rig.card() == low);
   CHECK(rig.bottom("timeAxis") == axis);
   CHECK(rig.bottom("detailsSummary") == summary);
+}
+
+// The two motions of the first card are drawn on different things: its place and
+// its height.
+TEST_CASE("A card that comes grows on its way in", "[ui][chart_motion]") {
+  CardRig rig;
+  const double home = rig.left();
+  const double whole = rig.card();
+  rig.shell.state().selection()->clear();
+  rig.pass(500ms);
+  REQUIRE_FALSE(item_named(rig.shell.harness, "detailsFrame")->isVisible());
+
+  mov::test::select_a_station(rig.shell, "8729840");
+  // A frame of the card while it loads.
+  rig.draw();
+  const double low = rig.card();
+  REQUIRE(low < whole);
+  const app::Chart& shown = *rig.shell.state().details()->chart();
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return rig.shell.state().details()->kind() ==
+                   app::Details::Kind::Ready and
+               shown.unseenDebuts().isEmpty() and
+               mov::test::layout_number(rig.shell, "detailsHeight") == whole;
+      },
+      30s));
+  rig.draw();
+  CHECK(rig.left() > home);
+  CHECK_THAT(rig.card(), WithinAbs(low, 1.0));
+
+  rig.pass(100ms);
+  CHECK(rig.left() > home);
+  CHECK(rig.left() < home + 24.0);
+  check_come((rig.card() - low) / (whole - low), 100ms);
+  rig.pass(100ms);
+  // In its place, and still growing.
+  CHECK(rig.left() == home);
+  CHECK(rig.card() < whole);
+  rig.pass(100ms);
+  CHECK(rig.card() == whole);
 }
 
 TEST_CASE("Without motion the card has its height at once",

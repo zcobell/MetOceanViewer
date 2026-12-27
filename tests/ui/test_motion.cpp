@@ -4,9 +4,9 @@
 // What moves, and that it never makes anyone wait (docs/gui-design.md §6.7,
 // decision 147; src/ui/qml/design/PopupMotion.qml, CardMotion.qml,
 // Leaving.qml, src/ui/qml/DrawerMotion.qml, RowMotion.qml, ToastArea.qml).
-// Tokens.motion is off in every other test; here it is on. They advance
-// only as events are handled, in short steps (SlowMotion): what is checked
-// straight after a direct call is the first frame.
+// Tokens.motion is off by default; here it is on, and the clock of the
+// animations is the test's: what is checked before time passes is the first
+// frame.
 
 #include <qpa/qplatformdrag.h>
 #include <qpa/qwindowsysteminterface.h>
@@ -40,11 +40,11 @@
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/manual_animation.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "shell_rig.hpp"
-#include "slow_motion.hpp"
 #include "station_rig.hpp"
 
 using namespace mov::test;
@@ -125,8 +125,9 @@ QQuickItem* leaving(const QuickHarness& harness) {
   return harness.find(QStringLiteral("leaving"));
 }
 
-[[nodiscard]] bool wait_until_nothing_leaves(const QuickHarness& harness) {
-  return drive_until([&harness] { return leaving(harness) == nullptr; }, 5s);
+[[nodiscard]] bool wait_until_nothing_leaves(ManualAnimation& clock,
+                                             const QuickHarness& harness) {
+  return clock.pass_until([&harness] { return leaving(harness) == nullptr; });
 }
 
 /// Where the corner at the top left of `item` is drawn, its transforms applied.
@@ -197,7 +198,7 @@ TEST_CASE("A menu grows out of its button, open from its first frame",
           "[ui][motion]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, menu_over_button));
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   QObject& menu = *popup_named(harness, "menu");
   QQuickItem& opener = *item_named(harness, "opener");
@@ -213,9 +214,8 @@ TEST_CASE("A menu grows out of its button, open from its first frame",
   CHECK(motion_of(menu).property("origin").toPointF() == QPointF{0.0, 0.0});
 
   SECTION("it comes to its place") {
-    REQUIRE(drive_until(
-        [&] { return motion_of(menu).property("arrived").toDouble() == 1.0; },
-        5s));
+    REQUIRE(clock.pass_until(
+        [&] { return motion_of(menu).property("arrived").toDouble() == 1.0; }));
     CHECK(opacity_of(menu) == 1.0);
     check_popup_gap(harness, opener, menu);
   }
@@ -239,14 +239,14 @@ TEST_CASE("A second click turns a menu round from where it is",
           "[ui][motion]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, menu_over_button));
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   QObject& menu = *popup_named(harness, "menu");
   const QQuickItem& opener = *item_named(harness, "opener");
 
   SECTION("on its way in it closes, and is drawn no more than it was") {
     harness.click(opener);
-    REQUIRE(drive_until([&] { return opacity_of(menu) > 0.1; }, 5s));
+    REQUIRE(clock.pass_until([&] { return opacity_of(menu) > 0.1; }));
     const double reached = opacity_of(menu);
     toggle(menu);
     CHECK_FALSE(menu.property("visible").toBool());
@@ -256,23 +256,22 @@ TEST_CASE("A second click turns a menu round from where it is",
 
   SECTION("on its way out it opens, no less than it still was") {
     harness.click(opener);
-    REQUIRE(drive_until([&] { return opacity_of(menu) == 1.0; }, 5s));
+    REQUIRE(clock.pass_until([&] { return opacity_of(menu) == 1.0; }));
     toggle(menu);
     REQUIRE(leaving(harness) != nullptr);
-    REQUIRE(drive_until(
+    REQUIRE(clock.pass_until(
         [&] {
           return leaving(harness)->property("remaining").toDouble() < 1.0;
-        },
-        5s));
+        }));
     const double left = leaving(harness)->property("remaining").toDouble();
     toggle(menu);
     CHECK(is_open(menu));
     CHECK(opacity_of(menu) == left);
     CHECK(motion_of(menu).property("arrived").toDouble() > 0.0);
     // Two never show.
-    CHECK(wait_until_nothing_leaves(harness));
+    CHECK(wait_until_nothing_leaves(clock, harness));
     CHECK(is_open(menu));
-    CHECK(drive_until([&] { return opacity_of(menu) == 1.0; }, 5s));
+    CHECK(clock.pass_until([&] { return opacity_of(menu) == 1.0; }));
   }
 }
 
@@ -280,7 +279,7 @@ TEST_CASE("A closed menu takes no click, not even while it fades",
           "[ui][motion]") {
   QuickHarness harness;
   const QObject& root = *load_controls(harness, menu_over_button);
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   QObject& menu = *popup_named(harness, "menu");
   const QQuickItem& opener = *item_named(harness, "opener");
@@ -292,7 +291,7 @@ TEST_CASE("A closed menu takes no click, not even while it fades",
   harness.click(at);
   CHECK(clicks(root) == 1);
   CHECK(menu.property("triggered").toInt() == 0);
-  REQUIRE(wait_until_nothing_leaves(harness));
+  REQUIRE(wait_until_nothing_leaves(clock, harness));
   harness.click(at);
   CHECK(clicks(root) == 2);
 }
@@ -300,7 +299,7 @@ TEST_CASE("A closed menu takes no click, not even while it fades",
 TEST_CASE("A submenu grows out of its row, from the side", "[ui][motion]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, menu_over_button));
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   QObject& menu = *popup_named(harness, "menu");
   harness.click(*item_named(harness, "opener"));
@@ -315,7 +314,7 @@ TEST_CASE("A dialog grows about its center as its scrim comes",
   QuickHarness harness;
   static_cast<void>(load_controls(harness, dialog_from_button,
                                   {.width = 600, .height = 400}));
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   QObject& dialog = *popup_named(harness, "dialog");
   QQuickItem& opener = *item_named(harness, "opener");
@@ -331,21 +330,21 @@ TEST_CASE("A dialog grows about its center as its scrim comes",
   // It takes the clicks meant for what it covers from the first frame.
   harness.click(opener);
   CHECK(is_open(dialog));
-  CHECK(drive_until([&] { return color_of(scrim).alphaF() == whole; }, 5s));
+  CHECK(clock.pass_until([&] { return color_of(scrim).alphaF() == whole; }));
 
   REQUIRE(QMetaObject::invokeMethod(&dialog, "close"));
   CHECK_FALSE(dialog.property("visible").toBool());
   CHECK(opener.hasActiveFocus());
   REQUIRE(leaving(harness) != nullptr);
   CHECK(leaving(harness)->property("scrim").value<QColor>().alphaF() == whole);
-  CHECK(wait_until_nothing_leaves(harness));
+  CHECK(wait_until_nothing_leaves(clock, harness));
 }
 
 TEST_CASE("The drawer grows from its tab and folds back", "[ui][motion]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   QQuickItem* const drawer = item_named(harness, "drawer");
   const QQuickItem* const panel = item_named(harness, "sidePanel");
@@ -366,26 +365,24 @@ TEST_CASE("The drawer grows from its tab and folds back", "[ui][motion]") {
   CHECK(panel->width() == token(harness, "sidePanelWidth").toDouble());
 
   SECTION("open, the page is in its place") {
-    REQUIRE(drive_until(
-        [&] { return drawer->width() == open and panel->opacity() == 1.0; },
-        5s));
+    REQUIRE(clock.pass_until(
+        [&] { return drawer->width() == open and panel->opacity() == 1.0; }));
     CHECK(drawer->y() + drawer->height() ==
           rig.shell().property("height").toDouble() -
               token(harness, "space4").toDouble());
     CHECK(panel->x() == token(harness, "railWidth").toDouble());
     state.setOpen(false);
     CHECK(layout.property("drawerRight").toDouble() == drawer->x() + closed);
-    CHECK(drive_until(
-        [&] { return drawer->width() == closed and not panel->isVisible(); },
-        5s));
+    CHECK(clock.pass_until(
+        [&] { return drawer->width() == closed and not panel->isVisible(); }));
   }
 
   SECTION("a second click turns it round from where it is") {
-    REQUIRE(drive_until([&] { return drawer->width() > closed + 20.0; }, 5s));
+    REQUIRE(clock.pass_until([&] { return drawer->width() > closed + 20.0; }));
     const double reached = drawer->width();
     state.setOpen(false);
     CHECK(drawer->width() == reached);
-    CHECK(drive_until([&] { return drawer->width() == closed; }, 5s));
+    CHECK(clock.pass_until([&] { return drawer->width() == closed; }));
     CHECK_FALSE(panel->isVisible());
   }
 }
@@ -394,7 +391,7 @@ TEST_CASE("Toasts rise, move up for the next and sink", "[ui][motion]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   mov::app::NotificationListModel& model = *rig.state().notifications();
   QQuickItem* const area = item_named(harness, "toastArea");
@@ -413,7 +410,7 @@ TEST_CASE("Toasts rise, move up for the next and sink", "[ui][motion]") {
   const auto at_rest = [](const QQuickItem* item) {
     return item->opacity() == 1.0 and item->property("lower").toDouble() == 0.0;
   };
-  REQUIRE(drive_until([&] { return at_rest(first); }, 5s));
+  REQUIRE(clock.pass_until([&] { return at_rest(first); }));
 
   // The one above starts from where it was.
   model.post(toast("Second"));
@@ -421,7 +418,7 @@ TEST_CASE("Toasts rise, move up for the next and sink", "[ui][motion]") {
   QQuickItem* const second = toasts().back();
   CHECK(first->property("lower").toDouble() ==
         second->height() + token(harness, "space2").toDouble());
-  REQUIRE(drive_until([&] { return at_rest(first) and at_rest(second); }, 5s));
+  REQUIRE(clock.pass_until([&] { return at_rest(first) and at_rest(second); }));
 
   // Gone from the model and from screen readers at once; its picture sinks.
   const QSizeF size = second->size();
@@ -432,15 +429,15 @@ TEST_CASE("Toasts rise, move up for the next and sink", "[ui][motion]") {
   CHECK(leaving(harness)->property("drift").toPointF() == QPointF{0.0, 8.0});
   CHECK_FALSE(harness.accessibility_tree().contains(QStringLiteral("Second")));
   CHECK(first->property("lower").toDouble() < 0.0);
-  CHECK(drive_until([&] { return at_rest(first); }, 5s));
-  CHECK(wait_until_nothing_leaves(harness));
+  CHECK(clock.pass_until([&] { return at_rest(first); }));
+  CHECK(wait_until_nothing_leaves(clock, harness));
 }
 
 TEST_CASE("Details slides in where nothing showed, and out", "[ui][motion]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   QQuickItem* const card = item_named(harness, "detailsFrame");
   const double home = card->x();
@@ -448,9 +445,8 @@ TEST_CASE("Details slides in where nothing showed, and out", "[ui][motion]") {
   CHECK(card->isVisible());
   CHECK(card->opacity() < 1.0);
   CHECK(drawn_at(*card).x() > home);
-  REQUIRE(drive_until(
-      [&] { return card->opacity() == 1.0 and drawn_at(*card).x() == home; },
-      5s));
+  REQUIRE(clock.pass_until(
+      [&] { return card->opacity() == 1.0 and drawn_at(*card).x() == home; }));
 
   const QRectF stood{card->position(), card->size()};
   rig.state().selection()->clear();
@@ -460,14 +456,14 @@ TEST_CASE("Details slides in where nothing showed, and out", "[ui][motion]") {
   CHECK(leaving(harness)->property("place").toRectF() == stood);
   CHECK(leaving(harness)->property("face").value<QQuickItem*>() != card);
   CHECK(leaving(harness)->property("drift").toPointF() == QPointF{24.0, 0.0});
-  CHECK(wait_until_nothing_leaves(harness));
+  CHECK(wait_until_nothing_leaves(clock, harness));
 }
 
 TEST_CASE("The first-run card rises and fades", "[ui][motion]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   QQuickItem* const card = item_named(harness, "firstRunCard");
   REQUIRE(card->isVisible());
@@ -475,7 +471,7 @@ TEST_CASE("The first-run card rises and fades", "[ui][motion]") {
   CHECK_FALSE(card->isVisible());
   REQUIRE(leaving(harness) != nullptr);
   CHECK(leaving(harness)->property("drift").toPointF() == QPointF{0.0, 0.0});
-  REQUIRE(wait_until_nothing_leaves(harness));
+  REQUIRE(wait_until_nothing_leaves(clock, harness));
 
   // Again, on Help.
   const double home = card->y();
@@ -483,16 +479,15 @@ TEST_CASE("The first-run card rises and fades", "[ui][motion]") {
   CHECK(card->isVisible());
   CHECK(card->opacity() < 1.0);
   CHECK(drawn_at(*card).y() == home + 8.0);
-  CHECK(drive_until(
-      [&] { return card->opacity() == 1.0 and drawn_at(*card).y() == home; },
-      5s));
+  CHECK(clock.pass_until(
+      [&] { return card->opacity() == 1.0 and drawn_at(*card).y() == home; }));
 }
 
 TEST_CASE("The drop overlay fades, but not after a drop", "[ui][motion]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   const QQuickItem& overlay = *item_named(harness, "dropOverlay");
   QMimeData mime;
@@ -505,14 +500,14 @@ TEST_CASE("The drop overlay fades, but not after a drop", "[ui][motion]") {
                                              Qt::NoModifier)
               .isAccepted());
     CHECK(overlay.opacity() < 1.0);
-    CHECK(drive_until([&] { return overlay.opacity() == 1.0; }, 5s));
+    CHECK(clock.pass_until([&] { return overlay.opacity() == 1.0; }));
   };
   drag_in();
   static_cast<void>(QWindowSystemInterface::handleDrag(
       &harness.window(), nullptr, QPoint{}, Qt::IgnoreAction, Qt::NoButton,
       Qt::NoModifier));
   CHECK(overlay.isVisible());
-  CHECK(drive_until([&] { return not overlay.isVisible(); }, 5s));
+  CHECK(clock.pass_until([&] { return not overlay.isVisible(); }));
 
   drag_in();
   CHECK(QWindowSystemInterface::handleDrop(&harness.window(), &mime, at,
@@ -542,7 +537,7 @@ Item {
 }
 )"));
   REQUIRE(harness.show());
-  const SlowMotion slow;
+  ManualAnimation clock;
   const auto remove = [&] {
     REQUIRE(QMetaObject::invokeMethod(&root, "remove"));
   };
@@ -556,7 +551,7 @@ Item {
     let_move(harness);
     remove();
     CHECK(removals() == 0);
-    REQUIRE(drive_until([&] { return removals() == 1; }, 5s));
+    REQUIRE(clock.pass_until([&] { return removals() == 1; }));
     CHECK(item_named(harness, "row")->opacity() == 0.0);
   }
   SECTION("asked again meanwhile, it goes at once, and once") {
@@ -564,7 +559,7 @@ Item {
     remove();
     remove();
     CHECK(removals() == 1);
-    static_cast<void>(drive_until([] { return false; }, 300ms));
+    clock.pass(300ms);
     CHECK(removals() == 1);
   }
 }
@@ -574,19 +569,18 @@ TEST_CASE("A project's row fades in, and out on Remove", "[ui][motion]") {
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
   rig.state().sidePanel()->setOpen(true);
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   rig.state().addData()->addFiles({QUrl::fromLocalFile(QString::fromStdString(
       fixture("io/imeds/msl_small.imeds").generic_string()))});
   const auto row = [&] { return harness.find(QStringLiteral("projectRow0")); };
   REQUIRE(drive_until([&] { return row() != nullptr; }, 30s));
   CHECK(row()->opacity() < 1.0);
-  REQUIRE(drive_until([&] { return row()->opacity() == 1.0; }, 5s));
+  REQUIRE(clock.pass_until([&] { return row()->opacity() == 1.0; }));
 
   harness.click(*item_in(*row(), "remove"));
   CHECK(rig.state().projectLayers()->count() == 1);
-  CHECK(drive_until([&] { return rig.state().projectLayers()->count() == 0; },
-                    5s));
+  CHECK(clock.pass_until([&] { return rig.state().projectLayers()->count() == 0; }));
 }
 
 TEST_CASE("A tooltip fades in and goes at once", "[ui][motion]") {
@@ -600,13 +594,13 @@ TEST_CASE("A tooltip fades in and goes at once", "[ui][motion]") {
     ToolTip { objectName: "tip"; text: "Water level" }
   }
 )"));
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   QObject& tip = *popup_named(harness, "tip");
   REQUIRE(tip.setProperty("delay", 0));
   REQUIRE(tip.setProperty("visible", true));
   CHECK(opacity_of(tip) < 1.0);
-  REQUIRE(wait_until_opened(tip));
+  REQUIRE(clock.pass_until([&] { return is_open(tip); }));
   CHECK(opacity_of(tip) == 1.0);
   REQUIRE(tip.setProperty("visible", false));
   CHECK_FALSE(tip.property("visible").toBool());
@@ -619,7 +613,7 @@ TEST_CASE("A popup keeps its layout as it closes", "[ui][motion]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
-  const SlowMotion slow;
+  ManualAnimation clock;
   let_move(harness);
   int seen = 0;
   std::ranges::for_each(moving_popups(rig), [&](QObject* popup) {
@@ -652,7 +646,7 @@ TEST_CASE("A popup keeps its layout as it closes", "[ui][motion]") {
                  << now.x() << "," << now.y() << ", " << now.width() << " x "
                  << now.height());
     }
-    REQUIRE(wait_until_nothing_leaves(harness));
+    REQUIRE(wait_until_nothing_leaves(clock, harness));
   });
   // The dialogs and the menus of the top row and the map, at least.
   CHECK(seen >= 8);

@@ -116,7 +116,6 @@
 #include "mov/view/station_ref.hpp"
 #include "recorded_answers.hpp"
 #include "shell_rig.hpp"
-#include "slow_motion.hpp"
 #include "station_rig.hpp"
 
 using namespace std::chrono_literals;
@@ -824,12 +823,12 @@ TEST_CASE("Screenshots of the open Data panel",
 //   build/<preset>/tests/ui/mov_ui_tests "[motion-frames]"
 TEST_CASE("Frames of the Data panel and a menu in motion",
           "[.][screenshot][motion-frames]") {
+  mov::test::ManualAnimation clock;  // before the window, whose clock it is
   PictureRig rig{mov::test::providers::answer};
   QQuickWindow& window = rig.window();
   rig.set_theme(mov::app::Appearance::Theme::Dark);
   rig.shoot("motion-warm-up.png");
   REQUIRE(window.setProperty("motion", true));
-  const mov::test::SlowMotion slow;
   // `change` starts it; `amount` goes from 0 to 1 as it comes in.
   const auto frames = [&](const std::string& name, const auto& change,
                           const auto& amount) {
@@ -840,12 +839,12 @@ TEST_CASE("Frames of the Data panel and a menu in motion",
     change();
     shoot_now("0");
     const bool coming = amount() < 0.5;
-    REQUIRE(mov::test::drive_until(
-        [&] { return coming ? amount() >= 0.6 : amount() <= 0.4; }, 10s));
+    REQUIRE(clock.pass_until(
+        [&] { return coming ? amount() >= 0.6 : amount() <= 0.4; }));
     shoot_now("1");
-    REQUIRE(mov::test::drive_until(
-        [&] { return amount() == (coming ? 1.0 : 0.0); }, 10s));
     // The page's fade ends after the card's growth.
+    clock.pass(600ms);
+    REQUIRE(amount() == (coming ? 1.0 : 0.0));
     static_cast<void>(wait_for_settled_frames(window, 10s, 300ms));
     shoot_now("2");
   };
@@ -909,7 +908,7 @@ TEST_CASE("Frames of the Data panel and a menu in motion",
   };
   mov::app::NotificationListModel& toasts = *rig.state().notifications();
   toasts.post(message("The first"));
-  static_cast<void>(wait_for_settled_frames(window, 10s, 300ms));
+  clock.pass(300ms);
   const QQuickItem& area =
       *qobject_cast<QQuickItem*>(named(window, "toastArea"));
   frames(
@@ -1671,9 +1670,9 @@ TEST_CASE("A minimized main window comes back to ask", "[export][quit]") {
 }
 
 // Saves, as above, what moves in a chart (docs/chart-design.md §7.1), each 0,
-// 100, 200 and 300 ms after it began:
-// - motion-lines-{000,100,200,300}.png: a station's lines draw in as the card
-//   grows from its size while it loaded;
+// 50, 100, 200 and 300 ms after it began:
+// - motion-lines-{000,050,100,200,300}.png: a station's lines draw in as the
+//   card slides in and grows from its size while it loaded;
 // - motion-residual-*.png: the residual's pane comes;
 // - motion-residual-off-*.png: and goes.
 TEST_CASE("Screenshots of a chart's motion", "[screenshot][chart_motion]") {
@@ -1686,10 +1685,10 @@ TEST_CASE("Screenshots of a chart's motion", "[screenshot][chart_motion]") {
   // The light basemap has come, and nothing else is to.
   rig.shoot("motion-before.png");
   const auto shoot_steps = [&](const std::string& name) {
-    for (const char* const at : {"000", "100", "200", "300"}) {
-      if (std::string_view{at} != "000") {
-        clock.pass(100ms);
-      }
+    for (const auto& [at, step] :
+         {std::pair{"000", 0ms}, std::pair{"050", 50ms}, std::pair{"100", 50ms},
+          std::pair{"200", 100ms}, std::pair{"300", 100ms}}) {
+      clock.pass(step);
       rig.shoot((name + "-" + at + ".png").c_str(), cards_quiet);
     }
   };

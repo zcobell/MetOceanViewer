@@ -3237,6 +3237,9 @@ and leaving is quicker than arriving. And what is done often or from the keyboar
 | Chart: the compare measure, Chart or Table, Overlay or Stacked | the old view fades out over the new, 120 | |
 | Chart: "whole range" | the wheel's glide | |
 
+How the chart's rows and the card's height are made: `docs/chart-design.md` §7.1. The first
+Details card slides in and grows at once, when its data come before it has arrived.
+
 **Instant, on purpose:** the rail tab's look; the tree's rows, chevrons and Collapse all; eyes;
 typing, the filter's marks and the search panel; hover, press and the focus ring; the map's
 controls going aside, its rings and labels; the theme; a chart's datum, units and zone, a

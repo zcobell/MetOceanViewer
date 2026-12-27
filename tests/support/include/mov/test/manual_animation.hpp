@@ -9,6 +9,7 @@
 #include <QObject>
 #include <algorithm>
 #include <chrono>
+#include <concepts>
 #include <stdexcept>
 #include <utility>
 
@@ -67,6 +68,19 @@ class ManualAnimation final : public QAnimationDriver {
         advanceAnimation();
       }
     }
+  }
+
+  /// Time passes until `done()`, a second of it at most: longer than anything
+  /// here takes. Returns whether `done()` is true.
+  template <std::predicate P>
+  [[nodiscard]] bool pass_until(P done) {
+    using std::chrono::milliseconds;
+    constexpr milliseconds step{10};
+    for (milliseconds left{1000}; left > milliseconds::zero() and not done();
+         left -= step) {
+      pass(step);
+    }
+    return done();
   }
 
  protected:
