@@ -47,6 +47,12 @@ namespace {
 
 using namespace std::chrono_literals;
 
+/// For an answer from the pool: a sprite is synced to its disk (QSaveFile),
+/// which can take seconds while other jobs write, and PoolHold's spinning
+/// threads can use up a container's share of the processor. Reached only by a
+/// failure.
+constexpr std::chrono::milliseconds patience = 30s;
+
 const QString icon_font = QStringLiteral("Material Symbols Rounded");
 const QString water_drop = QStringLiteral("");
 
@@ -83,12 +89,12 @@ const QDateTime long_ago{QDate{2001, 1, 1}, QTime{0, 0}, QTimeZone::UTC};
 }
 
 /// For the destructors below: drives the event loop until the global pool
-/// is idle (5 s at most). Should driving throw, a destructor cannot report
+/// is idle, or patience ends. Should driving throw, a destructor cannot report
 /// it, and the pool's tasks would outlive what the test is tearing down:
 /// stop the run.
 void drain_pool() noexcept {
   try {
-    (void)mov::test::drive_until(pool_idle, 5s);
+    (void)mov::test::drive_until(pool_idle, patience);
   } catch (...) {
     std::terminate();
   }
@@ -125,7 +131,7 @@ class PoolHold {
       });
     }
     REQUIRE(mov::test::drive_until(
-        [this, threads] { return started_.load() == threads; }, 5s));
+        [this, threads] { return started_.load() == threads; }, patience));
   }
   PoolHold(const PoolHold&) = delete;
   PoolHold& operator=(const PoolHold&) = delete;
@@ -292,13 +298,13 @@ TEST_CASE("GlyphSprite draws a disc once it has a color", "[sprite]") {
   sprite.setDirectory(scratch.path());
   const auto shown = [&sprite] { return QImage{sprite.path()}; };
   REQUIRE(mov::test::drive_until(
-      [&sprite] { return not sprite.path().isEmpty(); }, 5s));
+      [&sprite] { return not sprite.path().isEmpty(); }, patience));
   CHECK(shown().pixelColor(3, 9).alpha() == 0);
 
   const QString plain = sprite.path();
   sprite.setDiscColor(Qt::red);
   REQUIRE(mov::test::drive_until(
-      [&sprite, &plain] { return sprite.path() != plain; }, 5s));
+      [&sprite, &plain] { return sprite.path() != plain; }, patience));
   CHECK(shown().pixelColor(3, 9) == QColor{Qt::red});
   CHECK(shown().pixelColor(9, 0).red() < 100);
 }
@@ -475,7 +481,7 @@ Item {
                not sprite->path().isEmpty() and
                sprite->path().contains(QStringLiteral("-%1-").arg(ratio));
       },
-      5s));
+      patience));
   const QString light = sprite->path();
   const QString stem = QStringLiteral("usgs-%1-light-").arg(ratio);
   CHECK(QFileInfo{light}.fileName().startsWith(stem));
@@ -487,7 +493,7 @@ Item {
     root.setProperty("dark", true);
     root.setProperty("tint", QColor{0x0b, 0x1a, 0x2b});
     REQUIRE(mov::test::drive_until(
-        [sprite, light] { return sprite->path() != light; }, 5s));
+        [sprite, light] { return sprite->path() != light; }, patience));
     CHECK(sprite->drawn() == drawn + 1);
     CHECK(QFileInfo{sprite->path()}.fileName().startsWith(
         QStringLiteral("usgs-%1-dark-").arg(ratio)));
@@ -502,10 +508,10 @@ Item {
     }
     root.setProperty("dark", true);
     REQUIRE(mov::test::drive_until(
-        [sprite, light] { return sprite->path() != light; }, 5s));
+        [sprite, light] { return sprite->path() != light; }, patience));
     root.setProperty("dark", false);
     REQUIRE(mov::test::drive_until(
-        [sprite, light] { return sprite->path() == light; }, 5s));
+        [sprite, light] { return sprite->path() == light; }, patience));
     CHECK(QFileInfo{light}.lastModified(QTimeZone::UTC) == long_ago);
   }
 }
@@ -531,8 +537,8 @@ TEST_CASE("GlyphSprite keeps its path when the write fails", "[sprite]") {
   }
   mov::ui::GlyphSprite sprite;
   set_inputs(sprite, blocked);
-  REQUIRE(
-      mov::test::drive_until([&sprite] { return sprite.drawn() == 1; }, 5s));
+  REQUIRE(mov::test::drive_until([&sprite] { return sprite.drawn() == 1; },
+                                 patience));
   // The answer comes back and is logged; the path stays empty.
   CHECK_FALSE(mov::test::drive_until(
       [&sprite] { return not sprite.path().isEmpty(); }, 300ms));
@@ -545,7 +551,7 @@ TEST_CASE("GlyphSprite drops the answers to older drawings", "[sprite]") {
   mov::ui::GlyphSprite sprite;
   set_inputs(sprite, scratch.path());
   REQUIRE(mov::test::drive_until(
-      [&sprite] { return not sprite.path().isEmpty(); }, 5s));
+      [&sprite] { return not sprite.path().isEmpty(); }, patience));
   const int drawn = sprite.drawn();
 
   // Three theme changes in three turns, while the pool answers none.
@@ -553,11 +559,11 @@ TEST_CASE("GlyphSprite drops the answers to older drawings", "[sprite]") {
   for (int i = 1; i <= 3; ++i) {
     sprite.setDark(not sprite.dark());
     REQUIRE(mov::test::drive_until(
-        [&sprite, drawn, i] { return sprite.drawn() == drawn + i; }, 5s));
+        [&sprite, drawn, i] { return sprite.drawn() == drawn + i; }, patience));
   }
   hold.release();
   REQUIRE(mov::test::drive_until(
-      [&sprite] { return sprite.answered() == sprite.drawn(); }, 5s));
+      [&sprite] { return sprite.answered() == sprite.drawn(); }, patience));
   CHECK(sprite.stale_dropped() == 2);
   CHECK(QFileInfo{sprite.path()}.fileName().startsWith(
       QStringLiteral("ndbc-1-dark-")));
@@ -571,23 +577,23 @@ TEST_CASE("GlyphSprite drops its inputs' drawing when they cannot be drawn",
   mov::ui::GlyphSprite sprite;
   set_inputs(sprite, scratch.path());
   REQUIRE(mov::test::drive_until(
-      [&sprite] { return not sprite.path().isEmpty(); }, 5s));
+      [&sprite] { return not sprite.path().isEmpty(); }, patience));
   const QString first = sprite.path();
 
   // A drawing in flight, then inputs that cannot be drawn: the answer is
   // stale, and the path keeps the last sprite written.
   PoolHold hold;
   sprite.setDark(true);
-  REQUIRE(
-      mov::test::drive_until([&sprite] { return sprite.drawn() == 2; }, 5s));
+  REQUIRE(mov::test::drive_until([&sprite] { return sprite.drawn() == 2; },
+                                 patience));
   sprite.setPixelSize(0);
   REQUIRE(mov::test::drive_until([&sprite] { return sprite.pixelSize() == 0; },
-                                 5s));
+                                 patience));
   // The queued draw runs at the next turn.
   CHECK_FALSE(mov::test::drive_until([] { return false; }, 50ms));
   hold.release();
-  REQUIRE(
-      mov::test::drive_until([&sprite] { return sprite.answered() == 2; }, 5s));
+  REQUIRE(mov::test::drive_until([&sprite] { return sprite.answered() == 2; },
+                                 patience));
   CHECK(sprite.stale_dropped() == 1);
   CHECK(sprite.path() == first);
 }
@@ -599,12 +605,12 @@ TEST_CASE("GlyphSprite can be destroyed with a write in flight", "[sprite]") {
   PoolHold hold;
   auto sprite = std::make_unique<mov::ui::GlyphSprite>();
   set_inputs(*sprite, scratch.path());
-  REQUIRE(
-      mov::test::drive_until([&sprite] { return sprite->drawn() == 1; }, 5s));
+  REQUIRE(mov::test::drive_until([&sprite] { return sprite->drawn() == 1; },
+                                 patience));
   sprite.reset();
   hold.release();
   // The write runs to its end; its answer finds no object and is dropped
   // (asan-qt checks that nothing reads the destroyed sprite).
-  REQUIRE(mov::test::drive_until(pool_idle, 5s));
+  REQUIRE(mov::test::drive_until(pool_idle, patience));
   CHECK(QDir{scratch.path()}.entryList(QDir::Files).size() == 1);
 }
