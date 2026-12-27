@@ -54,6 +54,7 @@ mov_add_module(
         compare_set.cpp
         compare_words.cpp
         compared_marks.cpp
+        data_state.cpp
         details.cpp
         details_chart.cpp
         details_words.cpp
@@ -133,6 +134,7 @@ mov_add_module(
         include/mov/app/compare_range_field.hpp
         include/mov/app/compare_set.hpp
         include/mov/app/compare_words.hpp
+        include/mov/app/data_state.hpp
         include/mov/app/details.hpp
         include/mov/app/display_setting.hpp
         include/mov/app/export.hpp

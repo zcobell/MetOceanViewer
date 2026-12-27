@@ -142,7 +142,7 @@ class ComparePanel : public QAbstractListModel {
     ShownRole,
     /// Its RowKind.
     KindRole,
-    /// severity_of what the row says, a Details::Severity.
+    /// severity_of what the row says, a Severity::Level.
     SeverityRole,
     /// compare_words: second_line, the peak and peak_line, the state by itself,
     /// for a narrow row, and the note.

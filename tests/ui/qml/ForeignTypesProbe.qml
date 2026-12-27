@@ -49,6 +49,7 @@ Item {
     readonly property int retryAction: ComparePanel.Retry
     readonly property Details details: probe.appState.details
     readonly property bool detailsEmpty: probe.details.kind === Details.Empty
+    readonly property bool nothingFailed: probe.details.severity === Severity.Info
     readonly property SeriesListModel series: probe.details.series
     readonly property StatListModel stats: probe.details.stats
     readonly property Export exporter: probe.appState.exporter

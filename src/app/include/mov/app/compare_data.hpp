@@ -16,7 +16,7 @@
 
 #include "mov/app/clock.hpp"
 #include "mov/app/compare_set.hpp"
-#include "mov/app/details.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
@@ -34,6 +34,8 @@
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
+
+class Details;
 
 /// It has not started: it does on the next turn, or once the range has
 /// settled.
@@ -147,7 +149,7 @@ struct CompareDataSources {
 /// **Fetched members** are all but the project stations (view::is_fetched).
 ///
 /// - **A project station** is never fetched: its data are its file's, all of
-///   them, whatever the range (its Arrival::requested is nullopt). It starts in
+///   them, whatever the range (ProjectArrival). It starts in
 ///   the same turn as the others, so it too waits for a range to settle, and
 ///   then takes Details' display of it or has one made. After that a new range
 ///   and a refresh leave it as it is, but for the rules on failed and cancelled

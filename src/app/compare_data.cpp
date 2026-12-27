@@ -18,6 +18,7 @@
 
 #include "mov/app/clock.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/display_task.hpp"
@@ -72,7 +73,7 @@ using namespace std::chrono_literals;
 
 /// The series of `ready` and what they were derived from.
 [[nodiscard]] DerivedSeries series_at_hand(const Ready& ready) {
-  return DerivedSeries{.of = {.source = ready.arrival.raw,
+  return DerivedSeries{.of = {.source = source_of(ready.arrival),
                               .inputs = derivation_inputs(ready.inputs)},
                        .series = ready.shown->shared()};
 }
@@ -92,10 +93,20 @@ using namespace std::chrono_literals;
       a);
 }
 
+/// The data that `state`, Details' or a member's, displays, when a fetch
+/// brought them; else null.
+template <class... States>
+[[nodiscard]] const FetchedArrival* fetched_in(
+    const std::variant<States...>& state) {
+  const auto* const ready = std::get_if<Ready>(&state);
+  return ready != nullptr ? std::get_if<FetchedArrival>(&ready->arrival)
+                          : nullptr;
+}
+
 /// Whether `arrival`'s range went on after it was fetched: more of its data
 /// have come since.
-[[nodiscard]] bool reached_past(const Arrival& arrival) {
-  return arrival.requested and arrival.requested->end() > arrival.fetched;
+[[nodiscard]] bool reached_past(const FetchedArrival& arrival) {
+  return arrival.requested.end() > arrival.fetched;
 }
 
 /// For what cannot happen, should it.
@@ -327,9 +338,9 @@ void CompareData::settle(SettledBy by) {
     if (withdrawn ? by == SettledBy::refresh
                   : (moved and view::is_fetched(set_->find(id)->choice)) or
                         out_of_date(member->state)) {
-      const auto* const old = std::get_if<Ready>(&member->state);
+      const auto* const old = fetched_in(member->state);
       const StartDue due{.newer_than = old != nullptr and not moved
-                                           ? std::optional{old->arrival.fetched}
+                                           ? std::optional{old->fetched}
                                            : std::nullopt};
       replaced.push_back(halt(id, *member, due, Waiting{}));
     }
@@ -341,17 +352,16 @@ void CompareData::settle(SettledBy by) {
 }
 
 bool CompareData::out_of_date(const MemberState& state) {
-  const auto* const ready = std::get_if<Ready>(&state);
-  return ready != nullptr ? reached_past(ready->arrival) : can_retry(state);
+  const auto* const old = fetched_in(state);
+  return old != nullptr ? reached_past(*old) : can_retry(state);
 }
 
 SettledRange CompareData::first_range() const {
   const core::QueryRange& asked = query_->request().range;
   const core::Time now = clock_->now();
-  if (const auto* const shown = std::get_if<Ready>(&details_->state());
-      shown != nullptr and shown->arrival.requested and
-      shown->arrival.request.range == asked) {
-    const core::TimeRange& range = *shown->arrival.requested;
+  if (const auto* const shown = fetched_in(details_->state());
+      shown != nullptr and shown->request.range == asked) {
+    const core::TimeRange& range = shown->requested;
     const bool moves_on = std::holds_alternative<core::Latest>(asked);
     const bool seeds =
         not(moves_on and now - range.end() >= seed_age) and
@@ -474,23 +484,22 @@ void CompareData::on_outcome(MemberId id, const FetchOutcome& outcome) {
 
 void CompareData::on_fetched(MemberId id, const Fetched& fetched) {
   const auto* const asked = std::get_if<Asked>(&entry(id)->question);
-  if (asked == nullptr) {
-    return;  // unreachable: a halted fetch has no outcome
+  if (asked == nullptr or not asked->range) {
+    return;  // unreachable: a halted fetch and one over no range do not land
   }
   // What was asked, whatever the choice has become since.
   to_display(id,
-             {.raw = SeriesSource{fetched.shared()},
-              .station = view::station_of(set_->find(id)->choice),
-              .request = asked->state,
-              .requested = asked->range,
-              .fetched = clock_->now()},
+             FetchedArrival{.raw = fetched.shared(),
+                            .station = view::station_of(set_->find(id)->choice),
+                            .request = asked->state,
+                            .requested = *asked->range,
+                            .fetched = clock_->now()},
              std::nullopt);
 }
 
 void CompareData::show_project(MemberId id,
                                const view::ProjectStationRef& station) {
-  const auto* const asked = std::get_if<Asked>(&entry(id)->question);
-  if (asked == nullptr) {
+  if (not std::holds_alternative<Asked>(entry(id)->question)) {
     return;  // unreachable: a halted fetch has no outcome
   }
   const ProjectLayer* const layer = projects_->find(station.layer);
@@ -501,20 +510,13 @@ void CompareData::show_project(MemberId id,
     set_state(id, task_failed());
     return;
   }
-  const SeriesSource raw =
-      ProjectSeries{.layer = layer->data, .station = station.station};
+  const ProjectSeries raw{.layer = layer->data, .station = station.station};
   if (const auto* const shown = std::get_if<Ready>(&details_->state());
-      shown != nullptr and shown->arrival.raw == raw) {
+      shown != nullptr and source_of(shown->arrival) == SeriesSource{raw}) {
     take_seed(id, *shown);
     return;
   }
-  to_display(id,
-             {.raw = raw,
-              .station = station,
-              .request = asked->state,
-              .requested = std::nullopt,
-              .fetched = clock_->now()},
-             std::nullopt);
+  to_display(id, ProjectArrival{.raw = raw, .station = station}, std::nullopt);
 }
 
 // ---- The seed ----
@@ -522,14 +524,13 @@ void CompareData::show_project(MemberId id,
 const Ready* CompareData::seed_for(const view::MemberChoice& choice,
                                    const core::TimeRange& range,
                                    std::optional<core::Time> newer_than) const {
-  const auto* const shown = std::get_if<Ready>(&details_->state());
-  if (shown == nullptr or shown->arrival.requested != range) {
+  const FetchedArrival* const shown = fetched_in(details_->state());
+  if (shown == nullptr or shown->requested != range) {
     return nullptr;
   }
   const core::Time now = clock_->now();
-  const core::Time fetched = shown->arrival.fetched;
-  const bool stale = reached_past(shown->arrival) and now - fetched >= seed_age;
-  if (stale or (newer_than and fetched <= *newer_than)) {
+  const bool stale = reached_past(*shown) and now - shown->fetched >= seed_age;
+  if (stale or (newer_than and shown->fetched <= *newer_than)) {
     return nullptr;
   }
   // Both over the same instants, whatever names them.
@@ -539,14 +540,16 @@ const Ready* CompareData::seed_for(const view::MemberChoice& choice,
   };
   const view::EditedRequest request = request_of(view::station_choice(choice));
   const bool same = std::holds_alternative<core::ProviderRequest>(request) and
-                    request == request_of(shown->arrival.request.station);
-  return same ? shown : nullptr;
+                    request == request_of(shown->request.station);
+  return same ? std::get_if<Ready>(&details_->state()) : nullptr;
 }
 
 void CompareData::take_seed(MemberId id, const Ready& seed) {
   Arrival arrival = seed.arrival;
-  if (const auto* const asked = std::get_if<Asked>(&entry(id)->question)) {
-    arrival.request = asked->state;
+  auto* const fetched = std::get_if<FetchedArrival>(&arrival);
+  const auto* const asked = std::get_if<Asked>(&entry(id)->question);
+  if (fetched != nullptr and asked != nullptr) {
+    fetched->request = asked->state;
   }
   if (seed.inputs == inputs_of(id)) {
     set_state(id, Ready{.shown = seed.shown,
@@ -602,7 +605,7 @@ void CompareData::drop(Display display) {
 
 void CompareData::put_due(MemberId id, Entry& entry, Arrival arrival,
                           std::optional<DerivedSeries> held) const {
-  const Derivation wanted{.source = arrival.raw,
+  const Derivation wanted{.source = source_of(arrival),
                           .inputs = derivation_inputs(inputs_of(id))};
   const auto* const under_way = std::get_if<Derivation>(&entry.display);
   if (not series_plan(
@@ -638,7 +641,7 @@ bool CompareData::make_next_display() {
 
 void CompareData::make_display(MemberId id, Entry& entry, DisplayDue due) {
   const DisplayInputs inputs = inputs_of(id);
-  const Derivation wanted{.source = due.arrival.raw,
+  const Derivation wanted{.source = source_of(due.arrival),
                           .inputs = derivation_inputs(inputs)};
   entry.display = wanted;
   const std::uint64_t key = entry.display_key;
@@ -648,8 +651,8 @@ void CompareData::make_display(MemberId id, Entry& entry, DisplayDue due) {
   if (due.held) {
     drop_on_pool(std::move(due.held));
   }
-  const DisplayContext context{.owner = due.arrival.station,
-                               .requested = due.arrival.requested,
+  const DisplayContext context{.owner = station_of(due.arrival),
+                               .requested = requested_of(due.arrival),
                                .zone = display_->time_zone(),
                                .now = clock_->now()};
   // Nothing may follow the then(): it can run inside the call.

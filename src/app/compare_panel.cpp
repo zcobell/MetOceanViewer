@@ -31,7 +31,7 @@
 #include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compare_words.hpp"
-#include "mov/app/details.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/list_row.hpp"
 #include "mov/app/query.hpp"

@@ -35,7 +35,7 @@ using mov::app::compare_words::row_sentence;
 using mov::app::compare_words::row_text;
 using mov::app::compare_words::RowText;
 using mov::app::compare_words::second_line;
-using Severity = mov::app::Details::Severity;
+using Severity = mov::app::Severity::Level;
 using mov::view::Measure;
 namespace app = mov::app;
 namespace chart = mov::test::chart;

@@ -161,9 +161,9 @@ struct Rig : mov::test::app::CompareDataRig {
   [[nodiscard]] RowKind kind(int row) const {
     return cell(row, ComparePanel::KindRole).value<RowKind>();
   }
-  [[nodiscard]] mov::app::Details::Severity severity(int row) const {
+  [[nodiscard]] mov::app::Severity::Level severity(int row) const {
     return cell(row, ComparePanel::SeverityRole)
-        .value<mov::app::Details::Severity>();
+        .value<mov::app::Severity::Level>();
   }
   [[nodiscard]] RowAction action(int row) const {
     return cell(row, ComparePanel::ActionRole).value<RowAction>();
@@ -663,7 +663,7 @@ TEST_CASE("a row that loads says how far, and can be cancelled and asked again",
   CHECK(rig.kind(0) == RowKind::Problem);
   CHECK(rig.text(0, ComparePanel::StateTextRole) == "Cancelled");
   CHECK(rig.action(0) == RowAction::Retry);
-  CHECK(rig.severity(0) == mov::app::Details::Severity::Info);
+  CHECK(rig.severity(0) == mov::app::Severity::Level::Info);
 
   Lines told;
   QObject::connect(&rig.panel, &ComparePanel::dataChanged, &rig.panel, [&] {
@@ -696,7 +696,7 @@ TEST_CASE("a row that failed says why, beside one without data",
   CHECK(rig.kind(0) == RowKind::Problem);
   CHECK(rig.text(0, ComparePanel::StateTextRole) ==
         "NDBC turned the request down.");
-  CHECK(rig.severity(0) == mov::app::Details::Severity::Failure);
+  CHECK(rig.severity(0) == mov::app::Severity::Level::Failure);
   // The source once.
   CHECK(rig.text(0, ComparePanel::DetailRole) ==
         "NDBC turned the request down.");

@@ -1582,7 +1582,7 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   as in Details, and its member takes the file's series from the layer: Details' own `Displayed`
   when Details shows the station, else a display of its own, one of the two at a time. It goes
   `Waiting`, `Displaying`, `Ready`, never `Fetching`. Its data are the whole file's, whatever the
-  set's range (`Arrival::requested` is `nullopt`), so a new range and a refresh leave it as it is,
+  set's range (its `Arrival` is a `ProjectArrival`), so a new range and a refresh leave it as it is,
   unless it failed, or, for a refresh, was cancelled. A project station is therefore still `Ready`
   when `rangeChanged` comes, and a listener may not take that signal for an empty chart.
 - **A removed layer** is let go in these steps, all in one call but for the last. Neither 2 nor 3
@@ -2540,7 +2540,7 @@ The layout is A2's (§0.4).
   - A line that is not what the measure says, or that ends early, has a note: "Predicted only",
     "No data after today".
   - Red is for a failure only; a provider that went silent has the warning icon in grey, and a
-    Cancel the info icon. Details has the same rule (`severity_of`).
+    Cancel the info icon. Details has the same rule (`severity_of`, `mov/app/data_state.hpp`).
   - When the units change, the rows follow one after another, as each one's data are converted.
   - The list is one tab stop: ↑ ↓ move (← → too in two columns), Home and End, Space shows or
     hides, Delete or Backspace removes, Enter highlights the line, Ctrl+Enter opens the member's
@@ -3010,7 +3010,6 @@ Other documents are in step with this page. What is still open, and when it is d
 | **One station per Details chart.** An export files the whole chart under one station, and refuses a chart with several (`app::station_snapshot`). Phase 6 lays model lines beside a gauge's (its P10), and then the station belongs in `view::ChartedSeries` | `mov/view/export.hpp`, `src/app/export_source.cpp` | P10 |
 | **The compare feed finds a member by its line's owner** (`CompareChartFeed::member_of`). A line of another station than its member's, as a model's may be, would not be found: hiding it in the legend would do nothing. The line's color holds its slot, which is the member's | `src/app/compare_chart_feed.cpp` | before Phase 6 |
 | **A layer has no color of its own.** `app::ChartColor` is a series' or a compared station's | `mov/app/chart_content.hpp` | P4 |
-| **`Arrival` becomes a variant** (decided), of fetched series and a project's: a project station then has no request and no time of a fetch by its type, where a `nullopt` in `requested` and a comment say so now | `mov/app/details.hpp` | with the header that Details and compare share, after the rename |
 | **The time that project stations span** (PROVISIONAL, for the owner to confirm). Their data can lie years from the set's range, a storm of 2008 beside the latest 24 hours. As built (§6.3, "Span"): the set's range with a fetched member, else the hull of the files' data. A member with nothing in the range says so in its row, with its own days and a way to show them; with project stations only, the Range field is disabled with the reason | §6.3 | the owner |
 | **A compared station that Details is still fetching** is asked for a second time. Joining the fetch under way would save the request | `src/app/compare_data.cpp` | when it is felt |
 | **No test has a compared station whose display fails**: nothing outside `CompareData` can make one fail, so it needs a seam | `tests/app/test_compare_data.cpp` | with that seam |

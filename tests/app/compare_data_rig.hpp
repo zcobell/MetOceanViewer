@@ -97,6 +97,12 @@ struct CompareDataRig : DetailsRig {
     REQUIRE(std::holds_alternative<mov::app::Ready>(s));
     return std::get<mov::app::Ready>(s);
   }
+  /// What a fetch brought member `id`, which is Ready with it.
+  [[nodiscard]] mov::app::FetchedArrival fetched(mov::app::MemberId id) const {
+    const mov::app::Arrival arrival = ready(id).arrival;
+    REQUIRE(std::holds_alternative<mov::app::FetchedArrival>(arrival));
+    return std::get<mov::app::FetchedArrival>(arrival);
+  }
   /// Runs the loop until no member is on its way.
   [[nodiscard]] bool land() const {
     return mov::test::drive_until(

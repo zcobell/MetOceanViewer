@@ -14,6 +14,7 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details_chart.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
@@ -35,46 +36,12 @@ namespace mov::app {
 
 // ---- What the Details panel shows (docs/gui-design.md §4.7) ----
 // With SelectionFetch's outcomes Unlisted, NotOffered, Failed, Stalled and
-// Cancelled, which it shows as they are.
+// Cancelled, which it shows as they are, and data_state.hpp's Loading and
+// Ready.
 
 /// Nothing to show: no selection.
 struct Empty {
   friend constexpr bool operator==(Empty, Empty) = default;
-};
-
-/// A fetch under way.
-struct Loading {
-  FetchProgress progress;
-  friend constexpr bool operator==(const Loading&, const Loading&) = default;
-};
-
-/// Series as they arrived: what they are, of which station, for which
-/// request, and when. Every display of them, in whatever units and zone,
-/// starts from this.
-///
-/// A project station was asked nothing: its series are its file's, all of
-/// them, and never go out of date. `requested` is nullopt for it and for no
-/// other, and says so to a reader; the range in `request` and `fetched` mean
-/// nothing for it.
-struct Arrival {
-  /// The fetch's series, or a project station's (from memory).
-  SeriesSource raw;
-  view::StationRef station;
-  /// The request state at the outcome. Compare fetches with
-  /// view::edited_request, which ignores the NDBC column.
-  view::RequestState request;
-  /// The instants `request`'s range was when it was sent; nullopt for a
-  /// project station.
-  std::optional<core::TimeRange> requested;
-  /// When the series arrived.
-  core::Time fetched;
-};
-
-/// An arrival, displayed: `shown` is in the display `inputs`.
-struct Ready {
-  std::shared_ptr<const Displayed> shown;
-  Arrival arrival;
-  DisplayInputs inputs;
 };
 
 using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
@@ -153,7 +120,7 @@ class Details : public QObject {
   /// Failed, Stalled and Cancelled offer Retry (can_retry).
   Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
   /// The message's.
-  Q_PROPERTY(mov::app::Details::Severity severity READ severity NOTIFY
+  Q_PROPERTY(mov::app::Severity::Level severity READ severity NOTIFY
                  stateChanged FINAL)
   // The header: the selected station.
   /// The station's source: "NOAA CO-OPS", "USGS", "NDBC", or a project
@@ -204,15 +171,6 @@ class Details : public QObject {
   };
   Q_ENUM(Kind)
 
-  /// How much a message about a station's data is made of, here and in the row
-  /// of a compared station (severity_of).
-  enum class Severity : quint8 {
-    Info,     ///< nothing went wrong: a Cancel, a station that is not listed
-    Warning,  ///< the provider went silent
-    Failure,  ///< the fetch failed
-  };
-  Q_ENUM(Severity)
-
   /// How often fetchAge is worded again while Ready.
   static constexpr std::chrono::seconds age_refresh{30};
 
@@ -243,7 +201,7 @@ class Details : public QObject {
   [[nodiscard]] QString messageBody() const;
   [[nodiscard]] QString messageDetails() const;
   [[nodiscard]] bool canRetry() const;
-  [[nodiscard]] Severity severity() const;
+  [[nodiscard]] Severity::Level severity() const;
   [[nodiscard]] QString sourceName() const;
   [[nodiscard]] QString sourceToken() const;
   [[nodiscard]] int sourceSlot() const;
@@ -350,16 +308,5 @@ class Details : public QObject {
   StatListModel stats_;
   std::unique_ptr<Timer> age_timer_;
 };
-
-/// The one rule of what is a failure, for Details and the compared stations.
-template <class... States>
-[[nodiscard]] Details::Severity severity_of(
-    const std::variant<States...>& state) {
-  if (std::holds_alternative<Failed>(state)) {
-    return Details::Severity::Failure;
-  }
-  return std::holds_alternative<Stalled>(state) ? Details::Severity::Warning
-                                                : Details::Severity::Info;
-}
 
 }  // namespace mov::app

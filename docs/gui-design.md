@@ -1184,13 +1184,15 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 
 Project stations select the same way. Their Details come from memory, with no fetch.
 
-**As built (G10c).** `mov/app/details.hpp`, `displayed.hpp`, `series_list_model.hpp`;
+**As built (G10c).** `mov/app/details.hpp`, `data_state.hpp`, `displayed.hpp`, `series_list_model.hpp`;
 `mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile` and, since
 C17, `chart/ChartView`.
 - **State.** `DetailsState` is `Empty`, `Loading{FetchStep, optional<Progress>}`, `Ready{shown,
-  Arrival{raw, station, request, requested, fetched}, inputs}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
+  arrival, inputs}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
   `NotOffered`, `Failed` (the `fetch::Failure`, worded at the projection), `Stalled`,
-  `Cancelled`. `Ready` keeps the raw series to display again and the time it arrived (the
+  `Cancelled`. An `Arrival` is `FetchedArrival{raw, station, request, requested, fetched}` or, of a
+  project station, `ProjectArrival{raw, station}`. `Loading`, `Arrival`, `Ready` and `severity_of`
+  are in `mov/app/data_state.hpp`, since the compared stations have them too. `Ready` keeps the raw series to display again and the time it arrived (the
   footer's "Updated 2 min ago", re-worded every 30 s from the `TimerSource`). A selection
   change makes the state `Loading` at once, which also drops a display under way, so the
   previous station's data never shows under the new header. Cancel shows the last `Ready`

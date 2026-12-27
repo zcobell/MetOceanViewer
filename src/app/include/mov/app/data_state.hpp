@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QObject>
+#include <QtCore/QtTypes>
+#include <memory>
+#include <optional>
+#include <variant>
+
+#include "mov/app/displayed.hpp"
+#include "mov/app/station_fetch.hpp"
+#include "mov/core/time.hpp"
+#include "mov/view/query_state.hpp"
+#include "mov/view/station_ref.hpp"
+
+/// The states of a station's data that Details (DetailsState, details.hpp) and
+/// the compared stations (MemberState, compare_data.hpp) share: on their way,
+/// or here and displayed. The others are what a fetch ends in without data
+/// (station_fetch.hpp).
+namespace mov::app {
+
+/// A fetch under way.
+struct Loading {
+  FetchProgress progress;
+  friend constexpr bool operator==(const Loading&, const Loading&) = default;
+};
+
+/// What a fetch brought: the series, of which station, for which request, and
+/// when.
+struct FetchedArrival {
+  /// Never null.
+  std::shared_ptr<const RawSeries> raw;
+  view::StationRef station;
+  /// The request state at the outcome. Compare fetches with
+  /// view::edited_request, which ignores the NDBC column.
+  view::RequestState request;
+  /// The instants `request`'s range was when it was sent.
+  core::TimeRange requested;
+  /// When the series arrived.
+  core::Time fetched;
+};
+
+/// A project station's series: its file's, all of them. Nobody asked a server
+/// for them, over no range, and they never go out of date.
+struct ProjectArrival {
+  ProjectSeries raw;
+  view::ProjectStationRef station;
+};
+
+/// Series as they arrived. Every display of them, in whatever units and zone,
+/// starts from this.
+using Arrival = std::variant<FetchedArrival, ProjectArrival>;
+
+/// What a display of `arrival` derives its series from.
+[[nodiscard]] SeriesSource source_of(const Arrival& arrival);
+/// The station that `arrival`'s series are of.
+[[nodiscard]] view::StationRef station_of(const Arrival& arrival);
+/// The instants asked for; nullopt for a project station.
+[[nodiscard]] std::optional<core::TimeRange> requested_of(
+    const Arrival& arrival);
+
+/// An arrival, displayed: `shown` is in the display `inputs`.
+struct Ready {
+  std::shared_ptr<const Displayed> shown;
+  Arrival arrival;
+  DisplayInputs inputs;
+};
+
+/// How much a message about a station's data is made of, in Details and in the
+/// row of a compared station (severity_of). QML names the levels
+/// `Severity.Failure` and so on.
+class Severity {
+  Q_GADGET
+
+ public:
+  enum class Level : quint8 {
+    Info,     ///< nothing went wrong: a Cancel, a station that is not listed
+    Warning,  ///< the provider went silent
+    Failure,  ///< the fetch failed
+  };
+  Q_ENUM(Level)
+};
+
+/// The one rule of what is a failure, for Details and the compared stations.
+template <class... States>
+[[nodiscard]] Severity::Level severity_of(
+    const std::variant<States...>& state) {
+  if (std::holds_alternative<Failed>(state)) {
+    return Severity::Level::Failure;
+  }
+  return std::holds_alternative<Stalled>(state) ? Severity::Level::Warning
+                                                : Severity::Level::Info;
+}
+
+}  // namespace mov::app

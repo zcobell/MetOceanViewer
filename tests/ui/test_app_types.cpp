@@ -142,6 +142,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("details").value<QObject*>() == state.details());
   // Nothing is selected: Empty.
   CHECK(probe.property("detailsEmpty").toBool());
+  CHECK(probe.property("nothingFailed").toBool());
   CHECK(probe.property("series").value<QObject*>() ==
         state.details()->series());
   CHECK(probe.property("stats").value<QObject*>() == state.details()->stats());

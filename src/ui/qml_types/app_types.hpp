@@ -34,6 +34,7 @@
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/compare_panel.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
@@ -218,6 +219,15 @@ struct DetailsForeign {
   QML_NAMED_ELEMENT(Details)
   QML_UNCREATABLE("Created by the composition")
 };
+
+/// How a message about a station's data is marked (Details::severity, the
+/// compared stations' rows): `Severity.Info`, `Severity.Warning` and
+/// `Severity.Failure`.
+namespace severity_foreign {
+Q_NAMESPACE
+QML_FOREIGN_NAMESPACE(mov::app::Severity)
+QML_NAMED_ELEMENT(Severity)
+}  // namespace severity_foreign
 
 /// Saving the Details chart's data (AppState::exporter). QML names its choices
 /// `Export.Csv`, `Export.Shown`, `Export.Window` and so on.

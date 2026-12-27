@@ -19,6 +19,7 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details_chart.hpp"
 #include "mov/app/details_words.hpp"
 #include "mov/app/display_task.hpp"
@@ -45,9 +46,26 @@ namespace {
       .arg(at.lon() < 0 ? QLatin1Char('W') : QLatin1Char('E'));
 }
 
+/// How long ago data arrived, which is `age`: "Updated 3 min ago".
+[[nodiscard]] QString age_text(std::chrono::milliseconds age) {
+  using namespace std::chrono;
+  if (age < 1min) {
+    return QStringLiteral("Updated just now");
+  }
+  if (age < 1h) {
+    return QStringLiteral("Updated %1 min ago")
+        .arg(duration_cast<minutes>(age).count());
+  }
+  if (age < days{1}) {
+    return QStringLiteral("Updated %1 h ago")
+        .arg(duration_cast<hours>(age).count());
+  }
+  return QStringLiteral("Updated %1 days ago")
+      .arg(duration_cast<days>(age).count());
+}
+
 [[nodiscard]] ChartSubject subject_of(const Ready& ready) {
-  return chart_subject(ready.arrival.station, ready.arrival.request,
-                       ready.shown->series());
+  return chart_subject(ready.arrival, ready.shown->series());
 }
 
 }  // namespace
@@ -116,19 +134,19 @@ void Details::on_outcome(FetchGeneration /*generation*/,
           [this](const InMemory& memory) { show_project(memory.station); },
           [this](const Fetched& fetched) {
             const auto& station = selection_->current();
-            if (not station) {  // SelectionFetch fetches a selection
-              set_state(Empty{});
-              return;
-            }
             const auto& sent = fetch_->sent();  // what these series answer
             const auto requested = core::range_at(
                 query_->request().range, sent ? sent->now : clock_->now());
-            display({.raw = SeriesSource{fetched.shared()},
-                     .station = *station,
-                     .request = query_->request(),
-                     .requested =
-                         requested ? std::optional{*requested} : std::nullopt,
-                     .fetched = clock_->now()},
+            // SelectionFetch fetches a selection, over a range that fits.
+            if (not station or not requested) {
+              set_state(Empty{});
+              return;
+            }
+            display(FetchedArrival{.raw = fetched.shared(),
+                                   .station = *station,
+                                   .request = query_->request(),
+                                   .requested = *requested,
+                                   .fetched = clock_->now()},
                     std::nullopt);
           },
           [this](const Cancelled&) { on_cancelled(); },
@@ -154,18 +172,15 @@ void Details::show_project(const view::ProjectStationRef& ref) {
     set_state(Empty{});
     return;
   }
-  display({.raw = ProjectSeries{.layer = layer->data, .station = ref.station},
-           .station = ref,
-           .request = query_->request(),
-           .requested = std::nullopt,
-           .fetched = clock_->now()},
+  display(ProjectArrival{.raw = {.layer = layer->data, .station = ref.station},
+                         .station = ref},
           std::nullopt);
 }
 
 void Details::on_display_changed() {
   if (const Ready* shown = ready()) {
     display(shown->arrival,
-            DerivedSeries{.of = {.source = shown->arrival.raw,
+            DerivedSeries{.of = {.source = source_of(shown->arrival),
                                  .inputs = derivation_inputs(shown->inputs)},
                           .series = shown->shown->shared()});
   }
@@ -173,13 +188,15 @@ void Details::on_display_changed() {
 
 void Details::on_cancelled() {
   // The same fetch: the request view::edited_request makes of each, at
-  // one time (a Latest range resolves at it).
-  const bool same =
-      last_ and
-      view::edited_request(query_->request(), last_->ready.arrival.fetched) ==
-          view::edited_request(last_->ready.arrival.request,
-                               last_->ready.arrival.fetched);
-  if (not same) {
+  // one time (a Latest range resolves at it). A project station's data
+  // answer any.
+  const auto answers = core::Overloaded{
+      [this](const FetchedArrival& last) {
+        return view::edited_request(query_->request(), last.fetched) ==
+               view::edited_request(last.request, last.fetched);
+      },
+      [](const ProjectArrival&) { return true; }};
+  if (not last_ or not std::visit(answers, last_->ready.arrival)) {
     set_state(Cancelled{});
     return;
   }
@@ -201,7 +218,7 @@ DisplayInputs Details::inputs_now() const {
 void Details::display(Arrival arrival,
                       const std::optional<DerivedSeries>& held) {
   const DisplayInputs inputs = inputs_now();
-  const Derivation wanted{.source = arrival.raw,
+  const Derivation wanted{.source = source_of(arrival),
                           .inputs = derivation_inputs(inputs)};
   std::optional<SeriesFrom> from = series_plan(wanted, held, under_way_);
   if (not from) {
@@ -213,8 +230,8 @@ void Details::display(Arrival arrival,
     ++series_derived_;
   }
   // Nothing may follow the then(): see the declaration.
-  display_on_pool(*std::move(from), {.owner = arrival.station,
-                                     .requested = arrival.requested,
+  display_on_pool(*std::move(from), {.owner = station_of(arrival),
+                                     .requested = requested_of(arrival),
                                      .zone = display_->time_zone(),
                                      .now = clock_->now()})
       .then(this, [this, key, arrival = std::move(arrival),
@@ -230,7 +247,7 @@ void Details::display(Arrival arrival,
         if (inputs != inputs_now()) {
           std::optional<DerivedSeries> landed;
           if (shown) {
-            landed = DerivedSeries{.of = {.source = arrival.raw,
+            landed = DerivedSeries{.of = {.source = source_of(arrival),
                                           .inputs = derivation_inputs(inputs)},
                                    .series = shown->shared()};
           }
@@ -419,7 +436,7 @@ QString Details::messageDetails() const {
 
 bool Details::canRetry() const { return can_retry(state_); }
 
-Details::Severity Details::severity() const { return severity_of(state_); }
+Severity::Level Details::severity() const { return severity_of(state_); }
 
 StationFacts Details::header() const {
   const auto& current = selection_->current();
@@ -457,17 +474,18 @@ QString Details::summary() const {
 
 QString Details::observedNote() const {
   const Ready* shown = ready();
-  if (shown == nullptr or view::published(shown->arrival.request.station) !=
-                              view::Published::once_verified) {
+  const auto* const arrival =
+      shown != nullptr ? std::get_if<FetchedArrival>(&shown->arrival) : nullptr;
+  if (arrival == nullptr or view::published(arrival->request.station) !=
+                                view::Published::once_verified) {
     return {};
   }
   const bool observed = std::ranges::contains(shown->shown->series().series,
                                               view::SeriesRole::observed,
                                               &view::ShownSeries::role);
   // A range wholly after its fetch has none to publish.
-  const auto range =
-      core::range_at(shown->arrival.request.range, shown->arrival.fetched);
-  const bool past = range and range->begin() < shown->arrival.fetched;
+  const auto range = core::range_at(arrival->request.range, arrival->fetched);
+  const bool past = range and range->begin() < arrival->fetched;
   const bool predicted = std::ranges::contains(shown->shown->series().series,
                                                view::SeriesRole::predicted,
                                                &view::ShownSeries::role);
@@ -480,24 +498,15 @@ QString Details::fetchAge() const {
   if (shown == nullptr) {
     return {};
   }
-  if (const auto* project = std::get_if<ProjectSeries>(&shown->arrival.raw)) {
-    return QStringLiteral("From %1").arg(project->layer->name);
-  }
-  using namespace std::chrono;
-  const auto age = clock_->now() - shown->arrival.fetched;
-  if (age < 1min) {
-    return QStringLiteral("Updated just now");
-  }
-  if (age < 1h) {
-    return QStringLiteral("Updated %1 min ago")
-        .arg(duration_cast<minutes>(age).count());
-  }
-  if (age < days{1}) {
-    return QStringLiteral("Updated %1 h ago")
-        .arg(duration_cast<hours>(age).count());
-  }
-  return QStringLiteral("Updated %1 days ago")
-      .arg(duration_cast<days>(age).count());
+  return std::visit(
+      core::Overloaded{[](const ProjectArrival& project) {
+                         return QStringLiteral("From %1").arg(
+                             project.raw.layer->name);
+                       },
+                       [this](const FetchedArrival& arrival) {
+                         return age_text(clock_->now() - arrival.fetched);
+                       }},
+      shown->arrival);
 }
 
 }  // namespace mov::app
