@@ -105,7 +105,7 @@ says (`wind_unit_ignored`), and the wind file of a run driven by a wind stress g
 
 Serial runs of ADCIRC write longitude and latitude exchanged, and no attribute says so.
 `--station-axes automatic` looks at the positions: values that are no latitude are put right
-(`station_axes_exchanged`), positions that lie at the centre of the run's projection only
+(`station_axes_exchanged`), positions that lie at the center of the run's projection only
 when exchanged are read so (`station_axes_judged_exchanged`), and where the file does not
 tell, they are read as written (`station_axes_uncertain`). Each of the three is a warning,
 and the other two values of the option settle the matter without one.
@@ -165,8 +165,8 @@ where the text says `n/a`. Numbers are the shortest text that reads back as the 
 double, and the breaks are the numbers given (or the defaults), exactly.
 
 **Differences from MetOceanHWMStats.** The standard deviation divides by n − 1; MetOceanHWMStats
-divided by n. Through the origin, R² is the uncentred `1 − SSres/Σy²`, as R and statsmodels
-report it; MetOceanHWMStats centred the denominator. `-f FILE` and `-z` become the argument
+divided by n. Through the origin, R² is the uncentered `1 − SSres/Σy²`, as R and statsmodels
+report it; MetOceanHWMStats centered the denominator. `-f FILE` and `-z` become the argument
 and `--through-origin`; the old spellings are usage errors that name the new ones.
 MetOceanHWMStats never said what unit its numbers were in.
 

@@ -58,11 +58,11 @@ time steps: an empty table, not an error.
 | Dimensions | `time` (unlimited), `station`, `namelen` = 50 (AD `src/global.F:651`) |
 | `time(time)` | double, seconds since the cold start |
 | `station_name(station, namelen)` | char, padded with blanks |
-| `x(station)`, `y(station)` | double; degrees, or metres or feet when ICS is 1 |
+| `x(station)`, `y(station)` | double; degrees, or meters or feet when ICS is 1 |
 | data `(time, station)` | double, `_FillValue` = -99999.0; `dry_Value` = -99999.0 on some |
 | `model` | global, "ADCIRC": how a file is recognized |
 | `ics`, `nws` | global int, after the options packed into them were taken off; `ics` as its magnitude, `nws` with its sign |
-| `slam0`, `sfea0` | global double, degrees: the centre of the projection |
+| `slam0`, `sfea0` | global double, degrees: the center of the projection |
 
 51.52 wrote `x` and `y` as float. Dry is -99999 in `zeta` and in the velocities; the
 readers take anything at or below -999 for it.
@@ -117,20 +117,20 @@ of the stations that have two finite coordinates within 360°:
 
 1. an `x` outside -86° to 90° is a longitude (nothing south of that is sea): as written;
 2. a `y` outside them is one too: exchanged, put right (`station_axes_exchanged`);
-3. else the centre of the projection, (`slam0`, `sfea0`), decides when the middle of the
+3. else the center of the projection, (`slam0`, `sfea0`), decides when the middle of the
    stations is near it one way round and more than 45° from it the other: as written, or read
-   as exchanged with `station_axes_judged_exchanged`. Near is 20° for ICS 2, whose centre is by
-   convention a point in the mesh, and 5° for 20 to 24, whose centre may be anywhere;
+   as exchanged with `station_axes_judged_exchanged`. Near is 20° for ICS 2, whose center is by
+   convention a point in the mesh, and 5° for 20 to 24, whose center may be anywhere;
 4. else nobody knows: as written, with `station_axes_uncertain`.
 
 Rules 1 and 2 cover the Gulf of Mexico west of 86° W, rule 3 the rest of most regional meshes.
-Rule 4 is what remains: a file without `ics`, without a centre or with (0, 0), and a region whose longitudes
-and latitudes are alike (the Levant, the Red Sea, the Gulf of Guinea). The centre (0, 45) counts
+Rule 4 is what remains: a file without `ics`, without a center or with (0, 0), and a region whose longitudes
+and latitudes are alike (the Levant, the Red Sea, the Gulf of Guinea). The center (0, 45) counts
 as none: the global cases of the test suite have it with ICS -22, a rotated pole, where the
-centre is in rotated coordinates, and ADCIRC writes the magnitude of ICS
+center is in rotated coordinates, and ADCIRC writes the magnitude of ICS
 (`src/read_input.F:1111`), so the file does not say that it is rotated.
 
-Rule 3 is a judgement: a global or rotated run with an unusual centre can deceive it, and where
+Rule 3 is a judgment: a global or rotated run with an unusual center can deceive it, and where
 it takes the file as written it does so without a warning. The caller can
 overrule every rule (`AxisOrder`; `--station-axes` of `metocean-data convert`), and is then not
 warned.
@@ -144,14 +144,14 @@ with ICS 1 (`src/read_input.F:2481`).
 |---|---|---|---|
 | `zeta`, `dynamicWaterlevelCorrection` | `m` | `ft` | m, ft |
 | `u-vel`, `v-vel` | `m s-1` | `ft s-1` | m s-1, ft s-1 |
-| `pressure` | `meters of water` | the same, wrongly | metres of water |
+| `pressure` | `meters of water` | the same, wrongly | meters of water |
 | `windx`, `windy`, 2 < NWS < 100 | `m s-1` | `ft s-1`, wrongly | m s-1; but NWS 7: stress |
 | `windx`, other NWS (`windy` has none, `:1290`) | `m2 s-2` | `ft s-2` | stress: m2 s-2, ft2 s-2 |
 | `iceaf` | `unitless` | the same | 1 |
 
 - With NWS 1, 2 and 7 the forcing file holds a wind **stress** over the density of water,
   and `fort.72` repeats it (AD `src/wind.F:905-950`). The columns are then
-  `wind_stress_x`, `wind_stress_y`. NWS 7 is labelled `m s-1` all the same. NWS decides,
+  `wind_stress_x`, `wind_stress_y`. NWS 7 is labeled `m s-1` all the same. NWS decides,
   the units only when it is absent.
 - **A wind speed is in m s-1 whatever G is**, and the label of a run in feet is wrong. No
   NWS converts to feet: NWS 4 makes m/s of knots (`src/wind.F:3409`), and the others are
@@ -189,7 +189,7 @@ station   2X,I8, 2X,1PE20.10E3 [, 2X,1PE20.10E3]
   `src/write_output.F:2846-2965`), the sigma levels in each record, and each station
   repeated per layer.
 - The file states neither positions, nor the cold start, nor units, nor ICS or NWS: a run
-  in feet, and a wind stress, read as metres and a wind speed.
+  in feet, and a wind stress, read as meters and a wind speed.
 
 ### 3.1 Station lists
 

@@ -123,7 +123,7 @@ build fails until `XWIN_CRT_VERSION` moves.
   stand-in (CMake's looks for a Visual Studio and fails on a Linux host, in HDF5),
   and `CMAKE_TRY_COMPILE_CONFIGURATION=Release` (ports with an old
   `cmake_minimum_required` would link the debug CRT). The triplet must not set
-  `VCPKG_CMAKE_SYSTEM_NAME`: that is how vcpkg recognises a Windows target.
+  `VCPKG_CMAKE_SYSTEM_NAME`: that is how vcpkg recognizes a Windows target.
 - `tools/dev/msvc/wine-run` runs the test executables under Wine 9 (it rewrites
   absolute Unix paths to `Z:\`, which Catch2 would read as options). CMake's
   `CMAKE_CROSSCOMPILING_EMULATOR` makes `ctest` and Catch2's test discovery use it.
@@ -190,7 +190,7 @@ Qt test executables (`mov_add_test(<name> QT|GUI ...)`) have their own
 `mov_ui_tests_rest`; together they run every case once. All of it by hand:
 `xvfb-run -a build/dev-qt/tests/ui/mov_ui_tests`. One case points the map
 at a local background-only style (`tests/fixtures/ui/background-style.json`)
-and checks that a map-area pixel takes its colour, with no network involved. A second case, tagged
+and checks that a map-area pixel takes its color, with no network involved. A second case, tagged
 `[screenshot]`, loads the default OpenFreeMap basemap, waits (at most 20 s)
 until the frames stop changing and saves a screenshot for humans; it never
 fails on the basemap.

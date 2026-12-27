@@ -141,11 +141,11 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 
 ## 7. ui
 
-25. **[test]** A colour in `Tokens.qml` (`readonly property color <name>`, light and dark)
+25. **[test]** A color in `Tokens.qml` (`readonly property color <name>`, light and dark)
     and a row of `Tokens.sourceStyles` keyed by the token, with its glyph.
-    `tests/ui/test_tokens.cpp` fails without the row, and checks every row's colour for
+    `tests/ui/test_tokens.cpp` fails without the row, and checks every row's color for
     contrast on both basemaps (WCAG 3:1) and that the networks of one country have
-    different colours (decision 113). Tests that state the tree's literal rows or totals
+    different colors (decision 113). Tests that state the tree's literal rows or totals
     need the new network's: `tests/ui/test_shell.cpp` (the Data tab),
     `tests/app/test_station_layers.cpp` (`row_of`'s rows) and the chips in
     `tests/view/test_search_scope_constexpr.cpp`.

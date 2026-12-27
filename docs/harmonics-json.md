@@ -29,9 +29,9 @@ Contents: 1 decisions, 2 scope, 3 encoding, 4 top level, 5 the prediction model 
 | H1 | UTF-8 JSON (RFC 8259) with a JSON Schema (draft 2020-12). `.json` or gzip `.json.gz`; the reader detects gzip from its magic bytes. | Owner decision 2026-10-08. Readable, diffable, and parseable by every language. |
 | H2 | Top-level `format` = `"metoceanviewer-harmonics"`, `version` = SemVer `"1.0.0"`. A reader rejects an unknown major (§11). | Detects the file kind and allows evolution. |
 | H3 | The file is **self-describing**: a constituent dictionary gives each name's Darwin arguments (SP98) or compound definition, its speed, and its node-factor formula. | Constituent names are unreliable across sources (§7.3). A name alone does not define a prediction. |
-| H4 | Amplitudes in metres. Phases are Greenwich phase lags in degrees, referred to UTC, against the SP98 equilibrium argument. Nodal corrections are evaluated per year in the NOS way (V₀ at 1 January 00:00 UTC, f and u at mid-year). All of this is stated in a mandatory `conventions` object. | This scheme reproduces every CO-OPS 6-minute prediction tested to a raw maximum of 1.81 mm (verified, HE §1). Instantaneous nodal evaluation misses them by up to 31.5 mm. |
+| H4 | Amplitudes in meters. Phases are Greenwich phase lags in degrees, referred to UTC, against the SP98 equilibrium argument. Nodal corrections are evaluated per year in the NOS way (V₀ at 1 January 00:00 UTC, f and u at mid-year). All of this is stated in a mandatory `conventions` object. | This scheme reproduces every CO-OPS 6-minute prediction tested to a raw maximum of 1.81 mm (verified, HE §1). Instantaneous nodal evaluation misses them by up to 31.5 mm. |
 | H5 | Per-station constituents are `[name, amplitude, phase]` rows (optionally `[…, amp_sd, phase_sd]`). | Each triple stays together, so length mismatches cannot happen, and the schema can check each row. It costs about 5 % more than parallel arrays uncompressed and is equal after gzip (§12). |
-| H6 | Each station has a reference level of MSL (`z0` above MSL, default 0). Datums are objects of token → height above that MSL, in metres: `datums` for values the source published, `computed_datums` for values computed from the harmonics (§8.5). | Maps 1:1 onto core `DatumTable` (MSL pivot, decision 18). Computed values are never mistaken for observed ones (owner decision 2026-10-08). |
+| H6 | Each station has a reference level of MSL (`z0` above MSL, default 0). Datums are objects of token → height above that MSL, in meters: `datums` for values the source published, `computed_datums` for values computed from the harmonics (§8.5). | Maps 1:1 onto core `DatumTable` (MSL pivot, decision 18). Computed values are never mistaken for observed ones (owner decision 2026-10-08). |
 | H7 | Subordinate stations name a reference station in the same file and give `{high, low}` time offsets in minutes, a `{high, low}` height ratio or additive offset, and the datum the heights are relative to. | This is exactly NOAA's `tidepredoffsets` model, verified against NOAA output (§5.4). |
 | H8 | A station id is `<source>:<local>`: its namespace **is** its source, and through the source it has a licence. A station may override the licence (SPDX expression, §6.1). | One fact stored once (no separate `source` member to disagree with the id). Licence stays per station, which the Slackwater TCD lost (research §2). |
 | H9 | Missing means absent. `null` is not used anywhere in 1.0. NaN and Infinity cannot occur, because JSON has no literal for them. | One way to express "missing"; no sentinels (plan §7). |
@@ -104,7 +104,7 @@ minor version is newer than its own (§11).
 
 | Member | 1.0 value | Meaning |
 |---|---|---|
-| `amplitude_unit` | `"m"` | Amplitudes, `z0`, datum heights and additive offsets are in metres. |
+| `amplitude_unit` | `"m"` | Amplitudes, `z0`, datum heights and additive offsets are in meters. |
 | `phase` | `"greenwich_phase_lag_deg"` | G in degrees, `0 ≤ G < 360`, as defined in §5.2. NOAA calls it `phase_GMT`, the "epoch" (verified field). |
 | `time_standard` | `"UTC"` | t is UTC. UT1−UTC (< 0.9 s) is ignored, which is at most 0.007° for M2. |
 | `astronomy` | `"sp98"` | Mean longitudes and orbital terms from Schureman (1958), SP 98 Table 1 (Appendix A). |
@@ -335,7 +335,7 @@ catalogue (HE §2.3) and committed as `docs/schemas/constituents-nos.json` (HE W
 | Member | Type | Req. | Meaning |
 |---|---|---|---|
 | `constituents` | array 1–512 of rows | yes | `[name, H, G]` or `[name, H, G, H_sd, G_sd]`. `name` must be in the dictionary (`E-UNKNOWN-CONSTITUENT`) and appear at most once per station (`E-DUPLICATE-ROW`). `H ≥ 0` m, `0 ≤ G < 360`, standard deviations ≥ 0. Rows with H = 0 are allowed; writers SHOULD omit them. |
-| `z0` | number | no | Height of the analysis mean above the station's MSL, in metres. Default 0. |
+| `z0` | number | no | Height of the analysis mean above the station's MSL, in meters. Default 0. |
 | `analysis` | enum | no | How the source derived the constants: `nos`, `utide`, `ttide`, `least_squares` or `published`; absent means unknown. Informative only in 1.0: the engine always applies §5.2. Differences between nodal conventions (for example Foreman's in UTide versus SP 98) are typically below a few millimeters for major constituents, well inside these sources' uncertainty. |
 | `offsets` | — | forbidden | |
 
@@ -345,7 +345,7 @@ catalogue (HE §2.3) and committed as `docs/schemas/constituents-nos.json` (HE W
 |---|---|---|---|
 | `offsets.reference` | station id | yes | A station of the same file with `kind: "reference"` (`E-REFERENCE`). There are no chains. |
 | `offsets.time_min` | `{"high": Δ_H, "low": Δ_L}`, minutes | yes | Added to the reference high and low times. abs(Δ) ≤ 1440. NOAA publishes integers; fractions are allowed and are rounded to the nearest millisecond, and −0 equals 0. |
-| `offsets.height` | object | yes | Either `{"type": "ratio", "high": r_H, "low": r_L}` with r > 0, or `{"type": "offset", "high": a_H, "low": a_L}` in metres. NOAA `heightAdjustedType` R maps to `ratio` and F to `offset` (§14.1). |
+| `offsets.height` | object | yes | Either `{"type": "ratio", "high": r_H, "low": r_L}` with r > 0, or `{"type": "offset", "high": a_H, "low": a_L}` in meters. NOAA `heightAdjustedType` R maps to `ratio` and F to `offset` (§14.1). |
 | `offsets.datum` | datum token or `"MSL"` | yes | The datum D that the reference heights are taken relative to before the adjustment, and that the results are relative to. NOAA uses `MLLW`. Unless D is `MSL`, the reference station MUST have D in `datums` or `computed_datums.heights` (`E-OFFSET-DATUM`). |
 | `constituents`, `z0`, `analysis`, `computed_datums` | — | forbidden | |
 
@@ -355,7 +355,7 @@ datum. Without them the predictions exist only relative to D.
 ### 8.4 Datums
 
 `datums` (published by the source) and `computed_datums.heights` (computed from the harmonics, §8.5)
-map a token to the datum's height **above the station's MSL**, in metres. MSL itself is never
+map a token to the datum's height **above the station's MSL**, in meters. MSL itself is never
 listed (it is 0 by definition). 1.0 tokens:
 
 | Token | Meaning |
@@ -387,7 +387,7 @@ height under `computed_datums.heights` is computed, every height under `datums` 
 | Member | Meaning |
 |---|---|
 | `period.start`, `period.end` | Dates; the computation covers `[start, end)`. It MUST span at least 18.61 years (one nodal cycle); MetOceanViewer's builder uses 19 calendar years, 2007-01-01 to 2026-01-01, and records it. |
-| `heights` | Token → height above MSL in metres. Allowed tokens: `HAT`, `MHHW`, `MHW`, `DTL`, `MTL`, `MLW`, `MLLW`, `LAT`. |
+| `heights` | Token → height above MSL in meters. Allowed tokens: `HAT`, `MHHW`, `MHW`, `DTL`, `MTL`, `MLW`, `MLLW`, `LAT`. |
 
 Definitions, over the high/low events of §5.5 in the period (heights include `z0`):
 
@@ -649,9 +649,9 @@ L 10:20 0.158 m (MLLW). The 7-constituent example differs, as it should.
 | API (verified 2026-10-08) | Format |
 |---|---|
 | `webapi/stations.json?type=harcon`: 1,371 stations | candidate reference stations |
-| `stations/{id}/harcon.json?units=metric` → `HarmonicConstituents[]{number, name, description, amplitude, phase_GMT, phase_local, speed, comments}`, `units: "meters"` | rows `[canonical(name), amplitude, phase_GMT]`. **Use `phase_GMT`, never `phase_local`.** `phase_local` is referred to the station's time meridian. Example, 8761724 M2: `phase_GMT` 160.9 versus `phase_local` 347.0. Rows with amplitude 0 (unanalysed, phase 0) are omitted. `speed` is checked against the dictionary within 1e-5. `comments` (for example "Vector Average of 5 years (2021-2025)") goes to `record`/`provenance.notes`. Subordinate stations return an empty list. |
+| `stations/{id}/harcon.json?units=metric` → `HarmonicConstituents[]{number, name, description, amplitude, phase_GMT, phase_local, speed, comments}`, `units: "meters"` | rows `[canonical(name), amplitude, phase_GMT]`. **Use `phase_GMT`, never `phase_local`.** `phase_local` is referred to the station's time meridian. Example, 8761724 M2: `phase_GMT` 160.9 versus `phase_local` 347.0. Rows with amplitude 0 (unanalyzed, phase 0) are omitted. `speed` is checked against the dictionary within 1e-5. `comments` (for example "Vector Average of 5 years (2021-2025)") goes to `record`/`provenance.notes`. Subordinate stations return an empty list. |
 | `stations/{id}/datums.json?units=metric` → `datums[]{name, value}` (relative to STND), top-level `LAT`, `HAT`, `epoch`, `OrthometricDatum` | `datums[X] = value_X − value_MSL` for X ∈ {MHHW, MHW, DTL, MTL, MLW, MLLW, NAVD88, NGVD29, IGLD85, STND} plus LAT/HAT. **Skip** GT, MN, DHQ, DLQ, HWI and LWI, which are ranges and intervals. `epoch` → `datum_epoch`. NAVD88 is missing at some stations (8761724 lists none although `OrthometricDatum` is NAVD88): leave it absent. |
-| `stations.json?type=tidepredictions&expand=tidepredoffsets&units=metric`: one request, 3,502 stations (1,260 `R`, 2,242 `S`) | for `type == "S"`: `offsets.reference = "noaa-coops:" + refStationId`; `timeOffsetHighTide/LowTide` (minutes) → `time_min.high/low`; `heightAdjustedType` `R` → `ratio` (1,974 stations), `F` → `offset` (268 stations) in metres; `datum` = `MLLW`; flag `hilo_only`. |
+| `stations.json?type=tidepredictions&expand=tidepredoffsets&units=metric`: one request, 3,502 stations (1,260 `R`, 2,242 `S`) | for `type == "S"`: `offsets.reference = "noaa-coops:" + refStationId`; `timeOffsetHighTide/LowTide` (minutes) → `time_min.high/low`; `heightAdjustedType` `R` → `ratio` (1,974 stations), `F` → `offset` (268 stations) in meters; `datum` = `MLLW`; flag `hilo_only`. |
 | `datagetter?product=predictions&interval=hilo` | High/low lists drop extremum pairs closer than 2 h and have New Year quirks (§5.5). |
 | units | `F` offsets are in feet unless `units=metric`. Verified: 8518989 gives −0.2/0.1 by default and −0.06/0.03 with `units=metric`. |
 | Dangling references | 109 distinct `refStationId`; one is not a listed reference station. The builder drops such subordinates and logs them. |
@@ -667,7 +667,7 @@ Verified on the 2026-10-08 export (SHA-256 `c43def1417c6e3d4…c02758`, 8,227,38
 - Field names vary by layer: `<C>_amp` with `<C>_phase` or `<C>_phs`; `Lat_orig` versus `Lat-orig`.
 - `NOAA_ID` is a float string (`"1611347.0"`).
 - `M2_Seasonal_phs` holds Excel-mangled dates (`"25-Aug"`); ignore it.
-- Amplitudes are in metres. Phases are Greenwich lags "referenced to GMT" (map page).
+- Amplitudes are in meters. Phases are Greenwich lags "referenced to GMT" (map page).
 - `NOAA_Database` duplicates CO-OPS at lower precision (8 constituents, `M4` = 0 placeholder). The
   builder drops this layer whenever CO-OPS is an input.
 - KHOA/GESLA/UHSLC carry `Start_Time`, `End_Time`, `GaplessLength`, `CNUM`, `PTV` and `SNR_CN`.
@@ -699,7 +699,7 @@ Verified on the CSV header and the first 50 rows:
   (https://github.com/openwatersio/slackwater-database/blob/main/sources/ticon/README.md):
   - the manual swaps the MKS2 and 3N2 rows; the data match the IHO MKS2 speed 29.0662415°/h;
   - Sa is Doodson 056.555, which equals NOS SA, not the IHO alternative with p₁;
-  - German `wsv` and Dutch `rws` gauges are labelled UTC but recorded in local time. Flag them
+  - German `wsv` and Dutch `rws` gauges are labeled UTC but recorded in local time. Flag them
     `local_time_suspected`; the builder excludes them by default (HE §7.4).
 - `type` ∈ {Coastal, River, Lake}. Producers SHOULD keep `Coastal` only.
 - `record_quality` maps to flags.

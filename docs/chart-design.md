@@ -114,7 +114,7 @@ overlays, dialogs and the painter.
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display key. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
 | K19 | One owner each | `Chart` owns the visibility of its series, and Details' chips read and write it there. In compare the member owns it, since a member can have no line; the feed passes it to its `Chart` (§6.3). `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are reset or restored; Details and the compare feed choose the policy (§6.1). |
 | K20 | Now | When now lies inside the window, a thin vertical line marks it. Observed and Residual end at the last observation; Predicted goes on (§7.1). Decided (Q32). |
-| K21 | Missing under the cursor | The readout says what the line does. Where the line is unbroken it shows the line's nearest value, and that value's time when it is not the sample under the crosshair ("1.25 m at 12:40"). It says "Missing" only where the line is broken, so an outage never reads as a neighbour's value, except one that D127 draws through (§5.7). |
+| K21 | Missing under the cursor | The readout says what the line does. Where the line is unbroken it shows the line's nearest value, and that value's time when it is not the sample under the crosshair ("1.25 m at 12:40"). It says "Missing" only where the line is broken, so an outage never reads as a neighbor's value, except one that D127 draws through (§5.7). |
 | K22 | The card and the map controls | When the open Details card needs the height, the map controls and the scale bar stand to its left and the card runs down to the attribution. The rule cannot flicker: it uses the tallest the card has asked to be since Details opened (§7.1). Decided (Q30); the rule replaces a fixed 780 px and is new (N1). |
 | K23 | Free space at the top | The y range leaves free pixels at the top of the first pane while the zoom pill (34) or the "Now" label (16) stands there, so neither covers a line (§5.6, §7.1). |
 
@@ -231,7 +231,7 @@ installed there; the rows with a `.cpp` file were read in Qt's source.
 | `Sample` is a variant (value, Missing, Dry), so a min/max scan needs a packed array of doubles | `src/core/include/mov/core/sample.hpp:31-37` |
 | The M4 recipe (column edges without overflow, segmented summarize, emit order) | `docs/core-design.md:426-442` |
 | The bench drew every run as its own `LineSeries`, scanned columns with `min_element`/`max_element`, and refilled and ticked on the GUI thread (until C15) | `tools/bench/chart_bench/m4.hpp:50-74`; `GraphsChart.qml:45-69`; `chart_data.cpp:131-216` |
-| `cli::assemble` keys its schema by quantity and keeps the first series' metadata, so two members with different datums are labelled with the first one's; "a station has a quantity twice" is only an `assert` | `src/cli/series_output.cpp:150-163, 238`; `src/core/include/mov/core/station_table.hpp:110-116` |
+| `cli::assemble` keys its schema by quantity and keeps the first series' metadata, so two members with different datums are labeled with the first one's; "a station has a quantity twice" is only an `assert` | `src/cli/series_output.cpp:150-163, 238`; `src/core/include/mov/core/station_table.hpp:110-116` |
 | `AssembleError = variant<TableError, UnitConflict>`; `in_system` has an instant and a daily overload | `src/cli/include/mov/cli/series_output.hpp:85, 112-115` |
 | The writers: `write_csv` (long format, datum per row from the variable's meta), `write_imeds` (exactly one column; the header line names the file's one datum and unit, and no line names the quantity), `write_station_netcdf`; `ExportFormat` (with `series_json`) and `accepts_daily` | `src/io/include/mov/io/csv_export.hpp:18-49`; `imeds.hpp:98-139`; `station_netcdf.hpp:185-188`; `export_format.hpp:17-36` |
 | `target_replaced(error)`: the rename was done and only the directory sync failed (since C21 the series writers give `FileWritten::not_durable` for it) | `src/io/include/mov/io/error.hpp`, `file_written.hpp` |
@@ -399,7 +399,7 @@ Graphs 6.11.3:
 
 ### 2.5 GH1: not run yet, and what a failure changes
 
-GH1 (D69) has not been run on real hardware. It is the owner's judgement on their Mac, now of the
+GH1 (D69) has not been run on real hardware. It is the owner's judgment on their Mac, now of the
 `Shape`: §2.3's numbers come from a host without a GPU, and nobody has seen the lines or their
 multisampling on a real one. A failure changes only `LineLayer.qml` and the feeder (K6). The
 design does not wait for the verdict.
@@ -681,7 +681,7 @@ benchmarks on a shared node).
   10 MB. If every other sample is Dry, there are 263,000 runs: about 5 MB of samples and up to
   10 MB of runs.
 - **`MinMaxIndex`.** Level 0 holds one node per block of 16 values,
-  `{double min, max; uint32 imin, imax}` (24 bytes). Each level above joins neighbouring nodes
+  `{double min, max; uint32 imin, imax}` (24 bytes). Each level above joins neighboring nodes
   in pairs. The join takes the smaller value, the earlier index on a tie, and the same for the
   maximum: lexicographic on (value, index), so it is associative and commutative and needs no
   left and right accumulators.
@@ -711,7 +711,7 @@ benchmarks on a shared node).
 
   **The local step** is the larger of the medians of the 8 steps before and the 8 after (fewer
   near the ends; the other side alone when one side has none; no break by step when neither has
-  one). Each median of an even count is its lower middle, so one outage among the neighbours
+  one). Each median of an even count is its lower middle, so one outage among the neighbors
   cannot raise the limit and hide the next one. Taking the larger keeps a 60 → 15 minute
   cadence change, as USGS sites make inside one request, from breaking the line at the change.
   This rule does not use the usual interval: at 08158000 in January 2014 (15 to 5 minutes,
@@ -780,8 +780,8 @@ benchmarks on a shared node).
   `set_state` clears both. C25 uses the same function per member.
 - **A unit change rebuilds the `PlotSeries`.** `Runs` and `step()` depend only on the times and
   on which samples are values. A unit change can change the second: `core::convert` turns a
-  result that overflows into Missing, so 1e308 m is a value in metres and none in feet, and
-  runs kept from the metres would cover a sample too many. Keeping them would need a check that
+  result that overflows into Missing, so 1e308 m is a value in meters and none in feet, and
+  runs kept from the meters would cover a sample too many. Keeping them would need a check that
   no value was lost, and it would not pay either. Measured over a year of minutes (Release, the
   hidden benchmark in `tests/view/bench_view.cpp`), it takes 1.7 ms a series against 6.3 ms for a
   full `PlotSeries::make` when regular, and 1.7 against 12.3 ms with jitter and outages. For a
@@ -834,7 +834,7 @@ may reach up to a column past the window at each end.
 4. **The window's ends.** The line goes on to the sample just outside the view when that sample
    is on the same polyline: in the same run, or across a gap that would be joined inside the
    view, at `q` or at the cap's width. The cap does not count a gap across an end. With no
-   sample in view, the two neighbours make a line if one polyline crosses the view; otherwise
+   sample in view, the two neighbors make a line if one polyline crosses the view; otherwise
    nothing is drawn.
 5. **Markers.** A polyline shorter than `q` also gets a marker at its first sample
    (`Tokens.chartPointSize`), and one of a single sample is a marker alone. Its line would be less
@@ -914,10 +914,10 @@ less than a dash's gap apart (4.5 px), and the eye joins the dashes across them,
   [[nodiscard]] std::optional<core::ValueRange> visible_range(const PlotSeries&, core::TimeRange);
   ```
 
-  `visible_range` is one index query over the window (neighbours excluded). It feeds
+  `visible_range` is one index query over the window (neighbors excluded). It feeds
   autoscale, which is a function of the window, not of the columns (§5.6).
 - **Bounds**, for every input: at most 4 × (n + 1) + 2 points per series (reached: four
-  distinct samples in every column and a neighbour at each end), at most 256 lines and at most
+  distinct samples in every column and a neighbor at each end), at most 256 lines and at most
   256 markers. The cost is O((n + 1) × (16 + log N) + p × log r) for N samples,
   r runs and p polylines before the cap, plus the sample edges.
 - **Allocations** per series and frame: at most six vectors, each made once at a size the grid
@@ -1092,12 +1092,12 @@ arrow key starts at the window's middle.
   - **The unknown quantity.** The generic `value`, which IMEDS and v4 netCDF files give every
     series, is one quantity: two stations share its axis when the unit and the datum are named
     and equal. So two IMEDS water levels overlay, and so would a wave height and a water level
-    that both say metres above MSL. Provisional, owner to confirm: Q34 (§11.4). An IMEDS file that
+    that both say meters above MSL. Provisional, owner to confirm: Q34 (§11.4). An IMEDS file that
     MetOceanViewer wrote names its quantity in its header, and is read as that (CD §5.2).
   - **Against the export.** The key is at least as strict as `io::assemble`: what a table refuses
     (`QuantityConflict`, `DatumConflict`, `UnitConflict`) never shares an axis, but for two generic
     series that differ in their labels alone (§6.4), and a test checks it over every pair of the key
-    table's series, with each conflict among them. A table is looser: its columns are labelled per
+    table's series, with each conflict among them. A table is looser: its columns are labeled per
     station, so STND, an unset datum or an unset unit may repeat in it, and it converts units.
 - **`view::axis_groups(span<const AxisKey>) -> vector<AxisGroup{AxisKey key; vector<size_t>
   series}>`** is a stable group-by in the order of first appearance: one pane per group, all
@@ -1126,7 +1126,7 @@ arrow key starts at the window's middle.
   (`visible_range`), padded 5 % on each side:
   - padding is clamped so the result stays finite (±1e308 data);
   - a flat or near-flat range (padded width at most 64 ulps) widens to ± one power of ten at
-    the order of magnitude of its centre (`std::midpoint`, which keeps a subnormal centre),
+    the order of magnitude of its center (`std::midpoint`, which keeps a subnormal center),
     ±1 at 0, and at least 128 subnormal steps. The 64-ulp threshold stays: labels no longer
     depend on it, because the notation below keeps them apart at any width;
   - headroom (K23): `view::with_headroom(PlotRange, double fraction)` raises the maximum so that
@@ -1183,7 +1183,7 @@ arrow key starts at the window's middle.
 ### 5.7 Readout and facts
 
 - **What is under the cursor (K21).** `PlotSeries::nearest` sees values only: Missing and Dry
-  samples are not packed. Used alone it would show a neighbour's value inside an outage. So the
+  samples are not packed. Used alone it would show a neighbor's value inside an outage. So the
   readout works from the shown `TimeSeries`, and asks the line about what is not there:
   1. Find the sample nearest the cursor in the series' own times, every sample counted. The
      tolerance is the larger of half a column and half the series' `step()`; ties go to the
@@ -1631,7 +1631,7 @@ Retry and a Cancel, and reads `state(id)` and `range()`.
   time (§12).
 - **A changed choice** (`choiceChanged`) is compared on the next turn with the request answered or
   under way, at that request's instant, and fetched again only when it differs. Data that land
-  before that turn are labelled with the request that brought them.
+  before that turn are labeled with the request that brought them.
 - **Results** are a member's while its `MemberId` is in the set and its display key is the one they
   were made for. The key moves on with each start of the member's fetch as well as with each
   display, so it stands for the fetch generation too. The id alone is not enough: a new catalog can
@@ -1926,7 +1926,7 @@ The tables:
 - **A compare set** makes one CSV table per export column key, in the order the keys are met,
   member by member (K17). The key is `ExportColumnKey{QuantityId; optional<Unit>;
   optional<VerticalDatum>}` and a generic quantity's label. It compares datum tokens, not
-  `AxisDatum`: STND rows at two stations are each labelled truthfully in a file, though they cannot
+  `AxisDatum`: STND rows at two stations are each labeled truthfully in a file, though they cannot
   share a pane.
 - **IMEDS and station netCDF** always make one table, so they refuse at checks 3 and 5 to 11. A
   table takes the first station's unit; `io::assemble` converts the others.
@@ -2470,7 +2470,7 @@ The layout is A2's (§0.4).
 - **Overview** (`OverviewBrush`, `Tokens.overviewHeight`, 64), only here (Q18): the whole span, drawn
   by a `LineLayer` with `overview: true`.
   - The window is a band with an accent border of 2 and handles of 8 × 26. Dragging the band pans,
-    dragging a handle moves that end, and a press outside the band centres the window there and
+    dragging a handle moves that end, and a press outside the band centers the window there and
     holds on. A handle's target is 24 px wide. A band shorter than its handles is panned by a press
     beside it. A finger does all of this too; the chart's keys do the same, and the table's zoom
     (§7.5).
@@ -2589,7 +2589,7 @@ The layout is A2's (§0.4).
     last 365 days, as the others are asked for the same range (PROVISIONAL, §6.3).
   - A line that is not what the measure says, or that ends early, has a note: "Predicted only",
     "No data after today".
-  - Red is for a failure only; a provider that went silent has the warning icon in grey, and a
+  - Red is for a failure only; a provider that went silent has the warning icon in gray, and a
     Cancel the info icon. Details has the same rule (`severity_of`, `mov/app/data_state.hpp`).
   - When the units change, the rows follow one after another, as each one's data are converted.
   - The list is one tab stop: ↑ ↓ move (← → too in two columns), Home and End, Space shows or
@@ -2778,7 +2778,7 @@ seconds: a year of a gauge with several series as station netCDF, to a slow USB 
 **Keys.** A pane column is one tab stop, with the focus ring on its frame:
 - ← → move the crosshair one stop, a sample of the primary series and past its end of the others
   (§5.7); Shift ← → one tick step;
-- + and = zoom in about the crosshair, else the centre; − zooms out; 0 resets to the fetched
+- + and = zoom in about the crosshair, else the center; − zooms out; 0 resets to the fetched
   range;
 - Page Up and Page Down pan by half the window; Home and End go to the span's ends;
 - Enter in the panel opens the expanded chart; there ↑ and ↓ scroll panes that do not fit (§7.2);
@@ -2953,7 +2953,7 @@ C-P and C-R start only on their triggers. Both wait for GH1's run on real hardwa
 | Many lines for gappy data | the duration join and the cap of 256 per series; 720 lines pan in 7.5 ms (§2.3); 1,536 take 11 ms, less than a year of minutes |
 | GUI-thread frame too slow on a real machine | for the drawing, K3's measured trigger and C-P; for the dashes, §5.2's rule; the cost hook makes it visible |
 | Qt Quick's software renderer draws lines otherwise on macOS or Windows (seen on Linux only) | those chart tests move to the `gui` label there (K10) |
-| An outage reads as a neighbour's value | the readout says "Missing" wherever the gap rule breaks the line (K21), with a test; for what that rule draws through (§5.1) it gives the neighbour's value with its time |
+| An outage reads as a neighbor's value | the readout says "Missing" wherever the gap rule breaks the line (K21), with a test; for what that rule draws through (§5.1) it gives the neighbor's value with its time |
 | The join approximation hides a real short outage | below one column's duration it shows as a vertical stroke; past the cap of 256 polylines, a gap of up to (n + 1) / 256 columns (10 at 2,560) is a slanted one; what the Missing rule takes for an interval is listed in §5.1; the readout shows the first two, and the Table view all three; Q2 |
 | DST and odd offsets in ticks | `view` cases per zone shape (§8), seconds-precision offsets, fuzzed `ZoneOffsets::make` |
 | Floating-point edge cases stall the GUI thread | `PlotRange` invariant, ticks by index, `checked_count`, `saturated_int64`, `fuzz_value_ticks` |
@@ -3033,9 +3033,9 @@ on 2026-12-23 (D125).
 | N2 | How does one enter and leave Compare? | A Compare button with a count in the card's header, always there. The drawing has a "Station, Compare" switch in the bar, which has no room in Station mode | C27 |
 | N3 | Where does the measure go in Compare? | In the pinned bar beside Range, not in a row of its own as drawn; the chart gains 46 px | C27 |
 | N4 | What does a custom Range show in the bar? | Dates only; times in the tooltip, the accessible name and the popover | G18 |
-| N5 | May the readout cover part of the neighbouring curve? | Yes, in the panel; the expanded chart has the values in its legend | C18, C19 |
+| N5 | May the readout cover part of the neighboring curve? | Yes, in the panel; the expanded chart has the values in its legend | C18, C19 |
 | N6 | May the map move after a click on a station? | Only when the card or the controls would cover that station, and by the least needed | C32 |
-| N7 | Where is "Now" labelled while zoomed? | On the time axis, since the pill has the top of the pane | C18 |
+| N7 | Where is "Now" labeled while zoomed? | On the time axis, since the pill has the top of the pane | C18 |
 
 Taken over from the drawings: midnight labels in semibold, the zone's name under the value labels,
 axis text in `textSecondary`, the dashed Predicted swatch, legend values in place of a readout card

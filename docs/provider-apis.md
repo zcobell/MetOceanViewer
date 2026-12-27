@@ -913,7 +913,7 @@ Evidence:
 3. **Fall back, 3 Nov 2024.** Pull 2024-10-25..11-10: 408 rows = 17 x 24 hours, 408 unique
    timestamps, zero gaps, all `CST`, and no duplicated 01:00 on 11/3.
 4. The first bulk CSV rows (2007-09-29 09:00 `CST`, a date inside US daylight time) are also
-   labelled CST.
+   labeled CST.
 
 Conclusion: timestamps are **local standard time, UTC-6, with no DST adjustment**, so
 `UTC = local + 6 h` always. v4's `CDT -> +5 h` branch is dead code for current CIMS output;

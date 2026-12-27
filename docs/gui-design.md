@@ -1065,7 +1065,7 @@ one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
   of a label and a detail, and the chosen row). The datum menu lists the `coops_datum_menu`
   rows the station serves: the tidal datums high to low, then NAVD88, STND and IGLD85. The
   USGS series menu lists the site's continuous logical series, the map's parameters first,
-  each labelled with USGS's parameter name and, as its detail, the sublocation and web
+  each labeled with USGS's parameter name and, as its detail, the sublocation and web
   description (D37). The NDBC menu is `ndbc_column_menu`, `default_column_order` first.
   Nothing is chosen there until the user picks a column; Details shows
   `view::shown_column(choice, has)`: the user's column, else `default_column` of the result.
@@ -3295,7 +3295,7 @@ pictured. Qt 6.11 cannot tell what the platform's own reduced-motion setting is.
   own codepoint, the icon's plus `FILLED_OFFSET` (U+F0000, Supplementary Private Use
   Area-A), in a format 12 cmap, and `Icons.filledGlyphs` maps each icon to it; `Icon`
   shows that codepoint when `filled` (FILL stays 1). `tests/ui/test_icon_button.cpp`
-  checks the pixels: a filled star is solid at its centre, an outline one hollow. The
+  checks the pixels: a filled star is solid at its center, an outline one hollow. The
   script downloads the pinned upstream files once into a cache, also verifies
   the Inter files against `SOURCES.txt`, and writes the icon font's notice (below).
 - **Resources.** The fonts are `RESOURCES` of the Design module, compiled into the binary, so

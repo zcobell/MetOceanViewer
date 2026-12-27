@@ -229,7 +229,7 @@ in any message or error value (`fetch::Failure` carries none either). It can mov
 - The three gates take `-DMOV_REPO=<root>` and share one line scanner
   (`cmake/SourceScan.cmake`): it masks string and character literals before it removes
   comments, and keeps `;`, brackets and backslashes from joining or splitting lines.
-- **`live` label:** `mov_add_test(<name> LIVE [QT] …)` registers one ctest test labelled
+- **`live` label:** `mov_add_test(<name> LIVE [QT] …)` registers one ctest test labeled
   `live` with Catch2's skip exit code (4); every test preset and the coverage run exclude
   the label; `mov::test::require_live_api()` (`mov/test/live.hpp`) skips a test case
   unless `MOV_LIVE_API=1`. A preset's label filter also applies to `-L`, so the live
@@ -484,7 +484,7 @@ class DailySeries {
   `io::Part` (and of the daily merge) keeps the earlier part's rows, so the rule needs
   no code of its own. Without a named sublocation the request means the group without
   one if the site has it, else the site's only group, else `AmbiguousSeries` with the
-  candidate keys (the picker offers them, labelled with the sublocation and
+  candidate keys (the picker offers them, labeled with the sublocation and
   `web_description`). `ByTimeSeries` is one epoch over the whole range, Primary or not.
 - The statistic of a continuous request is `00011` by construction; a daily request by
   parameter must name a daily statistic (00011 is `wrong_collection`).
@@ -965,7 +965,7 @@ unknown attributes are ignored.
 
 - `station`: id, name and position as listed. The list has no dates, so validity is
   unknown and ongoing.
-- `caps`: `owner`, `pgm` (program), `type` (platform) and `elev` (metres above mean
+- `caps`: `owner`, `pgm` (program), `type` (platform) and `elev` (meters above mean
   sea level).
 - `feeds`: `Feeds{met, currents, water_quality, dart}`, each `optional<bool>`, nullopt
   where the element has no such attribute. A flag is the list's word only: 41002 and
@@ -2364,8 +2364,8 @@ stable code to each (`fetch.<error>`, `fetch.<warning>`, `warning.<code>`, …;
 | `-d INDEX` (incl. LWI/HWI) | `--datum NAME`, required for water level, only offered datums |
 | `--vdatum` | removed (D32) |
 | `-o FILE` (`.imeds`/`.nc`) | `-o FILE` + `--format` (also CSV, JSON) |
-| XTide output labelled MLLW whatever happened (B24) | the series meta carries the real datum |
-| `MetOceanHWMStats -f FILE`, `-z` | `hwm-stats FILE`, `--through-origin` (σ with n − 1, D17; uncentred origin R², D25) |
+| XTide output labeled MLLW whatever happened (B24) | the series meta carries the real datum |
+| `MetOceanHWMStats -f FILE`, `-z` | `hwm-stats FILE`, `--through-origin` (σ with n − 1, D17; uncentered origin R², D25) |
 
 ---
 
@@ -2498,7 +2498,7 @@ Appendix B §10.7.
 - **Workflow.** `.github/workflows/live-api.yml` runs nightly (06:17 UTC) on `dev-qt`,
   `continue-on-error` and never required. It builds the `live_api_tests` target and
   runs `ctest --test-dir build/dev-qt -L live -V`. It lists every skipped check in the
-  run's summary. After a failure it opens **one** issue labelled `live-api` ("Nightly
+  run's summary. After a failure it opens **one** issue labeled `live-api` ("Nightly
   live-API check failed"), or comments on the open one, with the run's link. Scheduled
   runs come from the default branch only.
 
@@ -2518,7 +2518,7 @@ toward the 80 % overall.
 | Bug | Prevention | Test |
 |---|---|---|
 | B23 `updatedialog.cpp`: inconsistent version order, reply never deleted, unescaped rich text | core `Version`; replies owned by `Exchange`; plain text in the UI (Phase 4) | `[regression][B23]` order table; no reply children and no live job after `drive` (§10.2); Phase 4 plain-text test |
-| B24 CLI menu bounds; XTide labelled MLLW; `station(i)` after skips | names; datum from series meta (H8); results keyed by `StationId` | product rule table; a 3-station run whose middle station fails keeps ids aligned; tides datum label |
+| B24 CLI menu bounds; XTide labeled MLLW; `station(i)` after skips | names; datum from series meta (H8); results keyed by `StationId` | product rule table; a 3-station run whose middle station fails keeps ids aligned; tides datum label |
 | B25 `checkIntegerString`; the station CSV re-parsed per line | typed `to_command`; catalog loaded once | `--product 0`, `-1`, `99` are usage errors; one catalog parse for 100 stations |
 | §1.1 nested `QEventLoop::exec()` (`noaacoops.cpp:141`, `usgswaterdata.cpp:78`, `ndbcdata.cpp:96`, `updatedialog.cpp:123`), `Generic::delay()` | futures and timers | `no_blocking_calls` gate |
 | §1.1 startup GET to google.com | no startup network (P14) | Phase 4 startup test with no network |
@@ -2998,7 +2998,7 @@ share). The specs are `docs/station-catalog.md` and `docs/series-json.md`, with
 
 | §4.6, §4.7, §7 say | Built | Why |
 |---|---|---|
-| `"datums":{"reference":"STND","heights_m":{…}}` | `"datums":{"MHHW":0.195,…}`: metres above the station's MSL by datum token, MSL omitted (absent or 0), and `datums_offered` beside it | The harmonics format's convention (HJ H6) and `DatumTable`'s pivot: a height reads back exactly, where a STND reference would be rebased on every read. The example of §4.6 also left out the offered datums, which `offered()` needs. |
+| `"datums":{"reference":"STND","heights_m":{…}}` | `"datums":{"MHHW":0.195,…}`: meters above the station's MSL by datum token, MSL omitted (absent or 0), and `datums_offered` beside it | The harmonics format's convention (HJ H6) and `DatumTable`'s pivot: a height reads back exactly, where a STND reference would be rebased on every read. The example of §4.6 also left out the offered datums, which `offered()` needs. |
 | `read_station_catalog(bytes, ctx)` | `parse_station_catalog(text, now, ctx)` and `read_station_catalog(path, now, ctx)`; `catalog_of<P>(Read<StationCatalog>)` gives `FormatError{wrong_provider}` | io's names (`parse_x` text, `read_x` file); the future-dated rule needs a clock, passed in so the reader stays pure. A cache of another provider is the third invalid-cache case of §7. |
 | provider dispatch | `detail::catalog::CatalogKind`, a variant of the provider tags, with the block names in one table shared by the reader and the writer; dispatch by `visit` | No index arithmetic or `default:` to keep in step with the variant (P5 review). |
 | `Catalog<P>` | a class built by `make` (sorted by id, `DuplicateStation` otherwise), with `find` by binary search; `CatalogHeader{generated, sources}`, `CatalogEntry<P>{station, caps}` | A catalog with a repeated station cannot exist, and the id-indexed table of §7 (B25) is the catalog itself. |
