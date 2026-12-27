@@ -23,23 +23,15 @@ Item {
     property color color: Tokens.surface
     property real radius: Tokens.radiusLarge
 
-    // Casts the shadow only. Apart from the face, so that a renderer
-    // without shader effects still draws the face. Solid: once G8 makes
-    // the face translucent, it would show through, so G8 must cut the
-    // face's shape out of it or draw the shadow another way.
-    Rectangle {
+    // Computed for a rounded rectangle, with no texture to blur: a surface may
+    // change its size on every frame (docs/gui-design.md §6.7). It is dark under
+    // the face too: once G8 makes the face translucent, it would show through.
+    RectangularShadow {
         anchors.fill: parent
         radius: surface.radius
-        color: Tokens.surfaceSolid
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            shadowColor: surface.elevation.color
-            shadowBlur: surface.elevation.blur
-            shadowVerticalOffset: surface.elevation.verticalOffset
-            blurMax: Tokens.shadowBlurMax
-            autoPaddingEnabled: true
-        }
+        color: surface.elevation.color
+        blur: surface.elevation.blur
+        offset: Qt.vector2d(0, surface.elevation.verticalOffset)
     }
 
     // A touchpad's pinch, likewise.
