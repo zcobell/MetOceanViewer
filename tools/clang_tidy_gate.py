@@ -39,17 +39,6 @@ FIRST_PARTY_DIRS = ("src", "tests", "tools")
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_FILE = REPO_ROOT / ".clang-tidy"
 
-# Layers whose headers (src/<layer>/, tests/<layer>/) still have findings from
-# the time the gate did not see them, and are left out until those are fixed.
-# Their .cpp files are checked. Remove a layer here when its headers are clean;
-# with the last one, remove EXCLUDED_HEADERS too, and .clang-tidy's own
-# ExcludeHeaderFilterRegex applies again.
-UNCHECKED_HEADER_LAYERS = ("view", "app", "ui")
-EXCLUDED_HEADERS = (
-    "/(_deps|thirdparty|vcpkg_installed)/"  # as .clang-tidy
-    f"|/(src|tests)/({'|'.join(UNCHECKED_HEADER_LAYERS)})/"
-)
-
 
 def first_party_sources(build_dir: Path) -> list[Path]:
     """First-party translation units from the compile database, deduplicated."""
@@ -76,7 +65,6 @@ def run_one(
         "-p",
         str(build_dir),
         f"--config-file={CONFIG_FILE}",  # not left to its search: see above
-        f"--exclude-header-filter={EXCLUDED_HEADERS}",
         "--quiet",
         "--extra-arg=-Wno-unknown-warning-option",
     ]
@@ -179,7 +167,6 @@ def main() -> None:
         else:
             sys.stderr.write(f"== {rel} ==\n{output}\n")
     print(f"{total} translation units checked, {len(failures)} with findings")
-    print(f"headers not checked yet: layers {', '.join(UNCHECKED_HEADER_LAYERS)}")
     sys.exit(1 if failures else 0)
 
 
