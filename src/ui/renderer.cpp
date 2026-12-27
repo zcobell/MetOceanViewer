@@ -55,7 +55,8 @@ void tell_renderer(QQuickWindow& window) {
       [&window] {
         const bool gpu = view::renders_on_gpu(renderer_facts(window));
         QMetaObject::invokeMethod(
-            &window, [&window, gpu] { window.setProperty("rendersOnGpu", gpu); },
+            &window,
+            [&window, gpu] { window.setProperty("rendersOnGpu", gpu); },
             Qt::QueuedConnection);
       },
       Qt::DirectConnection);

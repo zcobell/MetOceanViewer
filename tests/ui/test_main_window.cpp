@@ -859,7 +859,9 @@ TEST_CASE("Frames of the Data panel and a menu in motion",
     REQUIRE(QMetaObject::invokeMethod(&menu, "toggle"));
   };
   frames("menu-opening", toggle, [&] {
-    return menu.property("motion").value<QObject*>()->property("arrived")
+    return menu.property("motion")
+        .value<QObject*>()
+        ->property("arrived")
         .toDouble();
   });
   frames("menu-closing", toggle, [&] {
@@ -867,33 +869,33 @@ TEST_CASE("Frames of the Data panel and a menu in motion",
                                     .value<QObject*>()
                                     ->property("picture")
                                     .value<QObject*>();
-    return picture == nullptr ? 0.0
-                              : picture->property("remaining").toDouble();
+    return picture == nullptr ? 0.0 : picture->property("remaining").toDouble();
   });
 
   // A card over the map, and a dialog.
   const auto leaving = [&] {
     const auto* const picture =
         window.findChild<QObject*>(QStringLiteral("leaving"));
-    return picture == nullptr ? 0.0
-                              : picture->property("remaining").toDouble();
+    return picture == nullptr ? 0.0 : picture->property("remaining").toDouble();
   };
   const QObject& details = *named(window, "detailsFrame");
-  frames("details-opening",
-         [&] { rig.state().selection()->select(coops("8729840")); },
-         [&] { return details.property("opacity").toDouble(); });
+  frames(
+      "details-opening",
+      [&] { rig.state().selection()->select(coops("8729840")); },
+      [&] { return details.property("opacity").toDouble(); });
   QObject& expanded = *named(window, "expandedChart");
-  frames("chart-opening",
-         [&] { REQUIRE(QMetaObject::invokeMethod(&expanded, "open")); },
-         [&] {
-           return expanded.property("motion")
-               .value<QObject*>()
-               ->property("arrived")
-               .toDouble();
-         });
-  frames("chart-closing",
-         [&] { REQUIRE(QMetaObject::invokeMethod(&expanded, "close")); },
-         leaving);
+  frames(
+      "chart-opening",
+      [&] { REQUIRE(QMetaObject::invokeMethod(&expanded, "open")); },
+      [&] {
+        return expanded.property("motion")
+            .value<QObject*>()
+            ->property("arrived")
+            .toDouble();
+      });
+  frames(
+      "chart-closing",
+      [&] { REQUIRE(QMetaObject::invokeMethod(&expanded, "close")); }, leaving);
   frames("details-closing", [&] { rig.state().selection()->clear(); }, leaving);
   const auto message = [](const char* title) {
     return mov::app::Toast{
@@ -908,29 +910,31 @@ TEST_CASE("Frames of the Data panel and a menu in motion",
   static_cast<void>(wait_for_settled_frames(window, 10s, 300ms));
   const QQuickItem& area =
       *qobject_cast<QQuickItem*>(named(window, "toastArea"));
-  frames("toast-opening", [&] { toasts.post(message("The second")); },
-         [&] {
-           const QList<QQuickItem*> items = area.childItems();
-           return (*std::ranges::find(
-                       items, QVariant{QStringLiteral("The second")},
-                       [](const QQuickItem* item) {
-                         return item->property("title");
-                       }))
-               ->opacity();
-         });
+  frames(
+      "toast-opening", [&] { toasts.post(message("The second")); },
+      [&] {
+        const QList<QQuickItem*> items = area.childItems();
+        return (*std::ranges::find(items,
+                                   QVariant{QStringLiteral("The second")},
+                                   [](const QQuickItem* item) {
+                                     return item->property("title");
+                                   }))
+            ->opacity();
+      });
   frames("toast-closing", [&] { toasts.dismiss(1); }, leaving);
   QObject& settings = *named(window, "settingsDialog");
-  frames("dialog-opening",
-         [&] { REQUIRE(QMetaObject::invokeMethod(&settings, "open")); },
-         [&] {
-           return settings.property("motion")
-               .value<QObject*>()
-               ->property("arrived")
-               .toDouble();
-         });
-  frames("dialog-closing",
-         [&] { REQUIRE(QMetaObject::invokeMethod(&settings, "close")); },
-         leaving);
+  frames(
+      "dialog-opening",
+      [&] { REQUIRE(QMetaObject::invokeMethod(&settings, "open")); },
+      [&] {
+        return settings.property("motion")
+            .value<QObject*>()
+            ->property("arrived")
+            .toDouble();
+      });
+  frames(
+      "dialog-closing",
+      [&] { REQUIRE(QMetaObject::invokeMethod(&settings, "close")); }, leaving);
 }
 
 // Main.qml's rule for Tokens.motion (docs/gui-design.md §6.7, decision 147):

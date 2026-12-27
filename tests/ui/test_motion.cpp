@@ -139,9 +139,8 @@ std::map<const QQuickItem*, QRectF> places_in(const QQuickItem& item) {
   std::map<const QQuickItem*, QRectF> places;
   const auto visit = [&places](const auto& self, const QQuickItem& at) -> void {
     places.emplace(&at, QRectF{at.position(), at.size()});
-    std::ranges::for_each(at.childItems(), [&](const QQuickItem* child) {
-      self(self, *child);
-    });
+    std::ranges::for_each(at.childItems(),
+                          [&](const QQuickItem* child) { self(self, *child); });
   };
   visit(visit, item);
   return places;
@@ -150,15 +149,15 @@ std::map<const QQuickItem*, QRectF> places_in(const QQuickItem& item) {
 /// The Shell's popups that move, but the expanded chart, which needs a chart.
 std::vector<QObject*> moving_popups(const ShellRig& rig) {
   std::vector<QObject*> popups;
-  std::ranges::copy_if(
-      rig.shell().findChildren<QObject*>(), std::back_inserter(popups),
-      [](const QObject* object) {
-        const QObject* const motion =
-            object->property("motion").value<QObject*>();
-        return motion != nullptr and
-               motion->property("popup").value<QObject*>() == object and
-               object->objectName() != "expandedChart";
-      });
+  std::ranges::copy_if(rig.shell().findChildren<QObject*>(),
+                       std::back_inserter(popups), [](const QObject* object) {
+                         const QObject* const motion =
+                             object->property("motion").value<QObject*>();
+                         return motion != nullptr and
+                                motion->property("popup").value<QObject*>() ==
+                                    object and
+                                object->objectName() != "expandedChart";
+                       });
   return popups;
 }
 
@@ -314,8 +313,8 @@ TEST_CASE("A submenu grows out of its row, from the side", "[ui][motion]") {
 TEST_CASE("A dialog grows about its center as its scrim comes",
           "[ui][motion]") {
   QuickHarness harness;
-  static_cast<void>(
-      load_controls(harness, dialog_from_button, {.width = 600, .height = 400}));
+  static_cast<void>(load_controls(harness, dialog_from_button,
+                                  {.width = 600, .height = 400}));
   const SlowMotion slow;
   let_move(harness);
   QObject& dialog = *popup_named(harness, "dialog");
@@ -412,8 +411,7 @@ TEST_CASE("Toasts rise, move up for the next and sink", "[ui][motion]") {
   CHECK(first->opacity() < 1.0);
   CHECK(first->property("lower").toDouble() > 0.0);
   const auto at_rest = [](const QQuickItem* item) {
-    return item->opacity() == 1.0 and
-           item->property("lower").toDouble() == 0.0;
+    return item->opacity() == 1.0 and item->property("lower").toDouble() == 0.0;
   };
   REQUIRE(drive_until([&] { return at_rest(first); }, 5s));
 
@@ -580,17 +578,15 @@ TEST_CASE("A project's row fades in, and out on Remove", "[ui][motion]") {
   let_move(harness);
   rig.state().addData()->addFiles({QUrl::fromLocalFile(QString::fromStdString(
       fixture("io/imeds/msl_small.imeds").generic_string()))});
-  const auto row = [&] {
-    return harness.find(QStringLiteral("projectRow0"));
-  };
+  const auto row = [&] { return harness.find(QStringLiteral("projectRow0")); };
   REQUIRE(drive_until([&] { return row() != nullptr; }, 30s));
   CHECK(row()->opacity() < 1.0);
   REQUIRE(drive_until([&] { return row()->opacity() == 1.0; }, 5s));
 
   harness.click(*item_in(*row(), "remove"));
   CHECK(rig.state().projectLayers()->count() == 1);
-  CHECK(drive_until(
-      [&] { return rig.state().projectLayers()->count() == 0; }, 5s));
+  CHECK(drive_until([&] { return rig.state().projectLayers()->count() == 0; },
+                    5s));
 }
 
 TEST_CASE("A tooltip fades in and goes at once", "[ui][motion]") {
@@ -636,8 +632,7 @@ TEST_CASE("A popup keeps its layout as it closes", "[ui][motion]") {
       return;
     }
     ++seen;
-    const auto& face =
-        *motion_of(*popup).property("face").value<QQuickItem*>();
+    const auto& face = *motion_of(*popup).property("face").value<QQuickItem*>();
     const auto before = places_in(face);
     REQUIRE(QMetaObject::invokeMethod(popup, "close"));
     REQUIRE(leaving(harness) != nullptr);
@@ -651,10 +646,11 @@ TEST_CASE("A popup keeps its layout as it closes", "[ui][motion]") {
       const QRectF& was = before.at(moved->first);
       const QRectF& now = moved->second;
       FAIL_CHECK(moved->first->metaObject()->className()
-                 << " " << moved->first->objectName().toStdString() << " was at "
-                 << was.x() << "," << was.y() << ", " << was.width() << " x "
-                 << was.height() << ", is at " << now.x() << "," << now.y()
-                 << ", " << now.width() << " x " << now.height());
+                 << " " << moved->first->objectName().toStdString()
+                 << " was at " << was.x() << "," << was.y() << ", "
+                 << was.width() << " x " << was.height() << ", is at "
+                 << now.x() << "," << now.y() << ", " << now.width() << " x "
+                 << now.height());
     }
     REQUIRE(wait_until_nothing_leaves(harness));
   });
