@@ -72,10 +72,10 @@ another MetOceanViewer format.
 `docs/station-netcdf.md`), `.imeds`, `.csv` (one row per sample) or `.json`
 (`docs/series-json.md`). When both are given and disagree, or neither names a format, it is
 a usage error. Standard output takes the text formats only. IMEDS holds one quantity, which
-the header's first word names (`MetOceanViewer_water_level`), so a file with several (ADCIRC velocity or wind) fails there (exit 1); write it as netCDF, CSV
-or JSON instead. An existing `OUT` must be a regular file, or a symbolic link to one, which
-stays: the file it names is written. A directory, a FIFO or a device is a usage error (use
-`-o -` to write to a pipe).
+the header's first word names (`MetOceanViewer_water_level`), so a file with several (ADCIRC
+velocity or wind) fails there (exit 1); write it as netCDF, CSV or JSON instead. An existing `OUT`
+must be a regular file, or a symbolic link to one, which stays: the file it names is written. A
+directory, a FIFO or a device is a usage error (use `-o -` to write to a pipe).
 
 **Input options.** Each option applies to some kinds of input. Given for any other kind, it
 is a usage error (exit 2) and is never ignored. A required option that is missing is a usage
@@ -242,7 +242,8 @@ picks one of its sensors), or `--series ID` one series by its id. `--daily` fetc
 values instead; with `--parameter` it needs `--statistic` (`mean`, `min`, `max` or a 5-digit
 code). A key raises USGS's rate limit: `--api-key-file FILE` (a regular file of at most
 4 KiB, on POSIX readable and writable by its owner only: `chmod 600`), else the
-environment variable `MOV_USGS_API_KEY`. There is no option that takes the key itself, and no message prints it.
+environment variable `MOV_USGS_API_KEY`. There is no option that takes the key itself, and no
+message prints it.
 
 **NDBC.** The standard meteorological files: every column, or those `--column` names by
 their NDBC header names (`WSPD`, `WDIR`, `GST`, `WVHT`, `DPD`, `APD`, `MWD`, `PRES`, `ATMP`,
@@ -311,8 +312,8 @@ netCDF `-o`) and is otherwise unaffected; any other value is a usage error.
 (`io::assemble`). A quantity takes the unit and the datum of the first station that has it.
 A later station whose series of it does not convert to that unit (no unit converts only to
 no unit) is `unit_conflict`; one whose series is against another datum (or has none where
-the first has one, or the reverse) is `datum_conflict`, since a column names one datum. STND is each station's own
-zero, so stations all at STND (USGS gage heights, CO-OPS `--datum stnd`) share a column.
+the first has one, or the reverse) is `datum_conflict`, since a column names one datum. STND is each
+station's own zero, so stations all at STND (USGS gage heights, CO-OPS `--datum stnd`) share a column.
 A station with two series of one quantity is `duplicate_quantity`, and one whose series has
 the token of an earlier station's but another standard name or label (two generic quantities)
 is `quantity_conflict`. The column keeps the label (netCDF `long_name`) that all its series
@@ -377,13 +378,13 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
   `--catalog` written elsewhere may hold one (say, a CO-OPS station whose only offer is
   high and low tide predictions): `list` leaves it out, as it has none of the given types,
   and `show` prints its types as `(none)`.
-- `show` prints one station: its name, location and record, its types, and what it offers (CO-OPS: the `fetch coops` products it serves at
-  its default datum and the datums it serves, STND only at a station with an observed
-  series; USGS: its series; NDBC: owner, program and platform).
+- `show` prints one station: its name, location and record, its types, and what it offers (CO-OPS:
+  the `fetch coops` products it serves at its default datum and the datums it serves, STND only at a
+  station with an observed series; USGS: its series; NDBC: owner, program and platform).
 - `build` fetches the provider's station lists (and, for CO-OPS, every station's
   `datums.json`: the full sweep, where the app's refresh asks only some, decision 89) and
-  writes the catalog file (`docs/station-catalog.md`). A request that failed fails the build (exit 1, nothing
-  written); `--partial` keeps what came (exit 4).
+  writes the catalog file (`docs/station-catalog.md`). A request that failed fails the build (exit
+  1, nothing written); `--partial` keeps what came (exit 4).
 
 **The snapshots.** The catalogs compiled into the program are
 `data/stations/noaa_coops.json.gz`, `usgs.json.gz` and `ndbc.json.gz`, gzipped catalog files
@@ -413,10 +414,10 @@ metocean-data: warning: data/in.imeds: rows out of time order were sorted: U1
 
 With `--diagnostics json`, each diagnostic line is a JSON object instead:
 `{"severity":"error"|"warning","code","message","subject","count"}`. The lines of `fetch
---progress` (§3; they start with `fetch: `) are not diagnostics and stay plain text. `code` is a stable token
-for scripts: `usage.<error>`, `file.<operation>`, `parse.<error>`, `netcdf.<operation>`,
-`format.<error>`, `warning.<warning>`, `hwm.<error>`, `fetch.<error>` (`fetch.no_data`,
-`fetch.http`, `fetch.deadline_exceeded`, ...), `fetch.<warning>` (`fetch.unit_failed`,
+--progress` (§3; they start with `fetch: `) are not diagnostics and stay plain text.
+`code` is a stable token for scripts: `usage.<error>`, `file.<operation>`, `parse.<error>`,
+`netcdf.<operation>`, `format.<error>`, `warning.<warning>`, `hwm.<error>`, `fetch.<error>`
+(`fetch.no_data`, `fetch.http`, `fetch.deadline_exceeded`, ...), `fetch.<warning>` (`fetch.unit_failed`,
 `fetch.retried`, ...), `cancelled`, `no_data`, `out_of_memory` or `internal`. A fetch's message
 names the station, and the window or page that failed:
 `metocean-data: error: station 8729840: window [2026-09-01T00:00:00Z, 2026-10-01T00:00:00Z): ...`.

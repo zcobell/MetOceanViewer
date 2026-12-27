@@ -157,7 +157,7 @@ class Details : public QObject {
   Q_PROPERTY(mov::app::StatListModel* stats READ stats CONSTANT FINAL)
 
  public:
-  /// The state's alternative, for QML's StackLayout.
+  /// The state's alternative, for QML.
   enum class Kind : quint8 {
     Empty,
     Unlisted,

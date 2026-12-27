@@ -67,8 +67,9 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 
 ## 4. fetch and providers
 
-11. **[unchecked]** The request plan and its spec (`src/fetch/spec/`), verified against
-    the network's current official documentation (CLAUDE.md).
+11. **[unchecked]** The request plan and its spec (`src/fetch/<network>_plan.cpp`,
+    `spec_<network>.cpp`), verified against the network's current official documentation
+    (CLAUDE.md).
 12. **[compile]** The provider class (`data_providers.hpp`) with `Station`, `Request` and
     `Value`, and its entry in `providers::DataProviders`. The static_asserts there check
     that it is a `Fetcher`, that `ProviderRequest` and `CatalogProviders` follow the list,

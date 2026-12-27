@@ -11,9 +11,9 @@ points of §12.
 Inputs:
 - `docs/rearchitecture-plan.md` (plan);
 - `docs/gui-design.md` (GD, Phase 4's design, whose seams this page fills);
-- `docs/core-design.md` (CD; §2.10 has the M4 recipe);
+- `docs/core-design.md` (CD);
 - `docs/providers-design.md` (PD);
-- `tools/bench/chart_bench/` (the GH1 prototype);
+- `tools/bench/chart_bench/` (the bench that GH1 runs);
 - two mockups, neither in the repository (D79):
   - **A2**, the whole-app re-mock (`build/mockups/A2`, D49);
   - **GM**, the compare mockup (`build/mockups/out3/`, screens GM-A1 to GM-A4), which the

@@ -435,14 +435,13 @@ three (pinned with 2, 3, 6 → 7) with its own `VerticalErrc`.
   `ColumnIndex` and skips `transform_column` for the identity.
 
 **Chart decimation** is `view`'s, not core's: `view::decimate` over `view::ColumnGrid` and a
-min/max index of the packed values (`docs/chart-design.md` §5.1 to §5.3). It replaced the recipe
-that stood here:
+min/max index of the packed values (`docs/chart-design.md` §5.1 to §5.3):
 
 - The columns' edges are absolute multiples of the column duration, not divisions of the
   window, so a pan keeps every column.
 - There is no `Bucket` per column. A `Bucket` fold costs about 38 ns a sample against 2 ns for
-  a min/max loop, so `summarize` and `index_window` are the oracle of the tests instead.
-- A column with `has_gap()` no longer ends the line. The line breaks at the runs' ends, a gap
+  a min/max loop, so `summarize` and `index_window` are the tests' reference instead.
+- A column with `has_gap()` does not end the line. The line breaks at the runs' ends, a gap
   shorter than a column is joined, and a series draws at most 256 polylines.
 - Autoscale takes `view::visible_range`, one index query over the window, not a fold of the
   columns.
@@ -1022,7 +1021,7 @@ as the caller spelled it.
 
 **A netCDF file is built in memory** and its bytes are written as a text's are, in 64 KiB chunks
 with a stop poll before each. On a full disk HDF5 cannot let go of a file it failed to write:
-`nc_abort` ended the process, and the space stayed taken. Now no HDF5 handle touches the disk, the
+`nc_abort` ends the process, and the space stays taken. So no HDF5 handle touches the disk, the
 error is the system's (`ENOSPC`), and one `FaultInjector` serves both formats.
 - `NewFile` is `nc__create(NC_NETCDF4 | NC_DISKLESS)` without `NC_PERSIST`, under a made-up name;
   `finish()` syncs, copies the bytes with HDF5's `H5Fget_file_image` (`netcdf/image.cpp`, the only
@@ -1030,7 +1029,7 @@ error is the system's (`ENOSPC`), and one `FaultInjector` serves both formats.
   disk, which a test pins. The copy, `open_file_image`, refuses with `NC_EDISKLESS` unless exactly
   one open file has the name: HDF5 tells its files apart by it, and another netCDF file open under
   the same relative name would give its bytes.
-- `nc_create_mem` was not usable: netCDF-C 4.9.3 creates its file without the order of creation
+- `nc_create_mem` is not usable: netCDF-C 4.9.3 creates its file without the order of creation
   (`NC4_image_init`), so a reader lists the variables by name, and no program can open the
   file to edit it (`nc_open(NC_WRITE)` is `NC_ECANTWRITE`).
 - While the file is built there is no disk, so `EACCES` (netCDF-C's word for any failed
@@ -1041,8 +1040,9 @@ error is the system's (`ENOSPC`), and one `FaultInjector` serves both formats.
 - Ten of 71 allocations, failed one at a time, still end the process: netCDF-C and HDF5 do not
   check them, mostly in `nc__create`.
 - The cost is memory: HDF5's copy, which grows by reallocation, and ours. For six series with a
-  year of minutes each (a 16 MB file) the write's own peak went from 10 to 61 MB; the process of
-  an export has the same peak as before (275 MB) from its second file on, since shaping needs more.
+  year of minutes each (a 16 MB file) the write's own peak is 61 MB, against 10 MB for a write to
+  the disk. An export's process peaks at 275 MB either way from its second file on, since shaping
+  needs more.
 
 - **Temporary name** `.mov-<16 hex>.tmp` in the target's directory (fixed length, so a
   255-byte target name cannot make it too long); 64 random bits from

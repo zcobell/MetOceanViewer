@@ -3537,8 +3537,8 @@ built: §5.1, with provisional calls P1–P8 for the owner.
 
 **GH1 — chart benchmark on real hardware (D69), gate before Phase 5.** S (1.5) plus the
 owner's runs.
-- The prototype's chart benchmark becomes a tracked tool, `tools/bench/chart_bench/`. Since C15 it
-  measures the application's own chart: five series of a year at 1-minute data, zooming, and
+- The chart benchmark is a tracked tool, `tools/bench/chart_bench/`. It measures the application's
+  own chart: five series of a year at 1-minute data, zooming, and
   others. Every preset with Qt but the packages' builds it (`MOV_BUILD_CHART_BENCH`).
 - The owner runs it natively on one machine per OS, as its README says step by step. A
   95th-percentile frame time above about 33 ms on an integrated GPU swaps the line renderer
