@@ -120,7 +120,6 @@ class TimeTickListModel : public ChartListModel {
   };
 
   explicit TimeTickListModel(QObject* parent = nullptr);
-  ~TimeTickListModel() override;
 
   [[nodiscard]] static std::vector<Row> rows(
       std::span<const TimeTickMark> ticks);
@@ -142,7 +141,6 @@ class ValueTickListModel : public ChartListModel {
   };
 
   explicit ValueTickListModel(QObject* parent = nullptr);
-  ~ValueTickListModel() override;
 
   [[nodiscard]] static std::vector<Row> rows(
       std::span<const ValueTickMark> ticks);
@@ -172,7 +170,6 @@ class PaneListModel : public ChartListModel {
   };
 
   explicit PaneListModel(QObject* parent = nullptr);
-  ~PaneListModel() override;
 
   /// `value_ticks` holds one model per pane key.
   [[nodiscard]] static std::vector<Row> rows(
@@ -203,7 +200,6 @@ class LetterListModel : public ChartListModel {
   };
 
   explicit LetterListModel(QObject* parent = nullptr);
-  ~LetterListModel() override;
 
   [[nodiscard]] static std::vector<Row> rows(
       std::span<const LineLetter> letters);
@@ -245,7 +241,6 @@ class ReadoutListModel : public ChartListModel {
   };
 
   explicit ReadoutListModel(QObject* parent = nullptr);
-  ~ReadoutListModel() override;
 
   [[nodiscard]] static std::vector<Row> rows(
       std::span<const ReadoutRow> readout);

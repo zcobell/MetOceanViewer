@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 
 #include "mov/core/enum_table.hpp"
@@ -150,7 +151,8 @@ static_assert(valid_layer_table(),
 [[nodiscard]] consteval Network network_of_source(core::DataSource source) {
   const std::optional<Network> network = network_index(source);
   if (not network) {
-    throw "a catalog layer's source has no row in network_table";
+    throw std::logic_error{
+        "a catalog layer's source has no row in network_table"};
   }
   return *network;
 }

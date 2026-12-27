@@ -192,7 +192,8 @@ class CatalogRefresher : public QObject {
   template <io::CatalogProvider P>
   RefreshStart join(Slot<P>& s, RefreshTrigger trigger);
   template <io::CatalogProvider P>
-  void watch_settle(Slot<P>& s, QFuture<providers::Refreshed<P>> settled);
+  void watch_settle(Slot<P>& s,
+                    const QFuture<providers::Refreshed<P>>& settled);
   template <io::CatalogProvider P>
   void on_settle_finished();
   template <io::CatalogProvider P>

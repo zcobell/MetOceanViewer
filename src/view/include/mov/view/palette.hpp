@@ -51,6 +51,8 @@ class PaletteSlot {
   }
   // min_element returns the first of equal minima: the lowest slot.
   const auto fewest = std::ranges::min_element(uses);
+  // A place in `uses`, so below count.
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
   return *PaletteSlot::make(static_cast<std::size_t>(fewest - uses.begin()));
 }
 

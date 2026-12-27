@@ -75,15 +75,15 @@ class ProjectPayload {
   [[nodiscard]] const std::string& features() const& noexcept {
     return features_;
   }
-  const std::string& features() const&& = delete;
+  [[nodiscard]] const std::string& features() const&& = delete;
   [[nodiscard]] const core::PointIndex& index() const& noexcept {
     return index_;
   }
-  const core::PointIndex& index() const&& = delete;
+  [[nodiscard]] const core::PointIndex& index() const&& = delete;
   [[nodiscard]] std::span<const ProjectStationRef> refs() const& noexcept {
     return refs_;
   }
-  std::span<const ProjectStationRef> refs() const&& = delete;
+  [[nodiscard]] std::span<const ProjectStationRef> refs() const&& = delete;
   [[nodiscard]] std::size_t size() const noexcept { return refs_.size(); }
 
   friend bool operator==(const ProjectPayload&,

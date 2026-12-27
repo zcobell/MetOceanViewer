@@ -51,35 +51,38 @@ class CoopsChoice {
       const& noexcept {
     return station_;
   }
-  const core::StationId<core::provider::Coops>& station() const&& = delete;
+  [[nodiscard]] const core::StationId<core::provider::Coops>& station()
+      const&& = delete;
 
   /// The capabilities the menus were built from (the catalog entry's).
   [[nodiscard]] const core::Capabilities<core::provider::Coops>& caps()
       const& noexcept {
     return caps_;
   }
-  const core::Capabilities<core::provider::Coops>& caps() const&& = delete;
+  [[nodiscard]] const core::Capabilities<core::provider::Coops>& caps()
+      const&& = delete;
 
   [[nodiscard]] std::span<const CoopsProductRow> product_rows()
       const& noexcept {
     return products_;
   }
-  std::span<const CoopsProductRow> product_rows() const&& = delete;
+  [[nodiscard]] std::span<const CoopsProductRow> product_rows() const&& =
+      delete;
   [[nodiscard]] std::span<const CoopsDatumRow> datum_rows() const& noexcept {
     return datums_;
   }
-  std::span<const CoopsDatumRow> datum_rows() const&& = delete;
+  [[nodiscard]] std::span<const CoopsDatumRow> datum_rows() const&& = delete;
 
   [[nodiscard]] std::size_t product_index() const noexcept { return product_; }
   [[nodiscard]] std::size_t datum_index() const noexcept { return datum_; }
   [[nodiscard]] const CoopsProductRow& product() const& noexcept {
     return products_[product_];
   }
-  const CoopsProductRow& product() const&& = delete;
+  [[nodiscard]] const CoopsProductRow& product() const&& = delete;
   [[nodiscard]] const CoopsDatumRow& datum() const& noexcept {
     return datums_[datum_];
   }
-  const CoopsDatumRow& datum() const&& = delete;
+  [[nodiscard]] const CoopsDatumRow& datum() const&& = delete;
 
   /// Whether the chosen product takes the datum (core::coops::takes_datum:
   /// water level). A met product or air gap has none; the chosen datum is

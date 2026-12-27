@@ -120,11 +120,6 @@ std::optional<DuplicateQuantity> duplicate_quantity(
                            .quantity = later.meta->quantity()};
 }
 
-TableRepresentatives::TableRepresentatives(
-    std::span<const TableColumn> columns) {
-  std::ranges::for_each(columns, [this](const TableColumn& c) { add(c); });
-}
-
 void TableRepresentatives::add(const TableColumn& accepted) {
   const auto stands_for = [&accepted](const TableColumn& c) {
     return token_of(c) == token_of(accepted) and

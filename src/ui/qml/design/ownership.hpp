@@ -20,6 +20,8 @@ class Ownership : public QObject {
 
   /// `owner` deletes `orphan` with itself. An object that has a parent keeps
   /// it.
+  // Not static: QML calls it on the singleton.
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
   Q_INVOKABLE void adopt(QObject* orphan, QObject* owner) const {
     if (orphan != nullptr and orphan->parent() == nullptr) {
       orphan->setParent(owner);

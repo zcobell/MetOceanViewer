@@ -112,17 +112,17 @@ class ExportStation {
       : ref_{ref},
         named_{.id = std::move(station.id), .name = std::move(station.name)},
         place_{StationPlace{.location = station.location,
-                            .native = std::move(station.native)}},
+                            .native = station.native}},
         source_{station.source} {}
 
   [[nodiscard]] const StationRef& ref() const& noexcept { return ref_; }
-  const StationRef& ref() const&& = delete;
+  [[nodiscard]] const StationRef& ref() const&& = delete;
   [[nodiscard]] const NamedStation& named() const& noexcept { return named_; }
-  const NamedStation& named() const&& = delete;
+  [[nodiscard]] const NamedStation& named() const&& = delete;
   [[nodiscard]] const std::optional<StationPlace>& place() const& noexcept {
     return place_;
   }
-  const std::optional<StationPlace>& place() const&& = delete;
+  [[nodiscard]] const std::optional<StationPlace>& place() const&& = delete;
   [[nodiscard]] std::optional<core::DataSource> source() const noexcept {
     return source_;
   }
@@ -382,7 +382,7 @@ class DataPlan {
   using Tables = std::variant<CsvPlan, ImedsPlan, StationNetcdfPlan>;
 
   [[nodiscard]] const Tables& tables() const& noexcept { return tables_; }
-  const Tables& tables() const&& = delete;
+  [[nodiscard]] const Tables& tables() const&& = delete;
   /// Only the samples in it are written; nullopt for all.
   [[nodiscard]] const std::optional<core::TimeRange>& only() const noexcept {
     return only_;
@@ -419,11 +419,11 @@ class ExportPlan {
   using Task = std::variant<DataPlan, ImagePlan>;
 
   [[nodiscard]] const Task& task() const& noexcept { return task_; }
-  const Task& task() const&& = delete;
+  [[nodiscard]] const Task& task() const&& = delete;
 
   /// Of the compare members; empty for a station.
   [[nodiscard]] const MemberNotes& notes() const& noexcept { return notes_; }
-  const MemberNotes& notes() const&& = delete;
+  [[nodiscard]] const MemberNotes& notes() const&& = delete;
 
   /// The file name to propose, `<stem>-<YYYYMMDD>-<YYYYMMDD>.<extension>`:
   /// file_stem of the station, or `compare-<n>-stations` with the number
@@ -435,7 +435,7 @@ class ExportPlan {
   [[nodiscard]] const std::string& file_name() const& noexcept {
     return file_name_;
   }
-  const std::string& file_name() const&& = delete;
+  [[nodiscard]] const std::string& file_name() const&& = delete;
 
  private:
   friend struct detail::ExportPlanner;

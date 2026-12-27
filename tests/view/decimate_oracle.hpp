@@ -17,6 +17,7 @@
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/column_grid.hpp"
 #include "mov/view/decimate.hpp"
 #include "mov/view/plot_series.hpp"
@@ -274,12 +275,12 @@ struct Subject {
         s.times(),
         *core::TimeRange::make(times[lo],
                                times[hi - 1] + std::chrono::milliseconds{1}));
-    const std::optional<core::ValueSummary> bucket =
-        core::summarize(s.times().subspan(w.lo, w.hi - w.lo),
-                        s.samples().subspan(w.lo, w.hi - w.lo))
-            .summary();
-    std::array<core::Extreme, 4> extremes{bucket->first(), bucket->min(),
-                                          bucket->max(), bucket->last()};
+    const core::ValueSummary bucket =
+        mov::test::must(core::summarize(s.times().subspan(w.lo, w.hi - w.lo),
+                                        s.samples().subspan(w.lo, w.hi - w.lo))
+                            .summary());
+    std::array<core::Extreme, 4> extremes{bucket.first(), bucket.min(),
+                                          bucket.max(), bucket.last()};
     std::ranges::sort(extremes, {}, &core::Extreme::time);
     const auto repeated =
         std::ranges::unique(extremes, {}, &core::Extreme::time);

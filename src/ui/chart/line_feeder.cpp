@@ -118,11 +118,9 @@ LineListModel::LineListModel(QObject* parent)
     : ChartListModel{
           {"polylines", "seriesColor", "observed", "dashed", "debut"},
           parent} {}
-LineListModel::~LineListModel() = default;
 
 LineMarkerListModel::LineMarkerListModel(QObject* parent)
     : ChartListModel{{"across", "up", "seriesColor", "debut"}, parent} {}
-LineMarkerListModel::~LineMarkerListModel() = default;
 
 LineFeeder::LineFeeder(QObject* parent) : QObject{parent} {}
 LineFeeder::~LineFeeder() = default;

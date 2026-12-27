@@ -43,7 +43,7 @@ struct Decimated {
     const std::size_t lo = k == 0 ? 0 : ends[k - 1];
     return std::span{points}.subspan(lo, ends[k] - lo);
   }
-  std::span<const PlotPoint> line(std::size_t k) const&& = delete;
+  [[nodiscard]] std::span<const PlotPoint> line(std::size_t k) const&& = delete;
 
   friend bool operator==(const Decimated&, const Decimated&) = default;
 };

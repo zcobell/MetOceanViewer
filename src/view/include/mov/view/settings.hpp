@@ -29,6 +29,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -92,12 +93,14 @@ class Choice {
  public:
   using Entry = std::pair<E, std::string_view>;
 
-  consteval explicit Choice(std::array<Entry, N> table) : table_{table} {
+  consteval explicit Choice(std::array<Entry, N> table)
+      : table_{std::move(table)} {
     for (std::size_t i = 0; i < N; ++i) {
       for (std::size_t j = i + 1; j < N; ++j) {
         if (table_[i].first == table_[j].first or
             table_[i].second == table_[j].second) {
-          throw "a Choice names each value and each token once";
+          throw std::logic_error{
+              "a Choice names each value and each token once"};
         }
       }
     }
@@ -156,8 +159,9 @@ struct IntegerIn {
   [[nodiscard]] std::expected<I, ValueFault> parse(
       std::string_view text) const noexcept {
     I value{};
-    const char* const end = text.data() + text.size();
-    const auto [ptr, ec] = std::from_chars(text.data(), end, value);
+    const char* const begin = text.data();
+    const char* const end = begin + text.size();
+    const auto [ptr, ec] = std::from_chars(begin, end, value);
     if (ec == std::errc::result_out_of_range) {
       return std::unexpected{ValueFault::out_of_range};
     }

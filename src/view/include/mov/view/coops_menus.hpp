@@ -128,7 +128,7 @@ inline constexpr auto coops_product_menu = std::to_array<CoopsProductRow>({
 
 namespace detail {
 
-[[nodiscard]] constexpr bool valid_coops_product_menu() noexcept {
+[[nodiscard]] consteval bool valid_coops_product_menu() {
   const auto once = [](const auto& value, auto projection) {
     return std::ranges::count(coops_product_menu, value, projection) == 1;
   };

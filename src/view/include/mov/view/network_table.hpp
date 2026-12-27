@@ -232,7 +232,7 @@ constexpr void for_each_catalog_provider(F&& f) {
 /// Calls `f.template operator()<P>()` for each catalog provider, in
 /// display_order.
 template <class F>
-constexpr void for_each_listed_provider(F&& f) {
+constexpr void for_each_listed_provider(F f) {
   for (const Network network : display_order) {
     core::for_each_type(io::CatalogProviders{}, [&f, network]<class P>() {
       if (network_of<P> == network) {

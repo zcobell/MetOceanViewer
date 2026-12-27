@@ -385,8 +385,7 @@ TEST_CASE("a predicted line is dashed while its dashes can be seen",
   for (const bool below : {true, false}) {
     scene.show(range(t0 + 240h, t0 + 240h + limit + (below ? -2min : 2min)));
     for (int pan = 0; pan < 100; ++pan) {
-      scene.viewport =
-          mov::test::must(scene.viewport).panned(pan % 2 == 0 ? 7h : 11min);
+      scene.viewport = scene.viewport.panned(pan % 2 == 0 ? 7h : 11min);
       REQUIRE(dashed() == below);
     }
   }

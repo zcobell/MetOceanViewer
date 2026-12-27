@@ -114,7 +114,7 @@ class Runs {
   [[nodiscard]] std::span<const std::size_t> ends() const& noexcept {
     return ends_;
   }
-  std::span<const std::size_t> ends() const&& = delete;
+  [[nodiscard]] std::span<const std::size_t> ends() const&& = delete;
 
   /// gaps()[j] is the time from run j's last sample to run j + 1's first,
   /// saturated (step_between). The leaves of the gap tree; no second copy.
@@ -124,7 +124,7 @@ class Runs {
     }
     return std::span{tree_}.subspan(leaves(), size() - 1);
   }
-  std::span<const core::Time::duration> gaps() const&& = delete;
+  [[nodiscard]] std::span<const core::Time::duration> gaps() const&& = delete;
 
   /// The run that holds packed index i; nullopt when i is past the last
   /// sample. O(log size()).
@@ -246,21 +246,21 @@ class PlotSeries {
   [[nodiscard]] std::span<const core::Time> times() const& noexcept {
     return times_;
   }
-  std::span<const core::Time> times() const&& = delete;
+  [[nodiscard]] std::span<const core::Time> times() const&& = delete;
 
   /// The value samples' values, finite, as long as times().
   [[nodiscard]] std::span<const double> values() const& noexcept {
     return index_.values();
   }
-  std::span<const double> values() const&& = delete;
+  [[nodiscard]] std::span<const double> values() const&& = delete;
 
   /// The extremes of any window of the packed values (MinMaxIndex::query),
   /// the decimation's index (§5.3).
   [[nodiscard]] const MinMaxIndex& index() const& noexcept { return index_; }
-  const MinMaxIndex& index() const&& = delete;
+  [[nodiscard]] const MinMaxIndex& index() const&& = delete;
 
   [[nodiscard]] const Runs& runs() const& noexcept { return runs_; }
-  const Runs& runs() const&& = delete;
+  [[nodiscard]] const Runs& runs() const&& = delete;
 
   /// The median step between the series' times (every sample counted, as
   /// for the gap rule; the upper middle of an even count, as

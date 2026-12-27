@@ -43,11 +43,11 @@ class StationPayload {
   [[nodiscard]] const core::PointIndex& index() const& noexcept {
     return index_;
   }
-  const core::PointIndex& index() const&& = delete;
+  [[nodiscard]] const core::PointIndex& index() const&& = delete;
   [[nodiscard]] std::span<const PayloadStation> stations() const& noexcept {
     return stations_;
   }
-  std::span<const PayloadStation> stations() const&& = delete;
+  [[nodiscard]] std::span<const PayloadStation> stations() const&& = delete;
   [[nodiscard]] std::size_t size() const noexcept { return stations_.size(); }
 
   friend bool operator==(const StationPayload&,

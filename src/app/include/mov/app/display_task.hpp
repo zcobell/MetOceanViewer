@@ -33,8 +33,9 @@ using DisplayResult = std::expected<Displayed, fetch::Thrown>;
 template <class T>
   requires(std::is_object_v<T> and not std::is_const_v<T>)
 void drop_on_pool(T&& old) {
-  QThreadPool::globalInstance()->start(
-      [old = std::move(old)]() mutable { const T gone = std::move(old); });
+  QThreadPool::globalInstance()->start([old = std::forward<T>(old)]() mutable {
+    const T gone = std::move(old);
+  });
 }
 
 }  // namespace mov::app

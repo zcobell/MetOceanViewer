@@ -215,11 +215,11 @@ class UsgsSeriesMenu {
   [[nodiscard]] const core::usgs::SiteSeries& site() const& noexcept {
     return site_;
   }
-  const core::usgs::SiteSeries& site() const&& = delete;
+  [[nodiscard]] const core::usgs::SiteSeries& site() const&& = delete;
   [[nodiscard]] std::span<const UsgsSeriesRow> rows() const& noexcept {
     return rows_;
   }
-  std::span<const UsgsSeriesRow> rows() const&& = delete;
+  [[nodiscard]] std::span<const UsgsSeriesRow> rows() const&& = delete;
   [[nodiscard]] std::optional<std::size_t> chosen_row() const noexcept {
     return chosen_;
   }

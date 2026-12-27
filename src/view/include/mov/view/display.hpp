@@ -93,7 +93,7 @@ class ZoneId {
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
     return {bytes_.data(), size_};
   }
-  std::string_view view() const&& = delete;
+  [[nodiscard]] std::string_view view() const&& = delete;
 
   friend constexpr auto operator<=>(const ZoneId&, const ZoneId&) = default;
 

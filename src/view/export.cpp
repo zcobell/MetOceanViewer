@@ -311,13 +311,16 @@ std::vector<io::TableColumn> columns_of(
                          std::views::join);
 }
 
-/// The first column that io's `rule` does not let join those before it.
+/// The first column that io's `rule` does not let join those before it. A
+/// loop: it keeps what the rule reads of the columns so far.
 template <class Rule>
 Problem first_refused(std::span<const io::TableColumn> columns, Rule rule) {
-  for (std::size_t n = 0; n < columns.size(); ++n) {
-    if (auto found = rule(columns.first(n), columns[n])) {
+  io::TableRepresentatives earlier;
+  for (const io::TableColumn& column : columns) {
+    if (auto found = rule(earlier, column)) {
       return ExportProblem{*std::move(found)};
     }
+    earlier.add(column);
   }
   return std::nullopt;
 }
@@ -371,9 +374,13 @@ Problem no_position(DataFormat format,
 }
 
 Problem duplicate_quantity(std::span<const Contributor> contributors) {
+  // Of a station's columns, each of a token of its own, all are kept.
+  const auto rule = [](const io::TableRepresentatives& of_station,
+                       const io::TableColumn& later) {
+    return io::duplicate_quantity(of_station.columns(), later);
+  };
   for (const Contributor& c : contributors) {
-    if (Problem found =
-            first_refused(columns_of({&c, 1}), io::duplicate_quantity)) {
+    if (Problem found = first_refused(columns_of({&c, 1}), rule)) {
       return found;
     }
   }

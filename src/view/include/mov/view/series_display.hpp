@@ -130,11 +130,11 @@ class ShownSeries {
   [[nodiscard]] const core::TimeSeries& series() const& noexcept {
     return series_;
   }
-  const core::TimeSeries& series() const&& = delete;
+  [[nodiscard]] const core::TimeSeries& series() const&& = delete;
 
   /// Its value samples, packed for drawing.
   [[nodiscard]] const PlotSeries& plot() const& noexcept { return plot_; }
-  const PlotSeries& plot() const&& = delete;
+  [[nodiscard]] const PlotSeries& plot() const&& = delete;
 
   /// swing_time(plot()): whether its dashes can be seen (dashes_show).
   [[nodiscard]] std::optional<SwingTime> swing() const noexcept {

@@ -141,7 +141,7 @@ RefreshStart CatalogRefresher::start(RefreshTrigger trigger) {
         on_progress(s, generation, progress);
       });
   s.stall->start();
-  watch_settle(s, std::move(refreshing.settled));
+  watch_settle(s, refreshing.settled);
   Q_EMIT changed();
   return RefreshStart::started;
 }
@@ -162,11 +162,11 @@ RefreshStart CatalogRefresher::join(Slot<P>& s, RefreshTrigger trigger) {
 }
 
 template <io::CatalogProvider P>
-void CatalogRefresher::watch_settle(Slot<P>& s,
-                                    QFuture<providers::Refreshed<P>> settled) {
+void CatalogRefresher::watch_settle(
+    Slot<P>& s, const QFuture<providers::Refreshed<P>>& settled) {
   // The watcher is idle: the previous settle was delivered before its
   // refresh could end, and a refresh starts only when none runs.
-  s.settle_watcher->setFuture(std::move(settled));
+  s.settle_watcher->setFuture(settled);
 }
 
 template <io::CatalogProvider P>

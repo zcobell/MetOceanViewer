@@ -95,7 +95,7 @@ struct SeriesShape {
   samples.reserve(shape.size);
   std::int64_t t = shape.start_ms;
   for (std::size_t i = 0; i < shape.size; ++i) {
-    times.push_back(core::Time{std::chrono::milliseconds{t}});
+    times.emplace_back(std::chrono::milliseconds{t});
     const std::uint64_t roll = rng.below(1000);
     if (roll < shape.missing_per_mille) {
       samples.emplace_back(core::Missing{});
