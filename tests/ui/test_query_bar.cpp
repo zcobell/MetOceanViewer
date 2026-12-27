@@ -981,6 +981,8 @@ TEST_CASE("A second click closes the Range popover and the units menu",
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   mov::test::check_clicks_toggle(harness, *field(harness, "rangeField"),
                                  *range_popover(harness));
+  mov::test::check_popup_gap(harness, *field(harness, "rangeField"),
+                             *range_popover(harness));
   harness.click(*field(harness, "rangeField"));
   REQUIRE(mov::test::wait_until_closed(*range_popover(harness)));
   const QQuickItem* const units = item_named(harness, "unitsButton");
@@ -988,6 +990,7 @@ TEST_CASE("A second click closes the Range popover and the units menu",
       units->findChild<QObject*>(QStringLiteral("unitsMenu"));
   REQUIRE(menu != nullptr);
   mov::test::check_clicks_toggle(harness, *units, *menu);
+  mov::test::check_popup_gap(harness, *units, *menu);
 }
 
 TEST_CASE("The units quick menu edits the one setting",

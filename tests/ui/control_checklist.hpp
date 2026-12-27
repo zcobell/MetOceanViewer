@@ -21,6 +21,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
+#include <QRectF>
 #include <QString>
 #include <QVariant>
 #include <algorithm>
@@ -348,6 +349,14 @@ inline void check_state_layer(QuickHarness& harness, const QQuickItem& button) {
   CHECK(layer->opacity() == 0.0);
 }
 
+/// An eye that shows or hides something says which by its glyph alone, filled
+/// while `shown`: there is no tile behind it.
+inline void check_eye_says_it(const QQuickItem& eye, bool shown) {
+  CHECK(eye.property("checked").toBool() == shown);
+  CHECK(part(eye, "contentItem")->property("filled").toBool() == shown);
+  CHECK(color_of(*part(eye, "background")).alpha() == 0);
+}
+
 /// Checklist item 11: at least `minimum_target` square.
 inline void check_target_size(const QQuickItem& control) {
   CHECK(control.width() >= minimum_target);
@@ -519,6 +528,20 @@ inline QQuickItem* face_of(const QObject& control) {
                          ->findChild<QQuickItem*>(QStringLiteral("face"));
   REQUIRE(face != nullptr);
   return face;
+}
+
+/// `popup`, open, stands Tokens.space1 from `opener`, above, below or beside
+/// it.
+inline void check_popup_gap(QuickHarness& harness, const QQuickItem& opener,
+                            const QObject& popup) {
+  const auto box = [](const QQuickItem& item) {
+    return item.mapRectToScene(QRectF{0, 0, item.width(), item.height()});
+  };
+  const QRectF from = box(opener);
+  const QRectF to = box(*face_of(popup));
+  CHECK(std::max({to.left() - from.right(), from.left() - to.right(),
+                  to.top() - from.bottom(), from.top() - to.bottom()}) ==
+        token(harness, "space1").toDouble());
 }
 
 /// What Accessible.announce told screen readers while it lived (checklist

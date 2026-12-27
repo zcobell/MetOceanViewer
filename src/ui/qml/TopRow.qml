@@ -68,7 +68,7 @@ Item {
                     id: brandMenu
 
                     objectName: "brandMenu"
-                    y: parent.height
+                    y: parent.height + Tokens.space1
                     actions: row.actions
                 }
             }
@@ -149,7 +149,7 @@ Item {
                     id: helpMenu
 
                     objectName: "helpMenu"
-                    y: parent.height
+                    y: parent.height + Tokens.space1
                     // Its right edge under the button's, inside the window.
                     x: parent.width - helpMenu.width
                     actions: row.actions
