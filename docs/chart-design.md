@@ -314,7 +314,7 @@ chart could be. In the rows named "Card" it is the Details card's three over 441
 - **K3's 2 ms are far off on this host**: the drawing of six series over a year takes 6.4 ms at
   the median and 7.5 at the p95. C-P would leave the other 7 ms of the frame on the GUI thread. The
   Mac decides (Q27).
-- **A cold cache makes no difference to the whole frame** (at most 1 ms). Between two drawings the
+- **A cold cache does not slow the whole frame** (at most 0.5 ms at the median). Between two drawings the
   application lays out and renders a frame, so the series have left the caches anyway: a drawing of
   a year takes 5 to 7 ms here, and `decimate` alone took 2 to 3 above.
 - **Dashes were the slow part: they cost by a line's length in pixels, not its points.** A year of
@@ -325,8 +325,8 @@ chart could be. In the rows named "Card" it is the Details card's three over 441
 - Many lines cost no more than many points: 1,536 lines, K2's cap for six series, take 11 ms.
 - **One drawing a frame** (§6.1): a frame had 31 moves with a pointer of 125 Hz and 259 with one of
   1,000 Hz (this host draws four frames a second). Each time it had one drawing and one readout.
-  With plain zero timers in place of `ui::FrameTimerSource` there were 6.2 drawings a frame at 1,000
-  Hz and 80 frames a second.
+  With plain zero timers in place of `ui::FrameTimerSource` a separate, faster run (80 frames a
+  second) had 6.2 drawings a frame at 1,000 Hz.
 - Not in the table: how long the GUI thread waits for the render thread before the copy, and the
   GPU's time, which includes the cost of four samples a pixel (§3.2). GH1 has both (§2.5).
 - **The expanded chart in a window of 1,280 × 800** (`--size 1280x800 --parts expanded`,
@@ -2112,15 +2112,15 @@ lines over a year are 86 kB.
 - **The stem.** `view::file_stem(const ExportStation&)` is one total function for file names. (A
   PDF's title is the station's name, as on the page.) A catalog station gives `<provider
   token>-<id>`. A project station gives `project-<name>`, with `-<id>` when the id is not the name;
-  a `ProjectStationRef` alone has no name, so the function takes the `ExportStation`. Some
-  characters become `_`: those that a file system refuses, that a URL reads as syntax (`#`, `%`: the
-  dialog takes a URL) or that cannot be seen (controls, bidirectional overrides, a no-break space).
-  Each part is cut at 64 bytes, between characters, and loses spaces and dots at its ends. Where
-  that changed something, `-n<k>` follows, the station's number in its layer counted from 1, so
-  "A/B" and "A:B" of one file get two names. Two layers can still give one name, and the save dialog
-  asks before it overwrites. A catalog id has no such number to add. So a new network must be added
-  to `file_stem`'s list, which asks whether the network's ids come through unchanged. The prefix
-  keeps every stem off Windows' reserved names (CON, NUL).
+  a `ProjectStationRef` alone has no name, so the function takes the `ExportStation`. Each run of
+  some characters becomes one `_`: those that a file system refuses, that a URL reads as syntax
+  (`#`, `%`: the dialog takes a URL) or that cannot be seen (controls, bidirectional overrides, a
+  no-break space). Each part is cut at 64 bytes, between characters, and loses spaces, dots and `_`
+  at its ends. Where that changed something, `-n<k>` follows, the station's number in its layer
+  counted from 1, so "A/B" and "A:B" of one file get two names. Two layers can still give one name,
+  and the save dialog asks before it overwrites. A catalog id has no such number to add. So a new
+  network must be added to `catalog_stem`'s list, which asks whether the network's ids come through
+  unchanged. The prefix keeps every stem off Windows' reserved names (CON, NUL).
 
 ---
 
@@ -2949,7 +2949,7 @@ page recommended.
 | Q24 | Compare members still loading, failed or sitting out at export | Skipped and listed in the done toast; the export still runs |
 | Q25 | PDF paint over 100 ms on the GUI thread | Stay on `QPdfWriter` and report the number; the alternative is QPrinter (PdfFormat, may paint off the GUI thread), which adds QtPrintSupport |
 | Q26 | Qt Graphs' size and dependencies in the packages? | Accepted (D123); overtaken by D128, which removes them |
-| Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench with GH1, for its `drawing` stage? | Yes; until then the dev-host numbers are the guide, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms |
+| Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench with GH1, for its `drawing` stage? | Yes; until then the dev-host numbers are the guide, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms. It does (§2.3), but C-P would leave more than half of that frame on the GUI thread, so GH1 decides (§11.2) |
 | Q28 | Start while G13 and G16 are open? | Overtaken by events |
 | Q29 | IMEDS of a compare set: an IMEDS file has one datum and unit line, so several tables cannot share one | One table per file; a compare IMEDS export with two datum tokens is refused, worded as Q23 ("IMEDS holds one datum; export CSV, or compare stations on one datum"); one file per datum is the alternative |
 | Q30 | At 960 × 600 the chart is scrolled out of Details. What gives way? | The map controls and scale bar move to the left of the open card, and the card grows from 286 to 486 px, which shows the chart (§7.1). With the side panel open too, they hide. The owner decided on a limit of 780 px of window height; the drawings showed it is too low, and N1 replaces it |

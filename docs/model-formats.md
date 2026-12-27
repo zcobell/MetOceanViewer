@@ -228,8 +228,8 @@ GPL-3; the successor of the library in v4.
 | Station netCDF | Past 9999 stations the numbers in the names have seven digits (`time_station_0000001`) | `src/Hmdf.cpp:342-352` |
 | High-water marks | Seven columns and no header: `x, y, 0.0, observed, modeled, difference, distance`. A row of seven is read only when the sixth is modeled less observed, to the six decimals printed: with an id in front, seven numbers would read shifted. Dry is -99999 times the unit factor, still below -999 | `utilities/highWaterMarks/main.cpp`, `writeCsv` |
 
-The statistics of `highWaterMarks` use the formulas of ours (population standard deviation,
-R² through zero). It takes a modeled value above -900 as wet, and we take one above -999; no
+The statistics of `highWaterMarks` use v4's formulas: R² through zero as ours, but a standard
+deviation that divides by n, where ours divides by n − 1 (decision 17). It takes a modeled value above -900 as wet, and we take one above -999; no
 value lies between.
 
 ## 5. Cocoa

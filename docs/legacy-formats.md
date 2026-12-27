@@ -252,7 +252,7 @@ Let wet set `W = {i : modeled_i > -999}` (dry excluded), `n₂=|W|`, `x=observed
 | Through zero (`-z`) | `Σxy / Σx²` | `0` | `1 - SSE/SStot`; `SSE = Σy² - m²·Σx²` (= `Σy² - mΣxy`, algebraically the same as the residual sum), `SStot = Σ(y-ȳ)²`, `ȳ=Σy/n₂` (centered about mean of y even though the fit is uncentered; can be **negative**) |
 | Free | `(n₂Σxy - ΣxΣy)/(n₂Σx² - (Σx)²)` | `(ΣyΣx² - ΣxΣxy)/(n₂Σx² - (Σx)²)` | `[(n₂Σxy - ΣxΣy)/√((n₂Σx² - (Σx)²)(n₂Σy² - (Σy)²))]²` (Pearson r²) |
 
-**Standard deviation of error**: `ē = Σe/n₂`; `σ = √( Σ(e-ē)² / n₂ )` over W (**population**, divisor n₂ not n₂-1). A14 (owner): keep population σ; tests pin it.
+**Standard deviation of error**: `ē = Σe/n₂`; `σ = √( Σ(e-ē)² / n₂ )` over W (**population**, divisor n₂ not n₂-1). v5 divides by n₂ − 1 (decision 17, which replaced A14).
 Regression axes: x = observed, y = modeled. Constructor default `m_r2=-1`, `m_slope=0`.
 Degenerate: `n₂=0` or zero denominators -> legacy NaN/inf. Intended `Result<HwmStats>` error `InsufficientData`; `n₂=1` free mode -> error. `nValid() = n₂`; CLI prints `Processed n HWMs [Ignored n-n₂ dry locations]`.
 
@@ -517,7 +517,7 @@ Fixture generation: `tools/` gets a C++ (or `ncgen` CDL via vcpkg `netcdf-c` too
 
 ## 13. Resolved/open items (owner input needed, flagged `A#` above)
 
-A1 IMEDS tz token; A2 null token for IMEDS data; A3 IMEDS write precision (`%10.4e` vs round-trip); A4 default station name base (0/1); A5 use ADCIRC netCDF `station_name`; A6 verify real D-Flow FM `time:units` strings; A7 generic EPSG default when absent; A8 collapse internal whitespace in station names; A9 accepted station-numbering patterns; A10 missing `referenceDate`; A11 single new generic-netCDF dialect definition; A12 HWM header line tolerance; A13 dry threshold (-999 chosen); A14 population vs sample σ (keep population); A15 golden HWM numbers via independent script; A16 CRMS unknown time zone handling; A17 datum shift semantics (native-datum only); A18 session required set; A19 legacy string filetype vocabulary.
+A1 IMEDS tz token; A2 null token for IMEDS data; A3 IMEDS write precision (`%10.4e` vs round-trip); A4 default station name base (0/1); A5 use ADCIRC netCDF `station_name`; A6 verify real D-Flow FM `time:units` strings; A7 generic EPSG default when absent; A8 collapse internal whitespace in station names; A9 accepted station-numbering patterns; A10 missing `referenceDate`; A11 single new generic-netCDF dialect definition; A12 HWM header line tolerance; A13 dry threshold (-999 chosen); A14 population vs sample σ (sample, by decision 17); A15 golden HWM numbers via independent script; A16 CRMS unknown time zone handling; A17 datum shift semantics (native-datum only); A18 session required set; A19 legacy string filetype vocabulary.
 
 ---
 
