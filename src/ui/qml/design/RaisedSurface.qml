@@ -27,11 +27,15 @@ Item {
     // change its size on every frame (docs/gui-design.md §6.7). It is dark under
     // the face too: once G8 makes the face translucent, it would show through.
     RectangularShadow {
+        id: shadow
+
         anchors.fill: parent
         radius: surface.radius
         color: surface.elevation.color
         blur: surface.elevation.blur
         offset: Qt.vector2d(0, surface.elevation.verticalOffset)
+        // Qt 6.11.3 gives the item that draws it no parent, so nobody deletes it.
+        Component.onCompleted: Ownership.adopt(shadow.material, shadow)
     }
 
     // A touchpad's pinch, likewise.

@@ -76,6 +76,20 @@ QtObject {
         return Qt.alpha(scrim, scrim.a * motion.dimmed);
     }
 
+    // The popup's item is back in the overlay. Qt gave it its window for that only
+    // if it had none, but it had the picture's, which goes with the picture: it
+    // enters once more, without the picture.
+    function discardPicture() {
+        if (!motion.picture)
+            return;
+        motion.picture.face = null;
+        motion.picture.destroy();
+        motion.picture = null;
+        const overlay = motion.face.parent;
+        motion.face.parent = null;
+        motion.face.parent = overlay;
+    }
+
     // On the popup's item beside what Qt sets there: Qt places the popup by the
     // item's own scale and position.
     readonly property Scale grown: Scale {
@@ -118,8 +132,7 @@ QtObject {
             motion.arriving.stop();
             const left = motion.picture?.remaining ?? 0;
             const opacity = left * (motion.picture?.faceOpacity ?? 0);
-            motion.picture?.destroy();
-            motion.picture = null;
+            motion.discardPicture();
             if (!Tokens.motion) {
                 motion.popup.opacity = 1;
                 motion.arrived = 1;

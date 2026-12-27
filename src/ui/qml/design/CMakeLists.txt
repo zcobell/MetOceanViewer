@@ -108,9 +108,9 @@ qt_add_qml_module(
         Tokens.qml
         ToolTip.qml
     RESOURCES ${font_resources}
-    SOURCES pinch_stop.hpp
+    SOURCES ownership.hpp pinch_stop.hpp
 )
-# The generated type registrations include pinch_stop.hpp by its file name.
+# The generated type registrations include these headers by their file names.
 target_include_directories(mov_ui_design PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # One link per import (QtQuick, QtQuick.Templates, QtQuick.Effects), for
 # qmlcachegen and qmllint.
