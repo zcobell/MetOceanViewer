@@ -4,6 +4,9 @@
 // read_legacy_session on what v4 wrote: its two test sessions, the files of
 // tools/make_legacy_sessions.py, and each variable, version and kind.
 
+#include <netcdf.h>
+
+#include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -11,6 +14,8 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -38,9 +43,10 @@ namespace {
 
 namespace io = mov::io;
 using io::LegacyColor;
+using io::LegacyDateRange;
 using io::LegacyFileKind;
 using io::LegacyKindHint;
-using io::LegacyLineStyle;
+using io::LegacyNotImported;
 using io::LegacyRow;
 using io::LegacySession;
 using io::LegacySetting;
@@ -108,12 +114,12 @@ TEST_CASE("legacy session: v4's own test files (B22)",
   const auto got = read(path);
   CHECK(got.warnings.empty());
   const LegacySession& session = got.value;
-  CHECK(session.title == "IMEDS Read Test");
-  CHECK(session.x_label == "Date (GMT)");
-  CHECK(session.y_label == "Water Surface Elevation (ft)");
-  CHECK(not session.days.has_value());
-  CHECK(not session.y_range.has_value());
-  CHECK(session.unusable.empty());
+  // Its dates are stored, and "use all data" was on.
+  CHECK(session.dates == std::nullopt);
+  CHECK(session.not_imported == LegacyNotImported{.title = true,
+                                                  .axis_labels = true,
+                                                  .y_range = false,
+                                                  .line_styles = false});
 
   const auto expected = [&](const std::string& data, std::string name,
                             LegacyColor color, std::string_view start,
@@ -127,15 +133,14 @@ TEST_CASE("legacy session: v4's own test files (B22)",
                                               "ReadIMEDS" / data}},
         .name = std::move(name),
         .color = color,
-        .kind = LegacyKindHint{.kind = LegacyFileKind::imeds},
+        .kind = LegacyKindHint{LegacyFileKind::imeds},
         .cold_start = at(start),
         .station_file = std::nullopt,
-        .crs = Epsg::wgs84(),
+        .crs = std::nullopt,
         .calibration = values,
         .time_shift = shift,
         .shown = shown,
         .dflow = std::nullopt,
-        .line_style = LegacyLineStyle::solid,
         .unusable = {}};
   };
   REQUIRE(session.rows.size() == 2);
@@ -157,18 +162,20 @@ TEST_CASE("legacy session: the made-up files", "[io][legacy_session]") {
   SECTION("version 4.5 on Windows") {
     using enum LegacyFileKind;
     const LegacySession session = session_of("made_up_v4_5.mvs");
-    CHECK(session.title == "Hurricane");
-    CHECK(session.days ==
-          io::LegacyDays{
-              .first = std::chrono::sys_days{2012y / std::chrono::August / 26},
-              .last = std::chrono::sys_days{2012y / std::chrono::August / 31}});
-    CHECK(session.y_range == io::LegacyYRange{.min = -2, .max = 6.5});
+    // Its last day ends as it begins.
+    CHECK(session.dates == LegacyDateRange{.first = at("2012-08-26 00:00:00"),
+                                           .last = at("2012-08-31 00:00:00")});
+    CHECK(session.not_imported == LegacyNotImported{.title = true,
+                                                    .axis_labels = true,
+                                                    .y_range = true,
+                                                    .line_styles = true});
     REQUIRE(session.rows.size() == 5);
     const std::array kinds{adcirc_netcdf, dflow_netcdf, station_netcdf,
                            adcirc_ascii, imeds};
     for (std::size_t i = 0; i < kinds.size(); ++i) {
       INFO(i);
-      CHECK(row_of(session, i).kind == LegacyKindHint{.kind = kinds.at(i)});
+      CHECK(
+          must(row_of(session, i).kind).allows(io::file_type_of(kinds.at(i))));
       CHECK(row_of(session, i).unusable.empty());
     }
     const LegacyRow run = row_of(session, 0);
@@ -178,7 +185,6 @@ TEST_CASE("legacy session: the made-up files", "[io][legacy_session]") {
     CHECK(row_of(session, 1).dflow ==
           io::LegacyDflowChoice{.variable = "waterlevel", .layer = 3});
     CHECK(row_of(session, 2).file.file_name == "stations.nc");
-    CHECK(row_of(session, 2).line_style == LegacyLineStyle::none);
     CHECK(must(row_of(session, 3).station_file).file_name == "stations.csv");
     const LegacyRow marks = row_of(session, 4);
     CHECK(marks.name == "K\xc3\xbcste");
@@ -186,8 +192,10 @@ TEST_CASE("legacy session: the made-up files", "[io][legacy_session]") {
     CHECK(std::get<io::NetworkFile>(marks.file.location).server == "server");
   }
   SECTION("version 3.0.2, whose 3 was IMEDS") {
-    CHECK(must(row_of(session_of("made_up_v3_0_2.mvs")).kind)
-              .allows(LegacyFileKind::imeds));
+    const LegacySession session = session_of("made_up_v3_0_2.mvs");
+    CHECK(must(row_of(session).kind).allows(io::FileType::imeds));
+    CHECK(session.dates == LegacyDateRange{.first = at("2012-08-26 00:00:00"),
+                                           .last = at("2012-08-31 23:59:59")});
   }
   SECTION("a save cut off after its first row") {
     const LegacySession session = session_of("made_up_cut_off.mvs");
@@ -195,7 +203,8 @@ TEST_CASE("legacy session: the made-up files", "[io][legacy_session]") {
     CHECK(row_of(session, 0).name == "A");
     REQUIRE(not session.rows.at(1).has_value());
     CHECK(session.rows.at(1).error() ==
-          io::RowFault{.why = io::LegacyPathFault::empty, .name = ""});
+          io::RowFault{
+              .why = io::LegacyPathFault::empty, .found = "", .name = ""});
   }
 }
 
@@ -217,17 +226,16 @@ TEST_CASE("legacy session: every setting of v4's last version",
   session.auto_y = 0;
   const auto got = round_trip(session);
   CHECK(got.warnings.empty());
-  CHECK(got.value.unusable.empty());
-  CHECK(got.value.title == "Title");
-  CHECK(got.value.days ==
-        io::LegacyDays{
-            .first = std::chrono::sys_days{2012y / std::chrono::August / 20},
-            .last = std::chrono::sys_days{2012y / std::chrono::August / 31}});
-  CHECK(got.value.y_range == io::LegacyYRange{.min = -1, .max = 4});
+  CHECK(got.value.dates == LegacyDateRange{.first = at("2012-08-20 00:00:00"),
+                                           .last = at("2012-08-31 00:00:00")});
+  CHECK(got.value.not_imported == LegacyNotImported{.title = true,
+                                                    .axis_labels = true,
+                                                    .y_range = true,
+                                                    .line_styles = true});
   const LegacyRow row = row_of(got.value);
   CHECK(row.name == "K\xc3\xbcste");
   CHECK(row.color == LegacyColor{.red = 0x0a, .green = 0x64, .blue = 0xff});
-  CHECK(row.kind == LegacyKindHint{.kind = LegacyFileKind::dflow_netcdf});
+  CHECK(row.kind == LegacyKindHint{LegacyFileKind::dflow_netcdf});
   CHECK(row.cold_start == at("2012-08-20 00:00:00"));
   CHECK(row.crs == value_of(Epsg::make(26915)));
   CHECK(row.calibration == calibration(3.28084, -0.25));
@@ -235,13 +243,21 @@ TEST_CASE("legacy session: every setting of v4's last version",
   CHECK(not row.shown);
   CHECK(row.dflow ==
         io::LegacyDflowChoice{.variable = "waterlevel", .layer = 3});
-  CHECK(row.line_style == LegacyLineStyle::dash_dot_dot);
   CHECK(row.unusable.empty());
 }
 
 TEST_CASE("legacy session: a version that did not know a setting",
           "[io][legacy_session][regression][B20]") {
   SECTION("each variable absent in turn is no warning and no other setting") {
+    // What a row without the variable has instead of what it has with it.
+    using Lose = void (*)(LegacyRow&);
+    const std::map<std::string, Lose, std::less<>> lost{
+        {"colors", [](LegacyRow& row) { row.color.reset(); }},
+        {"names", [](LegacyRow& row) { row.name.clear(); }},
+        {"filetype", [](LegacyRow& row) { row.kind.reset(); }},
+        {"coldstartdate", [](LegacyRow& row) { row.cold_start.reset(); }},
+        {"xshift", [](LegacyRow& row) { row.time_shift.reset(); }},
+        {"epsg", [](LegacyRow& row) { row.crs.reset(); }}};
     const LegacyRow whole = only_row({});
     for (const std::string& name :
          mov::test::ncgen::optional_session_variables()) {
@@ -250,18 +266,12 @@ TEST_CASE("legacy session: a version that did not know a setting",
       session.without = {name};
       const auto got = round_trip(session);
       CHECK(got.warnings.empty());
-      CHECK(got.value.unusable.empty());
       LegacyRow expected = whole;
-      if (name == "colors") {
-        expected.color = std::nullopt;
-      } else if (name == "names") {
-        expected.name.clear();
-      } else if (name == "filetype") {
-        expected.kind = std::nullopt;
-      } else if (name == "coldstartdate") {
-        expected.cold_start = std::nullopt;
+      if (const auto it = lost.find(name); it != lost.end()) {
+        it->second(expected);
       }
-      // Every other default is what the whole session has.
+      // Of the others the row has what it had: v4's default is no value of the
+      // file's, and half a calibration is one.
       LegacyRow row = row_of(got.value);
       expected.file = row.file;  // each file lies in its own scratch folder
       CHECK(row == expected);
@@ -274,27 +284,43 @@ TEST_CASE("legacy session: a version that did not know a setting",
     session.without = {all.begin(), all.end()};
     const auto got = round_trip(session);
     CHECK(got.warnings.empty());
-    CHECK(got.value.title.empty());
+    CHECK(got.value.dates == std::nullopt);
+    CHECK(got.value.not_imported == LegacyNotImported{});
     const LegacyRow row = row_of(got.value);
     CHECK(row.shown);
-    CHECK(row.crs == Epsg::wgs84());
-    CHECK(row.calibration == Calibration{});
-    CHECK(row.time_shift == 0ms);
-    CHECK(row.line_style == LegacyLineStyle::solid);
+    CHECK(not row.crs.has_value());
+    CHECK(not row.calibration.has_value());
+    CHECK(not row.time_shift.has_value());
     CHECK(not row.kind.has_value());
     CHECK(row.unusable.empty());
+  }
+}
+
+TEST_CASE("legacy session: half a calibration", "[io][legacy_session]") {
+  SessionNc session;
+  session.multipliers = {3.28084};
+  session.y_shifts = {2};
+  SECTION("a half the version did not know is v4's default") {
+    session.without = {"yshift"};
+    CHECK(only_row(session).calibration == calibration(3.28084, 0));
+    session.without = {"units"};
+    CHECK(only_row(session).calibration == calibration(1, 2));
+  }
+  SECTION("a half that was never written leaves none") {
+    session.y_shifts = {};
+    const LegacyRow row = only_row(session);
+    CHECK(not row.calibration.has_value());
+    CHECK(row.unusable == std::vector{UnusableSetting{
+                              .setting = LegacySetting::y_shift, .found = ""}});
   }
 }
 
 TEST_CASE("legacy session: the kinds of every version",
           "[io][legacy_session][regression][B22]") {
   using enum LegacyFileKind;
-  const auto number = [](double kind, bool line_styles) {
+  const auto number = [](double kind) {
     SessionNc session;
     session.kinds = {kind};
-    if (not line_styles) {
-      session.without = {"linestyle"};
-    }
     return only_row(session);
   };
   const auto word = [](std::string kind) {
@@ -303,25 +329,36 @@ TEST_CASE("legacy session: the kinds of every version",
     return only_row(session);
   };
   SECTION("numbers") {
-    using Case =
-        std::tuple<double, LegacyFileKind, std::optional<LegacyFileKind>>;
-    for (const auto& [n, kind, in_3_0_2] : std::array{
-             Case{0, adcirc_netcdf, {}}, Case{1, dflow_netcdf, {}},
-             Case{2, station_netcdf, adcirc_ascii},
-             Case{3, adcirc_ascii, imeds}, Case{4, imeds, {}},
-             Case{-99990, adcirc_netcdf, {}}, Case{-99991, dflow_netcdf, {}},
-             Case{-99992, adcirc_ascii, {}}, Case{-99993, imeds, {}}}) {
+    using Case = std::pair<double, LegacyKindHint>;
+    for (const auto& [n, kind] :
+         std::array{Case{0, LegacyKindHint{adcirc_netcdf}},
+                    Case{1, LegacyKindHint{dflow_netcdf}},
+                    // 3.0.2 numbered these two in another way, and a later
+                    // version that saves its session again keeps the number.
+                    Case{2, LegacyKindHint{station_netcdf, adcirc_ascii}},
+                    Case{3, LegacyKindHint{adcirc_ascii, imeds}},
+                    Case{4, LegacyKindHint{imeds}},
+                    Case{-99990, LegacyKindHint{adcirc_netcdf}},
+                    Case{-99991, LegacyKindHint{dflow_netcdf}},
+                    Case{-99992, LegacyKindHint{adcirc_ascii}},
+                    Case{-99993, LegacyKindHint{imeds}}}) {
       INFO(n);
-      CHECK(number(n, true).kind == LegacyKindHint{.kind = kind});
-      // Without line styles the file may be of 3.0.2, which numbered 2 and 3
-      // in another way.
-      const auto old = must(number(n, false).kind);
-      CHECK(old == LegacyKindHint{.kind = kind, .in_3_0_2 = in_3_0_2});
-      CHECK(old.allows(kind));
-      CHECK(in_3_0_2.transform([&](LegacyFileKind k) { return old.allows(k); })
-                .value_or(true));
+      CHECK(number(n).kind == kind);
     }
-    CHECK(not LegacyKindHint{.kind = imeds}.allows(adcirc_ascii));
+  }
+  SECTION("a hint of two kinds") {
+    const LegacyKindHint two{imeds, adcirc_ascii};
+    CHECK(two == LegacyKindHint{adcirc_ascii, imeds});
+    CHECK(
+        std::ranges::equal(two.candidates(), std::array{adcirc_ascii, imeds}));
+    CHECK(two.allows(io::FileType::imeds));
+    CHECK(two.allows(io::FileType::adcirc_ascii));
+    CHECK(not two.allows(io::FileType::adcirc_netcdf));
+    const LegacyKindHint one{station_netcdf};
+    CHECK(one != two);
+    CHECK(std::ranges::equal(one.candidates(), std::array{station_netcdf}));
+    CHECK(one.allows(io::FileType::legacy_station_netcdf));
+    CHECK(not one.allows(io::FileType::hwm_csv));
   }
   SECTION("words") {
     using Case = std::pair<std::string, LegacyFileKind>;
@@ -333,12 +370,12 @@ TEST_CASE("legacy session: the kinds of every version",
              Case{"ASCII-ADCIRC", adcirc_ascii}, Case{"ASCII-IMEDS", imeds},
              Case{"-99993", imeds}}) {
       INFO(text);
-      CHECK(word(text).kind == LegacyKindHint{.kind = kind});
+      CHECK(word(text).kind == LegacyKindHint{kind});
     }
   }
   SECTION("what was no kind") {
     for (const double n : {5.0, -88888.0, 99.0}) {
-      const LegacyRow row = number(n, true);
+      const LegacyRow row = number(n);
       CHECK(not row.kind.has_value());
       CHECK(row.unusable == std::vector{UnusableSetting{
                                 .setting = LegacySetting::kind,
@@ -371,6 +408,7 @@ TEST_CASE("legacy session: every factor of v4's unit menu, as v4 wrote it",
   SessionNc session;
   session.files.assign(factors.size(), "a.imeds");
   session.multipliers = factors;
+  session.y_shifts.assign(factors.size(), 0);
   const LegacySession got = round_trip(session).value;
   REQUIRE(got.rows.size() == factors.size());
   for (std::size_t i = 0; i < factors.size(); ++i) {
@@ -393,7 +431,7 @@ TEST_CASE("legacy session: the time shift", "[io][legacy_session]") {
   CHECK(shift(-0.333333).time_shift == -1'199'999ms);
   // More than any time a file can hold.
   const LegacyRow far = shift(1e300);
-  CHECK(far.time_shift == 0ms);
+  CHECK(not far.time_shift.has_value());
   CHECK(far.unusable ==
         std::vector{UnusableSetting{.setting = LegacySetting::time_shift,
                                     .found = "1e+300"}});
@@ -430,7 +468,9 @@ TEST_CASE("legacy session: paths", "[io][legacy_session][regression][B20]") {
   // The other rows stand though one names no file.
   REQUIRE(not got.rows.at(4).has_value());
   CHECK(got.rows.at(4).error() ==
-        io::RowFault{.why = io::LegacyPathFault::no_file_name, .name = "E"});
+        io::RowFault{.why = io::LegacyPathFault::no_file_name,
+                     .found = "data/",
+                     .name = "E"});
   if constexpr (io::native_path_style == io::PathStyle::posix) {
     CHECK(place(row_of(got, 1)) == "/data/b.imeds");
   }
@@ -446,41 +486,80 @@ TEST_CASE("legacy session: without a row", "[io][legacy_session]") {
   const auto got = round_trip(session);
   CHECK(got.warnings.empty());
   CHECK(got.value.rows.empty());
-  CHECK(got.value.title == "Title");
+  CHECK(got.value.not_imported.title);
 }
 
-TEST_CASE("legacy session: the days and the range v4 showed",
-          "[io][legacy_session]") {
+TEST_CASE("legacy session: the dates v4 showed",
+          "[io][legacy_session][regression]") {
   SessionNc session;
   session.auto_days = 0;
-  session.auto_y = 0;
-  SECTION("one day") {
+  const auto fault = [&] {
+    const auto dates = round_trip(session).value.dates;
+    return dates ? std::string{"none"} : dates.error().found;
+  };
+  SECTION("the end of the last day") {
     session.last_day = "2012-08-20 23:59:59";
-    const auto days = must(round_trip(session).value.days);
-    CHECK(days.first == days.last);
+    CHECK(round_trip(session).value.dates ==
+          LegacyDateRange{.first = at("2012-08-20 00:00:00"),
+                          .last = at("2012-08-20 23:59:59")});
   }
-  SECTION("backwards, equal or no date") {
+  SECTION("the first instant of the last day, as version 4 stored it") {
+    session.last_day = "2012-08-20 00:00:00";
+    CHECK(round_trip(session).value.dates ==
+          LegacyDateRange{.first = at("2012-08-20 00:00:00"),
+                          .last = at("2012-08-20 00:00:00")});
+  }
+  SECTION("backwards, no date, or none") {
     session.first_day = "2012-09-01 00:00:00";
-    session.y_min = 4;
-    CHECK(
-        round_trip(session).value.unusable ==
-        std::vector{UnusableSetting{
-                        .setting = LegacySetting::days,
-                        .found = "2012-09-01 00:00:00 to 2012-08-31 00:00:00"},
-                    UnusableSetting{.setting = LegacySetting::y_range,
-                                    .found = "4 to 4"}});
-    session.first_day = "";
-    const auto got = round_trip(session).value;
-    CHECK(not got.days.has_value());
-    CHECK(not got.y_range.has_value());
+    CHECK(fault() == "2012-09-01 00:00:00 to 2012-08-31 00:00:00");
+    session.first_day = "soon";
+    CHECK(fault() == "soon to 2012-08-31 00:00:00");
+    session.first_day = "2012-08-20 00:00:00";
+    session.without = {"enddate"};
+    CHECK(fault() == "2012-08-20 00:00:00 to ");
   }
-  SECTION("the box is off and the values are gone") {
-    session.without = {"enddate", "ymax"};
-    CHECK(round_trip(session).value.unusable ==
-          std::vector{UnusableSetting{.setting = LegacySetting::days,
-                                      .found = "2012-08-20 00:00:00 to "},
-                      UnusableSetting{.setting = LegacySetting::y_range,
-                                      .found = "-1 to ?"}});
+  SECTION("a switch that was never written") {
+    session.auto_days = NC_FILL_INT;
+    CHECK(fault().empty());
+  }
+  SECTION("all data, whatever the dates") {
+    session.auto_days = 1;
+    session.first_day = "soon";
+    CHECK(round_trip(session).value.dates == std::nullopt);
+  }
+}
+
+TEST_CASE("legacy session: what v5 does not import, one by one",
+          "[io][legacy_session]") {
+  SessionNc session;
+  session.title = session.x_label = session.y_label = "";
+  const auto left = [&] { return round_trip(session).value.not_imported; };
+  CHECK(left() == LegacyNotImported{});
+  SECTION("the title") {
+    session.title = "T";
+    CHECK(left() == LegacyNotImported{.title = true,
+                                      .axis_labels = false,
+                                      .y_range = false,
+                                      .line_styles = false});
+  }
+  SECTION("either label") {
+    session.y_label = "Y";
+    CHECK(left().axis_labels);
+    session.y_label = "";
+    session.x_label = "X";
+    CHECK(left().axis_labels);
+  }
+  SECTION("the y range") {
+    session.auto_y = 0;
+    CHECK(left().y_range);
+    session.auto_y = NC_FILL_INT;
+    CHECK(not left().y_range);
+  }
+  SECTION("a line style") {
+    session.line_styles = {0};
+    CHECK(left().line_styles);
+    session.line_styles = {NC_FILL_INT};
+    CHECK(not left().line_styles);
   }
 }
 
@@ -499,7 +578,7 @@ TEST_CASE("legacy session: what a failed save left (B19)",
   const LegacyRow row = row_of(got.value, 1);
   CHECK(row.name == "B");
   CHECK(row.shown);
-  CHECK(row.calibration == Calibration{});
+  CHECK(not row.calibration.has_value());
   std::vector<LegacySetting> lost;
   for (const UnusableSetting& u : row.unusable) {
     CHECK(u.found.empty());
@@ -508,15 +587,15 @@ TEST_CASE("legacy session: what a failed save left (B19)",
   // In the order of the row; its texts are empty, which says nothing.
   CHECK(lost == std::vector{LegacySetting::kind, LegacySetting::crs,
                             LegacySetting::multiplier, LegacySetting::y_shift,
-                            LegacySetting::time_shift, LegacySetting::shown,
-                            LegacySetting::line_style});
+                            LegacySetting::time_shift, LegacySetting::shown});
   SECTION("a row whose file was not written") {
     session.files = {"a.61.nc", ""};
     session.names = {"A", "B"};
     const auto rows = round_trip(session).value.rows;
     CHECK(rows.at(0).has_value());
     REQUIRE(not rows.at(1).has_value());
-    CHECK(rows.at(1).error() ==
-          io::RowFault{.why = io::LegacyPathFault::empty, .name = "B"});
+    CHECK(rows.at(1).error() == io::RowFault{.why = io::LegacyPathFault::empty,
+                                             .found = "",
+                                             .name = "B"});
   }
 }

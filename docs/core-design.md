@@ -1037,7 +1037,7 @@ times whose steps lie at, just under and just over the limit.
 | Choke point | `nc_status(fn) -> int` (`src/io/netcdf/nc_call.hpp`, private) is the single entry to netCDF-C; `nc_call` passes the status to the non-template `status_to_expected`. `nc_inq_libvers`, `nc_free_string`, `nc_abort` and the destructors' `nc_close` go through it too. In debug builds an `inline std::atomic_flag` (relaxed) detects concurrent and re-entrant entry and asserts: a detector, not a lock. |
 | One handle per file | `File::open` documents it (the library defect in §4.6). Debug builds list the open files **by identity** (`st_dev` / `st_ino`; Windows: volume serial number and file index, written but not compiled), taken when the file is opened, and assert on a second open of the same file whatever the spelling of the path, the working directory, a symbolic or a hard link; a file that cannot be examined (anything but "not there") asserts too. The list is touched only inside the choke point's debug entry check, so a second thread is caught as well; release builds keep no list. Every reader opens its file once and closes it before it returns (`tests/io/test_model_nc_handles.cpp`, `test_station_nc_handles.cpp` count the opens and closes). |
 | Include gate | `#include <netcdf.h>` appears only under `src/io/netcdf/` (CTest `netcdf_include_gate` and `netcdf_include_gate_rejects_violations`, `cmake/CheckNetcdfInclude.cmake`). `nc_max_name = 256` is mirrored in `name.hpp` and `static_assert`ed equal to `NC_MAX_NAME` in `file.cpp`. |
-| Sizes (C12) | `check_slab` runs before any allocation: the rank (`rank_mismatch`), each range against its dimension (`NC_EINVALCOORDS`, `NC_EEDGE`), `checked_product` (`overflow`), then `max_elements` and the result bytes against `max_result_bytes` (`too_large`). `read` and `read_samples` charge the whole slab; `read_blocks` charges each block, so a reader walks a slab of any size with one call. Charges: `read_samples` 16 B per `Sample` plus one block of the raw type; `read_char_rows` 2 B per char (read, then copied) plus `rows × sizeof(std::string)`, and `rows <= max_elements`; `read_strings` `n × sizeof(std::string)` up front, then each string's bytes. The zero-fill of `read<T>`'s result vector is not charged (not measured). |
+| Sizes (C12) | `check_slab` runs before any allocation: the rank (`rank_mismatch`), each range against its dimension (`NC_EINVALCOORDS`, `NC_EEDGE`), `checked_product` (`overflow`), then `max_elements` and the result bytes against `max_result_bytes` (`too_large`). `read` and `read_samples` charge the whole slab; `read_blocks` charges each block, so a reader walks a slab of any size with one call. Charges: `read_samples` 16 B per `Sample` plus one block of the raw type; `read_char_rows` 2 B per char (read, then copied) plus `rows × sizeof(std::string)`, and `rows <= max_elements`; `read_strings` `n × sizeof(std::string)` up front, then each string's bytes, after each block of `string_slab_elements`. The zero-fill of `read<T>`'s result vector is not charged (not measured). |
 | Cancellation | Bulk reads go in blocks of `rows_per_block(slab, limits.slab_elements)` outer indices (a block is larger only when one outer index alone is) and poll the `StopToken` before each (`Cancelled`). The data reads therefore return `io::Error`; everything else `NcError`. |
 | Paths (Windows) | netCDF-C 4.9.3 reads its `char*` path in the **active code page** (`libdispatch/dpathmgr.c`, `NCpath2utf8` in `nc4_H5Fopen` / `nc4_H5Fcreate`), unless the process runs with the UTF-8 code page. `detail::nc_path` (`netcdf/path.cpp`) returns the native bytes on POSIX (tested with a Latin-1 name); on Windows it converts to the ACP with `WC_NO_BEST_FIT_CHARS`, falls back to the 8.3 short name, and otherwise reports `WrapperFault::unrepresentable_path`. The application manifest therefore sets `activeCodePage = UTF-8` and `longPathAware = true` (`docs/packaging.md`, Windows). None of this has run on Windows (§1.4). |
 | Close policy | A failed `nc_close` is **never followed by `nc_abort`**: the NC4 close path frees state in its release phase without nulling it (`libhdf5/hdf5internal.c`), and `NC3_close` frees before it returns a sync error (`libsrc/nc3internal.c`), so an abort after a failed close frees twice (a debug HDF5 asserts, a release one segfaults; the test "a close that fails while netCDF-C releases the file does not crash" reproduces it). The id is given up instead: `close()` reports `NcError{close}` and netCDF-C keeps that file's entry, **one leaked id per failed close**, the accepted cost. Write handles sync first: `NewFile::finish` calls `nc_sync` (in define mode that runs enddef first); a failed sync has released nothing, and in memory it means that there is none left (§4.4); then the file's bytes are copied out, and `nc_close` with the rule above. The file is in memory (§4.4), so none of these can meet a full disk. |
@@ -1904,17 +1904,26 @@ extremes of a double.
 
 The contract is in the headers, the format in `docs/legacy-formats.md` §10. Decisions behind them:
 
-- **Three outcomes for a setting.** No variable, or an empty text: the version did not know it or had
-  nothing to say, so v4's default, silently. There and unusable: the default, and an entry in the row's
-  `unusable`. A row without a file: a `RowFault`, and the other rows stand.
+- **A default is never passed off as the file's value.** No variable, or an empty text: the version did
+  not know the setting or had nothing to say, so the optional is empty. There and unusable: empty too,
+  and an entry in the row's `unusable`. Whoever needs v4's default writes the `value_or`. A calibration
+  with one half unusable is none. A row without a file is a `RowFault`, and the other rows stand.
+- **Damage costs the variable it is in.** An optional variable that is not v4's or cannot be read gives
+  one warning and an entry in every row; the session still reads. A cancellation and `too_large` end the
+  reading, and so does an error in the dimension or the file names.
 - **Paths are text until the end.** Whether a path may be opened is decided on the stored text by our own
   rules, for both systems, not by `std::filesystem`, which knows only the system it runs on (and
   libstdc++'s `generic_string` drops one of two leading slashes). A path on another server than the
   session's is `NetworkFile`, a different alternative from `OpenableFile`, so an importer cannot open one
-  without having written the case.
-- **One string per read** (`slab_elements = 1`): netCDF-C copies a string before its length can be asked,
-  and rows of a small file can all refer to one long string. It costs calls: 10,000 rows, the most that
-  are read, took 2.3 s in a debug build.
+  without having written the case. Server and share are the root of the session's folder however it is
+  spelt (`\\server\share`, `\\?\UNC\server\share`), so no `..` leaves them; a folder whose root is not
+  known has no relative files.
+- **One string per read** (`ReadLimits::string_slab_elements = 1`): netCDF-C copies a string before its
+  length can be asked, and rows of a small file can all refer to one long string. Numbers are read whole.
+  10,000 rows, the most that are read, take 1.3 s in a debug build.
+- **Chunks of more than 10,000 elements are refused** before a read (`too_large`): a chunk is read and
+  decompressed whole. A file of 249 KB with 100 rows and its time shifts in one chunk of 128 MiB took
+  75 s and 152 MiB when it was read number by number; it is refused in 7 ms, at 18 MiB.
 - **The time shift is rounded** to milliseconds; v4 cut, which made 4.1 h one millisecond short.
 
 ---
@@ -2141,7 +2150,7 @@ is no nightly run.
 | `fuzz_parse_adcirc_ascii` (3-byte prefix: kind, station count, selection mask) | column lengths == axis length; times strictly increasing; a subset parse is a view of the full parse, or holds the same records plus at most one more when the whole dropped a cut-off record (a damaged line of an unselected station ends the whole's last record, not the subset's); only a reordered axis is skipped |
 | `fuzz_parse_adcirc_station_file` | `size() == count`; valid locations |
 | `fuzz_parse_hwm_csv` (1-byte unit prefix) | valid locations; finite `Wet` within bounds |
-| `fuzz_legacy_path` | a text that names a server is never `OpenableFile` from a local session; no `..` left under a root; the file name is one plain name |
+| `fuzz_legacy_path` | a result on a server other than the session's is never `OpenableFile`, whatever the text and however the folder is spelt; no `..` left under a root; the file name is one plain name |
 | `fuzz_legacy_session` | the bytes choose, per variable of v4's writer, presence, type, shape, how much is written, texts and numbers: a file of v4's structure reads, and has no `skipped_variable`; every value keeps the header's promises; no allocation above 256 MB |
 | **`fuzz_station_netcdf_structure`** | the first byte picks a template (free schema, v5 orthogonal or incomplete (one time in three a daily file, SN §16; one daily template in two with `sublocation` rows, hostile one time in five: a
 leading blank, 129 bytes, invalid UTF-8, an embedded NUL), foreign orthogonal / incomplete / contiguous / indexed / single, legacy, ADCIRC, D-Flow); the rest spoil it (a missing variable, another type, a vocabulary attribute, a huge dimension on a chunked variable, a classic file, a decoy time-units variable, a data variable labeled `time`). The schema is written with netCDF-C, then `detect_file`, `inspect_station_netcdf`, `read_station_netcdf` and `read_daily_station_netcdf` (boundary and whole padding), and the ADCIRC and D-Flow inspect and read run with small `ReadLimits` (16384 elements, 4 KiB attributes, 4 MiB results). Law: no crash, UB or hang; no allocation over 256 MB (`__asan_default_options` sets `max_allocation_size_mb`); the tables are consistent (columns as long as times, times increasing, inspect equals read in origin, stations and schema, the file holds at least what a read returns; a daily read succeeds only where `read_station_netcdf` says `unsupported_cadence` with subject `local_calendar_day`, and agrees with the catalog; not

@@ -61,4 +61,21 @@ void make_session_nc(const std::filesystem::path& path,
 void make_fixed_width_session_nc(const std::filesystem::path& path,
                                  const SessionNc& session, std::size_t width);
 
+/// The elements in a chunk of the texts and of the numbers.
+struct SessionChunks {
+  std::size_t texts;
+  std::size_t numbers;
+};
+
+/// A session of `rows` rows over an unlimited dimension, of which only the
+/// files, the names and the time shifts are written. The numbers are
+/// compressed (netCDF-C compresses no strings), so that huge chunks of them
+/// make a small file.
+void make_chunked_session_nc(const std::filesystem::path& path,
+                             std::size_t rows, const SessionChunks& chunks);
+
+/// A session of one row with a time shift, its bytes on the disk spoiled after
+/// their checksum was taken: a read of the variable fails, and of no other.
+void make_damaged_session_nc(const std::filesystem::path& path);
+
 }  // namespace mov::test::ncgen

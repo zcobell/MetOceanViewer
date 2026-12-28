@@ -159,7 +159,7 @@ std::expected<std::vector<T>, Error> File::read(NcNameRef name,
         std::vector<T> values(plan.total);
         const std::span<T> out{values};
         return for_each_block(
-                   slab, stop,
+                   slab, limits_.slab_elements, stop,
                    [&](const Block& block) -> std::expected<void, Error> {
                      return detail::nc_call(
                                 NcOp::get_var, name.view(), path_,
@@ -181,7 +181,8 @@ std::expected<void, Error> File::stream(NcNameRef name, int varid,
                                         const BlockVisitor<T>& visit) const {
   std::vector<T> buffer;  // one block, reused
   return for_each_block(
-      slab, stop, [&](const Block& block) -> std::expected<void, Error> {
+      slab, limits_.slab_elements, stop,
+      [&](const Block& block) -> std::expected<void, Error> {
         // A block is what is held: it, not the whole slab, is under the limits.
         if (block.size > limits_.max_elements or
             not detail::fits_bytes(block.size, sizeof(T), 0,
@@ -290,7 +291,7 @@ std::expected<std::vector<std::string>, Error> File::read_char_rows(
   std::string bytes(*total, '\0');
   const std::span<char> out{bytes};
   if (auto done = for_each_block(
-          slab, stop,
+          slab, limits_.slab_elements, stop,
           [&](const Block& block) -> std::expected<void, Error> {
             return detail::nc_call(
                        NcOp::get_var, name.view(), path_,
@@ -335,7 +336,8 @@ std::expected<std::vector<std::string>, Error> File::read_strings(
   // The result's bytes: the string objects, then each string's text.
   std::size_t used = *total * sizeof(std::string);
   auto done = for_each_block(
-      slab, stop, [&](const Block& block) -> std::expected<void, Error> {
+      slab, std::min(limits_.slab_elements, limits_.string_slab_elements), stop,
+      [&](const Block& block) -> std::expected<void, Error> {
         VarStrings strings{block.size};
         if (auto got =
                 detail::nc_call(NcOp::get_var, name.view(), path_,

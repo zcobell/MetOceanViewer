@@ -7,8 +7,13 @@
 #include <hdf5_hl.h>
 #include <netcdf.h>
 
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
+#include <ios>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -159,6 +164,76 @@ void make_fixed_width_session_nc(const std::filesystem::path& path,
   if (not ok) {
     throw std::runtime_error{"HDF5 fixture: a string of fixed width"};
   }
+}
+
+namespace {
+
+void must_be_ok(int status) {
+  if (status != NC_NOERR) {
+    throw std::runtime_error{nc_strerror(status)};
+  }
+}
+
+}  // namespace
+
+void make_chunked_session_nc(const std::filesystem::path& path,
+                             std::size_t rows, const SessionChunks& chunks) {
+  int nc = 0;
+  must_be_ok(nc_create(path.string().c_str(), NC_NETCDF4 | NC_CLOBBER, &nc));
+  int dim = 0;
+  must_be_ok(nc_def_dim(nc, "ntimeseries", NC_UNLIMITED, &dim));
+  const auto define = [&](const char* name, nc_type type) {
+    int id = 0;
+    must_be_ok(nc_def_var(nc, name, type, 1, &dim, &id));
+    const bool is_text = type == NC_STRING;
+    must_be_ok(nc_def_var_chunking(nc, id, NC_CHUNKED,
+                                   is_text ? &chunks.texts : &chunks.numbers));
+    if (not is_text) {
+      must_be_ok(nc_def_var_deflate(nc, id, 0, 1, 9));
+    }
+    return id;
+  };
+  const std::vector<int> texts{define("timeseries_filename", NC_STRING),
+                               define("timeseries_names", NC_STRING)};
+  const int shifts = define("timeseries_xshift", NC_DOUBLE);
+  const std::size_t start = 0;
+  const std::vector<const char*> words(rows, "a.imeds");
+  for (const int id : texts) {
+    must_be_ok(nc_put_vara_string(
+        nc, id, &start, &rows,
+        const_cast<
+            const char**>(  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+            words.data())));
+  }
+  const std::vector<double> hours(rows, 1.0);
+  must_be_ok(nc_put_vara_double(nc, shifts, &start, &rows, hours.data()));
+  must_be_ok(nc_close(nc));
+}
+
+void make_damaged_session_nc(const std::filesystem::path& path) {
+  constexpr double hours = 1234.5678;
+  {
+    Cdf nc{path};
+    const int rows = nc.dim("ntimeseries", 1);
+    nc.put_strings(nc.var("timeseries_filename", NC_STRING, {rows}),
+                   {"a.imeds"});
+    nc.put_strings(nc.var("timeseries_names", NC_STRING, {rows}), {"A"});
+    const std::string shift =
+        nc.chunked("timeseries_xshift", NC_DOUBLE, {rows}, {1});
+    nc.fletcher32(shift);
+    nc.put1(shift, {0}, hours);
+    nc.close();
+  }
+  const auto pattern = std::bit_cast<std::array<char, sizeof(double)>>(hours);
+  std::fstream file{path, std::ios::in | std::ios::out | std::ios::binary};
+  const std::string bytes{std::istreambuf_iterator<char>{file}, {}};
+  const std::size_t at =
+      bytes.find(std::string_view{pattern.data(), pattern.size()});
+  if (at == std::string::npos) {
+    throw std::runtime_error{"the time shift is not in the file as it is"};
+  }
+  file.seekp(static_cast<std::streamoff>(at));
+  file.put(static_cast<char>(bytes[at] ^ 1));
 }
 
 }  // namespace mov::test::ncgen

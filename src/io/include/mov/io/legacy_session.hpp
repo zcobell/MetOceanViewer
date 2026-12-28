@@ -10,12 +10,15 @@
 
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -33,9 +36,8 @@ namespace mov::io {
 /// The most rows a v4 session is read with.
 inline constexpr std::size_t max_legacy_rows = 10'000;
 
-/// A setting of a session, to name one that could not be taken over.
+/// A setting of a row, to name one that could not be taken over.
 enum class LegacySetting : std::uint8_t {
-  // of a row
   name,
   color,
   kind,
@@ -48,22 +50,14 @@ enum class LegacySetting : std::uint8_t {
   shown,
   dflow_layer,
   dflow_variable,
-  line_style,
-  // of the chart
-  title,
-  x_label,
-  y_label,
-  days,
-  y_range,
 };
 
-/// A setting the file has and this reader cannot use, so that the value holds
-/// the setting's default.
+/// A setting the file has and this reader cannot use.
 struct UnusableSetting {
   LegacySetting setting;
   /// What the file has there, as UTF-8 and cut to
   /// ParseError::max_context_bytes. Empty for a number that was never written
-  /// (v4 failed while it saved).
+  /// (v4 failed while it saved), and when the whole variable cannot be read.
   std::string found;
   friend bool operator==(const UnusableSetting&,
                          const UnusableSetting&) = default;
@@ -88,32 +82,39 @@ enum class LegacyFileKind : std::uint8_t {
 /// The kind as detect_file names it.
 [[nodiscard]] FileType file_type_of(LegacyFileKind kind) noexcept;
 
-/// What a session says of a file's kind. A hint: v4 went by the file's name,
-/// and its version 3.0.2 numbered the kinds in another way than those after
-/// it, which its files do not show. detect_file decides.
-struct LegacyKindHint {
-  LegacyFileKind kind;
-  /// What the same number meant to version 3.0.2, when that is another kind
-  /// and the file can be that old.
-  std::optional<LegacyFileKind> in_3_0_2{};
+/// What a session says of a file's kind: one kind, or two of which neither is
+/// likelier. Version 3.0.2 numbered the kinds in another way than those after
+/// it, and nothing in a file tells which numbered it: a later version that
+/// saved the session again kept the number. A hint either way, for v4 itself
+/// went by the file's name: detect_file decides.
+class LegacyKindHint {
+ public:
+  explicit constexpr LegacyKindHint(LegacyFileKind only) noexcept
+      : kinds_{only, only} {}
+  constexpr LegacyKindHint(LegacyFileKind one, LegacyFileKind other) noexcept
+      : kinds_{std::min(one, other), std::max(one, other)} {}
 
-  /// Whether the session can have meant `other`.
-  [[nodiscard]] constexpr bool allows(LegacyFileKind other) const noexcept {
-    return other == kind or other == in_3_0_2;
+  /// One or two kinds, in the order of the enum. Of this hint: it must outlive
+  /// the span.
+  [[nodiscard]] constexpr std::span<const LegacyFileKind> candidates()
+      const& noexcept {
+    return std::span{kinds_}.first(kinds_.front() == kinds_.back() ? 1 : 2);
   }
+  std::span<const LegacyFileKind> candidates() const&& = delete;
+
+  /// Whether the session can have meant a file of what detect_file found.
+  [[nodiscard]] bool allows(FileType found) const noexcept;
+
   friend constexpr bool operator==(const LegacyKindHint&,
                                    const LegacyKindHint&) = default;
+
+ private:
+  std::array<LegacyFileKind, 2> kinds_;
 };
 
-enum class LegacyLineStyle : std::uint8_t {
-  none,
-  solid,
-  dash,
-  dash_dot,
-  dash_dot_dot,
-};
-
-/// What a row of a D-Flow FM file shows.
+/// The variable and layer a row names. v4 could leave them in the row of any
+/// file, and none in that of a D-Flow FM file: the file's kind says whether
+/// they count, not that they are there.
 struct LegacyDflowChoice {
   /// The variable's name, or v4's name of one it derived.
   std::string variable;
@@ -123,10 +124,15 @@ struct LegacyDflowChoice {
                          const LegacyDflowChoice&) = default;
 };
 
-/// A row: a data file and how v4 drew it. A setting the session has no
-/// variable for (its version did not know it), or an empty text, has the
-/// default v4 used, silently; one that is there and cannot be used has the
-/// default too and is listed in `unusable`.
+/// A row: a data file and how v4 drew it.
+///
+/// An optional is empty, and `name` too, when the file does not say: it has no
+/// variable for the setting (the version did not know it) or an empty text. The
+/// default v4 had then is named at the setting; whoever needs one writes it.
+/// They are empty as well when the file has something there that cannot be
+/// used, and then the setting is in `unusable`. That holds for a variable that
+/// is of another type or shape than v4's or cannot be read: it is in the
+/// `unusable` of every row, and once in the warnings (`skipped_variable`).
 struct LegacyRow {
   LegacyPath file;
   /// The series name; may be empty.
@@ -139,14 +145,17 @@ struct LegacyRow {
   std::optional<core::Time> cold_start;
   /// The station list of an ADCIRC ASCII file.
   std::optional<LegacyPath> station_file;
-  core::Epsg crs;
-  /// v4 drew value * scale + offset.
-  core::Calibration calibration;
-  /// Added to every time: v4's hours, to the millisecond.
-  std::chrono::milliseconds time_shift;
+  /// v4's default: WGS 84.
+  std::optional<core::Epsg> crs;
+  /// v4 drew value * scale + offset; its default: the values as they are. Empty
+  /// when either half cannot be used, for the other alone draws a wrong line. A
+  /// half the version did not know is v4's default for it.
+  std::optional<core::Calibration> calibration;
+  /// Added to every time: v4's hours, to the millisecond. v4's default: 0.
+  std::optional<std::chrono::milliseconds> time_shift;
+  /// True also when the file does not say, as in v4.
   bool shown;
   std::optional<LegacyDflowChoice> dflow;
-  LegacyLineStyle line_style;
   std::vector<UnusableSetting> unusable;
   friend bool operator==(const LegacyRow&, const LegacyRow&) = default;
 };
@@ -154,38 +163,56 @@ struct LegacyRow {
 /// A row that names no file.
 struct RowFault {
   LegacyPathFault why;
+  /// What the file has for a path, cut as UnusableSetting::found is.
+  std::string found;
   /// The series name, to tell the user which; may be empty.
   std::string name;
   friend bool operator==(const RowFault&, const RowFault&) = default;
 };
 
-/// The days v4 showed when "use all data" was off. Its picker had no time of
-/// day.
-struct LegacyDays {
-  std::chrono::sys_days first;
-  std::chrono::sys_days last;
-  friend constexpr bool operator==(const LegacyDays&,
-                                   const LegacyDays&) = default;
+/// The dates v4 showed when "use all data" was off, as they are stored. v4 drew
+/// a value when first <= t <= last, so the end is in it; t was the value's time
+/// before the row's time shift. The user chose days, and the version chose the
+/// time of day of `last`: 23:59:59, or 00:00:00 (version 4, and early ones),
+/// which showed no more of that day than its first instant. Both are the wall
+/// clock of the computer v4 ran on, whose time zone the file does not have;
+/// here they are read as UTC.
+struct LegacyDateRange {
+  core::Time first;
+  core::Time last;  // not before first
+  friend constexpr bool operator==(const LegacyDateRange&,
+                                   const LegacyDateRange&) = default;
 };
 
-struct LegacyYRange {
-  double min;
-  double max;
-  friend constexpr bool operator==(const LegacyYRange&,
-                                   const LegacyYRange&) = default;
+/// "Use all data" was off, and the dates are not two dates in order; or whether
+/// it was off is not to be read.
+struct DateRangeFault {
+  /// "<first> to <last>" as the file has them, each cut as
+  /// UnusableSetting::found is; empty when it is the switch.
+  std::string found;
+  friend bool operator==(const DateRangeFault&,
+                         const DateRangeFault&) = default;
+};
+
+/// Which of the settings that v5 does not import the session has, to say so
+/// (docs/phase6-design.md section 7).
+struct LegacyNotImported {
+  bool title;
+  bool axis_labels;
+  /// v4 was told not to choose the y range itself.
+  bool y_range;
+  /// A line that is not solid.
+  bool line_styles;
+  friend constexpr bool operator==(const LegacyNotImported&,
+                                   const LegacyNotImported&) = default;
 };
 
 struct LegacySession {
   /// One per row of the file, in its order.
   std::vector<std::expected<LegacyRow, RowFault>> rows;
-  std::string title;
-  std::string x_label;
-  std::string y_label;
-  /// Only when v4 was told not to use all data.
-  std::optional<LegacyDays> days;
-  /// Only when v4 was told not to choose the range itself.
-  std::optional<LegacyYRange> y_range;
-  std::vector<UnusableSetting> unusable;
+  /// nullopt: all data.
+  std::expected<std::optional<LegacyDateRange>, DateRangeFault> dates;
+  LegacyNotImported not_imported;
   friend bool operator==(const LegacySession&, const LegacySession&) = default;
 };
 
@@ -196,14 +223,16 @@ struct LegacySession {
 /// Only the dimension `ntimeseries` and the variable `timeseries_filename` are
 /// required: `missing_dimension` and `missing_variable` without them,
 /// `dimension_mismatch` when the variable is not over the dimension, an NcError
-/// `type_mismatch` when it is not text. Any other variable whose type or shape
-/// is not v4's counts as absent, with the warning `skipped_variable`. Names
-/// and labels that are not UTF-8 are mended (`invalid_utf8_replaced`, by
-/// variable).
+/// `type_mismatch` when it is not text, and the library's error when it cannot
+/// be read. Any other variable whose type or shape is not v4's, or that cannot
+/// be read, costs only itself: the warning `skipped_variable`, and see
+/// LegacyRow. Names that are not UTF-8 are mended (`invalid_utf8_replaced`).
 ///
-/// NcError `too_large`: over max_legacy_rows, or over 16 MiB of text or
-/// numbers in one variable, whatever `ctx.limits` allows beyond that. A text
-/// over max_legacy_text_bytes is unusable, one by one.
+/// NcError `too_large`, whichever variable it is: over max_legacy_rows, chunks
+/// of more elements than that (a chunk is read whole, and a small file can have
+/// huge ones), or over 16 MiB of text or numbers in one variable, whatever
+/// `ctx.limits` allows beyond that. A text over max_legacy_text_bytes is
+/// unusable, one by one.
 [[nodiscard]] std::expected<Read<LegacySession>, Error> read_legacy_session(
     const std::filesystem::path& path, const ReadContext& ctx);
 

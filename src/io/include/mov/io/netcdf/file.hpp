@@ -291,6 +291,7 @@ class File : private detail::Dataset {
 
   /// Every element of an NC_STRING variable, in row-major order; a NULL
   /// element is "". The library's strings are always freed (v4 leaked them).
+  /// A block has at most limits.string_slab_elements too.
   [[nodiscard]] std::expected<std::vector<std::string>, Error> read_strings(
       NcNameRef name, const StopToken& stop = {}) const;
 
@@ -321,9 +322,11 @@ class File : private detail::Dataset {
     std::size_t size;
   };
   using BlockReader = std::function<std::expected<void, Error>(const Block&)>;
-  /// Calls `read` for each block of `slab` in order, polling `stop`.
+  /// Calls `read` for each block of `slab`, of at most `block_elements`
+  /// (rows_per_block), in order, polling `stop`.
   [[nodiscard]] std::expected<void, Error> for_each_block(
-      const Slab& slab, const StopToken& stop, const BlockReader& read) const;
+      const Slab& slab, std::size_t block_elements, const StopToken& stop,
+      const BlockReader& read) const;
   /// read_blocks for one variable already planned.
   template <Numeric T>
   [[nodiscard]] std::expected<void, Error> stream(

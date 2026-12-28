@@ -4,6 +4,7 @@
 #include "mov/io/legacy_path.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -23,12 +24,15 @@ namespace mov::io {
 
 namespace {
 
-// Where a path starts. `root` ends in '/' unless it is empty.
+using namespace std::string_view_literals;
+
+// Where a path starts: what no `..` leaves. `text` ends in '/' unless it is
+// empty.
 struct Root {
   enum class Kind : std::uint8_t {
     none,     // a relative path
     local,    // "/" (POSIX), "C:/" (Windows)
-    server,   // "//server/share/"
+    server,   // "//server/share/"; of a folder also "//?/UNC/server/share/"
     foreign,  // names nothing here; see ForeignFile
   };
   Kind kind;
@@ -57,16 +61,16 @@ Cut cut_at_slash(std::string_view text) {
 
 bool is_dots(std::string_view part) { return part == "." or part == ".."; }
 
-// "//server/share/rest"; `text` starts after the two slashes. `//?/` and
-// `//./` are Windows's own names for devices and long paths, not servers, and
-// no server or share is called `..`.
-Root server_root(std::string_view text) {
+// "server/share/rest" after `prefix`. `//?/` and `//./` are Windows's own names
+// for devices and long paths, not servers, and no server or share is called
+// `..`.
+Root server_root(std::string_view prefix, std::string_view text) {
   const auto [server, after] = cut_at_slash(text);
   const auto [share, rest] = cut_at_slash(after);
-  if (server == "?" or is_dots(server) or is_dots(share)) {
+  if (server.empty() or server == "?" or is_dots(server) or is_dots(share)) {
     return {.kind = Root::Kind::foreign, .rest = after};
   }
-  std::string root = "//" + std::string{server} + "/";
+  std::string root = std::string{prefix} + std::string{server} + "/";
   if (not share.empty()) {
     root += std::string{share} + "/";
   }
@@ -85,7 +89,7 @@ Root root_of(std::string_view text, PathStyle style) {
   // Exactly two slashes name a server; POSIX reads three and more as one.
   if (text.starts_with("//") and not text.starts_with("///") and
       text.size() > 2) {
-    return server_root(text.substr(2));
+    return server_root("//", text.substr(2));
   }
   if (text.starts_with('/')) {
     return windows ? Root{.kind = Root::Kind::foreign, .rest = text.substr(1)}
@@ -109,20 +113,52 @@ Root root_of(std::string_view text, PathStyle style) {
   return {.kind = Root::Kind::none, .rest = text};
 }
 
-// The folder of the session as a root and what follows. It is a folder a file
-// was opened in, so what no stored path may start with is its root all the
-// same: `//?/C:/`, or a Windows path without its drive.
-Root folder_root(std::string_view folder, PathStyle style) {
-  Root root = root_of(folder, style);
-  if (root.kind != Root::Kind::foreign) {
-    return root;
+bool starts_like(std::string_view text, std::string_view start) {
+  return core::ascii::equal_ignore_case(text.substr(0, start.size()), start);
+}
+
+// The folder of the session, by Windows's rules. It is a folder a file was
+// opened in, so it may start with what no stored path may: `//?/` or `//./`
+// before a drive, a volume or `UNC/server/share`, or a path without its drive.
+// Of any other start it is not known where a `..` leads: foreign.
+Root windows_folder_root(std::string_view folder) {
+  if (folder.starts_with("//?/") or folder.starts_with("//./")) {
+    const auto [device, rest] = cut_at_slash(folder.substr(4));
+    const std::string_view prefix =
+        folder.substr(0, folder.size() - rest.size());
+    if (core::ascii::equal_ignore_case(device, "UNC")) {
+      return server_root(prefix, rest);
+    }
+    const bool known = (has_drive(device) and device.size() == 2) or
+                       starts_like(device, "Volume{");
+    return {
+        .kind = known ? Root::Kind::local : Root::Kind::foreign,
+        .text = std::string{folder.substr(0, 4)} + std::string{device} + "/",
+        .rest = rest};
   }
   if (folder.starts_with("//")) {
-    root.rest = cut_at_slash(root.rest).rest;
+    return root_of(folder, PathStyle::windows);
   }
-  root.kind = Root::Kind::local;
-  root.text = folder.substr(0, folder.size() - root.rest.size());
-  return root;
+  if (folder.starts_with('/')) {
+    return {.kind = Root::Kind::local, .text = "/", .rest = folder.substr(1)};
+  }
+  // "C:s" is a folder below the one last used on C:, of which nothing is
+  // known: its `..` stop at the drive.
+  if (has_drive(folder) and not folder.substr(2).starts_with('/')) {
+    return {.kind = Root::Kind::local,
+            .text = std::string{folder.substr(0, 2)},
+            .rest = folder.substr(2)};
+  }
+  return root_of(folder, PathStyle::windows);
+}
+
+Root folder_root(std::string_view folder, PathStyle style) {
+  if (style == PathStyle::windows) {
+    return windows_folder_root(folder);
+  }
+  // A drive is a name like any other here.
+  return has_drive(folder) ? Root{.kind = Root::Kind::none, .rest = folder}
+                           : root_of(folder, style);
 }
 
 // Appends the parts of `path` to `parts`, taking `.` and `..` out. Under a
@@ -142,11 +178,49 @@ void append_parts(std::vector<std::string_view>& parts, std::string_view path,
   }
 }
 
+// char8_t: the bytes are UTF-8 on Windows too, not the code page's.
+std::filesystem::path as_path(std::string_view text) {
+  return std::filesystem::path{std::u8string{text.begin(), text.end()}};
+}
 std::filesystem::path as_path(std::string_view root,
                               const std::vector<std::string_view>& parts) {
-  const std::string text = std::string{root} + core::joined(parts, "/");
-  // char8_t: the bytes are UTF-8 on Windows too, not the code page's.
-  return std::filesystem::path{std::u8string{text.begin(), text.end()}};
+  return as_path(std::string{root} + core::joined(parts, "/"));
+}
+
+std::string_view without_trailing(std::string_view text,
+                                  std::string_view characters) {
+  // npos + 1 is 0: nothing but them.
+  return text.substr(0, text.find_last_not_of(characters) + 1);
+}
+
+// Whether Windows takes a part of a path for something else than a name in its
+// folder: a device, whatever follows its first dot, or, since it drops dots
+// and blanks at the end, nothing at all.
+bool is_no_windows_name(std::string_view part) {
+  constexpr std::array devices{"CON"sv, "PRN"sv,    "AUX"sv,
+                               "NUL"sv, "CONIN$"sv, "CONOUT$"sv};
+  // The superscripts count as digits there.
+  constexpr std::array ports{"1"sv, "2"sv,        "3"sv,        "4"sv,
+                             "5"sv, "6"sv,        "7"sv,        "8"sv,
+                             "9"sv, "\xc2\xb9"sv, "\xc2\xb2"sv, "\xc2\xb3"sv};
+  if (is_dots(part) or part.empty()) {
+    return false;
+  }
+  const std::string_view stem =
+      without_trailing(part.substr(0, part.find('.')), " ");
+  const bool port = (starts_like(stem, "COM") or starts_like(stem, "LPT")) and
+                    std::ranges::contains(ports, stem.substr(3));
+  return port or without_trailing(part, ". ").empty() or
+         std::ranges::any_of(devices, [stem](std::string_view device) {
+           return core::ascii::equal_ignore_case(stem, device);
+         });
+}
+
+// Whether what follows the root can lead to a file by Windows's rules: no
+// colon (past the drive it is no path Windows has, nor v4 wrote), no device.
+bool is_windows_path(std::string_view rest) {
+  return not rest.contains(':') and
+         std::ranges::none_of(detail::split_on(rest, '/'), is_no_windows_name);
 }
 
 // The last part of a path, when a file can have that name.
@@ -161,9 +235,8 @@ std::optional<std::string_view> file_name_of(std::string_view rest,
 
 LegacyLocation locate(const Root& root, const std::filesystem::path& folder,
                       PathStyle style) {
-  // A colon past the drive is no path Windows has (nor v4 wrote).
   if (root.kind == Root::Kind::foreign or
-      (style == PathStyle::windows and root.rest.contains(':'))) {
+      (style == PathStyle::windows and not is_windows_path(root.rest))) {
     return ForeignFile{};
   }
   // Not generic_u8string: libstdc++'s drops one of two leading slashes.
@@ -175,6 +248,9 @@ LegacyLocation locate(const Root& root, const std::filesystem::path& folder,
 
   std::vector<std::string_view> parts;
   if (root.kind == Root::Kind::none) {
+    if (home.kind == Root::Kind::foreign) {
+      return ForeignFile{};
+    }
     const bool rooted = home.kind != Root::Kind::none;
     append_parts(parts, home.rest, rooted);
     append_parts(parts, root.rest, rooted);
@@ -211,7 +287,7 @@ std::expected<LegacyPath, LegacyPathFault> resolve_legacy_path(
     return std::unexpected{LegacyPathFault::no_file_name};
   }
   return LegacyPath{.stored = std::string{stored},
-                    .file_name = std::string{*name},
+                    .file_name = as_path(*name),
                     .location = locate(root, session_folder, style)};
 }
 

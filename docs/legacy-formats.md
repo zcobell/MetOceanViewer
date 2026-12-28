@@ -430,7 +430,11 @@ Table columns (`session.cpp:130-146,770-800`): 0 file base name (+checkbox), 1 n
 
 As built (`io::read_legacy_session`; docs/phase6-design.md §7): the required set is the one of A18, a
 row's status is `expected<LegacyRow, RowFault>`, and a setting that is there and unusable is listed in
-the row. Further:
+the row, without a value. Further:
+- The dates are kept as stored, time of day included. The picker held days; the last one is stored at
+  23:59:59 or, by version 4 and by early ones, at 00:00:00, and then nothing after that instant was
+  drawn. Both forms are in §10.4's files. v4 compared the dates with each value's time before the x shift
+  (`usertimeseries.cpp:219`), in the computer's time zone.
 - `stationfile` can be `"."`, Qt 5's `relativeFilePath` of an empty text. It means none.
 - The cold start was written for every row, with the time the file was added as its default: it says
   something only for ADCIRC files.
@@ -459,8 +463,10 @@ Not built: v5 writes no `.mvs` (docs/phase6-design.md §7).
 | 3.0.2 | int: 0 ADCIRC netCDF, 1 D-Flow, **2 ADCIRC ASCII, 3 IMEDS, 4 error** |
 | 3.1.0 and later | int: 0 ADCIRC netCDF, 1 D-Flow, 2 generic netCDF, 3 ADCIRC ASCII, 4 IMEDS, 5 error |
 
-Nothing in a file tells 3.0.2 from 3.1.0 to 4.3; only `timeseries_linestyle` (since 4.4.0) shows that it
-is later. So 2 and 3 have two readings without it, and the reader gives both (`LegacyKindHint`).
+Nothing in a file tells which release numbered it. A later one opens a session of 3.0.2 and saves it
+with the number unchanged (`session.cpp:137,326`), so what only later releases write, such as
+`timeseries_linestyle` (since 4.4.0), proves nothing. So 2 and 3 always have two readings, and the reader
+gives both as equals (`LegacyKindHint`).
 
 ### 10.6 Tests
 

@@ -11,11 +11,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -49,6 +52,9 @@ using mov::test::nc::error_of;
 using mov::test::nc::status_of;
 using mov::test::nc::value_of;
 using mov::test::ncgen::Cdf;
+using mov::test::ncgen::make_chunked_session_nc;
+using mov::test::ncgen::make_damaged_session_nc;
+using mov::test::ncgen::SessionChunks;
 using mov::test::ncgen::SessionNc;
 
 io::Error refusal(const std::filesystem::path& path,
@@ -83,6 +89,19 @@ io::LegacyRow row_with(const SessionNc& session) {
   make_session_nc(dir / "s.mvs", session);
   auto read = value_of(io::read_legacy_session(dir / "s.mvs", {}));
   return value_of(read.value.rows.at(0));
+}
+
+// The most memory this process has held since the last reset, by Linux's own
+// count (0 elsewhere).
+void reset_peak_memory() { std::ofstream{"/proc/self/clear_refs"} << "5"; }
+long peak_memory_kb() {
+  std::ifstream status{"/proc/self/status"};
+  for (std::string line; std::getline(status, line);) {
+    if (line.starts_with("VmHWM:")) {
+      return std::stol(line.substr(6));
+    }
+  }
+  return 0;
 }
 
 }  // namespace
@@ -203,8 +222,11 @@ TEST_CASE("legacy session: texts longer than a session has",
         value_of(io::read_legacy_session(dir / "s.mvs", {})).value.rows;
     REQUIRE(rows.size() == 3);
     REQUIRE(not rows[0].has_value());
-    CHECK(rows[0].error() == io::RowFault{.why = io::LegacyPathFault::too_long,
-                                          .name = "Too long"});
+    CHECK(rows[0].error() ==
+          io::RowFault{
+              .why = io::LegacyPathFault::too_long,
+              .found = std::string(io::ParseError::max_context_bytes, 'x'),
+              .name = "Too long"});
     CHECK(rows[1].has_value());
     CHECK(rows[2].has_value());
   }
@@ -224,18 +246,6 @@ TEST_CASE("legacy session: texts longer than a session has",
     }
     CHECK(row.unusable == expected);
   }
-  SECTION("a label") {
-    const ScratchDir dir;
-    SessionNc session;
-    session.title = longest;
-    session.x_label = over;
-    make_session_nc(dir / "s.mvs", session);
-    const auto got = value_of(io::read_legacy_session(dir / "s.mvs", {})).value;
-    CHECK(got.title == longest);
-    CHECK(got.x_label.empty());
-    REQUIRE(got.unusable.size() == 1);
-    CHECK(got.unusable.front().setting == LegacySetting::x_label);
-  }
   SECTION("more than 16 MiB in one variable, each short enough") {
     const ScratchDir dir;
     SessionNc session;
@@ -244,6 +254,16 @@ TEST_CASE("legacy session: texts longer than a session has",
     const auto error = refusal(dir / "s.mvs");
     CHECK(status_of(error) == too_large);
     CHECK(std::get<io::NcError>(error).object == "timeseries_filename");
+  }
+  SECTION("the same in a variable a session can lack") {
+    const ScratchDir dir;
+    SessionNc session;
+    session.files.assign(257, "a.imeds");
+    session.names.assign(257, longest);
+    make_session_nc(dir / "s.mvs", session);
+    const auto error = refusal(dir / "s.mvs");
+    CHECK(status_of(error) == too_large);
+    CHECK(std::get<io::NcError>(error).object == "timeseries_names");
   }
 }
 
@@ -267,24 +287,42 @@ TEST_CASE("legacy session: variables of another type or shape are left out",
                                .subject = std::move(name)}};
   };
   SECTION("types") {
-    using Case = std::pair<const char*, nc_type>;
-    for (const auto& [name, type] :
-         std::array{Case{"timeseries_names", NC_INT},
-                    Case{"timeseries_colors", NC_CHAR},
-                    Case{"timeseries_filetype", NC_INT64},
-                    Case{"timeseries_epsg", NC_STRING},
-                    Case{"timeseries_xshift", NC_CHAR},
-                    Case{"timeseries_units", NC_UINT},
-                    Case{"timeseries_checkState", NC_UBYTE}}) {
+    // In the warnings once, and in the row by the setting it takes away.
+    using Case = std::tuple<const char*, nc_type, LegacySetting>;
+    for (const auto& [name, type, setting] : std::array{
+             Case{"timeseries_names", NC_INT, LegacySetting::name},
+             Case{"timeseries_colors", NC_CHAR, LegacySetting::color},
+             Case{"timeseries_filetype", NC_INT64, LegacySetting::kind},
+             Case{"timeseries_epsg", NC_STRING, LegacySetting::crs},
+             Case{"timeseries_xshift", NC_CHAR, LegacySetting::time_shift},
+             Case{"timeseries_units", NC_UINT, LegacySetting::multiplier},
+             Case{"timeseries_checkState", NC_UBYTE, LegacySetting::shown},
+             Case{"timeseries_dflowvar", NC_INT,
+                  LegacySetting::dflow_variable}}) {
       INFO(name);
       const auto got = with_variables(
           [&](Cdf& nc, int rows, int /*one*/) { nc.var(name, type, {rows}); });
       CHECK(got.warnings == skipped(name));
       const auto row = value_of(got.value.rows.at(0));
       CHECK(row.shown);
-      CHECK(row.crs == mov::core::Epsg::wgs84());
-      CHECK(row.unusable.empty());
+      CHECK(row.unusable ==
+            std::vector{UnusableSetting{.setting = setting, .found = ""}});
     }
+  }
+  SECTION("one half of the calibration") {
+    const auto row = value_of(
+        with_variables([](Cdf& nc, int rows, int /*one*/) {
+          nc.put1(nc.var("timeseries_yshift", NC_DOUBLE, {rows}), {0}, 2);
+          nc.var("timeseries_units", NC_STRING, {rows});
+        }).value.rows.at(0));
+    CHECK(not row.calibration.has_value());
+  }
+  SECTION("the switch of the dates") {
+    const auto got = with_variables([](Cdf& nc, int /*rows*/, int one) {
+      nc.var("timeseries_autodate", NC_STRING, {one});
+    });
+    CHECK(got.warnings == skipped("timeseries_autodate"));
+    CHECK(got.value.dates == std::unexpected{io::DateRangeFault{.found = ""}});
   }
   SECTION("shapes") {
     CHECK(with_variables([](Cdf& nc, int /*rows*/, int one) {
@@ -301,14 +339,14 @@ TEST_CASE("legacy session: variables of another type or shape are left out",
             nc.var("timeseries_plottitle", NC_STRING, {nc.dim("two", 2)});
           }).warnings == skipped("timeseries_plottitle"));
     CHECK(with_variables([](Cdf& nc, int /*rows*/, int /*one*/) {
-            nc.chunked("timeseries_ymin", NC_DOUBLE,
+            nc.chunked("timeseries_autoy", NC_INT,
                        {nc.dim("huge", std::size_t{1} << 40U)}, {1});
-          }).warnings == skipped("timeseries_ymin"));
+          }).warnings == skipped("timeseries_autoy"));
     // v4 itself read the first element of whatever was there.
     CHECK(with_variables([](Cdf& nc, int /*rows*/, int /*one*/) {
             nc.put_strings(nc.var("timeseries_plottitle", NC_STRING),
                            {"Scalar"});
-          }).value.title == "Scalar");
+          }).value.not_imported.title);
   }
   SECTION("numbers of another type that say the same") {
     const auto row = value_of(
@@ -317,21 +355,59 @@ TEST_CASE("legacy session: variables of another type or shape are left out",
           nc.put1(nc.var("timeseries_yshift", NC_SHORT, {rows}), {0}, 2);
         }).value.rows.at(0));
     CHECK(row.crs == value_of(mov::core::Epsg::make(26915)));
-    CHECK(row.calibration.offset() == 2);
+    CHECK(mov::test::must(row.calibration).offset() == 2);
   }
-  SECTION("an attribute that makes the numbers unreadable") {
-    const ScratchDir dir;
+}
+
+TEST_CASE("legacy session: a variable that cannot be read costs only itself",
+          "[io][legacy_session][regression]") {
+  const ScratchDir dir;
+  const auto check_only_the_shift_is_lost = [&] {
+    const auto got = value_of(io::read_legacy_session(dir / "s.mvs", {}));
+    CHECK(got.warnings ==
+          std::vector{Warning{.code = WarningCode::skipped_variable,
+                              .subject = "timeseries_xshift"}});
+    const auto row = value_of(got.value.rows.at(0));
+    CHECK(row.name == "A");
+    CHECK(row.unusable ==
+          std::vector{UnusableSetting{.setting = LegacySetting::time_shift,
+                                      .found = ""}});
+  };
+  SECTION("damage on the disk") {
+    make_damaged_session_nc(dir / "s.mvs");
+    check_only_the_shift_is_lost();
+  }
+  SECTION("an attribute its numbers cannot be read with") {
     {
       Cdf nc{dir / "s.mvs"};
       const int rows = nc.dim("ntimeseries", 1);
-      nc.put_strings(nc.var("timeseries_filename", NC_STRING, {rows}), {"a"});
-      nc.text(nc.var("timeseries_units", NC_DOUBLE, {rows}), "scale_factor",
+      nc.put_strings(nc.var("timeseries_filename", NC_STRING, {rows}),
+                     {"a.imeds"});
+      nc.put_strings(nc.var("timeseries_names", NC_STRING, {rows}), {"A"});
+      nc.text(nc.var("timeseries_xshift", NC_DOUBLE, {rows}), "scale_factor",
               "two");
     }
-    const auto error = refusal(dir / "s.mvs");
-    CHECK(status_of(error).has_value());
-    CHECK(std::get<io::NcError>(error).object.contains("scale_factor"));
+    check_only_the_shift_is_lost();
   }
+}
+
+TEST_CASE("legacy session: chunks far beyond the rows",
+          "[io][legacy_session][regression]") {
+  const ScratchDir dir;
+  constexpr std::size_t most = io::max_legacy_rows;
+  // netCDF-C's own chunks of an unlimited dimension are longer than the rows.
+  make_chunked_session_nc(dir / "s.mvs", 3, {.texts = most, .numbers = most});
+  CHECK(
+      value_of(io::read_legacy_session(dir / "s.mvs", {})).value.rows.size() ==
+      3);
+  const auto refused = [&](const SessionChunks& chunks) {
+    make_chunked_session_nc(dir / "s.mvs", 3, chunks);
+    const auto error = refusal(dir / "s.mvs");
+    CHECK(status_of(error) == too_large);
+    return std::get<io::NcError>(error).object;
+  };
+  CHECK(refused({.texts = most + 1, .numbers = 1}) == "timeseries_filename");
+  CHECK(refused({.texts = 1, .numbers = most + 1}) == "timeseries_xshift");
 }
 
 TEST_CASE("legacy session: values that say nothing usable",
@@ -369,20 +445,13 @@ TEST_CASE("legacy session: values that say nothing usable",
   CHECK(with(&SessionNc::layers, 0.0).unusable ==
         unusable(LegacySetting::dflow_layer, "0"));
   CHECK(mov::test::must(with(&SessionNc::layers, 0.0).dflow).layer == 1);
-  for (const double style : {5.0, -1.0}) {
-    INFO(style);
-    const auto row = with(&SessionNc::line_styles, style);
-    CHECK(row.line_style == io::LegacyLineStyle::solid);
-    CHECK(row.unusable ==
-          unusable(LegacySetting::line_style, style == 5.0 ? "5" : "-1"));
-  }
   CHECK(not with(&SessionNc::shown, 2.0).shown);
 
   // No number at all: nothing of it to show.
   for (const double value : {std::numeric_limits<double>::infinity(),
                              std::numeric_limits<double>::quiet_NaN()}) {
     const auto row = with(&SessionNc::multipliers, value);
-    CHECK(row.calibration == mov::core::Calibration{});
+    CHECK(not row.calibration.has_value());
     CHECK(row.unusable == unusable(LegacySetting::multiplier, ""));
     CHECK(with(&SessionNc::x_shifts, value).unusable ==
           unusable(LegacySetting::time_shift, ""));
@@ -395,7 +464,7 @@ TEST_CASE("legacy session: values that say nothing usable",
       nc.put1(nc.var("timeseries_filetype", NC_DOUBLE, {rows}), {0}, value);
     });
     const auto row = value_of(got.value.rows.at(0));
-    CHECK(row.crs == mov::core::Epsg::wgs84());
+    CHECK(not row.crs.has_value());
     CHECK(not row.kind.has_value());
     CHECK(row.unusable.size() == 2);
   }
@@ -408,16 +477,12 @@ TEST_CASE("legacy session: bytes that are not UTF-8", "[io][legacy_session]") {
   session.names = {"A\xff", "B", "C\xff"};
   session.dflow_variables = {"u\xff", "", ""};
   session.colors = {"\xff", "", ""};
-  session.title = "T\xff";
   make_session_nc(dir / "s.mvs", session);
   const auto got = value_of(io::read_legacy_session(dir / "s.mvs", {}));
   CHECK(got.warnings ==
         std::vector{Warning{.code = WarningCode::invalid_utf8_replaced,
                             .subject = "timeseries_names",
-                            .count = 2},
-                    Warning{.code = WarningCode::invalid_utf8_replaced,
-                            .subject = "timeseries_plottitle"}});
-  CHECK(got.value.title == "T\xef\xbf\xbd");
+                            .count = 2}});
   const auto row = value_of(got.value.rows.at(0));
   CHECK(row.name == "A\xef\xbf\xbd");
   CHECK(row.unusable ==
@@ -428,6 +493,7 @@ TEST_CASE("legacy session: bytes that are not UTF-8", "[io][legacy_session]") {
   REQUIRE(not got.value.rows.at(2).has_value());
   CHECK(got.value.rows.at(2).error() ==
         io::RowFault{.why = io::LegacyPathFault::invalid_utf8,
+                     .found = "c\xef\xbf\xbd.nc",
                      .name = "C\xef\xbf\xbd"});
 }
 
@@ -461,4 +527,21 @@ TEST_CASE("legacy session: time of the largest", "[.][benchmark]") {
       std::chrono::steady_clock::now() - start;
   WARN("10,000 rows in " << took.count() << " ms");
   CHECK(got.value.rows.size() == rows);
+}
+
+// Hidden: what a small file costs whose numbers are in a chunk of 128 MiB.
+TEST_CASE("legacy session: time and memory of huge chunks",
+          "[.][benchmark][linux]") {
+  const ScratchDir dir;
+  make_chunked_session_nc(dir / "s.mvs", 100,
+                          {.texts = 512, .numbers = std::size_t{1} << 24U});
+  WARN("a file of " << std::filesystem::file_size(dir / "s.mvs") << " bytes");
+  reset_peak_memory();
+  const auto start = std::chrono::steady_clock::now();
+  const bool read = io::read_legacy_session(dir / "s.mvs", {}).has_value();
+  const std::chrono::duration<double, std::milli> took =
+      std::chrono::steady_clock::now() - start;
+  WARN((read ? "read" : "refused") << " in " << took.count() << " ms, peak "
+                                   << peak_memory_kb() / 1024 << " MiB");
+  CHECK(took.count() > 0);
 }

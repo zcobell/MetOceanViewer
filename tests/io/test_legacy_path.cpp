@@ -105,6 +105,14 @@ TEST_CASE("legacy path: macOS and Linux", "[io][legacy_session]") {
           {"//../share/a.imeds", "/users/u/s", "foreign"},
           {"//host/../a.imeds", "/users/u/s", "foreign"},
           {R"(\\.\COM1)", "/users/u/s", "foreign"},
+          // Three slashes are one, before the folder too.
+          {"../../../evil/x/a.imeds", "///host/share/s",
+           "open /evil/x/a.imeds"},
+          {"../../../evil/x/a.imeds", "//host/share/s",
+           "open //host/share/evil/x/a.imeds"},
+          // A folder may have a name that says something on Windows only.
+          {"../a.imeds", "C:/s", "open C:/a.imeds"},
+          {"../data/CON.imeds", "/users/u/s", "open /users/u/data/CON.imeds"},
       },
       PathStyle::posix);
 }
@@ -153,6 +161,55 @@ TEST_CASE("legacy path: Windows", "[io][legacy_session]") {
       PathStyle::windows);
 }
 
+TEST_CASE("legacy path: no `..` leaves the server of the session",
+          "[io][legacy_session][regression]") {
+  constexpr std::string_view climbing = "../../../evil/x/a.imeds";
+  check_all(
+      {
+          {climbing, R"(\\host\share\s)", "open //host/share/evil/x/a.imeds"},
+          {climbing, R"(\\?\UNC\host\share\s)",
+           "open //?/UNC/host/share/evil/x/a.imeds"},
+          {climbing, R"(\\.\unc\host\share\s)",
+           "open //./unc/host/share/evil/x/a.imeds"},
+          {"../../../../../../evil/x/a.imeds", R"(\\?\UNC\host\share\s)",
+           "open //?/UNC/host/share/evil/x/a.imeds"},
+          {climbing, R"(\\?\UNC\host)", "open //?/UNC/host/evil/x/a.imeds"},
+          // Its server is the session's by either name.
+          {R"(\\HOST\data\a.imeds)", R"(\\?\UNC\host\share\s)",
+           "open //HOST/data/a.imeds"},
+          {R"(\\evil\x\a.imeds)", R"(\\?\UNC\host\share\s)",
+           "ask evil //evil/x/a.imeds"},
+          // Folders whose root is not known: nothing is relative to them.
+          {climbing, "///host/share/s", "foreign"},
+          {"a.imeds", "///host/share/s", "foreign"},
+          {"a.imeds", R"(\\?\GLOBALROOT\Device\Mup\host\share)", "foreign"},
+          {"a.imeds", R"(\\host\..\s)", "foreign"},
+          {"a.imeds", R"(\\?\UNC\..\share)", "foreign"},
+          {"D:/a.imeds", "///host/share/s", "open D:/a.imeds"},
+          {climbing, R"(\\?\Volume{0a}\u\s)",
+           "open //?/Volume{0a}/evil/x/a.imeds"},
+      },
+      PathStyle::windows);
+}
+
+TEST_CASE("legacy path: the names Windows keeps for devices",
+          "[io][legacy_session]") {
+  for (const std::string_view stored :
+       {"CON", "../data/nul", "nul.imeds", "Aux.61.nc", "PRN.", "COM1 .nc",
+        "lpt9. .", "COM\xc2\xb9.nc", "conin$", "x/CONOUT$.nc", "CON/a.imeds",
+        "//host/share/con.nc", "a/... /b.nc", "a/.. /b.nc"}) {
+    INFO(stored);
+    CHECK(located(stored, "C:/u/s", PathStyle::windows) == "foreign");
+    CHECK(located(stored, "/u/s", PathStyle::posix) != "foreign");
+  }
+  for (const std::string_view stored : {"CONSOLE.nc", "COM0.nc", "COM10.nc",
+                                        "COM.nc", "LPT", "a.con", " CON.nc"}) {
+    INFO(stored);
+    CHECK(located(stored, "C:/u", PathStyle::windows) ==
+          "open C:/u/" + std::string{stored});
+  }
+}
+
 TEST_CASE("legacy path: texts that name no file", "[io][legacy_session]") {
   for (const PathStyle style : {PathStyle::posix, PathStyle::windows}) {
     CHECK(located("", "/s", style) == "empty");
@@ -175,7 +232,7 @@ TEST_CASE("legacy path: the file name is one plain name",
           "[io][legacy_session]") {
   const auto name = [](std::string_view stored, PathStyle style) {
     const auto path = io::resolve_legacy_path(stored, "/s", style);
-    return path ? path->file_name : std::string{"none"};
+    return path ? utf8(path->file_name) : std::string{"none"};
   };
   CHECK(name(R"(C:\data\run.61)", PathStyle::posix) == "run.61");
   CHECK(name(R"(C:run.61)", PathStyle::windows) == "run.61");

@@ -4,10 +4,9 @@
 // libFuzzer target: resolve_legacy_path on any text, by the rules of both
 // systems, from a local folder and from one on a server.
 //
-// Oracle: no crash; a text that names a server (two slashes of either kind)
-// is never a file that may be opened unasked, unless the session lies on that
-// server; no result has a `..` left under a root; the file name is one plain
-// name.
+// Oracle: no crash; a result on a server other than the session's is never
+// OpenableFile, wherever the text and the folder say it is; no result has a
+// `..` left under a root; the file name is one plain name.
 
 #include <algorithm>
 #include <array>
@@ -46,6 +45,38 @@ bool climbs(std::string_view path) {
   return path.ends_with("/..") or path.contains("/../");
 }
 
+// The server Windows would ask for `path`, or an empty text: written apart from
+// the library's own rules. Any two or more slashes start one, and `?` and `.`
+// lead to one by `UNC` or `GLOBALROOT/Device/Mup`.
+std::string_view server_of(std::string_view path) {
+  if (not path.starts_with("//")) {
+    return {};
+  }
+  const auto next = [&path] {
+    path.remove_prefix(std::min(path.find_first_not_of('/'), path.size()));
+    const std::string_view part = path.substr(0, path.find('/'));
+    path.remove_prefix(part.size());
+    return part;
+  };
+  std::string_view part = next();
+  if (part != "?" and part != ".") {
+    return part;
+  }
+  part = next();
+  if (mov::core::ascii::equal_ignore_case(part, "GLOBALROOT")) {
+    next();
+    next();
+    return next();
+  }
+  return mov::core::ascii::equal_ignore_case(part, "UNC") ? next()
+                                                          : std::string_view{};
+}
+
+std::string text_of(const std::filesystem::path& path) {
+  const std::u8string text = path.u8string();
+  return {text.begin(), text.end()};
+}
+
 void check(std::string_view stored, const Folder& folder) {
   const auto got = io::resolve_legacy_path(
       stored, std::filesystem::path{folder.path}, folder.style);
@@ -53,7 +84,7 @@ void check(std::string_view stored, const Folder& folder) {
     return;
   }
   expect(got->stored == stored);
-  const std::string_view name = got->file_name;
+  const std::string name = text_of(got->file_name);
   expect(not name.empty() and name != "." and name != "..");
   expect(not name.contains('/') and not name.contains('\\'));
   expect(folder.style == io::PathStyle::posix or not name.contains(':'));
@@ -69,14 +100,11 @@ void check(std::string_view stored, const Folder& folder) {
   if (open == nullptr) {
     return;
   }
-  const std::string path = open->path.string();
+  const std::string path = text_of(open->path);
   expect(path.ends_with(name) and not climbs(path));
-  if (path.starts_with("//")) {
-    const std::string_view after = std::string_view{path}.substr(2);
-    expect(not folder.server.empty() and
-           mov::core::ascii::equal_ignore_case(after.substr(0, after.find('/')),
-                                               folder.server));
-  }
+  const std::string_view server = server_of(path);
+  expect(server.empty() or
+         mov::core::ascii::equal_ignore_case(server, folder.server));
 }
 
 }  // namespace
@@ -92,6 +120,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
       Folder{.path = "/", .server = "", .style = io::PathStyle::posix},
       Folder{.path = "C:/u/s", .server = "", .style = io::PathStyle::windows},
       Folder{.path = "//host/share/s",
+             .server = "host",
+             .style = io::PathStyle::windows},
+      Folder{.path = R"(\\?\UNC\host\share\s)",
+             .server = "host",
+             .style = io::PathStyle::windows},
+      Folder{.path = R"(\\.\UNC\host\share\s)",
+             .server = "host",
+             .style = io::PathStyle::windows},
+      Folder{.path = "///host/share",
+             .server = "host",
+             .style = io::PathStyle::windows},
+      Folder{
+          .path = "///host/share", .server = "", .style = io::PathStyle::posix},
+      Folder{.path = R"(\\?\GLOBALROOT\Device\Mup\host\share)",
              .server = "host",
              .style = io::PathStyle::windows},
   };

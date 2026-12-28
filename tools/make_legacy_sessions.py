@@ -143,10 +143,11 @@ def main() -> None:
         ],
         chart={"autodate": 0, "autoy": 0, "ymin": -2.0, "ymax": 6.5},
     )
-    # Version 3.0.2, whose 3 was IMEDS.
+    # Version 3.0.2, whose 3 was IMEDS, with a last day that ends at 23:59:59.
     write(
         "made_up_v3_0_2.mvs",
         [{"filename": "gauge.imeds", "names": "Gauge", "filetype": 3}],
+        chart={"autodate": 0, "enddate": "2012-08-31 23:59:59"},
         without=("linestyle",),
     )
     # A save that failed after the first of two rows.

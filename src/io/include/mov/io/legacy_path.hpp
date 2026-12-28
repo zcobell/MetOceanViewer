@@ -48,8 +48,9 @@ struct NetworkFile {
 };
 
 /// A path that names no file on this computer: a drive letter on macOS or
-/// Linux; on Windows a path without its drive, or a device. Only its file name
-/// is of use.
+/// Linux; on Windows a path without its drive or a device (`CON`, `NUL.nc`); or
+/// a relative one in a session whose folder has no root that is known. Only
+/// its file name is of use.
 struct ForeignFile {
   friend bool operator==(const ForeignFile&, const ForeignFile&) = default;
 };
@@ -61,8 +62,10 @@ struct LegacyPath {
   /// The text as the session has it: what to show.
   std::string stored;
   /// Its last part: what to look for in a folder the user names. A single
-  /// name, never empty, `.` or `..`, so joining it to a folder stays there.
-  std::string file_name;
+  /// name, never empty, `.` or `..`, so joining it to a folder stays there. Of
+  /// a ForeignFile it can be a device's name on Windows, so take only a
+  /// regular file for found.
+  std::filesystem::path file_name;
   LegacyLocation location;
   friend bool operator==(const LegacyPath&, const LegacyPath&) = default;
 };
@@ -83,7 +86,9 @@ enum class LegacyPathFault : std::uint8_t {
 /// `\` is `/`. A relative path starts at the session's folder; an absolute one
 /// stays what it is (v4 put the session's folder before those too, and never
 /// found them). `.` and `..` are taken out of the text, as v4 made them from
-/// it, without following links; `..` stops at the root. When
+/// it, without following links; `..` stops at the root, which on a server is
+/// its share, however `session_folder` is written (`\\?\UNC\server\share`). So
+/// an OpenableFile is on no other server than the session's. When
 /// `session_folder` is relative, so is the result.
 [[nodiscard]] std::expected<LegacyPath, LegacyPathFault> resolve_legacy_path(
     std::string_view stored, const std::filesystem::path& session_folder,

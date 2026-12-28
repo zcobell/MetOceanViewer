@@ -67,6 +67,7 @@ TEST_CASE("the v4 session reader opens one file and closes it (B5, B21)",
       break;
     }
   }
-  // Two rows of fourteen variables and nine values of the chart.
-  CHECK(polls == (2 * 14) + 9);
+  // Two rows of six texts, one by one; eight numbers, each at once; and what
+  // is read of the chart.
+  CHECK(polls == (2 * 6) + 8 + 7);
 }

@@ -252,7 +252,8 @@ void check_text(const std::string& value) {
 void check_path(const io::LegacyPath& path) {
   check_text(path.stored);
   expect(path.stored.size() <= io::max_legacy_text_bytes);
-  expect(not path.file_name.empty() and not path.file_name.contains('/'));
+  const std::string name = path.file_name.string();
+  expect(not name.empty() and not name.contains('/'));
   // The session is on no server: none is opened unasked.
   if (const auto* open = std::get_if<io::OpenableFile>(&path.location)) {
     expect(not open->path.string().starts_with("//"));
@@ -272,9 +273,10 @@ void check_row(const io::LegacyRow& row) {
   if (row.station_file) {
     check_path(*row.station_file);
   }
-  expect(row.crs.code() > 0);
-  expect(std::chrono::abs(row.time_shift) <=
-         std::chrono::milliseconds{mov::core::max_abs_time_ms});
+  expect(not row.crs or row.crs->code() > 0);
+  expect(std::chrono::abs(row.time_shift.value_or(std::chrono::milliseconds{
+             0})) <= std::chrono::milliseconds{mov::core::max_abs_time_ms});
+  expect(not row.kind or not row.kind->candidates().empty());
   if (row.dflow) {
     check_text(row.dflow->variable);
     expect(not row.dflow->variable.empty() and row.dflow->layer >= 1);
@@ -289,18 +291,14 @@ void check_session(const io::LegacySession& session, std::size_t rows) {
       check_row(*row);
     } else {
       check_text(row.error().name);
+      check_text(row.error().found);
     }
   }
-  for (const auto& label : {session.title, session.x_label, session.y_label}) {
-    check_text(label);
+  if (not session.dates) {
+    check_text(session.dates.error().found);
+  } else if (*session.dates) {
+    expect((*session.dates)->first <= (*session.dates)->last);
   }
-  if (session.days) {
-    expect(session.days->first <= session.days->last);
-  }
-  if (session.y_range) {
-    expect(session.y_range->min < session.y_range->max);
-  }
-  check_unusable(session.unusable);
 }
 
 std::filesystem::path scratch_file() {
