@@ -1571,8 +1571,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
                                       std::size_t size) {
   Choices in{data, size};
   Plan plan = Builder{in}.plan();
-  if (plan.cmode != NC_NETCDF4) {
-    // A classic file stores (and fills) every element of its variables.
+  if (plan.cmode != NC_NETCDF4 and not plan.expect) {
+    // A classic file stores (and fills) every element of its variables. An
+    // unspoiled template's lengths are small, and what it expects needs them.
     for (Dim& d : plan.dims) {
       d.length = std::min<std::size_t>(d.length, 16);
     }
