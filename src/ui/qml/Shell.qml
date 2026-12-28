@@ -618,8 +618,9 @@ Item {
         onSaveRequested: (file, nameFilter) => shell.saveFileRequested(file, nameFilter)
     }
 
-    // Above any dialog that is open: it opens last, and nothing opens while it
-    // is.
+    // Above any dialog that is open as it opens. One that opens later covers it
+    // in turn (Add data, for a file dropped or opened from the system) and gives
+    // it the focus back.
     QuitDialog {
         id: quitDialog
 

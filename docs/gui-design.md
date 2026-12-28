@@ -1290,7 +1290,9 @@ recent first, at most 10; favorites are capped at 500.
 
 Phase 4 accepts only the formats D74 lists.
 
-**Entry points:** the Data tab button, the app menu, Ctrl ⇧ O, and a drop anywhere.
+**Entry points:** the Data tab button, the app menu, Ctrl ⇧ O, and a drop anywhere. Since
+Phase 6 also a file named on the command line or opened from the system
+(`ui::FilesToOpen`, `docs/phase6-design.md` §6.6).
 
 **Drops:**
 - One `DropArea` parented to `Overlay.overlay`, with a high `z` and
@@ -1308,7 +1310,7 @@ task: immediate for a task still queued, at the next stop poll for the running o
 | Detected kind | Phase 4 |
 |---|---|
 | `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `imeds` | Read: netCDF on the queue, IMEDS on the pool. Added as a project layer with a name, station count, time span, the next palette slot and a visible switch; Zoom to and Remove; its stations on the map, in search and in Details. |
-| `adcirc_netcdf`, `adcirc_ascii`, `dflow_netcdf`, `hwm_csv` | Listed as "arrives in a later version" with the reason. |
+| `adcirc_netcdf`, `adcirc_ascii`, `dflow_netcdf`, `hwm_csv`; `session`, `legacy_session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
 | `unrecognized_text`, `unsupported_netcdf`, `other_format_netcdf`, a read error | Listed as "can't be read", with `describe`'s reason. |
 
 D55 applies: when every file loads with nothing to ask and no warning, the files are added
@@ -2220,10 +2222,9 @@ whole world. `MercatorBox::of_view` builds the box a view shows (§5.4). A toler
 pixels becomes a distance through `view::ViewScale::distance_of` (§5.4), the scale taken
 from the view. Of equally near points, `nearest_in_mercator` returns the lowest index; with
 a predicate it returns the nearest point the predicate accepts, by the same branch and
-bound on squared distances. Phase 6 adds
-`nearest_on_ground(Location, Length)` for pairing: a Mercator box that bounds the circle,
-with a 1 % margin, then `core::distance` on the candidates. It is not built until it has a
-caller.
+bound on squared distances. `core::nearest_on_ground` is the search for pairing: a Mercator
+box that bounds the circle, with a margin, then `core::distance` on the candidates
+(`docs/core-design.md` §2.15).
 
 Why a static k-d tree:
 - **It works the same at every zoom.** A hash grid like the prototype's has cells fixed in
@@ -3072,7 +3073,7 @@ The approved mockup, described:
 
 - **Top row:**
   - **Brand card:** the app name, plus a menu button with New, Open, Open recent, Save,
-    Save as, Add data, Import legacy `.mvs`, Export, Settings, Check for updates, About and
+    Save as, Add data, Import MetOceanViewer 4 session, Export, Settings, Check for updates, About and
     Quit. The session items are disabled until Phase 6, and Export while there is
     no chart to export and no export to cancel. Quit asks first while an export is
     being saved (decision 129). D78 removes the unsaved-changes dot.

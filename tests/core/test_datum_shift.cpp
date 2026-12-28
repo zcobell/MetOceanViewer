@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <expected>
 #include <initializer_list>
+#include <limits>
 #include <optional>
 #include <random>
 #include <string>
@@ -33,8 +34,11 @@ using mov::core::GenericQuantity;
 using mov::core::LengthUnit;
 using mov::core::Missing;
 using mov::core::MissingOffset;
+using mov::core::NonFiniteOffset;
 using mov::core::NotALengthSeries;
 using mov::core::Quantity;
+using mov::core::rebase;
+using mov::core::RebaseError;
 using mov::core::Sample;
 using mov::core::SeriesMeta;
 using mov::core::shift;
@@ -318,4 +322,99 @@ TEST_CASE("shift of an empty series changes only the datum",
   REQUIRE(r.has_value());
   CHECK(r->empty());
   CHECK(r->meta().datum() == VerticalDatum::mllw);
+}
+
+// ---- rebase: an offset the user states ----
+
+TEST_CASE("rebase adds the offset and states the new datum",
+          "[core][datum_shift][rebase]") {
+  const TimeSeries s =
+      make_series(axis_of({5, 10, 15, 20}),
+                  {val(1.0), Sample{Dry{}}, Sample{Missing{}}, val(-2.5)},
+                  level_meta(metre, VerticalDatum::navd88, "run 1"));
+  const auto r = rebase(s, metres(0.125), VerticalDatum::mllw);
+  REQUIRE(r.has_value());
+  CHECK(*r ==
+        make_series(axis_of({5, 10, 15, 20}),
+                    {val(1.125), Sample{Dry{}}, Sample{Missing{}}, val(-2.375)},
+                    level_meta(metre, VerticalDatum::mllw, "run 1")));
+}
+
+TEST_CASE("rebase converts the offset to the unit of the series",
+          "[core][datum_shift][rebase]") {
+  const auto r = rebase(make_series(axis_of({0}), {val(10.0)},
+                                    level_meta(foot, VerticalDatum::ngvd29)),
+                        metres(-0.3048), VerticalDatum::navd88);
+  REQUIRE(r.has_value());
+  CHECK(r->samples()[0] == val(9.0));
+  CHECK(r->meta() == level_meta(foot, VerticalDatum::navd88));
+}
+
+TEST_CASE("rebase by a table's offset is shift",
+          "[core][datum_shift][rebase]") {
+  const DatumTable table = battery();
+  const auto by = table.offset(VerticalDatum::msl, VerticalDatum::mllw);
+  REQUIRE(by.has_value());
+  const TimeSeries s =
+      make_series(axis_of({0, 1, 2}), {val(0.1), val(-7.25), val(3.3)},
+                  level_meta(foot, VerticalDatum::msl));
+  const auto rebased = rebase(s, *by, VerticalDatum::mllw);
+  const auto shifted = shift(s, VerticalDatum::mllw, table);
+  REQUIRE(rebased.has_value());
+  REQUIRE(shifted.has_value());
+  CHECK(*rebased == *shifted);
+}
+
+TEST_CASE("rebase by nothing changes the datum alone",
+          "[core][datum_shift][rebase]") {
+  const auto r = rebase(make_series(axis_of({0}), {val(-0.0)},
+                                    level_meta(metre, VerticalDatum::msl)),
+                        metres(0.0), VerticalDatum::navd88);
+  REQUIRE(r.has_value());
+  CHECK(std::signbit(only(r->samples()[0])));
+  CHECK(r->meta().datum() == VerticalDatum::navd88);
+}
+
+TEST_CASE("rebase onto the series' own datum still moves the values",
+          "[core][datum_shift][rebase]") {
+  // Unlike shift, whose offset between equal datums is 0: here it is stated.
+  const auto r = rebase(make_series(axis_of({0}), {val(1.0)},
+                                    level_meta(metre, VerticalDatum::msl)),
+                        metres(0.5), VerticalDatum::msl);
+  REQUIRE(r.has_value());
+  CHECK(r->samples()[0] == val(1.5));
+  CHECK(r->meta().datum() == VerticalDatum::msl);
+}
+
+TEST_CASE("rebase turns a value that overflows into Missing",
+          "[core][datum_shift][rebase]") {
+  const auto r = rebase(make_series(axis_of({0, 1}), {val(1.7e308), val(1.0)},
+                                    level_meta(metre, VerticalDatum::msl)),
+                        metres(1.7e308), VerticalDatum::mllw);
+  REQUIRE(r.has_value());
+  CHECK(samples_of(*r) == std::vector<Sample>{Sample{Missing{}}, val(1.7e308)});
+}
+
+TEST_CASE("rebase checks the unit, then the datum, then the offset",
+          "[core][datum_shift][rebase]") {
+  constexpr double inf = std::numeric_limits<double>::infinity();
+  const auto refused = [](const SeriesMeta& meta, double by_metres) {
+    return rebase(make_series(axis_of({0}), {val(1.0)}, meta),
+                  metres(by_metres), VerticalDatum::mllw);
+  };
+  CHECK(refused(level_meta(std::nullopt, std::nullopt), inf) ==
+        std::unexpected{RebaseError{UnknownUnit{}}});
+  CHECK(refused(SeriesMeta::make({.quantity = Quantity::wind_speed,
+                                  .unit = SpeedUnit::meter_per_second}),
+                inf) == std::unexpected{RebaseError{NotALengthSeries{}}});
+  CHECK(refused(level_meta(metre, std::nullopt), inf) ==
+        std::unexpected{RebaseError{UnknownSourceDatum{}}});
+  const auto in_msl = level_meta(metre, VerticalDatum::msl);
+  CHECK(refused(in_msl, inf) ==
+        std::unexpected{RebaseError{NonFiniteOffset{}}});
+  CHECK(refused(in_msl, std::numeric_limits<double>::quiet_NaN()) ==
+        std::unexpected{RebaseError{NonFiniteOffset{}}});
+  // Finite in meters, not in the unit of the series.
+  CHECK(refused(level_meta(Unit{LengthUnit::inch}, VerticalDatum::msl),
+                1.7e308) == std::unexpected{RebaseError{NonFiniteOffset{}}});
 }

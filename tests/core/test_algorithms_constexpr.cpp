@@ -3,7 +3,8 @@
 
 // STATIC_REQUIRE checks for core's named algorithms: traverse,
 // indexed_by_enumerator, ascii::decode_decimal, utf8_decode,
-// detail::inverse_permutation, joined, total_size, to_vector and filter_map.
+// detail::inverse_permutation, joined, total_size, to_vector, filter_map and
+// find_map.
 
 #include <algorithm>
 #include <array>
@@ -109,6 +110,15 @@ constexpr bool filter_map_calls_once_per_element() {
     return half_of_even(v);
   });
   return halves == std::vector{1, 2} and calls == 4;
+}
+
+constexpr bool find_map_stops_at_the_first() {
+  int calls = 0;
+  const auto half = mov::core::find_map(std::array{1, 2, 3, 4}, [&](int v) {
+    ++calls;
+    return half_of_even(v);
+  });
+  return half == std::optional{1} and calls == 2;
 }
 
 template <class F>
@@ -333,6 +343,19 @@ TEST_CASE("to_vector collects a range in order",
                 std::views::transform([](int v) { return 10 * v; })) ==
       std::vector{20, 40});
   STATIC_REQUIRE(to_vector(std::vector<int>{}).empty());
+}
+
+TEST_CASE("find_map gives the first thing f makes",
+          "[core][algorithms][constexpr]") {
+  using mov::core::find_map;
+  STATIC_REQUIRE(find_map_stops_at_the_first());
+  STATIC_REQUIRE(find_map(std::vector<int>{}, half_of_even) == std::nullopt);
+  STATIC_REQUIRE(find_map(std::array{1, 3}, half_of_even) == std::nullopt);
+  STATIC_REQUIRE(find_map(std::views::iota(5, 9), half_of_even) ==
+                 std::optional{3});
+  STATIC_REQUIRE(find_map(std::array{Reading{.value = std::nullopt},
+                                     Reading{.value = 7}, Reading{.value = 8}},
+                          &Reading::value) == std::optional{7});
 }
 
 TEST_CASE("filter_map keeps what f makes of the elements, in order",

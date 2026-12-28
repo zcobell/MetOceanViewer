@@ -92,7 +92,8 @@ class CompositionRoot {
 /// The application, called by main(): the startup steps
 /// (mov/ui/startup.hpp) and register_fonts() (mov/ui/fonts.hpp), then either
 /// the --self-test the command line asks for (mov/ui/self_test.hpp) or the main
-/// window, and the event loop. Returns the exit code.
+/// window, with the files the command line names given to Add data
+/// (mov/ui/files_to_open.hpp), and the event loop. Returns the exit code.
 [[nodiscard]] int run_application(int& argc, char** argv);
 
 }  // namespace mov::ui

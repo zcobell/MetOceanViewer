@@ -3,6 +3,7 @@
 
 #include "mov/ui/application.hpp"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QLocale>
@@ -12,6 +13,7 @@
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QUtf8StringView>
 #include <QVariant>
@@ -32,6 +34,7 @@
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/chart/chart_image.hpp"
 #include "mov/ui/color_scheme.hpp"
+#include "mov/ui/files_to_open.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/ui/mapbox_probe.hpp"
 #include "mov/ui/renderer.hpp"
@@ -181,7 +184,7 @@ void recheck_mapbox_when_online(app::MapboxSetting& mapbox) {
       });
 }
 
-[[nodiscard]] int run_main_window() {
+[[nodiscard]] int run_main_window(FilesToOpen& files) {
   // The user's token is checked with Mapbox itself (§5.1).
   CompositionRoot root{app::AppServicesOptions::for_user(), MapboxApi{}};
   recheck_mapbox_when_online(*root.state().mapbox());
@@ -191,6 +194,7 @@ void recheck_mapbox_when_online(app::MapboxSetting& mapbox) {
     return EXIT_FAILURE;
   }
   root.start_catalogs_when_shown(**window);
+  files.deliver_to(*root.state().addData(), **window);
   return run_event_loop();
 }
 
@@ -198,7 +202,7 @@ void recheck_mapbox_when_online(app::MapboxSetting& mapbox) {
 
 int run_application(int& argc, char** argv) {
   select_graphics_api();
-  const QGuiApplication application(argc, argv);
+  QGuiApplication application(argc, argv);
   prepare_process();
   const FontRegistration fonts = register_fonts();
   // The application runs without them (Qt's fallback fonts), so a warning;
@@ -206,9 +210,16 @@ int run_application(int& argc, char** argv) {
   if (const auto checked = check_fonts(fonts); not checked) {
     qWarning("Bundled fonts: %s", checked.error().c_str());
   }
-  const SelfTestMode mode = self_test_mode(QGuiApplication::arguments());
-  return mode == SelfTestMode::none ? run_main_window()
-                                    : run_requested_self_test(mode, fonts);
+  const QStringList arguments = QGuiApplication::arguments();
+  const SelfTestMode mode = self_test_mode(arguments);
+  if (mode != SelfTestMode::none) {
+    return run_requested_self_test(mode, fonts);
+  }
+  for (const QString& option : options_in(arguments)) {
+    qWarning("Unknown option: %s", qUtf8Printable(option));
+  }
+  FilesToOpen files{application, arguments, QDir::current()};
+  return run_main_window(files);
 }
 
 }  // namespace mov::ui

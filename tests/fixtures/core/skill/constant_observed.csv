@@ -1,0 +1,15 @@
+observed,0,0.3
+observed,360000,0.3
+observed,720000,0.3
+observed,1080000,0.3
+observed,1440000,0.3
+observed,1800000,0.3
+observed,2160000,0.3
+observed,2520000,0.3
+observed,2880000,0.3
+observed,3240000,0.3
+observed,3600000,0.3
+observed,3960000,0.3
+modeled,0,0.17
+modeled,1800000,0.27
+modeled,3600000,0.37

@@ -63,9 +63,14 @@ format asked for. The input's kind comes from its content, never from its name.
 | D-Flow FM history file (`_his.nc`) |
 | IMEDS |
 
-A high-water-mark file is a usage error that points to `hwm-stats`. Any other file is a
-failure (exit 1): text that is none of these, a netCDF file of another convention, or
-another MetOceanViewer format.
+Two kinds of file are usage errors (exit 2) whose message says so:
+
+- a high-water-mark file, which `hwm-stats` takes;
+- a session (`.movs`, or `.mvs` of MetOceanViewer 4), which is not a data file. A session of
+  MetOceanViewer 4 holds only the paths of its files; convert those.
+
+Any other file is a failure (exit 1): text that is none of these, a netCDF file of another
+convention, or another MetOceanViewer format.
 
 **Output.** `-o OUT` names the file, and `-o -` names standard output. The format is
 `--format`, or else it comes from the extension of `OUT`: `.nc` (station netCDF,

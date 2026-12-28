@@ -577,6 +577,15 @@ Loaded load_type(const ConvertCommand& c, io::FileType type,
                                 std::format("the input is a high-water-mark "
                                             "file; use '{} hwm-stats'",
                                             program_name)));
+    case io::FileType::session:
+      return fail(convert_usage(UsageErrc::not_applicable, "convert",
+                                "the input is a MetOceanViewer session, not a "
+                                "data file"));
+    case io::FileType::legacy_session:
+      return fail(convert_usage(
+          UsageErrc::not_applicable, "convert",
+          "the input is a MetOceanViewer 4 session, not a data file: it holds "
+          "only the paths of its files; convert those"));
     case io::FileType::adcirc_ascii:  // detect_file says AdcircAsciiDetected
     case io::FileType::other_format_netcdf:  // and OtherFormatDetected
     case io::FileType::unrecognized_text:

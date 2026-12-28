@@ -35,6 +35,9 @@ struct ForeignCf {
 /// six-digit `time_station_000001` of a file that also has `numStations` and
 /// `stationXCoordinate`; not CRMS (dialect C has neither).
 struct LegacyStation {};
+/// A v4 session: dimension `ntimeseries` and variable `timeseries_filename`,
+/// the two its reader cannot do without (docs/legacy-formats.md 10).
+struct LegacySession {};
 /// A file that names its own format, and it is not ours: another or a newer
 /// MetOceanViewer format (a future major version may keep the CF attributes,
 /// so it is not guessed to be a foreign CF file).
@@ -53,11 +56,13 @@ struct Unrecognized {
 
 using NetcdfKind =
     std::variant<kind::StationV5, kind::Adcirc, kind::Dflow, kind::ForeignCf,
-                 kind::LegacyStation, kind::OtherFormat, kind::Unrecognized>;
+                 kind::LegacyStation, kind::LegacySession, kind::OtherFormat,
+                 kind::Unrecognized>;
 
 /// The kind of `file`. The order is SN 12.1's (v5, foreign CF, legacy) with the
 /// two model-output kinds first among the others, because ADCIRC and D-Flow FM
-/// files can carry CF attributes too and must keep their own readers.
+/// files can carry CF attributes too and must keep their own readers. A v4
+/// session, which has no attribute at all, is asked for last.
 ///
 /// An attribute that is not text is not that kind (so is not an error); an
 /// attribute over ReadLimits::max_att_bytes is an NcError `too_large`.

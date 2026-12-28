@@ -7,7 +7,8 @@
 //    crash, UB, leak or hang; the output never exceeds the cap; the only
 //    errors are GzipError (no stop was requested); an accepted body starts
 //    with the magic; a body with bytes appended after an accepted one is
-//    refused at the old end.
+//    refused at the old end. gunzip_start of the same body is at most what
+//    was asked for, and the start of an accepted body's text.
 //  - odd: the rest is compressed here with zlib and inflated again: the
 //    round trip is the identity.
 
@@ -29,6 +30,7 @@ namespace {
 [[noreturn]] void fail() { std::abort(); }
 
 constexpr std::uintmax_t cap = std::uintmax_t{4} << 20;
+constexpr std::size_t start_bytes = 1000;
 
 }  // namespace
 
@@ -48,6 +50,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   }
   const auto body = mov::test::bytes_of(rest);
   const auto out = mov::io::gunzip(body, cap);
+  const std::string start = mov::io::gunzip_start(body, start_bytes);
+  if (start.size() > start_bytes or
+      (out and start != out->substr(0, start_bytes))) {
+    fail();
+  }
   if (not out) {
     if (not std::holds_alternative<mov::io::GzipError>(out.error())) {
       fail();

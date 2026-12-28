@@ -265,6 +265,32 @@ TEST_CASE("each kind of file ends in its status", "[app][add_data]") {
   CHECK(rig.projects.count() == 2);
 }
 
+TEST_CASE("a session is told from a file that can't be read",
+          "[app][add_data][session]") {
+  const mov::test::ScratchDir dir;
+  {
+    std::ofstream session{dir / "storm.movs"};
+    session << R"({"format":"metoceanviewer-session","version":"1.0"})" << '\n';
+  }
+  Rig rig;
+  rig.add.addFiles({url_of(dir / "storm.movs"),
+                    fixture_url("io/session/legacy_new_format.mvs")});
+  rig.drive();
+  CHECK(rig.add.dialogOpen());
+  const auto& files = rig.files();
+  REQUIRE(files.size() == 2);
+  CHECK(files[0].kind == io::FileType::session);
+  CHECK(files[0].status == AddStatus::later);
+  CHECK(files[0].message ==
+        QStringLiteral("This version can't open sessions yet."));
+  CHECK(files[1].kind == io::FileType::legacy_session);
+  CHECK(files[1].status == AddStatus::later);
+  CHECK(files[1].message ==
+        QStringLiteral(
+            "This version can't import sessions of MetOceanViewer 4 yet."));
+  CHECK(rig.projects.count() == 0);
+}
+
 TEST_CASE("a folder is refused with a message", "[app][add_data]") {
   const mov::test::ScratchDir dir;
   Rig rig;
