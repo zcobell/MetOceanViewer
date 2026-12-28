@@ -397,14 +397,14 @@ TEST_CASE("a selection and a query edit in one turn cost one fetch",
           "[app][selection_fetch]") {
   Rig rig{answer};
   rig.selection.select(pensacola());
-  rig.query.chooseRange(1);  // 3 days
+  rig.query.chooseRange(0);  // 24 hours
   rig.turn();
   REQUIRE(rig.settle());
   CHECK(rig.record.started == 1);
   CHECK(rig.record.outcomes.size() == 1);
   const auto urls = rig.fake.log->urls();
   REQUIRE(urls.size() == 2);
-  CHECK(urls[0].contains(QStringLiteral("begin_date=20260928")));
+  CHECK(urls[0].contains(QStringLiteral("begin_date=20260930")));
   check_clean(rig);
 }
 
@@ -414,7 +414,7 @@ TEST_CASE("an edit fetches only when its request differs from the one sent",
   rig.select(pensacola());
   REQUIRE(rig.settle());
   const std::size_t sent = rig.sent();
-  // Custom fixes the 24 hours the preset covers now: within the minute of
+  // Custom fixes the 3 days the preset covers now: within the minute of
   // the request sent, the same instants, so the same request.
   SECTION("Custom at the same minute is the request sent: nothing") {
     rig.time.advance(30s);     // the same minute
@@ -425,7 +425,7 @@ TEST_CASE("an edit fetches only when its request differs from the one sent",
     CHECK(not rig.fetch->loading());
   }
   SECTION("another range is fetched") {
-    rig.query.chooseRange(1);
+    rig.query.chooseRange(0);
     CHECK(not rig.fetch->loading());  // stopped; restarts in the turn
     rig.turn();
     CHECK(rig.record.started == 2);
@@ -434,7 +434,7 @@ TEST_CASE("an edit fetches only when its request differs from the one sent",
     CHECK(rig.sent() == sent + 2);
   }
   SECTION("Fetch range on the range here already fetches nothing") {
-    rig.query.chooseRange(1);
+    rig.query.chooseRange(0);
     rig.turn();
     REQUIRE(rig.settle());
     const qint64 start = rig.query.rangeStartMs().toLongLong();
@@ -673,7 +673,7 @@ TEST_CASE("an outcome slot that restarts keeps the new fetch cancellable",
           "[app][selection_fetch]") {
   // A cache hit's stage (run when its copy, made on the pool, finishes:
   // usually from the event loop, inside keep() when the copy is first) whose
-  // outcome slot edits the range and retries: the 3-day request is a job,
+  // outcome slot edits the range and retries: the 24-hour request is a job,
   // and pending_ must hold its chain for the reselection to stop it.
   bool hang = false;
   Rig rig{[&hang](const HttpRequest& r) {
@@ -686,7 +686,7 @@ TEST_CASE("an outcome slot that restarts keeps the new fetch cancellable",
   QObject::connect(rig.fetch.get(), &SelectionFetch::outcome, [&] {
     if (not once) {
       once = true;
-      rig.query.chooseRange(1);
+      rig.query.chooseRange(0);
       rig.fetch->retry();
     }
   });

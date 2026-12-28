@@ -257,17 +257,17 @@ TEST_CASE("a comparison's CSV has every member with its own datum",
   CHECK(rig.refusal(Format::Csv) == QString{});
   CHECK(rig.left_out(Format::Csv).isEmpty());
   const std::string csv = rig.written(Format::Csv);
-  const QString mllw = QStringLiteral(",MLLW");
-  const auto [gauge, gauge_mllw] =
-      rows_of(csv, QStringLiteral("8729840"), mllw);
+  const QString msl = QStringLiteral(",MSL");
+  const auto [gauge, gauge_msl] =
+      rows_of(csv, QStringLiteral("8729840"), msl);
   CHECK(gauge > 0);
-  CHECK(gauge_mllw == gauge);
+  CHECK(gauge_msl == gauge);
   // Observed only: the measure's, not all of the gauge's.
   CHECK_FALSE(csv.contains("water_level_prediction"));
-  const auto [site, site_mllw] =
-      rows_of(csv, QStringLiteral("USGS-01646500"), mllw);
+  const auto [site, site_msl] =
+      rows_of(csv, QStringLiteral("USGS-01646500"), msl);
   CHECK(site == 3);
-  CHECK(site_mllw == 0);
+  CHECK(site_msl == 0);
   // The buoy's waves have none.
   const auto [waves, waves_bare] =
       rows_of(csv, QStringLiteral("42001"), QStringLiteral(","));

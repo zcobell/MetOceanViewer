@@ -1361,7 +1361,7 @@ struct Pace {
   /// Outcomes Fetched or Failed in the random phase, at least: completions
   /// that raced the actions, not only tickets withdrawn from the gate.
   std::size_t min_landed;
-  /// Every member's range (the default: the last 24 hours, never cached).
+  /// Every member's range (the default: the last 3 days, never cached).
   core::QueryRange range = view::default_range;
 };
 

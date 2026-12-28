@@ -1180,6 +1180,15 @@ style A). The mockups are not in the repository.
 149. **OpenFreeMap's maps are named by their look (decided 2026-12-27).** The pickers say Light,
      Dark and Color for OpenFreeMap's Positron, Dark and Liberty. The settings file keeps
      `positron` and `liberty`.
+150. **A session starts at the last 3 days (decided 2026-12-27),** no longer the last 24 hours.
+     The presets are the same, and Compare still takes the range over from Details.
+151. **CO-OPS water levels start at MSL (decided 2026-12-27),** not MLLW, because modelers
+     compare with it. Every tidal station of the bundled list that started at MLLW offers MSL
+     (1,260 of them); Great Lakes gauges still start at IGLD85. The command line still has no
+     default datum.
+153. **A picked CO-OPS datum is kept from station to station (decided 2026-12-27),** until the
+     application closes, as the range is. A station that does not serve it starts at its default.
+     Stations that join the comparison start at it too.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

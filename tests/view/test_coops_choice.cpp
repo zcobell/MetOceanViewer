@@ -100,14 +100,14 @@ std::size_t datum_row(const CoopsChoice& query, cc::Datum datum) {
 
 }  // namespace
 
-TEST_CASE("a gauge starts at observed against predicted, at MLLW",
+TEST_CASE("a gauge starts at observed against predicted, at MSL",
           "[view][query][coops]") {
   const CoopsChoice q = started(gauge());
   CHECK(q.station() == station());
   CHECK(q.caps() == gauge());
   CHECK(q.product().label == "Water level");
-  CHECK(q.datum().datum == cc::Datum::mllw);
-  CHECK(q.datum().detail == "Mean lower low water");
+  CHECK(q.datum().datum == cc::Datum::msl);
+  CHECK(q.datum().detail == "Mean sea level");
   CHECK(q.datum_applies());
   // The datums the gauge serves, high to low: STND always (it has an
   // observed series), the listed ones.
@@ -116,11 +116,11 @@ TEST_CASE("a gauge starts at observed against predicted, at MLLW",
   CHECK(q.product_rows().size() == view::offered_rows(gauge()).size());
 }
 
-TEST_CASE("a gauge without MLLW starts at the next datum of the order",
+TEST_CASE("a gauge without MSL starts at the next datum of the order",
           "[view][query][coops]") {
   Caps caps = gauge();
-  caps.datums_offered = cc::DatumSet{cc::Datum::navd88, cc::Datum::msl};
-  CHECK(started_datum(caps) == cc::Datum::msl);
+  caps.datums_offered = cc::DatumSet{cc::Datum::navd88, cc::Datum::mllw};
+  CHECK(started_datum(caps) == cc::Datum::mllw);
   // No datums.json at all: the station datum it always serves.
   caps.datums = std::nullopt;
   caps.datums_offered = cc::DatumSet{};
@@ -170,12 +170,12 @@ TEST_CASE("a prediction-only station starts at its predictions",
   CHECK(q.product().label == "Predicted only, 6 min");
   CHECK(q.datum().datum == cc::Datum::msl);
   CHECK(datum_labels(q) == std::vector<std::string_view>{"MSL"});
-  // With a table listing MLLW: MLLW, as for a gauge; every listed datum.
+  // With a table: MSL too, and every listed datum.
   caps.datums = core::DatumTable{};
   caps.datums_offered =
       cc::DatumSet{cc::Datum::mllw, cc::Datum::msl, cc::Datum::stnd};
   q = started(caps);
-  CHECK(q.datum().datum == cc::Datum::mllw);
+  CHECK(q.datum().datum == cc::Datum::msl);
   CHECK(datum_labels(q) ==
         std::vector<std::string_view>{"MSL", "MLLW", "STND"});
 }

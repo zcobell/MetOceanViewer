@@ -70,7 +70,7 @@ TEST_CASE("an empty set shows the Query's range, and has none to edit",
   Rig rig;
   CHECK(rig.field.rangeNote() == "Add a station to compare first");
   CHECK(rig.field.rangeText() == rig.query.rangeText());
-  rig.query.chooseRange(1);
+  rig.query.chooseRange(0);
   CHECK(rig.told == 1);
   CHECK(rig.field.rangeText() == rig.query.rangeText());
 
@@ -78,7 +78,7 @@ TEST_CASE("an empty set shows the Query's range, and has none to edit",
   CHECK(rig.field.rangeNote().isEmpty());
   // The set's own from now on.
   rig.query.chooseRange(2);
-  CHECK(rig.field.rangeIndex() == 1);
+  CHECK(rig.field.rangeIndex() == 0);
 
   rig.told = 0;
   rig.set.remove(id);
@@ -98,8 +98,8 @@ TEST_CASE("a preset and a custom range are the whole set's",
   rig.field.chooseRange(rig.field.rangeIndex());
   CHECK_FALSE(std::holds_alternative<SettlingRange>(rig.range()));
 
-  rig.field.chooseRange(1);
-  CHECK(rig.field.rangeIndex() == 1);
+  rig.field.chooseRange(0);
+  CHECK(rig.field.rangeIndex() == 0);
   CHECK(std::holds_alternative<SettlingRange>(rig.range()));
   CHECK(rig.sent() == sent);
 

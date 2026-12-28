@@ -567,7 +567,7 @@ TEST_CASE("a row says its line's datum, interval and peak",
   const MemberId gauge = rig.landed(pensacola());
   rig.landed(buoy(1));
   CHECK(rig.kind(0) == RowKind::Drawn);
-  CHECK(rig.text(0, ComparePanel::DetailRole) == "NOAA CO-OPS · MLLW · 6-min");
+  CHECK(rig.text(0, ComparePanel::DetailRole) == "NOAA CO-OPS · MSL · 6-min");
   CHECK(rig.text(0, ComparePanel::StateTextRole).empty());
   // As Details' tiles have them: peak observed, and largest residual.
   const auto tiles = rig.ready(gauge).shown->text().tiles;
@@ -575,7 +575,7 @@ TEST_CASE("a row says its line's datum, interval and peak",
   CHECK(rig.text(0, ComparePanel::PeakTimeRole) ==
         "peak " + tiles[0].when.toStdString());
   CHECK(rig.text(0, ComparePanel::SentenceRole) ==
-        std::format("A, Pensacola, NOAA CO-OPS, MLLW, 6-min, peak {} at {}, "
+        std::format("A, Pensacola, NOAA CO-OPS, MSL, 6-min, peak {} at {}, "
                     "shown",
                     tiles[0].value.toStdString(), tiles[0].when.toStdString()));
 
@@ -781,7 +781,7 @@ TEST_CASE("the header names the quantity, or the measure when there are two",
   REQUIRE(rig.land());
   CHECK(rig.panel.title() == "Water level");
   CHECK(rig.panel.chartTitle() == "Observed");
-  CHECK(rig.panel.unitLine() == "m above MLLW");
+  CHECK(rig.panel.unitLine() == "m above MSL");
   CHECK(rig.panel.loadedText() == "1 of 1 station loaded");
   CHECK(rig.panel.allLoaded());
   CHECK(rig.panel.noChartText().isEmpty());
@@ -810,7 +810,7 @@ TEST_CASE("a measure chosen while the units change waits for its lines",
   pool.release();
   REQUIRE(mov::test::drive_until(
       [&] { return rig.panel.noChartText().isEmpty(); }, 30s));
-  CHECK(rig.panel.unitLine() == "ft above MLLW");
+  CHECK(rig.panel.unitLine() == "ft above MSL");
 }
 
 // ---- The highlight ----

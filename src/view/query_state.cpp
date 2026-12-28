@@ -15,6 +15,7 @@
 
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
@@ -37,16 +38,18 @@ namespace mov::view {
 
 namespace {
 
+using core::coops::Datum;
 using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
 
 /// The CO-OPS station's choice under `coops`: `previous` relisted where
-/// the entry still offers it (nullptr: a newly selected station, at the
-/// defaults), or CoopsUnlisted saying why there are no menus.
+/// the entry still offers it (nullptr: a newly selected station, at `datum`
+/// where it serves it and else at the defaults), or CoopsUnlisted saying why there are no menus.
 [[nodiscard]] MemberChoice coops_choice(const core::StationId<Coops>& station,
                                         const io::CoopsCatalog* coops,
-                                        const CoopsChoice* previous) {
+                                        const CoopsChoice* previous,
+                                        const std::optional<Datum>& datum) {
   if (coops == nullptr) {
     return CoopsUnlisted{.station = station,
                          .reason = UnlistedReason::no_catalog};
@@ -56,7 +59,7 @@ using core::provider::Usgs;
     return CoopsUnlisted{.station = station,
                          .reason = UnlistedReason::not_in_catalog};
   }
-  auto choice = previous == nullptr ? CoopsChoice::start(station, entry->caps)
+  auto choice = previous == nullptr ? CoopsChoice::start(station, entry->caps, datum)
                                     : previous->relisted(entry->caps);
   if (not choice) {
     return CoopsUnlisted{.station = station,
@@ -121,11 +124,12 @@ bool is_fetched(const MemberChoice& member) {
 }
 
 MemberChoice start_member(const StationRef& station,
-                          const io::CoopsCatalog* coops) {
+                          const io::CoopsCatalog* coops,
+                          const std::optional<core::coops::Datum>& datum) {
   return std::visit(
       core::Overloaded{
-          [coops](const CatalogRef<Coops>& ref) {
-            return coops_choice(ref.id, coops, nullptr);
+          [&](const CatalogRef<Coops>& ref) {
+            return coops_choice(ref.id, coops, nullptr, datum);
           },
           [](const CatalogRef<Usgs>& ref) -> MemberChoice {
             return UsgsChoice{.station = ref.id, .series = std::nullopt};
@@ -140,20 +144,22 @@ MemberChoice start_member(const StationRef& station,
 }
 
 StationChoice start_choice(const std::optional<StationRef>& selected,
-                           const io::CoopsCatalog* coops) {
-  return selected ? station_choice(start_member(*selected, coops))
+                           const io::CoopsCatalog* coops,
+                           const std::optional<core::coops::Datum>& datum) {
+  return selected ? station_choice(start_member(*selected, coops, datum))
                   : StationChoice{NoStation{}};
 }
 
 MemberChoice relist_member(const MemberChoice& current,
-                           const io::CoopsCatalog& coops) {
+                           const io::CoopsCatalog& coops,
+                           const std::optional<core::coops::Datum>& datum) {
   return std::visit(
       core::Overloaded{
-          [&coops](const CoopsUnlisted& unlisted) {
-            return coops_choice(unlisted.station, &coops, nullptr);
+          [&](const CoopsUnlisted& unlisted) {
+            return coops_choice(unlisted.station, &coops, nullptr, datum);
           },
-          [&coops](const CoopsChoice& choice) {
-            return coops_choice(choice.station(), &coops, &choice);
+          [&](const CoopsChoice& choice) {
+            return coops_choice(choice.station(), &coops, &choice, datum);
           },
           [](const ProjectStation& c) -> MemberChoice { return c; },
           [](const UsgsChoice& c) -> MemberChoice { return c; },
@@ -162,9 +168,11 @@ MemberChoice relist_member(const MemberChoice& current,
 }
 
 StationChoice relist(const StationChoice& current,
-                     const io::CoopsCatalog& coops) {
+                     const io::CoopsCatalog& coops,
+                     const std::optional<core::coops::Datum>& datum) {
   const std::optional<MemberChoice> station = as_member(current);
-  return station ? station_choice(relist_member(*station, coops)) : current;
+  return station ? station_choice(relist_member(*station, coops, datum))
+                 : current;
 }
 
 std::optional<MemberChoice> adopt_member(const MemberChoice& current,
@@ -226,6 +234,11 @@ EditEffect choose_datum(RequestState& request, std::size_t row) {
     return EditEffect::no_such_row;
   }
   return coops->choose_datum(row);
+}
+
+std::optional<core::coops::Datum> chosen_datum(const StationChoice& station) {
+  const auto* const coops = std::get_if<CoopsChoice>(&station);
+  return coops == nullptr ? std::nullopt : std::optional{coops->datum().datum};
 }
 
 Menu product_menu(const StationChoice& station) {

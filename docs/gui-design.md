@@ -975,8 +975,8 @@ zone `DisplaySetting::changed`: Details shows what it holds again.
 **Defaults for a newly selected station** (`core` default orders; `coops::default_query`
 and `usgs::default_query` build the whole query, `nullopt` for a station with nothing to
 offer):
-- **CO-OPS gauge:** observed against predicted at 6-minute interval, at MLLW if offered,
-  else the first offered datum (a gauge serves STND, listed or not).
+- **CO-OPS gauge:** observed against predicted at 6-minute interval, at MSL if offered
+  (decision 151), else the first offered datum (a gauge serves STND, listed or not).
 - **CO-OPS met or air-gap station:** its first met product (wind, pressure, the
   temperatures, then the rest), else air gap, even when it also has harmonic predictions.
 - **CO-OPS prediction-only station:** predictions at 6-minute interval with the same datum
@@ -1000,7 +1000,10 @@ one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
   `start` (the defaults) and `relisted` (a refreshed catalog). `NdbcChoice::column` is a row
   of `ndbc_column_menu` (`view::NdbcColumn`): a display choice kept in the station's choice
   because it starts anew with each station. The range carries over to the next station. A session
-  starts at the 24 h preset, as v4 started at the last day.
+  starts at the 3-day preset (decision 150); v4 started at the last day. The CO-OPS datum the user
+  picked last (`Query::picked_datum`) carries over too, also to a station that joins the
+  comparison. A station that does not serve it starts at its default, and the pick is kept for the
+  next one (decision 153).
 - **Menus.** Computed from the state when read (`view::product_menu`, `datum_menu`: rows
   of a label and a detail, and the chosen row). The datum menu lists the `coops_datum_menu`
   rows the station serves: the tidal datums high to low, then NAVD88, STND and IGLD85. The

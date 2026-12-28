@@ -119,14 +119,14 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   CHECK(rig.details.stationType() == QStringLiteral("Water level"));
   CHECK(rig.details.position() == QStringLiteral("30.404° N, 87.211° W"));
 
-  // Observed, predicted and their residual (hidden), at MLLW.
+  // Observed, predicted and their residual (hidden), at MSL.
   const mov::app::SeriesListModel& series = *rig.details.series();
   REQUIRE(series.rowCount({}) == 3);
   CHECK(rig.series_role(0, Role::LabelRole) == QStringLiteral("Observed"));
   CHECK(rig.series_role(1, Role::LabelRole) == QStringLiteral("Predicted"));
   CHECK(rig.series_role(2, Role::LabelRole) == QStringLiteral("Residual"));
   CHECK(rig.series_role(0, Role::UnitRole) == QStringLiteral("m"));
-  CHECK(rig.series_role(0, Role::DatumRole) == QStringLiteral("MLLW"));
+  CHECK(rig.series_role(0, Role::DatumRole) == QStringLiteral("MSL"));
   CHECK(rig.series_role(2, Role::DatumRole).isEmpty());
   // Observed, predicted, residual.
   const auto color = [](const QAbstractItemModel& model, int row, int role) {
@@ -149,7 +149,7 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
                                          QStringLiteral("0.3 m"),
                                          QStringLiteral("0.0 m")});
   CHECK(rig.details.seriesTitle() == QStringLiteral("Water level"));
-  CHECK(rig.details.unitLine() == QStringLiteral("m above MLLW"));
+  CHECK(rig.details.unitLine() == QStringLiteral("m above MSL"));
   CHECK(rig.details.summary() == QStringLiteral("3 values · 6-min interval"));
   CHECK_FALSE(rig.details.canRetry());
   CHECK(rig.details.messageTitle().isEmpty());
@@ -250,7 +250,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
       10s));
   CHECK(rig.details.kind() == Details::Kind::Ready);
   CHECK(rig.stat_values().front() == QStringLiteral("1.0 ft"));
-  CHECK(rig.details.unitLine() == QStringLiteral("ft above MLLW"));
+  CHECK(rig.details.unitLine() == QStringLiteral("ft above MSL"));
   CHECK(source_of(std::get<Ready>(rig.details.state()).arrival) == raw);
   const mov::app::SeriesListModel& series = *rig.details.series();
   CHECK(series.data(series.index(2), Role::VisibleRole).toBool());
@@ -719,7 +719,7 @@ TEST_CASE("Cancel shows the last data again when they are the query's",
         10s));
   }
   SECTION("another range: Cancelled") {
-    rig.query.chooseRange(1);  // 3 d
+    rig.query.chooseRange(0);  // 24 h
     rig.time.advance(0ms);
     CHECK(rig.details.kind() == Details::Kind::Loading);
     rig.details.cancel();

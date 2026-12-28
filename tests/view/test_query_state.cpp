@@ -186,7 +186,7 @@ StationChoice adopted(const StationChoice& current, const cu::SiteSeries& s) {
 
 TEST_CASE("a new session's state", "[view][query]") {
   const RequestState request;
-  CHECK(request.range == view::range_of(view::RangePreset::last_24_hours));
+  CHECK(request.range == view::range_of(view::RangePreset::last_3_days));
   CHECK(request.station == StationChoice{view::NoStation{}});
   CHECK(std::holds_alternative<view::NothingToFetch>(
       view::edited_request(request, now)));
@@ -205,10 +205,10 @@ TEST_CASE("each CO-OPS station type starts at its defaults",
     CHECK(chosen_label(view::product_menu(s)) == product);
     CHECK(chosen_label(view::datum_menu(s)) == datum);
   };
-  // A gauge: observed against predicted at MLLW.
-  starts_at("8729840", "Water level", "MLLW");
-  // A prediction-only station: predictions, MLLW from its table.
-  starts_at("8769858", "Predicted only, 6 min", "MLLW");
+  // A gauge: observed against predicted at MSL.
+  starts_at("8729840", "Water level", "MSL");
+  // A prediction-only station: predictions, at MSL.
+  starts_at("8769858", "Predicted only, 6 min", "MSL");
   // A Great Lakes gauge without predictions: observed, at IGLD85.
   starts_at("9063020", "Observed only, 6 min", "IGLD85");
   // An air-gap station: air gap; the datum (MSL alone) does not apply.

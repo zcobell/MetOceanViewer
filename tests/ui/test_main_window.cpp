@@ -1143,7 +1143,7 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
   REQUIRE(open("rangeField", "rangePopover") == range);
   shoot(window, "details-range-future.png", cards_quiet);
   close(range);
-  rig.fetch([&] { state.query()->chooseRange(0); });
+  rig.fetch([&] { state.query()->chooseRange(last_3_days); });
 
   // The Data tab beside the card.
   state.sidePanel()->setOpen(true);

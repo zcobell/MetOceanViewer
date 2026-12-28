@@ -148,7 +148,8 @@ view::MemberChoice CompareSet::choice_for(
   if (users and view::station_of(*users) == station) {
     return *std::move(users);
   }
-  return view::start_member(station, choice_catalog(sources_.catalogs));
+  return view::start_member(station, choice_catalog(sources_.catalogs),
+                            query_->picked_datum());
 }
 
 void CompareSet::add(const view::StationRef& station) {
@@ -253,7 +254,8 @@ void CompareSet::on_catalog_installed() {
     if (not member) {
       continue;
     }
-    auto choice = view::relist_member(member->choice, *catalog);
+    auto choice = view::relist_member(member->choice, *catalog,
+                                      query_->picked_datum());
     if (choice != member->choice) {
       member->choice = std::move(choice);
       changed.push_back(member->id);
