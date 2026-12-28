@@ -5,6 +5,7 @@
 // the user's choice and the Mapbox token, and what the map plugin and the
 // sprites are given.
 
+#include <QAbstractItemModel>
 #include <QList>
 #include <QModelIndex>
 #include <QObject>
@@ -461,6 +462,45 @@ TEST_CASE("the start waits for the token's read only so long",
   REQUIRE(mov::test::drive_until([&mapbox] { return not mapbox.busy(); }, 10s));
 }
 
+TEST_CASE("another Mapbox style does not ask a silent keychain again",
+          "[app][map_settings]") {
+  mov::view::UserSettings settings;
+  settings.preferences.basemap = Basemap::mapbox;
+  const mov::test::ScratchDir dir;
+  mov::test::ManualTime time{mov::test::app::mid_november()};
+  mov::test::FakeMapboxCheck check;
+  auto keychain = std::make_shared<mov::test::FakeKeychainState>(
+      mov::test::FakeKeychainState::Mode::hang);
+  const mov::app::SecretStore secrets{
+      {.keychain = std::make_unique<mov::test::FakeKeychain>(keychain),
+       .fallback_dir = dir / "data"}};
+  MapboxSetting mapbox{secrets, check, time};
+  mov::app::NotificationListModel toasts{time};
+  SettingsStore store{settings};
+  const Appearance appearance{store};
+  MapSettings map{{.settings = store,
+                   .appearance = appearance,
+                   .mapbox = mapbox,
+                   .toasts = toasts,
+                   .timers = time},
+                  cache_dir};
+  REQUIRE(mov::test::drive_until([&] { return keychain->held() == 1; }, 10s));
+  time.advance(mov::app::mapbox_setting_bound);
+  REQUIRE(mov::test::drive_until([&mapbox] { return not mapbox.busy(); }, 10s));
+  REQUIRE(mapbox.state() == MapboxSetting::State::Unknown);
+
+  map.choose(Basemap::mapbox_streets);
+  CHECK_FALSE(mapbox.busy());
+  // So the first read's late answer still counts.
+  keychain->answer_held(
+      {.status = mov::test::FakeKeychainState::KeychainStatus::not_found});
+  REQUIRE(mov::test::drive_until(
+      [&mapbox] { return mapbox.state() != MapboxSetting::State::Unknown; },
+      10s));
+  CHECK(mapbox.state() == MapboxSetting::State::Absent);
+  CHECK(keychain->call_count() == 1);
+}
+
 TEST_CASE("the start does not wait for a basemap without a token",
           "[app][map_settings]") {
   const Rig rig;
@@ -529,9 +569,15 @@ TEST_CASE("without a usable token, a toast offers OpenFreeMap",
     REQUIRE(rig.toasts.rowCount({}) == 1);
     CHECK(toast_body(rig.toasts, 0)
               .startsWith(QStringLiteral("Mapbox needs your access token.")));
-    // While it is up, it is not doubled.
+    // While it is up, it stays where it is, for its whole time again.
+    int removed = 0;
+    QObject::connect(&rig.toasts, &QAbstractItemModel::rowsRemoved,
+                     [&removed] { ++removed; });
+    rig.time.advance(mov::app::NotificationListModel::lifetime - 1s);
     rig.map.choose(Basemap::mapbox_streets);
+    rig.time.advance(mov::app::NotificationListModel::lifetime - 1s);
     CHECK(rig.toasts.rowCount({}) == 1);
+    CHECK(removed == 0);
     // The same row again.
     rig.toasts.dismiss(0);
     rig.map.choose(Basemap::mapbox_streets);

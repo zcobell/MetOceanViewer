@@ -209,8 +209,11 @@ class MapSettings : public ToastSource {
   void on_inputs_changed();
   /// The user's pick is a basemap whose service needs a token.
   [[nodiscard]] bool needs_token() const noexcept;
-  /// Reads the token, when the user's pick needs one not yet read.
+  /// Reads the token, when the user's pick needs one not yet read. Asked at
+  /// the start, and when the pick comes to need one.
   void load_token();
+  /// The toast that says why the pick is not shown, of this generation_.
+  [[nodiscard]] Toast fallback_toast();
   /// Posts or takes back the fallback toast; settles the start's wait.
   void follow_token();
   /// The start's wait is over (basemapSettled).

@@ -168,11 +168,11 @@ void MapSettings::choose(std::optional<view::Basemap> basemap) {
   settings_->update([basemap](view::UserSettings& settings) {
     settings.preferences.basemap = basemap;
   });
-  // The reason was told for an earlier pick, whose toast may be gone.
-  if (warned_ and generation_ == before) {
-    withdraw(RequestGeneration{generation_});
-    warned_.reset();
-    follow_token();
+  // The reason was told for an earlier pick: its toast stays for its whole
+  // time again, or comes back if it has gone.
+  if (warned_ and generation_ == before and
+      not toasts_->update(fallback_toast())) {
+    toasts_->post(fallback_toast());
   }
 }
 
@@ -312,22 +312,26 @@ void MapSettings::follow_token() {
     return;
   }
   ++generation_;
-  toasts_->post(Toast{
-      .kind = Toast::Kind::warning,
-      .message = {.title = QStringLiteral("The map shows OpenFreeMap"),
-                  .body = why_not_shown(mapbox_->state()),
-                  .details = {}},
-      .origin =
-          ToastOrigin{.source = this,
-                      .generation = RequestGeneration{generation_},
-                      .actions = {{.label = QStringLiteral("Use OpenFreeMap"),
-                                   .id = use_openfreemap_action},
-                                  {.label = QStringLiteral("Open Settings"),
-                                   .id = open_settings_action}}}});
+  toasts_->post(fallback_toast());
+}
+
+Toast MapSettings::fallback_toast() {
+  return Toast{.kind = Toast::Kind::warning,
+               .message = {.title = QStringLiteral("The map shows OpenFreeMap"),
+                           .body = why_not_shown(mapbox_->state()),
+                           .details = {}},
+               .origin = ToastOrigin{
+                   .source = this,
+                   .generation = RequestGeneration{generation_},
+                   .actions = {{.label = QStringLiteral("Use OpenFreeMap"),
+                                .id = use_openfreemap_action},
+                               {.label = QStringLiteral("Open Settings"),
+                                .id = open_settings_action}}}};
 }
 
 void MapSettings::on_inputs_changed() {
   const bool was_fallback = fallback();
+  const bool needed_token = needs_token();
   const std::optional<view::Basemap> chosen =
       settings_->current().preferences.basemap;
   const bool choice_changed = chosen != chosen_;
@@ -355,7 +359,10 @@ void MapSettings::on_inputs_changed() {
     Q_EMIT fallbackChanged();
   }
   if (choice_changed) {
-    load_token();
+    // Not for another basemap of the same service.
+    if (not needed_token) {
+      load_token();
+    }
     follow_token();
   }
 }

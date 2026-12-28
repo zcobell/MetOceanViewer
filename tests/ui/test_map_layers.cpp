@@ -67,6 +67,7 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -1350,6 +1351,14 @@ TEST_CASE("One map shows each of Mapbox's styles in turn",
   auto* const attribution =
       rig.window().findChild<QQuickItem*>(QStringLiteral("attribution"));
   REQUIRE(attribution != nullptr);
+  // Inside the first card of the map's controls, clear of its button's glyph.
+  const auto corner_of_controls = [&rig] {
+    auto* const button =
+        rig.window().findChild<QQuickItem*>(QStringLiteral("basemapButton"));
+    REQUIRE(button != nullptr);
+    const QPointF at = button->mapToScene({3, button->height() / 2});
+    return (at * rig.window().devicePixelRatio()).toPoint();
+  };
   const QStringList street_links{QStringLiteral("© Mapbox"),
                                  QStringLiteral("© OpenStreetMap"),
                                  QStringLiteral("Improve this map")};
@@ -1369,17 +1378,37 @@ TEST_CASE("One map shows each of Mapbox's styles in turn",
                              mov::view::Basemap::mapbox_satellite_streets}) {
     INFO(mov::view::info(basemap).name);
     settings.choose(basemap);
+    const bool roads = basemap == mov::view::Basemap::mapbox_satellite_streets;
     for (const auto theme : {mov::app::Appearance::Theme::Light,
                              mov::app::Appearance::Theme::Dark}) {
       rig.state().appearance()->setTheme(theme);
+      const QColor surface = rig.token("surfaceSolid");
       CHECK(rig.wait_for_frame(
           [&](const QImage& frame) {
-            // The light theme's marker in both themes.
-            return imagery::shows(frame) and
+            // The theme is the frame's: its color in a button's corner. The
+            // marker is the light theme's in both.
+            return near_colour(frame.pixelColor(corner_of_controls()),
+                               surface) and
+                   imagery::shows(frame) and
                    near_colour(frame.pixelColor(rig.pixel_of(gauge)), fill);
           },
           "styles-satellite.png"));
     }
+    // The road of write_satellite_style, white across the window.
+    rig.look_at(QGeoCoordinate{30.0, gauge.longitude()}, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const int y = rig.pixel_of({30.0, gauge.longitude()}).y();
+          const auto white = std::ranges::count_if(
+              std::views::iota(frame.width() / 8, frame.width() / 2),
+              [&](int x) {
+                return near_colour(frame.pixelColor(x, y), Qt::white, 1);
+              });
+          const bool road = white > frame.width() / 4;
+          return imagery::shows(frame) and road == roads;
+        },
+        "styles-road.png"));
+    rig.look_at(gauge, dot_zoom);
     CHECK(imagery::attribution_of(*attribution) == satellite_links);
     CHECK(rig.window()
               .findChild<QQuickItem*>(QStringLiteral("attributionLogo"))
