@@ -7,6 +7,7 @@
 #include <netcdf.h>
 
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
@@ -201,7 +202,7 @@ TEST_CASE("legacy session: texts longer than a session has",
     const auto rows =
         value_of(io::read_legacy_session(dir / "s.mvs", {})).value.rows;
     REQUIRE(rows.size() == 3);
-    REQUIRE_FALSE(rows[0].has_value());
+    REQUIRE(not rows[0].has_value());
     CHECK(rows[0].error() == io::RowFault{.why = io::LegacyPathFault::too_long,
                                           .name = "Too long"});
     CHECK(rows[1].has_value());
@@ -213,7 +214,7 @@ TEST_CASE("legacy session: texts longer than a session has",
         session.station_files = session.dflow_variables = {over};
     const auto row = row_with(session);
     CHECK(row.name.empty());
-    CHECK_FALSE(row.dflow.has_value());
+    CHECK(not row.dflow.has_value());
     const std::string cut(io::ParseError::max_context_bytes, 'x');
     std::vector<UnusableSetting> expected;
     for (const auto setting :
@@ -266,21 +267,19 @@ TEST_CASE("legacy session: variables of another type or shape are left out",
                                .subject = std::move(name)}};
   };
   SECTION("types") {
-    struct Case {
-      const char* name;
-      nc_type type;
-    };
-    for (const Case c :
-         {Case{"timeseries_names", NC_INT}, Case{"timeseries_colors", NC_CHAR},
-          Case{"timeseries_filetype", NC_INT64},
-          Case{"timeseries_epsg", NC_STRING},
-          Case{"timeseries_xshift", NC_CHAR}, Case{"timeseries_units", NC_UINT},
-          Case{"timeseries_checkState", NC_UBYTE}}) {
-      INFO(c.name);
-      const auto got = with_variables([&](Cdf& nc, int rows, int /*one*/) {
-        nc.var(c.name, c.type, {rows});
-      });
-      CHECK(got.warnings == skipped(c.name));
+    using Case = std::pair<const char*, nc_type>;
+    for (const auto& [name, type] :
+         std::array{Case{"timeseries_names", NC_INT},
+                    Case{"timeseries_colors", NC_CHAR},
+                    Case{"timeseries_filetype", NC_INT64},
+                    Case{"timeseries_epsg", NC_STRING},
+                    Case{"timeseries_xshift", NC_CHAR},
+                    Case{"timeseries_units", NC_UINT},
+                    Case{"timeseries_checkState", NC_UBYTE}}) {
+      INFO(name);
+      const auto got = with_variables(
+          [&](Cdf& nc, int rows, int /*one*/) { nc.var(name, type, {rows}); });
+      CHECK(got.warnings == skipped(name));
       const auto row = value_of(got.value.rows.at(0));
       CHECK(row.shown);
       CHECK(row.crs == mov::core::Epsg::wgs84());
@@ -344,14 +343,14 @@ TEST_CASE("legacy session: values that say nothing usable",
   const auto with = [](auto SessionNc::* member, auto value) {
     SessionNc session;
     session.dflow_variables = {"salinity"};
-    (session.*member) = {value};
+    (session.*member) = {std::move(value)};
     return row_with(session);
   };
   for (const char* color : {"red", "#12345", "#1234567", "#12345g", "#+10000",
                             "#-1-1-1", " #12345"}) {
     INFO(color);
     const auto row = with(&SessionNc::colors, std::string{color});
-    CHECK_FALSE(row.color.has_value());
+    CHECK(not row.color.has_value());
     CHECK(row.unusable == unusable(LegacySetting::color, color));
   }
   for (const char* start : {"yesterday", "2012-02-30 00:00:00",
@@ -377,7 +376,7 @@ TEST_CASE("legacy session: values that say nothing usable",
     CHECK(row.unusable ==
           unusable(LegacySetting::line_style, style == 5.0 ? "5" : "-1"));
   }
-  CHECK_FALSE(with(&SessionNc::shown, 2.0).shown);
+  CHECK(not with(&SessionNc::shown, 2.0).shown);
 
   // No number at all: nothing of it to show.
   for (const double value : {std::numeric_limits<double>::infinity(),
@@ -397,7 +396,7 @@ TEST_CASE("legacy session: values that say nothing usable",
     });
     const auto row = value_of(got.value.rows.at(0));
     CHECK(row.crs == mov::core::Epsg::wgs84());
-    CHECK_FALSE(row.kind.has_value());
+    CHECK(not row.kind.has_value());
     CHECK(row.unusable.size() == 2);
   }
 }
@@ -426,7 +425,7 @@ TEST_CASE("legacy session: bytes that are not UTF-8", "[io][legacy_session]") {
                                     .found = "\xef\xbf\xbd"},
                     UnusableSetting{.setting = LegacySetting::dflow_variable,
                                     .found = "u\xef\xbf\xbd"}});
-  REQUIRE_FALSE(got.value.rows.at(2).has_value());
+  REQUIRE(not got.value.rows.at(2).has_value());
   CHECK(got.value.rows.at(2).error() ==
         io::RowFault{.why = io::LegacyPathFault::invalid_utf8,
                      .name = "C\xef\xbf\xbd"});

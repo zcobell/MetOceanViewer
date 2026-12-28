@@ -259,9 +259,9 @@ std::optional<LegacyColor> parse_color(std::string_view text) {
   const auto part = [text](std::size_t at) -> std::optional<std::uint8_t> {
     const std::string_view digits = text.substr(at, 2);
     unsigned value = 0;
-    const char* const end = digits.data() + digits.size();
-    const auto [stopped, ec] = std::from_chars(digits.data(), end, value, 16);
-    return ec == std::errc{} and stopped == end
+    const auto [stopped, ec] = std::from_chars(
+        digits.data(), digits.data() + digits.size(), value, 16);
+    return ec == std::errc{} and stopped == digits.data() + digits.size()
                ? std::optional{static_cast<std::uint8_t>(value)}
                : std::nullopt;
   };

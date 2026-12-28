@@ -133,11 +133,10 @@ void append_parts(std::vector<std::string_view>& parts, std::string_view path,
     if (part.empty() or part == ".") {
       continue;
     }
-    if (part != "..") {
-      parts.push_back(part);
-    } else if (not parts.empty() and parts.back() != "..") {
+    const bool up = part == "..";
+    if (up and not parts.empty() and parts.back() != "..") {
       parts.pop_back();
-    } else if (not rooted) {
+    } else if (not up or not rooted) {
       parts.push_back(part);
     }
   }

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -55,16 +56,13 @@ std::string located(std::string_view stored, std::string_view folder,
       path->location);
 }
 
-struct Case {
-  std::string_view stored;
-  std::string_view folder;
-  std::string_view expected;
-};
+// What is stored, in which folder, and where that is.
+using Case = std::tuple<std::string_view, std::string_view, std::string_view>;
 
 void check_all(const std::vector<Case>& cases, PathStyle style) {
-  for (const Case& c : cases) {
-    INFO(c.stored << " in " << c.folder);
-    CHECK(located(c.stored, c.folder, style) == c.expected);
+  for (const auto& [stored, folder, expected] : cases) {
+    INFO(stored << " in " << folder);
+    CHECK(located(stored, folder, style) == expected);
   }
 }
 
