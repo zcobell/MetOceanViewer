@@ -114,6 +114,10 @@ class ScreenRect {
             .y = std::midpoint(e_.top, e_.bottom)};
   }
 
+  [[nodiscard]] constexpr const ScreenEdges& edges() const noexcept {
+    return e_;
+  }
+
   /// The point of the rectangle nearest to `point`: `point` itself when it
   /// is inside.
   [[nodiscard]] constexpr ScreenPoint nearest_to(

@@ -24,11 +24,13 @@ mov_add_module(
         decimate.cpp
         display.cpp
         export.cpp
+        fly_out.cpp
         history_limit.cpp
         in_view.cpp
         letter_column.cpp
         map_description.cpp
         network_tree.cpp
+        parting_box.cpp
         pick.cpp
         plot_series.cpp
         project_payload.cpp

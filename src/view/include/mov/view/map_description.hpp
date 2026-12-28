@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -15,9 +16,13 @@ namespace mov::view {
 /// ("1 station in view", "12 stations in view"; left out while `drawn` is
 /// unknown, before the first count) and the selected station's name
 /// ("Selected: Pensacola"; left out without a selection), joined by ". ".
-/// Empty when both are left out.
+/// With `more` other stations on its marker, "Selected: Pensacola, 2 more
+/// stations here". Empty when both are left out.
 [[nodiscard]] std::string map_description(
     std::optional<std::uint32_t> drawn,
-    std::optional<std::string_view> selected);
+    std::optional<std::string_view> selected, std::size_t more = 0);
+
+/// "1 more station here", "35 more stations here".
+[[nodiscard]] std::string more_stations_here(std::size_t more);
 
 }  // namespace mov::view
