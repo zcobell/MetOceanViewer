@@ -36,6 +36,7 @@ mov_add_module(
         project_payload.cpp
         project_summary.cpp
         query_state.cpp
+        same_place.cpp
         saved_station.cpp
         search.cpp
         scale_bar.cpp

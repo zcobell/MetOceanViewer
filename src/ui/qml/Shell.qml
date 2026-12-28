@@ -427,6 +427,7 @@ Item {
         selection: shell.appState.selection
         details: shell.appState.details
         comparePanel: shell.appState.comparePanel
+        alsoHere: shell.appState.alsoHere
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
         expandOffered: shell.cardShown.hasChart

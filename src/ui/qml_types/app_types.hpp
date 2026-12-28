@@ -30,6 +30,7 @@
 #include <QObject>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/also_here.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
@@ -194,6 +195,14 @@ struct StationsHereForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::StationsHere)
   QML_NAMED_ELEMENT(StationsHere)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The other stations at the selected one's place (AppState::alsoHere).
+struct AlsoHereForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::AlsoHere)
+  QML_NAMED_ELEMENT(AlsoHere)
   QML_UNCREATABLE("Created by the composition")
 };
 

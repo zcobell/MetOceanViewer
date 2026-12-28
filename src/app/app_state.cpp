@@ -134,6 +134,7 @@ AppState::AppState(AppStateServices services)
                 .timers = services.timer_source,
                 .chart_timers = services.chart_timers}},
       stations_here_{map_camera_, stations(), selection_, compare_.set()},
+      also_here_{stations(), selection_, compare_.set()},
       map_pointer_{{.camera = map_camera_,
                     .stations = stations(),
                     .compared = compare_.set(),

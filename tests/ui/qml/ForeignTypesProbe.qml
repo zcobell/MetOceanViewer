@@ -38,6 +38,7 @@ Item {
     readonly property StationChoices choices: probe.stationsHere.rows
     readonly property flyOutLayout noFlyOut: probe.stationsHere.flyOut(Qt.point(0, 0), Qt.rect(0, 0, 0, 0))
     readonly property bool fliesOut: probe.noFlyOut.fits
+    readonly property AlsoHere alsoHere: probe.appState.alsoHere
     readonly property OverlapTrial overlapTrial: probe.appState.overlapTrial
     readonly property bool trialOfList: probe.overlapTrial.version === OverlapTrial.List && probe.overlapTrial.opensOn === OverlapTrial.SecondClick
     readonly property Query query: probe.appState.query

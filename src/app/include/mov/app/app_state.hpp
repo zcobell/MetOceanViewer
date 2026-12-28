@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/also_here.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
@@ -134,6 +135,7 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::MapMarks* mapMarks READ mapMarks CONSTANT FINAL)
   Q_PROPERTY(
       mov::app::StationsHere* stationsHere READ stationsHere CONSTANT FINAL)
+  Q_PROPERTY(mov::app::AlsoHere* alsoHere READ alsoHere CONSTANT FINAL)
   Q_PROPERTY(
       mov::app::OverlapTrial* overlapTrial READ overlapTrial CONSTANT FINAL)
   Q_PROPERTY(mov::app::DisplaySetting* displaySetting READ displaySetting
@@ -186,6 +188,7 @@ class AppState : public QObject {
   [[nodiscard]] StationsHere* stationsHere() noexcept {
     return &stations_here_;
   }
+  [[nodiscard]] AlsoHere* alsoHere() noexcept { return &also_here_; }
   [[nodiscard]] OverlapTrial* overlapTrial() noexcept {
     return &overlap_trial_;
   }
@@ -259,6 +262,7 @@ class AppState : public QObject {
   Compare compare_;
   OverlapTrial overlap_trial_;
   StationsHere stations_here_;
+  AlsoHere also_here_;
   MapPointer map_pointer_;
   MapMarks map_marks_;
   Export export_;

@@ -19,6 +19,7 @@
 
 #include "catalog_test_support.hpp"
 #include "map_pointer_rig.hpp"
+#include "mov/app/also_here.hpp"
 #include "mov/app/chart_color.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
@@ -461,6 +462,46 @@ TEST_CASE("a station on the selected one gets no hover label",
   CHECK(rig.pointer.overStation());
   rig.selection.select(twin());  // on which the buoy does not lie
   CHECK(rig.marks.hovered().shown);
+}
+
+TEST_CASE("the stations at the selected one's place on the ground",
+          "[app][here]") {
+  CrowdedRig rig;
+  // The gauge's record 2 km off, a buoy 50 m and another 200 m from it.
+  rig.install_ndbc(
+      R"({"id":"PCLF1","name":"8729840 - Pensacola, FL","lon":-87.2112,"lat":30.4224,"ndbc":{"platform_type":"fixed"}},)"
+      R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.2112,"lat":30.40485,"ndbc":{"platform_type":"buoy"}},)"
+      R"({"id":"PNSB2","name":"Another buoy","lon":-87.2112,"lat":30.4062,"ndbc":{"platform_type":"buoy"}})");
+  mov::app::AlsoHere also{{.catalogs = rig.layers, .projects = rig.projects},
+                          rig.selection,
+                          rig.compared};
+  int changes = 0;
+  QObject::connect(&also, &mov::app::AlsoHere::changed, &also,
+                   [&] { ++changes; });
+  CHECK(also.rows()->count() == 0);
+  CHECK(also.firstDetail().isEmpty());
+
+  // A hidden type counts too.
+  rig.layers.set_shown(mov::core::TypeSet{ST::coops_water_level});
+  rig.selection.select(gauge());
+  CHECK(changes == 1);
+  CHECK(also.rows()->count() == 2);
+  CHECK(also.rows()->station_at(0) == twin());
+  CHECK(also.rows()->station_at(1) == buoy());
+  CHECK(also.firstDetail() == QStringLiteral("NDBC PCLF1 · Fixed stations"));
+  CHECK(also.firstSource() == QStringLiteral("ndbc"));
+
+  also.toggleCompared(1);
+  CHECK(rig.compared.slot_of(buoy()).has_value());
+  also.choose(5);
+  CHECK(rig.selection.current() == gauge());
+  // And back: the record's gauge.
+  also.choose(0);
+  CHECK(rig.selection.current() == twin());
+  REQUIRE(also.rows()->count() == 1);
+  CHECK(also.rows()->station_at(0) == gauge());
+  rig.selection.clear();
+  CHECK(also.rows()->count() == 0);
 }
 
 TEST_CASE("the trial's choices tell their changes", "[app][here]") {

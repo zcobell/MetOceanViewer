@@ -25,6 +25,7 @@ mov_add_module(
     SOURCES
         add_data.cpp
         app_services.cpp
+        also_here.cpp
         app_state.cpp
         appearance.cpp
         catalog_refresher.cpp
@@ -123,6 +124,7 @@ mov_add_module(
         # AUTOMOC finds a header only beside its source file or listed here:
         # every public header with Q_OBJECT or Q_GADGET.
         include/mov/app/add_data.hpp
+        include/mov/app/also_here.hpp
         include/mov/app/app_state.hpp
         include/mov/app/appearance.hpp
         include/mov/app/catalog_refresher.hpp

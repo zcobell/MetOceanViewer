@@ -26,6 +26,7 @@ qt_add_qml_module(
         AboutDialog.qml
         AddDataDialog.qml
         AddDataDropArea.qml
+        AlsoHereRow.qml
         BrandMenu.qml
         CardGrowth.qml
         CardHeading.qml

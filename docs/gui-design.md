@@ -475,7 +475,7 @@ FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, NotificationListModel, StationLayers, ProjectLayerListModel, MapCamera,
   MapboxSetting, MapSettings, Selection, DisplaySetting, Query, MapScale, SelectionFetch,
-  Details, Compare, OverlapTrial, StationsHere, MapPointer, MapMarks, Export,
+  Details, Compare, OverlapTrial, StationsHere, AlsoHere, MapPointer, MapMarks, Export,
   QuitGuard, CatalogRefresher, CatalogStartup, FirstRun, Favorites, Recents, StationSearch,
   ReleaseCheck, SettingsPage, SidePanelState, UsgsKeySetting, AddData
 Compare      (composition only, owned by AppState)
@@ -1121,6 +1121,9 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   "All time zones…", which asks the Shell to open Settings at `units`.
 
 **`Details`** shows:
+- **Also here** (decision 154; the owner has yet to approve it): under the header, the other
+  stations at this place on the ground (`view::at_one_place`), hidden types too. One is a button
+  that selects it; more are listed as on the map (`AlsoHere`, `AlsoHereRow.qml`).
 - **Header:** provider and station type, name, id and position, a favorite star (an
   outline, filled for a favorite; §4.8), Export (the export dialog,
   `docs/chart-design.md` §7.4; enabled with a chart to export, or an export to cancel), Expand
@@ -2292,8 +2295,9 @@ cover overlapping markers, the stacking order, ties and types not shown.
 gives `station` and every drawn station of whose marker less than 4 px (`here_tolerance`) shows
 beside its own, or the other way round: `distance < 4 px + |radius − radius|`. That one can
 neither be seen nor be aimed at. It does not matter where on the marker the pointer is.
-`view::parting_box` says whether zooming in parts them, and `view::fly_out` where the discs of the
-fly-out stand.
+`view::parting_box` says whether zooming in parts them, `view::fly_out` where the discs of the
+fly-out stand, and `view::at_one_place` which stations share a place on the ground: within 100 m, or
+a CO-OPS gauge and NDBC's record of it within 3 km.
 
 ### 5.4 Camera and zoom
 
