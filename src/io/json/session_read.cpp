@@ -260,9 +260,10 @@ class SessionBuilder {
   Done add(lines::OtherLine line, std::size_t number) {
     number_ = number;
     return std::visit(
-        [this](auto&& part) {
-          return take(std::forward<decltype(part)>(part));
-        },
+        Overloaded{[](lines::UnknownLine /*line*/) -> Done { return {}; },
+                   [this](auto&& part) {
+                     return take(std::forward<decltype(part)>(part));
+                   }},
         std::move(line));
   }
 
@@ -322,8 +323,6 @@ class SessionBuilder {
                                               std::string_view what) const {
     return fail(ParseError::make(code, {.line = number_}, what));
   }
-
-  static Done take(lines::UnknownLine /*line*/) { return {}; }
 
   Done take(lines::AnswerPart part) {
     if (phase_ != Phase::answers) {
