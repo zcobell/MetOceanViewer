@@ -11,6 +11,8 @@
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QFileInfo>
+#include <QFileOpenEvent>
+#include <QGuiApplication>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -107,6 +109,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/ui/files_to_open.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
 #include "mov/ui/renderer.hpp"
 #include "mov/view/basemap.hpp"
@@ -1670,6 +1673,89 @@ TEST_CASE("A minimized main window comes back to ask", "[export][quit]") {
   CHECK_FALSE(rig.window().close());
   CHECK(rig.window().visibility() != QWindow::Minimized);
   CHECK(rig.window().isVisible());
+}
+
+namespace {
+
+// The dialog `name` of the main window, once it is `opened`.
+void require_opened(const ExportWindow& rig, const char* name, bool opened) {
+  INFO(name);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.object(name).property("opened").toBool() == opened; },
+      5s));
+}
+
+// As Qt tells of a file opened from the Finder.
+void send_open(const std::filesystem::path& file) {
+  QFileOpenEvent event{QUrl::fromLocalFile(QFileInfo{file}.absoluteFilePath())};
+  QCoreApplication::sendEvent(QCoreApplication::instance(), &event);
+}
+
+}  // namespace
+
+// In run_main_window's order: made before the window, delivered once it is
+// loaded.
+TEST_CASE("Files named at the start show in the main window's Add data",
+          "[files_to_open]") {
+  const mov::test::ScratchDir dir;
+  const QDir folder{QFileInfo{dir.path()}.absoluteFilePath()};
+  REQUIRE(folder.mkdir(QStringLiteral("run 1")));
+  std::filesystem::copy_file(mov::test::fixture("io/imeds/tabs.imeds"),
+                             dir.path() / "tabs.imeds");
+  mov::ui::FilesToOpen files{
+      *qGuiApp,
+      {QStringLiteral("metoceanviewer"), QStringLiteral("tabs.imeds"),
+       QStringLiteral("run 1")},
+      folder};
+  ExportWindow rig;
+  mov::app::AddData& add_data = *rig.state().addData();
+  files.deliver_to(add_data, rig.window());
+  // The folder is refused, which the dialog shows.
+  require_opened(rig, "addDataDialog", true);
+  REQUIRE(mov::test::drive_until([&] { return add_data.pendingCount() == 0; },
+                                 30s));
+  CHECK(add_data.addedCount() == 1);
+  CHECK(add_data.problemCount() == 1);
+  CHECK(add_data.files()->rowCount({}) == 2);
+}
+
+TEST_CASE("A file opened from the system brings the main window up",
+          "[files_to_open]") {
+  ExportWindow rig;
+  mov::ui::FilesToOpen files{*qGuiApp, {}, QDir{}};
+  files.deliver_to(*rig.state().addData(), rig.window());
+  rig.window().showMinimized();
+  REQUIRE(rig.window().visibility() == QWindow::Minimized);
+  send_open(mov::test::fixture("io/imeds/tabs.imeds"));
+  CHECK(rig.window().visibility() != QWindow::Minimized);
+  CHECK(rig.window().isVisible());
+}
+
+TEST_CASE("Add data covers the question that Quit asks and gives way to it",
+          "[export][quit][files_to_open]") {
+  ExportWindow rig;
+  mov::ui::FilesToOpen files{*qGuiApp, {}, QDir{}};
+  files.deliver_to(*rig.state().addData(), rig.window());
+  rig.start_export();
+  CHECK_FALSE(rig.window().close());
+  require_opened(rig, "quitDialog", true);
+  const auto has_focus = [&rig](const char* name) {
+    return rig.object(name).property("activeFocus").toBool();
+  };
+  REQUIRE(mov::test::drive_until([&] { return has_focus("quitDialog"); }, 5s));
+
+  // A folder: refused at once, while the pool holds the export.
+  const mov::test::ScratchDir folder;
+  send_open(folder.path());
+  require_opened(rig, "addDataDialog", true);
+  CHECK(has_focus("addDataDialog"));
+  CHECK(rig.state().quitGuard()->asking());
+  rig.press("doneButton");
+  require_opened(rig, "addDataDialog", false);
+  CHECK(rig.object("quitDialog").property("opened").toBool());
+  CHECK(mov::test::drive_until([&] { return has_focus("quitDialog"); }, 5s));
+  rig.press("keepSavingButton");
+  CHECK_FALSE(rig.state().quitGuard()->asking());
 }
 
 // Saves, as above, what moves in a chart (docs/chart-design.md §7.1), each 0,

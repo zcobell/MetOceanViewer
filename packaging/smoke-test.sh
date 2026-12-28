@@ -9,7 +9,8 @@
 # and --self-test=render (one map frame and a chart's line drawn with GL;
 # MOV_SMOKE_RENDER=0 skips it where there is no GL). It checks that the
 # package carries the license notices (the application's and the bundled
-# fonts'). The AppImage also runs --self-test=keychain on a private Secret
+# fonts') and registers .movs, but not MetOceanViewer 4's .mvs, which it cannot
+# open yet. The AppImage also runs --self-test=keychain on a private Secret
 # Service and must not need libsecret (QtKeychain dlopen()s it). Then it runs
 # the packaged command-line tool, metocean-data, offline: --version, an
 # unknown command (its exit status must come through), the compiled-in NDBC
@@ -25,8 +26,8 @@
 #   packaging/smoke-test.sh MetOceanViewer-<v>-windows-x64-portable.zip
 #   packaging/smoke-test.sh MetOceanViewer-<v>-windows-x64.exe
 #       the installer, run silently for the current user into a temporary
-#       directory; checks the .mvs ProgID, then uninstalls and checks that the
-#       files and the ProgID are gone (Git Bash)
+#       directory; checks the registry entries, then uninstalls and checks
+#       that the files and the entries are gone (Git Bash)
 #
 # The macOS and Windows cases are UNVERIFIED until the package workflow runs
 # them (docs/packaging.md).
@@ -225,8 +226,39 @@ cli_tests() {
   echo "convert --crs EPSG:32615: passed"
 }
 
-# The .mvs ProgID of packaging/windows/installer.iss, per-user install.
-progid_key='HKCU\Software\Classes\MetOceanViewer.Session'
+# The files <file...> that tell the system of our file types (Info.plist, the
+# MIME type, the desktop entry): each names the session's, and none
+# MetOceanViewer 4's.
+check_type_files() {
+  local file
+  for file in "$@"; do
+    grep -Eq 'x-metoceanviewer-session|<string>movs</string>' "${file}" ||
+      fail "${file} does not name the session's file type"
+    if grep -Eqi 'mvs|legacy-session' "${file}"; then
+      fail "${file} names MetOceanViewer 4's sessions"
+    fi
+  done
+  echo "file types: .movs only"
+}
+
+# The session's file type as packaging/windows/installer.iss registers it for
+# the current user, installed in <directory>: each line a key and the name or
+# the text of a value in it.
+registered_type() {
+  cat <<EOF
+HKCU\\Software\\Classes\\MetOceanViewer.Session|MetOceanViewer session
+HKCU\\Software\\Classes\\MetOceanViewer.Session\\shell\\open\\command|"$1\\bin\\metoceanviewer.exe" "%1"
+HKCU\\Software\\Classes\\.movs|MetOceanViewer.Session
+HKCU\\Software\\Classes\\.movs\\OpenWithProgids|MetOceanViewer.Session
+EOF
+}
+
+legacy_type_key='HKCU\Software\Classes\.mvs\OpenWithProgids'
+
+# Whether key $1 has a value with $2.
+is_registered() {
+  [[ "$(reg query "$1" 2>/dev/null)" == *"$2"* ]]
+}
 
 case "${package}" in
   *.AppImage)
@@ -248,6 +280,12 @@ case "${package}" in
     (cd "${work}" && "${package}" --appimage-extract 'usr/share/doc/metoceanviewer/*' >/dev/null) ||
       fail "--appimage-extract of usr/share/doc/metoceanviewer failed"
     check_notices "${work}/squashfs-root/usr/share/doc/metoceanviewer"
+    for pattern in 'usr/share/mime/packages/*.xml' 'usr/share/applications/*.desktop'; do
+      (cd "${work}" && "${package}" --appimage-extract "${pattern}" >/dev/null) ||
+        fail "--appimage-extract of ${pattern} failed"
+    done
+    check_type_files "${work}"/squashfs-root/usr/share/mime/packages/*metoceanviewer.xml \
+      "${work}"/squashfs-root/usr/share/applications/*.desktop
     # The tool: as the first argument, and through a link of its name (the
     # AppImage runtime passes the name it was started by in ARGV0).
     cli_tests "${package}" metocean-data
@@ -265,6 +303,7 @@ case "${package}" in
     codesign --verify --strict --verbose=2 "${app}/Contents/MacOS/metocean-data"
     self_tests "${app}/Contents/MacOS/MetOceanViewer"
     check_notices "${app}/Contents/Resources/licenses"
+    check_type_files "${app}/Contents/Info.plist"
     cli_tests "${app}/Contents/MacOS/metocean-data"
     ;;
   *.zip)
@@ -282,9 +321,19 @@ case "${package}" in
     # Git Bash would rewrite the /SWITCHES as paths.
     export MSYS_NO_PATHCONV=1
     installed="${work}/installed"
-    "${package}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER "/DIR=$(cygpath -w "${installed}")"
+    native_installed="$(cygpath -w "${installed}")"
+    # What a test build of v5 before Phase 6 left: the installer deletes it.
+    reg add "${legacy_type_key}" /v MetOceanViewer.Session /f >/dev/null ||
+      fail "reg add of ${legacy_type_key} failed"
+    cleanup_steps+=("reg delete '${legacy_type_key}' /v MetOceanViewer.Session /f >/dev/null 2>&1")
+    "${package}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER "/DIR=${native_installed}"
     cleanup_steps+=("'${installed}/unins000.exe' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART")
-    reg query "${progid_key}" >/dev/null || fail "the installer did not register ${progid_key}"
+    while IFS='|' read -r key value; do
+      is_registered "${key}" "${value}" || fail "the installer did not register ${key}: ${value}"
+    done < <(registered_type "${native_installed}")
+    if is_registered "${legacy_type_key}" MetOceanViewer; then
+      fail "MetOceanViewer 4's sessions are registered: ${legacy_type_key}"
+    fi
     QT_OPENGL=software self_tests "${installed}/bin/metoceanviewer.exe"
     check_notices "${installed}/share/doc/metoceanviewer"
     cli_tests "${installed}/bin/metocean-data.exe"
@@ -300,9 +349,11 @@ case "${package}" in
     [[ ! -e "${installed}/unins000.exe" ]] || fail "the uninstaller did not finish within 120 s"
     [[ ! -e "${installed}/bin/metoceanviewer.exe" ]] || fail "the uninstaller left bin/metoceanviewer.exe"
     [[ ! -e "${installed}/bin/metocean-data.exe" ]] || fail "the uninstaller left bin/metocean-data.exe"
-    if reg query "${progid_key}" >/dev/null 2>&1; then
-      fail "the uninstaller left ${progid_key}"
-    fi
+    while IFS='|' read -r key value; do
+      if is_registered "${key}" "${value}"; then
+        fail "the uninstaller left ${key}: ${value}"
+      fi
+    done < <(registered_type "${native_installed}")
     ;;
   *)
     echo "smoke-test: unknown package type: ${package}" >&2

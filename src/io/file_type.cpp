@@ -21,8 +21,10 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/adcirc_ascii.hpp"
+#include "mov/io/detail/session_header.hpp"
 #include "mov/io/detail/text.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/gzip.hpp"
 #include "mov/io/hwm_file.hpp"
 #include "mov/io/netcdf/file.hpp"
 #include "mov/io/read_limits.hpp"
@@ -92,6 +94,9 @@ std::expected<FileDetection, Error> netcdf_detection(
                  },
                  [](const detail::kind::Dflow&) {
                    return FileDetection{FileType::dflow_netcdf};
+                 },
+                 [](const detail::kind::LegacySession&) {
+                   return FileDetection{FileType::legacy_session};
                  },
                  [](detail::kind::OtherFormat& other) {
                    return FileDetection{
@@ -242,11 +247,30 @@ bool looks_like_hwm(const std::vector<std::string_view>& lines) {
   return parsed.has_value() and not parsed->value.empty();
 }
 
+/// A session of v5: its first line says so.
+bool looks_like_session(const std::vector<std::string_view>& lines) {
+  return not lines.empty() and detail::is_session_header(lines.front());
+}
+
+/// A gzip file of which `prefix` is the start: a session, as sessions are
+/// saved. The text formats are not read packed.
+FileDetection gzip_detection(std::string_view prefix) {
+  const std::string text =
+      gunzip_start(std::as_bytes(std::span{prefix}), sniff_bytes);
+  // Taken as cut, whether it is or not: a session's first line is not its
+  // last, so it has its line end.
+  return looks_like_session(lines_of(text, true)) ? FileType::session
+                                                  : FileType::unrecognized_text;
+}
+
 FileDetection text_detection(std::string_view prefix, bool truncated) {
   if (prefix.find('\0') != std::string_view::npos) {
     return FileType::unrecognized_text;  // binary
   }
   const std::vector<std::string_view> lines = lines_of(prefix, truncated);
+  if (looks_like_session(lines)) {
+    return FileType::session;
+  }
   // ADCIRC first: its two-column rows look like IMEDS station lines.
   if (const auto header = adcirc_ascii_header(lines)) {
     return AdcircAsciiDetected{.header = *header};
@@ -280,6 +304,10 @@ std::string_view to_token(FileType type) noexcept {
       return "adcirc_ascii";
     case FileType::hwm_csv:
       return "hwm_csv";
+    case FileType::session:
+      return "session";
+    case FileType::legacy_session:
+      return "legacy_session";
     case FileType::unrecognized_text:
       return "unrecognized_text";
     case FileType::unsupported_netcdf:
@@ -298,6 +326,9 @@ std::expected<FileDetection, Error> detect_file(
   }
   if (is_netcdf_magic(prefix->bytes)) {
     return netcdf_detection(path, limits);
+  }
+  if (has_gzip_magic(std::as_bytes(std::span{prefix->bytes}))) {
+    return gzip_detection(prefix->bytes);
   }
   return text_detection(prefix->bytes, not prefix->whole_file);
 }

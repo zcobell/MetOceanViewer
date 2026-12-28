@@ -1816,7 +1816,9 @@ rows. Rows go by element in the given order, then day.
 file was read as the wrong kind): the netCDF order and the text order are in the header.
 Text detection tries ADCIRC ASCII first because the two-column rows of fort.62/72 look
 like IMEDS station lines; IMEDS by a first line that is a `%` comment naming IMEDS, else
-by structure; netCDF-4 behind an HDF5 user block (the signature at 512 · 2^k) is netCDF.
+by structure; netCDF-4 behind an HDF5 user block (the signature at 512 · 2^k) is netCDF. A
+v5 session (`.movs`) is known by its first line, in a gzip file or as text, whatever its
+version; a v4 session (`.mvs`) by a dimension and a variable, as it has no attribute.
 `detect_file` returns an `Error`, not a "none" kind, for a file with netCDF magic bytes
 that netCDF-C cannot open (truncated, plain HDF5) and for an attribute over
 `max_att_bytes`. `file_type_of` is total over both `FileDetection` and

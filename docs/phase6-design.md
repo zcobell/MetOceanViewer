@@ -660,7 +660,7 @@ before the next is unpacked.** The order is fixed; a file with another one (sort
 told "lines or members in the wrong order", not "damaged".
 
 ```text
-{"format":"metoceanviewer-session","version":"1.0","requires":[]}
+{"format":"metoceanviewer-session","version":"1.0","requires":[]}    at most 4 KiB
 {"application":"5.0.0","saved":"2026-12-20T14:05:11Z","display":{…},"work":{…},"view":{…}}
 {"answer":{…}}                                                       one line each
 {"axis":[[1094601600000,360000,2400],[1095465960000,360000,12]]}     runs of [start, step, count], ms
@@ -692,6 +692,8 @@ told "lines or members in the wrong order", not "damaged".
 - **Indices and pooled axes exist in the text only.** `io::SessionFile` nests its data: a layer owns
   its table or its marks, an answer its series, and layers are named by position. So a session in
   memory cannot hold an index into nothing.
+- **Line 1** is at most 4 KiB, its line end included, in every version. `detect_file` knows a
+  session by it, from the first 64 KiB of the text.
 - **Versions** follow our other formats (`docs/station-netcdf.md` §13). Line 1 is read alone, before
   anything else, so a 2.0 file says "needs a newer version" and not "is damaged". A minor version
   adds; what an older reader may not ignore without drawing wrong numbers, such as a new kind of
@@ -708,7 +710,7 @@ told "lines or members in the wrong order", not "damaged".
 |---|---|
 | series values (16 bytes) and axis times (8 bytes), all together | 1 GiB in memory |
 | values of one series; runs of one axis | 2²² (40 years at 6 minutes); 2²⁰ |
-| header line; any other line; all of the text | 64 MiB; 128 MiB; 4 GiB |
+| line 1, with its line end; line 2, the header; any other line; all of the text | 4 KiB; 64 MiB; 128 MiB; 4 GiB |
 | layers; stations of a layer; columns; answers; compared; pairs by hand; marks | 1,000; 2¹⁷; 64; 1,000; 6; 100,000; 1,000,000 |
 | a name or label; nesting | 4 KiB; `wire::max_json_depth` (16) |
 
@@ -751,13 +753,18 @@ told "lines or members in the wrong order", not "damaged".
 
 ### 6.6 Opening from the system
 
-- The packages register `.mvs` as v5's session type today (`packaging/macos/Info.plist.in:78`,
-  `packaging/windows/installer.iss:24`, `packaging/linux/io.github.zcobell.metoceanviewer.xml:9`),
-  from before D57. They must register **`.movs`** as ours, and offer `.mvs` as a file that we can
-  open, without taking it from an installed v4.
-- Linux and Windows pass the file as an argument; `run_application` reads arguments only for the
-  self-test (`src/ui/application.cpp:207`). macOS sends a `QFileOpenEvent`, which may come before
-  the window is there, so it is kept until it is.
+- The packages register **`.movs`** as ours (built in P1; `docs/packaging.md`, "Keep in sync").
+  `.mvs` they register with P16, when the application can import it: v4 never registered the type,
+  so v5 would be the only program offered for files that it refuses.
+- Linux and Windows pass the file as an argument. macOS sends a `QFileOpenEvent`, which may come
+  before the window is there, so it is kept until it is. `ui::FilesToOpen`
+  (`mov/ui/files_to_open.hpp`, P1) takes both to Add data; a file that comes while the application
+  runs also brings its window up.
+- **Every way in meets in one place:** these two, a drop and the file chooser all end in the switch
+  on the route in `AddData::on_detected`, once the file's kind is known. P1 lists both kinds of
+  session there as arriving in a later version (`AddRoute::later`). P14 and P16 give their rows of
+  `view::file_kind_table` routes of their own, and the switch sends them on.
+- **Open, for P14:** what a session in one batch with data files does, and two sessions at once.
 - A second start with a file opens a second window with its own session.
 
 ### 6.7 Tests
@@ -781,10 +788,10 @@ told "lines or members in the wrong order", not "damaged".
 A v4 session is a netCDF file of a table: a row per series, with a *path* to its data (LF §10).
 It has no HWM data and no gauges.
 
-**What the user sees.** Import legacy session, or a drop. Each row becomes a file in the Add data
-dialog with its options filled in; files that need nothing more are added silently (D55). A file
-that is not where the session says is a row "Not found", with "Look in another folder…", which then
-tries that folder for all the missing ones by name.
+**What the user sees.** Import MetOceanViewer 4 session, or a drop. Each row becomes a file in the
+Add data dialog with its options filled in; files that need nothing more are added silently (D55). A
+file that is not where the session says is a row "Not found", with "Look in another folder…", which
+then tries that folder for all the missing ones by name.
 
 | v4 | v5 |
 |---|---|
@@ -880,7 +887,7 @@ one leads.
 | P13 | HWM scatter plot and statistics; the CLI's default (D137) | M | P12 | architecture-clarity-reviewer, conor-hoekstra, neckbeard-nate |
 | P14 | `Sessions`: snapshot, restore, what changed, open files | L | P3, P5, P9, P13's settings | bryce-lelbach, neckbeard-nate, ben-deane, architecture-clarity-reviewer |
 | P15 | Session commands, recent files, the question at New, Open and Quit | M | P14 | architecture-clarity-reviewer, uncle-bob-martin, neckbeard-nate |
-| P16 | `.mvs` import in the application | M | P6, P7, P8 | neckbeard-nate, architecture-clarity-reviewer |
+| P16 | `.mvs` import in the application; `.mvs` in the packages (below) | M | P6, P7, P8 | neckbeard-nate, architecture-clarity-reviewer |
 | P17 | Exports of §8, first the seam: a text and an image source that is no `Chart` | M | P11, P13 | conor-hoekstra, neckbeard-nate, architecture-clarity-reviewer |
 | P18 | Compare: Model and Model − observed, peaks against the highlighted member | M | P10, C27, C29 | architecture-clarity-reviewer, ben-deane |
 | P19 | Compare all stations | M | P11, P17 | bryce-lelbach, architecture-clarity-reviewer |
@@ -894,6 +901,13 @@ one leads.
   pane's frame first, which is all that P12 needs of it. The next: P2 → P9 → P10 → P11 → P17 → P19.
 - **Shared files,** where the lanes meet: `project_layer.hpp`, `project_layer_list_model.*`,
   `displayed.*`, `app_state.*`, `DetailsFrame.qml`. P4 changes the first two once, for all.
+- **`.mvs` in the packages (P16),** as a file that we can open and do not own. Linux: a MIME type
+  `application/x-metoceanviewer-legacy-session`, also in the desktop entry. macOS: an imported type
+  `<id>.legacy-session`, conforming to `public.data`, with the role Viewer and the rank Alternate.
+  Windows: ProgID `MetOceanViewer.LegacySession`, only as a value of `.mvs\OpenWithProgids`, with
+  `uninsdeletevalue uninsdeletekeyifempty`; the entry that deletes the old value stays. The smoke
+  test then checks them, and `docs/packaging.md` names them. To test on a Mac where v4 was chosen for
+  `.mvs` first: it has to stay the choice.
 - P3 stays "1.0 draft" until P14 has saved every kind of layer.
 - **To cut first:** P19, then P18.
 
@@ -944,16 +958,17 @@ files. Of v4 sessions and HWM files only v4's own test files are there, with tho
 
 ## 11. Sync items for other documents
 
-To change when this page is approved; nothing is changed yet.
+To change as the packages are built. Done: `packaging.md` with `packaging/` for
+`.movs`, and `cli.md` on session files (P1).
 
 | Page | What |
 |---|---|
-| `docs/packaging.md` and `packaging/` | `.movs` as the session type, `.mvs` as a file that can be opened (§6.6) |
+| `docs/packaging.md` and `packaging/` | `.movs` as the session type (§6.6); `.mvs` as a file that can be opened (P16, §9) |
 | `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters`, `defaults/hwmBreaksMeters` and `…Feet`, `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
 | `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; `session.hpp`; the importer |
 | `docs/adding-a-network.md` | the row of `observed_choice`; the station's rule in the session format |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |
-| `docs/cli.md` | `convert` refuses session files and says what opens them; `hwm-stats`' default (D137) |
+| `docs/cli.md` | `convert` refuses session files; `hwm-stats`' default (D137) |
 | `docs/legacy-formats.md` §10 | the importer's defaults, once built |
 | new: `docs/session-format.md`, `docs/schemas/session-v1.schema.json` | the format |

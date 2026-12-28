@@ -86,7 +86,8 @@ class Inflater {
 
   // Inflates at most `room` more bytes onto the end of `out`, feeding the
   // next piece of input when zlib has none, and shrinks `out` to what was
-  // written.
+  // written. Throws when the failure is not the input's: no memory, or a
+  // stream state zlib calls inconsistent.
   Step step(std::string& out, std::size_t room) {
     if (stream_.avail_in == 0 and fed_ < input_.size()) {
       const std::size_t n = std::min(input_.size() - fed_, max_feed);
@@ -101,6 +102,12 @@ class Inflater {
     const int status = inflate(&stream_, Z_NO_FLUSH);
     const bool filled = stream_.avail_out == 0;
     out.resize(old + room - stream_.avail_out);
+    if (status == Z_MEM_ERROR) {
+      throw std::bad_alloc{};
+    }
+    if (status == Z_STREAM_ERROR) {
+      throw std::logic_error{"inflate: inconsistent stream state"};
+    }
     return {.status = status, .filled = filled};
   }
 
@@ -143,12 +150,6 @@ std::expected<std::string, GunzipError> gunzip(
     if (out.size() > max_out) {
       return failure(GzipErrc::too_large, z.offset());
     }
-    if (status == Z_MEM_ERROR) {
-      throw std::bad_alloc{};
-    }
-    if (status == Z_STREAM_ERROR) {
-      throw std::logic_error{"inflate: inconsistent stream state"};
-    }
     if (status == Z_DATA_ERROR or status == Z_NEED_DICT) {
       return failure(GzipErrc::corrupt, z.offset());
     }
@@ -162,6 +163,24 @@ std::expected<std::string, GunzipError> gunzip(
     return failure(has_gzip_magic(rest) ? GzipErrc::extra_member
                                         : GzipErrc::trailing_bytes,
                    end);
+  }
+  return out;
+}
+
+std::string gunzip_start(std::span<const std::byte> compressed,
+                         std::size_t max_out) {
+  std::string out;
+  if (not has_gzip_magic(compressed)) {
+    return out;
+  }
+  Inflater z{compressed};
+  while (out.size() < max_out) {
+    const Inflater::Step step =
+        z.step(out, std::min(max_out - out.size(), max_chunk));
+    // The end of the member, of its valid data or of the input.
+    if (step.status != Z_OK or (not step.filled and not z.input_left())) {
+      break;
+    }
   }
   return out;
 }

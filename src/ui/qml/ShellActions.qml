@@ -73,7 +73,7 @@ QtObject {
     }
     // Not built, so off.
     readonly property Command importLegacySession: Command {
-        text: qsTr("Import legacy session (.mvs)…")
+        text: qsTr("Import MetOceanViewer 4 session…")
         glyph: Icons.file_open
         keysInMenuBar: actions.keysInMenuBar
         enabled: false
