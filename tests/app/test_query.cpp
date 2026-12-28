@@ -678,7 +678,15 @@ TEST_CASE("the product and datum emit requestEdited", "[app][query]") {
     CHECK(s.choice == 1);
     CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
   }
+  SECTION("the default datum picked: the user's now, and no other request") {
+    const Signals s{q};
+    q.chooseDatum(q.datumMenu()->chosenIndex());
+    CHECK(s.request == 0);
+    CHECK(s.choice == 1);
+    CHECK(q.picked_datum() == mov::view::chosen_datum(q.request().station));
+  }
   SECTION("what is chosen, or no row: nothing") {
+    q.chooseDatum(q.datumMenu()->chosenIndex());
     const Signals s{q};
     q.chooseDatum(q.datumMenu()->chosenIndex());
     q.chooseProduct(q.productMenu()->chosenIndex());

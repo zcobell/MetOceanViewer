@@ -60,7 +60,8 @@ struct CompareDataRig : DetailsRig {
                                      .query = query,
                                      .display = display,
                                      .details = details,
-                                     .projects = projects},
+                                     .projects = projects,
+                                     .saved = saved},
         providers.refs(), time, time);
   }
 

@@ -4,6 +4,7 @@
 #include "mov/app/details.hpp"
 
 #include <QFuture>
+#include <QLocale>
 #include <QString>
 #include <QTimeZone>
 #include <QtCore/QtGlobal>
@@ -25,6 +26,8 @@
 #include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/saved_answers.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
@@ -77,8 +80,7 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
       query_{&subject.query},
       display_{&subject.display},
       fetch_{&fetch},
-      layers_{&sources.catalogs},
-      projects_{&sources.projects},
+      sources_{sources},
       clock_{&clock},
       chart_{clock, chart_timers},
       series_{chart_},
@@ -98,15 +100,21 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
                    &Details::on_display_changed);
   QObject::connect(selection_, &Selection::changed, this,
                    &Details::on_selection_changed);
-  QObject::connect(layers_, &StationLayers::installed, this,
+  QObject::connect(&sources_.catalogs, &StationLayers::installed, this,
                    &Details::headerChanged);
-  QObject::connect(projects_, &ProjectLayerListModel::layersChanged, this,
-                   &Details::headerChanged);
+  QObject::connect(&sources_.projects, &ProjectLayerListModel::layersChanged,
+                   this, &Details::headerChanged);
+  if (sources_.answers != nullptr) {
+    QObject::connect(sources_.answers, &SavedAnswers::replaced, this,
+                     &Details::headerChanged);
+  }
 }
 
 Details::~Details() = default;
 
 void Details::retry() { fetch_->retry(); }
+
+void Details::showSaved() { fetch_->show_saved(); }
 
 void Details::cancel() { fetch_->cancel(); }
 
@@ -128,7 +136,7 @@ void Details::on_progressed(FetchGeneration generation,
 }
 
 void Details::on_outcome(FetchGeneration /*generation*/,
-                         const FetchOutcome& outcome) {
+                         const SelectionOutcome& outcome) {
   fetching_.reset();  // its progress is over
   std::visit(
       core::Overloaded{
@@ -153,6 +161,7 @@ void Details::on_outcome(FetchGeneration /*generation*/,
                     std::nullopt);
           },
           [this](const Cancelled&) { on_cancelled(); },
+          [this](const Restored& restored) { on_restored(restored); },
           [this](const auto& shown_as_is) { set_state(shown_as_is); }},
       outcome);
 }
@@ -170,7 +179,7 @@ void Details::on_selection_changed() {
 }
 
 void Details::show_project(const view::ProjectStationRef& ref) {
-  const ProjectLayer* const layer = projects_->find(ref.layer);
+  const ProjectLayer* const layer = sources_.projects.find(ref.layer);
   if (layer == nullptr) {
     set_state(Empty{});
     return;
@@ -196,6 +205,9 @@ void Details::on_cancelled() {
   // answer any.
   const auto answers = core::Overloaded{
       [this](const FetchedArrival& last) {
+        if (saved_in(last) != nullptr) {
+          return false;  // SelectionFetch would have ended Restored
+        }
         return view::edited_request(query_->request(), last.fetched) ==
                view::edited_request(last.request, last.fetched);
       },
@@ -204,10 +216,37 @@ void Details::on_cancelled() {
     set_state(Cancelled{});
     return;
   }
-  const DisplayInputs inputs = last_->ready.inputs;
+  show_again(last_->ready);
+}
+
+void Details::on_restored(const Restored& restored) {
+  const auto& station = selection_->current();
+  if (not station) {
+    set_state(Empty{});  // unreachable: no question without a selection
+    return;
+  }
+  if (last_ and
+      source_of(last_->ready.arrival) == SeriesSource{restored.answer}) {
+    show_again(last_->ready);
+    return;
+  }
+  const Arrival arrival =
+      saved_arrival(restored.answer, *station, query_->request());
+  landed_ = true;
+  retried_ = can_retry(state_);
+  // What is shown answers another question.
+  const std::uint64_t next = display_generation_ + 1;
+  set_state(Loading{});
+  if (display_generation_ == next) {  // else a slot has moved on
+    display(arrival, std::nullopt);
+  }
+}
+
+void Details::show_again(Ready shown) {
+  const DisplayInputs inputs = shown.inputs;
   ++display_generation_;
   under_way_.reset();
-  install(last_->ready);
+  install(std::move(shown));
   if (inputs != inputs_now()) {
     on_display_changed();
   }
@@ -450,6 +489,10 @@ QString Details::messageDetails() const {
 
 bool Details::canRetry() const { return can_retry(state_); }
 
+bool Details::canShowSaved() const {
+  return message().has_value() and fetch_->has_saved();
+}
+
 Severity::Level Details::severity() const { return severity_of(state_); }
 
 StationFacts Details::header() const {
@@ -457,7 +500,7 @@ StationFacts Details::header() const {
   if (not current) {
     return {};
   }
-  return facts_of(*layers_, *projects_, *current);
+  return facts_of(sources_, *current);
 }
 
 QString Details::sourceName() const { return header().label; }
@@ -513,13 +556,18 @@ QString Details::fetchAge() const {
     return {};
   }
   return std::visit(
-      core::Overloaded{[](const ProjectArrival& project) {
-                         return QStringLiteral("From %1").arg(
-                             project.raw.layer->name);
-                       },
-                       [this](const FetchedArrival& arrival) {
-                         return age_text(clock_->now() - arrival.fetched);
-                       }},
+      core::Overloaded{
+          [](const ProjectArrival& project) {
+            return QStringLiteral("From %1").arg(project.raw.layer->name);
+          },
+          [this](const FetchedArrival& arrival) {
+            const core::Time now = clock_->now();
+            return saved_in(arrival) != nullptr
+                       ? QStringLiteral("Saved %1")
+                             .arg(time_text(QLocale{}, arrival.fetched,
+                                            display_->time_zone(), now))
+                       : age_text(now - arrival.fetched);
+          }},
       shown->arrival);
 }
 

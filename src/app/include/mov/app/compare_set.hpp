@@ -149,8 +149,9 @@ class CompareSet : public QObject {
   [[nodiscard]] KeptMembers clear();
   /// Puts `kept` back into their slots, each as a new member with the choice
   /// and the line, shown or hidden, that it had, but for a project station
-  /// whose layer was removed meanwhile. Only into an empty set: else nothing,
-  /// since a slot may be another's.
+  /// whose layer was removed meanwhile. A choice without its menus
+  /// (view::from_saved) gets them from the catalog, if that is installed. Only
+  /// into an empty set: else nothing, since a slot may be another's.
   void put_back(const KeptMembers& kept);
   /// Project layer `layer` was removed: its stations leave
   /// (ProjectLayerListModel::removed).

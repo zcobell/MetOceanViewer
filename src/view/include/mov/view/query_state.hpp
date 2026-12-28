@@ -71,6 +71,9 @@ enum class UnlistedReason : std::uint8_t {
 struct CoopsUnlisted {
   core::StationId<core::provider::Coops> station;
   UnlistedReason reason;
+  /// What to choose once it is listed: what a session or an earlier catalog
+  /// left it at. nullopt for a station that nobody has chosen anything of.
+  std::optional<CoopsWish> wish = std::nullopt;
   friend bool operator==(const CoopsUnlisted&, const CoopsUnlisted&) = default;
 };
 
@@ -80,6 +83,8 @@ struct CoopsUnlisted {
 struct UsgsChoice {
   core::StationId<core::provider::Usgs> station;
   std::optional<UsgsSeriesMenu> series;
+  /// What to choose once they are known (a session's); nullopt from then on.
+  std::optional<core::usgs::ByParameter> wish = std::nullopt;
   friend bool operator==(const UsgsChoice&, const UsgsChoice&) = default;
 };
 
@@ -163,9 +168,9 @@ struct RequestState {
 
 /// `current` under a newly installed CO-OPS catalog: a CO-OPS station's
 /// menus from its new entry, keeping its choice where the entry still
-/// offers it (CoopsChoice::relisted), or CoopsUnlisted; any other choice
-/// as it is. A station that had no menus starts, at `datum` as in
-/// start_choice.
+/// offers it (CoopsChoice::relisted), or CoopsUnlisted with that choice as
+/// its wish; any other choice as it is. A station that had no menus gets its
+/// wish, or else starts, at `datum` as in start_choice.
 [[nodiscard]] StationChoice relist(
     const StationChoice& current, const io::CoopsCatalog& coops,
     const std::optional<core::coops::Datum>& datum = std::nullopt);
@@ -176,7 +181,7 @@ struct RequestState {
 /// `current` with the series of USGS site `station` known: its menu built
 /// from `site` as of `today` (UsgsSeriesMenu::adopt). The series chosen is
 /// the one `current` had chosen when the new menu has it (the site's
-/// series fetched again: a Retry or refresh of the fetch), else
+/// series fetched again: a Retry or refresh of the fetch), or its wish, else
 /// core::usgs::default_series's. nullopt when `current` is not that
 /// site's choice: the series arrived for a station no longer selected.
 [[nodiscard]] std::optional<StationChoice> adopt_series(
@@ -188,6 +193,22 @@ struct RequestState {
     const MemberChoice& current,
     const core::StationId<core::provider::Usgs>& station,
     core::usgs::SiteSeries site, std::chrono::sys_days today);
+
+/// The CO-OPS product that is chosen, or wished for while there are no menus;
+/// nullopt for any other choice, and without a wish.
+[[nodiscard]] std::optional<core::coops::ProductChoice> coops_product(
+    const StationChoice& station);
+
+/// What a newly installed catalog does not offer of a choice: its product, or
+/// else its datum.
+using NoLongerOffered =
+    std::variant<core::coops::ProductChoice, core::coops::Datum>;
+
+/// What `before` chose, or wished for, that `after` had to replace: `before`
+/// relisted under a newly installed catalog. nullopt when nothing that is
+/// asked for was, and for a station that is not listed.
+[[nodiscard]] std::optional<NoLongerOffered> no_longer_offered(
+    const StationChoice& before, const StationChoice& after);
 
 // ---- Edits ----
 

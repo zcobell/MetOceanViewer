@@ -43,29 +43,28 @@ using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
 
-/// The CO-OPS station's choice under `coops`: `previous` relisted where
-/// the entry still offers it (nullptr: a newly selected station, at `datum`
-/// where it serves it and else at the defaults), or CoopsUnlisted saying why
-/// there are no menus.
+/// The CO-OPS station's choice under `coops`: `wish` where the entry offers it
+/// (nullopt: a newly selected station, at `datum` where it serves it and else
+/// at the defaults), or CoopsUnlisted saying why there are no menus, which
+/// keeps the wish.
 [[nodiscard]] MemberChoice coops_choice(const core::StationId<Coops>& station,
                                         const io::CoopsCatalog* coops,
-                                        const CoopsChoice* previous,
+                                        const std::optional<CoopsWish>& wish,
                                         const std::optional<Datum>& datum) {
+  const auto unlisted = [&](UnlistedReason reason) {
+    return CoopsUnlisted{.station = station, .reason = reason, .wish = wish};
+  };
   if (coops == nullptr) {
-    return CoopsUnlisted{.station = station,
-                         .reason = UnlistedReason::no_catalog};
+    return unlisted(UnlistedReason::no_catalog);
   }
   const io::CoopsCatalog::Entry* entry = coops->find(station);
   if (entry == nullptr) {
-    return CoopsUnlisted{.station = station,
-                         .reason = UnlistedReason::not_in_catalog};
+    return unlisted(UnlistedReason::not_in_catalog);
   }
-  auto choice = previous == nullptr
-                    ? CoopsChoice::start(station, entry->caps, datum)
-                    : previous->relisted(entry->caps);
+  auto choice = wish ? CoopsChoice::wished(station, entry->caps, *wish)
+                     : CoopsChoice::start(station, entry->caps, datum);
   if (not choice) {
-    return CoopsUnlisted{.station = station,
-                         .reason = UnlistedReason::offers_nothing};
+    return unlisted(UnlistedReason::offers_nothing);
   }
   return *std::move(choice);
 }
@@ -131,7 +130,7 @@ MemberChoice start_member(const StationRef& station,
   return std::visit(
       core::Overloaded{
           [&](const CatalogRef<Coops>& ref) {
-            return coops_choice(ref.id, coops, nullptr, datum);
+            return coops_choice(ref.id, coops, std::nullopt, datum);
           },
           [](const CatalogRef<Usgs>& ref) -> MemberChoice {
             return UsgsChoice{.station = ref.id, .series = std::nullopt};
@@ -158,10 +157,10 @@ MemberChoice relist_member(const MemberChoice& current,
   return std::visit(
       core::Overloaded{
           [&](const CoopsUnlisted& unlisted) {
-            return coops_choice(unlisted.station, &coops, nullptr, datum);
+            return coops_choice(unlisted.station, &coops, unlisted.wish, datum);
           },
           [&](const CoopsChoice& choice) {
-            return coops_choice(choice.station(), &coops, &choice, datum);
+            return coops_choice(choice.station(), &coops, choice.wish(), datum);
           },
           [](const ProjectStation& c) -> MemberChoice { return c; },
           [](const UsgsChoice& c) -> MemberChoice { return c; },
@@ -185,7 +184,7 @@ std::optional<MemberChoice> adopt_member(const MemberChoice& current,
   if (usgs == nullptr or usgs->station != station) {
     return std::nullopt;
   }
-  const auto keep = usgs->series.and_then(&UsgsSeriesMenu::chosen_series);
+  const auto keep = usgs->series ? usgs->series->chosen_series() : usgs->wish;
   return UsgsChoice{
       .station = station,
       .series = UsgsSeriesMenu::adopt(std::move(site), keep, today)};
@@ -241,6 +240,41 @@ EditEffect choose_datum(RequestState& request, std::size_t row) {
 std::optional<core::coops::Datum> chosen_datum(const StationChoice& station) {
   const auto* const coops = std::get_if<CoopsChoice>(&station);
   return coops == nullptr ? std::nullopt : std::optional{coops->datum().datum};
+}
+
+std::optional<core::coops::ProductChoice> coops_product(
+    const StationChoice& station) {
+  if (const auto* const coops = std::get_if<CoopsChoice>(&station)) {
+    return coops->product().choice;
+  }
+  const auto* const unlisted = std::get_if<CoopsUnlisted>(&station);
+  return unlisted != nullptr and unlisted->wish
+             ? std::optional{unlisted->wish->product}
+             : std::nullopt;
+}
+
+std::optional<NoLongerOffered> no_longer_offered(const StationChoice& before,
+                                                 const StationChoice& after) {
+  const auto* const now = std::get_if<CoopsChoice>(&after);
+  if (now == nullptr) {
+    return std::nullopt;
+  }
+  const auto* const listed = std::get_if<CoopsChoice>(&before);
+  const auto* const unlisted = std::get_if<CoopsUnlisted>(&before);
+  const std::optional<CoopsWish> wish = listed != nullptr
+                                            ? std::optional{listed->wish()}
+                                        : unlisted != nullptr ? unlisted->wish
+                                                              : std::nullopt;
+  if (not wish) {
+    return std::nullopt;
+  }
+  if (wish->product != now->product().choice) {
+    return wish->product;
+  }
+  if (now->datum_applies() and wish->datum != now->datum().datum) {
+    return wish->datum;
+  }
+  return std::nullopt;
 }
 
 Menu product_menu(const StationChoice& station) {
@@ -320,9 +354,9 @@ std::optional<core::DataSource> source_of(const StationChoice& station) {
 
 DayLimits day_limits(const StationChoice& station,
                      std::chrono::sys_days today) {
-  const auto* coops = std::get_if<CoopsChoice>(&station);
-  const bool predicted =
-      coops != nullptr and includes_predictions(coops->product().choice);
+  const std::optional<core::coops::ProductChoice> product =
+      coops_product(station);
+  const bool predicted = product and includes_predictions(*product);
   return {.earliest = source_of(station)
                           .and_then(&network_index)
                           .and_then([today](Network n) {
@@ -339,8 +373,11 @@ bool cut_at_today(const StationChoice& station, std::chrono::sys_days last,
 }
 
 Published published(const StationChoice& station) {
-  const auto* coops = std::get_if<CoopsChoice>(&station);
-  return coops != nullptr ? coops->product().published : Published::at_once;
+  const auto row = coops_product(station).and_then(
+      [](const core::coops::ProductChoice& product) {
+        return row_of(coops_product_menu, product, &CoopsProductRow::choice);
+      });
+  return row ? coops_product_menu[*row].published : Published::at_once;
 }
 
 bool series_pending(const StationChoice& station) {

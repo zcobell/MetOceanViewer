@@ -77,6 +77,10 @@ class Query : public RangeField {
   /// Why the Datum field is off while the product takes none ("Wind takes
   /// no datum"); empty while it takes one.
   Q_PROPERTY(QString datumNote READ datumNote NOTIFY choiceChanged FINAL)
+  /// What was chosen here and is not offered any more, so that something else
+  /// is ("This station no longer offers Water level, hourly"); empty for
+  /// nothing, and once the user chooses again.
+  Q_PROPERTY(QString goneNote READ goneNote NOTIFY choiceChanged FINAL)
 
  public:
   /// Each reference must outlive the object. `display` gives the zone of
@@ -100,7 +104,8 @@ class Query : public RangeField {
   }
   /// The datum the user picked last, at any CO-OPS station: where the next
   /// ones start if they serve it (decision 153). nullopt until one is picked;
-  /// kept for the run, as the range is.
+  /// kept for the run, as the range is. A choice made elsewhere (start_with), a
+  /// restored one included, is not a pick.
   [[nodiscard]] std::optional<core::coops::Datum> picked_datum()
       const noexcept {
     return picked_datum_;
@@ -113,9 +118,10 @@ class Query : public RangeField {
              core::usgs::SiteSeries site);
 
   /// The user goes on with `choice`, made elsewhere (a compared station's,
-  /// CompareSet): the next selection starts with it when it is of that
-  /// station, and one of another station forgets it. For the station selected
-  /// already it is an edit, at once.
+  /// CompareSet; a session's, view::from_saved): the next selection starts with
+  /// it when it is of that station, and one of another station forgets it. For
+  /// the station selected already it is an edit, at once. One without its menus
+  /// gets them from the catalog, if that is installed.
   void start_with(view::MemberChoice made);
 
   /// Why the Range field is off for a project station; empty while it is not.
@@ -127,6 +133,7 @@ class Query : public RangeField {
   [[nodiscard]] MenuListModel* datumMenu() noexcept { return &datums_; }
   [[nodiscard]] bool datumApplies() const;
   [[nodiscard]] QString datumNote() const;
+  [[nodiscard]] QString goneNote() const;
 
  Q_SIGNALS:
   /// The request may differ: SelectionFetch fetches when it does.
@@ -152,8 +159,15 @@ class Query : public RangeField {
 
  private:
   /// Replaces the station's choice (not a user edit) and notifies the
-  /// menus.
-  void set_station(view::StationChoice station);
+  /// menus. `gone` is what it was to be and is not.
+  void set_station(view::StationChoice station,
+                   std::optional<view::NoLongerOffered> gone = std::nullopt);
+  /// `choice` with the menus of the installed catalog, if there is one.
+  [[nodiscard]] view::StationChoice listed(
+      const view::StationChoice& choice) const;
+  /// The user chose, unless `effect` says that there was no such row: the note
+  /// of what is gone goes.
+  void forget_gone(view::EditEffect effect);
   void on_selection_changed();
   void on_catalog_installed(core::DataSource source);
   /// Gives the menu models the state's menus.
@@ -170,6 +184,7 @@ class Query : public RangeField {
   const StationLayers* layers_;
   view::RequestState request_;
   std::optional<core::coops::Datum> picked_datum_;
+  std::optional<view::NoLongerOffered> gone_;
   /// start_with's, until the next selection.
   std::optional<view::MemberChoice> next_;
   MenuListModel products_;

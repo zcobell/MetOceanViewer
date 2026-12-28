@@ -206,13 +206,18 @@ void CompareSet::put_back(const KeptMembers& kept) {
   if (std::ranges::any_of(members_, &is_taken)) {
     return;
   }
+  const io::CoopsCatalog* const catalog = choice_catalog(sources_.catalogs);
   const auto member_again =
-      [this](const KeptMember& was) -> std::optional<Member> {
+      [this, catalog](const KeptMember& was) -> std::optional<Member> {
     if (layer_is_gone(sources_.projects, view::station_of(was.choice))) {
       return std::nullopt;
     }
-    return Member{
-        .id = MemberId{next_id_++}, .choice = was.choice, .shown = was.shown};
+    return Member{.id = MemberId{next_id_++},
+                  .choice = catalog != nullptr
+                                ? view::relist_member(was.choice, *catalog,
+                                                      query_->picked_datum())
+                                : was.choice,
+                  .shown = was.shown};
   };
   std::ranges::transform(kept, members_.begin(),
                          [&member_again](const std::optional<KeptMember>& was) {

@@ -22,7 +22,8 @@
 namespace mov::app {
 
 std::vector<view::PickLayer> drawn_layers(StationSources sources) {
-  const auto& [catalogs, projects] = sources;
+  const StationLayers& catalogs = sources.catalogs;
+  const ProjectLayerListModel& projects = sources.projects;
   // Loops: two kinds of layer go into one list.
   std::vector<view::PickLayer> layers;
   layers.reserve(view::catalog_layer_table.size() + projects.layers().size());

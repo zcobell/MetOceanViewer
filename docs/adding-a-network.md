@@ -119,6 +119,9 @@ Research on the candidate networks is in `research/gauge-networks.md`.
     source but CO-OPS, and `CompareSet::on_catalog_installed` returns while CO-OPS has no catalog.
     A network whose series must be asked for first, as USGS' are, needs its own
     `CompareSet::adopt` and `Query::adopt`.
+    A session keeps the choice as an alternative of `view::SavedChoice` (`saved_answer.hpp`), with
+    what makes the same request in `view::same_choice`. A choice whose menus come later carries its
+    wish.
 21. **[compile]** A row of `view::history_table` (`history_limit.hpp`): how far back the
     network's data go (`FullHistory`, `KeepsDays` or `BeginsOn`), from the provider's own
     documentation. The Range calendar, the typed dates and the note on a carried range take

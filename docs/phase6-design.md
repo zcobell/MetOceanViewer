@@ -599,6 +599,24 @@ snapshot before it lands gives the wish back; every NDBC column; a USGS paramete
 menu; "Latest" opened a year later; the same gauge in Details and in Compare on two datums, each
 with its own answer; Refresh, its failure, and the way back; a product that is gone.
 
+**As built (P5).** As above, and:
+- **Standing.** A Refresh or a Retry sets an answer *aside*, for "Show the saved data". Once Details
+  has newer data the answer is *spent*: it is not given again, for a newer answer never gives way to
+  an older one. It still names its station.
+- **What does not count** in a question, besides the NDBC column: who chose the datum, and the datum
+  of a product that takes none. Neither changes a request.
+- **Several answers to one question** may differ in their instants (Details' and Compare's of one
+  gauge). Details takes the first of the list, so a restore puts Details' answers first. Compare
+  takes only one over its own instants.
+- **The order of a restore** (P14): `SavedAnswers::replace`, then `Query` and `Selection`, then
+  `CompareSet::put_back` and `CompareData::restore_range`, in one turn.
+- `app::saved_answer` makes the answer of what is shown.
+- The footer uses the app's own date style, "Saved Dec 20, 14:05", with the year when it is another.
+- `DatumBy::follows_run` is stored and compared like the others; nothing sets it before P9. The USGS
+  choice has no `DatumBy` yet.
+- Compare has no way back to a saved answer after a Refresh that failed; Details has the button.
+- `PairFetch` (P10) is to ask the table as the other two do.
+
 ---
 
 ## 6. Sessions: `.movs`

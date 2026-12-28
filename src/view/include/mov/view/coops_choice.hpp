@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
@@ -16,6 +17,25 @@
 
 namespace mov::view {
 
+/// Who chose a station's datum. It says nothing of what is asked: two choices
+/// that differ in it alone ask the same.
+enum class DatumBy : std::uint8_t {
+  by_default,   ///< nobody: the station's default
+  follows_run,  ///< a model run it is compared with (decision 133)
+  user,
+};
+
+/// What a CO-OPS choice picks, without the menus it was picked from. A station
+/// that has no menus yet, or none any more, keeps it (CoopsUnlisted), and a
+/// session stores it.
+struct CoopsWish {
+  core::coops::ProductChoice product;
+  /// Kept while the product takes none (CoopsChoice::choose_datum).
+  core::coops::Datum datum;
+  DatumBy datum_by = DatumBy::by_default;
+  friend bool operator==(const CoopsWish&, const CoopsWish&) = default;
+};
+
 /// The query's choice for a CO-OPS station (docs/gui-design.md section
 /// 4.7): the product and datum menus its capabilities offer, and one row
 /// of each, chosen.
@@ -25,8 +45,8 @@ namespace mov::view {
 /// menu lists only datums the station serves, and core::offered asks the
 /// product without its datum), so the query it makes is always one the
 /// station offers: make_request can refuse it only for its range. Built
-/// only by start and relisted; edited only by row. A moved-from choice is
-/// valid but unspecified (its menus may be empty): only assign to it or
+/// only by start, wished and relisted; edited only by row. A moved-from choice
+/// is valid but unspecified (its menus may be empty): only assign to it or
 /// destroy it.
 class CoopsChoice {
  public:
@@ -43,9 +63,15 @@ class CoopsChoice {
       const core::Capabilities<core::provider::Coops>& caps,
       const std::optional<core::coops::Datum>& datum = std::nullopt);
 
-  /// The same station's choice under `caps` (a refreshed catalog's): the
-  /// menus `caps` offer, the chosen product and datum where they still
-  /// offer them, else the defaults. nullopt when `caps` offer nothing.
+  /// The choice that `wish` asks for: its product and its datum, each where
+  /// `caps` offer it, else the default. nullopt when they offer nothing.
+  [[nodiscard]] static std::optional<CoopsChoice> wished(
+      core::StationId<core::provider::Coops> station,
+      const core::Capabilities<core::provider::Coops>& caps,
+      const CoopsWish& wish);
+
+  /// The same station's choice under `caps` (a refreshed catalog's): its own
+  /// wish() there.
   [[nodiscard]] std::optional<CoopsChoice> relisted(
       const core::Capabilities<core::provider::Coops>& caps) const;
 
@@ -86,6 +112,11 @@ class CoopsChoice {
   }
   [[nodiscard]] const CoopsDatumRow& datum() const&& = delete;
 
+  [[nodiscard]] DatumBy datum_by() const noexcept { return datum_by_; }
+
+  /// What it picks, for wherever its menus are not.
+  [[nodiscard]] CoopsWish wish() const;
+
   /// Whether the chosen product takes the datum (core::coops::takes_datum:
   /// water level). A met product or air gap has none; the chosen datum is
   /// kept for when water level is chosen again.
@@ -93,9 +124,10 @@ class CoopsChoice {
 
   /// Chooses product row `row`: request_edited, unchanged, or no_such_row.
   EditEffect choose_product(std::size_t row) noexcept;
-  /// Chooses datum row `row`: request_edited, unchanged, or no_such_row;
-  /// choice_changed while the product takes no datum (the request it
-  /// makes cannot change; the datum is kept for water level).
+  /// Chooses datum row `row` for the user: request_edited, unchanged, or
+  /// no_such_row; choice_changed while the product takes no datum (the
+  /// request it makes cannot change; the datum is kept for water level), and
+  /// when the datum was there already but not by the user's choice.
   EditEffect choose_datum(std::size_t row) noexcept;
 
   /// The core query of the choice over `range`.
@@ -105,19 +137,25 @@ class CoopsChoice {
   friend bool operator==(const CoopsChoice&, const CoopsChoice&) = default;
 
  private:
-  /// The menus of `caps` with `product` and `datum` chosen where the menus
-  /// offer them, else core's defaults; nullopt when `caps` offer nothing.
+  /// The menus of `caps` with `product` and `datum` (which `datum_by` chose)
+  /// where the menus offer them, else core's defaults; nullopt when `caps`
+  /// offer nothing.
   [[nodiscard]] static std::optional<CoopsChoice> choose_in(
       core::StationId<core::provider::Coops> station,
       const core::Capabilities<core::provider::Coops>& caps,
       const std::optional<core::coops::ProductChoice>& product,
-      const std::optional<core::coops::Datum>& datum);
+      const std::optional<core::coops::Datum>& datum, DatumBy datum_by);
 
+  /// The rows chosen, and who chose the datum.
+  struct Chosen {
+    std::size_t product;
+    std::size_t datum;
+    DatumBy datum_by;
+  };
   CoopsChoice(core::StationId<core::provider::Coops> station,
               core::Capabilities<core::provider::Coops> caps,
               std::vector<CoopsProductRow> products,
-              std::vector<CoopsDatumRow> datums, std::size_t product,
-              std::size_t datum) noexcept;
+              std::vector<CoopsDatumRow> datums, Chosen chosen) noexcept;
 
   core::StationId<core::provider::Coops> station_;
   core::Capabilities<core::provider::Coops> caps_;
@@ -125,6 +163,7 @@ class CoopsChoice {
   std::vector<CoopsDatumRow> datums_;
   std::size_t product_;
   std::size_t datum_;
+  DatumBy datum_by_;
 };
 
 }  // namespace mov::view

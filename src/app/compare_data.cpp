@@ -25,6 +25,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/filter_map.hpp"
@@ -42,6 +43,7 @@
 #include "mov/view/decimate.hpp"
 #include "mov/view/plot_series.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -109,6 +111,12 @@ template <class... States>
   return arrival.requested.end() > arrival.fetched;
 }
 
+/// What `member` asks over `range`, as it was asked for.
+[[nodiscard]] view::Question question_of(const Member& member,
+                                         const core::QueryRange& range) {
+  return {.range = range, .choice = view::saved_choice(member.choice)};
+}
+
 /// For what cannot happen, should it.
 [[nodiscard]] Failed task_failed() {
   return {.failure = {.error = fetch::TaskFailed{}, .unit = std::nullopt}};
@@ -164,6 +172,7 @@ CompareData::CompareData(CompareDataSources sources, FetchProviders providers,
       display_{&sources.display},
       details_{&sources.details},
       projects_{&sources.projects},
+      saved_{&sources.saved},
       providers_{providers},
       clock_{&clock},
       timers_{&timers},
@@ -289,8 +298,25 @@ void CompareData::set_range(const core::QueryRange& range) {
   }
 }
 
+void CompareData::restore_range(const core::QueryRange& asked,
+                                const core::TimeRange& at) {
+  Q_ASSERT(not set_->notifying());
+  if (entries_.empty()) {
+    return;
+  }
+  saved_range_ = SettledRange{.asked = asked, .at = at};
+  settle_at(*saved_range_, SettledBy::time);
+}
+
 void CompareData::refresh() {
   Q_ASSERT(not set_->notifying());
+  if (range_) {
+    for (const auto& member : set_->members()) {
+      if (member) {
+        saved_->set_aside(question_of(*member, asked_of(*range_)));
+      }
+    }
+  }
   settle(SettledBy::refresh);
 }
 
@@ -299,6 +325,9 @@ void CompareData::retry(MemberId id) {
   Entry* const member = entry(id);
   if (member == nullptr or not can_retry(member->state)) {
     return;
+  }
+  if (range_) {
+    saved_->set_aside(question_of(*set_->find(id), asked_of(*range_)));
   }
   turn_timer_->start(0ms);
   tell(one(halt(id, *member, StartDue{}, Waiting{})));
@@ -316,15 +345,43 @@ void CompareData::cancel(MemberId id) {
 // ---- The range and the starts ----
 
 void CompareData::settle(SettledBy by) {
-  if (not range_) {
-    return;
+  if (range_) {
+    settle_at(instants_now(asked_of(*range_)), by);
   }
+}
+
+SettledRange CompareData::instants_now(const core::QueryRange& asked) const {
+  if (saved_range_ and saved_range_->asked == asked and saved_range_->at and
+      std::ranges::any_of(set_->members(), [&](const auto& member) {
+        return member and saved_->find(question_of(*member, asked),
+                                       *saved_range_->at) != nullptr;
+      })) {
+    return *saved_range_;
+  }
+  return {.asked = asked, .at = core::range_at(asked, clock_->now())};
+}
+
+bool CompareData::starts_again(const Entry& member, bool is_fetched, bool moved,
+                               SettledBy by) {
+  if (std::holds_alternative<Withdrawn>(member.question)) {
+    return by == SettledBy::refresh;
+  }
+  if (moved and is_fetched) {
+    return true;
+  }
+  const auto* const asked = std::get_if<Asked>(&member.question);
+  // The saved answer would be given again, unless the network is to be asked.
+  return asked != nullptr and asked->saved != nullptr
+             ? by == SettledBy::refresh
+             : out_of_date(member.state);
+}
+
+void CompareData::settle_at(const SettledRange& next, SettledBy by) {
   settle_timer_->stop();
   turn_timer_->start(0ms);  // for what is halted here, and what waited
-  const std::optional<core::TimeRange> before = instants_of(*range_);
-  const core::QueryRange asked = asked_of(*range_);
-  const CompareRange now =
-      SettledRange{.asked = asked, .at = core::range_at(asked, clock_->now())};
+  const std::optional<core::TimeRange> before =
+      range_ ? instants_of(*range_) : std::nullopt;
+  const CompareRange now = next;
   const bool moved = not before or instants_of(now) != before;
   const bool changed = std::exchange(range_, now) != now;
 
@@ -334,10 +391,8 @@ void CompareData::settle(SettledBy by) {
     if (member == nullptr) {
       continue;
     }
-    const bool withdrawn = std::holds_alternative<Withdrawn>(member->question);
-    if (withdrawn ? by == SettledBy::refresh
-                  : (moved and view::is_fetched(set_->find(id)->choice)) or
-                        out_of_date(member->state)) {
+    if (starts_again(*member, view::is_fetched(set_->find(id)->choice), moved,
+                     by)) {
       const auto* const old = fetched_in(member->state);
       const StartDue due{.newer_than = old != nullptr and not moved
                                            ? std::optional{old->fetched}
@@ -358,6 +413,9 @@ bool CompareData::out_of_date(const MemberState& state) {
 
 SettledRange CompareData::first_range() const {
   const core::QueryRange& asked = query_->request().range;
+  if (const auto saved = saved_instants(asked)) {
+    return {.asked = asked, .at = *saved};
+  }
   const core::Time now = clock_->now();
   if (const auto* const shown = fetched_in(details_->state());
       shown != nullptr and shown->request.range == asked) {
@@ -376,6 +434,17 @@ SettledRange CompareData::first_range() const {
   return {.asked = asked, .at = core::range_at(asked, now)};
 }
 
+std::optional<core::TimeRange> CompareData::saved_instants(
+    const core::QueryRange& asked) const {
+  const auto answers = core::filter_map(
+      set_->members(), [&](const std::optional<Member>& member) {
+        const SharedAnswer answer =
+            member ? saved_->find(question_of(*member, asked)) : nullptr;
+        return answer != nullptr ? std::optional{answer->at} : std::nullopt;
+      });
+  return answers.empty() ? std::nullopt : std::optional{answers.front()};
+}
+
 const SettledRange* CompareData::settled() const {
   return range_ ? std::get_if<SettledRange>(&*range_) : nullptr;
 }
@@ -385,7 +454,11 @@ void CompareData::run_turn() {
     return;
   }
   if (not range_) {
-    range_ = first_range();
+    const SettledRange first = first_range();
+    range_ = first;
+    if (saved_instants(first.asked)) {
+      saved_range_ = first;
+    }
     Q_EMIT rangeChanged();
   }
   // Every telling below may lead to another range or another set: what is left
@@ -420,6 +493,10 @@ bool CompareData::asks_anew(MemberId id) const {
   if (asked == nullptr) {
     return false;  // it starts anyway, or the user withdrew it
   }
+  if (asked->saved != nullptr) {
+    return not view::same_choice(view::saved_choice(set_->find(id)->choice),
+                                 asked->saved->asked.choice);
+  }
   const view::RequestState now{
       .range = asked->state.range,
       .station = view::station_choice(set_->find(id)->choice)};
@@ -431,6 +508,7 @@ void CompareData::start(MemberId id, const SettledRange& range) {
   const auto* const due = std::get_if<StartDue>(&member.question);
   const std::optional<core::Time> newer_than =
       due != nullptr ? due->newer_than : std::nullopt;
+  const SharedAnswer saved = answer_for(id, range);
   const view::MemberChoice& choice = set_->find(id)->choice;
   // Of a range that fits no Time, the request says why there is none.
   view::RequestState state{
@@ -442,7 +520,13 @@ void CompareData::start(MemberId id, const SettledRange& range) {
   member.question =
       Asked{.state = std::move(state),
             .range = range.at ? std::optional{*range.at} : std::nullopt,
-            .sent = sent};
+            .sent = sent,
+            .as_asked = range.asked,
+            .saved = saved};
+  if (saved != nullptr) {
+    take_saved(id, saved);
+    return;
+  }
   if (range.at) {
     if (const Ready* const seed = seed_for(choice, *range.at, newer_than)) {
       take_seed(id, *seed);
@@ -466,7 +550,58 @@ view::EditedRequest CompareData::adopt(
   asked->state.station = view::station_choice(member->choice);
   asked->sent = SentRequest{.request = view::edited_request(asked->state, now),
                             .now = now};
+  // Only now is it known what is asked.
+  if (asked->range) {
+    if (const SharedAnswer saved = saved_->find(
+            question_of(*member, asked->as_asked), *asked->range)) {
+      asked->saved = saved;
+      adopting->fetch->stop();
+      take_saved(id, saved);
+      return view::NothingToFetch{};  // its fetch is stopped: nobody reads it
+    }
+  }
   return asked->sent.request;
+}
+
+SharedAnswer CompareData::answer_for(MemberId id, const SettledRange& range) {
+  if (not range.at) {
+    return nullptr;
+  }
+  const Member* member = set_->find(id);
+  SharedAnswer answer =
+      saved_->find(question_of(*member, range.asked), *range.at);
+  const auto* const usgs = std::get_if<view::UsgsChoice>(&member->choice);
+  if (answer == nullptr or usgs == nullptr or usgs->series) {
+    return answer;
+  }
+  // As SelectionFetch::saved_answer.
+  if (answer->site) {
+    member = set_->adopt(id, core::StationId{usgs->station}, *answer->site,
+                         clock_->now());
+    if (member != nullptr and
+        view::same_choice(view::saved_choice(member->choice),
+                          answer->asked.choice)) {
+      return answer;
+    }
+  }
+  return nullptr;
+}
+
+const Ready* CompareData::shown_of(const SeriesSource& source) const {
+  const auto* const shown = std::get_if<Ready>(&details_->state());
+  return shown != nullptr and source_of(shown->arrival) == source ? shown
+                                                                  : nullptr;
+}
+
+void CompareData::take_saved(MemberId id, const SharedAnswer& saved) {
+  if (const Ready* const shown = shown_of(SeriesSource{saved})) {
+    take_seed(id, *shown);
+    return;
+  }
+  to_display(id,
+             saved_arrival(saved, view::station_of(set_->find(id)->choice),
+                           std::get<Asked>(entry(id)->question).state),
+             std::nullopt);
 }
 
 void CompareData::on_outcome(MemberId id, const FetchOutcome& outcome) {
@@ -511,8 +646,7 @@ void CompareData::show_project(MemberId id,
     return;
   }
   const ProjectSeries raw{.layer = layer->data, .station = station.station};
-  if (const auto* const shown = std::get_if<Ready>(&details_->state());
-      shown != nullptr and source_of(shown->arrival) == SeriesSource{raw}) {
+  if (const Ready* const shown = shown_of(SeriesSource{raw})) {
     take_seed(id, *shown);
     return;
   }
@@ -525,7 +659,9 @@ const Ready* CompareData::seed_for(const view::MemberChoice& choice,
                                    const core::TimeRange& range,
                                    std::optional<core::Time> newer_than) const {
   const FetchedArrival* const shown = fetched_in(details_->state());
-  if (shown == nullptr or shown->requested != range) {
+  // A saved answer is given by its question alone (answer_for).
+  if (shown == nullptr or saved_in(*shown) != nullptr or
+      shown->requested != range) {
     return nullptr;
   }
   const core::Time now = clock_->now();

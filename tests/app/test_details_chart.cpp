@@ -154,7 +154,7 @@ ChartSubject subject_of(const view::StationRef& station,
                         const view::DisplayedSeries& shown) {
   return mov::app::chart_subject(
       mov::app::FetchedArrival{
-          .raw = nullptr,
+          .raw = std::shared_ptr<const mov::app::RawSeries>{},
           .station = station,
           .request = request,
           .requested = *core::range_at(request.range, test_now()),

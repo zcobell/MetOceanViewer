@@ -22,6 +22,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/provider/query.hpp"
@@ -128,6 +129,8 @@ struct CompareDataSources {
   const DisplaySetting& display;
   const Details& details;
   const ProjectLayerListModel& projects;
+  /// The open session's answers, which a member takes and sends nothing.
+  SavedAnswers& saved;
 };
 
 /// The data of the compare set's members (docs/chart-design.md §6.3): one
@@ -173,6 +176,14 @@ struct CompareDataSources {
 ///   sends nothing. The first member then brings Details' range too, a Latest
 ///   one while it is younger than seed_age. A request that Details is still
 ///   waiting for is sent a second time.
+/// - **Saved answers** (SavedAnswers, docs/phase6-design.md §5). A member whose
+///   question the open session has the answer to, over the set's instants,
+///   takes that and sends nothing. restore_range() gives the set the instants
+///   that it was saved with; asked for again later, the same range has them
+///   again, as long as a member's answer is given. A first member with an
+///   answer brings the answer's instants. What a member asks is then compared
+///   by question, so a catalog that lands changes nothing. refresh() and
+///   retry() ask the network and set the answers aside.
 /// - **A changed choice** (CompareSet::choiceChanged) fetches again only when
 ///   it makes another request of the same range.
 /// - **Displays.** A changed DisplaySetting displays the series held again and
@@ -237,6 +248,10 @@ class CompareData : public QObject {
   /// Asks for `range`, told at once and fetched once it has settled
   /// (range_settle). Nothing without members: the first one brings its range.
   void set_range(const core::QueryRange& range);
+  /// Takes the range that a session was saved with, settled: `asked` as it was
+  /// asked for, and its instants `at` then, not those of now. For the members
+  /// that CompareSet::put_back() has just brought; nothing without members.
+  void restore_range(const core::QueryRange& asked, const core::TimeRange& at);
   /// Settles the range asked for now (the class comment says what is fetched).
   void refresh();
   /// Fetches member `id` again over the set's range, when it can_retry.
@@ -280,6 +295,10 @@ class CompareData : public QObject {
     /// The instants of state's range; nullopt when it has none.
     std::optional<core::TimeRange> range;
     SentRequest sent;
+    /// The set's range as it was asked for: `state`'s is its instants.
+    core::QueryRange as_asked;
+    /// The session's answer that it took; null when it asked elsewhere.
+    SharedAnswer saved;
   };
   /// The user cancelled it: nothing is asked until the user asks.
   struct Withdrawn {};
@@ -320,10 +339,23 @@ class CompareData : public QObject {
   /// The range when nothing keeps a fetch from starting, else null.
   [[nodiscard]] const SettledRange* settled() const;
   void settle(SettledBy by);
+  /// Makes `next` the set's range, and starts again what it says of `by`.
+  void settle_at(const SettledRange& next, SettledBy by);
+  /// The instants of `asked`: those it was saved with while a member has an
+  /// answer of them, else those of now.
+  [[nodiscard]] SettledRange instants_now(const core::QueryRange& asked) const;
   /// Whether a member in `state` is fetched anew over the same instants.
   [[nodiscard]] static bool out_of_date(const MemberState& state);
+  /// Whether `member` starts again when the range settles, whose instants
+  /// `moved`.
+  [[nodiscard]] static bool starts_again(const Entry& member, bool is_fetched,
+                                         bool moved, SettledBy by);
   /// The range the first members start with.
   [[nodiscard]] SettledRange first_range() const;
+  /// The instants of the first answer given to a member's question over
+  /// `asked`; nullopt for none.
+  [[nodiscard]] std::optional<core::TimeRange> saved_instants(
+      const core::QueryRange& asked) const;
   /// Whether `id`'s choice makes another request than the one that was made.
   [[nodiscard]] bool asks_anew(MemberId id) const;
   void start(MemberId id, const SettledRange& range);
@@ -334,6 +366,13 @@ class CompareData : public QObject {
       const view::MemberChoice& choice, const core::TimeRange& range,
       std::optional<core::Time> newer_than) const;
   void take_seed(MemberId id, const Ready& seed);
+  /// The answer given to member `id` over `range`, once it has adopted the USGS
+  /// site's series that came with it; null for none.
+  [[nodiscard]] SharedAnswer answer_for(MemberId id, const SettledRange& range);
+  /// Shows member `id` the `saved` answer, which its question has.
+  void take_saved(MemberId id, const SharedAnswer& saved);
+  /// Details' Ready when it shows `source`, else null.
+  [[nodiscard]] const Ready* shown_of(const SeriesSource& source) const;
   [[nodiscard]] view::EditedRequest adopt(
       MemberId id, const core::StationId<core::provider::Usgs>& station,
       core::usgs::SiteSeries series, core::Time now);
@@ -380,6 +419,7 @@ class CompareData : public QObject {
   const DisplaySetting* display_;
   const Details* details_;
   const ProjectLayerListModel* projects_;
+  SavedAnswers* saved_;
   FetchProviders providers_;
   const Clock* clock_;
   TimerSource* timers_;  ///< for the fetches of members to come
@@ -387,6 +427,9 @@ class CompareData : public QObject {
   std::unique_ptr<Timer> settle_timer_;
   std::map<MemberId, Entry> entries_;
   std::optional<CompareRange> range_;
+  /// The range that was taken from saved answers last, with their instants.
+  /// They hold while one of those answers is given (instants_now).
+  std::optional<SettledRange> saved_range_;
   std::size_t displays_running_ = 0;
 };
 

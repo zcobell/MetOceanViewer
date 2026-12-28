@@ -321,11 +321,14 @@ TEST_CASE("a new CO-OPS catalog relists the CO-OPS choice",
     CHECK(coops_of(relisted).caps() == second.find(id<Coops>("8729840"))->caps);
   }
   SECTION("a station the new catalog drops is unlisted") {
-    const StationChoice gone =
-        view::relist(view::start_choice(ref<Coops>("8517986"), &first), second);
+    const StationChoice had = view::start_choice(ref<Coops>("8517986"), &first);
+    const StationChoice gone = view::relist(had, second);
     CHECK(gone == StationChoice{view::CoopsUnlisted{
                       .station = id<Coops>("8517986"),
-                      .reason = view::UnlistedReason::not_in_catalog}});
+                      .reason = view::UnlistedReason::not_in_catalog,
+                      .wish = coops_of(had).wish()}});
+    // Back in the next one, it is as it was left.
+    CHECK(view::relist(gone, first) == had);
   }
   SECTION("an unlisted station is listed once a catalog has it") {
     const StationChoice listed =

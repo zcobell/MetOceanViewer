@@ -19,7 +19,8 @@ import MetOceanViewer.Design
 // A field with nothing to offer stays in its place, drawn off, and says
 // why in its tooltip and to screen readers. Under them, why the range's
 // first days have no data here, when the provider keeps no such days (a
-// range carried over from another station). Another station closes what is
+// range carried over from another station), and what was chosen that a new
+// station list no longer offers. Another station closes what is
 // open: it was for the last one.
 ColumnLayout {
     id: bar
@@ -90,6 +91,16 @@ ColumnLayout {
             range: bar.query
             displaySetting: bar.display
         }
+    }
+
+    TextLabel {
+        objectName: "goneNote"
+        Layout.fillWidth: true
+        visible: text !== ""
+        text: bar.query.goneNote
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+        wrapMode: Text.WordWrap
     }
 
     TextLabel {

@@ -43,6 +43,7 @@
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/core/provider/query.hpp"
@@ -64,8 +65,10 @@
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/range_preset.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
+#include "saved_answer_support.hpp"
 
 namespace {
 
@@ -92,12 +95,14 @@ using mov::app::NoValues;
 using mov::app::Ready;
 using mov::app::SettledRange;
 using mov::app::SettlingRange;
+using mov::app::SharedAnswer;
 using mov::app::Stalled;
 using mov::app::standing;
 using mov::app::Waiting;
 using mov::providers::Network;
 using mov::test::GlobalPool;
 using mov::test::must;
+using mov::test::app::answered;
 using mov::test::app::catalog_of;
 using mov::test::app::catalog_text;
 using mov::test::app::Coops;
@@ -106,6 +111,9 @@ using mov::test::app::Ndbc;
 using mov::test::app::pensacola;
 using mov::test::app::ref;
 using mov::test::app::river;
+using mov::test::app::saved_buoy;
+using mov::test::app::saved_pensacola;
+using mov::test::app::saved_river;
 using mov::test::app::test_now;
 using mov::test::providers::answer;
 using mov::test::providers::any_buoy;
@@ -1630,6 +1638,188 @@ TEST_CASE("the selected station behind silent compared ones is told in time",
 
 // ---- Stress ----
 
+// ---- The open session's answers ----
+
+namespace {
+
+/// The members that a session kept, as its comparison is put back.
+void put_back(Rig& rig, const std::vector<SharedAnswer>& answers) {
+  mov::app::KeptMembers kept;
+  std::ranges::transform(answers, kept.begin(), [](const SharedAnswer& a) {
+    return mov::app::KeptMember{.choice = view::from_saved(a->asked.choice),
+                                .shown = true};
+  });
+  rig.set.put_back(kept);
+}
+
+/// The saved answer that member `id` shows; null when it shows a fetch's data.
+[[nodiscard]] SharedAnswer shown_answer(const Rig& rig, MemberId id) {
+  return mov::app::saved_in(rig.fetched(id));
+}
+
+constexpr core::coops::ProductChoice hourly_observed =
+    core::coops::ObservedLevel{.series = core::coops::Observed::hourly};
+
+}  // namespace
+
+TEST_CASE("a restored comparison takes the session's answers",
+          "[app][compare_data][saved_answers]") {
+  const std::vector<SharedAnswer> answers{
+      answered(saved_pensacola(hourly_observed)), answered(saved_river()),
+      answered(saved_buoy())};
+  const bool catalog_first = GENERATE(true, false);
+  INFO("catalog first " << catalog_first);
+  Rig rig{hang, fetch::RetryPolicy::defaults(), catalog_first};
+  rig.time.advance(std::chrono::days{365});
+  rig.saved.replace(answers);
+  put_back(rig, answers);
+  const view::SavedAnswer& any = *answers.front();
+  rig.compare->restore_range(any.asked.range, any.at);
+  // As it was asked for, over the instants of then.
+  const CompareRange saved =
+      SettledRange{.asked = any.asked.range, .at = any.at};
+  CHECK(rig.range() == saved);
+  rig.turn();
+  REQUIRE(rig.land());
+  const auto all_saved = [&] {
+    for (std::size_t i = 0; i < answers.size(); ++i) {
+      CAPTURE(i);
+      const Member& member = must(rig.set.members()[i]);
+      CHECK(shown_answer(rig, member.id) == answers[i]);
+      CHECK(view::saved_choice(member.choice) == answers[i]->asked.choice);
+    }
+    CHECK(rig.sent() == 0);
+  };
+  all_saved();
+  // The catalog, which lands after them or again, changes no question.
+  rig.layers.install<Coops>(layer_of<Coops>(mov::test::app::coops_stations()));
+  rig.turn();
+  REQUIRE(rig.land());
+  all_saved();
+
+  SECTION("another range and back: the saved instants") {
+    rig.compare->set_range(settled_range());
+    rig.time.advance(CompareData::range_settle);
+    REQUIRE(mov::test::drive_until([&] { return rig.sent() > 0; }, 10s));
+    rig.compare->set_range(any.asked.range);
+    rig.time.advance(CompareData::range_settle);
+    REQUIRE(rig.land());
+    CHECK(rig.range() == saved);
+    const std::size_t sent = rig.sent();
+    CHECK(shown_answer(rig, must(rig.set.members()[0]).id) == answers[0]);
+    CHECK(shown_answer(rig, must(rig.set.members()[1]).id) == answers[1]);
+    rig.time.advance(1h);
+    CHECK(rig.sent() == sent);
+  }
+  SECTION("its own signals told nothing while the set was telling") {
+    CHECK_FALSE(rig.told_inside_set);
+  }
+}
+
+TEST_CASE("one gauge in Details and compared, on two datums",
+          "[app][compare_data][saved_answers]") {
+  const SharedAnswer above_navd =
+      answered(saved_pensacola(hourly_observed, core::coops::Datum::navd88));
+  const SharedAnswer above_mhhw =
+      answered(saved_pensacola(hourly_observed, core::coops::Datum::mhhw));
+  Rig rig{hang};
+  rig.time.advance(48h);
+  rig.saved.replace({above_navd, above_mhhw});
+  mov::test::app::restore_choice(rig, above_navd->asked.choice);
+  put_back(rig, {above_mhhw});
+  rig.compare->restore_range(above_mhhw->asked.range, above_mhhw->at);
+  rig.turn();
+  REQUIRE(rig.settle());
+  REQUIRE(rig.land());
+  const MemberId id = must(rig.set.members()[0]).id;
+  CHECK(shown_answer(rig, id) == above_mhhw);
+  const auto* const details = std::get_if<Ready>(&rig.details.state());
+  REQUIRE(details != nullptr);
+  CHECK(source_of(details->arrival) == mov::app::SeriesSource{above_navd});
+  CHECK(rig.sent() == 0);
+}
+
+TEST_CASE("the first station compared brings its saved instants",
+          "[app][compare_data][saved_answers]") {
+  const SharedAnswer level = answered(saved_pensacola(hourly_observed));
+  Rig rig{hang};
+  rig.time.advance(48h);
+  rig.saved.replace({level});
+  mov::test::app::restore_choice(rig, level->asked.choice);
+  REQUIRE(rig.settle());
+  const MemberId id = rig.add(pensacola());
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.range() == CompareRange{SettledRange{.asked = level->asked.range,
+                                                 .at = level->at}});
+  CHECK(shown_answer(rig, id) == level);
+  // Details' display, not one of its own.
+  CHECK(rig.ready(id).shown == std::get<Ready>(rig.details.state()).shown);
+  CHECK(rig.sent() == 0);
+}
+
+TEST_CASE("a restored comparison asks the network when it is told to",
+          "[app][compare_data][saved_answers]") {
+  const std::vector<SharedAnswer> answers{
+      answered(saved_pensacola(hourly_observed)), answered(saved_buoy())};
+  Rig rig{answer};
+  rig.time.advance(5h);
+  rig.saved.replace(answers);
+  put_back(rig, answers);
+  const view::SavedAnswer& any = *answers.front();
+  rig.compare->restore_range(any.asked.range, any.at);
+  const MemberId level = must(rig.set.members()[0]).id;
+  const MemberId waves = must(rig.set.members()[1]).id;
+
+  SECTION("Refresh: all, over the instants of now") {
+    rig.turn();
+    REQUIRE(rig.land());
+    REQUIRE(rig.sent() == 0);
+    rig.compare->refresh();
+    rig.turn();
+    REQUIRE(rig.land());
+    CHECK(shown_answer(rig, level) == nullptr);
+    CHECK(shown_answer(rig, waves) == nullptr);
+    CHECK(instants_of(rig.range()) ==
+          core::range_at(any.asked.range, rig.time.now()));
+  }
+  SECTION("Retry of one that was stopped: over the instants of all") {
+    rig.compare->cancel(level);
+    rig.turn();
+    REQUIRE(rig.land());
+    CHECK(rig.shows<Cancelled>(level));
+    REQUIRE(rig.sent() == 0);
+    rig.compare->retry(level);
+    rig.turn();
+    REQUIRE(rig.land());
+    CHECK(shown_answer(rig, level) == nullptr);
+    CHECK(shown_answer(rig, waves) == answers[1]);
+    CHECK(instants_of(rig.range()) == any.at);
+  }
+}
+
+TEST_CASE("a compared site's series come, and its answer with them",
+          "[app][compare_data][saved_answers]") {
+  const SharedAnswer whole = answered(saved_river());
+  view::SavedAnswer without = *whole;
+  without.site.reset();
+  const auto kept =
+      std::make_shared<const view::SavedAnswer>(std::move(without));
+  Rig rig{hang};
+  rig.saved.replace({kept});
+  put_back(rig, {kept});
+  rig.compare->restore_range(kept->asked.range, kept->at);
+  rig.turn();
+  const MemberId id = must(rig.set.members()[0]).id;
+  CHECK(rig.shows<Fetching>(id));
+  REQUIRE(mov::test::drive_until([&] { return rig.sent() == 1; }, 10s));
+  REQUIRE(rig.fake.transport->complete_all(answer));
+  REQUIRE(rig.land());
+  CHECK(shown_answer(rig, id) == kept);
+  CHECK(rig.sent() == 1);
+  CHECK(rig.idle());
+}
+
 namespace {
 
 [[nodiscard]] unsigned stress_seed() {
@@ -1681,6 +1871,12 @@ TEST_CASE("compared stations come and go at random points",
     stations.emplace_back(station);
   };
   add_layer();
+  // A session with answers over both ranges is opened and closed as well.
+  const std::vector<SharedAnswer> answers{
+      answered(saved_pensacola(core::coops::ObservedVsPredicted{},
+                               core::coops::Datum::msl)),
+      answered(saved_river()), answered(saved_buoy()),
+      answered(saved_river(), settled_range())};
   mov::app::CompareUndo undo{
       rig.set,
       *rig.compare,
@@ -1766,6 +1962,9 @@ TEST_CASE("compared stations come and go at random points",
       case 18:
         undo.undo();
         break;
+      case 19:
+        rig.saved.replace(pick(4) == 0 ? std::vector<SharedAnswer>{} : answers);
+        break;
       default:
         rig.set_zone(pick(2) == 0 ? "UTC" : "America/Chicago");
         break;
@@ -1846,7 +2045,7 @@ TEST_CASE("compared stations come and go at random points",
         // One in six acts from here, but not without end.
         if (inside < 2 and pick(6) == 0) {
           ++inside;
-          act(pick(20));
+          act(pick(21));
           --inside;
         }
       });
@@ -1857,7 +2056,7 @@ TEST_CASE("compared stations come and go at random points",
   QTimer timer;
   timer.setSingleShot(true);
   QObject::connect(&timer, &QTimer::timeout, &rig.context, [&] {
-    act(pick(20));
+    act(pick(21));
     if (stalls < 5 and pick(60) == 0) {
       ++stalls;
       rig.time.advance(mov::app::StationFetch::stall_timeout);

@@ -21,6 +21,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/series_list_model.hpp"
@@ -112,12 +113,16 @@ struct DetailsRig {
       s.preferences.display.zone = zone;
     });
   }
-  mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
-                                 time};
+  mov::app::SavedAnswers saved;
+  mov::app::SelectionFetch fetch{
+      {.selection = selection, .query = query, .saved = saved},
+      providers.refs(),
+      time,
+      time};
   mov::app::Details details{
       {.selection = selection, .query = query, .display = display},
       fetch,
-      {.catalogs = layers, .projects = projects},
+      {.catalogs = layers, .projects = projects, .answers = &saved},
       time,
       time,
       time};

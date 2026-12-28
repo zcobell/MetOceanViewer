@@ -8,9 +8,11 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <variant>
 
 #include "mov/app/clock.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/timer.hpp"
@@ -21,6 +23,26 @@
 #include "mov/view/query_state.hpp"
 
 namespace mov::app {
+
+/// The open session has the answer: nothing was sent.
+struct Restored {
+  /// Never null.
+  SharedAnswer answer;
+  friend bool operator==(const Restored&, const Restored&) = default;
+};
+
+/// What a selection's fetch ends in: its StationFetch's outcomes, and Restored.
+using SelectionOutcome =
+    std::variant<Idle, InMemory, Unlisted, NotOffered, Fetched, Failed, Stalled,
+                 Cancelled, Restored>;
+
+/// What a SelectionFetch follows, and where it looks before it asks.
+struct SelectionFetchSources {
+  const Selection& selection;
+  Query& query;
+  /// The open session's answers.
+  SavedAnswers& saved;
+};
 
 /// The fetch of the selected station's data (docs/gui-design.md §4.3).
 ///
@@ -40,7 +62,18 @@ namespace mov::app {
 ///   generation and the stale drops. A USGS site's series go to
 ///   Query::adopt (the StationFetch's sink), and the data request is the
 ///   query's after the adoption.
-/// - cancel() stops the fetch in flight or the restart due this turn.
+/// - **Saved answers** (SavedAnswers, docs/phase6-design.md §5). Before
+/// anything
+///   is sent, a restart looks for the session's answer to the query's question
+///   (view::question_of), and with one ends Restored. It has the USGS site's
+///   series too, which go to Query::adopt. A site whose series had to be
+///   fetched is looked up again once its series, and so its question, are
+///   known. While an answer is shown, an edit is compared with its question and
+///   not with a request: a catalog that lands changes nothing then, nor does
+///   the time.
+/// - cancel() stops the fetch in flight or the restart due this turn. With a
+///   saved answer to the question it ends Restored: the user is where they were
+///   before they asked for newer data.
 /// - The signals, generation(), loading() and stale_dropped() are the
 ///   StationFetch's.
 ///
@@ -57,11 +90,11 @@ class SelectionFetch : public QObject {
   static constexpr std::chrono::seconds stall_timeout =
       StationFetch::stall_timeout;
 
-  /// `selection`, `query`, the providers, `clock` and `timers` must
-  /// outlive the object.
-  SelectionFetch(const Selection& selection, Query& query,
-                 FetchProviders providers, const Clock& clock,
-                 TimerSource& timers, QObject* parent = nullptr);
+  /// What `sources` name, the providers, `clock` and `timers` must outlive the
+  /// object.
+  SelectionFetch(SelectionFetchSources sources, FetchProviders providers,
+                 const Clock& clock, TimerSource& timers,
+                 QObject* parent = nullptr);
   SelectionFetch(const SelectionFetch&) = delete;
   SelectionFetch& operator=(const SelectionFetch&) = delete;
   SelectionFetch(SelectionFetch&&) = delete;
@@ -70,10 +103,17 @@ class SelectionFetch : public QObject {
   ~SelectionFetch() override = default;
 
   /// Stops the fetch in flight, or the restart due this turn, and ends it
-  /// Cancelled; nothing when neither is there.
+  /// Cancelled, or Restored; nothing when neither is there.
   void cancel();
-  /// Fetches the current selection and query again, now.
+  /// Fetches the current selection and query again, now, from the network: a
+  /// saved answer to them is set aside.
   void retry();
+
+  /// Whether a saved answer to the query's question was set aside, for
+  /// show_saved().
+  [[nodiscard]] bool has_saved() const;
+  /// Ends Restored with that answer, now; nothing without one.
+  void show_saved();
 
   [[nodiscard]] FetchGeneration generation() const noexcept {
     return station_.generation();
@@ -97,11 +137,11 @@ class SelectionFetch : public QObject {
   void progressed(mov::app::FetchGeneration generation,
                   const mov::app::FetchProgress& progress);
   /// What the fetch ended in, with the generation of its started (Idle,
-  /// InMemory, Unlisted and NotOffered have none, nor has a Cancelled restart
-  /// that was due but not begun). Not emitted when a later change stops the
-  /// fetch: the next restart's signals follow.
+  /// InMemory, Unlisted, NotOffered and Restored have none, nor has a Cancelled
+  /// restart that was due but not begun). Not emitted when a later change stops
+  /// the fetch: the next restart's signals follow.
   void outcome(mov::app::FetchGeneration generation,
-               const mov::app::FetchOutcome& outcome);
+               const mov::app::SelectionOutcome& outcome);
   /// A stage result of an older generation was dropped.
   void staleDropped();
 
@@ -115,18 +155,28 @@ class SelectionFetch : public QObject {
   /// Stops the fetch now and restarts it on the zero-delay timer.
   void schedule_restart();
   void restart();
+  /// The saved answer to the query's question, once the query has adopted the
+  /// USGS site's series that came with it; null for none.
+  [[nodiscard]] SharedAnswer saved_answer();
+  /// Stops the fetch and ends Restored with saved_answer(); false, and nothing
+  /// done, without one. Nothing may follow a true: a slot of the outcome may
+  /// have started another fetch.
+  [[nodiscard]] bool give_saved();
   /// The sink of station_: adopts `series` into the query and returns the
-  /// query's request at `now`.
+  /// query's request at `now`, or gives the saved answer to it.
   [[nodiscard]] view::EditedRequest adopt(
       const core::StationId<core::provider::Usgs>& station,
       core::usgs::SiteSeries series, core::Time now);
 
   Query* query_;
+  SavedAnswers* saved_;
   const Clock* clock_;
   StationFetch station_;
   std::unique_ptr<Timer> restart_timer_;
   /// The last fetch ended in data.
   bool fetched_ = false;
+  /// The answer that the last one ended in, Restored; else null.
+  SharedAnswer restored_;
 };
 
 }  // namespace mov::app

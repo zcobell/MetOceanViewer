@@ -11,8 +11,11 @@
 
 #include "mov/app/displayed.hpp"
 #include "mov/app/station_fetch.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/station_ref.hpp"
 
 /// The states of a station's data that Details (DetailsState, details.hpp) and
@@ -27,20 +30,38 @@ struct Loading {
   friend constexpr bool operator==(const Loading&, const Loading&) = default;
 };
 
-/// What a fetch brought: the series, of which station, for which request, and
-/// when.
+/// What a network answered, now or before the session was saved: the series, of
+/// which station, for which request, and when.
 struct FetchedArrival {
-  /// Never null.
-  std::shared_ptr<const RawSeries> raw;
+  AnswerSource raw;
   view::StationRef station;
   /// The request state at the outcome. Compare fetches with
   /// view::edited_request, which ignores the NDBC column.
   view::RequestState request;
-  /// The instants `request`'s range was when it was sent.
+  /// The instants `request`'s range was when it was sent; of a saved answer
+  /// SavedAnswer::at, whatever a Latest range is now.
   core::TimeRange requested;
-  /// When the series arrived.
+  /// When the series arrived from the network.
   core::Time fetched;
 };
+
+/// `answer` as it is given for `request`, which asks its question of `station`.
+[[nodiscard]] FetchedArrival saved_arrival(
+    std::shared_ptr<const view::SavedAnswer> answer, view::StationRef station,
+    view::RequestState request);
+/// The saved answer that `arrival` is; null for what was fetched since the
+/// session was opened.
+[[nodiscard]] std::shared_ptr<const view::SavedAnswer> saved_in(
+    const FetchedArrival& arrival);
+
+/// `arrival` as a session keeps it: the answer to `asked`, of the station
+/// called `name` at `location`. A range that was asked for as "the latest 7
+/// days" stays that, though the compared stations are fetched over its instants
+/// (FetchedArrival::request). An answer that is a saved one already is shared.
+/// Copies the series: they are values.
+[[nodiscard]] std::shared_ptr<const view::SavedAnswer> saved_answer(
+    view::Question asked, const FetchedArrival& arrival, core::StationText name,
+    core::Location location);
 
 /// A project station's series: its file's, all of them. Nobody asked a server
 /// for them, over no range, and they never go out of date.

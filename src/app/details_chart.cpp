@@ -45,7 +45,11 @@ namespace {
           },
           [](const view::NoStation&) { return ChartParameter{}; },
           [](const view::ProjectStation&) { return ChartParameter{}; },
-          [](const view::CoopsUnlisted&) { return ChartParameter{}; }},
+          [&choice](const view::CoopsUnlisted&) -> ChartParameter {
+            // A saved answer that came before the catalog.
+            const auto wished = view::coops_product(choice);
+            return wished ? ChartParameter{*wished} : ChartParameter{};
+          }},
       choice);
 }
 

@@ -17,6 +17,7 @@ namespace mov::app {
 
 class StationLayers;
 class ProjectLayerListModel;
+class SavedAnswers;
 
 /// The source token of a project station, beside the providers' tokens
 /// (core::to_token: "noaa_coops", "usgs", "ndbc"). The one spelling in
@@ -79,26 +80,30 @@ struct StationFacts {
   }
 };
 
-/// Where stations come from: the installed catalogs and the project
-/// layers. Both must outlive what holds this.
+/// Where stations come from: the installed catalogs, the project layers, and
+/// the open session's answers. Each must outlive what holds this.
 struct StationSources {
   const StationLayers& catalogs;
   const ProjectLayerListModel& projects;
+  /// For a station that no installed catalog holds, or not yet; null without
+  /// sessions.
+  const SavedAnswers* answers = nullptr;
 };
 
-/// `ref`'s facts from what `catalogs` and `projects` hold now. A catalog
-/// station its catalog does not hold keeps its id as its name, its
-/// source's token and label, and no place; a station of a removed project
-/// layer keeps only the project token (no id, name, label, slot or
-/// place).
-[[nodiscard]] StationFacts facts_of(const StationLayers& catalogs,
-                                    const ProjectLayerListModel& projects,
+/// `ref`'s facts from what `sources` hold now. A catalog station its catalog
+/// does not hold has the name and place that the session saved, and without
+/// those its id as its name and no place; it keeps its source's token and
+/// label. A station of a removed project layer keeps only the project token (no
+/// id, name, label, slot or place).
+[[nodiscard]] StationFacts facts_of(StationSources sources,
                                     const view::StationRef& ref);
 
-/// The same, from `sources`.
-[[nodiscard]] inline StationFacts facts_of(StationSources sources,
-                                           const view::StationRef& ref) {
-  return facts_of(sources.catalogs, sources.projects, ref);
+/// The same, from catalogs and project layers alone.
+[[nodiscard]] inline StationFacts facts_of(
+    const StationLayers& catalogs, const ProjectLayerListModel& projects,
+    const view::StationRef& ref) {
+  return facts_of(StationSources{.catalogs = catalogs, .projects = projects},
+                  ref);
 }
 
 /// The labels of all of `ref`'s station types, in its provider's order: "Water

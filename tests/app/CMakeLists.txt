@@ -69,6 +69,7 @@ mov_add_test(
         test_query.cpp
         test_refresh_toasts.cpp
         test_release_check.cpp
+        test_saved_answers.cpp
         test_secret_store.cpp
         test_selection.cpp
         test_selection_fetch.cpp
