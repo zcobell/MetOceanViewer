@@ -1418,7 +1418,7 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
 ### 6.3 Compare (D59, D88; K18)
 
 **The parts.** `app::Compare` (`mov/app/compare.hpp`, `AppState::compare()`) owns the set, the data,
-the chart feed, the panel and the announcer. Each of these knows only those named before it.
+the Undo, the chart feed, the panel and the announcer. Each of these knows only those named before it.
 `Compare` decides nothing itself. The map and the search take its set, QML its panel, and `Export`
 its `export_source()`.
 
@@ -1447,7 +1447,16 @@ set, and none of them needs a panel.
   station's (the user's product and datum), else `view::start_member`.
 - Who calls what: search's Shift+Enter calls `add`, Shift-click calls `toggle`, and Details' "Add to
   compare" is the panel's `addCandidate`.
-- `remove(id)` and `set_shown(id, shown)` do nothing for a member that has left. No undo (Q10).
+- `add` and `toggle` tell of a station let in (`letIn`) or taken out (`takenOut`) after its `added`
+  or `removed`. The listeners that follow the members take the latter two, and the announcer the
+  former, so a change to many members is not one message for each.
+- `remove(id)` and `set_shown(id, shown)` do nothing for a member that has left. One station taken
+  out has no Undo (Q10).
+- `clear()` takes all members out and returns them as `KeptMembers`: a `KeptMember{choice, shown}`
+  for each slot that was taken, without its `MemberId`. `removed` comes for each, then
+  `cleared(count)`. `put_back(kept)` makes them members again in their slots, with new ids: `added`
+  for each, then `restored(count)`. It works on an empty set only, and leaves out a station whose
+  project layer is gone.
 - `adopt(MemberId, StationId, SiteSeries, now)` applies `view::adopt_member` at the sink's `now` and
   returns the member, or null when it has left. It emits nothing, since the member's fetch calls it.
   (`Query::adopt` does emit `menusChanged` and `choiceChanged`; what it leaves out is
@@ -1462,7 +1471,8 @@ set, and none of them needs a panel.
 - A removed project layer's members leave with it (`forget_layer`). The station has no name by then,
   so the announcement is one message naming the layer (`layerForgotten`), not one a member.
 - **State before signals.** Every change is made before its first signal. When a layer goes, all its
-  members have left when the first `removed` comes. When a catalog lands, every choice is new when the
+  members have left when the first `removed` comes, and so it is for `clear()`. `put_back` has them
+  all in when the first `added` comes. When a catalog lands, every choice is new when the
   first `choiceChanged` comes.
 - **No listener of the set's signals adds or removes a member** (`qFatal`, counted as in
   `StationFetch`). So a signal is still true when the last listener hears it, and nobody has to look
@@ -1477,6 +1487,21 @@ set, and none of them needs a panel.
   `optional<MemberId>` (`highlighted()`, `highlight(id)`, `highlightedChanged`). It never names a
   member that has left: when one leaves, `highlightedChanged` comes before the first `removed`. A
   hidden member can be highlighted.
+
+**Clear and Undo (D152).** `app::CompareUndo` clears the set and holds what an Undo brings back: an
+`optional<ClearedCompare>` (`offer()`). A `ClearedCompare` is the `KeptMembers` with the range as it
+was asked for, and has at least one station, so nothing to undo is `nullopt` and never an empty one.
+
+- The set does not know the range, and `CompareData` forgets it with the last member. So `clear()`
+  reads it first, and `undo()` calls `set_range` right after `put_back`, before the next turn starts
+  the fetches. The data load again once the range has settled (400 ms, below). A Latest range is
+  resolved anew. A set that was cleared before it had a range starts with the `Query`'s.
+- The first `added` ends the offer. Clearing an empty set leaves it as it is.
+- Meanwhile the kept choices are relisted when a catalog lands (`view::relist_member`), and a
+  removed project layer's stations leave them. The offer still knows how many were taken out:
+  "5 stations removed from compare", and "Undo, bring back 4 stations". With none left it ends.
+- Not brought back: the highlight, the chart's window, a Cancel. The measure is the chart feed's and
+  did not change.
 
 **Panel.** `app::ComparePanel` (`QAbstractListModel`, `AppState::comparePanel`) is the model of the
 Details card in Compare mode. It works over the set, the fetches, the chart feed, the `Selection`
@@ -1517,7 +1542,9 @@ and the `Query`. QML sees the panel, not the set.
 - **Announcements.** `app::CompareAnnouncer` listens to the set and the fetches, and words what they
   tell. In Compare mode the card announces that (`ComparePanel::announced`). Outside it a toast says
   it, since there is no row to show it. A refusal is always a toast. A removed layer is one message
-  (`CompareSet::layerForgotten`).
+  (`CompareSet::layerForgotten`), and so are a cleared set (`cleared`) and its Undo (`restored`).
+- **Clearing.** `clear()` and `undoClear()` are `CompareUndo`'s. `canUndoClear`, `clearedText` and
+  `undoName` are what the emptied card shows.
 
 **Fetch seam.** `app::StationFetch` is one station, one request and one `KeptChain`, with the stall
 timer, the generation, the two stages of USGS and the outcome signals. `start(EditedRequest,
@@ -2520,6 +2547,17 @@ The layout is A2's (§0.4).
       name elides and has a tooltip.
     - Checked, the button's tooltip reads "Back to <station>", or "Leave compare" when no station is
       selected. The star hides in Compare mode.
+  - **Remove all (D152)** is an `IconButton` in the star's place, `compareClearButton`: "Remove all
+    5 stations from compare". It shows from two stations on. At one the row's cross does the same,
+    and at none there is nothing to remove. It is the leftmost, so the others do not move when it
+    comes or goes, and the row stays at five buttons. It asks nothing, and has no shortcut and no
+    menu command. The expanded chart does not have it.
+    - The rows go at once, without their fade.
+    - The emptied card has, in the list's place over the hint, "5 stations removed from compare" and
+      Undo (`compareCleared`), for as long as `CompareUndo` offers it (§6.3), also after the card
+      was closed and opened again. It is no toast, which leaves after 6 s.
+    - The focus goes to Undo, and from there to the list's current row, with its ring when the
+      keyboard pressed the button.
     - A `Station | Compare 3` segmented control is 216 px. It fits in the bar only when Parameter
       and Datum are gone, that is in Compare mode, so Station mode would have no way in.
   - **In Compare mode** the header reads "Compare · 3 of 6 stations", the measure or quantity, and
@@ -2651,7 +2689,8 @@ The layout is A2's (§0.4).
   refused. A fetch that failed is announced by itself. The stations that loaded are announced
   together, once none is on its way any more: "6 of 6 stations loaded". Six messages in a row would
   each cut off the one before. A removed layer is one message that names the layer, since its
-  stations have no name by then.
+  stations have no name by then. "Remove all" is one message, "5 stations removed from compare", and
+  its Undo another, "5 stations back in compare".
 
 ### 7.4 Export dialog
 
@@ -2850,8 +2889,8 @@ line end) says which station it is, as GM proposed (Q6).
 | `view`: compare, export | `as_member`, `station_of`, `start_member`, `relist_member` and `adopt_member` over every choice; `member_series` per measure and `SitsOut`; `plan_export` for each problem, and the pinned order (a request with two problems reports the first); over every set of up to three members, refused exactly when `io::assemble`, the writer or the CSV's precondition would, else the same table, sample by sample; compare tables grouped by column key; a mixed-datum compare CSV as whole text, station netCDF and IMEDS samples read back; two stations of one name in IMEDS; two labels of one token; skipped members with their reasons; `file_stem` for every `StationRef` kind and over hostile names; the names' days | every preset; 90 % gate |
 | `io` | `assemble` and `in_system`; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
 | Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: equal to the reference, bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held; `fuzz_file_stem` (bytes → a project station's id and name): a legal, short, valid UTF-8 name | `fuzz` preset |
-| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `drawingChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, on a Missing row inside an unbroken line, and after now; the keyboard past the last observation, into the prediction and back; the now line in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch`; `CompareSet` slots, cap, refusals, a station that comes back as another member, adopt and relist, a removed layer, what each change tells, and the state at each signal; `ComparePanel` rows against slots, the model inside its own begin and end, the mode, the candidate; `CompareData` with `FakeTransport` and `ManualTime`: nothing told while the set tells, members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel at every poll of the stop token and while the write is queued (target unchanged, lock released, toast "cancelled"), Export destroyed at every poll (target unchanged, no temp file left), a read-only target, a missing folder, a folder as target, a link, skipped members listed, warnings and `not_durable` worded, the 1 s toast; `ChartTableModel`: rows, digits and years, only the last merge shown, a failed one said | `qt`, every CI OS; 80 % gate |
-| QML | `QuickHarness` with the real `LineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; the zoom pill's text and Reset; the pill's wording per case (one day, whole days, two years); the layout and flight cases of §7.1; the header with five buttons and a long name; the Compare button's badge and both ways; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; the table (what a row reads, its keys, columns at 960 × 600, the crosshair and the overview under it); plain text over each | `qt` |
+| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `drawingChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, on a Missing row inside an unbroken line, and after now; the keyboard past the last observation, into the prediction and back; the now line in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch`; `CompareSet` slots, cap, refusals, a station that comes back as another member, adopt and relist, a removed layer, all taken out and put back, what each change tells, and the state at each signal; `CompareUndo` what comes back, how long it is offered, a layer removed and a catalog landing meanwhile; `ComparePanel` rows against slots, the model inside its own begin and end, the mode, the candidate; `CompareData` with `FakeTransport` and `ManualTime`: nothing told while the set tells, members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel at every poll of the stop token and while the write is queued (target unchanged, lock released, toast "cancelled"), Export destroyed at every poll (target unchanged, no temp file left), a read-only target, a missing folder, a folder as target, a link, skipped members listed, warnings and `not_durable` worded, the 1 s toast; `ChartTableModel`: rows, digits and years, only the last merge shown, a failed one said | `qt`, every CI OS; 80 % gate |
+| QML | `QuickHarness` with the real `LineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; the zoom pill's text and Reset; the pill's wording per case (one day, whole days, two years); the layout and flight cases of §7.1; the header with five buttons and a long name; the Compare button's badge and both ways; Remove all and Undo by hand, by keyboard and by a held key; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; the table (what a row reads, its keys, columns at 960 × 600, the crosshair and the overview under it); plain text over each | `qt` |
 | GUI | Xvfb and Mesa, the chart's pixels at ratios of 1, 1.25, 1.5 and 2: a line's color at a sample; the background at a gap wider than a column; a stroke through one narrower; markers; the crosshair pixel; the now line, with no observed pixel after it; no line pixel under the zoom pill or "Now"; dark theme; high-contrast width; residual pane stacked; Overlay and Stacked; compare rings and letters on the map; PNG export decoded (size, a line pixel); PDF export: the plot is paths (no image object in the file), page size by locale, the title's text present; the plain-text check over the chart; screenshots saved for review (D85) | `gui` |
 | Bench | `tools/bench/chart_bench` on the application's chart; the stages of a frame, p50 and p95; the adversaries; 6 × 87,600 (a 6-minute year) in overlay and 6 stacked panes; reported, not judged. Its smoke test checks the report's shape | by hand, Release; the smoke test `gui` |
 
@@ -2937,7 +2976,7 @@ page recommended.
 | Q7 | Compare measures | Observed, Predicted, Residual; a member without the measure stays, dimmed, with the reason; changing the measure fetches nothing |
 | Q8 | Mixed quantities and panes | Allowed, each in its own pane; a prediction shares its observed quantity's axis and a gust its wind speed's; STND series of two stations never share one; the panel shows at most 3 panes, the expanded chart all |
 | Q9 | Per-member query exceptions | None in Phase 5: a member keeps the choice it had when added (the user's for the selected station, `start_choice` otherwise); range, units and zone are shared |
-| Q10 | Undo after removing a member | None; removal is explicit and announced |
+| Q10 | Undo after removing a member | None after one station's cross; removal is explicit and announced. "Remove all" has Undo in the emptied card, until a station is added (decided 2026-12-27, owner: D152) |
 | Q11 | Is the compare set remembered? | For the run only; sessions in Phase 6 |
 | Q12 | What does a data export hold? | The shown series over the fetched range in display units (netCDF in canonical units, said in the toast), with a visible-window option; IMEDS only with one series per station and one quantity |
 | Q13 | Compare data export | One table per (quantity, unit, datum) key, every member with its own datum; CSV writes the tables into one file, IMEDS only one table (Q29); no union or resampling |

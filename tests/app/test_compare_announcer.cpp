@@ -234,6 +234,38 @@ TEST_CASE("a station that the user takes out is told",
   CHECK(rig.toasts().empty());
 }
 
+TEST_CASE("clearing and its Undo are one message each",
+          "[app][compare_announcer]") {
+  Rig rig;
+  rig.panel.setComparing(true);
+  rig.set.add(buoy(1));
+  rig.set.add(buoy(3));
+  rig.time.advance(0ms);
+  rig.set.add(buoy(4));  // it waits for the time to go on
+  const auto first_landed = [&] {
+    return not mov::app::can_cancel(
+        *rig.state->compare().data().state(must(rig.set.members().front()).id));
+  };
+  REQUIRE(mov::test::drive_until(first_landed, 30s));
+  rig.said.clear();
+  // Not that they have loaded: they are gone.
+  rig.panel.clear();
+  CHECK(rig.said == Lines{"3 stations removed from compare"});
+  rig.panel.undoClear();
+  CHECK(rig.said ==
+        Lines{"3 stations removed from compare", "3 stations back in compare"});
+  rig.said.clear();
+  rig.time.advance(mov::app::CompareData::range_settle);
+  REQUIRE(rig.land());
+  CHECK(rig.said == Lines{"3 of 3 stations loaded"});
+  CHECK(rig.toasts().empty());
+
+  // One station by itself is told by its name still.
+  rig.said.clear();
+  rig.set.add(buoy(5));
+  CHECK(rig.said == Lines{"42005 added to compare as D"});
+}
+
 TEST_CASE("a selected station that a full set has no room for is told once",
           "[app][compare_announcer]") {
   Rig rig;

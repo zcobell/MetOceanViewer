@@ -1816,7 +1816,11 @@ class ComparedAnswers {
 // - compare-mixed-{light,dark}.png: one refused, one that loads for ever;
 //   compare-five-mixed: a fifth, so in two columns;
 // - compare-empty.png: none yet; compare-full.png: no room for the selected
-// one.
+//   one;
+// - compare-two-{light,dark}.png and compare-five-{light,dark}.png: two and
+//   five, with "Remove all" hovered in compare-five-hover.png;
+// - compare-cleared-{light,dark}.png: after it, without a selected station and,
+//   in compare-cleared-selected.png, with one, Undo having the focus.
 TEST_CASE("Screenshots of the compared stations",
           "[screenshot][chart_window][compare]") {
   PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
@@ -1890,6 +1894,25 @@ TEST_CASE("Screenshots of the compared stations",
   // As chips: a Retry, and two that wait, with Cancel.
   add({"8729108"}, 2);
   shoot_all("compare-five-mixed");
+
+  clear();
+  add({"8729840", "8735180"}, 2);
+  shoot_all("compare-two");
+  add({"8729108", "8737048", "8729210"}, 5);
+  shoot_all("compare-five");
+  auto* const remove_all =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("compareClearButton"));
+  REQUIRE(remove_all != nullptr);
+  mov::test::Pointer pointer{rig.window()};
+  pointer.hover(remove_all->mapToScene(
+      QPointF{remove_all->width() / 2, remove_all->height() / 2}));
+  rig.shoot("compare-five-hover.png", cards_quiet);
+  pointer.hover(QPointF{4, 4});
+  remove_all->forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(QMetaObject::invokeMethod(remove_all, "click"));
+  rig.shoot("compare-cleared-selected.png", cards_quiet);
+  state.selection()->clear();
+  shoot_all("compare-cleared");
 }
 
 // Saves, as above, the comparison over the window (docs/chart-design.md §7.2,

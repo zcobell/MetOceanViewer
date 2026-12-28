@@ -438,6 +438,7 @@ Item {
         contentFocus: details.comparing ? details.modeButton : detailsPanel.mainItem
         onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
+        onClearCompareRequested: byKeyboard => compareContent.clear(byKeyboard)
         pinned: [
             QueryBar {
                 id: queryBar

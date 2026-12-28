@@ -44,8 +44,9 @@ unfold_less
 language
 add
 
-# Details panel: favorite, download, expand, close, Retry
+# Details panel: favorite, download, expand, close, Retry; Compare's Remove all
 star
+playlist_remove
 download
 open_in_full
 stacked_line_chart

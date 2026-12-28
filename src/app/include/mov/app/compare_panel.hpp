@@ -25,6 +25,7 @@
 #include "mov/app/compare_data.hpp"
 #include "mov/app/compare_range_field.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/compare_undo.hpp"
 #include "mov/app/compare_words.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/query.hpp"
@@ -49,6 +50,7 @@ struct Candidate {
 struct ComparePanelServices {
   CompareSet& set;
   CompareData& data;
+  CompareUndo& undo;
   CompareChartFeed& feed;
   /// For the candidate, and for a member's Details.
   Selection& selection;
@@ -102,6 +104,12 @@ class ComparePanel : public QAbstractListModel {
   /// empty while it is on.
   Q_PROPERTY(
       QString candidateNote READ candidateNote NOTIFY candidateChanged FINAL)
+
+  /// All stations were removed, and undoClear() brings them back (CompareUndo):
+  /// what the card says then, and the Undo button's name.
+  Q_PROPERTY(bool canUndoClear READ canUndoClear NOTIFY undoChanged FINAL)
+  Q_PROPERTY(QString clearedText READ clearedText NOTIFY undoChanged FINAL)
+  Q_PROPERTY(QString undoName READ undoName NOTIFY undoChanged FINAL)
 
   /// What the chart draws of every member: "Observed", "Predicted",
   /// "Residual" (view::measures).
@@ -202,6 +210,12 @@ class ComparePanel : public QAbstractListModel {
   }
 
   Q_INVOKABLE void remove(int row);
+  /// CompareUndo::clear and undo: takes all stations out, and brings them back.
+  Q_INVOKABLE void clear();
+  Q_INVOKABLE void undoClear();
+  [[nodiscard]] bool canUndoClear() const;
+  [[nodiscard]] QString clearedText() const;
+  [[nodiscard]] QString undoName() const;
   Q_INVOKABLE void setShown(int row, bool shown);
   /// CompareData::retry and cancel of the row's member.
   Q_INVOKABLE void retry(int row);
@@ -260,6 +274,7 @@ class ComparePanel : public QAbstractListModel {
   void countChanged();
   void comparingChanged();
   void candidateChanged();
+  void undoChanged();
   void measureChanged();
   void wordsChanged();
   /// `text` is to be announced, politely.
@@ -300,6 +315,7 @@ class ComparePanel : public QAbstractListModel {
 
   CompareSet* set_;
   CompareData* data_;
+  CompareUndo* undo_;
   CompareChartFeed* feed_;
   Selection* selection_;
   Query* query_;

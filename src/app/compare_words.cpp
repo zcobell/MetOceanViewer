@@ -35,6 +35,12 @@ namespace mov::app::compare_words {
 
 namespace {
 
+/// "1 station", "5 stations".
+[[nodiscard]] QString counted(std::size_t stations) {
+  return stations == 1 ? QStringLiteral("1 station")
+                       : QStringLiteral("%1 stations").arg(stations);
+}
+
 [[nodiscard]] QString sits_out(const view::SitsOut& why) {
   return std::visit(
       core::Overloaded{
@@ -263,11 +269,7 @@ QString unit_line(const ChartContent& chart) {
 }
 
 QString loaded(std::size_t answered, std::size_t members) {
-  return QStringLiteral("%1 of %2 %3 loaded")
-      .arg(answered)
-      .arg(members)
-      .arg(members == 1 ? QStringLiteral("station")
-                        : QStringLiteral("stations"));
+  return QStringLiteral("%1 of %2 loaded").arg(answered).arg(counted(members));
 }
 
 QString no_chart(bool loading) {
@@ -285,6 +287,18 @@ QString already_in(const QString& station, const QString& letter) {
 
 QString taken_out(const QString& station) {
   return QStringLiteral("%1 removed from compare").arg(station);
+}
+
+QString all_taken_out(std::size_t stations) {
+  return QStringLiteral("%1 removed from compare").arg(counted(stations));
+}
+
+QString all_back(std::size_t stations) {
+  return QStringLiteral("%1 back in compare").arg(counted(stations));
+}
+
+QString undo_name(std::size_t stations) {
+  return QStringLiteral("Undo, bring back %1").arg(counted(stations));
 }
 
 QString layer_left(const QString& layer, std::size_t members) {

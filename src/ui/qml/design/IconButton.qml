@@ -13,8 +13,9 @@ import QtQuick.Templates as T
 // Escape hides the tooltip until the pointer or the focus comes back.
 // Checkable: checked, the icon takes the accent on a tint of it, and it is
 // still a button to screen readers, a pressed one. Space and Enter press
-// it; the focus ring shows on keyboard focus. A `badge` above 0 shows that
-// count at the icon's corner; say what it counts in Accessible.description.
+// it, once however long they are held; the focus ring shows on keyboard
+// focus. A `badge` above 0 shows that count at the icon's corner; say what it
+// counts in Accessible.description.
 //
 // A checkable one whose icon says the state (a favorite's star) sets
 // `fillsWhenChecked`: checked, the icon is drawn filled in `filledColor`
@@ -51,8 +52,19 @@ T.AbstractButton {
     // Set, not bound, so that Escape can close it.
     onToolTipWantedChanged: toolTip.visible = control.toolTipWanted
 
-    Keys.onReturnPressed: control.click()
-    Keys.onEnterPressed: control.click()
+    // A key held down presses once: what its press leads to may put the focus on
+    // another button. Space presses on its release, and on X11 and Wayland each
+    // repeat is a release and a press.
+    Keys.onReturnPressed: event => {
+        if (!event.isAutoRepeat)
+            control.click();
+    }
+    Keys.onEnterPressed: event => {
+        if (!event.isAutoRepeat)
+            control.click();
+    }
+    Keys.onSpacePressed: event => event.accepted = event.isAutoRepeat
+    Keys.onReleased: event => event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat
     Keys.onEscapePressed: event => {
         event.accepted = toolTip.visible;
         toolTip.close();

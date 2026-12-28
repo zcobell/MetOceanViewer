@@ -14,7 +14,8 @@ import QtQuick.Templates as T
 //   Danger     an action that destroys something: red on a tint of red
 //   Quiet      an action that should recede: primary text on a sunken fill
 //
-// Space and Enter press it; the focus ring shows on keyboard focus.
+// Space and Enter press it, once however long they are held; the focus ring shows
+// on keyboard focus.
 T.Button {
     id: control
 
@@ -63,8 +64,19 @@ T.Button {
     // nothing to give back to (the checklist of gui-design §6.4).
     focusPolicy: Qt.StrongFocus
 
-    Keys.onReturnPressed: control.click()
-    Keys.onEnterPressed: control.click()
+    // A key held down presses once: what its press leads to may put the focus on
+    // another button. Space presses on its release, and on X11 and Wayland each
+    // repeat is a release and a press.
+    Keys.onReturnPressed: event => {
+        if (!event.isAutoRepeat)
+            control.click();
+    }
+    Keys.onEnterPressed: event => {
+        if (!event.isAutoRepeat)
+            control.click();
+    }
+    Keys.onSpacePressed: event => event.accepted = event.isAutoRepeat
+    Keys.onReleased: event => event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat
 
     contentItem: Item {
         implicitWidth: content.implicitWidth

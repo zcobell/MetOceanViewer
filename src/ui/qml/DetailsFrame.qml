@@ -14,7 +14,9 @@ import MetOceanViewer.Design
 // it are buttons that stay in both modes: Compare, with the number of compared
 // stations; Export, which asks for the export dialog; Expand, which asks for the
 // chart over the window, once there is one; and Close, which clears the
-// selection and ends Compare mode. The favorite star is the station's alone.
+// selection and ends Compare mode. The favorite star is the station's alone. In
+// its place Compare mode has the button that takes every station out, once there
+// are two (at one, the row's cross does the same).
 //
 // Under the header is `pinned`, which never scrolls: the Shell's QueryBar, or
 // CompareBar. The items declared inside the frame are its content: the Shell's
@@ -71,6 +73,8 @@ Card {
     signal expandRequested
     // The export button was pressed: the Shell opens the export dialog.
     signal exportRequested
+    // All compared stations are to go. `byKeyboard`: the button's ring showed.
+    signal clearCompareRequested(bool byKeyboard)
 
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
@@ -148,6 +152,18 @@ Card {
                         // (a full list adds nothing).
                         star.checked = Qt.binding(() => frame.favorites?.selectedIsFavorite ?? false);
                     }
+                }
+
+                IconButton {
+                    id: clearButton
+
+                    readonly property int stations: frame.comparePanel?.count ?? 0
+
+                    objectName: "compareClearButton"
+                    visible: frame.comparing && clearButton.stations >= 2
+                    glyph: Icons.playlist_remove
+                    text: qsTr("Remove all %1 stations from compare").arg(clearButton.stations)
+                    onClicked: frame.clearCompareRequested(clearButton.visualFocus)
                 }
 
                 // Compare mode on or off. Off, without a selected station, there

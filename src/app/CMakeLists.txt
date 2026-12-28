@@ -54,6 +54,7 @@ mov_add_module(
         compare_panel.cpp
         compare_range_field.cpp
         compare_set.cpp
+        compare_undo.cpp
         compare_words.cpp
         compared_marks.cpp
         data_state.cpp
@@ -142,6 +143,7 @@ mov_add_module(
         include/mov/app/compare_panel.hpp
         include/mov/app/compare_range_field.hpp
         include/mov/app/compare_set.hpp
+        include/mov/app/compare_undo.hpp
         include/mov/app/compare_words.hpp
         include/mov/app/data_state.hpp
         include/mov/app/details.hpp

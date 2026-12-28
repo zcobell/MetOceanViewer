@@ -3,15 +3,17 @@
 
 // The Details card in Compare mode, in the Shell (DetailsFrame.qml,
 // CompareBar.qml, CompareContent.qml; docs/chart-design.md §7.3): the way in
-// and out, the list by hand and by keyboard, the selected station's row, the
-// chart, and what a screen reader hears. The words are app's
-// (test_compare_panel.cpp, test_compare_words.cpp); the letters and the
-// highlighted line are the chart's (test_chart_compare.cpp).
+// and out, the list by hand and by keyboard, Remove all and its Undo, the
+// selected station's row, the chart, and what a screen reader hears. The words
+// are app's (test_compare_panel.cpp, test_compare_words.cpp); the letters and
+// the highlighted line are the chart's (test_chart_compare.cpp).
 
 #include <QAccessible>
 #include <QDateTime>
+#include <QImage>
 #include <QPointF>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QRectF>
 #include <QString>
 #include <QStringList>
@@ -20,6 +22,7 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 #include <chrono>
 #include <string>
 #include <string_view>
@@ -28,6 +31,7 @@
 #include "../app/catalog_test_support.hpp"
 #include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
+#include "held_key.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_color.hpp"
@@ -175,6 +179,8 @@ struct Rig {
         },
         5s));
   }
+  /// Places every item now: a layout does so only as the next frame is made.
+  void lay_out() { REQUIRE_FALSE(harness().window().grabWindow().isNull()); }
   void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
     harness().press_key(key, modifiers);
   }
@@ -557,6 +563,168 @@ TEST_CASE("five stations stand in two columns", "[ui][compare_card]") {
   CHECK(rig.focused().starts_with("B, "));
   rig.press(Qt::Key_Up);
   CHECK(rig.focused().starts_with("B, "));
+}
+
+// ---- Remove all, and Undo ----
+
+TEST_CASE("Remove all is offered from two stations on, before the others",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(7));
+  rig.add({1, 2});
+  CHECK_FALSE(rig.shows("compareClearButton"));  // Details has its star
+  rig.panel().setComparing(true);
+  const QQuickItem& button = rig.item("compareClearButton");
+  CHECK(button.isVisible());
+  CHECK_FALSE(rig.shows("favoriteButton"));
+  CHECK(mov::test::icon_of(rig.harness(), button, "playlist_remove")
+            ->isVisible());
+  mov::test::check_target_size(button);
+  const QQuickItem& compare = rig.item("compareButton");
+  rig.lay_out();
+  CHECK(button.mapToScene({}).x() < compare.mapToScene({}).x());
+  mov::test::tab_to(rig.harness(), button);
+  CHECK(rig.focused() == "Remove all 2 stations from compare");
+  CHECK(mov::test::focus_ring_shown(button));
+  mov::test::tab(rig.harness());
+  CHECK(compare.hasActiveFocus());
+  rig.add({5});
+  CHECK(button.property("text").toString() ==
+        QStringLiteral("Remove all 3 stations from compare"));
+
+  // The others stand where they did.
+  rig.lay_out();
+  const double at = compare.mapToScene({}).x();
+  rig.panel().remove(0);
+  rig.panel().remove(0);
+  CHECK_FALSE(button.isVisible());
+  rig.lay_out();
+  CHECK(compare.mapToScene({}).x() == at);
+}
+
+TEST_CASE("Remove all empties the card at once, and Undo fills it again",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2, 5});
+  rig.panel().setShown(1, false);
+  CHECK_FALSE(rig.shows("compareCleared"));
+  const Announcements announcements;
+  const bool by_keyboard = GENERATE(false, true);
+  CAPTURE(by_keyboard);
+  const auto press_it = [&](const char* name) {
+    if (by_keyboard) {
+      mov::test::tab_to(rig.harness(), rig.item(name));
+      rig.press(Qt::Key_Space);
+    } else {
+      rig.harness().click(rig.item(name));
+    }
+  };
+
+  press_it("compareClearButton");
+  CHECK(rig.panel().count() == 0);
+  CHECK(rig.shows("detailsFrame"));
+  CHECK_FALSE(rig.shows("compareClearButton"));
+  CHECK_FALSE(rig.shows("compareMembers"));
+  CHECK_FALSE(rig.shows("compareChart"));
+  CHECK(rig.text_in("compareHeading", "cardOverline") ==
+        "Compare · 0 of 6 stations");
+  CHECK(rig.text_in("compareHeading", "cardTitle") == "Compare stations");
+  CHECK(rig.text("compareClearedText") == "3 stations removed from compare");
+  CHECK(rig.shows("compareHint"));
+  CHECK_FALSE(rig.range().property("available").toBool());
+  const QQuickItem& undo = rig.item("compareUndoClear");
+  CHECK(undo.hasActiveFocus());
+  CHECK(mov::test::focus_ring_shown(undo) == by_keyboard);
+  CHECK(rig.focused() == "Undo, bring back 3 stations");
+  // It stands over the hint, at the card's right.
+  rig.lay_out();
+  const QQuickItem& hint = rig.item("compareHint");
+  CHECK(undo.mapToScene({}).y() < hint.mapToScene({}).y());
+  CHECK(undo.mapToScene(QPointF{undo.width(), 0}).x() ==
+        hint.mapToScene(QPointF{hint.width(), 0}).x());
+
+  press_it("compareUndoClear");
+  CHECK(rig.letters() == "ABC");
+  CHECK_FALSE(rig.shows("compareCleared"));
+  CHECK_FALSE(rig.shows("compareHint"));
+  CHECK(rig.shows("compareClearButton"));
+  CHECK_FALSE(mov::test::must(rig.state().compare().set().members()[1]).shown);
+  const QQuickItem& last = rig.row(2);
+  CHECK(last.hasActiveFocus());
+  CHECK(mov::test::focus_ring_shown(*item_in(last, "compareRowBackground")) ==
+        by_keyboard);
+
+  REQUIRE(announcements.heard().size() == 2);
+  CHECK(announcements.heard()[0].message ==
+        QStringLiteral("3 stations removed from compare"));
+  CHECK(announcements.heard()[1].message ==
+        QStringLiteral("3 stations back in compare"));
+}
+
+TEST_CASE("a key held on Remove all does not run into Undo",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2});
+  const auto repeat = GENERATE(from_range(mov::test::key_repeats));
+  const auto key = GENERATE(from_range(mov::test::activation_keys));
+  CAPTURE(key.name);
+  mov::test::tab_to(rig.harness(), rig.item("compareClearButton"));
+  mov::test::hold(rig.harness(), key, repeat);
+  CHECK(rig.panel().count() == 0);
+  CHECK(rig.item("compareUndoClear").hasActiveFocus());
+}
+
+TEST_CASE("the tooltip of Remove all goes with its button",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2});
+  const QQuickItem& button = rig.item("compareClearButton");
+  const QObjectList& children = button.children();
+  const auto found = std::ranges::find_if(children, [](const QObject* child) {
+    return child->inherits("QQuickToolTip");
+  });
+  REQUIRE(found != children.end());
+  const QObject& tool_tip = **found;
+  rig.harness().hover(button);
+  REQUIRE(mov::test::wait_until_opened(tool_tip));
+  rig.harness().click(button);
+  CHECK(mov::test::wait_until_closed(tool_tip));
+  // Nor is it back before the pointer is.
+  rig.panel().undoClear();
+  CHECK_FALSE(tool_tip.property("visible").toBool());
+}
+
+TEST_CASE("the selected station is offered under a cleared comparison",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.state().selection()->select(gauge(1));
+  rig.compare({1, 2});
+  CHECK_FALSE(rig.shows("compareCandidate"));
+  rig.harness().click(rig.item("compareClearButton"));
+  CHECK(rig.shows("compareCandidate"));
+  CHECK(rig.text("candidateName") == "Alder");
+  rig.lay_out();
+  CHECK(rig.item("compareCandidate").mapToScene({}).y() >
+        rig.item("compareHint").mapToScene({}).y());
+  // Adding it ends the offer.
+  rig.harness().click(rig.item("candidateAdd"));
+  CHECK(rig.letters() == "A");
+  CHECK_FALSE(rig.shows("compareCleared"));
+}
+
+TEST_CASE("Undo is still there when the card is opened again",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2});
+  rig.harness().click(rig.item("compareClearButton"));
+  rig.harness().click(rig.item("detailsCloseButton"));
+  CHECK_FALSE(rig.shows("detailsFrame"));
+  rig.state().selection()->select(gauge(5));
+  rig.panel().setComparing(true);
+  rig.settle();
+  CHECK(rig.shows("compareCleared"));
+  rig.harness().click(rig.item("compareUndoClear"));
+  CHECK(rig.letters() == "AB");
 }
 
 // ---- The selected station ----

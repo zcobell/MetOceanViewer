@@ -45,6 +45,13 @@ CompareAnnouncer::CompareAnnouncer(CompareAnnouncerServices services,
       [this](const Member& member) { under_way_.erase(member.id); });
   QObject::connect(&services_.set, &CompareSet::addRefused, this,
                    &CompareAnnouncer::on_refused);
+  QObject::connect(&services_.set, &CompareSet::letIn, this,
+                   &CompareAnnouncer::on_let_in);
+  QObject::connect(&services_.set, &CompareSet::cleared, this,
+                   &CompareAnnouncer::on_cleared);
+  QObject::connect(
+      &services_.set, &CompareSet::restored, this,
+      [this](std::size_t members) { say(compare_words::all_back(members)); });
   QObject::connect(&services_.set, &CompareSet::takenOut, this,
                    &CompareAnnouncer::on_taken_out);
   QObject::connect(&services_.set, &CompareSet::layerForgotten, this,
@@ -104,7 +111,7 @@ void CompareAnnouncer::act(ActionId id, RequestGeneration /*generation*/) {
   }
 }
 
-void CompareAnnouncer::on_added(const Member& member, view::CompareSlot slot) {
+void CompareAnnouncer::on_added(const Member& member) {
   under_way_.insert(member.id);
   const view::StationRef station = view::station_of(member.choice);
   if (const auto* const project =
@@ -112,7 +119,16 @@ void CompareAnnouncer::on_added(const Member& member, view::CompareSlot slot) {
     layers_.insert_or_assign(project->layer,
                              facts_of(services_.stations, station).label);
   }
+}
+
+void CompareAnnouncer::on_let_in(const view::StationRef& station,
+                                 view::CompareSlot slot) {
   say(compare_words::added(name_of(station), letter_of(slot)));
+}
+
+void CompareAnnouncer::on_cleared(std::size_t members) {
+  arrived_ = false;  // of stations that are here no more
+  say(compare_words::all_taken_out(members));
 }
 
 void CompareAnnouncer::on_taken_out(const view::StationRef& station) {
