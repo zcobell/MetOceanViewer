@@ -86,7 +86,7 @@ struct Input {
   std::optional<Unit> unit;
   std::vector<Column> per_station;
   /// A generic quantity's.
-  std::string_view standard_name = "";
+  std::string_view standard_name{};
 };
 
 /// A table of `inputs`; station i's times are a second apart, starting at i.
