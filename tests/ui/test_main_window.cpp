@@ -1670,9 +1670,9 @@ TEST_CASE("A minimized main window comes back to ask", "[export][quit]") {
 }
 
 // Saves, as above, what moves in a chart (docs/chart-design.md §7.1), each 0,
-// 50, 100, 200 and 300 ms after it began:
-// - motion-lines-{000,050,100,200,300}.png: a station's lines draw in as the
-//   card slides in and grows from its size while it loaded;
+// 50, 100, 200 and 300 ms after it began, and the lines 500 and 800 ms too:
+// - motion-lines-{000,050,100,200,300,500,800}.png: a station's lines draw in,
+//   at first as the card slides in and grows from its size while it loaded;
 // - motion-residual-*.png: the residual's pane comes;
 // - motion-residual-off-*.png: and goes.
 TEST_CASE("Screenshots of a chart's motion", "[screenshot][chart_motion]") {
@@ -1700,7 +1700,10 @@ TEST_CASE("Screenshots of a chart's motion", "[screenshot][chart_motion]") {
   REQUIRE(mov::test::drive_until([&] { return chart.unseenDebuts().isEmpty(); },
                                  5s));
   shoot_steps("motion-lines");
+  clock.pass(200ms);
+  rig.shoot("motion-lines-500.png", cards_quiet);
   clock.pass(300ms);
+  rig.shoot("motion-lines-800.png", cards_quiet);
 
   const auto toggle = [&window](bool shown) {
     QQuickItem* const chip =

@@ -340,8 +340,10 @@ chart could be. In the rows named "Card" it is the Details card's three over 441
   average 16, medians / p95 of 230 frames): the chart computes nothing, and the GUI thread has 0.01
   / 0.03 ms a frame. What is left is drawing the pixels, here on the CPU (llvmpipe). That takes 13 /
   18 ms a frame for the card with a year of minutes and 14 / 46 for six series of it; a pan of the
-  same takes 19 / 22 and 49 / 52. In the application, 1,280 × 1,000 over the map (a debug build),
-  the 300 ms had 20 frames of 14 / 16 ms, or 15 of 17 / 19 with the card growing.
+  same takes 19 / 22 and 49 / 52. Measured while the lines took 300 ms with OutCubic; the cost of a
+  frame does not depend on that. In the application, 1,280 × 1,000 over the map (a debug build), the
+  300 ms with the card growing had 15 frames of 17 / 19 ms. Later the same day, load average 8, the
+  800 ms had 51 frames of 10 / 13 with the card still.
 - **The card that grows** (2026-12-27, the application, `QSG_RENDERER_DEBUG=render`): over ten
   runs of the residual's pane coming and going, 13 to 18 frames each, the window was drawn once a
   frame. Only two other things were drawn: the pane's lines, once as the pane came, and the picture
@@ -2359,12 +2361,12 @@ moves the map by it.
 
 **What moves (decisions 144 and 147).** Motion shows where something comes from or goes to; nothing
 else in a chart moves. The times are `Tokens.durationShort` (120 ms), `durationMedium` (200) and
-`durationLong` (300). While `Tokens.motion` is off they are all 0, and every change below happens at
-once.
+`durationLong` (300), and for the lines `durationDraw` (800). While `Tokens.motion` is off they are
+all 0, and every change below happens at once.
 
 | Change | Motion |
 |---|---|
-| Data that a fetch brought: a station's first display, another station, parameter or range, Retry, a compared station's first line or another range's | The lines draw in from left to right in 300 ms, while the card grows. A lone point shows as the edge passes it. The axes, labels and tiles are there at once |
+| Data that a fetch brought: a station's first display, another station, parameter or range, Retry, a compared station's first line or another range's | The lines draw in from left to right in 800 ms (`easingDraw`, InOutQuad), while the card grows in 300. A lone point shows as the edge passes it. The axes, labels and tiles are there at once |
 | A series shown again brings its pane | The card grows by the pane (130 px) in 300 ms. The pane is laid out at its place and fades in over the last 180 ms; its line does not draw in |
 | The last series of a pane is hidden | A picture of the pane fades in 80 ms, the card shrinks in 200 |
 | Chart \| Table, Overlay \| Stacked, Compare's measure | A picture of the old view fades over the new one in 120 ms |
@@ -2375,11 +2377,11 @@ once.
   the series of such a fetch a `Debut`, a number from `Chart::new_debut()`; the same data in another
   form keep their number. `Chart::unseenDebuts` has the debuts that no view has shown yet. So the
   lines draw in once, where someone looks: a chart that is hidden meanwhile draws them in when it
-  shows, and the expanded chart, opened after that, shows them at once.
+  shows, and the expanded chart, opened after that or meanwhile, shows them at once.
 - **The lines are laid out once.** `LineLayer` clips each line to a share of the plot's width that
   `LineDebuts` animates. The surface computes no frame for it. Each debut has its own run, so a
-  compared station that lands leaves the others alone. The pointer and the keys work from the first
-  frame.
+  compared station that lands leaves the others alone. Data that replace the chart meanwhile draw in
+  from their own start. The pointer and the keys work from the first frame.
 - **The card** (`CardGrowth`): the content has its final layout at once, and `MapLayout` the card's
   final height, so the map's controls move once. What lags is the card's lower edge. The time axis,
   what stands under the chart and the footer lag with it, drawn above their places. A second change

@@ -81,7 +81,7 @@ TEST_CASE("Halfway a new line is drawn up to its edge and no further",
   rig.chart().set_content(whole_gauge().with_debut(rig.chart().new_debut()),
                           app::Reset{});
   rig.settle();
-  clock.pass(60ms);
+  clock.pass(400ms);
   const double share =
       rig.all("seriesReveal").front()->width() / rig.plot(0).width();
   REQUIRE(share > 0.4);

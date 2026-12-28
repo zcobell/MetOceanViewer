@@ -64,8 +64,8 @@ QtObject {
                 target: run
                 property: "share"
                 to: 1
-                duration: Tokens.durationLong
-                easing.type: Tokens.easing
+                duration: Tokens.durationDraw
+                easing.type: Tokens.easingDraw
                 running: true
                 onFinished: {
                     const runs = Object.assign({}, own.runs);

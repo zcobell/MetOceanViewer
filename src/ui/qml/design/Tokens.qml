@@ -379,6 +379,10 @@ QtObject {
     readonly property int durationShort: tokens.motion ? 120 : 0
     readonly property int durationMedium: tokens.motion ? 200 : 0
     readonly property int durationLong: tokens.motion ? 300 : 0
+    // New lines of a chart draw in from left to right: a pen that starts, runs
+    // and comes to rest, not a thing that arrives.
+    readonly property int durationDraw: tokens.motion ? 800 : 0
+    readonly property int easingDraw: Easing.InOutQuad
     // A wheel's zoom, of the map and of the chart, closes on its target with
     // this time constant: about two thirds of the way gone after it, all of it
     // after three.

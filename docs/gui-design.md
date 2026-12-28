@@ -2454,7 +2454,7 @@ the next.
 | Type (Inter) | sizes: overline 10 (upper case, tracked), caption 11, label 12, body 13, title 17, headline 22; weights 400, 500 and 600; numbers use `font.features: {"tnum": 1}` |
 | Spacing | 4, 8, 12, 16, 20, 24; radii 6, 10, 16; control height 34 |
 | Elevation | `elevationCard`, `elevationMenu` (menus, dialogs) |
-| Motion | 120, 200 and 300 ms with `OutCubic` easing, all 0 without `Tokens.motion` (§6.7) |
+| Motion | 120, 200 and 300 ms with `OutCubic` easing, 800 with `InOutQuad` for a chart's new lines, all 0 without `Tokens.motion` (§6.7) |
 
 **Contrast test** (G3a), computing WCAG ratios from the loaded tokens in both themes:
 - Text roles against the surfaces they sit on: at least 4.5:1. `textTertiary` needs only
@@ -2470,7 +2470,7 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   and `weightSemiBold`. Spacing is `space1` to `space6` (4 to 24), radii `radiusSmall`,
   `radiusMedium` and `radiusLarge`, then `controlHeight`, `focusRingWidth` (2) and `iconSize`
   (20). Motion is `durationShort`, `durationMedium`, `durationLong` and
-  `easing`, and the input `motion` (§6.7). Each
+  `easing`, `durationDraw` and `easingDraw`, and the input `motion` (§6.7). Each
   elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in RectangularShadow's
   terms. `frostOpacity` is the frosted `surface`'s opacity, and `mapOverlayOpacity` that of
   the labels laid on the map.
@@ -3145,7 +3145,9 @@ Two rules limit motion. It never makes anyone wait: input and focus work from th
 leaving is quicker than arriving. And what is done often or from the keyboard is instant.
 
 **Durations:** `durationShort` 120 ms, `durationMedium` 200, `durationLong` 300, all with
-`Tokens.easing` (OutCubic). In: opacity 120, movement or scale 200. Out: opacity 120.
+`Tokens.easing` (OutCubic). In: opacity 120, movement or scale 200. Out: opacity 120. A chart's new
+lines have their own, `durationDraw` 800 with `easingDraw` (InOutQuad): they are drawn, and with
+OutCubic half of the plot would be there after a fifth of the time.
 
 | What | In | Out |
 |---|---|---|
@@ -3163,7 +3165,7 @@ leaving is quicker than arriving. And what is done often or from the keyboard is
 | Tooltip | fade 120, after its delay | none |
 | Switch's knob | 120 | 120 |
 | Map's flight | 300 | |
-| Chart: new data | lines revealed left to right, 300 | |
+| Chart: new data | lines revealed left to right, 800 | |
 | Chart: residual pane | the card grows, 300; the pane fades in over the last 180 | pane 80, card 200 |
 | Chart: the compare measure, Chart or Table, Overlay or Stacked | the old view fades out over the new, 120 | |
 | Chart: "whole range" | the wheel's glide | |

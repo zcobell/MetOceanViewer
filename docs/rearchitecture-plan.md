@@ -1144,7 +1144,8 @@ style A). The mockups are not in the repository.
      of jumping. A pan, a zoom, a resize, a theme or units change of data already shown, another
      datum, and a refresh that appends points stay instant; images and exports never animate
      (`docs/chart-design.md` §7). Decisions 130 to 143 are on the branch `phase6-design` until
-     Phase 6 starts.
+     Phase 6 starts. Dec 27: the owner found 300 ms too fast on a real screen; 800 ms, for them
+     to judge.
 145. **A click on empty map clears the selection (decided 2026-12-26, owner; overrules
      `docs/gui-design.md` §5.5's "a tap on empty map keeps the selection").** The owner, on
      their Mac: only Details' close button closed it. A tap where the pick hits no station
@@ -1169,7 +1170,8 @@ style A). The mockups are not in the repository.
      where it is. `docs/gui-design.md` §6.7 has the list; nothing outside it moves. Another datum
      is instant (the observations are the same); the Compare card's measure, Chart or Table, and
      Overlay or Stacked fade from the old view in 120 ms. Settings › Appearance has "Reduce
-     motion", off at first: on, nothing moves. Nothing moves on a software renderer either.
+     motion", off at first: on, nothing moves. Nothing moves on a software renderer either. Dec 27:
+     the owner found 300 ms too fast on a real screen; 800 ms, for them to judge.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
