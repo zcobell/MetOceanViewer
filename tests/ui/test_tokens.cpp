@@ -707,9 +707,9 @@ TEST_CASE("Frosted, a card's fill is its solid surface at frostOpacity",
 }
 
 TEST_CASE("Without motion every duration is 0", "[ui][tokens]") {
-  constexpr std::array durations{std::pair{"durationShort", 120},
-                                 std::pair{"durationMedium", 200},
-                                 std::pair{"durationLong", 300}};
+  constexpr std::array durations{
+      std::pair{"durationShort", 120}, std::pair{"durationMedium", 200},
+      std::pair{"durationLong", 300}, std::pair{"durationDraw", 800}};
   Tokens tokens;
   for (const bool motion : {true, false}) {
     tokens.set("motion", motion);

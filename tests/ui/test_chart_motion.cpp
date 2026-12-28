@@ -6,6 +6,8 @@
 // fade a picture of the old view need the GPU renderer:
 // test_chart_motion_pixels.cpp.
 
+#include <QList>
+#include <QMetaObject>
 #include <QPointF>
 #include <QQuickItem>
 #include <algorithm>
@@ -51,6 +53,13 @@ namespace {
 double eased(std::chrono::milliseconds at) {
   const std::chrono::duration<double> left = 300ms - at;
   return 1.0 - std::pow(left / 300ms, 3);
+}
+
+/// How much of a new line shows after `at` of 800 ms (InOutQuad).
+double drawn(std::chrono::milliseconds at) {
+  const double share = std::chrono::duration<double>{at} / 800ms;
+  return share < 0.5 ? 2.0 * share * share
+                     : 1.0 - (2.0 * (1.0 - share) * (1.0 - share));
 }
 
 /// Checks that `come`, a share of the way, is where 300 ms have it after `at`.
@@ -104,17 +113,18 @@ TEST_CASE("New data's lines draw in from the left, over all else at once",
   CHECK_FALSE(rig.chart_view.all("valueLabel").isEmpty());
   CHECK(rig.chart_view.all("timeAxis").size() == 1);
 
-  for (const auto at : {100ms, 200ms}) {
-    rig.clock.pass(100ms);
+  for (const auto at : {200ms, 400ms, 600ms}) {
+    rig.clock.pass(200ms);
     for (const double share : rig.shares()) {
-      check_come(share, at);
+      CHECK(share > drawn(at) - 0.02);
+      CHECK(share < drawn(at + ManualAnimation::slack) + 0.02);
     }
     // All panes' alike.
     CHECK_THAT(rig.shares(1).front(), WithinAbs(rig.shares(0).front(), 0.001));
   }
   // No frame of the surface: the lines are laid out once.
   CHECK(rig.chart_view.turn() == 0);
-  rig.clock.pass(110ms);
+  rig.clock.pass(210ms);
   CHECK(rig.whole());
   CHECK_FALSE(rig.chart_view.all("seriesReveal").front()->clip());
 }
@@ -140,19 +150,36 @@ TEST_CASE("A line that lands meanwhile leaves the others alone",
   };
   rig.chart().set_content(both(std::nullopt), app::Reset{});
   rig.chart_view.settle();
-  rig.clock.pass(150ms);
+  rig.clock.pass(400ms);
   const double before = rig.shares().front();
-  REQUIRE(before > 0.5);
+  REQUIRE(before > 0.4);
+  REQUIRE(before < 1.0);
 
   rig.chart().set_content(both(rig.chart().new_debut()), app::Reset{});
   rig.chart_view.settle();
   REQUIRE(rig.shares().size() == 2);
   CHECK_THAT(rig.shares()[0], WithinAbs(before, pixel));
   CHECK(rig.shares()[1] == 0.0);
-  rig.clock.pass(160ms);
+  rig.clock.pass(410ms);
   CHECK(rig.shares()[0] == 1.0);
   CHECK(rig.shares()[1] < 1.0);
-  rig.clock.pass(150ms);
+  rig.clock.pass(400ms);
+  CHECK(rig.whole());
+}
+
+TEST_CASE("Data that replace a chart on the way draw in from their start",
+          "[ui][chart_motion]") {
+  Rig rig;
+  rig.land(whole_gauge(), rig.chart().new_debut());
+  rig.clock.pass(400ms);
+  REQUIRE(rig.shares().front() > 0.4);
+  rig.land(whole_gauge(), rig.chart().new_debut());
+  CHECK(rig.shares() == std::vector{0.0, 0.0});
+  // The first one's end is not theirs.
+  rig.clock.pass(410ms);
+  CHECK(rig.shares().front() > 0.4);
+  CHECK(rig.shares().front() < 0.7);
+  rig.clock.pass(400ms);
   CHECK(rig.whole());
 }
 
@@ -160,7 +187,7 @@ TEST_CASE("Nothing else draws lines in", "[ui][chart_motion]") {
   Rig rig;
   const app::Debut debut = rig.chart().new_debut();
   rig.land(whole_gauge(), debut);
-  rig.clock.pass(310ms);
+  rig.clock.pass(810ms);
   REQUIRE(rig.whole());
 
   SECTION("a zoom and a pan") {
@@ -382,6 +409,44 @@ TEST_CASE("A card that comes grows on its way in", "[ui][chart_motion]") {
   CHECK(rig.card() < whole);
   rig.pass(100ms);
   CHECK(rig.card() == whole);
+}
+
+// It asks for a closer look, not for the show again.
+TEST_CASE("The chart expanded while its lines draw in has them whole",
+          "[ui][chart_motion]") {
+  CardRig rig;
+  rig.shell.state().selection()->clear();
+  rig.pass(500ms);
+  mov::test::select_a_station(rig.shell, "8729840");
+  const app::Chart& shown = *rig.shell.state().details()->chart();
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return rig.shell.state().details()->kind() ==
+                   app::Details::Kind::Ready and
+               shown.unseenDebuts().isEmpty();
+      },
+      30s));
+  rig.pass(400ms);
+  /// How much of the first line of `view`'s first pane shows.
+  const auto share = [&rig](const char* view) {
+    const QQuickItem& pane =
+        *mov::test::item_in(*item_named(rig.shell.harness, view), "pane0");
+    const QList<QQuickItem*> lines = ChartViewRig::all(pane, "seriesReveal");
+    REQUIRE_FALSE(lines.isEmpty());
+    return lines.front()->width() / mov::test::item_in(pane, "lines")->width();
+  };
+  REQUIRE(share("detailsChart") < 0.9);
+
+  REQUIRE(QMetaObject::invokeMethod(
+      item_named(rig.shell.harness, "expandButton"), "click"));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        rig.draw();
+        return shown.expanded()->drawing().has_value();
+      },
+      5s));
+  rig.draw();
+  CHECK(share("expandedChartView") == 1.0);
 }
 
 TEST_CASE("Without motion the card has its height at once",
