@@ -38,7 +38,7 @@ class Selection;
 class StationsHere : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool open READ isOpen NOTIFY openChanged FINAL)
-  /// By layer from the top as drawn, then by name.
+  /// By layer from the top as drawn, then by name, then by id.
   Q_PROPERTY(mov::app::StationChoices* rows READ rows CONSTANT FINAL)
   /// Where they are: the selected station's place, or, when that is not one of
   /// them, the picked one's. For these two, read them once it is open.

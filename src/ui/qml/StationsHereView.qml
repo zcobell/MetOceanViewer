@@ -91,10 +91,16 @@ Item {
         if (!returnsFocus)
             return;
         // The label is the chosen station's now, which may have no others.
-        if (view.byKeyboard && view.label.button.enabled)
-            view.label.button.forceActiveFocus(Qt.TabFocusReason);
-        else
+        const pill = view.label.button;
+        if (view.byKeyboard && pill.enabled) {
+            // The popup may have given the focus back already, for its own
+            // reason (Popover).
+            if (pill.activeFocus && pill.focusReason !== Qt.TabFocusReason)
+                pill.focus = false;
+            pill.forceActiveFocus(Qt.TabFocusReason);
+        } else {
             QuietFocus.give(view.mapItem, view.byKeyboard ? Qt.TabFocusReason : Qt.PopupFocusReason);
+        }
     }
 
     Connections {

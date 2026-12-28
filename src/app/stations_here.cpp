@@ -73,10 +73,12 @@ std::vector<view::StationRef> StationsHere::around(
       std::views::transform([this](const view::StationHere& here) {
         return Named{.here = here, .name = facts_of(sources_, here.ref).name};
       }));
-  std::ranges::stable_sort(named, [](const Named& a, const Named& b) {
-    return a.here.layer != b.here.layer
-               ? a.here.layer < b.here.layer
-               : a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+  std::ranges::sort(named, [](const Named& a, const Named& b) {
+    if (a.here.layer != b.here.layer) {
+      return a.here.layer < b.here.layer;
+    }
+    const int by_name = a.name.compare(b.name, Qt::CaseInsensitive);
+    return by_name != 0 ? by_name < 0 : a.here.ref < b.here.ref;
   });
   return core::to_vector(
       named | std::views::transform([](const Named& n) { return n.here.ref; }));
