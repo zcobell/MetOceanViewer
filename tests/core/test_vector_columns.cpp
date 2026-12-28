@@ -198,9 +198,9 @@ TEST_CASE("a direction is at least 0 and below 360", "[core][vector_columns]") {
   for (const double zero : {0.0, -0.0}) {
     CAPTURE(std::signbit(zero));
     CHECK(wind_from(zero, -1.0) == 0.0);
-    CHECK_FALSE(std::signbit(wind_from(zero, -1.0)));
+    CHECK(not std::signbit(wind_from(zero, -1.0)));
     CHECK(current_to(zero, 1.0) == 0.0);
-    CHECK_FALSE(std::signbit(current_to(zero, 1.0)));
+    CHECK(not std::signbit(current_to(zero, 1.0)));
     CHECK(wind_from(zero, 1.0) == 180.0);
     CHECK(current_to(zero, -1.0) == 180.0);
   }
@@ -301,8 +301,8 @@ TEST_CASE("the new columns are the quantities that gauges report",
              .label = "Current direction (to)",
              .unit = degree()}));
   // Neither is a height.
-  CHECK_FALSE(mov::core::datum_applicable(meta(current, 2).quantity()));
-  CHECK_FALSE(mov::core::datum_applicable(meta(current, 3).quantity()));
+  CHECK(not mov::core::datum_applicable(meta(current, 2).quantity()));
+  CHECK(not mov::core::datum_applicable(meta(current, 3).quantity()));
 }
 
 TEST_CASE("components along a grid give a speed and no direction",
