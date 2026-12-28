@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "control_checklist.hpp"
+#include "held_key.hpp"
 #include "mov/test/quick_harness.hpp"
 
 using namespace mov::test;
@@ -59,6 +60,14 @@ TEST_CASE("Space and Enter press a Button", "[ui][controls]") {
   press_space_and_enter(harness, *root);
   harness.click(*item_named(harness, "first"));
   CHECK(clicks(*root) == 4);
+}
+
+TEST_CASE("A key held down presses a Button once", "[ui][controls]") {
+  QuickHarness harness;
+  const QObject* const root = load_controls(harness, two_buttons);
+  tab(harness);
+  REQUIRE(item_named(harness, "first")->hasActiveFocus());
+  check_held_keys_press_once(harness, *root);
 }
 
 TEST_CASE("A Button shows hover and press over its fill", "[ui][controls]") {

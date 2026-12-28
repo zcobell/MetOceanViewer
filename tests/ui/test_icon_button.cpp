@@ -22,6 +22,7 @@
 #include <cstdlib>
 
 #include "control_checklist.hpp"
+#include "held_key.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 
@@ -107,6 +108,14 @@ TEST_CASE("Space and Enter press an IconButton", "[ui][controls]") {
   tab(harness);
   REQUIRE(item_named(harness, "first")->hasActiveFocus());
   press_space_and_enter(harness, *root);
+}
+
+TEST_CASE("A key held down presses an IconButton once", "[ui][controls]") {
+  QuickHarness harness;
+  const QObject* const root = load_controls(harness, two_icon_buttons);
+  tab(harness);
+  REQUIRE(item_named(harness, "first")->hasActiveFocus());
+  check_held_keys_press_once(harness, *root);
 }
 
 TEST_CASE("An IconButton shows hover and press over its fill",
