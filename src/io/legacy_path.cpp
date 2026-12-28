@@ -55,14 +55,17 @@ Cut cut_at_slash(std::string_view text) {
              : Cut{.head = text.substr(0, at), .rest = text.substr(at + 1)};
 }
 
+bool is_dots(std::string_view part) { return part == "." or part == ".."; }
+
 // "//server/share/rest"; `text` starts after the two slashes. `//?/` and
-// `//./` are Windows's own names for devices and long paths, not servers.
+// `//./` are Windows's own names for devices and long paths, not servers, and
+// no server or share is called `..`.
 Root server_root(std::string_view text) {
   const auto [server, after] = cut_at_slash(text);
-  if (server == "?" or server == ".") {
+  const auto [share, rest] = cut_at_slash(after);
+  if (server == "?" or is_dots(server) or is_dots(share)) {
     return {.kind = Root::Kind::foreign, .rest = after};
   }
-  const auto [share, rest] = cut_at_slash(after);
   std::string root = "//" + std::string{server} + "/";
   if (not share.empty()) {
     root += std::string{share} + "/";
@@ -151,7 +154,7 @@ std::filesystem::path as_path(std::string_view root,
 std::optional<std::string_view> file_name_of(std::string_view rest,
                                              PathStyle style) {
   const std::string_view name = rest.substr(rest.rfind('/') + 1);
-  const bool plain = not name.empty() and name != "." and name != "..";
+  const bool plain = not name.empty() and not is_dots(name);
   // A colon in a Windows name asks for a stream of the file, or a drive.
   const bool colon = style == PathStyle::windows and name.contains(':');
   return plain and not colon ? std::optional{name} : std::nullopt;

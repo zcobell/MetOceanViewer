@@ -104,6 +104,8 @@ TEST_CASE("legacy path: macOS and Linux", "[io][legacy_session]") {
           {"//host/share/../../../a.imeds", "/home/u/s",
            "ask host //host/share/a.imeds"},
           {R"(\\?\C:\a.imeds)", "/home/u/s", "foreign"},
+          {"//../share/a.imeds", "/home/u/s", "foreign"},
+          {"//host/../a.imeds", "/home/u/s", "foreign"},
           {R"(\\.\COM1)", "/home/u/s", "foreign"},
       },
       PathStyle::posix);

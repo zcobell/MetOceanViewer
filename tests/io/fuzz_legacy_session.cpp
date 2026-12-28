@@ -233,7 +233,7 @@ Plan write(const std::filesystem::path& path, Choices& in) {
       const std::array<std::size_t, 2> at{i, 0};
       if (type == NC_STRING) {
         const std::string value = text(in);
-        const char* const c_string = in.one_in(16) ? nullptr : value.c_str();
+        const char* c_string = in.one_in(16) ? nullptr : value.c_str();
         nc_put_var1_string(nc, id, at.data(), &c_string);
       } else {
         const double value = number(in);
