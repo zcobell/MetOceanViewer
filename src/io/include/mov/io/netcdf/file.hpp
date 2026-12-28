@@ -324,9 +324,9 @@ class File : private detail::Dataset {
   using BlockReader = std::function<std::expected<void, Error>(const Block&)>;
   /// Calls `read` for each block of `slab`, of at most `block_elements`
   /// (rows_per_block), in order, polling `stop`.
-  [[nodiscard]] std::expected<void, Error> for_each_block(
+  [[nodiscard]] static std::expected<void, Error> for_each_block(
       const Slab& slab, std::size_t block_elements, const StopToken& stop,
-      const BlockReader& read) const;
+      const BlockReader& read);
   /// read_blocks for one variable already planned.
   template <Numeric T>
   [[nodiscard]] std::expected<void, Error> stream(

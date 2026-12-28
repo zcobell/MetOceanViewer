@@ -49,11 +49,11 @@ TEST_CASE("the v4 session reader opens one file and closes it (B5, B21)",
   SessionNc no_files;
   no_files.without = {"filename"};
   make_session_nc(dir / "no_files.mvs", no_files);
-  CHECK_FALSE(read_once(dir / "no_files.mvs"));
+  CHECK(not read_once(dir / "no_files.mvs"));
 
   mov::io::ReadContext small;
   small.limits.max_result_bytes = 40;
-  CHECK_FALSE(read_once(dir / "s.mvs", small));
+  CHECK(not read_once(dir / "s.mvs", small));
 
   // Cancelled at each of its reads in turn, until there is none left.
   int polls = 0;

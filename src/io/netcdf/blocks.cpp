@@ -20,7 +20,7 @@ namespace mov::io::nc {
 std::expected<void, Error> File::for_each_block(const Slab& slab,
                                                 std::size_t block_elements,
                                                 const StopToken& stop,
-                                                const BlockReader& read) const {
+                                                const BlockReader& read) {
   const auto cancelled = [] { return std::unexpected{Error{Cancelled{}}}; };
   if (slab.empty()) {  // a scalar: one element
     if (stop.stop_requested()) {

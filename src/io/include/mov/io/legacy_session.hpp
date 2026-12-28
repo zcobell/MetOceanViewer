@@ -100,7 +100,7 @@ class LegacyKindHint {
       const& noexcept {
     return std::span{kinds_}.first(kinds_.front() == kinds_.back() ? 1 : 2);
   }
-  std::span<const LegacyFileKind> candidates() const&& = delete;
+  [[nodiscard]] std::span<const LegacyFileKind> candidates() const&& = delete;
 
   /// Whether the session can have meant a file of what detect_file found.
   [[nodiscard]] bool allows(FileType found) const noexcept;
@@ -118,7 +118,7 @@ class LegacyKindHint {
 struct LegacyDflowChoice {
   /// The variable's name, or v4's name of one it derived.
   std::string variable;
-  /// From 1.
+  /// From 1. v4's default, 1, when the file has none that can be used.
   int layer;
   friend bool operator==(const LegacyDflowChoice&,
                          const LegacyDflowChoice&) = default;
