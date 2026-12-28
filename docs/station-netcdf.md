@@ -498,8 +498,8 @@ Model-output sources (not dialects, each with its own reader) map into this form
 `current_u`/`current_v`, `pressure` -> `air_pressure`, `windx`/`windy` -> `wind_u`/`wind_v`; D-Flow his `waterlevel` etc. likewise; ADCIRC `x`/`y`
 -> `lon`/`lat`; ADCIRC/D-Flow `station_name` -> `station_name` (`station_id` = decimal 0-based index, legacy-formats.md §3.2/§4).
 
-Session files (`.mvs`, legacy-formats.md §10) reference data files by `timeseries_filetype`: legacy `2 (NETCDF_GENERIC)` opens through the A/B reader; the v5 JSON
-session names the new kind `station_netcdf`, detected by `metoceanviewer_format`.
+A session of MetOceanViewer 4 (`.mvs`, legacy-formats.md §10) references data files by `timeseries_filetype`; its `2 (NETCDF_GENERIC)` opens through the A/B reader. A v5
+session (`.movs`, phase6-design.md §6.3) holds its data itself and references no file.
 
 ---
 

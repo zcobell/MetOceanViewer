@@ -63,11 +63,11 @@ format asked for. The input's kind comes from its content, never from its name.
 | D-Flow FM history file (`_his.nc`) |
 | IMEDS |
 
-Two kinds of file are usage errors (exit 2) whose message says what takes them:
+Two kinds of file are usage errors (exit 2) whose message says so:
 
-- a high-water-mark file: `hwm-stats`;
-- a session: the MetOceanViewer application opens its own (`.movs`), and MetOceanViewer 4 its
-  own (`.mvs`). A v4 session holds no data, only the paths of its files, which can be converted.
+- a high-water-mark file, which `hwm-stats` takes;
+- a session (`.movs`, or `.mvs` of MetOceanViewer 4), which is not a data file. A session of
+  MetOceanViewer 4 holds only the paths of its files; convert those.
 
 Any other file is a failure (exit 1): text that is none of these, a netCDF file of another
 convention, or another MetOceanViewer format.
