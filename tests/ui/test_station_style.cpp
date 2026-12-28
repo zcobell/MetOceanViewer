@@ -30,6 +30,7 @@
 #include "mov/ui/map/station_style.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/network_table.hpp"
+#include "mov/view/parting_box.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
 
@@ -111,6 +112,13 @@ TEST_CASE("a marker's stroke is inside its radius", "[station-style]") {
           Catch::Approx(stop.radius.value()));
     at += 2;
   }
+}
+
+TEST_CASE("the zoom that parts stations is the flight's closest",
+          "[station-style][here]") {
+  // StationMap.qml's flyToBox: glyphMinZoomLevel + 3.
+  CHECK(mov::view::closest_flight.value() ==
+        mov::ui::glyph_min_zoom.value() + 3.0);
 }
 
 TEST_CASE("types_of reads type tokens and ignores the rest",

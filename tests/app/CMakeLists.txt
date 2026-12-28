@@ -78,6 +78,7 @@ mov_add_test(
         test_station_fetch.cpp
         test_station_layers.cpp
         test_station_search.cpp
+        test_stations_here.cpp
         test_timer.cpp
         test_to_list.cpp
         test_usgs_key_setting.cpp

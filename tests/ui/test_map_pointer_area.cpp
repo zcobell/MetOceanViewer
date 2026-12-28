@@ -78,11 +78,11 @@ mov::view::StationRef ref(std::string_view id) {
   return mov::view::CatalogRef<P>{.id = mov::test::providers::station<P>(id)};
 }
 
-// Pensacola's CO-OPS gauge and an NDBC buoy 3 px east of it at style zoom
+// Pensacola's CO-OPS gauge and an NDBC buoy 4.5 px east of it at style zoom
 // 8, where a gauge's disc is 5 px in radius: the discs overlap, and the
 // gauge's layer is drawn on top.
 const mov::core::Location pensacola = mov::test::location(30.4044, -87.2112);
-const mov::core::Location buoy = mov::test::location(30.4044, -87.20296);
+const mov::core::Location buoy = mov::test::location(30.4044, -87.19884);
 const mov::test::MapView view{
     .centre = pensacola, .zoom = 8, .width = 800, .height = 600};
 
@@ -155,7 +155,7 @@ struct AreaRig {
         mov::test::catalog_text("noaa_coops", mov::test::four_coops_stations)));
     state.stationLayers()->install<Ndbc>(layer_of<Ndbc>(mov::test::catalog_text(
         "ndbc",
-        R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.20296,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})")));
+        R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.19884,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})")));
     state.mapCamera()->setView(view.box());
     static_cast<void>(mov::test::require_loaded(harness.load_source(
         area_under_panel,

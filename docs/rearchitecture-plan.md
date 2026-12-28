@@ -1189,6 +1189,15 @@ style A). The mockups are not in the repository.
 153. **A picked CO-OPS datum is kept from station to station (decided 2026-12-27),** until the
      application closes, as the range is. A station that does not serve it starts at its default.
      Stations that join the comparison start at it too.
+154. **Stations on top of each other: a trial, for the owner to decide.** Two versions are built.
+     *List:* a click selects the topmost station, whose label says how many more lie there ("+2");
+     a second click, or a click on the label, lists them all. *Fly-out:* the same clicks fan the
+     stations out round their point. Settings › Map has the choice, headed "Trial", and another
+     one: open on the second click or on the first, which then selects nothing. Both last until the
+     application closes and are in no settings file. The losing version and the choices then go
+     (`OverlapTrial` is their one place). Still to be approved, each in a commit of its own: "Also
+     here" in Details, and the selected station's marker drawn on top. `docs/gui-design.md` §5.3
+     and §5.5.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

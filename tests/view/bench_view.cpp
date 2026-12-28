@@ -17,7 +17,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <iterator>
 #include <optional>
 #include <random>
@@ -45,9 +44,8 @@
 #include "mov/view/plot_series.hpp"
 #include "mov/view/search.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/station_layer.hpp"
 #include "mov/view/station_payload.hpp"
-#include "mov/view/type_visibility.hpp"
+#include "snapshot_layers.hpp"
 #include "view_test_support.hpp"
 
 namespace {
@@ -56,32 +54,9 @@ namespace core = mov::core;
 namespace io = mov::io;
 namespace view = mov::view;
 
-io::StationCatalog snapshot(const char* provider) {
-  return mov::test::view::snapshot_file(
-      std::filesystem::path{MOV_TEST_REPO_DIR} / "data" / "stations" /
-      (std::string{provider} + ".json.gz"));
-}
-
-view::StationPayload payload_of(const io::StationCatalog& catalog) {
-  return std::visit(
-      [](const auto& c) { return view::build_station_payload(c).payload; },
-      catalog);
-}
-
-/// The four catalog layers over the three payloads, the default types
-/// shown.
-std::array<view::PickLayer, 4> provider_layers(
-    const view::StationPayload& coops, const view::StationPayload& usgs,
-    const view::StationPayload& ndbc) {
-  const auto layer = [](const view::StationPayload& p, view::CatalogLayer l) {
-    return view::PickLayer{view::CatalogPickLayer{
-        .payload = p, .shown = view::default_shown_types, .layer = l}};
-  };
-  return {layer(coops, view::CatalogLayer::coops_gauges),
-          layer(ndbc, view::CatalogLayer::ndbc),
-          layer(usgs, view::CatalogLayer::usgs),
-          layer(coops, view::CatalogLayer::coops_predictions)};
-}
+using mov::test::view::payload_of;
+using mov::test::view::snapshot;
+using mov::test::view::SnapshotPayloads;
 
 /// The snapshots' stations as search entries, folded to ASCII lower case
 /// (app folds with Qt; the names are ASCII in all but a few), repeated
@@ -145,10 +120,8 @@ TEST_CASE("payload builds per station snapshot", "[.][benchmark][view]") {
 }
 
 TEST_CASE("a pick over the three provider layers", "[.][benchmark][view]") {
-  const auto coops = payload_of(snapshot("noaa_coops"));
-  const auto usgs = payload_of(snapshot("usgs"));
-  const auto ndbc = payload_of(snapshot("ndbc"));
-  const auto layers = provider_layers(coops, usgs, ndbc);
+  const SnapshotPayloads payloads;
+  const auto layers = payloads.layers();
   // Near Mobile Bay, where all three layers are dense.
   const auto pointer =
       core::to_mercator(*core::Location::make({.lat = 30.4, .lon = -88.0}));
@@ -162,10 +135,8 @@ TEST_CASE("a pick over the three provider layers", "[.][benchmark][view]") {
 
 TEST_CASE("a pick zoomed out, where the reach holds thousands of stations",
           "[.][benchmark][view]") {
-  const auto coops = payload_of(snapshot("noaa_coops"));
-  const auto usgs = payload_of(snapshot("usgs"));
-  const auto ndbc = payload_of(snapshot("ndbc"));
-  const auto layers = provider_layers(coops, usgs, ndbc);
+  const SnapshotPayloads payloads;
+  const auto layers = payloads.layers();
   struct Place {
     const char* name;
     core::Location location;
@@ -181,7 +152,8 @@ TEST_CASE("a pick zoomed out, where the reach holds thousands of stations",
       const auto scale = mov::test::view::scale_at(zoom);
       // k: the stations within the tolerance of the pointer, all layers.
       std::size_t k = 0;
-      for (const view::StationPayload* p : {&coops, &ndbc, &usgs}) {
+      for (const view::StationPayload* p :
+           {&payloads.coops, &payloads.ndbc, &payloads.usgs}) {
         p->index().for_each_within(pointer,
                                    scale.distance_of(view::pick_tolerance),
                                    [&k](const core::Neighbor&) { ++k; });
@@ -192,6 +164,34 @@ TEST_CASE("a pick zoomed out, where the reach holds thousands of stations",
         return view::pick(layers, pointer, scale, view::pick_tolerance);
       };
     }
+  }
+}
+
+// Run with every settled hover and selection (MapMarks), over all 19,617
+// stations.
+TEST_CASE("the stations here, over the three provider layers",
+          "[.][benchmark][view]") {
+  const SnapshotPayloads payloads;
+  const auto layers = payloads.layers(mov::test::view::all_types());
+  struct Place {
+    const char* name;
+    std::string_view gauge;
+    double zoom;
+  };
+  for (const Place& place :
+       {Place{.name = "Pilottown", .gauge = "8760721", .zoom = 9.0},
+        Place{.name = "Tampa", .gauge = "8726674", .zoom = 4.1},
+        Place{
+            .name = "Tampa, the whole world", .gauge = "8726674", .zoom = 0}}) {
+    const view::StationRef station = SnapshotPayloads::ref_of(place.gauge);
+    const core::MercatorPoint at = payloads.place_of(place.gauge);
+    const auto scale = mov::test::view::scale_at(place.zoom);
+    const std::size_t here =
+        view::stations_here(layers, station, at, scale).size();
+    BENCHMARK(std::string{"stations_here at "} + place.name + ", " +
+              std::to_string(here) + " here") {
+      return view::stations_here(layers, station, at, scale);
+    };
   }
 }
 

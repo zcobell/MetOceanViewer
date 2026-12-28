@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,9 @@
 #include "mov/view/station_ref.hpp"
 
 namespace mov::view {
+
+/// The property a USGS site that is not current carries, as `false`.
+inline constexpr std::string_view active_property = "active";
 
 namespace detail {
 struct PayloadBuilder;

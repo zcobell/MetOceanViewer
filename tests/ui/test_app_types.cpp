@@ -153,6 +153,8 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(not probe.property("overStation").toBool());
   CHECK(probe.property("mapMarks").value<QObject*>() == state.mapMarks());
   CHECK(not probe.property("selectedMarkShown").toBool());
+  CHECK(not probe.property("fliesOut").toBool());
+  CHECK(probe.property("trialOfList").toBool());
   CHECK(not probe.property("refreshing").toBool());
   CHECK(probe.property("firstRun").value<QObject*>() == state.firstRun());
   CHECK(probe.property("firstRunShown").toBool());

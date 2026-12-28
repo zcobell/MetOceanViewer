@@ -3,6 +3,7 @@
 
 #include "mov/view/map_description.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <optional>
@@ -12,7 +13,8 @@
 namespace mov::view {
 
 std::string map_description(std::optional<std::uint32_t> drawn,
-                            std::optional<std::string_view> selected) {
+                            std::optional<std::string_view> selected,
+                            std::size_t more) {
   std::string text;
   if (drawn) {
     text = std::format("{} {} in view", *drawn,
@@ -20,8 +22,16 @@ std::string map_description(std::optional<std::uint32_t> drawn,
   }
   if (selected) {
     text += std::format("{}Selected: {}", text.empty() ? "" : ". ", *selected);
+    if (more > 0) {
+      text += ", " + more_stations_here(more);
+    }
   }
   return text;
+}
+
+std::string more_stations_here(std::size_t more) {
+  return std::format("{} more {} here", more,
+                     more == 1 ? "station" : "stations");
 }
 
 }  // namespace mov::view

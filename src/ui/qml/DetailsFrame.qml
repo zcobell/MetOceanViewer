@@ -35,6 +35,8 @@ Card {
     // Compare mode: the frame shows the compared stations. Without a panel
     // there is no such mode, and no button for it.
     property ComparePanel comparePanel: null
+    // The other stations at the selected one's place; null shows none.
+    property AlsoHere alsoHere: null
     // The star's favorites; without them the star is disabled.
     property Favorites favorites: null
     // Where the focus goes when Compare mode's or Station mode's content hides
@@ -199,6 +201,16 @@ Card {
                             frame.selection.clear();
                     }
                 }
+            }
+        }
+
+        Loader {
+            Layout.fillWidth: true
+            active: frame.alsoHere !== null
+            visible: !frame.comparing && (frame.alsoHere?.rows.count ?? 0) > 0
+            sourceComponent: AlsoHereRow {
+                objectName: "alsoHereRow"
+                alsoHere: frame.alsoHere
             }
         }
 

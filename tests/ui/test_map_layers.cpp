@@ -90,6 +90,7 @@
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/saved_stations.hpp"
@@ -97,6 +98,7 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/app/stations_here.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
@@ -492,8 +494,11 @@ class MapRig {
           std::pair{QEvent::MouseButtonRelease, Qt::MouseButtons{}}}) {
       QMouseEvent event(type, where, where, window_->mapToGlobal(where),
                         Qt::LeftButton, buttons, Qt::NoModifier);
+      event.setTimestamp(click_time_);
       QCoreApplication::sendEvent(window_, &event);
     }
+    // Two clicks are no double click.
+    click_time_ += 1000;
   }
 
   // The part of the map the shell's cards leave free (MapLayout).
@@ -697,6 +702,8 @@ class MapRig {
   QPointer<QQuickItem> map_view_;
   QQuickItem* map_ = nullptr;
   QObject* tokens_ = nullptr;
+  // The next click's, in milliseconds.
+  quint64 click_time_ = 1000;
 };
 
 // Every type: markers of all four layers.
@@ -2590,6 +2597,131 @@ TEST_CASE("The highlighted member's marks lie over a neighbor's",
     rig.state().compare().set().highlight(std::nullopt);
     for (const mov::view::StationRef& station : pair) {
       rig.state().compare().set().remove(compare::member_of(rig, station));
+    }
+  }
+}
+
+// Decision 154: a second click on Pilottown's gauge shows the two stations
+// there, under the label's pill as a list or fanned out; the one chosen is
+// then drawn on top.
+TEST_CASE("Pilottown's two stations can both be picked on the map",
+          "[map-layers][here]") {
+  mov::test::require_maplibre_provider();
+  using Version = mov::app::OverlapTrial::Version;
+  MapRig rig;
+  const auto gauge = compare::ref<compare::Coops>("8760721");
+  const auto twin = compare::ref<compare::Ndbc>("PILL1");
+  const QGeoCoordinate where = compare::place_of(rig, gauge);
+  // Left of where Details opens.
+  const QPointF at{520, 400};
+  rig.look_at(where, dot_zoom, at);
+  mov::app::Selection& selection = *rig.state().selection();
+  const mov::app::StationsHere& here = *rig.state().stationsHere();
+  for (const Version version : {Version::List, Version::FlyOut}) {
+    INFO("version " << static_cast<int>(version));
+    rig.state().overlapTrial()->setVersion(version);
+    selection.clear();
+    REQUIRE(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return count_near(frame, rig.pixel_of(where), dot_half,
+                            rig.token("coops")) >= 9;
+        },
+        "here-before.png"));
+    rig.click_at(rig.scene_of(where));
+    CHECK(selection.current() == gauge);
+    CHECK_FALSE(here.isOpen());
+    CHECK(rig.state().mapMarks()->selected().more == 1);
+    rig.click_at(rig.scene_of(where));
+    REQUIRE(here.isOpen());
+    CHECK(rig.wait_for_settled_frames(20s));
+    // Still open: the map did not move, though Details grew.
+    REQUIRE(here.isOpen());
+    CHECK(std::abs(rig.scene_of(where).x() - at.x()) < 1);
+    rig.state().stationsHere()->choose(1);
+    CHECK(selection.current() == twin);
+    CHECK_FALSE(here.isOpen());
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return count_near(frame, rig.pixel_of(where), dot_half,
+                            rig.token("ndbc")) >= 9;
+        },
+        "here-on-top.png"));
+  }
+  // The map's own move closes them.
+  selection.clear();
+  rig.state().overlapTrial()->setOpensOn(
+      mov::app::OverlapTrial::OpensOn::FirstClick);
+  rig.click_at(rig.scene_of(where));
+  REQUIRE(here.isOpen());
+  CHECK_FALSE(selection.active());
+  rig.look_at(where, dot_zoom + 0.5);
+  CHECK(mov::test::drive_until([&] { return not here.isOpen(); }, 5s));
+}
+
+// For a human to look at: both versions of decision 154's trial at Pilottown
+// (2 stations), Fort Morgan (5) and Tampa (36), light and dark, at 1280 x 800
+// and 960 x 600, on OpenFreeMap's basemaps (network, so hidden). Saves
+// here-<place>-<version>-<theme>-<size>.png.
+TEST_CASE("Screenshots of the stations on top of each other",
+          "[.][screenshot][here-screenshot]") {
+  mov::test::require_maplibre_provider();
+  using mov::app::OverlapTrial;
+  using Theme = mov::app::Appearance::Theme;
+  MapRig rig{{.real_basemaps = true, .answer = mov::test::providers::answer}};
+  struct Place {
+    const char* name;
+    const char* station;
+    double zoom_level;
+  };
+  struct Size {
+    int width;
+    int height;
+  };
+  mov::app::Selection& selection = *rig.state().selection();
+  for (const Size size : {Size{.width = 1280, .height = 800},
+                          Size{.width = 960, .height = 600}}) {
+    rig.window().resize(size.width, size.height);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.map().height() == size.height; }, 5s));
+    for (const bool dark : {false, true}) {
+      rig.state().appearance()->setTheme(dark ? Theme::Dark : Theme::Light);
+      for (const Place& place :
+           {Place{.name = "pilottown", .station = "8760721", .zoom_level = 9},
+            Place{.name = "5", .station = "8734383", .zoom_level = 5.1},
+            Place{.name = "36", .station = "8726674", .zoom_level = 5.1}}) {
+        for (const auto version :
+             {OverlapTrial::Version::List, OverlapTrial::Version::FlyOut}) {
+          const bool list = version == OverlapTrial::Version::List;
+          const std::string name = std::format(
+              "here-{}-{}-{}-{}x{}", place.name, list ? "list" : "flyout",
+              dark ? "dark" : "light", size.width, size.height);
+          INFO(name);
+          rig.state().overlapTrial()->setVersion(version);
+          const auto station = compare::ref<compare::Coops>(place.station);
+          rig.look_at(compare::place_of(rig, station), place.zoom_level,
+                      {size.width * 0.33, size.height * 0.45});
+          selection.select(station);
+          CHECK(mov::test::drive_until(
+              [&] {
+                // Failed is an answer too: the recorded ones have no wind.
+                const auto kind = rig.state().details()->kind();
+                return kind == mov::app::Details::Kind::Ready or
+                       kind == mov::app::Details::Kind::Failed;
+              },
+              30s));
+          CHECK(rig.wait_for_settled_frames(15s));
+          rig.state().stationsHere()->toggleSelected();
+          CHECK(rig.state().stationsHere()->isOpen());
+          if (not rig.wait_for_settled_frames(15s)) {
+            WARN("The map was still changing after 15 s");
+          }
+          WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                              (name + ".png").c_str())
+                                     .toStdString());
+          rig.state().stationsHere()->close();
+          selection.clear();
+        }
+      }
     }
   }
 }

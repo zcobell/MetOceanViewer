@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <optional>
@@ -17,6 +18,7 @@
 
 namespace mov::app {
 
+class MapCamera;
 class MapPointer;
 class Selection;
 
@@ -34,34 +36,43 @@ struct StationMark {
   Q_PROPERTY(QString name MEMBER name FINAL)
   /// The ring's source: a GeoJSON FeatureCollection of the one point, or
   /// of none when not shown. A compared station's point has its letter
-  /// (view::compare_feature).
+  /// (view::compare_feature). The selected one's has, while others lie on it,
+  /// what its catalog's feature has (its types), by which the map draws its
+  /// disc on top of theirs.
   Q_PROPERTY(QString geojson MEMBER geojson FINAL)
+  /// The selected station's: how many other stations lie on its marker
+  /// (view::stations_here), of those drawn. 0 for the hovered one.
+  Q_PROPERTY(int more MEMBER more FINAL)
 
  public:
   bool shown = false;
   GeoPoint at;
   QString name;
   QString geojson = no_features();
+  int more = 0;
 
   /// The empty FeatureCollection: a source the map can hold before there
   /// is a station.
   [[nodiscard]] static QString no_features();
   /// The mark of a station named `name` at `location`, with the slot it has
-  /// in the compare set, if any.
+  /// in the compare set, if any. Its feature has `properties` too.
   [[nodiscard]] static StationMark of(core::Location location, QString name,
-                                      std::optional<view::CompareSlot> slot);
+                                      std::optional<view::CompareSlot> slot,
+                                      QJsonObject properties = {});
 
   friend bool operator==(const StationMark&, const StationMark&) = default;
 };
 
 /// What the map is told of single stations, worked out again when the
 /// selection, the pointer, the compare set, its highlighted member or the
-/// project layers change, and at each catalog install (a station may leave or
-/// come back):
+/// project layers change, at each catalog install (a station may leave or
+/// come back), and once the map settles or shows other types (which stations
+/// lie on the selected one):
 ///
 /// - **The selected and the hovered station** (docs/gui-design.md §5.5): a ring
 ///   source and a label each. The hovered one's is not shown while it is the
-///   selected one, so a station has at most one label.
+///   selected one, or lies on it (decision 154): its label would hide the
+///   selected one's, which counts it.
 /// - **The compared stations** (docs/chart-design.md §7.3): one source. Every
 ///   member is marked, one whose row, network or project layer is hidden too:
 ///   the mark says that the station is in the set, and under which letter. A
@@ -94,7 +105,7 @@ class MapMarks : public QObject {
   /// Each reference must outlive the marks.
   MapMarks(const Selection& selection, const MapPointer& pointer,
            const CompareSet& compared, StationSources sources,
-           QObject* parent = nullptr);
+           const MapCamera& camera, QObject* parent = nullptr);
   MapMarks(const MapMarks&) = delete;
   MapMarks& operator=(const MapMarks&) = delete;
   MapMarks(MapMarks&&) = delete;
@@ -128,13 +139,14 @@ class MapMarks : public QObject {
   void on_installed(core::DataSource source);
   /// The mark of `ref` (facts_of): not shown for no station, and for one that
   /// neither an installed catalog nor a project layer holds.
-  [[nodiscard]] StationMark mark_of(
-      const std::optional<view::StationRef>& ref) const;
+  [[nodiscard]] StationMark mark_of(const std::optional<view::StationRef>& ref,
+                                    const QJsonObject& properties = {}) const;
 
   const Selection& selection_;
   const MapPointer& pointer_;
   const CompareSet& set_;
   StationSources sources_;
+  const MapCamera& camera_;
   StationMark selected_;
   StationMark hovered_;
   QString compared_ = StationMark::no_features();

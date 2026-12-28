@@ -106,6 +106,7 @@ mov_add_test(
         test_text_controls.cpp
         test_tokens.cpp
         test_about_dialog.cpp
+        test_also_here_row.cpp
         test_button.cpp
         test_card.cpp
         test_check_box.cpp
@@ -143,6 +144,7 @@ mov_add_test(
         test_tool_tip.cpp
         test_station_style.cpp
         test_station_map_style.cpp
+        test_stations_here_view.cpp
         test_glyph_sprite.cpp
         test_map_pointer_area.cpp
         test_map_controls.cpp

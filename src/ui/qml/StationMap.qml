@@ -223,10 +223,14 @@ Item {
         }
     }
 
-    // Taps and hovers on the stations (§5.5), over the whole map.
+    // Taps and hovers on the stations (§5.5), over the whole map, and under
+    // the labels: the selected station's takes its own.
     MapPointerArea {
+        parent: mapView.map
         anchors.fill: parent
         mapPointer: mapView.appState.mapPointer
+        stationsHere: mapView.appState.stationsHere
+        hovers: !stationsHereView.fannedOut
     }
 
     // The names of the hovered and the selected station, the selected
@@ -234,13 +238,36 @@ Item {
     MapStationLabel {
         objectName: "hoverLabel"
         parent: mapView.map
+        z: 1
         mark: mapView.appState.mapMarks.hovered
+        stationMap: mapView.map
+        mapLayout: mapView.mapLayout
     }
     MapStationLabel {
+        id: selectionLabel
+
         objectName: "selectionLabel"
         parent: mapView.map
-        z: 1
+        z: 2
+        visible: selectionLabel.mark.shown && !stationsHereView.fannedOut
         mark: mapView.appState.mapMarks.selected
+        stationMap: mapView.map
+        mapLayout: mapView.mapLayout
+        othersShown: mapView.appState.stationsHere.open
+        onOthersRequested: mapView.appState.stationsHere.toggleSelected()
+    }
+
+    // The stations that lie on each other, while one is picked.
+    StationsHereView {
+        id: stationsHereView
+
+        anchors.fill: parent
+        here: mapView.appState.stationsHere
+        trial: mapView.appState.overlapTrial
+        map: mapView.map
+        mapLayout: mapView.mapLayout
+        label: selectionLabel
+        mapItem: mapView
     }
 
     // A selection made away from the map flies to the station (§5.5),
@@ -306,17 +333,37 @@ Item {
         mapView.flyTo(mapView.appState.mapCamera.nearestCenterFor(selected.at, mapView.mapLayout.markRoom), mapView.map.zoomLevel);
     }
 
+    // The user has the map: a flight or a glide under way stops.
+    function showTapped() {
+        zoomer.stop();
+        flight.stop();
+        mapView.tapStands = true;
+        mapView.judgeTap = true;
+        // A tap on the station selected already may change nothing else.
+        mapView.Window.window.requestUpdate();
+    }
+
     Connections {
         target: mapView.appState.mapPointer
 
-        // The user has the map: a flight or a glide under way stops.
         function onStationTapped() {
-            zoomer.stop();
-            flight.stop();
-            mapView.tapStands = true;
-            mapView.judgeTap = true;
-            // A tap on the station selected already may change nothing else.
-            mapView.Window.window.requestUpdate();
+            mapView.showTapped();
+        }
+    }
+
+    Connections {
+        target: mapView.appState.stationsHere
+
+        function onChosen() {
+            mapView.showTapped();
+        }
+        // The map stands still under them, also when the card grows now.
+        function onOpenChanged() {
+            if (mapView.appState.stationsHere.open)
+                mapView.tapStands = false;
+        }
+        function onZoomRequested(southWest: geoPoint, northEast: geoPoint) {
+            mapView.flyToBox(southWest, northEast);
         }
     }
 

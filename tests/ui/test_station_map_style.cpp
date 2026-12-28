@@ -208,9 +208,24 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       expected.push_back({.id = ids.glyph->layer, .type = "symbol"});
       expected_filters.push_back(ids.glyph->layer);
     }
+    // Then the same over the selection's source (below).
+    expected_filters.push_back("selected-" + ids.circle);
+    if (ids.glyph) {
+      expected_filters.push_back("selected-" + ids.glyph->layer);
+    }
   }
   expected.push_back(
       {.id = std::string{mov::ui::project_style_ids.layer}, .type = "circle"});
+  // Then the selected station's own marker, in the catalog layers' order.
+  for (const mov::view::CatalogLayer layer :
+       mov::view::every_catalog_layer | std::views::reverse) {
+    const mov::ui::LayerStyleIds ids = mov::ui::style_ids(layer);
+    expected.push_back({.id = "selected-" + ids.circle, .type = "circle"});
+    if (ids.glyph) {
+      expected.push_back(
+          {.id = "selected-" + ids.glyph->layer, .type = "symbol"});
+    }
+  }
   // Then the compared stations' rings, each over its halo, the highlighted
   // one's over the others', the hover's and the selection's ring, and over
   // them all the compared stations' letters, the highlighted one's last;

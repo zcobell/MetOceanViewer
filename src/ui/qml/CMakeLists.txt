@@ -26,6 +26,7 @@ qt_add_qml_module(
         AboutDialog.qml
         AddDataDialog.qml
         AddDataDropArea.qml
+        AlsoHereRow.qml
         BrandMenu.qml
         CardGrowth.qml
         CardHeading.qml
@@ -46,6 +47,7 @@ qt_add_qml_module(
         ExportDialog.qml
         ExportFileDialog.qml
         FirstRunCard.qml
+        FlyOutDisc.qml
         FocusReturn.qml
         HelpMenu.qml
         MacMenuBar.qml
@@ -77,10 +79,15 @@ qt_add_qml_module(
         ShortcutsDialog.qml
         SidePanel.qml
         StatTile.qml
+        StationChoiceList.qml
+        StationDisc.qml
+        StationFlyOut.qml
         StationHeading.qml
         StationMap.qml
         StationMapStyle.qml
         StationShown.qml
+        StationTag.qml
+        StationsHereView.qml
         ToastArea.qml
         TopRow.qml
         UnitsButton.qml

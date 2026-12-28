@@ -34,6 +34,13 @@ Item {
     readonly property MapMarks mapMarks: probe.appState.mapMarks
     readonly property stationMark selectedMark: probe.mapMarks.selected
     readonly property bool selectedMarkShown: probe.selectedMark.shown
+    readonly property StationsHere stationsHere: probe.appState.stationsHere
+    readonly property StationChoices choices: probe.stationsHere.rows
+    readonly property flyOutLayout noFlyOut: probe.stationsHere.flyOut(Qt.point(0, 0), Qt.rect(0, 0, 0, 0))
+    readonly property bool fliesOut: probe.noFlyOut.fits
+    readonly property AlsoHere alsoHere: probe.appState.alsoHere
+    readonly property OverlapTrial overlapTrial: probe.appState.overlapTrial
+    readonly property bool trialOfList: probe.overlapTrial.version === OverlapTrial.List && probe.overlapTrial.opensOn === OverlapTrial.SecondClick
     readonly property Query query: probe.appState.query
     readonly property RangeField range: probe.query
     readonly property list<string> rangeNames: probe.query.rangeNames

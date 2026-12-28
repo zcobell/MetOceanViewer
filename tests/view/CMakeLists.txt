@@ -27,6 +27,7 @@ mov_add_test(
         test_decimate.cpp
         test_display.cpp
         test_export.cpp
+        test_fly_out.cpp
         test_frosting.cpp
         test_history_limit.cpp
         test_menu_rows.cpp
@@ -46,8 +47,10 @@ mov_add_test(
         test_scale_bar.cpp
         test_series_display.cpp
         test_settings.cpp
+        test_same_place.cpp
         test_station_payload.cpp
         test_station_ref.cpp
+        test_stations_here.cpp
         test_letter_column.cpp
         test_tick_label_places.cpp
         test_time_steps.cpp

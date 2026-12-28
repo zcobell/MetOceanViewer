@@ -163,7 +163,7 @@ TEST_CASE("a tap picks only among the shown types", "[app][pointer]") {
       mov::core::TypeSet{ST::coops_water_level, ST::coops_met});
   rig.pointer.tapAt(beside(buoy, 0));
   CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
-  rig.pointer.tapAt(beside(pensacola, -4));
+  rig.pointer.tapAt(beside(pensacola, -3));
   CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
 }
 
@@ -215,7 +215,7 @@ TEST_CASE("where two letters overlap, the highlighted member's is meant",
   rig.show();
   rig.compared.add(ref<Coops>("8729840"));
   rig.compared.add(ref<Ndbc>("PNSB1"));
-  // The stations are 3 px apart, so are their letters.
+  // The stations are 4.5 px apart, so are their letters.
   const double out = 14 / std::numbers::sqrt2;
   rig.pointer.hoverAt(beside(pensacola, out + 1.5, -out));
   CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));  // the later one's
@@ -280,7 +280,7 @@ TEST_CASE("the hover is picked again when the map changes under the pointer",
   REQUIRE(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
 
   // The buoy's type hidden: its marker is gone from under the pointer,
-  // which is now 6 px from Pensacola's gauge, within the tolerance.
+  // which is now 7.5 px from Pensacola's gauge, within the tolerance.
   const mov::core::TypeSet shown = rig.layers.shown();
   rig.layers.set_shown(shown - mov::core::TypeSet{ST::ndbc_buoy});
   CHECK(rig.pointer.hovered() == ref<Coops>("8729840"));

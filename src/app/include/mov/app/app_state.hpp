@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/also_here.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
@@ -28,6 +29,7 @@
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
@@ -44,6 +46,7 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/app/stations_here.hpp"
 #include "mov/app/tile_cache_clearer.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/usgs_key.hpp"
@@ -130,6 +133,11 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::Selection* selection READ selection CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapPointer* mapPointer READ mapPointer CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapMarks* mapMarks READ mapMarks CONSTANT FINAL)
+  Q_PROPERTY(
+      mov::app::StationsHere* stationsHere READ stationsHere CONSTANT FINAL)
+  Q_PROPERTY(mov::app::AlsoHere* alsoHere READ alsoHere CONSTANT FINAL)
+  Q_PROPERTY(
+      mov::app::OverlapTrial* overlapTrial READ overlapTrial CONSTANT FINAL)
   Q_PROPERTY(mov::app::DisplaySetting* displaySetting READ displaySetting
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
@@ -177,6 +185,13 @@ class AppState : public QObject {
   [[nodiscard]] Selection* selection() noexcept { return &selection_; }
   [[nodiscard]] MapPointer* mapPointer() noexcept { return &map_pointer_; }
   [[nodiscard]] MapMarks* mapMarks() noexcept { return &map_marks_; }
+  [[nodiscard]] StationsHere* stationsHere() noexcept {
+    return &stations_here_;
+  }
+  [[nodiscard]] AlsoHere* alsoHere() noexcept { return &also_here_; }
+  [[nodiscard]] OverlapTrial* overlapTrial() noexcept {
+    return &overlap_trial_;
+  }
   [[nodiscard]] DisplaySetting* displaySetting() noexcept {
     return &display_setting_;
   }
@@ -245,6 +260,9 @@ class AppState : public QObject {
   SelectionFetch selection_fetch_;
   Details details_;
   Compare compare_;
+  OverlapTrial overlap_trial_;
+  StationsHere stations_here_;
+  AlsoHere also_here_;
   MapPointer map_pointer_;
   MapMarks map_marks_;
   Export export_;

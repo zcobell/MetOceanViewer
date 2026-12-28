@@ -4,8 +4,10 @@
 #include "mov/view/pick.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -17,8 +19,12 @@
 #include "mov/core/mercator.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/point_index.hpp"
+#include "mov/core/provider/station_type.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/station_layer.hpp"
+#include "mov/view/station_payload.hpp"
+#include "mov/view/station_ref.hpp"
 #include "mov/view/view_scale.hpp"
 
 namespace mov::view {
@@ -105,6 +111,46 @@ struct Probe {
   }
 };
 
+/// A layer's marker, rank, index, and which of its stations it draws.
+struct DrawnLayer {
+  MarkerKind marker;
+  std::size_t rank;
+  const core::PointIndex* index;
+  /// The catalog's stations; empty for a project layer, which draws all.
+  std::span<const PayloadStation> stations;
+  core::TypeSet drawn;
+
+  [[nodiscard]] static DrawnLayer of(const PickLayer& layer) {
+    return std::visit(
+        core::Overloaded{[](const CatalogPickLayer& l) {
+                           const CatalogLayerInfo& row = info(l.layer);
+                           return DrawnLayer{.marker = row.marker,
+                                             .rank = rank_of(l.layer),
+                                             .index = &l.payload.index(),
+                                             .stations = l.payload.stations(),
+                                             .drawn = l.shown & row.types};
+                         },
+                         [](const ProjectPickLayer& l) {
+                           return DrawnLayer{.marker = MarkerKind::project,
+                                             .rank = project_layer_rank,
+                                             .index = &l.payload.index(),
+                                             .stations = {},
+                                             .drawn = {}};
+                         }},
+        layer);
+  }
+  [[nodiscard]] bool draws(std::uint32_t i) const {
+    return stations.empty() or not(stations[i].types & drawn).empty();
+  }
+};
+
+/// A drawn station within the farthest reach of the one asked about.
+struct Nearby {
+  StationHere station;
+  double radius;
+  double distance;
+};
+
 }  // namespace
 
 std::optional<StationRef> pick(std::span<const PickLayer> layers,
@@ -140,6 +186,70 @@ std::optional<StationRef> pick(std::span<const PickLayer> layers,
     return std::nullopt;
   }
   return ref_at(layers[nearest->position], nearest->index);
+}
+
+std::vector<StationHere> stations_here(std::span<const PickLayer> layers,
+                                       const StationRef& station,
+                                       core::MercatorPoint place,
+                                       ViewScale scale) {
+  const StyleZoom zoom = scale.zoom();
+  const auto radius_of = [zoom](MarkerKind kind) {
+    return marker_radius(kind, zoom).value();
+  };
+  // No two radii differ by more than the largest one.
+  const double largest =
+      std::ranges::max(every_marker_kind | std::views::transform(radius_of));
+  const core::MercatorDistance reach =
+      scale.distance_of(*Pixels::make(here_tolerance.value() + largest));
+
+  std::vector<std::size_t> order =
+      core::to_vector(std::views::iota(std::size_t{0}, layers.size()));
+  std::ranges::stable_sort(order, {}, [layers](std::size_t i) {
+    return DrawnLayer::of(layers[i]).rank;
+  });
+  // A loop: each layer adds the stations its index finds, by a visitor.
+  std::vector<Nearby> nearby;
+  std::vector<core::Neighbor> found;
+  for (std::size_t place_in_stack = 0; place_in_stack < order.size();
+       ++place_in_stack) {
+    const PickLayer& layer = layers[order[place_in_stack]];
+    const DrawnLayer drawn = DrawnLayer::of(layer);
+    found.clear();
+    drawn.index->for_each_within(place, reach, [&](core::Neighbor n) {
+      if (drawn.draws(n.index)) {
+        found.push_back(n);
+      }
+    });
+    std::ranges::sort(found, {}, &core::Neighbor::index);
+    const double radius = radius_of(drawn.marker);
+    std::ranges::transform(
+        found, std::back_inserter(nearby), [&](const core::Neighbor& n) {
+          return Nearby{.station = {.ref = ref_at(layer, n.index),
+                                    .layer = place_in_stack},
+                        .radius = radius,
+                        .distance = n.distance.world_widths() /
+                                    scale.world_widths_per_pixel()};
+        });
+  }
+
+  const auto itself = std::ranges::find(
+      nearby, station,
+      [](const Nearby& n) -> const StationRef& { return n.station.ref; });
+  const bool is_drawn = itself != nearby.end();
+  const double radius =
+      is_drawn ? itself->radius : radius_of(MarkerKind::gauge);
+  std::vector<StationHere> here = core::filter_map(
+      nearby, [&](const Nearby& n) -> std::optional<StationHere> {
+        const double limit =
+            here_tolerance.value() + std::abs(n.radius - radius);
+        return n.station.ref == station or n.distance < limit
+                   ? std::optional{n.station}
+                   : std::nullopt;
+      });
+  if (not is_drawn) {
+    here.insert(here.begin(), StationHere{.ref = station, .layer = 0});
+  }
+  return here;
 }
 
 }  // namespace mov::view

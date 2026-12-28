@@ -30,3 +30,12 @@ TEST_CASE("the map's description names the selected station",
   CHECK(map_description(std::nullopt, "Pensacola") == "Selected: Pensacola");
   CHECK(map_description(std::nullopt, std::nullopt).empty());
 }
+
+TEST_CASE("the map's description counts the stations on the selected one",
+          "[view][map_description]") {
+  CHECK(map_description(3, "Pilottown", 1) ==
+        "3 stations in view. Selected: Pilottown, 1 more station here");
+  CHECK(map_description(std::nullopt, "Tampa", 35) ==
+        "Selected: Tampa, 35 more stations here");
+  CHECK(map_description(3, std::nullopt, 0) == "3 stations in view");
+}
