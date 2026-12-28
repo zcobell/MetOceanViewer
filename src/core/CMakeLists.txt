@@ -16,8 +16,9 @@ configure_file(
 )
 target_include_directories(mov_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
-# HWM statistics.
-target_sources(mov_core PRIVATE hwm_stats.cpp)
+# The sums of model against observed, the HWM statistics made of them, and
+# the measures of a model's series (docs/core-design.md section 3).
+target_sources(mov_core PRIVATE pair_moments.cpp hwm_stats.cpp skill.cpp)
 
 # Series operations, the datum shift and unit systems.
 target_sources(mov_core PRIVATE series_ops.cpp datum_shift.cpp unit_system.cpp)
@@ -31,8 +32,8 @@ target_sources(mov_core PRIVATE daily_series.cpp provider_usgs.cpp)
 target_sources(mov_core PRIVATE query.cpp station_type.cpp)
 
 # Map geometry (docs/gui-design.md section 5.3): Web Mercator, the point
-# index and great-circle distance.
-target_sources(mov_core PRIVATE mercator.cpp point_index.cpp great_circle.cpp)
+# index, great-circle distance and the search by it.
+target_sources(mov_core PRIVATE mercator.cpp point_index.cpp great_circle.cpp nearest_on_ground.cpp)
 
 # Tide engine (docs/harmonics-engine.md section 2): constituents, the
 # built-in catalogue, SP 98 astronomy and the yearly nodal scheme.

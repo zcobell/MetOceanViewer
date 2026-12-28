@@ -2203,10 +2203,9 @@ whole world. `MercatorBox::of_view` builds the box a view shows (§5.4). A toler
 pixels becomes a distance through `view::ViewScale::distance_of` (§5.4), the scale taken
 from the view. Of equally near points, `nearest_in_mercator` returns the lowest index; with
 a predicate it returns the nearest point the predicate accepts, by the same branch and
-bound on squared distances. Phase 6 adds
-`nearest_on_ground(Location, Length)` for pairing: a Mercator box that bounds the circle,
-with a 1 % margin, then `core::distance` on the candidates. It is not built until it has a
-caller.
+bound on squared distances. `core::nearest_on_ground` is the search for pairing: a Mercator
+box that bounds the circle, with a margin, then `core::distance` on the candidates
+(`docs/core-design.md` §2.15).
 
 Why a static k-d tree:
 - **It works the same at every zoom.** A hash grid like the prototype's has cells fixed in

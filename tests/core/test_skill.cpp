@@ -1,0 +1,491 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// ObsVsModel, the matched times and the measures. The expected measures are
+// golden.py's (tests/fixtures/core/skill), exact but for the last rounding.
+
+#include <algorithm>
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <fstream>
+#include <optional>
+#include <random>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "golden_fixture.hpp"
+#include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
+#include "mov/core/skill.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/core/units.hpp"
+#include "mov/test/fixture.hpp"
+#include "series_ops_helpers.hpp"
+#include "skill_helpers.hpp"
+#include "test_helpers.hpp"
+
+namespace core = mov::core;
+using core::ComparisonErrc;
+using core::Dry;
+using core::GenericQuantity;
+using core::LengthUnit;
+using core::longest_filled_step;
+using core::Matched;
+using core::MatchedValue;
+using core::MatchError;
+using core::Missing;
+using core::NonFiniteMoments;
+using core::ObsVsModel;
+using core::PressureUnit;
+using core::Quantity;
+using core::QuantityId;
+using core::Sample;
+using core::SeriesMeta;
+using core::Skill;
+using core::SpeedUnit;
+using core::StepTooLong;
+using core::TemperatureUnit;
+using core::Time;
+using core::TimeRange;
+using core::TimeSeries;
+using core::TooFewTimes;
+using core::Unit;
+using core::VerticalDatum;
+using mov::test::at_minute;
+using mov::test::at_ms;
+using mov::test::axis_of;
+using mov::test::level_meta;
+using mov::test::make_series;
+using mov::test::minutes_between;
+using mov::test::navd_meters;
+using mov::test::near;
+using mov::test::near_abs;
+using mov::test::pair_of;
+using mov::test::val;
+using std::chrono::milliseconds;
+
+namespace {
+
+const TimeRange whole = TimeRange::make(at_ms(0), at_ms(1'000'000'000)).value();
+
+SeriesMeta meta_of(QuantityId quantity, std::optional<Unit> unit) {
+  return SeriesMeta::make(
+      {.quantity = std::move(quantity), .unit = std::move(unit)});
+}
+
+// One series of a golden case (golden.py documents the format).
+TimeSeries read_series(const std::string& name, const std::string& which,
+                       SeriesMeta meta) {
+  std::ifstream file{mov::test::fixture("core/skill/" + name + ".csv")};
+  REQUIRE(file.is_open());
+  core::TimeAxis times;
+  std::vector<Sample> samples;
+  for (std::string line; std::getline(file, line);) {
+    const auto fields = mov::test::split(line, ',');
+    REQUIRE(fields.size() == 3);
+    if (fields[0] != which) {
+      continue;
+    }
+    times.push_back(at_ms(std::stoll(fields[1])));
+    samples.push_back(fields[2] == "missing" ? Sample{Missing{}}
+                      : fields[2] == "dry"
+                          ? Sample{Dry{}}
+                          : val(mov::test::parse_number(fields[2])));
+  }
+  return make_series(std::move(times), std::move(samples), std::move(meta));
+}
+
+Matched must_match(const ObsVsModel& pair, const TimeRange& compared = whole) {
+  auto m = matched(pair, compared);
+  REQUIRE(m.has_value());
+  return *std::move(m);
+}
+
+std::size_t match_count(const ObsVsModel& pair) {
+  const Matched m = must_match(pair);
+  return m.values().size();
+}
+
+Skill must_measure(const Matched& m) {
+  auto s = skill(m);
+  REQUIRE(s.has_value());
+  return *std::move(s);
+}
+
+// Relative 1e-12, or absolute for a measure that is 0 or nearly.
+void check_measure(const std::optional<double>& found,
+                   const std::optional<double>& expected) {
+  REQUIRE(found.has_value() == expected.has_value());
+  if (found and expected) {
+    CHECK((near(*found, *expected) or near_abs(*found, *expected, 1e-12)));
+  }
+}
+
+void check_golden(const std::string& name, const SeriesMeta& observed,
+                  const SeriesMeta& modeled) {
+  INFO(name);
+  const mov::test::Golden golden{"core/skill", name};
+  const Matched m = must_match(pair_of(read_series(name, "observed", observed),
+                                       read_series(name, "modeled", modeled)));
+  CHECK(m.values().size() == golden.count("n"));
+  const Skill s = must_measure(m);
+  CHECK(std::optional{s.unit} == observed.unit());
+  check_measure(s.bias, golden.maybe_number("bias"));
+  check_measure(s.rmse, golden.maybe_number("rmse"));
+  check_measure(s.r_squared, golden.maybe_number("r2"));
+  check_measure(s.willmott, golden.maybe_number("willmott"));
+  check_measure(s.nash_sutcliffe, golden.maybe_number("nash_sutcliffe"));
+  check_measure(s.scatter_index, golden.maybe_number("scatter_index"));
+}
+
+TimeSeries hourly(std::vector<Sample> samples, SeriesMeta meta) {
+  core::TimeAxis times(samples.size());
+  std::ranges::generate(
+      times, [h = 0]() mutable { return at_minute(60 * std::int64_t{h++}); });
+  return make_series(std::move(times), std::move(samples), std::move(meta));
+}
+
+std::expected<ObsVsModel, ComparisonErrc> compare(const SeriesMeta& observed,
+                                                  const SeriesMeta& modeled) {
+  return ObsVsModel::make({.observed = hourly({val(1.0)}, observed),
+                           .modeled = hourly({val(1.0)}, modeled)});
+}
+
+std::optional<ComparisonErrc> refusal(const SeriesMeta& observed,
+                                      const SeriesMeta& modeled) {
+  const auto pair = compare(observed, modeled);
+  return pair ? std::nullopt : std::optional{pair.error()};
+}
+
+}  // namespace
+
+// ---- golden measures --------------------------------------------------------
+
+TEST_CASE("golden: a gauge with missing and dry samples, an hourly run",
+          "[core][skill][golden]") {
+  check_golden("surge_m", navd_meters(), navd_meters());
+}
+
+TEST_CASE("golden: a gauge in feet meets a run in meters, 3600.1 s apart",
+          "[core][skill][golden]") {
+  check_golden("surge_ft", level_meta(LengthUnit::foot, VerticalDatum::navd88),
+               navd_meters());
+}
+
+TEST_CASE("golden: wave heights have a scatter index",
+          "[core][skill][golden]") {
+  const SeriesMeta waves = meta_of(Quantity::wave_height, LengthUnit::meter);
+  check_golden("waves", waves, waves);
+}
+
+TEST_CASE("golden: a bias in degrees Fahrenheit is a difference",
+          "[core][skill][golden]") {
+  check_golden(
+      "temperature",
+      meta_of(Quantity::water_temperature, TemperatureUnit::fahrenheit),
+      meta_of(Quantity::water_temperature, TemperatureUnit::celsius));
+}
+
+TEST_CASE("golden: n of 2 and 3, constant series, the limit of a step",
+          "[core][skill][golden]") {
+  const std::string name =
+      GENERATE("two_times", "three_times", "constant_observed",
+               "constant_modeled", "both_constant", "step_limit");
+  check_golden(name, navd_meters(), navd_meters());
+}
+
+// ---- what can be compared ---------------------------------------------------
+
+TEST_CASE("ObsVsModel converts the modeled values to the observed unit",
+          "[core][skill]") {
+  const ObsVsModel pair = pair_of(
+      hourly({val(1.0)}, level_meta(LengthUnit::foot, VerticalDatum::navd88)),
+      hourly({val(0.3048), Sample{Dry{}}}, navd_meters()));
+  CHECK(pair.unit() == Unit{LengthUnit::foot});
+  CHECK(pair.modeled().meta() ==
+        level_meta(LengthUnit::foot, VerticalDatum::navd88));
+  CHECK(near(pair.modeled().samples()[0].value().value_or(0.0), 1.0));
+  CHECK(pair.modeled().samples()[1].is_dry());
+}
+
+TEST_CASE("ObsVsModel refuses what has no comparison", "[core][skill]") {
+  const Unit meter = LengthUnit::meter;
+  const auto level = [&](std::optional<VerticalDatum> d) {
+    return level_meta(meter, d);
+  };
+  const SeriesMeta wind =
+      meta_of(Quantity::wind_speed, SpeedUnit::meter_per_second);
+  SECTION("another quantity") {
+    CHECK(refusal(wind, navd_meters()) == ComparisonErrc::quantities_differ);
+    // A gust is drawn on the wind speed's axis, and is not one.
+    CHECK(refusal(meta_of(Quantity::wind_gust, SpeedUnit::meter_per_second),
+                  wind) == ComparisonErrc::quantities_differ);
+    // A file's `value` until the user says what it is.
+    CHECK(refusal(navd_meters(), level_meta(meter, VerticalDatum::navd88, "v",
+                                            GenericQuantity::value())) ==
+          ComparisonErrc::quantities_differ);
+  }
+  SECTION("directions, by quantity or by unit") {
+    const SeriesMeta from = meta_of(Quantity::wind_direction, core::degree());
+    CHECK(refusal(from, from) == ComparisonErrc::direction);
+    const SeriesMeta unstated = meta_of(Quantity::wave_direction, std::nullopt);
+    CHECK(refusal(unstated, unstated) == ComparisonErrc::direction);
+    const SeriesMeta toward = meta_of(GenericQuantity::value(), core::degree());
+    CHECK(refusal(toward, toward) == ComparisonErrc::direction);
+  }
+  SECTION("units") {
+    const SeriesMeta none = meta_of(Quantity::wind_speed, std::nullopt);
+    CHECK(refusal(none, none) == ComparisonErrc::observed_unit_unknown);
+    CHECK(refusal(wind, none) == ComparisonErrc::modeled_unit_unknown);
+    CHECK(refusal(wind, meta_of(Quantity::wind_speed, meter)) ==
+          ComparisonErrc::units_incompatible);
+  }
+  SECTION("datums") {
+    CHECK(refusal(level(std::nullopt), level(std::nullopt)) ==
+          ComparisonErrc::observed_datum_unknown);
+    CHECK(refusal(navd_meters(), level(std::nullopt)) ==
+          ComparisonErrc::modeled_datum_unknown);
+    CHECK(refusal(level(VerticalDatum::mllw), navd_meters()) ==
+          ComparisonErrc::datums_differ);
+    // A station's own zero, also when both say so: they are two stations.
+    CHECK(refusal(level(VerticalDatum::stnd), navd_meters()) ==
+          ComparisonErrc::station_zero);
+    CHECK(refusal(level(VerticalDatum::stnd), level(VerticalDatum::stnd)) ==
+          ComparisonErrc::station_zero);
+  }
+  SECTION("a quantity without datums needs none") {
+    CHECK(refusal(wind, wind) == std::nullopt);
+  }
+}
+
+// ---- the time compared ------------------------------------------------------
+
+TEST_CASE("time_compared is the range asked for, cut to the run",
+          "[core][skill]") {
+  const ObsVsModel pair =
+      pair_of(hourly({val(1.0)}, navd_meters()),
+              hourly({Sample{Missing{}}, val(1.0), val(2.0)}, navd_meters()));
+  const auto cut = [&pair](std::int64_t first, std::int64_t end) {
+    return time_compared(pair, minutes_between(first, end));
+  };
+  const Time after_last = at_minute(120) + milliseconds{1};
+  CHECK(cut(-500, 900) == TimeRange::make(at_minute(0), after_last).value());
+  CHECK(cut(30, 90) == minutes_between(30, 90));
+  CHECK(cut(30, 120) == minutes_between(30, 120));  // the end is not in it
+  CHECK(cut(120, 121) == TimeRange::make(at_minute(120), after_last).value());
+  CHECK(cut(121, 900) == std::nullopt);
+  CHECK(cut(-500, 0) == std::nullopt);
+  CHECK(time_compared(pair_of(hourly({val(1.0)}, navd_meters()),
+                              hourly({}, navd_meters())),
+                      whole) == std::nullopt);
+}
+
+TEST_CASE("time_compared of a run at the end of the time line",
+          "[core][skill]") {
+  const auto run = make_series({Time::min(), Time::max()}, {val(1.0), val(2.0)},
+                               navd_meters());
+  const TimeRange all = TimeRange::make(Time::min(), Time::max()).value();
+  const ObsVsModel pair = pair_of(run, run);
+  CHECK(time_compared(pair, all) == all);
+  // One step longer than milliseconds count.
+  CHECK(matched(pair, all) ==
+        std::unexpected{MatchError{TooFewTimes{.matched = 1}}});
+  CHECK(std::holds_alternative<core::PeakWithheld>(peaks(pair, all)));
+}
+
+// ---- matched times ----------------------------------------------------------
+
+TEST_CASE("a common time takes the model's own value",
+          "[core][skill][matched]") {
+  // 0.1 and 0.7 have no exact lerp; the value itself comes back bit for bit.
+  const Matched m =
+      must_match(pair_of(hourly({val(1.0), val(2.0)}, navd_meters()),
+                         hourly({val(0.1), val(0.7)}, navd_meters())));
+  CHECK(std::ranges::equal(
+      m.values(),
+      std::array{
+          MatchedValue{.time = at_minute(0), .observed = 1.0, .modeled = 0.1},
+          MatchedValue{
+              .time = at_minute(60), .observed = 2.0, .modeled = 0.7}}));
+  CHECK(m.unit() == Unit{LengthUnit::meter});
+  CHECK(m.quantity() == QuantityId{Quantity::water_level});
+}
+
+TEST_CASE("only observations in the time compared are matched",
+          "[core][skill][matched]") {
+  const ObsVsModel pair =
+      pair_of(make_series({at_minute(-6), at_minute(30), at_minute(54),
+                           at_minute(60), at_minute(66)},
+                          {val(0.0), val(1.0), val(2.0), val(3.0), val(4.0)},
+                          navd_meters()),
+              hourly({val(0.0), val(1.0), val(2.0)}, navd_meters()));
+  // The run's values at 0 and 60 lie outside and still serve 30 and 54.
+  const Matched m = must_match(pair, minutes_between(20, 60));
+  REQUIRE(m.values().size() == 2);
+  CHECK(m.values()[0].modeled == 0.5);
+  CHECK(near(m.values()[1].modeled, 0.9));
+  CHECK(match_count(pair) == 4);  // before the run: none
+}
+
+TEST_CASE("fewer than two matched times say why", "[core][skill][matched]") {
+  const auto error = [](const TimeSeries& observed, const TimeSeries& modeled) {
+    const auto m = matched(pair_of(observed, modeled), whole);
+    REQUIRE(not m.has_value());
+    return m.error();
+  };
+  const auto every = [](std::int64_t step_minutes) {
+    return make_series(
+        {at_minute(0), at_minute(step_minutes), at_minute(3 * step_minutes)},
+        {val(0.0), val(1.0), val(2.0)}, navd_meters());
+  };
+  const auto gauge = [](std::vector<std::int64_t> at) {
+    core::TimeAxis times(at.size());
+    std::ranges::transform(at, times.begin(), at_minute);
+    return make_series(std::move(times), std::vector<Sample>(at.size(), val(1)),
+                       navd_meters());
+  };
+  // 3 h and 6 h apart: the shorter one, where an observation stands in both.
+  CHECK(error(gauge({30, 60, 400}), every(180)) ==
+        MatchError{StepTooLong{.step = std::chrono::hours{3}}});
+  // One common time does not make the step short.
+  CHECK(error(gauge({0, 30, 60}), every(180)) ==
+        MatchError{StepTooLong{.step = std::chrono::hours{3}}});
+  // The step is long, but the gauge was silent.
+  CHECK(error(gauge({}), every(180)) == MatchError{TooFewTimes{.matched = 0}});
+  CHECK(error(gauge({5000, 6000}), every(180)) ==
+        MatchError{TooFewTimes{.matched = 0}});
+  CHECK(error(gauge({30, 5000}), every(60)) ==
+        MatchError{TooFewTimes{.matched = 1}});
+  // At common times a run of any step is matched.
+  CHECK(match_count(pair_of(gauge({0, 30, 180}), every(180))) == 2);
+}
+
+namespace {
+
+// The matching as it reads in the design: every observation against every
+// pair of neighbors.
+std::vector<MatchedValue> brute_match(const TimeSeries& observed,
+                                      const TimeSeries& modeled) {
+  std::vector<MatchedValue> out;
+  for (const core::Point& o : observed.points()) {
+    const auto value = o.sample.value();
+    if (not value) {
+      continue;
+    }
+    for (std::size_t i = 0; i < modeled.size(); ++i) {
+      const Time t1 = modeled.times()[i];
+      const auto v1 = modeled.samples()[i].value();
+      if (t1 == o.time and v1) {
+        out.push_back({.time = o.time, .observed = *value, .modeled = *v1});
+      }
+      if (i == 0 or not(modeled.times()[i - 1] < o.time and o.time < t1)) {
+        continue;
+      }
+      const Time t0 = modeled.times()[i - 1];
+      const auto v0 = modeled.samples()[i - 1].value();
+      if (v0 and v1 and t1 - t0 <= longest_filled_step) {
+        const double part = static_cast<double>((o.time - t0).count()) /
+                            static_cast<double>((t1 - t0).count());
+        out.push_back({.time = o.time,
+                       .observed = *value,
+                       .modeled = std::lerp(*v0, *v1, part)});
+      }
+    }
+  }
+  return out;
+}
+
+// Steps drawn from around the limit and from a gauge's: some equal times.
+TimeSeries random_series(std::mt19937& rng, std::size_t n) {
+  constexpr std::array<std::int64_t, 6> steps{360'000,   1'800'000, 3'600'000,
+                                              3'660'000, 3'660'001, 7'200'000};
+  std::uniform_int_distribution<std::size_t> step{0, steps.size() - 1};
+  std::vector<core::Point> rows = mov::test::random_rows(rng, n);
+  std::int64_t t = 0;
+  for (core::Point& row : rows) {
+    row.time = at_ms(t);
+    t += steps.at(step(rng));
+  }
+  return mov::test::series_of_rows(rows, navd_meters());
+}
+
+}  // namespace
+
+TEST_CASE("matched agrees with a brute-force join, at the hour's limit",
+          "[core][skill][matched]") {
+  std::mt19937 rng = mov::test::fixed_rng();
+  for (int trial = 0; trial < 100; ++trial) {
+    CAPTURE(trial);
+    const TimeSeries observed = random_series(rng, 80);
+    const TimeSeries modeled = random_series(rng, 60);
+    const Matched m = must_match(pair_of(observed, modeled));
+    CHECK(std::ranges::equal(m.values(), brute_match(observed, modeled)));
+  }
+}
+
+// ---- measures ---------------------------------------------------------------
+
+TEST_CASE("skill: a perfect model", "[core][skill]") {
+  const TimeSeries s =
+      hourly({val(0.1), val(0.7), val(-0.3), val(1.9)}, navd_meters());
+  const Skill k = must_measure(must_match(pair_of(s, s)));
+  CHECK(k.bias == 0.0);
+  CHECK(k.rmse == 0.0);
+  CHECK(near(k.r_squared.value_or(0.0), 1.0));
+  CHECK(k.willmott == std::optional{1.0});
+  CHECK(k.nash_sutcliffe == std::optional{1.0});
+}
+
+TEST_CASE("skill: the scatter index is for waves, periods and speeds",
+          "[core][skill]") {
+  const auto index_of = [](const SeriesMeta& meta, double shift) {
+    const auto values = [shift](double by) {
+      return std::vector<Sample>{val(1.0 + shift + by), val(2.0 + shift + by)};
+    };
+    return must_measure(must_match(pair_of(hourly(values(0.0), meta),
+                                           hourly(values(0.75), meta))))
+        .scatter_index;
+  };
+  const Unit second = mov::test::unit_of("s");
+  const Unit mps = SpeedUnit::meter_per_second;
+  for (const auto& meta : {meta_of(Quantity::wave_height, LengthUnit::meter),
+                           meta_of(Quantity::wave_period_dominant, second),
+                           meta_of(Quantity::wave_period_average, second),
+                           meta_of(Quantity::wind_speed, mps),
+                           meta_of(Quantity::wind_gust, mps)}) {
+    CHECK(index_of(meta, 0.0) == std::optional{0.5});
+    CHECK(index_of(meta, -1.5) == std::nullopt);  // the mean is 0
+    CHECK(index_of(meta, -9.0) == std::nullopt);
+  }
+  for (const auto& meta :
+       {navd_meters(), meta_of(Quantity::wind_u, mps),
+        meta_of(Quantity::air_pressure, PressureUnit::hectopascal)}) {
+    CHECK(index_of(meta, 0.0) == std::nullopt);
+  }
+}
+
+TEST_CASE("skill: sums that overflow give no measure", "[core][skill]") {
+  const auto measured = [](double observed, double modeled) {
+    return skill(
+        must_match(pair_of(hourly({val(observed), val(0.0)}, navd_meters()),
+                           hourly({val(modeled), val(0.0)}, navd_meters()))));
+  };
+  CHECK(measured(1e200, 1.0) == std::unexpected{NonFiniteMoments{}});
+  CHECK(measured(1.0, -1e200) == std::unexpected{NonFiniteMoments{}});
+  // The sums are finite, one quotient is not: only that measure is missing.
+  const auto s = measured(1e-160, 1e150);
+  REQUIRE(s.has_value());
+  CHECK(s->nash_sutcliffe == std::nullopt);
+  CHECK(s->willmott.has_value());
+}

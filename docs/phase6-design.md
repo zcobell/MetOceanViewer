@@ -372,22 +372,25 @@ gage height above their own zero, which is drawn and not compared (D135).
 ### 3.5 Types and layers
 
 ```cpp
-// core/skill.hpp
-struct ObsVsModel { TimeSeries observed; TimeSeries modeled; };
-std::expected<Matched, MatchError> matched(const ObsVsModel&, MatchRule);   // Matched: n >= 2
+// core/skill.hpp, as built (docs/core-design.md §3.1)
+std::expected<ObsVsModel, ComparisonErrc> ObsVsModel::make({.observed, .modeled});  // one unit
+std::optional<TimeRange> time_compared(const ObsVsModel&, const TimeRange& asked);
+std::expected<Matched, MatchError> matched(const ObsVsModel&, const TimeRange& compared);  // n >= 2
 struct Skill { Unit unit; double bias, rmse;
                std::optional<double> r_squared, willmott, nash_sutcliffe, scatter_index; };
-Skill skill(const Matched&);
+std::expected<Skill, NonFiniteMoments> skill(const Matched&);
+using PeakWithheld = std::variant<NotObserved, NotModeled, NoPeakNearby>;
 using PeakResult = std::variant<PeakDifference, PeakWithheld>;              // §3.3
-PeakResult peaks(const ObsVsModel&, const TimeRange& compared);
+PeakResult peaks(const ObsVsModel&, const TimeRange& asked);
 // view
 using ComparisonRow = std::variant<Waiting, Compared{Skill, MatchCounts, PeakResult}, NotCompared>;
 using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear{…}, PairGone, UnpairedByUser>;
 ```
 
-- `MatchError` is its own type: `ResidualErrc` would refuse a temperature bias and two units that
-  convert. It has the cases of §3.1's table that the series decide: direction, units, datums (STND at
-  two stations is refused), step too long, too few. `NotCompared` adds the others.
+- `ComparisonErrc` and `MatchError` are their own types: `ResidualErrc` would refuse a temperature
+  bias and two units that convert. They have the cases of §3.1's table that the series decide:
+  quantity, direction, units, datums (STND at two stations is refused); step too long, too few.
+  `NotCompared` adds the others.
 - **The sums are the HWM ones.** P2 takes a plain `PairMoments` of `(x, y)` out of `core::Moments`
   (`hwm_stats.hpp:55`), which becomes `{seen, PairMoments}`; the HWM golden values must not change by
   a bit. It gives bias, RMSE, R² and Nash–Sutcliffe. Willmott's index is a second pass, as it needs

@@ -505,6 +505,10 @@ NotALengthSeries, UnknownSourceDatum, NonFiniteOffset>`, in that order; the firs
 | `checked_elevation`, `model_value` | `ElevationError` |
 | `ErrorClasses::make` | `ClassBreaksError` |
 | `hwm_stats` | `HwmStatsError` |
+| `ObsVsModel::make` | `ComparisonErrc` |
+| `matched` / `skill` | `MatchError` / `NonFiniteMoments` |
+| `peaks` | none: a peak that is not given is a `PeakWithheld`, a result |
+| `ground_box`, `nearest_on_ground` | none (nullopt for a negative radius, or nothing near) |
 | `DayRange::make` | `DayRangeError` |
 | `WindowSpan::make` | none (nullopt below 1 ms) |
 | `usgs::ParameterCode`, `StatisticId`, `TimeSeriesId` `make` | `usgs::CodeError` |
@@ -709,7 +713,7 @@ that it agrees with core's `on_unit_scale` on every code). An identity map that 
 unit (hPa to mb) applies to every statistic, keeps the samples bit for bit and rewrites the
 unit.
 
-### 2.15 Map geometry — `mercator.hpp`, `point_index.hpp`, `great_circle.hpp` (Phase 4 G1)
+### 2.15 Map geometry — `mercator.hpp`, `point_index.hpp`, `great_circle.hpp`, `nearest_on_ground.hpp` (Phase 4 G1)
 
 The GUI's picking and in-view counts and Phase 6's pairing (`docs/gui-design.md` §5.3).
 
@@ -774,6 +778,16 @@ is ill-conditioned only near the antipodes (decimeters). `initial_bearing` retur
 exists: the same point, its antipode, or any `to` from a pole (every way from the north
 pole is south). The CLI's `--near` uses `distance`, with its radius parsed as a `Length`;
 of equally near stations the first in the catalog wins.
+
+**`nearest_on_ground`** (`nearest_on_ground.hpp`, Phase 6 P2) is the nearest point by
+`distance`, for pairing: `(index, center, radius, locate[, accept]) ->
+optional<GroundNeighbor{index, Length}>`. `ground_box(center, radius)` bounds the circle on
+the plane, 1 % and a meter wider for rounding; its columns are `asin(sin δ / cos φ)` either
+way, or the whole world once the circle reaches a pole. `core::distance` decides among the
+points in it. `locate(i)` gives the exact position, which the caller has: the index holds only
+plane coordinates, clamped past 85° (keeping the positions too would add 16 bytes a point to
+every index for this one query). Equal to a scan of all points bit for bit, at both poles,
+past the limit and across the antimeridian.
 
 **Constant evaluation.** `<cmath>` is not `constexpr` everywhere (§1.1), so the projection
 and the great-circle functions are not. The index needs only a square root, for the
@@ -900,12 +914,13 @@ multiplied by 0.3048 (28 of 77 decimal (break, observed) pairs miss the break by
 Only the comparison is quantized; no statistic is. `ClassBreaksError::not_finite` is
 checked before the order; `breaks() const&&` is deleted.
 
-**Moments.** Private state in one aggregate `Fields` (no default member values) behind a
-private constructor: `seen`, `n`, three means, four M2 sums. `of(Dry)` is
-`{seen = 1, n = 0}`; an operand with `n == 0` leaves the other's wet fields bit-identical
-and adds to `seen`, so `HwmStats::total` (= `seen`) `>= wet` cannot be violated.
-`operator==` is bit-for-bit (`bit_cast` of the fields). Welford is `operator+` with a
-one-observation right operand; there is no separate function. `wet_moments` is a
+**Moments.** `PairMoments` (`pair_moments.hpp`) holds the sums of pairs `(x, y)`, for marks
+and for series (§3.1) alike: private state in one aggregate `Fields` (no default member
+values) behind a private constructor, `n`, three means, four M2 sums. An operand without
+pairs leaves the other bit-identical, so the identity is exact. `operator==` is bit-for-bit
+(`bit_cast` of the fields). Welford is `operator+` with a one-pair right operand; there is
+no separate function. `Moments` is `{seen, PairMoments}`: `of(Dry)` is `seen = 1` without a
+pair, so `HwmStats::total` (= `seen`) `>= wet` cannot be violated. `wet_moments` is a
 constexpr, header-inline `views::transform(Moments::of)` into `std::accumulate`: an
 ordered left fold (as `ranges::fold_left` would be) and not `reduce` /
 `transform_reduce` (they may regroup; the join is only approximately associative).
@@ -918,7 +933,8 @@ so are the slope, intercept and R². The clamps are `v > hi ? hi : v` (not
 freedom (free fit with at most 2 wet marks, origin fit with 1) and when its denominator
 is zero (free: `m2y == 0`; origin: `Σy² == 0`). The free R² is `(cxy/m2x) · (cxy/m2y)`,
 asserted in debug builds to be at most `1 + 4 n eps` before it is clamped to 1 (the
-overshoot is accumulated rounding in the moments, a few n ulps, not one ulp); the origin
+overshoot is accumulated rounding in the moments, a few n ulps, not one ulp;
+`correlation_squared`, shared with §3.1); the origin
 R² is in `[0, 1]` by construction. `fit_of` switches over `Intercept` with no default.
 
 Derived quantities. Raw sums are reconstructed as `Σx² = m2x + n·x̄²` and
@@ -937,6 +953,44 @@ Python ≥ 3.11): exact `Fraction` sums and breaks, cross-checked against
 (n − 1). `golden.txt` is committed; the CTest `hwm_golden_is_current` runs
 `golden.py --check`, and `MOV_REQUIRE_GOLDEN_CHECKS` (on in the `ci-*` presets) makes a
 missing interpreter a configure error.
+
+### 3.1 Model against gauge — `skill.hpp` (Phase 6 P2; decisions 130 and 131)
+
+The definitions and their reasons are in `docs/phase6-design.md` §3.2 and §3.3, the
+contracts in the header. What neither says:
+
+- **One checked pair.** `ObsVsModel::make({.observed, .modeled})` is the only way to a pair:
+  one quantity (by token: a gust is not a wind speed), no direction, two units that convert,
+  and for a level two stated, equal datums, neither of them STND. The modeled series is
+  converted to the observed unit there, before any difference. `matched` and `peaks` take
+  the pair, so neither has a unit or a datum to refuse, and a peak cannot be worked out for
+  series that nobody has checked. `ComparisonErrc` says whose unit or datum is missing.
+- **One time compared.** `time_compared(pair, asked)` cuts the range asked for to the run.
+  `matched` cuts only the observations to the range it is given, and still interpolates with
+  a model value just outside it. `peaks` cuts for itself.
+- **One limit.** `longest_filled_step` (61 min) is both the longest step interpolated and
+  the shortest gap that is none, so it is a constant and not a parameter.
+- **`matched`** finds each observation's neighbors with `lower_bound`, O(n log m). An equal
+  time takes the sample itself, never a `lerp`. Under two matches it looks again for steps
+  that were too long at an observation: `StepTooLong` names the shortest, `TooFewTimes` is
+  every other case.
+- **`skill`** folds a `PairMoments` left to right and adds Willmott's denominator in a second
+  pass, since that needs the observed mean. `Σe²` is `m2e + n ē²`, two terms that are not
+  negative. `NonFiniteMoments` when a sum overflowed; a quotient that overflows drops only
+  its own measure.
+- **`peaks`** asks one question of a time, `gap_at`: which gap of this series holds or
+  touches it. It is asked for the model's highest value against the observations, the
+  observed peak against both series, and the model's peak near it against the model. The
+  model's highest value goes first, so the gap reported is the one in the storm. Where a peak
+  value occurs more than once every occurrence is asked about: a quantized gauge that stops
+  on a plateau has its first highest value well before the gap. `PeakDifference` keeps the
+  exact times; `rounded_delay()` is the timing no finer than the coarser step.
+
+Golden measures come from `tests/fixtures/core/skill/golden.py`, by the rules of the HWM
+script: the committed CSV cases read as exact `Fraction`s, matched by a scan of every
+neighboring pair, the root with 50 digits, R² cross-checked with `statistics.correlation`.
+CTest `skill_golden_is_current`. `matched` also equals a brute-force join over generated
+times whose steps lie at, just under and just over the limit.
 
 ---
 
@@ -1818,14 +1872,15 @@ src/core/include/mov/core/
   time.hpp units.hpp geo.hpp sample.hpp quantity.hpp datum.hpp        vocabulary I
   meta.hpp timeseries.hpp station.hpp station_table.hpp vector_series.hpp  vocabulary II
   series_ops.hpp datum_shift.hpp                                       operations
-  hwm.hpp hwm_stats.hpp                                                HWM
+  pair_moments.hpp hwm.hpp hwm_stats.hpp                               HWM
+  skill.hpp                                                            model against gauge (§3.1)
   ascii.hpp utf8.hpp overloaded.hpp cancelled.hpp stop_token.hpp      helpers other layers use
   traverse.hpp enum_table.hpp joined.hpp total_size.hpp to_vector.hpp       named algorithms
   filter_map.hpp gather.hpp
   enum_set.hpp required.hpp
   version.hpp
   windows.hpp daily_series.hpp                                         provider vocabulary (§2.13)
-  mercator.hpp point_index.hpp great_circle.hpp                        map geometry (§2.15)
+  mercator.hpp point_index.hpp great_circle.hpp nearest_on_ground.hpp  map geometry (§2.15)
   provider/{coops,usgs,ndbc,capabilities}.hpp
   detail/core_key.hpp detail/numeric.hpp                              not API (core_detail_fence)
 src/core/core_access.hpp series_rebuild.hpp                            private to the core sources
@@ -1855,15 +1910,15 @@ Conventions:
 - **Every value type** gets `STATIC_REQUIRE(std::regular<T> and
   std::is_nothrow_move_constructible_v<T>)`; types without a default constructor use
   `std::copyable<T> and std::equality_comparable<T>`.
-- Executables: `mov_core_tests`, `mov_core_hwm_tests`, `mov_core_ops_tests`,
-  `mov_core_provider_tests` (core);
+- Executables: `mov_core_tests`, `mov_core_hwm_tests`, `mov_core_skill_tests`,
+  `mov_core_ops_tests`, `mov_core_provider_tests` (core);
   `mov_io_tests`, `mov_io_model_text_tests`, `mov_io_alloc_tests`,
   `mov_io_text_formats_tests`, `mov_io_netcdf_tests` (with the `--wrap` shims),
   `mov_io_model_netcdf_tests`, `mov_io_station_netcdf_tests` (io), each with its
   constexpr pair. CTest gates: `qt_free_sources`, `core_detail_fence` (and
   `_rejects_violations`), `core_compile_fail_checks` (`tests/cmake/compile_fail/`,
   `compile_fail_io/`), `netcdf_include_gate` (and `_rejects_violations`),
-  `hwm_golden_is_current`.
+  `hwm_golden_is_current`, `skill_golden_is_current`.
 - Tooling findings worth knowing before writing a test: Catch2 treats any type with
   `begin()` / `end()` as a range, so `TimeRange` needs a `Catch::StringMaker`
   (`tests/core/test_helpers.hpp`); `bugprone-unchecked-optional-access` flags `.value()`
@@ -1901,6 +1956,9 @@ Conventions:
 | datum_shift | pinned check order; nulls / Dry kept; result datum; input unchanged on error; The Battery +0.77527 m; `rebase`: equal to `shift` by a table's offset, the unit of the series, its own datum, each `RebaseError` | — |
 | hwm | `is_dry` edges; `checked_elevation` / `model_value` bounds; `classify` at every break, decimal ties in meters and feet (`hwm_ties.csv`, `hwm_ties_ft.csv`: `1.8,2.3`, `11.00,12.50`, `-9.94,-6.44`, `12.49999` / `12.50001`); defaults; invalid breaks (NaN first) | all |
 | hwm_stats | `Moments` identity exact, `of(Dry)` = identity, fold halves ≈ whole; `wet_moments` bit-identical to the explicit left fold and different from the reversed one; golden free and origin (F8, `golden.py`); `fit` alternative matches mode (N1); σ n−1 (D17); threshold rows (N2); legacy closed forms agree (free); every `HwmStatsError`; R² nullopt rules; 1e-12 relative | `Moments` small |
+| pair_moments | the identity exact on both sides (`-0.0` too), associativity and commutativity exact on dyadic data and within 1e-12 on random pairs, any split folds to the whole; data far from zero; R² from three pairs that vary | all but the random data |
+| skill | golden measures (missing and dry samples, feet against meters at a step of 3600.1 s, °F against °C, n of 2 and 3, constant series, a step of 61 min and one 1 ms longer); every `ComparisonErrc`; `matched` against a brute-force join; `StepTooLong` against `TooFewTimes`; overflow; the peaks: a gauge that fails before landfall and returns, or never does, that fails on either side of the peak, a record that ends while it rises, a dry run, plateaus, equal spring tides, an outage far away, pressure | the value types, `PeakDifference` |
+| nearest_on_ground | equal to a scan of all points in eight regions (both poles, the Mercator limit, the antimeridian), with a predicate, at the exact distance of a point; ties; a negative, NaN and infinite radius | — |
 | provider vocabulary (§2.13) | `split` exact multiples, remainders, a span past the range, the whole time line, 2^64 − 1 windows counted and indexed, the view's range concepts and `std::ranges::to`, the laws on a grid and on 2,000 seeded random ranges; `WindowSpan` make and of; `aligned` floor and ceiling for negative times, refusal only at the ends of the time line (5,000 random ranges); the S8 minute law, also for a CO-OPS month (L1); `DayRange` `make` and its year bounds; `EnumSet` order, repeats, the monoid laws, `DenseEnum` refusing gaps and shuffles; `Required` and the non-default products; CO-OPS datum table round trip and pinned wire tokens, `max_window` and `shape` for every product; USGS code grammars, the statistic constants, `collection_of`, `registry_quantity` rows and `quantity_of` (equal to `parse`), `max_window`; `Sublocation` grammar; `SeriesSet` order, duplicate ids, grouping and epoch order; `resolve` by parameter (epochs, sub-ranges, precedence, sublocation choice) and by id with each `ResolveError`; `map_default`; `offered` truth tables for both providers with their check order (`serves`: STND with an observed series, MSL without; subordinate stations); NDBC `precedence`; `DailySeries::make` errors and their order; `GaugeStation` has no `datums` | all but the USGS requests, `SeriesSet`, `resolve`, USGS `offered`, `quantity_of`, `DailySeries` |
 
 Mutations tried by hand and caught (series_ops): tie rule `<` to `<=`, `slice` end

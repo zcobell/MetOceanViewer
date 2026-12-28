@@ -1,0 +1,420 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The peaks of a model and a gauge (docs/phase6-design.md section 3.3): a
+// storm that peaks at 3.0 m at hour 30 on a tide of half a meter, a gauge
+// every 6 minutes, a run every 30.
+
+#include <algorithm>
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <numbers>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
+#include "mov/core/series_ops.hpp"
+#include "mov/core/skill.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/units.hpp"
+#include "series_ops_helpers.hpp"
+#include "skill_helpers.hpp"
+#include "test_helpers.hpp"
+
+namespace core = mov::core;
+using core::Dry;
+using core::Extreme;
+using core::Gap;
+using core::longest_filled_step;
+using core::Missing;
+using core::NoPeakNearby;
+using core::NotModeled;
+using core::NotObserved;
+using core::PeakDifference;
+using core::PeakResult;
+using core::PeakWithheld;
+using core::Point;
+using core::Quantity;
+using core::Sample;
+using core::SeriesMeta;
+using core::Time;
+using core::TimeRange;
+using core::TimeSeries;
+using mov::test::at_minute;
+using mov::test::make_series;
+using mov::test::minutes_between;
+using mov::test::navd_meters;
+using mov::test::near;
+using mov::test::pair_of;
+using mov::test::series_of_rows;
+using mov::test::val;
+using std::chrono::milliseconds;
+using std::chrono::minutes;
+
+namespace {
+
+constexpr std::int64_t hour = 60;  // minutes
+constexpr std::int64_t storm_end = 96 * hour;
+const TimeRange whole = minutes_between(0, storm_end + 1);
+
+double storm(double h) {
+  const double surge = 2.5 * std::exp(-std::pow((h - 30.0) / 4.0, 2.0));
+  return surge + (0.5 * std::cos(2.0 * std::numbers::pi * (h - 30.0) / 12.0));
+}
+
+// A triangle of 6 hours around hour `top`.
+double tide_at(double h, double top, double height) {
+  return std::max(0.0, height - (std::abs(h - top) * height / 3.0));
+}
+
+template <class Level>
+std::vector<Point> sampled(std::int64_t step, Level level) {
+  return core::to_vector(
+      std::views::iota(std::int64_t{0}, (storm_end / step) + 1) |
+      std::views::transform([step, level](std::int64_t i) {
+        return Point{.time = at_minute(i * step),
+                     .sample = val(level(static_cast<double>(i * step) /
+                                         static_cast<double>(hour)))};
+      }));
+}
+
+std::vector<Point> gauge() { return sampled(6, storm); }
+
+// The run: `late` hours late, `by` higher.
+std::vector<Point> run(double late, double by) {
+  return sampled(30, [=](double h) { return storm(h - late) + by; });
+}
+
+// `rows` with `sample` from minute `first` up to `end`, or without them.
+std::vector<Point> with(std::vector<Point> rows, std::int64_t first,
+                        std::int64_t end, Sample sample) {
+  for (Point& p : rows) {
+    if (at_minute(first) <= p.time and p.time < at_minute(end)) {
+      p.sample = sample;
+    }
+  }
+  return rows;
+}
+std::vector<Point> without(std::vector<Point> rows, std::int64_t first,
+                           std::int64_t end) {
+  std::erase_if(rows, [&](const Point& p) {
+    return at_minute(first) <= p.time and p.time < at_minute(end);
+  });
+  return rows;
+}
+
+PeakResult peaks_of(const std::vector<Point>& observed,
+                    const std::vector<Point>& modeled,
+                    const TimeRange& asked = whole,
+                    const SeriesMeta& meta = navd_meters()) {
+  return peaks(
+      pair_of(series_of_rows(observed, meta), series_of_rows(modeled, meta)),
+      asked);
+}
+
+PeakDifference difference(const PeakResult& result) {
+  const auto* found = std::get_if<PeakDifference>(&result);
+  REQUIRE(found != nullptr);
+  return *found;
+}
+
+template <class Reason>
+Reason withheld(const PeakResult& result) {
+  const auto* why = std::get_if<PeakWithheld>(&result);
+  REQUIRE(why != nullptr);
+  const auto* reason = std::get_if<Reason>(why);
+  REQUIRE(reason != nullptr);
+  return *reason;
+}
+
+Gap between(std::int64_t last, std::int64_t first) {
+  return {.last_before = at_minute(last), .first_after = at_minute(first)};
+}
+Gap after(std::int64_t last) {
+  return {.last_before = at_minute(last), .first_after = std::nullopt};
+}
+
+std::optional<Time> time_of(const std::optional<Extreme>& e) {
+  return e.transform([](const Extreme& x) { return x.time; });
+}
+
+}  // namespace
+
+// ---- both peaks seen --------------------------------------------------------
+
+TEST_CASE("peaks: a run that is late and low", "[core][skill][peaks]") {
+  const PeakDifference d = difference(peaks_of(gauge(), run(1.5, -0.2)));
+  CHECK(d.observed == Extreme{.value = 3.0, .time = at_minute(30 * hour)});
+  CHECK(d.modeled.time == at_minute((31 * hour) + 30));
+  CHECK(near(d.height(), -0.2));
+  CHECK(d.delay() == minutes{90});
+  CHECK(d.step == minutes{30});
+  CHECK(d.rounded_delay() == minutes{90});
+  CHECK(d.beyond_reach == std::nullopt);
+}
+
+TEST_CASE("peaks: an outage far from both does not withhold",
+          "[core][skill][peaks]") {
+  const auto silent = GENERATE(Sample{Missing{}}, Sample{Dry{}});
+  const PeakResult full = peaks_of(gauge(), run(1.5, -0.2));
+  CHECK(peaks_of(with(gauge(), 50 * hour, 70 * hour, silent), run(1.5, -0.2)) ==
+        full);
+  CHECK(peaks_of(gauge(), with(run(1.5, -0.2), 50 * hour, 70 * hour, silent)) ==
+        full);
+}
+
+TEST_CASE("peaks: a few missing samples hide nothing, one dry sample does",
+          "[core][skill][peaks]") {
+  const std::int64_t top = 30 * hour;
+  const auto holed = with(gauge(), top + 6, top + 36, Sample{Missing{}});
+  const PeakDifference d = difference(peaks_of(holed, run(0.5, 0.0)));
+  CHECK(d.observed.time == at_minute(top));
+  CHECK(d.step == minutes{36});  // coarser there than the run's 30 minutes
+  CHECK(d.rounded_delay() == minutes{0});
+
+  const auto dried = with(gauge(), top + 6, top + 12, Sample{Dry{}});
+  CHECK(withheld<NotObserved>(peaks_of(dried, run(0.5, 0.0))).gap ==
+        between(top, top + 12));
+}
+
+TEST_CASE("peaks: an hourly gauge has no gaps, a longer step is one",
+          "[core][skill][peaks]") {
+  const TimeRange span = minutes_between(0, 301);
+  const auto rows_every = [](milliseconds step) {
+    constexpr std::array levels{0.0, 1.0, 2.0, 1.0, 0.0};
+    std::vector<Point> rows;
+    rows.reserve(levels.size());
+    for (const double level : levels) {
+      rows.push_back({.time = at_minute(0) +
+                              (step * static_cast<std::int64_t>(rows.size())),
+                      .sample = val(level)});
+    }
+    return rows;
+  };
+  const auto model = rows_every(minutes{60});
+  CHECK(difference(peaks_of(rows_every(minutes{60}), model, span)).step ==
+        minutes{60});
+  CHECK(
+      difference(peaks_of(rows_every(longest_filled_step), model, span)).step ==
+      longest_filled_step);
+  CHECK(std::holds_alternative<PeakWithheld>(peaks_of(
+      rows_every(longest_filled_step + milliseconds{1}), model, span)));
+}
+
+TEST_CASE("peaks: two equal spring tides", "[core][skill][peaks]") {
+  const auto tides = [](double first, double second) {
+    return [=](double h) {
+      return tide_at(h, 20.0, first) + tide_at(h, 80.0, second);
+    };
+  };
+  const auto observed = sampled(6, tides(2.0, 2.0));
+  SECTION("the model's is looked for beside the first") {
+    const auto d = difference(peaks_of(observed, sampled(30, tides(1.8, 1.8))));
+    CHECK(d.observed.time == at_minute(20 * hour));
+    CHECK(d.modeled.time == at_minute(20 * hour));
+    CHECK(d.beyond_reach == std::nullopt);
+  }
+  SECTION("a higher one of the run elsewhere is told of") {
+    const auto d = difference(peaks_of(observed, sampled(30, tides(1.8, 2.1))));
+    CHECK(d.modeled == Extreme{.value = 1.8, .time = at_minute(20 * hour)});
+    CHECK(d.beyond_reach ==
+          Extreme{.value = 2.1, .time = at_minute(80 * hour)});
+  }
+  SECTION("a gap beside the second one counts") {
+    const auto result = peaks_of(without(observed, (80 * hour) + 6, 90 * hour),
+                                 sampled(30, tides(1.8, 1.7)));
+    CHECK(withheld<NotObserved>(result).gap == between(80 * hour, 90 * hour));
+  }
+}
+
+TEST_CASE("peaks: air pressure peaks at its lowest", "[core][skill][peaks]") {
+  const SeriesMeta pressure =
+      SeriesMeta::make({.quantity = Quantity::air_pressure,
+                        .unit = core::PressureUnit::hectopascal});
+  const auto drop = [](double late, double by) {
+    return [=](double h) { return 1010.0 - (20.0 * storm(h - late)) + by; };
+  };
+  const auto d =
+      difference(peaks_of(sampled(6, drop(0.0, 0.0)),
+                          sampled(30, drop(-1.0, 4.0)), whole, pressure));
+  CHECK(d.observed == Extreme{.value = 950.0, .time = at_minute(30 * hour)});
+  CHECK(near(d.height(), 4.0));
+  CHECK(d.delay() == minutes{-60});
+}
+
+// ---- not observed -----------------------------------------------------------
+
+TEST_CASE("peaks: the gauge fails before landfall and returns two days later",
+          "[core][skill][peaks]") {
+  // What is left of the observations peaks at a tide: +2.3 m, days off.
+  const std::int64_t fails = 24 * hour;
+  const std::int64_t returns = 77 * hour;
+  const auto rows =
+      GENERATE_COPY(without(gauge(), fails, returns),
+                    with(gauge(), fails, returns, Sample{Missing{}}),
+                    with(gauge(), fails, returns, Sample{Dry{}}));
+  const auto why = withheld<NotObserved>(peaks_of(rows, run(1.5, -0.2)));
+  CHECK(why.gap == between(fails - 6, returns));
+  CHECK(time_of(why.modeled) == at_minute((31 * hour) + 30));
+}
+
+TEST_CASE("peaks: the gauge never returns", "[core][skill][peaks]") {
+  const auto rows = without(gauge(), 24 * hour, storm_end + 1);
+  const auto why = withheld<NotObserved>(peaks_of(rows, run(1.5, -0.2)));
+  CHECK(why.gap == after((24 * hour) - 6));
+  CHECK(time_of(why.modeled) == at_minute((31 * hour) + 30));
+}
+
+TEST_CASE("peaks: the gauge's highest value is the last before a gap",
+          "[core][skill][peaks]") {
+  // The run peaks early, where the gauge still worked.
+  const std::int64_t fails = 29 * hour;
+  const auto rows = without(gauge(), fails, 40 * hour);
+  const auto why = withheld<NotObserved>(peaks_of(rows, run(-3.0, 0.0)));
+  CHECK(why.gap == between(fails - 6, 40 * hour));
+  CHECK(time_of(why.modeled) == at_minute(27 * hour));
+}
+
+TEST_CASE("peaks: a plateau whose end touches a gap", "[core][skill][peaks]") {
+  const std::int64_t top = 30 * hour;
+  const auto flat = with(gauge(), top - 30, top + 31, val(3.0));
+  const auto rows = without(flat, top + 6, top + (4 * hour));
+  // The first of the equal values is half an hour before the gap.
+  CHECK(withheld<NotObserved>(peaks_of(rows, run(-1.0, 0.0))).gap ==
+        between(top, top + (4 * hour)));
+}
+
+TEST_CASE("peaks: the time compared ends while the water rises",
+          "[core][skill][peaks]") {
+  const auto end = withheld<NotObserved>(
+      peaks_of(gauge(), run(1.5, -0.2), minutes_between(0, 28 * hour)));
+  CHECK(end.gap == after((28 * hour) - 6));
+  const auto begin = withheld<NotObserved>(peaks_of(
+      gauge(), run(-1.5, -0.2), minutes_between(32 * hour, storm_end)));
+  CHECK(begin.gap ==
+        Gap{.last_before = std::nullopt, .first_after = at_minute(32 * hour)});
+}
+
+TEST_CASE("peaks: the gauge fails on the falling side",
+          "[core][skill][peaks]") {
+  const auto rows = without(gauge(), 33 * hour, 60 * hour);
+  SECTION("after both peaks: they are compared") {
+    const auto d = difference(peaks_of(rows, run(1.5, -0.2)));
+    CHECK(d.delay() == minutes{90});
+  }
+  SECTION("before the run's: the water may have risen again") {
+    const auto why = withheld<NotObserved>(peaks_of(rows, run(4.0, 0.0)));
+    CHECK(why.gap == between((33 * hour) - 6, 60 * hour));
+    CHECK(time_of(why.modeled) == at_minute(34 * hour));
+  }
+}
+
+TEST_CASE("peaks: without an observed value there is only the model's",
+          "[core][skill][peaks]") {
+  const auto why = withheld<NotObserved>(peaks_of(
+      with(gauge(), 0, storm_end + 1, Sample{Missing{}}), run(0.0, 0.0)));
+  CHECK(why.gap == Gap{});
+  CHECK(why.modeled == Extreme{.value = 3.0, .time = at_minute(30 * hour)});
+}
+
+// ---- not modeled ------------------------------------------------------------
+
+TEST_CASE("peaks: a run that is dry at the peak", "[core][skill][peaks]") {
+  const auto dried = with(run(0.5, 0.0), 29 * hour, 32 * hour, Sample{Dry{}});
+  const auto why = withheld<NotModeled>(peaks_of(gauge(), dried));
+  CHECK(why.gap == between((29 * hour) - 30, 32 * hour));
+  CHECK(why.observed == Extreme{.value = 3.0, .time = at_minute(30 * hour)});
+}
+
+TEST_CASE("peaks: the observed peak falls into a gap of the run",
+          "[core][skill][peaks]") {
+  // Its highest value three hours later is clear of the gap.
+  const auto holed = without(run(3.0, 0.0), 29 * hour, 31 * hour);
+  const auto why = withheld<NotModeled>(peaks_of(gauge(), holed));
+  CHECK(why.gap == between((29 * hour) - 30, 31 * hour));
+  CHECK(why.observed.time == at_minute(30 * hour));
+}
+
+TEST_CASE("peaks: the model's peak touches a gap of its own",
+          "[core][skill][peaks]") {
+  // The gap begins two hours after the observed peak, at the run's highest.
+  const auto holed = without(run(2.0, 0.0), (32 * hour) + 30, 36 * hour);
+  const auto why = withheld<NotModeled>(peaks_of(gauge(), holed));
+  CHECK(why.gap == between(32 * hour, 36 * hour));
+}
+
+TEST_CASE("peaks: a run at another time, or without a value",
+          "[core][skill][peaks]") {
+  const Extreme observed{.value = 3.0, .time = at_minute(30 * hour)};
+  const auto no_value =
+      with(run(0.0, 0.0), 0, storm_end + 1, Sample{Missing{}});
+  const auto other_time = std::vector<Point>{
+      {.time = at_minute(storm_end + 500), .sample = val(1.0)}};
+  for (const auto& modeled : {no_value, other_time, std::vector<Point>{}}) {
+    const auto why = withheld<NotModeled>(peaks_of(gauge(), modeled));
+    CHECK(why == NotModeled{.gap = {}, .observed = observed});
+  }
+}
+
+// ---- no peak nearby ---------------------------------------------------------
+
+TEST_CASE("peaks: the run still rises at the end of the reach",
+          "[core][skill][peaks]") {
+  const auto why = withheld<NoPeakNearby>(peaks_of(gauge(), run(10.0, 0.0)));
+  CHECK(why.observed.time == at_minute(30 * hour));
+  CHECK(why.modeled == Extreme{.value = 3.0, .time = at_minute(40 * hour)});
+}
+
+TEST_CASE("peaks: the run already falls at the start of the reach",
+          "[core][skill][peaks]") {
+  const auto why = withheld<NoPeakNearby>(peaks_of(gauge(), run(-10.0, 0.0)));
+  CHECK(why.modeled == Extreme{.value = 3.0, .time = at_minute(20 * hour)});
+}
+
+TEST_CASE("peaks: the reach is six hours, and no more",
+          "[core][skill][peaks]") {
+  // Triangles: the run's top is the highest value within reach, and a peak
+  // only with a lower value beyond it that is still within reach.
+  const auto observed =
+      sampled(6, [](double h) { return tide_at(h, 40.0, 2.0); });
+  const auto top_at = [&](double top) {
+    return peaks_of(observed, sampled(30, [top](double h) {
+                      return tide_at(h, top, 1.5);
+                    }));
+  };
+  CHECK(difference(top_at(45.5)).delay() == minutes{330});
+  CHECK(difference(top_at(34.5)).delay() == minutes{-330});
+  CHECK(withheld<NoPeakNearby>(top_at(46.0)).modeled.time ==
+        at_minute(46 * hour));
+  CHECK(withheld<NoPeakNearby>(top_at(34.0)).modeled.time ==
+        at_minute(34 * hour));
+}
+
+TEST_CASE("peaks: the reach ends at the time compared",
+          "[core][skill][peaks]") {
+  // The run ends an hour after the observed peak, still rising.
+  const auto short_run = without(run(3.0, 0.0), (31 * hour) + 1, storm_end + 1);
+  const auto why = withheld<NoPeakNearby>(
+      peaks_of(gauge(), short_run, minutes_between(0, 40 * hour)));
+  CHECK(why.modeled.time == at_minute(31 * hour));
+}
+
+TEST_CASE("peaks: the first six hours of a run", "[core][skill][peaks]") {
+  // The observed peak is 2 hours into the time compared: the reach is cut.
+  const auto d = difference(
+      peaks_of(gauge(), run(1.0, 0.1), minutes_between(28 * hour, storm_end)));
+  CHECK(d.delay() == minutes{60});
+}
