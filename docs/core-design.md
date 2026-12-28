@@ -1805,6 +1805,25 @@ extremes of a double.
 
 ---
 
+### 5.11 v4 sessions — `legacy_session.hpp`, `legacy_path.hpp` (Phase 6 P6)
+
+The contract is in the headers, the format in `docs/legacy-formats.md` §10. Decisions behind them:
+
+- **Three outcomes for a setting.** No variable, or an empty text: the version did not know it or had
+  nothing to say, so v4's default, silently. There and unusable: the default, and an entry in the row's
+  `unusable`. A row without a file: a `RowFault`, and the other rows stand.
+- **Paths are text until the end.** Whether a path may be opened is decided on the stored text by our own
+  rules, for both systems, not by `std::filesystem`, which knows only the system it runs on (and
+  libstdc++'s `generic_string` drops one of two leading slashes). A path on another server than the
+  session's is `NetworkFile`, a different alternative from `OpenableFile`, so an importer cannot open one
+  without having written the case.
+- **One string per read** (`slab_elements = 1`): netCDF-C copies a string before its length can be asked,
+  and rows of a small file can all refer to one long string. It costs calls: 10,000 rows, the most that
+  are read, took 2.3 s in a debug build.
+- **The time shift is rounded** to milliseconds; v4 cut, which made 4.1 h one millisecond short.
+
+---
+
 ## 6. Layout and dependencies
 
 ```
@@ -1991,8 +2010,9 @@ right operand's, the `shift_time` overflow limit off by one.
 | B11 | dflow, cf_time | N18 | imeds writer |
 | B12 | nc `find_*`, dflow | N19 | spans + hardening; `StationTable` |
 | B13, B14 | series_ops `extent` | N20 | hwm_file |
-| B15 | nc `put_*`; station_nc | B19 | atomic writes (session test in Phase 6) |
-| B16, B26, N15, N21, N22 | retired with CRMS (D7) | B17, B18, B20–B25 | later phases |
+| B15 | nc `put_*`; station_nc | B19 | atomic writes; nothing writes `.mvs`, and legacy_session reads what a failed save left |
+| B16, B26, N15, N21, N22 | retired with CRMS (D7) | B20, B21, B22 | legacy_session, legacy_path (B21: the handle test and ASan) |
+| | | B17, B18, B23–B25 | later phases |
 
 ### 7.5 Fuzzing (D21)
 
@@ -2020,6 +2040,8 @@ is no nightly run.
 | `fuzz_parse_adcirc_ascii` (3-byte prefix: kind, station count, selection mask) | column lengths == axis length; times strictly increasing; a subset parse is a view of the full parse, or holds the same records plus at most one more when the whole dropped a cut-off record (a damaged line of an unselected station ends the whole's last record, not the subset's); only a reordered axis is skipped |
 | `fuzz_parse_adcirc_station_file` | `size() == count`; valid locations |
 | `fuzz_parse_hwm_csv` (1-byte unit prefix) | valid locations; finite `Wet` within bounds |
+| `fuzz_legacy_path` | a text that names a server is never `OpenableFile` from a local session; no `..` left under a root; the file name is one plain name |
+| `fuzz_legacy_session` | the bytes choose, per variable of v4's writer, presence, type, shape, how much is written, texts and numbers: a file of v4's structure reads, and has no `skipped_variable`; every value keeps the header's promises; no allocation above 256 MB |
 | **`fuzz_station_netcdf_structure`** | the first byte picks a template (free schema, v5 orthogonal or incomplete (one time in three a daily file, SN §16; one daily template in two with `sublocation` rows, hostile one time in five: a
 leading blank, 129 bytes, invalid UTF-8, an embedded NUL), foreign orthogonal / incomplete / contiguous / indexed / single, legacy, ADCIRC, D-Flow); the rest spoil it (a missing variable, another type, a vocabulary attribute, a huge dimension on a chunked variable, a classic file, a decoy time-units variable, a data variable labeled `time`). The schema is written with netCDF-C, then `detect_file`, `inspect_station_netcdf`, `read_station_netcdf` and `read_daily_station_netcdf` (boundary and whole padding), and the ADCIRC and D-Flow inspect and read run with small `ReadLimits` (16384 elements, 4 KiB attributes, 4 MiB results). Law: no crash, UB or hang; no allocation over 256 MB (`__asan_default_options` sets `max_allocation_size_mb`); the tables are consistent (columns as long as times, times increasing, inspect equals read in origin, stations and schema, the file holds at least what a read returns; a daily read succeeds only where `read_station_netcdf` says `unsupported_cadence` with subject `local_calendar_day`, and agrees with the catalog; not
 every such file reads, since the daily read also checks the samples); `detect_file` agrees with the origin the reader reports and never names a station kind the reader refuses; **a template no byte spoiled is a valid file** that must read back as the ids, times and values written, and that netCDF-C must take whole (a template it refuses in part fails as the fuzzer's own bug). `MOV_FUZZ_TRACE=1` prints whether an input is exact; `MOV_FUZZ_SCRATCH` moves the file to a faster directory (on NFS an execution took about 60 ms instead of 15). Runs (about 16 executions per second): 180 s clean (2981 runs); 300 s found the legacy template's per-station units and datum, now counted as spoiled; 300 s clean (4984 runs, peak RSS 264 MB); 600 s clean (9119 runs, peak RSS 279 MB); a later run found the legacy template in a classic file, whose int64 times netCDF-C refused, so the file had no `time_station_0001` and `detect_file` rightly called it `unsupported_netcdf`: the template now writes int seconds there (seed `legacy_classic_clean`); then 300 s clean (4912 runs, peak RSS 267 MB) and 600 s more on that corpus clean (10053 runs, peak RSS 335 MB). P5b (daily templates, 2026-10-16): a 300 s run clean (4375 runs, peak RSS 263 MB); with the sublocation rows a run found netCDF-C 4.9.2 leaking the 8 bytes of a refused `_FillValue` of another type than its variable (`nc4_put_att`, the fuzzer's own writer): the writer now refuses those itself (seed `v5_fill_value_other_type`); then 331 s clean (4521 runs, 13 per second, peak RSS 221 MB), and 331 s clean again after the review round on v5 137db451 (4607 runs, 13 per second, 659 new units, peak RSS 285 MB). |
@@ -2071,7 +2093,7 @@ trigger is "iff any sample of the column is Dry" (§8.2); `VerticalDatum` includ
   may need it; Phase 3 shifts no provider series client-side).
 - Rotating grid-relative vector components by the meridian convergence (D28).
 - A column-wise vector derivation in core (§5.5).
-- The `.mvs` importer (Phase 6).
+- The `.mvs` importer (Phase 6). Its reader is built: §5.11.
 - Fuzzing netCDF from memory bytes (v5.x; the structure fuzzer covers schemas).
 
 Resolved by the Phase 3 design (`docs/providers-design.md`; the core parts built in WP

@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include <catch2/catch_test_macros.hpp>
+#include <expected>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "mov/core/overloaded.hpp"
+#include "mov/io/legacy_path.hpp"
+
+namespace {
+
+namespace io = mov::io;
+using io::LegacyPathFault;
+using io::PathStyle;
+
+// Not generic_u8string: libstdc++'s drops one of two leading slashes.
+std::string utf8(const std::filesystem::path& path) {
+  const std::u8string text = path.u8string();
+  return {text.begin(), text.end()};
+}
+
+// Where `stored` lies, seen from `folder`, as text: "open <path>",
+// "ask <server> <path>", "foreign", or the fault.
+std::string located(std::string_view stored, std::string_view folder,
+                    PathStyle style) {
+  const auto path = io::resolve_legacy_path(
+      stored,
+      std::filesystem::path{std::u8string{folder.begin(), folder.end()}},
+      style);
+  if (not path) {
+    switch (path.error()) {
+      case LegacyPathFault::empty:
+        return "empty";
+      case LegacyPathFault::too_long:
+        return "too long";
+      case LegacyPathFault::invalid_utf8:
+        return "not UTF-8";
+      case LegacyPathFault::no_file_name:
+        return "no file name";
+    }
+  }
+  CHECK(path->stored == stored);
+  return std::visit(
+      mov::core::Overloaded{
+          [](const io::OpenableFile& f) { return "open " + utf8(f.path); },
+          [](const io::NetworkFile& f) {
+            return "ask " + f.server + " " + utf8(f.path);
+          },
+          [](const io::ForeignFile&) { return std::string{"foreign"}; }},
+      path->location);
+}
+
+struct Case {
+  std::string_view stored;
+  std::string_view folder;
+  std::string_view expected;
+};
+
+void check_all(const std::vector<Case>& cases, PathStyle style) {
+  for (const Case& c : cases) {
+    INFO(c.stored << " in " << c.folder);
+    CHECK(located(c.stored, c.folder, style) == c.expected);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("legacy path: macOS and Linux", "[io][legacy_session]") {
+  check_all(
+      {
+          // Relative to the session, `.` and `..` taken out of the text.
+          {"a.imeds", "/home/u/s", "open /home/u/s/a.imeds"},
+          {"../data/a.imeds", "/home/u/s", "open /home/u/data/a.imeds"},
+          {"./x/../a.imeds", "/home/u/s", "open /home/u/s/a.imeds"},
+          {"../../../../a.imeds", "/home/u", "open /a.imeds"},
+          {"a.imeds", "/", "open /a.imeds"},
+          // A session named without its folder, or by a relative path.
+          {"a.imeds", "", "open a.imeds"},
+          {"../a.imeds", "", "open ../a.imeds"},
+          {"../a.imeds", "s", "open a.imeds"},
+          {"../../a.imeds", "s", "open ../a.imeds"},
+          {"../a.imeds", "../s", "open ../a.imeds"},
+          {"../../a.imeds", "../s", "open ../../a.imeds"},
+          // Written on Windows.
+          {R"(..\data\a.imeds)", "/home/u/s", "open /home/u/data/a.imeds"},
+          {R"(C:\data\a.imeds)", "/home/u/s", "foreign"},
+          {"C:/data/a.imeds", "/home/u/s", "foreign"},
+          // A letter and a colon can start a file name here.
+          {"C:a.imeds", "/home/u/s", "open /home/u/s/C:a.imeds"},
+          // Absolute paths stay absolute (B20).
+          {"/data/a.imeds", "/home/u/s", "open /data/a.imeds"},
+          {"/data/../../a.imeds", "/home/u/s", "open /a.imeds"},
+          {"///data/a.imeds", "/home/u/s", "open /data/a.imeds"},
+          // Servers.
+          {"//host/share/a.imeds", "/home/u/s",
+           "ask host //host/share/a.imeds"},
+          {R"(\\host\share\a.imeds)", "/home/u/s",
+           "ask host //host/share/a.imeds"},
+          {"//host/share/../../../a.imeds", "/home/u/s",
+           "ask host //host/share/a.imeds"},
+          {R"(\\?\C:\a.imeds)", "/home/u/s", "foreign"},
+          {R"(\\.\COM1)", "/home/u/s", "foreign"},
+      },
+      PathStyle::posix);
+}
+
+TEST_CASE("legacy path: Windows", "[io][legacy_session]") {
+  check_all(
+      {
+          {"../data/a.imeds", "C:/u/s", "open C:/u/data/a.imeds"},
+          {"../data/a.imeds", R"(C:\u\s)", "open C:/u/data/a.imeds"},
+          {"../../../a.imeds", "C:/u", "open C:/a.imeds"},
+          {R"(D:\data\a.imeds)", "C:/u/s", "open D:/data/a.imeds"},
+          {"d:/data/./a.imeds", "C:/u/s", "open d:/data/a.imeds"},
+          // Without its drive a path depends on where the program stands.
+          {"/data/a.imeds", "C:/u/s", "foreign"},
+          {"D:a.imeds", "C:/u/s", "foreign"},
+          // Two literals, for `??/` is a trigraph.
+          {"/?"
+           "?/UNC/host/share/a.imeds",
+           "C:/u/s", "foreign"},
+          {"///host/share/a.imeds", "C:/u/s", "foreign"},
+          // Devices and long paths.
+          {R"(\\?\UNC\host\share\a.imeds)", "C:/u/s", "foreign"},
+          {R"(\\.\pipe\a.imeds)", "C:/u/s", "foreign"},
+          // A drive or a stream inside a path.
+          {"../D:/a.imeds", "C:/u/s", "foreign"},
+          {"a.imeds:stream", "C:/u/s", "no file name"},
+          // Another server than the session's is asked about; its own is not.
+          {R"(\\host\share\a.imeds)", "C:/u/s",
+           "ask host //host/share/a.imeds"},
+          {R"(\\host\share\a.imeds)", R"(\\other\share\s)",
+           "ask host //host/share/a.imeds"},
+          {R"(\\HOST\data\a.imeds)", R"(\\host\share\s)",
+           "open //HOST/data/a.imeds"},
+          {"../data/a.imeds", R"(\\host\share\s)",
+           "open //host/share/data/a.imeds"},
+          {"../../../../a.imeds", R"(\\host\share\s)",
+           "open //host/share/a.imeds"},
+          // A mixed spelling of two slashes is two slashes to Windows.
+          {R"(\/host\share/a.imeds)", "C:/u/s",
+           "ask host //host/share/a.imeds"},
+          // Sessions opened by a long path or without a drive.
+          {"../a.imeds", R"(\\?\C:\u\s)", "open //?/C:/u/a.imeds"},
+          {"../../../a.imeds", R"(\\?\C:\u)", "open //?/C:/a.imeds"},
+          {"../a.imeds", "/u/s", "open /u/a.imeds"},
+      },
+      PathStyle::windows);
+}
+
+TEST_CASE("legacy path: texts that name no file", "[io][legacy_session]") {
+  for (const PathStyle style : {PathStyle::posix, PathStyle::windows}) {
+    CHECK(located("", "/s", style) == "empty");
+    for (const std::string_view folder :
+         {".", "..", "/", "//", "../", "data/", "data/..", "C:", "C:/",
+          "//host", "//host/", "//host/share"}) {
+      INFO(folder);
+      CHECK(located(folder, "/s", style) == "no file name");
+    }
+    CHECK(located("a\xff.imeds", "/s", style) == "not UTF-8");
+    CHECK(located(std::string(io::max_legacy_text_bytes, 'a'), "s",
+                  PathStyle::posix)
+              .starts_with("open s/aaa"));
+    CHECK(located(std::string(io::max_legacy_text_bytes + 1, 'a'), "s",
+                  style) == "too long");
+  }
+}
+
+TEST_CASE("legacy path: the file name is one plain name",
+          "[io][legacy_session]") {
+  const auto name = [](std::string_view stored, PathStyle style) {
+    const auto path = io::resolve_legacy_path(stored, "/s", style);
+    return path ? path->file_name : std::string{"none"};
+  };
+  CHECK(name(R"(C:\data\run.61)", PathStyle::posix) == "run.61");
+  CHECK(name(R"(C:run.61)", PathStyle::windows) == "run.61");
+  CHECK(name("../a/K\xc3\xbcste.imeds", PathStyle::posix) ==
+        "K\xc3\xbcste.imeds");
+  CHECK(name(R"(\\host\share\a.nc)", PathStyle::windows) == "a.nc");
+}
+
+TEST_CASE("legacy path: this system's style is the default",
+          "[io][legacy_session]") {
+  const std::filesystem::path folder{"s"};
+  CHECK(io::resolve_legacy_path("C:/a.nc", folder) ==
+        io::resolve_legacy_path("C:/a.nc", folder, io::native_path_style));
+  CHECK(io::resolve_legacy_path("C:/a.nc", folder, PathStyle::posix) !=
+        io::resolve_legacy_path("C:/a.nc", folder, PathStyle::windows));
+}
