@@ -416,6 +416,18 @@ TEST_CASE("the footer's interval", "[view][series_display]") {
   CHECK(view::interval_label(0ms) == "0-s");
 }
 
+TEST_CASE("a direction has no peak", "[view][series_display]") {
+  const auto has_peak = [](const core::QuantityId& quantity) {
+    const auto shown = view::display_series(
+        {{.series = series(quantity, {350.0, 10.0}), .role = InputRole::other}},
+        core::UnitSystem::metric);
+    return view::peak_of(shown.series.at(0), std::nullopt).has_value();
+  };
+  CHECK_FALSE(has_peak(core::Quantity::wind_direction));
+  CHECK_FALSE(has_peak(core::Quantity::wave_direction));
+  CHECK(has_peak(core::Quantity::wind_speed));
+}
+
 TEST_CASE("a series is told by its highest value, a residual by its largest",
           "[view][series_display]") {
   const auto shown = view::display_series(

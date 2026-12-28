@@ -145,6 +145,9 @@ LabelNotation ShownSeries::notation() const {
 
 std::optional<core::Extreme> peak_of(
     const ShownSeries& shown, const std::optional<core::TimeRange>& within) {
+  if (core::is_direction(shown.series().meta().quantity())) {
+    return std::nullopt;
+  }
   const PlotSeries& plot = shown.plot();
   const auto at = [&plot](std::size_t i) {
     return core::Extreme{.value = plot.values()[i], .time = plot.times()[i]};
