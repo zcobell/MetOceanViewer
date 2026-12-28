@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <system_error>
 #include <utility>
@@ -68,6 +69,15 @@ std::error_code errno_code() noexcept {
 
 }  // namespace
 
+InputFile::InputFile(std::filesystem::path path, FileHandle handle,
+                     std::uintmax_t size)
+    : path_{std::move(path)},
+      handle_{std::make_unique<FileHandle>(std::move(handle))},
+      size_{size} {}
+InputFile::InputFile(InputFile&&) noexcept = default;
+InputFile& InputFile::operator=(InputFile&&) noexcept = default;
+InputFile::~InputFile() = default;
+
 #if defined(_WIN32)
 
 std::expected<InputFile, FileError> InputFile::open(
@@ -101,7 +111,7 @@ std::expected<std::size_t, FileError> InputFile::read(
     std::span<std::byte> out) {
   const auto wanted = static_cast<DWORD>(std::min(out.size(), max_read));
   DWORD got = 0;
-  if (::ReadFile(handle_.get(), out.data(), wanted, &got, nullptr) == 0) {
+  if (::ReadFile(handle_->get(), out.data(), wanted, &got, nullptr) == 0) {
     return failure(FileOp::read, path_, last_error_code());
   }
   return static_cast<std::size_t>(got);
@@ -135,7 +145,7 @@ std::expected<std::size_t, FileError> InputFile::read(
   // Again after an interrupted call.
   do {
     errno = 0;
-    got = ::read(handle_.get(), out.data(), std::min(out.size(), max_read));
+    got = ::read(handle_->get(), out.data(), std::min(out.size(), max_read));
   } while (got < 0 and errno == EINTR);
   if (got < 0) {
     return failure(FileOp::read, path_, errno_code());

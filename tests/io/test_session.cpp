@@ -783,8 +783,8 @@ TEST_CASE("a value that no session has", "[io][session]") {
       Case{R"("parameter":"00065","sublocation":"Lock","datum_by":"user"}},)",
            R"("parameter":"65","sublocation":"Lock","datum_by":"user"}},)",
            bad_member},
-      Case{R"("source":"gauges.imeds")", R"("source":"/home/me/gauges.imeds")",
-           bad_member},
+      Case{R"("source":"gauges.imeds")",
+           R"("source":"/data/run3/gauges.imeds")", bad_member},
       Case{R"("source":"gauges.imeds")", R"("source":"C:\\gauges.imeds")",
            bad_member},
       Case{R"("name":"Gauges")", "\"name\":\"Ga\xFFuges\"", not_json},
@@ -1029,7 +1029,7 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
           bad_option},
       Case{"source",
            [](SessionFile& s) {
-             s.work.layers.at(0).source = make::text("/home/me/fort.61.nc");
+             s.work.layers.at(0).source = make::text("/data/run3/fort.61.nc");
            },
            bad_option},
       Case{"source",
