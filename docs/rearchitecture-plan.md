@@ -259,21 +259,23 @@ legacy dialects; the writer emits only the new one.
 - Basemaps (decisions 3, 61, 81; `docs/gui-design.md` §5.1):
   - OpenFreeMap's keyless vector styles: `positron` in light mode, `dark` in dark mode,
     `liberty` as a choice.
-  - Support Mapbox styles via a user token.
-  - Support Esri basemaps as raster sources.
+  - Mapbox's styles via the user's token: light and dark, streets, outdoors, satellite, and
+    satellite with labels (decision 148).
 
 ### 2.5 Charts
 
-- Use **Qt Graphs** (`GraphsView`, `LineSeries`, `DateTimeAxis`). Qt Charts is being
-  phased out in favor of Qt Graphs.
+- Draw the lines with a stock Qt Quick **`Shape`** (§6, decision 128). Gridlines, value
+  labels and the time axis are our own QML items. Qt Graphs was too slow for the lines, and
+  Qt Charts is being phased out.
 - Add C++-side **M4 decimation** (first/min/max/last per pixel column, which is
   pixel-exact for line rasterization; refined from min/max on 2026-10-07; the
-  recipe is in `docs/core-design.md` §2.10), so multi-year USGS or NDBC
+  recipe is in `docs/chart-design.md` §5.3), over a min/max index, so multi-year USGS or NDBC
   series stay smooth when zooming.
-- Hide the chart behind a thin `ChartModel` boundary. If Qt Graphs is inadequate for
-  crosshair, tooltip or performance, a custom `QQuickItem` line renderer
+- Hide the lines behind a thin boundary (`LineLayer.qml`). If the `Shape` is too slow on
+  real hardware, a custom `QQuickItem` line renderer
   (`QSGGeometry` line strips) can replace it without touching the rest of the app.
-- Export to PNG and PDF (PDF via `QPdfWriter`).
+- Export to PNG and PDF, both painted from one picture of the chart (`QImage`,
+  `QPdfWriter`; decision 68).
 
 ### 2.6 UI layout
 
@@ -325,7 +327,7 @@ A screenshot of a web app (`screenshot.png` at repo root) is the reference for
 ## 3. Qt 6
 
 - Use **Qt 6.8 LTS at minimum**. Move to the current Qt 6 release if it contains
-  Qt Graphs or Qt Location features you need.
+  Qt Location features you need.
 - **Pinned: Qt 6.11.3** (decided 2026-10-06). MapLibre Native Qt has no tagged
   release newer than v3.0.0 (2024, Qt ≤ 6.7). Its `main` branch CI targets Qt 6.11.2,
   so build MapLibre Native Qt from source at a pinned commit.
@@ -338,10 +340,10 @@ A screenshot of a web app (`screenshot.png` at repo root) is the reference for
 - Use C++23 (`std::expected`, `std::ranges`, `std::format`). Confirm that the minimum
   MSVC, Apple Clang and GCC versions in CI all provide `<expected>` and `<format>`.
 - Qt modules: Core, Gui, Network, Quick, QuickControls2, Positioning, Location,
-  Graphs, Concurrent, PrintSupport (if needed).
+  Concurrent, PrintSupport (if needed).
 - **Do not port the v4 Qt 5 widget code to Qt 6.** It is being replaced, not migrated.
-- Licensing: Qt Graphs and Qt Charts are GPL/commercial, and the app is GPL-3, so this
-  is compatible. Ship Qt dynamically linked via the deploy tools.
+- Licensing: the modules used are LGPL-3 or GPL, and the app is GPL-3, so this is
+  compatible. Ship Qt dynamically linked via the deploy tools.
 
 ---
 
@@ -430,7 +432,7 @@ CI-green; the tide track (H2–H9) may finish alongside Phase 4 (decision 36).
    - Unified station layers and selection.
    - Left and right panels, theming, settings.
 5. **Charts and export**
-   - Qt Graphs integration, decimation, crosshair and value readout.
+   - Line rendering, decimation, crosshair and value readout.
    - Image/PDF export and data export (CSV/IMEDS/netCDF).
 6. **Projects**
    - Model-vs-observed comparison and the HWM map/scatter/regression views.
@@ -778,7 +780,7 @@ style A). The mockups are not in the repository.
     Off" setting.
 66. **Drags of non-file content are deferred** past parity (macOS Mail file promises,
     Outlook attachments); v4 never supported them. Dropped files on disk are supported.
-67. **Charts stay on Qt Graphs (decided 2026-12-15),** as §2.5 says, after a comparison
+67. **Charts stay on Qt Graphs (decided 2026-12-15; the line renderer amended by 128),** after a comparison
     with an own chart item, Qt Charts, QCustomPlot, Qwt, JKQtPlotter and KD Chart. Qt
     Graphs draws the lines and value axis from data decimated on our side (M4 per
     pixel column, refilled with `replace()`). Our overlays supply what it lacks or gets
@@ -921,7 +923,8 @@ style A). The mockups are not in the repository.
      follow-up).** It grows out of the rail as one surface with the active tab joined to it;
      a click on the active tab, the close button or Esc closes it, another tab swaps its
      content; it does not open on hover. Open or closed is remembered (`state/`), and after
-     the first run it starts closed, so the map gets the space by default.
+     the first run it starts closed, so the map gets the space by default. *Refined by
+     decision 146:* how the tab is joined, and the panel's height.
 105. **More gauge networks will be added later (decided 2026-12-19).** None is scheduled; the
      candidates and their APIs, licences and caveats are in `docs/research/gauge-networks.md`
      (NWPS, ECCC, UK EA, PEGELONLINE, Hub'Eau, Kartverket, OPW, NZ Hilltop and others). Design
@@ -1079,9 +1082,10 @@ style A). The mockups are not in the repository.
      error for the observations that do not exist yet. Every other parameter and network
      stops at today, with the reason; a range carried to one is kept, and the bar says "No
      data after today". The rule belongs to the parameter (`view::includes_predictions`,
-     through `view::day_limits`), not the network. No later limit is set: NOAA's API
-     documentation limits a predictions request's length (a year, which the fetch splits
-     at), not how far ahead it reaches (provider-apis §2.2).
+     through `view::day_limits`), not the network. Predictions stop two years after today
+     (`view::prediction_reach`), so that a mistyped year does not send hundreds of requests.
+     That limit is ours: NOAA's API documentation limits a predictions request's length (a
+     year, which the fetch splits at), not how far ahead it reaches (provider-apis §2.2).
 122. **The networks and types switched on are remembered (decided 2026-12-23, G17).** Which
      station types the Data tab shows is remembered per user between starts
      (`state/networkTypes`), by the types' tokens (decision 116). The defaults, and
@@ -1091,6 +1095,118 @@ style A). The mockups are not in the repository.
      defaults of that time. Tokens this version does not know are kept. A session file
      (decision 73) will still carry the shown types and override these when it is opened.
      `docs/gui-design.md` §4.10, §6.6.
+
+123. **Qt Graphs' size is accepted (decided 2026-12-23, owner; amended by 128).** About 16.5 MB of new
+     libraries on Linux, plus its QML. Qt Graphs stays; an own line renderer (C-R in
+     chart-design §9) is only the fallback if GH1 fails.
+124. **Phase 5's open questions are decided as recommended (decided 2026-12-23, owner).**
+     `docs/chart-design.md` §11.1 lists them. The owner answered three singly: a line breaks
+     at three or more missing readings, the map buttons move left of the card in short
+     windows, and Ctrl/Cmd with the wheel, or a pinch, zooms the chart.
+125. **The chart's drawings are approved (decided 2026-12-23, owner),** with the choices N1
+     to N7 they add (`docs/chart-design.md` §11.3).
+126. **The offline tide track waits (decided 2026-12-23, owner)** until after the owner's
+     first full end-to-end test. NOAA's online predictions cover tides until then.
+127. **A reading marked missing breaks the line by the station's usual reporting interval
+     (decided 2026-12-24, owner; amends 124):** judged by that interval, with a minimum number
+     of readings. NDBC buoys report waves every 30 minutes in 10-minute rows, which the strict
+     rule drew as dots. A line now breaks across Missing readings where the step between the
+     values is longer than the interval, by more than a quarter. The numbers are ours: the
+     usual interval is the median step of the series, from 10 steps on, and another interval
+     counts where 12 steps in a row hold it (`docs/chart-design.md` §5.1).
+     The readout follows the line: where it is unbroken it shows the nearest value with that
+     value's time ("1.25 m at 12:40"), and "Missing" only where it is broken. The outages
+     that are drawn through read this way too.
+128. **The chart's lines are drawn by a stock Qt Quick `Shape`, not Qt Graphs (decided
+     2026-12-24, owner; amends 67 and 123).** Its geometry renderer draws them with bevel
+     joins, into a layer of the chart's own with four samples a pixel, so the map's window is not
+     multisampled. Qt Graphs triangulates every line on the CPU in each frame of a pan. A pan took
+     the GUI thread 34 to 72 ms with six series of ordinary data, now 4 to 13 ms; 305 ms with 720
+     lines (outages), now 7.5 ms; 7.5 ms on the Details card, now 1.2 ms. These are medians of two
+     runs on one busy host without a GPU (`docs/chart-design.md` §2.3). GH1 (69) stays the owner's
+     judgement on their Mac, now of the `Shape`; an own scene-graph item is the fallback if it
+     fails. Qt Graphs, Quick3D and ShaderTools leave the build and the packages, about 16 MB of
+     libraries on Linux.
+129. **Closing the app while an export is being written asks first (decided 2026-12-24, owner):**
+     "An export is still being saved. Quit anyway?", with "Keep saving" (the default, and Escape)
+     and "Quit". Every way to quit asks; Quit cancels the export, and the old file stays as it was.
+     The end of the session (log out, shutdown) is not held up: there the export is cancelled.
+     *Provisional (main session; the owner is to confirm):* an export that ends well, with
+     nothing to add, while the question is open lets the app quit, as the user asked. One that
+     fails, or is saved with a remark in its toast (a station left out, a converted unit, a disk
+     that did not confirm; always for IMEDS, which holds no station ids), closes the question, and
+     the app stays open with the toast (`docs/chart-design.md` §6.4). On macOS a quit whose reason
+     the app does not know asks, rather than cancel the export.
+144. **A chart's lines draw in from left to right (decided 2026-12-26, owner; amended by 147).**
+     When a chart's data is new (a station's first display, a new parameter or range, Retry, a
+     compare member's first line) its lines are revealed from the left over
+     `Tokens.durationLong` with `Tokens.easing`, and the card grows to the chart's height instead
+     of jumping. A pan, a zoom, a resize, a theme or units change of data already shown, another
+     datum, and a refresh that appends points stay instant; images and exports never animate
+     (`docs/chart-design.md` §7). Decisions 130 to 143 are on the branch `phase6-design` until
+     Phase 6 starts. Dec 27: the owner found 300 ms too fast on a real screen; 800 ms, for them
+     to judge.
+145. **A click on empty map clears the selection (decided 2026-12-26, owner; overrules
+     `docs/gui-design.md` §5.5's "a tap on empty map keeps the selection").** The owner, on
+     their Mac: only Details' close button closed it. A tap where the pick hits no station
+     (rings, labels and project stations are hits) closes Details as Close does: the focus goes
+     where Close sends it, a running fetch is cancelled. A drag or a pan is no tap; a Shift tap
+     there does nothing; Compare mode stays open; a press that closes an open popover or menu
+     does only that (`OpenPopups`).
+146. **The open Data panel is a joined tab (decided 2026-12-26, owner; refines 104).** Rail and
+     panel stay one card. While the panel is open the rail's column is a step darker
+     (`Tokens.railStrip`, dark #15181d), and the open tab is cut from the panel's own surface and
+     runs into it, with no tint and no line between them. A closed tab is a plain button. The
+     panel runs the full height of the window while open, with Add data pinned at its foot. An
+     eye says its state by its glyph alone: filled for all, outline for some, struck for none.
+     A popup stands `Tokens.space1` from the control that opens it
+     (`docs/gui-design.md` §6.6).
+147. **Motion only where it says something (decided 2026-12-26, owner; amends 144).** An
+     animation shows where something came from, what is new, or keeps one thing in sight while it
+     changes; whatever does none of these is instant. In the owner's words: "so we don't appear
+     to have animations for animations sake", and "that goes for all animations". Typing, arrow
+     keys, hover, the crosshair and the tree's rows are always instant. Leaving is quicker than
+     arriving, input works from the first frame, and a second click turns a motion round from
+     where it is. `docs/gui-design.md` §6.7 has the list; nothing outside it moves. Another datum
+     is instant (the observations are the same); the Compare card's measure, Chart or Table, and
+     Overlay or Stacked fade from the old view in 120 ms. Settings › Appearance has "Reduce
+     motion", off at first: on, nothing moves. Nothing moves on a software renderer either. Dec 27:
+     the owner found 300 ms too fast on a real screen; 800 ms, for them to judge.
+148. **Mapbox's other styles.** Mapbox's Streets, Outdoors, Satellite and Satellite Streets
+     styles are offered beside the light and dark ones (the owner asked, 2026-12-27). Which styles
+     and their names are provisional, owner to confirm. So are the light theme's marks over
+     satellite imagery in both themes, and "Map style" for the button on the map and in Settings.
+     `docs/gui-design.md` §5.1, §5.2 and §5.6.
+149. **OpenFreeMap's maps are named by their look (decided 2026-12-27).** The pickers say Light,
+     Dark and Color for OpenFreeMap's Positron, Dark and Liberty. The settings file keeps
+     `positron` and `liberty`.
+150. **A session starts at the last 3 days (decided 2026-12-27),** no longer the last 24 hours.
+     The presets are the same, and Compare still takes the range over from Details.
+151. **CO-OPS water levels start at MSL (decided 2026-12-27),** not MLLW, because modelers
+     compare with it. Every tidal station of the bundled list that started at MLLW offers MSL
+     (1,260 of them); Great Lakes gauges still start at IGLD85. The command line still has no
+     default datum.
+152. **One button clears the comparison, with Undo (decided 2026-12-27, owner).** From two
+     stations on, the Compare card's header has "Remove all" (`playlist_remove`) where Details has
+     its star. It takes every station out at once and asks nothing. The emptied card says "5
+     stations removed from compare" and has Undo, which brings back the stations in their slots,
+     their parameters and datums, their lines shown or hidden, and the range as it was asked for.
+     Undo is there until a station is added, also when the card was closed and opened again. The
+     cross of one station still has no Undo (Q10). With it, a key held on a `Button` or an
+     `IconButton` presses it once, so that an Enter held on "Remove all" does not run into Undo.
+     `docs/chart-design.md` §6.3 and §7.3.
+153. **A picked CO-OPS datum is kept from station to station (decided 2026-12-27),** until the
+     application closes, as the range is. A station that does not serve it starts at its default.
+     Stations that join the comparison start at it too.
+154. **Stations on top of each other: a trial, for the owner to decide.** Two versions are built.
+     *List:* a click selects the topmost station, whose label says how many more lie there ("+2");
+     a second click, or a click on the label, lists them all. *Fly-out:* the same clicks fan the
+     stations out round their point. Settings › Map has the choice, headed "Trial", and another
+     one: open on the second click or on the first, which then selects nothing. Both last until the
+     application closes and are in no settings file. The losing version and the choices then go
+     (`OverlapTrial` is their one place). Still to be approved, each in a commit of its own: "Also
+     here" in Details, and the selected station's marker drawn on top. `docs/gui-design.md` §5.3
+     and §5.5.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

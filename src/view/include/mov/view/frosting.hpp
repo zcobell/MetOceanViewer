@@ -19,13 +19,12 @@
 
 /// When cards are frosted (docs/gui-design.md section 6.5, decision 65):
 /// the rule over the setting, the renderer, the contrast preference and the
-/// frame watchdog, and the watchdog's own decision. ui::RenderEnvironment
-/// gathers the facts; these functions decide.
+/// frame watchdog, and the watchdog's own decision. ui gathers the facts
+/// (renderer_facts); these functions decide.
 namespace mov::view {
 
-/// Whether cards are frosted, as the user set it: the
-/// `appearance/translucentPanels` setting (docs/gui-design.md section 4.10),
-/// whose key G8 adds.
+/// Whether cards are frosted, as the user set it. Its settings key is not
+/// there yet (docs/gui-design.md section 4.10).
 enum class TranslucentPanels : std::uint8_t { automatic, on, off };
 
 /// QRhiDriverInfo::DeviceType.
@@ -62,8 +61,8 @@ using RendererFacts = std::variant<SoftwareAdaptation, RhiDevice>;
 enum class ContrastPreference : std::uint8_t { no_preference, high_contrast };
 
 /// Whether the frame watchdog has tripped (watchdog_trips). Never a
-/// setting: it lasts one session, and G8 holds it as a latch that only
-/// trips (docs/gui-design.md section 6.5).
+/// setting: it lasts one session, and whoever holds it keeps it as a latch
+/// that only trips (docs/gui-design.md section 6.5).
 enum class WatchdogState : std::uint8_t { clear, tripped };
 
 /// Device names of software rasterizers that report a device type other
@@ -89,6 +88,8 @@ namespace detail {
 
 /// Whether the renderer draws on a GPU: not the software adaptation, not a
 /// cpu device, and not a device named like a software rasterizer.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr bool renders_on_gpu(
     const RendererFacts& renderer) noexcept {
   return std::visit(
@@ -148,8 +149,8 @@ struct FrameSample {
                                    const FrameSample&) = default;
 };
 
-// Provisional: GH2 checks the three against the frost costs on real
-// hardware (docs/gui-design.md section 9).
+// Provisional: the three are still to be checked against the frost costs on
+// real hardware (docs/gui-design.md section 9).
 /// How much movement the watchdog judges at once.
 inline constexpr std::chrono::milliseconds watchdog_window{2000};
 /// A pause between frames longer than this is idle, not movement. The view

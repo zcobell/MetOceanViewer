@@ -17,15 +17,14 @@ import QtQuick.Templates as T
 //         onActivated: index => display.chooseZone(index)
 //     }
 //
-// Name it by the label it sits under (Accessible.name); screen readers
-// then hear the value as its description. For a list with groups, details
-// or a filter, use MenuField. `activated` is
-// the user's choice. Space and Enter open the list; there Up and Down
-// highlight, Space and Enter choose, Escape closes. Closed, Up and Down
-// choose the previous or next value at once (Qt's ComboBox). The outline
-// shows while it is hovered or focused (open, it keeps the focus), the
-// focus ring on keyboard focus. `textRole` names the model's role to show,
-// as in Qt's ComboBox.
+// Name it by the label it sits under (Accessible.name); screen readers then
+// hear the value as its description. For a list with groups, details or a
+// filter, use MenuField. `activated` is the user's choice. Space and Enter open
+// the list; there Up and Down highlight, Space and Enter choose, Escape closes.
+// Closed, Up and Down choose the previous or next value at once (Qt's
+// ComboBox). The outline shows while it is hovered or focused (open, it keeps
+// the focus), the focus ring on keyboard focus. `textRole` names the model's
+// role to show, as in Qt's ComboBox.
 T.ComboBox {
     id: control
 
@@ -140,6 +139,11 @@ T.ComboBox {
     popup: T.Popup {
         id: optionList
 
+        // Open, it counts in OpenPopups.
+        readonly property PopupCount openCount: PopupCount {
+            shown: optionList.visible
+        }
+
         y: control.height + Tokens.space1
         width: control.width
         implicitHeight: optionList.implicitContentHeight + optionList.topPadding + optionList.bottomPadding
@@ -166,6 +170,10 @@ T.ComboBox {
         background: RaisedSurface {
             elevation: Tokens.elevationMenu
             color: Tokens.surfaceSolid
+        }
+
+        readonly property PopupMotion motion: PopupMotion {
+            popup: optionList
         }
     }
 }

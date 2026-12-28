@@ -3,7 +3,6 @@
 
 pragma ComponentBehavior: Bound
 
-import QtQml.Models
 import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
@@ -14,31 +13,60 @@ import MetOceanViewer.Design
 // - Loading: what is fetched, its progress and Cancel, over the tiles'
 //   places;
 // - Ready: the stat tiles, the chart's title and the series (each a chip
-//   that shows or hides it), the chart slot and the footer (count,
+//   that shows or hides it), the chart and the footer (count,
 //   interval, fetch age);
 // - any other kind: its message, with Retry after a failure, a stall or a
 //   cancel.
 // The parts are shown and hidden in one column, not stacked, so the panel
 // is as tall as the part it shows.
 //
-// The chart slot is a Loader whose item takes `series`, `displayZone` and
-// `unitSystem` as required properties (§1.3): a placeholder until Phase 5's
-// chart. The units line under the chart's title ("m above MLLW") opens the
-// units quick menu (decision 120): Metric or English, and the system's
-// zone, UTC or the named zone set last; each edits the one units and zone
-// setting (DisplaySetting), as Settings › Units & time does. Its "All time zones…" row asks for that
-// page (settingsRequested).
+// The chart (ChartView) is made with the data and goes with them, so it
+// never shows without a content. Under its title is the units line (UnitsField).
+// Enter on the chart asks for the expanded one (expandRequested).
+//
+// A part that goes may have the focus: the frame then gives it to `mainItem`,
+// so that a fetch takes it from the chart to Cancel, and back when it lands.
 ColumnLayout {
     id: panel
 
     required property Details details
     required property DisplaySetting display
+    // The chart's name for screen readers.
+    required property string chartName
+
+    // The expanded chart is open: this one waits.
+    property bool chartExpanded: false
+    // What stands under the plots is this far above its place (CardGrowth).
+    property int lag: 0
+    // The height of the plots; 0 without a chart.
+    readonly property real plotsHeight: own.chart?.plotsHeight ?? 0
+
+    // A series whose pane goes with it takes it away gently. Any other comes and
+    // goes at once.
+    function showSeries(index: int, shown: bool) {
+        const change = () => panel.details.series.setVisible(index, shown);
+        if (own.chart && !shown && panel.details.chart.panel.paneGoesWith(index))
+            own.chart.dropPane(change);
+        else
+            change();
+    }
+
+    QtObject {
+        id: own
+
+        readonly property ChartView chart: panel.ready ? chartSlot.item as ChartView : null
+    }
 
     readonly property bool loading: panel.details.kind === Details.Loading
-    readonly property bool ready: panel.details.kind === Details.Ready
+    readonly property bool ready: panel.details.hasChart
+    // The one item to act on in the part that shows; null in a message without
+    // Retry.
+    readonly property Item mainItem: panel.loading ? cancelButton : panel.ready ? chartSlot.item as Item : panel.details.canRetry ? retryButton : null
 
     // Settings is wanted at `section`.
     signal settingsRequested(string section)
+    // The expanded chart is wanted.
+    signal expandRequested
 
     spacing: Tokens.space4
 
@@ -70,6 +98,8 @@ ColumnLayout {
                 }
 
                 Button {
+                    id: cancelButton
+
                     objectName: "detailsCancelButton"
                     variant: Button.Quiet
                     text: qsTr("Cancel")
@@ -126,9 +156,8 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: Tokens.space2
 
-            Icon {
-                glyph: panel.details.kind === Details.Failed || panel.details.kind === Details.Stalled ? Icons.warning : Icons.info
-                color: panel.details.kind === Details.Failed ? Tokens.danger : Tokens.textSecondary
+            SeverityIcon {
+                severity: panel.details.severity
             }
 
             TextLabel {
@@ -183,6 +212,8 @@ ColumnLayout {
         }
 
         Button {
+            id: retryButton
+
             objectName: "detailsRetryButton"
             visible: panel.details.canRetry
             glyph: Icons.refresh
@@ -195,11 +226,14 @@ ColumnLayout {
 
     RowLayout {
         objectName: "detailsStats"
-        visible: panel.ready
+        // A row that empties keeps its height.
+        visible: panel.ready && tiles.count > 0
         Layout.fillWidth: true
         spacing: Tokens.space2
 
         Repeater {
+            id: tiles
+
             model: panel.details.stats
 
             delegate: StatTile {
@@ -208,14 +242,16 @@ ColumnLayout {
                 required property string label
                 required property string value
                 required property string when
-                required property int swatch
+                required property chartColor seriesColor
 
                 Layout.fillWidth: true
+                // As high as the one beside it whose time takes two lines.
+                Layout.fillHeight: true
                 Layout.preferredWidth: 1
                 title: tile.label
                 number: tile.value
                 time: tile.when
-                swatchColor: Tokens.seriesColor(tile.swatch)
+                swatchColor: Tokens.seriesColor(tile.seriesColor)
             }
         }
     }
@@ -236,92 +272,11 @@ ColumnLayout {
                 font.weight: Tokens.weightSemiBold
             }
 
-            UnitsButton {
-                id: unitsButton
-
+            UnitsField {
                 objectName: "unitsButton"
-                Layout.minimumWidth: unitsButton.leastWidth
-                Layout.maximumWidth: parent.width
-                visible: panel.details.unitLine !== ""
+                displaySetting: panel.display
                 text: panel.details.unitLine
-                zoneName: panel.display.zoneName
-                zoneAbbreviation: panel.display.zoneAbbreviation
-                onClicked: unitsMenu.open()
-
-                Menu {
-                    id: unitsMenu
-
-                    objectName: "unitsMenu"
-                    y: unitsButton.height
-
-                    // The units come first, the zones between the
-                    // separators: each row is put in its place.
-                    function indexOf(row: Item): int {
-                        for (let i = 0; i < unitsMenu.count; ++i) {
-                            if (unitsMenu.itemAt(i) === row)
-                                return i;
-                        }
-                        return unitsMenu.count;
-                    }
-
-                    MenuSeparator {
-                        id: beforeZones
-                    }
-                    MenuSeparator {}
-                    MenuRow {
-                        objectName: "unitsAllZones"
-                        glyph: Icons.settings
-                        text: qsTr("All time zones…")
-                        onTriggered: panel.settingsRequested("units")
-                    }
-
-                    Instantiator {
-                        model: panel.display.unitNames
-
-                        delegate: MenuRow {
-                            id: unitRow
-
-                            required property int index
-                            required property string modelData
-
-                            objectName: `units${unitRow.modelData}`
-                            checkable: true
-                            checked: panel.display.unitIndex === unitRow.index
-                            text: unitRow.modelData
-                            // The trigger toggled the check: the setting says.
-                            onTriggered: {
-                                panel.display.chooseUnits(unitRow.index);
-                                unitRow.checked = Qt.binding(() => panel.display.unitIndex === unitRow.index);
-                            }
-                        }
-
-                        onObjectAdded: (index, row) => unitsMenu.insertItem(index, row as MenuRow)
-                        onObjectRemoved: (index, row) => unitsMenu.removeItem(row as MenuRow)
-                    }
-
-                    // The zones: the system's, UTC and the one set last.
-                    Instantiator {
-                        model: panel.display.quickZoneNames
-
-                        delegate: MenuRow {
-                            id: zoneRow
-
-                            required property int index
-                            required property string modelData
-
-                            checkable: true
-                            checked: panel.display.quickZoneIndex === zoneRow.index
-                            text: zoneRow.modelData
-                            onTriggered: {
-                                panel.display.chooseQuickZone(zoneRow.index);
-                                zoneRow.checked = Qt.binding(() => panel.display.quickZoneIndex === zoneRow.index);
-                            }
-                        }
-
-                        onObjectAdded: (index, row) => unitsMenu.insertItem(unitsMenu.indexOf(beforeZones) + 1 + index, row as MenuRow)
-                        onObjectRemoved: (index, row) => unitsMenu.removeItem(row as MenuRow)
-                    }
-                }
+                onSettingsRequested: section => panel.settingsRequested(section)
             }
         }
 
@@ -333,37 +288,58 @@ ColumnLayout {
 
                 required property int index
                 required property string label
-                required property int swatch
+                required property chartColor seriesColor
+                required property bool predicted
                 required property bool shown
 
+                objectName: `seriesChip${chip.index}`
                 text: chip.label
                 checkable: true
                 checked: chip.shown
                 leftPadding: Tokens.space3 + Tokens.space4
-                onToggled: panel.details.series.setVisible(chip.index, chip.checked)
+                onToggled: panel.showSeries(chip.index, chip.checked)
 
-                Rectangle {
+                SeriesSwatch {
                     x: Tokens.space3
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Tokens.space3
-                    height: 3
-                    radius: 1
-                    color: Tokens.seriesColor(chip.swatch)
+                    color: Tokens.seriesColor(chip.seriesColor)
+                    dashed: chip.predicted
                 }
             }
         }
     }
 
     Loader {
+        id: chartSlot
+
         objectName: "detailsChartSlot"
         visible: panel.ready
         active: panel.ready
         Layout.fillWidth: true
-        sourceComponent: ChartPlaceholder {
-            series: panel.details.series
-            displayZone: panel.display.zoneName
-            unitSystem: panel.display.unitIndex
+        sourceComponent: CardChart {
+            id: detailsChart
+
+            objectName: "detailsChart"
+            chart: panel.details.chart
+            surface: panel.details.chart.panel
+            paused: panel.chartExpanded
+            lag: panel.lag
+            onExpandRequested: panel.expandRequested()
+            Accessible.name: panel.chartName
         }
+    }
+
+    TextLabel {
+        objectName: "detailsObservedNote"
+        Layout.fillWidth: true
+        visible: text !== ""
+        transform: LagsBehind {
+            lag: panel.lag
+        }
+        text: panel.details.observedNote
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+        wrapMode: Text.WordWrap
     }
 
     Rectangle {
@@ -371,12 +347,18 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: Tokens.outlineWidth
         color: Tokens.divider
+        transform: LagsBehind {
+            lag: panel.lag
+        }
     }
 
     RowLayout {
         visible: panel.ready
         Layout.fillWidth: true
         spacing: Tokens.space2
+        transform: LagsBehind {
+            lag: panel.lag
+        }
 
         Icon {
             glyph: Icons.check_circle

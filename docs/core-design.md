@@ -25,20 +25,20 @@ Bug tags: `B#` = plan §1.2, `N#` = LF §14, `A#` = LF §13 ambiguity, `D#` = pl
 |---|---|---|
 | C1 | Sample | `Sample` = `Missing` \| `Dry` \| finite `double` (16 B), **finite by construction**: `Sample::of(double) -> optional<Sample>`. The single lossy total factory is `finite_or_missing(double)`. `Dry` is allowed on any quantity. |
 | C2 | Time order | `TimeSeries` times are **strictly increasing** (owner, SN-Q6). Lenient sources (IMEDS, the ADCIRC ASCII hot-start overlap, foreign and legacy station netCDF, D30.3) go through the total `normalize` / `normalizing_order` rule (stable sort, first of equal times kept) and report through warnings. v5 station files and model netCDF call `make` and reject disorder (`time_not_increasing`). |
-| C3 | Meta | `SeriesMeta::make` is total (no datum field); a datum enters only through `assume_datum`, which checks `datum_applicable(quantity)` (a datum-carrying registry quantity or a generic one). An engaged unit or datum changes only through `convert` or `shift`; `assume_unit` and `assume_datum` apply only when the field is unset (`already_set` otherwise, even for the same unit). |
+| C3 | Meta | `SeriesMeta::make` is total (no datum field); a datum enters only through `assume_datum`, which checks `datum_applicable(quantity)` (a datum-carrying registry quantity, or a generic one that `datum_free_tokens` does not list). An engaged unit or datum changes only through `convert` or `shift`; `assume_unit` and `assume_datum` apply only when the field is unset (`already_set` otherwise, even for the same unit). |
 | C4 | File records | `StationTable` (core) is the record every file reader returns and every file writer takes: an ordered schema of `SeriesMeta` unique by token, an axis pool, and per station one axis index plus one sample column per schema entry. Model output has one shared axis, so no time vector is duplicated per station. Indices are the strong types `StationIndex` and `ColumnIndex`. |
 | C5 | Positions | Projected to WGS84 `Location` at the read boundary (`FileStation.location`). The native point is kept as optional metadata. |
 | C6 | Units | `Measure<UnitEnum>` (Length, Speed, Pressure, Discharge) in SI. The runtime `Unit` variant is built only through `parse_unit` (`""` → `nullopt`). The affine `Temperature` value type is deferred (§9.3); `TemperatureUnit` (celsius, fahrenheit, kelvin) stays as a `Unit` alternative. |
 | C7 | Quantities | `QuantityId = variant<GenericQuantity, Quantity>`, default the generic `value`. The registry is SN §6 plus `difference` (§2.5). `GenericQuantity` keeps the token and standard name and can only be built by parsing. |
 | C8 | Errors | Errors are narrow per function inside core. io and each layer above have **one** error variant (`io::Error`). Provided: a generic `lift<V>` and `Read<T>` (value plus warnings) as a writer monad (`transform`, `and_then`, `and_then_read`, and the applicative `collect` / `collect_read`). `describe()` is called only at the edge. |
 | C9 | Dry and sentinel rules | D16 (`raw <= -999` → `Dry`) applies **only to model-output readers**: ADCIRC elevation (ASCII and nc) and HWM modeled values. IMEDS masks only the **exact** legacy sentinels −99999, −9999, −DBL_MAX and −1.7977e+308 (v4's printed −DBL_MAX, N18), giving `Missing` plus a count warning. ADCIRC non-elevation outputs: `raw <= -999` → `Missing` (fill, N7 partner rule). D-Flow: no dry rule (SN §8.2). Fortran `NaN`/`Inf`/`****` tokens in model text → `Missing` plus a count warning. |
-| C10 | HWM | Moments monoid with private state, folded left in order. σ uses `n−1` (D17). R² through the origin is **uncentred**, `1 − SSres/Σy²` (D25). `LinearFit = variant<ThroughOrigin, Free>`. |
+| C10 | HWM | Moments monoid with private state, folded left in order. σ uses `n−1` (D17). R² through the origin is **uncentered**, `1 − SSres/Σy²` (D25). `LinearFit = variant<ThroughOrigin, Free>`. |
 | C11 | Threading | **No mutex in io.** io's netCDF functions are documented as not thread-safe. The **caller serializes**: providers and app own one serial queue (`providers::SerialQueue`, `docs/gui-design.md` §3.4; the CLI's writer is one too). Every `nc_*` call goes through one choke point, which asserts against concurrent or re-entrant entry in debug builds. Reads go in bounded blocks and poll a `core::StopToken` (`stop_token.hpp`, a predicate wrapper, not `std::stop_token`; io names it `io::StopToken`) between them. |
 | C12 | Sizes and names | Every count is computed with `checked_product`. `ReadLimits` (elements, attribute bytes, text bytes, elements per block, result bytes) is enforced before allocation, and exceeding it gives `too_large`. Selection is required (`StationSelection`), never defaulted to all. Every netCDF name parameter is an `NcNameRef` (non-empty, NUL-terminated, at most `NC_MAX_NAME` bytes, no embedded NUL; literals are checked `consteval`). |
 | C13 | Time arithmetic | Every file time goes through `checked_time` (a floating-point and an integral overload, both taking the unit as `std::chrono::milliseconds`). It rejects non-finite values, offsets beyond 2^53 ms and overflow. `CfTimeUnits` stores an integer unit in milliseconds; `CfClock` checks the (units, calendar) pair once per variable. |
 | C14 | Ids and names | ADCIRC and D-Flow ids are the 0-based index. A station without a name keeps an empty one: no reader makes one up, a display shows the id, and only the station netCDF writer substitutes `"Station <id>"`. ADCIRC netCDF reads `station_name`. Legacy sources cut names at the first NUL, then collapse white space; bytes that are not UTF-8 become U+FFFD with a warning. v5 CF files keep names exactly; an embedded NUL there is `bad_encoding`. Duplicate ids in lenient sources (IMEDS, foreign and legacy netCDF) get `#2`, `#3` suffixes plus a warning. |
 | C15 | Station netCDF | Reads v5 (L1/L2), foreign CF-DSG (all five layouts: CF 9.3.1–9.3.4 and the scalar station of 9.2) and legacy v4 files. The CRMS dialect is `not_this_format`. Writes v5 only. The `<q>_status` variable is written iff at least one sample of that column is `Dry`. `vertical_datum` is written whenever the meta datum is engaged. |
-| C16 | Atomic writes | Unique temp file created `NC_NOCLOBBER` / `O_EXCL` → body → sync and close → fsync file → rename → fsync dir (§4.4). The netCDF write capability is `nc::NewFile`, which only `write_netcdf_atomic` constructs; a failed body abandons the file (end define mode, then `nc_abort`) and the temp file is removed. A fault can be injected at every stage. |
+| C16 | Atomic writes | Unique temp file created exclusively → body → close → fsync file → rename → fsync dir (§4.4). A netCDF file is built in memory first, so the library never touches the disk. The netCDF write capability is `nc::NewFile`, which only `write_netcdf_atomic` constructs; a failed body abandons the file in memory (end define mode, then `nc_abort`) and the temp file is removed. A fault can be injected at every stage. |
 | C17 | IMEDS write (D15) | Values `{:14.6f}`, coordinates `{:.6f}`, times floored to whole seconds, non-values omitted. |
 | C18 | CSV (D27, §9.1) | Long format, one row per sample, with a `status` column. Text cells starting with `= + - @ \t \r` get a `'` prefix (formula injection). Numeric and time cells, which the writer formats itself, are exempt. |
 | C19 | Projection | `to_location` and `Projector` live in **io** with PROJ as a private dependency (core stays standard-library only). Projection runs at the read boundary. |
@@ -159,12 +159,13 @@ false, when it names a deleted function, so tests wrap such checks in concepts.
 header must declare them; the `core_detail_fence` test rejects any other layer naming one.
 Helpers other layers need are public (`ascii.hpp`, `utf8.hpp`, `overloaded.hpp`,
 `cancelled.hpp`), and so are the named algorithms every layer reuses: `traverse.hpp` (map
-to `expected`, first error wins; plan decision 47), `enum_table.hpp`
+to `expected` or `optional`, first failure wins; plan decision 47), `enum_table.hpp`
 (`indexed_by_enumerator`, the static_assert beside a table read by enumerator),
 `joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an
-emitter), `total_size.hpp`, `to_vector.hpp`, `gather.hpp` (the elements at a list of
-indices, in its order), `ascii::decode_decimal` and `utf8_decode`. **One passkey:**
-`detail::CoreKey` (`detail/core_key.hpp`). Only `detail::CoreAccess` can make one, and
+emitter), `total_size.hpp`, `to_vector.hpp`, `filter_map.hpp` (map to `optional`, keep what
+is there), `gather.hpp` (the elements at a list of indices, in its order),
+`ascii::next_word`, `ascii::collapsed`, `ascii::decode_decimal` and `utf8_decode`.
+**One passkey:** `detail::CoreKey` (`detail/core_key.hpp`). Only `detail::CoreAccess` can make one, and
 `CoreAccess` is defined in `src/core/core_access.hpp`, which is on no other layer's
 include path. Every member that bypasses a class's own checks takes a `const CoreKey&`:
 the `TimeSeries` constructor from parts whose invariant the caller established (asserted
@@ -285,7 +286,14 @@ different values that name the same variable; anything that must be unique per v
 (the `StationTable` schema) keys on `token()`. There is no length cap.
 `quantity_for_standard_name(name, after)` finds the two water levels in registry order
 (observed first). `token(const QuantityId&)` has a deleted `&&` overload (the view points
-into a `GenericQuantity`).
+into a `GenericQuantity`). `axis_quantity` gives the quantity whose chart axis another is
+drawn on (chart-design.md §5.6); it is not the residual's pairing rule (§2.10).
+
+`datum_applicable` is true of the two water levels and of every generic quantity but those of
+`detail::datum_free_tokens`: USGS parameters whose description in the official parameter-codes
+collection is not a height. The rule is by token, so a series read back from a file has the same
+answer as one just fetched. A listed quantity cannot be given a datum (`assume_datum` returns
+`not_applicable`), and its residual does not need one.
 
 ### 2.6 Series metadata — `meta.hpp` (C3)
 
@@ -399,6 +407,8 @@ three (pinned with 2, 3, 6 → 7) with its own `VerticalErrc`.
   `values()` is `stats ? count : 0`, so "no stats but some values" cannot be written.
   `extent` is nullopt iff the series is empty; `join` of extents is an exact semilattice
   (any grouping), so the many-series overload may use `transform_reduce`.
+- `merged_times(axes)` is the union of a few strictly increasing axes, a left fold of
+  `set_union`: the time axis of a table of series (`io`'s export, the chart's table).
 - **`residual`** (EX #3) has its own `ResidualErrc`, in check order: `quantities_differ`
   (allowed: equal quantities, a generic pair with one token, or `water_level` observed
   with `water_level_prediction` predicted, in that order; the registry has no other such
@@ -424,22 +434,17 @@ three (pinned with 2, 3, 6 → 7) with its own `VerticalErrc`.
   returns the series unchanged (equal `OtherUnit`s too); the table overload takes a
   `ColumnIndex` and skips `transform_column` for the identity.
 
-**Phase 5 decimation recipe (not implemented here).** What the above provides for M4
-decimation (first, min, max, last per pixel column) of a long series to W columns over
-`[t0, t1)`:
+**Chart decimation** is `view`'s, not core's: `view::decimate` over `view::ColumnGrid` and a
+min/max index of the packed values (`docs/chart-design.md` §5.1 to §5.3):
 
-1. Column edges: edge k is `t0 + q·k + (r·k)/W` with `span = t1 − t0`, `q = span / W`,
-   `r = span % W` (integer division, k from 0 to W); every product stays below `span` or
-   `W²`, so nothing overflows (`span·k` would).
-2. Edge indices: one pass of `lower_bound` per edge (the `lo` of `index_window`), since
-   the edges increase; column k is `[edge_k, edge_{k+1})`.
-3. Segmented `summarize` of the sub-spans, no copy; an empty column is the identity
-   `Bucket{}`.
-4. Emit per column from `summary()`: `first`, then `min` and `max` ordered by time (one
-   point if they are the same sample), then `last`; drop consecutive duplicates. A column
-   with `has_gap()` (or an empty column between two non-empty ones) ends the polyline.
-5. Autoscale the y axis with one `std::accumulate` of the buckets (or `extent` of the
-   visible window); no second pass over the samples.
+- The columns' edges are absolute multiples of the column duration, not divisions of the
+  window, so a pan keeps every column.
+- There is no `Bucket` per column. A `Bucket` fold costs about 38 ns a sample against 2 ns for
+  a min/max loop, so `summarize` and `index_window` are the tests' reference instead.
+- A column with `has_gap()` does not end the line. The line breaks at the runs' ends, a gap
+  shorter than a column is joined, and a series draws at most 256 polylines.
+- Autoscale takes `view::visible_range`, one index query over the window, not a fold of the
+  columns.
 
 ### 2.11 Datums — `datum.hpp`, `datum_shift.hpp` (D18)
 
@@ -465,7 +470,7 @@ arithmetic.
 
 `shift(series, to, table)`: `ShiftError = variant<UnknownUnit, NotALengthSeries,
 UnknownSourceDatum, MissingOffset>`, in the pinned check order of the header; the offset
-is `h[from] − h[to]` in metres, converted to the series' unit with `Length::as` and
+is `h[from] − h[to]` in meters, converted to the series' unit with `Length::as` and
 added (a level at MSL expressed in MLLW at The Battery gains +0.77527 m, pinned against
 the F12 rows). The rewritten metadata is computed before the `from == to` test: one
 metadata copy on the identity path, in exchange for reading `from` and the new metadata
@@ -549,6 +554,7 @@ is unrepresentable rather than checked.
   N − 1 in order, checked by the concept, so the capacity is tied to the enum. A 64-bit
   mask: a monoid under `|` with the empty set as identity, `&` the intersection; a value
   outside the enumerators is asserted and never stored, so it cannot break `==`.
+  `EnumSet::where(pred)` is the set of the enumerators that pass.
 - **`Required<T>`** has no default constructor and converts implicitly from and to
   `T`: an aggregate member a designated initializer cannot leave out on any compiler
   (`-Wmissing-field-initializers` catches it only on some). Its comparisons are `T`'s,
@@ -755,7 +761,7 @@ vector does past its `max_size`.
 
 **Great circle** (decision 71). `distance(Location, Location) -> Length` is the haversine
 distance on a sphere of `earth_mean_radius`, the WGS 84 mean radius 6,371,008.8 m. The form
-is ill-conditioned only near the antipodes (decimetres). `initial_bearing` returns a
+is ill-conditioned only near the antipodes (decimeters). `initial_bearing` returns a
 `Bearing` (degrees clockwise from north in [0, 360)), or `nullopt` where no direction
 exists: the same point, its antipode, or any `to` from a pole (every way from the north
 pole is south). The CLI's `--near` uses `distance`, with its radius parsed as a `Length`;
@@ -812,7 +818,7 @@ What the app's query (the Details bar) asks and how each catalog station is type
 
   Each result converts to `ProviderRequest`, the variant of the three request types.
 - **Defaults** (§4.7), each an order of preference and the first entry the station offers:
-  - `coops::default_datum` takes the first datum of MLLW, MHHW, MHW, MTL, MSL, MLW,
+  - `coops::default_datum` takes the first datum of MSL, MLLW, MHHW, MHW, MTL, MLW,
     NAVD88, IGLD85, STND that the station `serves` (`offered` uses the same predicate).
     A station with an observed series serves STND and the datums it lists; one without
     serves its table's datums, or MSL alone with no table. Either way STND or MSL is in
@@ -872,13 +878,13 @@ by 1e4 m, so no square, product or sum of marks overflows; `NonFiniteMoments` is
 backstop for marks built some other way.
 
 **Classes.** Break and error comparison is on a 1 nm grid: `detail::grid_nm` is the
-metres value times 1e9, `round_half_away`, after saturating at ±1e6 m (monotone, and it
+meters value times 1e9, `round_half_away`, after saturating at ±1e6 m (monotone, and it
 keeps `round_half_away`'s `|v| < 2^62`). `classify` is `upper_bound` on the grid and
 `ErrorClasses::make` is `adjacent_find(greater_equal)` on it, so breaks closer than about
 1 nm (or both beyond 1e6 m) are rejected. The contract: a decimal tie goes to the upper
-class, exactly, for inputs with at most 9 decimal places in metres or 5 in feet or inches
+class, exactly, for inputs with at most 9 decimal places in meters or 5 in feet or inches
 (what a survey or a model writes). The raw-double comparison is wrong for many decimal
-ties in metres as well as feet (`2.3 − 1.8` is `0.4999999999999998` against a break of
+ties in meters as well as feet (`2.3 − 1.8` is `0.4999999999999998` against a break of
 0.5), and v4 was not "always upper": it compared raw doubles in the file's unit, so
 observed −9.94 ft and modeled −6.44 ft (error `3.499999999999999`) fell *below* the
 3.5 ft break; the feet path is worse because `Length` stores SI, so each side is first
@@ -914,7 +920,7 @@ Derived quantities. Raw sums are reconstructed as `Σx² = m2x + n·x̄²` and
 |---|---|---|
 | slope | `cxy/m2x` | `Σxy/Σx²` |
 | intercept | `ȳ − slope·x̄` | none (`ThroughOrigin`) |
-| R² | `cxy²/(m2x·m2y)` | `1 − SSres/Σy²`, with `SSres = max(0, Σy² − slope·Σxy)` (uncentred, D25; differs from v4) |
+| R² | `cxy²/(m2x·m2y)` | `1 − SSres/Σy²`, with `SSres = max(0, Σy² − slope·Σxy)` (uncentered, D25; differs from v4) |
 | σ | `√(m2e/(n−1))` | same |
 
 Golden numbers come from `tests/fixtures/core/hwm/golden.py` (standard library only,
@@ -939,8 +945,8 @@ missing interpreter a configure error.
 | Sizes (C12) | `check_slab` runs before any allocation: the rank (`rank_mismatch`), each range against its dimension (`NC_EINVALCOORDS`, `NC_EEDGE`), `checked_product` (`overflow`), then `max_elements` and the result bytes against `max_result_bytes` (`too_large`). `read` and `read_samples` charge the whole slab; `read_blocks` charges each block, so a reader walks a slab of any size with one call. Charges: `read_samples` 16 B per `Sample` plus one block of the raw type; `read_char_rows` 2 B per char (read, then copied) plus `rows × sizeof(std::string)`, and `rows <= max_elements`; `read_strings` `n × sizeof(std::string)` up front, then each string's bytes. The zero-fill of `read<T>`'s result vector is not charged (not measured). |
 | Cancellation | Bulk reads go in blocks of `rows_per_block(slab, limits.slab_elements)` outer indices (a block is larger only when one outer index alone is) and poll the `StopToken` before each (`Cancelled`). The data reads therefore return `io::Error`; everything else `NcError`. |
 | Paths (Windows) | netCDF-C 4.9.3 reads its `char*` path in the **active code page** (`libdispatch/dpathmgr.c`, `NCpath2utf8` in `nc4_H5Fopen` / `nc4_H5Fcreate`), unless the process runs with the UTF-8 code page. `detail::nc_path` (`netcdf/path.cpp`) returns the native bytes on POSIX (tested with a Latin-1 name); on Windows it converts to the ACP with `WC_NO_BEST_FIT_CHARS`, falls back to the 8.3 short name, and otherwise reports `WrapperFault::unrepresentable_path`. The application manifest therefore sets `activeCodePage = UTF-8` and `longPathAware = true` (`docs/packaging.md`, Windows). None of this has run on Windows (§1.4). |
-| Close policy | A failed `nc_close` is **never followed by `nc_abort`**: the NC4 close path frees state in its release phase without nulling it (`libhdf5/hdf5internal.c`), and `NC3_close` frees before it returns a sync error (`libsrc/nc3internal.c`), so an abort after a failed close frees twice (a debug HDF5 asserts, a release one segfaults; the test "a close that fails while netCDF-C releases the file does not crash" reproduces it). The id is given up instead: `close()` reports `NcError{close}` and netCDF-C keeps that file's entry, **one leaked id per failed close**, the accepted cost. Write handles sync first: `NewFile::finish` calls `nc_sync` (in define mode that runs enddef first); a failed sync has released nothing, so the file is abandoned and `NcError{sync}` reported; then `nc_close` with the rule above. |
-| Abandoning a write | In define mode `NC4_abort` copies the path into `char[NC_MAX_NAME + 1]` with `strncpy` (no terminator for paths of 256 bytes or more) and `remove()`s that copy, so a long path can delete a different file. `NewFile::abandon` calls `nc_enddef` first, ignoring its status (netCDF-C clears the define-mode flag before anything that can fail), and only then `nc_abort`, which then deletes nothing; `TempFileGuard` removes the temporary file. The test wraps `remove` and asserts netCDF-C calls none under a 240-byte directory. |
+| Close policy | A failed `nc_close` is **never followed by `nc_abort`**: the NC4 close path frees state in its release phase without nulling it (`libhdf5/hdf5internal.c`), and `NC3_close` frees before it returns a sync error (`libsrc/nc3internal.c`), so an abort after a failed close frees twice (a debug HDF5 asserts, a release one segfaults; the test "a close that fails while netCDF-C releases the file does not crash" reproduces it). The id is given up instead: `close()` reports `NcError{close}` and netCDF-C keeps that file's entry, **one leaked id per failed close**, the accepted cost. Write handles sync first: `NewFile::finish` calls `nc_sync` (in define mode that runs enddef first); a failed sync has released nothing, and in memory it means that there is none left (§4.4); then the file's bytes are copied out, and `nc_close` with the rule above. The file is in memory (§4.4), so none of these can meet a full disk. |
+| Abandoning a write | In define mode `NC4_abort` copies the path into `char[NC_MAX_NAME + 1]` with `strncpy` (no terminator for paths of 256 bytes or more) and `remove()`s that copy: for a file in memory, a file of its made-up name in the working directory. `NewFile::abandon` calls `nc_enddef` first, ignoring its status (netCDF-C clears the define-mode flag before anything that can fail), and only then `nc_abort`, which then deletes nothing. A write that ran out of memory is not aborted at all (§4.4); `TempFileGuard` removes the temporary file. The test wraps `remove` and asserts netCDF-C calls none. |
 | Opening | `File::open` opens only a regular file: a directory is `LibraryStatus{EISDIR}`, anything else `LibraryStatus{EINVAL}` (a FIFO would block `open()`). The path is copied before the call. |
 
 ### 4.2 API
@@ -1006,12 +1012,37 @@ all six types. `NcError`, `NcOp`, `WrapperFault` and `LibraryStatus` are in `err
 
 The mechanism is `detail/atomic_file.hpp`, shared with the text writer
 (`write_file_atomic`): stage 0 `check_target_replaceable`, 1 create, 2 body, 3 close,
-4 `fsync_file`, 5 rename (with the permission copy), 6 `fsync_dir`; stages 4–6 are
-`commit_temp`, and a `FaultInjector{.fail_at, .code, .temp_suffix}` can fail any stage
-(a `body` or `close` fault happens after the real stage ran; the `fsync_dir` exemption
-below applies to injected codes too, which is how it is tested). The netCDF writer does
-stages 1–3 with `nc_create(NC_NETCDF4 | NC_NOCLOBBER)` at the temporary path and
-`NewFile::finish`; errors always name the *target*.
+4 `fsync_file`, 5 permissions, 6 rename, 7 `fsync_dir`; stages 4–7 are `commit_temp`, which polls
+the stop between 5 and 6. That is the last moment at which a stop can leave the target as it was. A
+`FaultInjector{.fail_at, .code, .temp_suffix}` can fail any stage (a `body` or `close` fault happens
+after the real stage ran; the `fsync_dir` exemption below applies to injected codes too, which is
+how it is tested). Errors always name the *target*, as the caller spelled it.
+
+**A netCDF file is built in memory** and its bytes are written as a text's are, in 64 KiB chunks
+with a stop poll before each. The reason is a full disk: HDF5 cannot let go of a file it failed to
+write, `nc_abort` ends the process, and the space stays taken. Built in memory, no HDF5 handle
+touches the disk, the error is the system's (`ENOSPC`), and one `FaultInjector` serves both formats.
+- `NewFile` is `nc__create(NC_NETCDF4 | NC_DISKLESS)` without `NC_PERSIST`, under a made-up name;
+  `finish()` syncs, copies the bytes with HDF5's `H5Fget_file_image` (`netcdf/image.cpp`, the only
+  HDF5 call of our own) and closes. The file is byte for byte the one `nc_create` writes to a
+  disk, which a test pins. The copy, `open_file_image`, refuses with `NC_EDISKLESS` unless exactly
+  one open file has the made-up name. We can find the file in HDF5 only by its name, and if another
+  netCDF file were open under the same relative name, the copy would have that file's bytes.
+- `nc_create_mem` is not usable: netCDF-C 4.9.3 creates its file without the order of creation
+  (`NC4_image_init`), so a reader lists the variables by name, and no program can open the
+  file to edit it (`nc_open(NC_WRITE)` is `NC_ECANTWRITE`).
+- While the file is built there is no disk, so `EACCES` (netCDF-C's word for any failed
+  `H5Fcreate`), `NC_ENOMEM` and `NC_EHDFERR` are taken to mean that memory ran out: the error is
+  `FileError{write, not_enough_memory}`. Then HDF5 has lost part of the file and `nc_abort` would
+  end the process, so the id is given up, along with the memory that the file holds. A debug HDF5
+  may abort when such a process exits. After any other error the file is whole and is aborted, which
+  frees it.
+- Ten of 71 allocations, failed one at a time, still end the process: netCDF-C and HDF5 do not
+  check them, mostly in `nc__create`.
+- The cost is memory: HDF5's copy, which grows by reallocation, and ours. For six series with a
+  year of minutes each (a 16 MB file) the write's own peak is 61 MB, against 10 MB for a write to
+  the disk. An export's process peaks at 275 MB either way from its second file on, since shaping
+  needs more.
 
 - **Temporary name** `.mov-<16 hex>.tmp` in the target's directory (fixed length, so a
   255-byte target name cannot make it too long); 64 random bits from
@@ -1024,11 +1055,21 @@ stages 1–3 with `nc_create(NC_NETCDF4 | NC_NOCLOBBER)` at the temporary path a
 - **Target checks:** an existing regular file without owner-write permission is
   `permission_denied` (stage 0, `FileOp::open`) and nothing is created; otherwise the new
   file gets the existing file's permission bits before the rename (`FileOp::permissions`
-  on failure). A symbolic link at the target is replaced, not followed.
+  on failure). Nothing is set when the bits already match, and a file system without modes
+  (`ENOTSUP`) has none to keep. A directory is `is_a_directory`, before anything is written.
+- **Links:** a symbolic link at the target stays, and the file it names is written, whether or not
+  that file exists yet. Up to 40 links are followed. The temporary file is beside the file named.
+- **Not kept:** the inode (hard links to the old file keep the old content), the owner, ACLs and
+  extended attributes.
+- **After a crash** the temporary file stays. `remove_abandoned_writes(target)` removes those in
+  the target's folder, by the exact name pattern, that are older than a day; the app calls it
+  before an export, and the key file does the same after a minute.
 - **Directory fsync:** `EINVAL`, `ENOTSUP` and `EOPNOTSUPP` mean the file system has no
   such operation and are **success** (no durability flag; plan §6, open items). Any other
   failure comes *after* the rename: the target is the complete new file, the temporary
-  file is gone, the error says the rename may not survive a crash.
+  file is gone, the error says the rename may not survive a crash. The series writers (station
+  netCDF, IMEDS) return `FileWritten{warnings, not_durable}` for this case, so the warnings are not
+  lost; `io::file_written` makes one from the result of any write.
 - **macOS:** `fcntl(F_FULLFSYNC)` first; `fsync` only if that fails with `ENOTSUP` /
   `EINVAL` / `ENOTTY`. **Windows:** `FlushFileBuffers` on the temporary file;
   `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` with up to 5 attempts 20 ms apart on
@@ -1138,7 +1179,7 @@ Rules for this section:
   size limit. B3 test: copy the fixture, chmod 0444, assert opening for write *fails*
   (SKIP as root), then read.
 - Text helpers live in `src/io/include/mov/io/detail/` (not `src/io/detail/`: the tests
-  and fuzz targets include them; they are not API): `text.hpp` (`next_word` and
+  and fuzz targets include them; they are not API): `text.hpp` (`core::ascii::next_word` and
   `skip_space` are the one white-space primitive behind `split_ws`, `split_ws_into`,
   `split_ws<N>`, `split_on`, `split_on_into`; `parse_double`, `parse_int<I>`,
   `strip_sign`; `simplified`, `to_lower_ascii`, `to_upper_ascii`, `cut_at_nul`,
@@ -1211,28 +1252,36 @@ The header carries the full read and write contract. The v5 rules it applies, an
 - Only the exact legacy sentinels are masked (C9, the owner's veto of a `<= -999` rule
   here: `-99998.9` and `-999` are values). A v4 header may carry a unit where the datum
   goes (`NOAA UTC ft`): a lone third word that is not a datum but is a unit of a family
-  is the unit.
+  is the unit. ADCIRCModules begins line 3 with a percent sign and prints its null as
+  `-1.797693e+308`; both are known (`docs/model-formats.md` §4).
 - Each station's rows go through `normalize`; equal names get `#2`, `#3` ids (IMEDS has
   no id column, so the id is the name made unique); a NUL in a name becomes U+FFFD
   rather than cutting the name (C14's "cut at the first NUL" is for fixed-width char
   arrays; an IMEDS name is a token and cutting could leave it empty).
 - The driver polls `ctx.stop` every 4096 lines and 4096 stations; the header lines are
   neither validated nor kept (lines 1 and 2 are free text).
+- The format has no field for what is measured, so predictions could pass for observations. The
+  writer therefore puts the quantity's token into the source, the one word that readers leave alone.
+  Our reader takes a registry quantity from there under two conditions. It must stand after our own
+  name, since `NOAA_water_level` may be another program's word for something else. And it must not
+  stand beside a datum that the quantity cannot have. Any other file's column is the generic
+  `value`.
 
 Write format (D15), byte-pinned by `tests/io/test_imeds_format.cpp`:
 
 ```text
 % IMEDS generic format
 % year month day hour min sec value
-{source}    UTC    {datum | none}    {symbol(unit) | unknown}
+{source}[_{quantity}]    UTC    {datum | none}    {symbol(unit) | unknown}
 {name}    {lat:.6f}    {lon:.6f}
 {yyyy:04} {mm:02} {dd:02} {hh:02} {mi:02} {ss:02} {value:14.6f}
 ```
 
-Times are floored to whole seconds; non-values are omitted (N18: v4 printed −DBL_MAX);
-each run of white space or `,` in a name becomes `_` (an empty name becomes
-`station_{k}`); lines end in `\n`. IMEDS rows are instants, so daily values (decision 34)
-have no IMEDS form: the `DailyAtStation` overloads of `format_imeds` and `write_imeds` are
+The quantity is its token (`MetOceanViewer_water_level_prediction`), left out for the
+generic `value`. Times are floored to whole seconds; non-values are omitted (N18: v4
+printed −DBL_MAX); each run of white space or `,` in a name becomes `_` (an empty name
+becomes `station_{k}`); lines end in `\n`. IMEDS rows are instants, so daily values
+(decision 34) have no IMEDS form: the `DailyAtStation` overloads of `format_imeds` and `write_imeds` are
 deleted, so writing them does not compile. A caller that picks the format at run time (the
 CLI, the UI's format menu) asks `io::accepts_daily(ExportFormat)` (`export_format.hpp`)
 before it fetches and reports `FormatErrc::unsupported_cadence`. No caller visits every
@@ -1323,6 +1372,9 @@ is `FormatError{unsupported_crs, "EPSG:n"}`, an unopenable database
 PROJ cannot transform `bad_coordinates` with the station; a position that is not a
 `Location` stays `ParseError{out_of_range}` at the latitude field or the first coordinate
 (`detail::position_at`). The count line is split like the others (`2,stations` is 2).
+The rest follows ADCIRC's own reading of these lines (`docs/model-formats.md` §3.1): the
+magnitude of the count, no line past it (`extra_station_lines`), `D` exponents, and a name
+that keeps its commas and ends at an exclamation mark.
 Order matters: the name is cut at the first NUL (C14) by the word join *before*
 `replace_invalid_utf8`, which would turn a NUL into U+FFFD.
 
@@ -1342,24 +1394,42 @@ station it is a matter of seconds and 16 bytes per sample of memory.
 
 The contract is in the header. Decisions behind it:
 
-- `AdcircNcRequest{kind, cold_start, crs, stations}`: the caller names the kind (as the
+- What ADCIRC writes, by version: `docs/model-formats.md` §2. `detail::AdcircRun`
+  (`src/io/adcirc_run.hpp`) holds what the global attributes say of the run (`ics`, `nws`, `slam0`,
+  `sfea0`), read once. The rules that follow from it are pure functions there.
+- `AdcircNcRequest{kind, cold_start, crs, stations, axes}`: the caller names the kind (as the
   ASCII request does) and the catalog still reports the one the file has. A kind the
   file lacks is `missing_variable` (`partner_variable_missing` for a missing `v-vel` /
   `windy`). Detection is a global `model` of `ADCIRC` (cut at a NUL, trimmed); anything
   else, **including an attribute that is not text**, is `not_this_format`.
 - **The file's CRS is not read** beyond `ics` (D28): `x` / `y` are in the `crs` the caller
   states; `HorizontalProjectionEPSG` and `EPSG` belong to the station dialects. `ics`
-  (global, int) 1 is Cartesian and 2 spherical; `ics` 2 with a projected `crs`, or 1 with a
-  geographic one, is a `crs_mismatch` warning from `inspect` and `read`. The legacy
+  (global, int) 1 is Cartesian and 2 or 20–24 spherical; a spherical one with a projected
+  `crs`, or 1 with a geographic one, is a `crs_mismatch` warning from `inspect` and `read`.
+  The legacy
   fixtures have `ics = 2` and store `x` and `y` as **floats**: the stations are the
   floats' values.
+- **Exchanged axes.** Serial spherical runs of ADCIRC write latitudes to `x`.
+  `detail::station_axes` decides from the values of the whole file (never from the
+  selection, so `inspect` and every `read` agree): `station_axes_exchanged` when a value is
+  no latitude, `station_axes_judged_exchanged` by the projection's center,
+  `station_axes_uncertain` when neither tells. No doubtful case is silent, whichever way round it is
+  read. This applies only for a geographic `crs`. The requests' `axes` (`AxisOrder`: `automatic`,
+  `as_written`, `exchanged`) overrules it, for any `crs`, without a warning.
+- **Units and wind stress.** `detail::adcirc_columns` takes the system of units from the
+  data's `units` and, for the wind file, velocity or stress from `nws`; `adcirc_schema`
+  turns both into columns. A wind velocity is in m s-1 whatever the label says
+  (`wind_unit_ignored`).
 - **Clock.** With `cold_start`: seconds after it, calendar proleptic Gregorian, and
   `time:units` is only looked at (if it parses and its epoch is **more than a second**
   from the cold start, `cold_start_differs`). Without: `units` and `calendar` through
-  `parse_cf_time_units` with an `epoch_used` warning; units that are absent or do not
-  parse are the NCDATE placeholder, `cold_start_required` (never a `ParseError`); a
-  placeholder that parses (`1970-01-01`) is taken at its word and `epoch_used` is what
-  tells the user.
+  `parse_cf_time_units` with an `epoch_used` warning, less an exclamation mark and what
+  follows it (a comment of the `fort.15`; the catalog and the warnings show the text as
+  written). `time:base_date` has the same date uncut. It is taken instead when `units` is what a cut
+  at 60 characters leaves of it, or when `units` has no date. Any other `units` was changed after
+  the run and stands. Units that do not parse (or are absent), without such a `base_date`, are the
+  NCDATE placeholder, `cold_start_required` (never a `ParseError`); a placeholder that parses
+  (`1970-01-01`) is taken at its word and `epoch_used` is what tells the user.
 - **Values.** Dry is judged on the *unpacked* value before the attribute masking, so the
   file's `_FillValue = -99999` gives `Dry`, not `Missing`, while the library's default
   fill (9.97e36) and `missing_value` are `Missing`. Each component is read into
@@ -1396,7 +1466,7 @@ station alone (v4's strided reads), "one block" reads the whole span of the sele
 
 1000 stations × 10000 steps of doubles (80 MB), chunked:
 
-| chunks \ selection | 1 station | 10 neighbours | 10 spread (every 100th) | 100 neighbours | 100 spread (every 10th) | all 1000 |
+| chunks \ selection | 1 station | 10 neighbors | 10 spread (every 100th) | 100 neighbors | 100 spread (every 10th) | all 1000 |
 |---|---:|---:|---:|---:|---:|---:|
 | **1 step × 1000 stations** (netCDF-C default; what ADCIRC writes) per column | 115.2 | 1072.6 | 1003.4 | 9074.6 n=3 | 8386.2 n=3 | 85079.3 n=3 |
 | … one block | 115.4 | 130.6 | 100.5 | 136.9 | 127.1 | 534.0 |
@@ -1423,7 +1493,7 @@ station alone (v4's strided reads), "one block" reads the whole span of the sele
 
 10000 stations × 2000 steps of doubles (160 MB), not chunked:
 
-| storage \ selection | 2 far apart (0, 9999) | 2 apart by 1000 | 2 apart by 100 | 2 neighbours | 10 neighbours | 10 spread (every 1000th) | 100 neighbours |
+| storage \ selection | 2 far apart (0, 9999) | 2 apart by 1000 | 2 apart by 100 | 2 neighbors | 10 neighbors | 10 spread (every 1000th) | 100 neighbors |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **netCDF-4 contiguous** per column | 58.2 | 58.2 | 59.1 | 58.4 | 274.2 | 270.2 | 2651.8 |
 | … one block | 37.8 | 34.3 | 31.7 | 31.3 | 31.7 | 37.2 | 37.8 |
@@ -1437,7 +1507,7 @@ station alone (v4's strided reads), "one block" reads the whole span of the sele
 
 - A classic file shows the gap `contiguous_stride` exists for: two stations 9999 apart
   read about four times faster separately (24 ms against 92 ms), two stations 1000 apart
-  the same either way, and neighbours about 1.4 times faster as a block.
+  the same either way, and neighbors about 1.4 times faster as a block.
 - Contiguous netCDF-4 shows the reverse, by less: a block read is 1.5 times faster even
   for the far-apart pair (38 ms against 58 ms), because HDF5 reads a contiguous hyperslab
   differently from the classic library. The finite stride therefore costs 1.5 times
@@ -1632,13 +1702,15 @@ temperature and a `difference`.
 ### 5.7 HWM file — `hwm_file.hpp`
 
 The contract is in the header; the elevation boundary is §3's. The header rule: the first
-non-blank line is a header iff it has **five or six comma fields**, something in them, and
+non-blank line is a header iff it has **five to seven comma fields**, something in them, and
 **no field looks numeric**, where "looks numeric" is wider than "parses" (`1e999`, `nan`,
 `inf`, `Infinity`, `****` count), so a first line of `nan,nan,nan,nan,nan` is a
 `bad_number` error; a words-only line with another number of fields (`# lon lat`) is a
-`wrong_field_count` error, not a header. The limit counts numbers: marks × 5.
-`tests/io/test_hwm_golden.cpp` reads §3's fixtures through `parse_hwm_csv` and checks the
-parser against the test-only loader mark for mark and against `golden.txt`.
+`wrong_field_count` error, not a header. So is a row of seven whose sixth field is not modeled less
+observed: only ADCIRCModules writes seven, and a row with an id in front would be read one column
+off. The limit counts numbers: marks × 5. `tests/io/test_hwm_golden.cpp` reads §3's fixtures through
+`parse_hwm_csv` and checks the parser against the test-only loader mark for mark and against
+`golden.txt`.
 
 ### 5.8 CSV export — `csv_export.hpp` (D27, §9.1)
 
@@ -1648,6 +1720,13 @@ time; `time_utc` is `yyyy-mm-ddThh:mm:ss.mmmZ` with a minus sign and as many dig
 needed outside 0000–9999. Cells with `,`, **`;`** (the field separator of decimal-comma
 locales), `"`, CR or LF are quoted; the `'` guard covers id, name, quantity, unit and
 datum. `write_csv` streams in 64 KiB chunks; `format_csv` moves the buffer out.
+
+Several tables go into one file through the overloads over
+`std::span<const core::StationTable>`: the header once, then each table's rows in order. A
+compare export uses them for its one table per export column key
+(`docs/chart-design.md` §6.4); every row names its own quantity, unit and datum, so two
+stations of one quantity against different datums read back apart. The single-table
+functions are these over one table.
 
 Daily values (decision 34) have overloads over `std::span<const DailyAtStation>`: the time
 column is `date` (`YYYY-MM-DD`, the station's local calendar day, years as `time_utc`'s), in
@@ -1674,7 +1753,7 @@ no TIFF grids). What PROJ does without grids: it still plans a real operation wh
 knows one and states its accuracy (NAD83 to WGS 84, EPSG:26915 → 4326, is a datum shift
 stated as **4 m**, so it warns; WGS 84-based CRSs such as UTM zones and Web Mercator state
 nothing and are exact), and falls back to a **ballpark** transformation (a null shift,
-metres to kilometres off) only where it knows no operation for the point, e.g. a NAD83
+meters to kilometers off) only where it knows no operation for the point, e.g. a NAD83
 point outside North America. `Projector` builds one PROJ context and transformation for
 a reader with many points (not thread-safe; EPSG:4326 holds no PROJ objects);
 `to_location(NativePoint)` builds one per call (a few milliseconds) with a fast path for
@@ -1733,8 +1812,8 @@ src/core/include/mov/core/
   series_ops.hpp datum_shift.hpp                                       operations
   hwm.hpp hwm_stats.hpp                                                HWM
   ascii.hpp utf8.hpp overloaded.hpp cancelled.hpp stop_token.hpp      helpers other layers use
-  traverse.hpp enum_table.hpp joined.hpp total_size.hpp to_vector.hpp named algorithms
-  gather.hpp
+  traverse.hpp enum_table.hpp joined.hpp total_size.hpp to_vector.hpp       named algorithms
+  filter_map.hpp gather.hpp
   enum_set.hpp required.hpp
   version.hpp
   windows.hpp daily_series.hpp                                         provider vocabulary (§2.13)
@@ -1812,7 +1891,7 @@ Conventions:
 | series_ops | slice (both overloads); `shift_time` overflow at the front and the back, off-by-one; `scale_offset`; `convert` (table and series, identity, equal `OtherUnit`); `extent` (B13, B14) + `join` associativity, commutativity, idempotence and identity over 13 extents; `Bucket` identity exact, associativity exact on dyadic data (all fields, `first` / `last` included) and within 1e-9 absolute on arbitrary doubles in [−1000, 1000], ties keep the left operand, peak equals `max_element` on 200 random series, `mean()` bit-identical to the plain sum over n, the ±1.7e308 groupings equal, finite and zero; `residual` every `ResidualErrc`, join, combine rule; `tests/core/series_ops_helpers.hpp` (seeded generators, dyadic rows, optional accessors) | `Bucket` small cases, the ±1.7e308 groupings |
 | datum | strings and aliases (N8); `from_heights` normalizes, MSL missing, equal duplicate ok, conflicting → error, NaN → error; `offset(d, d) = 0` even when unknown; antisymmetry; transitivity on dyadic values (exact) and random values (1e-12); F12 rows (`tests/core/datum_fixture.hpp`) | all but F12 |
 | datum_shift | pinned check order; nulls / Dry kept; result datum; input unchanged on error; The Battery +0.77527 m | — |
-| hwm | `is_dry` edges; `checked_elevation` / `model_value` bounds; `classify` at every break, decimal ties in metres and feet (`hwm_ties.csv`, `hwm_ties_ft.csv`: `1.8,2.3`, `11.00,12.50`, `-9.94,-6.44`, `12.49999` / `12.50001`); defaults; invalid breaks (NaN first) | all |
+| hwm | `is_dry` edges; `checked_elevation` / `model_value` bounds; `classify` at every break, decimal ties in meters and feet (`hwm_ties.csv`, `hwm_ties_ft.csv`: `1.8,2.3`, `11.00,12.50`, `-9.94,-6.44`, `12.49999` / `12.50001`); defaults; invalid breaks (NaN first) | all |
 | hwm_stats | `Moments` identity exact, `of(Dry)` = identity, fold halves ≈ whole; `wet_moments` bit-identical to the explicit left fold and different from the reversed one; golden free and origin (F8, `golden.py`); `fit` alternative matches mode (N1); σ n−1 (D17); threshold rows (N2); legacy closed forms agree (free); every `HwmStatsError`; R² nullopt rules; 1e-12 relative | `Moments` small |
 | provider vocabulary (§2.13) | `split` exact multiples, remainders, a span past the range, the whole time line, 2^64 − 1 windows counted and indexed, the view's range concepts and `std::ranges::to`, the laws on a grid and on 2,000 seeded random ranges; `WindowSpan` make and of; `aligned` floor and ceiling for negative times, refusal only at the ends of the time line (5,000 random ranges); the S8 minute law, also for a CO-OPS month (L1); `DayRange` `make` and its year bounds; `EnumSet` order, repeats, the monoid laws, `DenseEnum` refusing gaps and shuffles; `Required` and the non-default products; CO-OPS datum table round trip and pinned wire tokens, `max_window` and `shape` for every product; USGS code grammars, the statistic constants, `collection_of`, `registry_quantity` rows and `quantity_of` (equal to `parse`), `max_window`; `Sublocation` grammar; `SeriesSet` order, duplicate ids, grouping and epoch order; `resolve` by parameter (epochs, sub-ranges, precedence, sublocation choice) and by id with each `ResolveError`; `map_default`; `offered` truth tables for both providers with their check order (`serves`: STND with an observed series, MSL without; subordinate stations); NDBC `precedence`; `DailySeries::make` errors and their order; `GaugeStation` has no `datums` | all but the USGS requests, `SeriesSet`, `resolve`, USGS `offered`, `quantity_of`, `DailySeries` |
 
@@ -1833,7 +1912,7 @@ right operand's, the `shift_time` overflow limit off by one.
 | adcirc_netcdf | `make_adcirc_nc`: float, double, packed int8/16/32, int64 and ubyte data (`type_mismatch`), `_FillValue` / `missing_value` / `scale_factor` / `add_offset`, `station_name` with junk after the NUL and any row length, `time` not dimension 0, transposed data, int64 time with a fill (`time_missing`), any `time:units` and `calendar`, a missing, other or non-text `model`, `ics`, explicit chunking, deflate, CDF-1/CDF-2/netCDF-4; zeta fill → Dry, u-vel fill → Missing (N7); cold start explicit vs `epoch_used` vs `cold_start_required`, `cold_start_differs`; selection required / out of range; non-increasing → error; block read equals column read for every grouping; D28 (geographic non-4326, projected velocity / wind / scalar, `crs_mismatch`); `[legacy]` originals: catalog (`Station One...`, float coordinates, the `seconds since Met` placeholder, `ics = 2`), first and last values to 17 digits (fort.61's first station dry throughout), ASCII == netCDF to 1e-9; open/close counts (B5) |
 | dflow | `make_dflow_nc`: `laydim` and `laydimw` of different lengths, flat / layered / interface variables, float, double, integer or 64-bit, per-variable attributes, blank or NUL name padding at any `name_len`, `stations` before `time`, coordinates over `(time, stations)`, each dimension and variable left out (B2, B11, B12); `AtLayer::make` 0 and n+1 (N16); `Flat` vs `AtLayer` typing and `dimension_mismatch`; derived values and meta, flat and projected; `_FillValue`; NaN; catalog excludes `laydimw`; open/close counts |
 | station_netcdf | writer: SN §14.1 rows; `choose_layout`; status iff Dry; canonical conversion (ft → m, mH2O → hPa, ft3/s → m3 s-1), `noncanonical_unit`; every writer error and warning; reserved names; options; `too_many_samples` through `detail::StationNcWriteLimits`; injected `now` determinism; idempotence; a fault at every atomic stage; golden CDL; the canonical files (`mov_station_nc_canonical`). v5 reader: every §12.9 error and the warning order; the padding boundary read (a 50-station file with one 10000-sample station bounded by `max_elements = 1000`: boundary passes, `whole` is `too_large`; and `whole` sees padding the boundary read does not). Foreign: the five layouts in every variant the tests need, transposed matrices, `NC_STRING` and integer ids, packing, quality flags, datums, water-level hints, time ranking and the decoy time variable, the order of the warnings. Legacy: name_len 7/50/300 and 150-byte names (B7), junk after the NUL, `referenceDate` 19/20/120 bytes (B8) and text after it, default and explicit fill, NaN, `-99999` as a value (B9), EPSG missing / text / unknown / unsigned (B10), MHW (N8), white space (A8), duplicate ids, `inconsistent_metadata`. The hostile set (§7.3). `[legacy]` files are built at test time: no real foreign or v4 file exists in the tree. Daily files: SN §14.1's daily row (`test_station_netcdf_daily.cpp`) and the three canonical daily files. |
-| hwm_file | header only if all fields non-numeric (+ warning); `1,2,abc,…` first line → `ParseError`, not a header; blank lines (N20); BOM and CRLF; 5/6/4 columns; range; Dry; header-only → `empty_input`; the §3 fixtures through the parser against `golden.txt` |
+| hwm_file | header only if all fields non-numeric (+ warning); `1,2,abc,…` first line → `ParseError`, not a header; blank lines (N20); BOM and CRLF; 4 to 8 columns; range; Dry; header-only → `empty_input`; the §3 fixtures through the parser against `golden.txt` |
 | csv_export | golden; quoting incl. `;`; `=SUM(A1)` station name → `'=SUM(A1)`; `-1.5` value **not** prefixed; Missing/Dry status; ms timestamps and years outside 0000–9999; multi-column table; daily (`test_daily_text_formats.cpp`): the `date` golden with `statistic` and `sublocation`, no element, years outside 0000–9999, streaming over several chunks; IMEDS refuses daily values (`unsupported_cadence`, no file) |
 | file_type | each fixture, by content only (a renamed file is still found); v5 / foreign / legacy / other-format; CRMS-like; HDF5 user block; truncated netCDF → `Error`; `to_token` |
 | projection | 4326 passthrough; 26915 point (1e-7°) against `utm_reference.py`; Web Mercator; unknown, vertical and geocentric codes; `database_unavailable`; the approximation warning (NAD83 4 m, WGS 84 exact, a ballpark point); `MOV_PROJ_DATA`; a `std::thread` per `Projector` |
@@ -1940,7 +2019,7 @@ is no nightly run.
 | `fuzz_parse_adcirc_station_file` | `size() == count`; valid locations |
 | `fuzz_parse_hwm_csv` (1-byte unit prefix) | valid locations; finite `Wet` within bounds |
 | **`fuzz_station_netcdf_structure`** | the first byte picks a template (free schema, v5 orthogonal or incomplete (one time in three a daily file, SN §16; one daily template in two with `sublocation` rows, hostile one time in five: a
-leading blank, 129 bytes, invalid UTF-8, an embedded NUL), foreign orthogonal / incomplete / contiguous / indexed / single, legacy, ADCIRC, D-Flow); the rest spoil it (a missing variable, another type, a vocabulary attribute, a huge dimension on a chunked variable, a classic file, a decoy time-units variable, a data variable labelled `time`). The schema is written with netCDF-C, then `detect_file`, `inspect_station_netcdf`, `read_station_netcdf` and `read_daily_station_netcdf` (boundary and whole padding), and the ADCIRC and D-Flow inspect and read run with small `ReadLimits` (16384 elements, 4 KiB attributes, 4 MiB results). Law: no crash, UB or hang; no allocation over 256 MB (`__asan_default_options` sets `max_allocation_size_mb`); the tables are consistent (columns as long as times, times increasing, inspect equals read in origin, stations and schema, the file holds at least what a read returns; a daily read succeeds only where `read_station_netcdf` says `unsupported_cadence` with subject `local_calendar_day`, and agrees with the catalog; not
+leading blank, 129 bytes, invalid UTF-8, an embedded NUL), foreign orthogonal / incomplete / contiguous / indexed / single, legacy, ADCIRC, D-Flow); the rest spoil it (a missing variable, another type, a vocabulary attribute, a huge dimension on a chunked variable, a classic file, a decoy time-units variable, a data variable labeled `time`). The schema is written with netCDF-C, then `detect_file`, `inspect_station_netcdf`, `read_station_netcdf` and `read_daily_station_netcdf` (boundary and whole padding), and the ADCIRC and D-Flow inspect and read run with small `ReadLimits` (16384 elements, 4 KiB attributes, 4 MiB results). Law: no crash, UB or hang; no allocation over 256 MB (`__asan_default_options` sets `max_allocation_size_mb`); the tables are consistent (columns as long as times, times increasing, inspect equals read in origin, stations and schema, the file holds at least what a read returns; a daily read succeeds only where `read_station_netcdf` says `unsupported_cadence` with subject `local_calendar_day`, and agrees with the catalog; not
 every such file reads, since the daily read also checks the samples); `detect_file` agrees with the origin the reader reports and never names a station kind the reader refuses; **a template no byte spoiled is a valid file** that must read back as the ids, times and values written, and that netCDF-C must take whole (a template it refuses in part fails as the fuzzer's own bug). `MOV_FUZZ_TRACE=1` prints whether an input is exact; `MOV_FUZZ_SCRATCH` moves the file to a faster directory (on NFS an execution took about 60 ms instead of 15). Runs (about 16 executions per second): 180 s clean (2981 runs); 300 s found the legacy template's per-station units and datum, now counted as spoiled; 300 s clean (4984 runs, peak RSS 264 MB); 600 s clean (9119 runs, peak RSS 279 MB); a later run found the legacy template in a classic file, whose int64 times netCDF-C refused, so the file had no `time_station_0001` and `detect_file` rightly called it `unsupported_netcdf`: the template now writes int seconds there (seed `legacy_classic_clean`); then 300 s clean (4912 runs, peak RSS 267 MB) and 600 s more on that corpus clean (10053 runs, peak RSS 335 MB). P5b (daily templates, 2026-10-16): a 300 s run clean (4375 runs, peak RSS 263 MB); with the sublocation rows a run found netCDF-C 4.9.2 leaking the 8 bytes of a refused `_FillValue` of another type than its variable (`nc4_put_att`, the fuzzer's own writer): the writer now refuses those itself (seed `v5_fill_value_other_type`); then 331 s clean (4521 runs, 13 per second, peak RSS 221 MB), and 331 s clean again after the review round on v5 137db451 (4607 runs, 13 per second, 659 new units, peak RSS 285 MB). |
 
 ---
@@ -2047,5 +2126,5 @@ rejected.
 | Nate S11 | hostile set + structure fuzzer | R | §7.3, §7.5 |
 | Nate S12 | non-vacuous tests | R: asserted locale precondition, B3 ordering, public N5 parser | §7.2 |
 | Nate S13, S14 | text boundary | R: token table, BOM, all-non-numeric header rule, IMEDS id uniquify, `Location::make` with designated init | §5 |
-| Owner | R² uncentred (D25), CSV long (D27), synthetic DFlow (D26), C9 veto (IMEDS exact sentinels; D16 model-only), formula injection, ADCIRC partial runs, Fortran NaN | R | C9, C10, C18, §5.3, §5.8 |
+| Owner | R² uncentered (D25), CSV long (D27), synthetic DFlow (D26), C9 veto (IMEDS exact sentinels; D16 model-only), formula injection, ADCIRC partial runs, Fortran NaN | R | C9, C10, C18, §5.3, §5.8 |
 | — | `StationId` keeps `<=>` | X: ids are used as ordered map keys and sorted lists | §2.8 |

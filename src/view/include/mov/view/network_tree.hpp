@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,7 +21,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 
 /// The Data tab's "Observation networks" as a tree (docs/gui-design.md
 /// section 6.6, decision 113): country › network › type, each country and
@@ -349,8 +350,11 @@ class NetworkTree {
   [[nodiscard]] const Node& at(NodeIndex node) const {
     return nodes_.at(to_index(node));
   }
-  /// Every node, in row order.
-  [[nodiscard]] std::vector<NodeIndex> every_node() const;
+  /// Every node, in row order: a view that allocates nothing.
+  [[nodiscard]] auto every_node() const {
+    return std::views::iota(std::size_t{0}, nodes_.size()) |
+           std::views::transform([](std::size_t i) { return NodeIndex{i}; });
+  }
   [[nodiscard]] static bool matches(const Node& node, const TreeFilter& filter);
   /// Per node, for `filter`: whether it matches, and whether it belongs in
   /// the rows (it, an ancestor or a descendant matches; every node while

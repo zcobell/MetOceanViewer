@@ -13,7 +13,7 @@ import QtQuick.Templates as T
 //         label: qsTr("Range")
 //         glyph: Icons.calendar_today
 //         text: query.rangeText
-//         onOpenRequested: rangePopover.open()
+//         onOpenRequested: rangePopover.toggle()
 //     }
 //
 // Space, Enter and Alt Down ask for the popup (openRequested), as a click
@@ -53,7 +53,8 @@ T.AbstractButton {
     // value in full, or why the field is off.
     readonly property bool toolTipWanted: (control.hovered || control.visualFocus) && (!control.available || control.fullText !== "" || value.truncated)
 
-    // The popup is wanted.
+    // The popup is wanted, or, while it is open, its end: the popup's
+    // toggle() does either.
     signal openRequested
 
     implicitWidth: Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, control.implicitContentWidth + control.leftPadding + control.rightPadding)

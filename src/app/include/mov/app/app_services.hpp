@@ -17,6 +17,7 @@
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/zone_source.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/data_providers.hpp"
@@ -46,6 +47,9 @@ struct AppServicesOptions {
   /// The home country (system_country; decision 113): the user's, or none
   /// where the machine must not decide (in_directory, tests).
   std::optional<view::CountryCode> home_country = std::nullopt;
+  /// What AppServices' clock and its Network's start at; nullopt for the
+  /// computer's clock. The tests that show recorded data set the day it is of.
+  std::optional<core::Time> clock_start = std::nullopt;
 
   /// The user's: settings.ini in QStandardPaths::AppConfigLocation,
   /// CatalogStore's default cache directory (stations/ in
@@ -69,6 +73,9 @@ struct AppServicesOptions {
 /// destroyed on the GUI thread.
 ///
 /// Teardown (after the event loop has returned), in this order:
+/// 0. AppState has gone before: its Export raised the flag that stops a file
+///    being written, on the pool or on the netCDF queue, at the writer's next
+///    poll. The file it was to replace is as it was.
 /// 1. The destructor's body starts both queues' shutdowns, so neither
 ///    waits behind the other: the netCDF queue cancels every task
 ///    (cancel_all; the running read stops at its next poll), and the

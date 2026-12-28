@@ -11,18 +11,23 @@
 #include <QAccessible>
 #include <QAccessibleInterface>
 #include <QByteArray>
+#include <QMetaObject>
 #include <QObject>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QString>
 #include <QVariant>
 #include <QVariantMap>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <memory>
 #include <utility>
 #include <variant>
 
 #include "control_checklist.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_surface.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -98,11 +103,12 @@ struct Rig {
     layers.install<Coops>(*std::move(layer));
   }
 
-  void select_pensacola() {
+  void select(const char* gauge) {
     selection.select(mov::view::CatalogRef<Coops>{
-        .id = mov::test::providers::station<Coops>("8729840")});
+        .id = mov::test::providers::station<Coops>(gauge)});
     time.advance(0ms);
   }
+  void select_pensacola() { select("8729840"); }
 
   mov::test::ManualTime time;
   mov::test::FakeZones zones{{"UTC"}, "UTC"};
@@ -122,6 +128,7 @@ struct Rig {
                   fetch,
                   {.catalogs = layers, .projects = projects},
                   time,
+                  time,
                   time};
 };
 
@@ -135,11 +142,19 @@ DetailsFrame {
     required property DisplaySetting display
     width: 520
     height: 900
+    contentFocus: panel.mainItem
+    expandOffered: frame.details.hasChart
     DetailsPanel {
+        id: panel
         objectName: "detailsPanel"
         Layout.fillWidth: true
         details: frame.details
         display: frame.display
+        chartName: shown.chartName
+    }
+    StationShown {
+        id: shown
+        details: frame.details
     }
 }
 )";
@@ -165,6 +180,24 @@ void load(QuickHarness& harness, Rig& rig) {
   return mov::test::item_named(harness, name)->isVisible();
 }
 
+/// The chip of series `index` in the card.
+[[nodiscard]] QQuickItem& series_chip(const QuickHarness& harness, int index) {
+  const QString name = QStringLiteral("seriesChip%1").arg(index);
+  return *mov::test::item_in(*mov::test::item_named(harness, "detailsPanel"),
+                             name.toLatin1());
+}
+
+/// The bars that a chip's swatch shows: two for a dashed line.
+[[nodiscard]] int swatch_bars(const QQuickItem& item) {
+  int bars = 0;
+  for (const QQuickItem* const child : item.childItems()) {
+    const bool bar = child->objectName() == QStringLiteral("swatchBar");
+    bars += bar and child->isVisible() ? 1 : 0;
+    bars += swatch_bars(*child);
+  }
+  return bars;
+}
+
 }  // namespace
 
 TEST_CASE("Details shows a station's data", "[ui][details]") {
@@ -176,8 +209,8 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
       [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s));
 
   // The header.
-  CHECK(text_of(harness, "detailsStationName") == QStringLiteral("Pensacola"));
-  CHECK(text_of(harness, "detailsProvider") ==
+  CHECK(text_of(harness, "cardTitle") == QStringLiteral("Pensacola"));
+  CHECK(text_of(harness, "cardOverline") ==
         QStringLiteral("NOAA CO-OPS · Water level"));
 
   CHECK_FALSE(shown(harness, "detailsLoading"));
@@ -194,7 +227,7 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
         node->text(QAccessible::Name).startsWith(QStringLiteral("Highest"))) {
       const QString name = node->text(QAccessible::Name);
       INFO("name: " << name.toStdString());
-      CHECK(name.startsWith(QStringLiteral("Highest, 0.30 m, Sep 30, ")));
+      CHECK(name.startsWith(QStringLiteral("Highest, 0.3 m, Sep 28, ")));
     }
     tiles += child->property("number").isValid() ? 1 : 0;
   }
@@ -204,30 +237,115 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
   CHECK(text_of(harness, "detailsSummary") ==
         QStringLiteral("3 values · 6-min interval"));
 
-  // The chart slot holds the placeholder, given the series.
-  QQuickItem* const slot = mov::test::item_named(harness, "detailsChartSlot");
-  auto* const chart = slot->property("item").value<QQuickItem*>();
-  REQUIRE(chart != nullptr);
-  CHECK(chart->property("series").value<QObject*>() == rig.details.series());
+  // The chart draws the panel's surface of the station's chart, and says
+  // whose it is.
+  QQuickItem* const chart = mov::test::item_named(harness, "detailsChart");
+  CHECK(chart->property("surface").value<QObject*>() ==
+        rig.details.chart()->panel());
+  CHECK(rig.details.chart()->panel()->active());
+  rig.time.advance(0ms);
+  CHECK(chart->implicitHeight() == 162.0);
+  CHECK(mov::test::item_in(*chart, "lines")->property("drawnLines").toInt() ==
+        1);
+  QAccessibleInterface* const node =
+      QAccessible::queryAccessibleInterface(chart);
+  REQUIRE(node != nullptr);
+  CHECK(node->role() == QAccessible::Chart);
+  CHECK(node->text(QAccessible::Name) ==
+        QStringLiteral("Water level chart, Pensacola"));
+  CHECK(mov::test::accessible_description(*chart) ==
+        rig.details.chart()->description());
 
   // The series chip hides its series.
-  QQuickItem* chip = nullptr;
-  for (QQuickItem* const child :
-       mov::test::item_named(harness, "detailsSeriesTitle")
-           ->parentItem()
-           ->parentItem()
-           ->childItems()) {
-    if (child->property("checkable").toBool()) {
-      chip = child;
-    }
-  }
-  REQUIRE(chip != nullptr);
+  QQuickItem* const chip = &series_chip(harness, 0);
   CHECK(chip->property("text").toString() == QStringLiteral("Observed"));
   harness.click(*chip);
   const mov::app::SeriesListModel& series = *rig.details.series();
   CHECK_FALSE(
       series.data(series.index(0), mov::app::SeriesListModel::VisibleRole)
           .toBool());
+}
+
+TEST_CASE("A tile shows the whole of a long time", "[ui][details]") {
+  QuickHarness harness;
+  // Narrower than the card has them.
+  static_cast<void>(require_loaded(harness.load_source(R"(
+import MetOceanViewer
+StatTile {
+    width: 126
+    title: "Peak observed"
+    number: "1.254 m"
+    time: "Nov 2, 2008, 01:30 CDT"
+}
+)",
+                                                       {})));
+  REQUIRE(harness.show());
+  const QQuickItem* const time = mov::test::item_named(harness, "statTime");
+  CHECK_FALSE(time->property("truncated").toBool());
+  CHECK(time->property("lineCount").toInt() == 2);
+  CHECK(time->property("contentWidth").toDouble() <= time->width());
+}
+
+TEST_CASE("A chip dashes its swatch as the chart dashes the line",
+          "[ui][details]") {
+  Rig rig{[](const HttpRequest& r) {
+    return mov::test::providers::is_coops(r)
+               ? mov::test::providers::coops_answer_until(r, now)
+               : mov::test::providers::answer(r);
+  }};
+  QuickHarness harness;
+  load(harness, rig);
+  // The only chip of a gauge that has just observations or just predictions.
+  const auto chip_of = [&](const char* gauge) -> QQuickItem& {
+    rig.select(gauge);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s));
+    return series_chip(harness, 0);
+  };
+  const QQuickItem& observed = chip_of("8729840");
+  REQUIRE(observed.property("text").toString() == QStringLiteral("Observed"));
+  CHECK(swatch_bars(observed) == 1);
+  const QQuickItem& predicted = chip_of("8729108");
+  REQUIRE(predicted.property("text").toString() == QStringLiteral("Predicted"));
+  CHECK(swatch_bars(predicted) == 2);
+}
+
+TEST_CASE("Without a value Details has no tiles and no room for them",
+          "[ui][details]") {
+  bool out = false;
+  Rig rig{[&out](const HttpRequest& r) {
+    return out and mov::test::providers::is_coops(r)
+               ? mov::test::providers::json(R"({"metadata": {"id": "8729840"},
+"data": [{"t": "2026-09-30 00:00", "v": "", "s": "", "f": "1,1,1,1", "q": "p"},
+{"t": "2026-09-30 00:06", "v": "", "s": "", "f": "1,1,1,1", "q": "p"}]})")
+               : mov::test::providers::answer(r);
+  }};
+  QuickHarness harness;
+  load(harness, rig);
+  const auto fetch = [&](int preset) {
+    bool loading = false;
+    const auto watch = QObject::connect(
+        &rig.details, &Details::stateChanged, &rig.details, [&] {
+          loading = loading or rig.details.kind() == Details::Kind::Loading;
+        });
+    rig.query.chooseRange(preset);
+    rig.select_pensacola();
+    REQUIRE(mov::test::drive_until(
+        [&] { return loading and rig.details.kind() == Details::Kind::Ready; },
+        30s));
+    QObject::disconnect(watch);
+  };
+  fetch(0);
+  REQUIRE(shown(harness, "detailsStats"));
+  const double with_tiles =
+      mov::test::item_named(harness, "detailsPanel")->implicitHeight();
+  // The gauge was out: every row of the next answer is empty.
+  out = true;
+  fetch(1);
+  REQUIRE(rig.details.stats()->rowCount({}) == 0);
+  CHECK_FALSE(shown(harness, "detailsStats"));
+  CHECK(mov::test::item_named(harness, "detailsPanel")->implicitHeight() <=
+        with_tiles - 76.0);
 }
 
 TEST_CASE("Details while loading: progress and Cancel, then Retry",
@@ -239,11 +357,14 @@ TEST_CASE("Details while loading: progress and Cancel, then Retry",
   REQUIRE(rig.details.kind() == Details::Kind::Loading);
   CHECK(shown(harness, "detailsLoading"));
   CHECK_FALSE(shown(harness, "detailsStats"));
+  // No chart without data to draw.
+  CHECK(harness.find(QStringLiteral("detailsChart")) == nullptr);
   CHECK(text_of(harness, "detailsProgressText") == QStringLiteral("Starting"));
 
   harness.click(*mov::test::item_named(harness, "detailsCancelButton"));
   CHECK(rig.details.kind() == Details::Kind::Cancelled);
   CHECK(shown(harness, "detailsMessage"));
+  CHECK(harness.find(QStringLiteral("detailsChart")) == nullptr);
   CHECK(text_of(harness, "detailsMessageTitle") ==
         QStringLiteral("Download stopped."));
   REQUIRE(shown(harness, "detailsRetryButton"));
@@ -251,6 +372,77 @@ TEST_CASE("Details while loading: progress and Cancel, then Retry",
   harness.click(*mov::test::item_named(harness, "detailsRetryButton"));
   CHECK(rig.details.kind() == Details::Kind::Loading);
   CHECK(shown(harness, "detailsLoading"));
+}
+
+TEST_CASE("The focus goes with the parts of Details", "[ui][details]") {
+  bool late = false;
+  Rig rig{[&late](const HttpRequest& r) {
+    return late ? FakeResponse{.when = Hang{}}
+                : mov::test::providers::answer(r);
+  }};
+  QuickHarness harness;
+  load(harness, rig);
+  rig.select_pensacola();
+  const auto lands = [&] {
+    return mov::test::drive_until(
+        [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s);
+  };
+  REQUIRE(lands());
+  // Whether the item gets the focus once all has settled, `ringed` or not.
+  const auto has_focus = [&](const char* name, bool ringed) {
+    return mov::test::drive_until(
+        [&] {
+          const QQuickItem* const item =
+              harness.find(QString::fromLatin1(name));
+          return item != nullptr and item->isVisible() and
+                 item->hasActiveFocus() and
+                 mov::test::focus_ring_shown(*item) == ringed;
+        },
+        5s);
+  };
+  const auto fetch_again = [&] {
+    rig.query.chooseRange(0);
+    rig.time.advance(0ms);
+    REQUIRE(rig.details.kind() == Details::Kind::Loading);
+  };
+  const char* const from =
+      GENERATE("detailsChart", "expandButton", "seriesChip0", "unitsButton");
+  const bool by_keyboard = GENERATE(true, false);
+  CAPTURE(from, by_keyboard);
+  // As a press on the chart does.
+  auto* const quiet = harness.engine().singletonInstance<QObject*>(
+      QStringLiteral("MetOceanViewer.Design"), QStringLiteral("QuietFocus"));
+  REQUIRE(quiet != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(
+      quiet, "give", Q_ARG(QQuickItem*, mov::test::item_named(harness, from)),
+      Q_ARG(int, by_keyboard ? Qt::TabFocusReason : Qt::MouseFocusReason)));
+  REQUIRE(has_focus(from, by_keyboard));
+
+  SECTION("a fetch, and its landing") {
+    late = true;
+    fetch_again();
+    CHECK(has_focus("detailsCancelButton", by_keyboard));
+    // Details says that it loads before the request is out.
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.fake.transport->hanging() > 0; }, 30s));
+    late = false;
+    REQUIRE(rig.fake.transport->complete_all(mov::test::providers::answer));
+    REQUIRE(lands());
+    CHECK(has_focus("detailsChart", by_keyboard));
+  }
+  SECTION("a fetch cancelled and tried again") {
+    late = true;
+    fetch_again();
+    REQUIRE(has_focus("detailsCancelButton", by_keyboard));
+    harness.press_key(Qt::Key_Space);
+    CHECK(rig.details.kind() == Details::Kind::Cancelled);
+    REQUIRE(has_focus("detailsRetryButton", by_keyboard));
+    late = false;
+    harness.press_key(Qt::Key_Space);
+    rig.time.advance(0ms);
+    REQUIRE(lands());
+    CHECK(has_focus("detailsChart", by_keyboard));
+  }
 }
 
 TEST_CASE("Details' messages: a station without a list offers no Retry",
@@ -265,6 +457,6 @@ TEST_CASE("Details' messages: a station without a list offers no Retry",
         QStringLiteral("The NOAA CO-OPS station list is still loading."));
   CHECK_FALSE(shown(harness, "detailsRetryButton"));
   // No catalog: the id names the station.
-  CHECK(text_of(harness, "detailsStationName") == QStringLiteral("8729840"));
-  CHECK(text_of(harness, "detailsProvider") == QStringLiteral("NOAA CO-OPS"));
+  CHECK(text_of(harness, "cardTitle") == QStringLiteral("8729840"));
+  CHECK(text_of(harness, "cardOverline") == QStringLiteral("NOAA CO-OPS"));
 }

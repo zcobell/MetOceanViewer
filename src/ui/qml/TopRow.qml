@@ -62,13 +62,13 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: Icons.menu
                 text: qsTr("Menu")
-                onClicked: brandMenu.open()
+                onClicked: brandMenu.toggle()
 
                 BrandMenu {
                     id: brandMenu
 
                     objectName: "brandMenu"
-                    y: parent.height
+                    y: parent.height + Tokens.space1
                     actions: row.actions
                 }
             }
@@ -92,10 +92,14 @@ Item {
             id: search
 
             // Enter chooses the current row; Ctrl Enter (⌘ Enter) toggles
-            // its favorite.
+            // its favorite, Shift Enter compares it: once, for a key held down.
             function enter(event: KeyEvent) {
+                if (event.isAutoRepeat)
+                    return;
                 if (event.modifiers & Qt.ControlModifier)
                     row.searchPanel?.toggleCurrentFavorite();
+                else if (event.modifiers & Qt.ShiftModifier)
+                    row.searchPanel?.compareCurrent();
                 else
                     row.searchPanel?.chooseCurrent();
             }
@@ -127,7 +131,7 @@ Item {
             spacing: Tokens.space1
 
             // Light or dark: the user's choice from now on, over the
-            // system's (Settings brings System back, G12).
+            // system's (Settings brings System back).
             IconButton {
                 objectName: "themeButton"
                 glyph: row.appearance.dark ? Icons.light_mode : Icons.dark_mode
@@ -139,13 +143,13 @@ Item {
                 objectName: "helpButton"
                 glyph: Icons.help
                 text: qsTr("Help")
-                onClicked: helpMenu.open()
+                onClicked: helpMenu.toggle()
 
                 HelpMenu {
                     id: helpMenu
 
                     objectName: "helpMenu"
-                    y: parent.height
+                    y: parent.height + Tokens.space1
                     // Its right edge under the button's, inside the window.
                     x: parent.width - helpMenu.width
                     actions: row.actions

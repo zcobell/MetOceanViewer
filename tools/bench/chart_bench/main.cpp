@@ -27,7 +27,9 @@
 
 #include "bench_controller.hpp"
 #include "bench_core.hpp"
-#include "chart_data.hpp"
+#include "mov/ui/fonts.hpp"
+#include "mov/ui/self_test.hpp"
+#include "mov/ui/startup.hpp"
 
 namespace {
 
@@ -53,28 +55,26 @@ using mov::bench::to_int;
   std::unreachable();
 }
 
-// The tick labels' zone must exist: without it the ticks would be in UTC and
-// the conversion's cost would be missing.
-[[nodiscard]] bool display_zone_exists() {
-  constexpr std::string_view zone = mov::bench::ChartData::display_zone;
-  if (QTimeZone{QByteArray{zone.data(), static_cast<qsizetype>(zone.size())}}
-          .isValid()) {
-    return true;
-  }
-  std::cerr << "chart_bench: the time zone " << zone
-            << " is not available on this system\n";
-  return false;
-}
-
 [[nodiscard]] int run(const mov::bench::Options& options, int& argc,
                       char** argv) {
   QQuickWindow::setGraphicsApi(to_qt(options.graphics_api));
   const QGuiApplication app{argc, argv};
-  if (not display_zone_exists()) {
+  mov::ui::prepare_process();
+  // The labels are as wide as in the application only in its own font.
+  if (const auto fonts = mov::ui::check_fonts(mov::ui::register_fonts());
+      not fonts) {
+    std::cerr << "chart_bench: " << fonts.error() << '\n';
+  }
+  // One whose clocks change. Without it the ticks would be in UTC, and the
+  // conversion's cost would be missing.
+  QTimeZone zone{QByteArrayLiteral("America/Chicago")};
+  if (not zone.isValid()) {
+    std::cerr << "chart_bench: the time zone America/Chicago is not available "
+                 "on this system\n";
     return to_int(ExitCode::setup_failed);
   }
   // Destroyed after the engine, so after the window it watches.
-  mov::bench::BenchController controller{options};
+  mov::bench::BenchController controller{options, std::move(zone)};
   QQmlApplicationEngine engine;
   QObject::connect(&engine, &QQmlEngine::warnings,
                    [](const QList<QQmlError>& warnings) {

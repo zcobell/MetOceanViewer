@@ -17,12 +17,15 @@ QtObject {
             "\ue161": "\udbb8\udd61",
             "\ue2c8": "\udbb8\udec8",
             "\ue312": "\udbb8\udf12",
+            "\ue3f4": "\udbb8\udff4",
+            "\ue415": "\udbb9\udc15",
             "\ue502": "\udbb9\udd02",
             "\ue518": "\udbb9\udd18",
             "\ue51c": "\udbb9\udd1c",
-            "\ue53b": "\udbb9\udd3b",
+            "\ue55b": "\udbb9\udd5b",
             "\ue766": "\udbb9\udf66",
             "\ue798": "\udbb9\udf98",
+            "\ue873": "\udbba\udc73",
             "\ue88e": "\udbba\udc8e",
             "\ue89c": "\udbba\udc9c",
             "\ue8b8": "\udbba\udcb8",
@@ -34,13 +37,16 @@ QtObject {
             "\uea19": "\udbba\ude19",
             "\ueaf3": "\udbba\udef3",
             "\ueb60": "\udbba\udf60",
+            "\uef71": "\udbbb\udf71",
             "\uf083": "\udbbc\udc83",
             "\uf09a": "\udbbc\udc9a",
             "\uf0be": "\udbbc\udcbe",
+            "\uf191": "\udbbc\udd91",
             "\uf20e": "\udbbc\ude0e",
             "\uf2cd": "\udbbc\udecd",
             "\uf717": "\udbbd\udf17",
-            "\uf8b6": "\udbbe\udcb6"
+            "\uf8b6": "\udbbe\udcb6",
+            "\uf8ee": "\udbbe\udcee"
         })
 
     readonly property string add: "\ue145"
@@ -53,6 +59,8 @@ QtObject {
     readonly property string close: "\ue5cd"
     readonly property string dark_mode: "\ue51c"
     readonly property string database: "\uf20e"
+    readonly property string dataset: "\uf8ee"
+    readonly property string description: "\ue873"
     readonly property string download: "\uf090"
     readonly property string error: "\uf8b6"
     readonly property string expand_more: "\ue5cf"
@@ -60,18 +68,21 @@ QtObject {
     readonly property string folder_open: "\ue2c8"
     readonly property string help: "\ue8fd"
     readonly property string history: "\ue8b3"
+    readonly property string image: "\ue3f4"
     readonly property string info: "\ue88e"
     readonly property string ios_share: "\ue6b8"
     readonly property string keyboard: "\ue312"
     readonly property string language: "\uea07"
-    readonly property string layers: "\ue53b"
     readonly property string left_panel_close: "\uf717"
     readonly property string light_mode: "\ue518"
     readonly property string logout: "\ue9ba"
+    readonly property string map: "\ue55b"
     readonly property string menu: "\ue5d2"
     readonly property string menu_book: "\uea19"
     readonly property string note_add: "\ue89c"
     readonly property string open_in_full: "\uf1ce"
+    readonly property string picture_as_pdf: "\ue415"
+    readonly property string playlist_remove: "\ueb80"
     readonly property string progress_activity: "\ue9d0"
     readonly property string recenter: "\uf4c0"
     readonly property string refresh: "\ue5d5"
@@ -82,8 +93,11 @@ QtObject {
     readonly property string search: "\uef7a"
     readonly property string settings: "\ue8b8"
     readonly property string show_chart: "\ue6e1"
+    readonly property string stacked_line_chart: "\uf22b"
     readonly property string star: "\uf09a"
+    readonly property string stop_circle: "\uef71"
     readonly property string system_update: "\uf2cd"
+    readonly property string table: "\uf191"
     readonly property string tune: "\ue429"
     readonly property string unfold_less: "\ue5d6"
     readonly property string upload_file: "\ue9fc"

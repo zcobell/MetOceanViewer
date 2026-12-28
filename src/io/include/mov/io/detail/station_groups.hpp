@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 // How a netCDF reader cuts a station selection into reads, so a few
-// stations of a large file cost a few columns and a block of neighbours one
+// stations of a large file cost a few columns and a block of neighbors one
 // read (core-design.md 5.4). Private to mov::io (public only because the
 // tests include it).
 
@@ -82,7 +82,7 @@ struct StationGroup {
 /// Measured on 1000 stations x 10000 steps of doubles (80 MB), warm page
 /// cache, one ext4 host; read the figures as orders of magnitude.
 ///
-/// `stride` is the largest difference of two neighbouring selected station
+/// `stride` is the largest difference of two neighboring selected station
 /// indices that is bridged by one read: 0 never groups (a read per station,
 /// the strided column reads of v4), 1 groups only stations that are next to
 /// each other, and `stride - 1` unselected stations between two selected ones
@@ -144,7 +144,7 @@ inline constexpr std::size_t contiguous_stride = 1024;
   const auto column_of = [&policy](std::size_t station) {
     return policy.chunk ? station / *policy.chunk : std::size_t{0};
   };
-  // Neighbours in station order share a group unless they are too far
+  // Neighbors in station order share a group unless they are too far
   // apart or in different chunk columns.
   const auto same_read = [&](const SelectedStation& a,
                              const SelectedStation& b) {

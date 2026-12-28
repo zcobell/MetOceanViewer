@@ -14,7 +14,7 @@
 #include "mov/core/station.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/state_key.hpp"
 #include "mov/view/type_states.hpp"
 #include "mov/view/word_match.hpp"

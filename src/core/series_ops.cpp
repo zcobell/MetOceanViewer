@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -48,6 +49,17 @@ Bucket summarize(std::span<const Time> times, std::span<const Sample> samples) {
 
 Bucket summarize(const TimeSeries& s) {
   return summarize(s.times(), s.samples());
+}
+
+TimeAxis merged_times(std::span<const std::span<const Time>> axes) {
+  return std::ranges::fold_left(
+      axes, TimeAxis{}, [](const TimeAxis& merged, std::span<const Time> axis) {
+        assert(not detail::first_not_increasing(axis));
+        TimeAxis next;
+        next.reserve(merged.size() + axis.size());
+        std::ranges::set_union(merged, axis, std::back_inserter(next));
+        return next;
+      });
 }
 
 std::optional<Extent> extent(const TimeSeries& s) {
@@ -156,24 +168,6 @@ std::expected<SeriesMeta, ResidualErrc> residual_meta(const SeriesMeta& o,
                                  .label = std::move(label),
                                  .unit = std::move(unit)});
       });
-}
-
-// The merge-join of two strictly increasing axes: calls f(i, j) for every
-// pair with a[i] == b[j], in time order. O(n + m).
-template <class F>
-void for_each_common_time(std::span<const Time> a, std::span<const Time> b,
-                          F f) {
-  std::size_t i = 0;
-  std::size_t j = 0;
-  while (i < a.size() and j < b.size()) {
-    if (a[i] < b[j]) {
-      ++i;
-    } else if (b[j] < a[i]) {
-      ++j;
-    } else {
-      f(i++, j++);
-    }
-  }
 }
 
 }  // namespace

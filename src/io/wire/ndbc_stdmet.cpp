@@ -335,11 +335,11 @@ class HeaderReader {
  private:
   std::expected<void, Error> time_columns(
       const Line& line, const std::vector<std::string_view>& words) {
-    for (std::size_t i = 0; i < date_fields; ++i) {
-      if (i >= words.size() or not is_time_name(words[i], i)) {
-        return io::detail::fail(missing_header(
-            line, i < words.size() ? words[i] : std::string_view{}));
-      }
+    const auto wanted = std::views::iota(std::size_t{0}, date_fields);
+    const auto [word, i] = std::ranges::mismatch(words, wanted, is_time_name);
+    if (i != wanted.end()) {
+      return io::detail::fail(missing_header(
+          line, word != words.end() ? *word : std::string_view{}));
     }
     header_.minutes = words.size() > date_fields and
                       words[date_fields] == time_names.at(date_fields);
@@ -621,39 +621,22 @@ class StdMetReader {
     return {};
   }
 
-  // Rows [first, last) in reverse order, in every column.
-  void reverse_rows(std::size_t first, std::size_t last) {
-    const auto reverse = [first, last](auto& v) {
-      std::reverse(v.begin() + static_cast<std::ptrdiff_t>(first),
-                   v.begin() + static_cast<std::ptrdiff_t>(last));
-    };
-    reverse(times_);
-    for (ColumnRead& c : columns_) {
-      reverse(c.samples);
-    }
-  }
-
-  // realtime2 is written newest first: when its times never increase, the
-  // rows are reversed, each run of one time put back in file order, so the
-  // file's first row of a time stays first (plan decision 30.3). Then every
-  // file goes through normalize, which reports only what is wrong: a
-  // repeated time, a row out of place.
+  // Every file goes through normalize: a stable sort by time, so the file's
+  // first row of a time stays first (plan decision 30.3), and a report of what
+  // was wrong: a repeated time, a row out of place. realtime2 is written
+  // newest first: times that never increase are its order, not a fault.
   core::NormalizeReport put_in_order() {
-    if (kind_ == FileKind::realtime and
-        std::ranges::is_sorted(times_, std::greater{})) {
-      reverse_rows(0, times_.size());
-      for (std::size_t first = 0; first < times_.size();) {
-        const auto last = static_cast<std::size_t>(
-            std::ranges::upper_bound(times_, times_[first]) - times_.begin());
-        reverse_rows(first, last);
-        first = last;
-      }
-    }
+    const bool newest_first = kind_ == FileKind::realtime and
+                              std::ranges::is_sorted(times_, std::greater{});
     const std::vector<core::Column*> all =
         core::to_vector(columns_ | std::views::transform([](ColumnRead& c) {
                           return &c.samples;
                         }));
-    return io::detail::normalize_columns(times_, all);
+    core::NormalizeReport report = io::detail::normalize_columns(times_, all);
+    if (newest_first) {
+      report.descents = 0;
+    }
+    return report;
   }
 
   std::expected<Read<Part>, Error> part() && {

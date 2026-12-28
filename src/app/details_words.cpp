@@ -4,15 +4,20 @@
 #include "mov/app/details_words.hpp"
 
 #include <QString>
-#include <string>
+#include <algorithm>
+#include <chrono>
+#include <optional>
 #include <variant>
 
 #include "mov/app/message.hpp"
+#include "mov/app/station_fetch.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/cancelled.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/gate.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/io/error.hpp"
 #include "mov/view/query_state.hpp"
@@ -70,6 +75,25 @@ struct Words {
           .next = QStringLiteral("Try again later.")};
 }
 
+/// When the service may be asked again: after `pause`, as it said, but an hour
+/// at most, after which the app asks again whatever it said
+/// (fetch::longest_host_pause).
+[[nodiscard]] QString try_again_in(std::optional<std::chrono::seconds> pause) {
+  using std::chrono::minutes;
+  if (not pause) {
+    return QStringLiteral("Try again in a few minutes.");
+  }
+  const minutes left = std::chrono::ceil<minutes>(
+      std::min<std::chrono::milliseconds>(*pause, fetch::longest_host_pause));
+  if (left <= minutes{1}) {
+    return QStringLiteral("Try again in a minute.");
+  }
+  if (left >= std::chrono::hours{1}) {
+    return QStringLiteral("Try again in an hour.");
+  }
+  return QStringLiteral("Try again in %1 minutes.").arg(left.count());
+}
+
 [[nodiscard]] Words range_words(const QString& p) {
   return {
       .said = QStringLiteral("%1 can't send data for this time range.").arg(p),
@@ -95,12 +119,12 @@ struct Words {
             return transport_words(e.code, p);
           },
           [&](const fetch::HttpError& e) { return http_words(e.status, p); },
-          [&](const fetch::RateLimited&) {
+          [&](const fetch::RateLimited& e) {
             return Words{
                 .said = QStringLiteral("%1 is busy and asked the app to slow "
                                        "down.")
                             .arg(p),
-                .next = QStringLiteral("Try again in a few minutes.")};
+                .next = try_again_in(e.retry_after)};
           },
           [&](const fetch::ServiceError&) {
             return Words{
@@ -142,10 +166,6 @@ struct Words {
       error);
 }
 
-[[nodiscard]] QString text(const std::string& s) {
-  return QString::fromStdString(s);
-}
-
 /// What to do about a parameter or a datum `provider` does not have for the
 /// station: `field` is the Details bar's field that offers others.
 [[nodiscard]] QString choose_another(const QString& field,
@@ -157,11 +177,49 @@ struct Words {
 
 }  // namespace
 
-Message failure_words(const fetch::Failure& failure, const QString& provider) {
-  const Words words = error_words(failure.error, provider);
+QString not_yet_verified_words() {
+  return QStringLiteral(
+      "NOAA publishes hourly water levels only once they are verified, some "
+      "weeks later.");
+}
+
+Message failure_words(const fetch::Failure& failure, const QString& provider,
+                      view::Published published) {
+  Words words = error_words(failure.error, provider);
+  if (published == view::Published::once_verified and
+      std::holds_alternative<fetch::NoData>(failure.error)) {
+    words = {.said = not_yet_verified_words(),
+             .next = QStringLiteral(
+                 "Choose an earlier range in the Range field above.")};
+  }
   return {.title = words.said,
           .body = words.next,
-          .details = text(fetch::describe(failure))};
+          .details = to_qstring(fetch::describe(failure))};
+}
+
+QString progress_words(const FetchProgress& progress) {
+  const QString doing = [&] {
+    switch (progress.wait) {
+      case FetchWait::others:
+        return QStringLiteral("Waiting for other requests");
+      case FetchWait::server:
+        return QStringLiteral("Waiting: the service asked for a pause");
+      case FetchWait::none:
+        break;
+    }
+    return progress.units and progress.units->total > 0
+               ? QStringLiteral("%1 of %2 requests")
+                     .arg(progress.units->done)
+                     .arg(progress.units->total)
+               : QString{};
+  }();
+  if (progress.step.count <= 1) {
+    return doing.isEmpty() ? QStringLiteral("Starting") : doing;
+  }
+  const QString step = QStringLiteral("Step %1 of %2")
+                           .arg(int{progress.step.number})
+                           .arg(int{progress.step.count});
+  return doing.isEmpty() ? step : step + QStringLiteral(" · ") + doing;
 }
 
 Message stalled_words(const QString& provider) {

@@ -161,10 +161,21 @@ TEST_CASE("QuantityId holds either a registry entry or a generic quantity",
   }
 }
 
-TEST_CASE("datum_applicable: water levels and anything generic",
+TEST_CASE("datum_applicable: water levels, and generic unless listed",
           "[core][quantity]") {
   CHECK(datum_applicable(QuantityId{GenericQuantity::value()}));
   CHECK(datum_applicable(QuantityId{generic("ph")}));
+  // The USGS parameters whose description names something else than a height.
+  CHECK(not(datum_applicable(QuantityId{generic("usgs_63680")})));  // turbidity
+  CHECK(not(datum_applicable(QuantityId{generic("usgs_00300")})));  // oxygen
+  // By token: the standard name does not matter.
+  CHECK(not(datum_applicable(QuantityId{generic("usgs_00400", "x")})));
+  // Stream water level elevation above NAVD 1988, a depth to water, and
+  // precipitation in inches stay datum-applicable.
+  for (const char* length : {"usgs_63160", "usgs_72019", "usgs_00045"}) {
+    INFO(length);
+    CHECK(datum_applicable(QuantityId{generic(length)}));
+  }
   CHECK(datum_applicable(QuantityId{Quantity::water_level}));
   CHECK(not(datum_applicable(QuantityId{Quantity::wave_height})));
   // A difference is not a water level, whatever it was computed from.
@@ -267,6 +278,17 @@ TEST_CASE("canonical_unit parses the registry's unit", "[core][quantity]") {
         std::optional<Unit>{PressureUnit::hectopascal});
   CHECK(canonical_unit(Quantity::air_temperature) ==
         std::optional<Unit>{TemperatureUnit::celsius});
+}
+
+TEST_CASE("axis_quantity of a QuantityId: a generic one is its own axis",
+          "[core][quantity]") {
+  using mov::core::axis_quantity;
+  const QuantityId ph{generic("ph", "a")};
+  CHECK(axis_quantity(ph) == ph);
+  CHECK(axis_quantity(QuantityId{Quantity::wind_gust}) ==
+        QuantityId{Quantity::wind_speed});
+  CHECK(axis_quantity(QuantityId{Quantity::wind_direction}) ==
+        QuantityId{Quantity::wind_direction});
 }
 
 TEST_CASE("is_canonical_other is derived from the registry",

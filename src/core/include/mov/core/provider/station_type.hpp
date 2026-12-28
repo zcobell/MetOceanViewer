@@ -215,11 +215,8 @@ station_types_of() noexcept {
 /// Provider P's types as a set: what `--type` filters by when not given.
 template <Provider P>
 [[nodiscard]] constexpr TypeSet every_type_of() noexcept {
-  TypeSet out;
-  for (const StationType t : station_types_of<P>()) {
-    out.insert(t);
-  }
-  return out;
+  return TypeSet::where(
+      [](StationType t) { return source_of(t) == P::source; });
 }
 
 /// No station type has the token.

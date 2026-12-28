@@ -32,17 +32,13 @@ T.TabBar {
     // Moves the current index `step` enabled buttons on (-1 or 1), focus
     // first.
     function move(step: int) {
-        for (let offset = 1; offset < control.count; ++offset) {
-            const index = (control.currentIndex + step * offset + control.count) % control.count;
-            const button = control.itemAt(index);
-            if (button && button.enabled) {
-                // Keyboard focus, so the ring shows.
-                button.forceActiveFocus(Qt.TabFocusReason);
-                control.setCurrentIndex(index);
-                control.activated(index);
-                return;
-            }
-        }
+        const index = ChoiceOrder.next(control, step);
+        if (index < 0)
+            return;
+        // Keyboard focus, so the ring shows.
+        control.itemAt(index).forceActiveFocus(Qt.TabFocusReason);
+        control.setCurrentIndex(index);
+        control.activated(index);
     }
 
     opacity: control.enabled ? 1 : Tokens.disabledOpacity

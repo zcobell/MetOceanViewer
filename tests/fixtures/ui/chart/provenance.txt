@@ -1,0 +1,11 @@
+NOAA CO-OPS responses (US Government work, public domain) for station 8729840
+(Pensacola), from the data API's datagetter, saved on 2026-12-23 for
+docs/chart-design.md §7.0's drawings; the body byte for byte, gzipped.
+Six-minute steps, none missing. The responses name neither the datum, the units
+nor the time zone; the tests read them as metres above MLLW in UTC, as the
+drawings do.
+
+  coops_8729840_observed.json.gz   water_level: 2026-12-19 00:00 to
+                                   2026-12-23 15:00 (1,111 records)
+  coops_8729840_predicted.json.gz  predictions: 2026-12-19 00:00 to
+                                   2026-12-28 23:54 (2,400 records)

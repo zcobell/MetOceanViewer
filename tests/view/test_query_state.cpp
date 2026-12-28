@@ -186,7 +186,7 @@ StationChoice adopted(const StationChoice& current, const cu::SiteSeries& s) {
 
 TEST_CASE("a new session's state", "[view][query]") {
   const RequestState request;
-  CHECK(request.range == view::range_of(view::RangePreset::last_24_hours));
+  CHECK(request.range == view::range_of(view::RangePreset::last_3_days));
   CHECK(request.station == StationChoice{view::NoStation{}});
   CHECK(std::holds_alternative<view::NothingToFetch>(
       view::edited_request(request, now)));
@@ -205,10 +205,10 @@ TEST_CASE("each CO-OPS station type starts at its defaults",
     CHECK(chosen_label(view::product_menu(s)) == product);
     CHECK(chosen_label(view::datum_menu(s)) == datum);
   };
-  // A gauge: observed against predicted at MLLW.
-  starts_at("8729840", "Water level", "MLLW");
-  // A prediction-only station: predictions, MLLW from its table.
-  starts_at("8769858", "Predicted only, 6 min", "MLLW");
+  // A gauge: observed against predicted at MSL.
+  starts_at("8729840", "Water level", "MSL");
+  // A prediction-only station: predictions, at MSL.
+  starts_at("8769858", "Predicted only, 6 min", "MSL");
   // A Great Lakes gauge without predictions: observed, at IGLD85.
   starts_at("9063020", "Observed only, 6 min", "IGLD85");
   // An air-gap station: air gap; the datum (MSL alone) does not apply.
@@ -340,6 +340,44 @@ TEST_CASE("a new CO-OPS catalog relists the CO-OPS choice",
                                  .layer = view::LayerId{1}, .station = 0}},
                              nullptr)}) {
       CHECK(view::relist(other, second) == other);
+    }
+  }
+}
+
+TEST_CASE("a compare member's choice always names its station",
+          "[view][query][compare]") {
+  CHECK_FALSE(view::as_member(view::NoStation{}).has_value());
+  const io::CoopsCatalog first = coops_catalog();
+  const io::CoopsCatalog second = refreshed_catalog();
+  const auto river_site = site_id("USGS-07374000");
+  const std::vector<view::StationRef> every_kind{
+      ref<Coops>("8729840"),
+      ref<Coops>("8517986"),
+      ref<Usgs>("USGS-07374000"),
+      ref<Usgs>("USGS-01646500"),
+      ref<Ndbc>("42040"),
+      view::ProjectStationRef{.layer = view::LayerId{1}, .station = 7}};
+  for (const view::StationRef& station : every_kind) {
+    for (const io::CoopsCatalog* catalog :
+         std::initializer_list<const io::CoopsCatalog*>{&first, &second,
+                                                        nullptr}) {
+      const view::MemberChoice member = view::start_member(station, catalog);
+      const StationChoice choice = view::start_choice(station, catalog);
+      CHECK(view::station_choice(member) == choice);
+      CHECK(view::as_member(choice) == member);
+      CHECK(view::station_of(member) == station);
+      CHECK(view::is_fetched(member) ==
+            not std::holds_alternative<view::ProjectStationRef>(station));
+
+      const view::MemberChoice relisted = view::relist_member(member, second);
+      CHECK(view::station_of(relisted) == station);
+      CHECK(view::station_choice(relisted) == view::relist(choice, second));
+
+      const auto with_series =
+          view::adopt_member(member, river_site, river(), today);
+      CHECK(with_series.has_value() == (station == ref<Usgs>("USGS-07374000")));
+      CHECK(with_series.transform(view::station_choice) ==
+            view::adopt_series(choice, river_site, river(), today));
     }
   }
 }
@@ -476,7 +514,8 @@ TEST_CASE("the Custom range from the date fields", "[view][query]") {
         .ms = ms, .day = std::chrono::sys_days{std::chrono::days{day}}};
   };
   const view::DayLimits none{.earliest = std::nullopt,
-                             .latest = std::chrono::sys_days::max()};
+                             .today = std::chrono::sys_days::max(),
+                             .horizon = view::Horizon::today};
   const auto range = view::custom_range(on(1'000, 0), on(61'000, 0), none);
   REQUIRE(range.has_value());
   CHECK(range->range.begin().time_since_epoch().count() == 1'000);
@@ -507,7 +546,8 @@ TEST_CASE("a Custom range stays within the days a station has",
     return view::custom_range(
         on(first), view::RangeBound{.ms = on(last).ms + 1, .day = on(last).day},
         view::DayLimits{.earliest = epoch,
-                        .latest = epoch + std::chrono::days{100}});
+                        .today = epoch + std::chrono::days{100},
+                        .horizon = view::Horizon::today});
   };
   CHECK(from_to(0, 100).has_value());  // both limits are days it has
   CHECK(from_to(-1, 5) ==
@@ -520,41 +560,94 @@ TEST_CASE("a Custom range stays within the days a station has",
         std::unexpected{view::CustomRangeError::after_today});
 }
 
+TEST_CASE("hourly observations are published once verified", "[view][query]") {
+  const io::CoopsCatalog catalog = coops_catalog();
+  view::RequestState state{
+      .station = view::start_choice(ref<Coops>("8729840"), &catalog)};
+  const auto with = [&](std::string_view label) {
+    static_cast<void>(view::choose_product(
+        state, row_of(view::product_menu(state.station), label)));
+    return view::published(state.station);
+  };
+  CHECK(with("Water level, hourly") == view::Published::once_verified);
+  CHECK(with("Observed only, hourly") == view::Published::once_verified);
+  CHECK(with("Water level") == view::Published::at_once);
+  CHECK(with("Observed only, 6 min") == view::Published::at_once);
+  CHECK(with("Predicted only, hourly") == view::Published::at_once);
+  CHECK(view::published(view::start_choice(ref<Ndbc>("42040"), nullptr)) ==
+        view::Published::at_once);
+}
+
+TEST_CASE("a Custom range of predictions ends within two years",
+          "[view][query][history]") {
+  constexpr std::chrono::sys_days day_of_fetch{std::chrono::year{2026} / 12 /
+                                               18};
+  const auto until = [&](std::chrono::sys_days end) {
+    const auto on = [](std::chrono::sys_days day) {
+      return view::RangeBound{
+          .ms = std::chrono::milliseconds{day.time_since_epoch()}.count() + 1,
+          .day = day};
+    };
+    return view::custom_range(
+        on(day_of_fetch), on(end),
+        view::DayLimits{.earliest = std::nullopt,
+                        .today = day_of_fetch,
+                        .horizon = view::Horizon::predictions});
+  };
+  CHECK(until(std::chrono::year{2028} / 12 / 18).has_value());
+  CHECK(until(std::chrono::year{2028} / 12 / 19) ==
+        std::unexpected{view::CustomRangeError::after_predictions});
+  CHECK(until(std::chrono::year{2062} / 12 / 19) ==
+        std::unexpected{view::CustomRangeError::after_predictions});
+}
+
 TEST_CASE("the days a range may touch follow the chosen parameter",
           "[view][query][history]") {
   const io::CoopsCatalog catalog = coops_catalog();
   view::RequestState state{
       .station = view::start_choice(ref<Coops>("8729840"), &catalog)};
+  constexpr std::chrono::sys_days two_years_on{std::chrono::year{2028} / 12 /
+                                               18};
   const auto latest_with = [&](std::string_view label) {
     static_cast<void>(view::choose_product(
         state, row_of(view::product_menu(state.station), label)));
-    return view::day_limits(state.station, today).latest;
+    return view::latest_day(view::day_limits(state.station, today));
   };
-  CHECK(latest_with("Water level") == std::nullopt);
+  CHECK(latest_with("Water level") == two_years_on);
+  // A range that goes on after today is cut there without predictions.
+  const auto tomorrow = today + std::chrono::days{1};
+  CHECK_FALSE(view::cut_at_today(state.station, tomorrow, today));
+  static_cast<void>(latest_with("Observed only, 6 min"));
+  CHECK(view::cut_at_today(state.station, tomorrow, today));
+  CHECK_FALSE(view::cut_at_today(state.station, today, today));
   CHECK(latest_with("Observed only, 6 min") == today);
-  CHECK(latest_with("Water level, hourly") == std::nullopt);
+  CHECK(latest_with("Water level, hourly") == two_years_on);
   CHECK(latest_with("Air temperature") == today);
-  CHECK(latest_with("Predicted only, 6 min") == std::nullopt);
+  CHECK(latest_with("Predicted only, 6 min") == two_years_on);
   CHECK(latest_with("Observed only, hourly") == today);
-  CHECK(latest_with("Predicted only, hourly") == std::nullopt);
+  CHECK(latest_with("Predicted only, hourly") == two_years_on);
   // The other networks', no station's, and an unlisted CO-OPS station's.
   CHECK(view::day_limits(view::start_choice(ref<Ndbc>("42040"), nullptr),
                          today) ==
         view::DayLimits{
             .earliest = std::chrono::sys_days{std::chrono::year{1970} / 1 / 1},
-            .latest = today});
+            .today = today,
+            .horizon = view::Horizon::today});
   CHECK(view::day_limits(
             view::start_choice(ref<Usgs>("USGS-07374000"), nullptr), today)
-            .latest == today);
-  CHECK(view::day_limits(view::NoStation{}, today).latest == today);
+            .horizon == view::Horizon::today);
+  CHECK(view::day_limits(view::NoStation{}, today).horizon ==
+        view::Horizon::today);
+  // No network's, as a file's: its data end where they end.
+  CHECK_FALSE(view::cut_at_today(view::NoStation{}, tomorrow, today));
   CHECK(view::day_limits(view::start_choice(ref<Coops>("8729840"), nullptr),
                          today)
-            .latest == today);
+            .horizon == view::Horizon::today);
 }
 
 TEST_CASE("the request the state makes", "[view][query]") {
   const io::CoopsCatalog catalog = coops_catalog();
-  const core::TimeRange day = last(std::chrono::hours{24});
+  const core::TimeRange days = last(std::chrono::hours{72});
 
   SECTION("CO-OPS: its product at its datum") {
     const view::RequestState request{
@@ -563,19 +656,19 @@ TEST_CASE("the request the state makes", "[view][query]") {
         view::edited_request(request, now) ==
         view::EditedRequest{core::ProviderRequest{cc::Request{
             .station = id<Coops>("8729840"),
-            .range = day,
+            .range = days,
             .product = cc::WaterLevel{
                 .kind =
                     cc::ObservedVsPredicted{.grid = cc::PairedGrid::six_minute},
-                .datum = cc::Datum::mllw}}}});
+                .datum = cc::Datum::msl}}}});
   }
   SECTION("NDBC: standard met, whatever the column") {
     view::RequestState request{
         .station = view::start_choice(ref<Ndbc>("42040"), nullptr)};
     REQUIRE(view::choose_product(request, 3) == EditEffect::display_changed);
     CHECK(view::edited_request(request, now) ==
-          view::EditedRequest{core::ProviderRequest{
-              core::ndbc::StdMet{.station = id<Ndbc>("42040"), .range = day}}});
+          view::EditedRequest{core::ProviderRequest{core::ndbc::StdMet{
+              .station = id<Ndbc>("42040"), .range = days}}});
   }
   SECTION("USGS: the series first, then the adopted series") {
     view::RequestState request{.station = waiting_site()};
@@ -587,7 +680,7 @@ TEST_CASE("the request the state makes", "[view][query]") {
           view::EditedRequest{core::ProviderRequest{
               cu::Request{cu::Continuous{.station = site_id("USGS-07374000"),
                                          .series = by("00065"),
-                                         .range = day}}}});
+                                         .range = days}}}});
   }
   SECTION("USGS with none of the map's parameters: not offered, never sent") {
     const view::RequestState request{

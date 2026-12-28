@@ -33,6 +33,11 @@ std::optional<GenericQuantity> GenericQuantity::parse(Spec spec) {
                          std::string{spec.standard_name}};
 }
 
+QuantityId axis_quantity(const QuantityId& q) {
+  const Quantity* registry = std::get_if<Quantity>(&q);
+  return registry != nullptr ? QuantityId{axis_quantity(*registry)} : q;
+}
+
 std::optional<Unit> canonical_unit(Quantity q) {
   const std::string_view text = info(q).canonical_unit;
   if (text.empty()) {  // `difference`

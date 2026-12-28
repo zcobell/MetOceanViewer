@@ -8,6 +8,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <type_traits>
 #include <utility>
@@ -59,6 +60,19 @@ class EnumSet {
     for (const E e : members) {
       insert(e);
     }
+  }
+
+  /// The set of the enumerators that pass `pred`, asked of each once, in order.
+  template <class Pred>
+    requires std::predicate<Pred&, E>
+  [[nodiscard]] static constexpr EnumSet where(Pred pred) {
+    EnumSet out;
+    for (const E e : Enumerators<E>::values) {
+      if (std::invoke(pred, e)) {
+        out.insert(e);
+      }
+    }
+    return out;
   }
 
   constexpr void insert(E e) noexcept { bits_ |= bit(e); }

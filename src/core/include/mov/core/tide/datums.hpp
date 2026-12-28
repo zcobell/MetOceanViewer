@@ -22,6 +22,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/detail/numeric.hpp"
 #include "mov/core/enum_set.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/units.hpp"
 
 // The datums of a harmonics station (docs/harmonics-json.md 8.4-8.5,
@@ -200,13 +201,10 @@ class Heights {
 
   /// The rows, in enumerator order.
   [[nodiscard]] constexpr std::vector<Row> rows() const {
-    std::vector<Row> out;
-    for (const Key d : Keys::all) {
-      if (const auto h = height(d)) {
-        out.push_back(Row{.datum = d, .height = *h});
-      }
-    }
-    return out;
+    return filter_map(Keys::all, [this](Key d) {
+      return height(d).transform(
+          [d](Length h) { return Row{.datum = d, .height = h}; });
+    });
   }
 
   friend constexpr bool operator==(const Heights&, const Heights&) = default;
@@ -353,17 +351,19 @@ class Datums {
   [[nodiscard]] constexpr const DatumHeights& published() const& noexcept {
     return published_;
   }
-  const DatumHeights& published() const&& = delete;
+  [[nodiscard]] const DatumHeights& published() const&& = delete;
   [[nodiscard]] constexpr const std::optional<ComputedDatums>& computed()
       const& noexcept {
     return computed_;
   }
-  const std::optional<ComputedDatums>& computed() const&& = delete;
+  [[nodiscard]] const std::optional<ComputedDatums>& computed() const&& =
+      delete;
   [[nodiscard]] constexpr const std::optional<std::string>& published_epoch()
       const& noexcept {
     return published_epoch_;
   }
-  const std::optional<std::string>& published_epoch() const&& = delete;
+  [[nodiscard]] const std::optional<std::string>& published_epoch() const&& =
+      delete;
 
   /// Both sets as a core DatumTable, for shift (CD 2.11).
   [[nodiscard]] constexpr DatumTable table() const noexcept {

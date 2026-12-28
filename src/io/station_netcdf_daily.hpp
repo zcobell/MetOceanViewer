@@ -24,6 +24,7 @@
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "mov/io/warning.hpp"
 
@@ -51,7 +52,7 @@ struct WriteControl {
   FaultInjector fault{};
   core::StopToken stop{};
 };
-[[nodiscard]] std::expected<std::vector<Warning>, Error> write_table(
+[[nodiscard]] std::expected<FileWritten, Error> write_table(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const std::optional<DailyColumn>& daily, const WriteControl& control);

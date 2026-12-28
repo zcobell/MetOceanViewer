@@ -80,8 +80,10 @@ struct UsageError {
 ///
 ///   metocean-data (--help | -h | --version)
 ///   metocean-data convert IN -o OUT [--format netcdf|imeds|csv|json]
-///       [--stations all|I,J,...] [--crs EPSG:N] [--cold-start T]
-///       [--station-file F] [--kind elevation|velocity|pressure|wind]
+///       [--stations all|I,J,...] [--crs EPSG:N]
+///       [--station-axes automatic|as-written|exchanged] [--cold-start T]
+///       [--station-file F]
+///       [--kind elevation|velocity|pressure|wind|ice|water-level-correction]
 ///       [--variable NAME] [--layer N]
 ///   metocean-data hwm-stats FILE --units ft|m [--through-origin]
 ///       [--breaks B1,...,B7] [--format text|json]
@@ -100,7 +102,8 @@ struct UsageError {
 [[nodiscard]] std::expected<Command, UsageError> to_command(
     std::span<const std::string_view> args);
 
-/// The spelling of `--kind`: elevation, velocity, pressure, wind.
+/// The spelling of `--kind`: elevation, velocity, pressure, wind, ice,
+/// water-level-correction.
 [[nodiscard]] std::string_view kind_token(io::AdcircKind kind) noexcept;
 
 /// The diagnostics format the arguments ask for, for rendering a usage error

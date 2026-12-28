@@ -115,7 +115,8 @@ TEST_CASE("the model readers close their file on every path (B5)",
           his_path, dflow_request(name, StationSelection::all(3)), ctx));
     };
     return std::vector<std::string>{
-        outcome(mov::io::inspect_adcirc_netcdf(adcirc_path, Epsg::wgs84(), {})),
+        outcome(mov::io::inspect_adcirc_netcdf(adcirc_path,
+                                               {.crs = Epsg::wgs84()}, {})),
         read_adcirc(AdcircKind::elevation, start, 3, {}),
         read_adcirc(AdcircKind::elevation, std::nullopt, 3, {}),
         read_adcirc(AdcircKind::pressure, start, 3, {}),

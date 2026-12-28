@@ -20,7 +20,7 @@ struct FontRegistration;
 enum class SelfTestMode : std::uint8_t {
   none,      // no self-test: start the application
   basic,     // --self-test: no window, no GL, no network
-  render,    // --self-test=render: basic, then one map frame drawn with GL
+  render,    // --self-test=render: basic, then a map and a chart's line
   keychain,  // --self-test=keychain: basic, then the platform keychain
 };
 
@@ -58,10 +58,12 @@ void attach_parent_console();
     const FontRegistration& fonts);
 
 /// --self-test=render: loads the root's main window with a local
-/// background-only style and, from the event loop, waits (at most 30 s) until
-/// the map area shows its color, then reports to `out` and ends the event loop
-/// with exit code 0 or 1. Needs a display and GL. Returns false if the window
-/// did not load (reported already).
+/// background-only style and, in a window of its own, a chart's line drawn by
+/// the application's LineLayer (Qt Quick Shapes). From the event loop, waits
+/// (at most 30 s) until the map area shows the style's color and the other
+/// window a line, then reports to `out` and ends the event loop with exit code
+/// 0 or 1. Needs a display and GL. Returns false if a window did not load
+/// (reported already).
 [[nodiscard]] bool start_render_self_test(CompositionRoot& root,
                                           std::ostream& out);
 

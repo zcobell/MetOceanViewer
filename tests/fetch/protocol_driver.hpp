@@ -310,7 +310,7 @@ class Driver {
       world_.on_merge(s, *this);
     } else if constexpr (std::is_same_v<T, Abort>) {
       on_abort(s);
-    } else if constexpr (std::is_same_v<T, Progress>) {
+    } else if constexpr (std::is_same_v<T, Units>) {
       on_progress(s);
     } else if constexpr (is_finish_v<T>) {
       on_finish(s, deadline);
@@ -365,10 +365,10 @@ class Driver {
     }
   }
 
-  void on_progress(const Progress& p) {
+  void on_progress(const Units& p) {
     if (p.done < last_progress_.done or p.total < last_progress_.total or
         p.done > p.total) {
-      fail("Progress went back or past its total");
+      fail("the units went back or past its total");
     }
     last_progress_ = p;
   }
@@ -440,7 +440,7 @@ class Driver {
         }
       }
     }
-    feed(event::Completed{.id = id, .outcome = std::move(outcome)}, cool);
+    feed(event::Completed{.id = id, .outcome = outcome}, cool);
   }
 
   void respond(std::uint8_t arg) {
@@ -479,7 +479,13 @@ class Driver {
   void transport_failure(std::uint8_t arg) {
     constexpr std::uint8_t codes = 9;
     if (const auto id = pick(in_flight_, arg)) {
-      complete(*id, static_cast<TransportErrc>(arg % codes));
+      if (arg % (codes + 1) == codes) {
+        // Never sent: its host's pause is too long.
+        --sends_;
+        complete(*id, Withheld{.pause = std::chrono::seconds{arg}});
+        return;
+      }
+      complete(*id, static_cast<TransportErrc>(arg % (codes + 1)));
     }
   }
 
@@ -612,7 +618,7 @@ class Driver {
   bool finished_ = false;
   bool succeeded_ = false;
   std::uint32_t sends_ = 0;
-  Progress last_progress_{.done = 0, .total = 0};
+  Units last_progress_{.done = 0, .total = 0};
   std::string violation_;
 };
 

@@ -8,13 +8,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 
 #include "mov/core/enum_table.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 
 /// The map's station layers in draw order (docs/gui-design.md section 5.2):
 /// which marker each draws, which station types it may show, and where it
@@ -150,7 +151,8 @@ static_assert(valid_layer_table(),
 [[nodiscard]] consteval Network network_of_source(core::DataSource source) {
   const std::optional<Network> network = network_index(source);
   if (not network) {
-    throw "a catalog layer's source has no row in network_table";
+    throw std::logic_error{
+        "a catalog layer's source has no row in network_table"};
   }
   return *network;
 }

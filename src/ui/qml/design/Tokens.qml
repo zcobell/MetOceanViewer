@@ -13,17 +13,16 @@ import QtQuick
 // `dark`, which Main.qml binds once to appState.appearance.dark;
 // `highContrast`, which Main.qml binds to the platform's contrast preference
 // and which thickens outlines and the focus ring (§6.4, item 12); and
-// `frosted`, which turns `surface` translucent for the frosted cards. G8
-// binds `frosted`; until then it stays false and the cards are solid. Each
-// QML engine has its own instance, so a test that sets them leaks nothing
-// into the next one.
+// `frosted`, which turns `surface` translucent for the frosted cards (§6.5).
+// Nothing binds `frosted`, so the cards are solid. Each QML engine has its own
+// instance, so a test that sets them leaks nothing into the next one.
 //
 // The values are the approved mockup's (style A, revision A2), except
 // where its colors failed the contrast test (tests/ui/test_tokens.cpp,
 // the WCAG ratios of §6.1 in both themes): docs/gui-design.md §6.1 lists
 // each change. Change a color, run that test.
 //
-// A token written as another (`observed: tokens.coops`) is an alias: the
+// A token written as another (`focusRing: tokens._shownMap.selectionRing`) is an alias: the
 // two roles change together. Two tokens that only happen to share a value
 // are written apart, with a comment where that is not obvious.
 QtObject {
@@ -39,6 +38,54 @@ QtObject {
     property bool dark: false
     property bool highContrast: false
     property bool frosted: false
+    // Things may move (docs/gui-design.md §6.7). Off, every duration below is 0.
+    property bool motion: false
+
+    // ---- the chart's colors ------------------------------------------------
+    // The one source of the colors a chart is drawn with, some of which the
+    // rest of the window shares (the card, the texts).
+
+    // Those of a theme, whichever is shown: an image of the chart is painted
+    // with the light ones (docs/chart-design.md §7.5).
+    function palette(dark: bool, highContrast: bool): ChartPalette {
+        return tokens._palettes[(dark ? 1 : 0) + (highContrast ? 2 : 0)];
+    }
+    readonly property list<ChartPalette> _palettes: [
+        ChartPalette {
+            dark: false
+            highContrast: false
+        },
+        ChartPalette {
+            dark: true
+            highContrast: false
+        },
+        ChartPalette {
+            dark: false
+            highContrast: true
+        },
+        ChartPalette {
+            dark: true
+            highContrast: true
+        }
+    ]
+    readonly property ChartPalette _shown: tokens.palette(tokens.dark, tokens.highContrast)
+
+    // ---- the map's colors --------------------------------------------------
+
+    // Those of a theme, whichever is shown: over satellite imagery the marks
+    // are the light theme's (docs/gui-design.md §5.2).
+    function mapPalette(dark: bool): MapPalette {
+        return tokens._mapPalettes[dark ? 1 : 0];
+    }
+    readonly property list<MapPalette> _mapPalettes: [
+        MapPalette {
+            chart: tokens.palette(false, false)
+        },
+        MapPalette {
+            chart: tokens.palette(true, false)
+        }
+    ]
+    readonly property MapPalette _shownMap: tokens.mapPalette(tokens.dark)
 
     // ---- surfaces ----------------------------------------------------------
 
@@ -46,7 +93,7 @@ QtObject {
     // blurred map when frosted.
     readonly property color surface: tokens.frosted ? Qt.alpha(tokens.surfaceSolid, tokens.frostOpacity) : tokens.surfaceSolid
     readonly property real frostOpacity: tokens.dark ? 0.80 : 0.78
-    readonly property color surfaceSolid: tokens.dark ? "#1b1e24" : "#ffffff"
+    readonly property color surfaceSolid: tokens._shown.surface
     // Fields and segmented tracks; the window behind the map.
     readonly property color surfaceSunken: tokens.dark ? "#24282f" : "#f2f4f7"
     readonly property color surfaceHover: tokens.dark ? "#2c313a" : "#e9ecf1"
@@ -54,10 +101,19 @@ QtObject {
     // surfaceSolid's value by coincidence: a thumb and a card are restyled
     // for different reasons.
     readonly property color surfaceSelected: tokens.dark ? "#343a45" : "#ffffff"
+    // The rail's column beside the open panel, which the open tab is cut out
+    // of: a step below the card, as the light theme's surfaceSunken is.
+    readonly property color railStrip: tokens.dark ? "#15181d" : tokens.surfaceSunken
     // Behind a modal.
     readonly property color scrim: tokens.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.alpha(tokens._ink, 0.32)
     // Small labels laid straight on the map (the basemap attribution).
     readonly property real mapOverlayOpacity: 0.8
+    // The same over satellite imagery, whose ground may be of any brightness:
+    // textSecondary keeps 4.5:1 on it (test_tokens).
+    readonly property real imageryOverlayOpacity: 0.9
+    // Over the map while the stations at one point fan out over it: its markers
+    // stay, dimmed.
+    readonly property color mapVeil: Qt.alpha(tokens.surfaceSolid, 0.55)
 
     // ---- lines (translucent: they darken or lighten what is under them) ---
 
@@ -74,10 +130,10 @@ QtObject {
 
     // ---- text --------------------------------------------------------------
 
-    readonly property color textPrimary: tokens.dark ? "#e8ebf0" : "#0f172a"
-    readonly property color textSecondary: tokens.dark ? "#9ba4b3" : "#5b6475"
+    readonly property color textPrimary: tokens._shown.textPrimary
+    readonly property color textSecondary: tokens._shown.textSecondary
     // Non-essential text only: it meets 3:1, not 4.5:1.
-    readonly property color textTertiary: tokens.dark ? "#7a8494" : "#808898"
+    readonly property color textTertiary: tokens._shown.textTertiary
     readonly property color textOnAccent: "#ffffff"
     // Text and icons in the accent color: a secondary button's label on
     // accentSoft, a checked icon button's icon. Not `accent`, on which
@@ -88,9 +144,8 @@ QtObject {
 
     readonly property color accent: tokens.dark ? "#2676d8" : "#1f6feb"
     readonly property color accentSoft: tokens.dark ? Qt.rgba(0.30, 0.60, 1.0, 0.16) : Qt.rgba(0.12, 0.44, 0.92, 0.10)
-    readonly property color focusRing: tokens.dark ? "#4c9aff" : "#1668e3"
+    readonly property color focusRing: tokens._shownMap.selectionRing
     readonly property color positive: tokens.dark ? "#3fb68b" : "#12805c"
-    readonly property color positiveSoft: tokens.dark ? Qt.rgba(0.25, 0.71, 0.55, 0.14) : "#e5f5ee"
     readonly property color warning: tokens.dark ? "#e0a33a" : "#b26b00"
     readonly property color warningSoft: tokens.dark ? Qt.rgba(0.88, 0.64, 0.23, 0.14) : "#fff4e0"
     readonly property color danger: tokens.dark ? "#f0716b" : "#c4322b"
@@ -98,41 +153,37 @@ QtObject {
 
     // ---- providers (marker fills; 3:1 against the theme's basemap) ---------
 
-    readonly property color coops: tokens.dark ? "#338ced" : "#0d6dcf"
-    readonly property color usgs: tokens.dark ? "#00a888" : "#007d5d"
-    readonly property color ndbc: tokens.dark ? "#e76624" : "#c24400"
+    readonly property color coops: tokens._shownMap.sources.noaa_coops
+    readonly property color usgs: tokens._shownMap.sources.usgs
+    readonly property color ndbc: tokens._shownMap.sources.ndbc
 
-    // ---- series (Phase 5) --------------------------------------------------
+    // ---- series (ChartPalette) ---------------------------------------------
 
-    readonly property color observed: tokens.coops
-    readonly property color predicted: tokens.dark ? "#7d8797" : "#98a1b0"
+    readonly property color observed: tokens._shown.observed
+    readonly property color predicted: tokens._shown.predicted
     // Not ndbc: a residual series and a provider's markers are recolored
     // for different reasons.
-    readonly property color residual: tokens.dark ? "#ff8f4a" : "#b5480f"
-    // view::SeriesColor indexes this list (SeriesListModel's and
-    // StatListModel's `swatch`): observed, predicted, residual, then the
-    // other series' colors, which view::series_color takes in turn.
-    readonly property list<color> seriesColors: tokens.dark ? [tokens.observed, tokens.predicted, tokens.residual, "#9887ef", "#4fd1d9", "#d28e05", "#4cc27c"] : [tokens.observed, tokens.predicted, tokens.residual, "#6a4ce2", "#0f7f87", "#d99400", "#1d7a45"]
-    readonly property color gridLine: tokens.dark ? "#30353f" : "#dde1e7"
-    readonly property color axisLine: tokens.dark ? "#3d434e" : "#c9ced6"
+    readonly property color residual: tokens._shown.residual
+    readonly property list<color> seriesColors: tokens._shown.seriesColors
+    readonly property list<color> compareSlots: tokens._shown.compareSlots
+    readonly property color compareSlotText: tokens._shown.compareSlotText
+    readonly property color gridLine: tokens._shown.gridLine
+    readonly property color axisLine: tokens._shown.axisLine
 
     // ---- projects (decision 56): view::PaletteSlot indexes this list -------
-    // A project station is a ring with no halo: each color has 3:1 on its
-    // theme's basemap, land and water (test_tokens).
 
-    readonly property list<color> projectPalette: tokens.dark ? ["#e86a9e", "#d28e05", "#9887ef", "#4fd1d9", "#ff8f4a", "#4cc27c", "#b0b8c4", "#6aa9ff"] : ["#c82a70", "#926300", "#6a4ce2", "#0e7980", "#af5110", "#1d7a45", "#4b5361", "#1257c4"]
+    readonly property list<color> projectPalette: tokens._shownMap.projectPalette
 
-    // ---- high-water marks (Phase 6): one per class of core::ErrorClasses,
+    // ---- high-water marks: one per class of core::ErrorClasses,
     // lowest first, blue through gray to red (decision 54) -------------------
 
     readonly property list<color> hwmClasses: tokens.dark ? ["#4f8fe8", "#74a9ed", "#8fb6e4", "#8c9db4", "#a99795", "#e3a083", "#ec8968", "#e2654a"] : ["#1f5fbf", "#578ed7", "#85afe1", "#9aabc2", "#bba8a4", "#e6a283", "#e07b59", "#c8452c"]
 
-    // ---- map ---------------------------------------------------------------
+    // ---- map (MapPalette) --------------------------------------------------
 
-    readonly property color markerStroke: tokens.surfaceSolid
-    readonly property color selectionRing: tokens.focusRing
-    // Neutral, so that it never reads as a selection.
-    readonly property color hoverRing: tokens.dark ? "#b3b9c3" : "#4b5361"
+    readonly property color markerStroke: tokens._shownMap.markerStroke
+    readonly property color selectionRing: tokens._shownMap.selectionRing
+    readonly property color hoverRing: tokens._shownMap.hoverRing
 
     // ---- type (Inter; the application font is Inter at bodySize) ----------
 
@@ -177,6 +228,8 @@ QtObject {
     readonly property color switchKnob: "#ffffff"
     readonly property int railTabWidth: 48
     readonly property int railTabHeight: 52
+    // The rail with the room round its tabs: the closed drawer's width.
+    readonly property int railWidth: tokens.railTabWidth + 2 * tokens.space2
     // A count on a rail tab's icon, and the ring of the surface around it.
     readonly property int badgeSize: 16
     readonly property int badgeRing: 2
@@ -200,13 +253,14 @@ QtObject {
     readonly property int windowMinimumWidth: 960
     readonly property int windowMinimumHeight: 600
     // The left panel beside the rail, and the Details panel.
-    readonly property int sidePanelWidth: 320
+    readonly property int sidePanelWidth: 328
     readonly property int detailsPanelWidth: 520
-    // Kept free under the Details panel for the map controls, scale bar
-    // and attribution at the bottom right (§5.6).
+    // The room at the window's bottom right corner for the map controls,
+    // the scale bar and the attribution (§5.6): a Details card that needs
+    // some of it sends the controls aside (MapLayout.qml).
     readonly property int detailsBottomClearance: 240
-    // The Details panel: the provider's badge, a stat tile's least height,
-    // the loading bar and the chart (its placeholder until Phase 5).
+    // The Details panel: the provider's badge, a stat tile's least height and
+    // the loading bar.
     readonly property int detailsBadgeSize: 40
     readonly property int statTileHeight: 76
     readonly property int progressBarHeight: 6
@@ -214,13 +268,31 @@ QtObject {
     readonly property int scrollIndicatorWidth: 4
     // A ProgressBar's width when nothing lays it out.
     readonly property int progressBarWidth: 160
-    readonly property int chartHeight: 160
     // The map controls' column at the right edge (MapControls.qml): an
     // icon button on a card padded by space1. The toasts stay clear of it.
     readonly property int mapControlsWidth: tokens.controlHeight + 2 * tokens.space1
     // The scale bar left of the controls (ScaleBar.qml): a 144 px room for
     // the bar, padded by space1. The toasts stay clear of it too.
     readonly property int mapScaleWidth: 144 + 2 * tokens.space1
+    // How far a station's marks reach at most: a compared one's letter, 14.8 px
+    // up and to the right of a gauge at its largest (view::compare_letter_offset)
+    // and 9 px in radius. A selected member's ring ends at 21.
+    readonly property int mapMarkRadius: 24
+    // The stations here (decision 154): a disc with a source's color and glyph,
+    // the count on the selected station's label, and the list and its rows.
+    readonly property int stationDiscSize: 26
+    readonly property int moreCountHeight: 18
+    readonly property int stationListWidth: 360
+    readonly property int stationListRows: 8
+    readonly property int stationRowHeight: 46
+    // The lines from the point to the discs that fanned out.
+    readonly property real flyOutLineWidth: 1.5
+    // The least width of the free map beside Details for which the open side
+    // panel counts (docs/chart-design.md §7.1).
+    readonly property int freeMapMinWidth: 120
+    // The same of the toasts' room there: a toast's two actions, Details
+    // and Close fit in it.
+    readonly property int toastRoomMinWidth: 330
     // The station search field at its widest.
     readonly property int searchFieldMaxWidth: 440
     // The first-run card.
@@ -229,23 +301,98 @@ QtObject {
     readonly property int providerDotSize: 12
     // The Data tab's network tree (decision 113): the indent of each level.
     readonly property int treeIndent: 16
+    // The Data tab's drop zone: the hint, and the line it is under projects.
+    readonly property int dropZoneHeight: 84
+    readonly property int dropLineHeight: 36
 
-    // ---- elevation (MultiEffect shadows) -----------------------------------
+    // ---- the chart (docs/chart-design.md §7.1, §7.5) -----------------------
+
+    // Of the plots in the Details panel: the first pane's, then each further
+    // pane's under a title row. The time axis is under the last.
+    readonly property int chartHeight: 140
+    readonly property int chartPaneHeight: 96
+    readonly property int chartPaneTitleHeight: 34
+    readonly property int chartAxisHeight: 22
+    // The least distance between two value labels, and between the labels left
+    // of the plots and the plots.
+    readonly property int chartValueSpacing: 24
+    readonly property int chartLabelGap: tokens.space2
+    // The two names of a zone whose clocks change in the window: "AEDT/AEST"
+    // fits. A name alone has the room it needs.
+    readonly property int chartZoneMaxWidth: 64
+    readonly property int chartRuleWidth: 1 // a gridline, the axis line, a tick
+    readonly property int chartTickLength: 4
+    // The observed series' line, then the others', the predicted one dashed
+    // (dash and gap in line widths).
+    readonly property real chartLineWidth: tokens.highContrast ? 3 : 2
+    readonly property real chartSecondaryLineWidth: tokens.highContrast ? 2.5 : 1.5
+    // The highlighted station's line in compare: wider than any other.
+    readonly property real chartHighlightLineWidth: tokens.highContrast ? 5 : 3.5
+    readonly property list<real> predictedDash: [4, 3]
+    // Such a line is solid where its strokes up and down are closer than this
+    // on average (view::dashes_show).
+    readonly property real chartMinDashedSwing: 5 * tokens.chartSecondaryLineWidth
+    // The dot of a sample with a gap on both sides.
+    readonly property int chartPointSize: tokens.highContrast ? 5 : 4
+    readonly property int crosshairWidth: tokens.highContrast ? 2 : 1
+    readonly property int crosshairDotSize: 9
+    readonly property int nowLineWidth: tokens.highContrast ? 2 : 1
+    // What stands at the top of the first plot, and the room it has there
+    // free of lines: the zoom pill while zoomed, else the label "Now".
+    readonly property int chartPillInset: 2 // from the plot's top; the readout card's too
+    readonly property int chartPillHeight: 26
+    readonly property int chartPillRoom: tokens.chartPillInset + tokens.chartPillHeight + 6
+    readonly property int chartNowRoom: 16
+    // A series' label in the readout card elides past this width.
+    readonly property int readoutLabelMaxWidth: 160
+    // The expanded chart: the column of its series, the least height of a pane
+    // that shares the chart's, the overview strip and the handles of its window.
+    readonly property int legendWidth: 272
+    readonly property int chartSharedPaneMinHeight: 120
+    readonly property int overviewHeight: 64
+    readonly property int brushHandleWidth: 8
+    readonly property int brushHandleHeight: 26
+    readonly property int brushHandleRadius: 3
+    readonly property int brushBorderWidth: tokens.highContrast ? 3 : 2
+    // Of the card's color, over what of the overview is not in the window.
+    readonly property real overviewShadeOpacity: 0.62
+    // The expanded chart's table: the column of times, a series', a row and
+    // the head.
+    readonly property int tableTimeWidth: 184
+    readonly property int tableColumnWidth: 144
+    readonly property int tableColumnMinWidth: 112
+    readonly property int tableRowHeight: 28
+    readonly property int tableHeadHeight: 48
+    // A series' swatch beside its name.
+    readonly property int swatchWidth: 12
+    readonly property int swatchHeight: 3
+    // The disc under a station's letter in compare, the column right of the
+    // plots that is kept for those at the lines' ends (both view's:
+    // mov/view/letter_column.hpp), and the line from an end to its disc.
+    readonly property int letterDiscSize: 15
+    // The compared stations' list: a row's disc, and its buttons' width in two
+    // columns.
+    readonly property int memberDiscSize: 22
+    readonly property int compactButtonWidth: 26
+    readonly property int letterColumnWidth: 24
+    readonly property int letterLeaderWidth: tokens.highContrast ? 2 : 1
+
+    // ---- elevation (shadows) -----------------------------------------------
 
     readonly property Elevation elevationCard: Elevation {
-        blur: 0.9
+        blur: 33
         verticalOffset: 6
         color: tokens.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.alpha(tokens._ink, 0.22)
     }
-    // Menus and dialogs: twice a card's offset, in the card's shadow color;
-    // MultiEffect's blur stops at 1.
+    // Menus and dialogs: twice a card's offset, in the card's shadow color.
     readonly property Elevation elevationMenu: Elevation {
-        blur: 1.0
+        blur: 37
         verticalOffset: 12
         color: tokens.elevationCard.color
     }
-    // MultiEffect.blurMax of every shadow: the blur at `blur` 1, in pixels.
-    readonly property int shadowBlurMax: 48
+    // How far any shadow reaches past its surface, at most: what a picture of
+    // the surface takes in (Leaving).
+    readonly property int shadowReach: 60
 
     // ---- stacking -------------------------------------------------------------
     // The popups' overlay stacks them by z from 0, one more for each popup
@@ -255,18 +402,41 @@ QtObject {
 
     // ---- motion (Qt 6.11 has no reduced-motion hint: keep it short) --------
 
-    readonly property int durationShort: 120
-    readonly property int durationMedium: 200
-    readonly property int durationLong: 300
+    // How long something takes to change (docs/gui-design.md §6.7).
+    readonly property int durationShort: tokens.motion ? 120 : 0
+    readonly property int durationMedium: tokens.motion ? 200 : 0
+    readonly property int durationLong: tokens.motion ? 300 : 0
+    // New lines of a chart draw in from left to right: a pen that starts, runs
+    // and comes to rest, not a thing that arrives.
+    readonly property int durationDraw: tokens.motion ? 800 : 0
+    readonly property int easingDraw: Easing.InOutQuad
+    // A wheel's zoom, of the map and of the chart, closes on its target with
+    // this time constant: about two thirds of the way gone after it, all of it
+    // after three.
+    readonly property int glideTimeConstant: 80
+    // A hand that has not moved for this long is at rest: let go, it leaves the
+    // map or the chart where it is, and Qt's speed, the last move's, counts no
+    // more.
+    readonly property int handRestTime: 60
     // One crossing of an indeterminate ProgressBar's runner.
     readonly property int progressRunDuration: 1200
     readonly property int easing: Easing.OutCubic
     // Hovering this long shows a tooltip.
     readonly property int toolTipDelay: 600
 
-    // A series' color: view::SeriesColor's index into seriesColors.
-    function seriesColor(index: int): color {
-        return tokens.seriesColors[index] ?? tokens.observed;
+    // The color of a series, wherever it shows (line, chip, tile, readout,
+    // legend): `series` is the app's chartColor, a value that says whose color
+    // it is. A palette with no case has the fallback, with a warning;
+    // test_tokens has a row for every kind the app knows.
+    function seriesColor(series: var): color {
+        switch (series.palette) {
+        case "series":
+            return tokens.seriesColors[series.index] ?? tokens.observed;
+        case "compare":
+            return tokens.compareSlots[series.index] ?? tokens.observed;
+        }
+        console.warn("Tokens: no palette of series colors", series.palette);
+        return tokens.observed;
     }
 
     // ---- sources (decision 105) --------------------------------------------
@@ -277,7 +447,7 @@ QtObject {
     readonly property string projectSource: "project"
     // The color of a source, or of a palette slot, with no row: the one
     // fallback.
-    readonly property color sourceFallback: tokens.textTertiary
+    readonly property color sourceFallback: tokens._shownMap.sourceFallback
     // Each source's markers and badges: its color (a project layer's is its
     // palette slot's, so none here) and its glyph. test_tokens checks a row
     // for every core::DataSource token the app shows and projectSource.

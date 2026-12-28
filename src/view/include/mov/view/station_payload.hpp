@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,9 @@
 #include "mov/view/station_ref.hpp"
 
 namespace mov::view {
+
+/// The property a USGS site that is not current carries, as `false`.
+inline constexpr std::string_view active_property = "active";
 
 namespace detail {
 struct PayloadBuilder;
@@ -43,11 +47,11 @@ class StationPayload {
   [[nodiscard]] const core::PointIndex& index() const& noexcept {
     return index_;
   }
-  const core::PointIndex& index() const&& = delete;
+  [[nodiscard]] const core::PointIndex& index() const&& = delete;
   [[nodiscard]] std::span<const PayloadStation> stations() const& noexcept {
     return stations_;
   }
-  std::span<const PayloadStation> stations() const&& = delete;
+  [[nodiscard]] std::span<const PayloadStation> stations() const&& = delete;
   [[nodiscard]] std::size_t size() const noexcept { return stations_.size(); }
 
   friend bool operator==(const StationPayload&,

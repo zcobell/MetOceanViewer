@@ -26,6 +26,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/json.hpp"
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/detail/usgs_json.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
@@ -94,49 +95,29 @@ enum class Skip : std::uint8_t {
   position,
 };
 
-// The warning subject of a reason.
-constexpr std::string_view token_of(Skip why) noexcept {
-  switch (why) {
-    case Skip::id:
-      return "id";
-    case Skip::parameter:
-      return "parameter";
-    case Skip::statistic:
-      return "statistic";
-    case Skip::sublocation:
-      return "sublocation";
-    case Skip::member:
-      return "member";
-    case Skip::station:
-      return "station";
-    case Skip::name:
-      return "name";
-    case Skip::position:
-      break;
-  }
-  return "position";
-}
-
-// The reasons in their reporting order.
-constexpr std::array every_skip{
-    Skip::id,     Skip::parameter, Skip::statistic, Skip::sublocation,
-    Skip::member, Skip::station,   Skip::name,      Skip::position};
+// The warning subject of each reason.
+constexpr auto skip_tokens = std::to_array<io::detail::ReasonToken<Skip>>(
+    {{.reason = Skip::id, .token = "id"},
+     {.reason = Skip::parameter, .token = "parameter"},
+     {.reason = Skip::statistic, .token = "statistic"},
+     {.reason = Skip::sublocation, .token = "sublocation"},
+     {.reason = Skip::member, .token = "member"},
+     {.reason = Skip::station, .token = "station"},
+     {.reason = Skip::name, .token = "name"},
+     {.reason = Skip::position, .token = "position"}});
+static_assert(io::detail::names_every_reason(skip_tokens, Skip::position));
 
 class Skipped {
  public:
   void add(Skip why) noexcept { ++counts_.at(static_cast<std::size_t>(why)); }
 
   void report(std::vector<Warning>& warnings) const {
-    for (const Skip why : every_skip) {
-      append_if_counted(warnings,
-                        {.code = WarningCode::series_skipped,
-                         .subject = std::string{token_of(why)},
-                         .count = counts_.at(static_cast<std::size_t>(why))});
-    }
+    io::detail::append_counts(warnings, WarningCode::series_skipped,
+                              skip_tokens, counts_);
   }
 
  private:
-  std::array<std::size_t, every_skip.size()> counts_{};
+  std::array<std::size_t, skip_tokens.size()> counts_{};
 };
 
 template <class T>

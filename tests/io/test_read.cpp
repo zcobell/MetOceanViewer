@@ -7,10 +7,12 @@
 #include <cstddef>
 #include <expected>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
@@ -31,7 +33,7 @@ Warning warning(WarningCode code, std::string subject = {},
 
 TEST_CASE("every WarningCode has its own stable token", "[io][warning]") {
   using mov::io::to_token;
-  const std::array<std::pair<WarningCode, std::string_view>, 48> expected{{
+  const std::array<std::pair<WarningCode, std::string_view>, 53> expected{{
       {WarningCode::times_reordered, "times_reordered"},
       {WarningCode::duplicate_times_dropped, "duplicate_times_dropped"},
       {WarningCode::conflicting_duplicate_times, "conflicting_duplicate_times"},
@@ -81,6 +83,12 @@ TEST_CASE("every WarningCode has its own stable token", "[io][warning]") {
       {WarningCode::validity_ignored, "validity_ignored"},
       {WarningCode::newer_content_ignored, "newer_content_ignored"},
       {WarningCode::station_lists_disagree, "station_lists_disagree"},
+      {WarningCode::station_axes_exchanged, "station_axes_exchanged"},
+      {WarningCode::station_axes_judged_exchanged,
+       "station_axes_judged_exchanged"},
+      {WarningCode::station_axes_uncertain, "station_axes_uncertain"},
+      {WarningCode::wind_unit_ignored, "wind_unit_ignored"},
+      {WarningCode::extra_station_lines, "extra_station_lines"},
   }};
   for (const auto& [code, token] : expected) {
     CHECK(to_token(code) == token);
@@ -96,6 +104,29 @@ TEST_CASE("Warning defaults to a count of one and compares by value",
   CHECK(w != warning(WarningCode::epoch_used, "", 2));
   CHECK(w != warning(WarningCode::crs_assumed));
   CHECK(w != warning(WarningCode::epoch_used, "x"));
+}
+
+TEST_CASE("append_counts: a warning per reason that was counted",
+          "[io][warning]") {
+  enum class Why : std::uint8_t { id, name, dates };
+  using mov::io::detail::names_every_reason;
+  using Row = mov::io::detail::ReasonToken<Why>;
+  constexpr Row id{.reason = Why::id, .token = "id"};
+  constexpr Row name{.reason = Why::name, .token = "name"};
+  constexpr Row dates{.reason = Why::dates, .token = "dates"};
+  constexpr std::array table{id, name, dates};
+  STATIC_REQUIRE(names_every_reason(table, Why::dates));
+  STATIC_REQUIRE_FALSE(
+      names_every_reason(std::array{id, dates, name}, Why::dates));
+  STATIC_REQUIRE_FALSE(names_every_reason(std::array{id, name}, Why::dates));
+  std::vector<Warning> out{{.code = WarningCode::minor_newer}};
+  mov::io::detail::append_counts(out, WarningCode::station_skipped, table,
+                                 std::array<std::size_t, 3>{2, 0, 1});
+  CHECK(out ==
+        std::vector<Warning>{
+            {.code = WarningCode::minor_newer},
+            {.code = WarningCode::station_skipped, .subject = "id", .count = 2},
+            {.code = WarningCode::station_skipped, .subject = "dates"}});
 }
 
 TEST_CASE("Read::transform maps the value and keeps the warnings",

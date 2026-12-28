@@ -118,7 +118,7 @@ struct SeriesTarget {
     const SeriesTarget& target, const Body& body, const io::ReadContext& ctx);
 
 /// A site's series as a set: unique ids (a repeated one is
-/// DuplicateSeries{id}, labelled Resolution{0}).
+/// DuplicateSeries{id}, labeled Resolution{0}).
 [[nodiscard]] std::expected<io::Read<core::usgs::SeriesSet>, Error>
 series_set_of(std::vector<core::usgs::SeriesInfo> rows);
 
@@ -193,22 +193,22 @@ struct SeriesSpec {
   [[nodiscard]] static ParseResult<Parsed> parse(const Target& target,
                                                  const Body& body,
                                                  const io::ReadContext& ctx) {
-    return parse_series_page(target, std::move(body), ctx);
+    return parse_series_page(target, body, ctx);
   }
 };
 
 /// The bind between the stages: the rows to the data request
-/// (usgs::bind; its failures are labelled Resolution{0}).
+/// (usgs::bind; its failures are labeled Resolution{0}).
 struct Resolve {
   [[nodiscard]] static std::expected<DataRequest<core::usgs::Continuous>,
                                      Failure>
   bind(const core::usgs::Continuous& request,
-       std::vector<core::usgs::SeriesInfo> rows) {
+       const std::vector<core::usgs::SeriesInfo>& rows) {
     return usgs::bind(request, rows);
   }
   [[nodiscard]] static std::expected<DataRequest<core::usgs::Daily>, Failure>
   bind(const core::usgs::Daily& request,
-       std::vector<core::usgs::SeriesInfo> rows) {
+       const std::vector<core::usgs::SeriesInfo>& rows) {
     return usgs::bind(request, rows);
   }
 };

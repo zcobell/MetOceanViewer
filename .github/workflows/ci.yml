@@ -213,12 +213,14 @@ jobs:
   # The Qt layers under ASan + UBSan (asan-qt, Nate S4): the qt-labelled
   # tests, offscreen, so the providers' QFuture chains, the transport's
   # reply lifetimes (B23, an exchange destroyed mid-flight) and the job's
-  # pool tasks run instrumented. The vcpkg ports are build-test's
-  # (linux-gcc-gui, MapLibre included), restored only.
+  # pool tasks run instrumented; and the gui-labelled ones, under xvfb-run
+  # with Mesa, so the map and the charts do. On six cores the build takes 44
+  # minutes without a compiler cache, and the tests 17. The vcpkg ports are
+  # build-test's (linux-gcc-gui, MapLibre included), restored only.
   sanitizers-qt:
     name: asan-ubsan qt (linux-gcc)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/load-versions

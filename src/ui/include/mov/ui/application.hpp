@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QString>
+#include <QThreadPool>
 #include <QVariantMap>
 #include <expected>
 #include <memory>
@@ -15,6 +16,7 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/ui/chart/frame_timers.hpp"
 #include "mov/ui/mapbox_probe.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
 
@@ -68,6 +70,8 @@ class CompositionRoot {
 
  private:
   app::AppServices services_;
+  /// The chart draws once a frame of the main window (load_main_window).
+  FrameTimerSource chart_timers_;
   /// The startup's read of the USGS key (app::stored_usgs_key), held for
   /// the session, and its context. Declared before the state: the read
   /// outlives the startup that waits on it, and is cancelled after it.
@@ -77,6 +81,9 @@ class CompositionRoot {
   MapLibreTileCacheClearer tile_cache_clearer_;
   /// Whether Mapbox takes the user's token (MapboxSetting, §5.1).
   std::unique_ptr<app::MapboxTokenCheck> mapbox_check_;
+  /// Where images are painted. It joins after the state, whose Export tells
+  /// its task to stop, and before the application takes its fonts away.
+  QThreadPool image_pool_;
   app::AppState state_;
   QQmlApplicationEngine engine_;
   bool loaded_ = false;

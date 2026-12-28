@@ -22,6 +22,8 @@
 #include <vector>
 
 #include "mov/core/ascii.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
@@ -100,8 +102,8 @@ void append_row(std::string& out, core::Time whole, double value) {
 void append_station(std::string& out, const core::FileStation& station,
                     std::size_t index) {
   std::format_to(std::back_inserter(out), "{}    {:.6f}    {:.6f}\n",
-                 detail::imeds_name(station.name.view(), index),
-                 station.location.lat(), station.location.lon());
+                 imeds_name(station.name.view(), index), station.location.lat(),
+                 station.location.lon());
 }
 
 // ---- the checks that can fail, before anything is written
@@ -132,19 +134,9 @@ std::expected<void, FormatError> check_range(const core::StationTable& table,
   const auto last_index =
       static_cast<std::size_t>(last.base() - samples.begin()) - 1;
   for (const std::size_t j : {first_index, last_index}) {
-    if (not detail::in_imeds_range(times[j])) {
+    if (not imeds_holds(times[j])) {
       return std::unexpected{time_error(table.station(i), i.value(), j)};
     }
-  }
-  return {};
-}
-
-// A unit named "unknown" would read back as no unit.
-std::expected<void, FormatError> check_unit(const core::SeriesMeta& meta) {
-  const std::optional<core::Unit>& unit = meta.unit();
-  if (unit and core::ascii::equal_ignore_case(core::symbol(*unit), "unknown")) {
-    return std::unexpected{FormatError{.code = FormatErrc::noncanonical_unit,
-                                       .subject = "unknown"}};
   }
   return {};
 }
@@ -157,7 +149,7 @@ std::expected<Counts, FormatError> scan_imeds(const core::StationTable& table) {
         FormatError{.code = FormatErrc::wrong_column_count,
                     .subject = std::to_string(table.schema().size())}};
   }
-  if (auto unit = check_unit(table.schema().front()); not unit) {
+  if (auto unit = check_imeds_schema(table.schema().front()); not unit) {
     return std::unexpected{unit.error()};
   }
   Counts counts;
@@ -167,9 +159,8 @@ std::expected<Counts, FormatError> scan_imeds(const core::StationTable& table) {
     }
     const core::FileStation& station = table.station(i);
     counts.ids_not_written +=
-        station.id.view() != detail::imeds_name(station.name.view(), i.value())
-            ? 1U
-            : 0U;
+        station.id.view() != imeds_name(station.name.view(), i.value()) ? 1U
+                                                                        : 0U;
     visit_rows(table, i, counts, [&counts](core::Time, double value) {
       counts.reads_as_missing += detail::reads_as_missing(value) ? 1U : 0U;
       return true;
@@ -178,8 +169,19 @@ std::expected<Counts, FormatError> scan_imeds(const core::StationTable& table) {
   return counts;
 }
 
-std::string header_text(const core::SeriesMeta& meta, std::string_view source) {
+// "MetOceanViewer_water_level": the source, by our own name for an empty one,
+// and the quantity unless nothing is known of it.
+std::string source_text(const core::QuantityId& quantity,
+                        std::string_view source) {
   const std::string cleaned = underscored(source);
+  const std::string_view name =
+      cleaned.empty() ? detail::imeds_source : cleaned;
+  return quantity == core::QuantityId{}
+             ? std::string{name}
+             : std::format("{}_{}", name, core::token(quantity));
+}
+
+std::string header_text(const core::SeriesMeta& meta, std::string_view source) {
   const std::optional<core::VerticalDatum> datum = meta.datum();
   const std::string_view datum_text =
       datum ? core::to_string(*datum) : std::string_view{"none"};
@@ -189,8 +191,7 @@ std::string header_text(const core::SeriesMeta& meta, std::string_view source) {
   return std::format(
       "% IMEDS generic format\n% year month day hour min sec value\n"
       "{}    UTC    {}    {}\n",
-      cleaned.empty() ? std::string{"MetOceanViewer"} : cleaned, datum_text,
-      unit_text);
+      source_text(meta.quantity(), source), datum_text, unit_text);
 }
 
 // The IMEDS text of a table scan_imeds accepted, built in a buffer that is
@@ -232,12 +233,24 @@ std::vector<Warning> warnings_of(const Counts& counts) {
 
 }  // namespace
 
-namespace detail {
-
 std::string imeds_name(std::string_view name, std::size_t index) {
   const std::string cleaned = underscored(name);
   return cleaned.empty() ? std::format("station_{}", index) : cleaned;
 }
+
+std::expected<void, FormatError> check_imeds_schema(
+    const core::SeriesMeta& column) {
+  const std::optional<core::Unit>& unit = column.unit();
+  if (unit and core::ascii::equal_ignore_case(core::symbol(*unit), "unknown")) {
+    return std::unexpected{FormatError{.code = FormatErrc::noncanonical_unit,
+                                       .subject = "unknown"}};
+  }
+  return {};
+}
+
+bool imeds_holds(core::Time t) noexcept { return detail::in_imeds_range(t); }
+
+namespace detail {
 
 bool reads_as_missing(double value) {
   if (std::bit_cast<std::uint64_t>(value) ==
@@ -276,14 +289,15 @@ std::expected<Read<std::string>, FormatError> format_imeds(
                            .warnings = warnings_of(*counts)};
 }
 
-std::expected<std::vector<Warning>, Error> write_imeds(
-    const std::filesystem::path& path, const core::StationTable& table,
-    std::string_view source, const StopToken& stop) {
+std::expected<FileWritten, Error> write_imeds(const std::filesystem::path& path,
+                                              const core::StationTable& table,
+                                              std::string_view source,
+                                              const StopToken& stop) {
   const auto counts = scan_imeds(table);
   if (not counts) {
     return std::unexpected{Error{counts.error()}};
   }
-  const auto written = write_file_atomic(
+  auto written = write_file_atomic(
       path,
       [&table, source, &stop](std::ostream& out) {
         detail::ChunkSink sink{out, stop};
@@ -292,10 +306,7 @@ std::expected<std::vector<Warning>, Error> write_imeds(
         return sink.body_result();
       },
       stop);
-  if (not written) {
-    return std::unexpected{written.error()};
-  }
-  return warnings_of(*counts);
+  return file_written(std::move(written), warnings_of(*counts));
 }
 
 }  // namespace mov::io

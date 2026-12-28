@@ -155,6 +155,7 @@ struct Rig {
                   fetch,
                   {.catalogs = layers, .projects = projects},
                   time,
+                  time,
                   time};
 };
 
@@ -182,6 +183,7 @@ DetailsFrame {
         Layout.fillWidth: true
         details: frame.details
         display: frame.display
+        chartName: "Water level chart"
         onSettingsRequested: section => frame.settingsAsked = section
     }
 }
@@ -295,18 +297,17 @@ TEST_CASE("The Details bar at a CO-OPS station: Parameter, Datum, Range",
 
   CHECK(field(harness, "queryBar")->isVisible());
   CHECK(text_of(harness, "parameterField") == QStringLiteral("Water level"));
-  CHECK(text_of(harness, "datumField") == QStringLiteral("MLLW"));
-  CHECK(text_of(harness, "rangeField") == QStringLiteral("Last 24 hours"));
+  CHECK(text_of(harness, "datumField") == QStringLiteral("MSL"));
+  CHECK(text_of(harness, "rangeField") == QStringLiteral("Last 3 days"));
   // Screen readers hear each field's label and value, the value's meaning
   // as its description.
   CHECK(name_of(*field(harness, "parameterField")) ==
         QStringLiteral("Parameter: Water level"));
-  CHECK(name_of(*field(harness, "datumField")) ==
-        QStringLiteral("Datum: MLLW"));
+  CHECK(name_of(*field(harness, "datumField")) == QStringLiteral("Datum: MSL"));
   CHECK(name_of(*field(harness, "rangeField")) ==
-        QStringLiteral("Range: Last 24 hours, up to now"));
+        QStringLiteral("Range: Last 3 days, up to now"));
   CHECK(mov::test::accessible_description(*field(harness, "datumField")) ==
-        QStringLiteral("Mean lower low water"));
+        QStringLiteral("Mean sea level"));
 
   SECTION("Tab: the header's buttons, then Parameter, Datum and Range") {
     QQuickItem* const close = item_named(harness, "detailsCloseButton");
@@ -366,6 +367,7 @@ TEST_CASE("The Details bar at a CO-OPS station: Parameter, Datum, Range",
     mov::test::open_from_keyboard(harness, *field(harness, "datumField"),
                                   *popup);
     // Five datums: no filter field, the list takes the keys.
+    harness.press_key(Qt::Key_Down);  // MLLW
     harness.press_key(Qt::Key_Down);  // NAVD88
     harness.press_key(Qt::Key_Return);
     REQUIRE(mov::test::wait_until_closed(*popup));
@@ -485,21 +487,21 @@ TEST_CASE("A failed fetch keeps the Details bar", "[ui][details][query-bar]") {
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Failed);
   CHECK(field(harness, "queryBar")->isVisible());
-  CHECK(text_of(harness, "datumField") == QStringLiteral("MLLW"));
+  CHECK(text_of(harness, "datumField") == QStringLiteral("MSL"));
   CHECK(reason_of(harness, "datumField").isEmpty());
   // Another datum is a new request: the way out of a failure.
   const auto sent = rig.fake.log->requests.size();
   QObject* const popup = menu_popup(harness, "datumField");
   harness.click(*field(harness, "datumField"));
   REQUIRE(mov::test::wait_until_opened(*popup));
-  harness.press_key(Qt::Key_Up);  // MSL
+  harness.press_key(Qt::Key_Down);  // MLLW
   harness.press_key(Qt::Key_Return);
   REQUIRE(mov::test::wait_until_closed(*popup));
-  CHECK(text_of(harness, "datumField") == QStringLiteral("MSL"));
+  CHECK(text_of(harness, "datumField") == QStringLiteral("MLLW"));
   rig.time.advance(0ms);  // the edit's fetch starts in the next turn
   REQUIRE(rig.settle());
   CHECK(rig.fake.log->requests.size() > sent);
-  CHECK(rig.fake.log->urls().back().contains(QStringLiteral("datum=MSL")));
+  CHECK(rig.fake.log->urls().back().contains(QStringLiteral("datum=MLLW")));
   CHECK(field(harness, "queryBar")->isVisible());
 }
 
@@ -520,7 +522,7 @@ TEST_CASE("The Range popover: presets, a Custom range, the calendar",
   INFO(tree.toStdString());
   // The presets, the current one checked and focused.
   CHECK(tree.contains(
-      QStringLiteral("RadioButton \"Last 24 hours\" focused checked")));
+      QStringLiteral("RadioButton \"Last 3 days\" focused checked")));
   CHECK(tree.contains(QStringLiteral("RadioButton \"Last 30 days\"")));
   CHECK(tree.contains(QStringLiteral("EditableText \"From\"")));
   CHECK(tree.contains(QStringLiteral("EditableText \"To\"")));
@@ -533,7 +535,6 @@ TEST_CASE("The Range popover: presets, a Custom range, the calendar",
 
   SECTION("a preset applies on Enter and closes it") {
     harness.press_key(Qt::Key_Down);
-    harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
     REQUIRE(mov::test::wait_until_closed(*popover));
     CHECK(rig.query.rangeIndex() == 2);
@@ -545,7 +546,7 @@ TEST_CASE("The Range popover: presets, a Custom range, the calendar",
     auto* const from = mov::test::item_in(*content, "rangeFrom");
     auto* const to = mov::test::item_in(*content, "rangeTo");
     CHECK(from->property("text").toString() ==
-          QStringLiteral("Sep 30, 2026 03:00"));
+          QStringLiteral("Sep 28, 2026 03:00"));
     CHECK(to->property("text").toString() ==
           QStringLiteral("Oct 1, 2026 03:00"));
     // A day picked on the calendar goes to From, keeping its time, then
@@ -557,7 +558,7 @@ TEST_CASE("The Range popover: presets, a Custom range, the calendar",
     CHECK(from->property("text").toString() ==
           QStringLiteral("Sep 27, 2026 03:00"));
     CHECK(to->property("selected").toBool());
-    CHECK(rig.query.rangeIndex() == 0);  // nothing applied yet
+    CHECK(rig.query.rangeIndex() == 1);  // nothing applied yet
     // A wrong time says so, and nothing is fetched.
     const auto sent = rig.fake.log->requests.size();
     retype(harness, *to, QStringLiteral("tomorrow"));
@@ -567,7 +568,7 @@ TEST_CASE("The Range popover: presets, a Custom range, the calendar",
     CHECK(mov::test::item_in(*content, "rangeToProblem")->isVisible());
     harness.click(*mov::test::item_in(*content, "rangeFetch"));
     CHECK(popover->property("visible").toBool());
-    CHECK(rig.query.rangeIndex() == 0);
+    CHECK(rig.query.rangeIndex() == 1);
     // Before From: said once asked.
     retype(harness, *to, QStringLiteral("2026-09-20 12:00"));
     CHECK_FALSE(to->property("invalid").toBool());
@@ -581,7 +582,7 @@ TEST_CASE("The Range popover: presets, a Custom range, the calendar",
     harness.click(*mov::test::item_in(*content, "rangeFetch"));
     REQUIRE(mov::test::wait_until_closed(*popover));
     CHECK(rig.query.rangeIndex() == 4);
-    CHECK(text_of(harness, "rangeField") == QStringLiteral("Sep 27 – Sep 29"));
+    CHECK(text_of(harness, "rangeField") == QStringLiteral("Sep 27 – 29"));
     rig.time.advance(0ms);
     REQUIRE(rig.settle());
     CHECK(rig.fake.log->requests.size() > sent);
@@ -602,8 +603,49 @@ TEST_CASE("The Range popover: presets, a Custom range, the calendar",
   SECTION("Escape closes it, nothing applied") {
     harness.press_key(Qt::Key_Escape);
     REQUIRE(mov::test::wait_until_closed(*popover));
-    CHECK(rig.query.rangeIndex() == 0);
+    CHECK(rig.query.rangeIndex() == 1);
   }
+}
+
+TEST_CASE("Hourly water levels not published yet: the panel says why",
+          "[ui][details][query-bar]") {
+  // As CO-OPS answers for recent weeks: hourly_height has no data yet.
+  Rig rig{[](const HttpRequest& r) {
+    return r.url.toString().contains(QStringLiteral("product=hourly_height"))
+               ? mov::test::providers::json(mov::test::providers::bytes_of(
+                     "io/coops/error_no_data.json"))
+               : mov::test::providers::answer(r);
+  }};
+  QuickHarness harness;
+  load(harness, rig);
+  rig.select_pensacola();
+  REQUIRE(rig.settle());
+  const QString why = QStringLiteral(
+      "NOAA publishes hourly water levels only once they are verified, some "
+      "weeks later.");
+  const QQuickItem* const note = item_named(harness, "detailsObservedNote");
+  CHECK_FALSE(note->isVisible());
+
+  // Beside predictions: a note under them.
+  choose_parameter(rig, "Water level, hourly");
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK(note->isVisible());
+  CHECK(note->property("text").toString() == why);
+  // A range after now has no observations to publish.
+  const qint64 end = rig.query.rangeEndMs().toLongLong();
+  constexpr qint64 day = 86'400'000;
+  REQUIRE(rig.query.setCustomRange(end + day, end + 2 * day) ==
+          mov::app::Query::RangeOutcome::Accepted);
+  rig.time.advance(0ms);
+  REQUIRE(rig.settle());
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK_FALSE(note->isVisible());
+  rig.query.chooseRange(0);
+  // Alone: the empty state's sentence.
+  choose_parameter(rig, "Observed only, hourly");
+  CHECK(rig.details.kind() == Details::Kind::Failed);
+  CHECK(rig.details.messageTitle() == why);
+  CHECK_FALSE(note->isVisible());
 }
 
 TEST_CASE("Days after today are for a parameter with predictions",
@@ -642,7 +684,7 @@ TEST_CASE("Days after today are for a parameter with predictions",
             ->property("text") == QStringLiteral("After today"));
   harness.press_key(Qt::Key_Return);
   CHECK(popover->property("visible").toBool());
-  CHECK(rig.query.rangeIndex() == 0);
+  CHECK(rig.query.rangeIndex() == 1);
   harness.press_key(Qt::Key_Escape);
   REQUIRE(mov::test::wait_until_closed(*popover));
 
@@ -653,7 +695,7 @@ TEST_CASE("Days after today are for a parameter with predictions",
   CHECK_FALSE(to->property("invalid").toBool());
   harness.press_key(Qt::Key_Return);
   REQUIRE(mov::test::wait_until_closed(*popover));
-  CHECK(text_of(harness, "rangeField") == QStringLiteral("Sep 30 – Oct 9"));
+  CHECK(text_of(harness, "rangeField") == QStringLiteral("Sep 28 – Oct 9"));
   const QQuickItem* const note = item_named(harness, "rangeLimitNote");
   CHECK_FALSE(note->isVisible());
 
@@ -686,7 +728,7 @@ TEST_CASE("The Range calendar of an NDBC buoy starts in 1970",
   CHECK(reason->property("text").toString() ==
         QStringLiteral("NDBC data begin in 1970"));
   CHECK(mov::test::item_in(*content, "rangeFrom")->property("text") ==
-        QStringLiteral("Sep 30, 2026 03:00"));  // nothing picked
+        QStringLiteral("Sep 28, 2026 03:00"));  // nothing picked
   // Typed, the same limit and the same reason.
   QQuickItem* const from = mov::test::item_in(*content, "rangeFrom");
   retype(harness, *from, QStringLiteral("1969-12-31"));
@@ -826,7 +868,7 @@ TEST_CASE("The Range calendar's today is the day it is opened",
     // The fields show the same instants in the new zone.
     QQuickItem* const content = popover_content(harness);
     CHECK(mov::test::item_in(*content, "rangeFrom")->property("text") ==
-          QStringLiteral("Sep 29, 2026 22:00"));
+          QStringLiteral("Sep 27, 2026 22:00"));
     CHECK(mov::test::item_in(*content, "rangeTo")->property("text") ==
           QStringLiteral("Sep 30, 2026 22:00"));
   }
@@ -928,6 +970,28 @@ TEST_CASE("Fetch range fetches the same range again after a failure",
   CHECK(rig.fake.log->requests.size() > sent);
 }
 
+TEST_CASE("A second click closes the Range popover and the units menu",
+          "[ui][details][query-bar]") {
+  Rig rig{mov::test::providers::answer};
+  QuickHarness harness;
+  load(harness, rig);
+  rig.select_pensacola();
+  REQUIRE(rig.settle());
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  mov::test::check_clicks_toggle(harness, *field(harness, "rangeField"),
+                                 *range_popover(harness));
+  mov::test::check_popup_gap(harness, *field(harness, "rangeField"),
+                             *range_popover(harness));
+  harness.click(*field(harness, "rangeField"));
+  REQUIRE(mov::test::wait_until_closed(*range_popover(harness)));
+  const QQuickItem* const units = item_named(harness, "unitsButton");
+  const auto* const menu =
+      units->findChild<QObject*>(QStringLiteral("unitsMenu"));
+  REQUIRE(menu != nullptr);
+  mov::test::check_clicks_toggle(harness, *units, *menu);
+  mov::test::check_popup_gap(harness, *units, *menu);
+}
+
 TEST_CASE("The units quick menu edits the one setting",
           "[ui][details][query-bar]") {
   Rig rig{mov::test::providers::answer};
@@ -939,7 +1003,7 @@ TEST_CASE("The units quick menu edits the one setting",
   QQuickItem* const button = item_named(harness, "unitsButton");
   CHECK(name_of(*button) == QStringLiteral("Units and time zone"));
   CHECK(mov::test::accessible_description(*button) ==
-        QStringLiteral("m above MLLW, UTC"));
+        QStringLiteral("m above MSL, UTC"));
   auto* const menu = button->findChild<QObject*>(QStringLiteral("unitsMenu"));
   REQUIRE(menu != nullptr);
   mov::test::open_from_keyboard(harness, *button, *menu);
@@ -964,7 +1028,7 @@ TEST_CASE("The units quick menu edits the one setting",
           mov::core::UnitSystem::english);
     REQUIRE(mov::test::drive_until(
         [&rig] {
-          return rig.details.unitLine() == QStringLiteral("ft above MLLW");
+          return rig.details.unitLine() == QStringLiteral("ft above MSL");
         },
         10s));
     rig.time.advance(0ms);  // a fetch would start in the next turn
@@ -1086,9 +1150,20 @@ TEST_CASE("At the card's width the Details bar and units line elide nothing",
         },
         5s));
   };
-  // A Custom range's days, of this year.
+  // A Custom range's days, of this year; the accessible name in full.
   choose("2026-08-19 21:12", "2026-08-25 21:12");
-  REQUIRE(text_of(harness, "rangeField") == QStringLiteral("Aug 19 – Aug 25"));
+  REQUIRE(text_of(harness, "rangeField") == QStringLiteral("Aug 19 – 25"));
+  check_whole();
+  CHECK(name_of(*field(harness, "rangeField")) ==
+        QStringLiteral("Range: Custom range, Aug 19, 2026 21:12 to "
+                       "Aug 25, 2026 21:12 UTC"));
+  // Across a month, and of another year within one month.
+  choose("2026-07-28 21:12", "2026-08-25 21:12");
+  REQUIRE(text_of(harness, "rangeField") == QStringLiteral("Jul 28 – Aug 25"));
+  check_whole();
+  choose("2004-09-12", "2004-09-19");
+  REQUIRE(text_of(harness, "rangeField") ==
+          QStringLiteral("Sep 12 – 18, 2004"));
   check_whole();
   // With a year it does not fit (214 px; over two years, 251): it elides at
   // the field's most, its tooltip and accessible name whole.
@@ -1109,7 +1184,7 @@ TEST_CASE("At the card's width the Details bar and units line elide nothing",
   // The units line: the unit and datum whole, the zone as "UTC".
   const QQuickItem* const units = field(harness, "unitsButton");
   for (const QString& text :
-       {QStringLiteral("m above MLLW"), QStringLiteral("· UTC")}) {
+       {QStringLiteral("m above MSL"), QStringLiteral("· UTC")}) {
     INFO(text.toStdString());
     const QList<const QQuickItem*> labels = shown_texts(*units, text);
     REQUIRE(labels.size() == 1);

@@ -27,12 +27,11 @@
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <string>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "mov/app/list_row.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -40,10 +39,13 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/read_error.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_message.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
@@ -64,13 +66,61 @@ namespace {
 
 using view::AddStatus;
 
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
 [[nodiscard]] std::filesystem::path to_path(const QString& path) {
   return std::filesystem::path{path.toStdU16String()};
 }
+
+using StationsRead = std::expected<io::Read<core::StationTable>, io::Error>;
+using StationReader = StationsRead (*)(const std::filesystem::path&,
+                                       const io::ReadContext&);
+
+/// What `read` gave of its file, without where it came from.
+template <class File>
+[[nodiscard]] StationsRead only_table(
+    std::expected<io::Read<File>, io::Error> read) {
+  return std::move(read).transform([](io::Read<File> file) {
+    return std::move(file).transform(
+        [](File value) { return std::move(value.table); });
+  });
+}
+
+[[nodiscard]] StationsRead read_netcdf_stations(
+    const std::filesystem::path& path, const io::ReadContext& ctx) {
+  return only_table(io::read_station_netcdf(path, io::AllStations{}, ctx));
+}
+
+[[nodiscard]] StationsRead read_imeds_stations(
+    const std::filesystem::path& path, const io::ReadContext& ctx) {
+  return only_table(io::read_imeds(path, ctx));
+}
+
+/// The reader of a kind of file; null for one that Add data does not read.
+/// Where it runs is the kind's AddRoute.
+[[nodiscard]] constexpr StationReader reader_of(io::FileType kind) noexcept {
+  switch (kind) {
+    case io::FileType::station_netcdf:
+    case io::FileType::foreign_cf_netcdf:
+    case io::FileType::legacy_station_netcdf:
+      return &read_netcdf_stations;
+    case io::FileType::imeds:
+      return &read_imeds_stations;
+    case io::FileType::adcirc_netcdf:
+    case io::FileType::dflow_netcdf:
+    case io::FileType::adcirc_ascii:
+    case io::FileType::hwm_csv:
+    case io::FileType::unrecognized_text:
+    case io::FileType::unsupported_netcdf:
+    case io::FileType::other_format_netcdf:
+      break;
+  }
+  return nullptr;
+}
+// So read_table never meets a null one.
+static_assert(std::ranges::all_of(view::file_kind_table,
+                                  [](const view::FileKindInfo& kind) {
+                                    return view::is_read(kind.route) ==
+                                           (reader_of(kind.type) != nullptr);
+                                  }));
 
 /// The status line of a file whose stage runs.
 [[nodiscard]] QString running_text(const AddFile& file) {
@@ -124,21 +174,17 @@ using view::AddStatus;
 
 /// A message's sentences on one line.
 [[nodiscard]] QString one_line(const Message& message) {
-  QStringList parts;
-  for (const QString& part : {message.title, message.body}) {
-    if (not part.isEmpty()) {
-      parts.push_back(part);
-    }
-  }
+  QStringList parts{message.title, message.body};
+  parts.removeAll(QString{});
   return parts.join(QLatin1Char(' '));
 }
 
 /// The warnings as a line each.
 [[nodiscard]] QString warnings_text(const std::vector<io::Warning>& warnings) {
-  QStringList lines;
-  for (const io::Warning& warning : warnings) {
-    lines.push_back(QString::fromStdString(fetch::describe(warning)));
-  }
+  const QStringList lines =
+      to_list(warnings | std::views::transform([](const io::Warning& warning) {
+                return to_qstring(fetch::describe(warning));
+              }));
   return lines.join(QLatin1Char('\n'));
 }
 
@@ -211,8 +257,7 @@ int AddFileListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant AddFileListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const AddFile& file = files_[static_cast<std::size_t>(index.row())];
@@ -338,11 +383,7 @@ bool AddData::accepts(const QList<QUrl>& urls) {
 }
 
 QStringList AddData::nameFilters() {
-  QStringList filters;
-  for (const std::string& filter : view::add_name_filters()) {
-    filters.push_back(QString::fromStdString(filter));
-  }
-  return filters;
+  return to_list(view::add_name_filters() | std::views::transform(to_qstring));
 }
 
 void AddData::addFiles(const QList<QUrl>& urls) {
@@ -408,12 +449,11 @@ void AddData::act(ActionId id, RequestGeneration generation) {
     return;
   }
   progress_shown_ = false;  // the toast is gone already
-  std::vector<std::uint64_t> batch;
-  for (const AddFile& file : files_.files()) {
-    if (file.silent and view::pending(file.status)) {
-      batch.push_back(file.key);
-    }
-  }
+  const auto batch = core::to_vector(
+      files_.files() | std::views::filter([](const AddFile& file) {
+        return file.silent and view::pending(file.status);
+      }) |
+      std::views::transform(&AddFile::key));
   for (const std::uint64_t key : batch) {
     if (const auto row = files_.row_of(key)) {
       cancel(*row);
@@ -514,20 +554,25 @@ void AddData::on_detected(std::uint64_t key,
   finish(key, AddStatus::unreadable, to_qstring(info.reason));
 }
 
+std::expected<AddData::TableRead, io::Error> AddData::read_table(
+    io::FileType kind, const std::filesystem::path& path,
+    const io::ReadContext& ctx) {
+  return reader_of(kind)(path, ctx).transform(
+      [kind](io::Read<core::StationTable> read) {
+        return TableRead{.table = std::make_shared<const core::StationTable>(
+                             std::move(read.value)),
+                         .warnings = std::move(read.warnings),
+                         .kind = kind};
+      });
+}
+
 void AddData::read_netcdf(std::uint64_t key, io::FileType kind) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
   const auto posted = queue_.read(
       [path = to_path(file->path), kind](
           const io::ReadContext& ctx) -> std::expected<TableRead, io::Error> {
-        return io::read_station_netcdf(path, io::AllStations{}, ctx)
-            .transform([kind](io::Read<io::StationFile> read) {
-              return TableRead{
-                  .table = std::make_shared<const core::StationTable>(
-                      std::move(read.value.table)),
-                  .warnings = std::move(read.warnings),
-                  .kind = kind};
-            });
+        return read_table(kind, path, ctx);
       });
   file->queued_stop = posted.stop;
   file->queued_future = posted.result;
@@ -573,14 +618,9 @@ void AddData::start_text(std::uint64_t key, io::FileType kind) {
         const io::ReadContext ctx{.limits = {}, .stop = core::StopToken{[stop] {
                                                   return stop->load();
                                                 }}};
-        auto parsed = io::read_imeds(path, ctx);
-        if (not parsed) {
-          return std::unexpected{ReadError{std::move(parsed).error()}};
-        }
-        return TableRead{.table = std::make_shared<const core::StationTable>(
-                             std::move(parsed->value.table)),
-                         .warnings = std::move(parsed->warnings),
-                         .kind = kind};
+        return read_table(kind, path, ctx).transform_error([](io::Error error) {
+          return ReadError{std::move(error)};
+        });
       },
       [](fetch::Thrown thrown) noexcept -> Result {
         return std::unexpected{ReadError{thrown}};
@@ -792,14 +832,12 @@ void AddData::start_batch() {
 }
 
 Toast AddData::progress_toast() {
-  std::size_t total = 0;
-  std::size_t done = 0;
-  for (const AddFile& file : files_.files()) {
-    if (file.silent) {
-      ++total;
-      done += view::pending(file.status) ? 0U : 1U;
-    }
-  }
+  const auto total = static_cast<std::size_t>(
+      std::ranges::count_if(files_.files(), &AddFile::silent));
+  const auto done = static_cast<std::size_t>(
+      std::ranges::count_if(files_.files(), [](const AddFile& file) {
+        return file.silent and not view::pending(file.status);
+      }));
   return Toast{
       .kind = Toast::Kind::info,
       .message = {.title = total == 1
@@ -812,7 +850,10 @@ Toast AddData::progress_toast() {
                       .generation = RequestGeneration{batch_},
                       .actions = {ToastAction{.label = QStringLiteral("Cancel"),
                                               .id = cancel_batch}}},
-      .progress = ToastProgress{.done = done, .total = total}};
+      .work = ToastWork{.progress = total == 0
+                                        ? std::nullopt
+                                        : std::optional{ToastProgress{
+                                              .done = done, .total = total}}}};
 }
 
 void AddData::withdraw_progress() {
@@ -827,12 +868,12 @@ void AddData::settle_batch() {
   if (dialog_open_) {
     return;
   }
-  std::vector<view::AddOutcome> batch;
-  for (const AddFile& file : files_.files()) {
-    if (file.silent) {
-      batch.push_back({.status = file.status, .warnings = file.warnings});
-    }
-  }
+  const auto batch =
+      core::to_vector(files_.files() | std::views::filter(&AddFile::silent) |
+                      std::views::transform([](const AddFile& file) {
+                        return view::AddOutcome{.status = file.status,
+                                                .warnings = file.warnings};
+                      }));
   if (std::ranges::any_of(batch, view::needs_dialog)) {
     set_dialog_open(true);
     return;
@@ -848,12 +889,11 @@ void AddData::settle_batch() {
 }
 
 void AddData::end_batch() {
-  QStringList added;
-  for (const AddFile& file : files_.files()) {
-    if (file.silent and file.status == AddStatus::added) {
-      added.push_back(file.name);
-    }
-  }
+  const QStringList added =
+      to_list(files_.files() | std::views::filter([](const AddFile& file) {
+                return file.silent and file.status == AddStatus::added;
+              }) |
+              std::views::transform(&AddFile::name));
   files_.remove_if([](const AddFile& file) { return file.silent; });
   progress_timer_->stop();
   const bool shown = std::exchange(progress_shown_, false);

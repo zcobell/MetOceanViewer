@@ -342,24 +342,17 @@ std::optional<StationNcVersion> parse_station_nc_version(
 
 std::optional<CfVersion> parse_cf_conventions(
     std::string_view conventions) noexcept {
-  constexpr std::string_view separators = " \t\n\r,";
   constexpr std::string_view prefix = "CF-";
-  while (not conventions.empty()) {
-    const std::size_t start = conventions.find_first_not_of(separators);
-    if (start == std::string_view::npos) {
-      break;
+  const auto separates = [](char c) {
+    return std::string_view{" \t\n\r,"}.contains(c);
+  };
+  while (const auto word = core::ascii::next_word(conventions, separates)) {
+    if (not word->starts_with(prefix)) {
+      continue;
     }
-    conventions.remove_prefix(start);
-    const std::size_t end = conventions.find_first_of(separators);
-    const std::string_view token = conventions.substr(0, end);
-    if (token.starts_with(prefix)) {
-      if (const auto v =
-              parse_station_nc_version(token.substr(prefix.size()))) {
-        return CfVersion{.major = v->major, .minor = v->minor};
-      }
+    if (const auto v = parse_station_nc_version(word->substr(prefix.size()))) {
+      return CfVersion{.major = v->major, .minor = v->minor};
     }
-    conventions.remove_prefix(end == std::string_view::npos ? conventions.size()
-                                                            : end);
   }
   return std::nullopt;
 }

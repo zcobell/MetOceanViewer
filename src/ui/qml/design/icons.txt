@@ -44,12 +44,22 @@ unfold_less
 language
 add
 
-# Details panel: favorite, download, expand, close, Retry
+# Details panel: favorite, download, expand, close, Retry; Compare's Remove all
 star
+playlist_remove
 download
 open_in_full
+stacked_line_chart
+stop_circle
 close
 refresh
+
+# Export dialog: the CSV, IMEDS, station netCDF, PNG and PDF formats
+table
+description
+dataset
+image
+picture_as_pdf
 
 # Pickers, menus, toasts
 expand_more
@@ -66,8 +76,8 @@ info
 warning
 error
 
-# Map controls: basemap picker, reset view, zoom out (zoom in is `add`)
-layers
+# Map controls: the map's style, reset view, zoom out (zoom in is `add`)
+map
 recenter
 remove
 

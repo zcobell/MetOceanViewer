@@ -120,7 +120,7 @@ class DataRequest;
 /// sublocation at a site with several sublocation groups and none without
 /// one AmbiguousSeries (with their keys); no series, or no epoch meeting the
 /// range, NoData; a series of the other collection WrongCollection. Each
-/// failure is labelled Resolution{0}.
+/// failure is labeled Resolution{0}.
 [[nodiscard]] std::expected<DataRequest<core::usgs::Continuous>, Failure> bind(
     const core::usgs::Continuous& request,
     const std::vector<core::usgs::SeriesInfo>& rows);

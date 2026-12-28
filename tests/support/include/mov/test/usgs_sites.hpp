@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,6 +20,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 
 namespace mov::test::usgs {
@@ -44,7 +46,7 @@ struct Series {
   std::string_view code;
   cu::StatisticId statistic = cu::StatisticId::instantaneous();
   std::optional<std::string_view> where = std::nullopt;
-  std::string_view description = "";
+  std::string_view description{};
   std::optional<std::string_view> name = std::nullopt;
   std::optional<core::Unit> unit = std::nullopt;
   /// The day of the last value; nullopt: ongoing.
@@ -69,11 +71,8 @@ struct Series {
 
 /// The site's series.
 [[nodiscard]] inline cu::SiteSeries site(const std::vector<Series>& series) {
-  std::vector<cu::SeriesInfo> rows;
-  for (const Series& s : series) {
-    rows.push_back(info(s));
-  }
-  auto set = cu::SeriesSet::make(std::move(rows));
+  auto set = cu::SeriesSet::make(
+      core::to_vector(series | std::views::transform(info)));
   REQUIRE(set.has_value());
   return cu::SiteSeries{std::move(set).value_or(cu::SeriesSet{})};
 }

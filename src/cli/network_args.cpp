@@ -40,6 +40,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/windows.hpp"
@@ -94,16 +95,9 @@ std::expected<void, UsageError> no_extra(const CommandSpec& command,
   return {};
 }
 
-std::optional<std::vector<double>> numbers(std::string_view text) {
-  std::vector<double> out;
-  for (const std::string_view part : split_commas(text)) {
-    const auto number = io::detail::parse_double(part);
-    if (not number) {
-      return std::nullopt;
-    }
-    out.push_back(*number);
-  }
-  return out;
+std::expected<std::vector<double>, io::detail::NumberError> numbers(
+    std::string_view text) {
+  return core::traverse(split_commas(text), &io::detail::parse_double);
 }
 
 // ---- providers and station types ------------------------------------------
@@ -225,7 +219,7 @@ std::expected<StationList<P>, UsageError> parse_ids(const CommandSpec& command,
     if (not id) {
       return Usage{bad_value(command, station_option.name, part, expected)};
     }
-    if (std::ranges::find(out.ids, *id) != out.ids.end()) {
+    if (std::ranges::contains(out.ids, *id)) {
       return Usage{
           bad_value(command, station_option.name, part, "each station once")};
     }
@@ -253,7 +247,7 @@ std::expected<BoundingBox, UsageError> parse_bbox(const CommandSpec& command,
 std::expected<Near, UsageError> parse_near(const CommandSpec& command,
                                            std::string_view value) {
   constexpr std::string_view expected =
-      "LON,LAT[,KM] in degrees, and a positive radius in kilometres";
+      "LON,LAT[,KM] in degrees, and a positive radius in kilometers";
   const auto n = numbers(value);
   if (not n or n->size() < 2 or n->size() > 3) {
     return Usage{bad_value(command, near_option.name, value, expected)};
@@ -817,7 +811,7 @@ std::expected<std::vector<core::QuantityId>, UsageError> parse_columns(
           bad_value(command, column_option.name, part,
                     std::format("standard-met columns: {}", token_list()))};
     }
-    if (std::ranges::find(out, *quantity) != out.end()) {
+    if (std::ranges::contains(out, *quantity)) {
       return Usage{
           bad_value(command, column_option.name, part, "each column once")};
     }

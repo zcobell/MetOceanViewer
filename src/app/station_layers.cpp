@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -17,13 +18,16 @@
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/search_fold.hpp"
+#include "mov/app/to_list.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/in_view.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 #include "mov/view/type_visibility.hpp"
 
@@ -37,8 +41,7 @@ using core::provider::Usgs;
 
 /// A name folded as station search folds it.
 [[nodiscard]] std::string fold(std::string_view name) {
-  return fold_for_search(
-      QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size())));
+  return fold_for_search(to_qstring(name));
 }
 
 /// The catalog's network tree, the home country first.
@@ -47,22 +50,26 @@ using core::provider::Usgs;
   return view::NetworkTree{view::catalog_networks(), home, fold};
 }
 
+/// What a provider's payload draws in the view, once it is counted.
+[[nodiscard]] std::optional<std::uint32_t> drawn_of(
+    const std::optional<view::InViewCounts>& counts) noexcept {
+  return counts.transform([](const view::InViewCounts& c) { return c.drawn; });
+}
+
 /// The counts by the tree's numbers: each type number's station type in its
 /// provider's counts, each network's drawn stations.
 [[nodiscard]] TreeCounts tree_counts(const NetworkCounts& counts) {
-  TreeCounts out;
-  for (const core::StationType t : view::catalog_tree_types) {
-    const auto network = view::network_index(core::source_of(t));
-    out.by_type.push_back(
-        network ? counts[*network].transform(
-                      [t](const view::InViewCounts& c) { return c.of(t); })
-                : std::nullopt);
-  }
-  for (const std::optional<view::InViewCounts>& c : counts) {
-    out.by_network.push_back(
-        c.transform([](const view::InViewCounts& n) { return n.drawn; }));
-  }
-  return out;
+  const auto of_type = [&counts](core::StationType t) {
+    return view::network_index(core::source_of(t))
+        .and_then([&](view::Network network) {
+          return counts[network].transform(
+              [t](const view::InViewCounts& c) { return c.of(t); });
+        });
+  };
+  return {
+      .by_type = core::to_vector(view::catalog_tree_types |
+                                 std::views::transform(of_type)),
+      .by_network = core::to_vector(counts | std::views::transform(drawn_of))};
 }
 
 }  // namespace
@@ -157,13 +164,7 @@ void StationLayers::update_rows() {
 }
 
 std::optional<std::uint32_t> StationLayers::drawn_in_view() const noexcept {
-  std::optional<std::uint32_t> sum;
-  for (const std::optional<view::InViewCounts>& counts : counts_) {
-    if (counts) {
-      sum = sum.value_or(0) + counts->drawn;
-    }
-  }
-  return sum;
+  return view::sum_of_known(counts_ | std::views::transform(drawn_of));
 }
 
 LayerSource* StationLayers::source(const QString& token) {
@@ -176,15 +177,13 @@ LayerSource* StationLayers::source(const QString& token) {
 }
 
 QStringList StationLayers::shownTypes() const {
-  QStringList tokens;
-  for (const core::StationType t : core::every_station_type) {
-    if (shown_.contains(t)) {
-      const std::string_view token = core::to_token(t);
-      tokens.push_back(QString::fromUtf8(token.data(),
-                                         static_cast<qsizetype>(token.size())));
-    }
-  }
-  return tokens;
+  return to_list(core::every_station_type |
+                 std::views::filter([this](core::StationType t) {
+                   return shown_.contains(t);
+                 }) |
+                 std::views::transform([](core::StationType t) {
+                   return to_qstring(core::to_token(t));
+                 }));
 }
 
 }  // namespace mov::app

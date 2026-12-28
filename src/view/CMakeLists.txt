@@ -14,24 +14,45 @@ mov_add_module(
         camera_view.cpp
         civil_time.cpp
         add_data.cpp
+        axis_key.cpp
+        chart_facts.cpp
+        compare.cpp
+        compare_mark.cpp
         coops_choice.cpp
+        cursor_path.cpp
+        dash.cpp
+        decimate.cpp
         display.cpp
+        export.cpp
+        fly_out.cpp
         history_limit.cpp
         in_view.cpp
+        letter_column.cpp
         map_description.cpp
         network_tree.cpp
+        parting_box.cpp
         pick.cpp
+        plot_series.cpp
         project_payload.cpp
         project_summary.cpp
         query_state.cpp
+        same_place.cpp
         saved_station.cpp
         search.cpp
         scale_bar.cpp
         series_display.cpp
         settings.cpp
         station_payload.cpp
+        tick_label_places.cpp
         type_states.cpp
+        time_steps.cpp
+        time_ticks.cpp
         usgs_series_menu.cpp
+        value_axis.cpp
+        value_digits.cpp
         view_scale.cpp
+        viewport.cpp
+        visible_range.cpp
+        zone_offsets.cpp
     PUBLIC_LINK mov::core mov::io mov::fetch
 )

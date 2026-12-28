@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <string_view>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -22,15 +21,18 @@
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
+#include "mov/app/stall_clock.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/to_message.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/fetch/progress.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/take_finished.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 
 namespace mov::app {
 
@@ -96,8 +98,8 @@ CatalogRefresher::~CatalogRefresher() = default;
 template <io::CatalogProvider P>
 void CatalogRefresher::make_slot(TimerSource& timers) {
   Slot<P>& s = slot<P>();
-  s.stall_timer =
-      timers.make_timer([this] { stop(slot<P>(), Stopping::stalled); });
+  s.stall = std::make_unique<StallClock>(
+      timers, stall_timeout, [this] { stop(slot<P>(), Stopping::stalled); });
   s.settle_watcher =
       std::make_unique<QFutureWatcher<providers::Refreshed<P>>>();
   QObject::connect(s.settle_watcher.get(), &QFutureWatcherBase::finished, this,
@@ -138,8 +140,8 @@ RefreshStart CatalogRefresher::start(RefreshTrigger trigger) {
       *this, [this, &s, generation](fetch::Progress progress) {
         on_progress(s, generation, progress);
       });
-  s.stall_timer->start(stall_timeout);
-  watch_settle(s, std::move(refreshing.settled));
+  s.stall->start();
+  watch_settle(s, refreshing.settled);
   Q_EMIT changed();
   return RefreshStart::started;
 }
@@ -160,11 +162,11 @@ RefreshStart CatalogRefresher::join(Slot<P>& s, RefreshTrigger trigger) {
 }
 
 template <io::CatalogProvider P>
-void CatalogRefresher::watch_settle(Slot<P>& s,
-                                    QFuture<providers::Refreshed<P>> settled) {
+void CatalogRefresher::watch_settle(
+    Slot<P>& s, const QFuture<providers::Refreshed<P>>& settled) {
   // The watcher is idle: the previous settle was delivered before its
   // refresh could end, and a refresh starts only when none runs.
-  s.settle_watcher->setFuture(std::move(settled));
+  s.settle_watcher->setFuture(settled);
 }
 
 template <io::CatalogProvider P>
@@ -225,10 +227,12 @@ void CatalogRefresher::on_progress(Slot<P>& s, std::uint64_t generation,
   if (not is_current(s, generation) or s.stopping) {
     return;
   }
-  // Any change restarts the stall: a request done, or body bytes.
-  s.state.running->progress = progress;
-  s.stall_timer->start(stall_timeout);
-  Q_EMIT changed();
+  s.stall->hear(progress);
+  if (std::optional<fetch::Units>& told = s.state.running->progress;
+      told != progress.units) {
+    told = progress.units;
+    Q_EMIT changed();
+  }
 }
 
 void CatalogRefresher::refreshNow() {
@@ -256,7 +260,7 @@ void CatalogRefresher::stop(Slot<P>& s, Stopping why) {
 
 template <io::CatalogProvider P>
 void CatalogRefresher::stop_watching(Slot<P>& s) {
-  s.stall_timer->stop();
+  s.stall->stop();
   s.progress_watch = providers::ProgressWatch{};
 }
 
@@ -325,10 +329,8 @@ int CatalogRefresher::progressTotal() const noexcept {
 QStringList CatalogRefresher::statusLines() const {
   QStringList lines;
   view::for_each_listed_provider([this, &lines]<class P>() {
-    constexpr std::string_view label = view::network_label<P>;
     lines.push_back(QStringLiteral("%1: %2").arg(
-        QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size())),
-        refresh_status(this->state<P>())));
+        to_qstring(view::network_label<P>), refresh_status(this->state<P>())));
   });
   return lines;
 }

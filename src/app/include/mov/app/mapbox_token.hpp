@@ -36,7 +36,7 @@ class MapboxToken {
 
   /// The token itself, for the style's requests and the keychain.
   [[nodiscard]] std::string_view reveal() const& noexcept { return token_; }
-  std::string_view reveal() const&& = delete;
+  [[nodiscard]] std::string_view reveal() const&& = delete;
 
   friend bool operator==(const MapboxToken&, const MapboxToken&) = default;
 

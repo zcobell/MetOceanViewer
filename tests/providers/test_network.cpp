@@ -426,9 +426,10 @@ TEST_CASE("a 429 cools the origin down for every job",
   CHECK(sent[1] - sent[0] >= std::chrono::milliseconds{900});
 }
 
-TEST_CASE("background work waits while interactive work is queued",
+TEST_CASE("the most urgent of the queued work goes first",
           "[providers][network][gate]") {
-  // The blocker's first file hangs until both others are queued.
+  // The blocker's first file hangs until the others are queued, the least
+  // urgent first.
   auto fake = fake_network([](const HttpRequest& r) {
     const bool blocker = r.url.path().contains(QStringLiteral("41001"));
     return FakeResponse{
@@ -437,19 +438,17 @@ TEST_CASE("background work waits while interactive work is queued",
                         : std::chrono::milliseconds{0}};
   });
   NdbcProvider provider{*fake.network};
-  const auto request = [](std::string_view id) {
-    return core::ndbc::StdMet{
-        .station = station<core::provider::Ndbc>(id),
-        .range = span(at(2020y / 1 / 1), at(2020y / 2 / 1))};
+  const auto fetched = [&](std::string_view id, mov::fetch::Priority priority) {
+    return raw(provider.fetch(
+        core::ndbc::StdMet{.station = station<core::provider::Ndbc>(id),
+                           .range = span(at(2020y / 1 / 1), at(2020y / 2 / 1))},
+        FetchOptions{.priority = priority}));
   };
-  auto blocker = raw(provider.fetch(request("41001")));
-  auto background = raw(
-      provider.fetch(request("41002"),
-                     FetchOptions{.priority = mov::fetch::Priority::background,
-                                  .strictness = mov::fetch::Strictness::strict,
-                                  .timeout = std::nullopt,
-                                  .retry = std::nullopt}));
-  auto interactive = raw(provider.fetch(request("41003")));
+  using enum mov::fetch::Priority;
+  auto blocker = fetched("41001", interactive);
+  auto last = fetched("41002", background);
+  auto compared = fetched("41004", secondary);
+  auto selected = fetched("41003", interactive);
   // The blocker's later files would hang too: answer each as it comes.
   REQUIRE(mov::test::drive_until(
       [&] {
@@ -461,12 +460,14 @@ TEST_CASE("background work waits while interactive work is queued",
       },
       60s));
   REQUIRE(mov::test::drive(blocker, 60s));
-  REQUIRE(mov::test::drive(background, 60s));
-  REQUIRE(finish(interactive));
+  REQUIRE(mov::test::drive(last, 60s));
+  REQUIRE(mov::test::drive(compared, 60s));
+  REQUIRE(finish(selected));
   const auto order = started(*fake.log);
-  REQUIRE(order.size() == 3);
+  REQUIRE(order.size() == 4);
   CHECK(order[1].contains(QStringLiteral("41003")));
-  CHECK(order[2].contains(QStringLiteral("41002")));
+  CHECK(order[2].contains(QStringLiteral("41004")));
+  CHECK(order[3].contains(QStringLiteral("41002")));
 }
 
 namespace {

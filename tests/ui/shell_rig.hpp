@@ -39,13 +39,15 @@
 namespace mov::test {
 
 /// The Shell as Main.qml places it, with counters for what it asks of
-/// Main.qml (`quits`, `documentationRequests`, `addFilesRequests`), for
-/// the triggers of the
-/// commands not built yet (`disabledTriggers`) and of Search
-/// (`searchTriggers`); `fallback` stands in for the map. `withMenuBar`
-/// adds the macOS menu bar, as Main.qml does on macOS. The map keeps
-/// `mapBottomInset` at the bottom for its attribution. `narrowest` makes
-/// the window the narrowest the app allows.
+/// Main.qml (`quits`, `linkRequests`, `addFilesRequests`,
+/// `saveFileRequests`), for the triggers of the commands not built yet
+/// (`disabledTriggers`) and of Search (`searchTriggers`); `fallback` stands in
+/// for the map. `withMenuBar` adds the macOS menu bar, as Main.qml does on
+/// macOS. `asideMoves` counts how often the map's controls went beside Details
+/// or back. The map keeps `mapBottomInset` at the bottom for its attribution.
+/// `narrowest` makes the window the narrowest the app allows. The export's save
+/// dialog, wired as in Main.qml, opens only `withSaveDialog`. `strangerDialog`
+/// is one that the Shell does not have.
 inline const QByteArray shell_in_window = R"(
 import QtQuick
 import MetOceanViewer
@@ -58,6 +60,11 @@ Shell {
     property url lastLink
     property int disabledTriggers: 0
     property int searchTriggers: 0
+    property int asideMoves: 0
+    property int saveFileRequests: 0
+    property url lastSaveFile
+    property string lastSaveFilter
+    property bool withSaveDialog: false
     property bool withMenuBar: false
     property bool narrowest: false
     width: shell.narrowest ? Tokens.windowMinimumWidth : 1280
@@ -70,14 +77,37 @@ Shell {
         shell.linkRequests += 1;
         shell.lastLink = link;
     }
+    choosingExportFile: saveDialog.visible
+    onSaveFileRequested: (file, nameFilter) => {
+        shell.saveFileRequests += 1;
+        shell.lastSaveFile = file;
+        shell.lastSaveFilter = nameFilter;
+        if (shell.withSaveDialog)
+            saveDialog.choose(file, nameFilter);
+    }
+    ExportFileDialog {
+        id: saveDialog
+        objectName: "exportFileDialog"
+        exporter: shell.appState.exporter
+    }
     Component.onCompleted: {
         for (const name of ["newSession", "openSession", "saveSession", "saveSessionAs"])
             shell.actions[name].triggered.connect(() => shell.disabledTriggers += 1);
         shell.actions.search.triggered.connect(() => shell.searchTriggers += 1);
     }
+    Connections {
+        target: shell.mapLayout
+        function onControlsAsideChanged() {
+            shell.asideMoves += 1;
+        }
+    }
     Item {
         id: fallback
         objectName: "fallback"
+    }
+    ModalHost {
+        objectName: "strangerDialog"
+        title: "A stranger"
     }
     Loader {
         active: shell.withMenuBar
@@ -110,12 +140,18 @@ using ShellAnswers =
 }
 
 /// `dir`'s options over a FakeTransport answering with `answers`: the
-/// tests never reach the real network.
-[[nodiscard]] inline app::AppServicesOptions shell_options(
-    const std::filesystem::path& dir, ShellAnswers answers) {
-  app::AppServicesOptions options = app::AppServicesOptions::in_directory(dir);
-  options.transport = [answers = std::move(answers)] {
-    return std::make_unique<providers::FakeTransport>(answers);
+/// tests never reach the real network. `made`, if any, is told of it.
+[[nodiscard]] inline mov::app::AppServicesOptions shell_options(
+    const std::filesystem::path& dir, ShellAnswers answers,
+    providers::FakeTransport** made = nullptr) {
+  mov::app::AppServicesOptions options =
+      mov::app::AppServicesOptions::in_directory(dir);
+  options.transport = [answers = std::move(answers), made] {
+    auto transport = std::make_unique<providers::FakeTransport>(answers);
+    if (made != nullptr) {
+      *made = transport.get();
+    }
+    return transport;
   };
   // Not the machine's.
   options.home_country = view::united_states;
@@ -128,7 +164,8 @@ struct ShellRig {
   explicit ShellRig(const std::filesystem::path& dir,
                     ShellWindow size = ShellWindow::usual,
                     ShellAnswers answers = not_found())
-      : root{shell_options(dir, std::move(answers)), ui::NoMapboxCheck{}} {
+      : root{shell_options(dir, std::move(answers), &transport),
+             mov::ui::NoMapboxCheck{}} {
     static_cast<void>(require_loaded(harness.load_source(
         shell_in_window,
         {{QStringLiteral("appState"),
@@ -138,12 +175,14 @@ struct ShellRig {
   }
 
   [[nodiscard]] QObject& shell() const { return harness.root(); }
-  [[nodiscard]] app::AppState& state() { return root.state(); }
+  [[nodiscard]] mov::app::AppState& state() { return root.state(); }
   [[nodiscard]] int counter(const char* name) const {
     return shell().property(name).toInt();
   }
 
-  ui::CompositionRoot root;
+  /// The network's, which `root` owns.
+  providers::FakeTransport* transport = nullptr;
+  mov::ui::CompositionRoot root;
   QuickHarness harness;
 };
 
@@ -216,7 +255,8 @@ inline QString name_of(const std::map<QString, QObject*>& commands,
 }
 
 /// The names of the commands `menu`'s rows run, top to bottom: a
-/// CommandRow's `command`, a MenuItem's `action`. Separators run none.
+/// CommandRow's or a menu bar item's `command`, a MenuItem's `action`.
+/// Separators run none.
 inline QStringList menu_commands(QObject& menu,
                                  const std::map<QString, QObject*>& commands) {
   QStringList names;

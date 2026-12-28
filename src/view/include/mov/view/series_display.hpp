@@ -8,19 +8,25 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "mov/core/meta.hpp"
+#include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/dash.hpp"
+#include "mov/view/plot_series.hpp"
+#include "mov/view/value_axis.hpp"
+#include "mov/view/value_digits.hpp"
 
 /// What the Details panel shows of a fetched station's series
-/// (docs/gui-design.md §4.4, §4.7): the series in the display units, the
-/// stat tiles and the footer's count and interval. A pure function of the
-/// series and the unit system, run on a worker (§3.4 rule 1); app formats
-/// the result for display.
+/// (docs/gui-design.md §4.4, §4.7): the series in the display units with their
+/// drawings (docs/chart-design.md §5.1), the stat tiles and the footer's count
+/// and interval. A pure function of the series and the unit system, run on a
+/// worker (§3.4 rule 1); app formats the result for display.
 namespace mov::view {
 
 /// A series' part in the panel: its color in the chart (Tokens' series
@@ -65,23 +71,118 @@ inline constexpr std::uint8_t series_color_count = 7;
       own + (other_index % (series_color_count - own)))};
 }
 
+/// A fetched series' part. Not a residual: display_series alone makes that,
+/// so a list holds at most one, and none beside a residual_error.
+enum class InputRole : std::uint8_t { observed, predicted, other };
+
+[[nodiscard]] constexpr SeriesRole series_role(InputRole role) noexcept {
+  switch (role) {
+    case InputRole::observed:
+      return SeriesRole::observed;
+    case InputRole::predicted:
+      return SeriesRole::predicted;
+    case InputRole::other:
+      break;
+  }
+  return SeriesRole::other;
+}
+
 /// A fetched series and its part, as the provider's result gives it.
 struct SeriesInput {
   core::TimeSeries series;
-  SeriesRole role;
+  InputRole role;
 };
 
-/// A series as the panel shows it.
-struct ShownSeries {
-  /// In the display units when its unit converts (core::convert), else as
-  /// fetched: its metadata always names the unit its values are in.
-  core::TimeSeries series;
-  SeriesRole role;
-  SeriesColor color;
+/// A series as the panel shows it, with its drawing: the series, in the
+/// display units when its unit converts (core::convert), else as fetched
+/// (its metadata always names the unit its values are in), and the
+/// PlotSeries the chart draws. Only make builds one, from the series alone,
+/// so plot() is always PlotSeries::make(series()): the line drawn cannot be
+/// another series', nor in other units. Its color and its first visibility
+/// follow from its role.
+class ShownSeries {
+ public:
+  /// `series` as it is; `other_index` counts the other series before it
+  /// (series_color). O(n), up to about 15 ms for a year of minutes
+  /// (PlotSeries::make): run it on the pool. Its digits are those of its
+  /// values.
+  [[nodiscard]] static ShownSeries make(core::TimeSeries series,
+                                        SeriesRole role,
+                                        std::size_t other_index);
+  /// The same of values that were computed from ones with `digits`, by a
+  /// conversion or a subtraction, and have none of their own.
+  [[nodiscard]] static ShownSeries make(core::TimeSeries series,
+                                        SeriesRole role,
+                                        std::size_t other_index,
+                                        ValueDigits digits);
+
+  ShownSeries(const ShownSeries&) = default;
+  ShownSeries(ShownSeries&&) = default;
+  /// Copies, then moves: a copy that throws leaves the old series with its
+  /// own drawing.
+  ShownSeries& operator=(const ShownSeries& other) {
+    return *this = ShownSeries{other};
+  }
+  ShownSeries& operator=(ShownSeries&&) = default;
+  ~ShownSeries() = default;
+
+  /// Every sample, Missing and Dry ones included.
+  [[nodiscard]] const core::TimeSeries& series() const& noexcept {
+    return series_;
+  }
+  [[nodiscard]] const core::TimeSeries& series() const&& = delete;
+
+  /// Its value samples, packed for drawing.
+  [[nodiscard]] const PlotSeries& plot() const& noexcept { return plot_; }
+  [[nodiscard]] const PlotSeries& plot() const&& = delete;
+
+  /// swing_time(plot()): whether its dashes can be seen (dashes_show).
+  [[nodiscard]] std::optional<SwingTime> swing() const noexcept {
+    return swing_;
+  }
+
+  /// The decimals its values come with, in its unit.
+  [[nodiscard]] ValueDigits digits() const noexcept { return digits_; }
+  /// How a value of it is written that is read by itself, as in the table:
+  /// the same wherever the chart is, and never without a decimal that the
+  /// data have. O(log n).
+  [[nodiscard]] LabelNotation notation() const;
+
+  [[nodiscard]] SeriesRole role() const noexcept { return role_; }
+  [[nodiscard]] SeriesColor color() const noexcept { return color_; }
   /// Drawn at first: every series but the residual.
-  bool visible;
+  [[nodiscard]] bool visible() const noexcept {
+    return role_ != SeriesRole::residual;
+  }
+
   friend bool operator==(const ShownSeries&, const ShownSeries&) = default;
+
+ private:
+  ShownSeries(core::TimeSeries series, SeriesRole role, SeriesColor color,
+              ValueDigits digits)
+      : series_{std::move(series)},
+        plot_{PlotSeries::make(series_)},
+        swing_{swing_time(plot_)},
+        role_{role},
+        color_{color},
+        digits_{digits} {}
+
+  core::TimeSeries series_;
+  /// Each made from the one before it, which is declared (so initialized)
+  /// first.
+  PlotSeries plot_;
+  std::optional<SwingTime> swing_;
+  SeriesRole role_;
+  SeriesColor color_;
+  ValueDigits digits_;
 };
+
+/// The value a series is told by, and when: its highest, or of a residual the
+/// one of largest magnitude, with its sign; the first where several are equal.
+/// `within` a range, or of all of them for nullopt. nullopt without a value
+/// there. O(log n): from plot()'s index.
+[[nodiscard]] std::optional<core::Extreme> peak_of(
+    const ShownSeries& shown, const std::optional<core::TimeRange>& within);
 
 /// What a stat tile shows.
 enum class TileKind : std::uint8_t {
@@ -120,6 +221,8 @@ struct StatTile {
   SeriesColor swatch;
   double value;
   std::optional<core::Unit> unit;
+  /// How the series' values are written (ShownSeries::notation).
+  LabelNotation notation;
   /// When the value was measured; none for the mean.
   std::optional<core::Time> at;
   friend bool operator==(const StatTile&, const StatTile&) = default;
@@ -130,13 +233,20 @@ struct DisplayedSeries {
   /// The inputs in their order, then the residual of an observed and
   /// predicted pair when it is defined (core::residual).
   std::vector<ShownSeries> series;
+  /// Why an observed and predicted pair has no residual; none when `series`
+  /// holds one, and without a pair.
+  std::optional<core::ResidualErrc> residual_error;
   /// For an observed and predicted pair: peak observed, peak predicted
   /// and largest residual. Otherwise the first series' highest, lowest and
   /// mean. A series without a value gives no tile.
   std::vector<StatTile> tiles;
   /// The values of the first series (Missing and Dry samples excluded).
   std::size_t values = 0;
-  /// The first series' median time step; none with fewer than two times.
+  /// The first series' median time step (view::median_step, saturated);
+  /// none with fewer than two times. The cadence of all its samples, so a
+  /// series with one value among Missing samples has one, where
+  /// PlotSeries::step(), the line's step, has none. The footer words this
+  /// one.
   std::optional<core::Time::duration> interval;
   friend bool operator==(const DisplayedSeries&,
                          const DisplayedSeries&) = default;

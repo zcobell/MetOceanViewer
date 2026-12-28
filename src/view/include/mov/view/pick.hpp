@@ -3,9 +3,11 @@
 
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <variant>
+#include <vector>
 
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
@@ -15,11 +17,12 @@
 #include "mov/view/station_ref.hpp"
 #include "mov/view/view_scale.hpp"
 
-/// Which station the pointer is on (docs/gui-design.md section 5.3, S6).
+/// Which station the pointer is on, and which others lie under it
+/// (docs/gui-design.md section 5.3, S6 and decision 154).
 ///
-/// The map glue (G7a) builds the PickLayers for each pick from the style
+/// The caller (app::MapPointer) builds the PickLayers for each pick from the
 /// layers that are visible at that moment, and does not keep them: they
-/// refer to payloads the glue replaces when a catalog is refreshed or a
+/// refer to payloads that are replaced when a catalog is refreshed or a
 /// project layer is added.
 namespace mov::view {
 
@@ -46,7 +49,7 @@ using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
 
 /// The pick tolerance, for a click and for hover alike: a pointer this
 /// near a marker's center selects it when it hits no marker. Callers pass
-/// this. Provisional until GH2 tries it on real hardware
+/// this. Provisional until it is tried on real hardware
 /// (docs/gui-design.md section 9).
 inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 
@@ -64,5 +67,36 @@ inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 [[nodiscard]] std::optional<StationRef> pick(std::span<const PickLayer> layers,
                                              core::MercatorPoint pointer,
                                              ViewScale scale, Pixels tolerance);
+
+/// How far apart two markers' centers may be, beside the difference of their
+/// radii, for the markers to lie on each other: less than this, and too
+/// little of the lower one shows to aim at.
+inline constexpr Pixels here_tolerance = *Pixels::make(4.0);
+
+/// A station that is here (stations_here), and where its marker is in the
+/// stack.
+struct StationHere {
+  StationRef ref;
+  /// Its layer's place among `layers`, counted from the top: 0 is drawn over
+  /// every other.
+  std::size_t layer;
+  friend bool operator==(const StationHere&, const StationHere&) = default;
+};
+
+/// The stations whose markers lie on `station`'s, itself among them, in a view
+/// of `scale`: each drawn station S with
+///
+///     distance(station, S) < here_tolerance + |radius(station) - radius(S)|
+///
+/// between centers, the radii those the map draws at scale.zoom(). So "here"
+/// is mutual, but does not chain: A and C may each lie on B and not on each
+/// other. By layer from the top, then by position in the payload; the layers
+/// rank as in pick.
+///
+/// `place` is where `station` is. A `station` that no layer draws (its type
+/// is hidden) leads the list, and counts as a gauge.
+[[nodiscard]] std::vector<StationHere> stations_here(
+    std::span<const PickLayer> layers, const StationRef& station,
+    core::MercatorPoint place, ViewScale scale);
 
 }  // namespace mov::view

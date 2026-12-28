@@ -23,7 +23,8 @@ class Jitter {
  public:
   /// nullopt unless 0 <= u < 1 (NaN included).
   [[nodiscard]] static constexpr std::optional<Jitter> make(double u) noexcept {
-    if (not(u >= 0.0 and u < 1.0)) {
+    const bool in_range = u >= 0.0 and u < 1.0;  // false for NaN
+    if (not in_range) {
       return std::nullopt;
     }
     return Jitter{u};

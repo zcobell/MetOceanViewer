@@ -31,7 +31,7 @@ Contents: 1 decisions, 2 scope, 3 encoding, 4 top level, 5 stations, 6 provider 
 | C4 | Missing means absent. `null` is never used; a default (no air gap, no predictions, an empty set) is written by leaving the member out. | One way to say "missing"; no sentinels (plan §7). |
 | C5 | Ids are in the provider's canonical form (`StationId<P>`), and a bad or repeated id is an error. | The source parsers skip bad rows and count them; a catalog therefore never contains one, and one that does was edited by hand or damaged. |
 | C6 | Each station carries one block named after its provider (`coops`, `usgs`, `ndbc`) holding what the station can serve (`core::Capabilities<P>`). | The CLI and the app's product picker ask `core::offered()` of exactly these facts, without the network. |
-| C7 | Datum heights are metres above the station's MSL, keyed by datum token, MSL itself omitted, as in the harmonics format (HJ H6). | Maps 1:1 onto `core::DatumTable` (MSL pivot, decision 18) without a rebase, so a height reads back exactly. |
+| C7 | Datum heights are meters above the station's MSL, keyed by datum token, MSL itself omitted, as in the harmonics format (HJ H6). | Maps 1:1 onto `core::DatumTable` (MSL pivot, decision 18) without a rebase, so a height reads back exactly. |
 | C8 | A reader refuses unknown members and tokens in a file of its own minor or an older one; in a newer minor it ignores and counts them. | A misspelt member (`"lst"` for `"last"`) is an error, not a station that never ended. |
 | C9 | `generated` more than one day after the reader's clock is an error. | A cache written by a clock running ahead would otherwise win the startup choice (§10) for as long as the skew lasts. |
 
@@ -115,7 +115,7 @@ optional; an absent member is the default.
 | `air_gap` | boolean | `false` | An active `AIR GAP` sensor (the bridges of the air-gap list). |
 | `predictions` | token | `none` | From the tide-prediction list: `any_interval` (a harmonic station, type R), `hilo_only` (a subordinate station, type S, which serves high and low waters only), `none` (not in the list). Not the station's `tidal` flag (providers-design §1.1). |
 | `datums_offered` | array of tokens | `[]` | The datums the data API serves at the station that the core can name: `MHHW`, `MHW`, `MTL`, `MSL`, `MLW`, `MLLW`, `NAVD88`, `STND`, `IGLD85` (decision 32: never `NGVD29`). A station with an observed series also serves STND, listed or not; one without serves exactly these when it has `datums`, and MSL alone when it has none (`core::serves`; section 10). |
-| `datums` | object | absent | The station's datum table: heights in metres above its MSL, keyed by the core datum tokens (`MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`, `NAVD88`, `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`). `MSL` is the pivot: absent, or exactly 0. Absent when the station's `datums.json` failed or listed no MSL (the Great Lakes stations). |
+| `datums` | object | absent | The station's datum table: heights in meters above its MSL, keyed by the core datum tokens (`MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`, `NAVD88`, `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`). `MSL` is the pivot: absent, or exactly 0. Absent when the station's `datums.json` failed or listed no MSL (the Great Lakes stations). |
 
 A token array lists each token at most once (at most 64 elements). Tokens are case-sensitive.
 
@@ -149,7 +149,7 @@ they do, the later-begun one wins. Each series:
 | `owner` | text | `""` | `activestations.xml`'s `owner`. |
 | `program` | text | `""` | Its `pgm`. |
 | `platform_type` | text | `""` | Its `type` (`buoy`, `fixed`, …). |
-| `elevation_m` | number | absent | Its `elev`, metres. |
+| `elevation_m` | number | absent | Its `elev`, meters. |
 
 ---
 

@@ -11,6 +11,7 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/units.hpp"
+#include "mov/test/must.hpp"
 
 using mov::core::AssumeDatumError;
 using mov::core::AssumeUnitError;
@@ -66,6 +67,12 @@ TEST_CASE("a datum is accepted exactly where datum_applicable holds",
 
   CHECK(SeriesMeta::make({.quantity = Quantity::wind_speed})
             .assume_datum(VerticalDatum::msl) ==
+        std::unexpected{AssumeDatumError::not_applicable});
+  // A generic quantity known to be no height: USGS turbidity.
+  const GenericQuantity turbidity = mov::test::must(
+      GenericQuantity::parse({.token = "usgs_63680", .standard_name = ""}));
+  CHECK(SeriesMeta::make({.quantity = turbidity})
+            .assume_datum(VerticalDatum::mllw) ==
         std::unexpected{AssumeDatumError::not_applicable});
   CHECK(SeriesMeta::make({.quantity = Quantity::current_u})
             .assume_datum(VerticalDatum::mllw) ==

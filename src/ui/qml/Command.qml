@@ -17,10 +17,11 @@ import QtQuick.Templates as T
 //   while the command is enabled. Not Action.shortcut, which an Action
 //   also registers through each item that shows it (the menu rows).
 // - On macOS (`keysInMenuBar`), by the native menu bar's item, which shows
-//   the key equivalent as Mac apps do: the keys become Action.shortcut and
-//   the Shortcut is off. Unverified until a run on a Mac.
-// Either way the keys are window shortcuts, inert while a modal popup (a
-// dialog, an open menu) holds the focus: the popup handles the keys.
+//   the key equivalent as Mac apps do (MacMenuBar.qml), and the Shortcut is
+//   off. Unverified until a run on a Mac.
+// The Shortcut is the window's, inert while a modal popup (a dialog, an open
+// menu) holds the focus: the popup handles the keys. The menu bar's items are
+// disabled then.
 T.Action {
     id: command
 
@@ -34,11 +35,20 @@ T.Action {
     readonly property string keysText: command.keyShortcut.nativeText
     // The native menu bar handles the keys (macOS; Main.qml sets it).
     property bool keysInMenuBar: false
+    // The native menu bar's item waits, while the command itself does not
+    // (MacMenuBar.qml sets it while a dialog is open).
+    property bool heldInMenuBar: false
 
-    shortcut: command.keysInMenuBar ? command.keys : ""
+    // What the native menu bar's item runs. It is the command's child, and not
+    // the item's, because a window shortcut needs a parent chain that reaches
+    // the window; so does the Shortcut below.
+    readonly property T.Action menuBarAction: T.Action {
+        text: command.text
+        shortcut: command.keysInMenuBar ? command.keys : ""
+        enabled: command.enabled && !command.heldInMenuBar
+        onTriggered: command.trigger()
+    }
 
-    // Its parent chain reaches the Shell's window, which a window shortcut
-    // needs to match.
     readonly property Shortcut keyShortcut: Shortcut {
         sequence: command.keys
         enabled: command.enabled && command.keys !== "" && !command.keysInMenuBar

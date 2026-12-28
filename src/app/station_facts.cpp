@@ -4,6 +4,7 @@
 #include "mov/app/station_facts.hpp"
 
 #include <QString>
+#include <QStringList>
 #include <algorithm>
 #include <optional>
 #include <span>
@@ -13,20 +14,17 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/add_data.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 /// The label of the first of `types` in P's order; empty for none.
 template <io::CatalogProvider P>
@@ -99,6 +97,28 @@ StationFacts facts_of(const StationLayers& catalogs,
           [&projects](const view::ProjectStationRef& r) {
             return project_facts(projects, r);
           }},
+      ref);
+}
+
+QString types_text(StationSources sources, const view::StationRef& ref) {
+  return std::visit(
+      core::Overloaded{
+          [&sources]<io::CatalogProvider P>(const view::CatalogRef<P>& r) {
+            const SharedLayer<P>& layer = sources.catalogs.layer<P>();
+            const auto* const entry =
+                layer ? layer->catalog->find(r.id) : nullptr;
+            const core::TypeSet types = entry != nullptr
+                                            ? core::station_types(entry->caps)
+                                            : core::TypeSet{};
+            QStringList labels;
+            for (const core::StationType type : core::station_types_of<P>()) {
+              if (types.contains(type)) {
+                labels.append(to_qstring(view::label(type)));
+              }
+            }
+            return labels.join(QStringLiteral(", "));
+          },
+          [](const view::ProjectStationRef&) { return QString{}; }},
       ref);
 }
 

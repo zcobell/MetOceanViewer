@@ -3,7 +3,6 @@
 
 #include "mov/io/key_file.hpp"
 
-#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -150,44 +149,6 @@ std::expected<std::string, KeyFileError> read_key_file(
   return read_checked(path);
 }
 
-namespace {
-
-// A temporary file of an atomic write (detail::temp_path_for:
-// ".mov-<16 hex digits>.tmp").
-bool is_atomic_temp_name(const std::string& name) {
-  constexpr std::string_view prefix = ".mov-";
-  constexpr std::string_view suffix = ".tmp";
-  constexpr std::size_t digits = 16;
-  return name.size() == prefix.size() + digits + suffix.size() and
-         name.starts_with(prefix) and name.ends_with(suffix) and
-         std::ranges::all_of(
-             std::string_view{name}.substr(prefix.size(), digits), [](char c) {
-               return core::ascii::is_digit(c) or (c >= 'a' and c <= 'f');
-             });
-}
-
-// Removes the temporary files of key-file writes in `dir` that a crash left
-// (each may hold a secret), when older than a minute: a younger one may
-// belong to a write in progress in another process. Best effort.
-void sweep_stale_temps(const std::filesystem::path& dir) {
-  namespace fs = std::filesystem;
-  std::error_code ec;
-  const auto cutoff =
-      fs::file_time_type::clock::now() - std::chrono::minutes{1};
-  for (fs::directory_iterator it{dir, ec}, end; not ec and it != end;
-       it.increment(ec)) {
-    std::error_code entry_ec;
-    if (not is_atomic_temp_name(it->path().filename().string()) or
-        not it->is_regular_file(entry_ec) or
-        it->last_write_time(entry_ec) > cutoff or entry_ec) {
-      continue;
-    }
-    fs::remove(it->path(), entry_ec);
-  }
-}
-
-}  // namespace
-
 std::expected<KeyFileWritten, FileError> write_key_file(
     const std::filesystem::path& path, std::string_view text) {
   return detail::write_key_file(path, text, {});
@@ -202,8 +163,8 @@ std::expected<KeyFileWritten, FileError> detail::write_key_file(
                   .path = path,
                   .ec = std::make_error_code(std::errc::file_too_large)}};
   }
-  sweep_stale_temps(path.parent_path().empty() ? std::filesystem::path{"."}
-                                               : path.parent_path());
+  // A crash's leftover may hold a secret, so it goes after a minute.
+  remove_stale_temps(path, std::chrono::minutes{1});
   auto written = detail::write_private_text_atomic(
       path,
       [text](std::ostream& out) -> detail::TextBodyResult {

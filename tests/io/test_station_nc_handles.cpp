@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The station netCDF readers and detect_file_type open their file once and
+// The station netCDF readers and detect_file open their file once and
 // close it on every path (v4 returned early from nearly every error path
 // without nc_close), and a file that cannot be opened closes nothing (v4
 // called nc_close on an uninitialised id). Linked with the --wrap shims of
@@ -113,9 +113,9 @@ TEST_CASE("the station readers close their file on every path (B5, B6)",
         read(dir / "no_latitude.nc"), read(dir / "orthogonal.nc", stopped),
         read(dir / "contiguous.nc"), read(dir / "v5.nc"),
         outcome(io::inspect_station_netcdf(dir / "indexed.nc", {})),
-        outcome(io::detect_file_type(dir / "orthogonal.nc")),
+        outcome(io::detect_file(dir / "orthogonal.nc")),
         // These two open no netCDF file.
-        outcome(io::detect_file_type(dir / "text.imeds")),
+        outcome(io::detect_file(dir / "text.imeds")),
         read(dir / "does_not_exist.nc")};
   };
   const std::vector<std::string> expected{

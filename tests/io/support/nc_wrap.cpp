@@ -11,6 +11,8 @@
 #include <catch2/catch_test_case_info.hpp>
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
+#include <cerrno>
+#include <cstddef>
 #include <cstdlib>
 #include <format>
 #include <iostream>
@@ -23,6 +25,8 @@ extern "C" {
 
 int __real_nc_open(const char* path, int mode, int* ncidp);
 int __real_nc_create(const char* path, int cmode, int* ncidp);
+int __real_nc__create(const char* path, int cmode, size_t initialsz,
+                      size_t* chunksizehintp, int* ncidp);
 int __real_nc_close(int ncid);
 int __real_nc_abort(int ncid);
 int __real_nc_sync(int ncid);
@@ -30,6 +34,8 @@ int __real_remove(const char* path);
 
 int __wrap_nc_open(const char* path, int mode, int* ncidp);
 int __wrap_nc_create(const char* path, int cmode, int* ncidp);
+int __wrap_nc__create(const char* path, int cmode, size_t initialsz,
+                      size_t* chunksizehintp, int* ncidp);
 int __wrap_nc_close(int ncid);
 int __wrap_nc_abort(int ncid);
 int __wrap_nc_sync(int ncid);
@@ -47,6 +53,22 @@ int __wrap_nc_create(const char* path, int cmode, int* ncidp) {
   const int status = __real_nc_create(path, cmode, ncidp);
   if (status == NC_NOERR) {
     ++mov::test::nc_counts::counts().opened;
+  }
+  return status;
+}
+
+int __wrap_nc__create(const char* path, int cmode, size_t initialsz,
+                      size_t* chunksizehintp, int* ncidp) {
+  auto& c = mov::test::nc_counts::counts();
+  if (c.fail_next_creates > 0) {
+    --c.fail_next_creates;
+    return EACCES;
+  }
+  const int status =
+      __real_nc__create(path, cmode, initialsz, chunksizehintp, ncidp);
+  if (status == NC_NOERR) {
+    ++c.opened;
+    c.last_created = *ncidp;
   }
   return status;
 }

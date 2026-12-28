@@ -75,14 +75,14 @@ class PointIndex {
   /// antimeridian when it crosses it), in no particular order.
   template <class F>
     requires std::invocable<F&, std::uint32_t>
-  constexpr void for_each_in(const MercatorBox& box, F&& f) const;
+  constexpr void for_each_in(const MercatorBox& box, F f) const;
 
   /// Calls `f(neighbor)` once for each point whose distance from `center` is
   /// at most `radius` (compared as squares), in no particular order.
   template <class F>
     requires std::invocable<F&, Neighbor>
   constexpr void for_each_within(MercatorPoint center, MercatorDistance radius,
-                                 F&& f) const;
+                                 F f) const;
 
   /// The point nearest `center` at a distance of at most `radius`, or nullopt
   /// when there is none. Of equally near points, the lowest index wins.
@@ -99,7 +99,7 @@ class PointIndex {
   template <class Accept>
     requires std::predicate<Accept&, std::uint32_t>
   [[nodiscard]] constexpr std::optional<Neighbor> nearest_in_mercator(
-      MercatorPoint center, MercatorDistance radius, Accept&& accept) const;
+      MercatorPoint center, MercatorDistance radius, Accept accept) const;
 
   /// Equal if and only if built from equal sequences of points: the
   /// permutation and the permuted points together recover the input.
@@ -390,7 +390,7 @@ constexpr PointIndex PointIndex::build(std::span<const MercatorPoint> points) {
 
 template <class F>
   requires std::invocable<F&, std::uint32_t>
-constexpr void PointIndex::for_each_in(const MercatorBox& box, F&& f) const {
+constexpr void PointIndex::for_each_in(const MercatorBox& box, F f) const {
   InBox<F> search{.index = *this, .box = box, .f = f};
   descend(root(), search);
 }
@@ -398,8 +398,7 @@ constexpr void PointIndex::for_each_in(const MercatorBox& box, F&& f) const {
 template <class F>
   requires std::invocable<F&, Neighbor>
 constexpr void PointIndex::for_each_within(MercatorPoint center,
-                                           MercatorDistance radius,
-                                           F&& f) const {
+                                           MercatorDistance radius, F f) const {
   Within<F> search{
       .index = *this, .center = center, .limit_sq = squared(radius), .f = f};
   descend(root(), search);
@@ -408,11 +407,11 @@ constexpr void PointIndex::for_each_within(MercatorPoint center,
 template <class Accept>
   requires std::predicate<Accept&, std::uint32_t>
 constexpr std::optional<Neighbor> PointIndex::nearest_in_mercator(
-    MercatorPoint center, MercatorDistance radius, Accept&& accept) const {
-  Nearest<std::remove_reference_t<Accept>> search{.index = *this,
-                                                  .center = center,
-                                                  .radius_sq = squared(radius),
-                                                  .accept = accept};
+    MercatorPoint center, MercatorDistance radius, Accept accept) const {
+  Nearest<Accept> search{.index = *this,
+                         .center = center,
+                         .radius_sq = squared(radius),
+                         .accept = accept};
   descend(root(), search);
   return search.best.transform([](const Best& b) {
     return Neighbor{.index = b.id,

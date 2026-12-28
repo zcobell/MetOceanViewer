@@ -49,6 +49,10 @@ Kokkos mappings, float-storage/double-compute rules and "do not prescribe strong
   are converted to `optional`/masks at the parser boundary.
 - Multi-field aggregates use designated initializers. Logical operators use the
   alternative tokens (`and`, `or`, `not`), as enforced by `.clang-tidy`.
+- New and changed code names its algorithm instead of a raw loop (`std::ranges`, or
+  `core`'s `to_vector`, `filter_map`, `traverse`, `joined`, `total_size`); parser state
+  machines, netCDF and byte interfaces, early errors that need a mutable capture, and
+  measured kernels stay loops. Reviewers check for it.
 - Concurrency lives in `providers`/`app` only: `QFuture`/`QtConcurrent`, with
   cancellation and timeouts. There are no nested event loops and no `processEvents`.
   `core`/`io` are single-threaded pure functions over values.
@@ -90,6 +94,7 @@ tools/dev/run.sh cmake --workflow --preset dev-clang  # same with Clang 20
 tools/dev/run.sh cmake --workflow --preset dev-qt     # dev + providers + Qt app + Qt/GUI tests (installs Qt 6.11.3
                                                       # into ~/Qt on first use; vcpkg builds MapLibre once, then caches it)
 tools/dev/run.sh cmake --workflow --preset asan       # ASan + UBSan
+tools/dev/run.sh cmake --workflow --preset asan-qt    # asan with the Qt layers: the qt and gui tests (about 35 min on 6 cores)
 tools/dev/run.sh cmake --workflow --preset fuzz       # Clang libFuzzer targets, MOV_FUZZ_SECONDS each
 tools/dev/run.sh cmake --workflow --preset release    # as shipped (no stdlib hardening)
 tools/dev/run.sh cmake --workflow --preset coverage   # report in build/coverage/coverage-report/;
@@ -160,6 +165,8 @@ tools/dev/run.sh pre-commit run --all-files
   `_relaxed_constexpr` runtime twin). Fixtures: `tests/fixtures/<module>/`, via
   `mov::test::fixture("<module>/...")`. Parsers get a libFuzzer target with
   `mov_add_fuzz_test(<name> SOURCES ... LIBRARIES ... CORPUS <module>/<dir>)`.
+  So do the chart's kernels in `tests/view/` (`fuzz_decimate`, `fuzz_value_ticks`,
+  `fuzz_time_ticks`).
   Tests of the real provider APIs use `mov_add_test(<name> LIVE ...)` (label
   `live`) and start each case with `mov::test::require_live_api()`: they skip
   unless `MOV_LIVE_API=1`. Qt tests run the event loop only through
@@ -171,7 +178,10 @@ tools/dev/run.sh pre-commit run --all-files
   text when the harness is destroyed (`mov/test/plain_text.hpp`). Test-only QML goes in the
   `MetOceanViewerTests` module (`tests/ui/qml/`), linted with the app's QML.
   App tests take their time from `mov::test::ManualTime`
-  (`mov::test_manual_time`), both Clock and TimerSource.
+  (`mov::test_manual_time`), both Clock and TimerSource. `Tokens.motion` starts
+  off; a test of a motion turns it on and moves time with
+  `mov::test::ManualAnimation` (`mov/test/manual_animation.hpp`), GPU ones
+  tagged `[chart_motion]`.
 - Source gates (ctest, each with a `_rejects_violations` twin over
   `tests/cmake/`): `no_blocking_calls` (no nested event loop or blocking
   wait), `no_ignore_ssl_errors`, `third_party_include_gate` (nlohmann/json and
@@ -201,6 +211,11 @@ tools/dev/run.sh pre-commit run --all-files
   and their tests. `coverage`'s 90 % floor covers each Qt-free layer
   (src/view too); `coverage-qt` adds 80 % for src/providers and src/app. Qt tests use
   `mov_add_test(<name> QT ...)` (label `qt`, offscreen, every CI OS) or
-  `mov_add_test(<name> GUI ...)` (label `gui`, renders; `xvfb-run` on Linux).
+  `mov_add_test(<name> GUI ...)` (label `gui`, renders; `xvfb-run` on Linux);
+  `PARTS <tag>...` splits a GUI program into ctest entries by Catch2 tag, so
+  `mov_ui_tests` runs as `mov_ui_tests_<tag>` and `mov_ui_tests_rest`.
+  The `-qt` presets and `tidy` also build `chart_bench`
+  (`tools/bench/chart_bench/`, `MOV_BUILD_CHART_BENCH`), whose smoke test is
+  labeled `gui`.
 - New files need the two-line `SPDX-License-Identifier: GPL-3.0-or-later` /
   `Copyright (c) <year> Zach Cobell` header (`tools/check_license_header.py`).

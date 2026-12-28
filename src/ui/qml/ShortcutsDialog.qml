@@ -10,36 +10,140 @@ import MetOceanViewer.Design
 // Help's "Keyboard shortcuts" (decision 101): every enabled command with
 // keys, and its keys as the platform writes them. Built from the shell's
 // commands (ShellActions.all), so it lists what the keys do now; a command
-// not built yet is left out with its keys. Then the map's own keys, which
-// work while the map has the focus (Main.qml's mapKey; docs/gui-design.md
-// §5.6): they are no commands, so they are listed here, as mapKey reads them.
+// not built yet is left out with its keys. Then the keys of the chart, the map,
+// the compared stations' list and the chart's table, which work while that has
+// the focus (chart/ChartKeys.qml and chart/ChartTable.qml, docs/chart-design.md
+// §7.5; StationMap.qml's mapKey, docs/gui-design.md §5.6; CompareMembers.qml):
+// they are no commands, so they are listed here, as those four read them.
 DialogFrame {
     id: dialog
 
     required property ShellActions actions
     // What each of mapKey's keys does, and the keys. Keep it in step with
-    // mapKey in Main.qml.
+    // mapKey in StationMap.qml.
     readonly property var mapKeys: [
         {
             text: qsTr("Pan the map"),
             keys: qsTr("Arrow keys")
         },
         {
-            text: qsTr("Zoom in"),
-            keys: "+"
-        },
-        {
-            text: qsTr("Zoom out"),
-            keys: "-"
+            text: qsTr("Zoom in or out"),
+            keys: "+ -"
         },
         {
             text: qsTr("Reset the view"),
             keys: qsTr("Home")
         }
     ]
+    // The same of the chart's, in step with ChartKeys.qml.
+    readonly property var chartKeys: [
+        {
+            text: qsTr("Move the crosshair"),
+            keys: "← →"
+        },
+        {
+            text: qsTr("Move it by a time step"),
+            keys: qsTr("Shift+← →")
+        },
+        {
+            text: qsTr("Remove it"),
+            keys: qsTr("Esc")
+        },
+        {
+            text: qsTr("Zoom in or out"),
+            keys: "+ -"
+        },
+        {
+            text: qsTr("Show the whole range"),
+            keys: "0"
+        },
+        {
+            text: qsTr("Pan by half the window"),
+            keys: qsTr("Page Up, Page Down")
+        },
+        {
+            text: qsTr("Go to the start or end"),
+            keys: qsTr("Home, End")
+        },
+        {
+            text: qsTr("Expand the chart"),
+            keys: qsTr("Enter")
+        },
+        {
+            text: qsTr("Scroll the expanded chart"),
+            keys: "↑ ↓"
+        }
+    ]
+    // The same of the table's, in step with ChartTable.qml.
+    readonly property var tableKeys: [
+        {
+            text: qsTr("Go to another row"),
+            keys: qsTr("↑ ↓, Page Up, Page Down")
+        },
+        {
+            text: qsTr("Go to the first or last row"),
+            keys: qsTr("Home, End")
+        },
+        {
+            text: qsTr("Scroll the columns"),
+            keys: "← →"
+        },
+        {
+            text: qsTr("Zoom as on the chart"),
+            keys: "+ - 0"
+        }
+    ]
+
+    // The same of the compared stations' list, in step with CompareMembers.qml.
+    readonly property var compareKeys: [
+        {
+            text: qsTr("Show or hide its line"),
+            keys: qsTr("Space")
+        },
+        {
+            text: qsTr("Highlight it"),
+            keys: qsTr("Enter")
+        },
+        {
+            text: qsTr("Open its details"),
+            keys: Qt.platform.os === "osx" ? "⌘ Enter" : "Ctrl+Enter"
+        },
+        {
+            text: qsTr("Remove it"),
+            keys: qsTr("Delete, Backspace")
+        }
+    ]
 
     title: qsTr("Keyboard shortcuts")
     glyph: Icons.keyboard
+
+    // The keys of one part of the window, under its name.
+    component KeySection: ColumnLayout {
+        id: section
+
+        required property string heading
+        required property var keyRows
+
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        spacing: Tokens.space2
+
+        TextLabel {
+            text: section.heading
+            font.weight: Tokens.weightSemiBold
+        }
+
+        Repeater {
+            model: section.keyRows
+
+            delegate: ShortcutRow {
+                required property var modelData
+
+                text: modelData.text
+                keys: modelData.keys
+            }
+        }
+    }
 
     // A row: what the keys do, then the keys on a key cap, as the search
     // field shows its own.
@@ -76,35 +180,52 @@ DialogFrame {
         }
     }
 
-    ColumnLayout {
+    // In two columns: in one they are taller than the smallest window.
+    RowLayout {
         objectName: "shortcutList"
-        spacing: Tokens.space2
+        spacing: Tokens.space6
 
-        Repeater {
-            model: dialog.actions.all.filter(command => command.enabled && command.keys !== "")
+        ColumnLayout {
+            Layout.alignment: Qt.AlignTop
+            spacing: Tokens.space2
 
-            delegate: ShortcutRow {
-                required property Command modelData
+            Repeater {
+                model: dialog.actions.all.filter(command => command.enabled && command.keys !== "")
 
-                text: modelData.text
-                keys: modelData.keysText
+                delegate: ShortcutRow {
+                    required property Command modelData
+
+                    text: modelData.text
+                    keys: modelData.keysText
+                }
+            }
+
+            KeySection {
+                Layout.topMargin: Tokens.space2
+                heading: qsTr("On the chart")
+                keyRows: dialog.chartKeys
             }
         }
 
-        TextLabel {
-            Layout.topMargin: Tokens.space2
-            text: qsTr("On the map")
-            font.weight: Tokens.weightSemiBold
-        }
+        ColumnLayout {
+            Layout.alignment: Qt.AlignTop
+            spacing: Tokens.space2
 
-        Repeater {
-            model: dialog.mapKeys
+            KeySection {
+                heading: qsTr("On the map")
+                keyRows: dialog.mapKeys
+            }
 
-            delegate: ShortcutRow {
-                required property var modelData
+            KeySection {
+                Layout.topMargin: Tokens.space2
+                heading: qsTr("On a compared station")
+                keyRows: dialog.compareKeys
+            }
 
-                text: modelData.text
-                keys: modelData.keys
+            KeySection {
+                Layout.topMargin: Tokens.space2
+                heading: qsTr("On the chart's table")
+                keyRows: dialog.tableKeys
             }
         }
     }

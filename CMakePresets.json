@@ -9,12 +9,14 @@
     {
       "name": "base",
       "hidden": true,
-      "description": "Ninja, vcpkg manifest mode (VCPKG_ROOT must be set), strict warnings, standard-library hardening and tests. One build tree per preset under build/. The presets, not CC/CXX, choose the compiler. VCPKG_KEEP_ENV_VARS passes QT_ROOT_DIR to vcpkg's port builds (the maplibre-native-qt port), which Windows otherwise runs in a sanitized environment.",
+      "description": "Ninja, vcpkg manifest mode (VCPKG_ROOT must be set), strict warnings, standard-library hardening and tests. One build tree per preset under build/. The presets, not CC/CXX, choose the compiler. VCPKG_KEEP_ENV_VARS passes QT_ROOT_DIR to vcpkg's port builds (the maplibre-native-qt port), which Windows otherwise runs in a sanitized environment. At most four links run at once (a Ninja job pool; other generators ignore it): one per core ran out of memory in a clean dev-qt build.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
       "cacheVariables": {
         "BUILD_TESTING": "ON",
+        "CMAKE_JOB_POOLS": "link=4",
+        "CMAKE_JOB_POOL_LINK": "link",
         "MOV_WARNINGS_AS_ERRORS": "ON",
         "MOV_ENABLE_HARDENING": "ON",
         "MOV_REQUIRE_LOCALES": "ON"
@@ -154,7 +156,10 @@
         "qt"
       ],
       "displayName": "GCC debug + ASan/UBSan, Qt layers",
-      "description": "asan plus the Qt layers (providers, the app). Its tests are the qt-labelled ones (offscreen): the providers' QFuture chains, the transport's reply lifetimes (B23) and the job's tasks run instrumented."
+      "description": "asan plus the Qt layers (providers, the app). Its tests are those of the labels qt (offscreen) and gui (Xvfb on Linux): the providers' QFuture chains, the transport's reply lifetimes (B23), the job's tasks, and the map and the charts as they draw run instrumented. Two links at once: four of its test programs ran out of 15 GB.",
+      "cacheVariables": {
+        "CMAKE_JOB_POOLS": "link=2"
+      }
     },
     {
       "name": "coverage",
@@ -282,9 +287,9 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "BUILD_TESTING": "ON",
         "MOV_ENABLE_HARDENING": "OFF",
+        "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
-        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON",
-        "MOV_BUILD_CHART_BENCH": "OFF"
+        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       },
       "condition": {
         "type": "equals",
@@ -304,9 +309,9 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "BUILD_TESTING": "ON",
         "MOV_ENABLE_HARDENING": "OFF",
+        "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
-        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON",
-        "MOV_BUILD_CHART_BENCH": "OFF"
+        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       }
     },
     {
@@ -321,9 +326,9 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "BUILD_TESTING": "ON",
         "MOV_ENABLE_HARDENING": "OFF",
+        "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON",
-        "MOV_BUILD_CHART_BENCH": "OFF",
         "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "ProgramDatabase"
       }
     }
@@ -487,11 +492,14 @@
       "configurePreset": "asan-qt",
       "environment": {
         "UBSAN_OPTIONS": "print_stacktrace=1",
-        "QT_QPA_PLATFORM": "offscreen"
+        "LSAN_OPTIONS": "suppressions=${sourceDir}/tests/lsan-suppressions.txt:print_suppressions=0"
       },
       "filter": {
         "include": {
-          "label": "qt"
+          "label": "^(qt|gui)$"
+        },
+        "exclude": {
+          "label": "live"
         }
       }
     },

@@ -123,6 +123,13 @@ constexpr bool offsets_form_a_group(const DatumTable& t) {
 
 }  // namespace
 
+TEST_CASE("only STND is a station's own", "[core][datum][constexpr]") {
+  STATIC_REQUIRE(std::ranges::all_of(all_datums, [](VerticalDatum d) {
+    return mov::core::comparable_across_stations(d) ==
+           (d != VerticalDatum::stnd);
+  }));
+}
+
 TEST_CASE("datum types are value types", "[core][datum][constexpr]") {
   STATIC_REQUIRE(std::regular<VerticalDatum>);
   STATIC_REQUIRE(std::regular<DatumTable>);

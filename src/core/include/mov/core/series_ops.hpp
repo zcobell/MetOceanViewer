@@ -234,6 +234,34 @@ class Bucket {
 /// The Bucket of the whole series.
 [[nodiscard]] Bucket summarize(const TimeSeries& s);
 
+// ---- Times ------------------------------------------------------------------
+
+/// The times in any of `axes`, each once and in order: their union.
+/// Precondition: each axis is strictly increasing, as a TimeSeries' times()
+/// and any part of them are. O(k u) for k axes with a union of u times: k is
+/// the few series of a station or a chart.
+[[nodiscard]] TimeAxis merged_times(
+    std::span<const std::span<const Time>> axes);
+
+/// The merge-join of two axes, each strictly increasing: calls f(i, j) for
+/// every pair with a[i] == b[j], in time order. O(n + m).
+template <class F>
+  requires std::invocable<F&, std::size_t, std::size_t>
+constexpr void for_each_common_time(std::span<const Time> a,
+                                    std::span<const Time> b, F f) {
+  std::size_t i = 0;
+  std::size_t j = 0;
+  while (i < a.size() and j < b.size()) {
+    if (a[i] < b[j]) {
+      ++i;
+    } else if (b[j] < a[i]) {
+      ++j;
+    } else {
+      f(i++, j++);
+    }
+  }
+}
+
 // ---- Extent -----------------------------------------------------------------
 
 /// The smallest and largest value of a series.
@@ -268,6 +296,14 @@ namespace detail {
 }
 
 }  // namespace detail
+
+/// The smallest range holding both; nullopt (no value) is the identity.
+/// Associative, commutative, idempotent and exact, as the join of extents.
+[[nodiscard]] constexpr std::optional<ValueRange> join(
+    const std::optional<ValueRange>& a,
+    const std::optional<ValueRange>& b) noexcept {
+  return detail::join_optional(a, b, detail::join_ranges);
+}
 
 /// Joins two extents: nullopt is the identity, and the result is the smallest
 /// box holding both. Associative, commutative and idempotent, and exact (a
@@ -340,7 +376,7 @@ enum class ResidualErrc : std::uint8_t {
 /// datums must be engaged and equal.
 ///
 /// The result is the `difference` quantity in the common unit with no datum,
-/// labelled "<observed> - <predicted>" with a U+2212 minus sign; the samples
+/// labeled "<observed> - <predicted>" with a U+2212 minus sign; the samples
 /// follow the combine rule (Missing, then Dry, then the difference). A
 /// `difference` is not datum_applicable, so it cannot be shifted; two
 /// differences are the same quantity, so residual accepts them.

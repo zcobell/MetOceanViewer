@@ -4,13 +4,14 @@
 # cmake -D "MOV_SOURCE_ROOT=<src>" -P CheckNetcdfInclude.cmake
 #
 # Fails if a C++ file under <src> includes a netCDF-C header (<netcdf.h>,
-# <netcdf_meta.h>, <netcdf_mem.h>, ...) anywhere but <src>/io/netcdf/*.cpp:
-# the wrapper is the only code that talks to netCDF-C, and its headers stay
-# free of it (core-design.md section 4.1). Also fails if <src> is missing or
-# no file includes netCDF-C at all, so a moved wrapper cannot pass vacuously.
+# <netcdf_meta.h>, <netcdf_mem.h>, ...) or an HDF5 one (<hdf5.h>, <H5public.h>,
+# ...) anywhere but <src>/io/netcdf/*.cpp: the wrapper is the only code that
+# talks to netCDF-C or the HDF5 under it, and its headers stay free of them
+# (core-design.md section 4.1). Also fails if <src> is missing or no file includes
+# netCDF-C at all, so a moved wrapper cannot pass vacuously.
 # Registered as the ctest test netcdf_include_gate.
 
-set(netcdf_include_regex "^[ \t]*#[ \t]*include[ \t]*[<\"]netcdf[A-Za-z0-9_]*\\.h[>\"]")
+set(netcdf_include_regex "^[ \t]*#[ \t]*include[ \t]*[<\"](netcdf|hdf5|H5)[A-Za-z0-9_]*\\.h[>\"]")
 set(extensions
     cpp
     cc

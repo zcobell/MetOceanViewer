@@ -68,8 +68,9 @@ CoopsChoice::CoopsChoice(core::StationId<core::provider::Coops> station,
       datum_{datum} {}
 
 std::optional<CoopsChoice> CoopsChoice::start(
-    core::StationId<core::provider::Coops> station, const Caps& caps) {
-  return choose_in(std::move(station), caps, std::nullopt, std::nullopt);
+    core::StationId<core::provider::Coops> station, const Caps& caps,
+    const std::optional<core::coops::Datum>& datum) {
+  return choose_in(std::move(station), caps, std::nullopt, datum);
 }
 
 std::optional<CoopsChoice> CoopsChoice::relisted(const Caps& caps) const {

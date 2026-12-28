@@ -21,10 +21,12 @@
 
 namespace mov::io {
 
-// ADCIRC's ASCII station output (fort.61, fort.62, fort.71, fort.72) and the
-// station file that names its stations (LF section 3.1). The output holds no
-// station positions and no start time: a station file and a cold start go
-// with it.
+// ADCIRC's ASCII station output (fort.61, fort.62, fort.71, fort.72, fort.91,
+// dynamicWaterlevelCorrection.61) and the station file that names its stations
+// (docs/model-formats.md). The output holds no station positions, no start time
+// and no units: a station file and a cold start go with it, and a run in
+// English units, or one driven by wind stress, cannot be told from the usual
+// one (the netCDF output says both).
 
 /// Which output a file is. The caller says; nothing is inferred from the file
 /// name.
@@ -33,10 +35,14 @@ enum class AdcircKind : std::uint8_t {
   velocity,   // fort.62: current_u, current_v (m s-1)
   pressure,   // fort.71: air_pressure (m of water)
   wind,       // fort.72: wind_u, wind_v (m s-1)
+  ice,        // fort.91: sea_ice_area_fraction (1)
+  /// dynamicWaterlevelCorrection.61: water_level_correction (m), what the run
+  /// added to its water level.
+  water_level_correction,
 };
 
-/// The value columns on each station line: one for elevation and pressure,
-/// two (x then y) for velocity and wind.
+/// The value columns on each station line: two (x then y) for velocity and
+/// wind, one for every other kind.
 [[nodiscard]] constexpr std::size_t column_count(AdcircKind kind) noexcept {
   return (kind == AdcircKind::velocity or kind == AdcircKind::wind) ? 2U : 1U;
 }
@@ -62,27 +68,35 @@ struct AdcircAsciiHeader {
 [[nodiscard]] std::expected<AdcircAsciiHeader, ParseError>
 parse_adcirc_ascii_header(std::string_view text);
 
-/// The station file: the number of stations, then one line per station,
-/// `lon[,| ]lat[ name...]` (longitude first). Commas and white space both
-/// separate; a blank line is skipped. The coordinates are in `crs` (x then y)
-/// and become WGS84 Locations here; a station in another CRS keeps its native
-/// point. The id of a station is its 0-based index in the file (the row order
-/// of the output); the name is the remaining words joined by single spaces (a
-/// NUL ends it; bytes that are not UTF-8 become U+FFFD with a warning), empty
-/// when there are none. `source` is `adcirc`.
+/// The station file (elev_stat.151, or the station lines cut from a fort.15):
+/// the number of stations, then one line per station, `lon[,| ]lat[ name...]`
+/// (longitude first), read as ADCIRC reads it. The magnitude of the count
+/// counts: a fort.15 has a negative one when the stations are in a file of
+/// their own. Commas and white space both separate the coordinates, which may
+/// have a `D` exponent; a blank line is skipped. The coordinates are in `crs`
+/// (x then y) and become WGS84 Locations here; a station in another CRS keeps
+/// its native point. The id of a station is its 0-based index in the file (the
+/// row order of the output). The name is what follows the coordinates, white
+/// space simplified: an exclamation mark that begins it is dropped, a later
+/// one, or a NUL, ends it; commas are part of it; bytes that are not UTF-8
+/// become U+FFFD with a warning. It is empty when nothing is left. (ADCIRC
+/// itself keeps the first 50 characters.) `source` is `adcirc`.
+///
+/// Lines after the last station of the count are not read, as ADCIRC does not
+/// read them; `extra_station_lines` counts them, for the count may be wrong.
 ///
 /// Errors: `empty_input`; `bad_integer` / `out_of_range` for the count;
 /// `too_large` when the count is over `ctx.limits.max_elements`;
 /// `wrong_field_count`, `bad_number` or `out_of_range` for a line, the last
-/// also when the position is not a valid Location; `count_mismatch` when the
-/// number of lines is not the count (the line is the first one that does not
-/// fit, or the last line of the file when there are too few); FormatErrors:
+/// also when the position is not a valid Location; `count_mismatch` when there
+/// are fewer lines than the count (the line is the last one of the file);
+/// FormatErrors:
 /// `unsupported_crs` when `crs` is not a geographic or projected CRS,
 /// `projection_unavailable` when the projection database cannot be opened,
 /// `bad_coordinates` (with the station's index) when PROJ cannot transform a
 /// point; Cancelled (`ctx.stop`, polled every 1024 stations).
-/// Warnings: `invalid_utf8_replaced`, and `crs_approximate` when the
-/// projection was not exact.
+/// Warnings: `extra_station_lines`, `invalid_utf8_replaced`, and
+/// `crs_approximate` when the projection was not exact.
 [[nodiscard]] std::expected<Read<std::vector<core::FileStation>>, Error>
 parse_adcirc_station_file(std::string_view text, core::Epsg crs,
                           const ReadContext& ctx);
@@ -113,7 +127,8 @@ struct AdcircAsciiRequest {
 /// `stations` is the whole station file, in file order; its size must be the
 /// header's NStations. Schema by kind: `water_level` (m); `current_u`,
 /// `current_v` (m s-1); `air_pressure` (m of water); `wind_u`, `wind_v`
-/// (m s-1). No datum is stated, none is assumed.
+/// (m s-1); `sea_ice_area_fraction` (1); `water_level_correction` (m). No
+/// datum is stated, none is assumed.
 ///
 /// Values:
 ///  - elevation: a value at or below -999 (ADCIRC writes -99999) is `Dry`;

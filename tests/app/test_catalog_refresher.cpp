@@ -17,6 +17,7 @@
 #include <QVariant>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <filesystem>
 #include <memory>
@@ -32,17 +33,23 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/toast.hpp"
+#include "mov/core/provider/ndbc.hpp"
 #include "mov/core/station.hpp"
+#include "mov/fetch/error.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
+#include "mov/providers/chain.hpp"
+#include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
+#include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 
 namespace {
 
+using mov::test::providers::hang;
 using namespace std::chrono_literals;
 using mov::app::CatalogRefresher;
 using mov::app::NotificationListModel;
@@ -54,12 +61,7 @@ using mov::test::app::ref;
 using mov::test::app::RefreshRig;
 using mov::test::providers::FakeLog;
 using mov::test::providers::FakeResponse;
-using mov::test::providers::Hang;
 using mov::test::providers::HttpRequest;
-
-FakeResponse hang(const HttpRequest& /*r*/) {
-  return FakeResponse{.when = Hang{}};
-}
 
 /// A list of one station: under half of a catalog of three, so refused
 /// (io::TooFewStations).
@@ -203,7 +205,7 @@ TEST_CASE("a requested refresh shows its progress and ends in a toast",
   CHECK(requested(rig.refresher));
   CHECK(rig.refresher.refreshing());
   // The build's progress, one request: {0, 1} then {1, 1}.
-  std::vector<mov::fetch::Progress> seen;
+  std::vector<mov::fetch::Units> seen;
   QObject::connect(&rig.refresher, &CatalogRefresher::changed, &rig.refresher,
                    [&] {
                      if (const auto& r = rig.refresher.state<Ndbc>().running;
@@ -220,7 +222,7 @@ TEST_CASE("a requested refresh shows its progress and ends in a toast",
       mov::test::drive_until([&] { return not running(rig.refresher); }, 30s));
   // {1, 1} may come after the settle, when the watch is gone already.
   REQUIRE(not seen.empty());
-  CHECK(seen.front() == mov::fetch::Progress{.done = 0, .total = 1});
+  CHECK(seen.front() == mov::fetch::Units{.done = 0, .total = 1});
   CHECK(seen.size() <= 2);
   CHECK(rig.refresher.progressDone() == 0);
   CHECK(rig.refresher.progressTotal() == 0);
@@ -321,10 +323,11 @@ TEST_CASE("a refresh with no progress for two minutes is stopped",
   REQUIRE(mov::test::drive_until(
       [&] {
         const auto& run = rig.refresher.state<Ndbc>().running;
-        return run.has_value() and run->progress.has_value() and
-               run->progress->received_bytes == 100'000;
+        return run.has_value() and run->progress.has_value();
       },
       30s));
+  // The bytes are told on a later turn, and change nothing to show.
+  CHECK_FALSE(mov::test::drive_until([] { return false; }, 50ms));
   // Past the window from the start, not from the bytes: still running.
   rig.time.advance(CatalogRefresher::stall_timeout / 2 + 1s);
   CHECK(running(rig.refresher));
@@ -338,6 +341,78 @@ TEST_CASE("a refresh with no progress for two minutes is stopped",
   CHECK(rig.fake.log->count(FakeLog::Kind::aborted) == 1);
   REQUIRE(rig.toasts.rowCount(QModelIndex{}) == 1);
   CHECK(toast_kind(rig.toasts, 0) == mov::app::Toast::Kind::warning);
+}
+
+TEST_CASE("a refresh waits for a busy host, and gives up on a silent one",
+          "[app][refresh][stall]") {
+  // Six buoys ahead of it at NDBC, which takes one request at a time.
+  const std::optional<std::chrono::seconds> each =
+      GENERATE(std::optional{10s}, std::optional{25s}, std::optional{35s},
+               std::optional<std::chrono::seconds>{});  // nullopt: silent
+  CAPTURE(each.has_value());
+  RefreshRig rig{hang, mov::test::app::test_now()};
+  rig.layers.install<Ndbc>(layer_of<Ndbc>(mov::test::app::two_ndbc_stations()));
+  mov::providers::NdbcProvider provider{*rig.fake.network};
+  QObject context;
+  std::vector<mov::providers::KeptChain> kept;
+  for (int i = 1; i <= 6; ++i) {
+    kept.push_back(mov::providers::keep(
+        provider.fetch({.station = mov::test::providers::station<Ndbc>(
+                            std::to_string(42000 + i)),
+                        .range = mov::test::providers::span(
+                            mov::test::app::test_now() - 24h * 40,
+                            mov::test::app::test_now() - 24h)}),
+        context, [](const auto&) {}));
+  }
+  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
+          RefreshStart::started);
+  const auto begin = rig.time.now();
+  while (running(rig.refresher)) {
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          return rig.fake.transport->hanging() > 0 or
+                 not running(rig.refresher);
+        },
+        10s));
+    rig.time.advance(each.value_or(30s));
+    const HttpRequest latest = rig.fake.log->requests.back();
+    const bool list =
+        latest.url.toString().contains(QStringLiteral("activestations"));
+    const std::size_t before = rig.fake.log->count(FakeLog::Kind::completed);
+    if (rig.fake.transport->complete(
+            QString{}, not each
+                           ? FakeResponse{.what = mov::fetch::TransportErrc::
+                                              inactivity_timeout}
+                       : list ? mov::test::app::active_stations(latest)
+                              : mov::test::providers::any_buoy(latest))) {
+      REQUIRE(mov::test::drive_until(
+          [&] {
+            return rig.fake.log->count(FakeLog::Kind::completed) > before;
+          },
+          10s));
+    }
+    // The clock hears of it on a later turn.
+    std::ignore = mov::test::drive_until(
+        [&] { return not running(rig.refresher); }, 50ms);
+  }
+  if (each) {
+    CHECK(last_as<mov::app::RefreshAccepted>(rig.refresher) != nullptr);
+    if (*each >= 25s) {  // it waited longer than the timeout
+      CHECK(rig.time.now() - begin > CatalogRefresher::stall_timeout);
+    }
+  } else {
+    CHECK(last_as<mov::app::RefreshStalled>(rig.refresher) != nullptr);
+    CHECK(rig.time.now() - begin == CatalogRefresher::stall_timeout);
+  }
+  for (auto& chain : kept) {
+    chain.cancel();
+  }
+  REQUIRE(mov::test::drive_until(
+      [] {
+        mov::test::flush_deferred_deletes();
+        return mov::providers::Network::live_jobs() == 0;
+      },
+      30s));
 }
 
 TEST_CASE("a cancel after the build finished: the outcome is installed",

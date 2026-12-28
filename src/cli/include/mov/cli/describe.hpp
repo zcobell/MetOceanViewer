@@ -28,6 +28,7 @@
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/series_table.hpp"
 #include "mov/io/warning.hpp"
 
 namespace mov::cli {
@@ -70,11 +71,12 @@ struct Diagnostic {
 [[nodiscard]] Diagnostic describe(const core::HwmStatsError& error,
                                   const std::filesystem::path& file);
 
-struct UnitRefused;  // series_output.hpp
-
 /// A series `--units system` could not convert (fetch fails, exit 1).
-[[nodiscard]] Diagnostic describe(const UnitRefused& refused,
+[[nodiscard]] Diagnostic describe(const io::UnitRefused& refused,
                                   core::UnitSystem system);
+
+/// Why the fetched stations do not make one table (fetch fails, exit 1).
+[[nodiscard]] Diagnostic describe(const io::AssembleError& error);
 
 /// The text of a few narrow core errors, for the usage errors built from
 /// them.

@@ -37,23 +37,8 @@ mov_add_test(mov_ui_live_tests LIVE QT SOURCES main.cpp test_mapbox_live.cpp LIB
 # map frame.
 add_test(NAME metoceanviewer_self_test COMMAND metoceanviewer --self-test)
 add_test(NAME metoceanviewer_self_test_detects_missing_proj_db COMMAND metoceanviewer --self-test)
-# The render test needs a display: on Linux, xvfb-run (24-bit screen for GL).
-set(render_launcher "")
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_program(MOV_XVFB_RUN xvfb-run)
-    if(MOV_XVFB_RUN)
-        set(render_launcher "${MOV_XVFB_RUN}" --auto-servernum "--server-args=-screen 0 1600x1000x24")
-    endif()
-endif()
-add_test(
-    NAME metoceanviewer_self_test_render
-    COMMAND ${render_launcher} $<TARGET_FILE:metoceanviewer> --self-test=render
-)
-set(self_tests
-    metoceanviewer_self_test
-    metoceanviewer_self_test_detects_missing_proj_db
-    metoceanviewer_self_test_render
-)
+mov_add_gui_run(metoceanviewer_self_test_render COMMAND $<TARGET_FILE:metoceanviewer> --self-test=render)
+set(self_tests metoceanviewer_self_test metoceanviewer_self_test_detects_missing_proj_db)
 set_tests_properties(${self_tests} PROPERTIES TIMEOUT 120)
 set_tests_properties(
     metoceanviewer_self_test
@@ -71,7 +56,6 @@ set_tests_properties(
     metoceanviewer_self_test_detects_missing_proj_db
     PROPERTIES PASS_REGULAR_EXPRESSION "FAIL PROJ database: no usable proj.db; looked in"
 )
-set_tests_properties(metoceanviewer_self_test_render PROPERTIES LABELS gui RESOURCE_LOCK xvfb)
 # --self-test=keychain against a private Secret Service (Linux; the
 # packaging smoke test runs the same against the AppImage).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -103,17 +87,19 @@ endif()
 # (the plain-text check included), app's types as QML sees them, the
 # composition root, the platform's color scheme, the application font in
 # QML, the design system (tokens and their contrast, the text controls, the
-# house controls of docs/gui-design.md §6.4, one file each) and the About
-# dialog. On Qt Quick's software renderer
-# (quick_main.cpp), so no GL; no map is loaded. The harness's key path is
-# Qt's platform input API (Qt6::GuiPrivate).
+# house controls of docs/gui-design.md §6.4, one file each), the About
+# dialog, and the chart's line layer, view and timers. On Qt Quick's software renderer
+# (quick_main.cpp), so no GL; no map is loaded. The harness's key path is Qt's
+# platform input API (Qt6::GuiPrivate).
 mov_add_test(
     mov_ui_quick_tests
     QT
+    PARTS export compare_card shell expanded_chart chart_motion details chart_view controls
     SOURCES
         quick_main.cpp
         test_quick_harness.cpp
         test_app_types.cpp
+        test_chart_types.cpp
         test_color_scheme.cpp
         test_composition_root.cpp
         test_default_font.cpp
@@ -121,23 +107,29 @@ mov_add_test(
         test_text_controls.cpp
         test_tokens.cpp
         test_about_dialog.cpp
+        test_also_here_row.cpp
         test_button.cpp
         test_card.cpp
         test_check_box.cpp
         test_chip.cpp
+        test_choice_list.cpp
         test_date_field.cpp
         test_details_panel.cpp
         test_dialog_frame.cpp
+        test_export_dialog.cpp
         test_field_button.cpp
         test_focus_ring.cpp
+        test_focus_scroller.cpp
         test_icon_button.cpp
         test_menu.cpp
         test_menu_field.cpp
         test_modal_host.cpp
         test_month_calendar.cpp
+        test_motion.cpp
         test_picker_field.cpp
         test_popover.cpp
         test_progress_bar.cpp
+        test_scroll_mark.cpp
         test_query_bar.cpp
         test_rail.cpp
         test_segmented_control.cpp
@@ -153,11 +145,24 @@ mov_add_test(
         test_tool_tip.cpp
         test_station_style.cpp
         test_station_map_style.cpp
+        test_stations_here_view.cpp
         test_glyph_sprite.cpp
         test_map_pointer_area.cpp
         test_map_controls.cpp
+        test_map_layout.cpp
+        test_chart_compare.cpp
+        test_compare_card.cpp
+        test_chart_interaction.cpp
+        test_chart_motion.cpp
+        test_chart_table.cpp
+        test_chart_view.cpp
+        test_expanded_chart.cpp
+        test_frame_timers.cpp
+        test_line_geometry.cpp
+        test_line_layer.cpp
     LIBRARIES
         mov::ui
+        mov_ui_chart
         mov_ui_map
         mov_ui_test_qml
         mov_ui_test_qmlplugin
@@ -170,6 +175,14 @@ mov_add_test(
 target_compile_definitions(mov_ui_quick_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
+# In parts, side by side: as one test it took 376 s of a full run. An
+# instrumented build is several times as slow.
+get_target_property(quick_tests mov_ui_quick_tests MOV_CTEST_NAMES)
+set(quick_tests_timeout 200)
+if(MOV_ENABLE_COVERAGE OR MOV_ENABLE_SANITIZER_ADDRESS)
+    set(quick_tests_timeout 600)
+endif()
+set_tests_properties(${quick_tests} PROPERTIES TIMEOUT ${quick_tests_timeout})
 # The sprites of a ratio-2 screen (docs/gui-design.md §5.5): the "[sprite]"
 # cases again, with Qt scaling the offscreen screen by 2.
 add_test(NAME mov_ui_quick_tests_dpr2 COMMAND mov_ui_quick_tests "[sprite]")
@@ -185,30 +198,74 @@ if(WIN32)
     )
 endif()
 
-# Label gui: rendering, and the screenshot for humans.
-# bench_catalog_refresh.cpp and bench_map_layers.cpp are hidden benchmarks
-# ("[.][benchmark]"), run by name.
+# Label gui: rendering, the screenshot for humans, the pixels of the chart's
+# lines (test_line_layer_pixels.cpp) and of its axes with them
+# (test_chart_view_pixels.cpp). bench_catalog_refresh.cpp and
+# bench_map_layers.cpp are hidden benchmarks ("[.][benchmark]"), run by name;
+# the chart's is tools/bench/chart_bench.
+# In parts of about a minute or less: the chart's motion, whose clock has to be
+# there before Qt's (mov/test/manual_animation.hpp), the review pictures (of the
+# chart, then the others), the map's stillness, its layers, its keys, and the
+# rest.
 mov_add_test(
     mov_ui_tests
     GUI
+    PARTS chart_motion chart_window screenshot map-still map-layers map-keys
     SOURCES
         main.cpp
         test_main_window.cpp
         test_map_layers.cpp
         test_map_keys.cpp
+        test_mapbox_tiles.cpp
+        test_chart_image.cpp
+        test_chart_interaction_pixels.cpp
+        test_chart_motion_pixels.cpp
+        test_chart_view_pixels.cpp
+        test_expanded_chart_pixels.cpp
+        test_line_layer_pixels.cpp
         bench_catalog_refresh.cpp
         bench_map_layers.cpp
         ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp
-    LIBRARIES mov::ui mov_ui_map mov::test_providers Qt6::Quick Qt6::Location Qt6::Network Qt6::Sql Qt6::GuiPrivate
+    LIBRARIES
+        mov::ui
+        mov_ui_chart
+        mov_ui_map
+        mov_ui_test_qml
+        mov_ui_test_qmlplugin
+        mov::test_manual_time
+        mov::test_providers
+        Qt6::Quick
+        Qt6::Location
+        Qt6::Network
+        Qt6::Sql
+        Qt6::GuiPrivate
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
-# Each map-layer case loads the window and the bundled catalogs again: about
-# 20 s a case in the coverage build, whose run takes some 500 s.
-set(ui_tests_timeout 600)
-if(MOV_ENABLE_COVERAGE)
-    set(ui_tests_timeout 1200)
+# For the slowest part, the pictures: 86 s with the others beside it on six
+# cores. The coverage and the ASan builds are about twice as slow.
+get_target_property(ui_tests mov_ui_tests MOV_CTEST_NAMES)
+set(ui_tests_timeout 300)
+if(MOV_ENABLE_COVERAGE OR MOV_ENABLE_SANITIZER_ADDRESS)
+    set(ui_tests_timeout 600)
 endif()
-set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT ${ui_tests_timeout})
+set_tests_properties(${ui_tests} PROPERTIES TIMEOUT ${ui_tests_timeout})
+# The chart's pixels ("[chart_pixels]") at a device pixel ratio of 2 (a Retina
+# display), and of 1.25 and 1.5 (Windows at 125 and 150 %), where a logical
+# pixel is not a whole number of the device's. The pixel reads are in logical px.
+foreach(ratio IN ITEMS 2 1.25 1.5)
+    string(REPLACE "." "_" suffix ${ratio})
+    set(test mov_ui_tests_chart_dpr${suffix})
+    mov_add_gui_run(${test} COMMAND $<TARGET_FILE:mov_ui_tests> "[chart_pixels]")
+    set_tests_properties(${test} PROPERTIES TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=${ratio}")
+endforeach()
+# The compared stations' marks on the map at such ratios, and Mapbox's raster
+# tiles, which it is asked for at the ratio.
+foreach(ratio IN ITEMS 2 1.25)
+    string(REPLACE "." "_" suffix ${ratio})
+    set(test mov_ui_tests_compare_marks_dpr${suffix})
+    mov_add_gui_run(${test} COMMAND $<TARGET_FILE:mov_ui_tests> "[compare-marks],[mapbox-tiles]")
+    set_tests_properties(${test} PROPERTIES TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=${ratio}")
+endforeach()
 target_compile_definitions(mov_ui_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 
 # QML formatting (qmlformat), and the check rejecting what it exists to reject.

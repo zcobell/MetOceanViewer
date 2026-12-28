@@ -35,6 +35,7 @@
 #include "mov/fetch/steps.hpp"
 #include "mov/io/wire/origin.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/scratch_dir.hpp"
 
 namespace mov::fetch::test {
@@ -104,8 +105,7 @@ class SpecDriver {
         }
       }
     }
-    REQUIRE(result.has_value());
-    return *std::move(result);
+    return mov::test::must(std::move(result));
   }
 
   /// Every URL sent, in order (attempts included).
@@ -132,7 +132,7 @@ class SpecDriver {
                                               std::optional<Result>& /*r*/) {
     using S = SpecByTarget<T, Specs>;
     const WireRequest wire = S::wire(send.target);
-    std::string url = url_of(wire.target);
+    const std::string url = url_of(wire.target);
     sent_.push_back(url);
     auto canned = answer_(wire);
     if (not canned) {
@@ -186,7 +186,7 @@ class SpecDriver {
   template <class Other>
   std::optional<typename Plan::Event> on_step(Other& /*step*/,
                                               std::optional<Result>& /*r*/) {
-    return std::nullopt;  // CoolDown, Abort, Progress
+    return std::nullopt;  // CoolDown, Abort, Units
   }
 
   Answer answer_;

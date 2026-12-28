@@ -98,6 +98,9 @@ Tests: golden read of both fixtures (counts below §12); write->read round trip;
 
 ## 3. ADCIRC station output
 
+What ADCIRC, Cocoa and ADCIRCModules themselves write, and what v5 reads beyond v4:
+`docs/model-formats.md`.
+
 Sources: `MetOceanViewer/src/adcircstationoutput.cpp`. Output kinds by file suffix/variable: fort.61 elevation (1 col), fort.62 velocity (2 col u,v), fort.71 pressure (1), fort.72 wind (2: x,y).
 
 ### 3.1 ASCII (`readAscii`, `:53-133`) + station file
@@ -161,7 +164,7 @@ No DFlow fixture exists in the repo. Phase 2 must add one (§13).
 
 | Item | Spec |
 |---|---|
-| Required dims | `time`, `stations`, `name_len` (`:451`). Optional: `laydim` (layer centres), `laydimw` (layer interfaces). |
+| Required dims | `time`, `stations`, `name_len` (`:451`). Optional: `laydim` (layer centers), `laydimw` (layer interfaces). |
 | Required vars | `station_x_coordinate`, `station_y_coordinate` (double `(stations)`; legacy `nc_get_var` into `double*` untyped -> wrong for float [B4-class]), `station_name` char `(stations, name_len)`, `time`. |
 | Station names | row-major `name_len` bytes per station. Legacy hard-codes stride **200** [B11] (`:478`); real D-Flow FM files use `name_len=64`. Intended: stride = `name_len`; trim trailing space/NUL; `simplified()` (collapse internal whitespace — keep). Id = decimal station index (0-based) (`:246`). |
 | Init status | **[B2]** `dflow.cpp:23-29` sets `_isInitialized=true`/`_readError=false` when `isError()`: inverted. Intended: `expected<DflowFile, Error>`; test: opening a non-DFlow file reports failure; DFlow file reports success. |
@@ -194,7 +197,7 @@ All dialects: one pair of variables per station, per-station length dim, plus co
 | Coord vars | `stationXCoordinate`, `stationYCoordinate` double `(numStations)`, attrs `HorizontalProjectionName="WGS84"`, `HorizontalProjectionEPSG=4326 (int)` | read same; EPSG read from **`stationXCoordinate`** attr (required; reader fails if absent) | none (coords from embedded CSV, §8) |
 | Name vars | `stationName`, `stationId` char `(numStations, 200)` | reads `stationName` only | var `sensors` char `(numParam, 200)` (parameter names); station name is **attribute** `station_name` on data+time var |
 | Time encoding | seconds since **1970** (writer: `date_ms / 1000`, int64, truncating toward 0) + attrs on time var: `referenceDate="1970-01-01 00:00:00\0"` (20 bytes incl. NUL), `timezone="utc"`, `units` **meant** `"second since referenceDate"`, written length 3 => `"sec"` [B15] | reads `referenceDate` (80-byte buffer, first 19 chars, `yyyy-MM-dd hh:mm:ss`, UTC), time = `ref + int64 seconds`; `units` ignored | time var attr `reference="seconds since YYYY/MM/DD hh:mm:ss UTC"` (written: `"seconds since 1970/01/01 00:00:00 UTC"`); **reader ignores it**, reads absolute epoch seconds; attrs `minimum`/`maximum` on time var = first/last date `yyyy/MM/dd hh:mm:ss` UTC |
-| Fill | none defined (default `NC_FILL_DOUBLE` 9.96921e36 for unwritten) | `nc_inq_var_fill` -> if `== NC_FILL_DOUBLE` use `-99999` as "null value" [B9]: a masked value is never recognised | `-9999.0f`; reader keeps `v > -9999.0f` |
+| Fill | none defined (default `NC_FILL_DOUBLE` 9.96921e36 for unwritten) | `nc_inq_var_fill` -> if `== NC_FILL_DOUBLE` use `-99999` as "null value" [B9]: a masked value is never recognized | `-9999.0f`; reader keeps `v > -9999.0f` |
 | Attr on data var | `StationName`,`StationID`,`units`,`datum` | none read | `station_name` |
 | Global attrs | `source="MetOceanViewer"`, `creation_date`, `created_by` (`$USER`/`$USERNAME`), `host`, `netCDF_version`, `fileformat="20180123"` | none | none |
 | Format | NC_NETCDF4, deflate(shuffle,L2) on time+data | any | NC_NETCDF4 |
@@ -210,7 +213,7 @@ All dialects: one pair of variables per station, per-station length dim, plus co
 - Fill [B9]: mask value == `_FillValue` attr (typed compare) **or** default fill of the var type if no attr, and NaN; **no** magic `-99999`.
 - EPSG getter [B10]: `getEpsg(file)` returns netCDF error codes as EPSG values; intended `expected<int, Error>`.
 - Coordinates in file CRS; legacy GUI reprojects to 4326 via ezproj when epsg != 4326 (`usertimeseries.cpp:696`). The io reader projects to WGS 84 at the boundary and keeps the native point (PROJ is a private dependency of `mov_io`; `core` has no PROJ).
-- `nc_open` failure macro **[B6]**: `NCCHECK` calls `nc_close(ncid)` on an uninitialised ncid when `nc_open` fails (`netcdftimeseries.cpp:58`, `hmdf.cpp:265`). RAII fixes; test: nonexistent file, unwritable output dir for the writer.
+- `nc_open` failure macro **[B6]**: `NCCHECK` calls `nc_close(ncid)` on an uninitialized ncid when `nc_open` fails (`netcdftimeseries.cpp:58`, `hmdf.cpp:265`). RAII fixes; test: nonexistent file, unwritable output dir for the writer.
 
 ### 5.2 Writer — intended
 Emit **one** new format, `station-timeseries` (station-netcdf.md; decision 14 superseded A11's dialect-A naming) with: stationName/stationId padded/truncated to `stationNameLen` using **actual** byte lengths (UTF-8 bytes, not `QString::length()`) **[B15]**; `units` attr full text (`"seconds since 1970-01-01 00:00:00"`); attribute lengths = byte length; name char array written with count = padded buffer; `_FillValue` defined on data vars; EPSG attr on both coordinate vars; time in seconds (write floor not truncate for pre-1970); deflate retained. Empty stations (0 samples) must not define a zero-length unlimited dim problem (netCDF dim of 0 is *unlimited* in classic; use explicit handling) **[N19-edge, test]**.
@@ -233,6 +236,8 @@ Plain text, **no header**, comma-separated, one HWM per line:
 | 4 | **Modeled** elevation | `modeledElevation` |
 | 5 | Difference = Modeled - Measured | **ignored on read**; recomputed (`modeledError()`) |
 
+ADCIRCModules writes a seventh column (`docs/model-formats.md` §4).
+
 - Line handling: `simplified()` (whitespace collapsed; so spaces after commas OK); `split(",")`; `toDouble()` with failure -> 0.0 silently; missing columns -> 0.0. Blank line mid-file creates a (0,0,0,0,0) HWM [N20]. Intended: skip blank lines, `ParseError{line,col}` on non-numeric; accept header line if first token is non-numeric (A12).
 - Units: file is unit-agnostic (no unit field); GUI combo "Feet"/"Meters" selects default class breaks + legend label only; **no conversion** (`uihwmtab.cpp:57-80`). Intended: `Units` is metadata passed in.
 - **Dry flag**: modeled elevation sentinel (ADCIRC writes `-99999`). Legacy thresholds are inconsistent **[N2]**: stats use `> -999` (`highwatermarks.cpp:118,170`), SStot uses `> -9999` (`:146`), map uses `< -999 => class -1` (`hwm.cpp:81`), scatter/axes use `> -900` (`hwm.cpp:183,193...`), `HwmData::isValid()` uses `> -900` (unused). Intended single rule (A13, owner to confirm): dry iff **`modeled <= -999.0`**; matches the stats and map behavior users saw. Model dry is `optional<double>=nullopt` after read.
@@ -244,10 +249,10 @@ Let wet set `W = {i : modeled_i > -999}` (dry excluded), `n₂=|W|`, `x=observed
 
 | Mode | slope m | intercept b | R² |
 |---|---|---|---|
-| Through zero (`-z`) | `Σxy / Σx²` | `0` | `1 - SSE/SStot`; `SSE = Σy² - m²·Σx²` (= `Σy² - mΣxy`, algebraically the same as the residual sum), `SStot = Σ(y-ȳ)²`, `ȳ=Σy/n₂` (centred about mean of y even though the fit is uncentred; can be **negative**) |
+| Through zero (`-z`) | `Σxy / Σx²` | `0` | `1 - SSE/SStot`; `SSE = Σy² - m²·Σx²` (= `Σy² - mΣxy`, algebraically the same as the residual sum), `SStot = Σ(y-ȳ)²`, `ȳ=Σy/n₂` (centered about mean of y even though the fit is uncentered; can be **negative**) |
 | Free | `(n₂Σxy - ΣxΣy)/(n₂Σx² - (Σx)²)` | `(ΣyΣx² - ΣxΣxy)/(n₂Σx² - (Σx)²)` | `[(n₂Σxy - ΣxΣy)/√((n₂Σx² - (Σx)²)(n₂Σy² - (Σy)²))]²` (Pearson r²) |
 
-**Standard deviation of error**: `ē = Σe/n₂`; `σ = √( Σ(e-ē)² / n₂ )` over W (**population**, divisor n₂ not n₂-1). A14 (owner): keep population σ; tests pin it.
+**Standard deviation of error**: `ē = Σe/n₂`; `σ = √( Σ(e-ē)² / n₂ )` over W (**population**, divisor n₂ not n₂-1). v5 divides by n₂ − 1 (decision 17, which replaced A14).
 Regression axes: x = observed, y = modeled. Constructor default `m_r2=-1`, `m_slope=0`.
 Degenerate: `n₂=0` or zero denominators -> legacy NaN/inf. Intended `Result<HwmStats>` error `InsufficientData`; `n₂=1` free mode -> error. `nValid() = n₂`; CLI prints `Processed n HWMs [Ignored n-n₂ dry locations]`.
 
@@ -266,7 +271,7 @@ Golden numbers: generate from an independent numpy script committed beside the f
 
 | class | range | map marker | scatter color |
 |---|---|---|---|
-| -1 | dry | `mm_20_white` | n/a (plotted on 1:1 line at (obs,obs), series 0, grey `#B8B8B8`) |
+| -1 | dry | `mm_20_white` | n/a (plotted on 1:1 line at (obs,obs), series 0, gray `#B8B8B8`) |
 | 0 | e < c0 | purple | `#B8B8B8` |
 | 1 | c0 ≤ e < c1 | darkblue | `#FF00FF` |
 | 2 | c1 ≤ e < c2 | lightblue | `#8282CD` |
@@ -299,7 +304,7 @@ Data row:
 
 Rows with `line.size() < 10` terminate station reading (`getNextStation :305`). Per-station time = `CDate::toSeconds()` (int64 epoch seconds UTC).
 Output netCDF = dialect C (§5). `numParam` = number of param columns; `sensors(numParam,200)` holds header names (written with count = string length: **trailing bytes are default fill NUL**; reader `trim_right` + strip at first NUL).
-Station counting bugs **[B26]**: (a) `prereadCrmsFile` only pushes a station on name *change*, so a file **without trailing newline drops the last station**; with trailing newline an empty final record makes `nstation` = N+1 while only N station vars exist (`parse :94-112`, `closeOutputFile`), so readers fail on var N+1 (`generateStationMapping` then uses an uninitialised varid); (b) `max_element` on empty vector when file has header only (UB); (c) `split[0..3]` unchecked on short rows; (d) strings >200 chars overflow `sensors`/`station_name`. Intended: `nstation` = number of distinct stations; empty file -> error; short rows -> `ParseError`.
+Station counting bugs **[B26]**: (a) `prereadCrmsFile` only pushes a station on name *change*, so a file **without trailing newline drops the last station**; with trailing newline an empty final record makes `nstation` = N+1 while only N station vars exist (`parse :94-112`, `closeOutputFile`), so readers fail on var N+1 (`generateStationMapping` then uses an uninitialized varid); (b) `max_element` on empty vector when file has header only (UB); (c) `split[0..3]` unchecked on short rows; (d) strings >200 chars overflow `sensors`/`station_name`. Intended: `nstation` = number of distinct stations; empty file -> error; short rows -> `ParseError`.
 Tests (tiny CSV in repo, ~10 rows, 3 stations, 3 params): LF/CRLF, with and without trailing newline, blank cells, non-numeric cell, CST/CDT/other tz, header-only file, ungrouped rows (intended error), param named like an excluded column, name >200.
 
 ### 7.2 Reading the CRMS netCDF (`crmsdata.cpp`)
@@ -512,7 +517,7 @@ Fixture generation: `tools/` gets a C++ (or `ncgen` CDL via vcpkg `netcdf-c` too
 
 ## 13. Resolved/open items (owner input needed, flagged `A#` above)
 
-A1 IMEDS tz token; A2 null token for IMEDS data; A3 IMEDS write precision (`%10.4e` vs round-trip); A4 default station name base (0/1); A5 use ADCIRC netCDF `station_name`; A6 verify real D-Flow FM `time:units` strings; A7 generic EPSG default when absent; A8 collapse internal whitespace in station names; A9 accepted station-numbering patterns; A10 missing `referenceDate`; A11 single new generic-netCDF dialect definition; A12 HWM header line tolerance; A13 dry threshold (-999 chosen); A14 population vs sample σ (keep population); A15 golden HWM numbers via independent script; A16 CRMS unknown time zone handling; A17 datum shift semantics (native-datum only); A18 session required set; A19 legacy string filetype vocabulary.
+A1 IMEDS tz token; A2 null token for IMEDS data; A3 IMEDS write precision (`%10.4e` vs round-trip); A4 default station name base (0/1); A5 use ADCIRC netCDF `station_name`; A6 verify real D-Flow FM `time:units` strings; A7 generic EPSG default when absent; A8 collapse internal whitespace in station names; A9 accepted station-numbering patterns; A10 missing `referenceDate`; A11 single new generic-netCDF dialect definition; A12 HWM header line tolerance; A13 dry threshold (-999 chosen); A14 population vs sample σ (sample, by decision 17); A15 golden HWM numbers via independent script; A16 CRMS unknown time zone handling; A17 datum shift semantics (native-datum only); A18 session required set; A19 legacy string filetype vocabulary.
 
 ---
 
@@ -529,7 +534,7 @@ A1 IMEDS tz token; A2 null token for IMEDS data; A3 IMEDS write precision (`%10.
 | N8 | `datum.h:40-57` | `datumID("MHW")` returns `NullDatum`; `hmdf.cpp:485` calls unqualified `datumName`. |
 | N9 | `libraries/libmetocean/data/noaa_stations.csv` | 31 rows contain `&rsquo;`/`&quot;` whose `;` breaks the `;` delimiter (columns shift). |
 | N13 | `hmdf.cpp:121-133` | Blank line / missing header lines -> `QList::at` out of range. |
-| N15 | `ProcessCrmsDatabase/src/crmsdatabase.cpp:266-271` | Only `CST`/`CDT` recognised; all other zones silently treated as UTC; column positions 0-3 hard-coded though header drives param columns. |
+| N15 | `ProcessCrmsDatabase/src/crmsdatabase.cpp:266-271` | Only `CST`/`CDT` recognized; all other zones silently treated as UTC; column positions 0-3 hard-coded though header drives param columns. |
 | N16 | `dflow.cpp:153,181,628` | Wind variables on 3-D files request layer 0 -> `start[2] = size_t(-1)`. |
 | N17 | `hmdfstation.cpp:26`, `hmdf.cpp:467` | `isNull` defaults true and only CRMS clears it, so `Hmdf::dataBounds` skips every IMEDS/ADCIRC/DFlow/generic station (masked by B13). |
 | N18 | `hmdf.cpp:229-244` | IMEDS/CSV writers truncate precision and emit `-DBL_MAX` for nulls. |

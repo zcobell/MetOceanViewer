@@ -15,7 +15,6 @@
 #include <variant>
 #include <vector>
 
-#include "catch_strings.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -24,6 +23,7 @@
 #include "mov/fetch/plan/coops.hpp"
 #include "mov/fetch/plan/ndbc.hpp"
 #include "mov/fetch/plan/usgs.hpp"
+#include "mov/test/time_range_strings.hpp"
 #include "must.hpp"
 
 namespace {

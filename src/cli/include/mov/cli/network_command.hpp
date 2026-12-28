@@ -140,7 +140,7 @@ class CoopsChoice {
   [[nodiscard]] const core::coops::Product& product() const& noexcept {
     return product_;
   }
-  const core::coops::Product& product() const&& = delete;
+  [[nodiscard]] const core::coops::Product& product() const&& = delete;
   [[nodiscard]] std::optional<WindComponent> wind_component() const noexcept {
     return wind_;
   }
@@ -150,7 +150,7 @@ class CoopsChoice {
  private:
   CoopsChoice(core::coops::Product product,
               std::optional<WindComponent> wind) noexcept
-      : product_{std::move(product)}, wind_{wind} {}
+      : product_{product}, wind_{wind} {}
   core::coops::Product product_;
   std::optional<WindComponent> wind_;
 };

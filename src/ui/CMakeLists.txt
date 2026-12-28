@@ -21,6 +21,9 @@ string(REPLACE "." "/" MOV_DESIGN_QML_MODULE_PATH "${MOV_DESIGN_QML_MODULE_URI}"
 set(MOV_BUNDLED_FONTS Inter-Regular.ttf Inter-Medium.ttf Inter-SemiBold.ttf MaterialSymbolsRounded.ttf)
 list(TRANSFORM MOV_BUNDLED_FONTS REPLACE "^(.+)$" "std::string_view{\"\\1\"}" OUTPUT_VARIABLE bundled_fonts_cxx)
 list(JOIN bundled_fonts_cxx ",\n    " MOV_BUNDLED_FONTS_CXX)
+# <rhi/qrhi.h>, for the renderer's name (renderer.cpp), is found on request only.
+find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+add_subdirectory(chart)
 add_subdirectory(map)
 add_subdirectory(qml)
 
@@ -44,12 +47,16 @@ mov_add_module(
         keychain_self_test.cpp
         maplibre_tile_cache.cpp
         mapbox_probe.cpp
+        render_self_test.cpp
+        renderer.cpp
         startup.cpp
         self_test.cpp
-    PUBLIC_LINK mov::app Qt6::Gui Qt6::Qml
+        session_end.cpp
+    PUBLIC_LINK mov::app mov_ui_chart Qt6::Gui Qt6::Qml
     PRIVATE_LINK
         mov::core
         mov::io
+        Qt6::GuiPrivate
         Qt6::Quick
         Qt6::Location
         Qt6::Network
@@ -58,6 +65,10 @@ mov_add_module(
         mov_ui_qmlplugin
         mov_ui_designplugin
 )
+if(APPLE)
+    target_sources(mov_ui PRIVATE session_end_mac.mm)
+    target_link_libraries(mov_ui PRIVATE "-framework CoreServices" "-framework Foundation")
+endif()
 # mov/ui/app_identity.hpp: the identity and layout values the packages use too
 # (cmake/Packaging.cmake), in one place.
 configure_file(

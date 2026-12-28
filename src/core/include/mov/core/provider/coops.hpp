@@ -176,6 +176,8 @@ using ProductChoice = std::variant<ObservedLevel, PredictedLevel,
 static_assert(not std::is_default_constructible_v<ProductChoice>);
 
 /// The choice a water level kind is.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr ProductChoice choice_of(
     const LevelKind& kind) noexcept {
   return std::visit([](auto k) -> ProductChoice { return k; }, kind);
@@ -302,6 +304,8 @@ static_assert(std::ranges::all_of(every_datum, [](Datum d) {
 
 /// The longest window one request of the product may span; a paired product
 /// takes the smaller of its two halves.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr WindowSpan max_window(const Product& product) noexcept {
   return std::visit(
       Overloaded{
@@ -329,6 +333,8 @@ inline constexpr WindowSpan grain = WindowSpan::of<1, std::chrono::minutes>();
 /// predicted series, or the wind columns (speed, direction, gust).
 enum class Shape : std::uint8_t { series, observed_vs_predicted, wind };
 
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr Shape shape(const Product& product) noexcept {
   return std::visit(
       Overloaded{[](const WaterLevel& w) {
@@ -386,6 +392,8 @@ enum class Shape : std::uint8_t { series, observed_vs_predicted, wind };
 
 /// The time between two samples of the product's finest series (a pair's
 /// halves share their grid's).
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr std::chrono::minutes cadence(
     const Product& product) noexcept {
   return std::visit(

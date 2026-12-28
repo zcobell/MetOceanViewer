@@ -10,14 +10,10 @@
 namespace mov::view {
 
 core::TypeSet saved_types(const TypeStates& saved, core::TypeSet defaults) {
-  core::TypeSet on;
-  for (const core::StationType type : core::every_station_type) {
+  return core::TypeSet::where([&](core::StationType type) {
     const auto state = saved.find(core::to_token(type));
-    if (state != saved.end() ? state->second : defaults.contains(type)) {
-      on = on | core::TypeSet{type};
-    }
-  }
-  return on;
+    return state != saved.end() ? state->second : defaults.contains(type);
+  });
 }
 
 TypeStates with_shown(TypeStates saved, core::TypeSet shown) {

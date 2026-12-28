@@ -20,8 +20,7 @@ inline constexpr std::string_view body_font_family = "Inter";
 inline constexpr std::string_view icon_font_family = "Material Symbols Rounded";
 /// The application font's size in pixels, which is the body token of the
 /// type scale (docs/gui-design.md §6.1): text that sets no font is body
-/// text. Tokens (QML, G3a) takes its body size from this or a test pins the
-/// two equal.
+/// text. tests/ui/test_tokens.cpp pins the two equal.
 inline constexpr int body_font_pixel_size = 13;
 
 /// What register_fonts() did.

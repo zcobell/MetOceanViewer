@@ -97,6 +97,40 @@ constexpr bool tokens_round_trip() {
   });
 }
 
+// Whether `q` is the last enumerator. A switch without a default: a new
+// quantity stops the build here (-Wswitch, C4062) wherever in the enum it
+// was added, also after the last row of a table that is sized by its rows.
+constexpr bool is_last(Quantity q) {
+  switch (q) {
+    case Quantity::water_level:
+    case Quantity::water_level_prediction:
+    case Quantity::air_temperature:
+    case Quantity::water_temperature:
+    case Quantity::dew_point:
+    case Quantity::wind_speed:
+    case Quantity::wind_direction:
+    case Quantity::wind_gust:
+    case Quantity::wind_u:
+    case Quantity::wind_v:
+    case Quantity::air_pressure:
+    case Quantity::relative_humidity:
+    case Quantity::conductivity:
+    case Quantity::visibility:
+    case Quantity::current_u:
+    case Quantity::current_v:
+    case Quantity::wave_height:
+    case Quantity::wave_period_dominant:
+    case Quantity::wave_period_average:
+    case Quantity::wave_direction:
+    case Quantity::discharge:
+    case Quantity::salinity:
+      return false;
+    case Quantity::difference:
+      break;
+  }
+  return true;
+}
+
 // Registry order is enumerator order, with no gaps: the table is indexed by
 // the enumerator.
 constexpr bool registry_is_in_enumerator_order() {
@@ -113,6 +147,21 @@ constexpr bool only_water_levels_take_a_datum() {
     const bool is_water_level = r.quantity == Quantity::water_level or
                                 r.quantity == Quantity::water_level_prediction;
     return datum_applicable(QuantityId{r.quantity}) == is_water_level;
+  });
+}
+
+// Written out independently of the table: the two quantities drawn on
+// another's axis. Every other one has its own.
+constexpr Quantity expected_axis(Quantity q) {
+  if (q == Quantity::water_level_prediction) {
+    return Quantity::water_level;
+  }
+  return q == Quantity::wind_gust ? Quantity::wind_speed : q;
+}
+
+constexpr bool axis_quantities_are_as_expected() {
+  return std::ranges::all_of(sn_registry, [](const Row& r) {
+    return mov::core::axis_quantity(r.quantity) == expected_axis(r.quantity);
   });
 }
 
@@ -144,6 +193,8 @@ TEST_CASE("GenericQuantity is the default or comes from parsing",
 TEST_CASE("the registry matches SN section 6", "[core][quantity][constexpr]") {
   STATIC_REQUIRE(registry_is_in_enumerator_order());
   STATIC_REQUIRE(info_matches_the_sn_table());
+  STATIC_REQUIRE(is_last(sn_registry.back().quantity));
+  STATIC_REQUIRE(is_last(mov::core::detail::quantity_axes.back().quantity));
 }
 
 TEST_CASE("quantity tokens round-trip", "[core][quantity][constexpr]") {
@@ -182,6 +233,11 @@ TEST_CASE("datum_applicable truth table", "[core][quantity][constexpr]") {
       datum_applicable(QuantityId{Quantity::visibility}));
   MOV_STATIC_REQUIRE_FALSE_VARIANT(
       datum_applicable(QuantityId{Quantity::difference}));
+}
+
+TEST_CASE("axis_quantity: a prediction and a gust are drawn on another's axis",
+          "[core][quantity][constexpr]") {
+  STATIC_REQUIRE(axis_quantities_are_as_expected());
 }
 
 TEST_CASE("token() of a QuantityId rejects temporaries",

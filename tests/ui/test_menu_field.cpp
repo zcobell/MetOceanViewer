@@ -210,6 +210,11 @@ TEST_CASE("A MenuField: Escape closes, choosing nothing; reopened, unfiltered",
   CHECK(rig.list()->property("count").toInt() == 8);
 }
 
+TEST_CASE("A MenuField: a second click closes the list", "[ui][controls]") {
+  Rig rig;
+  check_clicks_toggle(rig.harness, *rig.field(), *rig.popup());
+}
+
 TEST_CASE("A MenuField: nothing matches says so", "[ui][controls]") {
   Rig rig;
   rig.open_by_keyboard();

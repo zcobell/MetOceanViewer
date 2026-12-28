@@ -8,6 +8,7 @@
 // text.
 
 #include <QObject>
+#include <QPointF>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRectF>
@@ -29,7 +30,7 @@ const QByteArray button_with_menu = R"(
   Button {
     objectName: "opener"
     text: "Session"
-    onClicked: sessionMenu.open()
+    onClicked: sessionMenu.toggle()
 
     Menu {
       id: sessionMenu
@@ -53,7 +54,7 @@ const QByteArray button_with_menu = R"(
       }
       MenuRow {
         objectName: "export"
-        glyph: Icons.layers
+        glyph: Icons.map
         text: "Export <i>all</i>"
         detail: "PNG, PDF or CSV"
         onTriggered: sessionMenu.log += "export;"
@@ -180,6 +181,17 @@ TEST_CASE("Escape closes the Menu and returns the focus to its button",
   CHECK(log(harness).isEmpty());
 }
 
+TEST_CASE("A second click on its button closes the Menu", "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, button_with_menu));
+  const QObject* const menu = popup_named(harness, "menu");
+  check_clicks_toggle(harness, *item_named(harness, "opener"), *menu);
+  // So does a press elsewhere.
+  harness.press(
+      QPointF{harness.window().width() - 2.0, harness.window().height() - 2.0});
+  CHECK(wait_until_closed(*menu));
+}
+
 TEST_CASE("Hovered, a row is highlighted without the ring; a click triggers it",
           "[ui][controls]") {
   QuickHarness harness;
@@ -265,8 +277,7 @@ TEST_CASE(
   CHECK(focus_ring_shown(*hindcast));
   // Cascading: the menu stays open, the submenu beside it.
   CHECK(is_open(*popup_named(harness, "menu")));
-  CHECK(scene_rect(*submenu).left() >
-        scene_rect(*popup_named(harness, "menu")).left());
+  check_popup_gap(harness, *face_of(*popup_named(harness, "menu")), *submenu);
   harness.press_key(Qt::Key_Left);
   CHECK(wait_until_closed(*submenu));
   CHECK(is_open(*popup_named(harness, "menu")));
@@ -282,7 +293,7 @@ TEST_CASE("A click opens a submenu with no ring on its first row",
   Button {
     objectName: "opener"
     text: "Session"
-    onClicked: sessionMenu.open()
+    onClicked: sessionMenu.toggle()
     Menu {
       id: sessionMenu
       objectName: "menu"
@@ -303,6 +314,10 @@ TEST_CASE("A click opens a submenu with no ring on its first row",
   QQuickItem* const hindcast = row(harness, "hindcast");
   CHECK(highlighted(*hindcast));
   CHECK_FALSE(focus_ring_shown(*hindcast));
+  // A click on the menu's button closes both.
+  harness.click(*item_named(harness, "opener"));
+  CHECK(wait_until_closed(*submenu));
+  CHECK(wait_until_closed(*popup_named(harness, "menu")));
 }
 
 TEST_CASE("A Menu is as wide as its widest row", "[ui][controls]") {
@@ -337,7 +352,7 @@ TEST_CASE("A Menu opens below its button", "[ui][controls]") {
     x: 40
     y: 20
     text: "Session"
-    onClicked: sessionMenu.open()
+    onClicked: sessionMenu.toggle()
     Menu {
       id: sessionMenu
       objectName: "menu"

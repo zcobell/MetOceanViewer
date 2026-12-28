@@ -87,9 +87,55 @@ TEST_CASE("each service lists its styles once, in table order",
   STATIC_REQUIRE(openfreemap.styles[2] ==
                  "https://tiles.openfreemap.org/styles/liberty");
   constexpr auto mapbox = view::service_styles(view::BasemapService::mapbox);
-  STATIC_REQUIRE(mapbox.count == 2);
-  STATIC_REQUIRE(mapbox.styles[0] == "mapbox://styles/mapbox/light-v10");
-  STATIC_REQUIRE(mapbox.styles[1] == "mapbox://styles/mapbox/dark-v10");
+  // The versions MapLibre Native's Mapbox configuration lists.
+  STATIC_REQUIRE(std::ranges::equal(
+      mapbox.list(),
+      std::array<std::string_view, 6>{
+          "mapbox://styles/mapbox/light-v10", "mapbox://styles/mapbox/dark-v10",
+          "mapbox://styles/mapbox/streets-v11",
+          "mapbox://styles/mapbox/outdoors-v11",
+          "mapbox://styles/mapbox/satellite-v9",
+          "mapbox://styles/mapbox/satellite-streets-v11"}));
+}
+
+TEST_CASE(
+    "every Mapbox style needs the token, and \"mapbox\" keeps its meaning",
+    "[view][basemap]") {
+  constexpr std::array added{Basemap::mapbox_streets, Basemap::mapbox_outdoors,
+                             Basemap::mapbox_satellite,
+                             Basemap::mapbox_satellite_streets};
+  STATIC_REQUIRE(std::ranges::all_of(added, [](Basemap b) {
+    return view::info(b).service == view::BasemapService::mapbox and
+           view::info(b).logo == view::info(Basemap::mapbox).logo and
+           // One look in both themes.
+           view::style_of(b, false) == view::style_of(b, true) and
+           view::resolve_basemap(
+               {.chosen = b, .dark = true, .access_token_usable = true}) ==
+               b and
+           view::resolve_basemap(
+               {.chosen = b, .dark = true, .access_token_usable = false}) ==
+               Basemap::dark;
+  }));
+  STATIC_REQUIRE(view::info(Basemap::mapbox).setting_value == "mapbox");
+  STATIC_REQUIRE(view::info(Basemap::mapbox).light_style ==
+                 "mapbox://styles/mapbox/light-v10");
+}
+
+TEST_CASE("the satellite styles are the imagery", "[view][basemap]") {
+  STATIC_REQUIRE(std::ranges::all_of(
+      view::basemap_table, [](const view::BasemapInfo& row) {
+        return row.imagery == row.light_style.contains("satellite");
+      }));
+  STATIC_REQUIRE(std::ranges::count_if(view::basemap_table,
+                                       &view::BasemapInfo::imagery) == 2);
+}
+
+TEST_CASE("a service's basemaps stand together in the picker",
+          "[view][basemap]") {
+  STATIC_REQUIRE(view::starts_service(Basemap::positron));
+  STATIC_REQUIRE(not view::starts_service(Basemap::liberty));
+  STATIC_REQUIRE(view::starts_service(Basemap::mapbox));
+  STATIC_REQUIRE(not view::starts_service(Basemap::mapbox_satellite));
 }
 
 TEST_CASE("a basemap's map type is its style's place in its service's list",
@@ -153,6 +199,21 @@ TEST_CASE("Mapbox's attribution is what its terms require", "[view][basemap]") {
   STATIC_REQUIRE(row.attribution[2].text == "Improve this map");
   STATIC_REQUIRE(row.attribution[2].url ==
                  "https://www.mapbox.com/map-feedback");
+  // Over its satellite imagery, Maxar too
+  // (https://docs.mapbox.com/help/getting-started/attribution/).
+  STATIC_REQUIRE(std::ranges::all_of(
+      view::basemap_table, [](const view::BasemapInfo& map) {
+        return map.imagery ==
+               std::ranges::any_of(
+                   map.attribution, [](const view::AttributionLink& link) {
+                     return link.text == "© Maxar" and
+                            link.url == "https://www.maxar.com/";
+                   });
+      }));
+  STATIC_REQUIRE(view::info(Basemap::mapbox_satellite).attribution.size() == 4);
+  STATIC_REQUIRE(
+      view::info(Basemap::mapbox_satellite).attribution.data() ==
+      view::info(Basemap::mapbox_satellite_streets).attribution.data());
 }
 
 // The table's half of the no-disk-cache condition; the plugin's half is

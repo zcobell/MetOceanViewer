@@ -131,6 +131,11 @@ class ViewScale {
     return *core::MercatorDistance::in_world_widths(widths);
   }
 
+  /// The scale `levels` zoom levels further in (out when negative): each
+  /// halves it. not_finite or not_positive for a zoom no map has.
+  [[nodiscard]] std::expected<ViewScale, ViewScaleError> zoomed_in(
+      double levels) const noexcept;
+
   /// The style zoom of the view: log2(1 / (512 * world_widths_per_pixel)),
   /// docs/gui-design.md section 5.4's log2(widthPx / (512 * dx)). Not
   /// constexpr: std::log2 is not, on every toolchain.

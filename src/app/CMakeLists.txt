@@ -25,16 +25,51 @@ mov_add_module(
     SOURCES
         add_data.cpp
         app_services.cpp
+        also_here.cpp
         app_state.cpp
         appearance.cpp
         catalog_refresher.cpp
         catalog_startup.cpp
+        chart.cpp
+        chart_color.cpp
+        chart_content.cpp
+        chart_drawing.cpp
+        chart_frame_models.cpp
+        image_page.cpp
+        chart_keys.cpp
+        chart_letters.cpp
+        chart_models.cpp
+        chart_panes.cpp
+        chart_picture.cpp
+        chart_readout.cpp
+        chart_surface.cpp
+        chart_table_model.cpp
+        chart_words.cpp
         clock.cpp
+        choice_catalog.cpp
+        compare.cpp
+        compare_announcer.cpp
+        compare_chart_feed.cpp
+        compare_data.cpp
+        compare_panel.cpp
+        compare_range_field.cpp
+        compare_set.cpp
+        compare_undo.cpp
+        compare_words.cpp
+        compared_marks.cpp
+        data_state.cpp
         details.cpp
+        details_chart.cpp
         details_words.cpp
         display_setting.cpp
+        display_task.cpp
         displayed.cpp
+        export.cpp
+        export_source.cpp
+        export_words.cpp
+        drawn_stations.cpp
         first_run.cpp
+        fly_out_layout.cpp
         keychain_thread.cpp
         locale_country.cpp
         map_camera.cpp
@@ -50,11 +85,14 @@ mov_add_module(
         network_tree_list_model.cpp
         no_keychain.cpp
         notification_list_model.cpp
+        overlap_trial.cpp
         project_layer.cpp
         project_layer_list_model.cpp
         provider_layer.cpp
         qt_keychain.cpp
         query.cpp
+        range_field.cpp
+        quit_guard.cpp
         refresh_toasts.cpp
         release_check.cpp
         saved_stations.cpp
@@ -70,25 +108,50 @@ mov_add_module(
         settings_toasts.cpp
         settings_writer.cpp
         side_panel_state.cpp
+        station_choices.cpp
         station_facts.cpp
+        stall_clock.cpp
+        station_fetch.cpp
         station_layers.cpp
         station_search.cpp
+        stations_here.cpp
         timer.cpp
         to_message.cpp
         usgs_key.cpp
         usgs_key_setting.cpp
         view_box.cpp
+        zone_offsets.cpp
         zone_source.cpp
         # AUTOMOC finds a header only beside its source file or listed here:
         # every public header with Q_OBJECT or Q_GADGET.
         include/mov/app/add_data.hpp
+        include/mov/app/also_here.hpp
         include/mov/app/app_state.hpp
         include/mov/app/appearance.hpp
         include/mov/app/catalog_refresher.hpp
         include/mov/app/catalog_startup.hpp
+        include/mov/app/chart.hpp
+        include/mov/app/chart_color.hpp
+        include/mov/app/chart_models.hpp
+        include/mov/app/chart_surface.hpp
+        include/mov/app/chart_table_model.hpp
+        include/mov/app/chart_values.hpp
+        include/mov/app/compare.hpp
+        include/mov/app/compare_announcer.hpp
+        include/mov/app/compare_chart_feed.hpp
+        include/mov/app/compare_data.hpp
+        include/mov/app/compare_panel.hpp
+        include/mov/app/compare_range_field.hpp
+        include/mov/app/compare_set.hpp
+        include/mov/app/compare_undo.hpp
+        include/mov/app/compare_words.hpp
+        include/mov/app/data_state.hpp
         include/mov/app/details.hpp
         include/mov/app/display_setting.hpp
+        include/mov/app/export.hpp
+        include/mov/app/export_source.hpp
         include/mov/app/first_run.hpp
+        include/mov/app/fly_out_layout.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/map_marks.hpp
@@ -99,8 +162,11 @@ mov_add_module(
         include/mov/app/menu_list_model.hpp
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
+        include/mov/app/overlap_trial.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
+        include/mov/app/range_field.hpp
+        include/mov/app/quit_guard.hpp
         include/mov/app/release_check.hpp
         include/mov/app/saved_stations.hpp
         include/mov/app/selection.hpp
@@ -110,8 +176,11 @@ mov_add_module(
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp
         include/mov/app/side_panel_state.hpp
+        include/mov/app/station_choices.hpp
+        include/mov/app/station_fetch.hpp
         include/mov/app/station_layers.hpp
         include/mov/app/station_search.hpp
+        include/mov/app/stations_here.hpp
         include/mov/app/toast.hpp
         include/mov/app/usgs_key_setting.hpp
         include/mov/app/view_box.hpp

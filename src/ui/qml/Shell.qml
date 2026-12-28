@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
+import QtQml.Models
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -12,39 +15,58 @@ import MetOceanViewer.Design
 // - Top row: the brand card with its menu, the station search with its
 //   panel of results, favorites and recents, and the theme, help (a menu,
 //   decision 101) and settings buttons (TopRow).
-// - Left: the drawer (decision 104), one card holding the rail and, while
-//   open, the panel (SidePanel) grown out of it, with one page per tab,
-//   declared here in the rail's order; the current tab is joined to the
-//   panel. The rail has one tab, Data (decision 120): it opens and closes
-//   the panel.
+// - Left: the drawer (decisions 104 and 146), one card holding the rail and,
+//   while open, the panel (SidePanel) grown out of it, with one page per tab,
+//   declared here in the rail's order; the open tab is cut from the panel's
+//   surface (RailStrip). Open, it runs down to the window's margin, so nothing
+//   in it moves with its content. The rail has one tab, Data (decision 120): it
+//   opens and closes the panel.
 //   Choosing a tab opens the drawer on it or swaps its page; choosing the
 //   current tab again, the panel's hide button or Esc inside the drawer
 //   closes it. Never on hover. Open or closed is remembered
 //   (SidePanelState); closed at first.
-// - Right: the Details frame, while a station is selected (DetailsFrame),
-//   with the Details bar (QueryBar: Parameter, Datum, Range) pinned under
-//   its header and the DetailsPanel in its content slot; the frame has the
-//   station's header and Close, the Shell caps its height. The units line
-//   of the chart opens a quick menu of units and zones; its "All time
-//   zones…" opens Settings at Units & time.
+// - Right: the Details card (DetailsFrame), while a station is selected or
+//   the compared stations are shown (AppState.comparePanel). Of a station it
+//   has the Details bar (QueryBar: Parameter, Datum, Range) pinned under its
+//   header, and the DetailsPanel; in Compare mode, which its header's Compare
+//   button and the Compare stations command enter, the CompareBar (measure,
+//   Range) and the CompareContent. Close leaves both. MapLayout caps its height
+//   and says what moves aside for it. The units line of the chart opens a quick
+//   menu of units and zones; its "All time zones…" opens Settings at Units &
+//   time.
 // - Bottom center: the toasts (ToastArea), each capped clear of the map's
-//   bottom-right corner, its controls and scale bar (decision 100), and above them the first-run card
-//   (FirstRunCard) until it is dismissed; Help's "Show welcome card" shows
-//   it again. It stays clear of the side panel and of Details: while
-//   Details leaves it no room, it hides (it is not dismissed) until Details
-//   closes.
+//   bottom-right corner, its controls and scale bar (decision 100), or
+//   beside those when they stand aside for Details; and above them the
+//   first-run card (FirstRunCard) until it is dismissed; Help's "Show
+//   welcome card" shows it again. It stays clear of the side panel, of
+//   Details and of the controls aside: while those leave it no room, it
+//   hides (it is not dismissed) until Details closes.
 // - Add data (§4.9): the window's drop target (AddDataDropArea), the
 //   dialog with the file list (AddDataDialog); the Add data command and
 //   "Add more…" ask Main.qml for the file chooser (addFilesRequested).
+// - The expanded chart (ExpandedChart) over it all, from Details' Expand
+//   button or Enter on its chart. It closes by itself when Details has no
+//   chart any more.
+// - Export (chart-design §7.4): the dialog (ExportDialog), opened by the button
+//   in Details, by the expanded chart's, over which it opens, and by the Export
+//   command; it asks Main.qml for the save dialog
+//   (saveFileRequested).
+// - The question before a quit while an export is saved (QuitDialog; decision
+//   129), which Main.qml's window asks for as it closes.
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
-//   the commands
-//   with their keys (ShellActions): what each command does is here.
+//   the commands with their keys (ShellActions): what each command does is
+//   here.
 //
-// Focus, when what holds it goes away (one rule, four cases): a dismissed
+// Focus, when what holds it goes away (one rule, seven cases): a dismissed
 // or expired toast gives it back to the item that had it before, else to
 // the map (`focusFallback`); Details closing with the focus inside, and the
-// first-run card's Dismiss, give it to the map; the panel's hide button
-// gives it to the current rail tab. A dialog gives it back to its opener.
+// first-run card's Dismiss, give it to the map; a part of Details that goes
+// while Details stays, as the chart does for a fetch, gives it to the part in
+// its place (Cancel, Retry, the chart); what Compare mode shows or hides gives
+// it to the Compare button, which says so; the panel's hide button gives it to
+// the current rail tab. A dialog gives it back to its opener; the expanded
+// chart and the export dialog, whose opener may have gone with the chart, else
+// to the map.
 //
 // Tab goes through the shell in that order: top row, rail, panel, Details,
 // first-run card, toasts. The items fill the window but only the cards
@@ -57,7 +79,24 @@ Item {
     // toast's opener): the map. Main.qml sets it.
     property Item focusFallback: null
     // The commands, which the macOS menu bar shows too.
-    readonly property ShellActions actions: ShellActions {}
+    readonly property ShellActions actions: ShellActions {
+        canOpenExport: shell.exportOffered && !shell.choosingExportFile
+        canCompare: shell.appState.comparePanel.count > 0
+    }
+    // Main.qml's save dialog for an export is open: another cannot start.
+    property bool choosingExportFile: false
+    // The export dialog has something to do: a chart to export, or an export
+    // under way to cancel.
+    readonly property bool exportOffered: shell.appState.details.hasChart || shell.comparePanel.hasChart || shell.appState.exporter.busy
+    readonly property ComparePanel comparePanel: shell.appState.comparePanel
+    // What the card shows in either mode, and which of the two it does.
+    readonly property StationShown stationShown: StationShown {
+        details: shell.appState.details
+    }
+    readonly property CompareShown compareShown: CompareShown {
+        panel: shell.comparePanel
+    }
+    readonly property CardShown cardShown: shell.comparePanel.comparing ? shell.compareShown : shell.stationShown
     // Whether the drawer's panel shows (remembered); the rail always does.
     readonly property bool panelOpen: shell.appState.sidePanel.open
     // Help asked for the first-run card after it was dismissed.
@@ -65,19 +104,34 @@ Item {
     // The height the map keeps at the bottom right for its own items (the
     // attribution): Main.qml measures it. The toasts sit above it.
     property real mapBottomInset: 0
-    // The right edge of the cards at the left: the panel's, or the rail's
-    // while the panel is hidden.
-    readonly property real leftCardsRight: drawer.x + drawer.width
+    // Who stands where beside Details: here, in Main.qml and on the map.
+    readonly property MapLayout mapLayout: MapLayout {
+        windowWidth: shell.width
+        windowHeight: shell.height
+        topRowBottom: topRow.y + topRow.height
+        // Where the drawer is going, not where it is on the way.
+        railRight: drawer.x + drawer.closedSize.width
+        drawerRight: drawer.x + (shell.panelOpen ? drawer.openSize : drawer.closedSize).width
+        bottomInset: shell.mapBottomInset
+        detailsOpen: details.visible
+        detailsX: details.x
+        detailsY: details.y
+        detailsImplicitHeight: details.implicitHeight
+        toastShown: toasts.count > 0
+    }
     // The popups' overlay of the shell's window, for the drop target: the
     // shell's own attached property, which follows the shell into its
     // window.
     readonly property Item popupOverlay: T.Overlay.overlay
 
-    // The Quit command: Main.qml quits.
+    // The Quit command, or the answer to QuitDialog: Main.qml quits.
     signal quitRequested
     // Add data's file chooser: Main.qml opens the platform's, whose files
     // go to AppState.addData.
     signal addFilesRequested
+    // The export's save dialog, on `file` and with `nameFilter`: Main.qml opens
+    // the platform's (ExportFileDialog).
+    signal saveFileRequested(file: url, nameFilter: string)
     // A page of the project to open in the browser (Documentation, Settings,
     // the update toast), only ever from openLink: Main.qml opens it.
     signal linkRequested(url link)
@@ -108,6 +162,15 @@ Item {
         Qt.callLater(() => settingsDialog.openAt(section));
     }
 
+    // Opens the export dialog, one at a time with its save dialog. Not every
+    // platform's save dialog keeps the button in Details from being pressed;
+    // and that is not disabled meanwhile, since it would lose the focus it gets
+    // back.
+    function openExport() {
+        if (!shell.choosingExportFile)
+            exportDialog.open();
+    }
+
     // A command's dialog opens once the event that triggered it is
     // handled: a menu row's command runs while the menu still holds the
     // focus, and the dialog must give the focus back to where it was
@@ -117,6 +180,20 @@ Item {
 
         function onTriggered() {
             shell.addFilesRequested();
+        }
+    }
+    Connections {
+        target: shell.actions.compareStations
+
+        function onTriggered() {
+            shell.appState.comparePanel.comparing = true;
+        }
+    }
+    Connections {
+        target: shell.actions.exportData
+
+        function onTriggered() {
+            Qt.callLater(shell.openExport);
         }
     }
     Connections {
@@ -180,6 +257,15 @@ Item {
             shell.openLink(link);
         }
     }
+    // The action of the toast that says why the Mapbox style picked is not
+    // shown (MapSettings).
+    Connections {
+        target: shell.appState.mapSettings
+
+        function onSettingsRequested() {
+            shell.openSettings("map");
+        }
+    }
     Connections {
         target: shell.actions.search
 
@@ -218,8 +304,15 @@ Item {
         anchors.left: topRow.left
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
-        height: shell.panelOpen ? Math.min(drawer.implicitHeight, shell.height - drawer.y - Tokens.space4) : drawer.implicitHeight
-        padding: Tokens.space2
+        readonly property size closedSize: Qt.size(Tokens.railWidth, rail.height + 2 * rail.y)
+        readonly property size openSize: Qt.size(Tokens.railWidth + Tokens.sidePanelWidth, shell.height - drawer.y - Tokens.space4)
+        readonly property DrawerMotion motion: DrawerMotion {
+            open: shell.panelOpen
+        }
+
+        width: drawer.closedSize.width + (drawer.openSize.width - drawer.closedSize.width) * drawer.motion.growth
+        height: drawer.closedSize.height + (drawer.openSize.height - drawer.closedSize.height) * drawer.motion.growth
+        padding: 0
         // The rail and the panel speak for themselves.
         Accessible.ignored: true
         Keys.onEscapePressed: event => {
@@ -229,8 +322,18 @@ Item {
                 event.accepted = false;
         }
 
-        contentItem: RowLayout {
-            spacing: 0
+        contentItem: Item {
+            // The page has its final size while the card grows.
+            clip: drawer.motion.growth < 1
+
+            RailStrip {
+                // Not before the card's round corners are past it.
+                visible: drawer.width >= Tokens.railWidth + Tokens.radiusLarge
+                height: parent.height
+                tabLeft: rail.x
+                tabTop: rail.y + (rail.currentItem?.y ?? 0)
+                tabHeight: rail.currentItem?.height ?? 0
+            }
 
             Rail {
                 id: rail
@@ -241,9 +344,8 @@ Item {
                 property int shownTab: 0
 
                 objectName: "rail"
-                Layout.alignment: Qt.AlignTop
-                // Over the join, which runs under the current tab.
-                z: 1
+                x: Tokens.space2
+                y: Tokens.space2
                 Accessible.name: qsTr("Panels")
                 onActivated: index => {
                     shell.appState.sidePanel.setOpen(!(shell.panelOpen && index === rail.shownTab));
@@ -252,7 +354,8 @@ Item {
 
                 // One tab per page of the side panel, in its order.
                 RailTab {
-                    joined: shell.panelOpen
+                    panelOpen: shell.panelOpen
+                    joined: true
                     glyph: Icons.database
                     text: qsTr("Data")
                     // The number of project layers, described for screen
@@ -261,59 +364,15 @@ Item {
                 }
             }
 
-            // The seam between the rail and the panel: a divider, open at
-            // the current tab. The join is the current tab's tint, drawn
-            // here as one shape from the tab's left edge to the panel (the
-            // joined tab draws none), so the tab and the panel read as one.
-            Item {
-                id: seam
-
-                readonly property Item tab: rail.currentItem
-                readonly property real tabTop: seam.tab ? seam.tab.mapToItem(seam, 0, 0).y : 0
-                readonly property real tabBottom: seam.tabTop + (seam.tab?.height ?? 0)
-
-                visible: shell.panelOpen
-                Layout.fillHeight: true
-                implicitWidth: Tokens.space2
-
-                Rectangle {
-                    objectName: "drawerJoin"
-                    // From the tab's left edge to the panel, rounded where
-                    // the tab is. From geometry the layout sets, not
-                    // mapToItem, which is not re-evaluated when the layout
-                    // moves the items (the rail has no padding, so its tabs
-                    // start at its left edge).
-                    x: rail.x - seam.x
-                    y: seam.tabTop
-                    width: seam.width - x
-                    height: seam.tabBottom - seam.tabTop
-                    radius: Tokens.radiusMedium
-                    topRightRadius: 0
-                    bottomRightRadius: 0
-                    color: Tokens.accentSoft
-                }
-                Rectangle {
-                    x: seam.width / 2
-                    width: 1
-                    height: seam.tabTop
-                    color: Tokens.divider
-                }
-                Rectangle {
-                    x: seam.width / 2
-                    y: seam.tabBottom
-                    width: 1
-                    height: Math.max(0, seam.height - seam.tabBottom)
-                    color: Tokens.divider
-                }
-            }
-
             SidePanel {
                 id: sidePanel
 
                 objectName: "sidePanel"
-                visible: shell.panelOpen
-                Layout.fillHeight: true
-                Layout.preferredWidth: Tokens.sidePanelWidth
+                visible: shell.panelOpen || drawer.motion.pageOpacity > 0
+                opacity: drawer.motion.pageOpacity
+                x: Tokens.railWidth - Tokens.space2 * (1 - drawer.motion.pageArrived)
+                width: Tokens.sidePanelWidth
+                height: drawer.openSize.height
                 currentIndex: rail.currentIndex
                 title: (rail.currentItem as RailTab)?.text ?? ""
                 onHideRequested: drawer.closePanel()
@@ -340,6 +399,22 @@ Item {
         }
     }
 
+    CardMotion {
+        card: details
+        away: Qt.point(Tokens.space6, 0)
+        goesBack: true
+        // The station is gone from it at once: an empty card fades.
+        standIn: Component {
+            RaisedSurface {
+                elevation: Tokens.elevationCard
+            }
+        }
+    }
+    CardMotion {
+        card: firstRunCard
+        away: Qt.point(0, Tokens.space2)
+    }
+
     DetailsFrame {
         id: details
 
@@ -347,25 +422,86 @@ Item {
         anchors.right: topRow.right
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
-        height: Math.min(details.implicitHeight, shell.height - details.y - Tokens.detailsBottomClearance)
-        visible: shell.appState.selection.active
+        height: shell.mapLayout.heightOf(details.implicitHeight - details.growth.cardLag)
+        visible: shell.appState.selection.active || shell.appState.comparePanel.comparing
         selection: shell.appState.selection
         details: shell.appState.details
+        comparePanel: shell.appState.comparePanel
+        alsoHere: shell.appState.alsoHere
         favorites: shell.appState.favorites
+        exportOffered: shell.exportOffered
+        expandOffered: shell.cardShown.hasChart
+        plotsHeight: details.comparing ? compareContent.plotsHeight : detailsPanel.plotsHeight
         focusFallback: shell.focusFallback
-        pinned: QueryBar {
-            objectName: "queryBar"
-            Layout.fillWidth: true
-            query: shell.appState.query
-            display: shell.appState.displaySetting
-        }
+        // Compare has no one item to act on: its button has it, as when what the
+        // card shows changes (below).
+        contentFocus: details.comparing ? details.modeButton : detailsPanel.mainItem
+        onExpandRequested: expandedChart.open()
+        onExportRequested: shell.openExport()
+        onClearCompareRequested: byKeyboard => compareContent.clear(byKeyboard)
+        pinned: [
+            QueryBar {
+                id: queryBar
+
+                objectName: "queryBar"
+                Layout.fillWidth: true
+                visible: !details.comparing
+                query: shell.appState.query
+                display: shell.appState.displaySetting
+            },
+            CompareBar {
+                id: compareBar
+
+                objectName: "compareBar"
+                Layout.fillWidth: true
+                visible: details.comparing
+                panel: shell.appState.comparePanel
+                display: shell.appState.displaySetting
+                onMeasureChosen: index => compareContent.showMeasure(index)
+            }
+        ]
 
         DetailsPanel {
+            id: detailsPanel
+
             objectName: "detailsPanel"
             Layout.fillWidth: true
+            visible: !details.comparing
             details: shell.appState.details
+            chartName: shell.stationShown.chartName
+            lag: details.growth.plotsLag
             display: shell.appState.displaySetting
+            chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
+            onExpandRequested: expandedChart.open()
+        }
+
+        CompareContent {
+            id: compareContent
+
+            objectName: "compareContent"
+            Layout.fillWidth: true
+            visible: details.comparing
+            panel: shell.appState.comparePanel
+            chartName: shell.compareShown.chartName
+            lag: details.growth.plotsLag
+            display: shell.appState.displaySetting
+            chartExpanded: expandedChart.visible
+            onSettingsRequested: section => shell.openSettings(section)
+            onExpandRequested: expandedChart.open()
+        }
+    }
+
+    // What the card shows changes under the focus, by a row's Ctrl Enter for
+    // one: the button that says so has it then.
+    Instantiator {
+        model: [queryBar, compareBar, detailsPanel, compareContent]
+
+        delegate: FocusReturn {
+            required property Item modelData
+
+            area: modelData
+            fallback: details.modeButton
         }
     }
 
@@ -395,14 +531,16 @@ Item {
         objectName: "firstRunCard"
         // Centered in the window, but clear of the side panel (A2 moves it
         // right of center for the panel).
-        x: Math.max((shell.width - firstRunCard.width) / 2, shell.leftCardsRight + Tokens.space4)
+        x: Math.max((shell.width - firstRunCard.width) / 2, shell.mapLayout.drawerRight + Tokens.space4)
         // Narrower than its own width in a narrow window.
-        width: Math.min(firstRunCard.implicitWidth, shell.width - shell.leftCardsRight - 2 * Tokens.space4)
+        width: Math.min(firstRunCard.implicitWidth, shell.width - shell.mapLayout.drawerRight - 2 * Tokens.space4)
         anchors.bottom: toasts.top
         anchors.bottomMargin: Tokens.space3
-        // Not over Details: where the two would meet, the card waits.
-        readonly property bool clearOfDetails: !details.visible || firstRunCard.x + firstRunCard.width <= details.x || firstRunCard.y >= details.y + details.height
-        visible: (shell.appState.firstRun.shown || shell.firstRunCardRequested) && firstRunCard.clearOfDetails
+        // Not over Details, nor over the controls and scale bar beside it:
+        // where they would meet, the card waits. Under a short Details it
+        // has room only while the controls are not beside that.
+        readonly property bool clearOfDetailsGroup: !details.visible || firstRunCard.x + firstRunCard.width <= shell.mapLayout.detailsGroupLeft || (!shell.mapLayout.toastsAside && firstRunCard.y >= details.y + details.height)
+        visible: (shell.appState.firstRun.shown || shell.firstRunCardRequested) && firstRunCard.clearOfDetailsGroup
         updateCheckOn: shell.appState.firstRun.updateCheckOn
         searchKeys: shell.actions.search.keysText
         // The focus was on the Dismiss button: it goes to the map. A card
@@ -419,12 +557,12 @@ Item {
         id: toasts
 
         objectName: "toastArea"
-        anchors.horizontalCenter: parent.horizontalCenter
+        // Clear of the map controls' column and the scale bar beside it
+        // (Main.qml), wherever those stand.
+        x: shell.mapLayout.toastsCenter - toasts.width / 2
         anchors.bottom: parent.bottom
         anchors.bottomMargin: shell.mapBottomInset + Tokens.space2
-        // Centered and clear, on both sides, of the map controls' column
-        // and the scale bar beside it at the bottom right (Main.qml).
-        maximumToastWidth: shell.width - 2 * (Tokens.space4 + Tokens.mapControlsWidth + Tokens.space3 + Tokens.mapScaleWidth + Tokens.space2)
+        maximumToastWidth: shell.mapLayout.toastsMaximumWidth
         notifications: shell.appState.notifications
         focusFallback: shell.focusFallback
     }
@@ -440,6 +578,61 @@ Item {
     AddDataDropArea {
         parent: shell.popupOverlay
         addData: shell.appState.addData
+    }
+
+    ExpandedChart {
+        id: expandedChart
+
+        readonly property bool ready: shell.cardShown.hasChart
+
+        objectName: "expandedChart"
+        comparing: shell.comparePanel.comparing
+        title: shell.cardShown.title
+        subtitle: shell.cardShown.subtitle
+        glyph: shell.cardShown.glyph
+        chartName: shell.cardShown.chartName
+        chart: shell.cardShown.chart
+        focusFallback: shell.focusFallback
+        exportOffered: shell.exportOffered
+        onExportRequested: shell.openExport()
+        // After this signal's other slots: what opened it is hidden or disabled
+        // by then, and closing sees that it cannot have the focus back.
+        onReadyChanged: {
+            if (!expandedChart.ready)
+                Qt.callLater(expandedChart.close);
+        }
+    }
+
+    ExportDialog {
+        id: exportDialog
+
+        exporter: shell.appState.exporter
+        details: shell.appState.details
+        // Its stations may still load: the dialog says of each what it lacks.
+        compareChart: shell.comparePanel.count > 0 ? shell.comparePanel.chart : null
+        // As short as a station's name: six names would set the dialog's width.
+        compareName: shell.comparePanel.count === 1 ? shell.comparePanel.memberNames : qsTr("%1 stations").arg(shell.comparePanel.count)
+        comparing: shell.comparePanel.comparing
+        // The expanded chart it was opened from may close under it.
+        focusFallback: shell.focusFallback
+        onSaveRequested: (file, nameFilter) => shell.saveFileRequested(file, nameFilter)
+    }
+
+    // Above any dialog that is open: it opens last, and nothing opens while it
+    // is.
+    QuitDialog {
+        id: quitDialog
+
+        guard: shell.appState.quitGuard
+        // An export that ends takes the export dialog's Cancel with it.
+        focusFallback: exportDialog.visible ? exportDialog.firstField : shell.focusFallback
+    }
+    Connections {
+        target: shell.appState.quitGuard
+
+        function onQuitAgreed() {
+            shell.quitRequested();
+        }
     }
 
     AboutDialog {

@@ -179,7 +179,7 @@ struct HeadAccess {
   }
   template <class T>
   [[nodiscard]] static QFuture<T> future(Head<T>&& head) noexcept {
-    return std::move(head.future_);
+    return std::move(head).future_;
   }
   template <class T>
   [[nodiscard]] static const QThread* thread(const Head<T>& head) noexcept {
@@ -223,8 +223,8 @@ namespace detail {
 
 /// The callback of keep(head, context, f, on_progress), and the last
 /// progress it was given. Comparing values is enough to tell whether the
-/// latest progress was heard: `done` never decreases and `total` never
-/// shrinks, so a later change never equals an earlier one.
+/// latest progress was heard: only its activity goes back and forth, so a
+/// later change that equals the one heard has nothing new to tell.
 template <class P>
 struct ProgressRelay {
   P on_progress;
@@ -275,6 +275,8 @@ template <class T, class F, class P>
   KeptChain chain =
       keep(std::move(head), context,
            [progress, view, relay, guard = QPointer<QObject>{&context},
+            // Moved into `f` below, which may take a const&.
+            // NOLINTNEXTLINE(performance-unnecessary-value-param)
             f = std::move(f)](QFuture<T> future) mutable {
              progress->watch = ProgressWatch{};  // drops the calls still queued
              if (const std::optional<fetch::Progress> last = view.latest();

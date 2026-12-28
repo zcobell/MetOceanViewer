@@ -18,8 +18,11 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <utility>
 
+#include "mov/app/list_row.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/toast.hpp"
 
 namespace mov::app {
@@ -107,8 +110,7 @@ int NotificationListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant NotificationListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const Toast& toast = shown_[static_cast<std::size_t>(index.row())].toast;
@@ -121,24 +123,17 @@ QVariant NotificationListModel::data(const QModelIndex& index, int role) const {
       return toast.message.body;
     case DetailsRole:
       return toast.message.details;
-    case ActionsRole: {
-      QStringList labels;
-      if (toast.origin) {
-        labels.reserve(static_cast<qsizetype>(toast.origin->actions.size()));
-        for (const ToastAction& a : toast.origin->actions) {
-          labels.push_back(a.label);
-        }
-      }
-      return labels;
-    }
+    case ActionsRole:
+      return toast.origin ? to_list(toast.origin->actions |
+                                    std::views::transform(&ToastAction::label))
+                          : QStringList{};
     case ProgressRole:
-      if (not toast.progress) {
+      if (not toast.work or not toast.work->progress) {
         return {};
       }
-      return toast.progress->total == 0
-                 ? 0.0
-                 : static_cast<double>(toast.progress->done) /
-                       static_cast<double>(toast.progress->total);
+      assert(toast.work->progress->total != 0);
+      return static_cast<double>(toast.work->progress->done) /
+             static_cast<double>(toast.work->progress->total);
     default:
       return {};
   }
@@ -177,7 +172,7 @@ bool NotificationListModel::update(Toast toast) {
 
 std::unique_ptr<Timer> NotificationListModel::expiry_of(std::uint64_t id,
                                                         const Toast& toast) {
-  if (toast.kind == Toast::Kind::error or toast.progress) {
+  if (toast.kind == Toast::Kind::error or toast.work) {
     return nullptr;
   }
   std::unique_ptr<Timer> expiry =

@@ -58,6 +58,8 @@ enum class FileType : std::uint8_t {
 /// The kind of file a station netCDF read gave, as detect_file would have
 /// said: total, so a reader that gains an origin does not compile until its
 /// kind is named.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr FileType file_type_of(
     const StationFileOrigin& origin) noexcept {
   return std::visit(
@@ -92,6 +94,8 @@ using FileDetection =
     std::variant<FileType, AdcircAsciiDetected, OtherFormatDetected>;
 
 /// The FileType of a detection: total, like the one above.
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr FileType file_type_of(
     const FileDetection& detection) noexcept {
   return std::visit(core::Overloaded{[](FileType type) { return type; },
@@ -112,13 +116,13 @@ using FileDetection =
 /// variables, in this order: `metoceanviewer_format` (a file naming another
 /// format than ours is `other_format_netcdf`, with the name), global `model` =
 /// "ADCIRC", the D-Flow FM station coordinate variables, `featureType`
-/// timeSeries with CF-1.6 or later, and the legacy `time_station_0001`. Any
-/// other netCDF file is `unsupported_netcdf`. Text is recognized by its first
-/// lines (at most 64 KiB are read): IMEDS (a first line `% IMEDS ...`, or a
-/// station block after the three header lines), ADCIRC ASCII (the `NSnaps
-/// NStations DT NSPOOL NCOLS` line, whose header is returned) and the
-/// high-water-mark CSV (its rows, or a header over them). Anything else, an
-/// empty file included, is `unrecognized_text`.
+/// timeSeries with CF-1.6 or later, and the legacy `time_station_0001` or
+/// `time_station_0000001`. Any other netCDF file is `unsupported_netcdf`. Text
+/// is recognized by its first lines (at most 64 KiB are read): IMEDS (a first
+/// line `% IMEDS ...`, or a station block after the three header lines), ADCIRC
+/// ASCII (the `NSnaps NStations DT NSPOOL NCOLS` line, whose header is
+/// returned) and the high-water-mark CSV (its rows, or a header over them).
+/// Anything else, an empty file included, is `unrecognized_text`.
 ///
 /// Errors: FileError when `path` is not a regular file that can be opened; an
 /// NcError when the file has netCDF's magic bytes but netCDF-C cannot open it
@@ -128,10 +132,6 @@ using FileDetection =
 /// Blocking I/O: call it from a worker. netCDF-C is not thread-safe: the caller
 /// serializes this with every other netCDF call (nc/file.hpp).
 [[nodiscard]] std::expected<FileDetection, Error> detect_file(
-    const std::filesystem::path& path, const ReadLimits& limits = {});
-
-/// detect_file, and only the kind.
-[[nodiscard]] std::expected<FileType, Error> detect_file_type(
     const std::filesystem::path& path, const ReadLimits& limits = {});
 
 }  // namespace mov::io

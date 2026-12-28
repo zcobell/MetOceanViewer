@@ -29,6 +29,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -36,6 +37,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/joined.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
@@ -91,12 +93,14 @@ class Choice {
  public:
   using Entry = std::pair<E, std::string_view>;
 
-  consteval explicit Choice(std::array<Entry, N> table) : table_{table} {
+  consteval explicit Choice(std::array<Entry, N> table)
+      : table_{std::move(table)} {
     for (std::size_t i = 0; i < N; ++i) {
       for (std::size_t j = i + 1; j < N; ++j) {
         if (table_[i].first == table_[j].first or
             table_[i].second == table_[j].second) {
-          throw "a Choice names each value and each token once";
+          throw std::logic_error{
+              "a Choice names each value and each token once"};
         }
       }
     }
@@ -155,8 +159,9 @@ struct IntegerIn {
   [[nodiscard]] std::expected<I, ValueFault> parse(
       std::string_view text) const noexcept {
     I value{};
-    const char* const end = text.data() + text.size();
-    const auto [ptr, ec] = std::from_chars(text.data(), end, value);
+    const char* const begin = text.data();
+    const char* const end = begin + text.size();
+    const auto [ptr, ec] = std::from_chars(begin, end, value);
     if (ec == std::errc::result_out_of_range) {
       return std::unexpected{ValueFault::out_of_range};
     }
@@ -261,14 +266,10 @@ class SettingsReader {
     }
     LenientRead<T> read = key.codec.read(it->second);
     if (not read.dropped.empty()) {
-      std::string dropped;
-      for (const std::string& part : read.dropped) {
-        dropped += dropped.empty() ? "" : ",";
-        dropped += part;
-      }
-      problems_.push_back(SettingProblem{.key = std::string{key.name},
-                                         .value = std::move(dropped),
-                                         .fault = ValueFault::unreadable});
+      problems_.push_back(
+          SettingProblem{.key = std::string{key.name},
+                         .value = core::joined(read.dropped, ","),
+                         .fault = ValueFault::unreadable});
     }
     return std::move(read.value);
   }
@@ -395,6 +396,9 @@ struct Preferences {
   /// `appearance/theme`: light, dark, or the system's scheme (decision 49;
   /// docs/gui-design.md §6.2).
   ThemePreference theme = ThemePreference::system;
+  /// `appearance/reduceMotion`: nothing moves (decision 147;
+  /// docs/gui-design.md §6.7).
+  bool reduce_motion = false;
   /// `updates/enabled`: check for a new release (on from the first launch,
   /// decision 76).
   bool updates_enabled = true;
@@ -490,8 +494,8 @@ struct ParsedSettings {
 /// Keys an earlier version wrote that this one no longer reads: the
 /// settings file removes them as it writes, and parse_user_settings ignores
 /// them, as it does any key it does not know.
-/// - `state/tileCacheClearPending` (G12): Clear's mark for the next start,
-///   before decision 103 made Clear immediate. A leftover mark clears
+/// - `state/tileCacheClearPending`: a mark for the next start to clear the
+///   tile cache. Clear acts at once (decision 103), so a leftover mark clears
 ///   nothing.
 inline constexpr std::array<std::string_view, 1> retired_setting_keys{
     "state/tileCacheClearPending"};

@@ -65,7 +65,6 @@ set(MOV_LAYER_app_QT_FORBIDDEN
     Location
     Positioning
     Widgets
-    Graphs
 )
 # The Qt modules app's sources may include by module path (<QtCore/QTimer>,
 # <QtConcurrent>): an allow-list, where the link rule above is a deny-list,

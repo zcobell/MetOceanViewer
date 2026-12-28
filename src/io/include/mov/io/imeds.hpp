@@ -13,10 +13,13 @@
 #include <vector>
 
 #include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/warning.hpp"
@@ -26,6 +29,8 @@ namespace mov::io {
 /// What the third line of an IMEDS file says: `<source> <time zone> <datum>
 /// [<unit>]`. The first two lines are free text and are not kept.
 struct ImedsHeader {
+  /// As written: in a file of MetOceanViewer's, with its quantity's token
+  /// ("MetOceanViewer_water_level").
   std::string source;
   /// The token as written ("UTC"). Times are always read as UTC; a zone other
   /// than UTC, GMT or Z is reported (`tz_assumed_utc`) and otherwise ignored.
@@ -35,9 +40,11 @@ struct ImedsHeader {
   friend bool operator==(const ImedsHeader&, const ImedsHeader&) = default;
 };
 
-/// An IMEDS file: its header and one table with a single column, the generic
-/// `value` quantity, carrying the header's unit and datum. Station ids are the
-/// station names (made unique), every station has `DataSource::user`.
+/// An IMEDS file: its header and one table with a single column, carrying the
+/// header's unit and datum. Its quantity is the generic `value`; or the
+/// registry's, where write_imeds named one in the source, unless the header has
+/// a datum that this quantity cannot have. Station ids are the station names
+/// (made unique), every station has `DataSource::user`.
 struct ImedsFile {
   ImedsHeader header;
   core::StationTable table;
@@ -48,7 +55,7 @@ struct ImedsFile {
 /// docs/core-design.md section 5.2).
 ///
 ///   line 1, 2   free text
-///   line 3      <source> [<time zone> [<datum> [<unit>]]]
+///   line 3      [%] <source> [<time zone> [<datum> [<unit>]]]
 ///   then        blocks of: <name> <lat> <lon>
 ///                          <yyyy> <mm> <dd> <hh> <mi> [<ss>] <value>   (0..n)
 ///
@@ -65,11 +72,12 @@ struct ImedsFile {
 ///   `missing_header`. Years are 0000-9999.
 /// - The coordinates (latitude first!) go through `Location::make`; a
 ///   longitude in [180, 360] is wrapped.
-/// - The exact legacy sentinels -99999, -9999, -DBL_MAX and v4's printed
-///   -1.7977e+308 become Missing (one `legacy_sentinel_masked` warning with the
-///   count). `nan`, `inf`, `infinity` (any case, signed) and a Fortran `****`
-///   become Missing too (`nonfinite_masked`). Nothing else is masked: -99998.9
-///   and -999 are values (the dry rule is for model output only).
+/// - The exact legacy sentinels -99999, -9999, -DBL_MAX and its printed forms
+///   -1.7977e+308 (v4) and -1.797693e+308 (ADCIRCModules) become Missing (one
+///   `legacy_sentinel_masked` warning with the count). `nan`, `inf`, `infinity`
+///   (any case, signed) and a Fortran `****` become Missing too
+///   (`nonfinite_masked`). Nothing else is masked: -99998.9 and -999 are values
+///   (the dry rule is for model output only).
 /// - Each station's rows go through `normalize` (`times_reordered`,
 ///   `duplicate_times_dropped`, `conflicting_duplicate_times`, subject the
 ///   station id). A station without rows is `empty_station`; a station whose
@@ -80,7 +88,8 @@ struct ImedsFile {
 ///   (`invalid_utf8_replaced`).
 /// - Header warnings: `tz_assumed_utc`, `datum_unknown`, `unrecognized_unit`.
 ///   A v4 header may have a unit where the datum goes ("NOAA UTC ft"): a lone
-///   third word that is not a datum but is a unit of a family is the unit.
+///   third word that is not a datum but is a unit of a family is the unit. A
+///   percent sign that begins the line (ADCIRCModules) is not the source.
 ///
 /// `ctx.limits` is enforced here: more than `max_text_bytes` of text, or more
 /// than `max_elements` samples (a station costs as much as 16) is
@@ -100,9 +109,14 @@ struct ImedsFile {
 ///
 ///   % IMEDS generic format
 ///   % year month day hour min sec value
-///   {source}    UTC    {datum | none}    {unit symbol | unknown}
+///   {source}[_{quantity}]    UTC    {datum | none}    {unit symbol | unknown}
 ///   {name}    {lat:.6f}    {lon:.6f}
 ///   {yyyy:04} {mm:02} {dd:02} {hh:02} {mi:02} {ss:02} {value:14.6f}
+///
+/// IMEDS has no field for what is measured, and predictions must not pass for
+/// observations: the source says it, by the quantity's token
+/// ("MetOceanViewer_water_level_prediction"), but for the generic `value`. A
+/// source is one word to every reader, so it stays one.
 ///
 /// The width 14 is a minimum: a value that needs more digits (1e300 has 300)
 /// is wider and the columns do not line up; readers split on white space.
@@ -134,7 +148,7 @@ struct ImedsFile {
 /// chunks. The checks that can fail run before the file is opened. The
 /// warnings are format_imeds's. `stop` is checked between the chunks and
 /// before the rename: a stop is Cancelled, with the target as it was.
-[[nodiscard]] std::expected<std::vector<Warning>, Error> write_imeds(
+[[nodiscard]] std::expected<FileWritten, Error> write_imeds(
     const std::filesystem::path& path, const core::StationTable& table,
     std::string_view source = "MetOceanViewer", const StopToken& stop = {});
 
@@ -146,15 +160,31 @@ struct ImedsFile {
 std::expected<Read<std::string>, FormatError> format_imeds(
     std::span<const DailyAtStation> stations,
     std::string_view source = "MetOceanViewer") = delete;
-std::expected<std::vector<Warning>, Error> write_imeds(
+std::expected<FileWritten, Error> write_imeds(
     const std::filesystem::path& path, std::span<const DailyAtStation> stations,
     std::string_view source = "MetOceanViewer") = delete;
 
+// ---- What a file can hold, without its samples ----
+//
+// For view::plan_export, which says why before the user names a file.
+
+/// The name as the writer prints it, all that a file says of which station a
+/// block is: each run of white space or `,` becomes one `_`; an empty name is
+/// `station_{index}`, by the station's place in the file.
+[[nodiscard]] std::string imeds_name(std::string_view name, std::size_t index);
+
+/// The writer's check of its one column's metadata: a unit named "unknown"
+/// would read back as none (noncanonical_unit).
+[[nodiscard]] std::expected<void, FormatError> check_imeds_schema(
+    const core::SeriesMeta& column);
+
+/// Whether a row can have the time: the years 0000-9999.
+[[nodiscard]] bool imeds_holds(core::Time t) noexcept;
+
 namespace detail {
 
-/// The name as the writer prints it: each run of white space or `,` becomes
-/// one `_`; an empty name is `station_{index}`.
-[[nodiscard]] std::string imeds_name(std::string_view name, std::size_t index);
+/// The source of a file of ours; read_imeds takes the quantity after it.
+inline constexpr std::string_view imeds_source = "MetOceanViewer";
 
 /// Whether the writer's text for `value` (`{:.6f}`) is one a reader masks:
 /// -9999.000000, -99999.000000, or -DBL_MAX exactly.

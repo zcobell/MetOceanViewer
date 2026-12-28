@@ -17,11 +17,9 @@
 #include <QAccessible>
 #include <QAccessibleInterface>
 #include <QByteArray>
-#include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QMetaEnum>
-#include <QMouseEvent>
 #include <QObject>
 #include <QPointF>
 #include <QQmlComponent>
@@ -39,11 +37,13 @@
 #include <exception>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "mov/test/plain_text.hpp"
+#include "mov/test/pointer.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 
@@ -78,9 +78,20 @@ class QuickHarness {
   /// as a screen reader would see them, and hover effects, which desktop
   /// platforms have and the offscreen one does not, so controls are
   /// hovered as on a desktop.
+  ///
+  /// Nothing moves unless a test turns motion on (Tokens.motion starts off), so
+  /// what it does is done when it returns. A test of a motion has a clock of
+  /// its own too (mov/test/manual_animation.hpp).
   QuickHarness() {
     QAccessible::setActive(true);
     QGuiApplication::styleHints()->setUseHoverEffects(true);
+  }
+  /// Tokens.motion. Nothing in an engine without the design system.
+  void set_motion(bool on) {
+    if (auto* const tokens = engine_.singletonInstance<QObject*>(
+            "MetOceanViewer.Design", "Tokens")) {
+      tokens->setProperty("motion", on);
+    }
   }
   QuickHarness(const QuickHarness&) = delete;
   QuickHarness& operator=(const QuickHarness&) = delete;
@@ -89,6 +100,8 @@ class QuickHarness {
   /// Fails the test case on each item non_plain_text() reports, unless a
   /// failed REQUIRE is unwinding (that failure is the one to see) or the
   /// test called expect_non_plain_text().
+  // FAIL_CHECK records and does not throw.
+  // NOLINTNEXTLINE(bugprone-exception-escape)
   ~QuickHarness() {
     if (root_ == nullptr or expecting_non_plain_text_ or
         std::uncaught_exceptions() != 0) {
@@ -121,6 +134,18 @@ class QuickHarness {
     // asynchronously, and would not be ready here.
     component.setData(qml, QUrl{QStringLiteral("qrc:/mov/test/probe.qml")});
     return create(component, properties);
+  }
+
+  /// Shows the window and waits until it is exposed: all that a picture needs.
+  /// Not until it is active, which Xvfb without a window manager may never
+  /// report. Returns false if that took longer than `timeout`.
+  // Not const: it changes what the harness shows.
+  // NOLINTNEXTLINE(readability-make-member-function-const)
+  [[nodiscard]] bool expose(
+      std::chrono::milliseconds timeout = std::chrono::seconds{5}) {
+    QQuickWindow& shown = window();
+    shown.show();
+    return drive_until([&shown] { return shown.isExposed(); }, timeout);
   }
 
   /// Shows the window, asks for it to be the active one and waits (through
@@ -186,8 +211,15 @@ class QuickHarness {
   /// plugin offers each key press to it first (handleShortcutEvent), and
   /// sends the key only if no shortcut took it. The harness does the same
   /// there, as Qt's own qt_handleKeyEvent does for QTest.
+  // NOLINTNEXTLINE(readability-make-member-function-const): as expose()
   void press_key(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
                  const QString& text = {}) {
+    hold_key(key, modifiers, text, 0);
+  }
+  /// The same with the key held down, for `repeats` more presses.
+  // NOLINTNEXTLINE(readability-make-member-function-const): as expose()
+  void hold_key(Qt::Key key, Qt::KeyboardModifiers modifiers,
+                const QString& text, int repeats) {
     QQuickWindow& target = window();
     using Delivery = QWindowSystemInterface::SynchronousDelivery;
 #if defined(Q_OS_MACOS)
@@ -197,44 +229,41 @@ class QuickHarness {
     constexpr bool shortcut = false;
 #endif
     if (not shortcut) {
-      static_cast<void>(QWindowSystemInterface::handleKeyEvent<Delivery>(
-          &target, QEvent::KeyPress, key, modifiers, text));
+      for (int press = 0; press <= repeats; ++press) {
+        static_cast<void>(QWindowSystemInterface::handleKeyEvent<Delivery>(
+            &target, QEvent::KeyPress, key, modifiers, text, press > 0));
+      }
     }
     static_cast<void>(QWindowSystemInterface::handleKeyEvent<Delivery>(
         &target, QEvent::KeyRelease, key, modifiers, text));
   }
 
-  /// A press and release of `button` at `position`, in window coordinates.
-  void click(QPointF position, Qt::MouseButton button = Qt::LeftButton,
-             Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-    send_mouse(QEvent::MouseButtonPress, position, button, button, modifiers);
-    send_mouse(QEvent::MouseButtonRelease, position, button, Qt::NoButton,
-               modifiers);
+  /// The user's mouse, touchpad and touch screen over the window. The calls
+  /// below are the common ones, with an item for its centre.
+  [[nodiscard]] Pointer& pointer() {
+    if (not pointer_) {
+      throw std::logic_error{"QuickHarness::pointer: nothing is loaded"};
+    }
+    return *pointer_;
   }
 
-  /// A left click at the centre of `item`.
-  void click(const QQuickItem& item) { click(centre_of(item)); }
-
-  /// The pointer moves to `position`, in window coordinates, no button
-  /// down: what is under it is hovered, what was under it no longer.
-  void hover(QPointF position) {
-    send_mouse(QEvent::MouseMove, position, Qt::NoButton, Qt::NoButton);
-  }
-
-  /// The pointer moves to the centre of `item`, no button down.
+  void hover(QPointF position) { pointer().hover(position); }
   void hover(const QQuickItem& item) { hover(centre_of(item)); }
 
-  /// The left button goes down at the centre of `item` and stays down.
-  void press(const QQuickItem& item) {
-    send_mouse(QEvent::MouseButtonPress, centre_of(item), Qt::LeftButton,
-               Qt::LeftButton);
+  void click(QPointF position, Qt::MouseButton button = Qt::LeftButton,
+             Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    pointer().click(position, button, modifiers);
+  }
+  void click(const QQuickItem& item) { click(centre_of(item)); }
+  void double_click(const QQuickItem& item) {
+    pointer().double_click(centre_of(item));
   }
 
-  /// The left button comes up at the centre of `item`.
-  void release(const QQuickItem& item) {
-    send_mouse(QEvent::MouseButtonRelease, centre_of(item), Qt::LeftButton,
-               Qt::NoButton);
-  }
+  /// The left button goes down, and comes up.
+  void press(QPointF position) { pointer().press(position); }
+  void press(const QQuickItem& item) { press(centre_of(item)); }
+  void release(QPointF position) { pointer().release(position); }
+  void release(const QQuickItem& item) { release(centre_of(item)); }
 
   /// The loaded component's text items that are not plain text, one line
   /// each (mov::test::non_plain_text_items).
@@ -305,20 +334,12 @@ class QuickHarness {
                          "Window")};
     }
     root_ = std::move(created);
+    pointer_.emplace(*window_);
     return root_.get();
   }
 
   [[nodiscard]] static QPointF centre_of(const QQuickItem& item) {
     return item.mapToScene(QPointF{item.width() / 2.0, item.height() / 2.0});
-  }
-
-  void send_mouse(QEvent::Type type, QPointF position, Qt::MouseButton button,
-                  Qt::MouseButtons buttons,
-                  Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-    QQuickWindow& target = window();
-    QMouseEvent event(type, position, position, target.mapToGlobal(position),
-                      button, buttons, modifiers);
-    QCoreApplication::sendEvent(&target, &event);
   }
 
   [[nodiscard]] static QQuickItem* find_visual(const QQuickItem& item,
@@ -372,9 +393,11 @@ class QuickHarness {
   }
 
   // Destroyed in reverse order: the root, the window made for an Item, the
-  // warning guard, then the engine.
+  // pointer, whose devices the window knows, the warning guard, then the
+  // engine.
   QQmlEngine engine_;
   QmlWarnings warnings_{engine_};
+  std::optional<Pointer> pointer_;
   std::unique_ptr<QQuickWindow> owned_window_;
   std::unique_ptr<QObject> root_;
   QQuickWindow* window_ = nullptr;  // owned_window_, or the root if a Window

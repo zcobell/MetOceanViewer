@@ -26,6 +26,9 @@ Item {
     required property AppState appState
     // The window's scale bar, whose room the map measures (§5.6).
     required property ScaleBar scaleBar
+    // What the shell's cards cover of the map and leave free
+    // (docs/chart-design.md §7.1), where a station is shown.
+    required property MapLayout mapLayout
     // The map's plugin, read once, when the map is made.
     required property Plugin plugin
     // Where the map opens ({lat, lon} and a zoom level), read once, when
@@ -43,10 +46,6 @@ Item {
     focusPolicy: Qt.TabFocus
     // A press, or a panel closing after a click, gives the map its focus
     // quietly (QuietFocus): then no focus ring, as on a control.
-    onActiveFocusChanged: {
-        if (!mapView.activeFocus && QuietFocus.item === mapView)
-            QuietFocus.item = null;
-    }
 
     Accessible.role: Accessible.Graphic
     Accessible.name: qsTr("Map")
@@ -106,21 +105,23 @@ Item {
             mapSettings: mapView.appState.mapSettings
             mapMarks: mapView.appState.mapMarks
             projectLayers: mapView.appState.projectLayers
-            devicePixelRatio: Screen.devicePixelRatio
+            devicePixelRatio: DevicePixels.ratioOf(view)
         }
     }
 
-    // The map pans only from a press it got itself. A surface over the
-    // map (a card, a dialog) takes a press on its empty part, but Qt
-    // still offers that press to the handlers under it, and MapView's
-    // DragHandlers, allowed by default to take a drag over from an item,
-    // panned the map under a dragged dialog. Here they take over from no
-    // item; on the bare map no item holds the press, so they still pan.
-    // (MapView names no handler: they are found among the map's data.)
-    function yieldDragsToItems() {
+    // The map pans only from a press that nothing else holds. What lies over
+    // the map takes the presses on it, a surface with an item and the chart
+    // with a DragHandler, but Qt still offers them to the handlers under it,
+    // and MapView's DragHandlers may by default take a drag over from both.
+    // (From "handlers of different type", which another DragHandler is as
+    // well: Qt compares the names of their classes, and each one that QML
+    // gives a property or a signal has a class of its own.) On the bare map
+    // nothing holds the press. (MapView names no handler: they are found among
+    // the map's data.)
+    function takeNoDragOver() {
         for (const handler of mapView.map.data) {
             if (handler instanceof DragHandler)
-                handler.grabPermissions = PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything;
+                handler.grabPermissions &= ~PointerHandler.CanTakeOverFromAnything;
         }
     }
 
@@ -130,6 +131,38 @@ Item {
         for (const handler of mapView.map.data) {
             if (handler instanceof WheelHandler)
                 handler.enabled = false;
+        }
+    }
+
+    // Runs while a drag moves the map.
+    Timer {
+        id: handMoves
+
+        objectName: "mapHandMoves"
+        interval: Tokens.handRestTime
+    }
+
+    // MapView flicks when a drag is let go, with the speed of the hand's last
+    // move, however long ago that was. A hand that has come to rest leaves the
+    // map where it put it, as on the chart (chart/ChartGestures.qml). MapView
+    // names neither its handlers nor the flick. But the end of a pinch starts a
+    // flick anew, at the pinch's speed, which is zero while there is none:
+    // sending that signal once more ends the drag's flick before its first
+    // frame.
+    function keepWhereHandRests() {
+        let pinch = null;
+        for (const handler of mapView.map.data) {
+            if (handler instanceof PinchHandler)
+                pinch = handler;
+        }
+        for (const handler of mapView.map.data) {
+            if (!(handler instanceof DragHandler) || !handler.xAxis.enabled)
+                continue;
+            handler.translationChanged.connect(() => handMoves.restart());
+            handler.activeChanged.connect(() => {
+                if (!handler.active && !handMoves.running && !pinch.active)
+                    pinch.activeChanged();
+            });
         }
     }
 
@@ -177,15 +210,27 @@ Item {
         objectName: "mapFocusRing"
         anchors.fill: parent
         anchors.margins: Tokens.focusRingWidth
-        visible: mapView.activeFocus && QuietFocus.item !== mapView
+        visible: QuietFocus.isRinged(mapView)
 
         FocusRing {}
+        // Over satellite imagery the ring's color alone may be the ground's.
+        Rectangle {
+            anchors.fill: parent
+            visible: mapView.appState.mapSettings.imagery
+            color: "transparent"
+            border.color: Tokens.surfaceSolid
+            border.width: Tokens.focusRingWidth
+        }
     }
 
-    // Taps and hovers on the stations (§5.5), over the whole map.
+    // Taps and hovers on the stations (§5.5), over the whole map, and under
+    // the labels: the selected station's takes its own.
     MapPointerArea {
+        parent: mapView.map
         anchors.fill: parent
         mapPointer: mapView.appState.mapPointer
+        stationsHere: mapView.appState.stationsHere
+        hovers: !stationsHereView.fannedOut
     }
 
     // The names of the hovered and the selected station, the selected
@@ -193,33 +238,58 @@ Item {
     MapStationLabel {
         objectName: "hoverLabel"
         parent: mapView.map
+        z: 1
         mark: mapView.appState.mapMarks.hovered
+        stationMap: mapView.map
+        mapLayout: mapView.mapLayout
     }
     MapStationLabel {
+        id: selectionLabel
+
         objectName: "selectionLabel"
         parent: mapView.map
-        z: 1
+        z: 2
+        visible: selectionLabel.mark.shown && !stationsHereView.fannedOut
         mark: mapView.appState.mapMarks.selected
+        stationMap: mapView.map
+        mapLayout: mapView.mapLayout
+        othersShown: mapView.appState.stationsHere.open
+        onOthersRequested: mapView.appState.stationsHere.toggleSelected()
+    }
+
+    // The stations that lie on each other, while one is picked.
+    StationsHereView {
+        id: stationsHereView
+
+        anchors.fill: parent
+        here: mapView.appState.stationsHere
+        trial: mapView.appState.overlapTrial
+        map: mapView.map
+        mapLayout: mapView.mapLayout
+        label: selectionLabel
+        mapItem: mapView
     }
 
     // A selection made away from the map flies to the station (§5.5),
-    // in to at least the zoom where the markers show their glyphs.
+    // in to at least the zoom where the markers show their glyphs. The zoom
+    // comes first: at each step the map holds the center to what the zoom
+    // before allows.
     ParallelAnimation {
         id: flight
 
-        CoordinateAnimation {
-            id: flightCenter
-
-            target: mapView.map
-            property: "center"
-            duration: Tokens.durationLong
-            easing.type: Easing.InOutQuad
-        }
         NumberAnimation {
             id: flightZoom
 
             target: mapView.map
             property: "zoomLevel"
+            duration: Tokens.durationLong
+            easing.type: Easing.InOutQuad
+        }
+        CoordinateAnimation {
+            id: flightCenter
+
+            target: mapView.map
+            property: "center"
             duration: Tokens.durationLong
             easing.type: Easing.InOutQuad
         }
@@ -233,7 +303,95 @@ Item {
         target: mapView.appState.mapMarks
 
         function onFlyRequested(to: geoPoint) {
-            mapView.flyTo(to, Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel));
+            const zoom = Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel);
+            mapView.flyTo(mapView.appState.mapCamera.centerFor(to, mapView.mapLayout.freeMap, zoom - mapView.map.zoomLevel), zoom);
+        }
+    }
+
+    // A station picked on the map stays where it is (§5.5), unless the
+    // Details card it opens or the controls beside that cover it: then the
+    // map pans once, by the least that shows it (decision N6 of
+    // docs/chart-design.md §11.3). The card may cover it later, when it
+    // grows with the station's data.
+    //
+    // Whether the selected station was tapped and stands where it was: until
+    // the map moves, by the user or by that pan, or another is selected.
+    property bool tapStands: false
+    // The card changed, or its station: to be judged in the next frame, when
+    // the card has its new content's height (a Layout's follows the content
+    // only then) and the map its new size.
+    property bool judgeTap: false
+
+    function uncoverTapped() {
+        const selected = mapView.appState.mapMarks.selected;
+        if (!mapView.tapStands || !selected.shown)
+            return;
+        const place = mapView.map.fromCoordinate(QtPositioning.coordinate(selected.at.lat, selected.at.lon), false);
+        if (!mapView.mapLayout.covers(place))
+            return;
+        mapView.tapStands = false;
+        mapView.flyTo(mapView.appState.mapCamera.nearestCenterFor(selected.at, mapView.mapLayout.markRoom), mapView.map.zoomLevel);
+    }
+
+    // The user has the map: a flight or a glide under way stops.
+    function showTapped() {
+        zoomer.stop();
+        flight.stop();
+        mapView.tapStands = true;
+        mapView.judgeTap = true;
+        // A tap on the station selected already may change nothing else.
+        mapView.Window.window.requestUpdate();
+    }
+
+    Connections {
+        target: mapView.appState.mapPointer
+
+        function onStationTapped() {
+            mapView.showTapped();
+        }
+    }
+
+    Connections {
+        target: mapView.appState.stationsHere
+
+        function onChosen() {
+            mapView.showTapped();
+        }
+        // The map stands still under them, also when the card grows now.
+        function onOpenChanged() {
+            if (mapView.appState.stationsHere.open)
+                mapView.tapStands = false;
+        }
+        function onZoomRequested(southWest: geoPoint, northEast: geoPoint) {
+            mapView.flyToBox(southWest, northEast);
+        }
+    }
+
+    // Before stationTapped, for a tap (MapPointer).
+    Connections {
+        target: mapView.appState.selection
+
+        function onChanged() {
+            mapView.tapStands = false;
+        }
+    }
+
+    Connections {
+        target: mapView.mapLayout
+
+        function onDetailsHeightChanged() {
+            mapView.judgeTap = mapView.tapStands;
+        }
+    }
+
+    // After the frame's layouts, before it is drawn.
+    Connections {
+        target: mapView.Window.window
+        enabled: mapView.judgeTap
+
+        function onAfterAnimating() {
+            mapView.judgeTap = false;
+            mapView.uncoverTapped();
         }
     }
 
@@ -346,8 +504,9 @@ Item {
     // Once the map is ready, so the first frame has a view (and counts)
     // without a pan; then on every change.
     Component.onCompleted: {
-        mapView.yieldDragsToItems();
+        mapView.takeNoDragOver();
         mapView.replaceWheelZoom();
+        mapView.keepWhereHandRests();
         mapView.showBasemap();
         if (mapView.map.mapReady)
             mapView.reportView();
@@ -371,10 +530,13 @@ Item {
             if (mapView.map.mapReady)
                 mapView.reportView();
         }
+        // The map moved: the tapped station is no longer where it was.
         function onCenterChanged() {
+            mapView.tapStands = false;
             mapView.reportView();
         }
         function onZoomLevelChanged() {
+            mapView.tapStands = false;
             mapView.reportView();
         }
         function onWidthChanged() {

@@ -7,10 +7,10 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Settings dialog (docs/gui-design.md §4.10, §9 G12): a rail of
+// The Settings dialog (docs/gui-design.md §4.10): a rail of
 // sections at the left, the chosen section's page at the right. Changes
-// apply at once and are kept (SettingsStore); the tile cache's size and
-// Clear take effect at the next start. The shell opens it from the brand
+// apply at once and are kept (SettingsStore), but for the tile cache's size,
+// which takes effect at the next start. The shell opens it from the brand
 // menu, the settings button, its keys and the first-run card's update
 // note, at a section by name (openAt).
 DialogFrame {
@@ -137,7 +137,7 @@ DialogFrame {
             }
             RailTab {
                 implicitWidth: 92
-                glyph: Icons.layers
+                glyph: Icons.map
                 text: qsTr("Map")
             }
             RailTab {
@@ -183,6 +183,19 @@ DialogFrame {
                         model: [qsTr("System"), qsTr("Light"), qsTr("Dark")]
                         currentIndex: dialog.appState.appearance.theme
                         onActivated: index => dialog.appState.appearance.theme = index
+                    }
+                }
+                Setting {
+                    label: qsTr("Reduce motion")
+                    hint: qsTr("Panels, menus, messages and charts change at once, without animation.")
+
+                    Toggle {
+                        id: reduceMotionToggle
+
+                        objectName: "reduceMotionToggle"
+                        Accessible.name: qsTr("Reduce motion")
+                        checked: dialog.appState.appearance.reduceMotion
+                        onToggled: dialog.appState.appearance.reduceMotion = reduceMotionToggle.checked
                     }
                 }
             }
@@ -242,12 +255,12 @@ DialogFrame {
                 }
 
                 Setting {
-                    label: qsTr("Basemap")
+                    label: qsTr("Map style")
 
                     PickerField {
                         objectName: "basemapPicker"
                         Layout.fillWidth: true
-                        Accessible.name: qsTr("Basemap")
+                        Accessible.name: qsTr("Map style")
                         model: dialog.appState.settingsPage.basemapNames
                         currentIndex: dialog.appState.settingsPage.basemapIndex
                         onActivated: index => dialog.appState.settingsPage.chooseBasemap(index)
@@ -258,7 +271,7 @@ DialogFrame {
                     objectName: "mapboxFallback"
                     visible: dialog.appState.mapSettings.fallback
                     label: qsTr("The map shows OpenFreeMap")
-                    hint: qsTr("Mapbox needs a working access token. Until it has one, the map shows the theme's OpenFreeMap basemap.")
+                    hint: qsTr("Mapbox needs a working access token. Until it has one, the map shows OpenFreeMap in the theme's style.")
 
                     Button {
                         objectName: "useOpenFreeMapButton"
@@ -308,7 +321,7 @@ DialogFrame {
                 }
                 Setting {
                     label: qsTr("Mapbox access token")
-                    hint: qsTr("For the Mapbox basemap: a public token (pk.…) from your own Mapbox account, whose terms and pricing apply. It is checked with Mapbox, then kept in the system keychain, never in settings or session files. Mapbox's tiles are kept in memory only.")
+                    hint: qsTr("For the Mapbox styles: a public token (pk.…) from your own Mapbox account, whose terms and pricing apply. Mapbox counts each map tile as a request on it. It is checked with Mapbox, then kept in the system keychain, never in settings or session files. Mapbox's tiles are kept in memory only.")
 
                     TextField {
                         id: mapboxTokenField
@@ -345,6 +358,41 @@ DialogFrame {
                     text: mapPage.mapbox.busy ? qsTr("Checking…") : mapPage.mapbox.message
                     color: Tokens.textSecondary
                     wrapMode: Text.Wrap
+                }
+
+                // ---- Trial: stations on top of each other (decision 154) ----
+                SectionHeading {
+                    Layout.topMargin: Tokens.space2
+                    text: qsTr("Trial")
+                }
+                TextLabel {
+                    Layout.fillWidth: true
+                    text: qsTr("Two ways to pick one of several stations at one place, to compare. One will stay. These two choices last until the app closes.")
+                    color: Tokens.textSecondary
+                    wrapMode: Text.Wrap
+                }
+                Setting {
+                    label: qsTr("Stations on top of each other")
+
+                    SegmentedControl {
+                        objectName: "overlapVersionControl"
+                        Accessible.name: qsTr("Stations on top of each other")
+                        model: [qsTr("List"), qsTr("Fly-out")]
+                        currentIndex: dialog.appState.overlapTrial.version
+                        onActivated: index => dialog.appState.overlapTrial.version = index
+                    }
+                }
+                Setting {
+                    label: qsTr("Open it on")
+                    hint: qsTr("The second click: the first selects the top station. The first click: it opens at once and selects none.")
+
+                    SegmentedControl {
+                        objectName: "overlapOpensOnControl"
+                        Accessible.name: qsTr("Open it on")
+                        model: [qsTr("Second click"), qsTr("First click")]
+                        currentIndex: dialog.appState.overlapTrial.opensOn
+                        onActivated: index => dialog.appState.overlapTrial.opensOn = index
+                    }
                 }
             }
 

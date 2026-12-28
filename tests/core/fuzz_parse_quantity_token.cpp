@@ -5,6 +5,7 @@
 // or (if it is a legal name) a GenericQuantity, never both, and whichever it
 // is, its token() is the text.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -38,8 +39,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   }
   if (generic) {
     const mov::core::QuantityId id{*generic};
+    // Datum-applicable unless it is one of the listed USGS parameters.
+    const bool datum_free =
+        std::ranges::contains(mov::core::detail::datum_free_tokens, text);
     if (mov::core::token(id) != text or generic->standard_name() != text or
-        not mov::core::datum_applicable(id)) {
+        mov::core::datum_applicable(id) == datum_free) {
       fail();
     }
   }

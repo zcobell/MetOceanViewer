@@ -16,6 +16,7 @@
 #include <string_view>
 #include <utility>
 
+#include "mov/app/to_qstring.hpp"
 #include "mov/view/settings.hpp"
 
 namespace mov::app {
@@ -71,8 +72,7 @@ std::expected<void, SettingsWriteError> write_settings_file(
     const std::filesystem::path& file, const view::SettingsEntries& entries) {
   QSettings settings{to_qstring(file), QSettings::IniFormat};
   for (const std::string_view key : view::retired_setting_keys) {
-    settings.remove(
-        QString::fromUtf8(key.data(), static_cast<qsizetype>(key.size())));
+    settings.remove(to_qstring(key));
   }
   for (const auto& [key, value] : entries) {
     settings.setValue(QString::fromStdString(key),

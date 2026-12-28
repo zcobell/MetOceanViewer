@@ -448,7 +448,7 @@ using CatalogueSpan = std::span<const tide::CatalogueEntry>;
 }
 
 /// No two names, catalogue names and aliases together, are equal ignoring
-/// case: sorted, then neighbours compared. std::sort with a plain comparator
+/// case: sorted, then neighbors compared. std::sort with a plain comparator
 /// (n log n) is the cheapest form in constant evaluation, where these
 /// predicates run; std::ranges and an all-pairs loop cost several times more.
 [[nodiscard]] constexpr bool names_unique(
@@ -462,6 +462,7 @@ using CatalogueSpan = std::span<const tide::CatalogueEntry>;
   for (const auto& a : aliases) {
     names.push_back(a.alias.view());
   }
+  // NOLINTNEXTLINE(modernize-use-ranges): slower in constant evaluation
   std::sort(names.begin(), names.end(), less_ignoring_case);
   for (std::size_t i = 1; i < names.size(); ++i) {
     if (not less_ignoring_case(names[i - 1], names[i])) {
@@ -507,7 +508,7 @@ using CatalogueSpan = std::span<const tide::CatalogueEntry>;
   for (const auto& e : catalogue) {
     std::int32_t species = 0;
     if (std::holds_alternative<tide::Darwin>(e.definition)) {
-      species = std::get<tide::Darwin>(e.definition).v[0];
+      species = std::int32_t{std::get<tide::Darwin>(e.definition).v[0]};
     } else {
       for (const auto& t :
            std::get<tide::CompoundTerms>(e.definition).terms()) {

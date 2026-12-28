@@ -11,6 +11,7 @@
 #include <optional>
 #include <variant>
 
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -97,14 +98,45 @@ struct NdbcChoice {
 using StationChoice = std::variant<NoStation, ProjectStation, CoopsUnlisted,
                                    CoopsChoice, UsgsChoice, NdbcChoice>;
 
-/// The range a session starts at: the latest 24 hours (the first preset;
-/// v4 started at the last day).
+namespace detail {
+
+template <class Choice>
+struct WithoutNoStation;
+template <class... T>
+struct WithoutNoStation<std::variant<NoStation, T...>> {
+  using type = std::variant<T...>;
+};
+
+}  // namespace detail
+
+/// What is asked of a member of the compare set (docs/chart-design.md section
+/// 6.3): a StationChoice that names a station. A member keeps no StationRef
+/// beside it (station_of), so the two cannot disagree.
+using MemberChoice = detail::WithoutNoStation<StationChoice>::type;
+
+/// The choice as a member's; nullopt for NoStation alone. For the query's
+/// choice of the selected station when it joins the set.
+[[nodiscard]] std::optional<MemberChoice> as_member(
+    const StationChoice& choice);
+
+/// The member's choice as a query's: to put it in a RequestState.
+[[nodiscard]] StationChoice station_choice(const MemberChoice& member);
+
+/// The station the member is.
+[[nodiscard]] StationRef station_of(const MemberChoice& member);
+
+/// Whether the member's data are asked of its network, over the set's range.
+/// False for a project station alone: its data are its file's, all of them.
+/// The member's station decides it, so it holds for the whole of its stay.
+[[nodiscard]] bool is_fetched(const MemberChoice& member);
+
+/// The range a session starts at: the latest 3 days (decision 150).
 inline constexpr core::QueryRange default_range =
-    range_of(RangePreset::last_24_hours);
+    range_of(RangePreset::last_3_days);
 
 /// What a request is made of: the range and the station's choice. The
 /// range carries over from one station to the next; the station's choice
-/// is made anew for each (start_choice).
+/// is made anew for each (start_choice), at the datum the user picked last.
 struct RequestState {
   core::QueryRange range = default_range;
   StationChoice station = NoStation{};
@@ -117,16 +149,29 @@ struct RequestState {
 /// CoopsChoice::start's defaults (CoopsUnlisted when `coops`, the CO-OPS
 /// catalog in use or null before one is installed, has no menus for it),
 /// a USGS site waiting for its series, an NDBC station showing its default
-/// column, a project station, or NoStation.
+/// column, a project station, or NoStation. A CO-OPS station starts at
+/// `datum`, the one the user picked last, where it serves it (decision 153).
 [[nodiscard]] StationChoice start_choice(
-    const std::optional<StationRef>& selected, const io::CoopsCatalog* coops);
+    const std::optional<StationRef>& selected, const io::CoopsCatalog* coops,
+    const std::optional<core::coops::Datum>& datum = std::nullopt);
+
+/// start_choice of a station, which is always one. A name of its own: a
+/// StationRef makes start_choice's optional too.
+[[nodiscard]] MemberChoice start_member(
+    const StationRef& station, const io::CoopsCatalog* coops,
+    const std::optional<core::coops::Datum>& datum = std::nullopt);
 
 /// `current` under a newly installed CO-OPS catalog: a CO-OPS station's
 /// menus from its new entry, keeping its choice where the entry still
 /// offers it (CoopsChoice::relisted), or CoopsUnlisted; any other choice
-/// as it is.
-[[nodiscard]] StationChoice relist(const StationChoice& current,
-                                   const io::CoopsCatalog& coops);
+/// as it is. A station that had no menus starts, at `datum` as in
+/// start_choice.
+[[nodiscard]] StationChoice relist(
+    const StationChoice& current, const io::CoopsCatalog& coops,
+    const std::optional<core::coops::Datum>& datum = std::nullopt);
+[[nodiscard]] MemberChoice relist_member(
+    const MemberChoice& current, const io::CoopsCatalog& coops,
+    const std::optional<core::coops::Datum>& datum = std::nullopt);
 
 /// `current` with the series of USGS site `station` known: its menu built
 /// from `site` as of `today` (UsgsSeriesMenu::adopt). The series chosen is
@@ -136,6 +181,11 @@ struct RequestState {
 /// site's choice: the series arrived for a station no longer selected.
 [[nodiscard]] std::optional<StationChoice> adopt_series(
     const StationChoice& current,
+    const core::StationId<core::provider::Usgs>& station,
+    core::usgs::SiteSeries site, std::chrono::sys_days today);
+/// The same for a member; nullopt when it is not that site.
+[[nodiscard]] std::optional<MemberChoice> adopt_member(
+    const MemberChoice& current,
     const core::StationId<core::provider::Usgs>& station,
     core::usgs::SiteSeries site, std::chrono::sys_days today);
 
@@ -153,6 +203,11 @@ EditEffect choose_product(RequestState& request, std::size_t row);
 /// Chooses row `row` of the CO-OPS datum menu (CoopsChoice::choose_datum);
 /// no_such_row for any other station.
 EditEffect choose_datum(RequestState& request, std::size_t row);
+
+/// The datum chosen at a CO-OPS station, applied or not; nullopt for any
+/// other choice.
+[[nodiscard]] std::optional<core::coops::Datum> chosen_datum(
+    const StationChoice& station);
 
 // ---- What the menus show ----
 
@@ -175,9 +230,20 @@ EditEffect choose_datum(RequestState& request, std::size_t row);
     const StationChoice& station);
 
 /// The days a range may touch at the station, as of `today`: its network's
-/// history_limit, and today unless its chosen product includes_predictions.
+/// history_limit, and the Horizon of its chosen product.
 [[nodiscard]] DayLimits day_limits(const StationChoice& station,
                                    std::chrono::sys_days today);
+
+/// Whether a range whose last day is `last` goes on after `today`, where the
+/// station has no data: it has no predictions. Never a project station's: its
+/// data end where they end.
+[[nodiscard]] bool cut_at_today(const StationChoice& station,
+                                std::chrono::sys_days last,
+                                std::chrono::sys_days today);
+
+/// When the observations of the chosen product are published: at once, but
+/// for the CO-OPS rows that say otherwise.
+[[nodiscard]] Published published(const StationChoice& station);
 
 /// Whether the menu waits for the USGS site's series (no adopt_series
 /// yet).
@@ -202,6 +268,7 @@ enum class CustomRangeError : std::uint8_t {
   empty_or_inverted,  ///< the start is not before the end
   before_history,     ///< a bound's day is DayProblem::before_history
   after_today,        ///< a bound's day is DayProblem::after_today
+  after_predictions,  ///< a bound's day is DayProblem::after_predictions
 };
 
 /// One end of a Custom range: its instant, in milliseconds since the epoch,
@@ -240,10 +307,9 @@ struct SeriesFirst {
 };
 
 /// What the request state asks: nothing, a project station's series from
-/// memory, nothing yet of a CO-OPS station
-/// without menus (CoopsUnlisted says why), the USGS series first, a
-/// request to send, or why there is none (a QueryProblem: shown, never
-/// sent).
+/// memory, nothing yet of a CO-OPS station without menus (CoopsUnlisted says
+/// why), the USGS series first, a request to send, or why there is none (a
+/// QueryProblem: shown, never sent).
 using EditedRequest =
     std::variant<NothingToFetch, InMemory, CoopsUnlisted, SeriesFirst,
                  core::ProviderRequest, core::QueryProblem>;

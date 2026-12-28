@@ -151,7 +151,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(mov_io_netcdf_tests PRIVATE MOV_TEST_NC_WRAP=1)
     target_link_options(
         mov_io_netcdf_tests
-        PRIVATE "LINKER:--wrap=nc_open,--wrap=nc_create,--wrap=nc_close,--wrap=nc_abort,--wrap=nc_sync,--wrap=remove"
+        PRIVATE
+            "LINKER:--wrap=nc_open,--wrap=nc_create,--wrap=nc__create,--wrap=nc_close,--wrap=nc_abort,--wrap=nc_sync,--wrap=remove"
     )
 endif()
 
@@ -164,7 +165,7 @@ target_sources(mov_nc_fixtures PRIVATE support/model_fixtures.cpp)
 
 mov_add_test(
     mov_io_model_netcdf_tests
-    SOURCES measure_adcirc_netcdf.cpp test_adcirc_netcdf.cpp test_dflow.cpp test_station_groups.cpp
+    SOURCES measure_adcirc_netcdf.cpp test_adcirc_netcdf.cpp test_adcirc_real.cpp test_dflow.cpp test_station_groups.cpp
     LIBRARIES mov::io mov_nc_fixtures
 )
 target_compile_definitions(mov_io_model_netcdf_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_SOURCE_DIR}")
@@ -226,6 +227,7 @@ target_sources(
     mov_io_station_netcdf_tests
     PRIVATE
         test_file_type.cpp
+        test_station_netcdf_cocoa.cpp
         test_station_netcdf_foreign.cpp
         test_station_netcdf_foreign_names.cpp
         test_station_netcdf_hostile.cpp
@@ -261,8 +263,9 @@ target_sources(mov_io_station_netcdf_tests PRIVATE test_station_netcdf_daily.cpp
 target_sources(mov_io_station_netcdf_tests PRIVATE test_writer_stop.cpp)
 
 # Parts and their merge (docs/providers-design.md §5.4); bench_part.cpp holds
-# a hidden benchmark ("[benchmark]").
-mov_add_test(mov_io_part_tests SOURCES test_part.cpp bench_part.cpp LIBRARIES mov::io)
+# a hidden benchmark ("[benchmark]"). Stations' series into one table
+# (assemble, in_system: mov/io/series_table.hpp).
+mov_add_test(mov_io_part_tests SOURCES test_part.cpp bench_part.cpp test_series_table.cpp LIBRARIES mov::io)
 
 # ---- wire formats (docs/providers-design.md section 4) -----------------------
 #

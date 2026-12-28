@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -26,6 +27,7 @@
 #include "mov/io/error.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "mov/io/warning.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "station_nc_support.hpp"
 
@@ -375,11 +377,13 @@ TEST_CASE("units: refused when a registry column cannot be canonical",
     return table({{.meta = std::move(m), .per_station = {{v(1)}}}}, {axis},
                  {{.station = station("A"), .axis = 0}});
   };
-  const auto refused = [&](core::SeriesMeta m, const char* token) {
+  const auto refused = [&](const core::SeriesMeta& m, const char* token) {
     const auto path = dir / "refused.nc";
-    const auto e = format_error_of(write(path, one(std::move(m))));
+    const auto e = format_error_of(write(path, one(m)));
     CHECK(e.code == FormatErrc::noncanonical_unit);
     CHECK(e.subject == token);
+    // The same verdict from the columns alone.
+    CHECK(mov::io::check_station_netcdf_schema({&m, 1}) == std::unexpected{e});
     CHECK(not std::filesystem::exists(path));
   };
   refused(meta(Quantity::water_level, "no unit"), "water_level");
@@ -506,7 +510,9 @@ TEST_CASE("validate_station_netcdf: the writer's verdict without a file",
                         {{t(0)}}, {{.station = unnamed, .axis = 0}});
   const auto preview = mov::io::validate_station_netcdf(t2, {});
   REQUIRE(preview.has_value());
-  CHECK(preview == write(dir / "p.nc", t2));
+  const auto written = write(dir / "p.nc", t2);
+  REQUIRE(written.has_value());
+  CHECK(preview == written->warnings);
   CHECK(format_error_of(mov::io::validate_station_netcdf(StationTable{}, {}))
             .code == FormatErrc::empty_collection);
 }
@@ -538,6 +544,8 @@ TEST_CASE("invalid_variable_name: a generic token the format cannot use",
     const auto e = format_error_of(write(dir / "n.nc", table));
     CHECK(e.code == FormatErrc::invalid_variable_name);
     CHECK(e.subject == token);
+    CHECK(mov::io::check_station_netcdf_schema(table.schema()) ==
+          std::unexpected{e});
   };
   for (const char* reserved :
        {"station", "station_id", "station_name", "station_provider", "lat",
@@ -678,6 +686,17 @@ TEST_CASE("the write is atomic: a failure leaves the old file (B6, B19)",
       ++entries;
     }
     CHECK(entries == 1);  // no temporary file left
+  }
+  SECTION("a sync of the directory that fails keeps the warnings") {
+    const auto written = mov::io::detail::write_station_netcdf(
+        path, c.table, c.options, station_nc::canonical_now(),
+        {.fail_at = AtomicStage::fsync_dir});
+    REQUIRE(written.has_value());
+    CHECK(mov::test::must(written->not_durable).op ==
+          mov::io::FileOp::fsync_dir);
+    CHECK(written->warnings ==
+          must_write(dir / "b.nc", c.table, c.options).warnings);
+    CHECK(mov::test::read_bytes(path) == mov::test::read_bytes(dir / "b.nc"));
   }
   SECTION("a precondition fails before anything is created") {
     CHECK(not write(path, StationTable{}).has_value());

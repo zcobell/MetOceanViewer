@@ -39,6 +39,7 @@
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_written.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/warning.hpp"
@@ -107,6 +108,13 @@ struct StationNcWriteOptions {
   friend bool operator==(const StationNcWriteOptions&,
                          const StationNcWriteOptions&) = default;
 };
+
+/// The writer's checks of a table's columns that need only their metadata:
+/// `invalid_variable_name`, then `noncanonical_unit` (as
+/// validate_station_netcdf words them). For view::plan_export, before the
+/// table is made (table_schema gives its columns).
+[[nodiscard]] std::expected<void, FormatError> check_station_netcdf_schema(
+    std::span<const core::SeriesMeta> schema);
 
 /// Whether write_station_netcdf would write `table` with `options`, and what
 /// it would write differently: the writer's checks and warnings without a
@@ -177,12 +185,14 @@ validate_station_netcdf(const core::StationTable& table,
 /// generic quantities keep theirs (udunits spelling; no `units` when there
 /// is none).
 ///
-/// `stop` is checked between the data variables and before the rename: a
-/// stop is Cancelled, the file abandoned and the target as it was.
+/// The file is built in memory (nc::write_netcdf_atomic). `stop` is checked
+/// between the data variables, between the chunks in which the file goes to
+/// the disk, and before the rename: a stop is Cancelled, with the target as it
+/// was.
 ///
 /// Errors: validate_station_netcdf's, then FileError and NcError from the
 /// atomic write, and Cancelled. Warnings: validate_station_netcdf's.
-[[nodiscard]] std::expected<std::vector<Warning>, Error> write_station_netcdf(
+[[nodiscard]] std::expected<FileWritten, Error> write_station_netcdf(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const StopToken& stop = {});
@@ -270,10 +280,11 @@ struct ForeignCfOrigin {
 };
 
 /// The digits of the station number in the variable names of a legacy file:
-/// `time_station_0001` (v4's `%04i`, which widens past 9999) or
+/// `time_station_0001` (v4's `%04i`, which widens past 9999),
 /// `time_station_000001` (the six-digit spelling of the CRMS dialect, accepted
-/// when the file has the station coordinates).
-enum class StationNumberWidth : std::uint8_t { four, six };
+/// when the file has the station coordinates) or `time_station_0000001`
+/// (ADCIRCModules, for a file of more than 9999 stations).
+enum class StationNumberWidth : std::uint8_t { four, six, seven };
 
 /// A legacy v4 station file (SN 11): what the file says about itself, not a
 /// label. v4's `Hmdf::writeNetcdf` writes a global `fileformat` and a
@@ -470,7 +481,7 @@ validate_station_netcdf(std::span<const DailyAtStation> stations,
 ///    in `coordinates`.
 /// Errors and warnings: the daily validate_station_netcdf's, then FileError
 /// and NcError from the atomic write; `stop` as for a table.
-[[nodiscard]] std::expected<std::vector<Warning>, Error> write_station_netcdf(
+[[nodiscard]] std::expected<FileWritten, Error> write_station_netcdf(
     const std::filesystem::path& path, std::span<const DailyAtStation> stations,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const StopToken& stop = {});
@@ -505,8 +516,7 @@ inline constexpr std::string_view cadence_is_instants = "instant";
 /// Reads the stations `which` of a daily file (SN 16). Round trip: what
 /// write_station_netcdf wrote without a warning reads back equal, element for
 /// element. inspect_station_netcdf gives a daily file's catalog (its origin's
-/// `daily` engaged). Errors: read_station_netcdf's for a v5 file (SN 12.9),
-/// and
+/// `daily` engaged). Errors: read_station_netcdf's for a v5 file (SN 12.9), and
 ///  - `unsupported_cadence`: a file of instants (v5 without `time_basis`,
 ///    foreign CF, legacy; subject cadence_is_instants), or a `time_basis`
 ///    other than "local_calendar_day" (subject `time:time_basis`), which a
@@ -550,7 +560,7 @@ validate_station_netcdf(const core::StationTable& table,
 
 /// write_station_netcdf with the stages of the atomic write exposed to a
 /// FaultInjector (tests: a failure at any stage leaves the old file).
-[[nodiscard]] std::expected<std::vector<Warning>, Error> write_station_netcdf(
+[[nodiscard]] std::expected<FileWritten, Error> write_station_netcdf(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const FaultInjector& fault);

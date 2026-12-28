@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -674,6 +675,7 @@ station_sources(const nc::File& file, const Structure& s,
   if (not rows) {
     return std::unexpected{std::move(rows).error()};
   }
+  std::map<std::string, std::size_t> warning_of;  // where a token's warning is
   for (std::size_t i = 0; i < rows->size(); ++i) {
     const std::string token = trimmed(std::move((*rows)[i]));
     if (token.find('\0') != std::string::npos or
@@ -685,14 +687,13 @@ station_sources(const nc::File& file, const Structure& s,
     if (out.value[i] or token.empty()) {
       continue;
     }
-    const std::string subject = subject_of(token);
-    const auto known =
-        std::ranges::find(out.warnings, subject, &Warning::subject);
-    if (known != out.warnings.end()) {
-      ++known->count;
-    } else {
+    const auto [known, first] =
+        warning_of.try_emplace(subject_of(token), out.warnings.size());
+    if (first) {
       out.warnings.push_back(
-          {.code = WarningCode::unknown_provider, .subject = subject});
+          {.code = WarningCode::unknown_provider, .subject = known->first});
+    } else {
+      ++out.warnings[known->second].count;
     }
   }
   return out;

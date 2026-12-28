@@ -32,6 +32,11 @@ Basic.ApplicationWindow {
     // settled, and for the moment a switch of service makes it again.
     readonly property StationMap mapView: mapLoader.item as StationMap
 
+    // The renderer has a GPU (mov/ui/renderer.hpp), set once it is known.
+    property bool rendersOnGpu: false
+    // Things may move (docs/gui-design.md §6.7). The tests set it.
+    property bool motion: window.rendersOnGpu && !window.appState.appearance.reduceMotion
+
     width: 1280
     height: 800
     minimumWidth: Tokens.windowMinimumWidth
@@ -39,6 +44,21 @@ Basic.ApplicationWindow {
     visible: true
     title: Application.displayName
     color: Tokens.surfaceSunken
+
+    // Every way to quit closes the window first: its button; Qt.quit() (the
+    // brand menu, Ctrl+Q), and on macOS the application menu's and the Dock's
+    // Quit, whose quit event Qt turns into a close. So here is where an export
+    // being saved is asked about (decision 129).
+    onClosing: close => {
+        close.accepted = window.appState.quitGuard.requestQuit();
+        if (close.accepted)
+            return;
+        // The question is in this window, which may be out of sight.
+        if (window.visibility === Window.Minimized)
+            window.showNormal();
+        window.raise();
+        window.requestActivate();
+    }
 
     // The tokens' inputs, bound once here (docs/gui-design.md §6.1).
     Binding {
@@ -52,6 +72,11 @@ Basic.ApplicationWindow {
         target: Tokens
         property: "highContrast"
         value: Application.styleHints.accessibility.contrastPreference === Qt.HighContrast
+    }
+    Binding {
+        target: Tokens
+        property: "motion"
+        value: window.motion
     }
 
     // The map, made with the shown basemap's service (§5.1). A map's plugin
@@ -98,7 +123,7 @@ Basic.ApplicationWindow {
             // does.
             const old = window.mapView;
             const hadFocus = old?.activeFocus ?? false;
-            const quiet = old !== null && QuietFocus.item === old;
+            const ringed = QuietFocus.isRinged(old);
             const camera = window.appState.mapCamera;
             const center = camera.openingCenter();
             const zoom = camera.openingZoomLevel();
@@ -118,10 +143,8 @@ Basic.ApplicationWindow {
             mapLoader.active = true;
             // The focus as it was: quiet after a press, with its ring after
             // a key.
-            if (hadFocus && quiet)
-                QuietFocus.give(window.mapView, Qt.OtherFocusReason);
-            else if (hadFocus)
-                window.mapView.forceActiveFocus(Qt.TabFocusReason);
+            if (hadFocus)
+                QuietFocus.give(window.mapView, ringed ? Qt.TabFocusReason : Qt.OtherFocusReason);
         }
 
         Component.onCompleted: mapLoader.follow()
@@ -149,6 +172,7 @@ Basic.ApplicationWindow {
         StationMap {
             appState: window.appState
             scaleBar: scaleBar
+            mapLayout: shell.mapLayout
             openingCenter: mapLoader.openingCenter
             openingZoom: mapLoader.openingZoom
 
@@ -197,6 +221,7 @@ Basic.ApplicationWindow {
         StationMap {
             appState: window.appState
             scaleBar: scaleBar
+            mapLayout: shell.mapLayout
             openingCenter: mapLoader.openingCenter
             openingZoom: mapLoader.openingZoom
 
@@ -254,6 +279,8 @@ Basic.ApplicationWindow {
         actions.keysInMenuBar: Qt.platform.os === "osx"
         onQuitRequested: Qt.quit()
         onAddFilesRequested: fileChooser.open()
+        choosingExportFile: exportFileDialog.visible
+        onSaveFileRequested: (file, nameFilter) => exportFileDialog.choose(file, nameFilter)
         // Shell.openLink checked it: a page of the project.
         onLinkRequested: link => Qt.openUrlExternally(link)
     }
@@ -267,16 +294,18 @@ Basic.ApplicationWindow {
         }
     }
 
-    // The map's controls and scale bar at the bottom right (§5.6), over the
-    // shell, above the attribution.
+    // The map's controls and scale bar (§5.6), over the shell, above the
+    // attribution: at the bottom right, or beside Details (MapLayout). They
+    // jump there, with no motion: the way leads through the card.
     MapControls {
         id: mapControls
 
         objectName: "mapControls"
-        anchors.right: parent.right
-        anchors.rightMargin: Tokens.space4
+        x: shell.mapLayout.controlsLeft
         anchors.bottom: attribution.top
         anchors.bottomMargin: Tokens.space2
+        visible: shell.mapLayout.controlsFit
+        focusFallback: window.mapView
         mapSettings: window.appState.mapSettings
         canZoomIn: window.mapView ? window.mapView.map.zoomLevel < window.mapView.map.maximumZoomLevel : false
         canZoomOut: window.mapView ? window.mapView.map.zoomLevel > window.mapView.map.minimumZoomLevel : false
@@ -293,7 +322,9 @@ Basic.ApplicationWindow {
         anchors.rightMargin: Tokens.space3
         anchors.bottom: mapControls.bottom
         mapScale: window.appState.mapScale
-        // Measured again when the bar moves (a resized window).
+        hasPlace: shell.mapLayout.scaleBarHasPlace
+        overImagery: window.appState.mapSettings.imagery
+        // Measured again when the bar moves (a resized window, Details).
         onXChanged: window.mapView?.measureScale()
         onYChanged: window.mapView?.measureScale()
     }
@@ -323,5 +354,13 @@ Basic.ApplicationWindow {
         // From view's file kinds table (view::add_name_filters).
         nameFilters: window.appState.addData.nameFilters
         onAccepted: window.appState.addData.addFiles(fileChooser.selectedFiles)
+    }
+
+    // The export's (Shell.saveFileRequested).
+    ExportFileDialog {
+        id: exportFileDialog
+
+        objectName: "exportFileDialog"
+        exporter: window.appState.exporter
     }
 }

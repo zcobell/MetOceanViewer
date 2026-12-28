@@ -10,6 +10,7 @@
 // (FullSweep). The catalog's header (when, from where) is the caller's:
 // it comes with the request, so the merge builds the catalog on the pool.
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <expected>
@@ -94,10 +95,10 @@ inline constexpr std::uint32_t datum_slices = 6;
 /// The station's slice: FNV-1a (32-bit) of its id, modulo datum_slices.
 [[nodiscard]] constexpr std::uint32_t datum_slice(
     const core::StationId<core::provider::Coops>& id) noexcept {
-  std::uint32_t hash = 2'166'136'261U;
-  for (const char c : id.value()) {
-    hash = (hash ^ static_cast<std::uint8_t>(c)) * 16'777'619U;
-  }
+  const std::uint32_t hash = std::ranges::fold_left(
+      id.value(), std::uint32_t{2'166'136'261U}, [](std::uint32_t h, char c) {
+        return (h ^ static_cast<std::uint8_t>(c)) * 16'777'619U;
+      });
   return hash % datum_slices;
 }
 
@@ -260,7 +261,7 @@ struct DatumsPage {
 };
 
 /// Stage 2: one datums.json per asked station (fetch::coops::DatumStation,
-/// labelled DatumsPart). The value is the catalog: every listed station,
+/// labeled DatumsPart). The value is the catalog: every listed station,
 /// each with its datums (io::wire::coops::with_datums) where they came
 /// back, else its kept ones (DatumsRequest::kept), else none. So in a full
 /// sweep a station whose datums.json failed (lenient) stays without a

@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 
@@ -70,8 +71,8 @@ struct CivilDate {
 /// 28-31, for month 1-12.
 [[nodiscard]] constexpr unsigned days_in_month(std::int64_t year,
                                                unsigned month) noexcept {
-  constexpr unsigned lengths[12] = {31, 28, 31, 30, 31, 30,
-                                    31, 31, 30, 31, 30, 31};
+  constexpr std::array<unsigned, 12> lengths{31, 28, 31, 30, 31, 30,
+                                             31, 31, 30, 31, 30, 31};
   return month == 2 and is_leap_year(year) ? 29U : lengths[month - 1];
 }
 

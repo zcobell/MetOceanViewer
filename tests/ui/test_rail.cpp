@@ -30,7 +30,7 @@ const QByteArray rail_then_button = R"(
     onActivated: parent.clicks += 1
     RailTab { glyph: Icons.database; text: "Data"; badge: 3 }
     RailTab { glyph: Icons.tune; text: "Query" }
-    RailTab { glyph: Icons.layers; text: "Layers" }
+    RailTab { glyph: Icons.map; text: "Layers" }
   }
   Button {
     objectName: "after"
@@ -177,6 +177,40 @@ TEST_CASE(
   }
   CHECK(data_icon->property("filled").toBool());
   CHECK_FALSE(query_icon->property("filled").toBool());
+}
+
+TEST_CASE("A RailTab whose panel is closed is a plain button",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, rail_then_button));
+  QQuickItem* const data = tabs(harness)[0];
+  const QQuickItem* const icon = icon_of(harness, *data, "database");
+  REQUIRE(data->property("checked").toBool());
+  REQUIRE(data->setProperty("panelOpen", false));
+  CHECK(color_of(*icon) == token_color(harness, "textSecondary"));
+  CHECK_FALSE(icon->property("filled").toBool());
+  CHECK(color_of(*part(*data, "background")).alpha() == 0);
+  // Still the current tab to screen readers.
+  CHECK(harness.accessibility_tree().contains(
+      QStringLiteral("PageTab \"Data\" checked selected")));
+}
+
+TEST_CASE("A joined RailTab draws neither tint nor hover while it is open",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, rail_then_button));
+  QQuickItem* const data = tabs(harness)[0];
+  const auto* const layer =
+      data->findChild<QQuickItem*>(QStringLiteral("stateLayer"));
+  REQUIRE(layer != nullptr);
+  REQUIRE(data->setProperty("joined", true));
+  CHECK(color_of(*icon_of(harness, *data, "database")) ==
+        token_color(harness, "textAccent"));
+  CHECK(color_of(*part(*data, "background")).alpha() == 0);
+  harness.hover(*data);
+  CHECK_FALSE(layer->isVisible());
+  REQUIRE(data->setProperty("panelOpen", false));
+  CHECK(layer->isVisible());
 }
 
 TEST_CASE("A RailTab's badge shows its count, and nothing at 0",

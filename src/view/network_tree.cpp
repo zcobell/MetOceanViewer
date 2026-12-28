@@ -16,13 +16,14 @@
 #include <vector>
 
 #include "mov/core/ascii.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/word_match.hpp"
 
 namespace mov::view {
@@ -47,27 +48,15 @@ namespace {
   return text;
 }
 
-/// "a, b, c".
-[[nodiscard]] std::string joined(std::span<const std::string> parts) {
-  std::string text;
-  for (const std::string& part : parts) {
-    text += text.empty() ? "" : ", ";
-    text += part;
-  }
-  return text;
-}
-
 /// The networks' countries in the tree's order (decision 113): `home`
 /// first, then A–Z by name, then International.
 [[nodiscard]] std::vector<Country> ordered_countries(
     const NetworkList& networks, std::optional<CountryCode> home) {
-  std::vector<Country> countries;
-  for (const TreeNetwork& network : networks) {
-    if (std::ranges::find(countries, network.country) == countries.end()) {
-      countries.push_back(network.country);
-    }
-  }
+  std::vector<Country> countries =
+      core::to_vector(networks | std::views::transform(&TreeNetwork::country));
   std::ranges::sort(countries, country_before);
+  const auto repeats = std::ranges::unique(countries);
+  countries.erase(repeats.begin(), repeats.end());
   if (home) {
     std::ranges::stable_partition(
         countries, [home](const Country& c) { return c == Country{*home}; });
@@ -121,13 +110,13 @@ struct Boundary {
 
 /// The words of a folded filter.
 [[nodiscard]] std::vector<std::string_view> words_of(std::string_view folded) {
-  std::vector<std::string_view> words;
-  for (const auto part : std::views::split(folded, ' ')) {
-    if (const std::string_view word{part}; not word.empty()) {
-      words.push_back(word);
-    }
-  }
-  return words;
+  return core::to_vector(std::views::split(folded, ' ') |
+                         std::views::transform([](const auto& part) {
+                           return std::string_view{part};
+                         }) |
+                         std::views::filter([](std::string_view word) {
+                           return not word.empty();
+                         }));
 }
 
 /// The networks' places in the list, in the order their rows show:
@@ -144,23 +133,23 @@ struct Boundary {
 }  // namespace
 
 NetworkList catalog_networks() {
-  NetworkList networks;
-  networks.reserve(network_table.size());
-  for (const NetworkInfo& info : network_table) {
-    TreeNetwork network{.token = core::to_token(info.source),
-                        .name = info.label,
-                        .country = info.country,
-                        .display_rank = info.display_rank,
-                        .types = {}};
-    for (const core::StationType type : catalog_tree_types) {
-      if (core::source_of(type) == info.source) {
-        network.types.push_back(
-            TreeType{.token = core::to_token(type), .label = label(type)});
-      }
-    }
-    networks.push_back(std::move(network));
-  }
-  return networks;
+  const auto types_of = [](core::DataSource source) {
+    return core::to_vector(
+        catalog_tree_types | std::views::filter([source](core::StationType t) {
+          return core::source_of(t) == source;
+        }) |
+        std::views::transform([](core::StationType t) {
+          return TreeType{.token = core::to_token(t), .label = label(t)};
+        }));
+  };
+  return core::to_vector(
+      network_table | std::views::transform([&](const NetworkInfo& info) {
+        return TreeNetwork{.token = core::to_token(info.source),
+                           .name = info.label,
+                           .country = info.country,
+                           .display_rank = info.display_rank,
+                           .types = types_of(info.source)};
+      }));
 }
 
 ShownTypes ShownTypes::with(std::span<const TypeNumber> types, bool on) const {
@@ -186,7 +175,7 @@ core::TypeSet catalog_type_set(const ShownTypes& shown) {
   core::TypeSet set;
   for (std::size_t i = 0; i < catalog_tree_types.size(); ++i) {
     if (shown.contains(TypeNumber{i})) {
-      set = set | core::TypeSet{catalog_tree_types[i]};
+      set.insert(catalog_tree_types[i]);
     }
   }
   return set;
@@ -254,15 +243,6 @@ NetworkTree::NetworkTree(NetworkList networks, std::optional<CountryCode> home,
       }
     }
   }
-}
-
-std::vector<NodeIndex> NetworkTree::every_node() const {
-  std::vector<NodeIndex> nodes;
-  nodes.reserve(nodes_.size());
-  for (std::size_t i = 0; i < nodes_.size(); ++i) {
-    nodes.push_back(NodeIndex{i});
-  }
-  return nodes;
 }
 
 std::optional<std::string> NetworkTree::group_key(NodeIndex node) const {
@@ -350,9 +330,10 @@ Coverage NetworkTree::coverage_of(NodeIndex node,
 }
 
 std::vector<NodeIndex> NetworkTree::children(NodeIndex node) const {
-  std::vector<NodeIndex> out = every_node();
-  std::erase_if(out, [&](NodeIndex i) { return at(i).parent != node; });
-  return out;
+  return core::to_vector(every_node() |
+                         std::views::filter([this, node](NodeIndex i) {
+                           return at(i).parent == node;
+                         }));
 }
 
 // What a row says under its name, so that nothing switched off is out of
@@ -365,48 +346,51 @@ std::vector<NodeIndex> NetworkTree::children(NodeIndex node) const {
 // - an open network and a type: nothing (their switches are in sight).
 std::string NetworkTree::caption_of(NodeIndex node, const ShownTypes& shown,
                                     bool expanded) const {
+  const auto name_of = [this](NodeIndex i) -> const std::string& {
+    return at(i).name;
+  };
   return std::visit(
-      core::Overloaded{[&](const CountryNode&) {
-                         std::vector<std::string> names;
-                         std::size_t on = 0;
-                         for (const NodeIndex child : children(node)) {
-                           names.push_back(at(child).name);
-                           if (coverage_of(child, shown) != Coverage::none) {
-                             ++on;
-                           }
-                         }
-                         if (on == 0) {
-                           return "Off · " + joined(names);
-                         }
-                         if (names.size() == 1) {
-                           return names.front();
-                         }
-                         return counted(names.size(), "network", "networks") +
-                                " · " + std::to_string(on) + " on";
-                       },
-                       [&](NetworkNode) {
-                         if (expanded) {
-                           return std::string{};
-                         }
-                         switch (coverage_of(node, shown)) {
-                           case Coverage::none:
-                             return std::string{"Off"};
-                           case Coverage::all:
-                             return std::string{};
-                           case Coverage::some:
-                             break;
-                         }
-                         std::vector<std::string> off;
-                         for (const NodeIndex child : children(node)) {
-                           const auto& type =
-                               std::get<TypeNode>(at(child).node);
-                           if (not shown.contains(type.type)) {
-                             off.push_back(at(child).name);
-                           }
-                         }
-                         return joined(off) + " off";
-                       },
-                       [](TypeNode) { return std::string{}; }},
+      core::Overloaded{
+          [&](const CountryNode&) {
+            const std::vector<NodeIndex> networks = children(node);
+            const auto on =
+                std::ranges::count_if(networks, [&](NodeIndex child) {
+                  return coverage_of(child, shown) != Coverage::none;
+                });
+            if (on == 0) {
+              return "Off · " +
+                     core::joined(networks | std::views::transform(name_of),
+                                  ", ");
+            }
+            if (networks.size() == 1) {
+              return name_of(networks.front());
+            }
+            return counted(networks.size(), "network", "networks") + " · " +
+                   std::to_string(on) + " on";
+          },
+          [&](NetworkNode) {
+            if (expanded) {
+              return std::string{};
+            }
+            switch (coverage_of(node, shown)) {
+              case Coverage::none:
+                return std::string{"Off"};
+              case Coverage::all:
+                return std::string{};
+              case Coverage::some:
+                break;
+            }
+            const std::vector<NodeIndex> types = children(node);
+            const auto is_off = [&](NodeIndex child) {
+              return not shown.contains(
+                  std::get<TypeNode>(at(child).node).type);
+            };
+            return core::joined(types | std::views::filter(is_off) |
+                                    std::views::transform(name_of),
+                                ", ") +
+                   " off";
+          },
+          [](TypeNode) { return std::string{}; }},
       this->node(node));
 }
 

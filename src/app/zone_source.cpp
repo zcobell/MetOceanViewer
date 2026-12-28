@@ -9,11 +9,12 @@
 #include <QThreadPool>
 #include <QTimeZone>
 #include <QtCore/QtTypes>
-#include <cstddef>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/providers/guarded.hpp"
 #include "mov/view/display.hpp"
@@ -25,13 +26,11 @@ QFuture<std::vector<view::DisplayZone>> PlatformZones::zone_menu() const {
   return providers::run_guarded(
       *QThreadPool::globalInstance(),
       [] {
-        const QList<QByteArray> ids = QTimeZone::availableTimeZoneIds();
-        std::vector<std::string> available;
-        available.reserve(static_cast<std::size_t>(ids.size()));
-        for (const QByteArray& id : ids) {
-          available.push_back(id.toStdString());
-        }
-        return view::zone_menu(available);
+        return view::zone_menu(
+            core::to_vector(QTimeZone::availableTimeZoneIds() |
+                            std::views::transform([](const QByteArray& id) {
+                              return id.toStdString();
+                            })));
       },
       // No allocation here: the task may have run out of memory.
       [](fetch::Thrown /*thrown*/) noexcept {

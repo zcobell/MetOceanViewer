@@ -19,6 +19,7 @@ import QtQuick.Templates as T
 //         earliestDay: popover.earliestDay
 //         latestDay: popover.latestDay
 //         earliestReason: query.historyNote
+//         futureReason: query.futureNote
 //         rangeStart: fromDay; rangeEnd: toDay
 //         onPicked: day => ...
 //     }
@@ -40,8 +41,8 @@ T.Control {
 
     // Today, marked.
     required property int today
-    // The last day that can be picked, today unless set; undefined for none.
-    property var latestDay: control.today
+    // The last day that can be picked, today unless set.
+    property int latestDay: control.today
     // The first day that can be picked, or undefined for none.
     property var earliestDay: undefined
     // Why the days before earliestDay are off.
@@ -87,7 +88,7 @@ T.Control {
     }
     // Why `day` cannot be picked; empty when it can.
     function reasonOff(day: int): string {
-        if (control.latestDay !== undefined && day > control.latestDay)
+        if (day > control.latestDay)
             return control.futureReason;
         if (control.earliestDay !== undefined && day < control.earliestDay)
             return control.earliestReason;

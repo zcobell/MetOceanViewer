@@ -34,12 +34,14 @@ class CoopsChoice {
   /// and datum (core::coops::default_query): observed against predicted at
   /// 6 minutes for a gauge, its first met product or air gap for a met or
   /// air-gap station, predictions at 6 minutes for a prediction-only one;
-  /// MLLW if served, else the next of core::coops::default_datum_order.
+  /// `datum` if served (the user's pick at an earlier station), else MSL,
+  /// else the next of core::coops::default_datum_order.
   /// nullopt when the station offers nothing (no catalog keeps such a
   /// station, decision 91).
   [[nodiscard]] static std::optional<CoopsChoice> start(
       core::StationId<core::provider::Coops> station,
-      const core::Capabilities<core::provider::Coops>& caps);
+      const core::Capabilities<core::provider::Coops>& caps,
+      const std::optional<core::coops::Datum>& datum = std::nullopt);
 
   /// The same station's choice under `caps` (a refreshed catalog's): the
   /// menus `caps` offer, the chosen product and datum where they still
@@ -51,35 +53,38 @@ class CoopsChoice {
       const& noexcept {
     return station_;
   }
-  const core::StationId<core::provider::Coops>& station() const&& = delete;
+  [[nodiscard]] const core::StationId<core::provider::Coops>& station()
+      const&& = delete;
 
   /// The capabilities the menus were built from (the catalog entry's).
   [[nodiscard]] const core::Capabilities<core::provider::Coops>& caps()
       const& noexcept {
     return caps_;
   }
-  const core::Capabilities<core::provider::Coops>& caps() const&& = delete;
+  [[nodiscard]] const core::Capabilities<core::provider::Coops>& caps()
+      const&& = delete;
 
   [[nodiscard]] std::span<const CoopsProductRow> product_rows()
       const& noexcept {
     return products_;
   }
-  std::span<const CoopsProductRow> product_rows() const&& = delete;
+  [[nodiscard]] std::span<const CoopsProductRow> product_rows() const&& =
+      delete;
   [[nodiscard]] std::span<const CoopsDatumRow> datum_rows() const& noexcept {
     return datums_;
   }
-  std::span<const CoopsDatumRow> datum_rows() const&& = delete;
+  [[nodiscard]] std::span<const CoopsDatumRow> datum_rows() const&& = delete;
 
   [[nodiscard]] std::size_t product_index() const noexcept { return product_; }
   [[nodiscard]] std::size_t datum_index() const noexcept { return datum_; }
   [[nodiscard]] const CoopsProductRow& product() const& noexcept {
     return products_[product_];
   }
-  const CoopsProductRow& product() const&& = delete;
+  [[nodiscard]] const CoopsProductRow& product() const&& = delete;
   [[nodiscard]] const CoopsDatumRow& datum() const& noexcept {
     return datums_[datum_];
   }
-  const CoopsDatumRow& datum() const&& = delete;
+  [[nodiscard]] const CoopsDatumRow& datum() const&& = delete;
 
   /// Whether the chosen product takes the datum (core::coops::takes_datum:
   /// water level). A met product or air gap has none; the chosen datum is

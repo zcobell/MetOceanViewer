@@ -91,7 +91,8 @@ AppServices::AppServices(AppServicesOptions options)
     : AppServices{options, read_settings_file(options.settings_file)} {}
 
 AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
-    : settings_report_{std::move(read.report)},
+    : clock_{options.clock_start},
+      settings_report_{std::move(read.report)},
       settings_store_{read.settings},
       settings_writer_{settings_store_, timer_source_, options.settings_file,
                        settings_report_.clean() ? std::optional{read.settings}

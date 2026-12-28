@@ -2,8 +2,9 @@
 # Copyright (c) 2026 Zach Cobell
 
 # QML module "MetOceanViewerTests": the probes of the QML harness's self-test
-# (tests/ui/test_quick_harness.cpp) and of the QML registration of app's
-# types, with PointSink, a C++ type that takes app's value type from QML.
+# (tests/ui/test_quick_harness.cpp), of the QML registration of app's
+# types, with PointSink, a C++ type that takes app's value type from QML,
+# and of the chart's lines (LineLayerProbe; tests/ui/line_layer_rig.hpp).
 # Linted with the application's QML (all_qmllint, .qmllint.ini here), so a
 # registration qmllint cannot see fails the build's lint, not only a test.
 
@@ -17,9 +18,14 @@ qt_add_qml_module(
     VERSION 1.0
     # The directory must end in the module's URI for qmllint to resolve it.
     OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/MetOceanViewerTests"
-    QML_FILES ForeignTypesProbe.qml HarnessProbe.qml ProbeCounter.qml
+    QML_FILES
+        ChartTypesProbe.qml
+        ForeignTypesProbe.qml
+        HarnessProbe.qml
+        LineLayerProbe.qml
+        ProbeCounter.qml
     SOURCES point_sink.hpp
-    DEPENDENCIES MetOceanViewer
+    DEPENDENCIES MetOceanViewer MetOceanViewer.Design
 )
 # The generated type registrations include point_sink.hpp by its file name.
 target_include_directories(mov_ui_test_qml PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

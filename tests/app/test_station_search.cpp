@@ -109,6 +109,7 @@ struct SearchRig {
       mov::app::StationSearchServices{.layers = map.layers,
                                       .projects = map.projects,
                                       .selection = map.selection,
+                                      .compared = map.compared,
                                       .camera = map.camera,
                                       .display = display,
                                       .settings = settings,
@@ -552,4 +553,20 @@ TEST_CASE("project stations are found under All and Projects",
   REQUIRE(rig.search.resultCount() == 1);
   rig.map.projects.remove(0);
   CHECK(rig.search.resultCount() == 0);
+}
+
+TEST_CASE("adding a row to compare leaves the selection and the list",
+          "[app][search]") {
+  SearchRig rig;
+  rig.search.setText(QStringLiteral("dauphin"));
+  const auto rows = rig.search.rows()->rows();
+  rig.search.addToCompare(0);
+  CHECK(rig.map.compared.slot_of(ref<Coops>("8735180")).has_value());
+  CHECK_FALSE(rig.map.selection.active());
+  CHECK(rig.search.rows()->rows() == rows);
+  // Again it is refused, as CompareSet::add says: it is not taken out.
+  rig.search.addToCompare(0);
+  CHECK(rig.map.compared.slot_of(ref<Coops>("8735180")).has_value());
+  rig.search.addToCompare(-1);
+  rig.search.addToCompare(99);
 }

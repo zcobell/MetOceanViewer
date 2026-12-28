@@ -12,9 +12,6 @@
 # icons, fonts), which this module's QML imports.
 add_subdirectory(design)
 
-# Before qt_add_qml_module, which writes the qmldir.
-set_source_files_properties(ItemTree.qml QuietFocus.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-
 qt_add_library(mov_ui_qml STATIC)
 qt_add_qml_module(
     mov_ui_qml
@@ -29,22 +26,36 @@ qt_add_qml_module(
         AboutDialog.qml
         AddDataDialog.qml
         AddDataDropArea.qml
+        AlsoHereRow.qml
         BrandMenu.qml
-        ChartPlaceholder.qml
+        CardGrowth.qml
+        CardHeading.qml
+        CardShown.qml
         Command.qml
         CommandRow.qml
+        CompareBar.qml
+        CompareCandidate.qml
+        CompareContent.qml
+        CompareHeading.qml
+        CompareMemberRow.qml
+        CompareMembers.qml
+        CompareShown.qml
         DataPanel.qml
         DetailsFrame.qml
         DetailsPanel.qml
+        DrawerMotion.qml
+        ExportDialog.qml
+        ExportFileDialog.qml
         FirstRunCard.qml
+        FlyOutDisc.qml
         FocusReturn.qml
         HelpMenu.qml
-        ItemTree.qml
-        QuietFocus.qml
         MacMenuBar.qml
+        LagsBehind.qml
         Main.qml
         MapAttribution.qml
         MapControls.qml
+        MapLayout.qml
         MapPointerArea.qml
         MapStationLabel.qml
         MapZoomer.qml
@@ -52,37 +63,84 @@ qt_add_qml_module(
         NetworkTreeRow.qml
         ProjectRow.qml
         QueryBar.qml
+        QuitDialog.qml
+        RailStrip.qml
+        RangeButton.qml
         RangePopover.qml
         ReleaseNotesDialog.qml
+        RowMotion.qml
         ScaleBar.qml
         SearchPanel.qml
         SectionHeading.qml
         SettingsDialog.qml
         Shell.qml
+        SeverityIcon.qml
         ShellActions.qml
         ShortcutsDialog.qml
         SidePanel.qml
         StatTile.qml
+        StationChoiceList.qml
+        StationDisc.qml
+        StationFlyOut.qml
+        StationHeading.qml
         StationMap.qml
         StationMapStyle.qml
+        StationShown.qml
+        StationTag.qml
+        StationsHereView.qml
         ToastArea.qml
         TopRow.qml
         UnitsButton.qml
+        UnitsField.qml
+        chart/CardChart.qml
+        chart/ChartGestures.qml
+        chart/ChartKeys.qml
+        chart/ChartMotion.qml
+        chart/ChartLegend.qml
+        chart/ChartPane.qml
+        chart/ChartTable.qml
+        chart/ChartView.qml
+        chart/Crosshair.qml
+        chart/ExpandedChart.qml
+        chart/FadingSnapshot.qml
+        chart/GridLines.qml
+        chart/LetterColumn.qml
+        chart/LetterDisc.qml
+        chart/LineDebuts.qml
+        chart/LineLayer.qml
+        chart/NowLine.qml
+        chart/OverviewBrush.qml
+        chart/ReadoutCard.qml
+        chart/ReadoutValue.qml
+        chart/SeriesMark.qml
+        chart/SeriesSwatch.qml
+        chart/TimeAxis.qml
+        chart/ValueLabels.qml
+        chart/ZoomKeys.qml
+        chart/ZoomPill.qml
     RESOURCES images/app-icon.svg images/mapbox-logo.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
-    # The QML names of the map glue's types (mov_ui_map), likewise.
-    SOURCES ../qml_types/app_types.hpp ../qml_types/map_types.hpp
+    # The QML names of the map glue's types (mov_ui_map) and of the line
+    # renderer's (mov_ui_chart), likewise.
+    SOURCES
+        ../qml_types/app_types.hpp
+        ../qml_types/chart_types.hpp
+        ../qml_types/line_types.hpp
+        ../qml_types/map_types.hpp
 )
 # The generated type registrations include app_types.hpp by its file name.
 target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qml_types")
 # One link per QML import (QtQuick, QtQml.Models, QtQuick.Controls,
-# QtQuick.Templates, QtLocation, QtPositioning, MetOceanViewer.Design), so qmlcachegen and
-# qmllint see their type information. mov::app: the types app_types.hpp registers, and
-# the metatypes the registrar reads them from.
+# QtQuick.Templates, QtLocation, QtPositioning, MetOceanViewer.Design), so
+# qmlcachegen and qmllint see their type information. QtQuick.Shapes needs none:
+# it comes with Qt Quick, and Qt marks its library's CMake target (Qt6::QuickShapes) internal.
+# mov::app: the types app_types.hpp registers, and the metatypes the registrar
+# reads them from.
 target_link_libraries(
     mov_ui_qml
     PRIVATE
         mov::app
+        mov_ui_chart
         mov_ui_map
         mov_ui_design
         Qt6::QmlModels

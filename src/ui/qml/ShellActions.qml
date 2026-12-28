@@ -19,12 +19,17 @@ QtObject {
 
     // The native menu bar handles the commands' keys (macOS; Command.qml).
     property bool keysInMenuBar: false
+    // The export dialog can be opened: it has something to do, and its save
+    // dialog is not open (Shell.qml).
+    property bool canOpenExport: false
+    // There are stations to compare (Shell.qml).
+    property bool canCompare: false
 
     // Every command, in the brand menu's order: what the keyboard
     // shortcuts list shows (tests/ui/test_shell.cpp checks it is whole).
-    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.importLegacySession, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
+    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.importLegacySession, actions.compareStations, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
 
-    // Sessions: phase 6 (decisions 57, 78).
+    // Sessions (decisions 57, 78): not built, so off.
     readonly property Command newSession: Command {
         text: qsTr("New session")
         glyph: Icons.note_add
@@ -66,19 +71,27 @@ QtObject {
         keysInMenuBar: actions.keysInMenuBar
         keys: "Ctrl+Shift+O"
     }
-    // Phase 6.
+    // Not built, so off.
     readonly property Command importLegacySession: Command {
         text: qsTr("Import legacy session (.mvs)…")
         glyph: Icons.file_open
         keysInMenuBar: actions.keysInMenuBar
         enabled: false
     }
-    // Phase 5.
+    // Shows the compared stations, also when no card is open to do it from
+    // (chart-design §7.3). PROVISIONAL.
+    readonly property Command compareStations: Command {
+        text: qsTr("Compare stations")
+        glyph: Icons.stacked_line_chart
+        keysInMenuBar: actions.keysInMenuBar
+        enabled: actions.canCompare
+    }
+    // Opens the export dialog (chart-design §7.4), as the button in Details does.
     readonly property Command exportData: Command {
-        text: qsTr("Export")
+        text: qsTr("Export…")
         glyph: Icons.ios_share
         keysInMenuBar: actions.keysInMenuBar
-        enabled: false
+        enabled: actions.canOpenExport
     }
 
     readonly property Command search: Command {

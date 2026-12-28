@@ -7,6 +7,7 @@
 
 #include <QPromise>
 #include <QtGlobal>
+#include <type_traits>
 #include <utility>
 
 namespace mov::providers::detail {
@@ -17,7 +18,8 @@ namespace mov::providers::detail {
 /// missing value as "out of memory", and a hang or a silent cancel would
 /// hide it.
 template <class T>
-void add_result_or_die(QPromise<T>& promise, T&& value) noexcept {
+void add_result_or_die(QPromise<T>& promise,
+                       std::type_identity_t<T>&& value) noexcept {
   try {
     promise.addResult(std::move(value));
   } catch (...) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// How a path is handed to nc_open and nc_create.
+// How a path is handed to nc_open.
 //
 // POSIX: the path's bytes, unchanged (a file name need not be UTF-8).
 //

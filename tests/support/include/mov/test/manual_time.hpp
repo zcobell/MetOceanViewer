@@ -41,6 +41,11 @@ class ManualTime final : public app::TimerSource, public app::Clock {
   /// then ends at the later of the two ends.
   void advance(std::chrono::milliseconds by);
 
+  /// Fires the one timer that is due first, if one is due now; false when none
+  /// is. What an event loop does between two turns: advance() would also fire
+  /// what that timer's callback starts for now.
+  bool fire_one();
+
   /// The timers started and not yet fired, stopped or destroyed.
   [[nodiscard]] std::size_t active_timers() const;
 

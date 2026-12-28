@@ -97,7 +97,7 @@ struct Started;
 ///   unit's successors right after it);
 /// - with no unit, or none with data, the fetch fails (the first unit's
 ///   failure, else NoData) unless the spec merges_without_data;
-/// - Progress.done is monotone and reaches total on success.
+/// - Units.done is monotone and reaches total on success.
 template <FetchSpec S>
 class Machine {
  public:
@@ -142,12 +142,10 @@ class Machine {
     return detail::IdAccess::at(next_id_);
   }
 
-  /// The origins cooling down, until when: what a following stage inherits
+  /// The origins cooling down: what a following stage inherits
   /// (Options::cooling).
-  [[nodiscard]] const std::array<std::optional<core::Time>,
-                                 every_origin.size()>&
-  cooling() const noexcept {
-    return cool_until_;
+  [[nodiscard]] const CoolingOrigins& cooling() const noexcept {
+    return cooling_;
   }
 
   /// The latest time an event carried (the start's `now` at first).
@@ -171,6 +169,7 @@ class Machine {
   struct Waiting {
     TimerId id;
     core::Time not_before;  // a timer that fires early waits again
+    PauseFrom from;
   };
   struct Parsing {
     ExchangeId id;
@@ -231,7 +230,7 @@ class Machine {
   Machine(typename S::Request request, Options options)
       : request_{std::move(request)},
         options_{options},
-        cool_until_{options.cooling},
+        cooling_{options.cooling},
         next_id_{detail::IdAccess::next(options.ids)} {}
 
   friend struct Started<S>;
@@ -263,7 +262,7 @@ class Machine {
     }
     const Context cx{.now = now, .jitter = Jitter::from_bits(0), .out = out};
     if (options_.deadline) {
-      arm_deadline(cx);
+      arm_deadline(*options_.deadline, cx);
     }
     for (std::uint32_t i = 0; Unit& u : *units) {
       add_node(std::move(u), {i++});
@@ -280,8 +279,8 @@ class Machine {
 
   [[nodiscard]] std::uint32_t fresh() { return next_id_++; }
 
-  [[nodiscard]] std::optional<core::Time>& cool_until(Origin origin) {
-    return cool_until_[static_cast<std::size_t>(std::to_underlying(origin))];
+  [[nodiscard]] std::optional<Cooling>& cooling(Origin origin) {
+    return cooling_[static_cast<std::size_t>(std::to_underlying(origin))];
   }
 
   // ---- events ---------------------------------------------------------------
@@ -296,14 +295,15 @@ class Machine {
     slot(ref).state = Dropped{};  // answered: no longer abortable
     std::visit(core::Overloaded{
                    [&](const Response& r) { on_response(ref, c.id, r, cx); },
-                   [&](TransportErrc t) { on_transport(ref, t, cx); }},
+                   [&](TransportErrc t) { on_transport(ref, t, cx); },
+                   [&](Withheld w) { on_withheld(ref, w, cx); }},
                c.outcome);
   }
 
   void handle(event::WaitElapsed w, const Context& cx) {
-    if (deadline_timer_ == w.id) {
+    if (options_.deadline and deadline_timer_ == w.id) {
       // Early: the deadline itself is checked before every event.
-      arm_deadline(cx);
+      arm_deadline(*options_.deadline, cx);
       return;
     }
     const auto it = waiting_.find(w.id);
@@ -314,7 +314,8 @@ class Machine {
     waiting_.erase(it);
     const auto* waiting = std::get_if<Waiting>(&slot(ref).state);
     if (waiting != nullptr and cx.now < waiting->not_before) {
-      start_timer(ref, waiting->not_before - cx.now, cx);  // fired early
+      start_timer(ref, waiting->not_before - cx.now, waiting->from,
+                  cx);  // fired early
       return;
     }
     send(ref, cx);
@@ -376,7 +377,7 @@ class Machine {
           cool_down(ref,
                     r.retry_after ? detail::bounded_delay(*r.retry_after)
                                   : options_.retry.base(),
-                    cx);
+                    pause_from(r.retry_after), cx);
         }
         slot(ref).state =
             Parsing{.id = id,
@@ -413,6 +414,16 @@ class Machine {
     fail_unit(ref.node, error, cx);
   }
 
+  /// The host's pause is longer than this fetch waits, and another fetch was
+  /// told of it: fails as send() does when its own was.
+  void on_withheld(SlotRef ref, Withheld withheld, const Context& cx) {
+    --stats_.exchanges;  // counted when it was queued
+    fail_unit(
+        ref.node,
+        RateLimited{.origin = slot(ref).origin, .retry_after = withheld.pause},
+        cx);
+  }
+
   /// A 429: the origin always cools down for the server's wait (or a
   /// backoff), then the exchange is retried when it may be.
   void on_rate_limited(SlotRef ref,
@@ -421,7 +432,8 @@ class Machine {
     const auto delay = server_wait ? detail::bounded_delay(*server_wait)
                                    : backoff(options_.retry, slot(ref).attempts,
                                              std::nullopt, cx.jitter);
-    const auto held = cool_down(ref, delay, cx);
+    const PauseFrom from = pause_from(server_wait);
+    const auto held = cool_down(ref, delay, from, cx);
     if (not may_retry(ref, server_wait)) {
       fail_unit(
           ref.node,
@@ -429,7 +441,7 @@ class Machine {
           cx);
       return;
     }
-    schedule_retry(ref, held, cx);
+    schedule_retry(ref, held, from, cx);
   }
 
   /// The parse of a body read for its refusal (Verdict::refusal): the
@@ -473,7 +485,7 @@ class Machine {
       schedule_retry(
           ref,
           backoff(options_.retry, slot(ref).attempts, std::nullopt, cx.jitter),
-          cx);
+          PauseFrom::us, cx);
       return;
     }
     fail_unit(ref.node, std::move(error), cx);
@@ -488,6 +500,12 @@ class Machine {
     return slot(ref).attempts < options_.retry.max_attempts() and not too_long;
   }
 
+  /// Whose pause a wait is.
+  [[nodiscard]] static PauseFrom pause_from(
+      std::optional<std::chrono::seconds> server_wait) {
+    return server_wait ? PauseFrom::server : PauseFrom::us;
+  }
+
   void retry_or_fail(SlotRef ref, Error error,
                      std::optional<std::chrono::seconds> server_wait,
                      const Context& cx) {
@@ -499,35 +517,40 @@ class Machine {
                    server_wait ? detail::bounded_delay(*server_wait)
                                : backoff(options_.retry, slot(ref).attempts,
                                          std::nullopt, cx.jitter),
-                   cx);
+                   pause_from(server_wait), cx);
   }
 
   void schedule_retry(SlotRef ref, std::chrono::milliseconds delay,
-                      const Context& cx) {
+                      PauseFrom from, const Context& cx) {
     ++stats_.retries;
-    start_timer(ref, delay, cx);
+    start_timer(ref, delay, from, cx);
   }
 
-  void start_timer(SlotRef ref, std::chrono::milliseconds delay,
+  void start_timer(SlotRef ref, std::chrono::milliseconds delay, PauseFrom from,
                    const Context& cx) {
     const TimerId timer{fresh()};
     const auto wait = std::max(delay, std::chrono::milliseconds{0});
-    slot(ref).state = Waiting{.id = timer, .not_before = cx.now + wait};
+    slot(ref).state =
+        Waiting{.id = timer, .not_before = cx.now + wait, .from = from};
     waiting_.emplace(timer, ref);
-    cx.out.emplace_back(Wait{.id = timer, .delay = wait});
+    cx.out.emplace_back(Wait{.id = timer, .delay = wait, .pause = from});
   }
 
   /// Pauses the origin for at least min_cool_down; returns the pause.
   std::chrono::milliseconds cool_down(SlotRef ref,
                                       std::chrono::milliseconds delay,
-                                      const Context& cx) {
+                                      PauseFrom from, const Context& cx) {
     const Origin origin = slot(ref).origin;
     const auto pause = std::max(delay, min_cool_down);
-    std::optional<core::Time>& until = cool_until(origin);
-    until = std::max(until.value_or(cx.now), cx.now + pause);
+    std::optional<Cooling>& longest = cooling(origin);
+    if (const core::Time until = cx.now + pause;
+        not longest or longest->until <= until) {
+      longest = Cooling{.until = until, .from = from};
+    }
     nodes_[ref.node].warnings.emplace_back(
         FetchWarning{CooledDown{.origin = origin, .for_ = pause}});
-    cx.out.emplace_back(CoolDown{.origin = origin, .for_ = pause});
+    cx.out.emplace_back(
+        CoolDown{.origin = origin, .for_ = pause, .from = from});
     return pause;
   }
 
@@ -535,8 +558,8 @@ class Machine {
   /// a cool-down longer than max_retry_after fails the unit instead.
   void send(SlotRef ref, const Context& cx) {
     Slot& s = slot(ref);
-    if (const auto until = cool_until(s.origin); until and *until > cx.now) {
-      const auto remaining = *until - cx.now;
+    if (const auto cools = cooling(s.origin); cools and cools->until > cx.now) {
+      const auto remaining = cools->until - cx.now;
       if (remaining > options_.retry.max_retry_after()) {
         fail_unit(
             ref.node,
@@ -546,7 +569,7 @@ class Machine {
             cx);
         return;
       }
-      start_timer(ref, remaining, cx);
+      start_timer(ref, remaining, cools->from, cx);
       return;
     }
     const ExchangeId id{fresh()};
@@ -560,17 +583,20 @@ class Machine {
                                      .priority = options_.priority});
   }
 
-  void arm_deadline(const Context& cx) {
+  void arm_deadline(core::Time deadline, const Context& cx) {
     const TimerId timer{fresh()};
     deadline_timer_ = timer;
-    cx.out.emplace_back(Wait{.id = timer,
-                             .delay = std::max(*options_.deadline - cx.now,
-                                               std::chrono::milliseconds{0})});
+    cx.out.emplace_back(
+        Wait{.id = timer,
+             .delay = std::max(deadline - cx.now, std::chrono::milliseconds{0}),
+             .pause = std::nullopt});
   }
 
   // ---- units ----------------------------------------------------------------
 
   /// Appends a unit's node; launch() starts it.
+  // `path` is moved below, which the check does not see in a template.
+  // NOLINTNEXTLINE(performance-unnecessary-value-param)
   void add_node(Unit unit, std::vector<std::uint32_t> path) {
     auto exchanges = core::to_vector(
         S::targets(request_, unit) | std::views::transform([](Target& t) {
@@ -775,7 +801,7 @@ class Machine {
   [[nodiscard]] std::uint32_t done() const { return done_; }
 
   void report_progress(const Context& cx) const {
-    cx.out.emplace_back(Progress{
+    cx.out.emplace_back(Units{
         .done = done(), .total = static_cast<std::uint32_t>(nodes_.size())});
   }
 
@@ -831,9 +857,8 @@ class Machine {
     Merge<typename S::Request, Part> merge{.request = std::move(request_),
                                            .in_plan_order = {}};
     for (const std::size_t i : order) {
-      if (nodes_[i].part) {
-        merge.in_plan_order.push_back(*std::move(nodes_[i].part));
-        nodes_[i].part.reset();
+      if (auto part = std::exchange(nodes_[i].part, std::nullopt)) {
+        merge.in_plan_order.push_back(*std::move(part));
       }
     }
     phase_ = Phase::merging;
@@ -854,8 +879,8 @@ class Machine {
     parsing_.clear();
     deadline_timer_.reset();
     phase_ = Phase::finished;
-    out.emplace_back(Finish<Value>{std::unexpected{
-        Failure{.error = std::move(error), .unit = std::move(unit)}}});
+    out.emplace_back(Finish<Value>{
+        std::unexpected{Failure{.error = std::move(error), .unit = unit}}});
   }
 
   typename S::Request request_;
@@ -865,7 +890,7 @@ class Machine {
   std::map<ExchangeId, SlotRef> parsing_;
   std::map<TimerId, SlotRef> waiting_;
   std::optional<TimerId> deadline_timer_;
-  std::array<std::optional<core::Time>, every_origin.size()> cool_until_{};
+  CoolingOrigins cooling_{};
   std::uint32_t next_id_;
   std::uint32_t done_ = 0;  // nodes_ not Running (leave_running)
   core::Time latest_now_{};

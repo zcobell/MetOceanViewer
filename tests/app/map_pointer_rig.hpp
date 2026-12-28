@@ -11,15 +11,21 @@
 #include <chrono>
 
 #include "catalog_test_support.hpp"
+#include "mov/app/compare_set.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
+#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/stations_here.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/time.hpp"
+#include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/map_view.hpp"
 #include "mov/view/settings.hpp"
@@ -28,24 +34,25 @@ namespace mov::test::app {
 
 /// Pensacola's CO-OPS gauge (mov/test/catalogs.hpp).
 inline const core::Location pensacola = location(30.4044, -87.2112);
-/// The NDBC buoy "PNSB1", 3 px east of Pensacola at style zoom 8 (a pixel
-/// is 360 / 131072 degrees of longitude), where a gauge's disc is 5 px in
-/// radius: the two discs overlap.
-inline const core::Location buoy = location(30.4044, -87.20296);
+/// The NDBC buoy "PNSB1", 4.5 px east of Pensacola at style zoom 8 (a
+/// pixel is 360 / 131072 degrees of longitude), where a gauge's disc is 5 px in
+/// radius: the two discs overlap, but neither lies on the other
+/// (view::here_tolerance is 4 px).
+inline const core::Location buoy = location(30.4044, -87.19884);
 
 /// A view 800 × 600 px centred on Pensacola at style zoom 8.
 inline const MapView gulf_view{
     .centre = pensacola, .zoom = 8, .width = 800, .height = 600};
 
-/// The camera, layers, selection and pointer, with the map's marks, as
-/// AppState wires them; the view is gulf_view once show() is called.
+/// The camera, layers, selection, pointer and compare set, with the map's
+/// marks, as AppState wires them; the view is gulf_view once show() is called.
 struct PointerRig {
   PointerRig() {
     layers.install<Coops>(layer_of<Coops>(
         catalog_of<Coops>(catalog_text("noaa_coops", four_coops_stations))));
     layers.install<Ndbc>(layer_of<Ndbc>(catalog_of<Ndbc>(catalog_text(
         "ndbc",
-        R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.20296,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})"))));
+        R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.19884,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})"))));
   }
 
   void show() { camera.setView(gulf_view.box()); }
@@ -62,8 +69,26 @@ struct PointerRig {
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
   mov::app::Selection selection;
-  mov::app::MapPointer pointer{camera, layers, projects, selection};
-  mov::app::MapMarks marks{selection, pointer, layers, projects};
+  FakeZones zones{{"UTC"}};
+  mov::app::DisplaySetting display{settings, zones, time};
+  mov::app::Query query{selection, layers, time, display};
+  mov::app::CompareSet compared{query,
+                                {.catalogs = layers, .projects = projects}};
+  mov::app::OverlapTrial trial;
+  mov::app::StationsHere here{
+      camera, {.catalogs = layers, .projects = projects}, selection, compared};
+  mov::app::MapPointer pointer{
+      {.camera = camera,
+       .stations = {.catalogs = layers, .projects = projects},
+       .compared = compared,
+       .selection = selection,
+       .here = here,
+       .trial = trial}};
+  mov::app::MapMarks marks{selection,
+                           pointer,
+                           compared,
+                           {.catalogs = layers, .projects = projects},
+                           camera};
 };
 
 }  // namespace mov::test::app

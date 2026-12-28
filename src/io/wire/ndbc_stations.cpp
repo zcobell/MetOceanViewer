@@ -11,7 +11,6 @@
 #include <expected>
 #include <functional>
 #include <optional>
-#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -24,6 +23,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/ndbc_xml.hpp"
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/detail/text.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
@@ -46,8 +46,14 @@ enum class Skip : std::uint8_t {
   text,
   feeds
 };
-constexpr std::array<std::string_view, 6> skip_subjects{
-    "id", "duplicate", "position", "elevation", "text", "feeds"};
+constexpr auto skip_subjects = std::to_array<io::detail::ReasonToken<Skip>>(
+    {{.reason = Skip::id, .token = "id"},
+     {.reason = Skip::duplicate, .token = "duplicate"},
+     {.reason = Skip::position, .token = "position"},
+     {.reason = Skip::elevation, .token = "elevation"},
+     {.reason = Skip::text, .token = "text"},
+     {.reason = Skip::feeds, .token = "feeds"}});
+static_assert(io::detail::names_every_reason(skip_subjects, Skip::feeds));
 
 [[nodiscard]] const std::string* attribute(const xml::Element& element,
                                            std::string_view name) {
@@ -116,7 +122,7 @@ using Flag = std::expected<std::optional<bool>, Skip>;
       .transform_error([](core::LocationError) { return Skip::position; });
 }
 
-// The elevation in metres above mean sea level; absent is nullopt.
+// The elevation in meters above mean sea level; absent is nullopt.
 [[nodiscard]] std::expected<std::optional<core::Length>, Skip> elevation_of(
     const xml::Element& e) {
   const std::string* text = attribute(e, "elev");
@@ -200,12 +206,8 @@ capabilities_of(const xml::Element& e) {
     }
     out.value.push_back(*std::move(record));
   }
-  // One count per subject, by the array types.
-  for (const auto [subject, count] : std::views::zip(skip_subjects, skipped)) {
-    append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
-                                     .subject = std::string{subject},
-                                     .count = count});
-  }
+  io::detail::append_counts(out.warnings, WarningCode::station_skipped,
+                            skip_subjects, skipped);
   return out;
 }
 

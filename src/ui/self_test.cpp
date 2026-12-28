@@ -3,39 +3,34 @@
 
 #include "mov/ui/self_test.hpp"
 
-#include <QColor>
+#include <QBuffer>
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QDir>
-#include <QElapsedTimer>
-#include <QFile>
 #include <QFileInfo>
 #include <QGeoServiceProvider>
 #include <QGuiApplication>
+#include <QIODevice>
 #include <QIcon>
 #include <QImage>
-#include <QPointer>
+#include <QImageReader>
 #include <QQmlComponent>
 #include <QQmlEngine>
-#include <QQuickWindow>
 #include <QSqlDatabase>
 #include <QSslSocket>
 #include <QString>
 #include <QStringList>
-#include <QTemporaryDir>
-#include <QTimer>
 #include <QUrl>
 #include <QUtf8StringView>
 #include <QVariantMap>
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <functional>
 #include <iostream>
-#include <memory>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -47,10 +42,8 @@
 #include "mov/io/netcdf_library.hpp"
 #include "mov/io/projection.hpp"
 #include "mov/ui/app_identity.hpp"
-#include "mov/ui/application.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/ui/startup.hpp"
-#include "mov/view/basemap.hpp"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -62,8 +55,6 @@
 namespace mov::ui {
 
 namespace {
-
-using namespace std::chrono_literals;
 
 // A check's outcome: a detail to print on success, the reason on failure.
 using Outcome = std::expected<std::string, std::string>;
@@ -140,6 +131,22 @@ using Outcome = std::expected<std::string, std::string>;
     return std::unexpected{std::string{"empty (no SVG image plugin?)"}};
   }
   return "renders";
+}
+
+// Mapbox's satellite tiles are JPEG, which MapLibre decodes with Qt's image
+// format plugins: written and read back, so that the plugin itself is asked.
+[[nodiscard]] Outcome check_jpeg() {
+  QImage drawn{16, 16, QImage::Format_RGB32};
+  drawn.fill(Qt::gray);
+  QByteArray bytes;
+  QBuffer buffer{&bytes};
+  if (not buffer.open(QIODevice::WriteOnly) or not drawn.save(&buffer, "JPG") or
+      QImage::fromData(bytes).size() != drawn.size()) {
+    return std::unexpected{
+        "no JPEG image plugin (formats: " +
+        QImageReader::supportedImageFormats().join(", ").toStdString() + ")"};
+  }
+  return "decodes";
 }
 
 // The basemap and its tiles are HTTPS.
@@ -237,23 +244,6 @@ bool report(std::ostream& out, std::string_view name, const Outcome& outcome) {
   return outcome.has_value();
 }
 
-// The colour of the render check's style, and how close a pixel must be.
-constexpr std::string_view render_style_json = R"({
-  "version": 8,
-  "name": "MetOceanViewer self-test: one opaque colour, no sources",
-  "sources": {},
-  "layers": [{"id": "background", "type": "background",
-              "paint": {"background-color": "#12ab34"}}]
-})";
-const QColor render_colour{0x12, 0xab, 0x34};
-
-[[nodiscard]] bool same_colour(const QColor& a, const QColor& b) {
-  constexpr int tolerance = 2;
-  return std::abs(a.red() - b.red()) <= tolerance and
-         std::abs(a.green() - b.green()) <= tolerance and
-         std::abs(a.blue() - b.blue()) <= tolerance;
-}
-
 }  // namespace
 
 SelfTestMode self_test_mode(const QStringList& arguments) {
@@ -318,6 +308,7 @@ bool run_self_test(std::ostream& out, const FontRegistration& fonts) {
       report(out, "QML module", check_main_qml()),
       report(out, "file dialog fallback", check_file_dialog_fallback()),
       report(out, "window icon", check_window_icon()),
+      report(out, "satellite tile format", check_jpeg()),
       report(out, "fonts", check_fonts(fonts)),
       report(out, "TLS", check_tls()),
       report(out, "SQL driver", check_sqlite()),
@@ -330,74 +321,6 @@ bool run_self_test(std::ostream& out, const FontRegistration& fonts) {
   const bool passed = std::ranges::all_of(results, std::identity{});
   out << (passed ? "self-test passed\n" : "self-test FAILED\n") << std::flush;
   return passed;
-}
-
-bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
-  // The style file lives as long as the check (the lambda below holds it).
-  auto style_dir = std::make_shared<QTemporaryDir>();
-  const QString style_path = style_dir->filePath(QStringLiteral("style.json"));
-  QFile style(style_path);
-  if (not style_dir->isValid() or not style.open(QIODevice::WriteOnly) or
-      style.write(render_style_json.data(),
-                  static_cast<qint64>(render_style_json.size())) < 0) {
-    out << "FAIL map renders: cannot write a style to "
-        << style_path.toStdString() << '\n'
-        << std::flush;
-    return false;
-  }
-  style.close();
-  // The same style for every basemap, so the theme does not matter.
-  const QStringList styles(
-      static_cast<qsizetype>(
-          mov::view::service_styles(mov::view::BasemapService::openfreemap)
-              .count),
-      QUrl::fromLocalFile(style_path).toString());
-  const auto loaded =
-      root.load_main_window({{QStringLiteral("openFreeMapStyles"), styles}});
-  if (not loaded) {
-    out << "FAIL map renders: " << loaded.error().toStdString() << '\n'
-        << std::flush;
-    return false;
-  }
-  const QPointer<QQuickWindow> window = *loaded;
-
-  // Polled from the event loop (no nested loop): MapLibre draws the colour
-  // on its first frames after the map is ready, and a later re-render may
-  // blank it again (tests/ui/test_main_window.cpp), so any frame showing it
-  // passes.
-  QElapsedTimer elapsed;
-  elapsed.start();
-  auto* const poll = new QTimer(&root.engine());  // owned by the engine
-  QObject::connect(
-      poll, &QTimer::timeout, poll, [poll, window, style_dir, elapsed, &out] {
-        constexpr auto deadline = 30s;
-        QColor seen;
-        if (window) {
-          const QImage frame = window->grabWindow();
-          if (not frame.isNull()) {
-            seen = frame.pixelColor(frame.width() / 2, frame.height() / 2);
-          }
-        }
-        if (seen.isValid() and same_colour(seen, render_colour)) {
-          poll->stop();
-          out << "ok   map renders: " << render_colour.name().toStdString()
-              << " at the map's centre\nself-test passed\n"
-              << std::flush;
-          QCoreApplication::exit(EXIT_SUCCESS);
-        } else if (elapsed.durationElapsed() > deadline) {
-          poll->stop();
-          out << "FAIL map renders: no frame showed "
-              << render_colour.name().toStdString() << " within 30 s (last "
-              << (seen.isValid() ? seen.name().toStdString()
-                                 : std::string{"none"})
-              << ")\nself-test FAILED\n"
-              << std::flush;
-          QCoreApplication::exit(EXIT_FAILURE);
-        }
-      });
-  constexpr auto interval = 50ms;
-  poll->start(interval);
-  return true;
 }
 
 }  // namespace mov::ui

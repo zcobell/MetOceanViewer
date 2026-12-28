@@ -4,8 +4,9 @@
 # Label qt: the app layer under a QCoreApplication, offscreen. The tests are
 # held to app's layer rules (docs/gui-design.md §3.3, §8): the link check
 # below, and the app_qt_includes scan of this directory.
-# bench_station_search.cpp and bench_add_data.cpp are hidden benchmarks
-# ("[.][benchmark]"), run by name.
+# bench_station_search.cpp, bench_add_data.cpp, bench_compare_chart.cpp and
+# bench_displayed.cpp are
+# hidden benchmarks ("[.][benchmark]"), run by name.
 mov_add_test(
     mov_app_tests
     QT
@@ -13,17 +14,45 @@ mov_add_test(
         main.cpp
         bench_station_search.cpp
         bench_add_data.cpp
+        bench_compare_chart.cpp
+        bench_displayed.cpp
         test_add_data.cpp
         test_app_services.cpp
         test_appearance.cpp
         test_catalog_refresher.cpp
         test_catalog_startup.cpp
+        test_chart.cpp
+        test_chart_content.cpp
+        test_chart_drawing.cpp
+        test_image_page.cpp
+        test_chart_keys.cpp
+        test_chart_letters.cpp
+        test_chart_models.cpp
+        test_chart_picture.cpp
+        test_chart_readout.cpp
+        test_chart_surface.cpp
+        test_chart_table_model.cpp
+        test_chart_words.cpp
         test_clock.cpp
+        test_compare_announcer.cpp
+        test_compare_chart_feed.cpp
+        test_compare_data.cpp
+        test_compare_export.cpp
+        test_compare_panel.cpp
+        test_compare_range_field.cpp
+        test_compare_set.cpp
+        test_compare_undo.cpp
+        test_compare_words.cpp
+        test_content_policy.cpp
         test_details.cpp
+        test_details_chart.cpp
         test_details_words.cpp
         test_display_setting.cpp
+        test_export.cpp
+        test_export_words.cpp
         test_first_run.cpp
         test_geo_point.cpp
+        test_list_row.cpp
         test_locale_country.cpp
         test_map_camera.cpp
         test_map_marks.cpp
@@ -46,10 +75,15 @@ mov_add_test(
         test_settings.cpp
         test_settings_page.cpp
         test_side_panel_state.cpp
+        test_stall_clock.cpp
+        test_station_fetch.cpp
         test_station_layers.cpp
         test_station_search.cpp
+        test_stations_here.cpp
         test_timer.cpp
+        test_to_list.cpp
         test_usgs_key_setting.cpp
+        test_zone_offsets.cpp
     # mov_nc_fixtures: Add data's netCDF files of the kinds not read.
     LIBRARIES mov::app mov::test_manual_time mov::test_providers mov_nc_fixtures Qt6::Core
 )
@@ -72,10 +106,18 @@ if(WIN32)
     )
 endif()
 
+# Some 650 cases, a few of which wait for the request gate's real spacing: about
+# 110 s in a debug build, 270 s with ASan and UBSan.
+set(app_tests_timeout 300)
+if(MOV_ENABLE_SANITIZER_ADDRESS)
+    set(app_tests_timeout 600)
+endif()
+set_tests_properties(mov_app_tests PROPERTIES TIMEOUT ${app_tests_timeout})
+
 # The hidden [stress] cases of the selection's fetch (test_selection_fetch.cpp;
 # docs/gui-design.md §8), as their own test, so they can be repeated alone:
 #   ctest --preset dev-qt -R '^mov_app_selection_fetch_stress$' --repeat until-fail:200
-add_test(NAME mov_app_selection_fetch_stress COMMAND mov_app_tests "[stress]" --warn NoAssertions)
+add_test(NAME mov_app_selection_fetch_stress COMMAND mov_app_tests "[stress][selection_fetch]" --warn NoAssertions)
 set_tests_properties(
     mov_app_selection_fetch_stress
     PROPERTIES LABELS qt TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
@@ -83,6 +125,40 @@ set_tests_properties(
 if(WIN32)
     set_property(
         TEST mov_app_selection_fetch_stress
+        APPEND
+        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()
+
+# The hidden [stress] cases of one station's fetch (C11; test_station_fetch.cpp):
+# fetches added, restarted, cancelled and dropped at random, from their own
+# signals and sink too (MOV_STRESS_SEED=<n> replays a run's actions).
+#   ctest --preset dev-qt -R '^mov_app_station_fetch_stress$' --repeat until-fail:200
+add_test(NAME mov_app_station_fetch_stress COMMAND mov_app_tests "[stress][station_fetch]" --warn NoAssertions)
+set_tests_properties(
+    mov_app_station_fetch_stress
+    PROPERTIES LABELS qt TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+)
+if(WIN32)
+    set_property(
+        TEST mov_app_station_fetch_stress
+        APPEND
+        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()
+
+# The hidden [stress] case of the compare set's fetches (C25;
+# test_compare_data.cpp): members added, removed, retried and cancelled, and
+# the range and the units changed, at random, from their signals too.
+#   ctest --preset dev-qt -R '^mov_app_compare_data_stress$' --repeat until-fail:200
+add_test(NAME mov_app_compare_data_stress COMMAND mov_app_tests "[stress][compare_data]" --warn NoAssertions)
+set_tests_properties(
+    mov_app_compare_data_stress
+    PROPERTIES LABELS qt TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+)
+if(WIN32)
+    set_property(
+        TEST mov_app_compare_data_stress
         APPEND
         PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     )

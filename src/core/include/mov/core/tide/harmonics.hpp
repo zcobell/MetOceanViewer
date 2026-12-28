@@ -478,14 +478,14 @@ class HarmonicsFile {
   ~HarmonicsFile() = default;
 
   [[nodiscard]] const FileHeader& header() const& noexcept;
-  const FileHeader& header() const&& = delete;
+  [[nodiscard]] const FileHeader& header() const&& = delete;
   /// Sorted by id.
   [[nodiscard]] std::span<const Source> sources() const& noexcept;
-  std::span<const Source> sources() const&& = delete;
+  [[nodiscard]] std::span<const Source> sources() const&& = delete;
   [[nodiscard]] const Source& source(SourceIndex i) const& noexcept;
-  const Source& source(SourceIndex) const&& = delete;
+  [[nodiscard]] const Source& source(SourceIndex) const&& = delete;
   [[nodiscard]] const ConstituentSet& constituents() const& noexcept;
-  const ConstituentSet& constituents() const&& = delete;
+  [[nodiscard]] const ConstituentSet& constituents() const&& = delete;
 
   [[nodiscard]] std::size_t reference_count() const noexcept;
   [[nodiscard]] std::size_t subordinate_count() const noexcept;
@@ -509,18 +509,18 @@ class HarmonicsFile {
 
   /// An index of another file may be out of range: asserted.
   [[nodiscard]] ReferenceView reference(ReferenceIndex i) const& noexcept;
-  ReferenceView reference(ReferenceIndex) const&& = delete;
+  [[nodiscard]] ReferenceView reference(ReferenceIndex) const&& = delete;
   [[nodiscard]] SubordinateView subordinate(SubordinateIndex i) const& noexcept;
-  SubordinateView subordinate(SubordinateIndex) const&& = delete;
+  [[nodiscard]] SubordinateView subordinate(SubordinateIndex) const&& = delete;
 
   /// The station with exactly this id.
   [[nodiscard]] std::optional<StationIndex> find(
       std::string_view id) const noexcept;
   [[nodiscard]] const StationInfo& info(StationIndex i) const&;
-  const StationInfo& info(StationIndex) const&& = delete;
+  [[nodiscard]] const StationInfo& info(StationIndex) const&& = delete;
   /// The station's licence, else its source's.
   [[nodiscard]] const Licence& effective_licence(StationIndex i) const&;
-  const Licence& effective_licence(StationIndex) const&& = delete;
+  [[nodiscard]] const Licence& effective_licence(StationIndex) const&& = delete;
 
   friend bool operator==(const HarmonicsFile& a, const HarmonicsFile& b);
 

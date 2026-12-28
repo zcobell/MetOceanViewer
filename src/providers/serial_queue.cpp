@@ -61,10 +61,14 @@ void drop_all(std::deque<QueuedTask>& tasks) noexcept {
 
 }  // namespace
 
-void TaskStop::cancel() const {
+void TaskStop::cancel() const { stop(true); }
+
+bool TaskStop::drop_if_queued() const { return stop(false); }
+
+bool TaskStop::stop(bool running_too) const {
   const std::shared_ptr<Core> core = core_.lock();
   if (not core) {
-    return;
+    return false;
   }
   std::optional<QueuedTask> dropped;
   {
@@ -73,13 +77,14 @@ void TaskStop::cancel() const {
     if (it != core->queued.end()) {
       dropped.emplace(std::move(*it));
       core->queued.erase(it);
-    } else if (core->running and core->running->id == id_) {
+    } else if (running_too and core->running and core->running->id == id_) {
       core->running->future.cancel();
     }
   }
   if (dropped) {
     dropped->task->drop();
   }
+  return dropped.has_value();
 }
 
 SerialQueue::SerialQueue(OnDestroy on_destroy, const QString& thread_name)

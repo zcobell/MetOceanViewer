@@ -46,6 +46,7 @@
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -129,18 +130,20 @@ struct Record {
                      });
     QObject::connect(
         &fetch, &SelectionFetch::progressed,
-        [this](FetchGeneration g, mov::app::FetchStep step, fetch::Progress p) {
+        [this](FetchGeneration g, const mov::app::FetchProgress& p) {
           expect(started_generation == g, "progressed: not its fetch's");
-          expect(step.number >= 1 and step.number <= step.count,
+          expect(p.step.number >= 1 and p.step.number <= p.step.count,
                  "progressed: no such step");
-          if (not progress.empty() and progress.back().first == step and
+          if (not progress.empty() and progress.back().step == p.step and
               progress_generation == g) {
-            expect(p.done >= progress.back().second.done and
-                       p.total >= progress.back().second.total,
+            expect(p != progress.back(), "progressed: nothing new");
+            const auto units = p.units.value_or(fetch::Units{});
+            const auto before = progress.back().units.value_or(fetch::Units{});
+            expect(units.done >= before.done and units.total >= before.total,
                    "progressed: went back within a step");
           }
           progress_generation = g;
-          progress.emplace_back(step, p);
+          progress.push_back(p);
         });
     QObject::connect(
         &fetch, &SelectionFetch::outcome,
@@ -176,7 +179,7 @@ struct Record {
 
   int started = 0;
   std::optional<FetchGeneration> started_generation;
-  std::vector<std::pair<mov::app::FetchStep, fetch::Progress>> progress;
+  std::vector<mov::app::FetchProgress> progress;
   FetchGeneration progress_generation;
   std::vector<FetchOutcome> outcomes;
   FetchGeneration last_generation;
@@ -279,9 +282,9 @@ TEST_CASE("CO-OPS: a gauge's observed and predicted water level",
   CHECK(std::holds_alternative<core::ObsVsPred>(value->value.data));
   CHECK(rig.sent() == 2);  // the observations and the predictions
   REQUIRE(not rig.record.progress.empty());
-  const auto& [step, last] = rig.record.progress.back();
-  CHECK(step == mov::app::FetchStep{.number = 1, .count = 1});
-  CHECK(last.done == last.total);
+  const mov::app::FetchProgress& last = rig.record.progress.back();
+  CHECK(last.step == mov::app::FetchStep{.number = 1, .count = 1});
+  CHECK(mov::test::must(last.units).done == mov::test::must(last.units).total);
   check_clean(rig);
 }
 
@@ -324,7 +327,7 @@ TEST_CASE("USGS: the site's series, adopted, then the chosen series' data",
   // Progress per step: the series 1 of 2, then the data 2 of 2.
   const auto has_step = [&](std::uint8_t number) {
     return std::ranges::any_of(rig.record.progress, [&](const auto& entry) {
-      return entry.first == mov::app::FetchStep{.number = number, .count = 2};
+      return entry.step == mov::app::FetchStep{.number = number, .count = 2};
     });
   };
   CHECK(has_step(1));
@@ -394,14 +397,14 @@ TEST_CASE("a selection and a query edit in one turn cost one fetch",
           "[app][selection_fetch]") {
   Rig rig{answer};
   rig.selection.select(pensacola());
-  rig.query.chooseRange(1);  // 3 days
+  rig.query.chooseRange(0);  // 24 hours
   rig.turn();
   REQUIRE(rig.settle());
   CHECK(rig.record.started == 1);
   CHECK(rig.record.outcomes.size() == 1);
   const auto urls = rig.fake.log->urls();
   REQUIRE(urls.size() == 2);
-  CHECK(urls[0].contains(QStringLiteral("begin_date=20260928")));
+  CHECK(urls[0].contains(QStringLiteral("begin_date=20260930")));
   check_clean(rig);
 }
 
@@ -411,7 +414,7 @@ TEST_CASE("an edit fetches only when its request differs from the one sent",
   rig.select(pensacola());
   REQUIRE(rig.settle());
   const std::size_t sent = rig.sent();
-  // Custom fixes the 24 hours the preset covers now: within the minute of
+  // Custom fixes the 3 days the preset covers now: within the minute of
   // the request sent, the same instants, so the same request.
   SECTION("Custom at the same minute is the request sent: nothing") {
     rig.time.advance(30s);     // the same minute
@@ -422,7 +425,7 @@ TEST_CASE("an edit fetches only when its request differs from the one sent",
     CHECK(not rig.fetch->loading());
   }
   SECTION("another range is fetched") {
-    rig.query.chooseRange(1);
+    rig.query.chooseRange(0);
     CHECK(not rig.fetch->loading());  // stopped; restarts in the turn
     rig.turn();
     CHECK(rig.record.started == 2);
@@ -431,7 +434,7 @@ TEST_CASE("an edit fetches only when its request differs from the one sent",
     CHECK(rig.sent() == sent + 2);
   }
   SECTION("Fetch range on the range here already fetches nothing") {
-    rig.query.chooseRange(1);
+    rig.query.chooseRange(0);
     rig.turn();
     REQUIRE(rig.settle());
     const qint64 start = rig.query.rangeStartMs().toLongLong();
@@ -668,9 +671,9 @@ TEST_CASE("a started slot that cancels and reselects stops the fetch it began",
 
 TEST_CASE("an outcome slot that restarts keeps the new fetch cancellable",
           "[app][selection_fetch]") {
-  // A cache hit's stage (run from the Network's finish; a provider's head
-  // never finishes before keep(), so no stage runs inside it) whose
-  // outcome slot edits the range and retries: the 3-day request is a job,
+  // A cache hit's stage (run when its copy, made on the pool, finishes:
+  // usually from the event loop, inside keep() when the copy is first) whose
+  // outcome slot edits the range and retries: the 24-hour request is a job,
   // and pending_ must hold its chain for the reselection to stop it.
   bool hang = false;
   Rig rig{[&hang](const HttpRequest& r) {
@@ -683,7 +686,7 @@ TEST_CASE("an outcome slot that restarts keeps the new fetch cancellable",
   QObject::connect(rig.fetch.get(), &SelectionFetch::outcome, [&] {
     if (not once) {
       once = true;
-      rig.query.chooseRange(1);
+      rig.query.chooseRange(0);
       rig.fetch->retry();
     }
   });

@@ -7,11 +7,11 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// One project layer of the Data tab's "Projects" (docs/gui-design.md §6.6):
-// its palette swatch (a ring, as its markers are drawn), its name and the
-// line under it (stations and time span), then its eye, Zoom to and
-// Remove. The model holds every value: a button asks the model, and the
-// row shows what the model then says.
+// One project layer of the Data tab's "Projects" (docs/gui-design.md §6.6): its
+// palette swatch (a ring, as its markers are drawn), its name and the line
+// under it (stations and time span), then its eye (filled while the layer is
+// shown, struck while it is hidden), Zoom to and Remove. The model holds every
+// value: a button asks the model, and the row shows what the model then says.
 RowLayout {
     id: row
 
@@ -71,6 +71,7 @@ RowLayout {
 
         objectName: "eye"
         checkable: true
+        fillsWhenChecked: true
         glyph: row.shown ? Icons.visibility : Icons.visibility_off
         text: qsTr("Show %1").arg(row.name)
         Accessible.description: row.detail
@@ -83,6 +84,8 @@ RowLayout {
 
     IconButton {
         objectName: "zoomTo"
+        // Buttons side by side: the name has the room.
+        Layout.leftMargin: -row.spacing
         glyph: Icons.recenter
         text: qsTr("Zoom to %1").arg(row.name)
         enabled: row.canZoom
@@ -91,8 +94,16 @@ RowLayout {
 
     IconButton {
         objectName: "remove"
+        Layout.leftMargin: -row.spacing
         glyph: Icons.close
         text: qsTr("Remove %1").arg(row.name)
-        onClicked: row.layers.remove(row.index)
+        onClicked: motion.remove()
+    }
+
+    RowMotion {
+        id: motion
+
+        item: row
+        onRemoved: row.layers.remove(row.index)
     }
 }

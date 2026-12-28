@@ -14,7 +14,17 @@
 # checks them).
 
 # Before qt_add_qml_module, which writes the qmldir.
-set_source_files_properties(Icons.qml Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(
+    ChoiceOrder.qml
+    DevicePixels.qml
+    Icons.qml
+    ItemTree.qml
+    OpenDialogs.qml
+    OpenPopups.qml
+    QuietFocus.qml
+    Tokens.qml
+    PROPERTIES QT_QML_SINGLETON_TYPE TRUE
+)
 # Pieces of the controls, not controls: the module's own files use them,
 # importers cannot.
 set_source_files_properties(
@@ -23,8 +33,6 @@ set_source_files_properties(
     Divider.qml
     FieldBackground.qml
     IndicatorLabel.qml
-    RaisedSurface.qml
-    StateLayer.qml
     PROPERTIES QT_QML_INTERNAL_TYPE TRUE
 )
 
@@ -43,36 +51,54 @@ qt_add_qml_module(
     QML_FILES
         Button.qml
         Card.qml
+        CardMotion.qml
+        ChartPalette.qml
         CheckBox.qml
         ChoiceBar.qml
         ChoiceButton.qml
+        ChoiceList.qml
+        ChoiceOrder.qml
+        ChoiceRow.qml
         Chip.qml
+        CountBadge.qml
+        DashedOutline.qml
         DateField.qml
+        DevicePixels.qml
         DialogFrame.qml
         Divider.qml
         Elevation.qml
         FieldBackground.qml
         FieldButton.qml
         FocusRing.qml
+        FocusScroller.qml
         Icon.qml
         IconButton.qml
         Icons.qml
         IndicatorLabel.qml
+        ItemTree.qml
+        Leaving.qml
         Menu.qml
         MenuField.qml
         MenuRow.qml
+        MapPalette.qml
         MenuSeparator.qml
         ModalHost.qml
         MonthCalendar.qml
         NumberLabel.qml
+        OpenDialogs.qml
+        OpenPopups.qml
         PickerField.qml
         Popover.qml
+        PopupMotion.qml
+        PopupCount.qml
         ProgressBar.qml
+        QuietFocus.qml
         Rail.qml
         RailTab.qml
         RaisedSurface.qml
         RowBackground.qml
         SearchField.qml
+        ScrollMark.qml
         SegmentedControl.qml
         StateLayer.qml
         TextField.qml
@@ -82,7 +108,10 @@ qt_add_qml_module(
         Tokens.qml
         ToolTip.qml
     RESOURCES ${font_resources}
+    SOURCES ownership.hpp pinch_stop.hpp
 )
+# The generated type registrations include these headers by their file names.
+target_include_directories(mov_ui_design PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # One link per import (QtQuick, QtQuick.Templates, QtQuick.Effects), for
 # qmlcachegen and qmllint.
 target_link_libraries(mov_ui_design PRIVATE Qt6::Qml Qt6::Quick Qt6::QuickTemplates2 Qt6::QuickEffects)

@@ -15,7 +15,6 @@
 #include <optional>
 #include <ranges>
 #include <set>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,6 +25,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/detail/station_catalog_text.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/warning.hpp"
@@ -84,10 +84,12 @@ bool differ(const std::expected<Listing, ListingFault>& a,
 }
 
 // station_skipped subjects by ListingFault: the parser's for the same faults.
-constexpr std::array listing_fault_tokens{std::string_view{"name"},
-                                          std::string_view{"position"}};
-static_assert(listing_fault_tokens.size() ==
-              std::to_underlying(ListingFault::position) + 1U);
+constexpr auto listing_fault_tokens =
+    std::to_array<io::detail::ReasonToken<ListingFault>>(
+        {{.reason = ListingFault::name, .token = "name"},
+         {.reason = ListingFault::position, .token = "position"}});
+static_assert(io::detail::names_every_reason(listing_fault_tokens,
+                                             ListingFault::position));
 
 // A station in the tide-prediction list only: its predictions, no
 // sensors, dates or datums yet.
@@ -114,10 +116,12 @@ CatalogEntry prediction_only(
 // Why a station without a station type (core::serves_anything) is left
 // out: subordinate predictions only, or nothing at all.
 enum class Unserved : std::uint8_t { no_active_sensor, subordinate_only };
-constexpr std::array unserved_tokens{std::string_view{"no_active_sensor"},
-                                     std::string_view{"subordinate_only"}};
-static_assert(unserved_tokens.size() ==
-              std::to_underlying(Unserved::subordinate_only) + 1U);
+constexpr auto unserved_tokens =
+    std::to_array<io::detail::ReasonToken<Unserved>>(
+        {{.reason = Unserved::no_active_sensor, .token = "no_active_sensor"},
+         {.reason = Unserved::subordinate_only, .token = "subordinate_only"}});
+static_assert(io::detail::names_every_reason(unserved_tokens,
+                                             Unserved::subordinate_only));
 
 Unserved unserved(const core::Capabilities<core::provider::Coops>& caps) {
   return caps.predictions == core::coops::Predictions::hilo_only
@@ -168,22 +172,14 @@ class Merge {
       }
     }
     report_disagreeing(out);
-    count_skipped(out, unserved_tokens, unserved_);
-    count_skipped(out, listing_fault_tokens, unlisted_);
+    io::detail::append_counts(out.warnings, WarningCode::station_skipped,
+                              unserved_tokens, unserved_);
+    io::detail::append_counts(out.warnings, WarningCode::station_skipped,
+                              listing_fault_tokens, unlisted_);
     return out;
   }
 
  private:
-  static void count_skipped(Read<std::vector<CatalogEntry>>& out,
-                            std::span<const std::string_view> tokens,
-                            std::span<const std::size_t> counts) {
-    for (const auto [token, count] : std::views::zip(tokens, counts)) {
-      append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
-                                       .subject = std::string{token},
-                                       .count = count});
-    }
-  }
-
   void add_gauge(const StationRecord& r) {
     const auto [at, inserted] = entries_.try_emplace(
         r.station.id, CatalogEntry{.station = r.station, .caps = {}});

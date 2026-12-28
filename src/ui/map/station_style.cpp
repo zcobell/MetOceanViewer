@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QLatin1Char>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -25,8 +26,11 @@
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/view/compare_feature.hpp"
+#include "mov/view/compare_mark.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/marker.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
@@ -37,6 +41,23 @@ namespace {
 
 [[nodiscard]] QString to_qstring(std::string_view text) {
   return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+}
+
+/// A compared letter's style image is prefix + letter + suffix, a theme's.
+[[nodiscard]] QString compare_image_prefix() {
+  return QStringLiteral("compare-");
+}
+[[nodiscard]] QString compare_image_suffix(bool dark) {
+  return dark ? QStringLiteral("-dark") : QStringLiteral("-light");
+}
+
+/// The letter of the slot at `index`, which must be below CompareSlot::count.
+[[nodiscard]] QString letter_of(std::size_t index) {
+  return view::CompareSlot::make(index)
+      .transform([](view::CompareSlot slot) {
+        return QString{QLatin1Char{slot.letter()}};
+      })
+      .value_or(QString{});
 }
 
 /// `["interpolate", ["linear"], ["zoom"], z0, value(stop0), ...]` over the
@@ -65,6 +86,43 @@ template <class F>
       inactive_opacity, 1.0};
 }
 
+/// `["match", ["get", "letter"], "A", value(0), ..., fallback]`: what each
+/// member's feature takes by its slot.
+template <class F>
+[[nodiscard]] QJsonArray by_slot(F value, const QJsonValue& fallback) {
+  QJsonArray expression{QStringLiteral("match"),
+                        QJsonArray{QStringLiteral("get"),
+                                   to_qstring(view::compare_feature::letter)}};
+  for (std::size_t i = 0; i < view::CompareSlot::count; ++i) {
+    expression.append(letter_of(i));
+    expression.append(value(static_cast<qsizetype>(i)));
+  }
+  expression.append(fallback);
+  return expression;
+}
+
+/// `["match", ["get", "level"], 0, ["literal", [0, 0]], ..., the last's]`:
+/// from a letter at level 0 to one at its feature's level, in the pixels of a
+/// sprite drawn at `ratio`, as `icon-offset` counts.
+[[nodiscard]] QJsonArray offset_by_level(double ratio) {
+  const auto offset = [ratio](std::size_t level) {
+    constexpr view::Pixels any = *view::Pixels::make(0);
+    const double up = view::compare_letter_offset(any, level).y -
+                      view::compare_letter_offset(any, 0).y;
+    return QJsonArray{QStringLiteral("literal"), QJsonArray{0.0, up * ratio}};
+  };
+  constexpr std::size_t last = view::CompareSlot::count - 1;
+  QJsonArray expression{QStringLiteral("match"),
+                        QJsonArray{QStringLiteral("get"),
+                                   to_qstring(view::compare_feature::level)}};
+  for (std::size_t level = 0; level < last; ++level) {
+    expression.append(static_cast<int>(level));
+    expression.append(offset(level));
+  }
+  expression.append(offset(last));
+  return expression;
+}
+
 [[nodiscard]] QString visibility(bool visible) {
   return visible ? QStringLiteral("visible") : QStringLiteral("none");
 }
@@ -86,10 +144,47 @@ QJsonArray circle_radius_expression(view::MarkerKind kind) {
   });
 }
 
+namespace {
+
+/// `["case", ["has", "letter"], member, other]`: what a ring's feature takes
+/// round a compared station, and round any other.
+[[nodiscard]] QJsonArray by_membership(double member, double other) {
+  return QJsonArray{QStringLiteral("case"),
+                    QJsonArray{QStringLiteral("has"),
+                               to_qstring(view::compare_feature::letter)},
+                    member, other};
+}
+
+}  // namespace
+
 QJsonArray ring_radius_expression() {
+  return at_radius_stops(
+      view::MarkerKind::gauge, [](const view::RadiusStop& stop) {
+        return by_membership(stop.radius.value() + compare_marks_width.value(),
+                             stop.radius.value() + view::ring_gap.value());
+      });
+}
+
+QJsonArray ring_halo_radius_expression() {
+  return at_radius_stops(
+      view::MarkerKind::gauge, [](const view::RadiusStop& stop) {
+        return by_membership(stop.radius.value() + compare_marks_width.value(),
+                             stop.radius.value());
+      });
+}
+
+QJsonArray ring_halo_width_expression(Ring ring) {
+  const double outside = ring_width(ring).value() + ring_halo_width.value();
+  return by_membership(outside, view::ring_gap.value() + outside);
+}
+
+QJsonArray compare_letter_translate_expression() {
   return at_radius_stops(view::MarkerKind::gauge,
                          [](const view::RadiusStop& stop) {
-                           return stop.radius.value() + ring_gap.value();
+                           const view::PixelOffset offset =
+                               view::compare_letter_offset(stop.radius, 0);
+                           return QJsonArray{QStringLiteral("literal"),
+                                             QJsonArray{offset.x, offset.y}};
                          });
 }
 
@@ -100,13 +195,9 @@ QJsonArray circle_stroke_width_expression(view::MarkerKind kind) {
 }
 
 core::TypeSet types_of(const QStringList& tokens) {
-  core::TypeSet types;
-  for (const core::StationType type : core::every_station_type) {
-    if (tokens.contains(to_qstring(core::to_token(type)))) {
-      types = types | core::TypeSet{type};
-    }
-  }
-  return types;
+  return core::TypeSet::where([&tokens](core::StationType type) {
+    return tokens.contains(to_qstring(core::to_token(type)));
+  });
 }
 
 QJsonArray layer_filter(view::CatalogLayer layer, core::TypeSet shown) {
@@ -258,8 +349,8 @@ QJsonObject MapLayer::circleLayout(const QStringList& shownTypes) const {
   return QJsonObject{{QStringLiteral("visibility"), visibility(visible)}};
 }
 
-QJsonObject MapLayer::circlePaint(const QColor& fill,
-                                  const QColor& stroke) const {
+QJsonObject MapLayer::circlePaint(const QColor& fill, const QColor& stroke,
+                                  const QColor& inside) const {
   if (not layer_) {
     return {};
   }
@@ -267,7 +358,7 @@ QJsonObject MapLayer::circlePaint(const QColor& fill,
   const bool ring = kind == view::MarkerKind::prediction;
   return QJsonObject{
       {QStringLiteral("circle-radius"), circle_radius_expression(kind)},
-      {QStringLiteral("circle-color"), ui::css(ring ? Qt::transparent : fill)},
+      {QStringLiteral("circle-color"), ui::css(ring ? inside : fill)},
       {QStringLiteral("circle-stroke-width"),
        circle_stroke_width_expression(kind)},
       {QStringLiteral("circle-stroke-color"), ui::css(ring ? fill : stroke)},
@@ -284,7 +375,8 @@ QJsonObject MapLayer::glyphLayout(const QStringList& shownTypes,
   // The sprite is glyph_pixel_size logical px, drawn at the pixel ratio;
   // MapLibre takes it at ratio 1, so it is scaled by 1 / ratio, and
   // shrunk to glyph_min_pixel_size where the glyph first shows.
-  const double ratio = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+  const bool drawn = devicePixelRatio > 0;
+  const double ratio = drawn ? devicePixelRatio : 1.0;
   const double full = 1.0 / ratio;
   const double smallest =
       glyph_min_pixel_size.value() / glyph_pixel_size.value() / ratio;
@@ -299,7 +391,8 @@ QJsonObject MapLayer::glyphLayout(const QStringList& shownTypes,
       {QStringLiteral("icon-allow-overlap"), true},
       {QStringLiteral("icon-ignore-placement"), true},
       {QStringLiteral("visibility"),
-       visibility(glyph and layer_visible(*layer_, types_of(shownTypes)))},
+       visibility(glyph and drawn and
+                  layer_visible(*layer_, types_of(shownTypes)))},
   };
 }
 
@@ -346,12 +439,139 @@ QJsonObject StationStyle::ringPaint(RingLayer ring, const QColor& color) const {
   };
 }
 
+QJsonObject StationStyle::ringHaloPaint(RingLayer ring,
+                                        const QColor& color) const {
+  return QJsonObject{
+      {QStringLiteral("circle-radius"), ring_halo_radius_expression()},
+      {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
+      {QStringLiteral("circle-stroke-width"),
+       ring_halo_width_expression(to_ring(ring))},
+      {QStringLiteral("circle-stroke-color"), ui::css(color)},
+  };
+}
+
+QJsonObject StationStyle::ringHaloLayout(bool imagery) const {
+  return QJsonObject{{QStringLiteral("visibility"), visibility(imagery)}};
+}
+
+QString StationStyle::ringHaloLayerId(RingLayer ring) const {
+  return to_qstring(halo_style_id(to_ring(ring)));
+}
+
 QString StationStyle::ringLayerId(RingLayer ring) const {
   return to_qstring(style_ids(to_ring(ring)).layer);
 }
 
 QString StationStyle::ringSourceId(RingLayer ring) const {
   return to_qstring(style_ids(to_ring(ring)).source);
+}
+
+// ---- the compared stations
+
+CompareLayer to_layer(StationStyle::CompareMarkLayer layer) noexcept {
+  switch (layer) {
+    case StationStyle::CompareMarkLayer::CompareHalo:
+      return CompareLayer::halo;
+    case StationStyle::CompareMarkLayer::CompareRing:
+      return CompareLayer::ring;
+    case StationStyle::CompareMarkLayer::CompareLetter:
+      break;
+  }
+  return CompareLayer::letter;
+}
+
+QStringList StationStyle::compareLetters() {
+  QStringList letters;
+  for (std::size_t i = 0; i < view::CompareSlot::count; ++i) {
+    letters.push_back(letter_of(i));
+  }
+  return letters;
+}
+
+QString StationStyle::compareLayerId(CompareMarkLayer layer,
+                                     bool highlighted) const {
+  return to_qstring(style_id(to_layer(layer), highlighted));
+}
+QVariantList StationStyle::compareFilter(bool highlighted) const {
+  return QJsonArray{QStringLiteral("=="),
+                    QJsonArray{QStringLiteral("get"),
+                               to_qstring(view::compare_feature::highlighted)},
+                    highlighted}
+      .toVariantList();
+}
+QString StationStyle::compareSourceId() const {
+  return to_qstring(compare_source_id);
+}
+QString StationStyle::compareImage(const QString& letter, bool dark) const {
+  return compare_image_prefix() + letter + compare_image_suffix(dark);
+}
+QJsonObject StationStyle::compareHaloPaint(const QColor& color) const {
+  // From the marker on, so that the ring's gap is the halo's too.
+  return QJsonObject{
+      {QStringLiteral("circle-radius"),
+       at_radius_stops(
+           view::MarkerKind::gauge,
+           [](const view::RadiusStop& stop) { return stop.radius.value(); })},
+      {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
+      {QStringLiteral("circle-stroke-width"), compare_marks_width.value()},
+      {QStringLiteral("circle-stroke-color"), ui::css(color)},
+  };
+}
+
+QJsonObject StationStyle::compareRingPaint(const QList<QColor>& slotColors,
+                                           bool highlighted) const {
+  const double width =
+      (highlighted ? view::compare_ring_end : view::compare_ring_width).value();
+  const double gap = view::compare_ring_end.value() - width;
+  return QJsonObject{
+      {QStringLiteral("circle-radius"),
+       at_radius_stops(view::MarkerKind::gauge,
+                       [gap](const view::RadiusStop& stop) {
+                         return stop.radius.value() + gap;
+                       })},
+      {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
+      {QStringLiteral("circle-stroke-width"), width},
+      {QStringLiteral("circle-stroke-color"),
+       by_slot(
+           [&slotColors](qsizetype slot) {
+             return ui::css(slotColors.value(slot, Qt::transparent));
+           },
+           ui::css(Qt::transparent))},
+  };
+}
+
+QJsonObject StationStyle::compareLetterLayout(
+    const QList<double>& devicePixelRatios, bool dark) const {
+  return QJsonObject{
+      {QStringLiteral("icon-image"),
+       QJsonArray{QStringLiteral("concat"), compare_image_prefix(),
+                  QJsonArray{QStringLiteral("get"),
+                             to_qstring(view::compare_feature::letter)},
+                  compare_image_suffix(dark)}},
+      {QStringLiteral("icon-size"),
+       by_slot(
+           [&devicePixelRatios](qsizetype slot) {
+             const double ratio = devicePixelRatios.value(slot, 0.0);
+             return ratio > 0 ? 1.0 / ratio : 0.0;
+           },
+           0.0)},
+      {QStringLiteral("icon-offset"),
+       by_slot(
+           [&devicePixelRatios](qsizetype slot) {
+             return offset_by_level(devicePixelRatios.value(slot, 0.0));
+           },
+           QJsonArray{QStringLiteral("literal"), QJsonArray{0.0, 0.0}})},
+      {QStringLiteral("icon-allow-overlap"), true},
+      {QStringLiteral("icon-ignore-placement"), true},
+      {QStringLiteral("symbol-z-order"), QStringLiteral("source")},
+  };
+}
+
+QJsonObject StationStyle::compareLetterPaint() const {
+  return QJsonObject{
+      {QStringLiteral("icon-translate"), compare_letter_translate_expression()},
+      {QStringLiteral("icon-translate-anchor"), QStringLiteral("viewport")},
+  };
 }
 
 QJsonObject StationStyle::glyphPaint() const {
@@ -411,7 +631,8 @@ QJsonObject StationStyle::projectLayout(const QVariantList& mapLayers) const {
 
 QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
                                        const QVariantList& palette,
-                                       const QColor& fallback) const {
+                                       const QColor& fallback,
+                                       const QColor& inside) const {
   // Tokens.sourceStyle's policy: a slot outside the palette is the
   // fallback color (Tokens warns of it).
   const auto color_of = [&](int slot) {
@@ -435,7 +656,7 @@ QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
   constexpr view::MarkerKind kind = view::MarkerKind::project;
   return QJsonObject{
       {QStringLiteral("circle-radius"), circle_radius_expression(kind)},
-      {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
+      {QStringLiteral("circle-color"), ui::css(inside)},
       {QStringLiteral("circle-stroke-width"),
        circle_stroke_width_expression(kind)},
       {QStringLiteral("circle-stroke-color"), stroke},

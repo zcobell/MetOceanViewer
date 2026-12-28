@@ -3,8 +3,8 @@
 
 // MapMarks (docs/gui-design.md §5.5): the selected and hovered stations'
 // ring sources and labels, following the selection, the pointer and the
-// catalog installs, the fly-to of a selection made away from the map, and
-// the map's accessible description.
+// catalog installs, the compared stations' source, the fly-to of a selection
+// made away from the map, and the map's accessible description.
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -13,14 +13,28 @@
 #include <QString>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <optional>
+#include <ostream>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "map_pointer_rig.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_marks.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/test/catalogs.hpp"
+#include "mov/test/must.hpp"
+#include "mov/view/compare_slot.hpp"
+#include "mov/view/layer_id.hpp"
+#include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
 
 namespace {
 
@@ -47,6 +61,69 @@ std::vector<QJsonArray> points_of(const StationMark& mark) {
     points.push_back(geometry["coordinates"].toArray());
   }
   return points;
+}
+
+/// A compared station as the map gets it.
+struct Mark {
+  std::string letter;
+  bool highlighted = false;
+  int level = 0;
+  double lon = 0;
+  double lat = 0;
+  friend bool operator==(const Mark&, const Mark&) = default;
+};
+std::ostream& operator<<(std::ostream& out, const Mark& mark) {
+  return out << mark.letter << (mark.highlighted ? "!" : "") << mark.level
+             << " (" << mark.lon << ", " << mark.lat << ")";
+}
+Mark mark_at(std::string letter, mov::core::Location at,
+             bool highlighted = false) {
+  return {.letter = std::move(letter),
+          .highlighted = highlighted,
+          .level = 0,
+          .lon = at.lon(),
+          .lat = at.lat()};
+}
+
+/// The compared stations' marks, in the source's order.
+std::vector<Mark> compared_in(const mov::app::MapMarks& marks) {
+  const QJsonDocument doc = QJsonDocument::fromJson(marks.compared().toUtf8());
+  REQUIRE(doc["type"] == QStringLiteral("FeatureCollection"));
+  std::vector<Mark> out;
+  for (const auto& value : doc["features"].toArray()) {
+    const QJsonObject feature = value.toObject();
+    const QJsonArray at = feature["geometry"]["coordinates"].toArray();
+    const QJsonObject properties = feature["properties"].toObject();
+    REQUIRE(properties["highlighted"].isBool());
+    REQUIRE(properties["level"].isDouble());
+    out.push_back({.letter = properties["letter"].toString().toStdString(),
+                   .highlighted = properties["highlighted"].toBool(),
+                   .level = properties["level"].toInt(),
+                   .lon = at[0].toDouble(),
+                   .lat = at[1].toDouble()});
+  }
+  return out;
+}
+
+/// The letter on a ring's one feature: "-" when it has none.
+std::string letter_on(const StationMark& mark) {
+  const QJsonDocument doc = QJsonDocument::fromJson(mark.geojson.toUtf8());
+  const QJsonArray features = doc["features"].toArray();
+  REQUIRE(features.size() == 1);
+  const QJsonObject properties = features[0]["properties"].toObject();
+  return properties.contains("letter")
+             ? properties["letter"].toString().toStdString()
+             : "-";
+}
+
+mov::view::StationRef pensacola_gauge() { return ref<Coops>("8729840"); }
+mov::view::StationRef pensacola_buoy() { return ref<Ndbc>("PNSB1"); }
+
+/// The member that `station` is.
+mov::app::MemberId member_of(const mov::app::CompareSet& set,
+                             const mov::view::StationRef& station) {
+  const mov::view::CompareSlot slot = mov::test::must(set.slot_of(station));
+  return mov::test::must(set.members()[slot.index()]).id;
 }
 
 }  // namespace
@@ -233,7 +310,184 @@ TEST_CASE("the map's description: the stations in view and the selection",
   rig.selection.clear();
   CHECK(rig.marks.mapDescription() == QStringLiteral("2 stations in view"));
   // Only the buoy.
-  rig.layers.set_count_box(mov::test::degrees(-87.205, -87.2, 30.5, 30.3));
+  rig.layers.set_count_box(mov::test::degrees(-87.2, -87.195, 30.5, 30.3));
   CHECK(rig.marks.mapDescription() == QStringLiteral("1 station in view"));
   CHECK(changes == 4);
+}
+
+// ---- the compared stations (docs/chart-design.md §7.3) --------------------
+
+TEST_CASE("each compared station is marked where it is, by its letter",
+          "[app][marks][compare]") {
+  PointerRig rig;
+  int changes = 0;
+  QObject::connect(&rig.marks, &mov::app::MapMarks::comparedChanged, &rig.marks,
+                   [&] { ++changes; });
+  CHECK(rig.marks.compared() == StationMark::no_features());
+
+  rig.compared.add(pensacola_gauge());
+  rig.compared.add(pensacola_buoy());
+  CHECK(changes == 2);
+  CHECK(compared_in(rig.marks) ==
+        std::vector{mark_at("A", pensacola), mark_at("B", buoy)});
+
+  // B keeps its letter when A leaves, and is marked while its row is hidden.
+  rig.compared.remove(member_of(rig.compared, pensacola_gauge()));
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("B", buoy)});
+  CHECK(changes == 3);
+  rig.compared.set_shown(member_of(rig.compared, pensacola_buoy()), false);
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("B", buoy)});
+
+  rig.compared.add(pensacola_gauge());
+  CHECK(compared_in(rig.marks) ==
+        std::vector{mark_at("A", pensacola), mark_at("B", buoy)});
+  rig.compared.remove(member_of(rig.compared, pensacola_gauge()));
+  rig.compared.remove(member_of(rig.compared, pensacola_buoy()));
+  CHECK(rig.marks.compared() == StationMark::no_features());
+}
+
+TEST_CASE("a compared station with no place has no mark until it has one",
+          "[app][marks][compare]") {
+  PointerRig rig;
+  rig.compared.add(ref<Ndbc>("42040"));  // not in the catalog in use
+  rig.compared.add(pensacola_gauge());
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("B", pensacola)});
+
+  rig.layers.install<Ndbc>(layer_of<Ndbc>(catalog_of<Ndbc>(catalog_text(
+      "ndbc",
+      R"({"id":"42040","name":"Mobile South","lon":-88.237,"lat":29.207,"ndbc":{"platform_type":"buoy"}})"))));
+  CHECK(compared_in(rig.marks) ==
+        std::vector{mark_at("A", mov::test::location(29.207, -88.237)),
+                    mark_at("B", pensacola)});
+}
+
+TEST_CASE("a compared project station is marked until its layer goes",
+          "[app][marks][compare]") {
+  PointerRig rig;
+  // As AppState wires them.
+  QObject::connect(&rig.projects, &mov::app::ProjectLayerListModel::removed,
+                   &rig.compared, &mov::app::CompareSet::forget_layer);
+  const mov::view::LayerId layer = mov::test::app::add_project(
+      rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("run"));
+  const mov::view::StationRef station =
+      mov::view::ProjectStationRef{.layer = layer, .station = 0};
+  rig.compared.add(station);
+  const auto at =
+      mov::test::must(mov::app::facts_of(rig.layers, rig.projects, station).at);
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("A", at)});
+  rig.projects.remove(0);
+  CHECK(rig.marks.compared() == StationMark::no_features());
+}
+
+TEST_CASE("a compared station's mark follows its catalog",
+          "[app][marks][compare]") {
+  PointerRig rig;
+  rig.compared.add(pensacola_buoy());
+  rig.compared.add(pensacola_gauge());
+  const auto refresh = [&rig](const char* stations) {
+    rig.layers.install<Ndbc>(
+        layer_of<Ndbc>(catalog_of<Ndbc>(catalog_text("ndbc", stations))));
+  };
+  // A refresh moves the buoy.
+  refresh(
+      R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.5,"lat":30.1,"ndbc":{"platform_type":"buoy"}})");
+  CHECK(compared_in(rig.marks) ==
+        std::vector{mark_at("A", mov::test::location(30.1, -87.5)),
+                    mark_at("B", pensacola)});
+  // One drops it: it stays in the set, with no mark.
+  refresh(
+      R"({"id":"42040","name":"Mobile South","lon":-88.237,"lat":29.207,"ndbc":{"platform_type":"buoy"}})");
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("B", pensacola)});
+  CHECK(rig.compared.slot_of(pensacola_buoy()).has_value());
+}
+
+// The mark says that the station is in the set, not that its marker shows.
+TEST_CASE("a compared station is marked while its network or layer is hidden",
+          "[app][marks][compare]") {
+  PointerRig rig;
+  const mov::view::LayerId layer = mov::test::app::add_project(
+      rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("run"));
+  rig.compared.add(pensacola_gauge());
+  rig.compared.add(mov::view::ProjectStationRef{.layer = layer, .station = 0});
+  const std::vector<Mark> both = compared_in(rig.marks);
+  REQUIRE(both.size() == 2);
+  rig.layers.set_shown(mov::core::TypeSet{});
+  rig.projects.setShown(0, false);
+  REQUIRE_FALSE(rig.projects.layers()[0].shown);
+  CHECK(compared_in(rig.marks) == both);
+}
+
+TEST_CASE("compared stations at one place have a level each",
+          "[app][marks][compare]") {
+  PointerRig rig;
+  rig.layers.install<Ndbc>(layer_of<Ndbc>(catalog_of<Ndbc>(catalog_text(
+      "ndbc",
+      R"({"id":"PCLF1","name":"Pensacola, FL","lon":-87.2112,"lat":30.4044,"ndbc":{"platform_type":"fixed"}})"))));
+  rig.compared.add(pensacola_gauge());
+  rig.compared.add(ref<Ndbc>("PCLF1"));
+  Mark second = mark_at("B", pensacola);
+  second.level = 1;
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("A", pensacola), second});
+  // Alone there, B has the place's first level.
+  rig.compared.remove(member_of(rig.compared, pensacola_gauge()));
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("B", pensacola)});
+}
+
+TEST_CASE("the highlighted member's mark says so", "[app][marks][compare]") {
+  PointerRig rig;
+  rig.compared.add(pensacola_gauge());
+  rig.compared.add(pensacola_buoy());
+  const mov::app::MemberId gauge = member_of(rig.compared, pensacola_gauge());
+  int changes = 0;
+  QObject::connect(&rig.marks, &mov::app::MapMarks::comparedChanged, &rig.marks,
+                   [&] { ++changes; });
+
+  rig.compared.highlight(gauge);
+  CHECK(compared_in(rig.marks) ==
+        std::vector{mark_at("A", pensacola, true), mark_at("B", buoy)});
+  CHECK(changes == 1);
+  rig.compared.highlight(gauge);
+  CHECK(changes == 1);
+
+  SECTION("another one takes it") {
+    rig.compared.highlight(member_of(rig.compared, pensacola_buoy()));
+    CHECK(compared_in(rig.marks) ==
+          std::vector{mark_at("A", pensacola), mark_at("B", buoy, true)});
+  }
+  SECTION("none") {
+    rig.compared.highlight(std::nullopt);
+    CHECK(compared_in(rig.marks) ==
+          std::vector{mark_at("A", pensacola), mark_at("B", buoy)});
+  }
+  SECTION("a member that left and came back is another one") {
+    rig.compared.remove(gauge);
+    CHECK(compared_in(rig.marks) == std::vector{mark_at("B", buoy)});
+    rig.compared.add(pensacola_gauge());
+    CHECK(compared_in(rig.marks) ==
+          std::vector{mark_at("A", pensacola), mark_at("B", buoy)});
+  }
+}
+
+TEST_CASE("a compared station's own ring says its letter",
+          "[app][marks][compare]") {
+  PointerRig rig;
+  rig.show();
+  int selected = 0;
+  QObject::connect(&rig.marks, &mov::app::MapMarks::selectedChanged, &rig.marks,
+                   [&] { ++selected; });
+  rig.selection.select(pensacola_gauge());
+  CHECK(letter_on(rig.marks.selected()) == "-");
+  CHECK(selected == 1);
+
+  // It joins, and leaves, while it is selected.
+  rig.compared.add(pensacola_buoy());
+  CHECK(selected == 1);
+  rig.compared.add(pensacola_gauge());
+  CHECK(selected == 2);
+  CHECK(letter_on(rig.marks.selected()) == "B");
+  rig.compared.remove(member_of(rig.compared, pensacola_gauge()));
+  CHECK(letter_on(rig.marks.selected()) == "-");
+
+  rig.pointer.hoverAt(PointerRig::pixel_of(buoy) + QPointF{3, 0});
+  CHECK(letter_on(rig.marks.hovered()) == "A");
 }

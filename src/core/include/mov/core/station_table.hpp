@@ -77,7 +77,7 @@ class StationSelection {
   [[nodiscard]] std::span<const std::size_t> indices() const& noexcept {
     return indices_;
   }
-  std::span<const std::size_t> indices() const&& = delete;
+  [[nodiscard]] std::span<const std::size_t> indices() const&& = delete;
   [[nodiscard]] std::size_t station_count() const noexcept {
     return station_count_;
   }
@@ -143,8 +143,14 @@ struct DuplicateStationId {
 struct AxisOutOfRange {
   friend constexpr bool operator==(AxisOutOfRange, AxisOutOfRange) = default;
 };
-/// |t| > max_abs_time_ms at this element of the station's axis (SN 7: file
-/// times are doubles of milliseconds and must be exact).
+/// Whether a file can hold `t`: |t| <= max_abs_time_ms (SN 7: file times are
+/// doubles of milliseconds and must be exact).
+[[nodiscard]] constexpr bool in_file_range(Time t) noexcept {
+  const std::int64_t ms = t.time_since_epoch().count();
+  return ms >= -max_abs_time_ms and ms <= max_abs_time_ms;
+}
+
+/// This element of the station's axis is not in_file_range.
 struct TimeOutOfRange {
   std::size_t index;
   friend constexpr bool operator==(TimeOutOfRange, TimeOutOfRange) = default;
@@ -212,7 +218,7 @@ class StationTable {
   [[nodiscard]] std::span<const SeriesMeta> schema() const& noexcept {
     return schema_;
   }
-  std::span<const SeriesMeta> schema() const&& = delete;
+  [[nodiscard]] std::span<const SeriesMeta> schema() const&& = delete;
 
   /// The column whose quantity has this token, if any.
   [[nodiscard]] std::optional<ColumnIndex> column_of(
@@ -233,17 +239,17 @@ class StationTable {
   [[nodiscard]] const FileStation& station(StationIndex i) const& {
     return rows_[i.value()].station;
   }
-  const FileStation& station(StationIndex i) const&& = delete;
+  [[nodiscard]] const FileStation& station(StationIndex i) const&& = delete;
   [[nodiscard]] std::span<const Time> times(StationIndex i) const& {
     return axes_[rows_[i.value()].axis];
   }
-  std::span<const Time> times(StationIndex i) const&& = delete;
+  [[nodiscard]] std::span<const Time> times(StationIndex i) const&& = delete;
   [[nodiscard]] std::span<const Sample> column(StationIndex i,
                                                ColumnIndex k) const& {
     return columns_[k.value()][i.value()];
   }
-  std::span<const Sample> column(StationIndex i,
-                                 ColumnIndex k) const&& = delete;
+  [[nodiscard]] std::span<const Sample> column(StationIndex i,
+                                               ColumnIndex k) const&& = delete;
 
   /// A copy of station i's column k as a series with meta schema()[k].
   [[nodiscard]] TimeSeries series(StationIndex i, ColumnIndex k) const;

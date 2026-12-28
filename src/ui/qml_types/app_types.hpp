@@ -30,12 +30,17 @@
 #include <QObject>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/also_here.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
+#include "mov/app/compare_panel.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/fly_out_layout.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
@@ -46,16 +51,21 @@
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/quit_guard.hpp"
+#include "mov/app/range_field.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/app/side_panel_state.hpp"
+#include "mov/app/station_choices.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/app/stations_here.hpp"
 #include "mov/app/usgs_key_setting.hpp"
 #include "mov/app/view_box.hpp"
 
@@ -179,12 +189,70 @@ struct StationMarkForeign {
   QML_STRUCTURED_VALUE
 };
 
-/// The query: the Details bar's range, product and datum menus, and the
-/// units and zone setting (AppState::query).
+/// The stations that lie on each other, while one is picked
+/// (AppState::stationsHere).
+struct StationsHereForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StationsHere)
+  QML_NAMED_ELEMENT(StationsHere)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The other stations at the selected one's place (AppState::alsoHere).
+struct AlsoHereForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::AlsoHere)
+  QML_NAMED_ELEMENT(AlsoHere)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The rows of a few stations to choose from (StationsHere::rows).
+struct StationChoicesForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StationChoices)
+  QML_NAMED_ELEMENT(StationChoices)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Where the fly-out's discs stand (StationsHere::flyOut).
+struct FlyOutLayoutForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::FlyOutLayout)
+  QML_VALUE_TYPE(flyOutLayout)
+};
+
+/// The trial's choices (decision 154; AppState::overlapTrial).
+struct OverlapTrialForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::OverlapTrial)
+  QML_NAMED_ELEMENT(OverlapTrial)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// A time range as the bar's Range field edits it: the selected station's
+/// (Query) or the compared stations' (ComparePanel::range).
+struct RangeFieldForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::RangeField)
+  QML_NAMED_ELEMENT(RangeField)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The query: the Details bar's range, product and datum menus
+/// (AppState::query).
 struct QueryForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Query)
   QML_NAMED_ELEMENT(Query)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The Details card in Compare mode: a row per compared station, the mode and
+/// the candidate row (AppState::comparePanel).
+struct ComparePanelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ComparePanel)
+  QML_NAMED_ELEMENT(ComparePanel)
   QML_UNCREATABLE("Created by the composition")
 };
 
@@ -194,6 +262,33 @@ struct DetailsForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Details)
   QML_NAMED_ELEMENT(Details)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// How a message about a station's data is marked (Details::severity, the
+/// compared stations' rows): `Severity.Info`, `Severity.Warning` and
+/// `Severity.Failure`.
+namespace severity_foreign {
+Q_NAMESPACE
+QML_FOREIGN_NAMESPACE(mov::app::Severity)
+QML_NAMED_ELEMENT(Severity)
+}  // namespace severity_foreign
+
+/// Saving a chart's data or its image, the Details chart's or the comparison's
+/// (AppState::exporter). QML names its choices `Export.Csv`, `Export.Shown`,
+/// `Export.Window` and so on.
+struct ExportForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::Export)
+  QML_NAMED_ELEMENT(Export)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The question before a quit while an export is saved (AppState::quitGuard).
+struct QuitGuardForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::QuitGuard)
+  QML_NAMED_ELEMENT(QuitGuard)
   QML_UNCREATABLE("Created by the composition")
 };
 

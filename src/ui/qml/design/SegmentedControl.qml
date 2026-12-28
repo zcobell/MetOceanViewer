@@ -22,11 +22,13 @@ import QtQuick.Templates as T
 // or next option (ChoiceBar). The segments share the width equally, each
 // asking for the widest label's room, so no label elides. Every
 // option is enabled (the model holds labels only); disable the whole
-// control, or use a Rail, whose tabs can be disabled one by one.
+// control, or use a ChoiceList, whose rows can be disabled one by one and say
+// why.
 ChoiceBar {
     id: control
 
-    // The options' labels, in order.
+    // The options' labels, in order. They may change while the control shows,
+    // their number not.
     required property list<string> model
 
     // The widest segment's label and padding. Qt's TabBar sums its
@@ -51,12 +53,14 @@ ChoiceBar {
     Accessible.role: Accessible.Grouping
 
     Repeater {
-        model: control.model
+        // By number, so that a segment outlives its label: Qt's TabBar does not
+        // show segments made anew in place of others.
+        model: control.model.length
 
         ChoiceButton {
             id: segment
 
-            required property string modelData
+            required property int index
             // The label's color, and the hover and press feedback's.
             readonly property color foreground: segment.checked ? Tokens.textPrimary : Tokens.textSecondary
 
@@ -65,7 +69,7 @@ ChoiceBar {
             implicitHeight: Tokens.controlHeight - control.topPadding - control.bottomPadding
             horizontalPadding: Tokens.space3
             verticalPadding: 0
-            text: segment.modelData
+            text: control.model[segment.index] ?? ""
 
             // Qt names a tab button a page tab.
             Accessible.role: Accessible.RadioButton

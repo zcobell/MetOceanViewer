@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QObject>
+#include <QRectF>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -21,9 +22,9 @@ class SettingsStore;
 /// What the map shows (docs/gui-design.md §5.4). QML calls setPosition and
 /// setView on every change of the map's center, zoom or size; the camera
 /// keeps the view it derives (view::camera_view) for the pointer's picks,
-/// and emits settled() once the view has stood still for settle_delay, for
-/// the work that is not worth redoing on every frame of a pan (the in-view
-/// counts).
+/// emits viewChanged(), and settled() once the view has stood still for
+/// settle_delay, for the work that is not worth redoing on every frame of a pan
+/// (the in-view counts).
 ///
 /// It also remembers where the map looks (§4.10 `state/camera`, §5.6): the
 /// map opens at `startCenter` and `startZoomLevel`, the position the
@@ -31,6 +32,9 @@ class SettingsStore;
 /// is stored in the settings each time the view settles, and once more by
 /// the destructor (a move just before quit). Reset returns to
 /// `homeCenter` and `homeZoomLevel` (view::home_camera).
+///
+/// It says where a move that shows a station takes the map, clear of the
+/// cards over it (centerFor, nearestCenterFor; docs/chart-design.md §7.1).
 ///
 /// Registered for QML by ui as the uncreatable type `MapCamera`. GUI
 /// thread. Not final: QML's registration derives from it.
@@ -74,8 +78,23 @@ class MapCamera : public QObject {
   /// Where a map made now opens: the position setPosition last took, else
   /// the start. A map made again (a switch to or from Mapbox, §5.1) opens
   /// where the last one was.
-  Q_INVOKABLE mov::app::GeoPoint openingCenter() const noexcept;
-  Q_INVOKABLE double openingZoomLevel() const noexcept;
+  Q_INVOKABLE [[nodiscard]] mov::app::GeoPoint openingCenter() const noexcept;
+  Q_INVOKABLE [[nodiscard]] double openingZoomLevel() const noexcept;
+
+  /// The center of a flight to `station` that zooms the map in by
+  /// `levelsIn` (out when negative) and shows the station in the middle
+  /// of `freeMap`, the part of the map no card covers, in its pixels
+  /// (view::center_for). `station` itself, the middle of the map, before
+  /// the first view, for no position and for a zoom no map has.
+  Q_INVOKABLE [[nodiscard]] mov::app::GeoPoint centerFor(
+      const mov::app::GeoPoint& station, const QRectF& freeMap,
+      double levelsIn) const;
+  /// The center the least pan that brings `station` into `freeMap` gives
+  /// the map (view::nearest_center_for): the present one when the station
+  /// is there already or nothing is free. The opening one before the first
+  /// view and for no position.
+  Q_INVOKABLE [[nodiscard]] mov::app::GeoPoint nearestCenterFor(
+      const mov::app::GeoPoint& station, const QRectF& freeMap) const;
 
   [[nodiscard]] GeoPoint startCenter() const noexcept;
   [[nodiscard]] double startZoomLevel() const noexcept {
@@ -98,6 +117,8 @@ class MapCamera : public QObject {
   }
 
  Q_SIGNALS:
+  /// current() is another view: on every step of a pan or a zoom.
+  void viewChanged();
   /// The view has not changed for settle_delay: settled_view() is it.
   void settled();
 

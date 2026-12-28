@@ -103,7 +103,7 @@ io::DailyAtStation daily(std::string id, const std::vector<std::int64_t>& days,
 
 using Dailies = std::vector<io::DailyAtStation>;
 
-std::expected<std::vector<io::Warning>, io::Error> write_daily(
+std::expected<io::FileWritten, io::Error> write_daily(
     const std::filesystem::path& path, const Dailies& stations,
     const io::StationNcWriteOptions& options = {}) {
   return io::write_station_netcdf(path, stations, options,
@@ -115,7 +115,7 @@ void must_write_daily(const std::filesystem::path& path,
   const auto written = write_daily(path, stations);
   INFO((written ? std::string{} : mov::test::what(written.error())));
   REQUIRE(written.has_value());
-  CHECK(written->empty());
+  CHECK(written->warnings.empty());
 }
 
 std::expected<io::Read<io::DailyStationFile>, io::Error> read_daily(
@@ -348,7 +348,7 @@ TEST_CASE("daily values convert to the canonical unit; a sum by scale only",
       path,
       {daily("USGS-1", {0, 1}, {v(100), v(200)}, cfs, statistic("00006"))});
   REQUIRE(written.has_value());
-  CHECK(*written ==
+  CHECK(written->warnings ==
         std::vector<io::Warning>{
             {.code = WarningCode::unit_converted, .subject = "discharge"}});
   CHECK(Inspect{path}.doubles("discharge") ==

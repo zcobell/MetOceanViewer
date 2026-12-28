@@ -27,6 +27,7 @@
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/overlap_trial.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -118,6 +119,12 @@ TEST_CASE("Settings' controls write the settings", "[ui][settings]") {
     click_laid_out(rig.harness, *item_named(rig.harness, "updatesToggle"));
     CHECK_FALSE(check->enabled());
   }
+  SECTION("Reduce motion") {
+    open_at(*dialog, "appearance");
+    CHECK_FALSE(rig.state().appearance()->reduceMotion());  // decision 147
+    click_laid_out(rig.harness, *item_named(rig.harness, "reduceMotionToggle"));
+    CHECK(rig.state().appearance()->reduceMotion());
+  }
   SECTION("the tile cache's Clear: at once, and says when it is done") {
     using Clear = mov::app::SettingsPage::TileCacheClear;
     const mov::app::SettingsPage& page = *rig.state().settingsPage();
@@ -139,6 +146,32 @@ TEST_CASE("Settings' controls write the settings", "[ui][settings]") {
     CHECK(rig.state().appearance()->theme() ==
           mov::app::Appearance::Theme::Dark);
   }
+}
+
+// Decision 154, a trial: how to pick one of the stations at one place.
+TEST_CASE("Settings' trial of the stations on each other applies at once",
+          "[ui][settings][here]") {
+  using mov::app::OverlapTrial;
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QObject* const dialog = popup_named(rig.harness, "settingsDialog");
+  const OverlapTrial& trial = *rig.state().overlapTrial();
+  open_at(*dialog, "map");
+  const QString tree = rig.harness.accessibility_tree();
+  INFO(tree.toStdString());
+  CHECK(tree.contains(QStringLiteral("Heading \"Trial\"")));
+  CHECK(tree.contains(QStringLiteral("\"Stations on top of each other\"")));
+  CHECK(tree.contains(QStringLiteral("\"Open it on\"")));
+  QQuickItem* const version = item_named(rig.harness, "overlapVersionControl");
+  QQuickItem* const opens = item_named(rig.harness, "overlapOpensOnControl");
+  CHECK(version->property("currentIndex") == 0);
+  CHECK(opens->property("currentIndex") == 0);
+  REQUIRE(QMetaObject::invokeMethod(version, "activated", Q_ARG(int, 1)));
+  REQUIRE(QMetaObject::invokeMethod(opens, "activated", Q_ARG(int, 1)));
+  CHECK(trial.version() == OverlapTrial::Version::FlyOut);
+  CHECK(trial.opensOn() == OverlapTrial::OpensOn::FirstClick);
+  CHECK(version->property("currentIndex") == 1);
+  CHECK(opens->property("currentIndex") == 1);
 }
 
 // Decision 120: the units and the zone are one setting, applied at once to
@@ -208,6 +241,21 @@ TEST_CASE("Release notes with markup are shown as plain text",
   CHECK(rig.shell().property("lastLink").toUrl() ==
         QUrl{QStringLiteral(
             "https://github.com/zcobell/MetOceanViewer/releases/tag/v99.0.0")});
+}
+
+// The map's own picker has no room to say why a Mapbox style is not shown.
+TEST_CASE("The toast of a Mapbox pick without a token opens Settings › Map",
+          "[ui][settings][mapbox]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QObject* const dialog = popup_named(rig.harness, "settingsDialog");
+  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  rig.state().mapSettings()->choose(mov::view::Basemap::mapbox_satellite);
+  REQUIRE(drive_until([&toasts] { return toasts.rowCount({}) == 1; }, 10s));
+  CHECK_FALSE(dialog->property("opened").toBool());
+  toasts.act(0, 1);
+  REQUIRE(wait_until_opened(*dialog));
+  CHECK(item_named(rig.harness, "mapboxTokenField")->isVisible());
 }
 
 TEST_CASE("Settings › Map keeps the Mapbox token and offers the way back",

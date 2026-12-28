@@ -17,6 +17,7 @@
 
 #include "core_access.hpp"
 #include "mov/core/ascii.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -257,12 +258,12 @@ std::optional<DayRange> sub_range(const ValidRange& validity,
 template <class C, class Range>
 std::expected<std::vector<Epoch<C>>, ResolveError> epochs_for(
     const SeriesSet& site, const SeriesKey& key, Range request) {
-  std::vector<Epoch<C>> out;
-  for (const SeriesInfo& s : std::views::reverse(site.epochs(key))) {
-    if (const auto range = sub_range(s.validity, request)) {
-      out.emplace_back(core::detail::CoreAccess::key(), s, *range);
-    }
-  }
+  std::vector<Epoch<C>> out = filter_map(
+      std::views::reverse(site.epochs(key)), [request](const SeriesInfo& s) {
+        return sub_range(s.validity, request).transform([&s](Range range) {
+          return Epoch<C>{core::detail::CoreAccess::key(), s, range};
+        });
+      });
   if (out.empty()) {
     return std::unexpected{ResolveError{NoSeries{}}};
   }

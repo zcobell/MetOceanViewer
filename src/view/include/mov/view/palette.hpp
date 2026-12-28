@@ -19,7 +19,7 @@ namespace mov::view {
 class PaletteSlot {
  public:
   /// The palette's size: the length of `Tokens.projectPalette`, which
-  /// G3a's token test pins to this count.
+  /// tests/ui/test_tokens.cpp pins to this count.
   static constexpr std::size_t count = 8;
 
   /// The slot at `index`; nullopt from count on.
@@ -51,6 +51,8 @@ class PaletteSlot {
   }
   // min_element returns the first of equal minima: the lowest slot.
   const auto fewest = std::ranges::min_element(uses);
+  // A place in `uses`, so below count.
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
   return *PaletteSlot::make(static_cast<std::size_t>(fewest - uses.begin()));
 }
 

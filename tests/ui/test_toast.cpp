@@ -10,7 +10,9 @@
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
+#include <QRectF>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -277,8 +279,7 @@ TEST_CASE("A long Toast body wraps at Tokens.toastTextMaxWidth",
   CHECK(toast->height() >= token(harness, "toastHeight").toDouble());
 }
 
-TEST_CASE("A capped Toast gives up its body's width, then its title's",
-          "[ui][controls]") {
+TEST_CASE("A capped Toast gives up its body's width first", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, R"(
   Toast {
@@ -300,16 +301,103 @@ TEST_CASE("A capped Toast gives up its body's width, then its title's",
   CHECK(close->mapToItem(toast, QPointF{close->width(), 0.0}).x() <=
         toast->width());
 
-  SECTION("narrower still, the title elides") {
+  SECTION("narrower still, its buttons go under the text") {
     REQUIRE(toast->setProperty("maximumWidth", 400.0));
     const QQuickItem* const title =
         text_item(*toast, toast->property("title").toString());
     CHECK(drive_until([toast] { return toast->width() <= 400.0; },
                       std::chrono::seconds{5}));
-    CHECK(title->property("truncated").toBool());
+    CHECK_FALSE(title->property("truncated").toBool());
+    CHECK(close->mapToItem(toast, QPointF{0.0, 0.0}).y() >=
+          body->mapToItem(toast, QPointF{0.0, body->height()}).y());
     CHECK(close->mapToItem(toast, QPointF{close->width(), 0.0}).x() <=
           toast->width());
   }
+  SECTION("narrower still and with no actions, its body goes under the title") {
+    REQUIRE(toast->setProperty("actions", QStringList{}));
+    REQUIRE(toast->setProperty("maximumWidth", 400.0));
+    const QQuickItem* const title =
+        text_item(*toast, toast->property("title").toString());
+    const auto left = [toast](const QQuickItem& item) {
+      return item.mapToItem(toast, QPointF{0.0, 0.0}).x();
+    };
+    CHECK(drive_until([toast] { return toast->width() <= 400.0; },
+                      std::chrono::seconds{5}));
+    CHECK(left(*body) == left(*title));
+    CHECK(body->mapToItem(toast, QPointF{0.0, 0.0}).y() >=
+          title->mapToItem(toast, QPointF{0.0, title->height()}).y());
+    CHECK(body->mapToItem(toast, QPointF{0.0, body->height()}).y() <=
+          toast->height());
+    // Close stays beside the text, which gives it its room.
+    CHECK(left(*close) >= left(*body) + body->width());
+    CHECK(left(*close) >= left(*title) + title->width());
+    CHECK(left(*close) + close->width() <= toast->width());
+  }
+}
+
+// Beside the card too: a network's name is not cut for its body's sake.
+TEST_CASE("A narrow Toast with no actions shows its whole title",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  Toast {
+    objectName: "toast"
+    title: "USGS stations updated"
+    body: "17,204 stations, 6 more than before."
+    maximumWidth: 342
+  }
+)",
+                                  {.width = 900}));
+  const QQuickItem* const toast = toast_named(harness);
+  const QQuickItem* const title =
+      text_item(*toast, toast->property("title").toString());
+  CHECK(toast->width() <= 342.0);
+  CHECK_FALSE(title->property("truncated").toBool());
+}
+
+// Beside a tall Details card in the least window a toast has 342 px, less
+// than two actions, Details, Close and a title take on one line.
+TEST_CASE("A Toast with actions too narrow for one line is stacked",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  Toast {
+    objectName: "toast"
+    title: "The station list is not new"
+    body: "The server answered with a page that is not a station list at all."
+    details: "HTTP 502"
+    actions: ["Try again", "Open settings"]
+    maximumWidth: 342
+  }
+)",
+                                  {.width = 900}));
+  const QQuickItem* const toast = toast_named(harness);
+  const QQuickItem* const title =
+      text_item(*toast, toast->property("title").toString());
+  const QQuickItem* const body =
+      text_item(*toast, toast->property("body").toString());
+  const auto in_toast = [toast](const QQuickItem& item) {
+    return item.mapRectToItem(toast, QRectF{0, 0, item.width(), item.height()});
+  };
+  REQUIRE(drive_until(
+      [&] {
+        return in_toast(*body).top() >= in_toast(*title).bottom() and
+               toast->width() <= 342;
+      },
+      std::chrono::seconds{5}));
+  CHECK_FALSE(title->property("truncated").toBool());
+  CHECK(in_toast(*body).width() > 200);
+  const QRectF whole{0, 0, toast->width(), toast->height()};
+  for (const char* const name :
+       {"kindIcon", "action0", "action1", "detailsButton", "closeButton"}) {
+    INFO(name);
+    CHECK(whole.contains(in_toast(*item_in(*toast, name))));
+  }
+  CHECK(in_toast(*item_in(*toast, "action0")).top() >=
+        in_toast(*body).bottom());
+  // The buttons keep their order.
+  check_tab_order_and_ring(harness, *item_named(harness, "action0"),
+                           *item_named(harness, "action1"));
 }
 
 TEST_CASE("Toast's kinds are mov::app::Toast::Kind's, in order",

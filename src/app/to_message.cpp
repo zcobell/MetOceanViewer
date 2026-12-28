@@ -11,11 +11,14 @@
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <variant>
 
+#include "mov/app/to_list.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/query.hpp"
@@ -28,14 +31,10 @@ namespace mov::app {
 
 namespace {
 
-[[nodiscard]] QString text(std::string_view s) {
-  return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
-}
-
 /// describe()'s phrase as a sentence: a capital first letter and a full
 /// stop.
 [[nodiscard]] QString sentence(std::string_view phrase) {
-  QString out = text(phrase);
+  QString out = to_qstring(phrase);
   if (out.isEmpty()) {
     return out;
   }
@@ -48,7 +47,8 @@ namespace {
 }
 
 [[nodiscard]] QString day(core::Time t) {
-  return text(std::format("{:%F}", std::chrono::floor<std::chrono::days>(t)));
+  return to_qstring(
+      std::format("{:%F}", std::chrono::floor<std::chrono::days>(t)));
 }
 
 }  // namespace
@@ -85,11 +85,12 @@ enum class FileUse : std::uint8_t { read, write };
   const std::string path = fetch::printable_path(file);
   switch (fault) {
     case SettingsFileFault::access:
-      return text(std::format("MetOceanViewer cannot {} {}.", verb(use), path));
+      return to_qstring(
+          std::format("MetOceanViewer cannot {} {}.", verb(use), path));
     case SettingsFileFault::format:
       break;
   }
-  return text(
+  return to_qstring(
       std::format("The file {} is not a settings file MetOceanViewer can {}.",
                   path, verb(use)));
 }
@@ -152,13 +153,13 @@ enum class FileUse : std::uint8_t { read, write };
   const std::string value = fetch::printable(problem.value);
   switch (problem.fault) {
     case view::ValueFault::unreadable:
-      return text(std::format("{}: \"{}\" is not one of its values",
-                              fetch::printable(problem.key), value));
+      return to_qstring(std::format("{}: \"{}\" is not one of its values",
+                                    fetch::printable(problem.key), value));
     case view::ValueFault::out_of_range:
       break;
   }
-  return text(std::format("{}: {} is out of range",
-                          fetch::printable(problem.key), value));
+  return to_qstring(std::format("{}: {} is out of range",
+                                fetch::printable(problem.key), value));
 }
 
 }  // namespace
@@ -200,10 +201,11 @@ Message to_message(const providers::RefreshProblem& problem) {
                 .title = title, .body = refused_body(refused), .details = {}};
           },
           [&](const providers::Incomplete& incomplete) {
-            QStringList units;
-            for (const fetch::UnitLabel& unit : incomplete.failed_units) {
-              units.push_back(text(fetch::describe(unit)));
-            }
+            const QStringList units =
+                to_list(incomplete.failed_units |
+                        std::views::transform([](const fetch::UnitLabel& unit) {
+                          return to_qstring(fetch::describe(unit));
+                        }));
             return Message{
                 .title = title,
                 .body = QStringLiteral("%1 of its requests failed, so the "
@@ -270,10 +272,8 @@ std::optional<Message> to_message(
   if (problems.empty()) {
     return std::nullopt;
   }
-  QStringList lines;
-  for (const view::SettingProblem& problem : problems) {
-    lines.push_back(problem_line(problem));
-  }
+  const QStringList lines =
+      to_list(problems | std::views::transform(problem_line));
   return Message{
       .title = QStringLiteral("Some settings were reset"),
       .body = lines.size() == 1

@@ -48,13 +48,15 @@ class Script {
   }
 
   const Steps& complete(ExchangeId id, Outcome outcome) {
-    return on(event::Completed{.id = id, .outcome = std::move(outcome)});
+    return on(event::Completed{.id = id, .outcome = outcome});
   }
   const Steps& respond(ExchangeId id, int status, std::uint64_t bytes = 0) {
     return complete(id, Response{.status = status, .bytes = bytes});
   }
   const Steps& elapse(TimerId id) { return on(event::WaitElapsed{.id = id}); }
+  // `warnings` is moved below, which the check does not see in a template.
   const Steps& parsed(ExchangeId id, typename S::Parsed value,
+                      // NOLINTNEXTLINE(performance-unnecessary-value-param)
                       std::vector<io::Warning> warnings = {}) {
     return on(event::Parsed<typename S::Parsed>{
         .id = id,
@@ -75,6 +77,7 @@ class Script {
         .id = id, .parsed = std::unexpected{std::move(error)}});
   }
   const Steps& merged(typename S::Value value,
+                      // NOLINTNEXTLINE(performance-unnecessary-value-param)
                       std::vector<io::Warning> warnings = {}) {
     return on(event::Merged<typename S::Value>{
         .value = io::Read<typename S::Value>{.value = std::move(value),

@@ -12,12 +12,15 @@
 #include <cstdint>
 #include <optional>
 #include <type_traits>
+#include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/core/datum_shift.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/time.hpp"
 #include "test_helpers.hpp"
 
 using mov::core::Bucket;
@@ -256,4 +259,29 @@ TEST_CASE("Calibration accepts finite coefficients only",
                      .value_or(Calibration{})
                      .affine() ==
                  mov::core::Affine{.scale = 2.0, .offset = 3.0});
+}
+
+namespace {
+
+using Pairs = std::vector<std::pair<std::size_t, std::size_t>>;
+
+constexpr Pairs common(const std::vector<mov::core::Time>& a,
+                       const std::vector<mov::core::Time>& b) {
+  Pairs out;
+  mov::core::for_each_common_time(
+      a, b, [&out](std::size_t i, std::size_t j) { out.emplace_back(i, j); });
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("for_each_common_time gives the positions of the equal times",
+          "[core][series_ops][constexpr]") {
+  using mov::test::at_ms;
+  STATIC_REQUIRE(common({at_ms(1), at_ms(3), at_ms(5), at_ms(9)},
+                        {at_ms(0), at_ms(3), at_ms(4), at_ms(9)}) ==
+                 Pairs{{1, 1}, {3, 3}});
+  STATIC_REQUIRE(common({at_ms(1), at_ms(2)}, {at_ms(2)}) == Pairs{{1, 0}});
+  STATIC_REQUIRE(common({at_ms(1)}, {at_ms(2)}).empty());
+  STATIC_REQUIRE(common({}, {at_ms(2)}).empty());
 }

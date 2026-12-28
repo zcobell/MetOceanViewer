@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
-#include <functional>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -24,20 +23,43 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/min_max_index.hpp"
+#include "mov/view/plot_series.hpp"
+#include "mov/view/time_steps.hpp"
+#include "mov/view/value_axis.hpp"
+#include "mov/view/value_digits.hpp"
 
 namespace mov::view {
 
 namespace {
 
-/// `input` shown in `units`, converted when its unit converts, in `color`.
+/// What a conversion from `from` to `to` multiplies by; 1 without one.
+[[nodiscard]] double scale_between(const std::optional<core::Unit>& from,
+                                   const std::optional<core::Unit>& to) {
+  if (not from or not to) {
+    return 1.0;
+  }
+  return core::conversion(*from, *to).value_or(core::Affine{}).scale;
+}
+
+/// `input` shown in `units`, converted when its unit converts;
+/// `other_index` counts the other series before it. The conversion takes a
+/// copy, so that the input is there when it fails: moving it in after asking
+/// whether it converts was not measurably faster (bench_view.cpp). The digits
+/// are the input's, which a conversion hides.
 ShownSeries shown(SeriesInput input, core::UnitSystem units,
-                  SeriesColor color) {
+                  std::size_t other_index) {
+  const SeriesRole role = series_role(input.role);
+  const ValueDigits digits = digits_of(input.series);
   auto converted = core::convert(input.series, units);
-  return ShownSeries{
-      .series = converted ? *std::move(converted) : std::move(input.series),
-      .role = input.role,
-      .color = color,
-      .visible = input.role != SeriesRole::residual};
+  if (not converted) {
+    return ShownSeries::make(std::move(input.series), role, other_index,
+                             digits);
+  }
+  const double scale =
+      scale_between(input.series.meta().unit(), converted->meta().unit());
+  return ShownSeries::make(*std::move(converted), role, other_index,
+                           scaled(digits, scale));
 }
 
 const ShownSeries* find_role(std::span<const ShownSeries> series,
@@ -48,9 +70,10 @@ const ShownSeries* find_role(std::span<const ShownSeries> series,
 
 StatTile tile(TileKind kind, const ShownSeries& of, core::Extreme extreme) {
   return StatTile{.kind = kind,
-                  .swatch = of.color,
+                  .swatch = of.color(),
                   .value = extreme.value,
-                  .unit = of.series.meta().unit(),
+                  .unit = of.series().meta().unit(),
+                  .notation = of.notation(),
                   .at = extreme.time};
 }
 
@@ -60,52 +83,83 @@ std::vector<StatTile> pair_tiles(const ShownSeries& observed,
                                  const ShownSeries& predicted,
                                  const ShownSeries* residual) {
   std::vector<StatTile> tiles;
-  if (const auto stats = core::quick_stats(observed.series).stats) {
-    tiles.push_back(tile(TileKind::peak_observed, observed, stats->max));
-  }
-  if (const auto stats = core::quick_stats(predicted.series).stats) {
-    tiles.push_back(tile(TileKind::peak_predicted, predicted, stats->max));
-  }
-  if (residual != nullptr) {
-    if (const auto stats = core::quick_stats(residual->series).stats) {
-      const core::Extreme largest =
-          std::abs(stats->min.value) > std::abs(stats->max.value) ? stats->min
-                                                                  : stats->max;
-      tiles.push_back(tile(TileKind::largest_residual, *residual, largest));
+  const auto add = [&tiles](TileKind kind, const ShownSeries& of) {
+    if (const auto peak = peak_of(of, std::nullopt)) {
+      tiles.push_back(tile(kind, of, *peak));
     }
+  };
+  add(TileKind::peak_observed, observed);
+  add(TileKind::peak_predicted, predicted);
+  if (residual != nullptr) {
+    add(TileKind::largest_residual, *residual);
   }
   return tiles;
 }
 
 /// The series' highest, lowest and mean, when it has a value.
 std::vector<StatTile> single_tiles(const ShownSeries& series) {
-  const auto stats = core::quick_stats(series.series).stats;
+  const auto stats = core::quick_stats(series.series()).stats;
   if (not stats) {
     return {};
   }
   return {tile(TileKind::highest, series, stats->max),
           tile(TileKind::lowest, series, stats->min),
           StatTile{.kind = TileKind::mean,
-                   .swatch = series.color,
+                   .swatch = series.color(),
                    .value = stats->mean,
-                   .unit = series.series.meta().unit(),
+                   .unit = series.series().meta().unit(),
+                   .notation = series.notation(),
                    .at = std::nullopt}};
 }
 
-/// The median of the steps between successive times.
-std::optional<core::Time::duration> median_step(std::span<const core::Time> t) {
-  if (t.size() < 2) {
-    return std::nullopt;
-  }
-  std::vector<core::Time::duration> steps(t.size() - 1);
-  std::ranges::transform(t.subspan(1), t, steps.begin(), std::minus{});
-  const auto middle =
-      steps.begin() + static_cast<std::ptrdiff_t>(steps.size() / 2);
-  std::ranges::nth_element(steps, middle);
-  return *middle;
+}  // namespace
+
+ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
+                              std::size_t other_index) {
+  const ValueDigits digits = digits_of(series);
+  return make(std::move(series), role, other_index, digits);
 }
 
-}  // namespace
+ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
+                              std::size_t other_index, ValueDigits digits) {
+  return ShownSeries{std::move(series), role, series_color(role, other_index),
+                     digits};
+}
+
+LabelNotation ShownSeries::notation() const {
+  const std::span<const double> values = plot_.values();
+  return notation_of(digits_,
+                     plot_.index()
+                         .query(core::Window{.lo = 0, .hi = values.size()})
+                         .transform([values](const Extrema& e) {
+                           return core::ValueRange{.min = values[e.min],
+                                                   .max = values[e.max]};
+                         }));
+}
+
+std::optional<core::Extreme> peak_of(
+    const ShownSeries& shown, const std::optional<core::TimeRange>& within) {
+  const PlotSeries& plot = shown.plot();
+  const auto at = [&plot](std::size_t i) {
+    return core::Extreme{.value = plot.values()[i], .time = plot.times()[i]};
+  };
+  // The place of the first value at or after a time.
+  const auto place = [&plot](core::Time t) {
+    return static_cast<std::size_t>(std::distance(
+        plot.times().begin(), std::ranges::lower_bound(plot.times(), t)));
+  };
+  return plot.index()
+      .query({.lo = within ? place(within->begin()) : 0,
+              .hi = within ? place(within->end()) : plot.size()})
+      .transform([&](Extrema extrema) {
+        const core::Extreme low = at(extrema.min);
+        const core::Extreme high = at(extrema.max);
+        return shown.role() == SeriesRole::residual and
+                       std::abs(low.value) > std::abs(high.value)
+                   ? low
+                   : high;
+      });
+}
 
 DisplayedSeries display_series(std::vector<SeriesInput> inputs,
                                core::UnitSystem units) {
@@ -113,16 +167,16 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   out.series.reserve(inputs.size() + 1);
   std::size_t others = 0;
   for (SeriesInput& input : inputs) {
-    const SeriesColor color = series_color(input.role, others);
-    others += input.role == SeriesRole::other ? 1 : 0;
-    out.series.push_back(shown(std::move(input), units, color));
+    const bool other = input.role == InputRole::other;
+    out.series.push_back(shown(std::move(input), units, others));
+    others += other ? 1 : 0;
   }
   if (out.series.empty()) {
     return out;
   }
   const ShownSeries& first = out.series.front();
-  out.values = core::quick_stats(first.series).values();
-  out.interval = median_step(first.series.times());
+  out.values = first.plot().size();
+  out.interval = median_step(first.series().times());
 
   const ShownSeries* const observed =
       find_role(out.series, SeriesRole::observed);
@@ -133,16 +187,16 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
     return out;
   }
   auto residual = core::residual(core::ObsVsPred{
-      .observed = observed->series, .predicted = predicted->series});
+      .observed = observed->series(), .predicted = predicted->series()});
   // Pointers into out.series: taken again after the push_back.
   const std::ptrdiff_t observed_at = observed - out.series.data();
   const std::ptrdiff_t predicted_at = predicted - out.series.data();
   if (residual) {
     out.series.push_back(
-        ShownSeries{.series = *std::move(residual),
-                    .role = SeriesRole::residual,
-                    .color = series_color(SeriesRole::residual, 0),
-                    .visible = false});
+        ShownSeries::make(*std::move(residual), SeriesRole::residual, 0,
+                          finer(observed->digits(), predicted->digits())));
+  } else {
+    out.residual_error = residual.error();
   }
   out.tiles = pair_tiles(out.series[static_cast<std::size_t>(observed_at)],
                          out.series[static_cast<std::size_t>(predicted_at)],
@@ -151,7 +205,7 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
 }
 
 std::string series_label(const ShownSeries& shown) {
-  switch (shown.role) {
+  switch (shown.role()) {
     case SeriesRole::observed:
       return "Observed";
     case SeriesRole::predicted:
@@ -161,7 +215,7 @@ std::string series_label(const ShownSeries& shown) {
     case SeriesRole::other:
       break;
   }
-  const core::SeriesMeta& meta = shown.series.meta();
+  const core::SeriesMeta& meta = shown.series().meta();
   if (not meta.label().empty()) {
     return std::string{meta.label()};
   }

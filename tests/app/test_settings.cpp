@@ -18,7 +18,6 @@
 #include <expected>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -34,6 +33,7 @@
 #include "mov/app/toast.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/providers/take_finished.hpp"
+#include "mov/test/file_text.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -71,11 +71,6 @@ std::optional<bool> stored_updates(const std::filesystem::path& file) {
 void write_text(const std::filesystem::path& file, const char* text) {
   std::ofstream out{file, std::ios::binary};
   out << text;
-}
-
-std::string read_text(const std::filesystem::path& file) {
-  std::ifstream in{file, std::ios::binary};
-  return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
 }
 
 /// A file that cannot be written: its directory is a regular file.
@@ -369,7 +364,7 @@ TEST_CASE_METHOD(WriterFixture,
   store.set(read.settings);
   start_writer(read.settings);
   quit();
-  CHECK(read_text(file) == text);
+  CHECK(mov::test::file_text(file) == text);
 }
 
 TEST_CASE_METHOD(WriterFixture,

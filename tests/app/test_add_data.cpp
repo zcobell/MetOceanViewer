@@ -10,14 +10,12 @@
 // hold the queue spins on an atomic; the test waits only through
 // drive_until.
 
-#include <QFuture>
 #include <QList>
 #include <QModelIndex>
 #include <QString>
 #include <QThreadPool>
 #include <QUrl>
 #include <QVariant>
-#include <QtConcurrent/QtConcurrentRun>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -43,6 +41,7 @@
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -55,6 +54,7 @@ using namespace std::chrono_literals;
 using mov::app::AddData;
 using mov::app::AddFileListModel;
 using mov::app::NotificationListModel;
+using mov::test::GlobalPool;
 using mov::view::AddStatus;
 namespace io = mov::io;
 namespace core = mov::core;
@@ -112,54 +112,6 @@ struct Spinner {
   }
   return urls;
 }
-
-/// The global pool, its size set for a test and given back after it.
-/// IMEDS reads and the layers' builds run there.
-class GlobalPool {
- public:
-  explicit GlobalPool(int threads)
-      : before_{QThreadPool::globalInstance()->maxThreadCount()} {
-    QThreadPool::globalInstance()->setMaxThreadCount(threads);
-  }
-  GlobalPool(const GlobalPool&) = delete;
-  GlobalPool& operator=(const GlobalPool&) = delete;
-  GlobalPool(GlobalPool&&) = delete;
-  GlobalPool& operator=(GlobalPool&&) = delete;
-  // drive_until can throw only bad_alloc, which ends the test run anyway.
-  // NOLINTNEXTLINE(bugprone-exception-escape)
-  ~GlobalPool() {
-    release();
-    // Tasks left on it by a failed check must not outlive the test.
-    (void)mov::test::drive_until(
-        [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
-        30s);
-    QThreadPool::globalInstance()->setMaxThreadCount(before_);
-  }
-
-  /// Takes `n` of its threads until release().
-  void hold(int n) {
-    for (int i = 0; i < n; ++i) {
-      held_.push_back(
-          QtConcurrent::run(QThreadPool::globalInstance(),
-                            [started = started_, released = released_] {
-                              started->fetch_add(1);
-                              while (not released->load()) {
-                                std::this_thread::yield();
-                              }
-                            }));
-    }
-  }
-  [[nodiscard]] int holding() const { return started_->load(); }
-  void release() { released_->store(true); }
-
- private:
-  int before_;
-  std::shared_ptr<std::atomic<int>> started_ =
-      std::make_shared<std::atomic<int>>(0);
-  std::shared_ptr<std::atomic<bool>> released_ =
-      std::make_shared<std::atomic<bool>>(false);
-  std::vector<QFuture<void>> held_;
-};
 
 struct Rig {
   mov::test::ManualTime time{core::Time{std::chrono::sys_days{

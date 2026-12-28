@@ -8,7 +8,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -21,9 +20,11 @@
 #include <variant>
 #include <vector>
 
+#include "adcirc_run.hpp"
 #include "model_netcdf.hpp"
 #include "mov/core/ascii.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
@@ -50,28 +51,35 @@ using detail::format_error;
 
 // One table: the names, and for each kind (in AdcircKind's order) which of
 // them it reads. A vector's second component is the partner of its first.
-constexpr std::array<nc::NcNameRef, 6> data_names{"zeta",     "u-vel", "v-vel",
-                                                  "pressure", "windx", "windy"};
+constexpr std::array<nc::NcNameRef, 8> data_names{
+    "zeta",  "u-vel", "v-vel", "pressure",
+    "windx", "windy", "iceaf", "dynamicWaterlevelCorrection"};
 
 struct Components {
   std::size_t first;
   std::size_t count;
 };
 
-constexpr std::array<Components, 4> components_of_kind{
+constexpr std::array<Components, 6> components_of_kind{
     {{.first = 0, .count = 1},
      {.first = 1, .count = 2},
      {.first = 3, .count = 1},
-     {.first = 4, .count = 2}}};
+     {.first = 4, .count = 2},
+     {.first = 6, .count = 1},
+     {.first = 7, .count = 1}}};
 
 static_assert(static_cast<std::size_t>(AdcircKind::elevation) == 0 and
               static_cast<std::size_t>(AdcircKind::velocity) == 1 and
               static_cast<std::size_t>(AdcircKind::pressure) == 2 and
-              static_cast<std::size_t>(AdcircKind::wind) == 3);
+              static_cast<std::size_t>(AdcircKind::wind) == 3 and
+              static_cast<std::size_t>(AdcircKind::ice) == 4 and
+              static_cast<std::size_t>(AdcircKind::water_level_correction) ==
+                  5);
 
-constexpr std::array<AdcircKind, 4> kinds_in_search_order{
-    AdcircKind::elevation, AdcircKind::velocity, AdcircKind::pressure,
-    AdcircKind::wind};
+constexpr std::array<AdcircKind, 6> kinds_in_search_order{
+    AdcircKind::elevation, AdcircKind::velocity,
+    AdcircKind::pressure,  AdcircKind::wind,
+    AdcircKind::ice,       AdcircKind::water_level_correction};
 
 std::span<const nc::NcNameRef> names_of(AdcircKind kind) {
   const Components c = components_of_kind[static_cast<std::size_t>(kind)];
@@ -133,7 +141,7 @@ std::expected<bool, Error> has_var(const nc::File& file, nc::NcNameRef name) {
   return found->has_value();
 }
 
-// The first of zeta, u-vel, pressure, windx the file has (LF 3.2). Whether a
+// The kind of the first variable, in that order, the file has. Whether a
 // vector has its partner is data_variables' business; a lone v-vel or windy
 // is another kind of file.
 std::expected<AdcircKind, Error> detect_kind(const nc::File& file) {
@@ -202,76 +210,142 @@ detail::StationVariables station_variables(const nc::DimInfo& dim, bool names) {
       .source = core::DataSource::adcirc};
 }
 
-// ---- the CRS the caller gave, against the one the file says
+// ---- the coordinates of the stations
 // ---------------------
 
-// ADCIRC's ICS: 1 is Cartesian coordinates (a projected CRS), 2 spherical
-// (longitude and latitude). Any other value, or no `ics`, says nothing.
-std::expected<std::optional<int>, Error> read_ics(const nc::File& file) {
-  const auto ics = file.numeric_att<std::int32_t>(nc::global, "ics");
-  if (ics) {
-    return *ics and (*ics)->size() == 1 ? std::optional<int>{(*ics)->front()}
-                                        : std::nullopt;
+// A `crs_mismatch` warning when the coordinates of the run and the kind of
+// `crs` disagree: the positions, and the direction of the vectors, would be
+// wrong.
+std::vector<Warning> crs_warnings(const detail::AdcircRun& run, core::Epsg crs,
+                                  CrsKind grid) {
+  using detail::AdcircCoordinates;
+  const auto says = run.coordinates();
+  const bool geographic = grid == CrsKind::geographic;
+  if (not says or (*says == AdcircCoordinates::spherical) == geographic) {
+    return {};
   }
-  const auto* fault = std::get_if<WrapperFault>(&ics.error().status);
-  if (fault != nullptr and (*fault == WrapperFault::type_mismatch or
-                            *fault == WrapperFault::count_mismatch)) {
-    return std::optional<int>{};
-  }
-  return fail(ics.error());
+  return std::vector<Warning>{
+      {.code = WarningCode::crs_mismatch,
+       .subject =
+           std::format("ics {} but EPSG:{} is {}", run.ics.value_or(0),
+                       crs.code(), geographic ? "geographic" : "projected"),
+       .count = 1}};
 }
 
-constexpr int ics_cartesian = 1;
-constexpr int ics_spherical = 2;
+// The warning that goes with an answer of detail::station_axes.
+std::optional<WarningCode> warning_of(detail::StationAxes axes) {
+  switch (axes) {
+    case detail::StationAxes::as_written:
+      return std::nullopt;
+    case detail::StationAxes::exchanged:
+      return WarningCode::station_axes_exchanged;
+    case detail::StationAxes::judged_exchanged:
+      return WarningCode::station_axes_judged_exchanged;
+    case detail::StationAxes::uncertain:
+      return WarningCode::station_axes_uncertain;
+  }
+  std::unreachable();  // the switch is total
+}
 
-// A `crs_mismatch` warning when `ics` and the kind of `crs` disagree: the
-// positions, and the direction of the vectors, would be wrong.
-std::expected<std::vector<Warning>, Error> ics_warnings(const nc::File& file,
-                                                        core::Epsg crs,
-                                                        CrsKind grid) {
-  auto ics = read_ics(file);
-  if (not ics) {
-    return std::unexpected{std::move(ics.error())};
+bool are_exchanged(detail::StationAxes axes) {
+  return axes == detail::StationAxes::exchanged or
+         axes == detail::StationAxes::judged_exchanged;
+}
+
+// The variables of the stations with the longitudes (eastings) as x, whichever
+// variable holds them: as the caller says, or else as detail::station_axes
+// finds, with a warning when that is not `x` or not certain. Only longitudes
+// and latitudes can be told apart.
+std::expected<Read<detail::StationVariables>, Error> oriented_variables(
+    const nc::File& file, const nc::DimInfo& dim, const detail::AdcircRun& run,
+    CrsKind grid, AxisOrder axes, const StopToken& stop) {
+  const auto names = has_names(file);
+  if (not names) {
+    return std::unexpected{names.error()};
   }
-  const int says = ics->value_or(0);
-  const bool says_spherical = says == ics_spherical;
-  const bool says_cartesian = says == ics_cartesian;
-  const bool geographic = grid == CrsKind::geographic;
-  const bool mismatch =
-      (says_spherical and not geographic) or (says_cartesian and geographic);
-  if (mismatch) {
-    return std::vector<Warning>{
-        {.code = WarningCode::crs_mismatch,
-         .subject = std::format("ics {} but EPSG:{} is {}", says, crs.code(),
-                                geographic ? "geographic" : "projected"),
-         .count = 1}};
+  Read<detail::StationVariables> out{.value = station_variables(dim, *names),
+                                     .warnings = {}};
+  if (axes == AxisOrder::exchanged) {
+    std::swap(out.value.x, out.value.y);
   }
-  return std::vector<Warning>{};
+  if (axes != AxisOrder::automatic or grid != CrsKind::geographic) {
+    return out;
+  }
+  const auto x = detail::coordinate_values(file, out.value, out.value.x, stop);
+  if (not x) {
+    return std::unexpected{x.error()};
+  }
+  const auto y = detail::coordinate_values(file, out.value, out.value.y, stop);
+  if (not y) {
+    return std::unexpected{y.error()};
+  }
+  const detail::StationAxes found = detail::station_axes(run, *x, *y);
+  if (are_exchanged(found)) {
+    std::swap(out.value.x, out.value.y);
+  }
+  if (const auto code = warning_of(found)) {
+    out.warnings.push_back({.code = *code, .subject = {}, .count = dim.length});
+  }
+  return out;
 }
 
 // ---- the clock
 // ----------------------------------------------------------------
 
-// The `units` of `time`, as text, and what it says if it is a CF time unit.
+// ADCIRC writes the whole line of its fort.15 after "seconds since", with the
+// comment that may follow the date there and starts with an exclamation mark.
+std::string_view without_comment(std::string_view units) {
+  return core::ascii::trim(units.substr(0, units.find('!')));
+}
+
+// The time unit of the file as text, and what it says if it is a CF time unit.
 struct UnitsOfTime {
   std::optional<std::string> text;
   std::optional<Read<CfTimeUnits>> parsed;
 };
 
+UnitsOfTime units_of(std::optional<std::string> text) {
+  UnitsOfTime out{.text = std::move(text), .parsed = std::nullopt};
+  if (out.text) {
+    if (auto parsed = parse_cf_time_units(without_comment(*out.text))) {
+      out.parsed = *std::move(parsed);
+    }
+  }
+  return out;
+}
+
+// Whether `units` is `line` as ADCIRC cuts it (netcdfio.F90, date_string*60).
+bool is_cut(const UnitsOfTime& units, std::string_view line) {
+  constexpr std::size_t kept = 60;
+  return line.size() > kept and core::ascii::trim(units.text.value_or("")) ==
+                                    core::ascii::trim(line.substr(0, kept));
+}
+
+// What `time:units` says, or the line it was made of. ADCIRC writes "seconds
+// since " and the date of its fort.15 to `units`, cut at 60 characters, which
+// can lose a time zone, and the whole date to `base_date`. `base_date` counts
+// when it has a date and `units` is what the cut left of it, or has none. Any
+// other `units` was changed after the run (every other program reads that
+// attribute) and stands.
 std::expected<UnitsOfTime, Error> read_units(const nc::File& file,
                                              const nc::VarInfo& time) {
   auto text = detail::optional_text(file, time.name, "units");
   if (not text) {
     return std::unexpected{std::move(text.error())};
   }
-  UnitsOfTime out{.text = std::nullopt, .parsed = std::nullopt};
-  if (*text) {
-    out.text = **text;
-    if (auto parsed = parse_cf_time_units(*out.text)) {
-      out.parsed = *std::move(parsed);
-    }
+  const auto date = detail::optional_text(file, time.name, "base_date");
+  if (not date) {
+    return std::unexpected{date.error()};
   }
-  return out;
+  UnitsOfTime units = units_of(*std::move(text));
+  if (not *date) {
+    return units;
+  }
+  const std::string line =
+      std::format("seconds since {}", core::ascii::trim(**date));
+  const UnitsOfTime whole = units_of(line);
+  return whole.parsed and (not units.parsed or is_cut(units, line)) ? whole
+                                                                    : units;
 }
 
 // ADCIRC counts seconds from its cold start. A given one wins; the epoch of
@@ -295,8 +369,8 @@ std::expected<Read<CfClock>, Error> clock_from_cold_start(
   return out;
 }
 
-// No cold start: the clock of `units` (clock_of), which must then be a CF time
-// unit and not the placeholder NCDATE leaves; the epoch it gives is said.
+// No cold start: the clock of `units`, which must then be a CF time unit and
+// not the placeholder NCDATE leaves; the epoch it gives is said.
 std::expected<Read<CfClock>, Error> clock_from_units(const nc::File& file,
                                                      const Structure& structure,
                                                      const UnitsOfTime& units) {
@@ -308,12 +382,18 @@ std::expected<Read<CfClock>, Error> clock_from_units(const nc::File& file,
   if (not units.parsed) {
     return fail(format_error(FormatErrc::cold_start_required, *units.text));
   }
-  return detail::clock_of(file, structure.time_var)
-      .transform([&](Read<CfClock> clock) {
-        clock.warnings.push_back({.code = WarningCode::epoch_used,
-                                  .subject = *units.text,
-                                  .count = 1});
-        return clock;
+  const auto calendar = detail::read_calendar(file, structure.time_var);
+  if (not calendar) {
+    return std::unexpected{calendar.error()};
+  }
+  return detail::make_clock(units.parsed->value, *calendar,
+                            structure.time_var.name.view())
+      .transform([&](const CfClock& clock) {
+        Read<CfClock> out{.value = clock, .warnings = units.parsed->warnings};
+        out.warnings.push_back({.code = WarningCode::epoch_used,
+                                .subject = *units.text,
+                                .count = 1});
+        return out;
       });
 }
 
@@ -379,7 +459,6 @@ Cell classify(AdcircKind kind, const nc::Masking<T>& mask, T raw,
 struct Gathered {
   std::vector<core::Column> columns;  // [selected position]
   std::vector<bool> fill;
-  std::size_t times{0};
   std::size_t nonfinite{0};
 };
 
@@ -387,7 +466,6 @@ struct Gathered {
 struct ValueSource {
   const nc::File& file;
   AdcircKind kind;
-  CrsKind grid;
   std::size_t times;
   int station_dim;
   std::span<const std::size_t> selection;
@@ -400,7 +478,6 @@ std::expected<Gathered, Error> read_component(const ValueSource& source,
   const std::size_t selected = source.selection.size();
   Gathered out{.columns = detail::empty_columns(selected, source.times),
                .fill = std::vector<bool>(selected * source.times, false),
-               .times = source.times,
                .nonfinite = 0};
   // Nearby stations share a read, as far as the file's chunks make that cheap.
   const auto groups = detail::plan_groups(source.file, var, source.station_dim,
@@ -436,13 +513,12 @@ std::expected<Gathered, Error> read_component(const ValueSource& source,
 // first component only). (A NaN is not fill: it empties its own component
 // only, and the magnitude is Missing either way.)
 void combine_partner_fill(Gathered& first, Gathered& second) {
-  for (std::size_t position = 0; position < first.columns.size(); ++position) {
-    for (std::size_t t = 0; t < first.times; ++t) {
-      const std::size_t i = (position * first.times) + t;
-      if (first.fill[i] or second.fill[i]) {
-        first.columns[position][t] = core::Missing{};
-        second.columns[position][t] = core::Missing{};
-      }
+  for (auto&& [a, b, a_fill, b_fill] : std::views::zip(
+           first.columns | std::views::join, second.columns | std::views::join,
+           first.fill, second.fill)) {
+    if (a_fill or b_fill) {
+      a = core::Missing{};
+      b = core::Missing{};
     }
   }
 }
@@ -455,7 +531,8 @@ struct Values {
 };
 
 std::expected<Values, Error> read_values(const ValueSource source,
-                                         std::span<const nc::VarInfo> vars) {
+                                         std::span<const nc::VarInfo> vars,
+                                         std::vector<core::SeriesMeta> schema) {
   std::vector<Gathered> parts;
   parts.reserve(vars.size());
   Values out;
@@ -474,7 +551,7 @@ std::expected<Values, Error> read_values(const ValueSource source,
     combine_partner_fill(parts[0], parts[1]);
   }
   out.variables = detail::variables_of(
-      detail::adcirc_schema(source.kind, source.grid),
+      std::move(schema),
       core::to_vector(parts | std::views::transform([](Gathered& g) {
                         return std::move(g.columns);
                       })));
@@ -516,7 +593,9 @@ std::expected<Setup, Error> set_up(const nc::File& file,
 // ---------------------------------------------------------------------
 
 std::expected<Read<AdcircNcCatalog>, Error> inspect_file(
-    const nc::File& file, core::Epsg crs, const StopToken& stop) {
+    const nc::File& file, const AdcircNcInspectRequest& request,
+    const StopToken& stop) {
+  const core::Epsg crs = request.crs;
   auto structure = structure_of(file);
   if (not structure) {
     return std::unexpected{std::move(structure.error())};
@@ -528,19 +607,27 @@ std::expected<Read<AdcircNcCatalog>, Error> inspect_file(
   if (auto vars = data_variables(file, *structure, *kind); not vars) {
     return std::unexpected{std::move(vars.error())};
   }
-  const auto names = has_names(file);
-  if (not names) {
-    return std::unexpected{names.error()};
-  }
   if (auto size = detail::check_station_count(file, structure->station_dim);
       not size) {
     return std::unexpected{std::move(size.error())};
   }
+  const auto grid = crs_kind(crs);
+  if (not grid) {
+    return fail(detail::to_format_error(grid.error(), std::nullopt));
+  }
+  const auto run = detail::read_adcirc_run(file);
+  if (not run) {
+    return std::unexpected{run.error()};
+  }
+  auto variables = oriented_variables(file, structure->station_dim, *run, *grid,
+                                      request.axes, stop);
+  if (not variables) {
+    return std::unexpected{std::move(variables.error())};
+  }
   const core::StationSelection all =
       core::StationSelection::all(structure->station_dim.length);
-  auto stations = detail::read_stations(
-      file, station_variables(structure->station_dim, *names), crs,
-      all.indices(), stop);
+  auto stations =
+      detail::read_stations(file, variables->value, crs, all.indices(), stop);
   if (not stations) {
     return std::unexpected{std::move(stations.error())};
   }
@@ -548,20 +635,13 @@ std::expected<Read<AdcircNcCatalog>, Error> inspect_file(
   if (not units) {
     return std::unexpected{std::move(units.error())};
   }
-  const auto grid = crs_kind(crs);
-  if (not grid) {
-    return fail(detail::to_format_error(grid.error(), std::nullopt));
-  }
-  auto mismatch = ics_warnings(file, crs, *grid);
-  if (not mismatch) {
-    return std::unexpected{std::move(mismatch.error())};
-  }
   AdcircNcCatalog catalog{.kind = *kind,
                           .stations = std::move(stations->value),
                           .times = structure->time_dim.length,
                           .time_units = std::nullopt};
   std::vector<Warning> warnings = std::move(stations->warnings);
-  append(warnings, *std::move(mismatch));
+  append(warnings, std::move(variables->warnings));
+  append(warnings, crs_warnings(*run, crs, *grid));
   if (units->text) {
     catalog.time_units = TimeUnitsAttr{
         .text = *units->text,
@@ -600,34 +680,42 @@ std::expected<Read<core::StationTable>, Error> read_file(
   if (not axis) {
     return std::unexpected{std::move(axis.error())};
   }
-  const auto names = has_names(file);
-  if (not names) {
-    return std::unexpected{names.error()};
+  const auto run = detail::read_adcirc_run(file);
+  if (not run) {
+    return std::unexpected{run.error()};
+  }
+  auto variables = oriented_variables(file, structure.station_dim, *run, *grid,
+                                      request.axes, stop);
+  if (not variables) {
+    return std::unexpected{std::move(variables.error())};
   }
   const std::span<const std::size_t> selection = request.stations.indices();
-  auto stations = detail::read_stations(
-      file, station_variables(structure.station_dim, *names), request.crs,
-      selection, stop);
+  auto stations = detail::read_stations(file, variables->value, request.crs,
+                                        selection, stop);
   if (not stations) {
     return std::unexpected{std::move(stations.error())};
   }
-  auto mismatch = ics_warnings(file, request.crs, *grid);
-  if (not mismatch) {
-    return std::unexpected{std::move(mismatch.error())};
+  const auto units =
+      detail::optional_text(file, setup->vars.front().name, "units");
+  if (not units) {
+    return std::unexpected{units.error()};
   }
-  auto values = read_values({.file = file,
-                             .kind = request.kind,
-                             .grid = *grid,
-                             .times = structure.time_dim.length,
-                             .station_dim = structure.station_dim.id,
-                             .selection = selection,
-                             .policy = policy,
-                             .stop = stop},
-                            setup->vars);
+  auto columns = detail::adcirc_columns(*run, request.kind, *units);
+  auto values = read_values(
+      {.file = file,
+       .kind = request.kind,
+       .times = structure.time_dim.length,
+       .station_dim = structure.station_dim.id,
+       .selection = selection,
+       .policy = policy,
+       .stop = stop},
+      setup->vars, detail::adcirc_schema(request.kind, *grid, columns.value));
   if (not values) {
     return std::unexpected{std::move(values.error())};
   }
-  std::vector<Warning> warnings = std::move(*mismatch);
+  std::vector<Warning> warnings = crs_warnings(*run, request.crs, *grid);
+  append(warnings, std::move(variables->warnings));
+  append(warnings, std::move(columns.warnings));
   append(warnings, std::move(clock->warnings));
   append_if_counted(warnings, {.code = WarningCode::nonfinite_masked,
                                .subject = std::move(values->nonfinite_in),
@@ -646,9 +734,10 @@ std::vector<std::string> adcirc_variables(AdcircKind kind) {
 }
 
 std::expected<Read<AdcircNcCatalog>, Error> inspect_adcirc_netcdf(
-    const std::filesystem::path& path, core::Epsg crs, const ReadContext& ctx) {
+    const std::filesystem::path& path, const AdcircNcInspectRequest& request,
+    const ReadContext& ctx) {
   return detail::with_file(path, ctx.limits, [&](const nc::File& file) {
-    return inspect_file(file, crs, ctx.stop);
+    return inspect_file(file, request, ctx.stop);
   });
 }
 

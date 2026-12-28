@@ -22,20 +22,28 @@
 /// app's AddData runs them; nothing here touches a file.
 namespace mov::view {
 
-/// What Add data does with a file of a kind (decision 74: Phase 4 reads
-/// only the kinds that need no input).
+/// What Add data does with a file of a kind (decision 74: only the kinds
+/// that need no input are read).
+///
+/// The two that read a file say where, not with what: the kind chooses the
+/// reader (reader_of in src/app/add_data.cpp).
 enum class AddRoute : std::uint8_t {
-  /// Read on the netCDF queue (io::read_station_netcdf), as a project
-  /// layer.
+  /// Read on the netCDF queue, as a project layer: every reader that calls
+  /// netCDF-C, which is not thread-safe.
   read_netcdf,
-  /// Read on the pool (io::read_imeds), as a project layer.
+  /// Read on the pool, as a project layer: a reader of text.
   read_text,
   /// A reader exists, but the file needs input that the Add data options
-  /// pane asks for (Phase 6): listed as arriving in a later version.
+  /// pane is to ask for: listed as arriving in a later version.
   later,
   /// No reader: listed as one that can't be read.
   unreadable,
 };
+
+/// Whether a file on this route becomes a project layer.
+[[nodiscard]] constexpr bool is_read(AddRoute route) noexcept {
+  return route == AddRoute::read_netcdf or route == AddRoute::read_text;
+}
 
 /// A kind of file as Add data lists it.
 struct FileKindInfo {
@@ -123,8 +131,7 @@ static_assert(core::indexed_by_enumerator(file_kind_table,
                                           &FileKindInfo::type) and
               file_kind_table.back().type == io::FileType::other_format_netcdf);
 static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
-  const bool read =
-      k.route == AddRoute::read_netcdf or k.route == AddRoute::read_text;
+  const bool read = is_read(k.route);
   return not k.label.empty() and read == k.reason.empty() and
          read == not k.patterns.empty();
 }));

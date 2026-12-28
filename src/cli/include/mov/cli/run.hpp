@@ -75,7 +75,7 @@ class Reporter {
 /// Starts a network command; calls `done` exactly once, with the result.
 /// The Reporter stays valid until `done` is called, and not after.
 using StartNetwork =
-    std::function<void(const NetworkAction& action, const Reporter& reporter,
+    std::function<void(NetworkAction action, const Reporter& reporter,
                        std::function<void(CommandResult)> done)>;
 
 /// What a run may touch besides the files its command names.

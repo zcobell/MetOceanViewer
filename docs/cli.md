@@ -59,7 +59,7 @@ format asked for. The input's kind comes from its content, never from its name.
 | Station netCDF: written by MetOceanViewer 5, a CF discrete-sampling-geometry `timeSeries` file, or a MetOceanViewer 4 file |
 | Daily station netCDF (daily values on local calendar days, such as USGS daily means): to station netCDF, CSV (a `date` column) or JSON; IMEDS, whose rows are instants, is a usage error |
 | ADCIRC netCDF station output (`fort.61.nc` ...) |
-| ADCIRC ASCII station output (`fort.61`, `62`, `71`, `72`) |
+| ADCIRC ASCII station output (`fort.61`, `62`, `71`, `72`, `91`, `dynamicWaterlevelCorrection.61`) |
 | D-Flow FM history file (`_his.nc`) |
 | IMEDS |
 
@@ -71,10 +71,11 @@ another MetOceanViewer format.
 `--format`, or else it comes from the extension of `OUT`: `.nc` (station netCDF,
 `docs/station-netcdf.md`), `.imeds`, `.csv` (one row per sample) or `.json`
 (`docs/series-json.md`). When both are given and disagree, or neither names a format, it is
-a usage error. Standard output takes the text formats only. IMEDS holds one quantity, so
-a file with several (ADCIRC velocity or wind) fails there (exit 1); write it as netCDF, CSV
-or JSON instead. An existing `OUT` must be a regular file: a directory, a FIFO, a device or
-a symbolic link is a usage error (use `-o -` to write to a pipe).
+a usage error. Standard output takes the text formats only. IMEDS holds one quantity, which
+the header's first word names (`MetOceanViewer_water_level`), so a file with several (ADCIRC
+velocity or wind) fails there (exit 1); write it as netCDF, CSV or JSON instead. An existing `OUT`
+must be a regular file, or a symbolic link to one, which stays: the file it names is written. A
+directory, a FIFO or a device is a usage error (use `-o -` to write to a pipe).
 
 **Input options.** Each option applies to some kinds of input. Given for any other kind, it
 is a usage error (exit 2) and is never ignored. A required option that is missing is a usage
@@ -84,9 +85,10 @@ error too. All of this is checked after the input is detected and before anythin
 |---|---|---|---|---|---|
 | `--stations all\|I,J,...` (0-based indices, distinct, in that order; default all) | optional | optional | optional | optional | refused |
 | `--crs EPSG:N` (the CRS of the station coordinates; the files do not say) | refused | required | required | required | refused |
+| `--station-axes automatic\|as-written\|exchanged` (whether `x` is the longitude, or `y`) | refused | optional (default: `automatic`) | refused | refused | refused |
 | `--cold-start T` (ISO 8601 UTC) | refused | optional (replaces the epoch of `time:units`) | required | refused | refused |
 | `--station-file F` | refused | refused | required | refused | refused |
-| `--kind elevation\|velocity\|pressure\|wind` | refused | optional (default: the first the file has) | required | refused | refused |
+| `--kind elevation\|velocity\|pressure\|wind\|ice\|water-level-correction` | refused | optional (default: the first the file has) | required | refused | refused |
 | `--variable NAME` (a variable of the file, or a derived one: `wind_speed`, `2D_current_speed`, ...) | refused | refused | refused | required | refused |
 | `--layer N` (from 1) | refused | refused | refused | required for a layered variable, refused for a flat one | refused |
 
@@ -95,6 +97,19 @@ message gives the station count), a `--kind` whose column count is not the file'
 variable the file does not have (the message lists the ones it has), and a layer out of
 range. Times are `yyyy-mm-dd[Thh:mm[:ss[.fff]]][Z]`, always UTC. MetOceanData's
 `yyyyMMddhhmmss`, which it read as local time, is refused with a hint.
+
+An ADCIRC netCDF file is read for what ADCIRC means (`docs/model-formats.md`): a run in
+English units gives feet, except for wind speeds, which are in m s-1 whatever their label
+says (`wind_unit_ignored`), and the wind file of a run driven by a wind stress gives
+`wind_stress_x` and `wind_stress_y`. The ASCII files say none of this.
+
+Serial runs of ADCIRC write longitude and latitude exchanged, and no attribute says so.
+`--station-axes automatic` decides from the positions, and gives a warning when it reads
+them as exchanged or cannot tell. Where a value cannot be a latitude, the positions are put
+right (`station_axes_exchanged`). Where they lie at the center of the run's projection only
+when exchanged, they are read as exchanged (`station_axes_judged_exchanged`). Where the file
+does not tell, they are read as written (`station_axes_uncertain`). The option's other two
+values settle the matter without a warning.
 
 **Data.** An input without a single sample has no data: exit 3, a `no_data` warning, and
 nothing written.
@@ -109,8 +124,12 @@ metocean-data convert observed.imeds -o observed.json
 ## 2. hwm-stats
 
 `hwm-stats` computes the statistics of a model against surveyed high-water marks. `FILE`
-has one mark per line: `lon, lat, ground, observed, modeled[, difference]`. A modeled value
-at or below -999 counts as dry and is left out.
+has one mark per line: `lon, lat, ground, observed, modeled[, difference[, distance]]`. The
+seventh column is written by ADCIRCModules: the distance to the wet node that the modeled
+value was taken from. The last two columns are not used. But in a row of seven the sixth
+must be modeled less observed (to six decimals). Otherwise the columns mean something else,
+for instance an id before the longitude, and the file is refused. A modeled value at or
+below -999 counts as dry and is left out.
 
 | Option | |
 |---|---|
@@ -148,8 +167,8 @@ where the text says `n/a`. Numbers are the shortest text that reads back as the 
 double, and the breaks are the numbers given (or the defaults), exactly.
 
 **Differences from MetOceanHWMStats.** The standard deviation divides by n − 1; MetOceanHWMStats
-divided by n. Through the origin, R² is the uncentred `1 − SSres/Σy²`, as R and statsmodels
-report it; MetOceanHWMStats centred the denominator. `-f FILE` and `-z` become the argument
+divided by n. Through the origin, R² is the uncentered `1 − SSres/Σy²`, as R and statsmodels
+report it; MetOceanHWMStats centered the denominator. `-f FILE` and `-z` become the argument
 and `--through-origin`; the old spellings are usage errors that name the new ones.
 MetOceanHWMStats never said what unit its numbers were in.
 
@@ -189,7 +208,7 @@ program, or the newer one the app has cached, or `--catalog FILE`.
   is a usage error before any request is sent; the message says what the station does
   serve (its datums, say).
 - `--bbox W,S,E,N` takes the stations in the box that offer the request, and `--near
-  LON,LAT[,KM]` the nearest one (within KM kilometres). The stations of the area that do
+  LON,LAT[,KM]` the nearest one (within KM kilometers). The stations of the area that do
   not offer the request are left out, with one `not_offered` warning that counts them by
   station type, each under the first of its types in the order of the §4 table: `12
   station(s) of the area do not offer the request and were left out (by --type:
@@ -225,7 +244,8 @@ picks one of its sensors), or `--series ID` one series by its id. `--daily` fetc
 values instead; with `--parameter` it needs `--statistic` (`mean`, `min`, `max` or a 5-digit
 code). A key raises USGS's rate limit: `--api-key-file FILE` (a regular file of at most
 4 KiB, on POSIX readable and writable by its owner only: `chmod 600`), else the
-environment variable `MOV_USGS_API_KEY`. There is no option that takes the key itself, and no message prints it.
+environment variable `MOV_USGS_API_KEY`. There is no option that takes the key itself, and no
+message prints it.
 
 **NDBC.** The standard meteorological files: every column, or those `--column` names by
 their NDBC header names (`WSPD`, `WDIR`, `GST`, `WVHT`, `DPD`, `APD`, `MWD`, `PRES`, `ATMP`,
@@ -290,6 +310,25 @@ median converts; a sum or standard deviation converts unless the conversion has 
 output is a usage error (exit 2). `--dry-run` checks the value (and refuses English with a
 netCDF `-o`) and is otherwise unaffected; any other value is a usage error.
 
+**One table.** The stations' series of one run make one table, one column per quantity
+(`io::assemble`). A quantity takes the unit and the datum of the first station that has it.
+A later station gives `unit_conflict` when its series of that quantity does not convert to
+that unit (a series without a unit converts only to a column without one). It gives
+`datum_conflict` when its series is against another datum, or when only one of the two has a
+datum, since a column names one datum. STND is each station's own zero, so stations all at
+STND (USGS gage heights, CO-OPS `--datum stnd`) share a column. A station with two series of
+one quantity gives `duplicate_quantity`. Two generic quantities can share a token but differ
+in standard name or label; a station whose series does so with an earlier station's gives
+`quantity_conflict`. The column keeps the label (netCDF `long_name`) if all its series have
+the same one; where they differ it has the quantity's own name. The message names both
+stations and both datums or units:
+
+```text
+metocean-data: error: station B: its water_level is NAVD88 here and MLLW at station A, and a table names one datum for each quantity
+```
+
+Each fails the run, with or without `--partial` (exit 1, nothing written).
+
 Examples:
 
 ```sh
@@ -342,13 +381,13 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
   `--catalog` written elsewhere may hold one (say, a CO-OPS station whose only offer is
   high and low tide predictions): `list` leaves it out, as it has none of the given types,
   and `show` prints its types as `(none)`.
-- `show` prints one station: its name, location and record, its types, and what it offers (CO-OPS: the `fetch coops` products it serves at
-  its default datum and the datums it serves, STND only at a station with an observed
-  series; USGS: its series; NDBC: owner, program and platform).
+- `show` prints one station: its name, location and record, its types, and what it offers (CO-OPS:
+  the `fetch coops` products it serves at its default datum and the datums it serves, STND only at a
+  station with an observed series; USGS: its series; NDBC: owner, program and platform).
 - `build` fetches the provider's station lists (and, for CO-OPS, every station's
   `datums.json`: the full sweep, where the app's refresh asks only some, decision 89) and
-  writes the catalog file (`docs/station-catalog.md`). A request that failed fails the build (exit 1, nothing
-  written); `--partial` keeps what came (exit 4).
+  writes the catalog file (`docs/station-catalog.md`). A request that failed fails the build (exit
+  1, nothing written); `--partial` keeps what came (exit 4).
 
 **The snapshots.** The catalogs compiled into the program are
 `data/stations/noaa_coops.json.gz`, `usgs.json.gz` and `ndbc.json.gz`, gzipped catalog files
@@ -378,10 +417,10 @@ metocean-data: warning: data/in.imeds: rows out of time order were sorted: U1
 
 With `--diagnostics json`, each diagnostic line is a JSON object instead:
 `{"severity":"error"|"warning","code","message","subject","count"}`. The lines of `fetch
---progress` (§3; they start with `fetch: `) are not diagnostics and stay plain text. `code` is a stable token
-for scripts: `usage.<error>`, `file.<operation>`, `parse.<error>`, `netcdf.<operation>`,
-`format.<error>`, `warning.<warning>`, `hwm.<error>`, `fetch.<error>` (`fetch.no_data`,
-`fetch.http`, `fetch.deadline_exceeded`, ...), `fetch.<warning>` (`fetch.unit_failed`,
+--progress` (§3; they start with `fetch: `) are not diagnostics and stay plain text.
+`code` is a stable token for scripts: `usage.<error>`, `file.<operation>`, `parse.<error>`,
+`netcdf.<operation>`, `format.<error>`, `warning.<warning>`, `hwm.<error>`, `fetch.<error>`
+(`fetch.no_data`, `fetch.http`, `fetch.deadline_exceeded`, ...), `fetch.<warning>` (`fetch.unit_failed`,
 `fetch.retried`, ...), `cancelled`, `no_data`, `out_of_memory` or `internal`. A fetch's message
 names the station, and the window or page that failed:
 `metocean-data: error: station 8729840: window [2026-09-01T00:00:00Z, 2026-10-01T00:00:00Z): ...`.
@@ -444,7 +483,7 @@ line later.
 | `src/cli/include/mov/cli/coops_products.hpp` | The CO-OPS `(product, interval) -> Product` rule table and the datum names. |
 | `src/cli/include/mov/cli/selection.hpp` | Stations files, `select_stations` against a catalog and the offer checks (`core::offered`). |
 | `src/cli/include/mov/cli/fetch_plan.hpp` | Each station's request and the memory estimate. |
-| `src/cli/include/mov/cli/series_output.hpp` | The output of `convert` and `fetch`: `in_system` (`--units`), `assemble` (stations into one table), `write_series`, `format_series`. |
+| `src/cli/include/mov/cli/series_output.hpp` | The output of `convert` and `fetch`: `write_series`, `format_series`. A fetch's stations become one table through io's `in_system` (`--units`) and `assemble` (`src/io/include/mov/io/series_table.hpp`, shared with the app's export); `describe` words `assemble`'s errors. |
 | `src/cli/include/mov/cli/station_list.hpp`, `key_file.hpp`, `fetched.hpp` | `stations list/show` text, the key file, a fetch's value as columns. |
 | `src/cli/qt/` | The Qt edge (`mov_cli_qt`, built with the Qt layers): `NetworkRunner` and its sessions (`fetch_session.cpp`, `stations_session.cpp`), `InterruptWake`, `RecordingTransport`. |
 | `src/cli/main.cpp` | Hands argv, the terminal and the clock to `run`; with the Qt layers it makes the `QCoreApplication`, the runner and the wake-up, and runs every command from its event loop (one `exec()`). |
@@ -465,9 +504,9 @@ Tests (`tests/cli/`):
 - `fetch` and `stations` command lines (`test_network_args.cpp`) and their pure parts
   (`test_network_pure.cpp`): the rule table, selections, the memory estimate, the table a
   fetch writes, station lists, the key file.
-- `--units` (`test_units.cpp`): mixed-unit stations in each system, the unit each text
-  format and station netCDF names, an IMEDS round trip, daily values, the refusals and
-  their messages.
+- `--units` (`test_units.cpp`): the unit each text format and station netCDF names after
+  the conversion, an IMEDS round trip, and the refusals' messages. The conversion and the
+  table themselves are io's tests (`tests/io/test_series_table.cpp`).
 - `tests/cli/qt/` (label `qt`): the commands in-process over the providers' `FakeTransport`
   and cassettes: outputs, strict and `--partial` failures, dry runs, an interrupt, `stations
   build`, and `--record-cassette`.

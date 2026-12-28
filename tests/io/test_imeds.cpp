@@ -28,12 +28,14 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/imeds.hpp"
-#include "mov/test/env.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/test/time_zone.hpp"
 #include "table_helpers.hpp"
 
 namespace {
+
+using mov::test::ScopedTimeZone;
 
 namespace core = mov::core;
 namespace io = mov::io;
@@ -72,36 +74,6 @@ std::vector<std::optional<double>> nums(const core::StationTable& t,
 std::size_t rows_of(const core::StationTable& t, std::size_t i) {
   return t.times(core::StationIndex{i}).size();
 }
-
-// Sets TZ for the lifetime of the object and restores it afterwards.
-class ScopedTimeZone {
- public:
-  explicit ScopedTimeZone(const char* zone) : previous_{mov::test::env("TZ")} {
-    set(zone);
-  }
-  ScopedTimeZone(const ScopedTimeZone&) = delete;
-  ScopedTimeZone& operator=(const ScopedTimeZone&) = delete;
-  ScopedTimeZone(ScopedTimeZone&&) = delete;
-  ScopedTimeZone& operator=(ScopedTimeZone&&) = delete;
-  ~ScopedTimeZone() { set(previous_ ? previous_->c_str() : nullptr); }
-
- private:
-  static void set(const char* zone) {
-#ifdef _WIN32
-    _putenv_s("TZ", zone ? zone : "");
-    _tzset();
-#else
-    if (zone != nullptr) {
-      ::setenv("TZ", zone, 1);
-    } else {
-      ::unsetenv("TZ");
-    }
-    ::tzset();
-#endif
-  }
-
-  std::optional<std::string> previous_;
-};
 
 void check_error(const io::ParseError& e, ParseErrc code, std::size_t line,
                  std::optional<std::size_t> column) {
@@ -845,4 +817,39 @@ TEST_CASE("read_imeds stops when asked", "[io][imeds]") {
 
   const io::ReadContext never{};
   CHECK(io::read_imeds(dir / "long.imeds", never).has_value());
+}
+
+TEST_CASE("a header line 3 that begins with a percent sign",
+          "[io][imeds][header][regression]") {
+  // ADCIRCModules (Hmdf::writeImeds) puts the comment mark of the first two
+  // lines on the third as well.
+  const auto read = test::parse_text(
+      "% IMEDS generic format\n% year month day hour min sec value\n"
+      "% ADCIRCModules UTC NAVD88 ft\nS_1   30.0000000000   -90.0000000000\n"
+      "2020 04 28 00 00 00 1.250000e+00\n");
+  REQUIRE(read.has_value());
+  CHECK(read->warnings.empty());
+  CHECK(read->value.header.source == "ADCIRCModules");
+  CHECK(read->value.header.time_zone == "UTC");
+  CHECK(read->value.header.datum == core::VerticalDatum::navd88);
+  CHECK(read->value.header.unit ==
+        std::optional<core::Unit>{core::LengthUnit::foot});
+  // Without the blank; and a mark alone is the source, as any word is.
+  const auto tight = test::parse_text("a\nb\n%NOAA UTC MLLW\nS 1 2\n");
+  REQUIRE(tight.has_value());
+  CHECK(tight->value.header.source == "NOAA");
+  const auto alone = test::parse_text("a\nb\n%\nS 1 2\n");
+  REQUIRE(alone.has_value());
+  CHECK(alone->value.header.source == "%");
+}
+
+TEST_CASE("ADCIRCModules' print of its null value is Missing",
+          "[io][imeds][regression]") {
+  // -DBL_MAX as %10.6e: a finite number, and not the one it stands for.
+  const auto read = test::parse_text(
+      "a\nb\n% ADCIRCModules UTC none m\nS 1 2\n"
+      "2020 04 28 00 00 00 -1.797693e+308\n2020 04 28 01 00 00 1.0\n");
+  REQUIRE(read.has_value());
+  CHECK(nums(read->value.table, 0) ==
+        std::vector<std::optional<double>>{std::nullopt, 1.0});
 }

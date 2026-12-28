@@ -53,11 +53,15 @@ template <class P>
   return std::get<BlockName<P>>(block_names).name;
 }
 
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr std::string_view block_name(CatalogKind kind) noexcept {
   return std::visit([]<class P>(P /*provider*/) { return block_name<P>(); },
                     kind);
 }
 
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr core::DataSource source_of(CatalogKind kind) noexcept {
   return std::visit([]<class P>(P /*provider*/) { return P::source; }, kind);
 }
@@ -83,7 +87,7 @@ inline constexpr auto every_kind =
 // ---- values
 // -------------------------------------------------------------------
 
-/// Decimals of what a file holds: positions in degrees, heights in metres.
+/// Decimals of what a file holds: positions in degrees, heights in meters.
 inline constexpr int position_decimals = 6;
 inline constexpr int height_decimals = 4;
 
@@ -204,7 +208,7 @@ template <class E, std::size_t N>
   return rounded.value_or(location);
 }
 
-/// A height as a file holds it: metres rounded to height_decimals.
+/// A height as a file holds it: meters rounded to height_decimals.
 [[nodiscard]] inline core::Length canonical(core::Length height) {
   return core::Length::in(
       json_text::rounded(height.as(core::LengthUnit::meter), height_decimals),

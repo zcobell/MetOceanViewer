@@ -69,7 +69,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | S5 | Spatial index | `core::PointIndex`: a static flat k-d tree over Web Mercator (§5.3). |
 | S6 | Picking | `view::pick`, a pure function over the same marker-radius table the map style is generated from. QML passes pointer positions, never handles (§5.3). |
 | S7 | Station layers | One GeoJSON source per provider, with a boolean property per station type; one style layer per visual kind, filtered by the enabled types (§5.2). |
-| S8 | Fetch timeout | A stall timeout (no progress for 120 s, injectable), not a fixed deadline (§4.3). |
+| S8 | Fetch timeout | A stall timeout (no sign of life for 120 s, injectable), not a fixed deadline (§4.3). |
 | S9 | Errors | Selection fetch errors show in the Details panel with its Retry. Toasts are for background events and for actions the user started elsewhere (§4.6). |
 | S10 | Plain text | Every text element is a house text component with `textFormat: Text.PlainText`, enforced by a source gate (§3.3). |
 | S11 | Icons | Material Symbols addressed by codepoint through a generated `Icons` singleton; the font is subset to the icons used (§7). |
@@ -106,7 +106,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 
 | What | Phase |
 |---|---|
-| Charts (Qt Graphs with our overlays, D67), the expanded chart (D58), export (PNG, vector PDF D68, CSV, IMEDS, netCDF) | 5 |
+| Charts (a `Shape` for the lines and our overlays, D67, D128), the expanded chart (D58), export (PNG, vector PDF D68, CSV, IMEDS, netCDF) | 5 |
 | Several stations compared at once (D59) | 5, after GM |
 | Options pane of Add data, ADCIRC, D-Flow FM, generic netCDF, HWM files | 6 |
 | Pairing (D51, D71), datum shift by hand (D52), skill statistics (D53), HWM layer and classes (D54), project colors overridden (D56) | 6 |
@@ -120,7 +120,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | Seam | Phase 4 provides | Used by |
 |---|---|---|
 | `app::SeriesListModel` | the selection's series as values, each with label, quantity, unit, datum, color role and visibility | Phase 5 chart model, export |
-| Details chart slot | a `Loader` whose item takes `series`, `displayZone` and `unitSystem` as required properties; Phase 4 loads a placeholder | Phase 5 `ChartView` |
+| Details chart slot | a `Loader`, active while there are data, of `ChartView`, which takes the `Chart` and its panel surface; the chart's content carries the units and the zone | `docs/chart-design.md` §7.1 |
 | `ModalHost` | an in-window modal with a scrim, Escape and focus return | expanded chart (D58) |
 | `view::StationRef` | the identity of anything selectable on the map | D59 compare, Phase 6 layers |
 | `app::ProjectLayerListModel` | project layers with kind, palette slot, visibility and payload | Phase 6 model and HWM layers |
@@ -205,7 +205,7 @@ design change never touches what the CLI links (D77).
 | `providers` | GP: `SerialQueue` (§3.4); `keep` and `KeptChain` (rule 2 as a type) and `run_guarded`, from `src/cli/qt/session.hpp:79-103`; cache hits finished on the Network's thread; `CatalogStore::refresh` reworked (§4.5) |
 | `view` | `StationRef` and `LayerId`; each type's default visibility (§5.2); the marker radius table, the station-layer table and `pick` (§5.3); `build_station_payload` and `build_project_payload` (§5.2); time-range presets; CO-OPS product menu rows; palette slots; `resolve_dark` and `frosting_enabled` (§6); `parse_user_settings` and `serialize_user_settings` (§4.10); the watchdog decision (§6.5) |
 | `app` | composition objects and view-models (§4), `SettingsStore`, `SettingsWriter`, `SecretStore`, `Clock` and timers, search folding, messages |
-| `ui` | QML modules `MetOceanViewer.Design` and `MetOceanViewer`; the composition function; font registration; `QML_FOREIGN` registrations; map glue (sprite files and `GlyphSprite`, style expressions, `css()`); `RenderEnvironment` and the frame watchdog |
+| `ui` | QML modules `MetOceanViewer.Design` and `MetOceanViewer`; the composition function; font registration; `QML_FOREIGN` registrations; map glue (sprite files and `GlyphSprite`, style expressions, `css()`); the renderer's facts and, with G8, the frame watchdog |
 
 The packaged-`proj.db` startup step, which `ui` and the CLI each had, lives in `io`
 (`io::use_projection_data_dir_if_present`), not in `app` as revision 2 planned: the CLI calls
@@ -259,7 +259,7 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
   QtKeychain links Qt DBus on Linux, which the link rule below allows.
 - **Link rule.** `Layering.cmake` gains a per-layer list of forbidden Qt modules, matched
   like the existing tokens: `MOV_LAYER_app_QT_FORBIDDEN Gui Qml QmlIntegration Quick
-  QuickControls2 QuickTemplates2 Location Positioning Widgets Graphs`. Each pattern is
+  QuickControls2 QuickTemplates2 Location Positioning Widgets`. Each pattern is
   anchored to a whole module name (`^Qt6?::Qml$`, `Qt6Qml(\.|$)`, …), so `Qml` never matches
   `QmlIntegration` by prefix. A case in `tests/cmake/layering` links `Qt6::Qml` into an `app`
   target and must fail the configure.
@@ -325,7 +325,7 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
 |---|---|
 | GUI thread | all `app` state, every view-model, the `Network` and every provider `fetch` (PD §6.4), QML |
 | global pool | payload builds, display derivation of fetched series, search (if G11's measurement says so), sprite encoding and writes, catalog reads and settles inside providers |
-| netCDF queue (`SerialQueue`) | `io::detect_file` and every netCDF read; netCDF-C is not thread-safe (`src/io/include/mov/io/netcdf/file.hpp:8`) |
+| netCDF queue (`SerialQueue`) | `io::detect_file`, every netCDF read and an export's netCDF write; netCDF-C is not thread-safe (`src/io/include/mov/io/netcdf/file.hpp:8`) |
 | settings queue (`SerialQueue`) | `QSettings` writes and `sync()` |
 | keychain thread (a `QThread` with its own event loop, one per process) | every QtKeychain job and the plain-text fallback's file I/O (§4.12) |
 | render thread | MapLibre (style changes applied during sync), shaders, watchdog timestamps (§6.5) |
@@ -373,7 +373,9 @@ still has (PD §6.4).
 - `TaskStop::cancel()` stops that one task, under the queue's mutex: a task still queued is
   taken out and its future finishes cancelled at once, without waiting for the worker; the
   running task is cancelled only if it is that task, and sees it at its next poll; a
-  finished task, or a queue that is gone, is left alone. `result.cancel()` also reaches the
+  finished task, or a queue that is gone, is left alone. `drop_if_queued()` takes the task out
+  only while it is queued, and says whether it did: for a task whose value must not be lost once
+  it runs (an export's write). `result.cancel()` also reaches the
   token, but a queued task then waits for the worker to drop it.
 - The queue keeps its own pending tasks, in a deque under its mutex. One worker runnable,
   made once, on the queue's one-thread pool (threads never expire) takes the next task when
@@ -402,6 +404,13 @@ still has (PD §6.4).
 **Teardown order** (after `exec()` returns; the engine, then `AppState`, then
 `AppServices`, §4.1). `AppServices`' header (`src/app/include/mov/app/app_services.hpp`)
 states the order; this is the same list:
+0. **`Export` raises its stop flag** (in its destructor, as `AppState` goes), and waits for nothing.
+   Whether to ask the user is settled earlier, as the window closes or as the session ends (decision
+   129, `docs/chart-design.md` §6.4). A file being written on the pool or the netCDF queue stops at
+   the writer's next poll, and the file it was to replace stays as it was. An image is made on a
+   pool of its own, `CompositionRoot::image_pool_`, a member declared before `state_`. That pool
+   joins right after `AppState` is gone. So its task, which uses fonts, ends before
+   `~QGuiApplication` removes them. A paint polls the stop every few strokes.
 1. **Both queues' shutdowns start, in the destructor's body,** so neither waits behind the
    other's join. The netCDF queue cancels every task (`NetcdfQueue::cancel_all()`); the
    running read stops at its next poll. The settings writer (`SettingsWriter::shut_down()`)
@@ -462,11 +471,15 @@ AppServices  (owner; seen only by run_application)
   NetcdfQueue(SerialQueue), Network(QnamTransport), Coops/Usgs/NdbcProvider,
   CatalogStore, UpdateCheck
 MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's MapboxCheckChoice)
+FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
-  Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, MapPointer,
-  MapMarks, Query, SelectionFetch, Details, StationSearch, Favorites, Recents,
-  NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
-  CatalogStartup
+  Appearance, NotificationListModel, StationLayers, ProjectLayerListModel, MapCamera,
+  MapboxSetting, MapSettings, Selection, DisplaySetting, Query, MapScale, SelectionFetch,
+  Details, Compare, OverlapTrial, StationsHere, AlsoHere, MapPointer, MapMarks, Export,
+  QuitGuard, CatalogRefresher, CatalogStartup, FirstRun, Favorites, Recents, StationSearch,
+  ReleaseCheck, SettingsPage, SidePanelState, UsgsKeySetting, AddData
+Compare      (composition only, owned by AppState)
+  CompareSet, CompareData, CompareUndo, CompareChartFeed, ComparePanel, CompareAnnouncer
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 ```
 
@@ -483,16 +496,17 @@ QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 - **Destruction order:** first the engine, then `AppState` (the view-models), then
   `AppServices`, whose teardown is §3.4's list.
 - **The injection seam** is `CompositionRoot(AppServicesOptions, MapboxCheckChoice)` (G5,
-  G7d): the settings file, the catalog cache directory and the transport factory, as
-  `cli::qt::RunnerConfig` does for the CLI, and how the Mapbox token is checked, which has
-  no default (`MapboxApi` for the application, `NoMapboxCheck` for the self-test and most
-  tests; §5.1). `AppServicesOptions::for_user()` is the application's (`settings.ini` in
-  `QStandardPaths::AppConfigLocation`, `CatalogStore::default_cache_dir()`,
+  G7d): the settings file, the catalog cache directory, the transport factory and what the
+  application's clock starts at (`clock_start`: the computer's time, or the day of the recorded
+  data that a test shows), as `cli::qt::RunnerConfig` does for the CLI, and how the Mapbox token
+  is checked, which has no default (`MapboxApi` for the application, `NoMapboxCheck` for the
+  self-test and most tests; §5.1). `AppServicesOptions::for_user()` is the application's
+  (`settings.ini` in `QStandardPaths::AppConfigLocation`, `CatalogStore::default_cache_dir()`,
   `QnamTransport`). It reads no file: constructing a user-scope `QSettings` only to ask its
   file name would read the INI files; `in_directory(dir)` puts both
   files in a scratch directory, for the render self-test and the tests, which must not touch
-  the user's. The clock and timer source are not injected yet: the first test that needs a
-  `ManualTime` behind the real window adds them.
+  the user's. The clock itself and the timer source are not injected yet: the first test that
+  needs a `ManualTime` behind the real window adds them.
 - **Cancellation on destruction:** a view-model's destructor does not need `cancelChain()`.
   Destroying the context drops its continuations, and the `Network`'s destruction cancels
   the jobs.
@@ -507,8 +521,8 @@ QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
   (one per provider, its stall timer, its progress for Settings) and is started by the user
   long after the startup is done.
 
-Wiring (each row: who calls or signals whom; the graph is acyclic except the one write
-marked ★):
+Wiring (each row: who calls or signals whom; the graph is acyclic except the two writes
+marked ★ and ★★):
 
 | Source | Signal or call | Consumer |
 |---|---|---|
@@ -521,26 +535,53 @@ marked ★):
 | `CatalogRefresher` | `post(Toast)` (requested refreshes) | `NotificationListModel` |
 | QML map | `setView(ViewBox)` | `MapCamera` |
 | `MapCamera` | `settled()` (debounced, §5.4); `settled_view()` | `StationLayers` (`set_count_box`, in-view counts) |
-| QML map | `tapAt(point)`, `hoverAt(point)`, `hoverExited()` | `MapPointer` |
-| `MapPointer` | `select(ref)` | `Selection` |
-| `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`) | marks recomputed | `MapMarks` → ring sources, labels, `flyRequested` (QML) |
+| QML map | `tapAt(point, modifiers, press, tapCount)`, `hoverAt(point)`, `hoverExited()` | `MapPointer` |
+| `MapPointer` | `select(ref)`; with Shift `toggle(ref)`; `open_at(ref)` | `Selection`; `CompareSet`; `StationsHere` (§5.5) |
+| `StationSearch` | `add(ref)` (Shift+Enter) | `CompareSet` |
+| `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`), `StationLayers` (`countsChanged`), `ProjectLayerListModel` (`layersChanged`), `CompareSet` (`added`, `removed`) | marks recomputed | `MapMarks` → ring sources, labels, the compared stations' source, `flyRequested` (QML) |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
 | `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `Recents` |
 | `Selection` | `revealRequested` (a station chosen from search, favorites or recents) | `MapMarks` (fly-to), `Recents` (first, even when already selected) |
 | `StationLayers` | `installed(noaa_coops)` | `Query` (relists the selected CO-OPS station) |
+| `StationLayers` | `installed(source)` | `CompareSet` (relists its members), `ComparePanel` (names its rows again) |
+| `Selection` | `changed` | `ComparePanel` (the candidate row) |
+| `CompareSet` | `added`, `removed`, `shownChanged`, `highlightedChanged` | `ComparePanel` (its rows, the candidate) |
+| `CompareData`, `CompareChartFeed` and its `Chart` | `stateChanged`, `rangeChanged`; `measureChanged`; `contentChanged` | `ComparePanel` (the rows' words, the title, the unit) |
+| `CompareSet`, `CompareData` | `added`, `removed`, `letIn`, `addRefused`, `takenOut`, `layerForgotten`, `cleared`, `restored`; `stateChanged` | `CompareAnnouncer` → `ComparePanel::announced` (QML) or `NotificationListModel` |
+| `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareData` (its members' fetches, on the next turn) |
+| `DisplaySetting` | `changed` | `Details`, `CompareData` (they display what they hold again) |
+| `CompareData` | `stateChanged`, `rangeChanged` | `CompareChartFeed` (the lines, the window) |
+| `CompareSet` | `added`, `removed`, `shownChanged` | `CompareChartFeed` (the span, the lines, all flags to its `Chart`) |
+| `DisplaySetting`, `StationLayers` | `changed`; `installed(source)` | `CompareChartFeed` (the zone, the lines' names) |
+| `CompareChartFeed`'s `Chart` | `visibilityChanged` (the chart's legend) | `CompareChartFeed`, which calls `CompareSet::set_shown` ★★ |
+| `CompareData` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) and `ProjectLayerListModel::find` (a project station's data) | `CompareSet` (USGS menus; emits nothing) |
+| `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)`, `highlight(id)` | `CompareSet` |
+| `ComparePanel` | `clear()`, `undo()` | `CompareUndo` |
+| `CompareUndo` | `clear()`, `put_back(kept)`; `set_range` | `CompareSet`; `CompareData` |
+| `CompareSet`, `ProjectLayerListModel`, `StationLayers` | `added`; `removed(id)`; `installed(source)` | `CompareUndo` (the offer ends, loses the layer's stations, relists the choices) |
+| `CompareUndo` | `offerChanged` | `ComparePanel` (the emptied card's words) |
+| `ComparePanel` | `set_measure`; `retry(id)`, `cancel(id)`, `set_range` | `CompareChartFeed`; `CompareData` |
+| `ComparePanel` | `start_with(choice)`, then `select(ref, fly_to)` | `Query`, `Selection` (a member's Details) |
+| `ProjectLayerListModel` | `removed(id)` | `Selection`, `CompareSet` (`forget_layer`) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
-| `Query` | `displayChanged` (units, zone, NDBC column) | `Details` (re-derive) |
+| `Query` | `displayChanged` (NDBC column) | `Details` (displays again) |
+| `Query` | `fetchAsked` ("Fetch range") | `SelectionFetch` |
 | `SelectionFetch` | calls `Query::adopt(id, SiteSeries)` ★ | `Query` (USGS menus; emits neither signal) |
-| `SelectionFetch` | `outcome(generation, FetchOutcome)` | `Details` |
+| `SelectionFetch` | `started`, `progressed`, `outcome`, each with its generation | `Details` |
 | `Details` | `retry()`, `cancel()` | `SelectionFetch` |
 | any view-model | `post(Toast)` | `NotificationListModel` |
-| `Appearance` | `dark`, `frosted` | `Tokens` inputs (bound once in `Main.qml`; `frosted` from G8) |
-| `RenderEnvironment` (ui) | renderer facts, watchdog trips | `Appearance` |
+| `Appearance` | `dark`, `reduceMotion`, `frosted` | `Tokens` inputs (bound once in `Main.qml`; `frosted` from G8) |
+| `ui::tell_renderer` | whether the renderer is a GPU | `Tokens.motion` (through `Main.qml`, §6.7) |
 | `StationLayers`, `ProjectLayerListModel` | payload changes | map glue (ui) |
 
 ★ `Query::adopt` installs the USGS series menu and chooses its series (`core::usgs::default_series`,
 or the user's series on a second adoption). It does not emit `requestEdited`, so no edge returns
 to `SelectionFetch`. A test asserts that.
+
+★★ Who is shown goes both ways: `CompareSet::shownChanged` → `CompareChartFeed` →
+`Chart::visibilityChanged` → `CompareChartFeed` → `CompareSet::set_shown`. It ends there, for two
+reasons. The feed gives the chart all of the set's flags at once, and does not listen to the chart
+while it does. And neither side emits for a flag that it had already (`docs/chart-design.md` §6.3).
 
 **A click, end to end:**
 1. The map's `TapHandler` (`MapPointerArea.qml`) calls `mapPointer.tapAt(point)`.
@@ -555,8 +596,8 @@ to `SelectionFetch`. A test asserts that.
    - `SelectionFetch` coalesces the change with any query change made in the same turn and
      starts one fetch.
 4. The fetch's GUI stage (§4.3) emits `outcome(Fetched{raw})`.
-5. `Details` starts a pool derivation keyed on (raw, units, zone) and installs the result in
-   a GUI continuation (§4.4).
+5. `Details` derives the display on the pool and installs the result in a GUI continuation
+   (§4.4).
 6. The panel's bindings update.
 
 **One search, end to end** (§4.8):
@@ -600,157 +641,146 @@ to `SelectionFetch`. A test asserts that.
   `QueryProblem` is shown in Details and never sent. A query is state, not a
   request: whether to fetch again is decided by comparing the requests, not the queries.
   A Latest range resolves at `now` floored to the minute, so requests compare equal only
-  when made at the same `now`: `SelectionFetch` keeps the `now` of the request it sent and
-  makes `view::edited_request(query.request(), sent_now)` again to compare.
+  when made at the same `now`: `SelectionFetch` keeps the `now` of the request it sent
+  (`SentRequest`) and makes `view::edited_request` at it again to compare.
 
 ### 4.3 The selection fetch
 
-`SelectionFetch` owns the fetch of the current selection and nothing else:
-- `pending_` (a `KeptChain`, §3.4 rule 2);
-- the generation;
-- the stall timer.
+Two objects share the work:
+- **`app::StationFetch`** (`mov/app/station_fetch.hpp`) fetches one station's data: one request at a
+  time, given to it whole. It knows no `Selection` and no `Query`, so the compare set holds one for
+  each member (`docs/chart-design.md` §6.3).
+- **`app::SelectionFetch`** (`mov/app/selection_fetch.hpp`) drives one for the current selection:
+  it turns changes of `Selection` and `Query` into requests. `AppState::selection_fetch()` is C++
+  only, not registered for QML. Its signals, `generation()`, `loading()` and `stale_dropped()` are
+  its `StationFetch`'s.
 
-The progress watch is the `KeptChain`'s own (`keep` with a progress callback, below).
+**`SelectionFetch`:**
+- **One fetch per turn.** `Selection::changed` stops the fetch in its own turn, so a result for the
+  previous station cannot land in between. `Query::requestEdited` stops it only when
+  `view::edited_request` at the sent request's `now` differs from the request sent (`sent()`,
+  §4.2). Either schedules one restart, on a zero-delay timer from the `TimerSource`, so a selection
+  that also changes the query costs one fetch. `Query::fetchAsked` restarts as §4.7 says.
+- **`cancel()`** (the panel's button) stops the fetch in flight, or the restart due this turn, with
+  the outcome `Cancelled`. It does nothing when neither is there. What `Details` shows then is in
+  §4.7.
+- **`retry()`** restarts now, with the current selection and query.
 
-Its typed outcome is a variant: `Fetched{shared_ptr<const RawSeries>}`, `Failed{fetch::Failure}`,
-`Stalled`, `Cancelled`, or `NotOffered{QueryProblem}`. Every kept chain is a `KeptChain`:
-the owner cancels it but never reads it.
-
-```cpp
-void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // GUI thread
-  Head<Result<RawSeries>> head = provider.fetch(request, options);  // Network's thread (GP)
-  const auto stage = ++stage_;
-  KeptChain chain = keep(std::move(head), *this,
-      [this, gen](QFuture<Result<RawSeries>> f) {
-        auto result = take_finished(f);
-        if (gen != generation_) { ++stale_dropped_; Q_EMIT staleDropped(); return; }
-        finish(gen, std::move(result));          // outcome(Fetched or Failed)
-      },
-      [this, gen](fetch::Progress p) { on_progress(gen, p); });  // see Progress below
-  if (stage_ == stage) pending_ = std::move(chain);  // a continuation that ran inside
-}                                                     // then() may have started a later stage
-```
-
-- **One fetch per turn.** `Selection::changed` and `Query::requestEdited` mark the fetch
-  dirty. A zero-delay timer then calls `restart()` once, so a selection that also changes
-  the query costs one fetch.
-- **`restart()`** first stops the current fetch:
-  - `pending_.cancel()`, which also drops the chain's watch and its queued calls;
-  - stop the stall timer;
-  - increment the generation.
-
-  Then it builds the request. A `QueryProblem` gives `NotOffered`, and nothing is fetched.
-- **USGS is two explicit stages.** `view::edited_request` gives `SeriesFirst{id}` for a site
-  whose series are not adopted yet. The first stage is `usgs.series(id).then(this, f)`,
-  stored in `pending_`. `f` drops the result if the generation changed. Otherwise it calls
-  `query.adopt(id, site)` (the id and the `SiteSeries` travel as one value from the fetch),
-  which chooses the series: the user's on a second adoption (Retry, refresh) when the site
-  still has it, else `core::usgs::default_series` (`core`'s default order, at the
-  sublocation `usgs::map_default` picks). `f` then makes
-  `view::edited_request(query.request(), now)` again: a `QueryProblem` (no series to
-  ask: `usgs::NotOffered::parameter`) gives `NotOffered`; a `ProviderRequest` goes to
-  `start_data(gen, …)`, which replaces `pending_`.
-  So one `pending_.cancel()` stops whichever stage is running. `unwrap()` is not used: it
-  cancels the nested future only when the outer one was already cancelled
-  (`qfuture_impl.h:871-875`).
-- **Stall timeout** (S8). The timer restarts at every progress change and at the USGS stage
-  switch, and fires after 120 s without either. A progress change restarts it only while the
-  state is `Loading` for the current generation, so a late change cannot rearm the timer of
-  a fetch that has ended. It then cancels as `restart()` does and
-  emits `Stalled`. The duration comes from `TimerSource` (§4.11), so tests drive it. The
-  `Network`'s own limits still apply per exchange (30 s without a byte, the throughput floor,
-  PD §5.3). The stall timer covers what they do not: waiting behind the origin gate and
-  cool-downs. No deadline is set in `FetchOptions` (§12).
-- **Progress** (D82): `done of total` from the head's read-only `ProgressView` (PD §6.4),
-  through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch`. The
-  stage drops the watch, hands on the latest progress if it was not heard yet (that one
-  call synchronously, with the stage's rules), then calls `f`; `cancel()` drops the watch
-  too. So the last change is always heard before the result, and none after the result
-  or the cancel, whatever order Qt dispatches queued calls in. A cancel made in that
-  last call stops `f`. With a plain `head.progress().watch()` neither holds. A job
-  finishes in the turn that reports its last change always when the last unit ends a
-  fetch that fails, and when its merge finishes before the continuation is attached.
-  The last `{n, n}` then arrives after the stage (PD §6.4).
-  Progress is mapped to the state only while it is `Loading` for the current generation.
-- **Cancel** (the panel's button) stops the fetch as `restart()` does. If the last `Ready`
-  result has the current `StationRef` and query, `Details` shows it again. Otherwise the
-  state is `Cancelled`, which has a Retry button.
-- **Retry** runs `restart()` with the current selection and query.
-- **Stale results are observable.** `stale_dropped()` counts them and `staleDropped` signals
-  each one, so tests assert the drop rather than the absence of a change.
-
-**As built (G10b).** `mov/app/selection_fetch.hpp`; `AppState::selection_fetch()` (C++ only,
-not registered for QML).
-- **Outcome.** `FetchOutcome` is `Idle` (nothing selected, or a project station), `Unlisted{
-  view::CoopsUnlisted}`, `NotOffered{QueryProblem}`, `Fetched`, `Failed{fetch::Failure}`,
-  `Stalled` or `Cancelled`. `Fetched` holds the `RawSeries` (a variant of
-  `fetch::Fetched<P::Value>` for each `P` of `providers::DataProviders`, the trail included)
-  as a non-null `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the
-  pool.
+**`StationFetch`:**
+- **Requests.** `start(EditedRequest, now)` stops the fetch in flight and makes the request.
+  `sent()` is the request last made and its `now`. `stop()` ends the fetch without an outcome.
 - **Providers.** `FetchProviders` is `providers::DataProviderRefs`, a reference per
   `DataProviders` entry. A request goes to the provider whose `Request` is its alternative
   (`providers::provider_for`); `core::ProviderRequest` is checked to have one alternative per
   provider, in the list's order (decision 105).
-- **Signals.** `started(gen)` (loading, progress unknown), `progressed(gen, FetchStep,
-  fetch::Progress)`, then one `outcome(gen, FetchOutcome)`. All three carry the generation
-  of the fetch they belong to, so Details can pair an outcome with its `started`. Each stop
-  moves `generation()` on, so after `Cancelled` or `Stalled` it is past the outcome's.
-  `Idle`, `Unlisted` and `NotOffered` have no `started`, and neither has a `Cancelled` for
-  a restart that was due but had not begun. A fetch stopped by a later change emits no
-  outcome; the next restart's signals follow.
-- **Progress is per step.** `FetchStep{number, count}`: a USGS site whose series are not
-  adopted yet takes two steps (the series 1 of 2, the data 2 of 2), any other fetch one.
-  Within a step `done` and `total` never decrease; the next step starts from its own start.
-- **Calls.** `cancel()` stops the fetch in flight, or the restart due this turn, and ends it
-  `Cancelled`; it does nothing when neither is there. `retry()` restarts now. `loading()`
-  and `generation()` read the state.
-- **Stops at once.** `Selection::changed` stops the fetch in its own turn, not at the
-  restart: a result for the previous station must not land in between. `requestEdited`
-  stops it only when `edited_request` at the sent request's `now` differs from the request
-  sent. Either schedules the one restart (a zero-delay timer from the `TimerSource`).
-- **USGS.** The series stage's value is the id and the `SiteSeries` together; the data
-  request after `adopt` uses the clock's `now` then, and becomes the request sent.
-- **Stale drops** cannot happen while `KeptChain::cancel` holds its contract: a cancelled
-  chain never runs its stage. The tests and the `[stress]` cases
-  (`mov_app_selection_fetch_stress`) assert the count stays 0.
+- **Outcome.** `FetchOutcome` is `Idle` (nothing selected), `InMemory{station}` (a project station,
+  which is not fetched), `Unlisted{view::CoopsUnlisted}`, `NotOffered{QueryProblem}`, `Fetched`,
+  `Failed{fetch::Failure}`, `Stalled` or `Cancelled`. `Fetched` holds the `RawSeries` (a variant of
+  `fetch::Fetched<P::Value>` for each `P` of `providers::DataProviders`, the trail included) as a
+  non-null `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the pool.
+- **Signals.** `started(gen)` (loading, progress unknown), `progressed(gen, FetchProgress)`, then
+  one `outcome(gen, FetchOutcome)`. All three carry the generation of the fetch they belong to.
+  - Each stop increases `generation()`, so after `Cancelled` or `Stalled` it is higher than the
+    outcome's.
+  - `Idle`, `InMemory`, `Unlisted` and `NotOffered` have no `started`, and neither has a
+    `Cancelled` for a restart that was due but had not begun.
+  - A fetch stopped by a later `start()` or by `stop()` emits no outcome.
+  - Signals are synchronous. When a slot starts another fetch from inside an emission, the new
+    generation's signals reach the later slots first. So where several listen, each drops a signal
+    older than the last one it saw.
+  - A generation belongs to one object: two fetches count from the same start.
+- **One chain.** The fetch in flight is one `KeptChain` (§3.4 rule 2), `pending_`: one cancel stops
+  whichever stage runs. A stage that `keep()` runs at once may have started the next one, so
+  `keep_stage` stores a chain only if no later stage has begun meanwhile.
+- **USGS is two stages.** `view::edited_request` gives `SeriesFirst{id}` for a site whose series are
+  not adopted yet. The first stage fetches them. It hands the id, the `SiteSeries` and the clock's
+  `now` of that moment to the `AdoptSeries` sink, `(id, SiteSeries, now) -> EditedRequest`.
+  - `SelectionFetch`'s sink calls `Query::adopt`, which chooses the series: the user's on a second
+    adoption (Retry, refresh) when the site still has it, else `core::usgs::default_series`
+    (`core`'s default order, at the sublocation `usgs::map_default` picks). It then makes the
+    query's request again.
+  - A `QueryProblem` (no series to ask: `usgs::NotOffered::parameter`) ends in `NotOffered`; a
+    `ProviderRequest` is the second stage, and becomes the request sent.
+  - A sink that stops or restarts the fetch ends that stage.
+  - `unwrap()` is not used: it cancels the nested future only when the outer one was already
+    cancelled (`qfuture_impl.h:871-875`).
+- **Stall timeout** (S8). One rule covers every fetch: the selected station's, a compared one's and a
+  catalog refresh. It is `app::StallClock`, 120 s, which `StationFetch` and `CatalogRefresher` each
+  hold.
+  - The clock starts again at each sign of life (`fetch::Progress::signs`, PD §6.4): the fetch's own
+    progress, any byte of its answers included. While the fetch waits at the origin gate, the host's
+    answers to anyone count too: an answer, or each full 64 KiB of one. The clock also starts again
+    when a USGS fetch goes to its second stage.
+  - Being let through the gate is no sign, nor is a timeout. So everyone who waits for a silent host
+    hears of it after 120 s, while six buoys at 25 s a file can wait their turns.
+  - The clock stands still only in a pause that the server asked for (Retry-After;
+    `Activity::held`), and starts again when that is over. No fetch waits out a pause longer than
+    `RetryPolicy::max_retry_after` (120 s too, but a limit of its own). Each fetch that needs the
+    host fails `RateLimited` at once, until no more than that limit is left. A fetch that is waiting
+    out a shorter pause of its own fails when that is over. The message says when to try again: in
+    so many minutes, or in an hour, the longest a host is held (PD §5.3).
+
+  When the clock runs out the fetch is stopped and ends `Stalled`. The timer comes from
+  `TimerSource` (§4.11), so tests drive it. The `Network`'s own limits still apply per exchange (30
+  s without a byte, the throughput floor, PD §5.3). No deadline is set in `FetchOptions` (§12).
+- **Progress** (D82): `done of total` from the head's read-only `ProgressView` (PD §6.4),
+  through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch`.
+  - The stage drops the watch. If the latest progress was not heard yet, it hands that on in one
+    synchronous call, with the stage's rules. Then it calls `f`. `cancel()` drops the watch too. So
+    the last change is always heard before the result, and none after the result or the cancel,
+    whatever order Qt dispatches queued calls in. A cancel made in that last call stops `f`.
+  - With a plain `head.progress().watch()` neither holds, because a job can finish in the same turn
+    that reports its last change. That is always so when the last unit ends a fetch that fails, and
+    also when the merge finishes before the continuation is attached. The last `{n, n}` then arrives
+    after the stage (PD §6.4).
+  - `progressed` carries `FetchProgress{step, units, wait}`, and comes only when that changed.
+    `step` is a `FetchStep{number, count}`: a USGS site whose series are not adopted yet takes two
+    steps, any other fetch one. Within a step the units done and known never decrease.
+  - `wait` says "Waiting for other requests", or that the service asked for a pause, once the fetch
+    has waited for a second (`wait_told_after`, PROVISIONAL). So the spacing between a fetch's own
+    requests never shows.
+- **Stale drops.** A cancelled chain never runs its stage, but a head that has already finished at
+  `keep()` runs its stage inside `keep()`, before `pending_` holds the chain. A job that ends in its
+  first steps does that: an NDBC range wholly after now plans no units. A `progressed` slot that
+  stops the fetch at that point reaches no chain. The generation check then drops the stage's result
+  as stale; without it an outcome would follow the stop. `stale_dropped()` counts the drops and
+  `staleDropped` signals each, so tests assert the drop rather than the absence of a change.
+  Elsewhere the count stays 0.
+- **It is never destroyed from inside its own signals or its sink**: the stage goes on using the
+  object after it emits. An owner that drops one from there stops it and calls `deleteLater()`. The
+  destructor checks the rule (`qFatal`), and `notifying()` says whether the fetch is inside such a
+  call. A fetch waiting for its deferred delete still holds its sink, and the sink captures the
+  owner. So the fetch is a `QObject` child of that owner, or is never started again.
+- **Tests.** `test_station_fetch.cpp` drops a fetch from `started`, `progressed`, the outcome, the
+  stall's outcome and the sink. The `[stress]` cases (`mov_app_station_fetch_stress`) add, restart,
+  cancel and drop up to six fetches at random, some from their own signals and sink, at the gate's
+  pace too. They check one outcome per generation, and that every fetch ends by itself before the
+  final restart. They do not reach QTBUG-151272's path (a stage attached to a finished head, then
+  cancelled), which rule 2 excludes. `test_selection_fetch.cpp` has the selection's side, and
+  `mov_app_selection_fetch_stress`.
 
 ### 4.4 Display derivation
 
-`Details` derives what the panel shows from `Fetched{raw}`: series in display units, labels,
-`quick_stats`, and `residual` for an observed/predicted pair. It reads units and zone from
-`Query` when it starts a derivation:
+`Details` derives what the panel shows from a `Fetched` outcome, or from a project layer's table:
+series in display units, labels, the tiles, the residual of an observed and predicted pair, and the
+chart's content (`docs/chart-design.md` §6.2). §4.7 has the rules of a display. Its inputs are
+`DisplayInputs`: the units and the zone, which `DisplaySetting` holds, and the NDBC column. The
+`Query` holds the choice of column with the station; `view::shown_column(choice, has)` gives the
+column shown.
 
-```cpp
-const auto key = ++display_generation_;
-QtConcurrent::run(derive, raw /* shared_ptr<const> */, units, zone)
-  .then(this, [this, key](QFuture<Displayed> f) {
-    auto d = take_finished(f);
-    if (key != display_generation_) return;      // superseded: dropped
-    install(std::move(d));
-  });
-```
+- It runs on the pool, with the inputs read when it starts. A generation (`display_generation_`)
+  drops a result that something newer has overtaken; the task is never cancelled, and its future
+  never stored in a chain.
+- `DisplaySetting::changed` and `Query::displayChanged` run it again on the raw series held.
+  Nothing is fetched.
+- Statistics are computed from the converted series.
 
-- The derivation's future is never stored in `pending_` and never cancelled. A superseded one
-  finishes on the pool and is dropped.
-- `Query::displayChanged` (units, zone, NDBC column) re-runs the derivation on the raw data
-  already held. The zone is `Query::display_zone()`; the NDBC series shown is
-  `view::shown_column(choice, has)`.
-  Nothing is fetched again.
-- Statistics are converted as scalars where the conversion is affine, so they are not
-  recomputed.
-
-**State.** `Details::state()` returns `const DetailsState&`, the variant that tests assert on:
-`Empty`, `NotOffered{QueryProblem}`, `Loading{done, total}`, `Ready{shared_ptr<const Displayed>,
-StationRef, RequestState}`, `Cancelled`, `Stalled`, or `Failed{Message}`. QML sees a projection:
-- `kind`, a `Q_ENUM` that the panel switches on with a `StackLayout`;
-- `progressDone`, `progressTotal`, `messageTitle`, `messageBody`, `canRetry`; as built
-  (G13a) the messages of Failed, Stalled, NotOffered and Unlisted are plain sentences
-  naming the provider, with a next step where one helps ("Couldn't reach NOAA CO-OPS." /
-  "Check your internet connection."), from `mov/app/details_words.hpp`; the technical
-  account (`fetch::describe`: the window, the host, the reason) is `messageDetails`,
-  which the panel keeps behind a "Details" button, collapsed for each new message;
-- the header fields;
-- `stats` and `series`, two list models.
+`Details::state()` returns `const DetailsState&`, the variant that tests assert on (§4.7). QML sees
+a projection of it. The messages of `Failed`, `Stalled`, `NotOffered` and `Unlisted` are plain
+sentences naming the provider, with a next step where one helps ("Couldn't reach NOAA CO-OPS." /
+"Check your internet connection."), from `mov/app/details_words.hpp`; the technical account
+(`fetch::describe`: the window, the host, the reason) is `messageDetails`, which the panel keeps
+behind a "Details" button, collapsed for each new message.
 
 ### 4.5 Startup, catalogs and refresh
 
@@ -819,9 +849,9 @@ GP changes `CatalogStore::refresh` in two ways so that these rules can hold:
   provider, reused with `setFuture` (§3.4 rule 3).
 
 `app::CatalogRefresher` runs the refreshes (G6). One per provider at a time:
-- **Stall.** A refresh whose build reports no progress for 120 s (`refresh_stall_timeout`) is
-  stopped as stalled. Progress is any change: a request done, or 64 KiB more body bytes
-  (`fetch::Progress::received_bytes`, PD §6.4), so a large page on a slow link is not a stall.
+- **Stall.** A refresh whose build has no sign of life for 120 s (`refresh_stall_timeout`) is
+  stopped as stalled, by the same clock as a station's fetch (§4.3): a large page on a slow link is
+  not a stall, nor is a turn behind stations that are being loaded from the same host.
 - **A request during a refresh** of the same provider joins it: that refresh now ends in a
   toast. During a stop it is refused. `refresh<P>()` returns `RefreshStart{started, joined,
   stopping, no_catalog}`; a requested call's result is kept in `state<P>().last_request` for
@@ -887,19 +917,25 @@ measures on a GPU. Moving the inflate off the GUI thread is a follow-up (§10).
 Errors stay values up to `app`. `app::to_message` (`mov/app/to_message.hpp`) builds
 `Message{title, body, details}` (`mov/app/message.hpp`) from `fetch::describe` (PD §6.9),
 `io::Error`, a netCDF queue's `ReadError`, `RefreshProblem`, `QueryProblem` and the settings
-file's errors. For a span of rejected settings it returns `optional<Message>`: none when the
-span is empty. QML shows messages as plain text only.
+file's errors. An export's words are `mov/app/export_words.hpp`'s. For a span of rejected
+settings it returns `optional<Message>`: none when the span is empty. QML shows messages as plain
+text only.
 
 `NotificationListModel` holds toasts, shown bottom center. Its rows are the visible toasts
-(roles `kind`, `title`, `body`, `details`, `actions`); QML calls `dismiss(row)` and
+(roles `kind`, `title`, `body`, `details`, `actions`, `progress`); QML calls `dismiss(row)` and
 `act(row, action)`, which check the indices.
+- **Work under way:** `Toast::work`, a `ToastWork{optional<ToastProgress>}`, marks a toast that
+  tells of something still running: it stays until its source ends it. `ToastProgress{done,
+  total}` is there only when the extent is known; an export's is not, so its toast has no bar.
 - **Kinds:** info, success, warning, error.
 - **Lifetime:** errors stay until dismissed; the others leave after 6 s (from `TimerSource`).
 - **Limit:** at most three are visible; a fourth waits.
 - **Coalescing:** a toast with the kind, title and body of one still waiting replaces it in
   place, so a repeated failure queues one toast, not a row of the same one. The newer
   toast's origin answers its actions. Visible toasts are left alone.
-- **Announcement:** each new toast is announced (`Accessible.announce`).
+- **Announcement:** each new toast is announced (`Accessible.announce`), and again when its kind
+  or title changes ("Exporting…" that became "The export failed"). A new body or a step of the
+  progress is not.
 
 A toast names where it comes from once: `Toast{kind, message, optional<ToastOrigin>}`, with
 `ToastOrigin{QPointer<ToastSource> source, RequestGeneration generation,
@@ -915,8 +951,9 @@ signal carries the source; the model does not use `sender()`).
 - A toast without an origin (the settings toasts) has no actions and is never withdrawn.
 
 A selection fetch never raises a toast (S9). Its only Retry is the panel's. Toasts cover the
-user-requested catalog refresh, Add data results, an available update, a failed settings
-write and a startup settings problem.
+user-requested catalog refresh, Add data results, an export (its progress after 1 s, its cancel and
+its end; `docs/chart-design.md` §6.4), an available update, a failed settings write and a startup
+settings problem.
 
 ### 4.7 Query and Details
 
@@ -942,14 +979,18 @@ zone `DisplaySetting::changed`: Details shows what it holds again.
 **Defaults for a newly selected station** (`core` default orders; `coops::default_query`
 and `usgs::default_query` build the whole query, `nullopt` for a station with nothing to
 offer):
-- **CO-OPS gauge:** observed against predicted at 6-minute interval, at MLLW if offered,
-  else the first offered datum (a gauge serves STND, listed or not).
+- **CO-OPS gauge:** observed against predicted at 6-minute interval, at MSL if offered
+  (decision 151), else the first offered datum (a gauge serves STND, listed or not).
 - **CO-OPS met or air-gap station:** its first met product (wind, pressure, the
   temperatures, then the rest), else air gap, even when it also has harmonic predictions.
 - **CO-OPS prediction-only station:** predictions at 6-minute interval with the same datum
   rule.
 - **USGS:** 62620, 62619 or 00065 before 00060.
 - **NDBC:** `WSPD`, then `WVHT`, `PRES`, `ATMP`, `WTMP`.
+
+**The Range field** is `app::RangeField`: the presets, the custom range, the days offered and
+their reasons. The `Query` is one, for the selected station, and `ComparePanel::range` another, for
+the compared ones, so `RangeButton.qml` and `RangePopover.qml` serve both bars.
 
 **As built (G10a).** The rules are `view`'s (`mov/view/query_state.hpp`); `app::Query` holds
 one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
@@ -962,19 +1003,24 @@ one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
   every product and datum it holds is one the station offers. Its only constructors are
   `start` (the defaults) and `relisted` (a refreshed catalog). `NdbcChoice::column` is a row
   of `ndbc_column_menu` (`view::NdbcColumn`): a display choice kept in the station's choice
-  because it starts anew with each station. The range carries over to the next station. A session starts at the 24 h preset, as v4 started at the last day.
+  because it starts anew with each station. The range carries over to the next station. A session
+  starts at the 3-day preset (decision 150); v4 started at the last day. The CO-OPS datum the user
+  picked last (`Query::picked_datum`) carries over too, also to a station that joins the
+  comparison. A station that does not serve it starts at its default, and the pick is kept for the
+  next one (decision 153).
 - **Menus.** Computed from the state when read (`view::product_menu`, `datum_menu`: rows
   of a label and a detail, and the chosen row). The datum menu lists the `coops_datum_menu`
   rows the station serves: the tidal datums high to low, then NAVD88, STND and IGLD85. The
   USGS series menu lists the site's continuous logical series, the map's parameters first,
-  each labelled with USGS's parameter name and, as its detail, the sublocation and web
+  each labeled with USGS's parameter name and, as its detail, the sublocation and web
   description (D37). The NDBC menu is `ndbc_column_menu`, `default_column_order` first.
   Nothing is chosen there until the user picks a column; Details shows
   `view::shown_column(choice, has)`: the user's column, else `default_column` of the result.
   QML picks every row by index. The range menu is the four presets, which `chooseRange`
   takes, then Custom, which only `setCustomRange` makes. `rangeStartMs` and `rangeEndMs` are
   undefined only at a clock no range fits. `setCustomRange` returns a `Query::RangeOutcome`
-  (`Accepted`, `OutOfBounds`, `EmptyOrInverted`, `BeforeHistory`, `AfterToday`), from
+  (`Accepted`, `OutOfBounds`, `EmptyOrInverted`, `BeforeHistory`, `AfterToday`,
+  `AfterPredictions`), from
   `view::custom_range`.
 - **Signals.** The NDBC column emits `displayChanged`, not `requestEdited`: every column
   comes in one request. A CO-OPS datum chosen while the product takes none
@@ -1023,13 +1069,16 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 - **Fields.** At the card's width (520 px) none elides with its default choice: Parameter
   shows a glyph in place of its label, and the CO-OPS rows say "Water level" (observed
   against predicted, 6 min), "Water level, hourly", "Observed only, …", "Predicted only, …",
-  the group naming what they measure. Parameter: busy while a USGS site's series load (`seriesPending`), off with
-  `parameterNote` when there is no menu (a CO-OPS station not in the list, a project
-  station: "Every series of the file"); filterable past eight rows; an NDBC buoy with no
-  column chosen reads "Automatic". Datum: shown when the station has datums, off with
-  `datumNote` ("Wind takes no datum") while the product takes none. Range: `rangeText`,
-  `rangeDescription` in its tooltip and accessible name, 212 px at most; off for a project station. A field that is off
-  keeps its tab stop and gives its reason in its tooltip and description.
+  the group naming what they measure. A disabled field keeps its tab stop and gives its reason in
+  its tooltip and description.
+  - Parameter: busy while a USGS site's series load (`seriesPending`). Without a menu it is
+    disabled, with `parameterNote` as the reason (a CO-OPS station not in the list, a project
+    station: "Every series of the file"). It is filterable past eight rows. An NDBC buoy with no
+    column chosen reads "Automatic".
+  - Datum: shown when the station has datums. While the product takes none it is disabled, with
+    `datumNote` as the reason ("Wind takes no datum").
+  - Range: `rangeText`, 212 px at most, with `rangeDescription` in its tooltip and accessible name.
+    It is disabled for a project station.
 - **Range popover.** The four presets with `presetSpans()` ("Dec 21, 21:12 – now"), applied
   on a click; From and To `DateField`s ("Dec 19, 2026 21:12" or ISO, a year of four digits,
   `view::parse_civil_time`); the `MonthCalendar` over day numbers in the display zone, for
@@ -1044,15 +1093,20 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     display zone: before the provider's first (`view::history_table`: CO-OPS and USGS keep
     their whole record, NDBC begins in 1970), and after today unless the parameter includes
     predictions (`view::includes_predictions`, decision 121: the CO-OPS "Water level" and
-    "Predicted only" rows; then there is no last day). The calendar draws those days off; a
-    typed one gets the same reason under its field, and `setCustomRange` refuses it. A range
-    carried over from another station or parameter is kept, with the reason under the bar
-    (`rangeLimitNote`). Today and the limits are read each time the popover opens and on a
+    "Predicted only" rows; these stop two years after it, `view::prediction_reach`). The calendar
+    draws those days off; a typed one gets the same reason under its field, and `setCustomRange`
+    refuses it. A range carried over from another station or parameter is kept, with the reason
+    under the bar (`rangeLimitNote`). Today and the limits are read each time the popover opens and on a
     zone change.
   - **Past now.** A "Water level" range past now shows the observations so far and the
     predictions to its end; one wholly after now the predictions alone. CO-OPS answers the
     observed half with "no data" (HTTP 200), which the pair takes as an absent half. "Peak
     predicted" is over the whole range, the residual only where both halves have a value.
+  - **Hourly water levels** are published only once verified (provider-apis §2.2). The two
+    product rows with hourly observations say so (`view::Published::once_verified` in
+    `coops_product_menu`). With no data, "Observed only, hourly" shows that sentence as its empty
+    state. "Water level, hourly" shows its predictions, with the sentence below them
+    (`Details.observedNote`).
   - **"Fetch range" always asks** (`Query::fetchAsked`): on the range set already,
     `SelectionFetch` fetches again unless its data are here or on their way, so it is a way
     out of a failure or a cancel. A range that ended after the time it was fetched is
@@ -1060,60 +1114,79 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     (`fresh_data`).
 - **Another station closes the bar's popups** (`Query::stationChanged`); a USGS site's series
   arriving do not.
-- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Dec 19 – Dec 25",
-  "Dec 19"), an end at midnight naming the day before; the year comes once, at the end, when
-  either is not in the current one, and on both when they differ. `rangeDescription` has a
-  Custom range's times, years and zone, and none of a preset's bounds, which move with the
-  clock.
+- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Nov 28 – Dec 4", "Dec 19 –
+  25" within one month, "Dec 19"). An end at midnight names the day before. When either day is not
+  in the current year, the year comes once, at the end ("Sep 12 – 18, 2004"); when the two years
+  differ, both days have theirs. `rangeDescription` has a Custom range's times, years and zone. It
+  has no bounds for a preset, since those move with the clock.
 - **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit
   and datum never elide, the zone shows as `zoneAbbreviation` and elides first; screen
   readers hear the zone's full name) opening a `Menu`: Metric, English, the quick zones, and
   "All time zones…", which asks the Shell to open Settings at `units`.
 
 **`Details`** shows:
+- **Also here** (decision 154; the owner has yet to approve it): under the header, the other
+  stations at this place on the ground (`view::at_one_place`), hidden types too. One is a button
+  that selects it; more are listed as on the map (`AlsoHere`, `AlsoHereRow.qml`).
 - **Header:** provider and station type, name, id and position, a favorite star (an
-  outline, filled for a favorite; §4.8), and a close button. Download and expand are disabled until Phase 5.
+  outline, filled for a favorite; §4.8; in Compare mode "Remove all" has its place,
+  `docs/chart-design.md` §7.3), Export (the export dialog,
+  `docs/chart-design.md` §7.4; enabled with a chart to export, or an export to cancel), Expand
+  (the chart over the window, §7.2 there; enabled with a chart) and a close button.
 - **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
 - **Footer:** count, interval and fetch age.
-- **Chart slot:** a placeholder (§1.3).
+- **Chart:** the series over time (`docs/chart-design.md` §7.1).
 
 Project stations select the same way. Their Details come from memory, with no fetch.
 
-**As built (G10c).** `mov/app/details.hpp`, `displayed.hpp`, `series_list_model.hpp`;
-`mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile`,
-`ChartPlaceholder`.
-- **State.** `DetailsState` is `Empty`, `Loading{FetchStep, optional<Progress>}`, `Ready{shown,
-  raw, station, request, inputs, fetched}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
+**As built (G10c).** `mov/app/details.hpp`, `data_state.hpp`, `displayed.hpp`, `series_list_model.hpp`;
+`mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile` and
+`chart/ChartView`.
+- **State.** `DetailsState` is `Empty`, `Loading{FetchProgress}`, `Ready{shown, arrival,
+  inputs}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
   `NotOffered`, `Failed` (the `fetch::Failure`, worded at the projection), `Stalled`,
-  `Cancelled`. `Ready` keeps the raw series to display again and the time it arrived (the
-  footer's "Updated 2 min ago", re-worded every 30 s from the `TimerSource`). A selection
+  `Cancelled`. An `Arrival` is `FetchedArrival{raw, station, request, requested, fetched}` or, of a
+  project station, `ProjectArrival{raw, station}`. `Loading`, `Arrival`, `Ready` and `severity_of`
+  are in `mov/app/data_state.hpp`, since the compared stations have them too. `Ready` keeps the raw
+  series to display again and the time it arrived (the footer's "Updated 2 min ago", re-worded
+  every 30 s from the `TimerSource`). A selection
   change makes the state `Loading` at once, which also drops a display under way, so the
-  previous station's data never shows under the new header. Cancel shows the last `Ready`
-  again, with its rows' visibility, when `view::edited_request` makes the same request of
-  it and of the current query (the NDBC column is not part of a request).
+  previous station's data never shows under the new header. Cancel shows the last `Ready` again,
+  with its chart as it was left (`docs/chart-design.md` §6.2), if that still answers the current
+  query: `view::edited_request` must make the same request for both (the NDBC column is not part of
+  a request). Otherwise the state is `Cancelled`, which offers Retry.
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
   predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and
   largest residual for a pair, else the first series' highest, lowest and mean; plus the
   count and the median step. `app::derive_display` picks the series from the `RawSeries`
   (CO-OPS shapes, the USGS instantaneous series, the NDBC shown column) and words the tiles in
-  the display zone. Its inputs are `DisplayInputs`: the units, the zone and the NDBC column,
-  which the query holds with the station; `Query::displayChanged` covers all three. It runs
-  on the pool through `run_guarded` with the inputs read when it starts, and a display that
-  finishes in inputs no longer current is made again. Each series has a `view::SeriesColor`,
-  an index into `Tokens.seriesColors`: observed, predicted and residual have their own, the
-  other series (CO-OPS wind's three) take the rest in turn.
+  the display zone. A tile's value has the digits that its series comes with
+  (`ShownSeries::notation`, as in the chart's table), whatever the zoom; a pane's digits follow its
+  ticks instead. The tile's time is short, "Dec 21, 20:54", but never ambiguous (`app::time_text`):
+  it has the year when that is not the current one, and the zone's letters in the hour that clocks
+  read twice. `derive_display` runs on the pool through `run_guarded`. A display whose inputs
+  (`DisplayInputs`, §4.4) are no longer current when it finishes is made again. A change of the zone
+  alone shares the series shown, or those of the display under way, and words the tiles again
+  (`docs/chart-design.md` §5.1). Each series has a `view::SeriesColor`, an index into
+  `Tokens.seriesColors`: observed, predicted and residual have their own, the other series
+  (CO-OPS wind's three) take the rest in turn.
 - **Projection.** `kind` (`Details.Ready`, …), `loadingTitle`, `progressKnown`,
-  `progressFraction` (over the steps) and `progressText` in place of `progressDone` and
-  `progressTotal`, the message's title, body and details, `canRetry`, the header fields,
+  `progressFraction` (over the steps), `progressText`, the message's title, body and details,
+  `canRetry`, the header fields,
   `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
-  (`SeriesListModel`: label, quantity, unit, datum, `swatch` (the color index), `shown`;
-  `setVisible(row)`) and `stats` (`StatListModel`).
-- **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download
-  and Expand disabled until Phase 5); its content scrolls under it when the Shell's cap is shorter. The
-  panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
-  as the part shown. The chart slot is a `Loader` of `ChartPlaceholder`, which takes
-  `series`, `displayZone` and `unitSystem` (§1.3).
+  (`SeriesListModel`: label, unit, datum, `swatch` (the color index), `shown`,
+  `predicted`;
+  `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats`
+  (`StatListModel`) and `chart` (`Chart`).
+- **QML.** The frame's header is the station's. It has the star, bound to `Favorites`, and Export
+  and Expand, which ask the Shell for the export dialog and the expanded chart. The content scrolls
+  under the header when the Shell's cap is shorter than the panel. The panel shows one part per kind
+  in one column rather than a `StackLayout`, so it is as tall as the part shown. The chart slot is a
+  `Loader` of `ChartView`, made with the data and gone with them: loading, errors and "no data" are
+  the panel's other parts, never the chart's. A chip's swatch (`SeriesSwatch`) is dashed where the
+  chart dashes the line. The frame clips its scrolled content a little outside it, so no focus ring
+  is cut off. The chart under the pointer and the keys: `docs/chart-design.md` §7.1, §7.5.
 
 ### 4.8 Search, favorites, recents
 
@@ -1227,7 +1300,8 @@ statuses; its options pane stays empty until Phase 6.
 
 **As built (G13).**
 - `view::file_kind_table` (`mov/view/add_data.hpp`) is the table above: one row per
-  `io::FileType` with its route (`read_netcdf`, `read_text`, `later`, `unreadable`), its
+  `io::FileType` with its route (`read_netcdf`, `read_text`, `later`, `unreadable`: where it is read;
+  `reader_of` in `src/app/add_data.cpp` says by what), its
   label and, for the last two, the reason shown. `view::needs_dialog` and
   `view::adds_silently` are D55's rule over the files' `AddStatus`.
 - `app::AddData` follows each file through detection (`NetcdfQueue::detect`), its read
@@ -1344,6 +1418,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | Key | Value | Default | Kind | Scope (D73) | WP |
 |---|---|---|---|---|---|
 | `appearance/theme` | `System`, `Light`, `Dark` | `System` | preference | user | G3a |
+| `appearance/reduceMotion` | bool: nothing moves (D147, §6.7) | false | preference | user | G20 |
 | `appearance/translucentPanels` | Auto, On, Off | Auto | preference | user | G8 |
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
 | `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
@@ -1379,7 +1454,7 @@ question), favorites, recents, update and cache settings, secrets, and the harmo
 **The dialog (G12).** `SettingsDialog.qml` has a rail of sections and one page per section:
 Appearance, Units and time, Map, Data sources, Updates and About. `openAt(name)` shows a
 section. Each page reads one view-model:
-- the theme: `Appearance`;
+- the theme and Reduce motion: `Appearance`;
 - the units and zone, applied at once: `app::DisplaySetting`, which the Details units line's
   quick menu edits too (§4.7);
 - the basemap, the tile cache's size and Clear: `app::SettingsPage`;
@@ -1411,6 +1486,8 @@ app has one "now".
 
 **`app::TimerSource`** creates single-shot timers:
 - **`QtTimerSource`** uses `QTimer`;
+- **`ui::FrameTimerSource`**, over it, is the chart's (`AppStateServices::chart_timers`): its zero
+  delays end in the window's next frame (`docs/chart-design.md` §6.1);
 - **`mov::test::ManualTime`** (`tests/support`, linked as `mov::test_manual_time`), for tests,
   is both the `Clock` and the `TimerSource`. Its timers fire when the test advances it, and
   time never goes back, even when a callback advances it again.
@@ -1422,7 +1499,8 @@ and `ReleaseCheck`. The keychain's bound is the key step's own (`load_usgs_key` 
 wall time.
 
 **`ReleaseCheck`** runs `UpdateCheck::fetch({etag})` at background priority with an explicit
-30 s timeout, after `CatalogStartup::ready()` (startup phase 3) and on "Check now". `classify_update` decides the outcome:
+30 s timeout, after `CatalogStartup::ready()` (startup phase 3) and on "Check now".
+`classify_update` decides the outcome:
 - **`NotModified`** keeps the stored outcome.
 - **`CheckSkipped`** shows nothing, except after "Check now", where it says the check could
   not run.
@@ -1644,12 +1722,15 @@ KWallet, and a keychain that prompts.
     [Pricing](https://www.mapbox.com/pricing). They allow the use, with conditions:
     - The renderer. Mapbox documents using its APIs from MapLibre. A renderer that is not
       one of its own bills each tile request (Product Terms 2.8.3). The user's own account
-      pays: 200,000 vector tile requests a month free, then $0.25 per 1,000.
+      pays: 200,000 vector tile requests a month free, then $0.25 per 1,000; the satellite
+      styles' raster tiles count apart, 750,000 a month free, then $0.25 per 1,000 (read
+      2026-12-27).
     - Attribution (1.4.1–1.4.3) must be prominent. It is the Mapbox logo, "© Mapbox"
       linked to `mapbox.com/about/maps`, "© OpenStreetMap" linked to
       `openstreetmap.org/about`, and "Improve this map" linked to `mapbox.com/map-feedback`
       at the lower right. The logo may not be restyled. With a third-party library it may
-      sit in another corner.
+      sit in another corner. A satellite style also needs "© Maxar" linked to
+      `maxar.com` (read 2026-12-27).
     - Caching (1.9(v), 2.8.1). The device may cache Mapbox content for at most 30 days, on
       the same device, filled only from the Mapping APIs, with no redistribution. Our
       ambient cache keeps tiles up to 2,047 MiB with no age limit, so the Mapbox map uses
@@ -1659,10 +1740,32 @@ KWallet, and a keychain that prompts.
     terms' readings (GPL, the Licensed Application, layers over the map), the v10 styles,
     the logo's source, the memory-only cache, a check at each start, and the probe outside
     `providers::Network`.
+  - **The styles offered (D148).** Each name is the same in the map's menu and in Settings:
+
+    | Name | Style | `map/basemap` |
+    |---|---|---|
+    | Mapbox | `light-v10`, or `dark-v10` in the dark theme | `mapbox` |
+    | Mapbox Streets | `streets-v11` | `mapboxStreets` |
+    | Mapbox Outdoors | `outdoors-v11` | `mapboxOutdoors` |
+    | Mapbox Satellite | `satellite-v9`, imagery alone | `mapboxSatellite` |
+    | Mapbox Satellite with labels | `satellite-streets-v11` | `mapboxSatelliteStreets` |
+
+    The versions are those MapLibre Native's own Mapbox configuration lists
+    (`TileServerOptions::MapboxConfiguration`); newer ones have not been tried.
+    One service has them all, so a pick of another changes the map type only: the map is not made
+    again and the token is not asked about. The plugin loads the picked style alone.
+  - **Satellite tiles.** MapLibre turns the source `mapbox://mapbox.satellite` into a TileJSON
+    request, and asks for its tiles with `@2x` where the source's tiles are 512 px, or 256 px on a
+    screen whose pixel ratio is above 1. MapLibre's Qt build decodes them with Qt's image plugins,
+    and Mapbox answers for `mapbox.satellite` in JPEG whatever the URL asks. So the packages need
+    Qt's JPEG plugin (`--self-test` checks it); there is no WebP plugin, and none is needed. Test:
+    `tests/ui/test_mapbox_tiles.cpp`, against a local server in Mapbox's place.
   - **As built.** `view::basemap_table` has one row per basemap, with its service, its light
-    and dark styles, its attribution links and its logo. `view::basemap_service_table` says
-    whether a service needs a token and may use the disk cache (D105: one table each).
-    `Basemap::mapbox` has two styles and follows the theme by itself (D61). A Mapbox pick
+    and dark styles, whether it is imagery, its attribution links and its logo.
+    `view::basemap_service_table` says whether a service needs a token and may use the disk cache
+    (D105: one table each). `Basemap::mapbox` has two styles and follows the theme by itself (D61);
+    the others look the
+    same in both themes. A Mapbox pick
     shows the theme's OpenFreeMap basemap until the token is usable
     (`view::resolve_basemap`'s `access_token_usable`).
     - The token is `app::MapboxSetting` (Settings › Map). It is stored through `SecretStore`
@@ -1689,10 +1792,15 @@ KWallet, and a keychain that prompts.
       body is not read; 401 or 403 is a refusal only when its body (read up to 4 KiB) is
       Mapbox's JSON error (an object with a string `message`), since a filtering proxy's
       403 says nothing of the token; any other status is unverified; no answer is
-      unreachable. It follows no redirect, retries nothing (a 429 is not sent again on the
-      user's account) and has one deadline for all of it. `cancel()`, called when a check
-      is superseded and when `MapboxSetting` goes, aborts it unanswered. It is outside
-      `providers::Network`; providers-design P1 records the exception.
+      unreachable. It follows no redirect, retries nothing (a 429 is not sent again on the user's
+      account) and has one deadline of 15 s for the whole check. The deadline is counted in ten
+      parts of 1.5 s, each of which ends when the GUI thread's loop hears of it. The reason is that
+      making the map at the start blocks the thread, and no answer is heard meanwhile: with one
+      plain timer a refused token would then pass for a server out of reach. Counted in parts, a
+      stretch without a turn of the loop costs one part at most. A check ends within 15 s plus ten
+      times the longest such stretch. A 403 without its whole body by then is unverified.
+      `cancel()`, called when a check is superseded and when `MapboxSetting` goes, aborts it
+      unanswered. It is outside `providers::Network`; providers-design P1 records the exception.
       `ui::CompositionRoot` owns it, chosen by its second argument (`MapboxApi` for the
       application; `NoMapboxCheck`, which asks nobody and answers unverified, for the
       self-test and the tests).
@@ -1701,8 +1809,10 @@ KWallet, and a keychain that prompts.
       cannot be shown. While the token is missing, refused, unreadable, kept by a keychain
       that refused to remove it, or Mapbox cannot be reached, a warning toast says which in
       plain words, with "Use OpenFreeMap", which follows the theme again
-      (`MapSettings::followTheme`); a new reason replaces it, and a Save under way leaves it
-      up until the verdict. Settings › Map shows the same choice. The token field keeps
+      (`MapSettings::followTheme`), and "Open Settings", which opens Settings › Map
+      (`settingsRequested`). A new reason replaces it, a further pick of a Mapbox basemap posts it
+      again, since the first may have left, and a Save under way leaves it up until the verdict.
+      Settings › Map shows the same choice. The token field keeps
       its text until the token is stored.
     - The plugin is set once per map, and a Mapbox map's parameters (`maplibre.api.provider:
       "mapbox"`, `maplibre.api.key`) differ from OpenFreeMap's. So the map
@@ -1727,17 +1837,23 @@ KWallet, and a keychain that prompts.
       unpatched plugin OpenFreeMap's empty land went blank (#e6e6e6, in the dark theme too)
       from about zoom 13. Test: "The main window renders its map with MapLibre"
       (`tests/ui/test_main_window.cpp`).
+    - A map that moves takes no more memory with each frame (port-version 7). Under OpenGL (Linux,
+      Windows) the unpatched plugin leaked the `QSGTexture` wrapper of every map frame, about half a
+      kilobyte of heap: 32 MB over 63,568 frames of a moving map. The patched one leaks nothing over
+      74,630. Test: the map's gui tests under LeakSanitizer (preset `asan-qt`).
     - `MapAttribution.qml` shows each part as a link (`Accessible.Link`) and the logo beside
-      them, on the map.
+      them, on the map. The satellite styles' four links and logo fit the least window (960 × 600),
+      clear of the scale bar, the controls and Details (`test_map_layers.cpp`).
     - Tests: `tests/view/test_basemap_constexpr.cpp`, `tests/app/test_mapbox_setting.cpp`,
       `tests/app/test_map_settings.cpp` and `tests/ui/test_mapbox_probe.cpp` (against a
       local server, one that never answers too). `tests/ui/test_map_layers.cpp` switches to
       Mapbox and back with local styles: the camera, the markers, a project layer, the
       selection label and the focus stay; it starts a Mapbox user online (one map, no
       `maplibre.db`), offline (OpenFreeMap and the toast, then Mapbox when the server comes
-      up) and refused, and loads a style late. `tests/ui/test_mapbox_live.cpp` (label live)
-      runs only with `MOV_MAPBOX_TOKEN`.
-- **As built (G7a).** `view::basemap_table` (`basemap.hpp`) lists the three, and
+      up) and refused, and loads a style late; it goes through Mapbox's styles on one map, a raster
+      one of JPEG tiles among them, and starts on Satellite with a request for that style alone.
+      `tests/ui/test_mapbox_live.cpp` (label live) runs only with `MOV_MAPBOX_TOKEN`.
+- **As built (G7a).** `view::basemap_table` (`basemap.hpp`) lists OpenFreeMap's three, and
   `view::resolve_basemap` picks one from `map/basemap` and the theme. `app::MapSettings`
   gives QML the style URLs (`styleUrls`), the basemap's map-type index (`mapTypeIndex`),
   its attribution, and the cache parameters below. `Main.qml` gives the plugin the URLs
@@ -1827,16 +1943,17 @@ in no other list (`src/io/include/mov/io/wire/coops_catalog.hpp:44-48`). GC chan
 - **CLI** (D70): `stations list` lists every type by default and gains `--type T[,T...]`,
   taking the type tokens of the table above or their names (`water_level`). A station is
   listed when it has any of the given types. A token or name that is unknown, or not one of
-  the provider's types, is a usage error naming the provider's types. The text and CSV outputs gain a `types` column; the JSON output
-  has none: it stays a valid catalog file, whose stations' types follow from their
-  capabilities.
+  the provider's types, is a usage error naming the provider's types. The text and CSV outputs gain
+  a `types` column; the JSON output has none: it stays a valid catalog file, whose stations' types
+  follow from their capabilities.
 
 **Sources and layers** (S7). There is one GeoJSON source per provider (three), plus one for
 the project layers (as built in G13: one source of every project layer's stations, each
 feature marked `{"layer_<id>": true}` by `view::project_property`, and one circle layer whose
 filter and stroke colors are keyed by that property; MapLibre Qt's style parameters are
-declared once, so a layer added or removed changes the data, not the parameters). Each feature carries one boolean property per type it has, and `active: false`
-for a USGS site that is not current (D92; the rule is under **Payload** below):
+declared once, so a layer added or removed changes the data, not the parameters). Each feature
+carries one boolean property per type it has, and `active: false` for a USGS site that is not
+current (D92; the rule is under **Payload** below):
 
 ```json
 {"type":"Feature","geometry":{"type":"Point","coordinates":[-87.2112,30.4044]},
@@ -1865,7 +1982,7 @@ installed one per frame. That does not help a style reload, which re-adds every 
 batch.
 
 Draw order, bottom to top. Every layer sits above the basemap's labels. `view`'s
-`catalog_layer_table` (`station_layer.hpp`) holds layers 2 to 5, topmost first, with each
+`catalog_layer_table` (`station_layer.hpp`) holds layers 1 to 4, topmost first, with each
 one's marker and the types it may draw, and pick ranks layers by it (§5.3). The map glue
 takes each layer's marker kind and types from it; `StationMapStyle.qml` declares the
 layers in its order, bottom to top, which `test_station_map_style.cpp` checks against the
@@ -1873,13 +1990,15 @@ table.
 
 | # | Layer | Style |
 |---|---|---|
-| 1 | project stations | symbol: hollow rounded square in the layer's palette color |
-| 2 | CO-OPS predictions | circle: `Tokens.coops` outline, no fill |
-| 3 | USGS | circle in `Tokens.usgs`, `Tokens.markerStroke` stroke, opacity from `active`; glyph symbol from zoom 9 (D99) |
-| 4 | NDBC | as USGS, in `Tokens.ndbc` |
-| 5 | CO-OPS gauges | as USGS, in `Tokens.coops` |
-| 6 | hover | one-feature source, ring |
-| 7 | selection | one-feature source, ring in `Tokens.accent` |
+| 1 | CO-OPS predictions | circle: `Tokens.coops` outline, no fill |
+| 2 | USGS | circle in `Tokens.usgs`, `Tokens.markerStroke` stroke, opacity from `active`; glyph symbol from zoom 9 (D99) |
+| 3 | NDBC | as USGS, in `Tokens.ndbc` |
+| 4 | CO-OPS gauges | as USGS, in `Tokens.coops` |
+| 5 | project stations | circle: a ring in the layer's palette color, no fill (D108) |
+| 6 | compared stations' halos and rings | one source, with a feature for each member; one circle layer for the halos and one for the rings, and above them the same two for the highlighted member |
+| 7 | hover | one-feature source, ring; over imagery, on a halo |
+| 8 | selection | one-feature source, ring in `Tokens.selectionRing`; over imagery, on a halo |
+| 9 | compared stations' letters | the same source as 6; symbol, a sprite for each slot and theme |
 
 **Payload.** `view::build_station_payload(const io::Catalog<P>&)` (one overload per
 provider; the types come from `core::station_types`, once per station) runs on the pool
@@ -1908,9 +2027,35 @@ catalog, the `StationPayload` and the `QString`. The GUI thread hands that `QStr
 `SourceParameter`, which transcodes it back to UTF-8 (§2.1). G7a measures both passes.
 
 **Expressions and colors.** Paint and layout expressions are built in the map glue from
-`Tokens` and from the radius table that `view` exports. A theme switch is a paint change.
+`Tokens.mapPalette` and from the radius table that `view` exports. A theme switch is a paint change.
 MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glue's
 `css(color)` writes `rgba(r, g, b, a)`.
+
+**Over satellite imagery** (D148; `view::BasemapInfo::imagery`) the ground may have any color and
+brightness, so what lies on it is drawn for the basemap, not for the theme:
+- **Light marks in both themes.** `StationMapStyle.qml` takes its colors from
+  `Tokens.mapPalette(dark)`, and over imagery from the light one. A marker is then a dark fill in a
+  white edge; one of the two tells it from any ground. Measured on the medians of patches of the
+  USGS National Map's imagery (the better of fill and edge, the CO-OPS blue):
+
+  | Marks | ocean `#0a1531` | bay `#364350` | shelf `#295890` | forest `#535d42` | field `#a28f7e` | city `#a3a597` | beach `#edeae5` | cloud `#ffffff` |
+  |---|---|---|---|---|---|---|---|---|
+  | light | 18.0 | 10.1 | 7.3 | 7.0 | 3.1 | 2.5 | 4.3 | 5.1 |
+  | dark | 5.3 | 3.0 | 2.3 | 2.4 | 5.4 | 6.7 | 13.9 | 16.7 |
+
+  The two colors have 4.9:1 on each other, so the edge itself can be seen even on the city's gray.
+- **A halo under the rings.** The hover's and the selection's ring are one color, which on forest or
+  shelf water had 1.1 to 1.4:1. Over imagery each lies on a halo of the marker's edge color (layers
+  `hover-ring-halo` and `selection-ring-halo`, hidden elsewhere), which fills the gap to the marker
+  and shows 1 px outside: the marker's ratios above. The compared stations' marks have their halo on
+  every basemap.
+- **White inside the hollow markers**, CO-OPS predictions and project stations, for the same reason.
+- **The attribution's box and the scale bar** are at `Tokens.imageryOverlayOpacity` (0.9) instead of
+  `mapOverlayOpacity` (0.8), at which their text fell to 3.5:1 on a cloud in the dark theme; at 0.9
+  it has 4.5:1 on every ground above. They keep the theme's colors.
+- The map's focus ring has an inner line of the surface's color.
+
+`test_tokens` checks the ratios, `test_station_map_style.cpp` the paints.
 
 **No clustering** (D64). Circles shrink with zoom through the radius table.
 
@@ -1919,9 +2064,10 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
   expression from `view`'s tables (`css()`, `layer_filter`, the circle and glyph layouts and
   paints) and gives every style id (`style_ids`: layer, source, image, sprite name), and
   `GlyphSprite` draws the sprites (§5.5). Which part of a marker's look is `view`'s, the
-  glue's and the QML's is written in `station_style.hpp`; the source → color and icon
-  table is `Tokens.sourceStyles` in the Design module (G13), which `StationMapStyle.qml`
-  reads by each source's token. `StationMapStyle.qml` is the
+  glue's and the QML's is written in `station_style.hpp`; the source → color table is
+  `MapPalette.sources` and the source → icon table `Tokens.sourceStyles`, both in the Design
+  module (G13), which `StationMapStyle.qml` reads by each source's token. `StationMapStyle.qml`
+  is the
   `MapLibre.style` of the `MapView`: a `SourceParameter` per catalog provider bound to its
   `StationLayers.source(token).geoJson` (an empty FeatureCollection until a layer is installed,
   because the plugin never re-adds a layer whose source was missing), the images, the
@@ -2150,6 +2296,14 @@ disagree. The radii and the tolerance are provisional until GH2 tries them on re
 hardware; G7b's tests click and hover overlapping markers with them. Tests
 cover overlapping markers, the stacking order, ties and types not shown.
 
+**The stations here** (decision 154, a trial): `view::stations_here(layers, station, place, scale)`
+gives `station` and every drawn station of whose marker less than 4 px (`here_tolerance`) shows
+beside its own, or the other way round: `distance < 4 px + |radius − radius|`. That one can
+neither be seen nor be aimed at. It does not matter where on the marker the pointer is.
+`view::parting_box` says whether zooming in parts them, `view::fly_out` where the discs of the
+fly-out stand, and `view::at_one_place` which stations share a place on the ground: within 100 m, or
+a CO-OPS gauge and NDBC's record of it within 3 km.
+
 ### 5.4 Camera and zoom
 
 `MapCamera` holds the current `ViewBox`, which QML sets on every change of `center`,
@@ -2199,7 +2353,9 @@ every change, so the first frame has a view (and counts) without a pan.
   at most two of them. The station layers therefore never depend on the basemap's glyph
   server.
 - **Fly-to.** A search, favorite or recent selection flies to the station over 300 ms:
-  `CoordinateAnimation` on `center`, and zoom to at least 9.
+  `CoordinateAnimation` on `center`, and zoom to at least 9. The station lands in the middle of
+  the free map beside Details, and a clicked station is panned out from under the card
+  (`docs/chart-design.md` §7.1).
 - **As built (G7b).**
   - `app::MapPointer` (`tapAt`, `hoverAt`, `hoverExited`, `hovered()`, `overStation`) places
     the pointer with `view::mercator_at` (the camera's current view; x wrapped, nothing
@@ -2219,17 +2375,20 @@ every change, so the first frame has a view (and counts) without a pan.
     reaches `MapPointer` (the handlers' grab is passive; `test_map_pointer_area.cpp`).
   - **Rings:** `StationStyle::ringPaint` (glue): a gauge's radius plus 2 px at each radius
     stop, so the ring clears every catalog marker; 2 px for hover in `Tokens.hoverRing`, 3 px
-    for the selection in `Tokens.selectionRing`. Two `SourceParameter`s and the two ring
-    layers sit last in `StationMapStyle.qml`, the selection's on top.
+    for the selection in `Tokens.selectionRing`. The two ring layers sit above every station
+    layer in `StationMapStyle.qml`, the selection's on top. On a compared station both start
+    outside that station's own ring (`docs/chart-design.md` §7.3).
   - **Labels:** `MapStationLabel.qml`, a `MapQuickItem` (`parent: mapView.map`) holding the
     mockup's pill (A2): `surfaceSolid`, `outline` border, `labelSize` semibold, its left edge
     24 px right of the station.
   - **Fly-to:** `Selection::select(ref, Reveal::fly_to)` emits `revealRequested()`, even for
-    the station already selected; `MapMarks::flyRequested(to)` reaches `Main.qml`, which
-    animates `center` and `zoomLevel` together over `Tokens.durationLong` (300 ms,
-    `InOutQuad`). "Zoom 9" is read as the style zoom where the glyphs start (D99):
-    `StationStyle.glyphMinZoomLevel`, Qt Location's `zoomLevel` 10 (`zoom_level_of`).
-    A station of an installed catalog is flown to at once. A catalog station whose
+    the station already selected; `MapMarks::flyRequested(to)` reaches `StationMap.qml`, which
+    animates `zoomLevel` and `center` together over `Tokens.durationLong` (300 ms,
+    `InOutQuad`), the center from `MapCamera::centerFor`. A tap on a station
+    (`MapPointer::stationTapped`) moves the map only when Details or the controls beside it
+    cover the station (`MapCamera::nearestCenterFor`). "Zoom 9" is read as the style zoom where the
+    glyphs start (D99): `StationStyle.glyphMinZoomLevel`, Qt Location's `zoomLevel` 10
+    (`zoom_level_of`). A station of an installed catalog is flown to at once. A catalog station whose
     provider has no layer yet (a recent chosen during the startup) waits: that provider's
     first install flies to it if the layer has it, and ends the wait either way; another
     selection ends it too (G11, `MapMarks::on_installed`). A station an installed layer
@@ -2237,11 +2396,42 @@ every change, so the first frame has a view (and counts) without a pan.
     never moves the map from where the user took it. A project station is selected in
     place. Search, favorites and recents (G11) are its first
     callers.
-- **Clearing.** A tap on empty map keeps the selection. Esc or the panel's close button clears
-  it.
-- **Sprites** (`src/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
+- **Clearing.** A tap on empty map clears the selection (decision 145), as Esc and the panel's
+  close button do: Details closes, the focus goes where Close sends it (`FocusReturn`), and a
+  running fetch is cancelled (`SelectionFetch` hears `Selection::changed`). Map is empty where the
+  pick (§5.3) hits nothing; a ring, a label and a project station are hits. A drag or a pan is no
+  tap. A Shift tap on empty map does nothing, and Compare mode stays open.
+
+  A press outside an open popover or menu closes the popup, and on empty map does nothing more. On
+  a station that tap still selects the station. `MapPointerArea` hears the press from the window's
+  overlay before the popup closes, and asks `OpenPopups`: each `Popover`, `Menu` and `PickerField`
+  list counts itself there while it shows (a tooltip does not). The area then passes
+  `MapPointer::Press::ClosedPopup` to `tapAt`.
+- **Stations on top of each other** (decision 154, a trial that the owner has yet to decide).
+  - **Taps** (`MapPointer::tapAt`). A tap selects the topmost station. When the selected station is
+    already one of those here (§5.3), and there are two or more, the tap shows them and the
+    selection stays. With Shift it does so once one of them is compared. A tap whose press has just
+    closed them does nothing more (`Press::ClosedStations`), and the second tap of a double click
+    never opens them. A tap on a compared station's letter means that station and never shows them.
+    With "Open it on: First click" every tap where two or more are here shows them
+    and selects none.
+  - **The label** of the selected station says how many others are here: "+2". It is then a button
+    that shows them, a Tab stop after the map. The label goes left of the marker where Details or
+    the window's edge would cut it. A station on the selected one has no label of its own on hover.
+  - `app::StationsHere` holds the open stations. It closes when the map moves, the selection
+    changes, or other stations are drawn there. `StationsHereView.qml` shows it as `OverlapTrial`
+    says.
+  - **List** (`StationChoiceList.qml`): a popover under the label, at most 8 rows. A row selects its
+    station in place; with Shift it adds the station to the comparison or takes it out, and the list
+    stays open. The last row zooms in, where that parts the stations.
+  - **Fly-out** (`StationFlyOut.qml`): the same clicks on discs round the point, over the dimmed
+    map. Up to five have their names beside them, more are in rings and named one at a time. Arrows
+    go round. Where the discs do not fit, the list opens instead.
+  - The selected station's own marker is drawn over the others here, by layers that repeat the
+    catalogs' over the selection's source (`selected-…`).
+- **Sprites** (`mov/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
   `GlyphSprite`) for provider glyphs, project squares and, in Phase 6, HWM classes:
-  - drawn on the GUI thread with `QPainter` into a `QImage` at the screen's device pixel
+  - drawn on the GUI thread with `QPainter` into a `QImage` at the window's device pixel
     ratio;
   - encoded to PNG and written on the pool to `CacheLocation/map/sprites/` under a
     content-addressed name `<name>-<dpr>-<theme>-<hash>.png`, written to a temporary file and
@@ -2249,35 +2439,39 @@ every change, so the first frame has a view (and counts) without a pan.
   - the path is given to `ImageParameter` from the GUI continuation;
   - drawn at `icon-size` 1/DPR, because `addImage` takes no pixel ratio (§2.1).
 
-  A change of pixel ratio or theme renders a new set. An existing file of the same name is
-  reused.
+  A change of pixel ratio or theme renders a new set of files. An existing file of the same
+  name is reused. The style's image names are not the files': an image whose colors follow the
+  theme has a name for each theme (the rule and its reason are at `GlyphSprite`).
 
-  As built (G7a): free functions and `GlyphSprite`, not the `SpriteAtlas` class this page
-  first planned: there is no state shared between sprites. One `GlyphSprite` per provider
-  glyph (`ProviderGlyph` in `StationMapStyle.qml`), its inputs bound to `Tokens`, `Icons`
-  and `Screen.devicePixelRatio`. A change of inputs draws once per event-loop turn; the
+  As built (G7a): free functions and `GlyphSprite`; there is no state shared between sprites. One
+  `GlyphSprite` per provider
+  glyph (`glyphSprite` in `StationMapStyle.qml`), its inputs bound to `Tokens`, `Icons`
+  and `DevicePixels.ratioOf`. A change of inputs draws once per event-loop turn; the
   write's answer comes back through `then(this, ...)` (§3.4). Every drawing makes the
   answers to older ones stale, even one whose inputs cannot be drawn, so `path` only moves
   to the latest inputs' sprite. `pathDevicePixelRatio` is the ratio the sprite at `path`
   was drawn at, and the glyph layer's `icon-size` divides by it, so the size never runs
-  ahead of the image after a ratio change. The hash is the first 16 hexadecimal digits of
-  SHA-256 over the image's size, ratio and pixels, as premultiplied ARGB32. A file of the
-  name is reused once it decodes to an image of the right size (a damaged one is written
-  again); the name is trusted for the pixels. A rename that fails while a valid file of the
-  name is there (another writer) counts as written. After a store the other files of the
-  same `<name>-<dpr>-<theme>` stem and their stray temporaries are deleted; files of other
-  themes and ratios stay for a switch back. The plugin reads each file on the GUI thread
-  (§3.4).
+  ahead of the image after a ratio change. Before the first sprite the ratio is 0 and the glyph
+  layer is hidden, because MapLibre lays a tile's symbols out without an image that it does not have
+  yet, and does not lay them out again when the image comes. With a `discColor`, the glyph is drawn
+  on an outlined disc: the compared stations' letters. The hash is the first 16 hexadecimal digits
+  of SHA-256 over the image's size, ratio and pixels, as premultiplied ARGB32. A file of the name is
+  reused once it decodes to an image of the right size (a damaged one is written again); the name is
+  trusted for the pixels. A rename that fails while a valid file of the name is there (another
+  writer) counts as written. After a store the other files of the same `<name>-<dpr>-<theme>` stem
+  and their stray temporaries are deleted; files of other themes and ratios stay for a switch back.
+  The plugin reads each file on the GUI thread (§3.4).
 
 ### 5.6 Controls and keyboard
 
 - **Bearing and tilt stay 0** (`maximumTilt: 0`, no rotation), so there is no compass.
-- **Controls** sit at the bottom right, top to bottom: basemap picker, reset view, zoom in,
-  zoom out.
+- **Controls** sit at the bottom right, top to bottom: the map's style (the basemap picker),
+  reset view, zoom in, zoom out.
   - The scale bar sits to their left. Its length comes from two `toCoordinate` points and
     `distanceTo`, rounded to 1, 2 or 5 × 10ⁿ in km, or in mi for English units.
   - The attribution sits below.
-  - The Details panel's height is capped so it never covers them.
+  - When the Details card needs their corner, they stand left of the card, and hide where there
+    is no room for them (`MapLayout.qml`; `docs/chart-design.md` §7.1).
 - **Keyboard.** The map takes focus: the arrows pan by a quarter of the view, + and − zoom,
   and Home resets the view.
 - **Accessibility.** The map's role is `Graphic`, its name "Map", and its description gives
@@ -2287,9 +2481,13 @@ every change, so the first frame has a view (and counts) without a pan.
   - **Controls.** `MapControls.qml`, in `Main.qml` over the shell: three cards, the picker,
     Reset view (`recenter`), and Zoom in and out on one card. The column is
     `Tokens.mapControlsWidth` (`controlHeight` + 2 × `space1` = 42 px) wide, and sits
-    `space2` above the attribution. The picker is a `Menu` that opens to the button's left:
-    "Follow the theme", then `MapSettings.basemapNames`, checking `chosenIndex` (−1 follows
-    the theme) and choosing through `chooseIndex`. A zoom button is disabled at the map's
+    `space2` above the attribution. The picker's button is a folded map, "Map style", as
+    Settings › Map calls the same choice; the layers glyph it had before reads as data layers, and
+    "Basemap" is a word of the trade. It is a `Menu` that opens to the button's left: "Follow the
+    theme", then
+    `MapSettings.basemapNames`, with a separator before each service's (`serviceRows`), checking
+    `chosenIndex` (−1 follows the theme) and choosing through `chooseIndex`. It scrolls where the
+    window is too low for its rows. A zoom button is disabled at the map's
     zoom limit.
   - **Scale bar.** `view::scale_bar` (`scale_bar.hpp`) takes the ground distance across the
     bar's room (144 px) and the units. Below 1 km (1 mi) it reads in m (ft), not in
@@ -2308,7 +2506,8 @@ every change, so the first frame has a view (and counts) without a pan.
     not a press) shows a `FocusRing` just inside the map's edge (an Item has no
     `focusReason`: `pressFocused` marks a press's focus). The Keyboard shortcuts dialog lists
     the map's keys under "On the map" (`ShortcutsDialog.mapKeys`, kept in step with
-    `mapKey` by hand: they are not commands).
+    `mapKey` by hand: they are not commands), and those of the chart and its table
+    likewise (`chartKeys`, `tableKeys`).
   - **Camera.** `MapCamera` takes `setPosition(center, zoomLevel)` with each view report;
     a new position restarts the settle, as a new view does, and the position is stored
     in `state/camera` when the view settles, and by the camera's destructor for a move
@@ -2325,7 +2524,8 @@ every change, so the first frame has a view (and counts) without a pan.
     until one is known. The plural is spelled out in C++: `qsTr`'s `%n` plural needs a
     loaded translation, and the app ships none.
   - **Toasts** are capped clear of the controls and the scale bar on both sides
-    (`Tokens.mapScaleWidth`, the bar's 144 px room padded by `space1`).
+    (`Tokens.mapScaleWidth`, the bar's 144 px room padded by `space1`). While the controls stand
+    beside Details, a toast has the room left of them, and the scale bar hides while it shows.
 
 ---
 
@@ -2333,8 +2533,8 @@ every change, so the first frame has a view (and counts) without a pan.
 
 ### 6.1 Tokens
 
-`Tokens` is a QML singleton in `MetOceanViewer.Design`, and it replaces `Theme.qml`. Every
-color, size, radius, shadow and duration comes from it; controls hard-code none.
+`Tokens` is a QML singleton in `MetOceanViewer.Design`. Every color, size, radius, shadow and
+duration comes from it; controls hard-code none.
 
 A QML singleton cannot take required properties. `Tokens` therefore exposes two plain inputs,
 `dark`, which `Main.qml` binds once from `appState.appearance`, and `frosted`, unbound
@@ -2343,19 +2543,19 @@ the next.
 
 | Group | Tokens (initial values from the approved mockup, refined by the contrast test) |
 |---|---|
-| Surfaces | `surface` (translucent when frosted), `surfaceSolid`, `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `scrim` |
+| Surfaces | `surface` (translucent when frosted), `surfaceSolid`, `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `railStrip` (the rail's column beside the open panel), `scrim` |
 | Lines | `outline`, `outlineStrong`, `divider` |
 | Text | `textPrimary`, `textSecondary`, `textTertiary`, `textOnAccent` |
 | Accent and state | `accent`, `accentSoft`, `focusRing`, `positive`, `warning`, `danger` and their `…Soft` fills |
 | Providers | `coops`, `usgs`, `ndbc` |
-| Series (Phase 5) | `observed`, `predicted`, `residual`, `gridLine`, `axisLine` |
+| Series and chart | `observed`, `predicted`, `residual`, `seriesColors`, `compareSlots`, `gridLine`, `axisLine`; `palette(dark, highContrast)` gives them for either theme; sizes in `docs/chart-design.md` §7.5 |
 | Projects | `projectPalette`, 8 colors; `view` assigns the slots in order (D56) |
 | HWM (Phase 6) | `hwmClasses`, 8 colors from blue through gray to red, one per class of `core::ErrorClasses` (7 breaks, D54) |
-| Map | `markerStroke`, `selectionRing`, `hoverRing` |
+| Map | `markerStroke`, `selectionRing`, `hoverRing`; `mapPalette(dark)` (`MapPalette.qml`) gives them, the providers' colors and `projectPalette` for either theme |
 | Type (Inter) | sizes: overline 10 (upper case, tracked), caption 11, label 12, body 13, title 17, headline 22; weights 400, 500 and 600; numbers use `font.features: {"tnum": 1}` |
 | Spacing | 4, 8, 12, 16, 20, 24; radii 6, 10, 16; control height 34 |
 | Elevation | `elevationCard`, `elevationMenu` (menus, dialogs) |
-| Motion | 120, 200 and 300 ms with `OutCubic` easing. Qt 6.11 has no reduced-motion hint, so motion is kept short. |
+| Motion | 120, 200 and 300 ms with `OutCubic` easing, 800 with `InOutQuad` for a chart's new lines, all 0 without `Tokens.motion` (§6.7) |
 
 **Contrast test** (G3a), computing WCAG ratios from the loaded tokens in both themes:
 - Text roles against the surfaces they sit on: at least 4.5:1. `textTertiary` needs only
@@ -2363,16 +2563,18 @@ the next.
 - The focus ring against surfaces and against both basemaps' land and water colors: at least
   3:1.
 - Markers against both basemaps: at least 3:1.
+- Line colors against the card, in high contrast too: at least 3:1.
 
 As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
 - **Names.** The type scale is `overlineSize`, `captionSize`, `labelSize`, `bodySize`,
   `titleSize` and `headlineSize`, with `overlineTracking`, `weightRegular`, `weightMedium`
   and `weightSemiBold`. Spacing is `space1` to `space6` (4 to 24), radii `radiusSmall`,
   `radiusMedium` and `radiusLarge`, then `controlHeight`, `focusRingWidth` (2) and `iconSize`
-  (20). Motion is `durationShort`, `durationMedium`, `durationLong` and `easing`. Each
-  elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in MultiEffect's
+  (20). Motion is `durationShort`, `durationMedium`, `durationLong` and
+  `easing`, `durationDraw` and `easingDraw`, and the input `motion` (§6.7). Each
+  elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in RectangularShadow's
   terms. `frostOpacity` is the frosted `surface`'s opacity, and `mapOverlayOpacity` that of
-  the labels laid on the map.
+  the labels laid on the map (`imageryOverlayOpacity` over satellite imagery, §5.2).
 - **Values** are the approved mockup's (style A, revision A2), in both themes. An A2 color
   that fails the contrast test has its OKLab lightness adjusted until the test passes
   (accepted by the owner, decision 96):
@@ -2384,20 +2586,24 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   | light | `coops` | `#257de0` | `#0d6dcf` | on `positron` water | 2.44 → 3.02 |
   | light | `usgs` | `#00b894` | `#007d5d` | on `positron` water | 1.50 → 3.03 |
   | light | `ndbc` | `#f47230` | `#c24400` | on `positron` water | 1.70 → 3.01 |
+  | light | `predicted` | `#98a1b0` | `#8c95a4` | on `surfaceSolid` | 2.61 → 3.02 |
+  | light | `seriesColors[5]` (amber) | `#d99400` | `#cb8600` | on `surfaceSolid` | 2.57 → 3.02 |
   | dark | `textSecondary` | `#9aa3b2` | `#9ba4b3` | on `surfaceSelected` | 4.49 → 4.55 |
   | dark | `textTertiary` | `#6f7888` | `#7a8494` | on `surfaceSelected` | 2.57 → 3.02 |
   | dark | `accent` | `#4c9aff` | `#2676d8` | `textOnAccent` (`#ffffff`) on it | 2.85 → 4.50 |
 
-  Not in A2: `residual`, `hoverRing`, the durations, `projectPalette` indexes 3 to 7
+  Not in A2: `railStrip` (the light `surfaceSunken`; dark `#15181d`, a step below the
+  card; decision 146), `residual`, `hoverRing`, the durations, `projectPalette` indexes 3 to 7
   (0 to 2 are A2's ADCIRC, D-Flow FM and tides colors), `hwmClasses` (A2's five-stop ramp
   sampled at eight points in OKLab) and `elevationMenu` (twice the card's offset, blur
   capped at 1.0).
-- **What the test checks.** Text on the four solid surfaces (`surfaceSolid`,
-  `surfaceSunken`, `surfaceHover`, `surfaceSelected`), plus `textOnAccent` on `accent`
+- **What the test checks.** Text on the solid surfaces (`surfaceSolid`,
+  `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `railStrip`), plus `textOnAccent` on `accent`
   at 4.5:1. The frosted `surface` sits over the blurred map, which no fixed color stands
   for, so it is not checked. "Both basemaps" means each theme against the basemap it
   shows by default (D61): light against `positron`, dark against `dark`. A user who picks
-  the other basemap gets no contrast guarantee. The land and water colors are the
+  the other basemap gets no contrast guarantee, but for the satellite styles (§5.2). The land and
+  water colors are the
   styles' `background` and `water` fills, copied into the test with the date they were
   read. Markers are `coops`, `usgs` and `ndbc`, plus `selectionRing` and `hoverRing`.
 - **Pinned beside it.** `projectPalette` has `view::PaletteSlot::count` colors and
@@ -2416,9 +2622,9 @@ dark. `ThemePreference` (`system`, `light`, `dark`) is the `appearance/theme` se
 `Appearance` calls it with the preference and the current `styleHints.colorScheme`, and
 updates on `colorSchemeChanged`. The answer is never read back from `styleHints`.
 
-`ui::RenderEnvironment` also passes the preference to `styleHints.colorScheme`, for native
-dialogs and title bars only. That write is a request, and `System` writes `Unknown`. The
-basemap follows `dark` (D61).
+From G8 on, `ui` also passes the preference to `styleHints.colorScheme`, for native dialogs and
+title bars only. That write is a request, and `System` writes `Unknown`. The basemap follows
+`dark` (D61).
 
 As built (G3a):
 - **`app::Appearance`** keeps the last value it announced, refreshed on every
@@ -2441,7 +2647,7 @@ As built (G3a):
 Material Symbols Rounded are addressed by codepoint (S11): `Icons.search` is `"\uef7a"`.
 - The generated `Icons.qml` lists only the icons the app uses, so qmllint rejects an unknown
   name. The list is `src/ui/qml/design/icons.txt`; `Icons.fontFamily` is the font's family.
-- The `Icon` control sets the family, `font.variableAxes` (`FILL` 1 for the active rail tab,
+- The `Icon` control sets the family, `font.variableAxes` (`FILL` 1 for the open rail tab,
   `wght`, `opsz`, `GRAD`) and a color role.
 - An icon is `Accessible.ignored`. The button around it carries the name.
 - As built (G3a): `Icon { glyph: Icons.search }`, with `filled`, `weight` (`wght`), `grade`
@@ -2468,8 +2674,12 @@ controls not restyled.
 | | `ToolTip` | `T.ToolTip` | `ToolTip` |
 | | `Card` (solid) | `T.Pane` | `Pane` |
 | | `ProgressBar` (determinate, indeterminate; G13) | `T.ProgressBar` | `ProgressBar` |
+| | `ScrollMark`, attached to a `Flickable` or beside it | `T.ScrollIndicator` | none |
+| | `DashedOutline`: the outline of a place that takes a drop | `Shape` | ignored |
+| | `FocusScroller`: a column of controls that scrolls to the one the keyboard is on, with room for its ring | `Flickable` | none |
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
+| | `ChoiceList`, `ChoiceRow` | `FocusScope`, `T.AbstractButton` | `Grouping` of `RadioButton` |
 | | `PickerField` | `T.ComboBox` | `ComboBox` |
 | | `FieldButton`, `MenuField` (G18) | `T.AbstractButton`, `FieldButton` | `ComboBox`; a list of `ListItem`s |
 | | `DateField` (G18) | `TextField` | `EditableText` |
@@ -2482,7 +2692,9 @@ controls not restyled.
 **Which list.** `PickerField` for a short flat list (a setting's values); `MenuField` for one
 with groups, details or a filter (the Details bar), over a model with `MenuListModel`'s roles
 and properties; `Menu` for commands. A popup of any other content is a `Popover`: `MenuField`'s
-list and the Range popover are ones.
+list and the Range popover are ones. Each of these counts itself in the singleton `OpenPopups`
+while it shows (the internal `PopupCount`), so the map can tell a press that closed one
+(§5.5, Clearing).
 
 Every control passes this checklist, each item tested:
 1. It is built on Templates.
@@ -2508,24 +2720,35 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   backs (a Pane, a Popup) takes a press on its empty part without keeping it, Qt still
   offers the press to the handlers below, and MapView's `DragHandler`s, allowed by
   default to take a drag over from an item, panned the map under a dragged dialog.
-  `Main.qml` therefore takes `CanTakeOverFromItems` out of their `grabPermissions`:
-  the map pans only from a press no item holds. (A `DragHandler` in the surface,
-  tried first, broke the clicks of the controls on it.) Test:
-  `tests/ui/test_map_keys.cpp`, "A drag or a wheel on an overlay leaves the map's camera".
+  They were also allowed to take a drag over from a handler of another type. Qt counts two
+  `DragHandler`s as of different types where QML gave either a property or a signal, so the map took
+  each drag of the chart. `StationMap.qml` therefore takes all of `CanTakeOverFromAnything` out of
+  their `grabPermissions`: the map pans only from a press that nothing else holds. (A `DragHandler`
+  in the surface, tried first, broke the clicks of the controls on it.) A touchpad's pinch is no
+  press: Qt offers it to every `PinchHandler` under the pointer until an item accepts it. So the
+  surface, and the scrim behind a dialog, hold a `PinchStop` (C++), which accepts it. Tests:
+  `tests/ui/test_map_keys.cpp`, "A drag, a wheel or a pinch on an overlay leaves the
+  map's camera" and "The pointer on a chart leaves the map's camera".
 - **Shared pieces.** Each control's ring is a `FocusRing` in its background, or around its
   indicator, with `visible` bound to `visualFocus`. `TextField` has no `visualFocus` of
   its own, so it declares one from `focusReason` (Tab, Backtab, shortcut). The hover and
-  press feedback of `Button`, `IconButton` and `Chip` is `StateLayer`, internal to the
-  module: the foreground color over the fill at `hoverOpacity` or `pressedOpacity`. Labels,
+  press feedback of `Button`, `IconButton` and `Chip`, and of the chart's zoom pill, is
+  `StateLayer`: the foreground color over the fill at `hoverOpacity` or `pressedOpacity`. Labels,
   icons and placeholders inside a control are `Accessible.ignored`; the control carries the
   name. A disabled control is drawn at `disabledOpacity`. Return and the keypad's Enter
   call `click()`, since Qt's buttons take only Space.
+- **A held key presses once** (`Button`, `IconButton`; D152). A press can put the focus on another
+  button, which the repeats would press: an Enter held on "Remove all" would go on to its Undo.
+  Return and Enter act on the first press only. Space acts on its release, and X11 and Wayland tell
+  a repeat as a release and a press, so the repeats of Space are left out too
+  (`tests/ui/held_key.hpp`).
 - **API.** `Button { variant: Button.Primary; glyph: Icons.add; text: … }`, its
   variants an enum, `Secondary` by default. `IconButton` requires `glyph` and `text`; the
   text is drawn only as its `ToolTip`, shown on hover and on keyboard focus. A checkable
   `IconButton` with `fillsWhenChecked` shows its state in the glyph instead of a tint:
-  checked, the icon filled in `filledColor` (the favorite stars: `Tokens.warning`);
-  unchecked, the outline in the normal icon color. `Toggle` and
+  checked, the icon filled in `filledColor` (the favorite stars: `Tokens.warning`; every eye
+  that shows or hides something: `textAccent`); unchecked, the outline in the normal icon
+  color. `Toggle` and
   `CheckBox` without text need an `Accessible.name`. A `TextField` is named by its
   placeholder unless it sets `Accessible.name`. `SearchField` adds the search icon, a key
   cap from `shortcutHint` shown while unfocused, and Escape: it clears the text, or on an
@@ -2539,8 +2762,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   checkable button the `CheckBox` role; `Toggle` sets `Switch` and `IconButton` `Button`
   (a checked one is a pressed button). Qt does not report a partially checked
   `T.CheckBox` as mixed; `CheckBox` sets `Accessible.checkStateMixed`.
-- **Shared internals.** `StateLayer` and `IndicatorLabel` (the text beside a check box's
-  or a switch's indicator) are `QT_QML_INTERNAL_TYPE`. The controls' tests share
+- **Shared internals.** `IndicatorLabel` (the text beside a check box's or a switch's
+  indicator) is `QT_QML_INTERNAL_TYPE`. The controls' tests share
   `tests/ui/control_checklist.hpp`: Tab order and ring, Space and Enter, the disabled
   state, outlines in high contrast, hover and press. `QuickHarness` sends hover, press
   and release for the last.
@@ -2548,15 +2771,16 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   for the platform's contrast preference, so the tests set the token input directly.
 - **`Card`** is a `T.Pane`, not an `Item`: it keeps clicks from the map under it, sizes
   itself from one child's implicit size plus `padding`, and is a `Pane` to screen readers
-  already. The shadow is a `MultiEffect` on a separate, solid rectangle under the face;
-  once G8 makes the face translucent, G8 must keep that rectangle from showing through.
+  already. The shadow is a `RectangularShadow` under the face: no texture, so nothing is
+  blurred again while a surface changes its size (§6.7). Once G8 makes the face translucent, G8
+  must keep it from showing through.
 - **Tokens added**: the input `highContrast` (bound in `Main.qml` to
   `Application.styleHints.accessibility.contrastPreference`), which makes `outlineWidth`
   2 instead of 1 and `focusRingWidth` 3 instead of 2; `textAccent`; `outlineControl`
   (D97); `chipHeight`,
   `checkBoxSize`, `checkMarkSize`, the switch's `switchTrackWidth`, `switchTrackHeight`,
   `switchKnobSize` and `switchKnob`; `hoverOpacity`, `pressedOpacity`, `disabledOpacity`;
-  `shadowBlurMax`; `toolTipDelay`.
+  `shadowReach`; `toolTipDelay`.
 - **Values** are A2's (`PrimaryButton`, `IconButton`, `Toggle`, `CheckBox_`, `Field`,
   `SeriesChip`, `Card`, the search field of `TopBar`), apart from these:
 
@@ -2588,11 +2812,19 @@ As built (G4b; the composite group):
   over a disabled button; Left and Right swap in a right-to-left layout. An arrow moves the
   focus (`TabFocusReason`, so the ring shows), then the index. When `currentIndex` is set
   while the focus is in the group, the focus follows it to the new current button (Qt
-  refuses to drop the tab stop of the focused button, which would leave two). Only a
-  `RailTab` can be disabled alone: a `SegmentedControl`'s model holds labels only, so it
+  refuses to drop the tab stop of the focused button, which would leave two). A
+  `RailTab` can be disabled alone; a `SegmentedControl`'s model holds labels only, so it
   is disabled whole. `activated(index)` is the
   user's choice only (a click, Space, Enter, an arrow): a model is written there, not in
   `onCurrentIndexChanged`, which also fires while the bar is built.
+- **`ChoiceList` and `ChoiceRow`** are for options that need explaining: stacked, each an
+  icon, a text and a caption that wraps. A row can be disabled alone; its caption then says why,
+  and only its icon and text are dimmed, so the reason stays readable. Screen readers hear the
+  caption as the row's description. Focus and arrow keys work as in a `ChoiceBar` (`ChoiceOrder` has
+  the one rule of which button is next). The base is not `ChoiceBar`'s, because a `T.TabBar` centers
+  members of unequal height on one line. The list shows `currentIndex` and never sets it; its owner
+  takes `activated`. A disabled current row leaves the list without a tab stop, so the owner makes
+  another row current (`ExportDialog.chosenRow`).
 - **API.**
 
   ```qml
@@ -2600,12 +2832,13 @@ As built (G4b; the composite group):
                      currentIndex: display.unitIndex; onActivated: index => display.chooseUnits(index) }
   Card { padding: Tokens.space2
          Rail { Accessible.name: qsTr("Panels")
-                RailTab { glyph: Icons.database; text: qsTr("Data"); badge: projects.count }
-                RailTab { glyph: Icons.layers; text: qsTr("Map") } } }
+                RailTab { glyph: Icons.database; text: qsTr("Data"); badge: projects.count
+                          panelOpen: sidePanel.visible; joined: true }
+                RailTab { glyph: Icons.map; text: qsTr("Map") } } }
   PickerField { Accessible.name: qsTr("Time zone"); model: display.zoneNames
                 currentIndex: display.zoneIndex; onActivated: index => display.chooseZone(index) }
-  IconButton { glyph: Icons.menu; text: qsTr("Menu"); onClicked: appMenu.open()
-               Menu { id: appMenu; y: parent.height
+  IconButton { glyph: Icons.menu; text: qsTr("Menu"); onClicked: appMenu.toggle()
+               Menu { id: appMenu; y: parent.height + Tokens.space1
                       MenuRow { glyph: Icons.settings; text: qsTr("Settings"); shortcutHint: "Ctrl ," }
                       MenuSeparator {}
                       MenuRow { checkable: true; text: qsTr("Light basemap") } } }
@@ -2614,20 +2847,24 @@ As built (G4b; the composite group):
   A `SegmentedControl` and a `Rail` need an `Accessible.name`. The segments share the
   track's width equally, each asking for the widest label's room, so none elides at the
   control's own width. The `Rail` draws no surface: the shell puts it in a `Card`. A
-  `RailTab` requires `glyph` and `text`; its `badge` count (shown above 0) is not seen by
-  screen readers, so its meaning goes in the tab's `Accessible.description`. A
-  `PickerField` is named by the label it sits under; its value and its `detail` are its
-  description, and `textRole` picks the model's role to show. Its outline shows while it is
-  hovered or focused, as a `TextField`'s, on the same internal `FieldBackground`.
-  A `Menu` sits in the control that opens it, `y: parent.height`, and opens with `open()`.
-  `MenuRow.shortcutHint` is text only; the shortcut is the caller's. A row's `detail` and
-  hint are its description. A checkable row shows a check in the icon's place while
-  checked and no glyph. A nested `Menu` gets a row with a chevron (`delegate`) and
-  cascades: Right opens it beside its row, Left closes it (`cascade: true`, which Qt
-  otherwise sets by platform). Qt focuses the submenu's first row with the same reason
-  after a key as after a click, so the row of a submenu sets the submenu's
-  `openedFromKeyboard` on Right, Space or Enter, and the first row shows the ring only
-  then. `MenuSeparator` is the third piece of the menu group.
+  `RailTab` requires `glyph` and `text`. While its panel shows, the current tab takes the accent, a
+  filled icon and a tint (`panelOpen`, true unless the panel can close). With the panel closed it is
+  a plain button. `joined` is for the drawer: the panel's own surface runs under the open tab, which
+  then draws neither tint nor hover. Its `badge` count (shown above 0) is not seen by screen
+  readers, so its meaning goes in the tab's `Accessible.description`. A `PickerField` is named by
+  the label it sits under; its value and its `detail` are its description, and `textRole` picks the
+  model's role to show. Its outline shows while it is hovered or focused, as a `TextField`'s, on the
+  same internal `FieldBackground`. A `Menu` sits in the control that opens it, `Tokens.space1` away
+  as every popup. That control's click calls the menu's `toggle()`: the first click opens the menu,
+  the next closes it. The press alone does not close the menu (`CloseOnPressOutsideParent`), or the
+  click that follows would open it again. A `Popover` works the same way. `MenuRow.shortcutHint` is
+  text only; the shortcut is the caller's. A row's `detail` and hint are its description. A
+  checkable row shows a check in the icon's place while checked and no glyph. A nested `Menu` gets a
+  row with a chevron (`delegate`) and cascades: Right opens it beside its row, Left closes it
+  (`cascade: true`, which Qt otherwise sets by platform). Qt focuses the submenu's first row with
+  the same reason after a key as after a click, so the row of a submenu sets the submenu's
+  `openedFromKeyboard` on Right, Space or Enter, and the first row shows the ring only then.
+  `MenuSeparator` is the third piece of the menu group.
 - **Popups.** `Menu` and the `PickerField`'s list set `popupType: Popup.Item`, since the
   style may otherwise choose a native menu or window, and both draw on `RaisedSurface`
   (internal; G4c) with `elevationMenu` and `surfaceSolid`. Their rows draw
@@ -2660,9 +2897,9 @@ As built (G4b; the composite group):
   harness checks its rows' text; they use G4c's popup helpers (`popup_named`,
   `open_from_keyboard`, `wait_until_opened`, `wait_until_closed`, `face_of`,
   `check_drawn_in_window`) and `check_requires`. A `PickerField` in a `DialogFrame` closes
-  its list on the first Escape, keeping the focus, and the dialog on the second. A later harness check could fail on any unnamed
-  interactive node; today a required name is enforced by `required` (`RailTab.text`) or by
-  each test's exact tree.
+  its list on the first Escape, keeping the focus, and the dialog on the second. A later harness
+  check could fail on any unnamed interactive node; today a required name is enforced by `required`
+  (`RailTab.text`) or by each test's exact tree.
 - **Tokens added**: `railTabWidth`, `railTabHeight`, `badgeSize`, `badgeRing`.
 - **Values** are A2's (`Segmented`, `Rail`, `Field`, `MenuRow`, `AppMenu`), apart from
   these:
@@ -2675,7 +2912,7 @@ As built (G4b; the composite group):
   | Rail tab | 52 × 56, 2 px inset, 2 apart | 48 × 52, `space1` apart | the 4/8 grid |
   | Rail and menu icons, field icon and chevron | 22, 18, 16 | `iconSize` (20) | one icon size |
   | Rail label | 10 | `captionSize` (11) | 10 is the overline's size, which is upper case |
-  | Current rail tab's icon and label | `accent` | `textAccent` | as G4a: `accent` on `accentSoft` fails 4.5:1 |
+  | Current rail tab's icon and label | `accent` | `textAccent` | as G4a: `accent` on `accentSoft` fails 4.5:1. The drawer's open tab has no tint (decision 146) |
   | Badge digits | 9, bold | `captionSize`, `weightSemiBold` | the type scale |
   | Field height | 36 | `controlHeight` (34) | as G4a |
   | Field outline | on hover | on hover and focus | as `TextField` |
@@ -2696,23 +2933,26 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   solid raised surface (`elevationMenu`). It closes on Escape only: a click on the scrim
   neither closes it nor reaches what is under it. Tab and Shift Tab cycle through its own
   controls (Qt makes a popup's item a tab fence). As it opens it remembers the window's
-  active focus item and that item's `focusReason`; once it has closed, by any route, it
-  gives the focus back for the same reason, so the opener's ring shows again after a
-  keyboard open and not after a click. An opener destroyed meanwhile is skipped. On open
-  the focus is on the dialog itself; a caller that wants a field focused calls its
-  `forceActiveFocus()` in `onOpened`. A bare `ModalHost` closes by Escape only, so its
-  content supplies a pointer way to close it (a button that calls `close()`).
+  active focus item and whether that item showed its ring; once it has closed, by any
+  route, it gives the focus back for the same reason, so the opener's ring shows again after
+  a keyboard open and not after a click. An opener that is destroyed, hidden or disabled by then
+  cannot take the focus: `focusFallback` takes it, if the caller set one. A dialog that closes under
+  another one (the quit question) leaves the focus to that one. On open the focus is on the dialog
+  itself; a caller that wants a field focused calls its `forceActiveFocus()` in `onOpened`. A bare
+  `ModalHost` closes by Escape only, so its content supplies a pointer way to close it (a button
+  that calls `close()`). While a `ModalHost` shows it counts itself in the singleton `OpenDialogs`.
+  Code that has to wait for a dialog reads `OpenDialogs.anyOpen`, so nobody keeps a list of the
+  dialogs.
 - **`DialogFrame`** is a `ModalHost`, so there is one way to make a dialog; the About
-  dialog is one. Its header holds an optional icon tile (`glyph`), the title, an
-  optional `subtitle` and a Close `IconButton`; its footer the `buttons`, laid out at
-  its right end, and shows only when it holds one. Both are laid out in the dialog's
-  content, not in `T.Dialog`'s `header` and `footer`, which Qt adds after the content
-  among the popup's children, so that Tab and screen readers would reach the body
-  first. Callers do not set `header`, `footer` or `standardButtons`: `buttons` is the
-  way to add buttons. The body is the dialog's children,
-  inside `bodyPadding` (`space6`; 0 for a body that lays out its own edges); a dialog
-  without a set size takes its body's implicit size, as a `Card` does. The lines
-  under the header and over the footer are `Divider`s (internal: `divider` at
+  dialog is one. Its header holds an optional icon tile (`glyph`), the title, an optional
+  `subtitle`, the `headerControls`, if any, and a Close `IconButton`; Tab goes through them in that
+  order. Its footer holds the `buttons`, laid out at its right end, and shows only when there is
+  one. Both are laid out in the dialog's content, not in `T.Dialog`'s `header` and `footer`, which
+  Qt adds after the content among the popup's children, so that Tab and screen readers would reach
+  the body first. Callers do not set `header`, `footer` or `standardButtons`: `buttons` is the way
+  to add buttons. The body is the dialog's children, inside `bodyPadding` (`space6`; 0 for a body
+  that lays out its own edges); a dialog without a set size takes its body's implicit size, as a
+  `Card` does. The lines under the header and over the footer are `Divider`s (internal: `divider` at
   `outlineWidth`). The title label is ignored by screen readers (it is the
   dialog's name); the subtitle is read as text, since a `Dialog` cannot take an
   `Accessible.description` either.
@@ -2721,21 +2961,21 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   (`Secondary` first, `Quiet` after), a Details `IconButton` when `details` is not empty,
   which shows them under the toast (checked to screen readers while shown), and a Close
   `IconButton`. It never removes itself: Close and Escape signal `dismissRequested`, an
-  action `actionRequested(index)`. It announces itself once, when created
-  (`Accessible.announce`), assertively for an error: the toast area need not. Created
-  means shown, so the area must not recreate the delegate of a toast already on screen
-  (no model reset, no recycling `ListView`). Its `kind` enum (`Toast.Info`, `.Success`,
-  `.Warning`, `.Error`) has `app::Toast::Kind`'s order, which a test pins, so the
-  model's `kind` role binds as an int. QML cannot name the app's enum: its keys are
-  lower case, and QML reaches only enum keys that start with a capital. The toast area
-  (`src/ui/qml/ToastArea.qml`, §6.6) binds a model row with `required` on each role's
-  property, `dismissRequested` to `dismiss(index)` and `actionRequested` to
-  `act(index, action)`, and gives the focus back when a toast holding it leaves. Its
-  owner may cap a toast's width (`maximumWidth`, decision 100): the body gives up width
-  first and wraps, down to `Tokens.toastBodyMinWidth`, then the title elides; the
-  buttons always show.
-- **Shared pieces.** `RaisedSurface` (internal) is the face, outline and shadow of `Card`,
-  `Toast` and `ModalHost`. Tokens added: `toastHeight` (48; the pill's ends are half
+  action `actionRequested(index)`. It announces itself when created, and again when its kind or
+  title changes (`Accessible.announce`), assertively for an error. The toast area announces nothing.
+  Created means shown, so the area must not recreate the delegate of a toast already on screen (no
+  model reset, no recycling `ListView`). Its `kind` enum (`Toast.Info`, `.Success`, `.Warning`,
+  `.Error`) has `app::Toast::Kind`'s order, which a test pins, so the model's `kind` role binds as
+  an int. QML cannot name the app's enum: its keys are lower case, and QML reaches only enum keys
+  that start with a capital. The toast area (`src/ui/qml/ToastArea.qml`, §6.6) binds a model row
+  with `required` on each role's property, `dismissRequested` to `dismiss(index)` and
+  `actionRequested` to `act(index, action)`, and gives the focus back when a toast holding it
+  leaves. Its owner may cap a toast's width (`maximumWidth`, decision 100): the body gives up width
+  first and wraps, down to `Tokens.toastBodyMinWidth`. Below that the toast is stacked: the body
+  goes under the title, and the buttons of a toast with actions go under both. The title elides only
+  past that; the buttons always show.
+- **Shared pieces.** `RaisedSurface` is the face, outline and shadow of `Card`, `Toast`,
+  `ModalHost` and the chart's readout card. Tokens added: `toastHeight` (48; the pill's ends are half
   circles of it) and `toastTextMaxWidth` (360; the title elides, the body wraps past
   it). The contrast test adds the toast icons (`textAccent`, `positive`, `warning`,
   `danger`) at 3:1 on `surfaceSolid`. Test helpers added to `control_checklist.hpp`:
@@ -2743,12 +2983,12 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   `open_popup`, `wait_until_opened`, `wait_until_closed`, `open_from_keyboard`,
   `check_drawn_in_window`); `face_of`, the face of a raised surface; `check_requires`, a
   required property's load failure; and `Announcements`, which catches
-  `Accessible.announce` through QAccessible's update handler. The plain-text check (`mov/test/plain_text.hpp`) now also
-  walks the popups declared in every item it reaches, so a popup in a delegate, or one
-  shown in a window of its own, is checked too. `QuickHarness::accessibility_tree` leaves
-  out invisible nodes and their subtrees, as the platforms do (macOS's bridge ignores
-  them; AT-SPI and UI Automation report them as not showing): Qt lists an item hidden
-  with `visible: false` among its parent's accessible children.
+  `Accessible.announce` through QAccessible's update handler. The plain-text check
+  (`mov/test/plain_text.hpp`) now also walks the popups declared in every item it reaches, so a
+  popup in a delegate, or one shown in a window of its own, is checked too.
+  Qt lists an item hidden with `visible: false` among its parent's accessible children.
+  `QuickHarness::accessibility_tree` leaves such nodes and their subtrees out, as the platforms do
+  (macOS's bridge ignores them; AT-SPI and UI Automation report them as not showing).
 - **Values** are A2's (`DialogFrame`, `Toast`, the scrim of `Main`), apart from these:
 
   | What | A2 | Now | Why |
@@ -2790,7 +3030,7 @@ The costs behind this design are in §2.2.
      `Basic Render Driver`;
   3. `contrastPreference` is not `HighContrast`;
   4. the watchdog has not tripped.
-- **Renderer facts and the watchdog** (`ui::RenderEnvironment`):
+- **Renderer facts and the watchdog** (G8; the facts are there, `ui::renderer_facts`):
   - **Driver info.** It reads `rhi()->driverInfo()` on the render thread in
     `sceneGraphInitialized` (direct connection) and posts the values to the GUI thread.
   - **Lifetime.** It stops sampling on `sceneGraphInvalidated`.
@@ -2816,8 +3056,9 @@ The approved mockup, described:
 - **Top row:**
   - **Brand card:** the app name, plus a menu button with New, Open, Open recent, Save,
     Save as, Add data, Import legacy `.mvs`, Export, Settings, Check for updates, About and
-    Quit. The session items and Export are disabled until Phases 5 and 6. D78 removes the
-    unsaved-changes dot.
+    Quit. The session items are disabled until Phase 6, and Export while there is
+    no chart to export and no export to cancel. Quit asks first while an export is
+    being saved (decision 129). D78 removes the unsaved-changes dot.
   - **Station search field** in the middle, showing its Ctrl K hint.
   - **Global actions** at the right edge: theme, help, settings.
 - **macOS** also gets a native menu bar with the same items (D75): a Controls `MenuBar`
@@ -2825,25 +3066,28 @@ The approved mockup, described:
 - **Left:** a narrow rail with the Data tab (a labeled icon with a project-count badge),
   which opens and closes one collapsible panel. The Query tab is gone (decision 120).
   - **Data tab:** "Projects" first: the project layers and a drop hint. With no project
-    the section is a large drop zone. Each layer's row (`ProjectRow.qml`): a palette
-    ring, the file's name, "N stations · span" (UTC), then the eye, Zoom to and Remove.
+    the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row
+    (`ProjectRow.qml`): a palette ring, the file's name, "N stations · span" (UTC), then the eye
+    (filled while shown, struck while hidden), Zoom to and Remove.
     The Data tab's badge counts the layers. The Add data button is the tab's footer.
   - **Then "Observation networks"** (D113): a heading with the network count and
     Collapse all, a filter, and the network tree. A tree row is a country (its code in a
     badge, a globe for International), a network (its color dot) or a station type
     (§5.2), indented by level. A country or network has a chevron, a caption, and an eye
-    for every type under it: on while all are shown, open while some are, struck while
-    none is. A type has a switch. A type row counts its type's stations in view even
-    while its switch is off: what switching it on would draw. A network row counts the
-    stations drawn, each once, so it is not the sum of its type rows; a country row sums
-    its networks.
+    for every type under it: filled while all are shown, an outline while some are, struck
+    while none is. A type has a switch. All names start in one column, a type's under its network's.
+    All counts end in one, since the eyes and switches share a column as wide as a switch's track.
+    Rows are 34 px apart, networks 4 px more. A type row counts its type's stations in view even
+    while its switch is off: that is what switching it on would draw. A network row counts the
+    stations drawn, each once, so its count is not the sum of its type rows. A country row sums its
+    networks.
 - **Right:** the Details panel (§4.7), its height capped. Under its header the Details bar
   (decision 118): Parameter, Datum (CO-OPS) and Range, kept through a failed fetch. The
   chart's units line opens the units quick menu; units and zone live in Settings › Units &
   time (decision 120).
 - **Bottom:** toasts in the center; map controls, scale bar and attribution at the right
   edge.
-- **Overlays:** Settings, Add data and About in `DialogFrame`, over a scrim.
+- **Overlays:** Settings, Add data, Export and About in `DialogFrame`, over a scrim.
 - **First-run card**, until dismissed: what the app does, the drop hint, and the note that
   the update check is on, with a link to the setting (D76).
 - **Shortcuts** (D63; Ctrl is Command on macOS):
@@ -2862,7 +3106,10 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   `BrandMenu`, search card, global actions with `HelpMenu`), the drawer (the rail and
   `SidePanel` on one card, G13a),
   `DetailsFrame`, `FirstRunCard`, `ToastArea`, and the Settings, About and Keyboard
-  shortcuts dialogs. The map's own children are unchanged. The window's minimum size is
+  shortcuts dialogs. The map's own children are unchanged. What the card shows, a station or
+  the compared stations, is one `CardShown` (`StationShown`, `CompareShown`): title, subtitle,
+  glyph, chart and the chart's accessible name. `Shell.cardShown` picks it once, for the
+  expanded chart and the Expand button. The window's minimum size is
   `Tokens.windowMinimumWidth` × `windowMinimumHeight`, 960 × 600 (D100).
 - **Commands.** `ShellActions` holds one `Command` per command, and `all`, every one in the
   brand menu's order (a test checks it is whole): a `T.Action` with a `glyph`, its `keys`
@@ -2870,38 +3117,45 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   one place (D102): without a native menu bar, by the command's own `Shortcut`, never
   `Action.shortcut`, which an Action also registers through each menu row; on macOS
   (`keysInMenuBar`, set by `Main.qml`) by the native menu bar's items, which show the key
-  equivalents: the keys become `Action.shortcut` and the `Shortcut` is off (unverified on
-  a Mac, as is Qt moving Settings, About and Quit to the application menu). The keys are
-  window shortcuts, inert while a modal popup holds the focus. `BrandMenu` and
-  `MacMenuBar` hold the same commands; the tests load `MacMenuBar` on every OS and check.
-  Disabled until their phase: the session commands and Import legacy session (Phase 6),
-  Export (Phase 5), Add data and its Ctrl ⇧ O (G13), Check for updates (G12). Settings
-  opens a placeholder `SettingsDialog` until G12, through one function,
-  `Shell.openSettings(section)`; the dialog forgets the section on close. Dialogs open
-  through `Qt.callLater`, so a menu row lets its menu close first and the dialog gives the
-  focus back to the menu button.
+  equivalents. There the keys belong to `Command.menuBarAction`, and the `Shortcut` is off
+  (unverified on a Mac, as is Qt moving Settings, About and Quit to the application menu). The
+  `Shortcut`s belong to the window and are inert while a modal popup holds the focus. The menu bar
+  is not under the scrim, so all its items but Quit are disabled while a dialog is open
+  (`OpenDialogs.anyOpen`). `BrandMenu` and `MacMenuBar` hold the same commands; the tests load
+  `MacMenuBar` on every OS and check. Disabled until their phase: the session commands and Import
+  legacy session (Phase 6). Export is enabled with a chart to export, or an export to cancel
+  (`Shell.exportOffered`), and not while its save dialog is open (`ShellActions.canOpenExport`).
+  Settings opens through one function, `Shell.openSettings(section)`; the dialog forgets the section
+  on close. Dialogs open through `Qt.callLater`, so a menu row lets its menu close first and the
+  dialog gives the focus back to the menu button.
 - **Help** (D101) is a menu: Show welcome card (the first-run card again, still
   dismissed), Keyboard shortcuts (`ShortcutsDialog`, every enabled command with keys, from
-  `ShellActions.all`) and Documentation (`documentationRequested(url)`, which `Main.qml`
-  opens in the browser). The brand menu and the macOS Help menu hold the three too.
-- **Theme.** The theme button sets Light or Dark explicitly; System returns with Settings
-  (G12).
-- **Rail and panel: a drawer (D104; as built in G13a).** One `Card` (`drawer`) holds the
+  `ShellActions.all`) and Documentation (`Shell.openLink`, which passes only the project's pages
+  on to `linkRequested`; `Main.qml` opens them in the browser). The brand menu and the macOS Help
+  menu hold the three too.
+- **Theme.** The theme button sets Light or Dark explicitly; System is in Settings.
+- **Rail and panel: a drawer (D104, D146).** One `Card` (`drawer`) holds the
   rail and, while open, `SidePanel` (a surface-less `T.Pane`: title, Hide panel, a
   default content slot of pages, which `Shell.qml` declares (one,
-  `DataPanel`, since decision 120), in the rail's order, and `footers`, one per page in the same order, pinned under the
-  scrolling page: the Data tab's is the Add data button). A page taller than the panel
-  scrolls, with a scroll indicator in a strip kept clear at its right. The card grows out of the rail when the panel opens; a divider
-  between the rail and the panel is broken at the current tab, and the tab's tint
-  (`drawerJoin`) is drawn as one shape from the tab's left edge to the panel, rounded on
-  the tab's side, so the tab and the panel read as one surface. The joined tab
-  (`RailTab.joined`) draws no tint of its own: two translucent tints darken where they
-  overlap. A tab opens the drawer on its page; another tab swaps the page; the
-  current tab, Hide panel or Esc with the focus inside closes it, the focus going to the
-  current tab. It never opens on hover. Open or closed is `app::SidePanelState`
-  (`state/sidePanelOpen`), closed at first. One Tab stop on the rail, the current tab. The
-  Data badge is 0 until G13 counts projects. Tests: `tests/ui/test_shell.cpp` ("The drawer
-  …" cases), `tests/app/test_side_panel_state.cpp`.
+  `DataPanel`, since decision 120), in the rail's order, and `footers`, one per page in the
+  same order, pinned under the scrolling page: the Data tab's is the Add data button).
+  - *The joined tab.* `RailStrip` lies under the rail while the panel is open: the rail's
+    column in `Tokens.railStrip`, and the open tab cut from `surfaceSolid`, running into the
+    panel with concave corners (`radiusSmall`) above and below. No tint, no line between
+    rail and panel. The title and Hide panel are level with the tab.
+  - *Size.* `Tokens.railWidth` closed, and `sidePanelWidth` more when open. The open drawer
+    runs down to `space4` above the window's bottom, so Add data and the bottom edge stay
+    where they are as groups open and close.
+  - *The page.* The content is 296 px wide with `space4` at each side, the scroll indicator
+    in the right one. A page taller than the panel scrolls; a hairline across the panel,
+    over the footer, shows only while the page goes on under it.
+  - *Opening.* A tab opens the drawer on its page; another tab swaps the page. The current tab, Hide
+    panel, or Esc with the focus inside closes the drawer, and the focus goes to the current tab.
+    The drawer never opens on hover. `app::SidePanelState` remembers whether it is open
+    (`state/sidePanelOpen`); at first it is closed. The rail has one Tab stop, the current tab. The
+    Data badge counts the project layers.
+  - *Tests:* `tests/ui/test_shell.cpp` ("The drawer …" cases), `tests/ui/test_rail.cpp`,
+    `tests/app/test_side_panel_state.cpp`; pictures by `mov_ui_tests "[panel-screenshot]"`.
 - **Data tab (G17, D113).** Projects first, then Observation networks.
   - *The tree's rows* are a pure function in `view`: `view::NetworkTree`
     (`network_tree.hpp`) over a `NetworkList`, the networks with their country
@@ -2926,8 +3180,8 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
     where it is in a name, accents or not ("hydrometrie" marks "Hydrométrie").
     While there is text, a row shows if it, an ancestor or a descendant matches, and the
     groups above each match are open; the user may still close one, but that is not
-    saved. Clearing the text gives back the saved state. The caption reads "4 types match in 3 networks", or with no match "No network or type
-    matches “xyz”" and a Clear button.
+    saved. Clearing the text gives back the saved state. The caption reads "4 types match in 3
+    networks", or with no match "No network or type matches “xyz”" and a Clear button.
   - *Which types are on* is remembered (`state/networkTypes`, D122; `view::TypeStates`).
     A first run, one whose settings are all at their defaults, starts with the default
     types, but only the home country's networks when the tree has a country level and the
@@ -2952,36 +3206,115 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
     `NetworkTreeRow.qml` is a `TreeItem` named "NOAA CO-OPS, some types shown, 2 in
     view, expanded" and described "level 1", checked or mixed with its coverage: Qt
     Quick's `Accessible` has no expanded state or level, so the name and description
-    carry them. Its eye and switch take no focus; a screen reader's
-    toggle action flips them, and its press opens or closes a group. ↓ in the filter moves into the tree,
-    onto the first match.
+    carry them. Its eye and switch take no focus; a screen reader's toggle action flips them,
+    and its press opens or closes a group. ↓ in the filter moves into the tree, onto the first
+    match.
   - Tests: `tests/view/test_network_tree.cpp`, `tests/view/test_type_states.cpp`,
     `tests/app/test_locale_country.cpp`, `tests/app/test_network_tree_list_model.cpp`,
     `tests/ui/test_network_tree.cpp` (the country tree on made-up networks, and the
     screenshots `network-tree-*.png`), the Data tab cases of `tests/ui/test_shell.cpp`.
 - **Query and Details.** `DetailsFrame` is a frame with its
   title, Close (which clears the selection) and a default content slot, which G10c fills;
-  it shows while `Selection.active`, its height capped at the shell's height less
-  `Tokens.detailsBottomClearance`.
+  it shows while `Selection.active`, its height capped above the attribution (`MapLayout`).
 - **First-run card.** `FirstRun` (app) shows it until `dismiss()`, which stores
   `state/firstRunDismissed` (§4.10) and does nothing once dismissed; `updateCheckOn`
   follows the update setting, and the update note shows only while the check is on (D76).
-  Its "Update settings" button opens Settings at `updates`. It sits right of the side
-  panel, narrower in a narrow window, and hides (not dismissed) while Details leaves it no
-  room, returning when Details closes.
+  Its "Update settings" button opens Settings at `updates`. It sits right of the side panel,
+  narrower in a narrow window. While Details, or the map's controls beside Details, leave it no
+  room, it hides without being dismissed, and it returns when Details closes.
 - **Toast area.** A `Column` over a `Repeater`, not a `ListView`: a row that comes or goes
-  never remakes the delegates on screen, so a toast is announced once. Each `Toast` binds
+  never remakes the delegates on screen, so no toast is announced for being moved. Each `Toast` binds
   its row's roles as `required` properties and dismisses and acts through
   `NotificationListModel`. The Shell caps each toast clear of the map's controls column
-  (`Tokens.mapControlsWidth`) on both sides and keeps the area above the attribution
-  (`mapBottomInset`, measured by `Main.qml`).
+  (`Tokens.mapControlsWidth`) on both sides, or centers it left of the controls beside Details
+  (`MapLayout`), and keeps the area above the attribution (`mapBottomInset`, measured by
+  `Main.qml`).
 - **Focus** (one rule, stated in `Shell.qml`; `FocusReturn`). When the toast that holds
   the focus leaves (dismissed, acted on, expired or withdrawn), the focus goes back to the
   last item outside the area that had it, or, if that item is destroyed or hidden, to the
   map (`focusFallback`), with the ring only if the keyboard had brought it there. Details
   closing with the focus inside (Close, or the selection cleared elsewhere) and the
-  first-run card's Dismiss give it to the map; Hide panel gives it to the current rail
-  tab; a dialog gives it back to its opener.
+  first-run card's Dismiss give it to the map. When a part of Details goes and Details stays, the
+  focus goes to the part in its place, so it is never on an item that cannot show its ring. A fetch
+  takes it from the chart, a chip or Expand to Cancel, and when the data land it goes to the chart.
+  A failure or a cancel takes it to Retry, and a message without Retry to Close. Hide panel gives it
+  to the current rail tab; a dialog gives it back to its opener.
+
+### 6.7 Motion
+
+Decision 147. An animation does one of three jobs, or there is none:
+
+- **origin:** it shows what brought a thing: a menu from its button, a toast from the edge;
+- **change:** it shows what is new: a line that arrived, a row that was added;
+- **continuity:** it keeps one thing in sight while it changes: a card that grows.
+
+Two rules limit motion. It never makes anyone wait: input and focus work from the first frame, and
+leaving is quicker than arriving. And what is done often or from the keyboard is instant.
+
+**Durations:** `durationShort` 120 ms, `durationMedium` 200, `durationLong` 300, all with
+`Tokens.easing` (OutCubic). In: opacity 120, movement or scale 200. Out: opacity 120. A chart's new
+lines have their own, `durationDraw` 800 with `easingDraw` (InOutQuad): they are drawn, and with
+OutCubic half of the plot would be there after a fifth of the time.
+
+| What | In | Out |
+|---|---|---|
+| Data panel | the card grows from the tab, 200; the page fades in over the last 120 and slides 8 px | page 60, card 120 |
+| Menus, field lists, popovers | fade 120; 8 px away from the opener and scale .96 → 1 about the corner next to it, 200 | fade 120 |
+| Stations fanned out on the map (decision 154, a trial) | the discs move out from their point, 200 | none |
+| Submenu | the same, from its row's side | fade 120 |
+| Dialogs | scrim 200; fade 120, scale .96 → 1 about the center, 200 | fade 120 |
+| Expanded chart | the same, about its top right, where the Expand button is | fade 120 |
+| Details or Compare card, when nothing was shown | from 24 px right: fade 120, move 200 | fade 120, 24 px right |
+| Details card's height | 300 | 200 |
+| Toast | rises 16 px: fade 120, move 200; those above move up with it | fade 120, sinks 8 px; the rest close up, 200 |
+| First-run card | rises 8 px: fade 120, move 200 | fade 120 |
+| Drop overlay | fade 120 | fade 120 when the drag leaves, none on a drop |
+| Project row, compare row | fade 200 | fade 120 |
+| Tooltip | fade 120, after its delay | none |
+| Switch's knob | 120 | 120 |
+| Map's flight | 300 | |
+| Chart: new data | lines revealed left to right, 800 | |
+| Chart: residual pane | the card grows, 300; the pane fades in over the last 180 | pane 80, card 200 |
+| Chart: the compare measure, Chart or Table, Overlay or Stacked | the old view fades out over the new, 120 | |
+| Chart: "whole range" | the wheel's glide | |
+
+`docs/chart-design.md` §7.1 says how the chart's rows and the card's height are made. If the first
+card's data come while it still slides in, the card slides and grows at the same time.
+
+**Instant, on purpose:**
+- in the data panel: the rail tab's look, the tree's rows, chevrons and Collapse all, the eyes;
+- on input: typing, the filter's marks and the search panel, hover, press and the focus ring;
+- on the map: its controls going aside, its rings and labels;
+- on a chart: its datum, units and zone, a refresh that appends, the crosshair, a series' chip, the
+  overview's window;
+- the theme.
+
+**When things move.** `Tokens.motion` is an input, off until something turns it on, so nothing moves
+in a test unless the test asks for it. `Main.qml` turns it on when Settings' Reduce motion is off
+and the renderer is a GPU (`ui::tell_renderer` reads the driver once the scene graph is up,
+`view::renders_on_gpu` judges it). While `motion` is off every duration is 0 and no pictures are
+taken. Qt 6.11 cannot tell what the platform's own reduced-motion setting is.
+
+**How.** Motion is drawn over a state that has already changed:
+- **Popups** (`PopupMotion`) open and close at once, as without motion. Their items are moved,
+  scaled and faded in; what fades out is a picture of them (`Leaving`). Qt's own `enter` and `exit`
+  transitions are not used, because too much would come only when they end: `opened`, what waits for
+  it (the first focus in a dialog, a menu's shortcuts), and the focus going back. And a popup on its
+  way out would still count as open (`OpenPopups`).
+- **`Leaving`** is one `ShaderEffectSource` picture, taken in the next frame. It takes no event, is
+  not in the accessibility tree and destroys itself. A popup or a card that comes back meanwhile
+  fades in from the picture's opacity. By the time the picture is taken the popup is closed, and
+  `visible` is false for everything in it. So a layout in a popup or a toast must test the reason
+  that an item shows (`control.detail !== ""`), never the item's `visible`.
+- **Cards over the map** (`CardMotion`: Details, the first-run card) do the same with their
+  `visible`. So do toasts, in `ToastArea`, whose rows go when the model's do. Details is emptied as
+  it hides, so what fades is an empty card of its last size.
+- **The drawer** (`DrawerMotion`) grows its card; the page has its final size from the start and is
+  clipped. `MapLayout` uses the drawer's final size, so the map's controls move once.
+- **Rows** (`RowMotion`) are the one thing that waits: a removed row leaves its model after its
+  fade. A second Remove meanwhile takes it out at once.
+- Animations have `to` and no `from`, so when the user changes their mind a motion turns round from
+  where things are.
 
 ---
 
@@ -3002,7 +3335,7 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   own codepoint, the icon's plus `FILLED_OFFSET` (U+F0000, Supplementary Private Use
   Area-A), in a format 12 cmap, and `Icons.filledGlyphs` maps each icon to it; `Icon`
   shows that codepoint when `filled` (FILL stays 1). `tests/ui/test_icon_button.cpp`
-  checks the pixels: a filled star is solid at its centre, an outline one hollow. The
+  checks the pixels: a filled star is solid at its center, an outline one hollow. The
   script downloads the pinned upstream files once into a cache, also verifies
   the Inter files against `SOURCES.txt`, and writes the icon font's notice (below).
 - **Resources.** The fonts are `RESOURCES` of the Design module, compiled into the binary, so
@@ -3264,7 +3597,7 @@ built: §5.1, with provisional calls P1–P8 for the owner.
 - Sections:
   - Appearance;
   - Units and time;
-  - Map (basemap; tile cache size and Clear);
+  - Map (map style; tile cache size and Clear);
   - Data sources (USGS key; refresh state, last outcome, Refresh now with count and Cancel);
   - Updates;
   - About.
@@ -3310,11 +3643,12 @@ built: §5.1, with provisional calls P1–P8 for the owner.
 
 **GH1 — chart benchmark on real hardware (D69), gate before Phase 5.** S (1.5) plus the
 owner's runs.
-- The prototype's chart benchmark becomes a tracked tool, `tools/bench/chart_bench/`: Qt
-  Graphs fed by M4 decimation, five series of a year at 1-minute data, zooming. It is built
-  with the Qt presets.
-- The owner runs it natively on one machine per OS. A 95th-percentile frame time above about
-  33 ms on an integrated GPU swaps the line renderer (D67).
+- The chart benchmark is a tracked tool, `tools/bench/chart_bench/`. It measures the application's
+  own chart: five series of a year at 1-minute data, zooming, and
+  others. Every preset with Qt but the packages' builds it (`MOV_BUILD_CHART_BENCH`).
+- The owner runs it natively on one machine per OS, as its README says step by step. A
+  95th-percentile frame time above about 33 ms on an integrated GPU swaps the line renderer
+  (`docs/chart-design.md` §2.5, C-R).
 - Reviewers: neckbeard-nate (lead), jason-turner.
 
 **GH2 — frost and map run on real hardware.** S (0.5) plus the owner's runs, after G7a and
@@ -3370,7 +3704,8 @@ G14 (session seam) of revision 1 is removed (D78).
 Each wave depends only on earlier waves. The total is about 82 days of work. The critical
 path takes about 28.5 working days:
 
-`G0 (or GP) → G5 → G3a → G4a → G4b → G9 → G10c → G13 → G16` (3 + 3.5 + 2.5 + 3 + 2.5 + 4 + 3 + 4.5 + 2.5)
+`G0 (or GP) → G5 → G3a → G4a → G4b → G9 → G10c → G13 → G16` (3 + 3.5 + 2.5 + 3 + 2.5 + 4 + 3 + 4.5 +
+2.5)
 
 The fetch path `G5 → G6 → G10a → G10b` finishes at day 16, before G9 does at day 18.5, so it
 has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, GH2 and GM.
@@ -3388,7 +3723,7 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 | Glyph symbols over 17,000 USGS circles | G7a: about 0.2–0.4 ms a frame at p50 while panning on llvmpipe (§5.2); they start at zoom 9 (D99) |
 | Panning with no station layer drawn runs at about 20 frames a second on llvmpipe, the basemap alone included (G7a, §5.2): the render thread's swap takes 36–53 ms | GH2 pans the basemap alone on a GPU; if it is slow there, G7c takes it to the plugin with the bench's controls |
 | The map plugin decodes the sprite PNGs on the GUI thread, at each path change and style reload | Three files of a few hundred bytes from the local cache (§3.4); handing it a `QImage` instead is an owner alternative (§11) |
-| HiDPI sprites untested (Xvfb is 1×) | Sprites at the screen's pixel ratio; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
+| HiDPI sprites untested (Xvfb is 1×) | Sprites at the window's pixel ratio, as the plugin draws the map; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
 | Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
 | Screen readers unverified | Accessibility tree tested; reader passes in Phase 6 |
 | The keychain may block or prompt on the GUI thread | W-K checked each backend (§4.12): Windows and Linux block the calling thread, so every job runs on the keychain thread; `load_usgs_key` ends the startup's key step within 5 s and hands a later key to its sink when it comes (D95) |
@@ -3409,8 +3744,8 @@ settled G7a's first two: the tile cache is 64–2,047 MiB, 1,024 by default, and
 show from zoom 9. G9's questions were settled by D100 (the minimum window, 960 × 600, and
 toasts capped to it), D101 (Help is a menu) and D102 (macOS menu items show their key
 equivalents). Replaceable without a decision: the Documentation command opens the
-project's GitHub page (`Shell.documentationUrl`, `Shell.projectUrl`) until the user documentation has a site
-of its own. Open, from G7a's reviews:
+project's GitHub page (`Shell.documentationUrl`, `Shell.projectUrl`) until the user documentation
+has a site of its own. Open, from G7a's reviews:
 
 1. **USGS chunking.** USGS's install is at the 100 ms rule on llvmpipe: 5 of 20 idle
    reinstalls went over it, none while panning (§5.2, Measured). G7a defers the call to
@@ -3438,6 +3773,11 @@ of its own. Open, from G7a's reviews:
    overlay port now sends the request straight to the GUI thread (port-version 4,
    `portfile.cmake`). Test: "A still map finishes its transitions"
    (`tests/ui/test_map_layers.cpp`).
+   A second cause was found in C16, when the test of the glyphs failed once on a busy
+   machine: the map reached the glyph zoom before the pool had written the sprites, and its
+   tiles stayed without glyphs until they were laid out again. Glyph layers are now hidden until
+   their sprite is there (§5.5). Test: "A sprite that comes after its tile is drawn all the
+   same".
 
 Follow-ups from G7b's review, no decision needed:
 
@@ -3458,7 +3798,8 @@ Follow-ups from G10c's review, no decision needed:
 8. **The chart's display inputs** (before Phase 5). `DetailsPanel` gives the chart slot
    `unitSystem` and `displayZone` from `Query`: a menu row and a menu label, and during a
    re-display the new choice beside the old series. Expose the unit system and zone of the
-   `Ready` display from `Details` instead.
+   `Ready` display from `Details` instead. *Done:* `Details::chart`'s content carries the units
+   and zone of the display it is of, and `ChartView` draws it.
 9. **Provider colors and glyphs written twice.** `DetailsFrame` copies `ProviderRow`'s
    provider → color switch and adds a provider → glyph ternary. Add
    `Tokens.providerColor(token)` and a glyph sibling, and use them in both. *Done in G13:*

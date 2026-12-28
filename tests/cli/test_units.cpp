@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// `fetch --units metric|english` (decision 42): the stations' series
-// converted before they are assembled, the unit every output format names,
-// round trips, the refusals and their messages (docs/cli.md section 3).
+// `fetch --units metric|english` (decision 42): the unit every output
+// format names after io::in_system and io::assemble
+// (tests/io/test_series_table.cpp tests those), round trips, and the
+// refusals' messages (docs/cli.md section 3).
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -40,10 +41,10 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
-#include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/io/series_table.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "mov/test/scratch_dir.hpp"
 
@@ -110,13 +111,13 @@ double value_at(const core::StationTable& t, std::size_t station,
 }
 
 /// Station A in metric units, station B in English ones.
-std::vector<cli::StationColumns> mixed() {
-  std::vector<cli::StationColumns> out;
-  out.push_back(cli::StationColumns{
+std::vector<io::StationColumns> mixed() {
+  std::vector<io::StationColumns> out;
+  out.push_back(io::StationColumns{
       .station = station("A"),
       .columns = {series(Quantity::water_level, unit("m"), {1.0, 2.0}),
                   series(Quantity::wind_speed, unit("m/s"), {10.0})}});
-  out.push_back(cli::StationColumns{
+  out.push_back(io::StationColumns{
       .station = station("B"),
       .columns = {series(Quantity::water_level, unit("ft"), {3.0}),
                   series(Quantity::wind_speed, unit("kt"), {20.0}),
@@ -124,140 +125,16 @@ std::vector<cli::StationColumns> mixed() {
   return out;
 }
 
-cli::InstantSeries assembled(std::vector<cli::StationColumns> stations,
-                             UnitSystem system) {
-  auto converted = cli::in_system(std::move(stations), system);
+io::InstantSeries assembled(std::vector<io::StationColumns> stations,
+                            UnitSystem system) {
+  auto converted = io::in_system(std::move(stations), system);
   REQUIRE(converted.has_value());
-  auto table = cli::assemble(*std::move(converted));
+  auto table = io::assemble(*std::move(converted));
   REQUIRE(table.has_value());
   return *std::move(table);
 }
 
-io::DailyAtStation daily(std::string_view id, Quantity q, std::string_view u,
-                         core::usgs::StatisticId statistic, double v) {
-  const std::chrono::local_days day{std::chrono::year{2026} /
-                                    std::chrono::October / 1};
-  return io::DailyAtStation{
-      .station = station(id),
-      .data = core::DailySeries::make(
-                  core::SeriesMeta::make(
-                      {.quantity = q, .label = "daily", .unit = unit(u)}),
-                  {day}, {sample(v)}, statistic)
-                  .value()};
-}
-
 }  // namespace
-
-TEST_CASE("in_system english: mixed units at two stations",
-          "[cli][series_output][units]") {
-  const cli::InstantSeries out = assembled(mixed(), UnitSystem::english);
-  const core::StationTable& t = out.table;
-  REQUIRE(t.schema().size() == 3);
-  CHECK(t.schema()[0].unit() == unit("ft"));
-  CHECK(t.schema()[1].unit() == unit("kt"));
-  CHECK(t.schema()[2].unit() == unit("mS/cm"));  // no English unit
-  CHECK(near(value_at(t, 0, 0, 0), 1.0 / 0.3048));
-  CHECK(near(value_at(t, 0, 1, 0), 10.0 * 3600.0 / 1852.0));
-  // Already English: the values are as the provider sent them, bit for bit.
-  CHECK(value_at(t, 1, 0, 0) == 3.0);
-  CHECK(value_at(t, 1, 1, 0) == 20.0);
-  CHECK(value_at(t, 1, 2, 0) == 40.0);
-}
-
-TEST_CASE("in_system metric: mixed units at two stations",
-          "[cli][series_output][units]") {
-  const cli::InstantSeries out = assembled(mixed(), UnitSystem::metric);
-  const core::StationTable& t = out.table;
-  CHECK(t.schema()[0].unit() == unit("m"));
-  CHECK(t.schema()[1].unit() == unit("m/s"));
-  CHECK(value_at(t, 0, 0, 1) == 2.0);
-  CHECK(near(value_at(t, 1, 0, 0), 3.0 * 0.3048));
-  CHECK(near(value_at(t, 1, 1, 0), 20.0 * 1852.0 / 3600.0));
-}
-
-TEST_CASE("assemble: without --units the first station's unit wins",
-          "[cli][series_output][units]") {
-  auto table = cli::assemble(mixed());
-  REQUIRE(table.has_value());
-  CHECK(table->table.schema()[0].unit() == unit("m"));
-  CHECK(near(value_at(table->table, 1, 0, 0), 3.0 * 0.3048));
-}
-
-TEST_CASE("in_system: a series that cannot be converted names its station",
-          "[cli][series_output][units]") {
-  const UnitSystem system = GENERATE(UnitSystem::metric, UnitSystem::english);
-  SECTION("no unit") {
-    auto stations = mixed();
-    stations[1].columns.push_back(
-        series(Quantity::air_pressure, std::nullopt, {1010.0}));
-    const auto out = cli::in_system(std::move(stations), system);
-    REQUIRE(not out.has_value());
-    CHECK(out.error() ==
-          std::vector{cli::UnitRefused{.station = station("B").id,
-                                       .quantity = Quantity::air_pressure,
-                                       .reason = core::UnknownUnit{}}});
-  }
-  SECTION("a unit of another family") {
-    std::vector<cli::StationColumns> stations;
-    stations.push_back(cli::StationColumns{
-        .station = station("C"),
-        .columns = {series(Quantity::water_level, unit("ft NGVD"), {1.0})}});
-    const auto out = cli::in_system(std::move(stations), system);
-    REQUIRE(not out.has_value());
-    REQUIRE(out.error().size() == 1);
-    CHECK(out.error()[0].station == station("C").id);
-    CHECK(out.error()[0].reason ==
-          core::DailyUnitError{core::IncompatibleUnits{.from = unit("ft NGVD"),
-                                                       .to = unit("m")}});
-  }
-  SECTION("every refusal is reported, in order") {
-    auto stations = mixed();
-    stations[0].columns.push_back(
-        series(Quantity::air_pressure, std::nullopt, {1010.0}));
-    stations[1].columns.push_back(
-        series(Quantity::air_temperature, std::nullopt, {20.0}));
-    const auto out = cli::in_system(std::move(stations), system);
-    REQUIRE(not out.has_value());
-    REQUIRE(out.error().size() == 2);
-    CHECK(out.error()[0].station == station("A").id);
-    CHECK(out.error()[1].station == station("B").id);
-    CHECK(out.error()[1].quantity ==
-          core::QuantityId{Quantity::air_temperature});
-  }
-}
-
-TEST_CASE("in_system: daily values", "[cli][series_output][units]") {
-  using core::usgs::StatisticId;
-  std::vector<io::DailyAtStation> stations;
-  stations.push_back(
-      daily("A", Quantity::discharge, "ft3/s", StatisticId::mean(), 1000.0));
-  stations.push_back(
-      daily("B", Quantity::discharge, "m3/s", StatisticId::mean(), 2.0));
-  const auto metric = cli::in_system(stations, UnitSystem::metric);
-  REQUIRE(metric.has_value());
-  CHECK((*metric)[0].data.meta().unit() == unit("m3/s"));
-  CHECK(near((*metric)[0].data.samples()[0].value().value_or(no_value),
-             28.316846592));
-  CHECK((*metric)[1].data.samples()[0] == sample(2.0));
-  CHECK((*metric)[1].data.meta().unit() == unit("m3/s"));
-}
-
-TEST_CASE("in_system: a daily sum of temperatures takes no offset",
-          "[cli][series_output][units]") {
-  using core::usgs::StatisticId;
-  std::vector<io::DailyAtStation> sums;
-  sums.push_back(daily("T", Quantity::water_temperature, "degC",
-                       StatisticId::sum(), 100.0));
-  const auto refused = cli::in_system(std::move(sums), UnitSystem::english);
-  REQUIRE(not refused.has_value());
-  CHECK(refused.error() ==
-        std::vector{cli::UnitRefused{.station = station("T").id,
-                                     .quantity = Quantity::water_temperature,
-                                     .reason = core::StatisticNotConvertible{
-                                         .statistic = StatisticId::sum(),
-                                         .from = unit("degC"),
-                                         .to = unit("degF")}}});
-}
 
 TEST_CASE("units: every text format names the converted unit",
           "[cli][series_output][units]") {
@@ -286,12 +163,12 @@ TEST_CASE("units: every text format names the converted unit",
 
 TEST_CASE("units english: IMEDS names the unit and reads back",
           "[cli][series_output][units]") {
-  std::vector<cli::StationColumns> stations;
+  std::vector<io::StationColumns> stations;
   stations.push_back(
-      cli::StationColumns{.station = station("A"),
-                          .columns = {series(Quantity::water_level, unit("m"),
-                                             {1.0, -0.25, 3.5})}});
-  stations.push_back(cli::StationColumns{
+      io::StationColumns{.station = station("A"),
+                         .columns = {series(Quantity::water_level, unit("m"),
+                                            {1.0, -0.25, 3.5})}});
+  stations.push_back(io::StationColumns{
       .station = station("B"),
       .columns = {series(Quantity::water_level, unit("ft"), {2.0})}});
   const auto text = cli::format_series(
@@ -321,10 +198,10 @@ TEST_CASE("units metric: station netCDF stores and names metres",
       {.token = "gage_height", .standard_name = ""});
   REQUIRE(parsed.has_value());
   const core::QuantityId gage = parsed.value_or(core::GenericQuantity{});
-  std::vector<cli::StationColumns> stations;
+  std::vector<io::StationColumns> stations;
   stations.push_back(
-      cli::StationColumns{.station = station("A"),
-                          .columns = {series(gage, unit("ft"), {10.0, 12.5})}});
+      io::StationColumns{.station = station("A"),
+                         .columns = {series(gage, unit("ft"), {10.0, 12.5})}});
   const cli::FileOutput output{.path = dir.path() / "gage.nc",
                                .format = cli::OutputFormat::netcdf};
   const auto written = cli::write_series(
@@ -344,9 +221,9 @@ TEST_CASE("describe: why --units could not convert", "[cli][describe][units]") {
   using core::usgs::StatisticId;
   const auto key = station("8729840").id;
   const cli::Diagnostic none =
-      cli::describe(cli::UnitRefused{.station = key,
-                                     .quantity = Quantity::air_pressure,
-                                     .reason = core::UnknownUnit{}},
+      cli::describe(io::UnitRefused{.station = key,
+                                    .quantity = Quantity::air_pressure,
+                                    .reason = core::UnknownUnit{}},
                     UnitSystem::metric);
   CHECK(none.severity == cli::Severity::error);
   CHECK(none.code == "unit_not_converted");
@@ -355,7 +232,7 @@ TEST_CASE("describe: why --units could not convert", "[cli][describe][units]") {
         "station 8729840: its air_pressure cannot be written in --units "
         "metric: it has no unit to convert from");
   CHECK(cli::describe(
-            cli::UnitRefused{
+            io::UnitRefused{
                 .station = key,
                 .quantity = Quantity::water_level,
                 .reason = core::IncompatibleUnits{.from = unit("degC"),
@@ -366,13 +243,13 @@ TEST_CASE("describe: why --units could not convert", "[cli][describe][units]") {
         "english: its unit \xC2\xB0"
         "C is not a unit of that quantity, which "
         "is measured in units such as m");
-  CHECK(cli::describe(cli::UnitRefused{.station = key,
-                                       .quantity = Quantity::water_temperature,
-                                       .reason =
-                                           core::StatisticNotConvertible{
-                                               .statistic = StatisticId::sum(),
-                                               .from = unit("degC"),
-                                               .to = unit("degF")}},
+  CHECK(cli::describe(io::UnitRefused{.station = key,
+                                      .quantity = Quantity::water_temperature,
+                                      .reason =
+                                          core::StatisticNotConvertible{
+                                              .statistic = StatisticId::sum(),
+                                              .from = unit("degC"),
+                                              .to = unit("degF")}},
                       UnitSystem::english)
             .message.find("its daily statistic 00006 does not convert from "
                           "\xC2\xB0"
@@ -397,8 +274,8 @@ TEST_CASE("on_unit_scale: core and the station netCDF writer agree",
 }
 
 TEST_CASE("format_series stops on the flag", "[cli][series_output]") {
-  std::vector<cli::StationColumns> stations;
-  stations.push_back(cli::StationColumns{
+  std::vector<io::StationColumns> stations;
+  stations.push_back(io::StationColumns{
       .station = station("A"),
       .columns = {series(Quantity::water_level, unit("m"), {1.0, 2.0})}});
   const auto text = cli::format_series(

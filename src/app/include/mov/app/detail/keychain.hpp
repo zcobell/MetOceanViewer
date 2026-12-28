@@ -69,7 +69,7 @@ class Secret {
 
   /// The text itself, for the keychain, the file or the value it becomes.
   [[nodiscard]] std::string_view reveal() const& noexcept { return text_; }
-  std::string_view reveal() const&& = delete;
+  [[nodiscard]] std::string_view reveal() const&& = delete;
 
   friend bool operator==(const Secret&, const Secret&) = default;
 

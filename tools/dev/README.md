@@ -39,9 +39,10 @@ rebuilds it (about 3 minutes) whenever one of them changes, and also tags it
 Qt (`QT_VERSION`, `QT_MODULES`) is installed with aqtinstall on demand: when
 `MOV_DEV_QT=1` or an argument names a Qt preset (one ending in `-qt`, such
 as `dev-qt`, or `tidy`). A stamp file in the Qt prefix records version, arch
-and modules; a change in
-`tools/versions.env` reinstalls, and a lock serializes concurrent installs.
-`run.sh` exports `QT_ROOT_DIR`, which the Qt presets put on `CMAKE_PREFIX_PATH`.
+and modules; another version in `tools/versions.env`, or a module the prefix
+lacks, reinstalls. Modules no longer listed stay, so worktrees on different
+branches can share the prefix. A lock serializes concurrent installs. `run.sh`
+exports `QT_ROOT_DIR`, which the Qt presets put on `CMAKE_PREFIX_PATH`.
 
 Persistent state stays on the host:
 
@@ -122,7 +123,7 @@ build fails until `XWIN_CRT_VERSION` moves.
   stand-in (CMake's looks for a Visual Studio and fails on a Linux host, in HDF5),
   and `CMAKE_TRY_COMPILE_CONFIGURATION=Release` (ports with an old
   `cmake_minimum_required` would link the debug CRT). The triplet must not set
-  `VCPKG_CMAKE_SYSTEM_NAME`: that is how vcpkg recognises a Windows target.
+  `VCPKG_CMAKE_SYSTEM_NAME`: that is how vcpkg recognizes a Windows target.
 - `tools/dev/msvc/wine-run` runs the test executables under Wine 9 (it rewrites
   absolute Unix paths to `Z:\`, which Catch2 would read as options). CMake's
   `CMAKE_CROSSCOMPILING_EMULATOR` makes `ctest` and Catch2's test discovery use it.
@@ -170,7 +171,7 @@ Windows.
 ## Qt and GUI tests
 
 Qt test executables (`mov_add_test(<name> QT|GUI ...)`) have their own
-`main()` with one `QGuiApplication`, and run as one ctest test each:
+`main()` with one `QGuiApplication`, and run as one ctest test each, or a few (`PARTS`):
 
 - Label `qt` runs on Qt's `offscreen` platform and needs no display or GL, so
   CI runs it on all three OSes: `mov_ui_qt_tests` (app identity and version;
@@ -178,18 +179,21 @@ Qt test executables (`mov_add_test(<name> QT|GUI ...)`) have their own
   `qml_format` (qmlformat-clean QML, checked here because the pre-commit job
   has no Qt).
 - Label `gui` renders, so it runs under Xvfb rather than `offscreen`: MapLibre
-  draws through OpenGL, which Mesa provides in software. On Linux the test's
-  `TEST_LAUNCHER` is `xvfb-run` (24-bit screen), so a plain `ctest` works in
-  the container and in CI; `RESOURCE_LOCK xvfb` serializes GUI tests.
-  `ctest -LE gui` skips them where there is no display or GL (CI's macOS and
-  Windows jobs, for now).
+  draws through OpenGL, which Mesa provides in software. On Linux each test runs
+  under an `xvfb-run` of its own (`mov_add_gui_run`; 24-bit screen), so a plain
+  `ctest` works in the container and in CI and runs them side by side. On a real
+  desktop the tests would take each other's keyboard focus, so there they take
+  turns (`RESOURCE_LOCK display`). `ctest -LE gui` skips them where there is no
+  display or GL (CI's macOS and Windows jobs, for now).
 
-`mov_ui_tests` points the map at a local background-only style
-(`tests/fixtures/ui/background-style.json`) and checks that a map-area pixel
-takes its colour, with no network involved. A second case, tagged
-`[screenshot]`, loads the default OpenFreeMap basemap, waits (at most 20 s)
-until the frames stop changing and saves a screenshot for humans; it never
-fails on the basemap.
+`mov_ui_tests` runs as `mov_ui_tests_<tag>`, one per tag in its `PARTS`, and
+`mov_ui_tests_rest`; together they run every case once. To run them all by hand:
+`xvfb-run -a build/dev-qt/tests/ui/mov_ui_tests`. One case points the map at a
+local background-only style (`tests/fixtures/ui/background-style.json`) and
+checks that a map-area pixel takes its color, with no network involved. A second
+case, tagged `[screenshot]`, loads the default OpenFreeMap basemap, waits (at
+most 20 s) until the frames stop changing and saves a screenshot for humans; it
+never fails on the basemap.
 
 ```sh
 tools/dev/run.sh ctest --preset dev-qt -L 'qt|gui' --verbose

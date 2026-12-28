@@ -15,7 +15,6 @@
 #include <expected>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,6 +31,7 @@
 #include "mov/app/settings_page.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/test/fake_mapbox_check.hpp"
+#include "mov/test/file_text.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -164,8 +164,7 @@ TEST_CASE("a start ignores G12's leftover Clear mark",
         });
   };
   const auto file_text = [&dir] {
-    std::ifstream file{dir / "settings.ini"};
-    return std::string{std::istreambuf_iterator<char>{file}, {}};
+    return mov::test::file_text(dir / "settings.ini");
   };
   {
     mov::app::AppServices services{std::move(options)};

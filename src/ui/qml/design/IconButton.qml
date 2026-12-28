@@ -13,7 +13,9 @@ import QtQuick.Templates as T
 // Escape hides the tooltip until the pointer or the focus comes back.
 // Checkable: checked, the icon takes the accent on a tint of it, and it is
 // still a button to screen readers, a pressed one. Space and Enter press
-// it; the focus ring shows on keyboard focus.
+// it, once however long they are held; the focus ring shows on keyboard
+// focus. A `badge` above 0 shows that count at the icon's corner; say what it
+// counts in Accessible.description.
 //
 // A checkable one whose icon says the state (a favorite's star) sets
 // `fillsWhenChecked`: checked, the icon is drawn filled in `filledColor`
@@ -28,6 +30,8 @@ T.AbstractButton {
     required text
     property bool fillsWhenChecked: false
     property color filledColor: Tokens.textAccent
+    // A count shown at the icon's corner; none when 0.
+    property int badge: 0
 
     // Hovered or focused from the keyboard: the tooltip opens, after its
     // delay. Escape closes it until this turns false and true again.
@@ -48,8 +52,19 @@ T.AbstractButton {
     // Set, not bound, so that Escape can close it.
     onToolTipWantedChanged: toolTip.visible = control.toolTipWanted
 
-    Keys.onReturnPressed: control.click()
-    Keys.onEnterPressed: control.click()
+    // A key held down presses once: what its press leads to may put the focus on
+    // another button. Space presses on its release, and on X11 and Wayland each
+    // repeat is a release and a press.
+    Keys.onReturnPressed: event => {
+        if (!event.isAutoRepeat)
+            control.click();
+    }
+    Keys.onEnterPressed: event => {
+        if (!event.isAutoRepeat)
+            control.click();
+    }
+    Keys.onSpacePressed: event => event.accepted = event.isAutoRepeat
+    Keys.onReleased: event => event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat
     Keys.onEscapePressed: event => {
         event.accepted = toolTip.visible;
         toolTip.close();
@@ -66,6 +81,20 @@ T.AbstractButton {
         glyph: control.glyph
         filled: look.filled
         color: look.foreground
+
+        // The icon fills the button and draws its glyph in the middle.
+        Item {
+            anchors.centerIn: parent
+            // The badge stays inside the button.
+            anchors.horizontalCenterOffset: -1
+            anchors.verticalCenterOffset: 1
+            width: Tokens.iconSize
+            height: Tokens.iconSize
+
+            CountBadge {
+                count: control.badge
+            }
+        }
     }
 
     background: Rectangle {

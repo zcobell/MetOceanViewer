@@ -539,15 +539,21 @@ TEST_CASE("a refresh reports its build's progress, read-only",
   CatalogStore store{*fake.network, dir.path()};
   const CatalogRefresh<Ndbc> r = store.refresh<Ndbc>(shared(recorded_ndbc()));
   QObject context;
-  std::vector<mov::fetch::Progress> seen;
-  const ProgressWatch watch = r.progress.watch(
-      context, [&seen](mov::fetch::Progress p) { seen.push_back(p); });
+  std::vector<mov::fetch::Units> seen;
+  const ProgressWatch watch =
+      r.progress.watch(context, [&seen](const mov::fetch::Progress& p) {
+        if (seen.empty() or seen.back() != p.units) {
+          seen.push_back(p.units);
+        }
+      });
   const auto refreshed = finish(r.settled);
   REQUIRE(refreshed);
   REQUIRE(mov::test::drive_until([&] { return seen.size() == 2; }, 30s));
-  CHECK(seen == std::vector<mov::fetch::Progress>{{.done = 0, .total = 1},
-                                                  {.done = 1, .total = 1}});
-  CHECK(r.progress.latest() == mov::fetch::Progress{.done = 1, .total = 1});
+  CHECK(seen == std::vector<mov::fetch::Units>{{.done = 0, .total = 1},
+                                               {.done = 1, .total = 1}});
+  CHECK(r.progress.latest().transform([](const mov::fetch::Progress& p) {
+    return p.units;
+  }) == mov::fetch::Units{.done = 1, .total = 1});
 }
 
 TEST_CASE("a refresh's catalog in use is shared, not copied",

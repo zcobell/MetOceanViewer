@@ -16,11 +16,14 @@
 #include <qpa/qplatformdrag.h>
 #include <qpa/qwindowsysteminterface.h>
 
+#include <QByteArray>
+#include <QByteArrayList>
 #include <QColor>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFont>
 #include <QFuture>
 #include <QGeoCoordinate>
 #include <QIODevice>
@@ -28,6 +31,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLatin1Char>
+#include <QList>
 #include <QMetaObject>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -37,6 +42,7 @@
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <QThreadPool>
@@ -58,18 +64,24 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <random>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include "../providers/local_http_server.hpp"
+#include "map_beside_details.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
@@ -78,11 +90,16 @@
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
+#include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/app/stations_here.hpp"
+#include "mov/app/toast.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
@@ -92,16 +109,24 @@
 #include "mov/test/env.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/message_capture.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/ui/map/glyph_sprite.hpp"
+#include "mov/ui/map/sprite_file.hpp"
+#include "mov/ui/map/station_style.hpp"
 #include "mov/ui/mapbox_probe.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/basemap.hpp"
+#include "mov/view/compare_mark.hpp"
+#include "mov/view/marker.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/view/view_scale.hpp"
+#include "window_ratio.hpp"
 
 using namespace std::chrono_literals;
 
@@ -116,6 +141,8 @@ const QColor dark_background{0x20, 0x26, 0x2e};
 const QColor liberty_background{0xf5, 0xe6, 0xc8};
 // basemap-mapbox-{light,dark}-style.json: Mapbox's two, its service's order.
 const QColor mapbox_light_background{0xd8, 0xf0, 0xdc};
+const QColor mapbox_streets_background{0xe2, 0xcf, 0xe8};
+const QColor mapbox_outdoors_background{0xcf, 0xe3, 0xb4};
 
 [[nodiscard]] QString fixture_url(const char* name) {
   return QUrl::fromLocalFile(QString::fromStdString(
@@ -241,13 +268,69 @@ mov::test::providers::FakeResponse refuse(
       .what = mov::fetch::TransportErrc::host_not_found};
 }
 
+// A satellite style in the place of Mapbox's, in `dir`; its URL. A raster
+// source of JPEG tiles, as Mapbox's is: each the made-up imagery-tile.jpg
+// (water, woods, fields, beaches and clouds). With `labels`, a white road
+// drawn over it, as Mapbox's satellite-streets draws its vector layers.
+[[nodiscard]] QString write_satellite_style(
+    const std::filesystem::path& dir, bool labels,
+    const QString& tiles = fixture_url("imagery-tile.jpg")) {
+  QJsonObject sources{{"mapbox", QJsonObject{{"type", "raster"},
+                                             {"tiles", QJsonArray{tiles}},
+                                             {"tileSize", 256},
+                                             {"maxzoom", 22}}}};
+  QJsonArray layers{
+      QJsonObject{{"id", "background"},
+                  {"type", "background"},
+                  {"paint", QJsonObject{{"background-color", "#0a1531"}}}},
+      QJsonObject{{"id", "satellite"},
+                  {"type", "raster"},
+                  {"source", "mapbox"},
+                  {"paint", QJsonObject{{"raster-fade-duration", 0}}}}};
+  if (labels) {
+    const QJsonArray road{QJsonArray{-179.0, 30.0}, QJsonArray{179.0, 30.0}};
+    sources.insert("road",
+                   QJsonObject{{"type", "geojson"},
+                               {"data", QJsonObject{{"type", "LineString"},
+                                                    {"coordinates", road}}}});
+    layers.append(QJsonObject{
+        {"id", "road"},
+        {"type", "line"},
+        {"source", "road"},
+        {"paint", QJsonObject{{"line-color", "#ffffff"}, {"line-width", 4}}}});
+  }
+  const std::filesystem::path path =
+      dir / (labels ? "satellite-streets.json" : "satellite.json");
+  std::ofstream{path} << QJsonDocument{QJsonObject{{"version", 8},
+                                                   {"sources", sources},
+                                                   {"layers", layers}}}
+                             .toJson()
+                             .toStdString();
+  return QUrl::fromLocalFile(QString::fromStdU16String(path.u16string()))
+      .toString();
+}
+
+// Mapbox's styles as the tests have them, in its service's order.
+[[nodiscard]] QStringList local_mapbox_styles(
+    const std::filesystem::path& dir) {
+  return {fixture_url("basemap-mapbox-light-style.json"),
+          fixture_url("basemap-mapbox-dark-style.json"),
+          fixture_url("basemap-mapbox-streets-style.json"),
+          fixture_url("basemap-mapbox-outdoors-style.json"),
+          write_satellite_style(dir, false),
+          write_satellite_style(dir, true)};
+}
+
 // What a MapRig is made with.
 struct MapRigOptions {
   // OpenFreeMap's real basemaps (network) instead of the local ones.
   bool real_basemaps = false;
+  // The light theme's basemap; the local one of one color when empty.
+  QString light_basemap = {};
   // The data providers' requests get its answers.
   mov::test::providers::FakeTransport::Script answer = refuse;
-  // Mapbox's styles (light, dark); local fixtures when empty.
+  // The first of Mapbox's styles, in its service's order; the local ones for
+  // the rest.
   QStringList mapbox_styles = {};
   // How the token is checked: by nobody (every token unverified) unless a
   // test checks it.
@@ -255,6 +338,9 @@ struct MapRigOptions {
   // A token stored, with Mapbox picked, before the window opens: a start
   // of a Mapbox user.
   std::optional<std::string> stored_mapbox_token = std::nullopt;
+  mov::view::Basemap stored_basemap = mov::view::Basemap::mapbox;
+  // The glyphs' sprites cannot be written until store_sprites().
+  bool sprites_held = false;
 };
 
 // The bundled catalogs' layers. The first rig of the process loads them as
@@ -274,32 +360,33 @@ std::optional<BundledLayers>& bundled_layers() {
 // network.
 class MapRig {
  public:
-  explicit MapRig(MapRigOptions options = {})
+  explicit MapRig(const MapRigOptions& options = {})
       : dir_{},
         root_{root_options(dir_, options), options.mapbox_check},
         warnings_{root_.engine()} {
     record_toasts();
     root_.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
-    const QStringList styles{fixture_url("basemap-light-style.json"),
+    const QStringList styles{options.light_basemap.isEmpty()
+                                 ? fixture_url("basemap-light-style.json")
+                                 : options.light_basemap,
                              fixture_url("basemap-dark-style.json"),
                              fixture_url("basemap-liberty-style.json")};
     REQUIRE(styles.size() ==
             static_cast<qsizetype>(mov::view::service_styles(
                                        mov::view::BasemapService::openfreemap)
                                        .count));
-    QStringList mapbox_styles = std::move(options.mapbox_styles);
-    if (mapbox_styles.isEmpty()) {
-      mapbox_styles = {fixture_url("basemap-mapbox-light-style.json"),
-                       fixture_url("basemap-mapbox-dark-style.json")};
-    }
+    const QStringList mapbox_styles =
+        options.mapbox_styles +
+        local_mapbox_styles(dir_.path()).mid(options.mapbox_styles.size());
     REQUIRE(mapbox_styles.size() ==
             static_cast<qsizetype>(
                 mov::view::service_styles(mov::view::BasemapService::mapbox)
                     .count));
     const auto loaded = root_.load_main_window(
         options.real_basemaps
-            ? QVariantMap{}
-            : QVariantMap{{QStringLiteral("openFreeMapStyles"), styles},
+            ? QVariantMap{{QStringLiteral("motion"), false}}
+            : QVariantMap{{QStringLiteral("motion"), false},
+                          {QStringLiteral("openFreeMapStyles"), styles},
                           {QStringLiteral("mapboxStyles"), mapbox_styles}});
     INFO((loaded ? QString{} : loaded.error()).toStdString());
     REQUIRE(loaded.has_value());
@@ -356,11 +443,30 @@ class MapRig {
   [[nodiscard]] QColor token(const char* name) const {
     return tokens_->property(name).value<QColor>();
   }
+  // Tokens.compareSlots: the compared stations' colors, A to F.
+  [[nodiscard]] QList<QColor> slot_colors() const {
+    return tokens_->property("compareSlots").value<QList<QColor>>();
+  }
+  // As the platform's contrast preference does (Main.qml).
+  void set_high_contrast(bool on) {
+    REQUIRE(tokens_->setProperty("highContrast", on));
+  }
 
   // Centres the map on `where` at the map's (Qt Location) zoom level.
   void look_at(const QGeoCoordinate& where, double zoom_level) {
     map_->setProperty("zoomLevel", zoom_level);
     map_->setProperty("center", QVariant::fromValue(where));
+  }
+
+  // The same, with `where` at `at` of the window.
+  void look_at(const QGeoCoordinate& where, double zoom_level, QPointF at) {
+    look_at(where, zoom_level);
+    const QPointF middle{map_->width() / 2, map_->height() / 2};
+    QGeoCoordinate centre;
+    REQUIRE(QMetaObject::invokeMethod(
+        map_, "toCoordinate", Q_RETURN_ARG(QGeoCoordinate, centre),
+        Q_ARG(QPointF, middle * 2 - at), Q_ARG(bool, false)));
+    look_at(centre, zoom_level);
   }
 
   // Where `where` is in the window, in logical pixels.
@@ -388,7 +494,36 @@ class MapRig {
           std::pair{QEvent::MouseButtonRelease, Qt::MouseButtons{}}}) {
       QMouseEvent event(type, where, where, window_->mapToGlobal(where),
                         Qt::LeftButton, buttons, Qt::NoModifier);
+      event.setTimestamp(click_time_);
       QCoreApplication::sendEvent(window_, &event);
+    }
+    // Two clicks are no double click.
+    click_time_ += 1000;
+  }
+
+  // The part of the map the shell's cards leave free (MapLayout).
+  [[nodiscard]] QRectF free_map() const {
+    const auto* const shell =
+        window_->findChild<QObject*>(QStringLiteral("shell"));
+    REQUIRE(shell != nullptr);
+    const auto* const layout = shell->property("mapLayout").value<QObject*>();
+    REQUIRE(layout != nullptr);
+    return layout->property("freeMap").toRectF();
+  }
+
+  // The glyphs' and the letters'; at least one.
+  [[nodiscard]] QList<mov::ui::GlyphSprite*> sprites() const {
+    auto sprites = map_view_->findChildren<mov::ui::GlyphSprite*>();
+    REQUIRE(not sprites.isEmpty());
+    return sprites;
+  }
+
+  // Has the sprites that `sprites_held` kept back written, elsewhere.
+  void store_sprites() const {
+    for (mov::ui::GlyphSprite* const sprite : sprites()) {
+      REQUIRE(sprite->path().isEmpty());
+      sprite->setDirectory(
+          QString::fromStdString((dir() / "sprites").generic_string()));
     }
   }
 
@@ -542,7 +677,14 @@ class MapRig {
       std::filesystem::create_directories(dir.path() / "secrets");
       REQUIRE(mov::io::write_key_file(dir.path() / "secrets" / "mapbox-token",
                                       *rig.stored_mapbox_token));
-      std::ofstream{dir.path() / "settings.ini"} << "[map]\nbasemap=mapbox\n";
+      std::ofstream{dir.path() / "settings.ini"}
+          << "[map]\nbasemap="
+          << mov::view::info(rig.stored_basemap).setting_value << '\n';
+    }
+    if (rig.sprites_held) {
+      // A file where their directory would be.
+      std::filesystem::create_directories(options.map_cache_dir);
+      std::ofstream{options.map_cache_dir / "sprites"} << "held";
     }
     return options;
   }
@@ -560,6 +702,8 @@ class MapRig {
   QPointer<QQuickItem> map_view_;
   QQuickItem* map_ = nullptr;
   QObject* tokens_ = nullptr;
+  // The next click's, in milliseconds.
+  quint64 click_time_ = 1000;
 };
 
 // Every type: markers of all four layers.
@@ -576,6 +720,14 @@ constexpr double glyph_zoom = 13;  // style zoom 12: radius 11 px
 constexpr int dot_half = 3;        // inside the 4 px fill
 constexpr int glyph_half = 5;      // inside the 13 px glyph and the 9 px fill
 constexpr double clearance_m = 20'000;
+
+// Whether a glyph's light pixels are on the marker at `centre`, and its `fill`
+// around them (inside its radius of 9).
+[[nodiscard]] bool glyph_on_marker(const QImage& frame, QPoint centre,
+                                   const QColor& fill) {
+  return count_lighter(frame, centre, glyph_half, fill, 150) >= 12 and
+         count_near(frame, centre, glyph_half, fill) >= 12;
+}
 
 }  // namespace
 
@@ -784,11 +936,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     rig.look_at(buoy, glyph_zoom);
     CHECK(rig.wait_for_frame(
         [&](const QImage& frame) {
-          const QPoint centre = rig.pixel_of(buoy);
-          // Inside the fill (radius 9): the glyph's light pixels, and the
-          // fill around them.
-          return count_lighter(frame, centre, glyph_half, fill, 150) >= 12 and
-                 count_near(frame, centre, glyph_half, fill) >= 12;
+          return glyph_on_marker(frame, rig.pixel_of(buoy), fill);
         },
         "glyph-ndbc.png"));
     // Below it, none: the middle of the dot is the fill only.
@@ -931,6 +1079,43 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
 }
 
 namespace {
+namespace imagery {
+
+// Whether the frame's left half, clear of the cards and controls, has the
+// tile's water, woods and clouds.
+[[nodiscard]] bool shows(const QImage& frame) {
+  int water = 0;
+  int woods = 0;
+  int clouds = 0;
+  for (int y = frame.height() / 4; y < frame.height() * 3 / 4; y += 5) {
+    for (int x = frame.width() / 8; x < frame.width() / 2; x += 5) {
+      const QColor c = frame.pixelColor(x, y);
+      water += c.blue() > c.green() + 25 and c.green() > c.red() ? 1 : 0;
+      woods += c.green() > c.blue() + 10 and c.green() > c.red() + 5 ? 1 : 0;
+      clouds += near_colour(c, QColor{252, 252, 252}, 4) ? 1 : 0;
+    }
+  }
+  constexpr int least = 40;
+  return water > least and woods > least and clouds > least;
+}
+
+// The texts of the attribution's links, in order.
+[[nodiscard]] QStringList attribution_of(QQuickItem& attribution) {
+  QStringList texts;
+  const auto visit = [&texts](const auto& self, QQuickItem& item) -> void {
+    if (item.objectName() == QLatin1String("attributionLink")) {
+      texts.append(item.property("text").toString());
+    }
+    for (QQuickItem* const child : item.childItems()) {
+      self(self, *child);
+    }
+  };
+  visit(visit, attribution);
+  return texts;
+}
+
+}  // namespace imagery
+
 namespace startup {
 
 using mov::providers::test::LocalHttpServer;
@@ -980,6 +1165,51 @@ std::string said(const mov::app::MapboxSetting& setting) {
 
 // Decision 117: a Mapbox user's start makes the Mapbox map at once from the
 // stored token, while Mapbox is asked; one map, and no tile on disk.
+// MapLibre lays a tile's symbols out without an image it does not have, and
+// not again when the image comes: on a busy machine the pool wrote a sprite
+// after the map had come to its marker, which then stayed without its glyph.
+TEST_CASE("A sprite that comes after its tile is drawn all the same",
+          "[map-layers]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.sprites_held = true}};
+  rig.layers().set_shown(every_type);
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
+  const std::optional<QGeoCoordinate> found =
+      isolated(ndbc, has("ndbc.buoy"), ndbc, clearance_m);
+  REQUIRE(found.has_value());
+  const QGeoCoordinate buoy = found.value_or(QGeoCoordinate{});
+  const QColor fill = rig.token("ndbc");
+
+  rig.look_at(buoy, glyph_zoom);
+  REQUIRE(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return near_colour(frame.pixelColor(rig.pixel_of(buoy)), fill);
+      },
+      "sprite-late-marker.png"));
+  REQUIRE(rig.wait_for_settled_frames(30s));
+  REQUIRE_FALSE(
+      glyph_on_marker(rig.window().grabWindow(), rig.pixel_of(buoy), fill));
+
+  rig.store_sprites();
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return glyph_on_marker(frame, rig.pixel_of(buoy), fill);
+      },
+      "sprite-late.png"));
+}
+
+// The plugin draws the map at the window's ratio.
+TEST_CASE("The map's sprites have the window's pixels, not the screen's",
+          "[map-layers]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  mov::test::set_window_ratio(rig.window(), 1.5);
+  CHECK(std::ranges::all_of(rig.sprites(), [](const auto* sprite) {
+    return sprite->devicePixelRatio() == 1.5;
+  }));
+}
+
 TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
           "[map-layers][mapbox-start]") {
   mov::test::require_maplibre_provider();
@@ -1020,6 +1250,41 @@ TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
   CHECK_FALSE(messages.any_contains(startup::stored_token));
 }
 
+// A start on another of Mapbox's styles asks for that one and no other, so
+// that none is counted on the user's account for nothing.
+TEST_CASE("A start on Mapbox Satellite asks for that style only",
+          "[map-layers][mapbox-start][mapbox-styles]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir styles_dir;
+  // "/0" to "/5": the style's place in its service's order.
+  QByteArrayList bodies;
+  for (const QString& url : local_mapbox_styles(styles_dir.path())) {
+    QFile file{QUrl{url}.toLocalFile()};
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    bodies.append(file.readAll());
+  }
+  const startup::LocalHttpServer server{
+      [&bodies](const startup::ReceivedRequest& request) {
+        return startup::ServerReply{
+            .headers = {{"Content-Type", "application/json"}},
+            .body = bodies.value(request.target.mid(1).toInt())};
+      }};
+  QStringList urls;
+  for (qsizetype i = 0; i < bodies.size(); ++i) {
+    urls.append(server.url(QByteArray{"/"} + QByteArray::number(i)).toString());
+  }
+  MapRig rig{{.mapbox_styles = urls,
+              .stored_mapbox_token = startup::stored_token,
+              .stored_basemap = mov::view::Basemap::mapbox_satellite}};
+  CHECK(rig.wait_for_frame(imagery::shows, "satellite-start.png"));
+  CHECK(rig.maps_made() == 1);
+  REQUIRE_FALSE(server.requests().empty());
+  CHECK(std::ranges::all_of(server.requests(), [](const auto& request) {
+    return request.target == "/4";
+  }));
+  CHECK_FALSE(std::filesystem::exists(startup::tile_db(rig)));
+}
+
 // Mapbox not reached at the start: OpenFreeMap (its cached tiles) and a
 // toast, then Mapbox once it answers.
 TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
@@ -1057,6 +1322,153 @@ TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
   CHECK_FALSE(messages.any_contains(startup::stored_token));
 }
 
+// Decision 148: from one Mapbox style to another the map stays, and Mapbox is
+// not asked about the token again; the raster style's marks are drawn for
+// imagery, in both themes.
+TEST_CASE("One map shows each of Mapbox's styles in turn",
+          "[map-layers][mapbox-styles]") {
+  mov::test::require_maplibre_provider();
+  const startup::LocalHttpServer mapbox{startup::accepts};
+  MapRig rig{{.mapbox_check = startup::api_at(mapbox.port()),
+              .stored_mapbox_token = startup::stored_token}};
+  rig.layers().set_shown(every_type);
+  mov::app::MapSettings& settings = *rig.state().mapSettings();
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return rig.state().mapbox()->state() ==
+               mov::app::MapboxSetting::State::Accepted;
+      },
+      30s));
+  const std::size_t asked = mapbox.requests().size();
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
+  const QGeoCoordinate gauge = mov::test::must(
+      isolated(coops, has("noaa_coops.water_level"), coops, clearance_m));
+  const QColor fill = rig.token("coops");
+  rig.look_at(gauge, dot_zoom);
+  const auto shows_gauge_on = [&](const QColor& ground, const char* name) {
+    return rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(gauge);
+          return near_colour(frame.pixelColor(centre), fill) and
+                 near_colour(frame.pixelColor(centre + QPoint{12, 0}), ground);
+        },
+        name);
+  };
+  auto* const attribution =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("attribution"));
+  REQUIRE(attribution != nullptr);
+  // Inside the first card of the map's controls, clear of its button's glyph.
+  const auto corner_of_controls = [&rig] {
+    auto* const button =
+        rig.window().findChild<QQuickItem*>(QStringLiteral("basemapButton"));
+    REQUIRE(button != nullptr);
+    const QPointF at = button->mapToScene({3, button->height() / 2});
+    return (at * rig.window().devicePixelRatio()).toPoint();
+  };
+  const QStringList street_links{QStringLiteral("© Mapbox"),
+                                 QStringLiteral("© OpenStreetMap"),
+                                 QStringLiteral("Improve this map")};
+  const QStringList satellite_links{
+      QStringLiteral("© Mapbox"), QStringLiteral("© OpenStreetMap"),
+      QStringLiteral("© Maxar"), QStringLiteral("Improve this map")};
+
+  CHECK(shows_gauge_on(mapbox_light_background, "styles-light.png"));
+  settings.choose(mov::view::Basemap::mapbox_streets);
+  CHECK(shows_gauge_on(mapbox_streets_background, "styles-streets.png"));
+  settings.choose(mov::view::Basemap::mapbox_outdoors);
+  CHECK(shows_gauge_on(mapbox_outdoors_background, "styles-outdoors.png"));
+  CHECK(imagery::attribution_of(*attribution) == street_links);
+
+  // From a vector style to a raster one.
+  for (const auto basemap : {mov::view::Basemap::mapbox_satellite,
+                             mov::view::Basemap::mapbox_satellite_streets}) {
+    INFO(mov::view::info(basemap).name);
+    settings.choose(basemap);
+    const bool roads = basemap == mov::view::Basemap::mapbox_satellite_streets;
+    for (const auto theme : {mov::app::Appearance::Theme::Light,
+                             mov::app::Appearance::Theme::Dark}) {
+      rig.state().appearance()->setTheme(theme);
+      const QColor surface = rig.token("surfaceSolid");
+      CHECK(rig.wait_for_frame(
+          [&](const QImage& frame) {
+            // The theme is the frame's: its color in a button's corner. The
+            // marker is the light theme's in both.
+            return near_colour(frame.pixelColor(corner_of_controls()),
+                               surface) and
+                   imagery::shows(frame) and
+                   near_colour(frame.pixelColor(rig.pixel_of(gauge)), fill);
+          },
+          "styles-satellite.png"));
+    }
+    // The road of write_satellite_style, white across the window.
+    rig.look_at(QGeoCoordinate{30.0, gauge.longitude()}, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const int y = rig.pixel_of({30.0, gauge.longitude()}).y();
+          const auto white = std::ranges::count_if(
+              std::views::iota(frame.width() / 8, frame.width() / 2),
+              [&](int x) {
+                return near_colour(frame.pixelColor(x, y), Qt::white, 1);
+              });
+          const bool road = white > frame.width() / 4;
+          return imagery::shows(frame) and road == roads;
+        },
+        "styles-road.png"));
+    rig.look_at(gauge, dot_zoom);
+    CHECK(imagery::attribution_of(*attribution) == satellite_links);
+    CHECK(rig.window()
+              .findChild<QQuickItem*>(QStringLiteral("attributionLogo"))
+              ->isVisible());
+    rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  }
+  // And back.
+  settings.choose(mov::view::Basemap::mapbox_streets);
+  CHECK(shows_gauge_on(mapbox_streets_background, "styles-streets-again.png"));
+  CHECK(rig.maps_made() == 1);
+  CHECK(mapbox.requests().size() == asked);
+}
+
+// docs/gui-design.md §5.1: the longest attribution, in the least window, beside
+// the Details card or not.
+TEST_CASE("The satellite styles' attribution fits the least window",
+          "[map-layers][mapbox-styles]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.stored_mapbox_token = startup::stored_token,
+              .stored_basemap = mov::view::Basemap::mapbox_satellite}};
+  rig.window().resize(960, 600);
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.map().height() == 600; }, 5s));
+  const auto item = [&rig](const char* name) {
+    auto* const found =
+        rig.window().findChild<QQuickItem*>(QString::fromUtf8(name));
+    REQUIRE(found != nullptr);
+    return found;
+  };
+  for (const bool details : {false, true}) {
+    INFO("details " << details);
+    if (details) {
+      const auto pensacola =
+          mov::core::StationId<mov::core::provider::Coops>::make("8729840");
+      REQUIRE(pensacola.has_value());
+      rig.state().selection()->select(
+          mov::view::CatalogRef<mov::core::provider::Coops>{.id = *pensacola});
+      REQUIRE(mov::test::drive_until(
+          [&] { return item("detailsFrame")->isVisible(); }, 10s));
+    }
+    REQUIRE(rig.wait_for_settled_frames(20s));
+    const QRectF strip = mov::test::scene_rect(*item("attribution"));
+    CHECK(QRectF{0, 0, 960, 600}.contains(strip));
+    CHECK(strip.width() < 480);
+    for (const char* const name : {"scaleBar", "mapControls", "detailsFrame"}) {
+      INFO(name);
+      if (item(name)->isVisible()) {
+        CHECK_FALSE(mov::test::scene_rect(*item(name)).intersects(strip));
+      }
+    }
+  }
+}
+
 // Mapbox refuses the stored token: OpenFreeMap, and the toast says why.
 TEST_CASE("A start with a refused token falls back to OpenFreeMap",
           "[map-layers][mapbox-start]") {
@@ -1080,6 +1492,8 @@ TEST_CASE("A start with a refused token falls back to OpenFreeMap",
       10s));
   REQUIRE(mov::test::drive_until([&] { return rig.maps_made() == 2; }, 30s));
   CHECK(rig.toast_said("Mapbox refused your access token."));
+  // However long the map took to make: nobody is sent to look at the network.
+  CHECK_FALSE(rig.toast_said("Mapbox cannot be reached."));
 }
 
 // A Mapbox map made while its style cannot load (offline at start: the
@@ -1151,7 +1565,7 @@ TEST_CASE("A basemap style that loads late still shows the stations",
 // the window (no grabWindow() either) until the transition is long over. On
 // a slow renderer the transition may end before the request is lost, so the
 // first section looks for a lost request directly.
-TEST_CASE("A still map finishes its transitions", "[map-layers]") {
+TEST_CASE("A still map finishes its transitions", "[map-layers][map-still]") {
   mov::test::require_maplibre_provider();
   MapRig rig;
   rig.layers().set_shown(every_type);
@@ -1358,14 +1772,203 @@ TEST_CASE("A click on a marker selects its station and rings it",
               dot_zoom);
   selection.select(mov::view::StationRef{*selected},
                    mov::app::Selection::Reveal::fly_to);
+  // It lands in the middle of the map Details leaves free.
+  const QPointF middle = rig.free_map().center();
+  CHECK(middle.x() < details->x() / 2 + 40);
   CHECK(mov::test::drive_until(
       [&] {
-        const auto centre =
-            rig.map().property("center").value<QGeoCoordinate>();
-        return centre.distanceTo(buoy) < 10.0 and
+        const QPointF off = rig.scene_of(buoy) - middle;
+        return std::hypot(off.x(), off.y()) < 0.5 and
                rig.map().property("zoomLevel").toDouble() >= 10.0;
       },
       5s));
+}
+
+namespace {
+
+// A gauge alone on the map, clicked at a place of the window
+// (docs/chart-design.md §7.1, N6).
+class ClickRig {
+ public:
+  explicit ClickRig(MapRig& rig) : rig_{rig} {
+    rig.layers().set_shown(every_type);
+    const std::vector<Feature> coops = features_of(
+        rig.layers().source<mov::core::provider::Coops>().geoJson());
+    std::vector<Feature> everyone = coops;
+    for (const QString& other :
+         {rig.layers().source<mov::core::provider::Usgs>().geoJson(),
+          rig.layers().source<mov::core::provider::Ndbc>().geoJson()}) {
+      const std::vector<Feature> features = features_of(other);
+      everyone.insert(everyone.end(), features.begin(), features.end());
+    }
+    const std::optional<QGeoCoordinate> found =
+        isolated(coops, has("noaa_coops.water_level"), everyone, clearance_m);
+    REQUIRE(found.has_value());
+    gauge_ = found.value_or(QGeoCoordinate{});
+    card_ = rig.window().findChild<QQuickItem*>(QStringLiteral("detailsFrame"));
+    REQUIRE(card_ != nullptr);
+  }
+
+  // With Details closed, brings the gauge to `at` and clicks it there.
+  void click_gauge_at(QPointF at) {
+    rig_.state().selection()->clear();
+    rig_.look_at(gauge_, dot_zoom, at);
+    REQUIRE(shows_at(at));
+    rig_.click_at(at);
+    REQUIRE(rig_.state().selection()->active());
+  }
+
+  // Gives the card `height`, in place of what its content asks for.
+  void set_card_height(double height) { held_.emplace(*card_, height); }
+
+  [[nodiscard]] QPointF gauge_place() { return rig_.scene_of(gauge_); }
+  [[nodiscard]] bool shows_at(QPointF at) {
+    const QPointF off = gauge_place() - at;
+    return std::hypot(off.x(), off.y()) < 0.5;
+  }
+
+  void check_comes_to(QPointF at) {
+    const bool came = mov::test::drive_until([&] { return shows_at(at); }, 10s);
+    INFO("at " << gauge_place().x() << ", " << gauge_place().y());
+    CHECK(came);
+  }
+
+  // Several frames, in each of which a pan could have begun, and longer
+  // than one takes (Tokens.durationLong).
+  void check_stays_at(QPointF at) {
+    rig_.draw_window(3);
+    static_cast<void>(mov::test::drive_until([] { return false; }, 700ms));
+    INFO("at " << gauge_place().x() << ", " << gauge_place().y());
+    CHECK(shows_at(at));
+  }
+
+  [[nodiscard]] const QQuickItem& card() const { return *card_; }
+
+ private:
+  MapRig& rig_;
+  QGeoCoordinate gauge_;
+  QQuickItem* card_ = nullptr;
+  std::optional<mov::test::HeldHeight> held_;
+};
+
+// In the usual window the controls' place aside is at x 690, and a mark is
+// 24 px round (Tokens.mapMarkRadius).
+constexpr double free_map_edge = 690 - 24;
+
+}  // namespace
+
+// docs/chart-design.md §7.1, N6: a station picked on the map stays where
+// it is, unless the card or the controls' place beside it cover it; then
+// the map pans by the least that shows it whole.
+TEST_CASE("A click moves the map only from under the card",
+          "[map-layers][aside]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.answer = mov::test::providers::answer}};
+  ClickRig click{rig};
+  REQUIRE(click.card().x() == 744);
+  const auto click_and_wait_for_data = [&](QPointF at) {
+    click.click_gauge_at(at);
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          return rig.state().details()->kind() ==
+                 mov::app::Details::Kind::Ready;
+        },
+        30s));
+  };
+
+  // Clear of the card.
+  click_and_wait_for_data({400, 300});
+  click.check_stays_at({400, 300});
+  // Under the card as it opens, and under it once its data are in: the same
+  // place, straight west.
+  click_and_wait_for_data({1000, 200});
+  click.check_comes_to({free_map_edge, 200});
+  click_and_wait_for_data({1000, 500});
+  click.check_comes_to({free_map_edge, 500});
+  // Under the controls' place.
+  click_and_wait_for_data({710, 700});
+  click.check_comes_to({free_map_edge, 700});
+
+  // A window so tall that the card ends far above the station.
+  rig.window().resize(1280, 1300);
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.map().height() == 1300; }, 5s));
+  click_and_wait_for_data({1000, 1000});
+  click.check_stays_at({1000, 1000});
+}
+
+// docs/chart-design.md §7.3: a member's letter reaches farther right than any
+// ring.
+TEST_CASE("The card uncovers all of a compared station's marks",
+          "[map-layers][aside]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  ClickRig click{rig};
+  click.set_card_height(mov::test::short_card);
+  REQUIRE(click.card().x() == 744);
+  click.click_gauge_at({400, 200});
+  rig.state().compare().set().add(
+      mov::test::must(rig.state().selection()->current()));
+  // 18 px left of the card: the marker is clear of it, the letter is not.
+  click.click_gauge_at({726, 200});
+  click.check_comes_to({free_map_edge, 200});
+  const mov::view::PixelOffset letter = mov::view::compare_letter_offset(
+      mov::view::marker_radius(mov::view::MarkerKind::gauge,
+                               *mov::view::StyleZoom::make(16)),
+      0);
+  CHECK(free_map_edge + letter.x + mov::view::compare_sprite_size.value() / 2 <=
+        690);
+}
+
+TEST_CASE("The card uncovers a clicked station when it grows over it",
+          "[map-layers][aside]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  ClickRig click{rig};
+  const QPointF below_the_short_card{1000, 600};
+  click.set_card_height(mov::test::short_card);
+
+  SECTION("not before, and then once") {
+    click.click_gauge_at(below_the_short_card);
+    click.check_stays_at(below_the_short_card);
+    click.set_card_height(mov::test::two_pane_card);
+    click.check_comes_to({free_map_edge, 600});
+  }
+  SECTION("not for the height of the station before") {
+    // What a Layout does: its height follows its content a frame later.
+    click.set_card_height(mov::test::two_pane_card);
+    click.click_gauge_at(below_the_short_card);
+    click.set_card_height(mov::test::short_card);
+    click.check_stays_at(below_the_short_card);
+  }
+  SECTION("not once the user has moved the map") {
+    click.click_gauge_at({600, 700});
+    REQUIRE(QMetaObject::invokeMethod(&rig.map_view(), "panBy",
+                                      Q_ARG(int, -400), Q_ARG(int, 100)));
+    REQUIRE(click.shows_at({1000, 600}));
+    click.set_card_height(mov::test::two_pane_card);
+    click.check_stays_at({1000, 600});
+  }
+}
+
+// The user has the map: a click stops a flight, so the station clicked
+// stays under the pointer.
+TEST_CASE("A click on a station stops a flight", "[map-layers][aside]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  ClickRig click{rig};
+  click.click_gauge_at({500, 400});
+  rig.state().selection()->clear();
+  const QVariant before = rig.map().property("center");
+  // The other cases' flights take no time.
+  REQUIRE(rig.window().setProperty("motion", true));
+  REQUIRE(QMetaObject::invokeMethod(&rig.map_view(), "resetView"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.map().property("center") != before; }, 5s));
+  const QPointF at = click.gauge_place();
+  rig.click_at(at);
+  REQUIRE(rig.state().selection()->active());
+  click.check_stays_at(at);
 }
 
 // A click on a CO-OPS gauge, with the data providers answered by a
@@ -1415,6 +2018,775 @@ TEST_CASE("A click on a marker fills the Details panel", "[map-layers]") {
   CHECK_FALSE(loading->isVisible());
   // For review: the station's data in the Details panel.
   static_cast<void>(MapRig::save(rig.window().grabWindow(), "details.png"));
+}
+
+// ---- the compared stations' marks (docs/chart-design.md §7.3) -------------
+
+namespace {
+namespace compare {
+
+using mov::core::provider::Coops;
+using mov::core::provider::Ndbc;
+
+const std::array letters{'A', 'B', 'C', 'D', 'E', 'F'};
+
+template <class P>
+[[nodiscard]] mov::view::StationRef ref(std::string_view id) {
+  const auto station = mov::core::StationId<P>::make(id);
+  REQUIRE(station.has_value());
+  return mov::view::CatalogRef<P>{.id = *station};
+}
+
+// A gauge's marker at the two zooms the tests look at (view::marker_radius),
+// and what lies round it, by the distance from its edge.
+constexpr double dot_radius = 5;
+constexpr double glyph_radius = 11;
+constexpr double in_gap = 0.5;   // the marker's stroke, then the gap: to 2
+constexpr double in_ring = 3.5;  // the member's ring: 2 to 5
+constexpr double in_outer_ring = 7.5;  // the selection's round it: 6 to 9
+constexpr double beyond = 12;
+
+// Whether the pixels at `distance` from `centre` (window px), left of it and
+// below it, are `colour`: the letter is at the top right.
+[[nodiscard]] bool ring_at(const QImage& frame, QPointF centre, double distance,
+                           const QColor& colour, int tolerance = 14) {
+  const double ratio = frame.devicePixelRatio();
+  return std::ranges::all_of(
+      std::array{QPointF{-distance, 0}, QPointF{0, distance}},
+      [&](QPointF offset) {
+        const QPointF at = (centre + offset) * ratio;
+        const QPoint pixel{static_cast<int>(std::floor(at.x())),
+                           static_cast<int>(std::floor(at.y()))};
+        return frame.rect().contains(pixel) and
+               near_colour(frame.pixelColor(pixel), colour, tolerance);
+      });
+}
+
+// How a letter's mark looks: the slot's color, the halo's and the letter's.
+struct Look {
+  QColor slot;
+  QColor halo;
+  QColor text;
+};
+[[nodiscard]] Look look_of(const MapRig& rig, qsizetype slot) {
+  return {.slot = rig.slot_colors().at(slot),
+          .halo = rig.token("markerStroke"),
+          .text = rig.token("compareSlotText")};
+}
+
+// From a station to its letter's centre. The numbers are
+// test_compare_mark.cpp's to check.
+[[nodiscard]] QPointF letter_offset(double marker_radius,
+                                    std::size_t level = 0) {
+  const auto radius = mov::view::Pixels::make(marker_radius);
+  REQUIRE(radius.has_value());
+  const mov::view::PixelOffset offset =
+      mov::view::compare_letter_offset(*radius, level);
+  return {offset.x, offset.y};
+}
+
+// Whether the marker at `centre` (window px) is filled with `colour` left of
+// its middle, between the glyph and the stroke, at the glyph zoom.
+[[nodiscard]] bool filled_with(const QImage& frame, QPointF centre,
+                               const QColor& colour) {
+  const QPointF at = (centre + QPointF{-7.5, 0}) * frame.devicePixelRatio();
+  return near_colour(frame.pixelColor(static_cast<int>(std::floor(at.x())),
+                                      static_cast<int>(std::floor(at.y()))),
+                     colour);
+}
+
+// The letter the frame shows at the top right of the station at `centre`, at
+// its `level` of the letters there: the
+// one whose own sprite in `look` differs least from the frame there, or
+// nullopt when even that one differs by more than a tenth of the range a
+// channel. The map draws at a fraction of a pixel, hence the shifts.
+[[nodiscard]] std::optional<char> letter_at(const QImage& frame, QPointF centre,
+                                            double marker_radius,
+                                            const Look& look,
+                                            std::size_t level = 0) {
+  const double ratio = frame.devicePixelRatio();
+  const QPointF at = (centre + letter_offset(marker_radius, level)) * ratio;
+  double least = 25.5;
+  std::optional<char> best;
+  for (const char letter : letters) {
+    const QImage sprite = mov::ui::render_glyph(
+        {.glyph = QString{QLatin1Char{letter}},
+         .font_family = QStringLiteral("Inter"),
+         .weight = QFont::DemiBold,
+         .color = look.text,
+         .pixel_size = mov::view::compare_sprite_size.value(),
+         .device_pixel_ratio = ratio,
+         .disc = mov::ui::GlyphDisc{
+             .fill = look.slot,
+             .outline = look.halo,
+             .outline_width = mov::view::compare_disc_outline.value(),
+             .glyph_size = mov::ui::compare_letter_size.value()}});
+    REQUIRE(not sprite.isNull());
+    const QPoint corner{
+        static_cast<int>(std::lround(at.x() - sprite.width() / 2.0)),
+        static_cast<int>(std::lround(at.y() - sprite.height() / 2.0))};
+    for (int dy = -1; dy <= 1; ++dy) {
+      for (int dx = -1; dx <= 1; ++dx) {
+        double sum = 0;
+        int count = 0;
+        for (int y = 0; y < sprite.height(); ++y) {
+          for (int x = 0; x < sprite.width(); ++x) {
+            const QColor want = sprite.pixelColor(x, y);
+            const QPoint pixel = corner + QPoint{x + dx, y + dy};
+            if (want.alpha() < 255 or not frame.rect().contains(pixel)) {
+              continue;
+            }
+            const QColor got = frame.pixelColor(pixel);
+            sum += std::abs(want.red() - got.red()) +
+                   std::abs(want.green() - got.green()) +
+                   std::abs(want.blue() - got.blue());
+            count += 3;
+          }
+        }
+        if (count > 0 and sum / count < least) {
+          least = sum / count;
+          best = letter;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+// The member that `station` is.
+[[nodiscard]] mov::app::MemberId member_of(
+    MapRig& rig, const mov::view::StationRef& station) {
+  const mov::app::CompareSet& set = rig.state().compare().set();
+  const auto slot = mov::test::must(set.slot_of(station));
+  return mov::test::must(set.members()[slot.index()]).id;
+}
+
+// The place of a station of the installed layers.
+[[nodiscard]] QGeoCoordinate place_of(MapRig& rig,
+                                      const mov::view::StationRef& station) {
+  const auto at = mov::test::must(
+      mov::app::facts_of(rig.layers(), *rig.state().projectLayers(), station)
+          .at);
+  return {at.lat(), at.lon()};
+}
+
+// Pensacola's gauge.
+[[nodiscard]] mov::view::StationRef gauge() { return ref<Coops>("8729840"); }
+
+// Whether the frame shows `station` compared as `letter` by its ring, gap and
+// letter.
+[[nodiscard]] bool shows_member(MapRig& rig, const QImage& frame,
+                                const QGeoCoordinate& where,
+                                double marker_radius, char letter) {
+  const Look look = look_of(rig, letter - 'A');
+  const QPointF centre = rig.scene_of(where);
+  return ring_at(frame, centre, marker_radius + in_gap, look.halo) and
+         ring_at(frame, centre, marker_radius + in_ring, look.slot) and
+         letter_at(frame, centre, marker_radius, look) == letter;
+}
+
+// A basemap as busy as satellite imagery: patches of water, forest, field,
+// sand and roof, some 9 px wide at the glyph zoom, round Pensacola's gauge.
+// The app has no such basemap; the marks must be readable on one.
+class Imagery {
+ public:
+  Imagery() {
+    constexpr int side = 256;
+    constexpr double reach = 0.2;  // degrees
+    constexpr double lat = 30.4044;
+    constexpr double lon = -87.2112;
+    QImage image{side, side, QImage::Format_RGB32};
+    std::minstd_rand random{20261224};  // NOLINT(cert-msc51-cpp)
+    const std::array tones{QColor{0x1d, 0x35, 0x48}, QColor{0x2f, 0x4a, 0x2c},
+                           QColor{0x7c, 0x86, 0x52}, QColor{0xcf, 0xbd, 0x96},
+                           QColor{0x8d, 0x84, 0x7c}, QColor{0xe8, 0xe6, 0xe0}};
+    for (int y = 0; y < side; ++y) {
+      for (int x = 0; x < side; ++x) {
+        image.setPixelColor(x, y, tones[random() % tones.size()]);
+      }
+    }
+    const QString png =
+        QString::fromStdU16String((dir_.path() / "imagery.png").u16string());
+    REQUIRE(image.save(png));
+    const QJsonArray corners{QJsonArray{lon - reach, lat + reach},
+                             QJsonArray{lon + reach, lat + reach},
+                             QJsonArray{lon + reach, lat - reach},
+                             QJsonArray{lon - reach, lat - reach}};
+    const QJsonObject style{
+        {"version", 8},
+        {"sources",
+         QJsonObject{{"imagery",
+                      QJsonObject{{"type", "image"},
+                                  {"url", QUrl::fromLocalFile(png).toString()},
+                                  {"coordinates", corners}}}}},
+        {"layers",
+         QJsonArray{QJsonObject{{"id", "background"},
+                                {"type", "background"},
+                                {"paint",
+                                 QJsonObject{{"background-color", "#1d3548"}}}},
+                    QJsonObject{
+                        {"id", "imagery"},
+                        {"type", "raster"},
+                        {"source", "imagery"},
+                        {"paint", QJsonObject{{"raster-fade-duration", 0}}}}}}};
+    std::ofstream{style_file()} << QJsonDocument{style}.toJson().toStdString();
+  }
+  [[nodiscard]] QString url() const {
+    return QUrl::fromLocalFile(
+               QString::fromStdU16String(style_file().u16string()))
+        .toString();
+  }
+
+ private:
+  [[nodiscard]] std::filesystem::path style_file() const {
+    return dir_.path() / "imagery-style.json";
+  }
+  mov::test::ScratchDir dir_;
+};
+
+}  // namespace compare
+}  // namespace
+
+TEST_CASE("Each compared station has its slot's ring and letter",
+          "[map-layers][compare-marks]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  rig.layers().set_shown(every_type);
+  // Six gauges of the Gulf coast, some near other stations: a member's marks
+  // are above every marker.
+  const std::array stations{"8729840", "8729108", "8735180",
+                            "8747437", "8761305", "8761724"};
+  for (const char* const id : stations) {
+    rig.state().compare().set().add(compare::ref<compare::Coops>(id));
+  }
+  for (std::size_t i = 0; i < stations.size(); ++i) {
+    const char letter = compare::letters[i];
+    INFO("member " << letter);
+    const QGeoCoordinate where =
+        compare::place_of(rig, compare::ref<compare::Coops>(stations[i]));
+    for (const auto& [zoom, radius] :
+         {std::pair{glyph_zoom, compare::glyph_radius},
+          std::pair{dot_zoom, compare::dot_radius}}) {
+      INFO("zoom level " << zoom);
+      rig.look_at(where, zoom);
+      CHECK(rig.wait_for_frame(
+          [&](const QImage& frame) {
+            return compare::shows_member(rig, frame, where, radius, letter);
+          },
+          "compare-member.png"));
+    }
+  }
+
+  // A leaves: its marks go, and only they.
+  const QGeoCoordinate first = compare::place_of(rig, compare::gauge());
+  rig.state().compare().set().remove(compare::member_of(rig, compare::gauge()));
+  rig.look_at(first, glyph_zoom);
+  const compare::Look look = compare::look_of(rig, 0);
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return compare::filled_with(frame, rig.scene_of(first),
+                                    rig.token("coops")) and
+               count_near(frame, rig.pixel_of(first),
+                          static_cast<int>(24 * frame.devicePixelRatio()),
+                          look.slot) == 0;
+      },
+      "compare-left.png"));
+  for (std::size_t i = 1; i < stations.size(); ++i) {
+    const char letter = compare::letters[i];
+    INFO("member " << letter);
+    const QGeoCoordinate where =
+        compare::place_of(rig, compare::ref<compare::Coops>(stations[i]));
+    rig.look_at(where, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return compare::shows_member(rig, frame, where, compare::dot_radius,
+                                       letter);
+        },
+        "compare-stayed.png"));
+  }
+}
+
+// As a provider's glyph ("A sprite that comes after its tile is drawn all the
+// same"): the pool may write a letter after the map has laid its tile out.
+TEST_CASE("A letter whose sprite comes late is drawn all the same",
+          "[map-layers][compare-marks]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.sprites_held = true}};
+  rig.layers().set_shown(every_type);
+  rig.state().compare().set().add(compare::gauge());
+  const QGeoCoordinate where = compare::place_of(rig, compare::gauge());
+  const compare::Look look = compare::look_of(rig, 0);
+  rig.look_at(where, glyph_zoom);
+  // The ring needs no sprite.
+  REQUIRE(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return compare::ring_at(frame, rig.scene_of(where),
+                                compare::glyph_radius + compare::in_ring,
+                                look.slot);
+      },
+      "compare-late-ring.png"));
+  REQUIRE(rig.wait_for_settled_frames(30s));
+  REQUIRE_FALSE(compare::shows_member(rig, rig.window().grabWindow(), where,
+                                      compare::glyph_radius, 'A'));
+
+  rig.store_sprites();
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return compare::shows_member(rig, frame, where, compare::glyph_radius,
+                                     'A');
+      },
+      "compare-late-letter.png"));
+}
+
+TEST_CASE("Compare marks read in both themes and on any basemap",
+          "[map-layers][compare-marks]") {
+  mov::test::require_maplibre_provider();
+  const auto reads = [](MapRig& rig, const char* failure_name) {
+    rig.layers().set_shown(every_type);
+    rig.state().compare().set().add(compare::ref<compare::Ndbc>("42040"));
+    rig.state().compare().set().add(compare::gauge());
+    const QGeoCoordinate where = compare::place_of(rig, compare::gauge());
+    rig.look_at(where, glyph_zoom);
+    return rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return compare::shows_member(rig, frame, where, compare::glyph_radius,
+                                       'B');
+        },
+        failure_name);
+  };
+  using Theme = mov::app::Appearance::Theme;
+
+  SECTION("the dark theme, then the light one again") {
+    MapRig rig;
+    rig.state().appearance()->setTheme(Theme::Dark);
+    CHECK(reads(rig, "compare-dark.png"));
+    rig.state().appearance()->setTheme(Theme::Light);
+    CHECK(reads(rig, "compare-light-again.png"));
+  }
+  SECTION("the dark theme's colors on a light basemap") {
+    MapRig rig;
+    rig.state().appearance()->setTheme(Theme::Dark);
+    rig.state().mapSettings()->choose(mov::view::Basemap::liberty);
+    CHECK(reads(rig, "compare-dark-on-liberty.png"));
+  }
+  SECTION("high contrast") {
+    MapRig rig;
+    rig.set_high_contrast(true);
+    CHECK(reads(rig, "compare-high-contrast.png"));
+    rig.state().appearance()->setTheme(Theme::Dark);
+    CHECK(reads(rig, "compare-high-contrast-dark.png"));
+  }
+  SECTION("satellite imagery") {
+    const compare::Imagery imagery;
+    MapRig rig{{.light_basemap = imagery.url()}};
+    CHECK(reads(rig, "compare-imagery.png"));
+    // The basemap was there: its tones are round the mark, all of them.
+    const QImage frame = rig.window().grabWindow();
+    const QPoint centre =
+        rig.pixel_of(compare::place_of(rig, compare::gauge()));
+    for (const QColor& tone :
+         {QColor{0x1d, 0x35, 0x48}, QColor{0xcf, 0xbd, 0x96},
+          QColor{0xe8, 0xe6, 0xe0}}) {
+      CHECK(count_near(frame, centre, 60, tone, 8) > 0);
+    }
+  }
+}
+
+// The order of ui::CompareLayer: the member's ring at the marker, the
+// selection's round it, the letter over both.
+TEST_CASE("A compared station keeps its marks when selected and highlighted",
+          "[map-layers][compare-marks]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  rig.layers().set_shown(every_type);
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<compare::Ndbc>().geoJson());
+  std::vector<Feature> everyone = ndbc;
+  for (const QString& other :
+       {rig.layers().source<mov::core::provider::Usgs>().geoJson(),
+        rig.layers().source<compare::Coops>().geoJson()}) {
+    const std::vector<Feature> features = features_of(other);
+    everyone.insert(everyone.end(), features.begin(), features.end());
+  }
+  const QGeoCoordinate where =
+      mov::test::must(isolated(ndbc, has("ndbc.buoy"), everyone, clearance_m));
+  // Not in the middle of the window, where the X server's pointer is at a pixel
+  // ratio of 1.25: it would hover the station.
+  rig.look_at(where, glyph_zoom, {400, 300});
+  const QColor fill = rig.token("ndbc");
+  REQUIRE(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return count_near(frame, rig.pixel_of(where), glyph_half, fill) >= 12;
+      },
+      "compare-order-before.png"));
+
+  // Selected first, as a user meets it: the selection's ring is the first.
+  rig.click_at(rig.scene_of(where));
+  const mov::view::StationRef station =
+      mov::test::must(rig.state().selection()->current());
+  const QColor selection = rig.token("selectionRing");
+  const compare::Look look = compare::look_of(rig, 0);
+  constexpr double edge = compare::glyph_radius;
+  const auto at = [&](const QImage& frame, double distance,
+                      const QColor& colour) {
+    return compare::ring_at(frame, rig.scene_of(where), edge + distance,
+                            colour);
+  };
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return at(frame, compare::in_ring, selection) and
+               at(frame, compare::in_outer_ring, light_background);
+      },
+      "compare-order-selected.png"));
+
+  // It joins: its ring takes that place, and the selection's goes round it.
+  rig.state().compare().set().add(station);
+  const auto member_and_selection = [&](const QImage& frame) {
+    return compare::filled_with(frame, rig.scene_of(where), fill) and
+           compare::shows_member(rig, frame, where, edge, 'A') and
+           at(frame, compare::in_outer_ring, selection) and
+           at(frame, compare::beyond, light_background);
+  };
+  CHECK(rig.wait_for_frame(member_and_selection, "compare-order-member.png"));
+
+  // A favorite has no mark on the map: nothing there changes.
+  mov::app::Favorites& favorites = *rig.state().favorites();
+  REQUIRE_FALSE(favorites.selectedIsFavorite());
+  favorites.toggleSelected();
+  REQUIRE(favorites.selectedIsFavorite());
+  static_cast<void>(rig.wait_for_settled_frames(5s));
+  CHECK(rig.wait_for_frame(member_and_selection, "compare-order-favorite.png"));
+
+  // Highlighted: the ring's gap is filled, and nothing else moves.
+  const mov::app::MemberId member = compare::member_of(rig, station);
+  rig.state().compare().set().highlight(member);
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return compare::filled_with(frame, rig.scene_of(where), fill) and
+               at(frame, 1, look.slot) and
+               at(frame, compare::in_ring, look.slot) and
+               at(frame, compare::in_outer_ring, selection) and
+               compare::letter_at(frame, rig.scene_of(where), edge, look) ==
+                   'A';
+      },
+      "compare-order-highlighted.png"));
+  rig.state().compare().set().highlight(std::nullopt);
+  CHECK(rig.wait_for_frame(member_and_selection, "compare-order-again.png"));
+
+  // Deselected, then out of the set.
+  rig.state().selection()->clear();
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return compare::shows_member(rig, frame, where, edge, 'A') and
+               at(frame, compare::in_outer_ring, light_background);
+      },
+      "compare-order-deselected.png"));
+}
+
+// The CO-OPS gauge and the NDBC station of Dauphin Island have one position.
+TEST_CASE("Two compared stations at one place show both letters",
+          "[map-layers][compare-marks]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  rig.layers().set_shown(every_type);
+  const auto gauge = compare::ref<compare::Coops>("8735180");
+  const auto met = compare::ref<compare::Ndbc>("DILA1");
+  const QGeoCoordinate where = compare::place_of(rig, gauge);
+  REQUIRE(where.distanceTo(compare::place_of(rig, met)) < 10);
+  rig.state().compare().set().add(gauge);
+  rig.state().compare().set().add(met);
+  const auto shows_both = [&](const QImage& frame, double radius) {
+    const QPointF centre = rig.scene_of(where);
+    return compare::letter_at(frame, centre, radius,
+                              compare::look_of(rig, 0)) == 'A' and
+           compare::letter_at(frame, centre, radius, compare::look_of(rig, 1),
+                              1) == 'B';
+  };
+  for (const auto& [zoom, radius] :
+       {std::pair{dot_zoom, compare::dot_radius},
+        std::pair{glyph_zoom, compare::glyph_radius}}) {
+    INFO("zoom level " << zoom);
+    rig.look_at(where, zoom);
+    CHECK(rig.wait_for_frame(
+        [&, r = radius](const QImage& frame) { return shows_both(frame, r); },
+        "compare-one-place.png"));
+  }
+  static_cast<void>(
+      MapRig::save(rig.window().grabWindow(), "compare-one-place-in.png"));
+
+  // Highlighting one covers neither letter.
+  rig.state().compare().set().highlight(compare::member_of(rig, gauge));
+  static_cast<void>(rig.wait_for_settled_frames(5s));
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return shows_both(frame, compare::glyph_radius);
+      },
+      "compare-one-place-highlighted.png"));
+
+  // Each letter is its own station's target.
+  const QPointF centre = rig.scene_of(where);
+  rig.click_at(centre + compare::letter_offset(compare::glyph_radius, 1));
+  CHECK(rig.state().selection()->current() == met);
+  rig.click_at(rig.scene_of(where) +
+               compare::letter_offset(compare::glyph_radius, 0));
+  CHECK(rig.state().selection()->current() == gauge);
+}
+
+// MapLibre draws one map tile's features after another's, whatever their order
+// in the source, so these pairs, near each other on both sides of a tile's edge
+// at the dot zoom, tell whether layers order the marks.
+TEST_CASE("The highlighted member's marks lie over a neighbor's",
+          "[map-layers][compare-marks]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  rig.layers().set_shown(every_type);
+  for (const auto& [a, b] :
+       {std::pair{"9414304", "9414797"}, std::pair{"9448009", "9448043"},
+        std::pair{"9751373", "9751419"}, std::pair{"9758053", "9758066"}}) {
+    const std::array pair{compare::ref<compare::Coops>(a),
+                          compare::ref<compare::Coops>(b)};
+    const std::array places{compare::place_of(rig, pair[0]),
+                            compare::place_of(rig, pair[1])};
+    for (const mov::view::StationRef& station : pair) {
+      rig.state().compare().set().add(station);
+    }
+    for (const std::size_t on_top : {std::size_t{0}, std::size_t{1}}) {
+      INFO(a << "/" << b << ", highlighted " << compare::letters[on_top]);
+      const std::size_t under = 1 - on_top;
+      // In the middle, where letter_at finds a letter's pixels as they were
+      // drawn.
+      rig.look_at(places[on_top], dot_zoom);
+      rig.state().compare().set().highlight(
+          compare::member_of(rig, pair[on_top]));
+      const compare::Look look =
+          compare::look_of(rig, static_cast<qsizetype>(on_top));
+      const QPointF centre = rig.scene_of(places[on_top]);
+      const QPointF other = rig.scene_of(places[under]);
+      // The middle of the filled ring, where the other's ring crosses it and no
+      // letter lies.
+      std::vector<QPointF> crossing;
+      for (int k = 0; k < 720; ++k) {
+        const double t = k * std::numbers::pi / 360;
+        const QPointF at = centre + QPointF{std::cos(t), std::sin(t)} * 7.5;
+        const auto from = [&at](QPointF p) {
+          return std::hypot(at.x() - p.x(), at.y() - p.y());
+        };
+        if (from(other) > 7.8 and from(other) < 9.2 and
+            from(centre + compare::letter_offset(compare::dot_radius)) > 11 and
+            from(other + compare::letter_offset(compare::dot_radius)) > 11) {
+          crossing.push_back(at);
+        }
+      }
+      REQUIRE_FALSE(crossing.empty());
+      const auto covered = [&](const QImage& frame) {
+        return std::ranges::all_of(crossing, [&](QPointF at) {
+          const QPointF px = at * frame.devicePixelRatio();
+          return near_colour(frame.pixelColor(static_cast<int>(px.x()),
+                                              static_cast<int>(px.y())),
+                             look.slot);
+        });
+      };
+      CHECK(rig.wait_for_frame(covered, "compare-highlighted-ring.png"));
+      CHECK(rig.wait_for_frame(
+          [&](const QImage& frame) {
+            return compare::letter_at(frame, centre, compare::dot_radius,
+                                      look) == compare::letters[on_top];
+          },
+          "compare-highlighted-letter.png"));
+    }
+    rig.state().compare().set().highlight(std::nullopt);
+    for (const mov::view::StationRef& station : pair) {
+      rig.state().compare().set().remove(compare::member_of(rig, station));
+    }
+  }
+}
+
+// Decision 154: a second click on Pilottown's gauge shows the two stations
+// there, under the label's pill as a list or fanned out; the one chosen is
+// then drawn on top.
+TEST_CASE("Pilottown's two stations can both be picked on the map",
+          "[map-layers][here]") {
+  mov::test::require_maplibre_provider();
+  using Version = mov::app::OverlapTrial::Version;
+  MapRig rig;
+  const auto gauge = compare::ref<compare::Coops>("8760721");
+  const auto twin = compare::ref<compare::Ndbc>("PILL1");
+  const QGeoCoordinate where = compare::place_of(rig, gauge);
+  // Left of where Details opens.
+  const QPointF at{520, 400};
+  rig.look_at(where, dot_zoom, at);
+  mov::app::Selection& selection = *rig.state().selection();
+  const mov::app::StationsHere& here = *rig.state().stationsHere();
+  for (const Version version : {Version::List, Version::FlyOut}) {
+    INFO("version " << static_cast<int>(version));
+    rig.state().overlapTrial()->setVersion(version);
+    selection.clear();
+    REQUIRE(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return count_near(frame, rig.pixel_of(where), dot_half,
+                            rig.token("coops")) >= 9;
+        },
+        "here-before.png"));
+    rig.click_at(rig.scene_of(where));
+    CHECK(selection.current() == gauge);
+    CHECK_FALSE(here.isOpen());
+    CHECK(rig.state().mapMarks()->selected().more == 1);
+    rig.click_at(rig.scene_of(where));
+    REQUIRE(here.isOpen());
+    CHECK(rig.wait_for_settled_frames(20s));
+    // Still open: the map did not move, though Details grew.
+    REQUIRE(here.isOpen());
+    CHECK(std::abs(rig.scene_of(where).x() - at.x()) < 1);
+    rig.state().stationsHere()->choose(1);
+    CHECK(selection.current() == twin);
+    CHECK_FALSE(here.isOpen());
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return count_near(frame, rig.pixel_of(where), dot_half,
+                            rig.token("ndbc")) >= 9;
+        },
+        "here-on-top.png"));
+  }
+  // The map's own move closes them.
+  selection.clear();
+  rig.state().overlapTrial()->setOpensOn(
+      mov::app::OverlapTrial::OpensOn::FirstClick);
+  rig.click_at(rig.scene_of(where));
+  REQUIRE(here.isOpen());
+  CHECK_FALSE(selection.active());
+  rig.look_at(where, dot_zoom + 0.5);
+  CHECK(mov::test::drive_until([&] { return not here.isOpen(); }, 5s));
+}
+
+// For a human to look at: both versions of decision 154's trial at Pilottown
+// (2 stations), Fort Morgan (5) and Tampa (36), light and dark, at 1280 x 800
+// and 960 x 600, on OpenFreeMap's basemaps (network, so hidden). Saves
+// here-<place>-<version>-<theme>-<size>.png.
+TEST_CASE("Screenshots of the stations on top of each other",
+          "[.][screenshot][here-screenshot]") {
+  mov::test::require_maplibre_provider();
+  using mov::app::OverlapTrial;
+  using Theme = mov::app::Appearance::Theme;
+  MapRig rig{{.real_basemaps = true, .answer = mov::test::providers::answer}};
+  struct Place {
+    const char* name;
+    const char* station;
+    double zoom_level;
+  };
+  struct Size {
+    int width;
+    int height;
+  };
+  mov::app::Selection& selection = *rig.state().selection();
+  for (const Size size : {Size{.width = 1280, .height = 800},
+                          Size{.width = 960, .height = 600}}) {
+    rig.window().resize(size.width, size.height);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.map().height() == size.height; }, 5s));
+    for (const bool dark : {false, true}) {
+      rig.state().appearance()->setTheme(dark ? Theme::Dark : Theme::Light);
+      for (const Place& place :
+           {Place{.name = "pilottown", .station = "8760721", .zoom_level = 9},
+            Place{.name = "5", .station = "8734383", .zoom_level = 5.1},
+            Place{.name = "36", .station = "8726674", .zoom_level = 5.1}}) {
+        for (const auto version :
+             {OverlapTrial::Version::List, OverlapTrial::Version::FlyOut}) {
+          const bool list = version == OverlapTrial::Version::List;
+          const std::string name = std::format(
+              "here-{}-{}-{}-{}x{}", place.name, list ? "list" : "flyout",
+              dark ? "dark" : "light", size.width, size.height);
+          INFO(name);
+          rig.state().overlapTrial()->setVersion(version);
+          const auto station = compare::ref<compare::Coops>(place.station);
+          rig.look_at(compare::place_of(rig, station), place.zoom_level,
+                      {size.width * 0.33, size.height * 0.45});
+          selection.select(station);
+          CHECK(mov::test::drive_until(
+              [&] {
+                // Failed is an answer too: the recorded ones have no wind.
+                const auto kind = rig.state().details()->kind();
+                return kind == mov::app::Details::Kind::Ready or
+                       kind == mov::app::Details::Kind::Failed;
+              },
+              30s));
+          CHECK(rig.wait_for_settled_frames(15s));
+          rig.state().stationsHere()->toggleSelected();
+          CHECK(rig.state().stationsHere()->isOpen());
+          if (not rig.wait_for_settled_frames(15s)) {
+            WARN("The map was still changing after 15 s");
+          }
+          WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                              (name + ".png").c_str())
+                                     .toStdString());
+          rig.state().stationsHere()->close();
+          selection.clear();
+        }
+      }
+    }
+  }
+}
+
+// For a human to look at: six compared stations on OpenFreeMap's light and
+// dark basemaps (network, so hidden), zoomed out and in, one of them selected
+// and one highlighted; then with high contrast, and on made-up imagery. Saves
+// compare-marks-*.png.
+TEST_CASE("Screenshots of the compared stations' marks",
+          "[.][screenshot][compare-marks-screenshot]") {
+  mov::test::require_maplibre_provider();
+  using Theme = mov::app::Appearance::Theme;
+  const auto shoot = [](MapRig& rig, const std::string& name) {
+    if (not rig.wait_for_settled_frames(20s)) {
+      WARN("The map was still changing after 20 s");
+    }
+    WARN("Screenshot: " << MapRig::save(
+                               rig.window().grabWindow(),
+                               ("compare-marks-" + name + ".png").c_str())
+                               .toStdString());
+  };
+  const auto fill = [](MapRig& rig) {
+    mov::app::CompareSet& set = rig.state().compare().set();
+    set.add(compare::ref<compare::Coops>("8761724"));  // Grand Isle
+    set.add(compare::ref<compare::Coops>("8761305"));  // Shell Beach
+    set.add(compare::ref<compare::Coops>("8747437"));  // Bay Waveland
+    set.add(compare::ref<compare::Coops>("8760922"));  // Pilots Station East
+    set.add(compare::ref<compare::Coops>("8735180"));  // Dauphin Island
+    set.add(compare::ref<compare::Ndbc>("42040"));     // a buoy
+  };
+  {
+    MapRig rig{{.real_basemaps = true, .answer = mov::test::providers::answer}};
+    fill(rig);
+    const auto shell_beach = compare::ref<compare::Coops>("8761305");
+    for (const bool dark : {false, true}) {
+      rig.state().appearance()->setTheme(dark ? Theme::Dark : Theme::Light);
+      const std::string theme = dark ? "dark" : "light";
+      rig.state().selection()->clear();
+      rig.state().compare().set().highlight(std::nullopt);
+      rig.look_at(QGeoCoordinate{29.6, -89.0}, 6);
+      shoot(rig, theme + "-far");
+      rig.look_at(QGeoCoordinate{29.7, -89.0}, 8.6);
+      shoot(rig, theme + "-out");
+      rig.look_at(QGeoCoordinate{29.95, -89.2}, 10.4);
+      shoot(rig, theme + "-in");
+      rig.state().selection()->select(shell_beach);
+      const auto bay_waveland = compare::ref<compare::Coops>("8747437");
+      rig.state().compare().set().highlight(
+          compare::member_of(rig, bay_waveland));
+      // Both left of the Details panel.
+      rig.look_at(QGeoCoordinate{29.7, -89.0}, 8.6);
+      shoot(rig, theme + "-out-selected-B-highlighted-C");
+      rig.state().selection()->clear();
+      rig.look_at(compare::place_of(rig, bay_waveland), 10.4);
+      shoot(rig, theme + "-in-highlighted-C");
+    }
+    rig.state().appearance()->setTheme(Theme::Light);
+    rig.set_high_contrast(true);
+    shoot(rig, "light-in-high-contrast");
+  }
+  const compare::Imagery imagery;
+  MapRig rig{{.light_basemap = imagery.url()}};
+  rig.state().compare().set().add(compare::gauge());
+  rig.look_at(compare::place_of(rig, compare::gauge()), glyph_zoom);
+  shoot(rig, "imagery");
 }
 
 // Add data in the main window (docs/gui-design.md §4.9): a project's
@@ -1614,6 +2986,84 @@ TEST_CASE("Screenshots of the main window with markers",
                              .toStdString());
 }
 
+// Saves, for review, the whole window with Pensacola's Details closed and
+// open (docs/chart-design.md §7.1), as aside-<size>-<closed|open>-<light|
+// dark>.png: at 1280 x 800, 960 x 600 and 960 x 1400; and in the least
+// window, with a toast beside the open card, and with the side panel open
+// too (the controls hidden). On OpenFreeMap's basemaps (network), so
+// hidden. The card's height is the two-pane chart's where its content has
+// no chart yet.
+TEST_CASE("Screenshots of the map beside Details",
+          "[.][screenshot][aside-screenshot]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.real_basemaps = true, .answer = mov::test::providers::answer}};
+  const auto pensacola =
+      mov::core::StationId<mov::core::provider::Coops>::make("8729840");
+  REQUIRE(pensacola.has_value());
+  mov::app::Selection& selection = *rig.state().selection();
+  const auto shoot = [&rig](const std::string& name) {
+    if (not rig.wait_for_settled_frames(15s)) {
+      WARN("The map was still changing after 15 s");
+    }
+    WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                        (name + ".png").c_str())
+                               .toStdString());
+  };
+  const auto open = [&] {
+    selection.select(
+        mov::view::CatalogRef<mov::core::provider::Coops>{.id = *pensacola},
+        mov::app::Selection::Reveal::fly_to);
+    CHECK(mov::test::drive_until(
+        [&] {
+          return rig.state().details()->kind() ==
+                 mov::app::Details::Kind::Ready;
+        },
+        30s));
+  };
+  struct Size {
+    int width;
+    int height;
+  };
+  for (const Size size :
+       {Size{.width = 1280, .height = 800}, Size{.width = 960, .height = 600},
+        Size{.width = 960, .height = 1400}}) {
+    rig.window().resize(size.width, size.height);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.map().height() == size.height; }, 5s));
+    const std::string name =
+        std::format("aside-{}x{}", size.width, size.height);
+    for (const bool dark : {false, true}) {
+      rig.state().appearance()->setTheme(
+          dark ? mov::app::Appearance::Theme::Dark
+               : mov::app::Appearance::Theme::Light);
+      const char* const theme = dark ? "dark" : "light";
+      selection.clear();
+      rig.look_at(QGeoCoordinate{32.0, -86.0}, 6);
+      shoot(std::format("{}-closed-{}", name, theme));
+      open();
+      shoot(std::format("{}-open-{}", name, theme));
+    }
+  }
+  rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  rig.window().resize(960, 600);
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.map().height() == 600; }, 5s));
+  rig.state().sidePanel()->setOpen(true);
+  shoot("aside-960x600-panel");
+  rig.state().sidePanel()->setOpen(false);
+  // With no actions, and with the four buttons a toast may have.
+  rig.state().notifications()->post(mov::app::Toast{
+      .kind = mov::app::Toast::Kind::info,
+      .message = {.title = QStringLiteral("USGS stations updated"),
+                  .body =
+                      QStringLiteral("17,204 stations, 6 more than before."),
+                  .details = {}},
+      .origin = std::nullopt});
+  mov::test::IdleToasts source;
+  rig.state().notifications()->post(mov::test::toast_with_two_actions(source));
+  shoot("aside-960x600-toast");
+}
+
 // Saves map-mapbox-light.png beside main-window-light.png: the same view on
 // Mapbox's light basemap, with its logo and attribution (§5.1). It needs
 // the network and a Mapbox public token in MOV_MAPBOX_TOKEN, else it
@@ -1639,4 +3089,94 @@ TEST_CASE("Screenshot of the main window on Mapbox",
   WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
                                       "map-mapbox-light.png")
                              .toStdString());
+}
+
+// Saves mapbox-styles-*.png for review: the satellite style's place under
+// markers, a selected station and compared ones, in both themes; the map's
+// menu of styles, and Settings' picker. The imagery is the made-up tile, or
+// MOV_IMAGERY_TILES, a URL template of tiles ("file:///.../{z}-{y}-{x}").
+TEST_CASE("Screenshots of the satellite style and the pickers",
+          "[.][screenshot][mapbox-styles-screenshot]") {
+  mov::test::require_maplibre_provider();
+  using Theme = mov::app::Appearance::Theme;
+  const mov::test::ScratchDir styles_dir;
+  const std::optional<std::string> tiles = mov::test::env("MOV_IMAGERY_TILES");
+  QStringList styles = local_mapbox_styles(styles_dir.path()).first(4);
+  if (tiles) {
+    styles.append(write_satellite_style(styles_dir.path(), false,
+                                        QString::fromStdString(*tiles)));
+  }
+  MapRig rig{{.answer = mov::test::providers::answer,
+              .mapbox_styles = styles,
+              .stored_mapbox_token = startup::stored_token,
+              .stored_basemap = mov::view::Basemap::mapbox_satellite}};
+  const auto shoot = [&rig](const std::string& name) {
+    mov::app::NotificationListModel& toasts = *rig.state().notifications();
+    while (toasts.rowCount({}) > 0) {
+      toasts.dismiss(0);
+    }
+    if (not rig.wait_for_settled_frames(20s)) {
+      WARN("The map was still changing after 20 s");
+    }
+    WARN("Screenshot: " << MapRig::save(
+                               rig.window().grabWindow(),
+                               ("mapbox-styles-" + name + ".png").c_str())
+                               .toStdString());
+  };
+  const auto invoke = [&rig](const char* name, const char* method) {
+    auto* const object =
+        rig.window().findChild<QObject*>(QString::fromUtf8(name));
+    REQUIRE(object != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(object, method));
+  };
+  const auto pensacola = compare::gauge();
+  const auto creek = compare::ref<mov::core::provider::Usgs>("USGS-02376115");
+  const auto perdido = compare::ref<compare::Ndbc>("PPTA1");
+  for (const bool dark : {false, true}) {
+    rig.state().appearance()->setTheme(dark ? Theme::Dark : Theme::Light);
+    const std::string theme = dark ? "dark" : "light";
+    mov::app::CompareSet& set = rig.state().compare().set();
+    rig.state().selection()->clear();
+    rig.window().resize(1280, 800);
+    rig.look_at(QGeoCoordinate{30.4, -87.2}, 10.4);
+    shoot(theme + "-markers");
+    rig.state().selection()->select(pensacola);
+    rig.look_at(QGeoCoordinate{30.4, -87.0}, 10.4);
+    shoot(theme + "-selected");
+    rig.state().selection()->clear();
+    set.add(pensacola);
+    set.add(creek);
+    set.add(perdido);
+    shoot(theme + "-compared");
+    for (const auto& station : {pensacola, creek, perdido}) {
+      set.remove(compare::member_of(rig, station));
+    }
+    rig.state().selection()->select(pensacola);
+    rig.window().resize(960, 600);
+    REQUIRE(
+        mov::test::drive_until([&] { return rig.map().height() == 600; }, 5s));
+    invoke("basemapMenu", "open");
+    shoot(theme + "-menu-least-window");
+    invoke("basemapMenu", "close");
+    rig.state().selection()->clear();
+    invoke("basemapMenu", "open");
+    shoot(theme + "-menu");
+    invoke("basemapMenu", "close");
+    auto* const settings =
+        rig.window().findChild<QObject*>(QStringLiteral("settingsDialog"));
+    REQUIRE(settings != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(settings, "openAt",
+                                      Q_ARG(QString, QStringLiteral("map"))));
+    REQUIRE(mov::test::drive_until(
+        [&] { return settings->property("opened").toBool(); }, 10s));
+    auto* const picker =
+        rig.window().findChild<QQuickItem*>(QStringLiteral("basemapPicker"));
+    REQUIRE(picker != nullptr);
+    rig.click_at(
+        picker->mapToScene(QPointF{picker->width() / 2, picker->height() / 2}));
+    shoot(theme + "-settings");
+    REQUIRE(QMetaObject::invokeMethod(settings, "close"));
+    REQUIRE(mov::test::drive_until(
+        [&] { return not settings->property("visible").toBool(); }, 10s));
+  }
 }

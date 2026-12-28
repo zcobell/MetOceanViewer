@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -158,4 +159,15 @@ TEST_CASE("the counts match a scan of every station on the snapshots",
         },
         snapshot);
   }
+}
+
+TEST_CASE("sum_of_known sums the counts there are, and knows none of none",
+          "[view][in_view]") {
+  using Count = std::optional<std::uint32_t>;
+  STATIC_REQUIRE(view::sum_of_known(std::array{Count{2}, Count{}, Count{3}}) ==
+                 5U);
+  STATIC_REQUIRE(view::sum_of_known(std::array{Count{}, Count{0}}) == 0U);
+  STATIC_REQUIRE_FALSE(
+      view::sum_of_known(std::array{Count{}, Count{}}).has_value());
+  STATIC_REQUIRE_FALSE(view::sum_of_known(std::array<Count, 0>{}).has_value());
 }

@@ -18,10 +18,10 @@ namespace mov::app {
 /// selection as it was; whether its source still holds the station (the
 /// ring, the label) is facts_of(...).at, whatever the source: a catalog or
 /// a project layer (station_facts.hpp). The pointer, search, favorites and
-/// recents select in C++ (QML holds no handles, §4.2); QML only clears
-/// (Esc, the panel's close button). Registered for QML by ui as the
-/// uncreatable type `Selection`. GUI thread. Not final: QML's registration
-/// derives from it.
+/// recents select in C++ (QML holds no handles, §4.2); the pointer clears on
+/// empty map, QML only by Esc and the panel's close button. Registered for QML
+/// by ui as the uncreatable type `Selection`. GUI thread. Not final: QML's
+/// registration derives from it.
 class Selection : public QObject {
   Q_OBJECT
   /// Whether a station is selected.
@@ -43,7 +43,7 @@ class Selection : public QObject {
     /// away from the map (search, favorites, recents). A catalog station
     /// whose layer is not installed yet (a recent chosen during the
     /// startup) is flown to when its provider's layer installs with it
-    /// (MapMarks); a project station is selected, not flown to (G13).
+    /// (MapMarks).
     fly_to,
   };
 

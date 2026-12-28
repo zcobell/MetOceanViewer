@@ -51,12 +51,21 @@ struct Admit {
   friend constexpr bool operator==(Admit, Admit) = default;
 };
 
+/// The longest a host is held at one word of its server (cool_down).
+/// PROVISIONAL: the owner has not seen this yet. A Retry-After may be a Unix
+/// time by mistake, some 56 years, or a day: the pause outlives the fetch that
+/// was refused, and no retry would reach the host until the app is started
+/// again. After it one request asks, and a server that still means it says so
+/// again.
+inline constexpr std::chrono::milliseconds longest_host_pause =
+    std::chrono::hours{1};
+
 /// Per host (policy(Host, KeyPresence)), whichever of its origins a ticket
 /// is for: at most max_in_flight exchanges at once, starts at least
-/// min_spacing apart, none during a cool-down. Interactive tickets go ahead
-/// of background ones, but after `background_after` interactive admissions
-/// in a row with background work waiting, one background ticket goes, so
-/// background still progresses. So a 429 from either CO-OPS API pauses
+/// min_spacing apart, none during a cool-down. The most urgent class
+/// (fetch::Priority) goes first, but a class that waited while `turn_after`
+/// tickets of more urgent ones were admitted has the next place, so each
+/// still progresses. So a 429 from either CO-OPS API pauses
 /// both, and an interactive coops_data ticket goes ahead of a background
 /// coops_metadata one.
 /// Within a class the jobs take turns (round-robin), each job's tickets in
@@ -68,8 +77,8 @@ struct Admit {
 /// cool-down next lets a waiting ticket go, so the driver ticks then.
 class OriginGate {
  public:
-  explicit OriginGate(KeyPresence key, std::uint8_t background_after = 4)
-      : key_{key}, background_after_{background_after} {}
+  explicit OriginGate(KeyPresence key, std::uint8_t turn_after = 4)
+      : key_{key}, turn_after_{turn_after} {}
 
   /// Queues a ticket (a repeated one is ignored).
   [[nodiscard]] std::vector<Admit> enqueue(Ticket t, core::Time now);
@@ -82,11 +91,12 @@ class OriginGate {
   /// Every ticket of the job, queued or in flight, is withdrawn.
   [[nodiscard]] std::vector<Admit> abort_job(JobId job, core::Time now);
 
-  /// The origin's host holds its tickets for `pause` from now (the longest
-  /// cool-down wins).
+  /// The origin's host holds its tickets for `pause` from now, but at most
+  /// longest_host_pause (the longest cool-down wins). `from` says whether the
+  /// server asked for it.
   [[nodiscard]] std::vector<Admit> cool_down(Origin origin,
                                              std::chrono::milliseconds pause,
-                                             core::Time now);
+                                             PauseFrom from, core::Time now);
 
   /// Time passed: admits what spacing or a cool-down held back.
   [[nodiscard]] std::vector<Admit> tick(core::Time now);
@@ -99,6 +109,11 @@ class OriginGate {
   /// When a waiting ticket next becomes admissible by the clock alone (not
   /// by a release); nullopt when none is waiting on the clock.
   [[nodiscard]] std::optional<core::Time> next_wake() const;
+
+  /// How much is left of a pause the host's server asked for (Retry-After),
+  /// 0 without one: until it is over nobody hears from the host. As of the
+  /// latest call.
+  [[nodiscard]] std::chrono::milliseconds held_for(Host host) const;
 
   /// Exchanges of a host in flight, and waiting.
   [[nodiscard]] std::size_t in_flight(Host host) const;
@@ -125,12 +140,20 @@ class OriginGate {
   };
 
   struct HostState {
-    ClassQueue interactive;
-    ClassQueue background;
+    /// By priority, the most urgent first.
+    std::array<ClassQueue, every_priority.size()> classes;
+    /// Per class, the admissions of more urgent ones since its last, while it
+    /// waited: 0 for a class without a ticket.
+    std::array<std::uint32_t, every_priority.size()> passed_over{};
     std::set<Key> in_flight;
     std::optional<core::Time> last_start;
     core::Time cool_until{core::Time::min()};
-    std::uint32_t interactive_streak = 0;
+    /// Until when the server asked for quiet: never after cool_until.
+    core::Time held_until{core::Time::min()};
+
+    [[nodiscard]] bool waiting() const;
+    /// Tickets were withdrawn: a class left empty has no turn to claim.
+    void forget_empty_turns();
   };
 
   [[nodiscard]] HostState& state(Host host) {
@@ -145,13 +168,15 @@ class OriginGate {
   /// Admits at every host what the rules allow at now.
   [[nodiscard]] std::vector<Admit> pump(core::Time now);
   void pump_host(Host h, core::Time now, std::vector<Admit>& out);
+  /// The class whose turn it is, its index; nullopt when none waits.
+  [[nodiscard]] std::optional<std::size_t> next_class(const HostState& s) const;
   [[nodiscard]] core::Time advance(core::Time now) {
     latest_ = std::max(latest_, now);
     return latest_;
   }
 
   KeyPresence key_;
-  std::uint8_t background_after_;
+  std::uint8_t turn_after_;
   std::array<HostState, every_host.size()> hosts_{};
   /// Where each ticket is: its host, while queued or in flight.
   std::map<Key, Host> where_;

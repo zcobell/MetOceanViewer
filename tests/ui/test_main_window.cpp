@@ -5,54 +5,101 @@
 // Linux they run under xvfb-run with Mesa (tests/CMakeLists.txt).
 
 #include <QColor>
+#include <QCoreApplication>
+#include <QCursor>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLatin1String>
+#include <QList>
+#include <QMetaEnum>
 #include <QMetaObject>
 #include <QObject>
+#include <QPointF>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRect>
 #include <QRectF>
+#include <QScreen>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QUrlQuery>
+#include <QVariant>
 #include <QVariantMap>
+#include <QWindow>
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
+#include <initializer_list>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
+#include <variant>
+#include <vector>
 
+#include "../app/chart_test_support.hpp"
+#include "control_checklist.hpp"
 #include "maplibre_provider.hpp"
+#include "mov/app/add_data.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
+#include "mov/app/chart_surface.hpp"
+#include "mov/app/compare_chart_feed.hpp"
+#include "mov/app/compare_panel.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
+#include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/quit_guard.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/series_list_model.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/app/toast.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/global_pool.hpp"
+#include "mov/test/manual_animation.hpp"
 #include "mov/test/plain_text.hpp"
+#include "mov/test/pointer.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qml_warnings.hpp"
@@ -61,8 +108,15 @@
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/application.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
+#include "mov/ui/renderer.hpp"
 #include "mov/view/basemap.hpp"
+#include "mov/view/frosting.hpp"
+#include "mov/view/ndbc_column_menu.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
+#include "recorded_answers.hpp"
+#include "shell_rig.hpp"
+#include "station_rig.hpp"
 
 using namespace std::chrono_literals;
 
@@ -74,8 +128,13 @@ const QColor fixture_background{0x12, 0xab, 0x34};
 // Loads the composition root's main window and waits until it is exposed.
 // The caller holds a mov::test::QmlWarnings on root.engine(), so every QML
 // warning fails the test.
+// Nothing moves in it, on a machine with a GPU either, unless `properties` say
+// so.
 QQuickWindow& load_main_window(mov::ui::CompositionRoot& root,
-                               const QVariantMap& properties = {}) {
+                               QVariantMap properties = {}) {
+  if (not properties.contains(QStringLiteral("motion"))) {
+    properties.insert(QStringLiteral("motion"), false);
+  }
   const auto loaded = root.load_main_window(properties);
   INFO((loaded ? QString{} : loaded.error()).toStdString());
   REQUIRE(loaded.has_value());
@@ -107,12 +166,19 @@ QColor map_area_pixel(QQuickWindow& window) {
   return image.pixelColor(image.width() / 2, image.height() / 2);
 }
 
-// Waits until the window's frames have stopped changing for 1.5 s (the
-// basemap's tiles, labels and fades are in), for at most `timeout`. Returns
-// whether they settled.
-bool wait_for_settled_frames(QQuickWindow& window,
-                             const std::chrono::milliseconds timeout) {
-  constexpr auto quiet = 1500ms;
+// How long the frames must have stood still for a picture.
+// After the map moved, changed its size or its style: its tiles and labels
+// come over the network, one by one.
+constexpr auto map_quiet = 1500ms;
+// After a change of the cards alone: longer than any of their transitions
+// (at most Tokens.durationLong, 300 ms).
+constexpr auto cards_quiet = 500ms;
+
+// Waits until the window's frames have stopped changing for `quiet`, for at
+// most `timeout`. Returns whether they settled.
+bool wait_for_settled_frames(
+    QQuickWindow& window, const std::chrono::milliseconds timeout,
+    const std::chrono::milliseconds quiet = map_quiet) {
   QImage last;
   QElapsedTimer unchanged;
   unchanged.start();
@@ -305,6 +371,30 @@ TEST_CASE("The main window's tokens follow the user's theme") {
   CHECK(tokens->property("dark").toBool());
   CHECK(sunken() != light);
   CHECK(window->color() == sunken());
+}
+
+// The composition root's FrameTimerSource follows the window: what the chart
+// draws is in the window's next frame, with no turn of the event loop between.
+TEST_CASE("The main window's frames draw its chart") {
+  namespace chart = mov::test::chart;
+  mov::test::require_maplibre_provider();
+
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
+  QQuickWindow& window = load_main_window(root);
+  mov::app::Chart& gauge = *root.state().details()->chart();
+  mov::app::ChartSurface& surface = *gauge.panel();
+  gauge.set_content(chart::content_from(chart::gauge_specs()),
+                    mov::app::Reset{});
+  surface.setGeometry(chart::panel_geometry());
+  surface.setActive(true);
+  CHECK_FALSE(surface.drawing().has_value());
+
+  static_cast<void>(window.grabWindow());
+  CHECK(surface.drawing().has_value());
+  CHECK(surface.take_costs().drawings == 1);
 }
 
 // Decision S10 over the whole window, the map and the closed About dialog
@@ -520,6 +610,9 @@ namespace {
 
 using mov::core::provider::Coops;
 
+// Query::chooseRange's preset.
+constexpr int last_3_days = 1;
+
 [[nodiscard]] mov::view::StationRef coops(const char* id) {
   const auto made = mov::core::StationId<Coops>::make(id);
   REQUIRE(made.has_value());
@@ -535,14 +628,356 @@ using mov::core::provider::Coops;
 
 // Saves a shot once the frames have settled (at most 10 s: the map does
 // not move between these shots, and offline it stays empty).
-void shoot(QQuickWindow& window, const char* name) {
-  if (not wait_for_settled_frames(window, 10s)) {
+void shoot(QQuickWindow& window, const char* name,
+           const std::chrono::milliseconds quiet = map_quiet) {
+  if (not wait_for_settled_frames(window, 10s, quiet)) {
     WARN("The map was still changing after 10 s");
   }
   WARN("Screenshot: " << save_screenshot(window, name).toStdString());
 }
 
+// The application's window over fake providers, for pictures of the Details
+// card. The station lists and the release check are refused, so the lists are
+// the compiled-in ones; `answers` has the rest. Light, the first-run card
+// dismissed.
+class PictureRig {
+ public:
+  // Without `clock_start` the application has the machine's clock.
+  explicit PictureRig(mov::test::providers::FakeTransport::Script answers,
+                      std::optional<mov::core::Time> clock_start = std::nullopt)
+      : root_{options(dir_.path(), std::move(answers), clock_start),
+              mov::ui::NoMapboxCheck{}},
+        window_{&load_main_window(root_)} {
+    // The screen's own pointer, which Xvfb starts in the middle, enters the
+    // window whenever that is resized under it. No window reaches this corner.
+    QCursor::setPos(window_->screen()->geometry().bottomRight());
+    root_.start_catalogs_when_shown(*window_);
+    wait_for_map(*window_);
+    set_theme(mov::app::Appearance::Theme::Light);
+    state().firstRun()->dismiss();
+    const mov::app::StationLayers& layers = *state().stationLayers();
+    REQUIRE(mov::test::drive_until(
+        [&layers] {
+          return layers.layer<Coops>() and
+                 layers.layer<mov::core::provider::Usgs>() and
+                 layers.layer<mov::core::provider::Ndbc>();
+        },
+        60s));
+  }
+
+  [[nodiscard]] mov::app::AppState& state() { return root_.state(); }
+  [[nodiscard]] QQuickWindow& window() { return *window_; }
+  [[nodiscard]] QObject& tokens() {
+    auto* const found = root_.engine().singletonInstance<QObject*>(
+        "MetOceanViewer.Design", "Tokens");
+    REQUIRE(found != nullptr);
+    return *found;
+  }
+  void shoot(const char* name,
+             const std::chrono::milliseconds quiet = map_quiet) {
+    ::shoot(*window_, name, quiet);
+  }
+
+  // The crosshair at `fraction` of `surface`, for the next pictures. Plots
+  // that still change their width take it away again: no pointer is on them.
+  void point_at(mov::app::ChartSurface& surface, double fraction) {
+    if (not wait_for_settled_frames(*window_, 10s, cards_quiet)) {
+      WARN("The window was still changing after 10 s");
+    }
+    surface.setHover(fraction);
+    REQUIRE(mov::test::drive_until([&] { return surface.cursor().shown; }, 5s));
+  }
+
+  // Makes an edit that starts a fetch, and waits for its data. The card shows
+  // the old data until the fetch starts, a turn later.
+  template <typename Edit>
+  void fetch(Edit edit) {
+    const mov::app::Details& details = *state().details();
+    bool started = false;
+    const auto watch = QObject::connect(
+        &details, &mov::app::Details::stateChanged, &details, [&] {
+          started =
+              started or details.kind() == mov::app::Details::Kind::Loading;
+        });
+    edit();
+    const bool ready = mov::test::drive_until(
+        [&] {
+          return started and details.kind() == mov::app::Details::Kind::Ready;
+        },
+        30s);
+    QObject::disconnect(watch);
+    INFO(QMetaEnum::fromType<mov::app::Details::Kind>().valueToKey(
+             static_cast<quint64>(details.kind()))
+         << ": " << details.messageTitle().toStdString());
+    REQUIRE(ready);
+  }
+  void select(const mov::view::StationRef& station) {
+    fetch([&] { state().selection()->select(station); });
+  }
+  void fetch_range(qint64 begin_ms, qint64 end_ms) {
+    fetch([&] {
+      REQUIRE(state().query()->setCustomRange(begin_ms, end_ms) ==
+              mov::app::Query::RangeOutcome::Accepted);
+    });
+  }
+
+  // The theme's basemap comes over the network, after the cards changed.
+  void set_theme(mov::app::Appearance::Theme theme) {
+    state().appearance()->setTheme(theme);
+    const bool light = theme == mov::app::Appearance::Theme::Light;
+    if (not mov::test::drive_until(
+            [&] { return (map_lightness() > 0.5F) == light; }, 15s)) {
+      WARN("The theme's basemap has not arrived");
+    }
+  }
+
+ private:
+  [[nodiscard]] static mov::app::AppServicesOptions options(
+      const std::filesystem::path& dir,
+      mov::test::providers::FakeTransport::Script answers,
+      std::optional<mov::core::Time> clock_start) {
+    using mov::test::providers::FakeResponse;
+    using mov::test::providers::HttpRequest;
+    auto made = mov::app::AppServicesOptions::in_directory(dir);
+    made.clock_start = clock_start;
+    made.transport = [answers = std::move(answers)] {
+      return std::make_unique<
+          mov::test::providers::FakeTransport>([answers](const HttpRequest& r)
+                                                   -> FakeResponse {
+        const QString url = r.url.toString();
+        const bool refused =
+            std::ranges::any_of(std::array{"mdapi", "monitoring-locations",
+                                           "activestations", "github"},
+                                [&url](const char* const part) {
+                                  return url.contains(QLatin1String{part});
+                                });
+        return refused
+                   ? FakeResponse{.what =
+                                      mov::fetch::TransportErrc::host_not_found}
+                   : answers(r);
+      });
+    };
+    return made;
+  }
+
+  // The mean over the window's lower left, which no card covers.
+  [[nodiscard]] float map_lightness() {
+    const QImage frame = window_->grabWindow();
+    const QRect map{0, frame.height() / 2, frame.width() / 4,
+                    frame.height() / 2};
+    return frame.copy(map)
+        .scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+        .pixelColor(0, 0)
+        .lightnessF();
+  }
+
+  mov::test::ScratchDir dir_;
+  mov::ui::CompositionRoot root_;
+  mov::test::QmlWarnings warnings_{root_.engine()};
+  QQuickWindow* window_;
+};
+
 }  // namespace
+
+// Saves the open Data panel for review (docs/gui-design.md §6.6, decision 146),
+// each light and dark, at 1280 x 800 and in the smallest window (-small):
+// - data-panel-*.png: every network's types on but the tide predictions;
+// - data-panel-project-*.png: with a project layer, and a network whose
+//   types are all off.
+// On the default basemap (network), so hidden; run it by name:
+//   build/<preset>/tests/ui/mov_ui_tests "[panel-screenshot]"
+TEST_CASE("Screenshots of the open Data panel",
+          "[.][screenshot][panel-screenshot]") {
+  PictureRig rig{mov::test::providers::answer};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  using Theme = mov::app::Appearance::Theme;
+  const auto shoot_all = [&](const std::string& name) {
+    for (const auto& [theme, word] :
+         {std::pair{Theme::Light, "light"}, std::pair{Theme::Dark, "dark"}}) {
+      rig.set_theme(theme);
+      window.resize(1280, 800);
+      rig.shoot((name + "-" + word + ".png").c_str());
+      window.resize(960, 600);
+      rig.shoot((name + "-small-" + word + ".png").c_str());
+    }
+    window.resize(1280, 800);
+  };
+  state.sidePanel()->setOpen(true);
+  shoot_all("data-panel");
+
+  state.addData()->addFiles({QUrl::fromLocalFile(QString::fromStdString(
+      mov::test::fixture("io/imeds/msl_small.imeds").generic_string()))});
+  REQUIRE(mov::test::drive_until(
+      [&] { return state.projectLayers()->count() == 1; }, 30s));
+  mov::app::NetworkTreeListModel& rows = *state.stationLayers()->network_tree();
+  // NDBC's eye, over its two types.
+  rows.setShown(rows.rowCount(QModelIndex{}) - 3, false);
+  shoot_all("data-panel-project");
+}
+
+// Frames of the Data panel and of the session menu as they open and close
+// (docs/gui-design.md §6.7), at the start, about the middle and the end:
+// motion-{panel,menu}-{opening,closing}-{0,1,2}.png. For the review of their
+// look; by hand:
+//   build/<preset>/tests/ui/mov_ui_tests "[motion-frames]"
+TEST_CASE("Frames of the Data panel and a menu in motion",
+          "[.][screenshot][motion-frames]") {
+  mov::test::ManualAnimation clock;  // before the window, whose clock it is
+  PictureRig rig{mov::test::providers::answer};
+  QQuickWindow& window = rig.window();
+  rig.set_theme(mov::app::Appearance::Theme::Dark);
+  rig.shoot("motion-warm-up.png");
+  REQUIRE(window.setProperty("motion", true));
+  // `change` starts it; `amount` goes from 0 to 1 as it comes in.
+  const auto frames = [&](const std::string& name, const auto& change,
+                          const auto& amount) {
+    const auto shoot_now = [&](const char* moment) {
+      save_screenshot(window,
+                      ("motion-" + name + "-" + moment + ".png").c_str());
+    };
+    change();
+    shoot_now("0");
+    const bool coming = amount() < 0.5;
+    REQUIRE(clock.pass_until(
+        [&] { return coming ? amount() >= 0.6 : amount() <= 0.4; }));
+    shoot_now("1");
+    // The page's fade ends after the card's growth.
+    clock.pass(600ms);
+    REQUIRE(amount() == (coming ? 1.0 : 0.0));
+    static_cast<void>(wait_for_settled_frames(window, 10s, 300ms));
+    shoot_now("2");
+  };
+  mov::app::SidePanelState& panel = *rig.state().sidePanel();
+  const QObject& drawer =
+      *named(window, "drawer")->property("motion").value<QObject*>();
+  const auto growth = [&] { return drawer.property("growth").toDouble(); };
+  frames("panel-opening", [&] { panel.setOpen(true); }, growth);
+  frames("panel-closing", [&] { panel.setOpen(false); }, growth);
+
+  QObject& menu = *named(window, "brandMenu");
+  const auto toggle = [&] {
+    REQUIRE(QMetaObject::invokeMethod(&menu, "toggle"));
+  };
+  frames("menu-opening", toggle, [&] {
+    return menu.property("motion")
+        .value<QObject*>()
+        ->property("arrived")
+        .toDouble();
+  });
+  frames("menu-closing", toggle, [&] {
+    const auto* const picture = menu.property("motion")
+                                    .value<QObject*>()
+                                    ->property("picture")
+                                    .value<QObject*>();
+    return picture == nullptr ? 0.0 : picture->property("remaining").toDouble();
+  });
+
+  // A card over the map, and a dialog.
+  const auto leaving = [&] {
+    const auto* const picture =
+        window.findChild<QObject*>(QStringLiteral("leaving"));
+    return picture == nullptr ? 0.0 : picture->property("remaining").toDouble();
+  };
+  const QObject& details = *named(window, "detailsFrame");
+  frames(
+      "details-opening",
+      [&] { rig.state().selection()->select(coops("8729840")); },
+      [&] { return details.property("opacity").toDouble(); });
+  QObject& expanded = *named(window, "expandedChart");
+  frames(
+      "chart-opening",
+      [&] { REQUIRE(QMetaObject::invokeMethod(&expanded, "open")); },
+      [&] {
+        return expanded.property("motion")
+            .value<QObject*>()
+            ->property("arrived")
+            .toDouble();
+      });
+  frames(
+      "chart-closing",
+      [&] { REQUIRE(QMetaObject::invokeMethod(&expanded, "close")); }, leaving);
+  frames("details-closing", [&] { rig.state().selection()->clear(); }, leaving);
+  const auto message = [](const char* title) {
+    return mov::app::Toast{
+        .kind = mov::app::Toast::Kind::success,
+        .message = {.title = QString::fromLatin1(title),
+                    .body = QStringLiteral("Beside another."),
+                    .details = {}},
+        .origin = std::nullopt};
+  };
+  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  toasts.post(message("The first"));
+  clock.pass(300ms);
+  const QQuickItem& area =
+      *qobject_cast<QQuickItem*>(named(window, "toastArea"));
+  frames(
+      "toast-opening", [&] { toasts.post(message("The second")); },
+      [&] {
+        const QList<QQuickItem*> items = area.childItems();
+        return (*std::ranges::find(items,
+                                   QVariant{QStringLiteral("The second")},
+                                   [](const QQuickItem* item) {
+                                     return item->property("title");
+                                   }))
+            ->opacity();
+      });
+  frames("toast-closing", [&] { toasts.dismiss(1); }, leaving);
+  QObject& settings = *named(window, "settingsDialog");
+  frames(
+      "dialog-opening",
+      [&] { REQUIRE(QMetaObject::invokeMethod(&settings, "open")); },
+      [&] {
+        return settings.property("motion")
+            .value<QObject*>()
+            ->property("arrived")
+            .toDouble();
+      });
+  frames(
+      "dialog-closing",
+      [&] { REQUIRE(QMetaObject::invokeMethod(&settings, "close")); }, leaving);
+}
+
+// Main.qml's rule for Tokens.motion (docs/gui-design.md §6.7, decision 147):
+// a GPU, and no Reduce motion. The renderer is this machine's.
+TEST_CASE("The main window moves on a GPU, unless the user reduces motion",
+          "[ui][motion]") {
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  const auto loaded = root.load_main_window(
+      {{QStringLiteral("openFreeMapStyles"),
+        every_basemap(QUrl::fromLocalFile(
+                          QString::fromStdString(
+                              mov::test::fixture("ui/background-style.json")
+                                  .generic_string()))
+                          .toString())}});
+  REQUIRE(loaded.has_value());
+  QQuickWindow& window = **loaded;
+  const QObject* const tokens = root.engine().singletonInstance<QObject*>(
+      "MetOceanViewer.Design", "Tokens");
+  REQUIRE(tokens != nullptr);
+  const auto moves = [&] { return tokens->property("motion").toBool(); };
+  // Not before the renderer is known.
+  CHECK_FALSE(moves());
+  int frames = 0;
+  QObject::connect(&window, &QQuickWindow::afterAnimating, &window,
+                   [&frames] { ++frames; });
+  REQUIRE(mov::test::drive_until([&] { return frames > 1; }, 10s));
+  CHECK(window.property("rendersOnGpu").toBool() ==
+        mov::view::renders_on_gpu(mov::ui::renderer_facts(window)));
+
+  REQUIRE(window.setProperty("rendersOnGpu", true));
+  CHECK(moves());
+  root.state().appearance()->setReduceMotion(true);
+  CHECK_FALSE(moves());
+  root.state().appearance()->setReduceMotion(false);
+  CHECK(moves());
+  REQUIRE(window.setProperty("rendersOnGpu", false));
+  CHECK_FALSE(moves());
+}
 
 // Saves, beside main-window.png, the station search and the favorite stars
 // (docs/gui-design.md §4.8), light unless named dark:
@@ -609,7 +1044,7 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
   const auto first_result = static_cast<int>(
       rows.count(mov::app::StationListModel::Section::Favorites));
   REQUIRE(list->setProperty("currentIndex", first_result));
-  shoot(window, "search-typed.png");
+  shoot(window, "search-typed.png", cards_quiet);
   state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
   shoot(window, "search-typed-dark.png");
   state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
@@ -641,7 +1076,7 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
   shoot(window, "details-star-off.png");
   state.favorites()->toggleSelected();
   REQUIRE(state.favorites()->selectedIsFavorite());
-  shoot(window, "details-star-on.png");
+  shoot(window, "details-star-on.png", cards_quiet);
 }
 
 // Saves, beside main-window.png, the Details bar (decisions 118 to 120;
@@ -664,44 +1099,15 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
 // lists and the release check are refused, so the lists are the compiled-in
 // ones.
 TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
-  const mov::test::ScratchDir dir;
-  auto options = mov::app::AppServicesOptions::in_directory(dir.path());
-  options.transport = [] {
-    return std::make_unique<mov::test::providers::FakeTransport>(
-        [](const mov::test::providers::HttpRequest& r) {
-          const QString url = r.url.toString();
-          for (const char* const refused :
-               {"mdapi", "monitoring-locations", "activestations", "github"}) {
-            if (url.contains(QString::fromLatin1(refused))) {
-              return mov::test::providers::FakeResponse{
-                  .what = mov::fetch::TransportErrc::host_not_found};
-            }
-          }
-          return mov::test::providers::is_coops(r)
-                     ? mov::test::providers::coops_answer_until(
-                           r, std::chrono::floor<std::chrono::milliseconds>(
-                                  std::chrono::system_clock::now()))
-                     : mov::test::providers::answer(r);
-        });
-  };
-  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
-  const mov::test::QmlWarnings warnings{root.engine()};
-  QQuickWindow& window = load_main_window(root);
-  root.start_catalogs_when_shown(window);
-  wait_for_map(window);
-  mov::app::AppState& state = root.state();
-  state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
-  state.firstRun()->dismiss();
-  const mov::app::StationLayers& layers = *state.stationLayers();
-  REQUIRE(mov::test::drive_until(
-      [&layers] { return layers.layer<Coops>() != nullptr; }, 60s));
-  const auto ready = [&state] {
-    return mov::test::drive_until(
-        [&state] {
-          return state.details()->kind() == mov::app::Details::Kind::Ready;
-        },
-        30s);
-  };
+  PictureRig rig{[](const mov::test::providers::HttpRequest& r) {
+    return mov::test::providers::is_coops(r)
+               ? mov::test::providers::coops_answer_until(
+                     r, std::chrono::floor<std::chrono::milliseconds>(
+                            std::chrono::system_clock::now()))
+               : mov::test::providers::answer(r);
+  }};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
   const auto open = [&window](const char* parent, const char* popup) {
     auto* const found =
         named(window, parent)->findChild<QObject*>(QString::fromUtf8(popup));
@@ -717,8 +1123,7 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
         [popup] { return not popup->property("visible").toBool(); }, 5s));
   };
 
-  state.selection()->select(coops("8729840"));
-  REQUIRE(ready());
+  rig.select(coops("8729840"));
   shoot(window, "details-bar-coops.png");
   state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
   shoot(window, "details-bar-dark.png");
@@ -731,25 +1136,14 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
   // A Custom range before now, then one past it: both a week.
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
   constexpr qint64 day = 86'400'000;
-  const auto fetch = [&](qint64 begin, qint64 end) {
-    REQUIRE(state.query()->setCustomRange(begin, end) ==
-            mov::app::Query::RangeOutcome::Accepted);
-    REQUIRE(mov::test::drive_until(
-        [&state] {
-          return state.details()->kind() == mov::app::Details::Kind::Loading;
-        },
-        5s));
-    REQUIRE(ready());
-  };
-  fetch(now - 10 * day, now - 3 * day);
-  shoot(window, "details-bar-custom.png");
-  fetch(now - 2 * day, now + 5 * day);
-  shoot(window, "details-bar-future.png");
+  rig.fetch_range(now - 10 * day, now - 3 * day);
+  shoot(window, "details-bar-custom.png", cards_quiet);
+  rig.fetch_range(now - 2 * day, now + 5 * day);
+  shoot(window, "details-bar-future.png", cards_quiet);
   REQUIRE(open("rangeField", "rangePopover") == range);
-  shoot(window, "details-range-future.png");
+  shoot(window, "details-range-future.png", cards_quiet);
   close(range);
-  state.query()->chooseRange(0);
-  REQUIRE(ready());
+  rig.fetch([&] { state.query()->chooseRange(last_3_days); });
 
   // The Data tab beside the card.
   state.sidePanel()->setOpen(true);
@@ -785,13 +1179,282 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
                                     Q_ARG(QString, QStringLiteral("units"))));
   REQUIRE(mov::test::drive_until(
       [settings] { return settings->property("opened").toBool(); }, 5s));
-  shoot(window, "settings-units.png");
+  shoot(window, "settings-units.png", cards_quiet);
   close(settings);
 
-  state.selection()->select(coops("8729840"));
-  REQUIRE(ready());
+  rig.select(coops("8729840"));
   window.resize(960, 600);
   shoot(window, "details-bar-small.png");
+}
+
+// Saves the Details panel's chart in the whole window over recorded data
+// (recorded_answers.hpp; docs/chart-design.md §7.0's drawings), beside
+// main-window.png. The application's clock stands on the recorded days, so the
+// pictures are the same in every run but for the basemap. Of the gauge at
+// Pensacola:
+// - chart-gauge-{light,dark,contrast,contrast-dark}.png: its water level with
+//   its prediction, three days;
+// - chart-crosshair-{light,dark}.png: the pointer on it;
+//   chart-zoomed-{light,dark}.png: zoomed, with the pill;
+//   chart-zoomed-crosshair.png: both;
+//   chart-focus.png: the keyboard on it, with its ring;
+// - chart-small.png, chart-small-scrolled.png: the smallest window;
+// - chart-residual-{light,dark}.png: its residual shown too, in a window high
+//   enough for both panes; chart-residual-alone.png: only that one;
+// - chart-future-{light,dark}.png: a week that ends after now;
+//   chart-future-crosshair.png: the pointer after now;
+//   chart-future-zoomed.png: now on the time axis.
+TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
+  PictureRig rig{mov::test::ui::RecordedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  using Theme = mov::app::Appearance::Theme;
+
+  // The range of the approved drawings.
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+  rig.shoot("chart-gauge-light.png");
+  rig.set_theme(Theme::Dark);
+  rig.shoot("chart-gauge-dark.png");
+  REQUIRE(rig.tokens().setProperty("highContrast", true));
+  rig.shoot("chart-gauge-contrast-dark.png", cards_quiet);
+  rig.set_theme(Theme::Light);
+  rig.shoot("chart-gauge-contrast.png");
+  REQUIRE(rig.tokens().setProperty("highContrast", false));
+
+  // The hand on the chart: the crosshair, zoomed, and both.
+  mov::app::Chart& chart = *state.details()->chart();
+  rig.point_at(*chart.panel(), 0.72);
+  rig.shoot("chart-crosshair-light.png", cards_quiet);
+  rig.set_theme(Theme::Dark);
+  rig.shoot("chart-crosshair-dark.png");
+  chart.panel()->clearHover();
+  chart.zoomAt(0.7, 0.3);
+  rig.shoot("chart-zoomed-dark.png", cards_quiet);
+  rig.set_theme(Theme::Light);
+  rig.shoot("chart-zoomed-light.png");
+  rig.point_at(*chart.panel(), 0.45);
+  rig.shoot("chart-zoomed-crosshair.png", cards_quiet);
+  chart.panel()->clearHover();
+  chart.resetZoom();
+  auto* const focused =
+      qobject_cast<QQuickItem*>(named(window, "detailsChart"));
+  REQUIRE(focused != nullptr);
+  focused->forceActiveFocus(Qt::TabFocusReason);
+  chart.panel()->stepCursor(1);
+  rig.shoot("chart-focus.png", cards_quiet);
+  REQUIRE(chart.panel()->clearKeyedCursor());
+
+  window.resize(960, 600);
+  rig.shoot("chart-small.png");
+  QQuickItem* scrolled =
+      qobject_cast<QQuickItem*>(named(window, "detailsChart"));
+  while (scrolled != nullptr and not scrolled->inherits("QQuickFlickable")) {
+    scrolled = scrolled->parentItem();
+  }
+  REQUIRE(scrolled != nullptr);
+  REQUIRE(scrolled->setProperty(
+      "contentY",
+      scrolled->property("contentHeight").toDouble() - scrolled->height()));
+  rig.shoot("chart-small-scrolled.png", cards_quiet);
+
+  window.resize(1280, 1000);
+  mov::app::SeriesListModel& series = *state.details()->series();
+  REQUIRE(series.rowCount({}) == 3);
+  series.setVisible(2, true);
+  rig.shoot("chart-residual-light.png");
+  rig.set_theme(Theme::Dark);
+  rig.shoot("chart-residual-dark.png");
+  rig.set_theme(Theme::Light);
+  series.setVisible(0, false);
+  series.setVisible(1, false);
+  rig.shoot("chart-residual-alone.png");
+  series.setVisible(0, true);
+  series.setVisible(1, true);
+
+  const qint64 now = mov::test::ui::gauge_time.time_since_epoch() /
+                     std::chrono::milliseconds{1};
+  constexpr qint64 day = 86'400'000;
+  rig.fetch_range(now - 3 * day, now + 4 * day);
+  rig.shoot("chart-future-light.png", cards_quiet);
+  rig.set_theme(Theme::Dark);
+  rig.shoot("chart-future-dark.png");
+  rig.point_at(*chart.panel(), 0.6);
+  rig.shoot("chart-future-crosshair.png", cards_quiet);
+  chart.panel()->clearHover();
+  chart.zoomAt(0.43, 0.3);
+  rig.shoot("chart-future-zoomed.png", cards_quiet);
+  rig.set_theme(Theme::Light);
+}
+
+// Saves, as above, the expanded chart over the recorded gauge, with its
+// residual (docs/chart-design.md §7.2):
+// - expanded-{light,dark}.png: the whole range, the pointer on it;
+// - expanded-zoomed-{light,dark}.png: zoomed with a handle of the overview;
+// - expanded-focus.png: the keyboard on it, with its ring and crosshair;
+// - expanded-table-{light,dark}.png: that window as a table;
+//   expanded-table-small.png: in the smallest window;
+// - expanded-panes-{light,dark}.png: a third pane, of a made-up temperature:
+//   no station sends three axes in one fetch;
+// - expanded-small{,-scrolled}.png: that in the smallest window, where the
+// panes
+//   scroll over the time axis, at their top and at their end;
+//   expanded-small-two.png: the residual's pane alone beside the first;
+// - expanded-future.png: a week that ends after now, zoomed.
+TEST_CASE("Screenshots of the expanded chart", "[screenshot][chart_window]") {
+  PictureRig rig{mov::test::ui::RecordedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  using Theme = mov::app::Appearance::Theme;
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+  state.details()->series()->setVisible(2, true);
+  mov::app::Chart& chart = *state.details()->chart();
+
+  auto* const button = qobject_cast<QQuickItem*>(named(window, "expandButton"));
+  REQUIRE(button != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(button, "click"));
+  REQUIRE(
+      mov::test::drive_until([&] { return chart.expanded()->active(); }, 5s));
+  const auto both = [&](const char* light, const char* dark) {
+    rig.shoot(light);
+    rig.set_theme(Theme::Dark);
+    rig.shoot(dark);
+    rig.set_theme(Theme::Light);
+  };
+  rig.point_at(*chart.expanded(), 0.72);
+  both("expanded-light.png", "expanded-dark.png");
+  chart.expanded()->clearHover();
+
+  // A hand on the overview's left handle, then on its right one.
+  mov::test::Pointer hand{window};
+  const auto drag_handle = [&](const char* name, double by) {
+    auto* const handle = qobject_cast<QQuickItem*>(named(window, name));
+    REQUIRE(handle != nullptr);
+    const QPointF from = handle->mapToScene(
+        QPointF{handle->width() / 2.0, handle->height() / 2.0});
+    hand.drag(from, QPointF{by, 0.0});
+    // Not left where a smaller window's plots come to lie.
+    hand.hover(QPointF{-1.0, -1.0});
+    static_cast<void>(wait_for_settled_frames(window, 10s));
+  };
+  drag_handle("brushStart", 260.0);
+  drag_handle("brushEnd", -300.0);
+  rig.point_at(*chart.expanded(), 0.4);
+  both("expanded-zoomed-light.png", "expanded-zoomed-dark.png");
+  chart.expanded()->clearHover();
+  auto* const view =
+      qobject_cast<QQuickItem*>(named(window, "expandedChartView"));
+  REQUIRE(view != nullptr);
+  // The brush gave it the focus without the ring.
+  view->setFocus(false);
+  view->forceActiveFocus(Qt::TabFocusReason);
+  chart.expanded()->stepCursor(1);
+  rig.shoot("expanded-focus.png");
+  REQUIRE(chart.expanded()->clearKeyedCursor());
+
+  // The table of that window, the keyboard on a row.
+  auto* const choice = qobject_cast<QObject*>(named(window, "chartOrTable"));
+  REQUIRE(choice != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(choice, "activated", Q_ARG(int, 1)));
+  auto* const table = qobject_cast<QQuickItem*>(named(window, "chartTable"));
+  auto* const rows = qobject_cast<QQuickItem*>(named(window, "tableList"));
+  REQUIRE(table != nullptr);
+  REQUIRE(rows != nullptr);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rows->property("count").toInt() > 0; }, 5s));
+  table->forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(rows->setProperty("currentIndex", 4));
+  both("expanded-table-light.png", "expanded-table-dark.png");
+  window.resize(960, 600);
+  static_cast<void>(wait_for_settled_frames(window, 10s));
+  rig.shoot("expanded-table-small.png");
+  window.resize(1280, 800);
+  static_cast<void>(wait_for_settled_frames(window, 10s));
+  REQUIRE(QMetaObject::invokeMethod(choice, "activated", Q_ARG(int, 0)));
+
+  namespace chart_data = mov::test::chart;
+  const std::span<const mov::app::ChartSeries> gauge = chart.content().series();
+  std::vector<mov::app::ChartSeries> series{gauge.begin(), gauge.end()};
+  const chart_data::SeriesSpec air{
+      .role = mov::view::SeriesRole::other,
+      .quantity = mov::core::Quantity::air_temperature,
+      .begin = mov::test::ui::gauge_time - 72h,
+      .sample =
+          [](std::size_t i) {
+            constexpr double samples_a_day = 240.0;
+            return mov::core::finite_or_missing(
+                17.0 +
+                (4.0 * std::sin(2.0 * std::numbers::pi *
+                                static_cast<double>(i) / samples_a_day)));
+          },
+      .unit = mov::core::TemperatureUnit::celsius};
+  series.push_back(chart_data::chart_series(air, series.front().owner));
+  chart_data::show_next(chart, chart_data::content_of(std::move(series)));
+  chart.setVisible(3, true);
+  chart.resetZoom();
+  rig.point_at(*chart.expanded(), 0.3);
+  both("expanded-panes-light.png", "expanded-panes-dark.png");
+  window.resize(960, 600);
+  static_cast<void>(wait_for_settled_frames(window, 10s));
+  rig.point_at(*chart.expanded(), 0.3);
+  rig.shoot("expanded-small.png");
+  // The panel's chart has one of that name too.
+  auto* const panes = view->findChild<QObject*>("panesScroller");
+  REQUIRE(panes != nullptr);
+  REQUIRE(panes->setProperty("contentY",
+                             panes->property("contentHeight").toDouble() -
+                                 panes->property("height").toDouble()));
+  rig.shoot("expanded-small-scrolled.png");
+  chart.setVisible(3, false);
+  rig.shoot("expanded-small-two.png");
+  chart.expanded()->clearHover();
+  window.resize(1280, 800);
+
+  const qint64 now = mov::test::ui::gauge_time.time_since_epoch() /
+                     std::chrono::milliseconds{1};
+  constexpr qint64 day = 86'400'000;
+  rig.fetch_range(now - 3 * day, now + 4 * day);
+  REQUIRE(mov::test::drive_until([&] { return not chart.expanded()->active(); },
+                                 5s));
+  REQUIRE(QMetaObject::invokeMethod(button, "click"));
+  chart.zoomAt(0.43, 0.4);
+  rig.shoot("expanded-future.png");
+}
+
+// Saves, as above, over the recorded buoy and river:
+// - chart-no-values.png: a product without a value in the range, and so
+//   without stat tiles;
+// - chart-waves.png: the buoy's wave heights with gaps;
+// - chart-river.png: a USGS gage height.
+TEST_CASE("Screenshots of the chart over a buoy and a river",
+          "[screenshot][chart_window]") {
+  PictureRig rig{mov::test::ui::RecordedAnswers{}, mov::test::ui::buoy_time};
+  mov::app::AppState& state = rig.state();
+  state.query()->chooseRange(last_3_days);
+  const auto buoy =
+      mov::core::StationId<mov::core::provider::Ndbc>::make("44025");
+  REQUIRE(buoy.has_value());
+  rig.select(mov::view::CatalogRef<mov::core::provider::Ndbc>{.id = *buoy});
+  // The buoy's anemometer was out: the default product has no values.
+  REQUIRE(state.details()->stats()->rowCount({}) == 0);
+  rig.shoot("chart-no-values.png");
+  // Another column of the file that is there: no fetch.
+  const QString wind = state.details()->seriesTitle();
+  state.query()->chooseProduct(
+      static_cast<int>(mov::view::NdbcColumn::wave_height));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return state.details()->kind() == mov::app::Details::Kind::Ready and
+               state.details()->seriesTitle() != wind;
+      },
+      30s));
+  rig.shoot("chart-waves.png", cards_quiet);
+  const auto river =
+      mov::core::StationId<mov::core::provider::Usgs>::make("USGS-01646500");
+  REQUIRE(river.has_value());
+  rig.select(mov::view::CatalogRef<mov::core::provider::Usgs>{.id = *river});
+  rig.shoot("chart-river.png");
 }
 
 // Saves settings-mapbox.png beside main-window.png: Settings › Map after a
@@ -841,17 +1504,20 @@ TEST_CASE("Screenshot of Settings › Map with Mapbox picked and no token",
   auto* const field =
       window.findChild<QQuickItem*>(QStringLiteral("mapboxTokenField"));
   REQUIRE(field != nullptr);
-  // The page scrolled to its end, where the token field is: the page's
-  // height settles as its rows lay out, so it scrolls until the field
-  // shows whole inside it.
+  // The page scrolled until the token field shows whole at its bottom: the
+  // page's height settles as its rows lay out.
   auto* const page = window.findChild<QQuickItem*>(QStringLiteral("mapPage"));
   REQUIRE(page != nullptr);
   REQUIRE(mov::test::drive_until(
       [page, field] {
-        page->setProperty("contentY", page->property("contentHeight").toReal() -
-                                          page->height());
-        const QRectF shown = field->mapRectToItem(
-            page, QRectF{0, 0, field->width(), field->height()});
+        const auto place = [page, field] {
+          return field->mapRectToItem(
+              page, QRectF{0, 0, field->width(), field->height()});
+        };
+        page->setProperty("contentY",
+                          std::max(0.0, page->property("contentY").toReal() +
+                                            place().bottom() - page->height()));
+        const QRectF shown = place();
         return field->isVisible() and shown.top() >= 0 and
                shown.bottom() <= page->height();
       },
@@ -861,4 +1527,472 @@ TEST_CASE("Screenshot of Settings › Map with Mapbox picked and no token",
   }
   WARN("Screenshot: "
        << save_screenshot(window, "settings-mapbox.png").toStdString());
+}
+
+// ---- The export, as Main.qml wires it ----
+
+namespace {
+
+// The main window over a gauge's recorded chart, for Main.qml's part in an
+// export and in quitting (decision 129). What the dialogs do themselves is in
+// test_export_dialog.cpp.
+class ExportWindow {
+ public:
+  ExportWindow() {
+    mov::test::require_maplibre_provider();
+    const QString style =
+        QUrl::fromLocalFile(QString::fromStdString(
+                                mov::test::fixture("ui/background-style.json")
+                                    .generic_string()))
+            .toString();
+    window_ = &load_main_window(
+        root_, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
+    state().stationLayers()->install<mov::core::provider::Coops>(
+        mov::test::four_coops_layer());
+    state().selection()->select(coops("8729840"));
+    REQUIRE(mov::test::drive_until(
+        [this] {
+          return state().details()->kind() == mov::app::Details::Kind::Ready;
+        },
+        30s));
+  }
+
+  [[nodiscard]] QQuickWindow& window() const { return *window_; }
+  [[nodiscard]] mov::app::AppState& state() { return root_.state(); }
+  [[nodiscard]] QQmlEngine& engine() { return root_.engine(); }
+  [[nodiscard]] QObject& object(const char* name) const {
+    auto* const found = window_->findChild<QObject*>(QString::fromLatin1(name));
+    INFO(name);
+    REQUIRE(found != nullptr);
+    return *found;
+  }
+  /// Presses the button `name`.
+  void press(const char* name) const {
+    REQUIRE(QMetaObject::invokeMethod(&object(name), "click"));
+  }
+  /// Starts an export to file(), which stays under way until let_go().
+  void start_export() {
+    using mov::app::Export;
+    pool_.hold(1);
+    const QUrl proposed = state().exporter()->propose(
+        Export::Scope::Station, Export::Format::Csv, Export::Series::Shown,
+        Export::Range::Whole);
+    REQUIRE(proposed.isLocalFile());
+    state().exporter()->saveTo(
+        QUrl::fromLocalFile(QFileInfo{file()}.absoluteFilePath()));
+    REQUIRE(state().exporter()->saving());
+  }
+  void let_go() {
+    pool_.release();
+    REQUIRE(mov::test::drive_until(
+        [this] { return not state().exporter()->busy(); }, 30s));
+  }
+  [[nodiscard]] std::filesystem::path file() const {
+    return dir_.path() / "a.csv";
+  }
+
+ private:
+  mov::test::ScratchDir dir_;
+  mov::ui::CompositionRoot root_{
+      mov::test::shell_options(dir_.path(), mov::test::providers::answer),
+      mov::ui::NoMapboxCheck{}};
+  mov::test::QmlWarnings warnings_{root_.engine()};
+  QQuickWindow* window_ = nullptr;
+  mov::test::GlobalPool pool_{1};
+};
+
+}  // namespace
+
+TEST_CASE("Export opens the main window's save dialog", "[export]") {
+  ExportWindow rig;
+  const QObject& save_dialog = rig.object("exportFileDialog");
+  const auto choosing = [&rig] {
+    return rig.object("shell").property("choosingExportFile").toBool();
+  };
+  CHECK_FALSE(choosing());
+  rig.press("downloadDataButton");
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.object("exportDialog").property("opened").toBool(); },
+      5s));
+  rig.press("exportButton");
+  REQUIRE(mov::test::drive_until(
+      [&] { return save_dialog.property("visible").toBool(); }, 5s));
+  CHECK(choosing());
+  REQUIRE(QMetaObject::invokeMethod(&rig.object("exportFileDialog"), "reject"));
+  CHECK(mov::test::drive_until([&] { return not choosing(); }, 5s));
+}
+
+// The window's button and the quit event the platforms send, for Qt.quit() and,
+// on macOS, the Dock too.
+TEST_CASE("The main window does not close over an export being saved",
+          "[export][quit]") {
+  ExportWindow rig;
+  rig.start_export();
+  CHECK_FALSE(rig.window().close());
+  CHECK(rig.window().isVisible());
+  CHECK(rig.state().quitGuard()->asking());
+  rig.state().quitGuard()->keepSaving();
+
+  QEvent quit{QEvent::Quit};
+  QCoreApplication::sendEvent(QCoreApplication::instance(), &quit);
+  CHECK_FALSE(quit.isAccepted());
+  CHECK(rig.window().isVisible());
+  CHECK(rig.state().quitGuard()->asking());
+}
+
+TEST_CASE("Quit in the question quits the application", "[export][quit]") {
+  ExportWindow rig;
+  // Main.qml's Qt.quit(). QCoreApplication::quit() itself does nothing
+  // outside exec().
+  int quits = 0;
+  QObject::connect(&rig.engine(), &QQmlEngine::quit, &rig.window(),
+                   [&quits] { ++quits; });
+  rig.start_export();
+  CHECK_FALSE(rig.window().close());
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.object("quitDialog").property("opened").toBool(); },
+      5s));
+  rig.press("quitAnywayButton");
+  CHECK(quits == 1);
+  // The quit closes the window, which asks no more.
+  CHECK(rig.window().close());
+  CHECK_FALSE(rig.window().isVisible());
+  rig.let_go();
+  CHECK_FALSE(std::filesystem::exists(rig.file()));
+  CHECK(quits == 1);
+}
+
+TEST_CASE("A minimized main window comes back to ask", "[export][quit]") {
+  ExportWindow rig;
+  rig.start_export();
+  rig.window().showMinimized();
+  REQUIRE(rig.window().visibility() == QWindow::Minimized);
+  CHECK_FALSE(rig.window().close());
+  CHECK(rig.window().visibility() != QWindow::Minimized);
+  CHECK(rig.window().isVisible());
+}
+
+// Saves, as above, what moves in a chart (docs/chart-design.md §7.1), each 0,
+// 50, 100, 200 and 300 ms after it began, and the lines 500 and 800 ms too:
+// - motion-lines-{000,050,100,200,300,500,800}.png: a station's lines draw in,
+//   at first as the card slides in and grows from its size while it loaded;
+// - motion-residual-*.png: the residual's pane comes;
+// - motion-residual-off-*.png: and goes.
+TEST_CASE("Screenshots of a chart's motion", "[screenshot][chart_motion]") {
+  mov::test::ManualAnimation clock;  // before the window, whose clock it is
+  PictureRig rig{mov::test::ui::RecordedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  window.resize(1280, 1000);
+  state.query()->chooseRange(last_3_days);
+  // The light basemap has come, and nothing else is to.
+  rig.shoot("motion-before.png");
+  const auto shoot_steps = [&](const std::string& name) {
+    for (const auto& [at, step] :
+         {std::pair{"000", 0ms}, std::pair{"050", 50ms}, std::pair{"100", 50ms},
+          std::pair{"200", 100ms}, std::pair{"300", 100ms}}) {
+      clock.pass(step);
+      rig.shoot((name + "-" + at + ".png").c_str(), cards_quiet);
+    }
+  };
+
+  REQUIRE(window.setProperty("motion", true));
+  rig.select(coops("8729840"));
+  mov::app::Chart& chart = *state.details()->chart();
+  // The view has begun to draw them in.
+  REQUIRE(mov::test::drive_until([&] { return chart.unseenDebuts().isEmpty(); },
+                                 5s));
+  shoot_steps("motion-lines");
+  clock.pass(200ms);
+  rig.shoot("motion-lines-500.png", cards_quiet);
+  clock.pass(300ms);
+  rig.shoot("motion-lines-800.png", cards_quiet);
+
+  const auto toggle = [&window](bool shown) {
+    QQuickItem* const chip =
+        mov::test::item_in(*window.contentItem(), "seriesChip2");
+    REQUIRE(chip->property("checked").toBool() != shown);
+    REQUIRE(QMetaObject::invokeMethod(chip, "click"));
+  };
+  const auto panes = [&](int count) {
+    REQUIRE(mov::test::drive_until(
+        [&] { return chart.panel()->panes()->rowCount({}) == count; }, 5s));
+  };
+  const QQuickItem& card =
+      *mov::test::item_in(*window.contentItem(), "detailsFrame");
+  const double low = card.height();
+  toggle(true);
+  panes(2);
+  shoot_steps("motion-residual");
+  CHECK(card.height() == low + 130.0);
+  toggle(false);
+  panes(1);
+  shoot_steps("motion-residual-off");
+  CHECK(card.height() == low);
+  // Nothing is left of it.
+  CHECK_FALSE(
+      mov::test::item_in(*window.contentItem(), "plotsSnapshot")->isVisible());
+}
+
+// ---- Compare mode ----
+
+namespace {
+
+// The recorded gauge under other names, each at a level and a range of its own,
+// which leaves the real one's shape: 8735180 stands `raised`, and so on.
+// 8761305 is refused, 8747437 never answered, and 8741533 has no observations.
+class ComparedAnswers {
+ public:
+  [[nodiscard]] mov::test::providers::FakeResponse operator()(
+      const mov::test::providers::HttpRequest& r) const {
+    using mov::test::providers::FakeAnswer;
+    auto response = recorded_(r);
+    if (not mov::test::providers::is_coops(r)) {
+      return response;
+    }
+    const QString station =
+        QUrlQuery{r.url}.queryItemValue(QStringLiteral("station"));
+    if (station == QStringLiteral("8761305")) {
+      return mov::test::providers::json("no", 403);
+    }
+    if (station == QStringLiteral("8747437")) {
+      return mov::test::providers::hang(r);
+    }
+    if (station == QStringLiteral("8741533") and
+        not r.url.toString().contains(QStringLiteral("product=predictions"))) {
+      return mov::test::providers::json(
+          mov::test::providers::bytes_of("io/coops/error_no_data.json"));
+    }
+    const auto* const made = std::ranges::find(gauges, station, &Gauge::id);
+    auto* const answer = std::get_if<FakeAnswer>(&response.what);
+    if (made == gauges.end() or answer == nullptr) {
+      return response;
+    }
+    QJsonObject body = QJsonDocument::fromJson(answer->body).object();
+    for (const char* const name : {"data", "predictions"}) {
+      const QLatin1String key{name};
+      QJsonArray rows = body.value(key).toArray();
+      for (auto&& row : rows) {
+        QJsonObject fields = row.toObject();
+        const double value = fields.value(u"v").toString().toDouble();
+        fields[QStringLiteral("v")] =
+            QString::number((value * made->scale) + made->raised, 'f', 3);
+        row = fields;
+      }
+      if (not rows.isEmpty()) {
+        body[key] = rows;
+      }
+    }
+    answer->body = QJsonDocument{body}.toJson(QJsonDocument::Compact);
+    return response;
+  }
+
+ private:
+  struct Gauge {
+    QString id;
+    double scale;
+    double raised;
+  };
+  static inline const std::array gauges{
+      Gauge{.id = QStringLiteral("8735180"), .scale = 0.8, .raised = 0.25},
+      Gauge{.id = QStringLiteral("8729108"), .scale = 1.3, .raised = -0.1},
+      Gauge{.id = QStringLiteral("8737048"), .scale = 1.6, .raised = 0.1},
+      Gauge{.id = QStringLiteral("8729210"), .scale = 1.1, .raised = -0.3},
+      Gauge{.id = QStringLiteral("8732828"), .scale = 0.6, .raised = 0.05},
+  };
+  mov::test::ui::RecordedAnswers recorded_;
+};
+
+}  // namespace
+
+// Saves, as above, the card in Compare mode (docs/chart-design.md §7.3), over
+// the recorded gauge and others made from it; each also at 960 × 600 with
+// "-small":
+// - compare-one-{light,dark}.png: one station;
+// - compare-three-{light,dark}.png: three, and the selected one that is none of
+//   them, in its row; compare-highlight-{light,dark}.png: B stands out;
+// - compare-six-{light,dark}.png: six, in two columns;
+//   compare-six-residual.png: their residuals;
+// - compare-mixed-{light,dark}.png: one refused, one that loads for ever;
+//   compare-five-mixed: a fifth, so in two columns;
+// - compare-empty.png: none yet; compare-full.png: no room for the selected
+//   one;
+// - compare-two-{light,dark}.png and compare-five-{light,dark}.png: two and
+//   five, with "Remove all" hovered in compare-five-hover.png;
+// - compare-cleared-{light,dark}.png: after it, without a selected station and,
+//   in compare-cleared-selected.png, with one, Undo having the focus.
+TEST_CASE("Screenshots of the compared stations",
+          "[screenshot][chart_window][compare]") {
+  PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  using Theme = mov::app::Appearance::Theme;
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+
+  mov::app::CompareSet& set = state.compare().set();
+  mov::app::ComparePanel& panel = *state.comparePanel();
+  const auto add = [&](std::initializer_list<const char*> stations,
+                       std::size_t loaded) {
+    for (const char* const station : stations) {
+      set.add(coops(station));
+    }
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          return state.comparePanel()->chart()->content().series().size() ==
+                 loaded;
+        },
+        30s));
+  };
+  const auto clear = [&] {
+    while (panel.count() > 0) {
+      panel.remove(0);
+    }
+  };
+  const auto shoot_all = [&](const std::string& name) {
+    const auto shot = [&](const std::string& file) {
+      rig.shoot((file + ".png").c_str(), cards_quiet);
+    };
+    rig.window().resize(1280, 800);
+    shot(name + "-light");
+    rig.window().resize(960, 600);
+    shot(name + "-small-light");
+    rig.set_theme(Theme::Dark);
+    shot(name + "-small-dark");
+    rig.window().resize(1280, 800);
+    shot(name + "-dark");
+    rig.set_theme(Theme::Light);
+  };
+
+  panel.setComparing(true);
+  rig.shoot("compare-empty.png", cards_quiet);
+  add({"8729840"}, 1);
+  shoot_all("compare-one");
+  add({"8735180", "8729108"}, 3);
+  state.selection()->select(coops("8737048"));
+  shoot_all("compare-three");
+  panel.toggleHighlight(1);
+  shoot_all("compare-highlight");
+  panel.toggleHighlight(1);
+  add({"8737048", "8729210", "8732828"}, 6);
+  shoot_all("compare-six");
+  state.selection()->select(coops("8761305"));
+  rig.shoot("compare-full.png", cards_quiet);
+  panel.setMeasureIndex(2);
+  rig.shoot("compare-six-residual.png", cards_quiet);
+  panel.setMeasureIndex(0);
+  clear();
+  // The silent one last: a network's next station waits for it.
+  add({"8729840", "8735180", "8761305", "8747437"}, 2);
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return panel.data(panel.index(2), mov::app::ComparePanel::ActionRole)
+                   .value<mov::app::ComparePanel::RowAction>() ==
+               mov::app::ComparePanel::RowAction::Retry;
+      },
+      30s));
+  shoot_all("compare-mixed");
+  // As chips: a Retry, and two that wait, with Cancel.
+  add({"8729108"}, 2);
+  shoot_all("compare-five-mixed");
+
+  clear();
+  add({"8729840", "8735180"}, 2);
+  shoot_all("compare-two");
+  add({"8729108", "8737048", "8729210"}, 5);
+  shoot_all("compare-five");
+  auto* const remove_all =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("compareClearButton"));
+  REQUIRE(remove_all != nullptr);
+  mov::test::Pointer pointer{rig.window()};
+  pointer.hover(remove_all->mapToScene(
+      QPointF{remove_all->width() / 2, remove_all->height() / 2}));
+  rig.shoot("compare-five-hover.png", cards_quiet);
+  pointer.hover(QPointF{4, 4});
+  remove_all->forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(QMetaObject::invokeMethod(remove_all, "click"));
+  rig.shoot("compare-cleared-selected.png", cards_quiet);
+  state.selection()->clear();
+  shoot_all("compare-cleared");
+}
+
+// Saves, as above, the comparison over the window (docs/chart-design.md §7.2,
+// §7.3), of the recorded gauge and two made from it:
+// - expanded-compare-{light,dark}.png: overlaid;
+// - expanded-stacked-{light,dark}.png: each in its pane;
+//   expanded-stacked-small.png: in the smallest window;
+// - expanded-compare-table-{light,dark}.png: as a table;
+// - export-compare.png: the export dialog over it;
+// - export-compare-notes.png, -small.png: the same with a station that is
+//   refused, and one with predictions alone;
+//   export-compare-notes-file.png: the PNG that it exports.
+TEST_CASE("Screenshots of the comparison over the window",
+          "[screenshot][chart_window][compare]") {
+  PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  using Theme = mov::app::Appearance::Theme;
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+  const std::array members{"8729840", "8735180", "8729108"};
+  std::ranges::for_each(
+      members, [&](const char* id) { state.compare().set().add(coops(id)); });
+  state.comparePanel()->setComparing(true);
+  const mov::app::Chart& chart = *state.comparePanel()->chart();
+  REQUIRE(mov::test::drive_until(
+      [&] { return chart.content().series().size() == members.size(); }, 30s));
+  const auto click = [&window](const char* name) {
+    auto* const button = qobject_cast<QQuickItem*>(named(window, name));
+    REQUIRE(button != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(button, "click"));
+  };
+  const auto choose = [&window](const char* name, int index) {
+    auto* const control = named(window, name);
+    REQUIRE(control != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(control, "activated", Q_ARG(int, index)));
+  };
+  const auto both = [&](const std::string& name) {
+    rig.shoot((name + "-light.png").c_str());
+    rig.set_theme(Theme::Dark);
+    rig.shoot((name + "-dark.png").c_str());
+    rig.set_theme(Theme::Light);
+  };
+  click("expandButton");
+  REQUIRE(
+      mov::test::drive_until([&] { return chart.expanded()->active(); }, 5s));
+  rig.point_at(*chart.expanded(), 0.6);
+  both("expanded-compare");
+  chart.expanded()->clearHover();
+  choose("layoutControl", 1);
+  both("expanded-stacked");
+  window.resize(960, 600);
+  static_cast<void>(wait_for_settled_frames(window, 10s));
+  rig.shoot("expanded-stacked-small.png");
+  window.resize(1280, 800);
+  choose("chartOrTable", 1);
+  auto* const rows = named(window, "tableList");
+  REQUIRE(rows != nullptr);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rows->property("count").toInt() > 0; }, 5s));
+  both("expanded-compare-table");
+  click("expandedExportButton");
+  rig.shoot("export-compare.png");
+
+  state.compare().set().add(coops("8761305"));
+  state.compare().set().add(coops("8741533"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return chart.content().series().size() == members.size() + 1; },
+      30s));
+  rig.shoot("export-compare-notes.png");
+  window.resize(960, 600);
+  rig.shoot("export-compare-notes-small.png");
+  using mov::app::Export;
+  Export& exporter = *state.exporter();
+  REQUIRE_FALSE(exporter
+                    .propose(Export::Scope::Compare, Export::Format::Png,
+                             Export::Series::Shown, Export::Range::Window)
+                    .isEmpty());
+  exporter.saveTo(QUrl::fromLocalFile(
+      QDir(QStringLiteral(MOV_SCREENSHOT_DIR))
+          .filePath(QStringLiteral("export-compare-notes-file.png"))));
+  REQUIRE(mov::test::drive_until([&] { return not exporter.busy(); }, 30s));
 }

@@ -7,16 +7,15 @@
 // and the Reset button fly home, a click gives the map the focus (not one
 // on the search field or a panel), the keyboard focus shows a ring, the
 // scale bar follows the zoom and the units, and the map opens where it
-// last settled. No network: local basemaps, no catalogs.
+// last settled. No network: local basemaps, fixtures for the providers'
+// answers.
 
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGeoCoordinate>
 #include <QKeyEvent>
 #include <QMetaObject>
-#include <QMouseEvent>
 #include <QObject>
-#include <QPoint>
 #include <QPointF>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -27,7 +26,6 @@
 #include <QUrl>
 #include <QVariant>
 #include <QVariantMap>
-#include <QWheelEvent>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -35,26 +33,35 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 
+#include "map_beside_details.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_scale.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/side_panel_state.hpp"
+#include "mov/app/station_layers.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/station.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/pointer.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/station_ref.hpp"
+#include "station_rig.hpp"
 
 using namespace std::chrono_literals;
 
@@ -72,8 +79,7 @@ namespace {
 class KeysRig {
  public:
   explicit KeysRig(const std::filesystem::path& dir)
-      : root_{mov::app::AppServicesOptions::in_directory(dir),
-              mov::ui::NoMapboxCheck{}},
+      : root_{options_in(dir), mov::ui::NoMapboxCheck{}},
         warnings_{root_.engine()} {
     const QStringList styles{fixture_url("basemap-light-style.json"),
                              fixture_url("basemap-dark-style.json"),
@@ -83,10 +89,12 @@ class KeysRig {
                                        mov::view::BasemapService::openfreemap)
                                        .count));
     const auto loaded = root_.load_main_window(
-        QVariantMap{{QStringLiteral("openFreeMapStyles"), styles}});
+        QVariantMap{{QStringLiteral("openFreeMapStyles"), styles},
+                    {QStringLiteral("motion"), false}});
     INFO((loaded ? QString{} : loaded.error()).toStdString());
     REQUIRE(loaded.has_value());
     window_ = *loaded;
+    pointer_.emplace(*window_);
     REQUIRE(
         mov::test::drive_until([this] { return window_->isExposed(); }, 5s));
     root_.state().firstRun()->dismiss();
@@ -138,51 +146,11 @@ class KeysRig {
       QCoreApplication::sendEvent(window_, &event);
     }
   }
-  /// A left click at `where` of the window, after a move there: without
-  /// the move, the map's DragHandler may take the press from a button
-  /// over the map (the device's point keeps its last position).
-  void click_at(QPointF where) {
-    for (const auto& [type, buttons] :
-         {std::pair{QEvent::MouseMove, Qt::MouseButtons{}},
-          std::pair{QEvent::MouseButtonPress, Qt::MouseButtons{Qt::LeftButton}},
-          std::pair{QEvent::MouseButtonRelease, Qt::MouseButtons{}}}) {
-      QMouseEvent event(
-          type, where, where, window_->mapToGlobal(where),
-          type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons,
-          Qt::NoModifier);
-      event.setTimestamp(++timestamp_);
-      QCoreApplication::sendEvent(window_, &event);
+  [[nodiscard]] mov::test::Pointer& pointer() {
+    if (not pointer_) {
+      throw std::logic_error{"KeysRig::pointer: no window"};
     }
-  }
-
-  /// A left-button drag from `from` to `to` of the window, in steps, as a
-  /// hand makes it: far past the drag threshold.
-  void drag(QPointF from, QPointF to) {
-    const auto send = [this](QEvent::Type type, QPointF at,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-      QMouseEvent event(type, at, at, window_->mapToGlobal(at), button, buttons,
-                        Qt::NoModifier);
-      event.setTimestamp(timestamp_ += 16);
-      QCoreApplication::sendEvent(window_, &event);
-    };
-    send(QEvent::MouseMove, from, Qt::NoButton, {});
-    send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
-    constexpr int steps = 10;
-    for (int i = 1; i <= steps; ++i) {
-      send(QEvent::MouseMove, from + (to - from) * i / steps, Qt::NoButton,
-           Qt::LeftButton);
-      static_cast<void>(mov::test::drive_until([] { return false; }, 1ms));
-    }
-    send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
-  }
-  /// A wheel turn of three notches up at `where` of the window.
-  void wheel_at(QPointF where) {
-    constexpr int notch = 120;
-    QWheelEvent event(where, window_->mapToGlobal(where), QPoint{},
-                      QPoint{0, 3 * notch}, Qt::NoButton, Qt::NoModifier,
-                      Qt::NoScrollPhase, false);
-    event.setTimestamp(timestamp_ += 16);
-    QCoreApplication::sendEvent(window_, &event);
+    return *pointer_;
   }
 
   /// Waits until the zoom glide (MapZoomer) settles on `zoom_level`.
@@ -190,16 +158,6 @@ class KeysRig {
     return mov::test::drive_until(
         [&] { return std::abs(zoom() - zoom_level) < 1e-6; }, 5s);
   }
-  /// A wheel turn of `notches` (out when negative) at `where` of the window.
-  void wheel_at(QPointF where, int notches) {
-    constexpr int notch = 120;
-    QWheelEvent event(where, window_->mapToGlobal(where), QPoint{},
-                      QPoint{0, notches * notch}, Qt::NoButton, Qt::NoModifier,
-                      Qt::NoScrollPhase, false);
-    event.setTimestamp(timestamp_ += 16);
-    QCoreApplication::sendEvent(window_, &event);
-  }
-
   /// Waits until the map is at `where` and `zoom_level` (the Reset's
   /// flight takes Tokens.durationLong).
   [[nodiscard]] bool wait_for_view(const QGeoCoordinate& where,
@@ -213,12 +171,23 @@ class KeysRig {
   }
 
  private:
+  // The data providers' requests get the fixtures' answers.
+  [[nodiscard]] static mov::app::AppServicesOptions options_in(
+      const std::filesystem::path& dir) {
+    auto options = mov::app::AppServicesOptions::in_directory(dir);
+    options.transport = [] {
+      return std::make_unique<mov::test::providers::FakeTransport>(
+          mov::test::providers::answer);
+    };
+    return options;
+  }
+
   mov::ui::CompositionRoot root_;
   mov::test::QmlWarnings warnings_;
   QQuickWindow* window_ = nullptr;
   QQuickItem* map_view_ = nullptr;
   QQuickItem* map_ = nullptr;
-  quint64 timestamp_ = 1000;
+  std::optional<mov::test::Pointer> pointer_;
 };
 
 const QGeoCoordinate home{34.0, -83.5};
@@ -309,29 +278,99 @@ TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
   mov::test::require_maplibre_provider();
   const mov::test::ScratchDir dir;
   KeysRig rig{dir.path()};
-  rig.click_at(centre_of(rig.item("zoomInButton")));
+  rig.pointer().click(centre_of(rig.item("zoomInButton")));
   CHECK(rig.wait_for_zoom(home_zoom + 1));
-  rig.click_at(centre_of(rig.item("zoomOutButton")));
-  rig.click_at(centre_of(rig.item("zoomOutButton")));
+  rig.pointer().click(centre_of(rig.item("zoomOutButton")));
+  rig.pointer().click(centre_of(rig.item("zoomOutButton")));
   CHECK(rig.wait_for_zoom(home_zoom - 1));
 
   rig.look_at(pensacola, 9);
-  rig.click_at(centre_of(rig.item("resetViewButton")));
+  rig.pointer().click(centre_of(rig.item("resetViewButton")));
   CHECK(rig.wait_for_view(home, home_zoom));
 
   // A click on the map gives it the focus (its keys work then).
   REQUIRE_FALSE(rig.map_view().hasActiveFocus());
-  rig.click_at(rig.map_view().mapToScene(rig.middle()));
+  rig.pointer().click(rig.map_view().mapToScene(rig.middle()));
   CHECK(rig.map_view().hasActiveFocus());
   // No ring for a click's focus, as on a control.
   CHECK(not rig.item("mapFocusRing").isVisible());
   rig.press(Qt::Key_Equal);
   CHECK(rig.wait_for_zoom(home_zoom + 1));
 
-  // The controls stay below what Details may cover (§5.6).
+  // The controls keep to the corner a short Details card leaves them.
   const QQuickItem& controls = rig.item("mapControls");
   const double top = controls.mapToScene({0, 0}).y();
   CHECK(top >= rig.window().height() - 240.0);  // Tokens.detailsBottomClearance
+}
+
+// docs/chart-design.md §7.1 on the real window: a card that needs the
+// corner sends the controls and the scale bar beside it, the focus with
+// them; with no room there they hide and the map has the focus.
+TEST_CASE("The map's controls stand beside a tall Details card",
+          "[map-keys][aside]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  const mov::app::MapScale& scale = *rig.state().mapScale();
+  REQUIRE(mov::test::drive_until([&scale] { return scale.shown(); }, 5s));
+  const auto rect_of = [&rig](const char* name) {
+    return mov::test::scene_rect(rig.item(name));
+  };
+  const QRectF corner = rect_of("mapControls");
+  CHECK(corner.right() == rig.window().width() - 16);
+
+  QQuickItem& zoom_in = rig.item("zoomInButton");
+  zoom_in.forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(zoom_in.hasActiveFocus());
+  const auto battery =
+      mov::core::StationId<mov::core::provider::Coops>::make("8518750");
+  REQUIRE(battery.has_value());
+  rig.state().selection()->select(
+      mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
+  const mov::test::HeldHeight held{rig.item("detailsFrame"),
+                                   mov::test::two_pane_card};
+  const auto beside_the_card = [&] {
+    const QRectF card = rect_of("detailsFrame");
+    const QRectF controls = rect_of("mapControls");
+    const QRectF bar = rect_of("scaleBar");
+    CHECK(controls.right() == card.left() - 12);
+    CHECK(bar.right() == controls.left() - 12);
+    CHECK(controls.bottom() == bar.bottom());
+    CHECK(controls.bottom() < rect_of("attribution").top());
+    CHECK(card.bottom() < rect_of("attribution").top());
+    CHECK(rig.item("mapControls").isVisible());
+    CHECK(rig.item("scaleBar").isVisible());
+  };
+  beside_the_card();
+  CHECK(rect_of("detailsFrame").height() == mov::test::two_pane_card);
+  // The focus stays on the button that moved, and works.
+  CHECK(zoom_in.hasActiveFocus());
+  rig.press(Qt::Key_Space);
+  CHECK(rig.wait_for_zoom(home_zoom + 1));
+
+  // The least window: the card ends space2 above what the attribution
+  // keeps, its height and space1 twice.
+  rig.window().resize(960, 600);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rect_of("detailsFrame").right() == 960 - 16; }, 5s));
+  beside_the_card();
+  CHECK(rect_of("detailsFrame").bottom() ==
+        600 - rect_of("attribution").height() - 16);
+  CHECK(zoom_in.hasActiveFocus());
+
+  // The side panel takes the last room.
+  rig.state().sidePanel()->setOpen(true);
+  REQUIRE(mov::test::drive_until(
+      [&] { return not rig.item("mapControls").isVisible(); }, 5s));
+  CHECK_FALSE(rig.item("scaleBar").isVisible());
+  CHECK(rig.map_view().hasActiveFocus());
+  // The keyboard had it: the ring shows where it went.
+  CHECK(rig.item("mapFocusRing").isVisible());
+  // Details closed: back in the corner.
+  rig.state().selection()->clear();
+  CHECK(rig.item("mapControls").isVisible());
+  CHECK(rig.item("scaleBar").isVisible());
+  CHECK(rect_of("mapControls").right() == 960 - 16);
 }
 
 // The owner's macOS report: closing a station's Details with a click drew
@@ -349,7 +388,7 @@ TEST_CASE("Closing Details with a click gives the map its focus without a ring",
       mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
   const QQuickItem& frame = rig.item("detailsFrame");
   REQUIRE(mov::test::drive_until([&] { return frame.isVisible(); }, 5s));
-  rig.click_at(centre_of(rig.item("detailsCloseButton")));
+  rig.pointer().click(centre_of(rig.item("detailsCloseButton")));
   REQUIRE(mov::test::drive_until([&] { return not frame.isVisible(); }, 5s));
   CHECK(rig.map_view().hasActiveFocus());
   CHECK(not rig.item("mapFocusRing").isVisible());
@@ -359,6 +398,40 @@ TEST_CASE("Closing Details with a click gives the map its focus without a ring",
   REQUIRE(not rig.map_view().hasActiveFocus());
   rig.map_view().forceActiveFocus(Qt::TabFocusReason);
   CHECK(rig.item("mapFocusRing").isVisible());
+}
+
+// Decision 145, the owner's report from their Mac: only Details' close button
+// closed it. A click on the map off the stations does too, the focus going
+// where Close sends it; a drag there pans and leaves it open.
+TEST_CASE("A click on empty map closes Details, as its close button does",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  const auto battery =
+      mov::core::StationId<mov::core::provider::Coops>::make("8518750");
+  REQUIRE(battery.has_value());
+  rig.state().selection()->select(
+      mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
+  const QQuickItem& frame = rig.item("detailsFrame");
+  REQUIRE(mov::test::drive_until([&] { return frame.isVisible(); }, 5s));
+  rig.item("detailsCloseButton").forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(focus_within(rig.window(), frame));
+  // Between the drawer and the card: no catalog, so no station anywhere.
+  const QRectF card = mov::test::scene_rect(frame);
+  const QRectF drawer = mov::test::scene_rect(rig.item("drawer"));
+  REQUIRE(card.left() - drawer.right() > 100.0);
+  const QPointF empty{(drawer.right() + card.left()) / 2, card.center().y()};
+
+  rig.pointer().drag(empty, {40.0, 0.0});
+  CHECK(rig.state().selection()->active());
+  CHECK(frame.isVisible());
+
+  rig.pointer().click(empty);
+  CHECK(not rig.state().selection()->active());
+  REQUIRE(mov::test::drive_until([&] { return not frame.isVisible(); }, 5s));
+  CHECK(rig.map_view().hasActiveFocus());
+  CHECK(not rig.item("mapFocusRing").isVisible());
 }
 
 // The owner's report: the wheel's zoom jumped. A notch glides one zoom
@@ -384,7 +457,7 @@ TEST_CASE("The wheel zooms gliding, about the pointer", "[map-keys]") {
       rig.window().findChild<QObject*>(QStringLiteral("mapZoomer"));
   REQUIRE(zoomer != nullptr);
   REQUIRE(zoomer->setProperty("timeConstant", 0.5));
-  rig.wheel_at(at, 1);
+  rig.pointer().wheel(at, 120);
   // Not there in one step: MapView's own handler zoomed at once.
   CHECK(rig.zoom() < 9 - 0.05);
   // Several frames in between.
@@ -402,10 +475,48 @@ TEST_CASE("The wheel zooms gliding, about the pointer", "[map-keys]") {
   CHECK(after.distanceTo(under) < 50.0);
 
   // Two quick notches out: two levels.
-  rig.wheel_at(at, -1);
-  rig.wheel_at(at, -1);
+  rig.pointer().wheel(at, -120);
+  rig.pointer().wheel(at, -120);
   CHECK(mov::test::drive_until([&] { return std::abs(rig.zoom() - 7) < 1e-6; },
                                15s));
+}
+
+// MapView flings with the speed of the hand's last move, however long ago that
+// was: StationMap has it lie where a hand at rest put it.
+TEST_CASE("A drag of the map runs on, unless the hand came to rest",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  rig.look_at(pensacola, 8);
+  REQUIRE(rig.wait_for_zoom(8));
+  const QPointF from = rig.map_view().mapToScene(rig.middle());
+  const QPointF by{100.0, 0.0};
+  rig.pointer().hold_after_drag(from, by);
+  const QGeoCoordinate held = rig.center();
+  REQUIRE(held.longitude() < pensacola.longitude());
+
+  SECTION("let go in motion") {
+    rig.pointer().release(from + by);
+    CHECK(mov::test::drive_until(
+        [&] { return rig.center().distanceTo(held) > 1000.0; }, 5s));
+  }
+  SECTION("let go at rest") {
+    const auto* const hand =
+        rig.window().findChild<QObject*>(QStringLiteral("mapHandMoves"));
+    REQUIRE(hand != nullptr);
+    REQUIRE(mov::test::drive_until(
+        [&] { return not hand->property("running").toBool(); }, 5s));
+    rig.pointer().release(from + by);
+    // Longer than a flick takes to show, twice over: none is under way.
+    static_cast<void>(mov::test::drive_until([] { return false; }, 300ms));
+    CHECK(rig.center().distanceTo(held) < 1.0);
+    // The next one runs on again.
+    rig.pointer().drag(from, by);
+    const QGeoCoordinate let_go = rig.center();
+    CHECK(mov::test::drive_until(
+        [&] { return rig.center().distanceTo(let_go) > 1000.0; }, 5s));
+  }
 }
 
 TEST_CASE("A click on the search field or a panel keeps the focus off the map",
@@ -414,7 +525,7 @@ TEST_CASE("A click on the search field or a panel keeps the focus off the map",
   const mov::test::ScratchDir dir;
   KeysRig rig{dir.path()};
   const QQuickItem& search = rig.item("searchField");
-  rig.click_at(centre_of(search));
+  rig.pointer().click(centre_of(search));
   CHECK(focus_within(rig.window(), search));
   CHECK(not rig.map_view().hasActiveFocus());
   // An arrow moves the caret, not the map.
@@ -424,7 +535,7 @@ TEST_CASE("A click on the search field or a panel keeps the focus off the map",
 
   // A press on the drawer's card, in its padding.
   const QQuickItem& panel = rig.item("drawer");
-  rig.click_at(panel.mapToScene({4, panel.height() - 4}));
+  rig.pointer().click(panel.mapToScene({4, panel.height() - 4}));
   CHECK(not rig.map_view().hasActiveFocus());
   CHECK(focus_within(rig.window(), search));
 }
@@ -490,19 +601,10 @@ TEST_CASE("The map opens where it last settled", "[map-keys]") {
   CHECK(next.state().mapCamera()->startZoomLevel() == 9.0);
 }
 
-namespace {
-
-/// `item`'s rectangle in the window.
-[[nodiscard]] QRectF scene_rect(const QQuickItem& item) {
-  return item.mapRectToScene(QRectF{0, 0, item.width(), item.height()});
-}
-
-}  // namespace
-
 // The owner's macOS report: a drag on the Settings dialog panned the map
-// under it. Every surface laid over the map takes the press, the drag and
-// the wheel in its empty parts; a drag or a wheel there leaves the camera.
-TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
+// under it. Every surface laid over the map takes the press, the drag, the
+// wheel and a touchpad's pinch in its empty parts, and the camera stays.
+TEST_CASE("A drag, a wheel or a pinch on an overlay leaves the map's camera",
           "[map-keys][overlay]") {
   mov::test::require_maplibre_provider();
   const mov::test::ScratchDir dir;
@@ -514,12 +616,14 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
     const double zoom = rig.zoom();
     // In the surface's padding: none of its controls.
     const QPointF from{over.left() + 4, over.bottom() - 4};
-    rig.drag(from, from + QPointF{over.width() / 2, -over.height() / 2});
+    rig.pointer().drag(from, {over.width() / 2, -over.height() / 2});
     static_cast<void>(mov::test::drive_until([] { return false; }, 50ms));
     INFO("moved " << rig.center().distanceTo(centre) << " m");
     CHECK(rig.center().distanceTo(centre) < 1.0);
-    rig.wheel_at(from);
+    rig.pointer().wheel(from, 360);
     static_cast<void>(mov::test::drive_until([] { return false; }, 50ms));
+    CHECK(std::abs(rig.zoom() - zoom) < 1e-6);
+    rig.pointer().pinch(from, 1.5);
     CHECK(std::abs(rig.zoom() - zoom) < 1e-6);
   };
 
@@ -528,7 +632,7 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
     const QQuickItem& drawer = rig.item("drawer");
     REQUIRE(mov::test::drive_until(
         [&] { return rig.item("sidePanel").isVisible(); }, 5s));
-    unmoved(scene_rect(drawer));
+    unmoved(mov::test::scene_rect(drawer));
   }
   SECTION("Details") {
     const auto battery =
@@ -540,7 +644,7 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
     REQUIRE(mov::test::drive_until([&] { return frame.isVisible(); }, 5s));
     // Let the selection's flight end before measuring.
     static_cast<void>(mov::test::drive_until([] { return false; }, 1500ms));
-    unmoved(scene_rect(frame));
+    unmoved(mov::test::scene_rect(frame));
   }
   SECTION("the Range popover") {
     const auto battery =
@@ -552,7 +656,7 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
     REQUIRE(mov::test::drive_until([&] { return field.isVisible(); }, 5s));
     // Let the selection's flight end before measuring.
     static_cast<void>(mov::test::drive_until([] { return false; }, 1500ms));
-    rig.click_at(
+    rig.pointer().click(
         field.mapToScene(QPointF{field.width() / 2, field.height() / 2}));
     const auto* const popover =
         field.findChild<QObject*>(QStringLiteral("rangePopover"));
@@ -562,15 +666,15 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
     const auto* const content = qobject_cast<QQuickItem*>(
         popover->property("contentItem").value<QObject*>());
     REQUIRE(content != nullptr);
-    unmoved(scene_rect(*content->parentItem()));
+    unmoved(mov::test::scene_rect(*content->parentItem()));
   }
   SECTION("the search panel") {
     const QQuickItem& field = rig.item("searchField");
-    rig.click_at(
+    rig.pointer().click(
         field.mapToScene(QPointF{field.width() / 2, field.height() / 2}));
     const QQuickItem& panel = rig.item("searchPanel");
     REQUIRE(mov::test::drive_until([&] { return panel.isVisible(); }, 5s));
-    unmoved(scene_rect(panel));
+    unmoved(mov::test::scene_rect(panel));
   }
   SECTION("the Settings dialog") {
     auto* const dialog =
@@ -585,5 +689,160 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
                       dialog->property("width").toDouble(),
                       dialog->property("height").toDouble()};
     unmoved(rect);
+    // On the scrim beside it.
+    const double zoom = rig.zoom();
+    rig.pointer().pinch({4, 4}, 1.5);
+    CHECK(std::abs(rig.zoom() - zoom) < 1e-6);
   }
+}
+
+namespace {
+
+/// The card's Flickable around the Details chart.
+const QQuickItem& card_scroller(const QQuickItem& chart) {
+  const QQuickItem* at = chart.parentItem();
+  while (at != nullptr and not at->inherits("QQuickFlickable")) {
+    at = at->parentItem();
+  }
+  REQUIRE(at != nullptr);
+  return *at;
+}
+
+/// Pensacola's Details with their chart drawn, zoomed to the middle quarter of
+/// its time: there is room to pan it either way.
+void open_zoomed_chart(KeysRig& rig) {
+  using mov::core::provider::Coops;
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.state().mapCamera()->current().has_value(); }, 5s));
+  rig.state().stationLayers()->install<Coops>(mov::test::four_coops_layer());
+  const auto id = mov::core::StationId<Coops>::make("8729840");
+  REQUIRE(id.has_value());
+  rig.state().selection()->select(mov::view::CatalogRef<Coops>{.id = *id});
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        const auto* const plots = rig.window().findChild<QQuickItem*>(
+            QStringLiteral("chartGestures"));
+        return rig.state().details()->kind() ==
+                   mov::app::Details::Kind::Ready and
+               plots != nullptr and plots->width() > 0 and plots->height() > 0;
+      },
+      30s));
+  rig.state().details()->chart()->zoomAt(0.5, 0.25);
+  // Let the selection's flight end before measuring.
+  static_cast<void>(mov::test::drive_until([] { return false; }, 1500ms));
+}
+
+}  // namespace
+
+// The owner's macOS report: a drag on the chart in Details panned the map
+// under it. The chart's DragHandler takes the press over from the item that
+// holds it; the map's took it over from the chart's in the same event.
+TEST_CASE("The pointer on a chart leaves the map's camera",
+          "[map-keys][overlay]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  open_zoomed_chart(rig);
+  mov::app::Chart& chart = *rig.state().details()->chart();
+
+  const auto check_plots = [&rig, &chart](const QQuickItem& plots) {
+    const QPointF from = centre_of(plots);
+    const auto start = [&chart] {
+      const auto viewport = chart.viewport();
+      REQUIRE(viewport.has_value());
+      return viewport->window().begin();
+    };
+    const auto map_stays = [&rig](const char* what, const auto& gesture) {
+      const QGeoCoordinate centre = rig.center();
+      const double zoom = rig.zoom();
+      gesture();
+      static_cast<void>(mov::test::drive_until([] { return false; }, 50ms));
+      INFO(what << ": moved " << rig.center().distanceTo(centre) << " m");
+      CHECK(rig.center().distanceTo(centre) < 1.0);
+      CHECK(std::abs(rig.zoom() - zoom) < 1e-6);
+    };
+    // The chart goes with the hand, and comes back with it.
+    map_stays("right", [&] {
+      const auto before = start();
+      rig.pointer().hold_after_drag(from, {90, 0});
+      CHECK(start() < before);
+      rig.pointer().release(from + QPointF{90, 0});
+    });
+    map_stays("left", [&] {
+      const auto before = start();
+      rig.pointer().hold_after_drag(from, {-90, 0});
+      CHECK(start() > before);
+      rig.pointer().release(from + QPointF{-90, 0});
+    });
+    map_stays("slanted", [&] { rig.pointer().drag(from, {60, 50}); });
+    map_stays("sideways, then down", [&] {
+      rig.pointer().hold_after_drag(from, {40, 0});
+      rig.pointer().drag_to(from + QPointF{40, 30});
+      rig.pointer().drag_to(from + QPointF{40, 60});
+      rig.pointer().release(from + QPointF{40, 60});
+    });
+    map_stays("down, then sideways", [&] {
+      rig.pointer().hold_after_drag(from, {0, 40});
+      rig.pointer().drag_to(from + QPointF{30, 40});
+      rig.pointer().drag_to(from + QPointF{60, 40});
+      rig.pointer().release(from + QPointF{60, 40});
+    });
+    // Not the chart's: at most the card scrolls.
+    static_cast<void>(mov::test::drive_until([] { return false; }, 700ms));
+    const auto still = start();
+    map_stays("up", [&] { rig.pointer().drag(from, {0, -60}); });
+    map_stays("down", [&] { rig.pointer().drag(from, {0, 60}); });
+    CHECK(start() == still);
+    map_stays("the wheel", [&] { rig.pointer().wheel(from, 360); });
+    map_stays("the wheel with Ctrl",
+              [&] { rig.pointer().wheel(from, 120, Qt::ControlModifier); });
+    map_stays("two fingers", [&] {
+      rig.pointer().scroll(from, 120);
+      rig.pointer().scroll(from, -120);
+    });
+    map_stays("a pinch", [&] { rig.pointer().pinch(from, 1.5); });
+  };
+
+  SECTION("in a card that shows it all") {
+    const QQuickItem& scroller = card_scroller(rig.item("detailsChart"));
+    REQUIRE_FALSE(scroller.property("interactive").toBool());
+    check_plots(rig.item("chartGestures"));
+  }
+  SECTION("in a card that scrolls") {
+    rig.window().resize(960, 600);
+    const QQuickItem& scroller = card_scroller(rig.item("detailsChart"));
+    REQUIRE(mov::test::drive_until(
+        [&] { return scroller.property("interactive").toBool(); }, 5s));
+    check_plots(rig.item("chartGestures"));
+  }
+  SECTION("in the expanded chart") {
+    auto* const expanded =
+        rig.window().findChild<QObject*>(QStringLiteral("expandedChart"));
+    REQUIRE(expanded != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(expanded, "open"));
+    const QQuickItem* plots = nullptr;
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          plots =
+              expanded->findChild<QQuickItem*>(QStringLiteral("chartGestures"));
+          return expanded->property("opened").toBool() and plots != nullptr and
+                 plots->width() > 0 and plots->height() > 0;
+        },
+        5s));
+    check_plots(*plots);
+  }
+}
+
+// So that the cases above fail where nothing pans or pinches the map.
+TEST_CASE("A drag and a pinch on the bare map move it", "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  const QGeoCoordinate centre = rig.center();
+  rig.pointer().hold_after_drag(rig.middle(), {80, 40});
+  CHECK(rig.center().distanceTo(centre) > 1000.0);
+  rig.pointer().release(rig.middle() + QPointF{80, 40});
+  const double zoom = rig.zoom();
+  rig.pointer().pinch(rig.middle(), 1.5);
+  CHECK(rig.zoom() - zoom == Catch::Approx(std::log2(1.5)));
 }

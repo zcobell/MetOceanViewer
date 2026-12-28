@@ -22,7 +22,7 @@ struct DatumRewrite;
 enum class AssumeUnitError : std::uint8_t { already_set };
 enum class AssumeDatumError : std::uint8_t { already_set, not_applicable };
 
-/// What a series measures, how it is labelled, its unit and its vertical
+/// What a series measures, how it is labeled, its unit and its vertical
 /// datum. Invariant: a datum is engaged only if
 /// datum_applicable(quantity()). make cannot set a datum, so it is total;
 /// assume_datum is the one checked way to add one. An engaged unit or datum
@@ -50,13 +50,13 @@ class SeriesMeta {
   [[nodiscard]] const QuantityId& quantity() const& noexcept {
     return f_.quantity;
   }
-  const QuantityId& quantity() const&& = delete;
+  [[nodiscard]] const QuantityId& quantity() const&& = delete;
   [[nodiscard]] std::string_view label() const& noexcept { return f_.label; }
-  std::string_view label() const&& = delete;
+  [[nodiscard]] std::string_view label() const&& = delete;
   [[nodiscard]] const std::optional<Unit>& unit() const& noexcept {
     return f_.unit;
   }
-  const std::optional<Unit>& unit() const&& = delete;
+  [[nodiscard]] const std::optional<Unit>& unit() const&& = delete;
   [[nodiscard]] std::optional<VerticalDatum> datum() const noexcept {
     return datum_;
   }

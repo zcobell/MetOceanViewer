@@ -9,6 +9,7 @@
 #include <QPointF>
 #include <QQuickItem>
 #include <QString>
+#include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 
@@ -143,6 +144,20 @@ TEST_CASE("A ModalHost whose opener is gone closes quietly", "[ui][controls]") {
   // fails the test (QuickHarness).
   harness.press_key(Qt::Key_Escape);
   CHECK(wait_until_closed(*host));
+}
+
+TEST_CASE("A ModalHost whose opener was hidden gives the focus elsewhere",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, modal_host));
+  QObject* const host = popup_named(harness, "host");
+  QQuickItem* const beneath = item_named(harness, "beneath");
+  REQUIRE(host->setProperty("focusFallback", QVariant::fromValue(beneath)));
+  static_cast<void>(open_host_from_keyboard(harness));
+  item_named(harness, "opener")->setVisible(false);
+  harness.press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(*host));
+  CHECK(beneath->hasActiveFocus());
 }
 
 TEST_CASE("The scrim takes clicks without closing the ModalHost",

@@ -6,13 +6,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import MetOceanViewer.Design
 
-// The station search's list under the search field (docs/gui-design.md
-// §4.8, mockup A2's SearchDropdown): with an empty field the favorites,
-// then the recents; with text the favorites that match it, then the other
-// matches. The provider chip limits the matches; a line of the keys ends
-// it. Each row's star adds or removes a favorite. The Shell places it under the search field; its
-// keys arrive through the field, which keeps the focus (TopRow): ↑ ↓ move,
-// Enter chooses, Ctrl Enter toggles the favorite, Esc closes. A click
+// The station search's list under the search field (docs/gui-design.md §4.8):
+// with an empty field the favorites, then the recents; with text the favorites
+// that match it, then the other matches. The provider chip limits the matches;
+// a line of the keys ends it. Each row's star adds or removes a favorite. The
+// Shell places it under the search field; its keys arrive through the field,
+// which keeps the focus (TopRow): ↑ ↓ move, Enter chooses, Ctrl Enter toggles
+// the favorite, Shift Enter adds the station to compare, Esc closes. A click
 // chooses a row, and moving the pointer over one makes it current. Rows are
 // named to C++ by index only (§4.2).
 Card {
@@ -55,6 +55,12 @@ Card {
             return;
         list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + step));
         list.positionViewAtIndex(list.currentIndex, ListView.Contain);
+    }
+
+    // The list stays open, for the next one.
+    function compareCurrent() {
+        if (list.currentIndex >= 0)
+            panel.search.addToCompare(list.currentIndex);
     }
 
     function chooseCurrent() {
@@ -102,13 +108,13 @@ Card {
                 focusPolicy: Qt.NoFocus
                 text: panel.search.scopeNames[panel.search.scopeIndex] + " ▾"
                 Accessible.name: qsTr("Sources: %1").arg(panel.search.scopeNames[panel.search.scopeIndex])
-                onClicked: scopeMenu.open()
+                onClicked: scopeMenu.toggle()
 
                 Menu {
                     id: scopeMenu
 
                     objectName: "scopeMenu"
-                    y: parent.height
+                    y: parent.height + Tokens.space1
                     x: parent.width - scopeMenu.width
                 }
 
@@ -312,7 +318,7 @@ Card {
             leftPadding: Tokens.space2
             topPadding: Tokens.space1
             bottomPadding: Tokens.space1
-            text: qsTr("↑ ↓ move · Enter select and zoom · %1 favorite · Esc close").arg(Qt.platform.os === "osx" ? "⌘ Enter" : "Ctrl Enter")
+            text: qsTr("↑ ↓ move · Enter select and zoom · %1 favorite · %2 compare · Esc close").arg(Qt.platform.os === "osx" ? "⌘ Enter" : "Ctrl Enter").arg(Qt.platform.os === "osx" ? "⇧ Enter" : "Shift Enter")
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
             elide: Text.ElideRight

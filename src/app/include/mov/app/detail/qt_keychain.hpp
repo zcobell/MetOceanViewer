@@ -10,6 +10,7 @@
 
 #include <qt6keychain/keychain.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string_view>
@@ -49,12 +50,9 @@ inline constexpr KeychainPlatform this_platform =
       "Could not connect: ",
       "Cannot autolaunch D-Bus",
   };
-  for (const std::string_view sign : signs) {
-    if (message.find(sign) != std::string_view::npos) {
-      return true;
-    }
-  }
-  return false;
+  return std::ranges::any_of(signs, [message](std::string_view sign) {
+    return message.contains(sign);
+  });
 }
 
 /// The status of a finished job (decision 94): NoBackendAvailable and

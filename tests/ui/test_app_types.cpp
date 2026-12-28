@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -78,8 +79,10 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
+  QThreadPool image_pool;
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
+                            .chart_timers = time,
                             .zones = zones,
                             .settings_report = report,
                             .settings_store = store,
@@ -94,6 +97,8 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
                             .secrets = secrets,
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
+                            .image_page = {},
+                            .image_pool = image_pool,
                             .home_country = std::nullopt}};
   mov::test::PointSink sink;
   QuickHarness harness;
@@ -131,9 +136,13 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
             QStringLiteral("Custom range")});
   // The menus are list models QML sees as MenuListModel.
   CHECK(probe.property("productMenuTotal").toInt() == 0);
+  CHECK(probe.property("comparePanel").value<QObject*>() ==
+        state.comparePanel());
+  CHECK(probe.property("compareCount").toString() == "0 of 6");
   CHECK(probe.property("details").value<QObject*>() == state.details());
   // Nothing is selected: Empty.
   CHECK(probe.property("detailsEmpty").toBool());
+  CHECK(probe.property("nothingFailed").toBool());
   CHECK(probe.property("series").value<QObject*>() ==
         state.details()->series());
   CHECK(probe.property("stats").value<QObject*>() == state.details()->stats());
@@ -144,6 +153,8 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(not probe.property("overStation").toBool());
   CHECK(probe.property("mapMarks").value<QObject*>() == state.mapMarks());
   CHECK(not probe.property("selectedMarkShown").toBool());
+  CHECK(not probe.property("fliesOut").toBool());
+  CHECK(probe.property("trialOfList").toBool());
   CHECK(not probe.property("refreshing").toBool());
   CHECK(probe.property("firstRun").value<QObject*>() == state.firstRun());
   CHECK(probe.property("firstRunShown").toBool());
@@ -166,6 +177,13 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
     REQUIRE(pensacola.has_value());
     CHECK((view.has_value() and
            view->box.contains(mov::core::to_mercator(*pensacola))));
+  }
+
+  SECTION("Compare mode, set from QML") {
+    CHECK_FALSE(probe.property("comparing").toBool());
+    REQUIRE(QMetaObject::invokeMethod(&probe, "compare"));
+    CHECK(state.comparePanel()->comparing());
+    CHECK(probe.property("comparing").toBool());
   }
 
   SECTION("Appearance and its Theme enum") {

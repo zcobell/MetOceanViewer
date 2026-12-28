@@ -5,14 +5,15 @@ import QtQuick
 import QtQuick.Templates as T
 
 // A dialog (docs/gui-design.md §6.4): a ModalHost with a header (an
-// optional icon, the title, an optional subtitle and a Close button), the
-// body inside `bodyPadding`, and an optional footer of buttons at the
-// right, each part divided from the next by a line.
+// optional icon, the title, an optional subtitle, optional controls and a
+// Close button), the body inside `bodyPadding`, and an optional footer of
+// buttons at the right, each part divided from the next by a line.
 //
 //     DialogFrame {
 //         title: qsTr("Settings")
 //         subtitle: qsTr("Changes apply immediately")
 //         glyph: Icons.settings
+//         headerControls: IconButton { ... }   // left of Close
 //         SettingsPage { ... }            // the body: one item, or a layout
 //         buttons: Button { text: qsTr("Done"); onClicked: ... }
 //     }
@@ -38,6 +39,10 @@ ModalHost {
     property real bodyPadding: Tokens.space6
     // The body: the dialog's children.
     default property alias body: bodyPane.contentData
+    // Controls in the header, laid out left to right, the last beside Close. Tab
+    // goes through them in that order, then to Close and the body. None, or none
+    // that is visible, take no room.
+    property alias headerControls: controlRow.data
     // The footer's buttons, laid out left to right at its right end.
     property alias buttons: buttonRow.data
 
@@ -45,8 +50,8 @@ ModalHost {
     // into bodyPane, not here.
     contentData: Item {
         anchors.fill: parent
-        implicitWidth: Math.max(header.implicitWidth, bodyPane.implicitWidth, footer.visible ? footer.implicitWidth : 0)
-        implicitHeight: header.implicitHeight + bodyPane.implicitHeight + (footer.visible ? footer.implicitHeight : 0)
+        implicitWidth: Math.max(header.implicitWidth, bodyPane.implicitWidth, footer.hasButtons ? footer.implicitWidth : 0)
+        implicitHeight: header.implicitHeight + bodyPane.implicitHeight + (footer.hasButtons ? footer.implicitHeight : 0)
 
         Item {
             id: header
@@ -56,15 +61,18 @@ ModalHost {
             readonly property real leading: Tokens.space6
             readonly property real gap: Tokens.space3
             readonly property real trailing: Tokens.space4
+            // Asked instead of the tile's `visible`, which is false once the
+            // dialog has closed and only its picture shows (Leaving).
+            readonly property bool hasTile: frame.glyph !== ""
 
             objectName: "header"
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            // Its widest: the margins, the tile, the longer title line and
-            // the Close button, each gap once.
-            implicitWidth: header.leading + (tile.visible ? tile.width + header.gap : 0) + Math.max(titleLabel.implicitWidth, subtitleLabel.implicitWidth) + header.gap + closeButton.implicitWidth + header.trailing
-            implicitHeight: Math.max(tile.height, titles.implicitHeight, closeButton.implicitHeight) + 2 * Tokens.space5
+            // Its widest: the margins, the tile, the longer title line, the
+            // controls and the Close button, each gap once.
+            implicitWidth: header.leading + (header.hasTile ? tile.width + header.gap : 0) + Math.max(titleLabel.implicitWidth, subtitleLabel.implicitWidth) + header.gap + (controlRow.implicitWidth > 0 ? controlRow.implicitWidth + controlRow.spacing : 0) + closeButton.implicitWidth + header.trailing
+            implicitHeight: Math.max(tile.height, titles.implicitHeight, controlRow.implicitHeight, closeButton.implicitHeight) + 2 * Tokens.space5
             height: header.implicitHeight
 
             Rectangle {
@@ -76,7 +84,7 @@ ModalHost {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Tokens.controlHeight
                 height: Tokens.controlHeight
-                visible: frame.glyph !== ""
+                visible: header.hasTile
                 radius: Tokens.radiusMedium
                 color: Tokens.accentSoft
 
@@ -90,9 +98,9 @@ ModalHost {
             Column {
                 id: titles
 
-                anchors.left: tile.visible ? tile.right : parent.left
-                anchors.leftMargin: tile.visible ? header.gap : header.leading
-                anchors.right: closeButton.left
+                anchors.left: header.hasTile ? tile.right : parent.left
+                anchors.leftMargin: header.hasTile ? header.gap : header.leading
+                anchors.right: controlRow.left
                 anchors.rightMargin: header.gap
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -116,6 +124,17 @@ ModalHost {
                     color: Tokens.textSecondary
                     font.pixelSize: Tokens.labelSize
                 }
+            }
+
+            Row {
+                id: controlRow
+
+                objectName: "headerControls"
+                anchors.right: closeButton.left
+                // Without a control the titles reach as far as to Close.
+                anchors.rightMargin: controlRow.implicitWidth > 0 ? controlRow.spacing : 0
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Tokens.space2
             }
 
             IconButton {
@@ -143,7 +162,7 @@ ModalHost {
 
             objectName: "body"
             anchors.top: header.bottom
-            anchors.bottom: footer.visible ? footer.top : parent.bottom
+            anchors.bottom: footer.hasButtons ? footer.top : parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             implicitWidth: bodyPane.implicitContentWidth + bodyPane.leftPadding + bodyPane.rightPadding
@@ -158,6 +177,9 @@ ModalHost {
         Item {
             id: footer
 
+            // As header.hasTile.
+            readonly property bool hasButtons: buttonRow.children.length > 0
+
             objectName: "footer"
             anchors.bottom: parent.bottom
             anchors.left: parent.left
@@ -165,7 +187,7 @@ ModalHost {
             implicitWidth: buttonRow.implicitWidth + 2 * Tokens.space6
             implicitHeight: buttonRow.implicitHeight + 2 * Tokens.space4
             height: footer.implicitHeight
-            visible: buttonRow.children.length > 0
+            visible: footer.hasButtons
 
             Divider {
                 objectName: "footerDivider"

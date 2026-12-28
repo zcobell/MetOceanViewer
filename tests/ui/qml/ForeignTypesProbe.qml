@@ -34,14 +34,34 @@ Item {
     readonly property MapMarks mapMarks: probe.appState.mapMarks
     readonly property stationMark selectedMark: probe.mapMarks.selected
     readonly property bool selectedMarkShown: probe.selectedMark.shown
+    readonly property StationsHere stationsHere: probe.appState.stationsHere
+    readonly property StationChoices choices: probe.stationsHere.rows
+    readonly property flyOutLayout noFlyOut: probe.stationsHere.flyOut(Qt.point(0, 0), Qt.rect(0, 0, 0, 0))
+    readonly property bool fliesOut: probe.noFlyOut.fits
+    readonly property AlsoHere alsoHere: probe.appState.alsoHere
+    readonly property OverlapTrial overlapTrial: probe.appState.overlapTrial
+    readonly property bool trialOfList: probe.overlapTrial.version === OverlapTrial.List && probe.overlapTrial.opensOn === OverlapTrial.SecondClick
     readonly property Query query: probe.appState.query
+    readonly property RangeField range: probe.query
     readonly property list<string> rangeNames: probe.query.rangeNames
     readonly property MenuListModel productMenu: probe.query.productMenu
     readonly property int productMenuTotal: probe.productMenu.total
+    readonly property ComparePanel comparePanel: probe.appState.comparePanel
+    readonly property string compareCount: `${probe.comparePanel.count} of ${probe.comparePanel.capacity}`
+    readonly property bool comparing: probe.comparePanel.comparing
+    readonly property Chart compareChart: probe.comparePanel.chart
+    readonly property RangeField compareRange: probe.comparePanel.range
+    readonly property string compareMeasure: probe.comparePanel.measureNames[probe.comparePanel.measureIndex] ?? ""
+    readonly property int problemRow: ComparePanel.Problem
+    readonly property int retryAction: ComparePanel.Retry
     readonly property Details details: probe.appState.details
     readonly property bool detailsEmpty: probe.details.kind === Details.Empty
+    readonly property bool nothingFailed: probe.details.severity === Severity.Info
     readonly property SeriesListModel series: probe.details.series
     readonly property StatListModel stats: probe.details.stats
+    readonly property Export exporter: probe.appState.exporter
+    readonly property bool exporting: probe.exporter.busy
+    readonly property string csvRefusal: probe.exporter.refusal(Export.Station, Export.Csv, Export.Shown, Export.Whole)
     readonly property bool refreshing: probe.catalogRefresher.refreshing
     readonly property FirstRun firstRun: probe.appState.firstRun
     readonly property bool firstRunShown: probe.firstRun.shown
@@ -61,6 +81,14 @@ Item {
 
     function chooseDark() {
         probe.appearance.theme = Appearance.Dark;
+    }
+
+    function noRange(): bool {
+        return probe.range.setCustomRange(0, 0) === RangeField.EmptyOrInverted;
+    }
+
+    function compare() {
+        probe.comparePanel.comparing = true;
     }
 
     property geoPoint home: ({

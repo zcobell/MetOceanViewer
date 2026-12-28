@@ -8,13 +8,18 @@
 #include <optional>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/also_here.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/compare.hpp"
+#include "mov/app/compare_panel.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/image_page.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
@@ -24,8 +29,10 @@
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/quit_guard.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/secret_store.hpp"
@@ -36,8 +43,10 @@
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/side_panel_state.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/app/stations_here.hpp"
 #include "mov/app/tile_cache_clearer.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/usgs_key.hpp"
@@ -48,6 +57,8 @@
 #include "mov/providers/update_check.hpp"
 #include "mov/view/country.hpp"
 
+class QThreadPool;
+
 namespace mov::app {
 
 /// What AppState may pass to the view-models it builds: references into
@@ -56,6 +67,9 @@ namespace mov::app {
 struct AppStateServices {
   Clock& clock;
   TimerSource& timer_source;
+  /// The charts' (Details, compare): a zero delay of theirs ends before the
+  /// window's next frame.
+  TimerSource& chart_timers;
   /// The platform's time zones, for the query and Settings.
   const ZoneSource& zones;
   /// What the startup read of the settings file found, told in a toast.
@@ -83,8 +97,14 @@ struct AppStateServices {
   const SecretStore& secrets;
   /// Whether Mapbox takes the token (MapboxSetting).
   MapboxTokenCheck& mapbox_check;
-  /// Add data's detections and netCDF reads (§3.4).
+  /// Add data's detections and netCDF reads, and an export's netCDF write
+  /// (§3.4).
   NetcdfQueue& netcdf;
+  /// The page and the painter of an exported image: ui's, over QImage and
+  /// QPdfWriter.
+  ImagePageSource image_page;
+  /// Where images are painted (ExportServices::image_pool).
+  QThreadPool& image_pool;
   /// The home country (system_country): first in the Data tab (decision
   /// 113), and the one whose networks a first run shows (decision 122).
   std::optional<view::CountryCode> home_country;
@@ -113,11 +133,21 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::Selection* selection READ selection CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapPointer* mapPointer READ mapPointer CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapMarks* mapMarks READ mapMarks CONSTANT FINAL)
+  Q_PROPERTY(
+      mov::app::StationsHere* stationsHere READ stationsHere CONSTANT FINAL)
+  Q_PROPERTY(mov::app::AlsoHere* alsoHere READ alsoHere CONSTANT FINAL)
+  Q_PROPERTY(
+      mov::app::OverlapTrial* overlapTrial READ overlapTrial CONSTANT FINAL)
   Q_PROPERTY(mov::app::DisplaySetting* displaySetting READ displaySetting
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
+  Q_PROPERTY(
+      mov::app::ComparePanel* comparePanel READ comparePanel CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapScale* mapScale READ mapScale CONSTANT FINAL)
   Q_PROPERTY(mov::app::Details* details READ details CONSTANT FINAL)
+  /// `export` is a word of QML's language.
+  Q_PROPERTY(mov::app::Export* exporter READ exporter CONSTANT FINAL)
+  Q_PROPERTY(mov::app::QuitGuard* quitGuard READ quitGuard CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::FirstRun* firstRun READ firstRun CONSTANT FINAL)
@@ -155,12 +185,24 @@ class AppState : public QObject {
   [[nodiscard]] Selection* selection() noexcept { return &selection_; }
   [[nodiscard]] MapPointer* mapPointer() noexcept { return &map_pointer_; }
   [[nodiscard]] MapMarks* mapMarks() noexcept { return &map_marks_; }
+  [[nodiscard]] StationsHere* stationsHere() noexcept {
+    return &stations_here_;
+  }
+  [[nodiscard]] AlsoHere* alsoHere() noexcept { return &also_here_; }
+  [[nodiscard]] OverlapTrial* overlapTrial() noexcept {
+    return &overlap_trial_;
+  }
   [[nodiscard]] DisplaySetting* displaySetting() noexcept {
     return &display_setting_;
   }
   [[nodiscard]] Query* query() noexcept { return &query_; }
+  [[nodiscard]] ComparePanel* comparePanel() noexcept {
+    return &compare_.panel();
+  }
   [[nodiscard]] MapScale* mapScale() noexcept { return &map_scale_; }
   [[nodiscard]] Details* details() noexcept { return &details_; }
+  [[nodiscard]] Export* exporter() noexcept { return &export_; }
+  [[nodiscard]] QuitGuard* quitGuard() noexcept { return &quit_guard_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
   }
@@ -187,12 +229,22 @@ class AppState : public QObject {
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
     return selection_fetch_;
   }
+  /// The compared stations; its panel shows them to QML.
+  [[nodiscard]] Compare& compare() noexcept { return compare_; }
   /// The composition starts it when the window is first exposed (§4.5).
   [[nodiscard]] CatalogStartup& catalog_startup() noexcept {
     return catalog_startup_;
   }
 
  private:
+  /// Where every station is found.
+  [[nodiscard]] StationSources stations() noexcept {
+    return {.catalogs = station_layers_, .projects = project_layers_};
+  }
+
+  /// The connections between the parts, once all stand.
+  void connect_parts(const AppStateServices& services);
+
   // Declared before what refers to them: destroyed after.
   Appearance appearance_;
   NotificationListModel notifications_;
@@ -202,13 +254,19 @@ class AppState : public QObject {
   MapboxSetting mapbox_;
   MapSettings map_settings_;
   Selection selection_;
-  MapPointer map_pointer_;
-  MapMarks map_marks_;
   DisplaySetting display_setting_;
   Query query_;
   MapScale map_scale_;
   SelectionFetch selection_fetch_;
   Details details_;
+  Compare compare_;
+  OverlapTrial overlap_trial_;
+  StationsHere stations_here_;
+  AlsoHere also_here_;
+  MapPointer map_pointer_;
+  MapMarks map_marks_;
+  Export export_;
+  QuitGuard quit_guard_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
   FirstRun first_run_;

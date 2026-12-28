@@ -15,7 +15,6 @@
 #include <iterator>
 #include <map>
 #include <optional>
-#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -152,12 +151,15 @@ enum class Skip : std::uint8_t {
   type     // a tide-prediction type that is not R or S
 };
 
-constexpr std::array skip_tokens{
-    std::string_view{"id"},       std::string_view{"name"},
-    std::string_view{"position"}, std::string_view{"dates"},
-    std::string_view{"sensors"},  std::string_view{"member"},
-    std::string_view{"type"}};
-static_assert(skip_tokens.size() == static_cast<std::size_t>(Skip::type) + 1);
+constexpr auto skip_tokens = std::to_array<io::detail::ReasonToken<Skip>>(
+    {{.reason = Skip::id, .token = "id"},
+     {.reason = Skip::name, .token = "name"},
+     {.reason = Skip::position, .token = "position"},
+     {.reason = Skip::dates, .token = "dates"},
+     {.reason = Skip::sensors, .token = "sensors"},
+     {.reason = Skip::member, .token = "member"},
+     {.reason = Skip::type, .token = "type"}});
+static_assert(io::detail::names_every_reason(skip_tokens, Skip::type));
 
 // station_skipped by reason, in the order above.
 class Skipped {
@@ -165,12 +167,8 @@ class Skipped {
   void add(Skip why) noexcept { ++counts_.at(static_cast<std::size_t>(why)); }
 
   void report(std::vector<Warning>& warnings) const {
-    // One count per token, by the array types.
-    for (const auto [token, count] : std::views::zip(skip_tokens, counts_)) {
-      append_if_counted(warnings, {.code = WarningCode::station_skipped,
-                                   .subject = std::string{token},
-                                   .count = count});
-    }
+    io::detail::append_counts(warnings, WarningCode::station_skipped,
+                              skip_tokens, counts_);
   }
 
  private:
@@ -486,9 +484,7 @@ Kept<StationRecord> station_of(const json::Value& station,
   if (not offer) {
     return std::unexpected{offer.error()};
   }
-  for (const auto& [sensor_name, count] : unknown_here) {
-    unknown[sensor_name] += count;
-  }
+  io::detail::add_counts(unknown, unknown_here);
   listed->validity = *validity;
   return StationRecord{.station = *std::move(listed),
                        .observed = offer->observed,

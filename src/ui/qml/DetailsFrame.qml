@@ -1,43 +1,107 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Details panel's frame (docs/gui-design.md §4.7, §6.6), on the right
-// while a station is selected. Its header is the selected station's
-// (Details): the provider's badge, the provider and station type, the
-// name, the id and position; then the favorite star (a check box: whether
-// the station is a favorite, Favorites), Download and Expand (Phase 5),
-// disabled until then, and Close, which clears the selection. Under the
-// header, `pinned` (the Shell's QueryBar), which never scrolls. Its content
-// is the items declared inside it (a default content slot): the Shell puts
-// the DetailsPanel there. The content scrolls under the header and the
-// pinned item when the frame is shorter than it.
+// The Details card (docs/gui-design.md §4.7, §6.6), on the right while a
+// station is selected, and in Compare mode with or without one
+// (docs/chart-design.md §7.3). Its header names what the content is of: the
+// station (StationHeading), or the compared stations (CompareHeading). Beside
+// it are buttons that stay in both modes: Compare, with the number of compared
+// stations; Export, which asks for the export dialog; Expand, which asks for the
+// chart over the window, once there is one; and Close, which clears the
+// selection and ends Compare mode. The favorite star is the station's alone. In
+// its place Compare mode has the button that takes every station out, once there
+// are two (at one, the row's cross does the same).
+//
+// Under the header is `pinned`, which never scrolls: the Shell's QueryBar, or
+// CompareBar. The items declared inside the frame are its content: the Shell's
+// DetailsPanel, or CompareContent. It scrolls under the header and what is
+// pinned when the frame is shorter than it.
 //
 // When it hides with the focus inside (Close, or the selection cleared
-// elsewhere), the focus goes to `focusFallback`, the map (FocusReturn).
+// elsewhere), the focus goes to `focusFallback`, the map (FocusReturn). When
+// only the item with the focus goes, as the chart does for a fetch, the focus
+// stays in the frame: on `contentFocus`, else on Close.
 Card {
     id: frame
 
-    // The badge's color and glyph: the source's row of Tokens.sourceStyles.
-    readonly property var sourceStyle: Tokens.sourceStyle(frame.details.sourceToken, frame.details.sourceSlot)
+    readonly property bool comparing: frame.comparePanel?.comparing ?? false
 
     required property Selection selection
     required property Details details
+    // Compare mode: the frame shows the compared stations. Without a panel
+    // there is no such mode, and no button for it.
+    property ComparePanel comparePanel: null
+    // The other stations at the selected one's place; null shows none.
+    property AlsoHere alsoHere: null
     // The star's favorites; without them the star is disabled.
     property Favorites favorites: null
+    // Where the focus goes when Compare mode's or Station mode's content hides
+    // with it.
+    readonly property alias modeButton: compareButton
+    // There is something to export, or an export to cancel: its button is
+    // enabled.
+    property bool exportOffered: false
     // Where the focus goes when the frame hides with it.
     property Item focusFallback: null
+    // The content's item to go on from when the one with the focus is gone; null
+    // while it has none.
+    property Item contentFocus: null
     // The content, under the header.
     default property alias content: slot.data
     // Pinned under the header, above the content: the Details bar.
     property alias pinned: pinnedSlot.data
+    // There is a chart to show over the window.
+    property bool expandOffered: false
+    // The height of the plots in the content, 0 without a chart: they give way
+    // while the card grows.
+    property real plotsHeight: 0
+    // How far the card's lower edge and what stands under the plots still are
+    // from their places. The card is `cardLag` shorter than it asks to be.
+    readonly property CardGrowth growth: CardGrowth {
+        cardHeight: frame.implicitHeight
+        plotsHeight: frame.plotsHeight
+        steady: frame.visible && own.drawn
+    }
+
+    // Expand was pressed.
+    signal expandRequested
+    // The export button was pressed: the Shell opens the export dialog.
+    signal exportRequested
+    // All compared stations are to go. `byKeyboard`: the button's ring showed.
+    signal clearCompareRequested(bool byKeyboard)
 
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
-    Accessible.name: qsTr("Details")
+    Accessible.name: frame.comparing ? qsTr("Compare") : qsTr("Details")
+
+    readonly property QtObject painted: QtObject {
+        id: own
+
+        // A frame has shown the card since it opened.
+        property bool drawn: false
+
+        function show() {
+            own.drawn = frame.visible;
+        }
+    }
+    onVisibleChanged: own.drawn = false
+    readonly property Connections frames: Connections {
+        target: frame.Window.window
+        enabled: frame.visible && !own.drawn
+
+        // On this thread, before the frame is laid out; the call comes after it.
+        // frameSwapped comes from the render thread, and QML leaks an object for
+        // each signal it handles from another thread.
+        function onAfterAnimating() {
+            Qt.callLater(own.show);
+        }
+    }
 
     // Set, not declared as a child: a child of this file would go to the
     // content slot.
@@ -48,46 +112,20 @@ Card {
             Layout.fillWidth: true
             spacing: Tokens.space3
 
-            Rectangle {
-                Layout.alignment: Qt.AlignTop
-                implicitWidth: Tokens.detailsBadgeSize
-                implicitHeight: Tokens.detailsBadgeSize
-                radius: Tokens.radiusMedium
-                color: Qt.alpha(frame.sourceStyle.color, Tokens.dark ? 0.22 : 0.12)
-
-                Icon {
-                    anchors.centerIn: parent
-                    glyph: frame.sourceStyle.glyph
-                    filled: true
-                    color: frame.sourceStyle.color
-                }
+            StationHeading {
+                objectName: "stationHeading"
+                Layout.fillWidth: true
+                visible: !frame.comparing
+                details: frame.details
             }
 
-            ColumnLayout {
+            Loader {
                 Layout.fillWidth: true
-                spacing: 2
-
-                SectionHeading {
-                    objectName: "detailsProvider"
-                    Layout.fillWidth: true
-                    text: frame.details.stationType === "" ? frame.details.sourceName : qsTr("%1 · %2").arg(frame.details.sourceName).arg(frame.details.stationType)
-                    Accessible.role: Accessible.StaticText
-                }
-
-                TextLabel {
-                    objectName: "detailsStationName"
-                    Layout.fillWidth: true
-                    text: frame.details.stationName
-                    font.pixelSize: Tokens.titleSize
-                    font.weight: Tokens.weightSemiBold
-                    Accessible.role: Accessible.Heading
-                }
-
-                NumberLabel {
-                    Layout.fillWidth: true
-                    text: frame.details.position === "" ? frame.details.stationId : qsTr("%1  ·  %2").arg(frame.details.stationId).arg(frame.details.position)
-                    color: Tokens.textSecondary
-                    font.pixelSize: Tokens.labelSize
+                active: frame.comparing
+                visible: frame.comparing
+                sourceComponent: CompareHeading {
+                    objectName: "compareHeading"
+                    panel: frame.comparePanel
                 }
             }
 
@@ -99,6 +137,7 @@ Card {
                     id: star
 
                     objectName: "favoriteButton"
+                    visible: !frame.comparing
                     glyph: Icons.star
                     checkable: true
                     // Outline, or filled when the station is a favorite.
@@ -116,23 +155,78 @@ Card {
                 }
 
                 IconButton {
-                    glyph: Icons.download
-                    text: qsTr("Download data")
-                    enabled: false
+                    id: clearButton
+
+                    readonly property int stations: frame.comparePanel?.count ?? 0
+
+                    objectName: "compareClearButton"
+                    visible: frame.comparing && clearButton.stations >= 2
+                    glyph: Icons.playlist_remove
+                    text: qsTr("Remove all %1 stations from compare").arg(clearButton.stations)
+                    onClicked: frame.clearCompareRequested(clearButton.visualFocus)
+                }
+
+                // Compare mode on or off. Off, without a selected station, there
+                // is nothing to show, and the card closes.
+                IconButton {
+                    id: compareButton
+
+                    objectName: "compareButton"
+                    visible: frame.comparePanel !== null
+                    glyph: Icons.stacked_line_chart
+                    checkable: true
+                    badge: frame.comparePanel?.count ?? 0
+                    text: !frame.comparing ? qsTr("Compare") : frame.selection.active ? qsTr("Back to %1").arg(frame.details.stationName) : qsTr("Leave compare")
+                    Accessible.description: qsTr("%1 compared").arg(compareButton.badge)
+                    onToggled: {
+                        frame.comparePanel.comparing = compareButton.checked;
+                    }
+
+                    // Not a plain binding, which a click would break.
+                    Binding {
+                        compareButton.checked: frame.comparing
+                    }
                 }
 
                 IconButton {
+                    objectName: "downloadDataButton"
+                    glyph: Icons.download
+                    text: qsTr("Export data")
+                    enabled: frame.exportOffered
+                    onClicked: frame.exportRequested()
+                }
+
+                IconButton {
+                    objectName: "expandButton"
                     glyph: Icons.open_in_full
                     text: qsTr("Expand chart")
-                    enabled: false
+                    enabled: frame.expandOffered
+                    onClicked: frame.expandRequested()
                 }
 
                 IconButton {
+                    id: closeButton
+
                     objectName: "detailsCloseButton"
                     glyph: Icons.close
-                    text: qsTr("Close details")
-                    onClicked: frame.selection.clear()
+                    text: frame.comparing ? qsTr("Close compare") : qsTr("Close details")
+                    onClicked: {
+                        if (frame.comparePanel)
+                            frame.comparePanel.close();
+                        else
+                            frame.selection.clear();
+                    }
                 }
+            }
+        }
+
+        Loader {
+            Layout.fillWidth: true
+            active: frame.alsoHere !== null
+            visible: !frame.comparing && (frame.alsoHere?.rows.count ?? 0) > 0
+            sourceComponent: AlsoHereRow {
+                objectName: "alsoHereRow"
+                alsoHere: frame.alsoHere
             }
         }
 
@@ -147,22 +241,19 @@ Card {
 
         // The content scrolls when the Shell's cap leaves it less height
         // than it asks.
-        Flickable {
+        FocusScroller {
             id: scroller
 
+            // The chart's ring stands off it.
+            room: Tokens.space3
+            lag: frame.growth.cardLag
             Layout.fillWidth: true
             Layout.fillHeight: true
-            implicitHeight: slot.implicitHeight
-            contentWidth: width
-            contentHeight: slot.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: scroller.contentHeight > scroller.height
+            Layout.margins: -scroller.room
 
             ColumnLayout {
                 id: slot
 
-                width: scroller.width
                 spacing: Tokens.space4
             }
         }
@@ -171,5 +262,6 @@ Card {
     readonly property FocusReturn focusReturn: FocusReturn {
         area: frame
         fallback: frame.focusFallback
+        inside: frame.contentFocus ?? closeButton
     }
 }

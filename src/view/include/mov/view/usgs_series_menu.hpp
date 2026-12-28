@@ -158,7 +158,7 @@ static_assert(
           return core::usgs::ParameterCode::make(row.code).has_value();
         }));
 
-/// The groups in menu order; usgs_group_rank is a place in it.
+/// The groups in menu order.
 inline constexpr std::array usgs_group_order{
     usgs_flow_group, usgs_quality_group, usgs_weather_group, usgs_other_group,
     usgs_dormant_group};
@@ -215,11 +215,11 @@ class UsgsSeriesMenu {
   [[nodiscard]] const core::usgs::SiteSeries& site() const& noexcept {
     return site_;
   }
-  const core::usgs::SiteSeries& site() const&& = delete;
+  [[nodiscard]] const core::usgs::SiteSeries& site() const&& = delete;
   [[nodiscard]] std::span<const UsgsSeriesRow> rows() const& noexcept {
     return rows_;
   }
-  std::span<const UsgsSeriesRow> rows() const&& = delete;
+  [[nodiscard]] std::span<const UsgsSeriesRow> rows() const&& = delete;
   [[nodiscard]] std::optional<std::size_t> chosen_row() const noexcept {
     return chosen_;
   }

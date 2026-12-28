@@ -1,0 +1,14 @@
+A USGS Water Data API response (US Government work, public domain), for the
+gap rule of docs/chart-design.md section 5.1: a station whose reporting
+interval changes four times, 60, 30, 60, 30 and then 15 minutes.
+
+  usgs_07374000_2008-01.json.gz  Recorded 2026-12-24, 13:20Z, with curl from
+      https://api.waterdata.usgs.gov, without a key:
+      /ogcapi/v1/collections/continuous/items
+          ?time_series_id=31494a236cc7437bbfd6908e83fb5c07
+          &datetime=2008-01-06T00:00:00Z/2008-02-20T23:59:59Z
+          &properties=time,value,approval_status,qualifier
+          &skipGeometry=true&limit=50000&f=json
+      USGS-07374000 (Mississippi River at Baton Rouge), 00060, 2,019 values.
+      Cut: each feature's "id" is removed (random, and most of the size);
+      then gzipped.

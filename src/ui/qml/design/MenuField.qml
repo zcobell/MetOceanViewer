@@ -18,14 +18,14 @@ import QtQuick.Templates as T
 //         onActivated: row => query.chooseProduct(row)
 //     }
 //
-// The model is app's MenuListModel, or any list model with its roles
-// (label, detail, group, chosen, row), properties (filter, showDormant,
-// hiddenCount, hiddenGroup, chosenIndex) and signal rowsChanged: the field
-// writes what is typed to its `filter` and the model shows the rows that
-// match. Rows the model hides until asked (a USGS series with no recent
-// data) are behind a row at the end that shows them. New rows while it is
-// open start it over, unfiltered. `activated` gives the chosen row's `row` role, its
-// row in the whole list, whatever the filter shows.
+// The model is app's MenuListModel, or any list model with its roles (label,
+// detail, group, chosen, row), properties (filter, showDormant, hiddenCount,
+// hiddenGroup, chosenIndex) and signal rowsChanged: the field writes what is
+// typed to its `filter` and the model shows the rows that match. Rows the model
+// hides until asked (a USGS series with no recent data) are behind a row at the
+// end that shows them. New rows while it is open start it over, unfiltered.
+// `activated` gives the chosen row's `row` role, its row in the whole list,
+// whatever the filter shows.
 //
 // Open, the filter field has the focus: typing filters, Up and Down move
 // the highlight through the rows, Enter chooses the highlighted one, and
@@ -61,7 +61,7 @@ FieldButton {
         rowList.dismiss();
     }
 
-    onOpenRequested: rowList.open()
+    onOpenRequested: rowList.toggle()
     onAvailableChanged: {
         if (!control.available)
             control.dismiss();
@@ -262,7 +262,7 @@ FieldButton {
 
                     contentItem: Item {
                         implicitWidth: Math.max(optionText.implicitWidth, optionDetail.implicitWidth) + option.spacing + check.implicitWidth
-                        implicitHeight: optionText.implicitHeight + (optionDetail.visible ? optionDetail.implicitHeight : 0)
+                        implicitHeight: optionText.implicitHeight + (option.detail !== "" ? optionDetail.implicitHeight : 0)
 
                         TextLabel {
                             id: optionText
@@ -309,7 +309,7 @@ FieldButton {
 
                 footer: Item {
                     width: ListView.view ? ListView.view.width : 0
-                    height: showHidden.visible ? showHidden.height + Tokens.space1 : 0
+                    height: rowList.hiddenCount > 0 ? showHidden.height + Tokens.space1 : 0
 
                     T.ItemDelegate {
                         id: showHidden

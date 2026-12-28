@@ -80,12 +80,19 @@ struct ToastOrigin {
   std::vector<ToastAction> actions;
 };
 
-/// How far the work a toast is about has come: `done` of `total` (a total
-/// of 0 is not started).
+/// How far some work has come: `done` of `total`, which is not 0.
 struct ToastProgress {
   std::size_t done;
   std::size_t total;
   friend constexpr bool operator==(ToastProgress, ToastProgress) = default;
+};
+
+/// The work under way that a toast is about.
+struct ToastWork {
+  /// None for work that cannot say how far it is: the toast has no bar.
+  std::optional<ToastProgress> progress = std::nullopt;
+  friend constexpr bool operator==(const ToastWork&,
+                                   const ToastWork&) = default;
 };
 
 /// One notification.
@@ -105,10 +112,10 @@ struct Toast {
   /// toasts); a toast with an origin may have no actions and still be
   /// withdrawn.
   std::optional<ToastOrigin> origin;
-  /// Work under way, with a bar: the toast stays until its source updates
+  /// Work under way: the toast stays until its source updates
   /// it (NotificationListModel::update) or withdraws it. None for the
   /// rest.
-  std::optional<ToastProgress> progress = std::nullopt;
+  std::optional<ToastWork> work = std::nullopt;
 };
 
 }  // namespace mov::app

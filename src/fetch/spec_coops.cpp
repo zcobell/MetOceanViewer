@@ -13,6 +13,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/part.hpp"
 #include "mov/fetch/plan/coops.hpp"
@@ -113,17 +114,17 @@ std::expected<std::vector<SpelledWindow>, Error> DataSpec::initial(
     return std::unexpected{std::move(windows).error()};
   }
   // Every window's request is spelled before anything is sent.
-  std::vector<SpelledWindow> units;
-  units.reserve(windows->size());
-  for (const coops::Unit& w : *windows) {
-    auto spelled = wc::targets(request.station, request.product, w.window);
-    if (not spelled) {
-      return std::unexpected{Error{UnsupportedRange{.range = request.range}}};
-    }
-    units.push_back(
-        SpelledWindow{.window = w, .targets = to_targets(*std::move(spelled))});
-  }
-  return units;
+  return core::traverse(
+      *windows,
+      [&request](const coops::Unit& w) -> std::expected<SpelledWindow, Error> {
+        auto spelled = wc::targets(request.station, request.product, w.window);
+        if (not spelled) {
+          return std::unexpected{
+              Error{UnsupportedRange{.range = request.range}}};
+        }
+        return SpelledWindow{.window = w,
+                             .targets = to_targets(*std::move(spelled))};
+      });
 }
 
 std::expected<std::vector<SpelledWindow>, Error> DataSpec::next(

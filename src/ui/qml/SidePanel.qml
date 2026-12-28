@@ -6,17 +6,17 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import MetOceanViewer.Design
 
-// The drawer's panel beside the rail (docs/gui-design.md §6.6, decision
-// 104), drawn on the drawer's card (Shell.qml), so it has no surface of its
-// own: a frame with
-// the current tab's title, a button that hides the panel, and the pages,
-// the items declared inside it (a default content slot), one per rail tab
-// in the rail's order; the page at `currentIndex` shows. Under the pages,
-// pinned outside the scroller, the current tab's footer, if any: the
-// items of `footers`, one per tab in the same order (an empty Item for a
-// tab with none). A pane to screen readers, named by its tab. A page
-// taller than the panel scrolls, with a scroll indicator, and follows the
-// keyboard's focus.
+// The drawer's panel beside the rail (docs/gui-design.md §6.6, decision 104),
+// drawn on the drawer's card (Shell.qml), so it has no surface of its own: a
+// frame with the current tab's title, a button that hides the panel, and the
+// pages, the items declared inside it (a default content slot), one per rail
+// tab in the rail's order; the page at `currentIndex` shows. Under the pages,
+// pinned outside the scroller, the current tab's footer, if any: the items of
+// `footers`, one per tab in the same order (an empty Item for a tab with none);
+// a line over it shows while the page goes on under it. A pane to screen
+// readers, named by its tab. Its title and hide button are level with the
+// rail's first tab, which stands at the panel's top. A page taller than the
+// panel scrolls, with a scroll indicator, and follows the keyboard's focus.
 T.Pane {
     id: panel
 
@@ -34,19 +34,22 @@ T.Pane {
 
     implicitWidth: Tokens.sidePanelWidth
     implicitHeight: panel.implicitContentHeight + panel.topPadding + panel.bottomPadding
-    padding: Tokens.space2
+    padding: Tokens.space4
+    topPadding: Tokens.space2 + (Tokens.railTabHeight - Tokens.controlHeight) / 2
     background: null
     Accessible.name: panel.title
 
     // Set, not declared as a child: a child of this file would be a page.
     contentItem: ColumnLayout {
-        spacing: Tokens.space3
+        spacing: 0
 
         RowLayout {
             Layout.fillWidth: true
+            Layout.fillHeight: false
             spacing: Tokens.space2
 
             TextLabel {
+                objectName: "panelTitle"
                 Layout.fillWidth: true
                 text: panel.title
                 font.pixelSize: Tokens.titleSize
@@ -57,69 +60,45 @@ T.Pane {
 
             IconButton {
                 objectName: "hidePanelButton"
+                // Its icon ends near the content's edge, not its room.
+                Layout.rightMargin: -Tokens.space2
                 glyph: Icons.left_panel_close
                 text: qsTr("Hide panel")
                 onClicked: panel.hideRequested()
             }
         }
 
-        Flickable {
+        FocusScroller {
             id: scroller
-
-            // Scrolls `item`, inside the content, into view.
-            function reveal(item: Item) {
-                const top = item.mapToItem(scroller.contentItem, 0, 0).y;
-                if (top < scroller.contentY)
-                    scroller.contentY = top;
-                else if (top + item.height > scroller.contentY + scroller.height)
-                    scroller.contentY = top + item.height - scroller.height;
-            }
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-            implicitHeight: tabs.implicitHeight
-            contentWidth: width
-            contentHeight: tabs.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: scroller.contentHeight > scroller.height
+            Layout.margins: -scroller.room
+            Layout.topMargin: Tokens.space4 - scroller.room
+            // Its mark in the middle of the panel's margin.
+            roomRight: Tokens.space3
+            Layout.rightMargin: -scroller.roomRight
+            Layout.bottomMargin: 0
 
             StackLayout {
                 id: tabs
 
-                // The scroll indicator's strip is kept clear, scrolling or
-                // not, so the page's width never depends on its height.
-                width: scroller.width - Tokens.scrollIndicatorWidth - Tokens.space1
                 currentIndex: panel.currentIndex
             }
+        }
 
-            // Shown while the page is taller than the panel: where the
-            // view is in it. Attached, it is placed at the scroller's right
-            // edge and follows its position.
-            T.ScrollIndicator.vertical: T.ScrollIndicator {
-                objectName: "panelScrollIndicator"
-                implicitWidth: Tokens.scrollIndicatorWidth + Tokens.space1
-                padding: 0
-                rightPadding: Tokens.space1
-                Accessible.ignored: true
+        // Across the panel, at the edge the page is cut at.
+        Item {
+            Layout.fillWidth: true
+            Layout.leftMargin: -panel.leftPadding
+            Layout.rightMargin: Tokens.outlineWidth - panel.rightPadding
 
-                contentItem: Rectangle {
-                    implicitWidth: Tokens.scrollIndicatorWidth
-                    implicitHeight: Tokens.scrollIndicatorWidth
-                    radius: width / 2
-                    color: Tokens.textTertiary
-                    visible: scroller.interactive
-                }
-            }
-
-            Connections {
-                target: panel.Window.window
-
-                function onActiveFocusItemChanged() {
-                    const focused = panel.Window.activeFocusItem;
-                    if (focused && ItemTree.encloses(tabs, focused))
-                        scroller.reveal(focused);
-                }
+            Rectangle {
+                objectName: "footerLine"
+                width: parent.width
+                height: Tokens.outlineWidth
+                visible: footerTabs.visible && !scroller.atYEnd
+                color: Tokens.divider
             }
         }
 
@@ -128,6 +107,9 @@ T.Pane {
 
             objectName: "panelFooter"
             Layout.fillWidth: true
+            // A layout in a layout grows by default: only the page does here.
+            Layout.fillHeight: false
+            Layout.topMargin: Tokens.space3
             currentIndex: panel.currentIndex
             visible: (footerTabs.children[footerTabs.currentIndex]?.implicitHeight ?? 0) > 0
         }

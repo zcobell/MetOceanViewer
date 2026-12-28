@@ -20,6 +20,7 @@
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/view/compare_mark.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
@@ -130,14 +131,9 @@ static_assert(detail::gauge_holds_glyph(glyph_full_size_zoom, glyph_pixel_size),
               "glyph");
 
 /// The rings round the hovered and the selected station (docs/gui-design.md
-/// §5.5, layers 6 and 7 of §5.2): each a one-feature source and a circle
+/// §5.5, layers 7 and 8 of §5.2): each a one-feature source and a circle
 /// layer above every station layer.
 enum class Ring : std::uint8_t { hover, selection };
-
-/// How far out from the marker a ring starts. A ring is drawn around a
-/// gauge's marker, the largest of the catalog markers, whatever the
-/// station's kind.
-inline constexpr view::Pixels ring_gap = *view::Pixels::make(2);
 
 /// A ring's stroke: the selection's is the stronger.
 [[nodiscard]] constexpr view::Pixels ring_width(Ring ring) noexcept {
@@ -145,15 +141,94 @@ inline constexpr view::Pixels ring_gap = *view::Pixels::make(2);
                                  : *view::Pixels::make(2);
 }
 
-/// `circle-radius` of a ring: view::marker_radius of a gauge plus ring_gap
-/// at each of the gauge's radius stops; the stroke is drawn outside it.
+/// The marks of the compared stations (docs/chart-design.md §7.3): one
+/// source, a feature a member (app's MapMarks::compared, by the keys of
+/// view::compare_feature), and a layer for each of these, twice: the
+/// highlighted member's are of their own, above the others'. Layers alone order
+/// two stations' marks everywhere; the order of a source's features holds
+/// within one map tile only.
+///
+/// What one station may have at once, from the marker outward (round a gauge;
+/// the marks of a smaller marker start at the same radius, so the map shows
+/// between):
+/// 1. the member's ring, in its slot's color, with the halo under it, which
+///    also fills the gap to the marker. The highlighted member's ring fills the
+///    gap too;
+/// 2. the hover's or the selection's ring. On a station that is no member it
+///    takes the first place;
+/// 3. over all of them, at the top right, the member's letter
+///    (view::compare_letter_offset). It is over every other station's rings
+///    too.
+/// So no mark of a station hides another of its own, and a member's looks the
+/// same selected or not. A favorite has no mark on the map.
+///
+/// The halo and the letter's outline are MapPalette.markerStroke, on which
+/// every slot's color has 3:1 (test_tokens). The marks can therefore be told
+/// from whatever basemap lies under them.
+enum class CompareLayer : std::uint8_t { halo, ring, letter };
+
+/// The halo that shows outside the member's ring, which starts view::ring_gap
+/// out from the marker, as the others do; the highlighted member's starts at
+/// the marker.
+inline constexpr view::Pixels compare_halo_width = *view::Pixels::make(1);
+/// From a gauge's marker to the end of its member's halo, where the hover's or
+/// the selection's ring starts.
+inline constexpr view::Pixels compare_marks_width = *view::Pixels::make(
+    view::compare_ring_end.value() + compare_halo_width.value());
+
+/// The letter on its disc (view::compare_disc_size).
+inline constexpr view::Pixels compare_letter_size = *view::Pixels::make(11);
+
+/// The style ids of a compare layer, the highlighted member's or the others',
+/// and of the source of all six.
+[[nodiscard]] constexpr std::string_view style_id(CompareLayer layer,
+                                                  bool highlighted) noexcept {
+  switch (layer) {
+    case CompareLayer::halo:
+      return highlighted ? "compare-halo-highlighted" : "compare-halo";
+    case CompareLayer::ring:
+      return highlighted ? "compare-ring-highlighted" : "compare-ring";
+    case CompareLayer::letter:
+      break;
+  }
+  return highlighted ? "compare-letter-highlighted" : "compare-letter";
+}
+inline constexpr std::string_view compare_source_id = "compare";
+
+/// `circle-radius` of the hover's or the selection's ring, the stroke drawn
+/// outside it: at each of the gauge's radius stops, view::marker_radius plus
+/// view::ring_gap, or plus compare_marks_width for a feature with a member's
+/// letter.
 [[nodiscard]] QJsonArray ring_radius_expression();
+
+/// `icon-translate` of the letters: at each of the gauge's radius stops, from
+/// the station to the center of a letter at level 0
+/// (view::compare_letter_offset).
+[[nodiscard]] QJsonArray compare_letter_translate_expression();
+
+/// What a ring's halo shows outside the ring, over satellite imagery only
+/// (docs/gui-design.md §5.2): there the ring's color alone may be the
+/// ground's.
+inline constexpr view::Pixels ring_halo_width = *view::Pixels::make(1);
+
+/// `circle-stroke-width` of the halo under `ring`, from view::marker_radius
+/// to ring_halo_width outside the ring, so that it fills the ring's gap to the
+/// marker; round a compared station, whose own halo is there already, from
+/// the ring's inner edge. The halo's `circle-radius` is
+/// ring_halo_radius_expression.
+[[nodiscard]] QJsonArray ring_halo_width_expression(Ring ring);
+[[nodiscard]] QJsonArray ring_halo_radius_expression();
 
 /// The style ids of a ring: its circle layer and its GeoJSON source.
 struct RingStyleIds {
   std::string_view layer;
   std::string_view source;
 };
+
+/// The style id of the layer of a ring's halo, which draws the ring's source.
+[[nodiscard]] constexpr std::string_view halo_style_id(Ring ring) noexcept {
+  return ring == Ring::selection ? "selection-ring-halo" : "hover-ring-halo";
+}
 
 [[nodiscard]] constexpr RingStyleIds style_ids(Ring ring) noexcept {
   return ring == Ring::selection
@@ -332,20 +407,27 @@ class MapLayer {
 
   /// The layer's FilterParameter expression (layer_filter) for the shown
   /// types' tokens (StationLayers::shownTypes).
-  Q_INVOKABLE QVariantList filter(const QStringList& shownTypes) const;
+  Q_INVOKABLE [[nodiscard]] QVariantList filter(
+      const QStringList& shownTypes) const;
   /// The circle layer's layout: its visibility.
-  Q_INVOKABLE QJsonObject circleLayout(const QStringList& shownTypes) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject circleLayout(
+      const QStringList& shownTypes) const;
   /// The circle layer's paint: a disc of `fill` with a `stroke` ring, or
-  /// for a prediction layer a ring of `fill` and no disc; dimmed where
-  /// `active` is false.
-  Q_INVOKABLE QJsonObject circlePaint(const QColor& fill,
-                                      const QColor& stroke) const;
+  /// for a prediction layer a ring of `fill` round `inside` (transparent but
+  /// over satellite imagery); dimmed where `active` is false.
+  Q_INVOKABLE [[nodiscard]] QJsonObject circlePaint(const QColor& fill,
+                                                    const QColor& stroke,
+                                                    const QColor& inside) const;
   /// The glyph layer's layout: its provider's glyph image at
   /// glyphPixelSize / pixel ratio (the sprite is drawn at a pixel ratio,
   /// GlyphSprite's pathDevicePixelRatio, and MapLibre takes every image at
-  /// ratio 1), placed whatever overlaps it, and the visibility.
-  Q_INVOKABLE QJsonObject glyphLayout(const QStringList& shownTypes,
-                                      double devicePixelRatio) const;
+  /// ratio 1), placed whatever overlaps it, and the visibility. Hidden while
+  /// the ratio is 0, that is without a sprite: MapLibre asks for a tile's
+  /// images once and lays its symbols out without the missing ones, and an
+  /// image that comes later is not drawn there until something else lays the
+  /// tile out again. The change to visible does.
+  Q_INVOKABLE [[nodiscard]] QJsonObject glyphLayout(
+      const QStringList& shownTypes, double devicePixelRatio) const;
 
   friend bool operator==(const MapLayer&, const MapLayer&) = default;
 
@@ -377,11 +459,26 @@ class StationStyle : public QObject {
   /// reversed): the order the style adds them in.
   Q_PROPERTY(QList<mov::ui::MapLayer> layersBottomUp READ layersBottomUp
                  CONSTANT FINAL)
+  /// The compare slots' letters, "A" to "F": Tokens.compareSlots[i] is the
+  /// color of the i-th.
+  Q_PROPERTY(QStringList compareLetters READ compareLetters CONSTANT FINAL)
+  /// The letters' sprites, in logical px: view::compare_sprite_size,
+  /// compare_letter_size and view::compare_disc_outline.
+  Q_PROPERTY(double compareSpriteSize READ compareSpriteSize CONSTANT FINAL)
+  Q_PROPERTY(double compareLetterSize READ compareLetterSize CONSTANT FINAL)
+  Q_PROPERTY(double compareDiscOutline READ compareDiscOutline CONSTANT FINAL)
 
  public:
   /// ui::Ring, as QML names it (`StationStyle.SelectionRing`).
   enum class RingLayer : quint8 { HoverRing, SelectionRing };
   Q_ENUM(RingLayer)
+  /// ui::CompareLayer, as QML names it.
+  enum class CompareMarkLayer : quint8 {
+    CompareHalo,
+    CompareRing,
+    CompareLetter
+  };
+  Q_ENUM(CompareMarkLayer)
 
   explicit StationStyle(QObject* parent = nullptr);
   StationStyle(const StationStyle&) = delete;
@@ -401,47 +498,105 @@ class StationStyle : public QObject {
   }
   [[nodiscard]] static QList<MapSource> sources();
   [[nodiscard]] static QList<MapLayer> layersBottomUp();
+  [[nodiscard]] static QStringList compareLetters();
+  [[nodiscard]] static double compareSpriteSize() noexcept {
+    return view::compare_sprite_size.value();
+  }
+  [[nodiscard]] static double compareLetterSize() noexcept {
+    return compare_letter_size.value();
+  }
+  [[nodiscard]] static double compareDiscOutline() noexcept {
+    return view::compare_disc_outline.value();
+  }
 
   // QML calls Q_INVOKABLEs on an instance, and moc makes no static ones.
   // NOLINTBEGIN(readability-convert-member-functions-to-static)
 
   /// css(color).
-  Q_INVOKABLE QString css(const QColor& color) const;
+  Q_INVOKABLE [[nodiscard]] QString css(const QColor& color) const;
 
   /// The glyph layer's paint: dimmed where `active` is false.
-  Q_INVOKABLE QJsonObject glyphPaint() const;
-  /// A ring's paint: no fill, a stroke of `color` (ring_width) at
-  /// ring_radius_expression.
-  Q_INVOKABLE QJsonObject ringPaint(RingLayer ring, const QColor& color) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject glyphPaint() const;
+  /// The hover's or the selection's paint: no fill, a stroke of `color`
+  /// (ring_width) at ring_radius_expression.
+  Q_INVOKABLE [[nodiscard]] QJsonObject ringPaint(RingLayer ring,
+                                                  const QColor& color) const;
+  /// The paint of the halo under that ring, in `color`, and its layout: shown
+  /// only over satellite imagery.
+  Q_INVOKABLE [[nodiscard]] QJsonObject ringHaloPaint(
+      RingLayer ring, const QColor& color) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject ringHaloLayout(bool imagery) const;
+  Q_INVOKABLE [[nodiscard]] QString ringHaloLayerId(RingLayer ring) const;
   /// style_ids(ring): the ring's circle layer and its source.
-  Q_INVOKABLE QString ringLayerId(RingLayer ring) const;
-  Q_INVOKABLE QString ringSourceId(RingLayer ring) const;
+  Q_INVOKABLE [[nodiscard]] QString ringLayerId(RingLayer ring) const;
+  Q_INVOKABLE [[nodiscard]] QString ringSourceId(RingLayer ring) const;
 
-  // The project layers (G13): one source holds every layer's stations, each
+  // The compared stations' marks (CompareLayer).
+
+  // Each layer is there twice: the highlighted member's, and the others'.
+
+  Q_INVOKABLE [[nodiscard]] QString compareLayerId(CompareMarkLayer layer,
+                                                   bool highlighted) const;
+  Q_INVOKABLE [[nodiscard]] QString compareSourceId() const;
+  /// The filter of the highlighted member's layers, or of the others'.
+  Q_INVOKABLE [[nodiscard]] QVariantList compareFilter(bool highlighted) const;
+  /// The style image, and the sprite's name, of a slot's letter in a theme:
+  /// "compare-A-dark". A name per theme, as GlyphSprite asks of an image whose
+  /// pixels follow it.
+  Q_INVOKABLE [[nodiscard]] QString compareImage(const QString& letter,
+                                                 bool dark) const;
+  /// The halo's paint, in `color`.
+  Q_INVOKABLE [[nodiscard]] QJsonObject compareHaloPaint(
+      const QColor& color) const;
+  /// The members' rings, each in its slot's color of `slotColors`
+  /// (Tokens.compareSlots); the highlighted member's fills the gap to the
+  /// marker too.
+  Q_INVOKABLE [[nodiscard]] QJsonObject compareRingPaint(
+      const QList<QColor>& slotColors, bool highlighted) const;
+  /// The letters' layout: each feature's image in the theme, at 1 / the pixel
+  /// ratio that its slot's sprite of that theme was drawn at
+  /// (`devicePixelRatios`, by slot; 0 without a sprite), as many discs up as
+  /// its level says (view::compare_letter_offset), placed whatever overlaps it,
+  /// the source's last on top. A letter without a sprite has size
+  /// 0, not the layer's `visibility`, so it hides no other; the size changes
+  /// when the sprite comes, and MapLibre lays the tile out again (as
+  /// MapLayer::glyphLayout).
+  Q_INVOKABLE [[nodiscard]] QJsonObject compareLetterLayout(
+      const QList<double>& devicePixelRatios, bool dark) const;
+  /// The letters' paint: the place beside the station of one at level 0.
+  Q_INVOKABLE [[nodiscard]] QJsonObject compareLetterPaint() const;
+
+  // The project layers: one source holds every layer's stations, each
   // feature marked with its layer's property (view::project_property), and
   // one circle layer draws them, its filter and colors keyed by that
   // property. `mapLayers` is ProjectLayerListModel.mapLayers, read by
   // view::project_map_layer's keys.
 
   /// project_style_ids: the project circle layer and its source.
-  Q_INVOKABLE QString projectLayerId() const;
-  Q_INVOKABLE QString projectSourceId() const;
+  Q_INVOKABLE [[nodiscard]] QString projectLayerId() const;
+  Q_INVOKABLE [[nodiscard]] QString projectSourceId() const;
   /// `["any", ["has", "layer_7"], ...]` over the shown layers; a filter
   /// that keeps nothing when none is.
-  Q_INVOKABLE QVariantList projectFilter(const QVariantList& mapLayers) const;
+  Q_INVOKABLE [[nodiscard]] QVariantList projectFilter(
+      const QVariantList& mapLayers) const;
   /// Visible while a layer is shown.
-  Q_INVOKABLE QJsonObject projectLayout(const QVariantList& mapLayers) const;
-  /// A ring (no fill: a hollow marker, told from a catalog's disc) in the
-  /// layer's palette color, `palette[slot]`, at the project radii; a slot
-  /// outside the palette is `fallback` (Tokens.sourceStyle's policy).
-  Q_INVOKABLE QJsonObject projectPaint(const QVariantList& mapLayers,
-                                       const QVariantList& palette,
-                                       const QColor& fallback) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject projectLayout(
+      const QVariantList& mapLayers) const;
+  /// A ring (a hollow marker, told from a catalog's disc) in the layer's
+  /// palette color, `palette[slot]`, at the project radii, round `inside`
+  /// (transparent but over satellite imagery); a slot outside the palette is
+  /// `fallback` (Tokens.sourceStyle's policy).
+  Q_INVOKABLE [[nodiscard]] QJsonObject projectPaint(
+      const QVariantList& mapLayers, const QVariantList& palette,
+      const QColor& fallback, const QColor& inside) const;
 
   // NOLINTEND(readability-convert-member-functions-to-static)
 };
 
 /// The ring of a QML RingLayer.
 [[nodiscard]] Ring to_ring(StationStyle::RingLayer ring) noexcept;
+/// The layer of a QML CompareMarkLayer.
+[[nodiscard]] CompareLayer to_layer(
+    StationStyle::CompareMarkLayer layer) noexcept;
 
 }  // namespace mov::ui

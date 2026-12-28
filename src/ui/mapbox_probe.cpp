@@ -24,6 +24,7 @@
 
 #include "mov/app/mapbox_token.hpp"
 #include "mov/app/mapbox_token_check.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/providers/user_agent.hpp"
 #include "mov/view/basemap.hpp"
@@ -40,8 +41,7 @@ namespace {
       view::info(view::Basemap::mapbox).light_style;
   static_assert(style.starts_with(scheme));
   const std::string_view rest = style.substr(scheme.size());
-  return QStringLiteral("/styles/v1/") +
-         QString::fromUtf8(rest.data(), static_cast<qsizetype>(rest.size()));
+  return QStringLiteral("/styles/v1/") + app::to_qstring(rest);
 }
 
 /// The object name of a reply's Check, which cancel() finds.
@@ -56,10 +56,12 @@ class Check final : public QObject {
         app::MapboxTokenCheck::Done done)
       : QObject{&reply}, reply_{&reply}, done_{std::move(done)} {
     setObjectName(QString::fromLatin1(check_name));
-    deadline_.setSingleShot(true);
-    QObject::connect(&deadline_, &QTimer::timeout, this,
-                     [this] { finish(app::MapboxVerdict::unreachable); });
-    deadline_.start(deadline);
+    QObject::connect(&listening_, &QTimer::timeout, this, [this] {
+      if (++parts_listened_ == deadline_parts) {
+        on_body(true);
+      }
+    });
+    listening_.start(deadline / deadline_parts);
     QObject::connect(reply_, &QNetworkReply::metaDataChanged, this,
                      [this] { on_headers(); });
     QObject::connect(reply_, &QNetworkReply::readyRead, this,
@@ -88,8 +90,8 @@ class Check final : public QObject {
     }
   }
 
-  /// A refusal's body, once it is all here or the limit is reached; or the
-  /// end of a reply that had no status.
+  /// A refusal's body, once it is all here, the limit is reached or the
+  /// deadline is past; or the end of a reply that had no status.
   void on_body(bool ended) {
     if (not refused()) {
       if (ended) {
@@ -111,7 +113,7 @@ class Check final : public QObject {
   void finish(app::MapboxVerdict verdict) {
     // Nothing more from this reply nor the deadline; `done` last, as it may
     // destroy the probe, and with it the reply and this.
-    deadline_.stop();
+    listening_.stop();
     QObject::disconnect(reply_, nullptr, this, nullptr);
     const app::MapboxTokenCheck::Done done = std::move(done_);
     QNetworkReply* const reply = reply_;
@@ -123,7 +125,13 @@ class Check final : public QObject {
   QNetworkReply* reply_;
   app::MapboxTokenCheck::Done done_;
   QByteArray body_;
-  QTimer deadline_;
+  /// The deadline in parts, each counted when its timeout is heard: however
+  /// long this thread stands still, as it does while the map is made at the
+  /// start, that costs one part. Meanwhile no answer is heard either, and over
+  /// TLS the request is not even sent.
+  static constexpr int deadline_parts = 10;
+  int parts_listened_ = 0;
+  QTimer listening_;
 };
 
 }  // namespace
@@ -136,10 +144,8 @@ QUrl mapbox_check_url(const QUrl& base, const app::MapboxToken& token) {
   QUrl url = base;
   url.setPath(style_path());
   QUrlQuery query;
-  const std::string_view text = token.reveal();
-  query.addQueryItem(
-      QStringLiteral("access_token"),
-      QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
+  query.addQueryItem(QStringLiteral("access_token"),
+                     app::to_qstring(token.reveal()));
   url.setQuery(query);
   return url;
 }
@@ -155,7 +161,6 @@ MapboxProbe::~MapboxProbe() { cancel(); }
 
 void MapboxProbe::check(const app::MapboxToken& token, Done done) {
   QNetworkRequest request{mapbox_check_url(base_, token)};
-  request.setTransferTimeout(deadline_);
   request.setHeader(QNetworkRequest::UserAgentHeader,
                     providers::default_user_agent());
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,

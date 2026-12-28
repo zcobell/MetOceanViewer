@@ -107,29 +107,48 @@ std::unique_ptr<app::Timer> ManualTime::make_timer(
 
 core::Time ManualTime::now() const { return state_->now; }
 
+namespace {
+
+/// The timer due first by `end`, or null.
+ManualTimer* next_due(const ManualTimeState& state, core::Time end) {
+  auto due_by_end =
+      state.timers | std::views::filter([end](const ManualTimer* timer) {
+        return timer->due() and timer->due()->at <= end;
+      });
+  const auto next = std::ranges::min_element(
+      due_by_end, {}, [](const ManualTimer* timer) { return *timer->due(); });
+  return next == due_by_end.end() ? nullptr : *next;
+}
+
+void fire(ManualTimeState& state, ManualTimer& timer) {
+  if (const auto firing = timer.take_firing()) {
+    // Never back: a running timer is due no earlier than now, and an
+    // advance() a callback makes fires every timer due by its end.
+    state.now = firing->at;
+    (*firing->callback)();
+  }
+}
+
+}  // namespace
+
 void ManualTime::advance(milliseconds by) {
   const core::Time end = state_->now + std::max(by, milliseconds{0});
   // One timer at a time: a callback may start, stop or destroy any timer,
   // so the next one is looked up again after each.
-  const auto next_due = [this, end]() -> ManualTimer* {
-    auto due_by_end =
-        state_->timers | std::views::filter([end](const ManualTimer* timer) {
-          return timer->due() and timer->due()->at <= end;
-        });
-    const auto next = std::ranges::min_element(
-        due_by_end, {}, [](const ManualTimer* timer) { return *timer->due(); });
-    return next == due_by_end.end() ? nullptr : *next;
-  };
-  while (ManualTimer* const timer = next_due()) {
-    if (const auto firing = timer->take_firing()) {
-      // Never back: a running timer is due no earlier than now, and an
-      // advance() a callback makes fires every timer due by its end.
-      state_->now = firing->at;
-      (*firing->callback)();
-    }
+  while (ManualTimer* const timer = next_due(*state_, end)) {
+    fire(*state_, *timer);
   }
   // A re-entrant advance() may have ended past this call's end.
   state_->now = std::max(state_->now, end);
+}
+
+bool ManualTime::fire_one() {
+  ManualTimer* const timer = next_due(*state_, state_->now);
+  if (timer == nullptr) {
+    return false;
+  }
+  fire(*state_, *timer);
+  return true;
 }
 
 std::size_t ManualTime::active_timers() const {

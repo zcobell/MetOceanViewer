@@ -78,6 +78,8 @@ using File = std::variant<Historical, Monthly, LatestMonth, Realtime>;
 
 /// The kind of a file, which sets its parse's unit defaults and warning
 /// subjects (section 4.4).
+// std::visit throws only on a valueless variant.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr core::ndbc::FileKind kind(const File& file) noexcept {
   using core::ndbc::FileKind;
   return std::visit(
@@ -229,7 +231,7 @@ struct Feeds {
 
 /// One station of the list: id, name and position as listed (validity
 /// unknown and ongoing: the list has no dates); owner, `pgm` (program),
-/// `type` (platform) and `elev` (metres above mean sea level) as its
+/// `type` (platform) and `elev` (meters above mean sea level) as its
 /// capabilities. The texts are the server's, with the references decoded
 /// (`&lt;b&gt;` is `<b>`): whatever shows them renders them as plain text.
 struct StationRecord {

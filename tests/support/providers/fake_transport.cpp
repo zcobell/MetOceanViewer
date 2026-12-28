@@ -103,9 +103,19 @@ void deliver(const std::shared_ptr<FakeState>& state,
   });
 }
 
+/// The answer of an exchange that hung.
+void answer(const std::shared_ptr<FakeState>& state,
+            const FakeResponse& response) {
+  state->completion = completion_of(response);
+  const auto* const delay =
+      std::get_if<std::chrono::milliseconds>(&response.when);
+  deliver(state, delay != nullptr ? *delay : std::chrono::milliseconds{0});
+}
+
 }  // namespace
 
 struct FakeTransport::Hanging {
+  HttpRequest request;
   std::weak_ptr<FakeState> state;
 };
 
@@ -134,7 +144,7 @@ Exchange FakeTransport::open(HttpRequest request, QObject* receiver, Done done,
                              Received received) {
   const QString url = request.url.toString(QUrl::FullyEncoded);
   const FakeResponse response = script_(request);
-  log_->requests.push_back(std::move(request));
+  log_->requests.push_back(request);
   log_->events.push_back({.kind = FakeLog::Kind::started, .url = url});
   ++log_->live;
   auto state = std::make_shared<FakeState>(
@@ -148,7 +158,7 @@ Exchange FakeTransport::open(HttpRequest request, QObject* receiver, Done done,
           std::get_if<std::chrono::milliseconds>(&response.when)) {
     deliver(state, *delay);
   } else {
-    hanging_.push_back(Hanging{.state = state});
+    hanging_.push_back(Hanging{.request = std::move(request), .state = state});
   }
   return Exchange{std::make_unique<FakeExchange>(std::move(state))};
 }
@@ -159,14 +169,22 @@ bool FakeTransport::complete(const QString& url_part,
     const auto state = it->state.lock();
     if (state and not state->over and state->url.contains(url_part)) {
       hanging_.erase(it);
-      state->completion = completion_of(response);
-      const auto* delay =
-          std::get_if<std::chrono::milliseconds>(&response.when);
-      deliver(state, delay != nullptr ? *delay : std::chrono::milliseconds{0});
+      answer(state, response);
       return true;
     }
   }
   return false;
+}
+
+bool FakeTransport::complete_all(const Script& script) {
+  const bool any = hanging() > 0;
+  const std::vector<Hanging> waiting = std::exchange(hanging_, {});
+  std::ranges::for_each(waiting, [&script](const Hanging& h) {
+    if (const auto state = h.state.lock(); state and not state->over) {
+      answer(state, script(h.request));
+    }
+  });
+  return any;
 }
 
 bool FakeTransport::receive(const QString& url_part, std::uint64_t bytes) {

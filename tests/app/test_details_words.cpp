@@ -8,23 +8,28 @@
 #include <QString>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "mov/app/details_words.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/station_fetch.hpp"
 #include "mov/core/cancelled.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/policy.hpp"
+#include "mov/fetch/steps.hpp"
 #include "mov/io/wire/origin.hpp"
+#include "mov/view/coops_menus.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace {
 
 namespace fetch = mov::fetch;
+namespace view = mov::view;
 using mov::app::failure_words;
 using mov::app::Message;
 
@@ -111,7 +116,7 @@ TEST_CASE("a failure reads as the user would say it, with a next step",
   };
   for (const Row& row : rows) {
     const fetch::Failure f = failure(row.error);
-    const Message m = failure_words(f, coops);
+    const Message m = failure_words(f, coops, view::Published::at_once);
     INFO(fetch::describe(f));
     CHECK(m.title == row.title);
     CHECK(m.body == row.body);
@@ -119,6 +124,44 @@ TEST_CASE("a failure reads as the user would say it, with a next step",
     CHECK(m.details == QString::fromStdString(fetch::describe(f)));
     CHECK(m.details.contains(QStringLiteral("2026-12-18")));
   }
+}
+
+TEST_CASE("a service that asked for a pause: the words say how long",
+          "[app][details][words]") {
+  using std::chrono::seconds;
+  const auto body = [](seconds pause) {
+    const Message m = failure_words(
+        failure(fetch::RateLimited{.origin = origin, .retry_after = pause}),
+        coops, view::Published::at_once);
+    // The service's own number is in the account.
+    CHECK(m.details.contains(QString::number(pause.count())));
+    return m.body.toStdString();
+  };
+  CHECK(body(seconds{5}) == "Try again in a minute.");
+  CHECK(body(seconds{61}) == "Try again in 2 minutes.");
+  CHECK(body(seconds{1200}) == "Try again in 20 minutes.");
+  CHECK(body(seconds{3540}) == "Try again in 59 minutes.");
+  CHECK(body(seconds{3541}) == "Try again in an hour.");
+  // Whatever it asked for, the app asks again after an hour.
+  CHECK(body(seconds{86400}) == "Try again in an hour.");
+  CHECK(body(seconds{2147483648}) == "Try again in an hour.");
+}
+
+TEST_CASE("no hourly observations: they are published once verified",
+          "[app][details][words]") {
+  const QString why = QStringLiteral(
+      "NOAA publishes hourly water levels only once they are verified, some "
+      "weeks later.");
+  const auto words = [](fetch::Error error) {
+    return failure_words(failure(std::move(error)), coops,
+                         view::Published::once_verified);
+  };
+  CHECK(words(fetch::NoData{}).title == why);
+  CHECK(words(fetch::NoData{}).body ==
+        QStringLiteral("Choose an earlier range in the Range field above."));
+  // Any other failure is its own.
+  CHECK(words(fetch::OutOfMemory{}).title ==
+        QStringLiteral("The data are too large to load."));
 }
 
 TEST_CASE("a stall, a query not offered and an unlisted station",
@@ -154,4 +197,31 @@ TEST_CASE("a stall, a query not offered and an unlisted station",
         QStringLiteral("NOAA CO-OPS doesn't list this station."));
   CHECK(mov::app::unlisted_words(UnlistedReason::offers_nothing).title ==
         QStringLiteral("NOAA CO-OPS offers no data for this station."));
+}
+
+TEST_CASE("the words of a fetch's progress", "[app][details]") {
+  using mov::app::FetchProgress;
+  using mov::app::FetchStep;
+  using mov::app::FetchWait;
+  using mov::app::progress_words;
+  constexpr mov::fetch::Units one_of_three{.done = 1, .total = 3};
+  constexpr FetchStep second{.number = 2, .count = 2};
+  CHECK(progress_words({}) == QStringLiteral("Starting"));
+  CHECK(progress_words({.step = {}, .units = mov::fetch::Units{}}) ==
+        QStringLiteral("Starting"));
+  CHECK(progress_words({.step = {}, .units = one_of_three}) ==
+        QStringLiteral("1 of 3 requests"));
+  CHECK(progress_words({.step = second, .units = std::nullopt}) ==
+        QStringLiteral("Step 2 of 2"));
+  CHECK(progress_words({.step = second, .units = one_of_three}) ==
+        QString::fromUtf8("Step 2 of 2 \u00b7 1 of 3 requests"));
+  // A wait is what it does now, whatever it has done.
+  CHECK(progress_words(
+            {.step = {}, .units = one_of_three, .wait = FetchWait::others}) ==
+        QStringLiteral("Waiting for other requests"));
+  CHECK(
+      progress_words(
+          {.step = second, .units = std::nullopt, .wait = FetchWait::server}) ==
+      QString::fromUtf8("Step 2 of 2 \u00b7 Waiting: the service asked for "
+                        "a pause"));
 }

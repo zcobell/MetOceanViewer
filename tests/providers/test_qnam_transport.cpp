@@ -227,9 +227,10 @@ TEST_CASE("Retry-After in seconds and as a date against the server's Date",
     }};
     QnamTransport transport;
     const Completion c = exchange(transport, get(server.url("/x")));
-    REQUIRE(response(c) != nullptr);
-    CHECK(response(c)->status == 429);
-    CHECK(response(c)->retry_after == std::chrono::seconds{7});
+    REQUIRE(std::holds_alternative<Answered>(c));
+    const fetch::Response& answer = std::get<Answered>(c).response;
+    CHECK(answer.status == 429);
+    CHECK(answer.retry_after == std::chrono::seconds{7});
   }
   SECTION("a gzipped 429 is still a 429 with its Retry-After") {
     // Qt reports a status it has no error for as UnknownContentError (299),
@@ -244,9 +245,10 @@ TEST_CASE("Retry-After in seconds and as a date against the server's Date",
     }};
     QnamTransport transport;
     const Completion c = exchange(transport, get(server.url("/x")));
-    REQUIRE(response(c) != nullptr);
-    CHECK(response(c)->status == 429);
-    CHECK(response(c)->retry_after == std::chrono::seconds{7});
+    REQUIRE(std::holds_alternative<Answered>(c));
+    const fetch::Response& answer = std::get<Answered>(c).response;
+    CHECK(answer.status == 429);
+    CHECK(answer.retry_after == std::chrono::seconds{7});
   }
   SECTION("an HTTP-date, read against a skewed Date header") {
     const LocalHttpServer server{[](const ReceivedRequest&) {
@@ -257,8 +259,9 @@ TEST_CASE("Retry-After in seconds and as a date against the server's Date",
     }};
     QnamTransport transport;
     const Completion c = exchange(transport, get(server.url("/x")));
-    REQUIRE(response(c) != nullptr);
-    CHECK(response(c)->retry_after == std::chrono::seconds{30});
+    REQUIRE(std::holds_alternative<Answered>(c));
+    const fetch::Response& answer = std::get<Answered>(c).response;
+    CHECK(answer.retry_after == std::chrono::seconds{30});
   }
 }
 

@@ -21,10 +21,12 @@
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "mov/app/list_row.hpp"
+#include "mov/app/to_list.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/to_vector.hpp"
@@ -36,10 +38,6 @@
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 [[nodiscard]] QDateTime utc(core::Time t) {
   return QDateTime::fromMSecsSinceEpoch(t.time_since_epoch().count(),
@@ -88,8 +86,7 @@ int ProjectLayerListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const ProjectLayer& layer = layers_[static_cast<std::size_t>(index.row())];
@@ -175,17 +172,16 @@ void ProjectLayerListModel::zoomTo(int row) {
 }
 
 QVariantList ProjectLayerListModel::mapLayers() const {
-  QVariantList out;
-  out.reserve(count());
-  for (const ProjectLayer& layer : layers_) {
-    const io::PropertyName name = view::project_property(layer.id);
-    namespace key = view::project_map_layer;
-    out.push_back(QVariantMap{
-        {to_qstring(key::property), to_qstring(name.view())},
-        {to_qstring(key::slot), static_cast<int>(layer.slot.index())},
-        {to_qstring(key::shown), layer.shown}});
-  }
-  return out;
+  return to_list(
+      layers_ |
+      std::views::transform([](const ProjectLayer& layer) -> QVariant {
+        namespace key = view::project_map_layer;
+        const io::PropertyName name = view::project_property(layer.id);
+        return QVariantMap{
+            {to_qstring(key::property), to_qstring(name.view())},
+            {to_qstring(key::slot), static_cast<int>(layer.slot.index())},
+            {to_qstring(key::shown), layer.shown}};
+      }));
 }
 
 const ProjectLayer* ProjectLayerListModel::find(

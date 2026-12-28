@@ -191,6 +191,27 @@ TEST_CASE("TaskStop cancels its running task, which sees it through its token",
   CHECK(ran.names() == std::vector<std::string>{"last"});
 }
 
+TEST_CASE("TaskStop drops a queued task, and leaves it once it runs",
+          "[providers][serial_queue]") {
+  SerialQueue queue{OnDestroy::drain, test_thread};
+  Ran ran;
+  Gate gate;
+  Posted<bool> held = gate.hold(queue);
+  const Posted<std::string> a = queue.post(Priority::normal, named(ran, "a"));
+  CHECK(a.stop.drop_if_queued());
+  CHECK(a.result.isFinished());
+  CHECK(a.result.isCanceled());
+  CHECK_FALSE(a.stop.drop_if_queued());  // gone
+  // The running one goes on, and ends in its value.
+  CHECK_FALSE(held.stop.drop_if_queued());
+  CHECK_FALSE(held.result.isCanceled());
+  gate.released = true;
+  await(held.result);
+  CHECK(take_finished(held.result));
+  CHECK(ran.names().empty());
+  CHECK_FALSE(TaskStop{}.drop_if_queued());
+}
+
 TEST_CASE("TaskStop leaves a finished task, and others, alone",
           "[providers][serial_queue]") {
   Ran ran;
@@ -529,6 +550,12 @@ TEST_CASE(
     REQUIRE(mov::test::drive_until(
         [&] { return chaos_done.load() and posters_done.load() == posters_n; },
         60s));
+    // The queue still runs what comes after. (How many of the others finish
+    // before a cancel reaches them is up to the threads' timing: maybe none.)
+    Posted<int> after = queue.post(Priority::normal,
+                                   [](const StopToken&) noexcept { return 7; });
+    await(after.result);
+    CHECK(take_finished(after.result) == 7);
     REQUIRE(mov::test::drive_until(
         [&] {
           const std::scoped_lock lock{posted_mutex};
@@ -544,22 +571,15 @@ TEST_CASE(
   }
   CHECK(log.overlaps.load() == 0);
   REQUIRE(posted.size() == std::size_t{posters_n * per_poster});
-  std::size_t with_value = 0;
+  // Each finished, with a value or cancelled, never both.
   for (const Posted<int>& p : posted) {
     CHECK(p.result.isFinished());
-    if (p.result.resultCount() == 1) {
-      ++with_value;
-      CHECK(not p.result.isCanceled());
-    } else {
-      CHECK(p.result.isCanceled());
-    }
+    CHECK(p.result.isCanceled() == (p.result.resultCount() == 0));
   }
   for (const auto& [key, seqs] : log.ran) {
     INFO("poster " << key.first << " priority " << key.second);
     CHECK(std::ranges::is_sorted(seqs));
   }
-  INFO(with_value << " of " << posted.size() << " finished with a value");
-  CHECK(with_value > 0);
   REQUIRE(mov::test::drive_until(
       [&] {
         return std::ranges::all_of(

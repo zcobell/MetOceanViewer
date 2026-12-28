@@ -4,11 +4,14 @@
 // MapPointerArea.qml over the composition's MapPointer (docs/gui-design.md
 // §4.1, §5.3, §5.5): clicks and hovers sent to its window reach the
 // selection and the hover, where markers overlap too, and the pointing
-// hand shows over a station; a card over a marker keeps them from it. No map:
+// hand shows over a station; a card over a marker keeps them from it. A click
+// on empty map clears the selection (decision 145), but not a drag, a Shift
+// click or a click that closes a popover or a menu. No map:
 // the camera is told the view the map would report (mov/test/map_view.hpp), and
 // the area stands where the map would, so its pixels are the view's.
 
 #include <QByteArray>
+#include <QMetaObject>
 #include <QObject>
 #include <QPointF>
 #include <QString>
@@ -20,8 +23,11 @@
 #include <utility>
 #include <variant>
 
+#include "control_checklist.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/compare_panel.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -34,12 +40,19 @@
 #include "mov/test/catalogs.hpp"
 #include "mov/test/map_view.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
+#include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {
+
+using mov::test::is_open;
+using mov::test::open_popup;
+using mov::test::part;
+using mov::test::popup_named;
+using mov::test::wait_until_closed;
 
 using mov::core::provider::Coops;
 using mov::core::provider::Ndbc;
@@ -65,17 +78,19 @@ mov::view::StationRef ref(std::string_view id) {
   return mov::view::CatalogRef<P>{.id = mov::test::providers::station<P>(id)};
 }
 
-// Pensacola's CO-OPS gauge and an NDBC buoy 3 px east of it at style zoom
+// Pensacola's CO-OPS gauge and an NDBC buoy 4.5 px east of it at style zoom
 // 8, where a gauge's disc is 5 px in radius: the discs overlap, and the
 // gauge's layer is drawn on top.
 const mov::core::Location pensacola = mov::test::location(30.4044, -87.2112);
-const mov::core::Location buoy = mov::test::location(30.4044, -87.20296);
+const mov::core::Location buoy = mov::test::location(30.4044, -87.19884);
 const mov::test::MapView view{
     .centre = pensacola, .zoom = 8, .width = 800, .height = 600};
 
 /// MapPointerArea where Main.qml puts it, under the shell: with
 /// `withPanel`, a Card (what the shell's panels are) over Pensacola and the
-/// buoy, as a side panel or Details may lie over markers.
+/// buoy, as a side panel or Details may lie over markers. In the north-east
+/// corner, far from the stations, a popover, a menu, a picker's list and a
+/// tooltip, each to be opened.
 const QByteArray area_under_panel = R"(
 import QtQuick
 import MetOceanViewer
@@ -85,6 +100,7 @@ Item {
     required property MapPointer mapPointer
     property bool withPanel: false
     MapPointerArea {
+        objectName: "area"
         anchors.fill: parent
         mapPointer: root.mapPointer
     }
@@ -95,6 +111,34 @@ Item {
         y: 200
         width: 200
         height: 200
+    }
+    Item {
+        x: 640
+        y: 20
+        width: 120
+        height: 24
+        Popover {
+            objectName: "popover"
+            y: parent.height
+            contentItem: TextLabel { text: "Range" }
+        }
+        Menu {
+            objectName: "menu"
+            y: parent.height
+            MenuRow { text: "Settings" }
+        }
+        ToolTip {
+            objectName: "toolTip"
+            text: "Help"
+        }
+    }
+    PickerField {
+        objectName: "picker"
+        x: 640
+        y: 60
+        width: 120
+        Accessible.name: "Datum"
+        model: ["MLLW", "MSL"]
     }
 }
 )";
@@ -111,7 +155,7 @@ struct AreaRig {
         mov::test::catalog_text("noaa_coops", mov::test::four_coops_stations)));
     state.stationLayers()->install<Ndbc>(layer_of<Ndbc>(mov::test::catalog_text(
         "ndbc",
-        R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.20296,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})")));
+        R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.19884,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})")));
     state.mapCamera()->setView(view.box());
     static_cast<void>(mov::test::require_loaded(harness.load_source(
         area_under_panel,
@@ -160,11 +204,106 @@ TEST_CASE("a click on a marker selects its station; on empty map, nothing",
   CHECK(rig.selected() == ref<Coops>("8729840"));
   CHECK(rig.state().mapMarks()->selected().name == QStringLiteral("Pensacola"));
 
-  rig.harness.click(beside(pensacola, -40));  // empty map
-  CHECK(rig.selected() == ref<Coops>("8729840"));
   // Another button selects nothing.
   rig.harness.click(beside(buoy, 3), Qt::RightButton);
   CHECK(rig.selected() == ref<Coops>("8729840"));
+  // Nor does it clear.
+  rig.harness.click(beside(pensacola, -40), Qt::RightButton);
+  CHECK(rig.selected() == ref<Coops>("8729840"));
+
+  // Decision 145: a click off the stations clears the selection.
+  rig.harness.click(beside(pensacola, -40));  // empty map
+  CHECK(not rig.state().selection()->active());
+}
+
+TEST_CASE("a drag on empty map keeps the selection", "[map-pointer]") {
+  const mov::test::ScratchDir dir;
+  AreaRig rig{dir.path()};
+  rig.harness.click(beside(buoy, 3));
+  REQUIRE(rig.selected() == ref<Ndbc>("PNSB1"));
+
+  // A pan of the map, there is none here, and one back.
+  rig.harness.pointer().drag(beside(pensacola, -40), {-80, 30});
+  CHECK(rig.selected() == ref<Ndbc>("PNSB1"));
+  rig.harness.pointer().drag(beside(pensacola, -120), {80, -30});
+  CHECK(rig.selected() == ref<Ndbc>("PNSB1"));
+}
+
+TEST_CASE("a click on empty map leaves Compare open", "[map-pointer]") {
+  const mov::test::ScratchDir dir;
+  AreaRig rig{dir.path()};
+  rig.harness.click(beside(buoy, 3), Qt::LeftButton, Qt::ShiftModifier);
+  rig.state().comparePanel()->setComparing(true);
+  rig.harness.click(beside(buoy, 0));
+  REQUIRE(rig.selected() == ref<Coops>("8729840"));
+
+  rig.harness.click(beside(pensacola, -40));
+  CHECK(not rig.state().selection()->active());
+  CHECK(rig.state().comparePanel()->comparing());
+  CHECK(rig.state().compare().set().slot_of(ref<Ndbc>("PNSB1")).has_value());
+}
+
+// A press outside a popover or a menu closes it, and that is all it does:
+// the user did not mean the map. A tooltip is not such a popup.
+TEST_CASE("a click on empty map with a popover or a menu open only closes it",
+          "[map-pointer]") {
+  const mov::test::ScratchDir dir;
+  AreaRig rig{dir.path()};
+  QObject* const picker = popup_named(rig.harness, "picker");
+  for (QObject* const popup :
+       {popup_named(rig.harness, "popover"), popup_named(rig.harness, "menu"),
+        picker->property("popup").value<QObject*>()}) {
+    REQUIRE(popup != nullptr);
+    INFO("popup " << popup->objectName().toStdString() << " "
+                  << popup->metaObject()->className());
+    rig.harness.click(beside(buoy, 3));
+    REQUIRE(rig.selected() == ref<Ndbc>("PNSB1"));
+    open_popup(*popup);
+
+    rig.harness.click(beside(pensacola, -40));
+    CHECK(wait_until_closed(*popup));
+    CHECK(rig.selected() == ref<Ndbc>("PNSB1"));
+    // Closed, the next click on empty map clears.
+    rig.harness.click(beside(pensacola, -40));
+    CHECK(not rig.state().selection()->active());
+  }
+
+  // A click on a station still selects it as it closes the popup.
+  QObject* const popover = popup_named(rig.harness, "popover");
+  open_popup(*popover);
+  rig.harness.click(beside(buoy, 3));
+  CHECK(wait_until_closed(*popover));
+  CHECK(rig.selected() == ref<Ndbc>("PNSB1"));
+
+  QObject* const tip = popup_named(rig.harness, "toolTip");
+  open_popup(*tip);
+  rig.harness.click(beside(pensacola, -40));
+  CHECK(not rig.state().selection()->active());
+}
+
+// What the overlay heard of a press that never reached the map does not
+// hold a later click.
+TEST_CASE("a press inside a popover leaves the next click on the map its own",
+          "[map-pointer]") {
+  const mov::test::ScratchDir dir;
+  AreaRig rig{dir.path()};
+  rig.harness.click(beside(buoy, 3));
+  REQUIRE(rig.selected() == ref<Ndbc>("PNSB1"));
+  QObject* const popover = popup_named(rig.harness, "popover");
+  open_popup(*popover);
+  rig.harness.click(*part(*popover, "contentItem"));
+  REQUIRE(is_open(*popover));
+  // The press is forgotten with the next turn of the event loop.
+  const QObject* const area = rig.harness.find_object(QStringLiteral("area"));
+  REQUIRE(area != nullptr);
+  REQUIRE(mov::test::drive_until(
+      [area] { return not area->property("popupAtPress").toBool(); },
+      std::chrono::seconds{5}));
+  REQUIRE(QMetaObject::invokeMethod(popover, "close"));
+  REQUIRE(wait_until_closed(*popover));
+
+  rig.harness.click(beside(pensacola, -40));
+  CHECK(not rig.state().selection()->active());
 }
 
 TEST_CASE("the pointer over a marker hovers its station with a pointing hand",
@@ -207,4 +346,22 @@ TEST_CASE("a panel over a marker keeps clicks and hovers from it",
   const mov::core::Location dauphin = mov::test::location(30.25, -88.075);
   rig.harness.click(view.pixel_of(dauphin));
   CHECK(rig.selected() == ref<Coops>("8735180"));
+}
+
+TEST_CASE("a Shift click compares the station and leaves the selection",
+          "[map-pointer]") {
+  const mov::test::ScratchDir dir;
+  AreaRig rig{dir.path()};
+  rig.harness.click(beside(buoy, 0));
+  REQUIRE(rig.selected() == ref<Coops>("8729840"));
+
+  rig.harness.click(beside(buoy, 3), Qt::LeftButton, Qt::ShiftModifier);
+  CHECK(rig.state().compare().set().slot_of(ref<Ndbc>("PNSB1")).has_value());
+  CHECK(rig.selected() == ref<Coops>("8729840"));
+  rig.harness.click(beside(buoy, 3), Qt::LeftButton, Qt::ShiftModifier);
+  CHECK_FALSE(rig.state().compare().set().slot_of(ref<Ndbc>("PNSB1")));
+
+  // On empty map it does nothing.
+  rig.harness.click(beside(pensacola, -40), Qt::LeftButton, Qt::ShiftModifier);
+  CHECK(rig.selected() == ref<Coops>("8729840"));
 }

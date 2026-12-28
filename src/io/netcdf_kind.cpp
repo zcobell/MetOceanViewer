@@ -3,6 +3,7 @@
 
 #include "netcdf_kind.hpp"
 
+#include <array>
 #include <expected>
 #include <optional>
 #include <string>
@@ -87,9 +88,16 @@ std::expected<ForeignCheck, Error> check_foreign_cf(const nc::File& file) {
 }
 
 std::expected<bool, Error> is_legacy(const nc::File& file) {
-  auto four = has_var(file, "time_station_0001");
-  if (not four or *four) {
-    return four;
+  // Four digits are v4's; seven are ADCIRCModules' past 9999 stations. Named,
+  // because MSVC does not evaluate a consteval constructor in a loop's braces.
+  static constexpr std::array first_names{
+      nc::NcNameRef{"time_station_0001"},
+      nc::NcNameRef{"time_station_0000001"}};
+  for (const nc::NcNameRef name : first_names) {
+    auto found = has_var(file, name);
+    if (not found or *found) {
+      return found;
+    }
   }
   auto six = has_var(file, "time_station_000001");
   if (not six or not *six) {

@@ -3,7 +3,7 @@
 #
 # cmake -DMOV_REPO=... -P run.cmake
 #
-# cmake/CheckNetcdfInclude.cmake must report every netCDF-C include outside
+# cmake/CheckNetcdfInclude.cmake must report every netCDF-C or HDF5 include outside
 # io/netcdf/*.cpp in the src/ tree here (a header in io/netcdf/, a source
 # elsewhere), must not report the one allowed source, and must fail on a
 # missing directory.
@@ -27,7 +27,7 @@ run_scanner("${CMAKE_CURRENT_LIST_DIR}/src" result output)
 if(result EQUAL 0)
     list(APPEND failures "src/ with misplaced netCDF-C includes was accepted")
 endif()
-foreach(reported "io/netcdf/private.hpp" "io/reader.cpp")
+foreach(reported "io/netcdf/private.hpp" "io/reader.cpp" "io/image.cpp")
     string(FIND "${output}" "${reported}" position)
     if(position EQUAL -1)
         list(APPEND failures "not reported: ${reported}")

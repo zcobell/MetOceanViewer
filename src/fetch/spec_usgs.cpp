@@ -19,6 +19,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/paging.hpp"
@@ -69,17 +70,16 @@ const Page* first_page(const UnitOutcome<Page>& outcome) {
 template <class PlanUnit, class Request, class Window>
 std::expected<std::vector<Spelled<PlanUnit>>, Error> spell(
     const Request& request, std::vector<PlanUnit> units, Window window_of) {
-  std::vector<Spelled<PlanUnit>> out;
-  out.reserve(units.size());
-  for (PlanUnit& u : units) {
-    auto composed = wu::data_target(epoch_of(request, u), window_of(u));
-    if (not composed) {
-      return std::unexpected{Error{UnsupportedRange{.range = window_of(u)}}};
-    }
-    out.push_back(Spelled<PlanUnit>{.plan = std::move(u),
-                                    .request = *std::move(composed)});
-  }
-  return out;
+  return core::traverse(
+      units, [&](PlanUnit& u) -> std::expected<Spelled<PlanUnit>, Error> {
+        auto composed = wu::data_target(epoch_of(request, u), window_of(u));
+        if (not composed) {
+          return std::unexpected{
+              Error{UnsupportedRange{.range = window_of(u)}}};
+        }
+        return Spelled<PlanUnit>{.plan = std::move(u),
+                                 .request = *std::move(composed)};
+      });
 }
 
 }  // namespace

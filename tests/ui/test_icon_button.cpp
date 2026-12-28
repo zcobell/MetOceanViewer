@@ -22,6 +22,7 @@
 #include <cstdlib>
 
 #include "control_checklist.hpp"
+#include "held_key.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 
@@ -107,6 +108,14 @@ TEST_CASE("Space and Enter press an IconButton", "[ui][controls]") {
   tab(harness);
   REQUIRE(item_named(harness, "first")->hasActiveFocus());
   press_space_and_enter(harness, *root);
+}
+
+TEST_CASE("A key held down presses an IconButton once", "[ui][controls]") {
+  QuickHarness harness;
+  const QObject* const root = load_controls(harness, two_icon_buttons);
+  tab(harness);
+  REQUIRE(item_named(harness, "first")->hasActiveFocus());
+  check_held_keys_press_once(harness, *root);
 }
 
 TEST_CASE("An IconButton shows hover and press over its fill",
@@ -322,4 +331,27 @@ TEST_CASE("A filled icon is solid, an outline icon hollow",
   constexpr int radius = 3;
   CHECK(background_at_centre(frame, *filled, background, radius) == 0);
   CHECK(background_at_centre(frame, *outline, background, radius) > 0);
+}
+
+TEST_CASE("IconButton's badge shows its count at the icon, and nothing at 0",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, two_icon_buttons));
+  QQuickItem* const button = item_named(harness, "first");
+  const QQuickItem* const badge = item_in(*button, "badge");
+  CHECK_FALSE(badge->isVisible());
+  REQUIRE(button->setProperty("badge", 3));
+  CHECK(badge->isVisible());
+  const QRectF place = badge->mapRectToItem(
+      button, QRectF{0, 0, badge->width(), badge->height()});
+  // At the top right of the glyph, inside the button.
+  CHECK(place.left() >= button->width() / 2);
+  CHECK(place.right() <= button->width());
+  CHECK(place.top() >= 0);
+  CHECK(place.center().y() < button->height() / 2);
+  // The button says what it counts; the number is no node.
+  CHECK(harness.accessibility_tree().toStdString() ==
+        "Window \"\"\n"
+        "  Button \"Settings\"\n"
+        "  Button \"Help\"\n");
 }

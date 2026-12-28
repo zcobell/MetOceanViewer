@@ -5,9 +5,11 @@
 // corners, the boxes it ignores, and settled() 150 ms after the last change,
 // on a ManualTime; the position it remembers in the settings (§4.10
 // `state/camera`) when the view settles, where the map opens, and the home
-// view of Reset (§5.6).
+// view of Reset (§5.6); the center a flight or the least pan to a station
+// takes (docs/chart-design.md §7.1).
 
 #include <QObject>
+#include <QRectF>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
@@ -265,4 +267,54 @@ TEST_CASE("a position not yet settled is remembered when the camera goes",
   const auto expected = CameraPosition::make({.lat = 29.0, .lon = -88.0}, 5.3);
   REQUIRE(expected);
   CHECK(settings.current().remembered.camera == *expected);
+}
+
+// view::center_for and nearest_center_for have the numbers
+// (test_camera_view.cpp); here, what QML hands over and gets back.
+TEST_CASE("the camera's centers for a station", "[app][camera]") {
+  mov::test::ManualTime time{start};
+  SettingsStore settings{UserSettings{}};
+  MapCamera camera{time, settings};
+  const GeoPoint pensacola{.lat = 30.404, .lon = -87.211};
+  // Beside a card: the left half of the map.
+  const QRectF left_half{0, 0, 800, 1000};
+
+  SECTION("before the first view: the station itself, and no pan") {
+    CHECK(camera.centerFor(pensacola, left_half, 2) == pensacola);
+    CHECK(camera.nearestCenterFor(pensacola, left_half) ==
+          camera.openingCenter());
+    return;
+  }
+  camera.setView(gulf());
+  REQUIRE(camera.current());
+  const auto check_lon = [](const GeoPoint& center, double lon) {
+    INFO("lon " << center.lon);
+    CHECK(std::abs(center.lon - lon) < 1e-9);
+  };
+
+  SECTION("a flight shows it in the free part's middle") {
+    // 1600 px are 20 degrees: the free half's middle is 400 px, 5 degrees,
+    // west of the map's; two levels in, a quarter of that.
+    check_lon(camera.centerFor(pensacola, left_half, 0), pensacola.lon + 5);
+    check_lon(camera.centerFor(pensacola, left_half, 2), pensacola.lon + 1.25);
+  }
+  SECTION("a flight with nothing free: in the map's middle") {
+    check_lon(camera.centerFor(pensacola, QRectF{}, 0), pensacola.lon);
+  }
+  SECTION("the least pan brings it to the free part's edge") {
+    // It stands 0.789 degrees east of the map's middle, that edge.
+    check_lon(camera.nearestCenterFor(pensacola, left_half), -88 + 0.789);
+  }
+  SECTION("no pan for one in the free part, nor with nothing free") {
+    const GeoPoint galveston{.lat = 29.3, .lon = -94.8};
+    check_lon(camera.nearestCenterFor(galveston, left_half), -88);
+    check_lon(camera.nearestCenterFor(pensacola, QRectF{}), -88);
+  }
+  SECTION("no position, or a zoom no map has") {
+    const GeoPoint nowhere{.lat = 95, .lon = 0};
+    CHECK(camera.centerFor(nowhere, left_half, 0) == nowhere);
+    CHECK(camera.nearestCenterFor(nowhere, left_half) ==
+          camera.openingCenter());
+    CHECK(camera.centerFor(pensacola, left_half, 1e6) == pensacola);
+  }
 }

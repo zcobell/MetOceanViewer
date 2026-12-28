@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <ranges>
 #include <string_view>
 
 #include "mov/view/country.hpp"
@@ -24,12 +25,14 @@ std::optional<view::CountryCode> language_country(
   // language[-script][-region][-variant...][-x-...]: the region is the one
   // part of two letters before any part of one (which starts an extension).
   const QStringList parts = languages.front().split(u'-');
-  for (qsizetype i = 1; i < parts.size() and parts[i].size() > 1; ++i) {
-    if (parts[i].size() == 2) {
-      return view::CountryCode::make(parts[i].toUpper().toStdString());
-    }
-  }
-  return std::nullopt;
+  const auto before_extension = parts | std::views::drop(1) |
+                                std::views::take_while([](const QString& part) {
+                                  return part.size() > 1;
+                                });
+  const auto region = std::ranges::find(before_extension, 2, &QString::size);
+  return region != before_extension.end()
+             ? view::CountryCode::make((*region).toUpper().toStdString())
+             : std::nullopt;
 }
 
 std::optional<view::CountryCode> territory_country(

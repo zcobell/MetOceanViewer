@@ -39,9 +39,12 @@ struct SignalCounts {
                      [this] { ++theme_changes; });
     QObject::connect(&appearance, &Appearance::darkChanged,
                      [this] { ++dark_changes; });
+    QObject::connect(&appearance, &Appearance::reduceMotionChanged,
+                     [this] { ++motion_changes; });
   }
   int theme_changes = 0;
   int dark_changes = 0;
+  int motion_changes = 0;
 };
 
 }  // namespace
@@ -243,6 +246,28 @@ TEST_CASE("Appearance follows a preference changed in the store",
   });
   CHECK(seen.theme_changes == 1);
   CHECK(seen.dark_changes == 1);
+}
+
+TEST_CASE("Appearance keeps the wish to reduce motion in the settings",
+          "[app][appearance]") {
+  SettingsStore store{UserSettings{}};
+  Appearance appearance{store};
+  const SignalCounts seen{appearance};
+  CHECK_FALSE(appearance.reduceMotion());  // decision 147
+
+  appearance.setReduceMotion(true);
+  CHECK(appearance.reduceMotion());
+  CHECK(store.current().preferences.reduce_motion);
+  CHECK(seen.motion_changes == 1);
+  appearance.setReduceMotion(true);
+  CHECK(seen.motion_changes == 1);
+
+  store.update([](UserSettings& settings) {
+    settings.preferences.reduce_motion = false;
+  });
+  CHECK_FALSE(appearance.reduceMotion());
+  CHECK(seen.motion_changes == 2);
+  CHECK(seen.theme_changes == 0);
 }
 
 TEST_CASE("A theme has the same meaning in app and in view",

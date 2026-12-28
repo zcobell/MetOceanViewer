@@ -101,4 +101,10 @@ struct StationSources {
   return facts_of(sources.catalogs, sources.projects, ref);
 }
 
+/// The labels of all of `ref`'s station types, in its provider's order: "Water
+/// level, Meteorological". Empty for a station its catalog does not hold, and
+/// for a project station, which has none.
+[[nodiscard]] QString types_text(StationSources sources,
+                                 const view::StationRef& ref);
+
 }  // namespace mov::app

@@ -19,6 +19,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <expected>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -27,7 +29,9 @@
 #include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/io/read.hpp"
 #include "mov/io/warning.hpp"
 #include "mov/providers/serial_queue.hpp"
 #include "mov/view/add_data.hpp"
@@ -183,15 +187,15 @@ class AddFileListModel : public QAbstractListModel {
 /// Add data (docs/gui-design.md §4.9; decisions 55, 74, 83, 110): the
 /// files a user drops or chooses become project layers.
 ///
-/// - addFiles() takes local files only; a folder is listed as refused
-///   (decision 83). Each file is detected on the netCDF queue ahead of
-///   every read (io::detect_file), then routed by view::file_kind: a
-///   station netCDF file is read on the queue, an IMEDS file on the pool,
-///   at most text_read_limit() at once (the others wait, so Details and
-///   the map's work still get threads); the kinds of Phase 6 and the
-///   unreadable ones are listed with the reason. A read becomes a layer on
-///   the pool (build_project_layer); the layers join ProjectLayerListModel
-///   in the order their files came.
+/// - addFiles() takes local files only; a folder is listed as refused (decision
+///   83). Each file is detected on the netCDF queue ahead of every read
+///   (io::detect_file), then routed by view::file_kind: a station netCDF file
+///   is read on the queue, an IMEDS file on the pool, at most text_read_limit()
+///   at once (the others wait, so Details and the map's work still get
+///   threads); the kinds that need options (AddRoute::later) and the unreadable
+///   ones are listed with the reason. A read becomes a layer on the pool
+///   (build_project_layer); the layers join ProjectLayerListModel in the order
+///   their files came.
 /// - Each file shows its own status: waiting, then running (detecting,
 ///   reading), then where it ended. cancel(row) stops it at once while it
 ///   waits, and at its reader's next stop poll while it is read. A stage
@@ -285,7 +289,12 @@ class AddData : public ToastSource {
     /// What detection found, which named the reader.
     io::FileType kind;
   };
-  /// An IMEDS read waiting for a pool slot.
+  /// Reads the file at `path` with the reader of its kind, which must be one
+  /// that is read (view::is_read). On the thread that the kind's route names.
+  [[nodiscard]] static std::expected<TableRead, io::Error> read_table(
+      io::FileType kind, const std::filesystem::path& path,
+      const io::ReadContext& ctx);
+  /// A read waiting for a pool slot.
   struct WaitingRead {
     std::uint64_t key;
     io::FileType kind;
