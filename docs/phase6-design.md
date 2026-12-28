@@ -1,0 +1,942 @@
+# MetOceanViewer v5 — Phase 6 design: model data, high-water marks and sessions
+
+Status: **approved by the owner, with its drawings (2026-12-25)**. Revision 2, after three
+reviews. Nothing of it is built. The owner's answers are D130 to D143 (§10).
+References to code are to commit `926aa37e` (`ui-loose-ends`, for `phase5`).
+
+**Reading order.** §0 (overview, decisions) → §1 (scope) → the parts, §2 to §8 → §9 (work
+packages) → §10 (decisions). Whoever builds sessions reads §5 before §6.
+
+Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
+`docs/chart-design.md` (CH), `docs/core-design.md` (CD), `docs/providers-design.md` (PD),
+`docs/legacy-formats.md` (LF), `docs/v5-extras.md` (EX).
+
+| Tag | Meaning | Defined in |
+|---|---|---|
+| `D#` | owner decision | plan §6 |
+| `L#` | this page's own decision | §0.3 |
+| `CH Q#` | a question of the chart page | CH §11 |
+| `P#` | work package | §9 |
+
+---
+
+## 0. Summary
+
+### 0.1 What the user gets
+
+1. **Model output through Add data.** Station files of ADCIRC (ASCII and netCDF) and Cocoa,
+   with an options pane for what a file does not say.
+2. **Model against observation.** A model station is paired with the gauge beside it. Details
+   draws both, and lists bias, RMSE, R² and the other measures of D53.
+3. **High-water marks.** Marks colored by their error on the map, a scatter plot with its
+   regression, and the statistics.
+4. **Sessions.** `.movs` files that hold the data they show, with Open, Save, Open recent, and a
+   question before unsaved work is lost.
+5. **Import of v4 sessions** (`.mvs`).
+
+### 0.2 What is there already
+
+| Need | State | Where |
+|---|---|---|
+| Readers for ADCIRC and HWM CSV | built and tested, the text readers fuzzed | `src/io/include/mov/io/adcirc_ascii.hpp:98`, `adcirc_netcdf.hpp:87`, `hwm_file.hpp` |
+| File detection for both | built; Add data lists them as "later" | `file_type.hpp:130`, `src/view/include/mov/view/add_data.hpp:72` |
+| HWM classes, regression, statistics | built, with exact golden values | `src/core/include/mov/core/hwm.hpp:146`, `hwm_stats.hpp:269` |
+| Time shift, scale and offset; speed from components | built, no caller in the app | `series_ops.hpp:396`, `:441`; `vector_series.hpp` |
+| Great-circle distance; the point index | built; `nearest_on_ground` is not | `great_circle.hpp:25`; GD §5.3 |
+| One station's fetch as an object of its own | built | `src/app/include/mov/app/station_fetch.hpp:272` |
+| Atomic writes; JSON reading with limits; gunzip to a string | built; no gzip *writer*, no inflating in pieces | CD §4.4; `src/io/include/mov/io/detail/json.hpp:41`; `gzip.hpp` |
+| Session commands and their keys | listed, disabled | `src/ui/qml/ShellActions.qml:30-78` |
+
+### 0.3 Decisions made here
+
+| # | Decision | Why |
+|---|---|---|
+| L1 | A station layer has a **role**, *Model* or *Observations*. Model output's layers are Model; station netCDF and IMEDS start as Observations and can be switched. | A station netCDF may hold either, and pairing must know. |
+| L2 | What the user states or changes about a layer is kept **beside** the file's data, per column, never written into it. | It can be undone, and a session stores both. |
+| L3 | Observations from the user's own files are paired before a network's gauge. | D134, which amends D51. |
+| L4 | A run is never shifted by itself (D52). Instead **the gauge is asked for in the run's datum**, where the network offers it. | D133: no number of ours enters the comparison. |
+| L5 | A high-water mark is not a station: it has its own reference type, so it cannot enter Compare or favorites. | `ProjectStationRef` leads to a time series everywhere (`station_ref.hpp:31`). |
+| L6 | An HWM layer's classes stay as they were when it was added; a change of display units converts the legend and never recolors a mark. | Colors that change with a unit would be read as changed errors. |
+| L7 | `.movs` is gzip over text lines, each a JSON document; the same lines unpacked are read too. | One line at a time bounds memory, and a user can still unpack and read the file. |
+| L8 | A `.movs` names its source files without their folders. Opening one reads no other file and sends no request. | Portable (D57), private, and safe with a file from a stranger. |
+| L9 | Opening builds everything that can fail off the GUI thread, then swaps it in within one turn. A file that fails leaves the open session as it was. | Half a session is worse than none. |
+| L10 | Dropping a `.movs` opens it; dropping a `.mvs` imports it into the open session. | The first is a whole session, the second v4's list of series. |
+| L11 | A layer's color is a palette slot or a color of the user's own. | D56's override; v4 sessions bring colors. |
+| L12 | No autosave and no recovery after a crash in v5.0. | Their own design; the atomic save already protects the file. |
+| L13 | A peak that a gap may hide is **withheld**, with the reason. | A gauge that fails in the storm would otherwise report its highest later tide as the peak. |
+
+---
+
+## 1. Scope
+
+**In Phase 6:** §2 to §8, taken from the plan (§5 item 6, §2.6, D51 to D57, D71, D73, D74, D78),
+GD §1.2 and CH §1.2, and a screen-reader pass on each OS. The passes on macOS and Windows need the
+owner's machines and are lines in the owner's test list.
+
+**Two items of the plan's parity list are closed without new code of their own:**
+- *Generic netCDF:* the station reader reads CF station files from elsewhere
+  (`io::FileType::foreign_cf_netcdf`), and export writes station netCDF (CH §6.4).
+- *Vertical datum conversion.* v4 added VDatum offsets from its station list; D32 dropped them, as
+  CO-OPS serves the datums itself. What is left is to ask the gauge in the run's datum (L4) and to
+  shift a layer by hand onto a named datum (§2.1). `core::shift` and a `DatumTable` that carries its
+  station (Phase 2's open item 12) stay without a caller.
+
+**Not in Phase 6:**
+
+| What | Why |
+|---|---|
+| D-Flow FM and Delft3D files | D142: until there is a real file. The D-Flow reader stays as it is; Add data says "D-Flow FM files cannot be read yet". What then has to be added: the choice of variables and of a layer, and a rule for dry stations, which report their bed level (`dflow.hpp:37`) and would enter every statistic |
+| Automatic datum conversion of model output | D52 |
+| Vector rotation by meridian convergence | D28: a run on a projected grid gives speeds, not directions (§2.4) |
+| Spectra, exceedance, fits over many storms (EX #15) | after Phase 6 |
+| A link that reproduces a view (EX #16) | rejected in EX |
+| Autosave, several sessions in one process | L12 |
+
+---
+
+## 2. Add data: model files, options, layers
+
+### 2.1 What the user sees
+
+Adding works as now (GD §4.9): drop or choose files, and each gets a row with its status. A row
+that needs input says "Needs options", the dialog opens (D55), and selecting the row shows its
+options in the pane beside the list. **Add** reads the file; **Add all** does so for each row
+whose options are complete. "Use these for the other ADCIRC files" copies the coordinate system,
+the datum and the cold start, since a run writes several files. It never copies the station file
+between elevation, velocity and wind or pressure files: ADCIRC has a list for each, and equal counts
+in another order would put stations in the wrong places without an error.
+
+| Kind | Asked for | Starts as |
+|---|---|---|
+| ADCIRC ASCII | what it holds; the station file; cold start (UTC); coordinate system; datum | the two kinds that fit the header's column count (elevation or pressure; velocity or wind); the station file is never guessed |
+| ADCIRC netCDF | cold start (UTC), only when the file has no usable date; coordinate system; datum | the file's date, shown and editable |
+| High-water marks | the unit (the file has none); classes, under "More" | feet or meters by the display units |
+
+Cocoa's station files are read as ADCIRC's. What differs between the two is being checked against both
+programs' sources (branch `model-formats`); P8 follows what that finds.
+
+- **Coordinate system** is an EPSG number, 4326 at first, with its name beside it once known.
+- **Datum** applies to elevations only: "Not stated", or a datum that means the same at every
+  station (`core::comparable_across_stations`), so never a gauge's own zero (STND). It is asked for
+  because our readers find none in these files, and nothing can be compared without it (D132).
+- **Remembered** until the application closes: the coordinate system and datum used last. A cold
+  start is never carried to another run by itself.
+
+**A layer's row** in the Data tab has its name, a second line ("Model · NAVD88", "Model · raised
+0.12 m", "Observations · datum not stated"), the eye, and a menu button. The menu holds, from the top:
+- Rename…; Color (the eight palette slots, then a color of one's own); Use as (Model, Observations);
+  "Units and datum…" for what the file leaves out (an IMEDS or v4 file calls its series only
+  `value`); "Shift…", with the present shift beside it;
+- "Compare all stations…" (§3.6, for a Model layer); Zoom to;
+- Remove.
+
+Zoom to and Remove leave the row, which gives a long name their room; it is elided in the middle.
+
+**Shift** is by hand (D52), a column at a time, with a time shift for the whole layer. A height is
+either *raised* ("+0.12 m", on the same datum) or *put on another datum* ("+0.12 m, now MLLW").
+Any other quantity gets a plain offset in its own unit. A shifted layer says so in its row and in
+the chart's legend.
+
+### 2.2 Layers and their settings
+
+`ProjectLayer` (`project_layer.hpp:41`) becomes a sum, so that a mark layer has no role and no time
+shift, and the user's settings leave the immutable data:
+
+```cpp
+struct StationLayer { std::shared_ptr<const StationContent> data; StationSettings set; };
+struct MarkLayer    { std::shared_ptr<const MarkContent> data; core::ErrorClasses classes;
+                      HwmPlotSettings plot; };
+struct ProjectLayer { view::LayerId id; QString name; bool shown;
+                      std::variant<StationLayer, MarkLayer> content; };
+
+struct Raise { core::Length by; };                                 // the datum stays
+struct Rebase { core::Length by; core::VerticalDatum onto; };
+struct PlainOffset { double by; };                                 // the series' own unit
+struct ColumnSettings { ColumnStatement stated;                    // quantity, unit, datum
+                        core::Calibration scale;                   // imported from v4 (§7)
+                        std::optional<std::variant<Raise, Rebase, PlainOffset>> shift; };
+```
+
+- `StationSettings` (`view`) has the role, the color (`variant<PaletteSlot, OwnColor>`), the time
+  shift and a `ColumnSettings` per column. Its `make(schema, …)` checks all of it once and names
+  the column at fault: a statement must not contradict what the file says, a height shift needs a
+  length, `Rebase` needs a datum to leave.
+- `view::adjusted(TimeSeries, ColumnSettings, time shift)` applies the statement, the scale, the
+  shift and the time, in that order, on the pool; only a time out of range is left to fail. The
+  table is shared, never copied. `Rebase` needs `core::rebase(series, by, onto)`, since only `core`
+  may change a datum that is set (`meta.hpp:89`).
+- **The settings are part of a display's identity.** Details and Compare reuse series whose
+  `Derivation`s are equal (`series_plan`, `displayed.hpp`), and a project station's is only
+  `{layer, station}` (`displayed.hpp:107`). `ProjectSeries` therefore gains the `StationSettings`;
+  otherwise a shift would change nothing on the screen.
+- `ProjectLayerListModel::settingsChanged(LayerId)` tells of a change. Its listeners: Details and
+  `CompareFetch`, which display the station again as they do for new units; `ModelComparison`
+  (§3.5); `Sessions` (§6.5). Export takes what is displayed at the press and needs no signal.
+- **Runs with the same station list.** Their rings would cover each other, so they nest: of the shown
+  layers with a station at one position, the first has its ring as now, and each later one is a step
+  wider (a ring's width and 1 px of gap). With more than three, the three topmost are drawn, which are
+  the last in the layers' order. The step is a property of the feature, worked out when a layer comes,
+  goes, or is shown or hidden. `view::marker_radius` takes the step, so that a click hits what is
+  drawn, and the rings of hover and selection go around the widest.
+
+### 2.3 Adding, inside
+
+`AddData` gains a stage between detection and read, *inspect*: `inspect_adcirc_netcdf` on
+the netCDF queue, the ASCII header on the pool. What it finds makes the form.
+
+```cpp
+using AddForm = std::variant<AdcircAsciiForm, AdcircNcForm, MarksForm>; // each with what was found
+std::expected<LayerPlan, std::vector<MissingOption>> complete(const AddForm&);
+struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; LayerRole role; };
+```
+
+- `complete` names every missing field at once, so that the pane can mark each. The form holds what
+  the inspection found, so options of one kind never meet a file of another.
+- **Inspection needs the coordinate system** and transforms every position. A projected mesh read
+  as 4326 fails with `bad_coordinates`: that and `unsupported_crs` lead to "Needs options" with the
+  field marked, and a changed coordinate system inspects again.
+- `AddStatus` gains `needs_options`: not pending, needs the dialog, never silent. Such a row holds no
+  place on the queue, and `commit_in_order` (`src/app/include/mov/app/add_data.hpp:305`) passes over it.
+- `AddRoute::later` keeps only D-Flow (D142); the other rows become `inspect_netcdf`,
+  `inspect_text` and `read_marks`.
+
+### 2.4 Components, errors, limits
+
+- **Wind and currents.** ADCIRC writes components, gauges give speed and direction. A layer with a
+  registered pair gets a speed column through `VectorSeries::magnitude`, and wind also the direction
+  it blows *from*, derived from `cartesian_direction`. On a projected grid the components are along
+  the grid's axes, which leaves the speed right and the direction unknown: speed only.
+- A reader's error about an option (`cold_start_required`, `station_count_mismatch`) comes back to
+  the pane with the field marked. Other errors are shown as now.
+- A read is limited to 2²⁷ values and 1 GiB, of memory or of text (`read_limits.hpp:31`). In ASCII
+  that is less than 500 stations for a year at six minutes (about 1.3 GB). The row then gives the
+  number of stations and times. Reading some of the stations is not offered yet.
+
+### 2.5 Tests
+
+`view`: `complete` for each missing field of each kind; `StationSettings::make` for each fault;
+`adjusted` against the `core` operations and their order; the ring steps of one to four layers, and
+with one hidden. `core`: `rebase`; speed and direction
+against hand-made winds from eight directions. `app`: each kind through all stages; a D-Flow file is
+refused with its sentence; a wrong coordinate system and its mending; cancel while waiting; a waiting
+row among others; a changed shift reaches Details, Compare and the comparison. `qt`: the pane's keys,
+names, marked fields. `gui`: the pixels of two and three nested rings, each in its layer's color, and
+a click on the outermost.
+
+---
+
+## 3. Model against observation
+
+### 3.1 What the user sees
+
+**Choosing a gauge** that a shown Model layer has a station beside: Details draws the observed
+series and one line per run, in the layer's color. **Choosing a model station** shows the same
+comparison from the other side; the paired gauge is fetched over the run's time.
+
+"Model comparison" stands **above the chart, in the place of the three tiles** (D143): the runs' names
+in it are the key to the lines' colors, so the two are seen together.
+
+```
+Model comparison  43 m away · on NAVD88 ⌄                  All measures
+                   n       Bias      RMSE      R²            Peak
+(━ Fine mesh)    1,017   +0.03 m    0.07 m    0.99     not observed
+(━ Coarse mesh)    657   −0.16 m    0.23 m    0.97     not observed
+─────────────────────────────────────────────────────────────────────
+● Highest observed 2.13 m Sep 16, 05:36   ● Predicted 0.40 m Sep 12, 15:12
+ⓘ Observations stop Sep 16, 05:36, before the runs' highest values:
+  2.31 m at 08:30 and 1.82 m at 09:00.
+```
+
+- **A run's name** is a chip like those of the chart's own series, and hides or shows its line.
+- **Peak** is the difference, with the timing under it: "−0.21 m", "1 h 30 min late" (§3.3).
+- **What becomes of the tiles.** Two of their numbers are the line under the table. The largest
+  residual is only on the Residual line's readout. Without a run to compare, Details has its tiles as
+  today. While the comparison waits for data, its place is kept, so that the chart does not jump.
+- **In a short window** the section is the table alone: the line of highest values and the note go
+  into the tooltip and the accessible description of an ⓘ beside "not observed", and into All
+  measures. The chart is lower. At 960 × 600 the table and the whole chart are visible without
+  scrolling. "Short" is where the whole form would push the chart's time axis out of the card.
+- **n** is each run's own count of matched times. "Same times for all" counts only the times that
+  every listed run has, so that a ten-day run and a storm run can be compared.
+- **All measures** is a dialog with the full table, a line of explanation for each measure, the time
+  compared, "Same times for all", the note, and Export CSV (§8).
+- **"43 m away · on NAVD88"** is a button ("up to 43 m away" when the runs' stations differ). It lists
+  the stations within reach that offer the quantity, with their distance, and "None". A station picked
+  by the user may lie beyond the tolerance. The choice is kept for that model station and saved with
+  the session.
+- **The tolerance** (100 m, D71): the default for new sessions in Settings, this session's in the
+  same list.
+- **Window.** The expanded chart has "Statistics for: whole range | visible window", for this table
+  and the tiles; the window's are worked out once a pan or zoom has settled.
+- **Compare** gains the measures "Model" and "Model − observed", per layer. Its list also shows
+  each member's peak against the highlighted one: "0.21 m higher, 38 min later" (CH Q16).
+
+When there is nothing to compare, the run's row says why, with the way out:
+
+| Case | Text and action |
+|---|---|
+| no station within the tolerance | "No gauge within 100 m. The nearest is 1.2 km away." Pair with it |
+| the pair chosen by hand is gone | "Its gauge's file was removed." Choose another… |
+| the run's datum is not stated | "Run A's datum is not stated." State it… |
+| the gauge does not offer that datum | "This gauge has no NAVD88." Shift Run A… |
+| the gauge is shown on another datum | "The gauge is on MLLW, Run A on NAVD88." Show the gauge on NAVD88 |
+| the gauge knows only its own zero | "This gauge gives heights above its own zero, not above a common datum." (D135) |
+| the gauge is shown for another quantity | "This is the wind speed." Show the water level |
+| the run is at another time | "Run A covers 8 to 18 Sep 2004." Show that time |
+| under 2 matched times | "No common times", or "Run A has a value every 3 h; an hour is the most we fill in" |
+
+### 3.2 Measures (D130)
+
+`o` is observed, `m` model, `e = m − o`, over the `n` matched times; a bar is a mean. Both series are
+in the display unit *before* they are matched: a gage height in feet meets a run in meters, and a
+bias in °C is not converted as a temperature is.
+
+| Measure | Definition | Not shown when |
+|---|---|---|
+| Bias (mean error) | `ē` | — |
+| RMSE | `√(mean of e²)` | — |
+| R² | the squared correlation of `o` and `m` | n is 2 (always 1), or either is constant |
+| Willmott index of agreement | `1 − Σe² / Σ(abs(m − ō) + abs(o − ō))²` | its denominator is 0 |
+| Nash–Sutcliffe | `1 − Σe² / Σ(o − ō)²` | `o` is constant |
+| Scatter index | `RMSE / ō` | the quantity is not a wave height, a period or a speed; `ō ≤ 0` |
+
+- R² here is not the HWM page's: that one is uncentred for a line through zero (D25). The table
+  says so.
+- Directions have none of these: 359° and 1° are 2° apart, not 358°.
+
+**Matching times (D131).** The model is interpolated linearly (`std::lerp`) to the observations'
+times, between consecutive values at most an hour and a minute apart, never across a Missing or Dry
+one. The minute is for runs whose step does not divide the hour: 0.7 s gives 3,600.1 s. At a common
+time that is the value itself. At a one-hour step the error is at most about 3 % of the amplitude
+for an M2 tide and 12.5 % for M4 (`1 − cos(ωΔt/2)`); at half an hour, a quarter of that.
+`core::residual` stays as it is, on equal times: its two series come from one network.
+
+### 3.3 Peaks
+
+A gauge often stops in the storm that the run is about. Its highest *remaining* value may be a
+tide two days later, and "+1.9 m, 2 days late" would be false. So:
+
+1. **The time compared** is the range asked for, cut to the run's. It is *not* cut to the
+   observations': where they stop matters.
+2. **A gap** of a series is more than §3.2's hour and a minute without a value, also at the start or
+   the end of the time compared, or any Dry sample. So a few missing samples hide nothing, and an
+   hourly gauge has no gaps.
+3. **The observed peak** is the highest observed value, at `t`. **The model's peak** is the highest
+   model value within 6 hours of `t`, so that a month of spring tides does not give "14 days late".
+   For air pressure both are the lowest.
+4. **The peak is withheld** when
+   - the observed peak is the last value before a gap or the first after one, or at either end of
+     the time compared: the water may have risen further unseen;
+   - the model's highest value of the whole time compared lies in a gap of the observations, or
+     touches one;
+   - `t` lies in a gap of the model, or the model's peak touches one;
+   - the model's highest value within the 6 hours is at their edge, so it is no peak.
+
+   The row then says "not observed", "not modeled" or "no peak within 6 h"; for a gap, the note says
+   when the series stops and how far that is from the other's peak.
+5. Else the row shows the difference and the timing. The timing is no finer than the coarser of the
+   two series' steps there: "within 30 min", "1 h early". When the run's highest value lies outside
+   the 6 hours, the row adds "the run's highest value is on 28 Sep".
+6. The values are the samples as they are, not interpolated: an hourly run can miss up to 3 % of a
+   tide's height, which All measures says.
+
+A gap does not withhold bias and RMSE, which hold for the `n` times they are of. The note about
+where observations stop is there whenever rule 4 fires.
+
+### 3.4 Pairing, and what is asked of the gauge
+
+**Which station.** For a model station and its quantity, in this order; the first that exists wins:
+1. the user's own choice, or "None";
+2. a station of an Observations layer that has the quantity (L3, D134);
+3. a gauge *known* to offer it: a CO-OPS station by its catalog entry, a USGS site by the
+   parameters in its entry;
+4. a gauge that *may* offer it: an NDBC station, whose entry says only what platform it is.
+
+Within a step the nearest wins, inside the tolerance. When a gauge of step 4 turns out to have
+none, the next candidate is taken. The order matters: 239 of the 1,398 CO-OPS stations in our
+catalog have an NDBC entry within 100 m, often the same gauge listed again, and by meters alone it
+could win and then have no water level. From a gauge's side, the runs shown are those whose stations
+have *it* as their pair: the inverse of the same rule, never a search of its own.
+
+**What is asked.** `view::observed_choice(gauge, Quantity, optional<VerticalDatum>) ->
+optional<MemberChoice>` is one table with a row per network: the CO-OPS product, the USGS parameter,
+the NDBC column. A new network needs a row, which `docs/adding-a-network.md` lists (D105).
+
+**The datum (L4).** The first shown run in the layers' order decides it, before the first request
+is made, so nothing is fetched twice. `CoopsChoice` and `UsgsChoice` keep who chose the datum:
+`default`, `follows_run` or `user`. A user's choice is never changed for them. Runs on other datums
+say so in their row. Of 295 CO-OPS stations with observed levels, 168 offer NAVD88. For USGS a datum
+is a parameter: 144 sites give heights above a common datum (62620, 62619); 13,112 others give only
+gage height above their own zero, which is drawn and not compared (D135).
+
+### 3.5 Types and layers
+
+```cpp
+// core/skill.hpp
+struct ObsVsModel { TimeSeries observed; TimeSeries modeled; };
+std::expected<Matched, MatchError> matched(const ObsVsModel&, MatchRule);   // Matched: n >= 2
+struct Skill { Unit unit; double bias, rmse;
+               std::optional<double> r_squared, willmott, nash_sutcliffe, scatter_index; };
+Skill skill(const Matched&);
+using PeakResult = std::variant<PeakDifference, PeakWithheld>;              // §3.3
+PeakResult peaks(const ObsVsModel&, const TimeRange& compared);
+// view
+using ComparisonRow = std::variant<Waiting, Compared{Skill, MatchCounts, PeakResult}, NotCompared>;
+using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear{…}, PairGone, UnpairedByUser>;
+```
+
+- `MatchError` is its own type: `ResidualErrc` would refuse a temperature bias and two units that
+  convert. It has the cases of §3.1's table that the series decide: direction, units, datums (STND at
+  two stations is refused), step too long, too few. `NotCompared` adds the others.
+- **The sums are the HWM ones.** P2 takes a plain `PairMoments` of `(x, y)` out of `core::Moments`
+  (`hwm_stats.hpp:55`), which becomes `{seen, PairMoments}`; the HWM golden values must not change by
+  a bit. It gives bias, RMSE, R² and Nash–Sutcliffe. Willmott's index is a second pass, as it needs
+  `ō`. Sums that are not finite give no measure.
+- The user's pairs are a map from model station to station or "None"; `Pairing` is worked out from
+  it, the roles and the layers on every change. A pair is never with a Model layer.
+
+**Who owns what in `app`.**
+- `Displayed` stays the selected station's own: Compare takes it over from Details as a seed, and
+  model lines in it would leak there. The title, the line of highest values and the footer are of the
+  selected station.
+- `ModelComparison` follows the selection, the layers and the pairs. It owns the pairing, the
+  other side's series, the rows, and the lines: each a shown series with its own `StationRef`.
+- `PairFetch`, inside it, owns the `StationFetch` for the gauge of a selected model station, with
+  its own range and USGS sink.
+- `Details` composes the chart from its `Displayed` and those lines, with policy `Restore`, when
+  either changes: `ModelComparison::linesChanged` comes when a line lands late, the state stays
+  `Ready`, and nothing else in Details changes.
+- `ChartColor` (`chart_content.hpp`) gains a layer's color beside the series' and the slot's, and so
+  do the swatches of a selected model station. `SeriesRole` gains `model`.
+- At most six runs are drawn, the first in the layers' order; the table lists all. Showing a model
+  station sends what choosing its gauge would. Moving the pointer fetches nothing.
+
+**Compare.** `view::Measure` becomes a variant with `Model{LayerId}` and `ModelMinusObserved{LayerId}`.
+Such a line needs a second source, the pair in that layer; a member without one sits out with the
+reason. A member that is itself a station of that layer shows its own series. When the layer goes,
+the measure is Observed again.
+
+### 3.6 All stations of a run (D136)
+
+A layer's menu has "Compare all stations…": a table with a row per pair and its measures, sortable,
+where a click selects the station, and CSV export. It first asks for the **time to compare**, from
+the run's start or later, since a run's first days are its spin-up. It shows how many requests that
+means, not how many gauges: a year at six minutes is 12 requests a gauge at CO-OPS. It runs as one
+job with progress and Cancel, at the lowest priority (`fetch::Priority::background`). A gauge that
+fails is a row with the reason.
+
+### 3.7 Tests
+
+- `core`: the measures against exact values from a Python script, as the HWM golden file has them
+  (CD §3); n of 2 and 3; constant series; feet against meters; matching against a brute-force join
+  over generated times, at the hour's limit.
+- `core`, peaks: **the gauge that fails six hours before landfall and returns two days later; the one
+  that never returns**; one whose record ends while it rises; the one that fails on the falling side;
+  a run dry at the peak; two equal
+  spring tides; an outage far from both peaks, which must not withhold; pressure.
+- `core`: `nearest_on_ground` against `core::distance` over all points, at the poles and the
+  antimeridian.
+- `view`: the order of §3.4, over the shipped catalogs; both sides give the same pairs; a pair that
+  is gone; the request table for each network.
+- `app` with `FakeTransport`: selection from both sides; the datum follows the run with one request;
+  the user's choice wins; two runs on two datums; a line that lands late; Compare's seed holds no
+  model line; a removed layer.
+
+---
+
+## 4. High-water marks
+
+### 4.1 What the user sees
+
+**On the map** each mark is a disc in the color of its error class, the ramp `Tokens.hwmClasses`
+(`Tokens.qml:158`) from blue (model too low) to red (too high). A dry mark is an empty ring. The
+layer's row opens to show the legend, all eight classes, with the count in each: "−1.0 to −0.5 m ·
+14". The discs lie above the network layers, like all project data (D108).
+
+**The ramp's ends must change before the first QML** (P12). Its lowest class has nearly the blue of
+CO-OPS, and its highest nearly the orange of NDBC, whose discs stand beside the marks. The networks'
+colors stay.
+
+| | Today | Distance to the network | Proposed | Distance |
+|---|---|---|---|---|
+| light, lowest | `#1f5fbf` | 4.2 from `#0d6dcf` | `#1c3f94` | 14.8 |
+| light, highest | `#c8452c` | 2.7 from `#c24400` | `#9c1236` | 13.3 |
+| dark, lowest | `#4f8fe8` | 2.5 from `#338ced` | `#3b63d6` | 10.7 |
+| dark, highest | `#e2654a` | 3.3 from `#e76624` | `#d63a5e` | 12.3 |
+
+The distance is Euclidean in OKLab, times 100. The proposed ones also keep 10 for the two common forms of
+red-green color blindness, and 3:1 on the map. `tests/ui/test_tokens.cpp` measures contrast only: it
+gains this distance, at least 10 between an end class and each network's color.
+
+**Choosing a mark** shows its card: observed, modeled, error, ground, the water's depth over the
+ground, the class, the position, and "Mark 37 of gustav.csv" (the file has no names).
+
+**The scatter plot** is reached from the layer's menu and from a mark's card. It is a card of
+its own in the panel, the plot with its statistics beside it, and Expand shows it large (D58's frame),
+with the classes and their counts:
+- modeled over observed, one scale for both axes, so that the 1:1 line is a diagonal;
+- the regression line with its equation; "Through zero" switches the intercept (D137);
+- a band of 1, 2 or 3 standard deviations around the mean error, `y = x + ē ± kσ`, shown at first
+  with 2 (D138);
+- discs in their class color;
+- hover or arrow keys walk the marks; the mark is ringed on the map as well, and Enter selects it;
+- statistics: marks, wet, dry, slope, intercept, R², mean error, standard deviation. Dry marks are
+  counted and never enter a sum (D16).
+
+**Classes.** "Classes…" edits the seven breaks, in the unit of the layer's file. A list that does
+not rise is refused at the field that breaks it. "Use for new layers" writes the user's default, one
+per unit (`defaults/hwmBreaksMeters`, `defaults/hwmBreaksFeet`); Reset returns to `ErrorClasses`'
+own (D54).
+
+### 4.2 Types and layers
+
+| Layer | New |
+|---|---|
+| `view` | `MarkContent`: the marks and the file's unit. `hwm_payload(marks, classes)`: a feature per mark, its class a property. `MarkRef{LayerId, uint32}` and `Selected = variant<StationRef, MarkRef>`. `HwmPlotSettings{Intercept, optional<BandWidth>}`, `BandWidth` an enum of one, two, three. `HwmPlot`: `expected<HwmStats, HwmStatsError>`, the common range if there is a wet mark, ticks, the lines clipped to it, the band if σ exists, the discs by class |
+| `app` | `HwmLayerModel` (legend, breaks, statistics), `HwmPlotSurface` (size in, drawing and readout out, as `ChartSurface`) |
+| `ui` | `ScatterPlot.qml`, `MarkCard.qml`, `ClassesDialog.qml`; the marks' layer in `StationMapStyle.qml` |
+
+- The class on the map, in the plot and in the legend is `core::classify`'s and nothing else's:
+  its ties go by a decimal grid (CD §3), which a comparison in the map's style would not repeat.
+  So a change of breaks makes the payload anew, on the pool; the marks are untouched.
+- `HwmPlot` uses `view::PlotRange` and `view::value_ticks` for both axes; `app::Chart` stays a
+  time chart.
+- **Drawing.** One filled `Shape` path per class, not an item per mark: an item each is what the
+  chart's markers cost (`decimate.hpp:29`). Marks of one class on one pixel are drawn once. P7
+  measures it with 10,000 marks.
+- `Selection` holds a `Selected`. Compare, favorites and search keep taking `StationRef`, so the
+  compiler shows every place that must decide what a mark means to it (L5).
+
+### 4.3 Errors
+
+The plot shows whatever the statistics say. Each `HwmStatsError` gets its sentence, by the fit in
+use: "All 12 marks are dry"; with an intercept, "One wet mark: no regression" and "All observed heights
+are equal: no regression"; through zero, one mark has a slope and no R², and only observed heights
+that are all zero have no line. A header-only file is not detected as HWM (Phase 2's open item 5)
+and is listed as not recognized.
+
+### 4.4 Tests
+
+`view`: payload classes against `classify`, also after an edit; the lines clipped at every side; the
+golden file's fit through two points of the drawn line; no wet mark, one, all equal, for both fits.
+`app`: legend counts add up; an edit moves map, plot and legend in one turn; new units recolor
+nothing (L6). `qt`: keys, names, the refused break. `gui`: pixels of a disc, a dry ring and the 1:1
+line, in both themes. The CLI's `hwm-stats` and the application give equal numbers for one file.
+
+---
+
+## 5. Restoring an answer
+
+A session shows the gauges' curves of the time of saving, without the network. The code as it is
+would fetch again for every network, so this part comes before the file format. It touches only
+what exists and can be built first (P5).
+
+**Why it would fetch today.** What Details and Compare compare is a *request*
+(`view::edited_request`), and a restored station cannot make the same one:
+
+| Network | What is missing after opening |
+|---|---|
+| CO-OPS | Without a catalog the choice is `CoopsUnlisted` (`query_state.hpp:70`). When the catalog lands, `relist` starts at the station's default product and datum: the saved ones are lost, and the next save would write the loss. |
+| USGS | The series menu is known only from a fetch, so the request is `SeriesFirst`, which sends. |
+| NDBC | The file's columns are one answer; a display holds only the chosen one (`inputs_of`, `src/app/displayed.cpp:93`), so another column could not be shown. |
+| all | "Latest 7 days" is another range at every opening. |
+
+**The wish.** A choice that cannot be resolved yet carries what it wants, in itself, so there is no
+second place to keep in step:
+- `CoopsUnlisted` gains `optional<CoopsWish{ProductChoice, Datum, DatumBy}>`. `relist` hands it to
+  the catalog's entry as `CoopsChoice` already does for a kept choice (`coops_choice.hpp`,
+  `choose_in`).
+- `UsgsChoice` gains `optional<usgs::ByParameter>`, which `adopt_series` gives `UsgsSeriesMenu::adopt`
+  as the row to keep.
+- `view::saved_choice(MemberChoice) -> SavedChoice` is total: a resolved choice gives its product,
+  parameter or column, an unresolved one its wish, unchanged. So saving before a catalog has landed
+  loses nothing. `view::from_saved(SavedChoice)` gives the unresolved choice.
+
+```cpp
+using SavedChoice = std::variant<SavedCoops, SavedUsgs, NdbcChoice, ProjectStation>;
+struct Question { core::QueryRange range; SavedChoice choice; };   // the range as asked: "Latest 7 days"
+struct SavedAnswer { Question asked; core::TimeRange at; core::Time fetched;
+                     core::StationText name; core::Location location;
+                     std::optional<core::usgs::SiteSeries> site;   // USGS: the menu
+                     std::vector<view::SeriesInput> inputs; };     // NDBC: every column
+```
+
+**The rule.** *Two questions are the same when the range asked for and the choice are equal,
+whatever `now` is*; the NDBC column does not count, as it does not in a request today. While a
+session is open, a question that it has the answer to gets that answer. Nothing is sent.
+
+**Where it is looked up.** `app::SavedAnswers`, a table filled by a restore and emptied by New and
+Open, is given to the three that fetch. Each asks it at the one place where it would start:
+
+| Who | Where | What changes |
+|---|---|---|
+| `SelectionFetch` | `restart()`, before `StationFetch::start` | with an answer it ends in a new outcome, `Restored{answer}`. `on_request_edited` compares questions, not requests, while an answer is shown: a catalog that lands then changes nothing |
+| `CompareFetch` | `start(id, range)`, beside `seed_for` | takes the answer as it takes a seed. `asks_anew` and `seed_for` compare questions likewise |
+| `PairFetch` | its start | as `SelectionFetch` |
+
+- `SeriesSource` (`displayed.hpp:115`) gains `shared_ptr<const SavedAnswer>` as its third
+  alternative; `inputs_of` picks the column for NDBC. From there on nothing knows the difference:
+  units, zone, tiles, chart and export work as for a fetch. `Arrival::requested` is the answer's `at`
+  and `Arrival::fetched` its time, so the footer says "Saved 20 Dec 2026, 14:05".
+- **Compare's range** is restored settled: `SettledRange{asked, at}` with the saved instants. So the
+  promise that every `Ready` member's data are of `instants_of(range())` holds.
+- **The header and the map** use the answer's name and position until a catalog has the station,
+  and when none has it any more.
+- **USGS** menus are made from `site`, so the parameter can be changed; another parameter fetches.
+
+**When it ends.** Refresh and Retry pass the table by and take the question out of it. When they
+fail, Details shows the error as always, with "Show the saved data", which puts the answer back.
+Another question (another station, product, datum or range) fetches as usual, and coming back to the
+first gives the saved answer again. When a new catalog no longer offers the saved product or
+datum, the choice falls to the default as today; that is another question, so it is fetched, and a
+note says which product is gone. It is the only case in which opening leads to a request.
+
+**What a save writes:** the answers of what is shown then: Details, the compared stations, the pair.
+
+**Tests**, `app`, for each network, each with a `FakeTransport` that fails the test on any request:
+restore before and after the catalog lands, with a product and datum that are not the defaults;
+snapshot before it lands gives the wish back; every NDBC column; a USGS parameter from the saved
+menu; "Latest" opened a year later; the same gauge in Details and in Compare on two datums, each
+with its own answer; Refresh, its failure, and the way back; a product that is gone.
+
+---
+
+## 6. Sessions: `.movs`
+
+### 6.1 What the user sees
+
+- **Commands** (`ShellActions.qml:30`): New, Open…, Open recent (the last ten, per user), Save,
+  Save as…, with the keys of D63. A session also opens by a drop, from the file manager and as a
+  command-line argument.
+- **The title** has the session's name and a mark while it has unsaved changes.
+- **What counts as a change** is the work: layers and all that is set on them, the compared stations
+  and their range, pairs, the types shown. The view is saved too, but looking around changes nothing:
+  the camera, the selected station with its query, the chart's window.
+- **Before unsaved work is lost** (New, Open, Quit), the application asks: Save, Don't save, Cancel
+  (D141), only when there is a layer or a compared station. An export under way is part of the same
+  question (D129). When the save fails or is cancelled, New, Open and Quit stop there. At the end of
+  the login session nothing is asked (D129).
+- **Too large to save:** said when the layer that makes it so is added, in its row and once in a
+  toast, not at the first Save.
+- **Saving** shows the toast with Cancel after a second, like an export; the done toast gives the
+  file's size.
+- **The file changed meanwhile** (another window, a synchronized folder): Save asks before it
+  replaces it, by the size and time remembered when it was read or written.
+
+### 6.2 What is in it
+
+| In the session | Not in it: the user's (GD §4.10) |
+|---|---|
+| *Work:* layers in order, with data and settings; pairing tolerance and pairs by hand; types shown (D122); the compared stations with choices, slots, measure and range | theme, translucency, basemap |
+| *View:* camera, the selection with its choice, the range, the chart's window | favorites, recent stations, recent sessions |
+| the answers of what is shown (D139, §5) | the USGS key and the Mapbox token, ever |
+| the display units and zone, for information (D140) | cache and update settings, the harmonics file |
+
+While a session file is open, the camera and the types shown are the session's: `MapCamera::remember`
+and the types' writer in `AppState` (`remember_shown_types`, `src/app/app_state.cpp:66`) ask
+`Sessions` first and write nothing. New brings the user's own back (D122).
+
+### 6.3 The format
+
+Gzip over lines of UTF-8, each a JSON document. **A line is read, checked and turned into values
+before the next is unpacked.** The order is fixed; a file with another one (sorted by a tool, say) is
+told "lines or members in the wrong order", not "damaged".
+
+```text
+{"format":"metoceanviewer-session","version":"1.0","requires":[]}
+{"application":"5.0.0","saved":"2026-12-20T14:05:11Z","display":{…},"work":{…},"view":{…}}
+{"answer":{…}}                                                       one line each
+{"axis":[[1094601600000,360000,2400],[1095465960000,360000,12]]}     runs of [start, step, count], ms
+{"series":{"layer":0,"station":0,"column":0,"axis":0,"value":[0.123,null,…]}}
+{"marks":{"layer":1,"mark":[[-87.2,30.4,1.2,2.31,2.05],…]}}          lon, lat, then meters; null is dry
+```
+
+**Header members.** `?` is optional. Tokens are those of `docs/series-json.md`,
+`docs/station-netcdf.md` and the CLI (`--product`, `docs/cli.md`), so none is invented here.
+
+| Object | Members |
+|---|---|
+| `display` | `units` (`metric`, `english`), `zone` (as `defaults/displayZone`) |
+| `work` | `layers`, `types` (token to bool, unknown ones kept), `pairing`, `compare`? |
+| a layer | `name`, `source` (file name only), `kind` (`io::FileType` token), `shown`, and either `stations` or `marks` |
+| `stations` | `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, network?}` |
+| a column | `quantity`, `label`?, `unit`?, `datum`?, `sublocation`? as in the file; `stated`?: `{quantity?, unit?, datum?}`; `scale`?: `{factor, offset}`; `shift`?: `{"raise_m"}`, `{"rebase_m", "onto"}` or `{"add"}` |
+| `marks` | `unit` (`m`, `ft`), `breaks_m` (7), `plot`: `{intercept: "free" or "through_zero", band: 1, 2, 3 or null}` |
+| `pairing` | `tolerance_m`, `manual`: a list of `{layer, station, with: a station or null}` |
+| `compare` | `range`, `at`, `measure` (`{"of": "observed", …}`, with `layer` for a model's), `members`: a list of `{slot, shown, station}`, `highlighted`? |
+| `view` | `camera` `{lat, lon, zoom}`, `range`, `selected`? (a station, or `{layer, mark}`), `window`? `{from, to}`, `comparing` |
+| a station | by `network`: `noaa_coops` `{id, product, interval?, datum?, datum_by}`; `usgs` `{id, parameter?, sublocation?, datum_by}`; `ndbc` `{id, column?}`; or `{layer, station}`. A network without a rule here is an unknown station |
+| a range | `{"latest_ms"}` or `{"from", "to"}` |
+| an answer | `range` and `station` (its question), `at`, `fetched`, `name`, `lon`, `lat`, `site`? (USGS series, as `docs/station-catalog.md` writes them), `columns` with a `role` each. Its series follow with `answer` in place of `layer` and `station` |
+
+- **Values** are the shortest text that reads back as the same double; `-0.0` keeps its point, as a
+  JSON reader takes `-0` for an integer. Missing is `null`; a series with Dry samples has `status`,
+  as in series JSON.
+- **Indices and pooled axes exist in the text only.** `io::SessionFile` nests its data: a layer owns
+  its table or its marks, an answer its series, and layers are named by position. So a session in
+  memory cannot hold an index into nothing.
+- **Versions** follow our other formats (`docs/station-netcdf.md` §13). Line 1 is read alone, before
+  anything else, so a 2.0 file says "needs a newer version" and not "is damaged". A minor version
+  adds; what an older reader may not ignore without drawing wrong numbers, such as a new kind of
+  shift, is named in `requires`, and a reader that does not know a name there refuses the file.
+- **What is dropped, whole.** An unknown token in a layer's columns drops that layer, never the one
+  member: a height without its new datum would be a wrong height. An unknown network drops that
+  compared station or answer. Indices are resolved before anything is dropped.
+- When anything was dropped, or the file's minor version is newer, the open file is `Partial`: the
+  warning names what is missing, and Save becomes Save as, since it would destroy the rest.
+
+### 6.4 Limits and memory
+
+| Limit | Value |
+|---|---|
+| series values (16 bytes) and axis times (8 bytes), all together | 1 GiB in memory |
+| values of one series; runs of one axis | 2²² (40 years at 6 minutes); 2²⁰ |
+| header line; any other line; all of the text | 64 MiB; 128 MiB; 4 GiB |
+| layers; stations of a layer; columns; answers; compared; pairs by hand; marks | 1,000; 2¹⁷; 64; 1,000; 6; 100,000; 1,000,000 |
+| a name or label; nesting | 4 KiB; `wire::max_json_depth` (16) |
+
+- Every array has its `Keep::max_elements` (`detail/json.hpp`), so it is cut off while it is parsed
+  and not after. The sum is checked with each axis and series, before its values are made. An axis is
+  made through the checked time functions, with a positive step.
+- The writer keeps the same limits: what we save, we can open.
+- **Peak, saving:** the tables, which are shared, and one line. `gzip` is a sink in front of
+  `write_file_atomic`'s stream, never a string. **Opening:** the new session's values, one line
+  with its parsed form (about 48 bytes a number: 0.3 GiB at the limit), and the session still open.
+  At the limits that is 2.3 GiB.
+- Two runs of 500 stations for a year at six minutes (700 MB each) can be open together, and not
+  saved. §6.1 says so in time.
+- **P3 measures** 200 stations for a year, 17.5 million values, about 350 MB of text: size, save,
+  open, and the swap. If opening takes over 5 s on the pool in a Release build, the `series` lines
+  become binary before 1.0 is fixed.
+- No path and no URL in a file is ever followed (L8). Text goes through `StationText` and is shown as
+  plain text (GD §3.3). Errors are `io::Error`'s; the message says "is not a session", "is damaged"
+  or "needs a newer version", with the line in its details.
+
+### 6.5 Types, and how a session is taken and put back
+
+| Layer | New |
+|---|---|
+| `io` | `session.hpp`: `SessionFile`; `read_session(path, ctx) -> expected<Read<SessionFile>, Error>`, `write_session(path, SessionFile, stop)`. `gzip.hpp`: a sink and a reader by lines; zlib stays in `gzip.cpp` |
+| `view` | `session.hpp`: `SessionState{Work work; ViewPart view; answers}` in `view`'s types; `to_file`, `from_file(SessionFile, span<const LayerId> fresh) -> Read<SessionState>`. "Changed" is `work != saved.work`, with the compiler's own `==`, so no field can be forgotten; layers compare by their shared data |
+| `app` | `Sessions`: `OpenFile = variant<Untitled, Saved{path}, Partial{path, dropped}>`, snapshot, restore, recent files. `UnsavedChanges`, which `QuitGuard` (`quit_guard.hpp:31`) asks beside the export |
+| `ui` | the commands, `UnsavedDialog.qml` |
+
+- **Snapshot:** a turn of the GUI thread copies values and shares the tables; the pool converts and
+  writes. What was changed during the save stays "changed".
+- **Restore** has two steps (L9):
+  1. *Prepare*, on the pool: read, check, build each layer with a new `LayerId`, the map's joined
+     source, the choices, the answers. All that can fail or throw is here.
+  2. *Swap*, in one turn: if the work has changed since the question was answered, ask again. Then
+     each owner takes its prepared part by moves (`install(…) noexcept`), all of them before the first
+     signal, and each then tells once: layers, types, pairs, `SavedAnswers`, Compare, query and
+     selection, camera. Fetches under way are stopped first. The layer list tells of a reset, not of
+     each removed layer. The old tables go to the pool to be freed: a gigabyte takes too long here.
+
+### 6.6 Opening from the system
+
+- The packages register `.mvs` as v5's session type today (`packaging/macos/Info.plist.in:78`,
+  `packaging/windows/installer.iss:24`, `packaging/linux/io.github.zcobell.metoceanviewer.xml:9`),
+  from before D57. They must register **`.movs`** as ours, and offer `.mvs` as a file that we can
+  open, without taking it from an installed v4.
+- Linux and Windows pass the file as an argument; `run_application` reads arguments only for the
+  self-test (`src/ui/application.cpp:207`). macOS sends a `QFileOpenEvent`, which may come before
+  the window is there, so it is kept until it is.
+- A second start with a file opens a second window with its own session.
+
+### 6.7 Tests
+
+- `io`: `read(write(f)) == f` for a session of every layer kind, each optional member absent and
+  present, by value; 1.1 with unknown members at each level; `requires`; 2.0; each limit, one over;
+  each index out of range; lines swapped, cut, repeated; a bomb; many tiny axes with great counts;
+  save cancelled at every line; `fuzz_session` over the lines and over the bytes.
+- `view`: `to_file(from_file(f, ids)) == f` when nothing was dropped; the dropped layer, station and
+  answer, with the others in place.
+- `app`: snapshot, New, restore, snapshot gives an equal file; restore during fetches
+  (`live_jobs() == 0`); a throw at each step of prepare leaves the session as it was; a change made
+  while it reads; opening sends nothing (§5); each kind of work is a change, no kind of view is; a
+  full disk at Quit; a file changed by another program.
+- A committed `1.0` file of each layer kind stays readable for good.
+
+---
+
+## 7. Import of v4 sessions: `.mvs`
+
+A v4 session is a netCDF file of a table: a row per series, with a *path* to its data (LF §10).
+It has no HWM data and no gauges.
+
+**What the user sees.** Import legacy session, or a drop. Each row becomes a file in the Add data
+dialog with its options filled in; files that need nothing more are added silently (D55). A file
+that is not where the session says is a row "Not found", with "Look in another folder…", which then
+tries that folder for all the missing ones by name.
+
+| v4 | v5 |
+|---|---|
+| path, relative to the session | the file; an absolute path stays absolute (B20); `\` is read as `/` |
+| kind, as a number or as a name (B22) | ignored: detection decides, and a difference is a warning |
+| cold start, station file, EPSG | the file's options. The cold start is taken as UTC |
+| a D-Flow row | a row with its name and "D-Flow FM files cannot be read yet" (D142); the others are imported |
+| name, color, checked | layer name, own color (L11), shown |
+| unit multiplier, y shift | below |
+| x shift (hours) | the layer's time shift, but see below |
+| velocity and wind files | v4 drew the speed: the speed column (§2.4), which the y shift goes to |
+| plot title, axis labels, line style, y range, dates | not imported, and said so. The dates become the range asked for when "use all data" was off |
+
+**An ADCIRC row with an x shift waits for the user.** v4 read ADCIRC's cold start in the computer's
+time zone (LF N5): in Chicago every such line stood 5 or 6 hours late, and who noticed typed −5
+into the x shift. With the cold start as UTC, keeping that shift would put the run 5 hours early,
+silently. So the row asks: "This run is shifted by −5 h. MetOceanViewer 4 drew ADCIRC runs in your
+computer's time zone; was the shift there to correct that?", with the run's start under each answer.
+A row without a shift is imported with a note that it moves to its right time.
+
+**The multiplier.** v4 computed `value × multiplier + shift` (`usertimeseries.cpp:225`), mostly to
+turn meters into feet. When the factor is one from v4's own menu, to six digits as v4 stored it,
+and fits the unit of the file, v5 drops it, as the display units do that job, and divides the shift
+by it. Any other factor stays as the column's scale, shown in the layer's row ("× 1.05"), and can be
+reset.
+
+**Types.** `io::read_legacy_session(path, ctx) -> expected<Read<LegacySession>, Error>`, on the
+netCDF queue, whose rows are `expected<LegacyRow, RowFault>`; only the dimension `ntimeseries` and
+`timeseries_filename` are required. `view::import_row(LegacyRow, found)` gives the `AddForm` and the
+settings. Nothing writes `.mvs`.
+
+**Limits.** 10,000 rows; strings 64 KiB. Unlike a `.movs`, a v4 session makes the application read
+the files it names. Network paths (`\\server\…`, `//server/…`) are never opened by themselves, unless
+the session itself was opened from that server: such a row waits for the user, since on Windows
+merely opening one can send the login's hash to that server.
+
+**Tests.** Both committed sessions with the values of LF §10.4; B19 to B22; a session with each
+variable absent; every menu factor, as v4 wrote it; the x shift with both answers, against the
+instants v4 drew; a wind row; missing files found in another folder; a hostile schema.
+
+---
+
+## 8. Export
+
+- **Model series.** In a comparison, "Shown series" includes the runs, adjusted as shown, each
+  under its own station and layer name: a table per station, which CSV can write and the compare plan
+  makes already (CH §6.4).
+- **The statistics** of §3 as CSV: a row per run, or per pair for §3.6, with n, the datum, the
+  shifts, the time covered and why a peak is withheld, so that a number can be traced.
+- **Marks** as CSV: v4's six columns under a header that names the unit, so the file reads back
+  as an HWM file. The class is left out: our own reader would refuse a seventh column.
+- **The scatter plot** as PNG and PDF, through `ChartPainter` and `ImagePage` with a page of its
+  own (CH §6.4).
+
+**The seam to build first (P17).** `app::Export` has no way in for the last three. As Phase 5 left
+it, `propose(scope, ...)` and `saveTo()` know two fixed scopes, the selected station and the compare
+set; `view::plan_export` shapes their series and nothing else; `ExportSource::chart` is a
+`const Chart&`; and `write_bytes`, which writes atomically and can be cancelled, is private to
+`src/app/export.cpp`. P17 adds two entries beside the scopes, behind the same one save at a time,
+the same toasts and the same folder:
+- a **text** ready to write, with its proposed name: the statistics and the marks, each worded by a
+  pure function of `view`;
+- an **image source that is no `Chart`**: what makes an `ImagePage` of a size and a theme, which the
+  scatter plot has as well as the chart.
+
+**The composed chart of P10** has series of two stations, which `app::station_snapshot` refuses
+(`SeveralStations`): one `ExportStation` files the whole chart. P10 moves the station into
+`view::ChartedSeries`, and the refusal goes.
+
+Tests: a read-back of each; the statistics' columns against `core::skill`.
+
+---
+
+## 9. Work packages
+
+Sizes: S, M, L as in CH §9, in effort, not dates. Reviewers follow CLAUDE.md's roster; the first
+one leads.
+
+| P | What | Size | Needs | Reviewers |
+|---|---|---|---|---|
+| P1 | Both new `FileType`s through detection, Add data's table, the CLI's `convert`; `.movs` in the packages; a file named at start and `QFileOpenEvent` reach Add data | S | — | neckbeard-nate, architecture-clarity-reviewer |
+| P2 | `core`: `skill.hpp` with peaks, `PairMoments`, `nearest_on_ground`, `rebase`, golden values | M | — | ben-deane, sean-parent, jason-turner, conor-hoekstra |
+| P3 | `io`: the session format, gzip in pieces, schema, fuzzing, the measurement of §6.4 | L | P1 | neckbeard-nate, ben-deane, sean-parent |
+| P4 | Layers as a sum, `StationSettings`, the settings in a display's identity, own colors, the layer's menu, nested rings | M | `rebase` of P2 | ben-deane, architecture-clarity-reviewer, uncle-bob-martin |
+| P5 | Restoring an answer (§5), without a file: wishes, `SavedAnswers`, the three sources | M | — | bryce-lelbach, ben-deane, neckbeard-nate |
+| P6 | `io`: `read_legacy_session` | S | P1 | neckbeard-nate, ben-deane |
+| P7 | Speed and direction of a run's components | S | — | neckbeard-nate, conor-hoekstra |
+| P8 | Add data: inspect stage, forms, the pane | M | P4 | architecture-clarity-reviewer, bryce-lelbach, neckbeard-nate |
+| P9 | Pairing and the request table, in `view` | M | P2, P4 | ben-deane, conor-hoekstra |
+| P10 | `ModelComparison`, `PairFetch`, Details' composed chart and its export under each series' own station (§8), the gauge's datum | L | P7, P9 | bryce-lelbach, architecture-clarity-reviewer, ben-deane |
+| P11 | The comparison in Details, all measures, changing a pair, statistics of the window | M | P10 | architecture-clarity-reviewer, uncle-bob-martin |
+| P12 | HWM layer: payload, map style, legend, `MarkRef`, the mark's card, classes, the ramp's ends | M | P4; the unit's option needs P8 | architecture-clarity-reviewer, ben-deane, uncle-bob-martin |
+| P13 | HWM scatter plot and statistics; the CLI's default (D137) | M | P12 | architecture-clarity-reviewer, conor-hoekstra, neckbeard-nate |
+| P14 | `Sessions`: snapshot, restore, what changed, open files | L | P3, P5, P9, P13's settings | bryce-lelbach, neckbeard-nate, ben-deane, architecture-clarity-reviewer |
+| P15 | Session commands, recent files, the question at New, Open and Quit | M | P14 | architecture-clarity-reviewer, uncle-bob-martin, neckbeard-nate |
+| P16 | `.mvs` import in the application | M | P6, P7, P8 | neckbeard-nate, architecture-clarity-reviewer |
+| P17 | Exports of §8, first the seam: a text and an image source that is no `Chart` | M | P11, P13 | conor-hoekstra, neckbeard-nate, architecture-clarity-reviewer |
+| P18 | Compare: Model and Model − observed, peaks against the highlighted member | M | P10, C27, C29 | architecture-clarity-reviewer, ben-deane |
+| P19 | Compare all stations | M | P11, P17 | bryce-lelbach, architecture-clarity-reviewer |
+| P20 | Phase end: pictures, screen readers, the other pages' sync, the whole gate | M | all | architecture-clarity-reviewer on the whole phase, then documentation-reviewer and prose-editor |
+
+- **At once, side by side:** P1, P2, P5 and P7; P3 and P6 follow P1, P4 follows
+  `rebase`, which P2 delivers first.
+- **After P4,** three lanes: P8 → P16; P12 → P13; P9 → P10 → P11. P14 joins them. P17, P18 and P19
+  come last.
+- **Longest chain:** P4 → P8 → P12 → P13 → P14 → P15 → P20. It gets shorter if P8 delivers the
+  pane's frame first, which is all that P12 needs of it. The next: P2 → P9 → P10 → P11 → P17 → P19.
+- **Shared files,** where the lanes meet: `project_layer.hpp`, `project_layer_list_model.*`,
+  `displayed.*`, `app_state.*`, `DetailsFrame.qml`. P4 changes the first two once, for all.
+- P3 stays "1.0 draft" until P14 has saved every kind of layer.
+- **To cut first:** P19, then P18.
+
+**The approved drawings** (D143) are outside the repository (D79): Add data's pane; Details in the light
+and dark themes and at 960 × 600, with a peak not observed and one observed; All measures; the marks on
+the map and one's card; the scatter plot in the panel and expanded; a layer's menu and the shift dialog;
+Compare all stations.
+
+**Risks**
+
+| Risk | Mitigation |
+|---|---|
+| Real ADCIRC and Cocoa files differ from our made-up ones | the check of our readers against both programs' sources, before P8 |
+| No real v4 session or HWM file | v4's own test files and `ADCIRCModules/utilities/highWaterMarks` have to do; the owner's first test shows the rest |
+| Details has little room for the comparison | the short form of §3.1, with a `gui` test at 960 × 600 |
+| Numbers that mislead: another datum, a gauge that stopped, spin-up | no statistics without a common datum; §3.3; n in every row; a start time in §3.6 |
+| Restore meets every view-model at once | §5 built and tested first and alone; prepare, then swap |
+| Text is too slow for large sessions | measured in P3, with the change named in §6.4 |
+
+---
+
+## 10. The owner's decisions
+
+Asked and answered on 2026-12-25, D130 to D141 as recommended. The text is in the plan, §6.
+
+| Decision | About | Here |
+|---|---|---|
+| D130 | the measures; a peak that was not observed | §3.2, §3.3 |
+| D131 | the model interpolated to the gauge's times | §3.2 |
+| D132 | asking for a run's datum | §2.1 |
+| D133 | the gauge on the run's datum | §3.4 |
+| D134 | the user's own observations first; amends D51 | §3.4 |
+| D135 | USGS heights above a gauge's own zero | §3.4 |
+| D136 | "Compare all stations" | §3.6 |
+| D137 | the HWM regression through zero first. As v4's window had it, where the box was ticked at first and the statistics ignored it (LF N1); v4's command line, and v5's until P13, fit an intercept | §4.1 |
+| D138 | the HWM band around the mean error; v4 drew it around the 1:1 line | §4.1 |
+| D139 | gauge data in a session | §5, §6.2 |
+| D140 | units and zone recorded, not applied | §6.2 |
+| D141 | the question before unsaved work is lost | §6.1 |
+| D142 | D-Flow FM and Delft3D wait for a real file | §1 |
+| D143 | the drawings; the comparison above the chart | §3.1, §9 |
+
+**Real files.** The sources of ADCIRC and Cocoa, read-only beside this repository, stand in for model
+files. Of v4 sessions and HWM files only v4's own test files are there, with those of
+`ADCIRCModules/utilities/highWaterMarks`.
+
+---
+
+## 11. Sync items for other documents
+
+To change when this page is approved; nothing is changed yet.
+
+| Page | What |
+|---|---|
+| `docs/packaging.md` and `packaging/` | `.movs` as the session type, `.mvs` as a file that can be opened (§6.6) |
+| `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters`, `defaults/hwmBreaksMeters` and `…Feet`, `state/recentSessions`; what a session holds |
+| `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
+| `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; `session.hpp`; the importer |
+| `docs/adding-a-network.md` | the row of `observed_choice`; the station's rule in the session format |
+| `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |
+| `docs/cli.md` | `convert` refuses session files and says what opens them; `hwm-stats`' default (D137) |
+| `docs/legacy-formats.md` §10 | the importer's defaults, once built |
+| new: `docs/session-format.md`, `docs/schemas/session-v1.schema.json` | the format |
