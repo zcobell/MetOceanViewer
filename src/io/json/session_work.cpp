@@ -8,15 +8,11 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
-#include <limits>
 #include <map>
 #include <optional>
-#include <ranges>
-#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -411,7 +407,7 @@ Decoded<SessionView> Reader::view_of(const Value& v,
             });
           });
     }();
-    if (read and not*read) {
+    if (read and not *read) {
       warnings.push_back({.code = WarningCode::session_selection_dropped,
                           .subject = subject_of_pick(s)});
     }

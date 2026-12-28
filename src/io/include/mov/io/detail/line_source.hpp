@@ -58,8 +58,15 @@ class LineSource {
  private:
   /// Unpacks more text into text_; false at the end.
   [[nodiscard]] std::expected<bool, Error> more();
+  [[nodiscard]] std::expected<bool, Error> more_plain();
+  [[nodiscard]] std::expected<bool, Error> more_unpacked(GunzipPieces& gunzip);
+  /// Reads the first input and tells gzip from text; false when there is none.
+  [[nodiscard]] std::expected<bool, Error> start();
   /// Reads more input into input_; false at the end.
   [[nodiscard]] std::expected<bool, Error> refill();
+  [[nodiscard]] std::span<const std::byte> unused_input() const {
+    return std::span{input_}.subspan(input_at_, input_size_ - input_at_);
+  }
   [[nodiscard]] std::unexpected<Error> too_large(std::string_view what) const;
 
   ByteSource source_;

@@ -46,7 +46,7 @@ std::expected<std::vector<std::string>, Error> lines_of(
     if (not line) {
       return std::unexpected{line.error()};
     }
-    if (not*line) {
+    if (not *line) {
       CHECK(source.number() == lines.size());
       return lines;
     }

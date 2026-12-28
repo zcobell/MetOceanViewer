@@ -2,21 +2,14 @@
 // Copyright (c) 2026 Zach Cobell
 
 #include <algorithm>
-#include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <functional>
 #include <limits>
-#include <map>
 #include <optional>
 #include <ranges>
-#include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
-#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -220,7 +213,7 @@ Decoded<core::NativePoint> Reader::native_of(const Value& v) {
                 .transform([&](core::Epsg crs) {
                   return core::NativePoint::make({.x = x, .y = y}, crs);
                 });
-        if (not point or not*point) {  // a JSON number is finite
+        if (not point or not *point) {  // a JSON number is finite
           return std::unexpected{fault(ParseErrc::out_of_range, v)};
         }
         return **point;

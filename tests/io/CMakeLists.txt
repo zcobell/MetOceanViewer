@@ -90,23 +90,12 @@ mov_add_fuzz_test(fuzz_parse_hwm_csv SOURCES fuzz_parse_hwm_csv.cpp LIBRARIES mo
 # Sessions (docs/session-format.md): gzip in pieces, the lines, the format.
 mov_add_test(
     mov_io_session_tests
-    SOURCES
-        test_gzip_pieces.cpp
-        test_line_source.cpp
-        bench_session.cpp
-        test_session.cpp
-        test_session_schema.cpp
+    SOURCES test_gzip_pieces.cpp test_line_source.cpp bench_session.cpp test_session.cpp test_session_schema.cpp
     LIBRARIES mov::io ZLIB::ZLIB nlohmann_json::nlohmann_json
 )
 target_compile_definitions(mov_io_session_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_SOURCE_DIR}")
 # The text and, for an input that starts as gzip, the packed bytes.
-mov_add_fuzz_test(
-    fuzz_session
-    SOURCES fuzz_session.cpp
-    LIBRARIES mov::io
-    CORPUS io/session
-    MAX_LEN 1048576
-)
+mov_add_fuzz_test(fuzz_session SOURCES fuzz_session.cpp LIBRARIES mov::io CORPUS io/session MAX_LEN 1048576)
 
 # IMEDS and CSV.
 mov_add_test(

@@ -6,12 +6,10 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
-#include <functional>
 #include <map>
 #include <optional>
 #include <ranges>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -485,7 +483,7 @@ class SessionBuilder {
   if (not first and not is_code(first.error(), ParseErrc::too_large)) {
     return std::unexpected{first.error()};
   }
-  if (not first or not*first) {  // as detect_file has it
+  if (not first or not *first) {  // as detect_file has it
     return fail(detail::format_error(FormatErrc::not_this_format, ""));
   }
   if (auto ok = decoder.first(**first, ctx); not ok) {
@@ -496,7 +494,7 @@ class SessionBuilder {
   if (not second) {
     return std::unexpected{second.error()};
   }
-  if (not*second) {
+  if (not *second) {
     return fail(ParseError::make(ParseErrc::count_mismatch, {.line = 1},
                                  "data that are not there"));
   }
@@ -515,7 +513,7 @@ class SessionBuilder {
     if (not line) {
       return std::unexpected{line.error()};
     }
-    if (not*line) {
+    if (not *line) {
       break;
     }
     auto taken = decoder.other(**line, source.number(), session.budget(), ctx)

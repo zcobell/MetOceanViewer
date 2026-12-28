@@ -2,24 +2,16 @@
 // Copyright (c) 2026 Zach Cobell
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <functional>
-#include <limits>
-#include <map>
 #include <optional>
-#include <ranges>
-#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 #include <variant>
-#include <vector>
 
 #include "../session_text.hpp"
 #include "decode.hpp"

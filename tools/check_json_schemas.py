@@ -111,7 +111,9 @@ def first_line_error(validator: Any, path: Path) -> str | None:  # noqa: ANN401
     data = path.read_bytes()
     if data.startswith(b"\x1f\x8b"):
         data = gzip.decompress(data)
-    for number, line in enumerate(data.decode("utf-8").rstrip("\n").split("\n"), start=1):
+    for number, line in enumerate(
+        data.decode("utf-8").rstrip("\n").split("\n"), start=1
+    ):
         for error in validator.iter_errors(json.loads(line)):
             # The error of the kind of line that it comes nearest to.
             inner = min(
@@ -145,15 +147,31 @@ def check_examples(spec: Path, fixtures: list[Path], failures: list[str]) -> Non
             )
 
 
+def check_sessions(
+    jsonschema: ModuleType, given: list[Path], failures: list[str]
+) -> None:
+    """Validate the session fixtures and the given files, line by line."""
+    session = validator_for(jsonschema, "session-v1.schema.json")
+    sessions = sorted((FIXTURES / "session").glob("*.jsonl"))
+    if not sessions:
+        failures.append("no session fixtures")
+    for path in [*sessions, *given]:
+        if error := first_line_error(session, path):
+            failures.append(f"{path.name}: {error}")
+    check_examples(
+        REPO / "docs" / "session-format.md",
+        [FIXTURES / "session" / "worked_example.jsonl"],
+        failures,
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--catalog", nargs="*", type=Path, default=[], help="catalogs")
     parser.add_argument(
         "--series", nargs="*", type=Path, default=[], help="series files"
     )
-    parser.add_argument(
-        "--session", nargs="*", type=Path, default=[], help="sessions"
-    )
+    parser.add_argument("--session", nargs="*", type=Path, default=[], help="sessions")
     parser.add_argument(
         "--require", action="store_true", help="fail, not skip, without jsonschema"
     )
@@ -199,18 +217,7 @@ def main() -> int:
         failures,
     )
 
-    session = validator_for(jsonschema, "session-v1.schema.json")
-    sessions = sorted((FIXTURES / "session").glob("*.jsonl"))
-    if not sessions:
-        failures.append("no session fixtures")
-    for path in [*sessions, *args.session]:
-        if error := first_line_error(session, path):
-            failures.append(f"{path.name}: {error}")
-    check_examples(
-        REPO / "docs" / "session-format.md",
-        [FIXTURES / "session" / "worked_example.jsonl"],
-        failures,
-    )
+    check_sessions(jsonschema, args.session, failures)
 
     for validator, paths in ((catalog, args.catalog), (series, args.series)):
         for path in paths:

@@ -61,48 +61,57 @@ std::expected<bool, Error> LineSource::refill() {
   return *got > 0;
 }
 
+std::expected<bool, Error> LineSource::start() {
+  started_ = true;
+  auto got = refill();
+  if (not got or not *got) {
+    return got;
+  }
+  if (input_size_ < gzip_magic.size()) {  // the magic may come in two reads
+    auto rest = source_(std::span{input_}.subspan(input_size_));
+    if (not rest) {
+      return std::unexpected{std::move(rest).error()};
+    }
+    input_size_ += *rest;
+  }
+  if (has_gzip_magic(std::span{input_}.first(input_size_))) {
+    gunzip_.emplace();
+  }
+  return true;
+}
+
 std::expected<bool, Error> LineSource::more() {
   if (not started_) {
-    started_ = true;
-    // The magic may come in two reads.
-    auto got = refill();
-    if (not got or not*got) {
+    auto got = start();
+    if (not got or not *got) {
       return got;
     }
-    if (input_size_ < gzip_magic.size()) {
-      auto rest = source_(std::span{input_}.subspan(input_size_));
-      if (not rest) {
-        return std::unexpected{std::move(rest).error()};
-      }
-      input_size_ += *rest;
-    }
-    if (has_gzip_magic(std::span{input_}.first(input_size_))) {
-      gunzip_.emplace();
+  }
+  return gunzip_ ? more_unpacked(*gunzip_) : more_plain();
+}
+
+std::expected<bool, Error> LineSource::more_plain() {
+  if (input_at_ == input_size_) {
+    auto got = refill();
+    if (not got or not *got) {
+      return got;
     }
   }
-  if (not gunzip_) {
-    if (input_at_ == input_size_) {
-      auto got = refill();
-      if (not got or not*got) {
-        return got;
-      }
-    }
-    const std::span piece =
-        std::span{input_}.subspan(input_at_, input_size_ - input_at_);
-    text_.append(
-        static_cast<const char*>(static_cast<const void*>(piece.data())),
-        piece.size());
-    input_at_ = input_size_;
-    unpacked_ += piece.size();
-    return true;
-  }
+  const std::span<const std::byte> piece = unused_input();
+  text_.append(static_cast<const char*>(static_cast<const void*>(piece.data())),
+               piece.size());
+  input_at_ = input_size_;
+  unpacked_ += piece.size();
+  return true;
+}
+
+std::expected<bool, Error> LineSource::more_unpacked(GunzipPieces& gunzip) {
   // Until something is unpacked: a piece of input need not give any text.
   while (true) {
     const std::size_t old = text_.size();
     text_.resize(old + piece_bytes);
-    const auto step = gunzip_->step(std::span<const std::byte>{input_}.subspan(
-                                        input_at_, input_size_ - input_at_),
-                                    std::span{text_}.subspan(old));
+    const auto step =
+        gunzip.step(unused_input(), std::span{text_}.subspan(old));
     text_.resize(old + (step ? step->made : 0));
     if (not step) {
       return std::unexpected{gunzip_error(step.error())};
@@ -112,18 +121,19 @@ std::expected<bool, Error> LineSource::more() {
     if (step->made > 0) {
       return true;
     }
-    if (input_at_ == input_size_) {
-      auto got = refill();
-      if (not got) {
-        return got;
+    if (input_at_ < input_size_) {
+      continue;
+    }
+    auto got = refill();
+    if (not got) {
+      return got;
+    }
+    if (not *got) {
+      if (gunzip.ended()) {
+        return false;
       }
-      if (not*got) {
-        if (gunzip_->ended()) {
-          return false;
-        }
-        return std::unexpected{gunzip_error(GzipError{
-            .code = GzipErrc::truncated, .offset = gunzip_->offset()})};
-      }
+      return std::unexpected{gunzip_error(
+          GzipError{.code = GzipErrc::truncated, .offset = gunzip.offset()})};
     }
   }
 }
@@ -155,7 +165,7 @@ std::expected<std::optional<std::string_view>, Error> LineSource::next(
       return too_large("more than " + std::to_string(max_text_) +
                        " bytes of text");
     }
-    if (not*got) {
+    if (not *got) {
       if (text_.empty()) {
         --number_;
         return std::nullopt;

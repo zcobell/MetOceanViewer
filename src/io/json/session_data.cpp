@@ -2,23 +2,16 @@
 // Copyright (c) 2026 Zach Cobell
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <functional>
 #include <limits>
-#include <map>
 #include <optional>
 #include <ranges>
-#include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
-#include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "../session_text.hpp"
@@ -221,6 +214,26 @@ Decoded<core::TimeAxis> Reader::axis_of(const Value& runs,
           });
 }
 
+namespace {
+
+// A sample of `value` with its word in `status`; nullopt when they disagree.
+std::optional<core::Sample> with_status(core::Sample sample,
+                                        const Value& word) {
+  const std::string* const text = json::as_string(word);
+  if (text == nullptr) {
+    return std::nullopt;
+  }
+  if (*text == "dry" and sample.is_missing()) {
+    return core::Sample{core::Dry{}};
+  }
+  if (*text == (sample.is_value() ? "value" : "missing")) {
+    return sample;
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
 Decoded<std::vector<core::Sample>> Reader::samples_in(
     const Value& series) const {
   const auto values =
@@ -247,16 +260,11 @@ Decoded<std::vector<core::Sample>> Reader::samples_in(
     return std::unexpected{fault(ParseErrc::count_mismatch, *status)};
   }
   for (auto&& [word, sample] : std::views::zip(**words, *samples)) {
-    const std::string* const text = json::as_string(word);
-    const bool dry = text != nullptr and *text == "dry" and sample.is_missing();
-    const bool as_read =
-        text != nullptr and *text == (sample.is_value() ? "value" : "missing");
-    if (not dry and not as_read) {
+    const std::optional<core::Sample> read = with_status(sample, word);
+    if (not read) {
       return std::unexpected{fault(ParseErrc::bad_member, word)};
     }
-    if (dry) {
-      sample = core::Dry{};
-    }
+    sample = *read;
   }
   return samples;
 }
