@@ -25,8 +25,8 @@
 #   packaging/smoke-test.sh MetOceanViewer-<v>-windows-x64-portable.zip
 #   packaging/smoke-test.sh MetOceanViewer-<v>-windows-x64.exe
 #       the installer, run silently for the current user into a temporary
-#       directory; checks the .mvs ProgID, then uninstalls and checks that the
-#       files and the ProgID are gone (Git Bash)
+#       directory; checks the file types' registry entries (.movs, .mvs), then
+#       uninstalls and checks that the files and the entries are gone (Git Bash)
 #
 # The macOS and Windows cases are UNVERIFIED until the package workflow runs
 # them (docs/packaging.md).
@@ -225,8 +225,22 @@ cli_tests() {
   echo "convert --crs EPSG:32615: passed"
 }
 
-# The .mvs ProgID of packaging/windows/installer.iss, per-user install.
-progid_key='HKCU\Software\Classes\MetOceanViewer.Session'
+# The file types of packaging/windows/installer.iss, per-user install: each
+# line a key and the name or the text of a value in it.
+registered_types() {
+  cat <<'EOF'
+HKCU\Software\Classes\MetOceanViewer.Session|MetOceanViewer session
+HKCU\Software\Classes\.movs|MetOceanViewer.Session
+HKCU\Software\Classes\.movs\OpenWithProgids|MetOceanViewer.Session
+HKCU\Software\Classes\MetOceanViewer.LegacySession|MetOceanViewer 4 session
+HKCU\Software\Classes\.mvs\OpenWithProgids|MetOceanViewer.LegacySession
+EOF
+}
+
+# Whether key $1 has a value with $2.
+is_registered() {
+  [[ "$(reg query "$1" 2>/dev/null)" == *"$2"* ]]
+}
 
 case "${package}" in
   *.AppImage)
@@ -284,7 +298,9 @@ case "${package}" in
     installed="${work}/installed"
     "${package}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER "/DIR=$(cygpath -w "${installed}")"
     cleanup_steps+=("'${installed}/unins000.exe' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART")
-    reg query "${progid_key}" >/dev/null || fail "the installer did not register ${progid_key}"
+    while IFS='|' read -r key value; do
+      is_registered "${key}" "${value}" || fail "the installer did not register ${key}: ${value}"
+    done < <(registered_types)
     QT_OPENGL=software self_tests "${installed}/bin/metoceanviewer.exe"
     check_notices "${installed}/share/doc/metoceanviewer"
     cli_tests "${installed}/bin/metocean-data.exe"
@@ -300,9 +316,11 @@ case "${package}" in
     [[ ! -e "${installed}/unins000.exe" ]] || fail "the uninstaller did not finish within 120 s"
     [[ ! -e "${installed}/bin/metoceanviewer.exe" ]] || fail "the uninstaller left bin/metoceanviewer.exe"
     [[ ! -e "${installed}/bin/metocean-data.exe" ]] || fail "the uninstaller left bin/metocean-data.exe"
-    if reg query "${progid_key}" >/dev/null 2>&1; then
-      fail "the uninstaller left ${progid_key}"
-    fi
+    while IFS='|' read -r key value; do
+      if is_registered "${key}" "${value}"; then
+        fail "the uninstaller left ${key}: ${value}"
+      fi
+    done < <(registered_types)
     ;;
   *)
     echo "smoke-test: unknown package type: ${package}" >&2
