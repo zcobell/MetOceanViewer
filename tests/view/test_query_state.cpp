@@ -186,7 +186,7 @@ StationChoice adopted(const StationChoice& current, const cu::SiteSeries& s) {
 
 TEST_CASE("a new session's state", "[view][query]") {
   const RequestState request;
-  CHECK(request.range == view::range_of(view::RangePreset::last_24_hours));
+  CHECK(request.range == view::range_of(view::RangePreset::last_3_days));
   CHECK(request.station == StationChoice{view::NoStation{}});
   CHECK(std::holds_alternative<view::NothingToFetch>(
       view::edited_request(request, now)));

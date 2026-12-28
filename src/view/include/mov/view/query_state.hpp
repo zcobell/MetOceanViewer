@@ -129,9 +129,9 @@ using MemberChoice = detail::WithoutNoStation<StationChoice>::type;
 /// The member's station decides it, so it holds for the whole of its stay.
 [[nodiscard]] bool is_fetched(const MemberChoice& member);
 
-/// The range a session starts at: the latest 24 hours, the first preset.
+/// The range a session starts at: the latest 3 days (decision 150).
 inline constexpr core::QueryRange default_range =
-    range_of(RangePreset::last_24_hours);
+    range_of(RangePreset::last_3_days);
 
 /// What a request is made of: the range and the station's choice. The
 /// range carries over from one station to the next; the station's choice

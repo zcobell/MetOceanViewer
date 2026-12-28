@@ -719,7 +719,7 @@ TEST_CASE("Cancel shows the last data again when they are the query's",
         10s));
   }
   SECTION("another range: Cancelled") {
-    rig.query.chooseRange(1);  // 3 d
+    rig.query.chooseRange(0);  // 24 h
     rig.time.advance(0ms);
     CHECK(rig.details.kind() == Details::Kind::Loading);
     rig.details.cancel();

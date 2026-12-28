@@ -176,7 +176,7 @@ TEST_CASE("a whole set's data are one message, when the last has settled",
 
   SECTION("a new range, and one of them cancelled") {
     rig.said.clear();
-    rig.panel.range()->chooseRange(1);
+    rig.panel.range()->chooseRange(0);
     rig.time.advance(mov::app::CompareData::range_settle);
     rig.panel.cancel(0);
     REQUIRE(rig.land());
@@ -184,7 +184,7 @@ TEST_CASE("a whole set's data are one message, when the last has settled",
   }
   SECTION("a new range, and one of them taken out") {
     rig.said.clear();
-    rig.panel.range()->chooseRange(1);
+    rig.panel.range()->chooseRange(0);
     rig.time.advance(mov::app::CompareData::range_settle);
     rig.set.toggle(buoy(1));
     REQUIRE(rig.land());

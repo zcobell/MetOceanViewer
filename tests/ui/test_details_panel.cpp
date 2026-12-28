@@ -401,7 +401,7 @@ TEST_CASE("The focus goes with the parts of Details", "[ui][details]") {
         5s);
   };
   const auto fetch_again = [&] {
-    rig.query.chooseRange(1);
+    rig.query.chooseRange(0);
     rig.time.advance(0ms);
     REQUIRE(rig.details.kind() == Details::Kind::Loading);
   };

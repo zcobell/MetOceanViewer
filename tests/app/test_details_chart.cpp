@@ -411,7 +411,7 @@ TEST_CASE("the keyboard's crosshair outlives all but another range or station",
     CHECK(panel.cursor() == before);
   }
   SECTION("not another range") {
-    rig.query.chooseRange(1);  // 3 d
+    rig.query.chooseRange(0);  // 24 h
     rig.time.advance(0ms);
     REQUIRE(rig.settle());
     rig.time.advance(0ms);
@@ -437,7 +437,7 @@ TEST_CASE("a later refresh moves the span and its zone table, not the window",
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   const auto now = test_now() + 2h;
-  const auto span = mov::test::providers::span(now - 24h, now);
+  const auto span = mov::test::providers::span(now - 72h, now);
   CHECK((chart.content().span() == span));
   CHECK(chart.content().zone().covers().end() > table.end());
   // Zoomed, the same hours; else the whole of the new span.
@@ -451,13 +451,13 @@ TEST_CASE("another range is shown whole, with the same series hidden",
   show(rig, pensacola());
   const Chart& chart = *rig.details.chart();
   const ChartState left = leave_changed(rig);
-  rig.query.chooseRange(1);  // 3 d
+  rig.query.chooseRange(0);  // 24 h
   rig.time.advance(0ms);
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   CHECK(mov::test::must(chart.viewport()).at_full_span());
   CHECK((chart.content().span() ==
-         mov::test::providers::span(test_now() - 72h, test_now())));
+         mov::test::providers::span(test_now() - 24h, test_now())));
   CHECK(chart.visibility() == left.visible);
 }
 
@@ -579,7 +579,7 @@ TEST_CASE("data that a fetch brings for another subject are new to the chart",
     REQUIRE(rig.settle());
   }
   SECTION("another range") {
-    rig.query.chooseRange(1);  // 3 d
+    rig.query.chooseRange(0);  // 24 h
     rig.time.advance(0ms);
     REQUIRE(rig.settle());
   }

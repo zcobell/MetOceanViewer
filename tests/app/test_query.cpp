@@ -365,22 +365,22 @@ TEST_CASE("the range menu", "[app][query]") {
   CHECK(Query::rangeNames() == QStringList{"Last 24 hours", "Last 3 days",
                                            "Last 5 days", "Last 30 days",
                                            "Custom range"});
-  CHECK(q.rangeIndex() == 0);
+  CHECK(q.rangeIndex() == 1);
   const qint64 november = std::chrono::duration_cast<std::chrono::milliseconds>(
                               mov::test::app::mid_november().time_since_epoch())
                               .count();
   CHECK(end_ms(q) == november);
-  CHECK(span(q) == 86'400'000);
-  CHECK(q.rangeText() == "Last 24 hours");
-  CHECK(q.rangeDescription() == "Last 24 hours, up to now");
+  CHECK(span(q) == 3 * 86'400'000);
+  CHECK(q.rangeText() == "Last 3 days");
+  CHECK(q.rangeDescription() == "Last 3 days, up to now");
   CHECK(q.presetSpans() ==
         QStringList{"Nov 14, 00:00 – now", "Nov 12, 00:00 – now",
                     "Nov 10, 00:00 – now", "Oct 16, 00:00 – now"});
 
   SECTION("a preset is a request edit") {
     const Signals s{q};
-    q.chooseRange(1);
-    CHECK(q.rangeIndex() == 1);
+    q.chooseRange(0);
+    CHECK(q.rangeIndex() == 0);
     CHECK(s.request == 1);
     CHECK(s.range == 1);
     q.chooseRange(3);
@@ -388,7 +388,7 @@ TEST_CASE("the range menu", "[app][query]") {
   }
   SECTION("the preset chosen already: nothing") {
     const Signals s{q};
-    q.chooseRange(0);
+    q.chooseRange(1);
     CHECK(s.request == 0);
     CHECK(s.range == 0);
   }
@@ -644,7 +644,7 @@ TEST_CASE("a range that does not fit at the clock's now", "[app][query]") {
   const Query& q = rig.query;
   CHECK_FALSE(q.rangeStartMs().isValid());
   CHECK_FALSE(q.rangeEndMs().isValid());
-  CHECK(q.rangeDescription() == "Last 24 hours, up to now");
+  CHECK(q.rangeDescription() == "Last 3 days, up to now");
   CHECK(q.presetSpans().first().isEmpty());
   CHECK(q.rangeLimitNote().isEmpty());
 }

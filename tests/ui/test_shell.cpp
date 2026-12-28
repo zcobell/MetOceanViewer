@@ -1435,7 +1435,7 @@ TEST_CASE("Without a chart the expanded one closes, and the map has the focus",
   if (deselected) {
     rig.state().selection()->clear();
   } else {
-    rig.state().query()->chooseRange(1);
+    rig.state().query()->chooseRange(0);
   }
   REQUIRE(wait_until_closed(rig.dialog()));
   CHECK(item_named(rig.harness(), "fallback")->hasActiveFocus());
@@ -1463,7 +1463,7 @@ TEST_CASE("No frame shows a chart that does not take a press", "[ui][shell]") {
       },
       Qt::DirectConnection);
   // A new chart each time.
-  for (const int range : {1, 0, 1}) {
+  for (const int range : {0, 1, 0}) {
     const QPointer<QQuickItem> last{&rig.panel()};
     rig.state().query()->chooseRange(range);
     REQUIRE(drive_until(
@@ -1493,7 +1493,7 @@ TEST_CASE("A fetch takes the focus to Cancel, and its landing to the chart",
     mov::test::tab_to(rig.harness(), rig.button());
   }
   rig.hold_answers();
-  rig.state().query()->chooseRange(1);
+  rig.state().query()->chooseRange(0);
   // The ring shows as it did before.
   const auto has_focus = [&](const char* name) {
     return drive_until(
