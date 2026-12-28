@@ -259,8 +259,8 @@ legacy dialects; the writer emits only the new one.
 - Basemaps (decisions 3, 61, 81; `docs/gui-design.md` §5.1):
   - OpenFreeMap's keyless vector styles: `positron` in light mode, `dark` in dark mode,
     `liberty` as a choice.
-  - Support Mapbox styles via a user token.
-  - Support Esri basemaps as raster sources.
+  - Mapbox's styles via the user's token: light and dark, streets, outdoors, satellite, and
+    satellite with labels (decision 148).
 
 ### 2.5 Charts
 
@@ -1170,6 +1170,11 @@ style A). The mockups are not in the repository.
      is instant (the observations are the same); the Compare card's measure, Chart or Table, and
      Overlay or Stacked fade from the old view in 120 ms. Settings › Appearance has "Reduce
      motion", off at first: on, nothing moves. Nothing moves on a software renderer either.
+148. **Mapbox's other styles.** Mapbox's Streets, Outdoors, Satellite and Satellite Streets
+     styles are offered beside the light and dark ones (the owner asked, 2026-12-27). Which styles
+     and their names are provisional, owner to confirm. So are the light theme's marks over
+     satellite imagery in both themes, and "Map style" for the button on the map and in Settings.
+     `docs/gui-design.md` §5.1, §5.2 and §5.6.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

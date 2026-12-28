@@ -108,6 +108,8 @@ line per check and exits non-zero if one fails:
   MapLibre.Location, the one outside Qt (the station layers' `Style`); with
   `--self-test=render` the window is also shown, so its plugin loads;
 - the window icon renders: Qt's SVG image plugin is deployed;
+- a JPEG image is written and read back: Qt's JPEG image plugin, which decodes
+  Mapbox's satellite tiles, is deployed;
 - Qt's TLS backend works (the basemap is HTTPS) and Qt Sql has its SQLite
   driver (MapLibre's tile cache);
 - Windows: the active code page is UTF-8, so the manifest is embedded;

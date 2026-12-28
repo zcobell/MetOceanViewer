@@ -1711,12 +1711,15 @@ KWallet, and a keychain that prompts.
     [Pricing](https://www.mapbox.com/pricing). They allow the use, with conditions:
     - The renderer. Mapbox documents using its APIs from MapLibre. A renderer that is not
       one of its own bills each tile request (Product Terms 2.8.3). The user's own account
-      pays: 200,000 vector tile requests a month free, then $0.25 per 1,000.
+      pays: 200,000 vector tile requests a month free, then $0.25 per 1,000; the satellite
+      styles' raster tiles count apart, 750,000 a month free, then $0.25 per 1,000 (read
+      2026-12-27).
     - Attribution (1.4.1–1.4.3) must be prominent. It is the Mapbox logo, "© Mapbox"
       linked to `mapbox.com/about/maps`, "© OpenStreetMap" linked to
       `openstreetmap.org/about`, and "Improve this map" linked to `mapbox.com/map-feedback`
       at the lower right. The logo may not be restyled. With a third-party library it may
-      sit in another corner.
+      sit in another corner. A satellite style also needs "© Maxar" linked to
+      `maxar.com` (read 2026-12-27).
     - Caching (1.9(v), 2.8.1). The device may cache Mapbox content for at most 30 days, on
       the same device, filled only from the Mapping APIs, with no redistribution. Our
       ambient cache keeps tiles up to 2,047 MiB with no age limit, so the Mapbox map uses
@@ -1726,10 +1729,32 @@ KWallet, and a keychain that prompts.
     terms' readings (GPL, the Licensed Application, layers over the map), the v10 styles,
     the logo's source, the memory-only cache, a check at each start, and the probe outside
     `providers::Network`.
+  - **The styles offered (D148).** Each name is the same in the map's menu and in Settings:
+
+    | Name | Style | `map/basemap` |
+    |---|---|---|
+    | Mapbox | `light-v10`, or `dark-v10` in the dark theme | `mapbox` |
+    | Mapbox Streets | `streets-v11` | `mapboxStreets` |
+    | Mapbox Outdoors | `outdoors-v11` | `mapboxOutdoors` |
+    | Mapbox Satellite | `satellite-v9`, imagery alone | `mapboxSatellite` |
+    | Mapbox Satellite with labels | `satellite-streets-v11` | `mapboxSatelliteStreets` |
+
+    The versions are those MapLibre Native's own Mapbox configuration lists
+    (`TileServerOptions::MapboxConfiguration`); newer ones have not been tried.
+    One service has them all, so a pick of another changes the map type only: the map is not made
+    again and the token is not asked about. The plugin loads the picked style alone.
+  - **Satellite tiles.** MapLibre turns the source `mapbox://mapbox.satellite` into a TileJSON
+    request, and asks for its tiles with `@2x` where the source's tiles are 512 px, or 256 px on a
+    screen whose pixel ratio is above 1. MapLibre's Qt build decodes them with Qt's image plugins,
+    and Mapbox answers for `mapbox.satellite` in JPEG whatever the URL asks. So the packages need
+    Qt's JPEG plugin (`--self-test` checks it); there is no WebP plugin, and none is needed. Test:
+    `tests/ui/test_mapbox_tiles.cpp`, against a local server in Mapbox's place.
   - **As built.** `view::basemap_table` has one row per basemap, with its service, its light
-    and dark styles, its attribution links and its logo. `view::basemap_service_table` says
-    whether a service needs a token and may use the disk cache (D105: one table each).
-    `Basemap::mapbox` has two styles and follows the theme by itself (D61). A Mapbox pick
+    and dark styles, whether it is imagery, its attribution links and its logo.
+    `view::basemap_service_table` says whether a service needs a token and may use the disk cache
+    (D105: one table each). `Basemap::mapbox` has two styles and follows the theme by itself (D61);
+    the others look the
+    same in both themes. A Mapbox pick
     shows the theme's OpenFreeMap basemap until the token is usable
     (`view::resolve_basemap`'s `access_token_usable`).
     - The token is `app::MapboxSetting` (Settings › Map). It is stored through `SecretStore`
@@ -1773,8 +1798,10 @@ KWallet, and a keychain that prompts.
       cannot be shown. While the token is missing, refused, unreadable, kept by a keychain
       that refused to remove it, or Mapbox cannot be reached, a warning toast says which in
       plain words, with "Use OpenFreeMap", which follows the theme again
-      (`MapSettings::followTheme`); a new reason replaces it, and a Save under way leaves it
-      up until the verdict. Settings › Map shows the same choice. The token field keeps
+      (`MapSettings::followTheme`), and "Open Settings", which opens Settings › Map
+      (`settingsRequested`). A new reason replaces it, a further pick of a Mapbox basemap posts it
+      again, since the first may have left, and a Save under way leaves it up until the verdict.
+      Settings › Map shows the same choice. The token field keeps
       its text until the token is stored.
     - The plugin is set once per map, and a Mapbox map's parameters (`maplibre.api.provider:
       "mapbox"`, `maplibre.api.key`) differ from OpenFreeMap's. So the map
@@ -1804,16 +1831,18 @@ KWallet, and a keychain that prompts.
       kilobyte of heap: 32 MB over 63,568 frames of a moving map. The patched one leaks nothing over
       74,630. Test: the map's gui tests under LeakSanitizer (preset `asan-qt`).
     - `MapAttribution.qml` shows each part as a link (`Accessible.Link`) and the logo beside
-      them, on the map.
+      them, on the map. The satellite styles' four links and logo fit the least window (960 × 600),
+      clear of the scale bar, the controls and Details (`test_map_layers.cpp`).
     - Tests: `tests/view/test_basemap_constexpr.cpp`, `tests/app/test_mapbox_setting.cpp`,
       `tests/app/test_map_settings.cpp` and `tests/ui/test_mapbox_probe.cpp` (against a
       local server, one that never answers too). `tests/ui/test_map_layers.cpp` switches to
       Mapbox and back with local styles: the camera, the markers, a project layer, the
       selection label and the focus stay; it starts a Mapbox user online (one map, no
       `maplibre.db`), offline (OpenFreeMap and the toast, then Mapbox when the server comes
-      up) and refused, and loads a style late. `tests/ui/test_mapbox_live.cpp` (label live)
-      runs only with `MOV_MAPBOX_TOKEN`.
-- **As built (G7a).** `view::basemap_table` (`basemap.hpp`) lists the three, and
+      up) and refused, and loads a style late; it goes through Mapbox's styles on one map, a raster
+      one of JPEG tiles among them, and starts on Satellite with a request for that style alone.
+      `tests/ui/test_mapbox_live.cpp` (label live) runs only with `MOV_MAPBOX_TOKEN`.
+- **As built (G7a).** `view::basemap_table` (`basemap.hpp`) lists OpenFreeMap's three, and
   `view::resolve_basemap` picks one from `map/basemap` and the theme. `app::MapSettings`
   gives QML the style URLs (`styleUrls`), the basemap's map-type index (`mapTypeIndex`),
   its attribution, and the cache parameters below. `Main.qml` gives the plugin the URLs
@@ -1956,8 +1985,8 @@ table.
 | 4 | CO-OPS gauges | as USGS, in `Tokens.coops` |
 | 5 | project stations | circle: a ring in the layer's palette color, no fill (D108) |
 | 6 | compared stations' halos and rings | one source, with a feature for each member; one circle layer for the halos and one for the rings, and above them the same two for the highlighted member |
-| 7 | hover | one-feature source, ring |
-| 8 | selection | one-feature source, ring in `Tokens.selectionRing` |
+| 7 | hover | one-feature source, ring; over imagery, on a halo |
+| 8 | selection | one-feature source, ring in `Tokens.selectionRing`; over imagery, on a halo |
 | 9 | compared stations' letters | the same source as 6; symbol, a sprite for each slot and theme |
 
 **Payload.** `view::build_station_payload(const io::Catalog<P>&)` (one overload per
@@ -1987,9 +2016,35 @@ catalog, the `StationPayload` and the `QString`. The GUI thread hands that `QStr
 `SourceParameter`, which transcodes it back to UTF-8 (§2.1). G7a measures both passes.
 
 **Expressions and colors.** Paint and layout expressions are built in the map glue from
-`Tokens` and from the radius table that `view` exports. A theme switch is a paint change.
+`Tokens.mapPalette` and from the radius table that `view` exports. A theme switch is a paint change.
 MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glue's
 `css(color)` writes `rgba(r, g, b, a)`.
+
+**Over satellite imagery** (D148; `view::BasemapInfo::imagery`) the ground may have any color and
+brightness, so what lies on it is drawn for the basemap, not for the theme:
+- **Light marks in both themes.** `StationMapStyle.qml` takes its colors from
+  `Tokens.mapPalette(dark)`, and over imagery from the light one. A marker is then a dark fill in a
+  white edge; one of the two tells it from any ground. Measured on the medians of patches of the
+  USGS National Map's imagery (the better of fill and edge, the CO-OPS blue):
+
+  | Marks | ocean `#0a1531` | bay `#364350` | shelf `#295890` | forest `#535d42` | field `#a28f7e` | city `#a3a597` | beach `#edeae5` | cloud `#ffffff` |
+  |---|---|---|---|---|---|---|---|---|
+  | light | 18.0 | 10.1 | 7.3 | 7.0 | 3.1 | 2.5 | 4.3 | 5.1 |
+  | dark | 5.3 | 3.0 | 2.3 | 2.4 | 5.4 | 6.7 | 13.9 | 16.7 |
+
+  The two colors have 4.9:1 on each other, so the edge itself can be seen even on the city's gray.
+- **A halo under the rings.** The hover's and the selection's ring are one color, which on forest or
+  shelf water had 1.1 to 1.4:1. Over imagery each lies on a halo of the marker's edge color (layers
+  `hover-ring-halo` and `selection-ring-halo`, hidden elsewhere), which fills the gap to the marker
+  and shows 1 px outside: the marker's ratios above. The compared stations' marks have their halo on
+  every basemap.
+- **White inside the hollow markers**, CO-OPS predictions and project stations, for the same reason.
+- **The attribution's box and the scale bar** are at `Tokens.imageryOverlayOpacity` (0.9) instead of
+  `mapOverlayOpacity` (0.8), at which their text fell to 3.5:1 on a cloud in the dark theme; at 0.9
+  it has 4.5:1 on every ground above. They keep the theme's colors.
+- The map's focus ring has an inner line of the surface's color.
+
+`test_tokens` checks the ratios, `test_station_map_style.cpp` the paints.
 
 **No clustering** (D64). Circles shrink with zoom through the radius table.
 
@@ -1998,9 +2053,10 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
   expression from `view`'s tables (`css()`, `layer_filter`, the circle and glyph layouts and
   paints) and gives every style id (`style_ids`: layer, source, image, sprite name), and
   `GlyphSprite` draws the sprites (§5.5). Which part of a marker's look is `view`'s, the
-  glue's and the QML's is written in `station_style.hpp`; the source → color and icon
-  table is `Tokens.sourceStyles` in the Design module (G13), which `StationMapStyle.qml`
-  reads by each source's token. `StationMapStyle.qml` is the
+  glue's and the QML's is written in `station_style.hpp`; the source → color table is
+  `MapPalette.sources` and the source → icon table `Tokens.sourceStyles`, both in the Design
+  module (G13), which `StationMapStyle.qml` reads by each source's token. `StationMapStyle.qml`
+  is the
   `MapLibre.style` of the `MapView`: a `SourceParameter` per catalog provider bound to its
   `StationLayers.source(token).geoJson` (an empty FeatureCollection until a layer is installed,
   because the plugin never re-adds a layer whose source was missing), the images, the
@@ -2368,8 +2424,8 @@ every change, so the first frame has a view (and counts) without a pan.
 ### 5.6 Controls and keyboard
 
 - **Bearing and tilt stay 0** (`maximumTilt: 0`, no rotation), so there is no compass.
-- **Controls** sit at the bottom right, top to bottom: basemap picker, reset view, zoom in,
-  zoom out.
+- **Controls** sit at the bottom right, top to bottom: the map's style (the basemap picker),
+  reset view, zoom in, zoom out.
   - The scale bar sits to their left. Its length comes from two `toCoordinate` points and
     `distanceTo`, rounded to 1, 2 or 5 × 10ⁿ in km, or in mi for English units.
   - The attribution sits below.
@@ -2384,9 +2440,13 @@ every change, so the first frame has a view (and counts) without a pan.
   - **Controls.** `MapControls.qml`, in `Main.qml` over the shell: three cards, the picker,
     Reset view (`recenter`), and Zoom in and out on one card. The column is
     `Tokens.mapControlsWidth` (`controlHeight` + 2 × `space1` = 42 px) wide, and sits
-    `space2` above the attribution. The picker is a `Menu` that opens to the button's left:
-    "Follow the theme", then `MapSettings.basemapNames`, checking `chosenIndex` (−1 follows
-    the theme) and choosing through `chooseIndex`. A zoom button is disabled at the map's
+    `space2` above the attribution. The picker's button is a folded map, "Map style", as
+    Settings › Map calls the same choice; the layers glyph it had before reads as data layers, and
+    "Basemap" is a word of the trade. It is a `Menu` that opens to the button's left: "Follow the
+    theme", then
+    `MapSettings.basemapNames`, with a separator before each service's (`serviceRows`), checking
+    `chosenIndex` (−1 follows the theme) and choosing through `chooseIndex`. It scrolls where the
+    window is too low for its rows. A zoom button is disabled at the map's
     zoom limit.
   - **Scale bar.** `view::scale_bar` (`scale_bar.hpp`) takes the ground distance across the
     bar's room (144 px) and the units. Below 1 km (1 mi) it reads in m (ft), not in
@@ -2450,7 +2510,7 @@ the next.
 | Series and chart | `observed`, `predicted`, `residual`, `seriesColors`, `compareSlots`, `gridLine`, `axisLine`; `palette(dark, highContrast)` gives them for either theme; sizes in `docs/chart-design.md` §7.5 |
 | Projects | `projectPalette`, 8 colors; `view` assigns the slots in order (D56) |
 | HWM (Phase 6) | `hwmClasses`, 8 colors from blue through gray to red, one per class of `core::ErrorClasses` (7 breaks, D54) |
-| Map | `markerStroke`, `selectionRing`, `hoverRing` |
+| Map | `markerStroke`, `selectionRing`, `hoverRing`; `mapPalette(dark)` (`MapPalette.qml`) gives them, the providers' colors and `projectPalette` for either theme |
 | Type (Inter) | sizes: overline 10 (upper case, tracked), caption 11, label 12, body 13, title 17, headline 22; weights 400, 500 and 600; numbers use `font.features: {"tnum": 1}` |
 | Spacing | 4, 8, 12, 16, 20, 24; radii 6, 10, 16; control height 34 |
 | Elevation | `elevationCard`, `elevationMenu` (menus, dialogs) |
@@ -2473,7 +2533,7 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   `easing`, and the input `motion` (§6.7). Each
   elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in RectangularShadow's
   terms. `frostOpacity` is the frosted `surface`'s opacity, and `mapOverlayOpacity` that of
-  the labels laid on the map.
+  the labels laid on the map (`imageryOverlayOpacity` over satellite imagery, §5.2).
 - **Values** are the approved mockup's (style A, revision A2), in both themes. An A2 color
   that fails the contrast test has its OKLab lightness adjusted until the test passes
   (accepted by the owner, decision 96):
@@ -2501,7 +2561,8 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   at 4.5:1. The frosted `surface` sits over the blurred map, which no fixed color stands
   for, so it is not checked. "Both basemaps" means each theme against the basemap it
   shows by default (D61): light against `positron`, dark against `dark`. A user who picks
-  the other basemap gets no contrast guarantee. The land and water colors are the
+  the other basemap gets no contrast guarantee, but for the satellite styles (§5.2). The land and
+  water colors are the
   styles' `background` and `water` fills, copied into the test with the date they were
   read. Markers are `coops`, `usgs` and `ndbc`, plus `selectionRing` and `hoverRing`.
 - **Pinned beside it.** `projectPalette` has `view::PaletteSlot::count` colors and
@@ -2727,7 +2788,7 @@ As built (G4b; the composite group):
          Rail { Accessible.name: qsTr("Panels")
                 RailTab { glyph: Icons.database; text: qsTr("Data"); badge: projects.count
                           panelOpen: sidePanel.visible; joined: true }
-                RailTab { glyph: Icons.layers; text: qsTr("Map") } } }
+                RailTab { glyph: Icons.map; text: qsTr("Map") } } }
   PickerField { Accessible.name: qsTr("Time zone"); model: display.zoneNames
                 currentIndex: display.zoneIndex; onActivated: index => display.chooseZone(index) }
   IconButton { glyph: Icons.menu; text: qsTr("Menu"); onClicked: appMenu.toggle()
@@ -3487,7 +3548,7 @@ built: §5.1, with provisional calls P1–P8 for the owner.
 - Sections:
   - Appearance;
   - Units and time;
-  - Map (basemap; tile cache size and Clear);
+  - Map (map style; tile cache size and Clear);
   - Data sources (USGS key; refresh state, last outcome, Refresh now with count and Cancel);
   - Updates;
   - About.
