@@ -310,7 +310,7 @@ TEST_CASE("the map's description: the stations in view and the selection",
   rig.selection.clear();
   CHECK(rig.marks.mapDescription() == QStringLiteral("2 stations in view"));
   // Only the buoy.
-  rig.layers.set_count_box(mov::test::degrees(-87.205, -87.2, 30.5, 30.3));
+  rig.layers.set_count_box(mov::test::degrees(-87.2, -87.195, 30.5, 30.3));
   CHECK(rig.marks.mapDescription() == QStringLiteral("1 station in view"));
   CHECK(changes == 4);
 }

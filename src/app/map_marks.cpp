@@ -9,15 +9,19 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/app/chart_color.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compared_marks.hpp"
+#include "mov/app/drawn_stations.hpp"
+#include "mov/app/map_camera.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -32,6 +36,7 @@
 #include "mov/view/compare_feature.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/map_description.hpp"
+#include "mov/view/pick.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -101,12 +106,13 @@ StationMark StationMark::of(core::Location location, QString name,
 
 MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
                    const CompareSet& compared, StationSources sources,
-                   QObject* parent)
+                   const MapCamera& camera, QObject* parent)
     : QObject{parent},
       selection_{selection},
       pointer_{pointer},
       set_{compared},
-      sources_{sources} {
+      sources_{sources},
+      camera_{camera} {
   QObject::connect(&selection_, &Selection::changed, this, [this] {
     reveal_waits_for_.reset();  // another station: its reveal, if any, follows
     update_rings();
@@ -119,6 +125,10 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
                    &MapMarks::update_compared);
   QObject::connect(&sources_.catalogs, &StationLayers::installed, this,
                    &MapMarks::on_installed);
+  QObject::connect(&sources_.catalogs, &StationLayers::shownChanged, this,
+                   &MapMarks::update_rings);
+  QObject::connect(&camera_, &MapCamera::settled, this,
+                   &MapMarks::update_rings);
   QObject::connect(&sources_.catalogs, &StationLayers::countsChanged, this,
                    &MapMarks::update_rings);
   QObject::connect(&sources_.projects, &ProjectLayerListModel::layersChanged,
@@ -189,11 +199,19 @@ void MapMarks::update() {
 }
 
 void MapMarks::update_rings() {
-  StationMark selected = mark_of(selection_.current());
+  const std::optional<view::StationRef>& selected_ref = selection_.current();
   const std::optional<view::StationRef>& hovered_ref = pointer_.hovered();
-  StationMark hovered = hovered_ref == selection_.current()
-                            ? StationMark{}
-                            : mark_of(hovered_ref);
+  // The selected station itself among them.
+  const std::vector<view::StationHere> here =
+      selected_ref ? stations_here(camera_, sources_, *selected_ref)
+                   : std::vector<view::StationHere>{};
+  StationMark selected = mark_of(selected_ref);
+  selected.more = std::max(static_cast<int>(here.size()) - 1, 0);
+  const bool on_selected =
+      hovered_ref == selected_ref or
+      (hovered_ref and
+       std::ranges::contains(here, *hovered_ref, &view::StationHere::ref));
+  StationMark hovered = on_selected ? StationMark{} : mark_of(hovered_ref);
   if (selected != selected_) {
     selected_ = std::move(selected);
     Q_EMIT selectedChanged();
@@ -208,7 +226,8 @@ void MapMarks::update_rings() {
       selected_.shown
           ? std::optional{std::string_view{
                 name.constData(), static_cast<std::size_t>(name.size())}}
-          : std::nullopt));
+          : std::nullopt,
+      static_cast<std::size_t>(selected_.more)));
   if (description != map_description_) {
     map_description_ = std::move(description);
     Q_EMIT mapDescriptionChanged();

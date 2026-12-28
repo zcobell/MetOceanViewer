@@ -12,32 +12,32 @@
 
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compared_marks.hpp"
+#include "mov/app/drawn_stations.hpp"
 #include "mov/app/map_camera.hpp"
-#include "mov/app/project_layer.hpp"
+#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/stations_here.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/camera_view.hpp"
 #include "mov/view/compare_mark.hpp"
 #include "mov/view/pick.hpp"
-#include "mov/view/station_layer.hpp"
-#include "mov/view/station_payload.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
-MapPointer::MapPointer(const MapCamera& camera, StationSources sources,
-                       CompareSet& compared, Selection& selection,
-                       QObject* parent)
+MapPointer::MapPointer(MapPointerParts parts, QObject* parent)
     : QObject{parent},
-      camera_{camera},
-      sources_{sources},
-      set_{compared},
-      selection_{selection} {
+      camera_{parts.camera},
+      sources_{parts.stations},
+      set_{parts.compared},
+      selection_{parts.selection},
+      here_{parts.here},
+      trial_{parts.trial} {
   QObject::connect(&camera_, &MapCamera::settled, this,
                    &MapPointer::repick_hover);
   QObject::connect(&sources_.catalogs, &StationLayers::shownChanged, this,
@@ -55,27 +55,60 @@ MapPointer::MapPointer(const MapCamera& camera, StationSources sources,
 
 MapPointer::~MapPointer() = default;
 
-void MapPointer::tapAt(QPointF point, int modifiers, Press press) {
+void MapPointer::tapAt(QPointF point, int modifiers, Press press,
+                       int tapCount) {
   const auto picked = pick_at(point);
-  if ((modifiers & int{Qt::ShiftModifier}) != 0) {
-    if (picked) {
-      set_.toggle(*picked);
-    }
-    return;
-  }
+  const bool shift = (modifiers & int{Qt::ShiftModifier}) != 0;
   if (not picked) {
-    if (press == Press::Plain) {
+    if (press == Press::Plain and not shift) {
       selection_.clear();
     }
     return;
   }
-  selection_.select(*picked);
+  const auto& [station, by_letter] = *picked;
+  if (not by_letter and press == Press::ClosedStations and
+      here_.rows()->contains(station)) {
+    if (tapCount == 2) {
+      here_.open_at(station);  // a double click opened them, and leaves them so
+    }
+    return;
+  }
+  if (not by_letter and opens_stations(station, shift, tapCount)) {
+    here_.open_at(station);
+    return;
+  }
+  if (shift) {
+    set_.toggle(station);
+    return;
+  }
+  selection_.select(station);
   Q_EMIT stationTapped();
+}
+
+bool MapPointer::opens_stations(const view::StationRef& station, bool shift,
+                                int tap_count) const {
+  const std::vector<view::StationRef> here = here_.around(station);
+  if (here.size() < 2) {
+    return false;
+  }
+  if (trial_.opensOn() == OverlapTrial::OpensOn::FirstClick) {
+    return true;
+  }
+  if (tap_count == 2) {
+    return false;
+  }
+  if (shift) {
+    return std::ranges::any_of(here, [this](const view::StationRef& ref) {
+      return set_.slot_of(ref).has_value();
+    });
+  }
+  return selection_.current() and
+         std::ranges::contains(here, *selection_.current());
 }
 
 void MapPointer::hoverAt(QPointF point) {
   hover_point_ = point;
-  set_hovered(pick_at(point));
+  set_hovered(station_at(point));
 }
 
 void MapPointer::hoverExited() {
@@ -85,11 +118,16 @@ void MapPointer::hoverExited() {
 
 void MapPointer::repick_hover() {
   if (hover_point_) {
-    set_hovered(pick_at(*hover_point_));
+    set_hovered(station_at(*hover_point_));
   }
 }
 
-std::optional<view::StationRef> MapPointer::pick_at(QPointF point) const {
+std::optional<view::StationRef> MapPointer::station_at(QPointF point) const {
+  return pick_at(point).transform(
+      [](const Picked& picked) { return picked.station; });
+}
+
+std::optional<MapPointer::Picked> MapPointer::pick_at(QPointF point) const {
   const std::optional<view::CameraView>& view = camera_.current();
   if (not view) {
     return std::nullopt;
@@ -110,27 +148,17 @@ std::optional<view::StationRef> MapPointer::pick_at(QPointF point) const {
                                    .place = core::to_mercator(mark.at),
                                    .level = mark.level};
       }));
-  if (auto lettered = view::pick_letter(letters, *pointer, view->scale)) {
-    return lettered;
+  const auto picked = [](bool by_letter) {
+    return [by_letter](const view::StationRef& station) {
+      return Picked{.station = station, .by_letter = by_letter};
+    };
+  };
+  if (const auto lettered = view::pick_letter(letters, *pointer, view->scale)) {
+    return lettered.transform(picked(true));
   }
-  const auto& [catalogs, projects] = sources_;
-  // Loops: two kinds of layer go into one list.
-  std::vector<view::PickLayer> layers;
-  layers.reserve(view::catalog_layer_table.size() + projects.layers().size());
-  for (const view::CatalogLayerInfo& row : view::catalog_layer_table) {
-    if (const view::StationPayload* payload =
-            catalogs.payload(view::layer_network(row.layer))) {
-      layers.emplace_back(view::CatalogPickLayer{
-          .payload = *payload, .shown = catalogs.shown(), .layer = row.layer});
-    }
-  }
-  for (const ProjectLayer& project : projects.layers()) {
-    if (project.shown) {
-      layers.emplace_back(
-          view::ProjectPickLayer{.payload = project.data->payload});
-    }
-  }
-  return view::pick(layers, *pointer, view->scale, view::pick_tolerance);
+  return view::pick(drawn_layers(sources_), *pointer, view->scale,
+                    view::pick_tolerance)
+      .transform(picked(false));
 }
 
 void MapPointer::set_hovered(std::optional<view::StationRef> hovered) {

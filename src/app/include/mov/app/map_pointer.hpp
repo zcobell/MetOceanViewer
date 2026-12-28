@@ -16,7 +16,20 @@ namespace mov::app {
 
 class CompareSet;
 class MapCamera;
+class OverlapTrial;
 class Selection;
+class StationsHere;
+
+/// What MapPointer asks and tells: each must outlive it.
+struct MapPointerParts {
+  const MapCamera& camera;
+  StationSources stations;
+  CompareSet& compared;
+  Selection& selection;
+  /// Where a tap shows the stations that lie on each other.
+  StationsHere& here;
+  const OverlapTrial& trial;
+};
 
 /// The pointer over the map (docs/gui-design.md §4.1, §5.3, §5.5). The map's
 /// TapHandler and HoverHandler pass the pointer's position, in the map item's
@@ -42,10 +55,7 @@ class MapPointer : public QObject {
   Q_PROPERTY(bool overStation READ overStation NOTIFY hoveredChanged FINAL)
 
  public:
-  /// Each reference must outlive the pointer.
-  MapPointer(const MapCamera& camera, StationSources sources,
-             CompareSet& compared, Selection& selection,
-             QObject* parent = nullptr);
+  explicit MapPointer(MapPointerParts parts, QObject* parent = nullptr);
   MapPointer(const MapPointer&) = delete;
   MapPointer& operator=(const MapPointer&) = delete;
   MapPointer(MapPointer&&) = delete;
@@ -58,6 +68,8 @@ class MapPointer : public QObject {
     Plain,
     /// It closed a popover or a menu, which a press outside them closes.
     ClosedPopup,
+    /// It closed the stations here (StationsHere), as a press outside does.
+    ClosedStations,
   };
   Q_ENUM(Press)
 
@@ -67,8 +79,20 @@ class MapPointer : public QObject {
   /// user meant. With Shift among `modifiers`, as QML hands them on, it is
   /// CompareSet::toggle, or nothing where there is no station, and the
   /// selection stays.
+  ///
+  /// Where stations lie on each other (view::stations_here), the topmost is
+  /// the one picked, and a tap shows them all (StationsHere) instead: on a
+  /// marker with the selected station here; with Shift, where one of them is
+  /// compared already. OverlapTrial::FirstClick shows them for every tap. The
+  /// tap whose press closed them, on one of them, does nothing more: so a tap
+  /// shows them and the next one hides them. `tapCount` is 2 for the second tap
+  /// of a double click: it never opens what the first did not, nor hides what
+  /// that opened.
+  ///
+  /// A compared station's letter names one station, so a tap on it never means
+  /// the others: it selects that station, or with Shift takes it out.
   Q_INVOKABLE void tapAt(QPointF point, int modifiers = Qt::NoModifier,
-                         Press press = Press::Plain);
+                         Press press = Press::Plain, int tapCount = 1);
   /// The pointer moved to `point` with no button down: the station there,
   /// if any, is hovered().
   Q_INVOKABLE void hoverAt(QPointF point);
@@ -97,7 +121,16 @@ class MapPointer : public QObject {
   void stationTapped();
 
  private:
-  [[nodiscard]] std::optional<view::StationRef> pick_at(QPointF point) const;
+  struct Picked {
+    view::StationRef station;
+    /// By its letter, not by its marker.
+    bool by_letter;
+  };
+  [[nodiscard]] std::optional<Picked> pick_at(QPointF point) const;
+  [[nodiscard]] std::optional<view::StationRef> station_at(QPointF point) const;
+  /// Whether a tap on `station` shows the stations here.
+  [[nodiscard]] bool opens_stations(const view::StationRef& station, bool shift,
+                                    int tap_count) const;
   void set_hovered(std::optional<view::StationRef> hovered);
   /// Picks hovered() again at hover_point_.
   void repick_hover();
@@ -106,6 +139,8 @@ class MapPointer : public QObject {
   StationSources sources_;
   CompareSet& set_;
   Selection& selection_;
+  StationsHere& here_;
+  const OverlapTrial& trial_;
   std::optional<view::StationRef> hovered_;
   /// The pointer's last position over the map, while it is over the map.
   std::optional<QPointF> hover_point_;

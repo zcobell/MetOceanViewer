@@ -71,6 +71,7 @@ void MapCamera::setView(const ViewBox& box) {
   }
   current_ = *view;
   settle_timer_->start(settle_delay);
+  Q_EMIT viewChanged();
 }
 
 void MapCamera::setPosition(const GeoPoint& center, double zoomLevel) {

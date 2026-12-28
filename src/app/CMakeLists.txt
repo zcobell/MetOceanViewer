@@ -65,7 +65,9 @@ mov_add_module(
         export.cpp
         export_source.cpp
         export_words.cpp
+        drawn_stations.cpp
         first_run.cpp
+        fly_out_layout.cpp
         keychain_thread.cpp
         locale_country.cpp
         map_camera.cpp
@@ -81,6 +83,7 @@ mov_add_module(
         network_tree_list_model.cpp
         no_keychain.cpp
         notification_list_model.cpp
+        overlap_trial.cpp
         project_layer.cpp
         project_layer_list_model.cpp
         provider_layer.cpp
@@ -103,11 +106,13 @@ mov_add_module(
         settings_toasts.cpp
         settings_writer.cpp
         side_panel_state.cpp
+        station_choices.cpp
         station_facts.cpp
         stall_clock.cpp
         station_fetch.cpp
         station_layers.cpp
         station_search.cpp
+        stations_here.cpp
         timer.cpp
         to_message.cpp
         usgs_key.cpp
@@ -142,6 +147,7 @@ mov_add_module(
         include/mov/app/export.hpp
         include/mov/app/export_source.hpp
         include/mov/app/first_run.hpp
+        include/mov/app/fly_out_layout.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/map_marks.hpp
@@ -152,6 +158,7 @@ mov_add_module(
         include/mov/app/menu_list_model.hpp
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
+        include/mov/app/overlap_trial.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
         include/mov/app/range_field.hpp
@@ -165,9 +172,11 @@ mov_add_module(
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp
         include/mov/app/side_panel_state.hpp
+        include/mov/app/station_choices.hpp
         include/mov/app/station_fetch.hpp
         include/mov/app/station_layers.hpp
         include/mov/app/station_search.hpp
+        include/mov/app/stations_here.hpp
         include/mov/app/toast.hpp
         include/mov/app/usgs_key_setting.hpp
         include/mov/app/view_box.hpp

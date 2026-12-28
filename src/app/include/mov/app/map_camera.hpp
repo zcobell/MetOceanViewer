@@ -22,9 +22,9 @@ class SettingsStore;
 /// What the map shows (docs/gui-design.md §5.4). QML calls setPosition and
 /// setView on every change of the map's center, zoom or size; the camera
 /// keeps the view it derives (view::camera_view) for the pointer's picks,
-/// and emits settled() once the view has stood still for settle_delay, for
-/// the work that is not worth redoing on every frame of a pan (the in-view
-/// counts).
+/// emits viewChanged(), and settled() once the view has stood still for
+/// settle_delay, for the work that is not worth redoing on every frame of a pan
+/// (the in-view counts).
 ///
 /// It also remembers where the map looks (§4.10 `state/camera`, §5.6): the
 /// map opens at `startCenter` and `startZoomLevel`, the position the
@@ -117,6 +117,8 @@ class MapCamera : public QObject {
   }
 
  Q_SIGNALS:
+  /// current() is another view: on every step of a pan or a zoom.
+  void viewChanged();
   /// The view has not changed for settle_delay: settled_view() is it.
   void settled();
 

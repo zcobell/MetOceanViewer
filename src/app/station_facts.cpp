@@ -4,6 +4,7 @@
 #include "mov/app/station_facts.hpp"
 
 #include <QString>
+#include <QStringList>
 #include <algorithm>
 #include <optional>
 #include <span>
@@ -96,6 +97,28 @@ StationFacts facts_of(const StationLayers& catalogs,
           [&projects](const view::ProjectStationRef& r) {
             return project_facts(projects, r);
           }},
+      ref);
+}
+
+QString types_text(StationSources sources, const view::StationRef& ref) {
+  return std::visit(
+      core::Overloaded{
+          [&sources]<io::CatalogProvider P>(const view::CatalogRef<P>& r) {
+            const SharedLayer<P>& layer = sources.catalogs.layer<P>();
+            const auto* const entry =
+                layer ? layer->catalog->find(r.id) : nullptr;
+            const core::TypeSet types = entry != nullptr
+                                            ? core::station_types(entry->caps)
+                                            : core::TypeSet{};
+            QStringList labels;
+            for (const core::StationType type : core::station_types_of<P>()) {
+              if (types.contains(type)) {
+                labels.append(to_qstring(view::label(type)));
+              }
+            }
+            return labels.join(QStringLiteral(", "));
+          },
+          [](const view::ProjectStationRef&) { return QString{}; }},
       ref);
 }
 
