@@ -128,6 +128,11 @@ namespace {
                  : QStringLiteral(
                        "Every station is hidden. Show one, or export "
                        "everything fetched.");
+    case only_computed:
+      return QStringLiteral(
+          "The series shown are computed from the file's own. A file gets "
+          "those: "
+          "show one, or export all series.");
     case members_left_out:
       return QStringLiteral("None of the stations has data ready to export.");
     case only_predictions:

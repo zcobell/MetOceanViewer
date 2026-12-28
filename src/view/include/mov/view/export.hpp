@@ -270,6 +270,10 @@ enum class NothingReason : std::uint8_t {
   all_hidden,
   /// Every member is.
   members_hidden,
+  /// The series shown are computed from others (SeriesOrigin::components),
+  /// which
+  /// are hidden. An image has them all the same.
+  only_computed,
   /// A member is not ready or sits out: NothingToExport::skipped says which.
   members_left_out,
   /// The members have predictions alone, and the format takes none for

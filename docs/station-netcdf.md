@@ -179,7 +179,7 @@ Global string attributes are written with their byte length (`nc_put_att_text(le
 The data-variable **name is the quantity token** (this fixes the token even when two tokens share a CF standard name,
 e.g. observed and predicted water level). The registry lives in `core` (single source of truth; this table is its 1.0
 content). Writers store the *canonical* units below (core converts exactly beforehand, plan §6 item 13); display units are a GUI concern.
-Derived quantities (speed/direction from components, plan §2.2/legacy-formats.md §4) are never stored; the one exception is
+Derived quantities (speed/direction from components, plan §2.2/legacy-formats.md §4; `core::derived_columns`) are never stored; the one exception is
 `difference`, which has no other source. A `difference` has no `standard_name` (the attribute is omitted) and takes the units of the
 series it was computed from; it is never a water level, so it carries no datum.
 
