@@ -81,6 +81,20 @@ class InflateState {
   [[nodiscard]] z_stream& stream() noexcept { return stream_; }
   [[nodiscard]] const z_stream& stream() const noexcept { return stream_; }
 
+  // Inflates what the stream holds into the room it has: zlib's status. Throws
+  // when the failure is not the input's: no memory, or a stream state zlib
+  // calls inconsistent.
+  int run() {
+    const int status = inflate(&stream_, Z_NO_FLUSH);
+    if (status == Z_MEM_ERROR) {
+      throw std::bad_alloc{};
+    }
+    if (status == Z_STREAM_ERROR) {
+      throw std::logic_error{"inflate: inconsistent stream state"};
+    }
+    return status;
+  }
+
  private:
   z_stream stream_{};
 };
@@ -119,7 +133,7 @@ class Inflater {
     out.resize(old + room);
     stream.next_out = zlib_out(out.data() + old);
     stream.avail_out = static_cast<uInt>(room);
-    const int status = inflate(&stream, Z_NO_FLUSH);
+    const int status = state_.run();
     const bool filled = stream.avail_out == 0;
     out.resize(old + room - stream.avail_out);
     return {.status = status, .filled = filled};
@@ -164,12 +178,6 @@ std::expected<std::string, GunzipError> gunzip(
     if (out.size() > max_out) {
       return failure(GzipErrc::too_large, z.offset());
     }
-    if (status == Z_MEM_ERROR) {
-      throw std::bad_alloc{};
-    }
-    if (status == Z_STREAM_ERROR) {
-      throw std::logic_error{"inflate: inconsistent stream state"};
-    }
     if (status == Z_DATA_ERROR or status == Z_NEED_DICT) {
       return failure(GzipErrc::corrupt, z.offset());
     }
@@ -197,9 +205,6 @@ std::string gunzip_start(std::span<const std::byte> compressed,
   while (out.size() < max_out) {
     const Inflater::Step step =
         z.step(out, std::min(max_out - out.size(), max_chunk));
-    if (step.status == Z_MEM_ERROR) {
-      throw std::bad_alloc{};
-    }
     // The end of the member, of its valid data or of the input.
     if (step.status != Z_OK or (not step.filled and not z.input_left())) {
       break;
@@ -246,7 +251,7 @@ std::expected<GunzipPieces::Step, GzipError> GunzipPieces::step(
   stream.avail_in = static_cast<uInt>(offered);
   stream.next_out = zlib_out(out.data());
   stream.avail_out = static_cast<uInt>(room);
-  const int status = inflate(&stream, Z_NO_FLUSH);
+  const int status = state_->inflate.run();
   const Step step{.taken = offered - stream.avail_in,
                   .made = room - stream.avail_out};
   state_->taken += step.taken;
@@ -257,13 +262,8 @@ std::expected<GunzipPieces::Step, GzipError> GunzipPieces::step(
     case Z_OK:
     case Z_BUF_ERROR:  // nothing to do with what it was given
       return step;
-    case Z_MEM_ERROR:
-      throw std::bad_alloc{};
-    case Z_DATA_ERROR:
-    case Z_NEED_DICT:
+    default:  // Z_DATA_ERROR, Z_NEED_DICT
       return failed(GzipErrc::corrupt);
-    default:
-      throw std::logic_error{"inflate: inconsistent stream state"};
   }
 }
 

@@ -166,8 +166,13 @@ that hangs in a graphics driver does not reach its own 30 s:
   bundle's code signature;
 - the zip unpacked, after checking that `opengl32sw.dll` is there;
 - the installer run silently for the current user. It checks the
-  registry entries of `.movs` and `.mvs`, uninstalls, waits for the
-  uninstaller, and checks that the files and the entries are gone.
+  registry entries of `.movs`, and that its open command is the installed
+  executable, uninstalls, waits for the uninstaller, and checks that the
+  files and the entries are gone.
+
+In each package but the zip, which registers nothing, it checks that `.movs` is
+registered and MetOceanViewer 4's `.mvs` is not. On Windows it first writes the
+`.mvs` entry that earlier test builds left, which the installer must delete.
 
 Then it runs the packaged `metocean-data` offline, through the AppImage's
 two entry points (first argument, and a link named `metocean-data`), from
@@ -448,12 +453,11 @@ top-level `CMakeLists.txt`). The bare Ubuntu 22.04 smoke test found that
 dependency. It installs only `xvfb xauth libgl1 libegl1 libgl1-mesa-dri
 libfontconfig1 libxkbcommon-x11-0 libdbus-1-3 libssl3 libglib2.0-0`.
 
-The desktop entry, the icons and the MIME types are installed under
+The desktop entry, the icons and the MIME type are installed under
 `usr/share`, all named after the application id. A session (`.movs`) is
-`application/x-metoceanviewer-session`; a MetOceanViewer 4 session (`.mvs`) is
-`application/x-metoceanviewer-legacy-session`. The desktop entry names both
-and claims neither as a default. The file comes as an argument. Desktop
-integrators (appimaged, Gear Lever) read them from there.
+`application/x-metoceanviewer-session`, which the desktop entry names. The file
+comes as an argument. Desktop integrators (appimaged, Gear Lever) read them
+from there.
 
 To update linuxdeploy, its Qt plugin or the AppImage runtime, change
 `LINUXDEPLOY_*` in `tools/versions.env` to a release tag and the SHA-256 of
@@ -467,13 +471,11 @@ its `x86_64` file. GitHub shows the digest on the release page, or run
 - **Info.plist** (`packaging/macos/Info.plist.in`): bundle id
   `io.github.zcobell.metoceanviewer`, name `MetOceanViewer`, version, icon,
   `LSMinimumSystemVersion` from `CMAKE_OSX_DEPLOYMENT_TARGET` (14.0; the
-  configure fails without one), and the document types. `.movs` files are
-  ours: exported as `io.github.zcobell.metoceanviewer.session`, with the
-  handler rank Owner. `.mvs` files are MetOceanViewer 4's: imported as
-  `io.github.zcobell.metoceanviewer.legacy-session`, with the rank Alternate,
-  so an installed v4 keeps them. Both conform to `public.data` only. Opening a
-  document from Finder arrives as a `QFileOpenEvent`, not as an argument;
-  `ui::FilesToOpen` takes both.
+  configure fails without one), and the document type. `.movs` files are
+  ours: exported as `io.github.zcobell.metoceanviewer.session`, which conforms
+  to `public.data` only, with the handler rank Owner. Opening a document from
+  Finder arrives as a `QFileOpenEvent`, not as an argument; `ui::FilesToOpen`
+  takes both.
 - **Deployment.** The install step puts the QMapLibre frameworks in
   `Contents/Frameworks` and the plugin in `Contents/PlugIns/geoservices`,
   then runs macdeployqt over the bundle with those as extra binaries, so the
@@ -529,12 +531,10 @@ documentation; not yet run.*
   the old one in place, and `[InstallDelete]` (`installer.iss`) clears
   `bin`, `plugins` and `qml` first, so no file of the old version stays behind.
   It requires Windows 10 build 19045 (22H2) and offers to start the
-  application. It adds a Start menu entry and registers two file types,
-  which pass the file as an argument. `.movs` is ours: its default is the
-  ProgID `MetOceanViewer.Session`. `.mvs` is MetOceanViewer 4's: an
-  `OpenWithProgids` entry with the ProgID `MetOceanViewer.LegacySession` offers
-  v5 without taking the extension over. Until sessions are built (Phase 6),
-  Add data says of either file that this version cannot open it yet.
+  application. It adds a Start menu entry and registers `.movs`, whose
+  default is the ProgID `MetOceanViewer.Session`; the file is passed as an
+  argument. It deletes the `.mvs` entry that test builds of v5 before Phase 6
+  made.
 - **Portable zip**: the same tree, unpacked anywhere.
 - **Signing** (CI only, `azure/artifact-signing-action`). Before CPack runs,
   every binary the packages take that has no valid signature yet is signed
@@ -702,7 +702,6 @@ Values repeated across files; change them together.
 |---|---|
 | Application id `io.github.zcobell.metoceanviewer` | `cmake/Packaging.cmake` (`MOV_APP_ID`: Info.plist, manifest, `app_identity.hpp`, Inno `AppId`), the file names `packaging/linux/<id>.desktop` and `<id>.xml`, the `Icon=` line of the `.desktop` file and the `<icon>` of the MIME file |
 | Session file type `.movs` | Info.plist (`UTExportedTypeDeclarations`, `<id>.session`), `packaging/windows/installer.iss` (ProgID `MetOceanViewer.Session`), `packaging/smoke-test.sh` (the registry entries it checks), `packaging/linux/<id>.xml` (`application/x-metoceanviewer-session`) and the `.desktop` `MimeType=` |
-| MetOceanViewer 4's session `.mvs` | The same files: `UTImportedTypeDeclarations` (`<id>.legacy-session`), ProgID `MetOceanViewer.LegacySession`, `application/x-metoceanviewer-legacy-session` |
 | Install layout | `cmake/Packaging.cmake` (`MOV_INSTALL_*`, `MOV_APP_PROJ_DATA_DIR`); repeated in the layout table above, `installer.iss` (`{app}\bin`, `plugins`, `qml`), `appimage.cmake` (`usr/plugins/geoservices`, `usr/qml/MapLibre/Location`, `usr/share/...`) and `smoke-test.sh` (`bin/metoceanviewer.exe`, `MetOceanViewer.app`) |
 | Command-line tool name `metocean-data` | the target (`src/cli/CMakeLists.txt`), `TOOLS` in `src/ui/CMakeLists.txt`, the AppRun hook (`apprun-hooks/mov-runtime.sh.in`), `smoke-test.sh`, the symbol artifacts and signing root in `package.yml`, `docs/cli.md` |
 | DMG window geometry | `packaging/macos/dmg-setup.applescript` (window bounds, icon positions) and `dmg-background.svg` (660 x 400, arrow between the icons) |

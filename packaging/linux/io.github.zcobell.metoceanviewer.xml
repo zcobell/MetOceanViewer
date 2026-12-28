@@ -1,17 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 Zach Cobell -->
-<!-- For shared-mime-info: the session (.movs, decision 57), and MetOceanViewer
-     4's session (.mvs), which v5 imports. -->
+<!-- For shared-mime-info: the session (.movs, decision 57). -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-metoceanviewer-session">
     <comment>MetOceanViewer session</comment>
     <icon name="io.github.zcobell.metoceanviewer"/>
     <glob pattern="*.movs"/>
-  </mime-type>
-  <mime-type type="application/x-metoceanviewer-legacy-session">
-    <comment>MetOceanViewer 4 session</comment>
-    <icon name="io.github.zcobell.metoceanviewer"/>
-    <glob pattern="*.mvs"/>
   </mime-type>
 </mime-info>

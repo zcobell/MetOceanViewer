@@ -444,7 +444,7 @@ TEST_CASE("convert: inputs it does not convert", "[cli][convert]") {
     CHECK(r.code == 2);
     CHECK(contains(r.err, "use 'metocean-data hwm-stats'"));
   }
-  SECTION("a session belongs to the application, whatever the options") {
+  SECTION("a session is not a data file, whatever the options") {
     write_bytes(dir / "storm.movs",
                 R"({"format":"metoceanviewer-session","version":"1.0"})"
                 "\n");
@@ -458,19 +458,19 @@ TEST_CASE("convert: inputs it does not convert", "[cli][convert]") {
       const CliResult r = run(args);
       CHECK(r.code == 2);
       CHECK(contains(r.err,
-                     "the input is a session, which the MetOceanViewer "
-                     "application opens"));
+                     "the input is a MetOceanViewer session, not a data "
+                     "file"));
     }
     CHECK(read_bytes(dir / "out.csv") == "precious");
   }
-  SECTION("a session of v4 belongs to v4, and its files to convert") {
+  SECTION("a session of v4 names the files to convert") {
     const CliResult r =
         run({"convert", arg(fixture("io/session/legacy_new_format.mvs")), "-o",
              "-", "--format", "csv"});
     CHECK(r.code == 2);
     CHECK(r.out.empty());
-    CHECK(contains(r.err, "the input is a session of MetOceanViewer 4"));
-    CHECK(contains(r.err, "only the paths of its files: convert those"));
+    CHECK(contains(r.err, "the input is a MetOceanViewer 4 session"));
+    CHECK(contains(r.err, "only the paths of its files; convert those"));
   }
   SECTION("a broken IMEDS file: the target is left as it was") {
     write_bytes(dir / "out.csv", "precious");

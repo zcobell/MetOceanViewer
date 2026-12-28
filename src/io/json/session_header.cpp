@@ -14,8 +14,6 @@ namespace mov::io::detail {
 
 namespace {
 
-constexpr std::string_view session_format{"metoceanviewer-session"};
-
 constexpr std::array header_fields{
     json::Field{.name = "format", .keep = &json::leaf}};
 constexpr json::Keep header_schema{.fields = header_fields};

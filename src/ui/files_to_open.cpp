@@ -12,7 +12,13 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QWindow>
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <iterator>
 #include <ranges>
+#include <span>
 #include <utility>
 
 #include "mov/app/add_data.hpp"
@@ -20,27 +26,76 @@
 
 namespace mov::ui {
 
+namespace {
+
+[[nodiscard]] bool is_option(const QString& word) {
+  return word.startsWith(u'-');
+}
+
+/// The command line's words without the program's name: those that may be
+/// options, and those after "--", which are not.
+struct Words {
+  std::span<const QString> before;
+  std::span<const QString> after;
+};
+
+[[nodiscard]] Words words_of(const QStringList& arguments) {
+  const std::span<const QString> all{arguments};
+  const auto words = all.subspan(std::min<std::size_t>(1, all.size()));
+  const auto end = std::ranges::find(words, QStringLiteral("--"));
+  return {.before = {words.begin(), end},
+          .after = {std::ranges::next(end, 1, words.end()), words.end()}};
+}
+
+/// `file`'s path in the one form in which two are compared.
+[[nodiscard]] QString path_of(const QUrl& file) {
+  return QDir::cleanPath(file.toLocalFile());
+}
+
+/// As Main.qml's onClosing does for its question.
+void bring_up(QWindow& window) {
+  if (window.visibility() == QWindow::Minimized) {
+    window.showNormal();
+  }
+  window.raise();
+  window.requestActivate();
+}
+
+}  // namespace
+
 QList<QUrl> files_named(const QStringList& arguments, const QDir& folder) {
-  return app::to_list(arguments | std::views::drop(1) |
-                      std::views::filter([](const QString& word) {
-                        return not word.isEmpty() and not word.startsWith(u'-');
-                      }) |
-                      std::views::transform([&folder](const QString& path) {
-                        return QUrl::fromLocalFile(
-                            folder.absoluteFilePath(path));
-                      }));
+  const Words words = words_of(arguments);
+  QStringList paths =
+      app::to_list(words.before | std::views::filter(std::not_fn(is_option)));
+  std::ranges::copy(words.after, std::back_inserter(paths));
+  return app::to_list(
+      paths | std::views::filter(std::not_fn(&QString::isEmpty)) |
+      std::views::transform([&folder](const QString& path) {
+        return QUrl::fromLocalFile(folder.absoluteFilePath(path));
+      }));
+}
+
+QStringList options_in(const QStringList& arguments) {
+  return app::to_list(words_of(arguments).before |
+                      std::views::filter(is_option));
 }
 
 FilesToOpen::FilesToOpen(QGuiApplication& application,
-                         QList<QUrl> named_at_start)
-    : kept_{std::move(named_at_start)} {
+                         const QStringList& arguments, const QDir& folder)
+    : kept_{files_named(arguments, folder)},
+      named_again_{
+          app::to_list(kept_ | std::views::transform(path_of) |
+                       std::views::filter([&arguments](const QString& path) {
+                         return not arguments.contains(path);
+                       }))} {
   application.installEventFilter(this);
 }
 
 FilesToOpen::~FilesToOpen() = default;
 
-void FilesToOpen::deliver_to(app::AddData& add_data) {
+void FilesToOpen::deliver_to(app::AddData& add_data, QWindow& window) {
   add_data_ = &add_data;
+  window_ = &window;
   add_data.addFiles(std::exchange(kept_, {}));
 }
 
@@ -49,10 +104,16 @@ bool FilesToOpen::eventFilter(QObject* watched, QEvent* event) {
     return QObject::eventFilter(watched, event);
   }
   const QUrl file = dynamic_cast<const QFileOpenEvent&>(*event).url();
-  if (add_data_) {
-    add_data_->addFiles({file});
-  } else {
+  if (named_again_.removeOne(path_of(file))) {
+    return true;
+  }
+  if (not add_data_) {
     kept_.push_back(file);
+    return true;
+  }
+  add_data_->addFiles({file});
+  if (window_) {
+    bring_up(*window_);
   }
   return true;
 }
