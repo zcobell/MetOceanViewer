@@ -3057,7 +3057,7 @@ The approved mockup, described:
 
 - **Top row:**
   - **Brand card:** the app name, plus a menu button with New, Open, Open recent, Save,
-    Save as, Add data, Import legacy `.mvs`, Export, Settings, Check for updates, About and
+    Save as, Add data, Import MetOceanViewer 4 session, Export, Settings, Check for updates, About and
     Quit. The session items are disabled until Phase 6, and Export while there is
     no chart to export and no export to cancel. Quit asks first while an export is
     being saved (decision 129). D78 removes the unsaved-changes dot.

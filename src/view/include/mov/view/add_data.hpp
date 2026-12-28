@@ -33,9 +33,8 @@ enum class AddRoute : std::uint8_t {
   read_netcdf,
   /// Read on the pool, as a project layer: a reader of text.
   read_text,
-  /// A kind of ours that Add data cannot take yet (it needs input that the
-  /// options pane is to ask for, or has no reader yet): listed as arriving in
-  /// a later version.
+  /// A kind of ours that Add data does not take yet: listed as arriving in a
+  /// later version, with the row's reason.
   later,
   /// No reader: listed as one that can't be read.
   unreadable,

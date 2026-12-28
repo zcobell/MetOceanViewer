@@ -194,7 +194,7 @@ void recheck_mapbox_when_online(app::MapboxSetting& mapbox) {
     return EXIT_FAILURE;
   }
   root.start_catalogs_when_shown(**window);
-  files.deliver_to(*root.state().addData());
+  files.deliver_to(*root.state().addData(), **window);
   return run_event_loop();
 }
 
@@ -215,7 +215,10 @@ int run_application(int& argc, char** argv) {
   if (mode != SelfTestMode::none) {
     return run_requested_self_test(mode, fonts);
   }
-  FilesToOpen files{application, files_named(arguments, QDir::current())};
+  for (const QString& option : options_in(arguments)) {
+    qWarning("Unknown option: %s", qUtf8Printable(option));
+  }
+  FilesToOpen files{application, arguments, QDir::current()};
   return run_main_window(files);
 }
 
