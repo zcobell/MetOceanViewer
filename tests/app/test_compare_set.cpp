@@ -3,8 +3,9 @@
 
 // The compare set (mov/app/compare_set.hpp; docs/chart-design.md §6.3): the
 // slots a station joins and keeps, the refusals, members that are never the
-// same one twice, the choice a member starts with, relisting and adopting,
-// removed project layers, and what is true when a signal comes.
+// same one twice, all of them taken out and put back, the choice a member
+// starts with, relisting and adopting, removed project layers, and what is true
+// when a signal comes.
 
 #include <QObject>
 #include <algorithm>
@@ -50,6 +51,7 @@ namespace {
 
 using mov::app::AddRefused;
 using mov::app::CompareSet;
+using mov::app::KeptMembers;
 using mov::app::Member;
 using mov::app::MemberId;
 using mov::test::must;
@@ -120,6 +122,12 @@ class Log {
     });
     QObject::connect(&set, &CompareSet::choiceChanged, &context_,
                      [this](MemberId id) { note("choiceChanged", id); });
+    QObject::connect(
+        &set, &CompareSet::cleared, &context_,
+        [this](std::size_t n) { note(std::format("{} cleared", n)); });
+    QObject::connect(
+        &set, &CompareSet::restored, &context_,
+        [this](std::size_t n) { note(std::format("{} restored", n)); });
   }
 
   /// What came since the last clear().
@@ -291,6 +299,107 @@ TEST_CASE("a member that has left can be neither removed nor hidden",
   rig.set.set_shown(gone, false);
   CHECK(rig.set.members() == before);
   CHECK(log.said().empty());
+}
+
+// ---- All of them ----
+
+TEST_CASE("a cleared set gives back what it held, for the same slots",
+          "[app][compare_set]") {
+  Rig rig;
+  rig.install_coops();
+  rig.selection.select(pensacola());
+  rig.query.chooseDatum(0);
+  rig.add(buoy(1));
+  rig.add(pensacola());  // with the user's datum
+  rig.add(river());
+  rig.add(buoy(2));
+  rig.remove('A');
+  rig.set.set_shown(rig.member('C').id, false);
+  const auto before = rig.set.members();
+
+  const KeptMembers kept = rig.set.clear();
+  CHECK(rig.letters().empty());
+  rig.set.put_back(kept);
+  CHECK(rig.letters() == "BCD");
+  for (const char letter : {'B', 'C', 'D'}) {
+    CAPTURE(letter);
+    const Member was = must(before[slot(letter).index()]);
+    const Member is = rig.member(letter);
+    CHECK(is.choice == was.choice);
+    CHECK(is.shown == was.shown);
+    CHECK(is.id != was.id);  // another stay
+    CHECK(rig.set.find(was.id) == nullptr);
+  }
+  CHECK(rig.add(buoy(3)) == 'A');
+}
+
+TEST_CASE("clearing and putting back each change all, then tell",
+          "[app][compare_set]") {
+  Rig rig;
+  rig.add(buoy(1));
+  rig.add(buoy(2));
+  rig.set.highlight(rig.member('B').id);
+  Log log{rig.set};
+  Lines at_each;
+  const auto see = [&] { at_each.push_back(rig.letters()); };
+  QObject::connect(&rig.set, &CompareSet::removed, &rig.set, see);
+  QObject::connect(&rig.set, &CompareSet::added, &rig.set, see);
+
+  const KeptMembers kept = rig.set.clear();
+  CHECK(log.said() ==
+        Lines{"none highlighted", "removed A", "removed B", "2 cleared"});
+  CHECK(at_each == Lines{"", ""});
+  log.clear();
+  at_each.clear();
+  rig.set.put_back(kept);
+  CHECK(log.said() == Lines{"added A", "added B", "2 restored"});
+  CHECK(at_each == Lines{"AB", "AB"});
+  CHECK(rig.set.highlighted() == std::nullopt);
+}
+
+TEST_CASE("one signal each says that the user let a station in or took it out",
+          "[app][compare_set]") {
+  Rig rig;
+  int by_itself = 0;
+  QObject::connect(&rig.set, &CompareSet::letIn, &rig.set,
+                   [&](const StationRef& station, CompareSlot at) {
+                     CHECK(rig.set.slot_of(station) == at);
+                     ++by_itself;
+                   });
+  QObject::connect(&rig.set, &CompareSet::takenOut, &rig.set,
+                   [&] { ++by_itself; });
+  rig.set.add(buoy(1));
+  rig.set.toggle(buoy(2));
+  CHECK(by_itself == 2);
+  rig.set.put_back(rig.set.clear());
+  CHECK(by_itself == 2);
+}
+
+TEST_CASE("nothing to clear, or no room to put back, changes nothing",
+          "[app][compare_set]") {
+  Rig rig;
+  rig.add(buoy(1));
+  rig.add(buoy(2));
+  const KeptMembers kept = rig.set.clear();
+  const Log log{rig.set};
+  CHECK(rig.set.clear() == KeptMembers{});
+  rig.set.put_back(KeptMembers{});
+  CHECK(log.said().empty());
+  rig.add(buoy(3));
+  rig.set.put_back(kept);
+  CHECK(rig.letters() == "A");
+  CHECK(rig.set.slot_of(buoy(3)) == slot('A'));
+}
+
+TEST_CASE("a station whose layer went is not put back", "[app][compare_set]") {
+  Rig rig;
+  const mov::view::LayerId gone = rig.add_layer("gone.imeds");
+  rig.add(in_layer(gone));
+  rig.add(buoy(1));
+  const KeptMembers kept = rig.set.clear();
+  rig.projects.remove(0);
+  rig.set.put_back(kept);
+  CHECK(rig.letters() == "B");
 }
 
 // ---- The choice ----

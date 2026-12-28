@@ -9,6 +9,7 @@
 #include "mov/app/compare_data.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/compare_undo.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export_source.hpp"
@@ -46,6 +47,7 @@ struct CompareServices {
 /// |------------------|----------------------------------------------|
 /// | CompareSet       | who is compared, in which slot, and shown    |
 /// | CompareData      | the one range, and each member's data        |
+/// | CompareUndo      | takes all out, and brings them back          |
 /// | CompareChartFeed | the measure, and the chart of the members    |
 /// | ComparePanel     | all of it as the card shows it, for QML      |
 /// | CompareAnnouncer | what is said of it: to a reader, and a toast |
@@ -73,6 +75,7 @@ class Compare {
   // Declared before what refers to them: destroyed after.
   CompareSet set_;
   CompareData data_;
+  CompareUndo undo_;
   CompareChartFeed feed_;
   ComparePanel panel_;
   CompareAnnouncer announcer_;

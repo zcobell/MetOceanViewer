@@ -42,6 +42,7 @@ struct CompareAnnouncerServices {
 /// announces it to a screen reader (ComparePanel::announced):
 ///
 /// - a station joined, or the user took it out;
+/// - the user took all out, or brought them back: once for all of them;
 /// - a station's data did not come, each by itself;
 /// - "6 of 6 stations loaded", once, when the last fetch has ended and data
 ///   have come since it was said last; a Cancel is the user's own, and is not
@@ -49,7 +50,7 @@ struct CompareAnnouncerServices {
 /// - the selected station cannot be added, as the set is full.
 ///
 /// While the card does not show the set, a toast says that a station joined or
-/// was taken out, and offers Compare. Nothing is said about data.
+/// was taken out, or all were, and offers Compare. Nothing is said about data.
 ///
 /// In both, a toast says that a station was refused, each time anew, and that a
 /// removed layer took its stations along, once for all of them.
@@ -74,9 +75,11 @@ class CompareAnnouncer final : public ToastSource {
   void act(ActionId id, RequestGeneration generation) override;
 
  private:
-  void on_added(const Member& member, view::CompareSlot slot);
+  void on_added(const Member& member);
+  void on_let_in(const view::StationRef& station, view::CompareSlot slot);
   void on_refused(const view::StationRef& station, AddRefused why);
   void on_taken_out(const view::StationRef& station);
+  void on_cleared(std::size_t members);
   void on_layer_forgotten(view::LayerId layer, std::size_t members);
   void on_candidate_changed();
   void on_state_changed(MemberId id);

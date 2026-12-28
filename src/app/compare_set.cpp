@@ -55,15 +55,13 @@ template <class Members>
   return found != members.end() and *found ? &**found : nullptr;
 }
 
+[[nodiscard]] bool is_taken(const std::optional<Member>& place) {
+  return place.has_value();
+}
+
 [[nodiscard]] bool is_station(const Member& member,
                               const view::StationRef& station) {
   return view::station_of(member.choice) == station;
-}
-
-[[nodiscard]] bool is_of_layer(const Member& member, view::LayerId layer) {
-  const view::StationRef station = view::station_of(member.choice);
-  const auto* const project = std::get_if<view::ProjectStationRef>(&station);
-  return project != nullptr and project->layer == layer;
 }
 
 /// Whether `station` is a project station that no layer holds. A catalog
@@ -75,6 +73,12 @@ template <class Members>
 }
 
 }  // namespace
+
+bool is_of_layer(const view::MemberChoice& member, view::LayerId layer) {
+  const view::StationRef station = view::station_of(member);
+  const auto* const project = std::get_if<view::ProjectStationRef>(&station);
+  return project != nullptr and project->layer == layer;
+}
 
 CompareSet::CompareSet(const Query& query, StationSources sources,
                        QObject* parent)
@@ -161,6 +165,7 @@ void CompareSet::add(const view::StationRef& station) {
   const Member& member = members_[place->index()].emplace(
       Member{.id = MemberId{next_id_++}, .choice = choice_for(station)});
   notify([&] { Q_EMIT added(member, *place); });
+  notify([&] { Q_EMIT letIn(station, *place); });
 }
 
 void CompareSet::toggle(const view::StationRef& station) {
@@ -180,9 +185,54 @@ void CompareSet::remove(MemberId id) {
   }
 }
 
+KeptMembers CompareSet::clear() {
+  KeptMembers kept;
+  std::ranges::transform(
+      members_, kept.begin(), [](const std::optional<Member>& member) {
+        return member.transform([](const Member& m) {
+          return KeptMember{.choice = m.choice, .shown = m.shown};
+        });
+      });
+  const std::size_t left = take_out([](const Member&) { return true; });
+  if (left > 0) {
+    notify([&] { Q_EMIT cleared(left); });
+  }
+  return kept;
+}
+
+void CompareSet::put_back(const KeptMembers& kept) {
+  require_not_notifying();
+  if (std::ranges::any_of(members_, &is_taken)) {
+    return;
+  }
+  const auto member_again =
+      [this](const KeptMember& was) -> std::optional<Member> {
+    if (layer_is_gone(sources_.projects, view::station_of(was.choice))) {
+      return std::nullopt;
+    }
+    return Member{
+        .id = MemberId{next_id_++}, .choice = was.choice, .shown = was.shown};
+  };
+  std::ranges::transform(kept, members_.begin(),
+                         [&member_again](const std::optional<KeptMember>& was) {
+                           return was.and_then(member_again);
+                         });
+  for (const view::CompareSlot slot : view::CompareSlot::all) {
+    if (const std::optional<Member>& member = members_[slot.index()]) {
+      notify([&] { Q_EMIT added(*member, slot); });
+    }
+  }
+  const auto back =
+      static_cast<std::size_t>(std::ranges::count_if(members_, &is_taken));
+  if (back > 0) {
+    notify([&] { Q_EMIT restored(back); });
+  }
+}
+
 void CompareSet::forget_layer(view::LayerId layer) {
-  const std::size_t left = take_out(
-      [layer](const Member& member) { return is_of_layer(member, layer); });
+  const std::size_t left = take_out([layer](const Member& member) {
+    return is_of_layer(member.choice, layer);
+  });
   if (left > 0) {
     notify([&] { Q_EMIT layerForgotten(layer, left); });
   }

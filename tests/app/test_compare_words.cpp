@@ -197,6 +197,18 @@ TEST_CASE("the comparison's heading names its quantities and its measure",
   CHECK(heading({}, view::Measure::observed) == QStringLiteral("Observed"));
 }
 
+TEST_CASE("all stations taken out and put back are counted",
+          "[app][compare_words]") {
+  namespace words = app::compare_words;
+  CHECK(words::all_taken_out(5) == "5 stations removed from compare");
+  CHECK(words::all_back(5) == "5 stations back in compare");
+  CHECK(words::undo_name(5) == "Undo, bring back 5 stations");
+  // A layer can go meanwhile, and leave one.
+  CHECK(words::all_taken_out(1) == "1 station removed from compare");
+  CHECK(words::all_back(1) == "1 station back in compare");
+  CHECK(words::undo_name(1) == "Undo, bring back 1 station");
+}
+
 TEST_CASE("a row in a sentence", "[app][compare_words]") {
   const RowText drawn{
       .parts = {QStringLiteral("NOAA CO-OPS"), QStringLiteral("MLLW"),

@@ -39,6 +39,7 @@
 #include "details_rig.hpp"
 #include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/compare_undo.hpp"
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
@@ -1642,13 +1643,13 @@ namespace {
 
 TEST_CASE("compared stations come and go at random points",
           "[.][stress][app][compare_data]") {
-  // Members added, removed, retried and cancelled, the range, the units and
-  // the zone changed, a station selected in Details, a project layer removed
-  // and another added, 0 to 40 ms apart and from the members' own signals, some
-  // with the clock moved past the stall timeout. Half of the requests are
-  // cache hits (the range goes between a settled one and the last day). At the
-  // end every member is asked again and has its station's data in the inputs
-  // of the moment, and nothing is left.
+  // Members added, removed, retried and cancelled, all of them cleared and put
+  // back, the range, the units and the zone changed, a station selected in
+  // Details, a project layer removed and another added, 0 to 40 ms apart and
+  // from the members' own signals, some with the clock moved past the stall
+  // timeout. Half of the requests are cache hits (the range goes between a
+  // settled one and the last day). At the end every member is asked again and
+  // has its station's data in the inputs of the moment, and nothing is left.
   const unsigned seed = stress_seed();
   INFO("MOV_STRESS_SEED=" << seed);
   auto delays = std::make_shared<std::mt19937>(seed + 1);
@@ -1680,6 +1681,10 @@ TEST_CASE("compared stations come and go at random points",
     stations.emplace_back(station);
   };
   add_layer();
+  mov::app::CompareUndo undo{
+      rig.set,
+      *rig.compare,
+      {.catalogs = rig.layers, .projects = rig.projects}};
   const auto some_station = [&]() -> view::StationRef {
     return stations[static_cast<std::size_t>(
         pick(static_cast<int>(stations.size())))];
@@ -1754,6 +1759,12 @@ TEST_CASE("compared stations come and go at random points",
         rig.projects.remove(0);
         stations.erase(stations.end() - 2, stations.end());
         add_layer();
+        break;
+      case 17:
+        undo.clear();
+        break;
+      case 18:
+        undo.undo();
         break;
       default:
         rig.set_zone(pick(2) == 0 ? "UTC" : "America/Chicago");
@@ -1835,7 +1846,7 @@ TEST_CASE("compared stations come and go at random points",
         // One in six acts from here, but not without end.
         if (inside < 2 and pick(6) == 0) {
           ++inside;
-          act(pick(18));
+          act(pick(20));
           --inside;
         }
       });
@@ -1846,7 +1857,7 @@ TEST_CASE("compared stations come and go at random points",
   QTimer timer;
   timer.setSingleShot(true);
   QObject::connect(&timer, &QTimer::timeout, &rig.context, [&] {
-    act(pick(18));
+    act(pick(20));
     if (stalls < 5 and pick(60) == 0) {
       ++stalls;
       rig.time.advance(mov::app::StationFetch::stall_timeout);

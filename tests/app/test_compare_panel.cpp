@@ -33,6 +33,7 @@
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/compare_undo.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/app/selection.hpp"
@@ -178,9 +179,12 @@ struct Rig : mov::test::app::CompareDataRig {
        .stations = {.catalogs = layers, .projects = projects}},
       time,
       time};
+  mov::app::CompareUndo undo{
+      set, *compare, {.catalogs = layers, .projects = projects}};
   mov::app::ComparePanelServices services{
       .set = set,
       .data = *compare,
+      .undo = undo,
       .feed = feed,
       .selection = selection,
       .query = query,
@@ -330,6 +334,41 @@ TEST_CASE("remove takes out the member of the row, not of the slot",
   rig.panel.remove(1);  // C
   CHECK(rig.letters() == "AD");
   CHECK(rig.row_letters() == "AD");
+}
+
+TEST_CASE("clearing leaves no row, and says what Undo brings back",
+          "[app][compare_panel]") {
+  Rig rig;
+  const mov::view::LayerId layer = rig.add_layer("run.imeds");
+  rig.add(in_layer(layer));
+  rig.add(buoy(1));
+  rig.add(buoy(2));
+  const Count told{rig.panel, &ComparePanel::undoChanged};
+  CHECK_FALSE(rig.panel.canUndoClear());
+  CHECK(rig.panel.clearedText().isEmpty());
+  CHECK(rig.panel.undoName().isEmpty());
+
+  rig.panel.setComparing(true);
+  rig.panel.clear();
+  CHECK(rig.panel.count() == 0);
+  CHECK(rig.panel.title() == "Compare stations");
+  CHECK(told.times() == 1);
+  CHECK(rig.panel.canUndoClear());
+  CHECK(rig.panel.clearedText() == "3 stations removed from compare");
+  CHECK(rig.panel.undoName() == "Undo, bring back 3 stations");
+  // The card can be closed meanwhile.
+  rig.panel.close();
+  rig.panel.setComparing(true);
+  // What was removed is what it was; what comes back is less.
+  rig.projects.remove(0);
+  CHECK(told.times() == 2);
+  CHECK(rig.panel.clearedText() == "3 stations removed from compare");
+  CHECK(rig.panel.undoName() == "Undo, bring back 2 stations");
+
+  rig.panel.undoClear();
+  CHECK(rig.row_letters() == "BC");
+  CHECK(rig.column(ComparePanel::NameRole) == Lines{"42001", "42002"});
+  CHECK_FALSE(rig.panel.canUndoClear());
 }
 
 TEST_CASE("setShown hides the member of the row", "[app][compare_panel]") {

@@ -54,6 +54,23 @@ struct Member {
   friend bool operator==(const Member&, const Member&) = default;
 };
 
+/// A member that was taken out, without its stay: its station comes back as it
+/// was, and as another member (CompareSet::put_back).
+struct KeptMember {
+  /// Member::choice.
+  view::MemberChoice choice;
+  /// Member::shown.
+  bool shown;
+  friend bool operator==(const KeptMember&, const KeptMember&) = default;
+};
+/// What CompareSet::clear took out, by the CompareSlot::index that each had.
+using KeptMembers =
+    std::array<std::optional<KeptMember>, view::CompareSlot::count>;
+
+/// Whether the member's station is one of project layer `layer`.
+[[nodiscard]] bool is_of_layer(const view::MemberChoice& member,
+                               view::LayerId layer);
+
 /// Why CompareSet::add added nothing.
 enum class AddRefused : std::uint8_t {
   layer_gone,      ///< a project station whose layer was removed
@@ -75,9 +92,11 @@ enum class AddRefused : std::uint8_t {
 ///
 /// **State before signals.** Every change is made before the first signal of
 /// it: when a layer goes, all its members have left when the first `removed`
-/// comes; when a catalog lands, every choice is the new one when the first
-/// `choiceChanged` comes. A highlighted member that leaves is not highlighted
-/// any more when its `removed` comes; `highlightedChanged` comes before it.
+/// comes, and so it is for clear(); put_back() has them all in when the first
+/// `added` comes; when a catalog lands, every choice is the new one when the
+/// first `choiceChanged` comes. A highlighted member that leaves is not
+/// highlighted any more when its `removed` comes; `highlightedChanged` comes
+/// before it.
 ///
 /// **No listener of the set's signals adds or removes a member** (qFatal), so
 /// each signal is still true when the last listener hears it. adopt(),
@@ -126,6 +145,13 @@ class CompareSet : public QObject {
   void toggle(const view::StationRef& station);
   /// Removes member `id`; nothing once it has left.
   void remove(MemberId id);
+  /// Takes every member out, and returns what they were.
+  [[nodiscard]] KeptMembers clear();
+  /// Puts `kept` back into their slots, each as a new member with the choice
+  /// and the line, shown or hidden, that it had, but for a project station
+  /// whose layer was removed meanwhile. Only into an empty set: else nothing,
+  /// since a slot may be another's.
+  void put_back(const KeptMembers& kept);
   /// Project layer `layer` was removed: its stations leave
   /// (ProjectLayerListModel::removed).
   void forget_layer(view::LayerId layer);
@@ -167,9 +193,16 @@ class CompareSet : public QObject {
   /// Project layer `layer` was removed, and `members` of its stations with it,
   /// at least one: after the last `removed` of them.
   void layerForgotten(mov::view::LayerId layer, std::size_t members);
+  /// add() or toggle() let `station` in, in `slot`: after its `added`. Those
+  /// that put_back() brings are told by restored.
+  void letIn(const mov::view::StationRef& station, mov::view::CompareSlot slot);
   /// remove() or toggle() took `station` out: after its `removed`. A removed
-  /// layer's stations are told by layerForgotten.
+  /// layer's stations are told by layerForgotten, all of the set's by cleared.
   void takenOut(const mov::view::StationRef& station);
+  /// clear() took out all `members`, at least one: after the last `removed`.
+  void cleared(std::size_t members);
+  /// put_back() brought `members` back, at least one: after the last `added`.
+  void restored(std::size_t members);
   /// `station` was not added.
   void addRefused(const mov::view::StationRef& station,
                   mov::app::AddRefused why);

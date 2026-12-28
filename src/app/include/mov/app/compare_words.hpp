@@ -105,6 +105,12 @@ struct RowText {
 [[nodiscard]] QString already_in(const QString& station, const QString& letter);
 /// "Pilots Station East removed from compare".
 [[nodiscard]] QString taken_out(const QString& station);
+/// "5 stations removed from compare", of all that were in it, and "5 stations
+/// back in compare" after an Undo.
+[[nodiscard]] QString all_taken_out(std::size_t stations);
+[[nodiscard]] QString all_back(std::size_t stations);
+/// The Undo button's name, "Undo, bring back 5 stations".
+[[nodiscard]] QString undo_name(std::size_t stations);
 /// "fort.61.nc removed: 2 of its stations left compare".
 [[nodiscard]] QString layer_left(const QString& layer, std::size_t members);
 /// "Compare holds 6 stations".

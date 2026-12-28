@@ -29,6 +29,7 @@
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/compare_undo.hpp"
 #include "mov/app/compare_words.hpp"
 #include "mov/app/data_state.hpp"
 #include "mov/app/display_setting.hpp"
@@ -89,6 +90,7 @@ ComparePanel::ComparePanel(ComparePanelServices services, QObject* parent)
     : QAbstractListModel{parent},
       set_{&services.set},
       data_{&services.data},
+      undo_{&services.undo},
       feed_{&services.feed},
       selection_{&services.selection},
       query_{&services.query},
@@ -122,6 +124,8 @@ void ComparePanel::follow() {
                    [this] { tell_rows({HighlightedRole, SentenceRole}); });
   QObject::connect(set_, &CompareSet::choiceChanged, this,
                    [this](MemberId id) { tell_row(id); });
+  QObject::connect(undo_, &CompareUndo::offerChanged, this,
+                   &ComparePanel::undoChanged);
   QObject::connect(data_, &CompareData::stateChanged, this,
                    [this](MemberId id) {
                      tell_row(id);
@@ -275,6 +279,23 @@ void ComparePanel::remove(int row) {
   if (const Row* const asked = at(row)) {
     set_->remove(asked->id);
   }
+}
+
+void ComparePanel::clear() { undo_->clear(); }
+
+void ComparePanel::undoClear() { undo_->undo(); }
+
+bool ComparePanel::canUndoClear() const { return undo_->offer().has_value(); }
+
+QString ComparePanel::clearedText() const {
+  const std::optional<ClearedCompare>& cleared = undo_->offer();
+  return cleared ? compare_words::all_taken_out(cleared->taken_out())
+                 : QString{};
+}
+
+QString ComparePanel::undoName() const {
+  const std::optional<ClearedCompare>& cleared = undo_->offer();
+  return cleared ? compare_words::undo_name(cleared->left()) : QString{};
 }
 
 void ComparePanel::setShown(int row, bool shown) {
