@@ -755,20 +755,24 @@ told "the lines are in the wrong order", not "damaged".
   At the limits that is 2.3 GiB.
 - Two runs of 500 stations for a year at six minutes (700 MB each) can be open together, and not
   saved. §6.1 says so in time.
-- **P3 measures** 200 stations for a year, 17.5 million values, about 350 MB of text: size, save,
-  open, and the swap. If opening takes over 5 s on the pool in a Release build, the `series` lines
-  become binary before 1.0 is fixed.
-  **Measured** (`mov_io_session_tests "[session][benchmark]"`, `release`, three runs on a 20-core host
-  that other builds kept busy): 17.5 million values, 348 MB of text, a file of 167 MB; saving 9 to 10 s,
-  opening 11.4 to 12.6 s. The process peaks at 287 MB while it saves and at 570 MB while it opens with the
-  old session still there (each holds 280 MB). Giving up what was read takes 0.02 s.
-  **Opening is over the 5 s, so the condition is met; nothing is changed yet** (the owner's choice, before
-  1.0 is fixed). Of the 12 s, 10 are the JSON parser going through the numbers one by one. A tenth of
-  the text, taken apart: the parser 1.0 s, of which 0.9 s also when it keeps nothing;
-  `std::from_chars` over the same numbers 0.07 s. So there are two ways: binary `series` lines as above,
-  or the same text with a reader of our own for the array of a `series` line, by `from_chars`
-  (estimated from these parts at about 3 s, not built). The second leaves the format alone and can come later;
-  it does not make saving faster (4 s for the text, the rest zlib and the disk).
+- **Measured by P3** on 200 stations for a year, 17.5 million values
+  (`mov_io_session_tests "[session][benchmark]"`, `release`, two runs each, on a 20-core host that
+  other builds kept busy): 348 MB of text, a file of 167 MB.
+
+  | | With the JSON parser alone | Now |
+  |---|---|---|
+  | save | 9 to 10 s | 9.5 s |
+  | open | 11.4 to 12.6 s | 3.7 s |
+  | every line, in memory | 10.5 s | 1.7 s |
+  | peak while it saves | 287 MB | 287 MB |
+  | peak while it opens, with the old session (280 MB) still there | 570 MB | 562 MB |
+
+  The bound was 5 s for opening, else the `series` lines would have become binary. They stay text: the
+  time went into the parser's way through the numbers, so the lines that are spelled as our writer
+  spells them are read without it (`src/io/json/session_series.cpp`). Every other line, and each number
+  that needs care (`-0`, too small for a normal double, too large), goes to the parser whole, which
+  gives verdict and column. `fuzz_session_series` compares the two bit for bit. Of the 9.5 s of a save,
+  3.7 are the text; the rest is zlib and the disk. Giving up what was read takes 0.02 s.
 - No path and no URL in a file is ever followed (L8). Text goes through `StationText` and is shown as
   plain text (GD §3.3). Errors are `io::Error`'s; the message says "is not a session", "is damaged"
   or "needs a newer version", with the line in its details.
