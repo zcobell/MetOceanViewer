@@ -40,6 +40,7 @@
 #include "mov/io/warning.hpp"
 #include "session_keep.hpp"
 #include "session_reader.hpp"
+#include "session_series.hpp"
 
 namespace mov::io::detail::session {
 
@@ -124,6 +125,16 @@ std::expected<HeaderDraft, Error> LineDecoder::header(std::string_view line,
 std::expected<OtherLine, Error> LineDecoder::other(std::string_view line,
                                                    MemoryBudget& budget,
                                                    const ReadContext& ctx) {
+  auto series = series_as_written(line, budget, ctx.stop);
+  if (not series) {
+    return fail(series.error());
+  }
+  return *series ? OtherLine{**std::move(series)} : parsed(line, budget, ctx);
+}
+
+std::expected<OtherLine, Error> LineDecoder::parsed(std::string_view line,
+                                                    MemoryBudget& budget,
+                                                    const ReadContext& ctx) {
   const auto root = json_of(line, line_keep, ctx);
   if (not root) {
     return std::unexpected{root.error()};

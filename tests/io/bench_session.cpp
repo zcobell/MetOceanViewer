@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -25,19 +26,23 @@
 #include <string>
 #include <string_view>
 
+#include "json/session_decode.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/io/read_limits.hpp"
 #include "mov/io/session.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "session_test_support.hpp"
+#include "session_text.hpp"
 
 namespace {
 
 namespace core = mov::core;
 namespace io = mov::io;
+namespace lines = mov::io::detail::session;
 namespace make = mov::test::session;
 
 constexpr std::size_t stations = 200;
@@ -107,6 +112,19 @@ std::string peak() {
   return "unknown";
 }
 
+// Each line after the second made into values by `read`, and thrown away.
+template <class Read>
+std::size_t lines_read(std::string_view text, Read read) {
+  lines::LineDecoder decoder;
+  lines::MemoryBudget budget{io::session_limits::memory_bytes};
+  return static_cast<std::size_t>(std::ranges::count_if(
+      text | std::views::split('\n') | std::views::drop(2), [&](auto&& line) {
+        return std::invoke(read, decoder, std::string_view{line}, budget,
+                           io::ReadContext{})
+            .has_value();
+      }));
+}
+
 }  // namespace
 
 TEST_CASE("a year of 200 stations, saved and opened",
@@ -134,6 +152,11 @@ TEST_CASE("a year of 200 stations, saved and opened",
     CHECK(timed(report, "open the text, in memory", [&] {
             return io::parse_session(std::as_bytes(std::span{text}), {});
           }).has_value());
+    // The lines alone: by the JSON parser, and as they are read.
+    timed(report, "every line by the JSON parser",
+          [&] { return lines_read(text, &lines::LineDecoder::parsed); });
+    timed(report, "every line as it is read",
+          [&] { return lines_read(text, &lines::LineDecoder::other); });
   }
   const auto expected = *session;
   timed(report, "free a copy that is shared", [&] {

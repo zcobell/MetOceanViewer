@@ -308,6 +308,7 @@ A reader MUST NOT follow or open anything that a text of a session names.
 - `tests/io/test_session_laws.cpp`: 2,000 sessions made up from fixed seeds: what can be written is
   read back as it was.
 - `tests/io/fuzz_session.cpp`: what the reader takes, the writer writes, and it reads back the same.
+  `fuzz_session_series.cpp`: a `series` line read without the JSON parser and with it.
 - `tools/check_json_schemas.py` validates each line of the fixtures against the schema.
 
 ## 11. Worked example

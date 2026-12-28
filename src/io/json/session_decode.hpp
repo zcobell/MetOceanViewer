@@ -174,10 +174,15 @@ class LineDecoder {
                                                  const ReadContext& ctx);
   [[nodiscard]] std::expected<HeaderDraft, Error> header(
       std::string_view line, const ReadContext& ctx);
-  /// Takes what the line holds from `budget` before it is made.
+  /// Takes what the line holds from `budget` before it is made. Fast for a
+  /// series that is spelled as the writer does (series_as_written).
   [[nodiscard]] std::expected<OtherLine, Error> other(std::string_view line,
                                                       MemoryBudget& budget,
                                                       const ReadContext& ctx);
+  /// The same, by the JSON parser whatever the line is.
+  [[nodiscard]] std::expected<OtherLine, Error> parsed(std::string_view line,
+                                                       MemoryBudget& budget,
+                                                       const ReadContext& ctx);
 
   /// `minor_newer`, what was left out, then what was ignored.
   [[nodiscard]] std::vector<Warning> warnings() &&;

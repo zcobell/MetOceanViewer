@@ -1919,6 +1919,9 @@ a snapshot copies no samples. The instants that a range was go with it as a
   `GunzipPieces`, plain text or gzip, each within its limit. `LineDecoder` makes values of each line
   by itself; `SessionBuilder` (`session_read.cpp`) puts them together: which line may come next,
   whether the places are there, and what it takes in memory, counted before it is made.
+  A `series` line that is spelled as the writer spells one is read without the JSON parser
+  (`json/session_series.cpp`), which is where opening a session spends its time; every other line is
+  the parser's, verdict and column included. `fuzz_session_series` holds the two to the same bits.
 - **A newer minor version**: `json::Fault::unknown_word` marks a word the reader does not know. It
   goes up to the smallest part that can be left out whole (a layer, an answer, a station);
   everything else is an error there too.

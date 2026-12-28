@@ -170,6 +170,7 @@ target_sources(
         json/session_decode.cpp
         json/session_layers.cpp
         json/session_read.cpp
+        json/session_series.cpp
         json/session_values.cpp
         json/session_work.cpp
         session.cpp
