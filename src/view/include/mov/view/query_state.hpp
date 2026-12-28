@@ -11,6 +11,7 @@
 #include <optional>
 #include <variant>
 
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -135,7 +136,7 @@ inline constexpr core::QueryRange default_range =
 
 /// What a request is made of: the range and the station's choice. The
 /// range carries over from one station to the next; the station's choice
-/// is made anew for each (start_choice).
+/// is made anew for each (start_choice), at the datum the user picked last.
 struct RequestState {
   core::QueryRange range = default_range;
   StationChoice station = NoStation{};
@@ -148,23 +149,29 @@ struct RequestState {
 /// CoopsChoice::start's defaults (CoopsUnlisted when `coops`, the CO-OPS
 /// catalog in use or null before one is installed, has no menus for it),
 /// a USGS site waiting for its series, an NDBC station showing its default
-/// column, a project station, or NoStation.
+/// column, a project station, or NoStation. A CO-OPS station starts at
+/// `datum`, the one the user picked last, where it serves it (decision 153).
 [[nodiscard]] StationChoice start_choice(
-    const std::optional<StationRef>& selected, const io::CoopsCatalog* coops);
+    const std::optional<StationRef>& selected, const io::CoopsCatalog* coops,
+    const std::optional<core::coops::Datum>& datum = std::nullopt);
 
 /// start_choice of a station, which is always one. A name of its own: a
 /// StationRef makes start_choice's optional too.
-[[nodiscard]] MemberChoice start_member(const StationRef& station,
-                                        const io::CoopsCatalog* coops);
+[[nodiscard]] MemberChoice start_member(
+    const StationRef& station, const io::CoopsCatalog* coops,
+    const std::optional<core::coops::Datum>& datum = std::nullopt);
 
 /// `current` under a newly installed CO-OPS catalog: a CO-OPS station's
 /// menus from its new entry, keeping its choice where the entry still
 /// offers it (CoopsChoice::relisted), or CoopsUnlisted; any other choice
-/// as it is.
-[[nodiscard]] StationChoice relist(const StationChoice& current,
-                                   const io::CoopsCatalog& coops);
-[[nodiscard]] MemberChoice relist_member(const MemberChoice& current,
-                                         const io::CoopsCatalog& coops);
+/// as it is. A station that had no menus starts, at `datum` as in
+/// start_choice.
+[[nodiscard]] StationChoice relist(
+    const StationChoice& current, const io::CoopsCatalog& coops,
+    const std::optional<core::coops::Datum>& datum = std::nullopt);
+[[nodiscard]] MemberChoice relist_member(
+    const MemberChoice& current, const io::CoopsCatalog& coops,
+    const std::optional<core::coops::Datum>& datum = std::nullopt);
 
 /// `current` with the series of USGS site `station` known: its menu built
 /// from `site` as of `today` (UsgsSeriesMenu::adopt). The series chosen is
@@ -196,6 +203,11 @@ EditEffect choose_product(RequestState& request, std::size_t row);
 /// Chooses row `row` of the CO-OPS datum menu (CoopsChoice::choose_datum);
 /// no_such_row for any other station.
 EditEffect choose_datum(RequestState& request, std::size_t row);
+
+/// The datum chosen at a CO-OPS station, applied or not; nullopt for any
+/// other choice.
+[[nodiscard]] std::optional<core::coops::Datum> chosen_datum(
+    const StationChoice& station);
 
 // ---- What the menus show ----
 

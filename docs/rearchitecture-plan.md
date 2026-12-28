@@ -1186,6 +1186,9 @@ style A). The mockups are not in the repository.
      compare with it. Every tidal station of the bundled list that started at MLLW offers MSL
      (1,260 of them); Great Lakes gauges still start at IGLD85. The command line still has no
      default datum.
+153. **A picked CO-OPS datum is kept from station to station (decided 2026-12-27),** until the
+     application closes, as the range is. A station that does not serve it starts at its default.
+     Stations that join the comparison start at it too.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

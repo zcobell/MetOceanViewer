@@ -691,6 +691,73 @@ TEST_CASE("the product and datum emit requestEdited", "[app][query]") {
   }
 }
 
+// Decision 153.
+TEST_CASE("the datum picked last is where the next stations start",
+          "[app][query]") {
+  Rig rig;
+  const auto catalog = catalog_of<Coops>(catalog_text("noaa_coops", R"(
+{"id": "8729840", "name": "Pensacola", "lon": -87.2112, "lat": 30.4044,
+ "coops": {"observed": ["six_minute"],
+           "datums_offered": ["MSL", "MLLW", "NAVD88"],
+           "datums": {"MLLW": -0.188, "NAVD88": -0.09}}},
+{"id": "8735180", "name": "Dauphin Island", "lon": -88.075, "lat": 30.25,
+ "coops": {"observed": ["six_minute"],
+           "datums_offered": ["MSL", "MLLW", "NAVD88"],
+           "datums": {"MLLW": -0.18, "NAVD88": -0.05}}},
+{"id": "8729108", "name": "Panama City", "lon": -85.6669, "lat": 30.1523,
+ "coops": {"observed": ["six_minute"],
+           "datums_offered": ["MSL", "MLLW"],
+           "datums": {"MLLW": -0.2}}})"));
+  Query& q = rig.query;
+  const auto datum_at = [&](std::string_view id) {
+    rig.selection.select(ref<Coops>(id));
+    return q.datumMenu()->chosenLabel();
+  };
+
+  SECTION("none picked: each at its default") {
+    rig.layers.install<Coops>(layer_of<Coops>(catalog));
+    CHECK(datum_at("8729840") == "MSL");
+    CHECK(datum_at("8735180") == "MSL");
+    CHECK_FALSE(q.picked_datum().has_value());
+  }
+  SECTION("kept past a station that does not serve it, and one of another") {
+    rig.layers.install<Coops>(layer_of<Coops>(catalog));
+    REQUIRE(datum_at("8729840") == "MSL");
+    q.chooseDatum(row_of(*q.datumMenu(), "NAVD88"));
+    CHECK(datum_at("8729108") == "MSL");
+    rig.selection.select(ref<Ndbc>("42040"));
+    CHECK(datum_at("8735180") == "NAVD88");
+  }
+  SECTION("the default picked where the kept one is not served replaces it") {
+    rig.layers.install<Coops>(layer_of<Coops>(catalog));
+    REQUIRE(datum_at("8729840") == "MSL");
+    q.chooseDatum(row_of(*q.datumMenu(), "NAVD88"));
+    REQUIRE(datum_at("8729108") == "MSL");
+    const Signals s{q};
+    q.chooseDatum(row_of(*q.datumMenu(), "MSL"));
+    CHECK(s.request == 0);  // it was there already
+    CHECK(datum_at("8735180") == "MSL");
+  }
+  SECTION("a row that is no row picks nothing") {
+    rig.layers.install<Coops>(layer_of<Coops>(catalog));
+    REQUIRE(datum_at("8729840") == "MSL");
+    q.chooseDatum(99);
+    CHECK_FALSE(q.picked_datum().has_value());
+  }
+  SECTION("a station listed only later starts there too") {
+    rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+    REQUIRE(datum_at("8729840") == "MSL");
+    q.chooseDatum(row_of(*q.datumMenu(), "NAVD88"));
+    rig.layers.install<Coops>(layer_of<Coops>(catalog_of<Coops>(
+        catalog_text("noaa_coops", R"(
+{"id": "8517986", "name": "Air gap", "lon": -74.044831, "lat": 40.606224,
+ "coops": {"air_gap": true}})"))));
+    REQUIRE(datum_at("8735180").isEmpty());  // not in this list
+    rig.layers.install<Coops>(layer_of<Coops>(catalog));
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+  }
+}
+
 TEST_CASE("the NDBC column emits displayChanged", "[app][query]") {
   Rig rig;
   Query& q = rig.query;

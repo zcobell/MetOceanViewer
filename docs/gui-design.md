@@ -1000,7 +1000,10 @@ one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
   `start` (the defaults) and `relisted` (a refreshed catalog). `NdbcChoice::column` is a row
   of `ndbc_column_menu` (`view::NdbcColumn`): a display choice kept in the station's choice
   because it starts anew with each station. The range carries over to the next station. A session
-  starts at the 3-day preset (decision 150); v4 started at the last day.
+  starts at the 3-day preset (decision 150); v4 started at the last day. The CO-OPS datum the user
+  picked last (`Query::picked_datum`) carries over too, also to a station that joins the
+  comparison. A station that does not serve it starts at its default, and the pick is kept for the
+  next one (decision 153).
 - **Menus.** Computed from the state when read (`view::product_menu`, `datum_menu`: rows
   of a label and a detail, and the chosen row). The datum menu lists the `coops_datum_menu`
   rows the station serves: the tidal datums high to low, then NAVD88, STND and IGLD85. The

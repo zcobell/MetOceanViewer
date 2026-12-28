@@ -32,6 +32,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/fake_zones.hpp"
@@ -40,6 +41,7 @@
 #include "mov/test/usgs_sites.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/coops_choice.hpp"
+#include "mov/view/coops_menus.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/query_state.hpp"
@@ -393,6 +395,31 @@ TEST_CASE("a station that is not selected joins with its defaults",
     CHECK(choice == mov::view::start_member(station, catalog.get()));
     CHECK(mov::view::station_of(choice) == station);
   }
+}
+
+// Decision 153: the stations of one comparison on one datum, where served.
+TEST_CASE("a station joins at the datum the user picked last",
+          "[app][compare_set]") {
+  Rig rig;
+  rig.install_coops();
+  rig.selection.select(pensacola());
+  const auto navd88 = [&rig](const mov::view::MemberChoice& choice) {
+    return mov::view::chosen_datum(station_choice(choice)) ==
+           mov::core::coops::Datum::navd88;
+  };
+  const auto* const start =
+      std::get_if<mov::view::CoopsChoice>(&rig.query.request().station);
+  REQUIRE(start != nullptr);
+  const auto row = std::ranges::find(start->datum_rows(),
+                                     mov::core::coops::Datum::navd88,
+                                     &mov::view::CoopsDatumRow::datum);
+  REQUIRE(row != start->datum_rows().end());
+  rig.query.chooseDatum(static_cast<int>(row - start->datum_rows().begin()));
+  // Another station is selected, so this one joins by its start.
+  rig.selection.select(river());
+  CHECK(navd88(rig.member(rig.add(pensacola())).choice));
+  // One that does not serve it joins at its own.
+  CHECK_FALSE(navd88(rig.member(rig.add(panama_city())).choice));
 }
 
 TEST_CASE("a station added before the query has heard that it is selected",

@@ -106,7 +106,8 @@ void Query::on_selection_changed() {
   auto given = std::exchange(next_, std::nullopt);
   set_station(given and view::station_of(*given) == selected
                   ? view::station_choice(*given)
-                  : view::start_choice(selected, choice_catalog(*layers_)));
+                  : view::start_choice(selected, choice_catalog(*layers_),
+                                       picked_datum_));
   Q_EMIT stationChanged();
 }
 
@@ -137,7 +138,8 @@ void Query::on_catalog_installed(core::DataSource source) {
   if (catalog == nullptr) {
     return;  // installed() follows an install; nothing to relist without it
   }
-  view::StationChoice relisted = view::relist(request_.station, *catalog);
+  view::StationChoice relisted =
+      view::relist(request_.station, *catalog, picked_datum_);
   if (relisted == request_.station) {
     return;
   }
@@ -199,8 +201,14 @@ void Query::chooseProduct(int row) {
 
 void Query::chooseDatum(int row) {
   const auto r = row_from_qml_index(row);
-  announce(r ? view::choose_datum(request_, *r) : view::EditEffect::no_such_row,
-           &Query::choiceChanged, "datum");
+  const view::EditEffect effect = r ? view::choose_datum(request_, *r)
+                                    : view::EditEffect::no_such_row;
+  // Also the datum there already: the user may want it in place of one that
+  // this station does not serve.
+  if (effect != view::EditEffect::no_such_row) {
+    picked_datum_ = view::chosen_datum(request_.station);
+  }
+  announce(effect, &Query::choiceChanged, "datum");
 }
 
 std::optional<view::Network> Query::network() const {

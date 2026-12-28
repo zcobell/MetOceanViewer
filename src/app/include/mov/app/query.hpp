@@ -18,6 +18,7 @@
 #include "mov/app/range_field.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
@@ -97,6 +98,13 @@ class Query : public RangeField {
   [[nodiscard]] const view::RequestState& request() const noexcept {
     return request_;
   }
+  /// The datum the user picked last, at any CO-OPS station: where the next
+  /// ones start if they serve it (decision 153). nullopt until one is picked;
+  /// kept for the run, as the range is.
+  [[nodiscard]] std::optional<core::coops::Datum> picked_datum()
+      const noexcept {
+    return picked_datum_;
+  }
 
   /// Installs USGS site `station`'s series (the selection's fetch has
   /// them: SeriesFirst). Ignored unless `station` is the selected site.
@@ -161,6 +169,7 @@ class Query : public RangeField {
   const Selection* selection_;
   const StationLayers* layers_;
   view::RequestState request_;
+  std::optional<core::coops::Datum> picked_datum_;
   /// start_with's, until the next selection.
   std::optional<view::MemberChoice> next_;
   MenuListModel products_;
