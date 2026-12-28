@@ -74,10 +74,10 @@ TEST_CASE("legacy path: macOS and Linux", "[io][legacy_session]") {
   check_all(
       {
           // Relative to the session, `.` and `..` taken out of the text.
-          {"a.imeds", "/home/u/s", "open /home/u/s/a.imeds"},
-          {"../data/a.imeds", "/home/u/s", "open /home/u/data/a.imeds"},
-          {"./x/../a.imeds", "/home/u/s", "open /home/u/s/a.imeds"},
-          {"../../../../a.imeds", "/home/u", "open /a.imeds"},
+          {"a.imeds", "/users/u/s", "open /users/u/s/a.imeds"},
+          {"../data/a.imeds", "/users/u/s", "open /users/u/data/a.imeds"},
+          {"./x/../a.imeds", "/users/u/s", "open /users/u/s/a.imeds"},
+          {"../../../../a.imeds", "/users/u", "open /a.imeds"},
           {"a.imeds", "/", "open /a.imeds"},
           // A session named without its folder, or by a relative path.
           {"a.imeds", "", "open a.imeds"},
@@ -87,26 +87,26 @@ TEST_CASE("legacy path: macOS and Linux", "[io][legacy_session]") {
           {"../a.imeds", "../s", "open ../a.imeds"},
           {"../../a.imeds", "../s", "open ../../a.imeds"},
           // Written on Windows.
-          {R"(..\data\a.imeds)", "/home/u/s", "open /home/u/data/a.imeds"},
-          {R"(C:\data\a.imeds)", "/home/u/s", "foreign"},
-          {"C:/data/a.imeds", "/home/u/s", "foreign"},
+          {R"(..\data\a.imeds)", "/users/u/s", "open /users/u/data/a.imeds"},
+          {R"(C:\data\a.imeds)", "/users/u/s", "foreign"},
+          {"C:/data/a.imeds", "/users/u/s", "foreign"},
           // A letter and a colon can start a file name here.
-          {"C:a.imeds", "/home/u/s", "open /home/u/s/C:a.imeds"},
+          {"C:a.imeds", "/users/u/s", "open /users/u/s/C:a.imeds"},
           // Absolute paths stay absolute (B20).
-          {"/data/a.imeds", "/home/u/s", "open /data/a.imeds"},
-          {"/data/../../a.imeds", "/home/u/s", "open /a.imeds"},
-          {"///data/a.imeds", "/home/u/s", "open /data/a.imeds"},
+          {"/data/a.imeds", "/users/u/s", "open /data/a.imeds"},
+          {"/data/../../a.imeds", "/users/u/s", "open /a.imeds"},
+          {"///data/a.imeds", "/users/u/s", "open /data/a.imeds"},
           // Servers.
-          {"//host/share/a.imeds", "/home/u/s",
+          {"//host/share/a.imeds", "/users/u/s",
            "ask host //host/share/a.imeds"},
-          {R"(\\host\share\a.imeds)", "/home/u/s",
+          {R"(\\host\share\a.imeds)", "/users/u/s",
            "ask host //host/share/a.imeds"},
-          {"//host/share/../../../a.imeds", "/home/u/s",
+          {"//host/share/../../../a.imeds", "/users/u/s",
            "ask host //host/share/a.imeds"},
-          {R"(\\?\C:\a.imeds)", "/home/u/s", "foreign"},
-          {"//../share/a.imeds", "/home/u/s", "foreign"},
-          {"//host/../a.imeds", "/home/u/s", "foreign"},
-          {R"(\\.\COM1)", "/home/u/s", "foreign"},
+          {R"(\\?\C:\a.imeds)", "/users/u/s", "foreign"},
+          {"//../share/a.imeds", "/users/u/s", "foreign"},
+          {"//host/../a.imeds", "/users/u/s", "foreign"},
+          {R"(\\.\COM1)", "/users/u/s", "foreign"},
       },
       PathStyle::posix);
 }

@@ -88,7 +88,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
       std::span{data, size}, stored.begin(),
       [](std::uint8_t byte) { return static_cast<char>(byte); });
   constexpr std::array folders{
-      Folder{.path = "/home/u/s", .server = "", .style = io::PathStyle::posix},
+      Folder{.path = "/users/u/s", .server = "", .style = io::PathStyle::posix},
       Folder{.path = "/", .server = "", .style = io::PathStyle::posix},
       Folder{.path = "C:/u/s", .server = "", .style = io::PathStyle::windows},
       Folder{.path = "//host/share/s",

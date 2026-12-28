@@ -357,7 +357,7 @@ std::optional<LegacyKindHint> kind_of_word(std::string_view word) {
       Word{.word = "ASCII-ADCIRC", .kind = adcirc_ascii},
       Word{.word = "ASCII-IMEDS", .kind = imeds},
   };
-  const auto* const known = std::ranges::find_if(words, [word](const Word& w) {
+  const auto known = std::ranges::find_if(words, [word](const Word& w) {
     return core::ascii::equal_ignore_case(w.word, word);
   });
   if (known != words.end()) {
