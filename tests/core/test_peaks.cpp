@@ -35,6 +35,7 @@
 #include "test_helpers.hpp"
 
 namespace core = mov::core;
+using core::AtEdge;
 using core::Dry;
 using core::Extreme;
 using core::Gap;
@@ -43,6 +44,7 @@ using core::Missing;
 using core::NoPeakNearby;
 using core::NotModeled;
 using core::NotObserved;
+using core::Peak;
 using core::PeakDifference;
 using core::PeakResult;
 using core::PeakWithheld;
@@ -76,6 +78,11 @@ double storm(double h) {
 // A triangle of 6 hours around hour `top`.
 double tide_at(double h, double top, double height) {
   return std::max(0.0, height - (std::abs(h - top) * height / 3.0));
+}
+
+// An M2 tide with a high water at hour 30.
+double m2(double h, double amplitude) {
+  return amplitude * std::cos(2.0 * std::numbers::pi * (h - 30.0) / 12.42);
 }
 
 template <class Level>
@@ -145,6 +152,12 @@ Gap after(std::int64_t last) {
   return {.last_before = at_minute(last), .first_after = std::nullopt};
 }
 
+// A peak of one sample.
+Peak sample_peak(double value, std::int64_t minute) {
+  return {
+      .value = value, .first = at_minute(minute), .last = at_minute(minute)};
+}
+
 std::optional<Time> time_of(const std::optional<Extreme>& e) {
   return e.transform([](const Extreme& x) { return x.time; });
 }
@@ -155,8 +168,10 @@ std::optional<Time> time_of(const std::optional<Extreme>& e) {
 
 TEST_CASE("peaks: a run that is late and low", "[core][skill][peaks]") {
   const PeakDifference d = difference(peaks_of(gauge(), run(1.5, -0.2)));
-  CHECK(d.observed == Extreme{.value = 3.0, .time = at_minute(30 * hour)});
-  CHECK(d.modeled.time == at_minute((31 * hour) + 30));
+  CHECK(d.unit == core::Unit{core::LengthUnit::meter});
+  CHECK(d.observed == sample_peak(3.0, 30 * hour));
+  CHECK(d.modeled.first == at_minute((31 * hour) + 30));
+  CHECK(d.modeled.length() == minutes{0});
   CHECK(near(d.height(), -0.2));
   CHECK(d.delay() == minutes{90});
   CHECK(d.step == minutes{30});
@@ -179,7 +194,7 @@ TEST_CASE("peaks: a few missing samples hide nothing, one dry sample does",
   const std::int64_t top = 30 * hour;
   const auto holed = with(gauge(), top + 6, top + 36, Sample{Missing{}});
   const PeakDifference d = difference(peaks_of(holed, run(0.5, 0.0)));
-  CHECK(d.observed.time == at_minute(top));
+  CHECK(d.observed.first == at_minute(top));
   CHECK(d.step == minutes{36});  // coarser there than the run's 30 minutes
   CHECK(d.rounded_delay() == minutes{0});
 
@@ -221,13 +236,13 @@ TEST_CASE("peaks: two equal spring tides", "[core][skill][peaks]") {
   const auto observed = sampled(6, tides(2.0, 2.0));
   SECTION("the model's is looked for beside the first") {
     const auto d = difference(peaks_of(observed, sampled(30, tides(1.8, 1.8))));
-    CHECK(d.observed.time == at_minute(20 * hour));
-    CHECK(d.modeled.time == at_minute(20 * hour));
+    CHECK(d.observed.first == at_minute(20 * hour));
+    CHECK(d.modeled.first == at_minute(20 * hour));
     CHECK(d.beyond_reach == std::nullopt);
   }
   SECTION("a higher one of the run elsewhere is told of") {
     const auto d = difference(peaks_of(observed, sampled(30, tides(1.8, 2.1))));
-    CHECK(d.modeled == Extreme{.value = 1.8, .time = at_minute(20 * hour)});
+    CHECK(d.modeled == sample_peak(1.8, 20 * hour));
     CHECK(d.beyond_reach ==
           Extreme{.value = 2.1, .time = at_minute(80 * hour)});
   }
@@ -248,9 +263,76 @@ TEST_CASE("peaks: air pressure peaks at its lowest", "[core][skill][peaks]") {
   const auto d =
       difference(peaks_of(sampled(6, drop(0.0, 0.0)),
                           sampled(30, drop(-1.0, 4.0)), whole, pressure));
-  CHECK(d.observed == Extreme{.value = 950.0, .time = at_minute(30 * hour)});
+  CHECK(d.observed == sample_peak(950.0, 30 * hour));
   CHECK(near(d.height(), 4.0));
   CHECK(d.delay() == minutes{-60});
+}
+
+TEST_CASE("peaks: a gauge that rounds is not late", "[core][skill][peaks]") {
+  // An M2 tide of 0.4 m, read to 0.1 m every 10 minutes: 0.4 from 29:10 to
+  // 30:50. The run is exact and has its peak at 30:00.
+  const auto exact = [](double h) { return m2(h, 0.4); };
+  const auto coarse = [&](double h) {
+    return std::round(exact(h) * 10.0) / 10.0;
+  };
+  const auto d = difference(peaks_of(sampled(10, coarse), sampled(10, exact),
+                                     minutes_between(24 * hour, 36 * hour)));
+  CHECK(d.delay() == minutes{0});
+  CHECK(d.step == minutes{100});
+  CHECK(d.rounded_delay() == minutes{0});
+}
+
+TEST_CASE("peaks: an equal value after a lower one is another peak",
+          "[core][skill][peaks]") {
+  const std::int64_t top = 30 * hour;
+  // 3.0 at 30:00 to 30:12 with one sample missing, 2.9, and 3.0 again.
+  auto rows = with(gauge(), top, top + 18, val(3.0));
+  rows = with(rows, top + 6, top + 12, Sample{Missing{}});
+  rows = with(rows, top + 18, top + 24, val(2.9));
+  rows = with(rows, top + 24, top + 60, val(3.0));
+  const auto d = difference(peaks_of(rows, run(0.0, 0.0)));
+  CHECK(d.observed == Peak{.value = 3.0,
+                           .first = at_minute(top),
+                           .last = at_minute(top + 12)});
+  CHECK(d.delay() == minutes{-6});
+}
+
+TEST_CASE("peaks: the reach begins and ends with the observed peak",
+          "[core][skill][peaks]") {
+  // Observed 2.0 from 38:00 to 42:00: the model's top at 47:30 is within six
+  // hours of its end, at 48:00 it is at their edge.
+  const auto observed =
+      sampled(6, [](double h) { return std::min(2.0, tide_at(h, 40.0, 6.0)); });
+  const auto top_at = [&](double top) {
+    return peaks_of(observed, sampled(30, [top](double h) {
+                      return tide_at(h, top, 1.5);
+                    }));
+  };
+  const auto d = difference(top_at(47.5));
+  CHECK(d.observed.length() == minutes{240});
+  CHECK(d.delay() == minutes{450});
+  CHECK(d.step == minutes{240});
+  CHECK(d.rounded_delay() == minutes{480});
+  CHECK(difference(top_at(32.5)).delay() == minutes{-450});
+  CHECK(std::holds_alternative<PeakWithheld>(top_at(48.0)));
+}
+
+TEST_CASE("peaks: a rounded tide against itself", "[core][skill][peaks]") {
+  const auto exact = [](double h) { return m2(h, 0.3); };
+  const auto coarse = [&](double h) {
+    return std::round(exact(h) * 100.0) / 100.0;
+  };
+  const TimeRange tide = minutes_between(24 * hour, 36 * hour);
+  // 0.30 for 18 minutes either way.
+  const auto both =
+      difference(peaks_of(sampled(6, coarse), sampled(6, coarse), tide));
+  CHECK(both.delay() == minutes{0});
+  CHECK(both.step == minutes{36});
+  // Only the model is rounded, as in a file with few digits.
+  const auto model =
+      difference(peaks_of(sampled(6, exact), sampled(6, coarse), tide));
+  CHECK(model.delay() == minutes{0});
+  CHECK(model.step == minutes{36});
 }
 
 // ---- not observed -----------------------------------------------------------
@@ -297,13 +379,31 @@ TEST_CASE("peaks: a plateau whose end touches a gap", "[core][skill][peaks]") {
 
 TEST_CASE("peaks: the time compared ends while the water rises",
           "[core][skill][peaks]") {
-  const auto end = withheld<NotObserved>(
+  // The gauge did not stop: the range did, at either end.
+  const auto end = withheld<AtEdge>(
       peaks_of(gauge(), run(1.5, -0.2), minutes_between(0, 28 * hour)));
-  CHECK(end.gap == after((28 * hour) - 6));
-  const auto begin = withheld<NotObserved>(peaks_of(
+  CHECK(end.observed.time == at_minute((28 * hour) - 6));
+  CHECK(end.modeled.time == at_minute((28 * hour) - 30));
+  const auto begin = withheld<AtEdge>(peaks_of(
       gauge(), run(-1.5, -0.2), minutes_between(32 * hour, storm_end)));
-  CHECK(begin.gap ==
-        Gap{.last_before = std::nullopt, .first_after = at_minute(32 * hour)});
+  CHECK(begin.observed.time == at_minute(32 * hour));
+  // A plateau that begins well before the end and lasts to it.
+  const auto flat = with(gauge(), 25 * hour, 28 * hour, val(3.0));
+  CHECK(withheld<AtEdge>(
+            peaks_of(flat, run(-4.0, 0.0), minutes_between(0, 28 * hour)))
+            .observed.time == at_minute(25 * hour));
+}
+
+TEST_CASE("peaks: a gauge that stops before the end has a gap, not an edge",
+          "[core][skill][peaks]") {
+  const auto rows = without(gauge(), 26 * hour, storm_end + 1);
+  const TimeRange range = minutes_between(0, 28 * hour);
+  CHECK(withheld<NotObserved>(peaks_of(rows, run(1.5, -0.2), range)).gap ==
+        after((26 * hour) - 6));
+  // An hour and less without a value is no gap.
+  CHECK(withheld<AtEdge>(peaks_of(rows, run(1.5, -0.2),
+                                  minutes_between(0, (26 * hour) + 54)))
+            .observed.time == at_minute((26 * hour) - 6));
 }
 
 TEST_CASE("peaks: the gauge fails on the falling side",
@@ -344,6 +444,18 @@ TEST_CASE("peaks: the observed peak falls into a gap of the run",
   const auto why = withheld<NotModeled>(peaks_of(gauge(), holed));
   CHECK(why.gap == between((29 * hour) - 30, 31 * hour));
   CHECK(why.observed.time == at_minute(30 * hour));
+}
+
+TEST_CASE("peaks: the end of the observed plateau falls into the run's gap",
+          "[core][skill][peaks]") {
+  // Observed 3.0 from 29:00 to 31:00. The run is silent from 29:20 to 33:10;
+  // of what is left, its tide at 25:00 is the highest near by.
+  const auto flat = with(gauge(), 1740, 1861, val(3.0));
+  const auto tide = [](double h) { return tide_at(h, 25.0, 2.0); };
+  const auto silent = without(sampled(10, tide), 1760, 1990);
+  const auto why = withheld<NotModeled>(peaks_of(flat, silent));
+  CHECK(why.gap == between(1750, 1990));
+  CHECK(why.observed == Extreme{.value = 3.0, .time = at_minute(1740)});
 }
 
 TEST_CASE("peaks: the model's peak touches a gap of its own",

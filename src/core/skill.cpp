@@ -5,13 +5,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <expected>
 #include <functional>
-#include <limits>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -20,8 +19,8 @@
 #include <variant>
 #include <vector>
 
-#include "clamp_nan.hpp"
 #include "mov/core/datum.hpp"
+#include "mov/core/detail/numeric.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/finite.hpp"
 #include "mov/core/meta.hpp"
@@ -65,59 +64,57 @@ std::optional<ComparisonErrc> datum_fault(const SeriesMeta& observed,
   if (not d_m) {
     return ComparisonErrc::modeled_datum_unknown;
   }
-  if (not comparable_across_stations(*d_o) or
-      not comparable_across_stations(*d_m)) {
-    return ComparisonErrc::station_zero;
+  if (not comparable_across_stations(*d_o)) {
+    return ComparisonErrc::observed_station_zero;
+  }
+  if (not comparable_across_stations(*d_m)) {
+    return ComparisonErrc::modeled_station_zero;
   }
   return *d_o == *d_m ? std::nullopt
                       : std::optional{ComparisonErrc::datums_differ};
-}
-
-// b - a for a <= b; two times of a series can be farther apart than
-// milliseconds count, and then it is their largest value.
-milliseconds elapsed(Time a, Time b) noexcept {
-  const auto unsigned_ms = [](Time t) {
-    return static_cast<std::uint64_t>(t.time_since_epoch().count());
-  };
-  constexpr auto most =
-      static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
-  return milliseconds{static_cast<std::int64_t>(
-      std::min(unsigned_ms(b) - unsigned_ms(a), most))};
 }
 
 }  // namespace
 
 // ---- the pair ----
 
-std::expected<ObsVsModel, ComparisonErrc> ObsVsModel::make(Series s) {
-  const SeriesMeta& o = s.observed.meta();
-  const SeriesMeta& m = s.modeled.meta();
-  if (token(o.quantity()) != token(m.quantity())) {
+std::expected<void, ComparisonErrc> comparable(const SeriesMeta& observed,
+                                               const SeriesMeta& modeled) {
+  if (token(observed.quantity()) != token(modeled.quantity())) {
     return std::unexpected{ComparisonErrc::quantities_differ};
   }
-  if (is_direction(o) or is_direction(m)) {
+  if (is_direction(observed) or is_direction(modeled)) {
     return std::unexpected{ComparisonErrc::direction};
   }
-  if (not o.unit()) {
+  if (not observed.unit()) {
     return std::unexpected{ComparisonErrc::observed_unit_unknown};
   }
-  if (not m.unit()) {
+  if (not modeled.unit()) {
     return std::unexpected{ComparisonErrc::modeled_unit_unknown};
   }
-  Unit unit = *o.unit();
-  if (not conversion(*m.unit(), unit)) {
+  if (not conversion(*modeled.unit(), *observed.unit())) {
     return std::unexpected{ComparisonErrc::units_incompatible};
   }
-  if (const auto fault = datum_fault(o, m)) {
+  if (const auto fault = datum_fault(observed, modeled)) {
     return std::unexpected{*fault};
   }
-  return convert(std::move(s.modeled), unit)
-      .transform([&](TimeSeries modeled) {
-        return ObsVsModel{std::move(s.observed), std::move(modeled),
-                          std::move(unit)};
-      })
-      .transform_error([](const UnitError&) {  // ruled out above
-        return ComparisonErrc::units_incompatible;
+  return {};
+}
+
+std::expected<ObsVsModel, ComparisonErrc> ObsVsModel::make(Series s,
+                                                           const Unit& in) {
+  const auto in_requested_unit = [&in](TimeSeries& series) {
+    return convert(std::move(series), in)
+        .transform_error([](const UnitError&) {  // the series have their units
+          return ComparisonErrc::requested_unit_incompatible;
+        });
+  };
+  return comparable(s.observed.meta(), s.modeled.meta())
+      .and_then([&] { return in_requested_unit(s.observed); })
+      .and_then([&](TimeSeries observed) {
+        return in_requested_unit(s.modeled).transform([&](TimeSeries modeled) {
+          return ObsVsModel{std::move(observed), std::move(modeled), in};
+        });
       });
 }
 
@@ -167,7 +164,7 @@ struct Bracket {
   Extreme after;
 
   [[nodiscard]] milliseconds step() const noexcept {
-    return elapsed(before.time, after.time);
+    return step_between(before.time, after.time);
   }
   // before.time <= t <= after.time, at most longest_filled_step apart.
   [[nodiscard]] double at(Time t) const noexcept {
@@ -207,8 +204,9 @@ std::optional<Bracket> bracket(const TimeSeries& model, Time t) {
 }  // namespace
 
 std::expected<Matched, MatchError> matched(const ObsVsModel& pair,
-                                           const TimeRange& compared) {
-  const Track observed = track_of(pair.observed(), compared);
+                                           const TimeRange& asked) {
+  // Not cut to the run: outside it no observation has values on both sides.
+  const Track observed = track_of(pair.observed(), asked);
   const auto bracket_of = [&](std::size_t i) {
     return observed.samples[i].is_value()
                ? bracket(pair.modeled(), observed.times[i])
@@ -229,20 +227,25 @@ std::expected<Matched, MatchError> matched(const ObsVsModel& pair,
     return Matched{std::move(values), pair.observed().meta().quantity(),
                    pair.unit()};
   }
-  const std::vector<milliseconds> too_long =
-      filter_map(positions(observed), [&](std::size_t i) {
-        return bracket_of(i)
-            .transform(&Bracket::step)
-            .and_then([](milliseconds step) {
-              return step > longest_filled_step ? std::optional{step}
-                                                : std::nullopt;
-            });
+  const auto too_long =
+      positions(observed) |
+      std::views::transform([&](std::size_t i) -> std::optional<milliseconds> {
+        const auto around = bracket_of(i);
+        return around and around->step() > longest_filled_step
+                   ? std::optional{around->step()}
+                   : std::nullopt;
       });
-  if (too_long.empty()) {
+  const auto shortest = std::accumulate(
+      too_long.begin(), too_long.end(), std::optional<milliseconds>{},
+      [](const auto& a, const auto& b) {
+        return detail::join_optional(a, b, [](milliseconds x, milliseconds y) {
+          return std::min(x, y);
+        });
+      });
+  if (not shortest) {
     return std::unexpected{MatchError{TooFewTimes{.matched = values.size()}}};
   }
-  return std::unexpected{
-      MatchError{StepTooLong{.step = std::ranges::min(too_long)}}};
+  return std::unexpected{MatchError{StepTooLong{.step = *shortest}}};
 }
 
 // ---- measures ----
@@ -290,6 +293,7 @@ std::optional<double> willmott(double squared_error,
 
 std::optional<double> scatter_index(const QuantityId& quantity, double rmse,
                                     double observed_mean) noexcept {
+  // A file's current speed, a generic quantity, has no name in core yet.
   constexpr std::array magnitudes{
       Quantity::wave_height, Quantity::wave_period_dominant,
       Quantity::wave_period_average, Quantity::wind_speed, Quantity::wind_gust};
@@ -358,8 +362,8 @@ Stretch stretch_at(const Track& track, std::size_t cut) {
 }
 
 milliseconds length(const Track& track, const Gap& ends) noexcept {
-  return elapsed(ends.last_before.value_or(track.compared.begin()),
-                 ends.first_after.value_or(track.compared.end()));
+  return step_between(ends.last_before.value_or(track.compared.begin()),
+                      ends.first_after.value_or(track.compared.end()));
 }
 
 // The stretches that hold or touch `t`: the one before and the one after a
@@ -372,31 +376,20 @@ std::array<Stretch, 2> stretches_around(const Track& track, Time t) {
   return {stretch_at(track, cut), stretch_at(track, on_value ? cut + 1 : cut)};
 }
 
-template <class Counts>
-std::optional<Gap> stretch_around(const Track& track, Time t, Counts counts) {
-  const std::array around = stretches_around(track, t);
-  const auto found = std::ranges::find_if(around, counts);
-  return found == around.end() ? std::nullopt : std::optional{found->ends};
-}
-
 // The gap that holds or touches `t`.
 std::optional<Gap> gap_at(const Track& track, Time t) {
-  return stretch_around(track, t, [&track](const Stretch& s) {
-    return s.dry or length(track, s.ends) > longest_filled_step;
+  return find_map(stretches_around(track, t), [&track](const Stretch& s) {
+    return s.dry or length(track, s.ends) > longest_filled_step
+               ? std::optional{s.ends}
+               : std::nullopt;
   });
 }
 
-// The end of the time compared beside `t`, with no value between.
-std::optional<Gap> end_at(const Track& track, Time t) {
-  return stretch_around(track, t, [](const Stretch& s) {
+// Whether no value stands between `t` and an end of the time compared.
+bool at_edge(const Track& track, Time t) {
+  return std::ranges::any_of(stretches_around(track, t), [](const Stretch& s) {
     return not s.ends.last_before or not s.ends.first_after;
   });
-}
-
-// How far apart the values stand at `t`, the time of one of them.
-milliseconds spacing_at(const Track& track, Time t) {
-  const std::array around = stretches_around(track, t);
-  return std::max(length(track, around[0].ends), length(track, around[1].ends));
 }
 
 Extreme peak_of(const ValueSummary& s, const QuantityId& quantity) noexcept {
@@ -404,33 +397,63 @@ Extreme peak_of(const ValueSummary& s, const QuantityId& quantity) noexcept {
   return is_one_of(quantity, lowest) ? s.min() : s.max();
 }
 
-// The first gap `find` gives for the times at which `track` has the value of
-// its peak: on a plateau the first time and the last count alike. (A loop:
-// `find` runs once a time, and stops at the first gap.)
-template <class Find>
-std::optional<Gap> gap_at_peak(const Track& track, const Extreme& peak,
-                               Find find) {
-  for (const std::size_t i : positions(track)) {
-    if (track.samples[i].value() != std::optional{peak.value}) {
-      continue;
-    }
-    if (const std::optional<Gap> gap = find(track.times[i])) {
-      return gap;
-    }
-  }
-  return std::nullopt;
+// The peak that begins with `first`, the first of its values in `track`. Up
+// to the next other value or Dry sample; Missing ones between are passed over
+// (more than a few are a gap, and then there is no peak to give).
+Peak peak_from(const Track& track, const Extreme& first) {
+  const auto from = static_cast<std::size_t>(
+      std::ranges::lower_bound(track.times, first.time) - track.times.begin());
+  const auto rest = track.samples.subspan(from);
+  const auto end = std::ranges::find_if(rest, [&first](const Sample& s) {
+    return not s.is_missing() and s.value() != std::optional{first.value};
+  });
+  const auto same = rest.first(static_cast<std::size_t>(end - rest.begin())) |
+                    std::views::reverse;
+  const auto last = std::ranges::find_if(same, &Sample::is_value);
+  const auto after_first = static_cast<std::size_t>(same.end() - last) - 1;
+  return {.value = first.value,
+          .first = first.time,
+          .last = track.times[from + after_first]};
 }
 
-// The samples at most peak_reach from `t`, a time in the time compared. The
-// ends of that are compared with, never added to past it, so no sum
+// How well the time of `peak` is known: the spacing of the values around it,
+// or its length.
+milliseconds timing_of(const Track& track, const Peak& peak) {
+  const Stretch before = stretches_around(track, peak.first).front();
+  const Stretch after = stretches_around(track, peak.last).back();
+  return std::max(
+      {length(track, before.ends), length(track, after.ends), peak.length()});
+}
+
+// The times at which `track` has the value of its peak: on a plateau the
+// first time and the last count alike, and so does an equal peak elsewhere.
+auto times_of(const Track& track, const Extreme& peak) {
+  return positions(track) |
+         std::views::filter([&track, value = peak.value](std::size_t i) {
+           return track.samples[i].value() == std::optional{value};
+         }) |
+         std::views::transform(
+             [&track](std::size_t i) { return track.times[i]; });
+}
+
+// The first gap of `other` at any of these times.
+std::optional<Gap> gap_at_peak(const Track& track, const Extreme& peak,
+                               const Track& other) {
+  return find_map(times_of(track, peak),
+                  [&other](Time t) { return gap_at(other, t); });
+}
+
+// The samples at most peak_reach from `peak`, which is in the time compared.
+// The ends of that are compared with, never added to past it, so no sum
 // overflows.
-Track near(const TimeSeries& model, const TimeRange& compared, Time t) {
-  const Time begin = elapsed(compared.begin(), t) <= peak_reach
+Track near(const TimeSeries& model, const TimeRange& compared,
+           const Peak& peak) {
+  const Time begin = step_between(compared.begin(), peak.first) <= peak_reach
                          ? compared.begin()
-                         : t - peak_reach;
-  const Time end = elapsed(t, compared.end()) <= peak_reach
+                         : peak.first - peak_reach;
+  const Time end = step_between(peak.last, compared.end()) <= peak_reach
                        ? compared.end()
-                       : t + peak_reach + milliseconds{1};
+                       : peak.last + peak_reach + milliseconds{1};
   return track_of(model, TimeRange::make(begin, end).value_or(compared));
 }
 
@@ -441,60 +464,61 @@ std::optional<ValueSummary> summary(const Track& track) {
 PeakResult peaks_within(const ObsVsModel& pair, const TimeRange& compared) {
   const Track observed = track_of(pair.observed(), compared);
   const Track modeled = track_of(pair.modeled(), compared);
-  const auto peak = [&pair](const ValueSummary& s) {
+  const auto highest = [&pair](const ValueSummary& s) {
     return peak_of(s, pair.observed().meta().quantity());
   };
-  const auto observed_peak = summary(observed).transform(peak);
-  const auto run_peak = summary(modeled).transform(peak);
-  if (not observed_peak) {
-    return PeakWithheld{NotObserved{.gap = {}, .modeled = run_peak}};
+  const auto run = summary(modeled);
+  const auto observed_top = summary(observed).transform(highest);
+  if (not observed_top) {
+    return PeakWithheld{
+        NotObserved{.gap = {}, .modeled = run.transform(highest)}};
   }
-  if (not run_peak) {
-    return PeakWithheld{NotModeled{.gap = {}, .observed = *observed_peak}};
+  if (not run) {
+    return PeakWithheld{NotModeled{.gap = {}, .observed = *observed_top}};
   }
+  const Extreme run_top = highest(*run);
 
   // The model's highest value goes first: its gap is the one in the storm.
-  const auto gap_of = [](const Track& track) {
-    return [&track](Time t) { return gap_at(track, t); };
-  };
-  const auto unobserved =
-      gap_at_peak(modeled, *run_peak, gap_of(observed))
-          .or_else([&] {
-            return gap_at_peak(observed, *observed_peak, gap_of(observed));
-          })
-          .or_else([&] {
-            return gap_at_peak(observed, *observed_peak,
-                               [&](Time t) { return end_at(observed, t); });
-          });
+  const auto unobserved = gap_at_peak(modeled, run_top, observed).or_else([&] {
+    return gap_at_peak(observed, *observed_top, observed);
+  });
   if (unobserved) {
-    return PeakWithheld{NotObserved{.gap = *unobserved, .modeled = run_peak}};
+    return PeakWithheld{NotObserved{.gap = *unobserved, .modeled = run_top}};
   }
-  if (const auto gap = gap_at(modeled, observed_peak->time)) {
-    return PeakWithheld{NotModeled{.gap = *gap, .observed = *observed_peak}};
+  if (std::ranges::any_of(times_of(observed, *observed_top),
+                          [&](Time t) { return at_edge(observed, t); })) {
+    return PeakWithheld{AtEdge{.observed = *observed_top, .modeled = run_top}};
+  }
+  if (const auto gap = gap_at_peak(observed, *observed_top, modeled)) {
+    return PeakWithheld{NotModeled{.gap = *gap, .observed = *observed_top}};
   }
 
-  // Outside every gap of the model, so it has a value within reach.
-  const Track reach = near(pair.modeled(), compared, observed_peak->time);
+  // The observed peak is outside every gap of the model, which therefore has a
+  // value within longest_filled_step of it, and so within reach.
+  static_assert(longest_filled_step <= peak_reach);
+  const Peak observed_peak = peak_from(observed, *observed_top);
+  const Track reach = near(pair.modeled(), compared, observed_peak);
   const auto nearby = summary(reach);
-  if (not nearby) {
-    return PeakWithheld{NotModeled{.gap = {}, .observed = *observed_peak}};
+  assert(nearby.has_value());
+  const ValueSummary around = nearby.value_or(*run);
+  const Extreme modeled_top = highest(around);
+  if (const auto gap = gap_at_peak(reach, modeled_top, modeled)) {
+    return PeakWithheld{NotModeled{.gap = *gap, .observed = *observed_top}};
   }
-  const Extreme modeled_peak = peak(*nearby);
-  if (const auto gap = gap_at_peak(reach, modeled_peak, gap_of(modeled))) {
-    return PeakWithheld{NotModeled{.gap = *gap, .observed = *observed_peak}};
-  }
-  if (nearby->first().value == modeled_peak.value or
-      nearby->last().value == modeled_peak.value) {
+  if (around.first().value == modeled_top.value or
+      around.last().value == modeled_top.value) {
     return PeakWithheld{
-        NoPeakNearby{.observed = *observed_peak, .modeled = *run_peak}};
+        NoPeakNearby{.observed = *observed_top, .modeled = run_top}};
   }
-  return PeakDifference{
-      .observed = *observed_peak,
-      .modeled = modeled_peak,
-      .step = std::max(spacing_at(observed, observed_peak->time),
-                       spacing_at(modeled, modeled_peak.time)),
-      .beyond_reach =
-          run_peak->value == modeled_peak.value ? std::nullopt : run_peak};
+  const Peak modeled_peak = peak_from(reach, modeled_top);
+  return PeakDifference{.unit = pair.unit(),
+                        .observed = observed_peak,
+                        .modeled = modeled_peak,
+                        .step = std::max(timing_of(observed, observed_peak),
+                                         timing_of(modeled, modeled_peak)),
+                        .beyond_reach = run_top.value == modeled_top.value
+                                            ? std::nullopt
+                                            : std::optional{run_top}};
 }
 
 }  // namespace

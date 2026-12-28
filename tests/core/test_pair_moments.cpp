@@ -119,6 +119,26 @@ TEST_CASE("correlation_squared exists from three pairs that vary",
   CHECK(not correlation_squared(fold(flat_y)));
 }
 
+TEST_CASE("correlation_squared: a spread too small for its digits has none",
+          "[core][pair_moments]") {
+  // The sums of squares are subnormal and keep a few bits. This one gave 1.0,
+  // where r^2 is 0.27.
+  const std::array coarse{Pair{.x = 1e-161, .y = 1e150},
+                          Pair{.x = 0.0, .y = -1e150},
+                          Pair{.x = 0.0, .y = 1e150}, Pair{.x = 0.0, .y = 0.0}};
+  CHECK(not correlation_squared(fold(coarse)));
+  // A line; the rounded quotients gave far more than 1.
+  const std::array line{
+      Pair{.x = 1.0, .y = 1e-160}, Pair{.x = 2.0, .y = 2e-160},
+      Pair{.x = 4.0, .y = 4e-160}, Pair{.x = 3.0, .y = 3e-160}};
+  CHECK(not correlation_squared(fold(line)));
+  // The smallest spread that is measured is a normal number.
+  const std::array small{
+      Pair{.x = 1.0, .y = 1e-153}, Pair{.x = 2.0, .y = 2e-153},
+      Pair{.x = 4.0, .y = 4e-153}, Pair{.x = 3.0, .y = 3e-153}};
+  CHECK(near(correlation_squared(fold(small)).value_or(-1.0), 1.0));
+}
+
 TEST_CASE("moments_finite sees an overflowed sum", "[core][pair_moments]") {
   const std::array enormous{Pair{.x = 1e200, .y = 0.0},
                             Pair{.x = -1e200, .y = 0.0}};

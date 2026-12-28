@@ -31,6 +31,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/must.hpp"
 #include "series_ops_helpers.hpp"
 #include "skill_helpers.hpp"
 #include "test_helpers.hpp"
@@ -70,6 +71,7 @@ using mov::test::minutes_between;
 using mov::test::navd_meters;
 using mov::test::near;
 using mov::test::near_abs;
+using mov::test::pair_in;
 using mov::test::pair_of;
 using mov::test::val;
 using std::chrono::milliseconds;
@@ -105,8 +107,8 @@ TimeSeries read_series(const std::string& name, const std::string& which,
   return make_series(std::move(times), std::move(samples), std::move(meta));
 }
 
-Matched must_match(const ObsVsModel& pair, const TimeRange& compared = whole) {
-  auto m = matched(pair, compared);
+Matched must_match(const ObsVsModel& pair, const TimeRange& asked = whole) {
+  auto m = matched(pair, asked);
   REQUIRE(m.has_value());
   return *std::move(m);
 }
@@ -155,16 +157,10 @@ TimeSeries hourly(std::vector<Sample> samples, SeriesMeta meta) {
   return make_series(std::move(times), std::move(samples), std::move(meta));
 }
 
-std::expected<ObsVsModel, ComparisonErrc> compare(const SeriesMeta& observed,
-                                                  const SeriesMeta& modeled) {
-  return ObsVsModel::make({.observed = hourly({val(1.0)}, observed),
-                           .modeled = hourly({val(1.0)}, modeled)});
-}
-
 std::optional<ComparisonErrc> refusal(const SeriesMeta& observed,
                                       const SeriesMeta& modeled) {
-  const auto pair = compare(observed, modeled);
-  return pair ? std::nullopt : std::optional{pair.error()};
+  const auto answer = comparable(observed, modeled);
+  return answer ? std::nullopt : std::optional{answer.error()};
 }
 
 }  // namespace
@@ -206,19 +202,54 @@ TEST_CASE("golden: n of 2 and 3, constant series, the limit of a step",
 
 // ---- what can be compared ---------------------------------------------------
 
-TEST_CASE("ObsVsModel converts the modeled values to the observed unit",
-          "[core][skill]") {
-  const ObsVsModel pair = pair_of(
-      hourly({val(1.0)}, level_meta(LengthUnit::foot, VerticalDatum::navd88)),
-      hourly({val(0.3048), Sample{Dry{}}}, navd_meters()));
-  CHECK(pair.unit() == Unit{LengthUnit::foot});
-  CHECK(pair.modeled().meta() ==
-        level_meta(LengthUnit::foot, VerticalDatum::navd88));
-  CHECK(near(pair.modeled().samples()[0].value().value_or(0.0), 1.0));
+TEST_CASE("ObsVsModel has both series in the unit asked for", "[core][skill]") {
+  const auto feet = level_meta(LengthUnit::foot, VerticalDatum::navd88);
+  const ObsVsModel pair =
+      pair_in(hourly({val(1.0)}, navd_meters()),
+              hourly({val(1.0), Sample{Dry{}}}, feet), LengthUnit::inch);
+  CHECK(pair.unit() == Unit{LengthUnit::inch});
+  CHECK(pair.observed().meta() ==
+        level_meta(LengthUnit::inch, VerticalDatum::navd88));
+  CHECK(pair.modeled().meta() == pair.observed().meta());
+  CHECK(near(pair.observed().samples()[0].value().value_or(0.0), 1.0 / 0.0254));
+  CHECK(near(pair.modeled().samples()[0].value().value_or(0.0), 12.0));
   CHECK(pair.modeled().samples()[1].is_dry());
 }
 
-TEST_CASE("ObsVsModel refuses what has no comparison", "[core][skill]") {
+TEST_CASE("ObsVsModel::make refuses as comparable does, and a unit of its own",
+          "[core][skill]") {
+  const auto made = [](const SeriesMeta& modeled, const Unit& in) {
+    return ObsVsModel::make({.observed = hourly({val(1.0)}, navd_meters()),
+                             .modeled = hourly({val(1.0)}, modeled)},
+                            in);
+  };
+  CHECK(made(navd_meters(), LengthUnit::foot).has_value());
+  CHECK(made(level_meta(LengthUnit::meter, VerticalDatum::mllw),
+             LengthUnit::foot) ==
+        std::unexpected{ComparisonErrc::datums_differ});
+  // The metadata is looked at first.
+  CHECK(made(level_meta(LengthUnit::meter, VerticalDatum::mllw),
+             PressureUnit::hectopascal) ==
+        std::unexpected{ComparisonErrc::datums_differ});
+  CHECK(made(navd_meters(), PressureUnit::hectopascal) ==
+        std::unexpected{ComparisonErrc::requested_unit_incompatible});
+}
+
+TEST_CASE("a bias of temperatures is worked out in the unit shown",
+          "[core][skill]") {
+  // 1 degree Celsius warmer is 1.8 degrees Fahrenheit warmer, not 33.8.
+  const auto celsius =
+      meta_of(Quantity::water_temperature, TemperatureUnit::celsius);
+  const TimeSeries observed = hourly({val(20.0), val(22.0)}, celsius);
+  const TimeSeries modeled = hourly({val(21.0), val(23.0)}, celsius);
+  const Skill shown = must_measure(
+      must_match(pair_in(observed, modeled, TemperatureUnit::fahrenheit)));
+  CHECK(shown.unit == Unit{TemperatureUnit::fahrenheit});
+  CHECK(near(shown.bias, 1.8));
+  CHECK(near(shown.rmse, 1.8));
+}
+
+TEST_CASE("comparable refuses what has no comparison", "[core][skill]") {
   const Unit meter = LengthUnit::meter;
   const auto level = [&](std::optional<VerticalDatum> d) {
     return level_meta(meter, d);
@@ -259,9 +290,11 @@ TEST_CASE("ObsVsModel refuses what has no comparison", "[core][skill]") {
           ComparisonErrc::datums_differ);
     // A station's own zero, also when both say so: they are two stations.
     CHECK(refusal(level(VerticalDatum::stnd), navd_meters()) ==
-          ComparisonErrc::station_zero);
+          ComparisonErrc::observed_station_zero);
+    CHECK(refusal(navd_meters(), level(VerticalDatum::stnd)) ==
+          ComparisonErrc::modeled_station_zero);
     CHECK(refusal(level(VerticalDatum::stnd), level(VerticalDatum::stnd)) ==
-          ComparisonErrc::station_zero);
+          ComparisonErrc::observed_station_zero);
   }
   SECTION("a quantity without datums needs none") {
     CHECK(refusal(wind, wind) == std::nullopt);
@@ -335,6 +368,10 @@ TEST_CASE("only observations in the time compared are matched",
   CHECK(m.values()[0].modeled == 0.5);
   CHECK(near(m.values()[1].modeled, 0.9));
   CHECK(match_count(pair) == 4);  // before the run: none
+  // Cutting the range to the run first changes nothing.
+  const TimeRange before = minutes_between(-60, 70);
+  CHECK(matched(pair, before) ==
+        matched(pair, mov::test::must(time_compared(pair, before))));
 }
 
 TEST_CASE("fewer than two matched times say why", "[core][skill][matched]") {

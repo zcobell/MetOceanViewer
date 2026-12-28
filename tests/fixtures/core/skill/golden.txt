@@ -18,7 +18,7 @@ waves rmse 0.12822753214501167
 waves r2 0.929624392451267
 waves willmott 0.9557064732557574
 waves nash_sutcliffe 0.839898830994084
-waves scatter_index 0.07704823923389616
+waves scatter_index 0.07704823923389614
 temperature n 60
 temperature bias 0.69692
 temperature rmse 0.9454181381801388

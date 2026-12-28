@@ -18,7 +18,7 @@ target_include_directories(mov_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generat
 
 # The sums of model against observed, the HWM statistics made of them, and
 # the measures of a model's series (docs/core-design.md section 3).
-target_sources(mov_core PRIVATE pair_moments.cpp hwm_stats.cpp skill.cpp)
+target_sources(mov_core PRIVATE hwm_stats.cpp skill.cpp)
 
 # Series operations, the datum shift and unit systems.
 target_sources(mov_core PRIVATE series_ops.cpp datum_shift.cpp unit_system.cpp)

@@ -11,7 +11,6 @@
 #include <span>
 #include <utility>
 
-#include "clamp_nan.hpp"
 #include "mov/core/detail/numeric.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/pair_moments.hpp"

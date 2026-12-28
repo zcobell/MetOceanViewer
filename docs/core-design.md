@@ -162,8 +162,8 @@ Helpers other layers need are public (`ascii.hpp`, `utf8.hpp`, `overloaded.hpp`,
 to `expected` or `optional`, first failure wins; plan decision 47), `enum_table.hpp`
 (`indexed_by_enumerator`, the static_assert beside a table read by enumerator),
 `joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an
-emitter), `total_size.hpp`, `to_vector.hpp`, `filter_map.hpp` (map to `optional`, keep what
-is there), `gather.hpp` (the elements at a list of indices, in its order),
+emitter), `total_size.hpp`, `to_vector.hpp`, `filter_map.hpp` (map to `optional`: `filter_map`
+keeps what is there, `find_map` the first of it), `gather.hpp` (the elements at a list of indices, in its order),
 `ascii::next_word`, `ascii::collapsed`, `ascii::decode_decimal` and `utf8_decode`.
 **One passkey:** `detail::CoreKey` (`detail/core_key.hpp`). Only `detail::CoreAccess` can make one, and
 `CoreAccess` is defined in `src/core/core_access.hpp`, which is on no other layer's
@@ -505,7 +505,7 @@ NotALengthSeries, UnknownSourceDatum, NonFiniteOffset>`, in that order; the firs
 | `checked_elevation`, `model_value` | `ElevationError` |
 | `ErrorClasses::make` | `ClassBreaksError` |
 | `hwm_stats` | `HwmStatsError` |
-| `ObsVsModel::make` | `ComparisonErrc` |
+| `comparable`, `ObsVsModel::make` | `ComparisonErrc` |
 | `matched` / `skill` | `MatchError` / `NonFiniteMoments` |
 | `peaks` | none: a peak that is not given is a `PeakWithheld`, a result |
 | `ground_box`, `nearest_on_ground` | none (nullopt for a negative radius, or nothing near) |
@@ -959,36 +959,49 @@ missing interpreter a configure error.
 The definitions and their reasons are in `docs/phase6-design.md` §3.2 and §3.3, the
 contracts in the header. What neither says:
 
-- **One checked pair.** `ObsVsModel::make({.observed, .modeled})` is the only way to a pair:
-  one quantity (by token: a gust is not a wind speed), no direction, two units that convert,
-  and for a level two stated, equal datums, neither of them STND. The modeled series is
-  converted to the observed unit there, before any difference. `matched` and `peaks` take
-  the pair, so neither has a unit or a datum to refuse, and a peak cannot be worked out for
-  series that nobody has checked. `ComparisonErrc` says whose unit or datum is missing.
-- **One time compared.** `time_compared(pair, asked)` cuts the range asked for to the run.
-  `matched` cuts only the observations to the range it is given, and still interpolates with
-  a model value just outside it. `peaks` cuts for itself.
+- **One checked pair.** `ObsVsModel::make({.observed, .modeled}, in)` is the only way to a
+  pair: one quantity (by token: a gust is not a wind speed), no direction, two units that
+  convert, and for a level two stated, equal datums, neither of them STND. `comparable` asks
+  that of the metadata alone, before anything is copied or converted. `matched` and `peaks`
+  take the pair, so neither has a unit or a datum to refuse, and a peak cannot be worked out
+  for series that nobody has checked. `ComparisonErrc` says whose unit, datum or station zero
+  it is.
+- **The unit comes first.** `make` converts both series to the unit the results are shown in.
+  Converting a result would be wrong for a temperature: a bias of 1 °C is 1.8 °F, and
+  `convert` would make it 33.8 °F. `Skill` and `PeakDifference` carry the unit.
+- **One range.** `matched` and `peaks` both take the range the user asked for. `peaks` cuts it
+  to the run; `matched` need not, as no observation outside the run has values on both sides,
+  and it still interpolates with a model value just outside the range. `time_compared` is the
+  cut range, for display.
 - **One limit.** `longest_filled_step` (61 min) is both the longest step interpolated and
   the shortest gap that is none, so it is a constant and not a parameter.
 - **`matched`** finds each observation's neighbors with `lower_bound`, O(n log m). An equal
   time takes the sample itself, never a `lerp`. Under two matches it looks again for steps
   that were too long at an observation: `StepTooLong` names the shortest, `TooFewTimes` is
-  every other case.
+  every other case. It is a stretch without a value there, and not the run's step.
 - **`skill`** folds a `PairMoments` left to right and adds Willmott's denominator in a second
   pass, since that needs the observed mean. `Σe²` is `m2e + n ē²`, two terms that are not
   negative. `NonFiniteMoments` when a sum overflowed; a quotient that overflows drops only
-  its own measure.
+  its own measure. R² is nullopt also when a sum of squares is below the smallest normal
+  number: a subnormal one keeps so few bits that the quotient can be anything.
 - **`peaks`** asks one question of a time, `gap_at`: which gap of this series holds or
   touches it. It is asked for the model's highest value against the observations, the
   observed peak against both series, and the model's peak near it against the model. The
   model's highest value goes first, so the gap reported is the one in the storm. Where a peak
   value occurs more than once every occurrence is asked about: a quantized gauge that stops
-  on a plateau has its first highest value well before the gap. `PeakDifference` keeps the
-  exact times; `rounded_delay()` is the timing no finer than the coarser step.
+  on a plateau has its first highest value well before the gap. A peak at the first or last
+  value of the time compared is `AtEdge`, apart from `NotObserved`: there the range ended, and
+  not the gauge.
+- **A peak is an interval.** `Peak` is a value with the first and last time of the neighboring
+  samples that have it. A gauge read to 0.1 m holds a tide's top for an hour and more, and the
+  first of these samples would make an exact model an hour late. So `delay()` goes between the
+  middles, `step` is never less than the longer interval, `rounded_delay()` is no finer than
+  `step`, and the 6 hours are counted from the interval's ends. Missing samples inside it are
+  passed over; an equal value after a lower one is another peak, and the first counts.
 
 Golden measures come from `tests/fixtures/core/skill/golden.py`, by the rules of the HWM
 script: the committed CSV cases read as exact `Fraction`s, matched by a scan of every
-neighboring pair, the root with 50 digits, R² cross-checked with `statistics.correlation`.
+neighboring pair, each root with 50 digits and one rounding, R² cross-checked with `statistics.correlation`.
 CTest `skill_golden_is_current`. `matched` also equals a brute-force join over generated
 times whose steps lie at, just under and just over the limit.
 
@@ -1956,8 +1969,8 @@ Conventions:
 | datum_shift | pinned check order; nulls / Dry kept; result datum; input unchanged on error; The Battery +0.77527 m; `rebase`: equal to `shift` by a table's offset, the unit of the series, its own datum, each `RebaseError` | — |
 | hwm | `is_dry` edges; `checked_elevation` / `model_value` bounds; `classify` at every break, decimal ties in meters and feet (`hwm_ties.csv`, `hwm_ties_ft.csv`: `1.8,2.3`, `11.00,12.50`, `-9.94,-6.44`, `12.49999` / `12.50001`); defaults; invalid breaks (NaN first) | all |
 | hwm_stats | `Moments` identity exact, `of(Dry)` = identity, fold halves ≈ whole; `wet_moments` bit-identical to the explicit left fold and different from the reversed one; golden free and origin (F8, `golden.py`); `fit` alternative matches mode (N1); σ n−1 (D17); threshold rows (N2); legacy closed forms agree (free); every `HwmStatsError`; R² nullopt rules; 1e-12 relative | `Moments` small |
-| pair_moments | the identity exact on both sides (`-0.0` too), associativity and commutativity exact on dyadic data and within 1e-12 on random pairs, any split folds to the whole; data far from zero; R² from three pairs that vary | all but the random data |
-| skill | golden measures (missing and dry samples, feet against meters at a step of 3600.1 s, °F against °C, n of 2 and 3, constant series, a step of 61 min and one 1 ms longer); every `ComparisonErrc`; `matched` against a brute-force join; `StepTooLong` against `TooFewTimes`; overflow; the peaks: a gauge that fails before landfall and returns, or never does, that fails on either side of the peak, a record that ends while it rises, a dry run, plateaus, equal spring tides, an outage far away, pressure | the value types, `PeakDifference` |
+| pair_moments | the identity exact on both sides (`-0.0` too), associativity and commutativity exact on dyadic data and within 1e-12 on random pairs, any split folds to the whole; data far from zero; R² from three pairs that vary by more than a subnormal sum of squares | all but the random data |
+| skill | golden measures (missing and dry samples, feet against meters at a step of 3600.1 s, °F against °C, n of 2 and 3, constant series, a step of 61 min and one 1 ms longer); every `ComparisonErrc`; both series in the unit asked for, a bias in °F of two series in °C; `matched` against a brute-force join; `StepTooLong` against `TooFewTimes`; overflow; the peaks: a gauge that fails before landfall and returns, or never does, that fails on either side of the peak, a range that ends while the water rises, a dry run, a gap at the far end of a plateau, gauges that round against exact runs, plateaus, equal spring tides, an outage far away, pressure | the value types, `PeakDifference` |
 | nearest_on_ground | equal to a scan of all points in eight regions (both poles, the Mercator limit, the antimeridian), with a predicate, at the exact distance of a point; ties; a negative, NaN and infinite radius | — |
 | provider vocabulary (§2.13) | `split` exact multiples, remainders, a span past the range, the whole time line, 2^64 − 1 windows counted and indexed, the view's range concepts and `std::ranges::to`, the laws on a grid and on 2,000 seeded random ranges; `WindowSpan` make and of; `aligned` floor and ceiling for negative times, refusal only at the ends of the time line (5,000 random ranges); the S8 minute law, also for a CO-OPS month (L1); `DayRange` `make` and its year bounds; `EnumSet` order, repeats, the monoid laws, `DenseEnum` refusing gaps and shuffles; `Required` and the non-default products; CO-OPS datum table round trip and pinned wire tokens, `max_window` and `shape` for every product; USGS code grammars, the statistic constants, `collection_of`, `registry_quantity` rows and `quantity_of` (equal to `parse`), `max_window`; `Sublocation` grammar; `SeriesSet` order, duplicate ids, grouping and epoch order; `resolve` by parameter (epochs, sub-ranges, precedence, sublocation choice) and by id with each `ResolveError`; `map_default`; `offered` truth tables for both providers with their check order (`serves`: STND with an observed series, MSL without; subordinate stations); NDBC `precedence`; `DailySeries::make` errors and their order; `GaugeStation` has no `datums` | all but the USGS requests, `SeriesSet`, `resolve`, USGS `offered`, `quantity_of`, `DailySeries` |
 

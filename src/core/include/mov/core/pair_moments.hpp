@@ -3,10 +3,15 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <cassert>
 #include <cstddef>
+#include <limits>
 #include <optional>
+
+#include "mov/core/detail/numeric.hpp"
 
 // The sums behind the statistics of a model against observations, of
 // high-water marks (hwm_stats.hpp) and of series (skill.hpp) alike.
@@ -148,12 +153,32 @@ class PairMoments {
 };
 
 /// Whether every mean and sum is finite.
-[[nodiscard]] bool moments_finite(const PairMoments& m) noexcept;
+[[nodiscard]] constexpr bool moments_finite(const PairMoments& m) noexcept {
+  return std::ranges::all_of(std::array{m.mean_x(), m.mean_y(), m.mean_e(),
+                                        m.m2x(), m.m2y(), m.cxy(), m.m2e()},
+                             detail::is_finite);
+}
 
 /// The squared correlation of x and y, in [0, 1] (NaN when a sum is not
 /// finite). nullopt with fewer than three pairs, where it is always 1 and
-/// says nothing, and when x or y never varies.
-[[nodiscard]] std::optional<double> correlation_squared(
-    const PairMoments& m) noexcept;
+/// says nothing, and when x or y varies too little to measure: not at all, or
+/// with a sum of squares below the smallest normal number (a spread of about
+/// 1e-154), which has lost the digits a quotient needs.
+///
+/// r^2 = (cxy / m2x) (cxy / m2y): the product of the two regression slopes,
+/// with no m2x m2y product to overflow or underflow. The exact value is at
+/// most 1, and the computed one can exceed it by the rounding of the
+/// accumulated moments, a few n ulps (asserted, then clamped).
+[[nodiscard]] constexpr std::optional<double> correlation_squared(
+    const PairMoments& m) noexcept {
+  constexpr double least_spread = std::numeric_limits<double>::min();
+  if (m.n() < 3 or m.m2x() < least_spread or m.m2y() < least_spread) {
+    return std::nullopt;
+  }
+  const double r2 = (m.cxy() / m.m2x()) * (m.cxy() / m.m2y());
+  assert(not(r2 - 1.0 > 4.0 * static_cast<double>(m.n()) *
+                            std::numeric_limits<double>::epsilon()));
+  return detail::at_most(r2, 1.0);
+}
 
 }  // namespace mov::core

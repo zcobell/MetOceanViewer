@@ -133,7 +133,8 @@ def measures(pairs: Pairs, case: Case) -> dict[str, str]:
     rmse = root(squared_error / n)
     r2 = None if n == 2 or soo == 0 or smm == 0 else som**2 / (soo * smm)
     cross_check(pairs, r2)
-    scatter = rmse / float(mean_o) if case.has_scatter_index and mean_o > 0 else None
+    has_index = case.has_scatter_index and mean_o > 0
+    scatter = root(squared_error / n / mean_o**2) if has_index else None
     return {
         "n": str(n),
         "bias": fmt(sum(m - o for o, m in pairs) / n),

@@ -283,7 +283,7 @@ When there is nothing to compare, the run's row says why, with the way out:
 | the gauge knows only its own zero | "This gauge gives heights above its own zero, not above a common datum." (D135) |
 | the gauge is shown for another quantity | "This is the wind speed." Show the water level |
 | the run is at another time | "Run A covers 8 to 18 Sep 2004." Show that time |
-| under 2 matched times | "No common times", or "Run A has a value every 3 h; an hour is the most we fill in" |
+| under 2 matched times | "No common times", or "Run A has no value for 3 h there; an hour is the most we fill in" |
 
 ### 3.2 Measures (D130)
 
@@ -321,21 +321,30 @@ tide two days later, and "+1.9 m, 2 days late" would be false. So:
 2. **A gap** of a series is more than §3.2's hour and a minute without a value, also at the start or
    the end of the time compared, or any Dry sample. So a few missing samples hide nothing, and an
    hourly gauge has no gaps.
-3. **The observed peak** is the highest observed value, at `t`. **The model's peak** is the highest
-   model value within 6 hours of `t`, so that a month of spring tides does not give "14 days late".
-   For air pressure both are the lowest.
+3. **The observed peak** is the highest observed value; `t` is every time from its first sample to
+   its last neighboring one of that value, since a gauge that rounds holds its highest reading for a
+   while. **The model's peak** is the highest model value within 6 hours of `t`, so that a month of
+   spring tides does not give "14 days late". For air pressure both are the lowest. An equal value
+   after a lower one is another peak; the first is taken.
 4. **The peak is withheld** when
-   - the observed peak is the last value before a gap or the first after one, or at either end of
-     the time compared: the water may have risen further unseen;
+   - the observed peak is the last value before a gap or the first after one: the water may have
+     risen further unseen;
+   - it is the first or the last value of the time compared, and the gauge did not stop there: the
+     range, or the run, ends in the storm;
    - the model's highest value of the whole time compared lies in a gap of the observations, or
      touches one;
    - `t` lies in a gap of the model, or the model's peak touches one;
    - the model's highest value within the 6 hours is at their edge, so it is no peak.
 
-   The row then says "not observed", "not modeled" or "no peak within 6 h"; for a gap, the note says
-   when the series stops and how far that is from the other's peak.
-5. Else the row shows the difference and the timing. The timing is no finer than the coarser of the
-   two series' steps there: "within 30 min", "1 h early". When the run's highest value lies outside
+   Any time at which a series has its highest value counts, also a separate later one. The row then
+   says "not observed", "not modeled" or "no peak within 6 h", and for a peak at the end of the time
+   compared "highest at the end" (or "start"); for a gap, the note says when the series stops and how
+   far that is from the other's peak.
+5. Else the row shows the difference and the timing. A peak is the interval of its equal values, and
+   the timing goes from the middle of the one to the middle of the other. It is no finer than the
+   coarser of the two series' steps there, nor than the longer of the two intervals: "within 30
+   min", "1 h early". So a gauge that reads 0.1 m steps and has the right tide is "within 2 h", not
+   "1 h late". When the run's highest value lies outside
    the 6 hours, the row adds "the run's highest value is on 28 Sep".
 6. The values are the samples as they are, not interpolated: an hourly run can miss up to 3 % of a
    tide's height, which All measures says.
@@ -373,13 +382,14 @@ gage height above their own zero, which is drawn and not compared (D135).
 
 ```cpp
 // core/skill.hpp, as built (docs/core-design.md §3.1)
-std::expected<ObsVsModel, ComparisonErrc> ObsVsModel::make({.observed, .modeled});  // one unit
-std::optional<TimeRange> time_compared(const ObsVsModel&, const TimeRange& asked);
-std::expected<Matched, MatchError> matched(const ObsVsModel&, const TimeRange& compared);  // n >= 2
+std::expected<void, ComparisonErrc> comparable(const SeriesMeta& observed, const SeriesMeta& modeled);
+std::expected<ObsVsModel, ComparisonErrc> ObsVsModel::make({.observed, .modeled}, const Unit& in);
+std::optional<TimeRange> time_compared(const ObsVsModel&, const TimeRange& asked);  // for display
+std::expected<Matched, MatchError> matched(const ObsVsModel&, const TimeRange& asked);  // n >= 2
 struct Skill { Unit unit; double bias, rmse;
                std::optional<double> r_squared, willmott, nash_sutcliffe, scatter_index; };
 std::expected<Skill, NonFiniteMoments> skill(const Matched&);
-using PeakWithheld = std::variant<NotObserved, NotModeled, NoPeakNearby>;
+using PeakWithheld = std::variant<NotObserved, AtEdge, NotModeled, NoPeakNearby>;
 using PeakResult = std::variant<PeakDifference, PeakWithheld>;              // §3.3
 PeakResult peaks(const ObsVsModel&, const TimeRange& asked);
 // view
@@ -390,7 +400,11 @@ using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear{…}
 - `ComparisonErrc` and `MatchError` are their own types: `ResidualErrc` would refuse a temperature
   bias and two units that convert. They have the cases of §3.1's table that the series decide:
   quantity, direction, units, datums (STND at two stations is refused); step too long, too few.
-  `NotCompared` adds the others.
+  `NotCompared` adds the others. `comparable` needs the metadata alone, so P11 asks it before a
+  series is copied. `make` takes the display unit: nothing is converted after it.
+- **For P11.** `StepTooLong::step` is the shortest stretch without a model value at an observation, not
+  the run's step: hence "no value for 3 h there", never "a value every 3 h". "Same times for all" has
+  no operation in core: P11 builds it from the times in `Matched::values()`.
 - **The sums are the HWM ones.** P2 takes a plain `PairMoments` of `(x, y)` out of `core::Moments`
   (`hwm_stats.hpp:55`), which becomes `{seen, PairMoments}`; the HWM golden values must not change by
   a bit. It gives bias, RMSE, R² and Nash–Sutcliffe. Willmott's index is a second pass, as it needs

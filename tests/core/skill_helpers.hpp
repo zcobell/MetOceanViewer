@@ -16,6 +16,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
+#include "mov/test/must.hpp"
 #include "series_ops_helpers.hpp"
 #include "test_helpers.hpp"
 
@@ -36,13 +37,21 @@ namespace mov::test {
   return level_meta(core::LengthUnit::meter, core::VerticalDatum::navd88);
 }
 
-/// A pair that must be comparable.
-[[nodiscard]] inline core::ObsVsModel pair_of(core::TimeSeries observed,
-                                              core::TimeSeries modeled) {
+/// A pair that must be comparable, in unit `in`.
+[[nodiscard]] inline core::ObsVsModel pair_in(core::TimeSeries observed,
+                                              core::TimeSeries modeled,
+                                              const core::Unit& in) {
   auto pair = core::ObsVsModel::make(
-      {.observed = std::move(observed), .modeled = std::move(modeled)});
+      {.observed = std::move(observed), .modeled = std::move(modeled)}, in);
   REQUIRE(pair.has_value());
   return *std::move(pair);
+}
+
+/// In the unit of the observations.
+[[nodiscard]] inline core::ObsVsModel pair_of(core::TimeSeries observed,
+                                              core::TimeSeries modeled) {
+  const core::Unit in = must(observed.meta().unit());
+  return pair_in(std::move(observed), std::move(modeled), in);
 }
 
 }  // namespace mov::test

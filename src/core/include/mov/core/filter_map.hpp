@@ -48,4 +48,18 @@ template <std::ranges::input_range R, class F>
   return out;
 }
 
+/// What `f` makes of the first element it makes something of, or nullopt when
+/// there is none (Rust's find_map). `f` is as filter_map's and is called no
+/// further than that element.
+template <std::ranges::input_range R, class F>
+[[nodiscard]] constexpr auto find_map(R&& range, F f)
+    -> std::optional<detail::FilterMapped<R, F>> {
+  for (auto&& element : std::forward<R>(range)) {
+    if (auto found = std::invoke(f, std::forward<decltype(element)>(element))) {
+      return found;
+    }
+  }
+  return std::nullopt;
+}
+
 }  // namespace mov::core

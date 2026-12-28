@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/meta.hpp"
 #include "mov/core/pair_moments.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
@@ -38,10 +39,20 @@ enum class ComparisonErrc : std::uint8_t {
   // For a quantity that can carry a datum (datum_applicable):
   observed_datum_unknown,
   modeled_datum_unknown,
-  station_zero,   // a datum is a station's own zero (STND), which no other
-                  // station has, even when both series say STND
+  // The datum is a station's own zero (STND), which no other station has,
+  // even when both series say STND:
+  observed_station_zero,
+  modeled_station_zero,
   datums_differ,  // two datums that are comparable, and not one
+  // Only from ObsVsModel::make:
+  requested_unit_incompatible,  // the two compare, but not in that unit
 };
+
+/// Whether an observed and a modeled series with this metadata can be
+/// compared. It needs no samples, so a caller that would copy or fetch a
+/// series to compare it asks first.
+[[nodiscard]] std::expected<void, ComparisonErrc> comparable(
+    const SeriesMeta& observed, const SeriesMeta& modeled);
 
 /// An observed series and a model's, proven comparable and in one unit. Only
 /// `make` builds one, so what takes one needs no check of its own.
@@ -53,11 +64,13 @@ class ObsVsModel {
     TimeSeries modeled;
   };
 
-  /// The modeled values are converted to the observed unit, so differences
-  /// are formed after the conversion: a bias in degrees Celsius is a
-  /// difference of temperatures and never converted as one. A value that
-  /// overflows in the conversion becomes Missing.
-  [[nodiscard]] static std::expected<ObsVsModel, ComparisonErrc> make(Series s);
+  /// The two in unit `in`, the one the results are shown in: a bias or an
+  /// RMSE must not be converted afterwards, since a difference of 1 degree
+  /// Celsius would become 33.8 degrees Fahrenheit. The metadata is checked
+  /// (`comparable`) before anything is converted. A value that overflows in
+  /// the conversion becomes Missing.
+  [[nodiscard]] static std::expected<ObsVsModel, ComparisonErrc> make(
+      Series s, const Unit& in);
 
   [[nodiscard]] const TimeSeries& observed() const& noexcept {
     return observed_;
@@ -92,6 +105,7 @@ inline constexpr std::chrono::milliseconds longest_filled_step =
 /// The part of `asked` that the run covers, from its first sample to its last
 /// (which is in the range); nullopt when the run is at another time, or
 /// empty. The observations do not cut it: where they stop matters to peaks.
+/// For display: `matched` and `peaks` take the range asked for.
 [[nodiscard]] std::optional<TimeRange> time_compared(const ObsVsModel& pair,
                                                      const TimeRange& asked);
 
@@ -140,7 +154,7 @@ class Matched {
 
  private:
   friend std::expected<Matched, MatchError> matched(const ObsVsModel& pair,
-                                                    const TimeRange& compared);
+                                                    const TimeRange& asked);
 
   Matched(std::vector<MatchedValue> values, QuantityId quantity, Unit unit)
       : values_{std::move(values)},
@@ -152,14 +166,14 @@ class Matched {
   Unit unit_;
 };
 
-/// The model at each observed value in `compared` (decision 131): its own
+/// The model at each observed value in `asked` (decision 131): its own
 /// value at an equal time, else the linear interpolation between the samples
 /// before and after, when both are values at most longest_filled_step apart.
-/// So it is never carried across a Missing or Dry sample. Only the
-/// observations are cut to `compared`: a model value just outside still
-/// serves the interpolation. O(n log m).
+/// So it is never carried across a Missing or Dry sample, nor past the ends
+/// of the run. Only the observations are cut to `asked`: a model value just
+/// outside still serves the interpolation. O(n log m).
 [[nodiscard]] std::expected<Matched, MatchError> matched(
-    const ObsVsModel& pair, const TimeRange& compared);
+    const ObsVsModel& pair, const TimeRange& asked);
 
 // ---- Measures ---------------------------------------------------------------
 
@@ -192,42 +206,59 @@ struct Skill {
 
 // ---- Peaks ------------------------------------------------------------------
 
-/// How far from the observed peak the model's is looked for: a month of
-/// spring tides must not give "14 days late".
+/// How far from the observed peak, before its first time and after its last,
+/// the model's is looked for: a month of spring tides must not give "14 days
+/// late".
 inline constexpr std::chrono::milliseconds peak_reach = std::chrono::hours{6};
 
 /// A stretch without values that may hide a peak, by the values at its ends;
-/// nullopt where the time compared begins or ends first. Longer than
-/// longest_filled_step, or with a Dry sample in it; a shorter one is reported
-/// only at an end of the time compared, where the peak is the first or the
-/// last value.
+/// nullopt where the time compared begins or ends first. It is longer than
+/// longest_filled_step, or has a Dry sample in it.
 struct Gap {
   std::optional<Time> last_before;
   std::optional<Time> first_after;
   friend constexpr bool operator==(const Gap&, const Gap&) = default;
 };
 
+/// The peak of a series: a value, and the times from the first to the last of
+/// the neighboring samples that have it. A gauge that rounds holds its highest
+/// reading for a while, and the peak may have been at any time of that. An
+/// equal value after a lower one is another peak.
+struct Peak {
+  double value;
+  Time first;
+  Time last;  // `first` for a single sample
+
+  [[nodiscard]] constexpr std::chrono::milliseconds length() const noexcept {
+    return last - first;
+  }
+  friend constexpr bool operator==(const Peak&, const Peak&) = default;
+};
+
 /// Both series have a peak that no gap can have cut short. Values are samples
-/// as they are, never interpolated, in the unit of the pair; of equal values
-/// the first. For air pressure a peak is the lowest value.
+/// as they are, never interpolated; of separate equal peaks the first. For
+/// air pressure a peak is the lowest value.
 struct PeakDifference {
-  Extreme observed;
+  Unit unit;  ///< of every value here: the unit of the pair
+  Peak observed;
   /// The model's, within peak_reach of the observed one.
-  Extreme modeled;
-  /// The coarser spacing of the two series' values at their peaks: the timing
-  /// is known no better.
+  Peak modeled;
+  /// How well the timing is known: the coarser spacing of the two series'
+  /// values at their peaks, or the longer peak if that is more.
   std::chrono::milliseconds step;
-  /// The model's peak over the whole time compared, when it is another,
-  /// higher one (for pressure: lower) beyond peak_reach.
+  /// The model's highest value over the whole time compared, when it is
+  /// another, higher one (for pressure: lower) beyond peak_reach.
   std::optional<Extreme> beyond_reach;
 
   /// Modeled minus observed.
   [[nodiscard]] constexpr double height() const noexcept {
     return modeled.value - observed.value;
   }
-  /// Modeled minus observed: positive when the model is late.
+  /// Modeled minus observed, between the middles of the two peaks: positive
+  /// when the model is late.
   [[nodiscard]] constexpr std::chrono::milliseconds delay() const noexcept {
-    return modeled.time - observed.time;
+    return ((modeled.first - observed.first) + (modeled.last - observed.last)) /
+           2;
   }
   /// The delay as finely as it is known: 0 for less than one `step`, else the
   /// nearest multiple of it (a half goes away from 0). 0 reads "within step".
@@ -250,15 +281,26 @@ struct PeakDifference {
                                    const PeakDifference&) = default;
 };
 
-/// The observations may have missed the peak: theirs stands beside `gap`, or
-/// the model's highest value falls into it or touches it, or there is no
-/// observed value (then `gap` is open at both ends).
+// In what follows a peak is its first time, and values are in the unit of the
+// pair.
+
+/// The gauge may have missed the peak: its own stands beside `gap`, or the
+/// model's highest value falls into it or touches it, or there is no observed
+/// value (then `gap` is open at both ends).
 struct NotObserved {
   Gap gap;
   /// The model's peak over the time compared; nullopt without a value.
   std::optional<Extreme> modeled;
   friend constexpr bool operator==(const NotObserved&,
                                    const NotObserved&) = default;
+};
+/// The observations are highest at the first or the last value of the time
+/// compared, with no gap there: the gauge did not stop, the range or the run
+/// did, and the water may have been higher outside it.
+struct AtEdge {
+  Extreme observed;
+  Extreme modeled;  ///< the model's peak over the time compared
+  friend constexpr bool operator==(const AtEdge&, const AtEdge&) = default;
 };
 /// The observed peak falls into a gap of the model or touches it, or the
 /// model's peak near it touches one, or the model has no value.
@@ -277,13 +319,14 @@ struct NoPeakNearby {
                                    const NoPeakNearby&) = default;
 };
 /// Why there is no difference to give, the first that holds in this order.
-using PeakWithheld = std::variant<NotObserved, NotModeled, NoPeakNearby>;
+using PeakWithheld =
+    std::variant<NotObserved, AtEdge, NotModeled, NoPeakNearby>;
 using PeakResult = std::variant<PeakDifference, PeakWithheld>;
 
 /// The model's peak against the observed one in time_compared(pair, asked).
 /// Withheld when a gap may hide either: a gauge that fails in the storm would
 /// otherwise report its highest later tide. Where a series reaches its peak
-/// value more than once, a gap beside any of these times counts.
+/// value more than once, a gap or an edge beside any of these times counts.
 [[nodiscard]] PeakResult peaks(const ObsVsModel& pair, const TimeRange& asked);
 
 }  // namespace mov::core

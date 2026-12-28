@@ -8,10 +8,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <concepts>
 #include <cstddef>
+#include <optional>
 #include <type_traits>
 
 #include "mov/core/pair_moments.hpp"
+#include "test_helpers.hpp"
 
+using mov::core::correlation_squared;
+using mov::core::moments_finite;
 using mov::core::PairMoments;
 
 namespace {
@@ -96,4 +100,42 @@ TEST_CASE("PairMoments joins are associative and commutative on dyadic data",
   // weights are 1/2, 1/2 and then the same pairs in another tree.
   constexpr PairMoments pp = a + a;
   STATIC_REQUIRE((pp + pp) + (pp + pp) == pp + pp + pp + pp);
+}
+
+TEST_CASE("correlation_squared of dyadic pairs",
+          "[core][pair_moments][constexpr]") {
+  STATIC_REQUIRE(correlation_squared(PairMoments{}) == std::nullopt);
+  STATIC_REQUIRE(correlation_squared(a + b) == std::nullopt);  // two pairs
+  // A line, y = 2x + 1.
+  constexpr PairMoments line = (PairMoments::of({.x = 0.0, .y = 1.0}) +
+                                PairMoments::of({.x = 1.0, .y = 3.0})) +
+                               (PairMoments::of({.x = 2.0, .y = 5.0}) +
+                                PairMoments::of({.x = 3.0, .y = 7.0}));
+  STATIC_REQUIRE(correlation_squared(line) == std::optional{1.0});
+  // x never varies.
+  constexpr PairMoments same = PairMoments::of({.x = 1.0, .y = 1.0}) +
+                               PairMoments::of({.x = 1.0, .y = 5.0});
+  STATIC_REQUIRE(correlation_squared(same + same) == std::nullopt);
+}
+
+TEST_CASE("correlation_squared needs a sum of squares that is a normal number",
+          "[core][pair_moments][constexpr]") {
+  const auto spread = [](double unit) {
+    return correlation_squared((PairMoments::of({.x = 0.0, .y = 0.0}) +
+                                PairMoments::of({.x = 1.0, .y = unit})) +
+                               (PairMoments::of({.x = 0.0, .y = 0.0}) +
+                                PairMoments::of({.x = 1.0, .y = unit})));
+  };
+  // The sum of squares is unit^2: 2^-1022 is the smallest normal number.
+  STATIC_REQUIRE(spread(0x1p-511) == std::optional{1.0});
+  STATIC_REQUIRE(spread(0x1p-512) == std::nullopt);
+}
+
+TEST_CASE("moments_finite looks at every field",
+          "[core][pair_moments][constexpr]") {
+  constexpr double inf = mov::test::infinity;
+  STATIC_REQUIRE(moments_finite(PairMoments{}));
+  STATIC_REQUIRE(moments_finite(a + b));
+  STATIC_REQUIRE_FALSE(moments_finite(PairMoments::of({.x = inf, .y = 1.0})));
+  STATIC_REQUIRE_FALSE(moments_finite(PairMoments::of({.x = 1.0, .y = inf})));
 }
