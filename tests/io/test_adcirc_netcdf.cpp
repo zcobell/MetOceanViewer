@@ -25,6 +25,7 @@
 #include "model_fixtures.hpp"
 #include "model_nc_support.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
@@ -32,6 +33,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "mov/core/vector_columns.hpp"
 #include "mov/core/vector_series.hpp"
 #include "mov/io/adcirc_ascii.hpp"
 #include "mov/io/adcirc_netcdf.hpp"
@@ -1301,6 +1303,44 @@ TEST_CASE("the schema has one column per data variable",
   // Only the vectors have a pair, and the pair is the first and second.
   CHECK(mov::io::adcirc_variables(AdcircKind::wind) ==
         std::vector<std::string>{"windx", "windy"});
+}
+
+TEST_CASE("speed and direction are of the vectors of ADCIRC's schema",
+          "[io][adcirc][netcdf]") {
+  using mov::io::CrsKind;
+  using mov::io::detail::adcirc_schema;
+  using mov::io::detail::AdcircWind;
+  const auto added = [](std::vector<mov::core::SeriesMeta> schema) {
+    const std::size_t own = schema.size();
+    const auto table = mov::core::StationTable::make(
+        mov::core::to_vector(
+            schema | std::views::transform([](const auto& meta) {
+              return mov::core::Variable{.meta = meta, .per_station = {}};
+            })),
+        {}, {});
+    REQUIRE(table.has_value());
+    const auto with = mov::core::with_speed_and_direction(*table);
+    return mov::core::to_vector(with.schema() | std::views::drop(own) |
+                                std::views::transform([](const auto& meta) {
+                                  return std::string{
+                                      mov::core::token(meta.quantity())};
+                                }));
+  };
+  using Tokens = std::vector<std::string>;
+  CHECK(added(adcirc_schema(AdcircKind::wind, CrsKind::geographic)) ==
+        Tokens{"wind_speed", "wind_direction"});
+  CHECK(added(adcirc_schema(AdcircKind::wind, CrsKind::projected)) ==
+        Tokens{"wind_speed"});
+  CHECK(added(adcirc_schema(AdcircKind::velocity, CrsKind::geographic)) ==
+        Tokens{"current_speed", "current_direction"});
+  CHECK(added(adcirc_schema(AdcircKind::velocity, CrsKind::projected)) ==
+        Tokens{"current_speed"});
+  for (const CrsKind grid : {CrsKind::geographic, CrsKind::projected}) {
+    CHECK(added(adcirc_schema(AdcircKind::wind, grid,
+                              {.wind = AdcircWind::stress}))
+              .empty());
+    CHECK(added(adcirc_schema(AdcircKind::elevation, grid)).empty());
+  }
 }
 
 TEST_CASE("the global ics is checked against the CRS", "[io][adcirc][netcdf]") {

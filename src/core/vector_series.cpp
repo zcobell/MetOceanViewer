@@ -26,6 +26,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "vector_math.hpp"
 
 namespace mov::core {
 
@@ -113,10 +114,6 @@ std::vector<Sample> zip_samples(const TimeSeries& a, const TimeSeries& b,
   return out;
 }
 
-Sample hypot2(Sample a, Sample b) noexcept {
-  return combine(a, b, [](double x, double y) { return std::hypot(x, y); });
-}
-
 // The combine rule over three samples, with std::hypot of three.
 Sample hypot3(Sample x, Sample y, Sample z) noexcept {
   const std::optional<double> a = x.value();
@@ -180,7 +177,7 @@ TimeSeries VectorSeries::magnitude() const {
                 {.quantity = GenericQuantity::value(),
                  .label = stem(kind_, u_.meta().label()) + " speed",
                  .unit = unit_});
-  return derived(u_, zip_samples(u_, v_, hypot2), std::move(meta));
+  return derived(u_, zip_samples(u_, v_, detail::speed_of), std::move(meta));
 }
 
 TimeSeries VectorSeries::cartesian_direction() const {

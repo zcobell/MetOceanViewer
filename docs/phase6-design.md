@@ -203,9 +203,11 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 ### 2.4 Components, errors, limits
 
 - **Wind and currents.** ADCIRC writes components, gauges give speed and direction. A layer with a
-  registered pair gets a speed column through `VectorSeries::magnitude`, and wind also the direction
-  it blows *from*, derived from `cartesian_direction`. On a projected grid the components are along
-  the grid's axes, which leaves the speed right and the direction unknown: speed only.
+  pair of components gets a speed column and a direction column after the file's own, through
+  `core::with_speed_and_direction`: the direction a wind blows *from* and a current flows *to*. On a
+  projected grid the components are along the grid's axes, which leaves the speed right and the
+  direction unknown: speed only. A velocity file of an older ADCIRC on a rotated pole has a wrong
+  direction that nothing in it shows (`docs/model-formats.md` §2.4).
 - A reader's error about an option (`cold_start_required`, `station_count_mismatch`) comes back to
   the pane with the field marked. Other errors are shown as now.
 - A read is limited to 2²⁷ values and 1 GiB, of memory or of text (`read_limits.hpp:31`). In ASCII

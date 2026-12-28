@@ -345,13 +345,21 @@ static_assert(std::ranges::is_sorted(datum_free_tokens,
                                      std::ranges::less_equal{}),
               "each token once, in increasing order");
 
+// The generic quantities that core derives from components
+// (vector_columns.hpp). They have no vertical datum either.
+inline constexpr auto derived_vector_tokens = std::to_array<std::string_view>({
+    "current_speed",
+    "current_direction",
+});
+
 }  // namespace detail
 
 /// THE datum predicate: whether a quantity can carry a vertical datum. Of
 /// the registry only water_level and water_level_prediction can; of the
 /// generic quantities (legacy files put a datum on `value`) all but
-/// detail::datum_free_tokens, since nothing else says what one measures. By
-/// token alone, so two quantities of one token always agree.
+/// detail::datum_free_tokens and detail::derived_vector_tokens, since nothing
+/// else says what one measures. By token alone, so two quantities of one token
+/// always agree.
 [[nodiscard]] constexpr bool datum_applicable(Quantity q) noexcept {
   return q == Quantity::water_level or q == Quantity::water_level_prediction;
 }
@@ -359,8 +367,11 @@ static_assert(std::ranges::is_sorted(datum_free_tokens,
   if (const Quantity* registry = std::get_if<Quantity>(&q)) {
     return datum_applicable(*registry);
   }
-  return std::ranges::find(detail::datum_free_tokens, token(q)) ==
-         detail::datum_free_tokens.end();
+  const auto is_token = [wanted = token(q)](std::string_view t) {
+    return t == wanted;
+  };
+  return std::ranges::none_of(detail::datum_free_tokens, is_token) and
+         std::ranges::none_of(detail::derived_vector_tokens, is_token);
 }
 
 namespace detail {

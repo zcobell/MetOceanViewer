@@ -19,6 +19,7 @@
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <expected>
 #include <filesystem>
 #include <fstream>
@@ -34,7 +35,14 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/imeds.hpp"
@@ -43,6 +51,7 @@
 #include "mov/test/fixture.hpp"
 #include "mov/test/global_pool.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/add_data.hpp"
@@ -193,6 +202,47 @@ TEST_CASE("a batch that loads without a warning is added silently",
   CHECK(layers[0].slot != layers[1].slot);
   REQUIRE(rig.toasts.rowCount({}) == 1);
   CHECK(rig.toast_title(0) == QStringLiteral("Added 2 files"));
+}
+
+TEST_CASE("a layer has the speed and direction of its wind",
+          "[app][add_data]") {
+  // One station, one time: a wind of 5 m/s that blows to the south-east.
+  const auto component = [](core::Quantity q, double value) {
+    return core::Variable{
+        .meta = core::SeriesMeta::make(
+            {.quantity = q, .unit = core::SpeedUnit::meter_per_second}),
+        .per_station = {{core::finite_or_missing(value)}}};
+  };
+  const auto table = core::StationTable::make(
+      {component(core::Quantity::wind_u, 3.0),
+       component(core::Quantity::wind_v, -4.0)},
+      {{core::Time{std::chrono::sys_days{std::chrono::year{2026} / 9 / 1}}}},
+      {{.station = {.id = *core::StationKey::make("1"),
+                    .name = {},
+                    .location = *core::Location::make({.lat = 29, .lon = -90}),
+                    .native = {},
+                    .source = {}},
+        .axis = 0}});
+  REQUIRE(table);
+  const mov::test::ScratchDir dir;
+  REQUIRE(io::write_station_netcdf(
+      dir / "wind.nc", *table, io::StationNcWriteOptions{},
+      std::chrono::sys_days{std::chrono::year{2026} / 9 / 2}));
+
+  Rig rig;
+  rig.add.addFiles({url_of(dir / "wind.nc")});
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.projects.count() == 1; }, 30s));
+  const core::StationTable& layer = *rig.projects.layers()[0].data->table;
+  REQUIRE(layer.schema().size() == 4);
+  const auto value = [&layer](core::Quantity q) {
+    const core::ColumnIndex k = mov::test::must(layer.column_of(q));
+    return mov::test::must(layer.column(core::StationIndex{0}, k)[0].value());
+  };
+  CHECK(value(core::Quantity::wind_speed) == 5.0);
+  // From the north-west: 270 + atan(4 / 3), which is 53.13 degrees.
+  CHECK(std::abs(value(core::Quantity::wind_direction) - 323.1301023541560) <
+        1e-9);
 }
 
 TEST_CASE("each kind of file ends in its status", "[app][add_data]") {

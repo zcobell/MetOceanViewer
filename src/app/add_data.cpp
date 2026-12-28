@@ -46,6 +46,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/core/vector_columns.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
@@ -559,10 +560,11 @@ std::expected<AddData::TableRead, io::Error> AddData::read_table(
     const io::ReadContext& ctx) {
   return reader_of(kind)(path, ctx).transform(
       [kind](io::Read<core::StationTable> read) {
-        return TableRead{.table = std::make_shared<const core::StationTable>(
-                             std::move(read.value)),
-                         .warnings = std::move(read.warnings),
-                         .kind = kind};
+        return TableRead{
+            .table = std::make_shared<const core::StationTable>(
+                core::with_speed_and_direction(std::move(read.value))),
+            .warnings = std::move(read.warnings),
+            .kind = kind};
       });
 }
 
