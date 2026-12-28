@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <ranges>
 #include <span>
 
 #include "mov/core/geo.hpp"
@@ -19,14 +20,13 @@ std::optional<GeoBounds> parting_box(std::span<const core::Location> stations) {
   if (stations.empty()) {
     return std::nullopt;
   }
-  const auto [south, north] =
-      std::ranges::minmax(stations, {}, &core::Location::lat);
-  const auto [west, east] =
-      std::ranges::minmax(stations, {}, &core::Location::lon);
-  const auto south_west =
-      core::Location::make({.lat = south.lat(), .lon = west.lon()});
-  const auto north_east =
-      core::Location::make({.lat = north.lat(), .lon = east.lon()});
+  // Not minmax: clang-tidy's analyzer takes its result for uninitialized.
+  const auto lats = stations | std::views::transform(&core::Location::lat);
+  const auto lons = stations | std::views::transform(&core::Location::lon);
+  const auto south_west = core::Location::make(
+      {.lat = std::ranges::min(lats), .lon = std::ranges::min(lons)});
+  const auto north_east = core::Location::make(
+      {.lat = std::ranges::max(lats), .lon = std::ranges::max(lons)});
   if (not south_west or not north_east) {
     return std::nullopt;
   }

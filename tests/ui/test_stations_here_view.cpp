@@ -273,7 +273,7 @@ TEST_CASE("the selected station's label counts the others and opens them",
   const ScratchDir dir;
   HereRig rig{dir.path()};
   rig.state().selection()->select(gauge());
-  QQuickItem& pill = *rig.pill();
+  const QQuickItem& pill = *rig.pill();
   CHECK(pill.isEnabled());
   CHECK(item_in(pill, "stationsHereCount")->property("text") ==
         QStringLiteral("+2"));
@@ -318,7 +318,7 @@ TEST_CASE("a station alone has a plain label, which the map lies under",
   layers.set_shown(layers.shown() -
                    mov::core::TypeSet{mov::core::StationType::ndbc_buoy});
   rig.state().selection()->select(gauge());
-  QQuickItem& pill = *rig.pill();
+  const QQuickItem& pill = *rig.pill();
   CHECK_FALSE(pill.isEnabled());
   CHECK_FALSE(rig.harness.accessibility_tree().contains(
       QStringLiteral("more station")));
@@ -374,7 +374,7 @@ TEST_CASE("the list holds the stations, the selected one checked",
   HereRig rig{dir.path()};
   set_token_input(rig.harness, "dark", dark);
   rig.state().compare().set().add(buoy(1));
-  QObject& list = rig.open();
+  const QObject& list = rig.open();
   check_drawn_in_window(rig.harness, list);
   const QString tree = rig.harness.accessibility_tree();
   INFO(tree.toStdString());
@@ -425,7 +425,7 @@ TEST_CASE("the list's keys move, compare and select", "[ui][here]") {
 TEST_CASE("the list's rows take the mouse", "[ui][here]") {
   const ScratchDir dir;
   HereRig rig{dir.path()};
-  QObject& list = rig.open();
+  const QObject& list = rig.open();
   SECTION("a click selects") {
     rig.harness.click(*rig.row(2));
     CHECK(rig.selected() == buoy(1));
@@ -462,7 +462,7 @@ TEST_CASE("the list's rows take the mouse", "[ui][here]") {
     CHECK(rig.selected() == gauge());
   }
   SECTION("a click elsewhere closes it and has the focus") {
-    QQuickItem& elsewhere = *item_named(rig.harness, "elsewhere");
+    const QQuickItem& elsewhere = *item_named(rig.harness, "elsewhere");
     rig.harness.click(elsewhere);
     CHECK(wait_until_closed(list));
     CHECK(elsewhere.hasActiveFocus());
@@ -485,12 +485,12 @@ TEST_CASE("a long list scrolls in the room there is", "[ui][here]") {
   const ScratchDir dir;
   const QPointF size = GENERATE(QPointF{1000, 700}, QPointF{960, 600});
   HereRig rig{dir.path(), 35, size};
-  QObject& list = rig.open();
+  const QObject& list = rig.open();
   check_drawn_in_window(rig.harness, list);
   const QRectF face = scene_rect(*part(list, "background"));
   CHECK(face.top() >= 66);
   CHECK(face.bottom() <= size.y() - 32);
-  QQuickItem& rows = *HereRig::in(list, QStringLiteral("stationChoices"));
+  const QQuickItem& rows = *HereRig::in(list, QStringLiteral("stationChoices"));
   CHECK(rows.property("count") == 36);
   CHECK(rows.height() <= 8 * 46);
   CHECK(rows.height() >= 2 * 46);

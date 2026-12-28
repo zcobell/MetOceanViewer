@@ -14,6 +14,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,7 @@
 #include "mov/app/stations_here.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/test/map_view.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
@@ -77,11 +79,11 @@ struct CrowdedRig : mov::test::app::PointerRig {
     return rows.data(rows.index(row, 0), role);
   }
   [[nodiscard]] std::vector<QString> names() {
-    std::vector<QString> out;
-    for (int row = 0; row < here.rows()->count(); ++row) {
-      out.push_back(shown(row, StationChoices::NameRole).toString());
-    }
-    return out;
+    return mov::core::to_vector(
+        std::views::iota(0, here.rows()->count()) |
+        std::views::transform([this](int row) {
+          return shown(row, StationChoices::NameRole).toString();
+        }));
   }
 };
 

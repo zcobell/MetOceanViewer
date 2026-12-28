@@ -30,6 +30,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/parting_box.hpp"
@@ -212,14 +213,18 @@ TEST_CASE("stations_here is what the rule says of every station",
                              screen.location(spread(random), spread(random))));
       stations.push_back(screen.location(spread(random), spread(random)));
     }
-    std::vector<Placed> placed;
-    for (std::uint32_t i = 0; i < stations.size(); ++i) {
-      placed.push_back({.ref = view::ProjectStationRef{view::LayerId{1}, i},
-                        .at = core::to_mercator(stations[i]),
-                        .radius = view::marker_radius(view::MarkerKind::project,
-                                                      scale.zoom())
-                                      .value()});
-    }
+    std::vector<Placed> placed = core::to_vector(
+        std::views::iota(std::uint32_t{0},
+                         static_cast<std::uint32_t>(stations.size())) |
+        std::views::transform([&](std::uint32_t i) {
+          return Placed{
+              .ref = view::ProjectStationRef{.layer = view::LayerId{1},
+                                             .station = i},
+              .at = core::to_mercator(stations[i]),
+              .radius =
+                  view::marker_radius(view::MarkerKind::project, scale.zoom())
+                      .value()};
+        }));
     for (const auto& entry : entries) {
       placed.push_back(
           {.ref = view::CatalogRef<Ndbc>{.id = entry.station.id},
@@ -302,13 +307,12 @@ TEST_CASE("parting_box: where zooming in parts the stations", "[view][here]") {
   CHECK_FALSE(view::parting_box(std::array{at}));
   CHECK_FALSE(view::parting_box(std::array{at, at}));
   CHECK_FALSE(view::parting_box(std::array{at, east(21.9)}));
-  const auto box =
-      view::parting_box(std::array{east(22.1), at, location(28.99999, -89.0)});
-  REQUIRE(box.has_value());
-  CHECK_THAT(box->south_west.lat(), WithinAbs(28.99999, 1e-9));
-  CHECK_THAT(box->south_west.lon(), WithinAbs(-89.0, 1e-9));
-  CHECK_THAT(box->north_east.lat(), WithinAbs(29.0, 1e-9));
-  CHECK_THAT(box->north_east.lon(), WithinAbs(-89.0 + (22.1 * pixel), 1e-9));
+  const auto box = mov::test::must(
+      view::parting_box(std::array{east(22.1), at, location(28.99999, -89.0)}));
+  CHECK_THAT(box.south_west.lat(), WithinAbs(28.99999, 1e-9));
+  CHECK_THAT(box.south_west.lon(), WithinAbs(-89.0, 1e-9));
+  CHECK_THAT(box.north_east.lat(), WithinAbs(29.0, 1e-9));
+  CHECK_THAT(box.north_east.lon(), WithinAbs(-89.0 + (22.1 * pixel), 1e-9));
   // North to south counts as well.
   CHECK(view::parting_box(std::array{at, location(29.01, -89.0)}));
   // Two either side of the antimeridian: no flight.

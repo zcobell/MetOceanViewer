@@ -70,7 +70,7 @@ TEST_CASE("Details names the one other station here and selects it",
   rig.state().stationLayers()->install<Coops>(four_coops_layer());
   install_ndbc(rig, twin);
   select_a_station(rig);
-  QQuickItem& button = *item_named(rig.harness, "alsoHereButton");
+  const QQuickItem& button = *item_named(rig.harness, "alsoHereButton");
   CHECK(button.isVisible());
   CHECK(rig.harness.accessibility_tree().contains(
       QStringLiteral("Button \"Also here: NDBC PCLF1 · Fixed stations\"")));
@@ -93,10 +93,10 @@ TEST_CASE("Details lists two or more other stations here",
   rig.state().stationLayers()->install<Coops>(four_coops_layer());
   install_ndbc(rig, twin + "," + buoy);
   select_a_station(rig);
-  QQuickItem& button = *item_named(rig.harness, "alsoHereButton");
+  const QQuickItem& button = *item_named(rig.harness, "alsoHereButton");
   CHECK(button.property("text") == QStringLiteral("2 stations"));
   rig.harness.click(button);
-  QObject& list = *popup_named(rig.harness, "alsoHereList");
+  const QObject& list = *popup_named(rig.harness, "alsoHereList");
   REQUIRE(wait_until_opened(list));
   check_drawn_in_window(rig.harness, list);
   rig.harness.press_key(Qt::Key_Down);

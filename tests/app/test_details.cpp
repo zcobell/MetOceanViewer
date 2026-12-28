@@ -550,10 +550,15 @@ TEST_CASE("units changed while the series are displayed: shown in them",
         }
       });
   rig.select(pensacola());
-  REQUIRE(rig.settle());
+  // Ready may come first in the old units, when the pool was that quick.
+  REQUIRE(mov::test::drive_until(
+      [&rig] {
+        const auto* const ready = std::get_if<Ready>(&rig.details.state());
+        return ready != nullptr and ready->inputs == rig.inputs();
+      },
+      30s));
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   CHECK(rig.series_role(0, Role::UnitRole) == QStringLiteral("ft"));
-  CHECK(std::get<Ready>(rig.details.state()).inputs == rig.inputs());
 }
 
 TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {

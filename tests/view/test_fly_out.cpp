@@ -11,11 +11,11 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
-#include <optional>
 #include <ranges>
 #include <vector>
 
 #include "mov/core/to_vector.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/camera_view.hpp"
 #include "mov/view/fly_out.hpp"
 
@@ -33,9 +33,7 @@ using view::ScreenPoint;
 constexpr double tiny = 1e-6;
 
 view::ScreenRect room(ScreenEdges edges) {
-  const auto made = view::ScreenRect::make(edges);
-  REQUIRE(made.has_value());
-  return *made;
+  return view::ScreenRect::make(edges).value();
 }
 
 /// The free map of a 1280 x 800 window with Details open, about.
@@ -112,10 +110,9 @@ TEST_CASE("fly_out: every number of stations, anywhere in the room",
          {ScreenPoint{.x = 400, .y = 400}, ScreenPoint{.x = 81, .y = 71},
           ScreenPoint{.x = 689, .y = 769}, ScreenPoint{.x = 1200, .y = 300}}) {
       INFO(count << " stations at " << at.x << ", " << at.y);
-      const std::optional<FlyOut> f = view::fly_out(count, at, in);
-      REQUIRE(f.has_value());
-      check_sound(*f, count, usual);
-      CHECK(f->labelled == (count <= 5));
+      const FlyOut f = mov::test::must(view::fly_out(count, at, in));
+      check_sound(f, count, usual);
+      CHECK(f.labelled == (count <= 5));
     }
   }
 }
@@ -124,23 +121,22 @@ TEST_CASE("fly_out: the discs stand round the point where they fit",
           "[view][fly_out]") {
   const ScreenPoint at{.x = 400, .y = 400};
   for (const std::size_t count : {2U, 5U, 13U, 36U}) {
-    const auto f = view::fly_out(count, at, room(usual));
-    REQUIRE(f.has_value());
-    CHECK(f->middle == at);
-    CHECK(f->disc_radius == size::disc);
+    const FlyOut f = mov::test::must(view::fly_out(count, at, room(usual)));
+    CHECK(f.middle == at);
+    CHECK(f.disc_radius == size::disc);
   }
 }
 
 TEST_CASE("fly_out: two stand above the point, left and right",
           "[view][fly_out]") {
-  const auto f = view::fly_out(2, ScreenPoint{.x = 400, .y = 400}, room(usual));
-  REQUIRE(f.has_value());
-  CHECK(f->spots[0].side == LabelSide::left);
-  CHECK(f->spots[1].side == LabelSide::right);
-  CHECK(f->spots[0].center.x < 400 - 30);
-  CHECK(f->spots[1].center.x > 400 + 30);
-  CHECK(f->spots[0].center.y < 400 - 20);
-  CHECK_THAT(f->spots[1].center.y, WithinAbs(f->spots[0].center.y, tiny));
+  const FlyOut f = mov::test::must(
+      view::fly_out(2, ScreenPoint{.x = 400, .y = 400}, room(usual)));
+  CHECK(f.spots[0].side == LabelSide::left);
+  CHECK(f.spots[1].side == LabelSide::right);
+  CHECK(f.spots[0].center.x < 400 - 30);
+  CHECK(f.spots[1].center.x > 400 + 30);
+  CHECK(f.spots[0].center.y < 400 - 20);
+  CHECK_THAT(f.spots[1].center.y, WithinAbs(f.spots[0].center.y, tiny));
 }
 
 TEST_CASE("fly_out: the stations go clockwise", "[view][fly_out]") {
@@ -151,29 +147,26 @@ TEST_CASE("fly_out: the stations go clockwise", "[view][fly_out]") {
     return angle < -tiny ? angle + (2 * std::numbers::pi) : angle;
   };
   for (const std::size_t count : {6U, 13U, 14U}) {
-    const auto f = view::fly_out(count, at, room(usual));
-    REQUIRE(f.has_value());
-    CHECK(std::ranges::is_sorted(f->spots, {}, turn));
+    const FlyOut f = mov::test::must(view::fly_out(count, at, room(usual)));
+    CHECK(std::ranges::is_sorted(f.spots, {}, turn));
   }
   // The labelled ones begin at the upper left, the last quarter of the turn.
   for (const std::size_t count : {2U, 3U, 4U, 5U}) {
-    const auto f = view::fly_out(count, at, room(usual));
-    REQUIRE(f.has_value());
-    CHECK(turn(f->spots.front()) > std::numbers::pi);
-    CHECK(std::ranges::is_sorted(f->spots | std::views::drop(1), {}, turn));
-    CHECK(turn(f->spots.front()) >= turn(f->spots.back()));
+    const FlyOut f = mov::test::must(view::fly_out(count, at, room(usual)));
+    CHECK(turn(f.spots.front()) > std::numbers::pi);
+    CHECK(std::ranges::is_sorted(f.spots | std::views::drop(1), {}, turn));
+    CHECK(turn(f.spots.front()) >= turn(f.spots.back()));
   }
 }
 
 TEST_CASE("fly_out: many stand in rings, the inner one first",
           "[view][fly_out]") {
   const ScreenPoint at{.x = 400, .y = 400};
-  const auto f = view::fly_out(36, at, room(usual));
-  REQUIRE(f.has_value());
-  std::vector<double> radii = mov::core::to_vector(
-      f->spots | std::views::transform([at](const auto& s) {
-        return std::round(apart(s.center, at));
-      }));
+  const FlyOut f = mov::test::must(view::fly_out(36, at, room(usual)));
+  std::vector<double> radii =
+      mov::core::to_vector(f.spots | std::views::transform([at](const auto& s) {
+                             return std::round(apart(s.center, at));
+                           }));
   CHECK(std::ranges::is_sorted(radii));
   const auto [first, last] = std::ranges::unique(radii);
   radii.erase(first, last);
@@ -184,15 +177,13 @@ TEST_CASE("fly_out: a small room", "[view][fly_out]") {
   const ScreenPoint at{.x = 200, .y = 200};
   // Too narrow for names: rings, and a caption.
   const ScreenEdges narrow{.left = 100, .top = 60, .right = 400, .bottom = 500};
-  const auto few = view::fly_out(3, at, room(narrow));
-  REQUIRE(few.has_value());
-  CHECK_FALSE(few->labelled);
-  check_sound(*few, 3, narrow);
+  const FlyOut few = mov::test::must(view::fly_out(3, at, room(narrow)));
+  CHECK_FALSE(few.labelled);
+  check_sound(few, 3, narrow);
   // Many shrink, to a point.
-  const auto many = view::fly_out(70, at, room(narrow));
-  REQUIRE(many.has_value());
-  CHECK(many->disc_radius < size::disc);
-  check_sound(*many, 70, narrow);
+  const FlyOut many = mov::test::must(view::fly_out(70, at, room(narrow)));
+  CHECK(many.disc_radius < size::disc);
+  check_sound(many, 70, narrow);
   CHECK_FALSE(view::fly_out(300, at, room(narrow)));
   CHECK_FALSE(view::fly_out(
       2, at, room({.left = 0, .top = 0, .right = 60, .bottom = 60})));

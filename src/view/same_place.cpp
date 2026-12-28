@@ -33,7 +33,7 @@ namespace {
   }
   // The number, not the start of a longer one.
   const std::string_view rest = ndbc.name.substr(id.size());
-  return rest.empty() or not(rest.front() >= '0' and rest.front() <= '9');
+  return rest.empty() or rest.front() < '0' or rest.front() > '9';
 }
 
 }  // namespace

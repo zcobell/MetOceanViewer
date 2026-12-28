@@ -246,7 +246,7 @@ void MapMarks::update_rings() {
                    : std::vector<view::StationHere>{};
   // With others on it, its own disc is drawn on top of theirs.
   StationMark selected = mark_of(
-      selected_ref, here.size() > 1
+      selected_ref, selected_ref and here.size() > 1
                         ? drawn_properties(sources_.catalogs, *selected_ref)
                         : QJsonObject{});
   selected.more = std::max(static_cast<int>(here.size()) - 1, 0);
