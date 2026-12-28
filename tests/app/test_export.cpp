@@ -523,6 +523,12 @@ TEST_CASE("an export of a model's wind holds the file's own columns",
 
   for (const Series series : {Series::Shown, Series::All}) {
     CAPTURE(series);
+    CHECK(rig.exporter->computed(Scope::Station, Format::StationNetcdf, series,
+                                 Range::Whole) ==
+          QStringList{
+              QStringLiteral("Wind speed: computed from its components"),
+              QStringLiteral(
+                  "Wind direction (from): computed from its components")});
     rig.save(Format::StationNetcdf, dir / "wind.nc", series);
     rig.finish();
     const core::StationTable table = read_nc(dir / "wind.nc");
@@ -530,6 +536,9 @@ TEST_CASE("an export of a model's wind holds the file's own columns",
     CHECK(table.column_of(core::Quantity::wind_u).has_value());
     CHECK(table.column_of(core::Quantity::wind_v).has_value());
   }
+  CHECK(rig.exporter
+            ->computed(Scope::Station, Format::Png, Series::Shown, Range::Whole)
+            .isEmpty());
 }
 
 TEST_CASE("an export writes the chart as an image", "[app][export][image]") {

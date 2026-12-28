@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -145,18 +146,37 @@ struct Selection {
   std::vector<SkippedMember> skipped;
   /// The contributors with predictions for observations.
   std::vector<NamedMember> stand_ins;
+  /// MemberNotes::computed.
+  std::vector<std::string> computed;
 };
 
 bool is_computed(const SharedSeries& s) {
   return s->origin() == SeriesOrigin::components;
 }
 
+/// `series` without those that are computed, whose names `computed` gets, once
+/// each; all of them where such series are wanted.
+std::vector<SharedSeries> without_computed(std::vector<SharedSeries> series,
+                                           const Wanted& wanted,
+                                           std::vector<std::string>& computed) {
+  if (wanted.computed) {
+    return series;
+  }
+  std::ranges::copy_if(series | std::views::filter(is_computed) |
+                           std::views::transform([](const SharedSeries& s) {
+                             return series_label(*s);
+                           }),
+                       std::back_inserter(computed),
+                       [&computed](const std::string& name) {
+                         return not std::ranges::contains(computed, name);
+                       });
+  std::erase_if(series, is_computed);
+  return series;
+}
+
 /// The series that give the request something to write or draw (NoSamples).
 std::vector<SharedSeries> with_samples(std::vector<SharedSeries> series,
                                        const Wanted& wanted) {
-  if (not wanted.computed) {
-    std::erase_if(series, is_computed);
-  }
   if (wanted.samples) {
     std::erase_if(series, [&](const SharedSeries& s) {
       return not ends_of(*s, *wanted.samples);
@@ -178,8 +198,10 @@ Selection select(const StationSnapshot& chart, const Wanted& wanted) {
                                        std::ranges::all_of(asked, is_computed),
                       .contributors = {},
                       .skipped = {},
-                      .stand_ins = {}};
-  std::vector<SharedSeries> series = with_samples(std::move(asked), wanted);
+                      .stand_ins = {},
+                      .computed = {}};
+  std::vector<SharedSeries> series = with_samples(
+      without_computed(std::move(asked), wanted, selection.computed), wanted);
   if (not series.empty()) {
     selection.contributors.push_back(Contributor{.slot = std::nullopt,
                                                  .station = chart.station,
@@ -188,9 +210,11 @@ Selection select(const StationSnapshot& chart, const Wanted& wanted) {
   return selection;
 }
 
-/// The member's series that go into the file, or why it gives none.
+/// The member's series that go into the file, or why it gives none. `computed`
+/// as without_computed has it.
 std::expected<std::vector<SharedSeries>, SkipReason> series_of(
-    const ReadyMember& member, Measure measure, const Wanted& wanted) {
+    const ReadyMember& member, Measure measure, const Wanted& wanted,
+    std::vector<std::string>& computed) {
   std::vector<SharedSeries> series;
   if (wanted.series == SeriesChoice::all) {
     series =
@@ -205,7 +229,8 @@ std::expected<std::vector<SharedSeries>, SkipReason> series_of(
     }
     series.push_back(*std::move(drawn));
   }
-  series = with_samples(std::move(series), wanted);
+  series = with_samples(without_computed(std::move(series), wanted, computed),
+                        wanted);
   if (series.empty()) {
     return std::unexpected{SkipReason{NoSamples{}}};
   }
@@ -243,7 +268,8 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
                      std::visit([&](auto why) { skip(m.station, why); }, m.why);
                    },
                    [&](const ReadyMember& m) {
-                     auto series = series_of(m, chart.measure, wanted);
+                     auto series = series_of(m, chart.measure, wanted,
+                                             selection.computed);
                      if (not series) {
                        skip(m.station.named(), series.error());
                        return;
@@ -859,11 +885,12 @@ std::vector<NamedMember> out_of(core::TimeRange window,
   });
 }
 
-/// What `chosen` tells of its members.
+/// What `chosen` tells of its members and series.
 MemberNotes notes_of(Selection chosen, std::vector<NamedMember> out_of_view) {
   return {.skipped = std::move(chosen.skipped),
           .stand_ins = std::move(chosen.stand_ins),
-          .out_of_view = std::move(out_of_view)};
+          .out_of_view = std::move(out_of_view),
+          .computed = std::move(chosen.computed)};
 }
 
 }  // namespace

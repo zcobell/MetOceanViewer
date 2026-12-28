@@ -211,8 +211,8 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
   `core::derive`; `inputs_of` in `src/app/displayed.cpp`), on the pool, with its display. The layer's
   table holds what the file does. So the read limit below is of the whole table, Cancel has nothing
   more to stop, and a session stores no derived column. A menu lists them without computing one. A
-  data export leaves them out (`view::SeriesOrigin`, `docs/station-netcdf.md` §6); an image draws
-  them.
+  data export leaves them out and says so (`view::SeriesOrigin`, `docs/station-netcdf.md` §6); an
+  image draws them.
 - **Winds at two heights** have one standard name, and which u is of which v is not known: a table
   with a second column of a component's standard name gets neither speed nor direction.
 - A reader's error about an option (`cold_start_required`, `station_count_mismatch`) comes back to

@@ -40,6 +40,9 @@ namespace mov::app {
 [[nodiscard]] QStringList left_out_lines(const view::MemberNotes& notes);
 /// "Predicted, not observed: A Pensacola, C Shell Beach"; empty without one.
 [[nodiscard]] QString stand_ins_line(const view::MemberNotes& notes);
+/// Of a file to be: "Wind speed: computed from its components" for each series
+/// that it does not have for that.
+[[nodiscard]] QStringList computed_lines(const view::MemberNotes& notes);
 /// In an image: "Not shown: D Shell Beach (still loading)".
 [[nodiscard]] QString not_shown_line(const view::SkippedMember& member);
 
@@ -51,8 +54,8 @@ namespace mov::app {
 
 /// The toast an export to `file` ends in, without an origin:
 /// - written: success, with a line of details for each member left out, for
-///   the stand-ins, for each member out of an image's window and for each of
-///   the writer's warnings;
+///   the stand-ins, for each member out of an image's window, for each
+///   computed series left out and for each of the writer's warnings;
 /// - written, but the system did not confirm that it reached the disk
 ///   (io::FileWritten::not_durable): the same as a warning that says so;
 /// - cancelled: info;

@@ -211,6 +211,26 @@ TEST_CASE("a data file holds no series that is computed from others",
                                            .display = display},
                 .shown = true}}))) == own);
 
+  // It is told, by its name; an image has it.
+  const auto told = [](const view::ExportRequest& request,
+                       const view::ExportSnapshot& of) {
+    const auto planned = view::plan_export(request, of);
+    REQUIRE(planned.has_value());
+    return planned->notes().computed;
+  };
+  const std::vector<std::string> speed_name{"Wind speed"};
+  CHECK(told(shown_as(DataFormat::csv), chart) == speed_name);
+  CHECK(told(view::ImageExport{ImageFormat::png}, chart).empty());
+  // Once for all the members that have it.
+  const auto twin = [&display](const char* id) {
+    return view::CompareMember{
+        .state =
+            view::ReadyMember{.station = gauge(id, id), .display = display},
+        .shown = true};
+  };
+  CHECK(told(asking(DataFormat::csv, SeriesChoice::all, RangeChoice::whole),
+             compare_chart({twin("8761724"), twin("8729840")})) == speed_name);
+
   // The speed alone is shown: a file has nothing of it, an image has.
   chart.series[0].shown = false;
   chart.series[1].shown = false;
@@ -219,8 +239,11 @@ TEST_CASE("a data file holds no series that is computed from others",
             .why == view::NothingReason::only_computed);
   CHECK(view::plan_export(view::ImageExport{ImageFormat::png}, chart)
             .has_value());
-  // Hidden too, it is the usual reason.
+  // Hidden too, it is the usual reason; and it is not told of.
   chart.series[2].shown = false;
+  chart.series[0].shown = true;
+  CHECK(told(shown_as(DataFormat::csv), chart).empty());
+  chart.series[0].shown = false;
   CHECK(problem_of<view::NothingToExport>(
             view::plan_export(shown_as(DataFormat::csv), chart))
             .why == view::NothingReason::all_hidden);
