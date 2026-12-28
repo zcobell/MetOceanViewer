@@ -167,18 +167,23 @@ std::expected<DimInfo, NcError> Dataset::dim_info(int dimid, NcOp op) const {
         not done) {
       return std::unexpected{done.error()};
     }
-    // netCDF-4 may have several unlimited dimensions (NC_MAX_DIMS at most).
+    // netCDF-4 may have several unlimited dimensions, and NC_MAX_DIMS does not
+    // limit them.
     int count = 0;
-    std::array<int, NC_MAX_DIMS> unlimited{};
+    if (auto done =
+            nc_call(op, {}, path_,
+                    [&] { return nc_inq_unlimdims(ncid, &count, nullptr); });
+        not done) {
+      return std::unexpected{done.error()};
+    }
+    std::vector<int> unlimited(static_cast<std::size_t>(count));
     if (auto done = nc_call(
             op, {}, path_,
             [&] { return nc_inq_unlimdims(ncid, &count, unlimited.data()); });
         not done) {
       return std::unexpected{done.error()};
     }
-    const auto ids =
-        std::span{unlimited}.first(static_cast<std::size_t>(count));
-    const bool is_unlimited = std::ranges::contains(ids, dimid);
+    const bool is_unlimited = std::ranges::contains(unlimited, dimid);
     return name_from(name.data())
         .transform([&](NcName&& valid) {
           return DimInfo{.id = dimid,

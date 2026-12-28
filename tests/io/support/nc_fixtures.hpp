@@ -116,6 +116,13 @@ void make_not_netcdf(const std::filesystem::path& path);
 /// when no such dataset is open.
 [[nodiscard]] bool sabotage_hdf5_dataset(std::string_view name);
 
+/// Renames the variable `from` of a closed netCDF-4 file, or its attribute
+/// `att`, through HDF5, which takes names longer than NC_MAX_NAME.
+void rename_hdf5_var(const std::filesystem::path& path, const std::string& from,
+                     const std::string& to);
+void rename_hdf5_att(const std::filesystem::path& path, const std::string& var,
+                     const std::string& att, const std::string& to);
+
 // ---- raw queries, for checking what the wrapper wrote ---------------------
 
 struct RawAtt {

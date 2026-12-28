@@ -1,0 +1,148 @@
+Backport of Unidata/netcdf-c pull request 3402, "Address CVE (CVE-2025-14932 to CVE-2025-14936)"
+(merge commit 5b0c8101f321e25de60246940f571f5de137a6ba; released in 4.10.1),
+without its tests.
+libsrc/attr.c, which a build without m4 compiles, has the change of attr.m4 too.
+
+diff --git a/libdispatch/nctime.c b/libdispatch/nctime.c
+index 62f95095c3..c6a6f7beca 100644
+--- a/libdispatch/nctime.c
++++ b/libdispatch/nctime.c
+@@ -310,12 +310,12 @@ cdParseRelunits(cdCalenType timetype, char* relunits, cdUnitTime* unit, cdCompTi
+ 	int nconv;
+ 
+ 	/* Parse the relunits.  First parse assuming white space only. */
+-	nconv = sscanf(relunits,"%s since %s %s",charunits,basetime_1,basetime_2);
++	nconv = sscanf(relunits,"%63s since %47s %47s",charunits,basetime_1,basetime_2);
+ 
+ 	/* Handle ISO-8601 "T" date-time separator in place of blank separator. */
+ 	if (nconv!=EOF && nconv>=2) {
+ 	    if (strchr (basetime_1, 'T') != NULL) {
+-		nconv = sscanf(relunits,"%s since %[^T]T%s",charunits,basetime_1,basetime_2);
++		nconv = sscanf(relunits,"%63s since %47[^T]T%47s",charunits,basetime_1,basetime_2);
+ 	    }
+ 	}
+ 
+diff --git a/libsrc/attr.m4 b/libsrc/attr.m4
+index e6ec70bac7..9d4544b64b 100644
+--- a/libsrc/attr.m4
++++ b/libsrc/attr.m4
+@@ -443,8 +443,12 @@ NC3_inq_attname(int ncid, int varid, int attnum, char *name)
+ 	if(attrp == NULL)
+ 		return NC_ENOTATT;
+ 
+-	(void) strncpy(name, attrp->name->cp, attrp->name->nchars);
+-	name[attrp->name->nchars] = 0;
++    {
++    size_t copy_len = attrp->name->nchars < NC_MAX_NAME
++                      ? attrp->name->nchars : NC_MAX_NAME;
++    (void) strncpy(name, attrp->name->cp, copy_len);
++    name[copy_len] = 0;
++    }
+ 
+ 	return NC_NOERR;
+ }
+diff --git a/libsrc/dim.c b/libsrc/dim.c
+index eef54e9f93..d6b61add28 100644
+--- a/libsrc/dim.c
++++ b/libsrc/dim.c
+@@ -419,9 +419,10 @@ NC3_inq_dim(int ncid, int dimid, char *name, size_t *sizep)
+ 
+ 	if(name != NULL)
+ 	{
+-		(void)strncpy(name, dimp->name->cp,
+-			dimp->name->nchars);
+-		name[dimp->name->nchars] = 0;
++        size_t copy_len = dimp->name->nchars < NC_MAX_NAME
++                          ? dimp->name->nchars : NC_MAX_NAME;
++        (void)strncpy(name, dimp->name->cp, copy_len);
++        name[copy_len] = 0;
+ 	}
+ 	if(sizep != NULL)
+ 	{
+diff --git a/libsrc/v1hpg.c b/libsrc/v1hpg.c
+index 7abf5a1c77..6e4867edce 100644
+--- a/libsrc/v1hpg.c
++++ b/libsrc/v1hpg.c
+@@ -1032,6 +1032,11 @@ v1h_get_NC_var(v1hs *gsp, NC_var **varpp)
+     if(status != NC_NOERR)
+ 		goto unwind_name;
+ 
++    if(ndims > NC_MAX_VAR_DIMS) {
++        status = NC_EMAXDIMS;
++        goto unwind_name;
++    }
++
+ 	varp = new_x_NC_var(strp, ndims);
+ 	if(varp == NULL)
+ 	{
+diff --git a/libsrc/var.c b/libsrc/var.c
+index 3b95d2dd5e..60adad98f8 100644
+--- a/libsrc/var.c
++++ b/libsrc/var.c
+@@ -82,8 +82,17 @@ new_x_NC_var(
+ 	const size_t o2 = M_RNDUP(ndims * sizeof(size_t));
+ 
+ #ifdef MALLOCHACK
+-	const size_t sz =  M_RNDUP(sizeof(NC_var)) +
+-		 o1 + o2 + ndims * sizeof(off_t);
++    if (ndims > SIZE_MAX / sizeof(off_t))
++        return NULL;
++    {
++        const size_t base = M_RNDUP(sizeof(NC_var));
++        if (o1 > SIZE_MAX - base ||
++            o2 > SIZE_MAX - base - o1 ||
++            ndims * sizeof(off_t) > SIZE_MAX - base - o1 - o2)
++            return NULL;
++    }
++    const size_t sz = M_RNDUP(sizeof(NC_var)) +
++         o1 + o2 + ndims * sizeof(off_t);
+ #else /*!MALLOCHACK*/
+ 	if (ndims > SIZE_MAX / sizeof(off_t))
+ 		return NULL;
+@@ -707,8 +716,10 @@ NC3_inq_var(int ncid,
+ 
+ 	if(name != NULL)
+ 	{
+-		(void) strncpy(name, varp->name->cp, varp->name->nchars);
+-		name[varp->name->nchars] = 0;
++        size_t copy_len = varp->name->nchars < NC_MAX_NAME
++                          ? varp->name->nchars : NC_MAX_NAME;
++        (void) strncpy(name, varp->name->cp, copy_len);
++        name[copy_len] = 0;
+ 	}
+ 
+ 	if(typep != 0)
+diff --git a/ncdump/nctime0.c b/ncdump/nctime0.c
+index c75b731f1c..78f009ab57 100644
+--- a/ncdump/nctime0.c
++++ b/ncdump/nctime0.c
+@@ -127,8 +127,8 @@ is_valid_time_unit(const char *units) {
+ 	bool_t okunit = false;
+ 
+ 	/* Allow ISO-8601 "T" date-time separator as well as blank separator */
+-	nconv1 = sscanf(units,"%s since %[^T]T%s", charunits, basetime_1, basetime_2);
+-	nconv2 = sscanf(units,"%s since %s %s", charunits, basetime_1, basetime_2);
++	nconv1 = sscanf(units,"%63s since %47[^T]T%47s", charunits, basetime_1, basetime_2);
++	nconv2 = sscanf(units,"%63s since %47s %47s", charunits, basetime_1, basetime_2);
+ 	if (!(nconv1 > 1 || nconv2 > 1))
+ 	    return false;
+ 	/* Check for unit compatible with cdtime library, no attempt
+diff --git a/libsrc/attr.c b/libsrc/attr.c
+index ff2de96..03774e1 100644
+--- a/libsrc/attr.c
++++ b/libsrc/attr.c
+@@ -440,8 +440,12 @@ NC3_inq_attname(int ncid, int varid, int attnum, char *name)
+ 	if(attrp == NULL)
+ 		return NC_ENOTATT;
+ 
+-	(void) strncpy(name, attrp->name->cp, attrp->name->nchars);
+-	name[attrp->name->nchars] = 0;
++    {
++    size_t copy_len = attrp->name->nchars < NC_MAX_NAME
++                      ? attrp->name->nchars : NC_MAX_NAME;
++    (void) strncpy(name, attrp->name->cp, copy_len);
++    name[copy_len] = 0;
++    }
+ 
+ 	return NC_NOERR;
+ }
