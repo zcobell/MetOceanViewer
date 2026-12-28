@@ -1,0 +1,2 @@
+{"format":"metoceanviewer-session","version":"1.0","requires":[]}
+{"application":"5.0.0","saved":"2026-10-01T00:00:00Z","display":{"units":"metric","zone":"utc"},"work":{"layers":[],"types":{},"pairing":{"tolerance_m":1000,"manual":[]}},"view":{"camera":{"lat":29.5,"lon":-90,"zoom":7.5},"range":{"latest_ms":259200000},"comparing":false}}

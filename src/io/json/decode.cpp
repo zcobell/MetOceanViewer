@@ -50,15 +50,22 @@ constinit const Keep usgs_series_keep{.fields = usgs_series_fields,
 // ---- unknown content
 // -------------------------------------------------------
 
-void Unknowns::add(std::string path, std::size_t offset) {
+void Unknowns::add(std::string path, std::size_t offset, std::size_t count) {
   first_ = std::min(first_.value_or(offset), offset);
   if (const auto found = counts_.find(path); found != counts_.end()) {
-    ++found->second;
+    found->second += count;
   } else if (counts_.size() < max_paths) {
-    counts_.emplace(std::move(path), 1);
+    counts_.emplace(std::move(path), count);
   } else {
-    ++other_;
+    other_ += count;
   }
+}
+
+void Unknowns::add_counts(const Unknowns& other) {
+  for (const auto& [path, count] : other.counts_) {
+    add(path, 0, count);
+  }
+  other_ += other.other_;
 }
 
 void Unknowns::report(std::vector<Warning>& warnings) const {

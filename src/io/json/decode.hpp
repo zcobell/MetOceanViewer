@@ -32,6 +32,9 @@ namespace mov::io::detail::json {
 struct Fault {
   std::size_t offset;
   Error error;
+  /// Nothing but a word that this reader does not know: in a file of a newer
+  /// minor version, no damage.
+  bool unknown_word = false;
 };
 
 template <class T>
@@ -44,7 +47,9 @@ class Unknowns {
  public:
   static constexpr std::size_t max_paths = 32;
 
-  void add(std::string path, std::size_t offset);
+  void add(std::string path, std::size_t offset, std::size_t count = 1);
+  /// Adds another body's; their places are not kept.
+  void add_counts(const Unknowns& other);
 
   /// Where the first one is.
   [[nodiscard]] std::optional<std::size_t> first() const noexcept {

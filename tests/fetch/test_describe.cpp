@@ -240,9 +240,9 @@ void check_distinct(E last) {
 
 TEST_CASE("every enumerator has its own phrase", "[fetch][describe]") {
   check_distinct(io::FileOp::remove);
-  check_distinct(io::ParseErrc::bad_gzip);
+  check_distinct(io::ParseErrc::wrong_order);
   check_distinct(io::NcOp::free_string);
   check_distinct(io::WrapperFault::unrepresentable_path);
-  check_distinct(io::FormatErrc::unknown_provider);
-  check_distinct(io::WarningCode::extra_station_lines);
+  check_distinct(io::FormatErrc::over_limit);
+  check_distinct(io::WarningCode::session_answer_dropped);
 }

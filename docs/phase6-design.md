@@ -638,9 +638,12 @@ and the types' writer in `AppState` (`remember_shown_types`, `src/app/app_state.
 
 ### 6.3 The format
 
+**Built (P3). The normative text is [`session-format.md`](session-format.md)**, with every member,
+limit and error; this section is the reasons and an outline.
+
 Gzip over lines of UTF-8, each a JSON document. **A line is read, checked and turned into values
 before the next is unpacked.** The order is fixed; a file with another one (sorted by a tool, say) is
-told "lines or members in the wrong order", not "damaged".
+told "the lines are in the wrong order", not "damaged".
 
 ```text
 {"format":"metoceanviewer-session","version":"1.0","requires":[]}    at most 4 KiB
@@ -659,13 +662,13 @@ told "lines or members in the wrong order", not "damaged".
 | `display` | `units` (`metric`, `english`), `zone` (as `defaults/displayZone`) |
 | `work` | `layers`, `types` (token to bool, unknown ones kept), `pairing`, `compare`? |
 | a layer | `name`, `source` (file name only), `kind` (`io::FileType` token), `shown`, and either `stations` or `marks` |
-| `stations` | `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, network?}` |
-| a column | `quantity`, `label`?, `unit`?, `datum`?, `sublocation`? as in the file; `stated`?: `{quantity?, unit?, datum?}`; `scale`?: `{factor, offset}`; `shift`?: `{"raise_m"}`, `{"rebase_m", "onto"}` or `{"add"}` |
+| `stations` | `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, native?, network?}` (`native`: `{x, y, epsg}`, which a station netCDF export writes) |
+| a column | `quantity`, `standard_name`? (of a quantity that is not in the registry), `label`?, `unit`?, `datum`? as in the file; `stated`?: `{quantity?, unit?, datum?}`; `scale`?: `{factor, offset}`; `shift`?: `{"raise_m"}`, `{"rebase_m", "onto"}` or `{"add"}` |
 | `marks` | `unit` (`m`, `ft`), `breaks_m` (7), `plot`: `{intercept: "free" or "through_zero", band: 1, 2, 3 or null}` |
 | `pairing` | `tolerance_m`, `manual`: a list of `{layer, station, with: a station or null}` |
 | `compare` | `range`, `at`, `measure` (`{"of": "observed", …}`, with `layer` for a model's), `members`: a list of `{slot, shown, station}`, `highlighted`? |
 | `view` | `camera` `{lat, lon, zoom}`, `range`, `selected`? (a station, or `{layer, mark}`), `window`? `{from, to}`, `comparing` |
-| a station | by `network`: `noaa_coops` `{id, product, interval?, datum?, datum_by}`; `usgs` `{id, parameter?, sublocation?, datum_by}`; `ndbc` `{id, column?}`; or `{layer, station}`. A network without a rule here is an unknown station |
+| a station | by `network`: `noaa_coops` `{id}` and, once picked, `{product, interval?, datum, datum_by}`; `usgs` `{id}` and, once picked, `{parameter, sublocation?, datum_by}`; `ndbc` `{id, column?}`; or `{layer, station}`. A network without a rule here is an unknown station |
 | a range | `{"latest_ms"}` or `{"from", "to"}` |
 | an answer | `range` and `station` (its question), `at`, `fetched`, `name`, `lon`, `lat`, `site`? (USGS series, as `docs/station-catalog.md` writes them), `columns` with a `role` each. Its series follow with `answer` in place of `layer` and `station` |
 
@@ -691,7 +694,7 @@ told "lines or members in the wrong order", not "damaged".
 
 | Limit | Value |
 |---|---|
-| series values (16 bytes) and axis times (8 bytes), all together | 1 GiB in memory |
+| series values (16 bytes), axes (64 and 8 a time), marks (48) and the text of the `answer` lines, all together | 1 GiB in memory |
 | values of one series; runs of one axis | 2²² (40 years at 6 minutes); 2²⁰ |
 | line 1, with its line end; line 2, the header; any other line; all of the text | 4 KiB; 64 MiB; 128 MiB; 4 GiB |
 | layers; stations of a layer; columns; answers; compared; pairs by hand; marks | 1,000; 2¹⁷; 64; 1,000; 6; 100,000; 1,000,000 |
@@ -942,16 +945,17 @@ files. Of v4 sessions and HWM files only v4's own test files are there, with tho
 ## 11. Sync items for other documents
 
 To change as the packages are built. Done: `packaging.md` with `packaging/` for
-`.movs`, and `cli.md` on session files (P1).
+`.movs`, and `cli.md` on session files (P1); `session-format.md` with its schema, and the session in
+`core-design.md` §5.11 and `adding-a-network.md` §3 (P3).
 
 | Page | What |
 |---|---|
 | `docs/packaging.md` and `packaging/` | `.movs` as the session type (§6.6); `.mvs` as a file that can be opened (P16, §9) |
 | `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters`, `defaults/hwmBreaksMeters` and `…Feet`, `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
-| `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; `session.hpp`; the importer |
-| `docs/adding-a-network.md` | the row of `observed_choice`; the station's rule in the session format |
+| `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; the importer |
+| `docs/adding-a-network.md` | the row of `observed_choice` |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |
 | `docs/cli.md` | `convert` refuses session files; `hwm-stats`' default (D137) |
 | `docs/legacy-formats.md` §10 | the importer's defaults, once built |
-| new: `docs/session-format.md`, `docs/schemas/session-v1.schema.json` | the format |
+| `docs/session-format.md` | "draft" goes, once sessions are in the application (P14) |

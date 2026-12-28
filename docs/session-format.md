@@ -1,0 +1,301 @@
+# Sessions, format `metoceanviewer-session` 1.0 draft
+
+Normative spec of a `.movs` file: what a user of MetOceanViewer v5 has open, with its data, in one
+file that can be opened later, on another computer or without the network. It is published so that a
+third party can read or write a session without reading our code. **It is a draft until sessions are
+in the application** (work package P14 of [`phase6-design.md`](phase6-design.md)): until then the
+format can change without a new version, and no file of it is kept.
+
+The structure of each line is in
+[`docs/schemas/session-v1.schema.json`](schemas/session-v1.schema.json) (JSON Schema draft 2020-12).
+This text is authoritative where the two differ, and §6 lists the rules a schema cannot express. Why
+the format is as it is, and how the application uses it, is in `phase6-design.md` §6. MetOceanViewer
+reads and writes it in `io` (`mov/io/session.hpp`).
+
+The keywords MUST, SHOULD and MAY are used in the RFC 2119 sense.
+
+Contents: 1 the file, 2 the lines, 3 the header, 4 the data, 5 limits, 6 reading, 7 versions,
+8 writing, 9 what is not in a file, 10 tests, 11 worked example.
+
+---
+
+## 1. The file
+
+| Aspect | Rule |
+|---|---|
+| Text | Lines of UTF-8, each ended by `\n` and each one JSON document (RFC 8259): an object. No empty line, no byte order mark. A reader accepts a last line without its `\n`. |
+| Packing | One gzip member (RFC 1952) around all of the text, with nothing after it. A writer packs; a reader MUST take the plain text too. |
+| Extension | `.movs`. The content decides, not the name: line 1 tells a session from any other file. |
+| Numbers | JSON numbers, finite. A writer gives the shortest text that reads back as the same double, and `-0.0` for negative zero (a JSON reader takes `-0` for an integer). |
+| Missing | `null` for a missing value in a series, and where a table below names it. Any other thing that is absent is left out. |
+| Times | Integers: milliseconds since 1970-01-01T00:00Z, UTC, at most 2⁵³−1 either way. `saved` alone is text, `YYYY-MM-DDThh:mm:ssZ`. |
+| Heights and lengths | Meters where the name says so (`_m`) and in `marks`; a series is in its column's `unit`. |
+| Text values | Without U+0000, at most 4 KiB each. |
+| Places | A layer, station, column, axis or answer is named by its place, counted from 0. |
+
+## 2. The lines
+
+In this order, and no other:
+
+| Line | How many | What |
+|---|---|---|
+| `{"format":"metoceanviewer-session","version":"1.0","requires":[]}` | 1 | what the file is (§7); at most 4 KiB with its `\n` |
+| `{"application":…,"saved":…,"display":…,"work":…,"view":…}` | 1 | everything but the data (§3) |
+| `{"answer":{…}}` | one for each answer | what a network answered, without its series (§4.1) |
+| `{"axis":[…]}` | any | the time axes of all series (§4.2) |
+| `{"series":{"layer":…}}`, `{"marks":{…}}` | those that `work.layers` declares | the data of the layers: layer by layer, in a layer station by station, in a station column by column; one line for all marks of a layer (§4.3, §4.4) |
+| `{"series":{"answer":…}}` | those that the answers declare | the data of the answers: answer by answer, column by column |
+
+So a reader knows after line 2 and the `answer` lines which data lines must come, and it can turn
+each line into values before it unpacks the next.
+
+---
+
+## 3. The header, line 2
+
+`?` marks a member that may be absent. Every other one MUST be there.
+
+| Object | Member | What |
+|---|---|---|
+| line 2 | `application` | the version of the program that wrote the file |
+| | `saved` | when |
+| | `display` | `units` (`metric`, `english`) and `zone` (`utc`, or as the setting `defaults/displayZone` has it): for information, a reader changes no setting for it |
+| | `work` | what the user has made |
+| | `view` | where the user was looking |
+
+### 3.1 `work`
+
+| Object | Member | What |
+|---|---|---|
+| `work` | `layers` | the layers, in the order of the list |
+| | `types` | the station types that were switched on or off: token to `true` or `false`. A token a reader does not know is kept and is no error |
+| | `pairing` | `tolerance_m` (0 or more), and `manual`: the pairs made by hand |
+| | `compare`? | the compared stations |
+| a layer | `name` | as the list shows it |
+| | `source` | the name of the file it came from, **without its folder**: `/` and `\` are errors |
+| | `kind` | what that file was: `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `adcirc_netcdf`, `dflow_netcdf`, `imeds`, `adcirc_ascii`, or `hwm_csv` for marks |
+| | `shown` | whether it is on the map |
+| | `stations` or `marks` | exactly one of the two |
+| `stations` | `role` | `model` or `observations` |
+| | `color` | `{"slot":n}`, a place in the application's palette (0 to 255; one that the palette does not have is for the reader to replace), or `{"rgb":[r,g,b]}`, 0 to 255 each |
+| | `time_shift_ms` | how much later the layer's times are shown; the axes are without it |
+| | `columns` | 1 to 64, below |
+| | `station` | the stations: `id` (unique in the layer), `name`, `lon`, `lat`, `native`? (`x`, `y`, `epsg`: the position in the file's own coordinates), `network`? (the token of a source, as in [`station-netcdf.md`](station-netcdf.md)) |
+| a column | `quantity` | a token of the registry (`station-netcdf.md` §6), or the file's own name |
+| | `standard_name`? | the CF standard name of a quantity that is not in the registry |
+| | `label`?, `unit`?, `datum`? | as the file had them. The series are in this unit and on this datum |
+| | `stated`? | what the user said of the column: `quantity`?, `unit`?, `datum`? |
+| | `scale`? | `factor` and `offset`: value × factor + offset. Absent: 1 and 0 |
+| | `shift`? | `{"raise_m":n}`: every height raised. `{"rebase_m":n,"onto":datum}`: put on another datum, `n` being the height of theirs above it. `{"add":n}`: a number in the column's unit |
+| `marks` | `unit` | `m` or `ft`, for showing; the marks are in meters |
+| | `breaks_m` | the 7 limits of the error classes, increasing |
+| | `plot` | `intercept` (`free`, `through_zero`) and `band` (1, 2 or 3 standard deviations, or `null`) |
+| a pair | `layer`, `station` | a station of a run |
+| | `with` | its partner: `{"network","id"}` or `{"layer","station"}`; `null` for "none" |
+| `compare` | `range` | the range asked for, §3.3 |
+| | `at` | `{"from","to"}`: the instants it was |
+| | `measure` | `{"of":…}`: `observed`, `predicted` or `residual`; `model` or `model_minus_observed` with `layer`, a layer of stations |
+| | `members` | at most 6: `slot` (0 to 5, each once), `shown`, `station` (§3.4) |
+| | `highlighted`? | a slot that is taken |
+
+The settings of a column are applied by whoever draws it, in the order `stated`, `scale`, `shift`;
+the series are always as the file had them.
+
+### 3.2 `view`
+
+| Member | What |
+|---|---|
+| `camera` | `lat`, `lon`, `zoom` |
+| `range` | the range of the selected station, §3.3 |
+| `selected`? | a station (§3.4), or `{"layer","mark"}`: a mark of a layer of marks |
+| `window`? | `{"from","to"}`: the part of the time axis that the chart shows |
+| `comparing` | whether the compared stations are what is shown |
+
+### 3.3 A range
+
+`{"latest_ms":n}`, the last `n` milliseconds before now, or `{"from":t,"to":t}`.
+
+### 3.4 A station
+
+One of these. What is asked of a station is absent as a whole when nothing was ever picked.
+
+| Station | Members |
+|---|---|
+| NOAA CO-OPS | `"network":"noaa_coops"`, `id`; when picked: `product`, `interval`?, `datum`, `datum_by` |
+| USGS | `"network":"usgs"`, `id`; when picked: `parameter`, `sublocation`?, `datum_by` |
+| NDBC | `"network":"ndbc"`, `id`, `column`? (a quantity) |
+| of a layer | `layer`, `station` |
+
+- `id` is in the network's canonical form ([`station-catalog.md`](station-catalog.md) §5).
+- `product` and `interval` are the words of the CLI ([`cli.md`](cli.md)): `water_level`,
+  `predictions`, `observed_vs_predicted`, a meteorological product, or `air_gap`, which has no
+  `interval`. `datum` is always written with a product, also with one that has none.
+- `datum_by` says who picked the datum: `default`, `run` (a run it is compared with) or `user`.
+
+---
+
+## 4. The data
+
+### 4.1 `answer`
+
+What a network answered, so that it can be shown without the network and refreshed.
+
+| Member | What |
+|---|---|
+| `range`, `station` | the question: §3.3, and a station of a network with what was asked of it (§3.4) |
+| `at` | `{"from","to"}`: the instants the range was |
+| `fetched` | when the answer came |
+| `name`, `lon`, `lat` | the station's |
+| `site`? | for USGS, the series of the site, as `usgs.series` of a station catalog (`station-catalog.md` §6.2) |
+| `columns` | one for each of its series (at most 64, and none for an empty answer): `role` (`observed`, `predicted`, `other`), `quantity`, `standard_name`?, `label`?, `unit`?, `datum`? |
+
+### 4.2 `axis`
+
+`{"axis":[[start,step,count],…]}`: runs of times, one after the other. A run is `count` times from
+`start` on, each `step` milliseconds after the last. `step` and `count` are at least 1; a run of one
+time has a step too, which says nothing. All times increase, over the runs too. No runs are an axis
+without times.
+
+Series with the same times name the same axis. A reader MUST take two axes that are equal, and an
+axis that nothing uses.
+
+### 4.3 `series`
+
+| Member | What |
+|---|---|
+| `layer`, `station`, `column`; or `answer`, `column` | whose data |
+| `axis` | its times. All columns of a station name the same |
+| `value` | one for each time: a number, or `null` for a missing one |
+| `status`? | one for each time: `value`, `missing` or `dry`. There when a sample is dry (`null` in `value`); it MUST agree with `value` |
+
+### 4.4 `marks`
+
+`{"marks":{"layer":0,"mark":[[lon,lat,ground,observed,model],…]}}`, the heights in meters, `null`
+for a mark that is dry in the model.
+
+---
+
+## 5. Limits
+
+A reader and a writer keep the same ones, so what is saved can be opened. They are part of the
+format: a file past one is refused.
+
+| What | At most |
+|---|---|
+| line 1, with its `\n` | 4 KiB |
+| line 2 | 64 MiB |
+| any other line | 128 MiB |
+| all of the text | 4 GiB |
+| in memory, all together: 16 bytes a value, 8 a time, 64 an axis, 48 a mark, and the text of the `answer` lines | 1 GiB |
+| layers | 1,000 |
+| stations of a layer | 131,072 (2¹⁷) |
+| columns of a layer, and of an answer | 64 |
+| values of a series, and times of an axis | 4,194,304 (2²²): 40 years at 6 minutes |
+| runs of an axis | 1,048,576 (2²⁰) |
+| marks of a layer | 1,000,000 |
+| answers | 1,000 |
+| compared stations | 6 |
+| pairs made by hand | 100,000 |
+| switched types | 1,024 |
+| series of a USGS site | 4,096 |
+| names in `requires` | 64 |
+| a text value (but those of `site`) | 4 KiB |
+| nesting | 16 |
+
+- **Memory** is counted for what is kept, not for the text: an axis counts once in each layer and
+  once for each series of an answer that has it, since each keeps its own. It is counted before the
+  values are made: `[0,1,4194304]` is a few bytes and 32 MiB of times.
+- **Line 1** is short because it tells a session from other files: it is looked for in the first
+  64 KiB of the text.
+
+---
+
+## 6. Reading
+
+Line 1 is read and judged alone, before anything else of the file. After that the first error ends
+the reading; nothing of a damaged file is given.
+
+| The file | Error |
+|---|---|
+| line 1 is over 4 KiB, no JSON object, or has another `format` | `not_this_format` |
+| `version` is not `<major>.<minor>` | `bad_version` |
+| another major version | `unsupported_version` |
+| a name in `requires` that the reader does not know | `unsupported_feature`, with the name |
+| the gzip stream ends early, is damaged, or has something after it | `bad_gzip` |
+| a line is no JSON, or is not UTF-8 | `not_json` |
+| `saved` is no time | `bad_date` |
+| a member is missing, repeated, of another kind, or not known (§7); a word is not known; `status` against `value`; the columns of a station with different axes | `bad_member` |
+| a place that is not there; a number beyond a double; a number, time or position out of its range; times that do not increase | `out_of_range` |
+| fewer or more values than times; the file ends before its last data line | `count_mismatch` |
+| a known line in another place than §2 gives it, or twice | `wrong_order` |
+| a limit of §5 | `too_large` |
+| two stations of a layer with one `id`, or two columns with one `quantity` | `duplicate_station_id`, `duplicate_quantity` |
+
+All but the first four and the last carry the line and, where there is one, the column.
+
+---
+
+## 7. Versions
+
+`version` is `<major>.<minor>`. A **major** version may change anything; a reader refuses one that it
+does not know. A **minor** version only adds. Line 1 stays as it is in all versions: `format`,
+`version` and `requires`, in at most 4 KiB.
+
+- **`requires`** names what a reader must know to read the file without drawing something wrong. A
+  minor version that adds, say, a new kind of `shift` names it there. A reader that does not know a
+  name refuses the file. Version 1.0 knows no names and writes an empty list.
+- **A file of the reader's own minor version or an older one** may have nothing that the reader does
+  not know: an unknown member, word or line is an error.
+- **A file of a newer minor version** is read as far as it is known, with the warning `minor_newer`:
+  - an unknown member or line is ignored and counted (`newer_content_ignored`);
+  - an unknown word in a layer, and a layer with neither `stations` nor `marks`, leaves out **the
+    whole layer** with its data lines (`session_layer_dropped`): a height without its new datum would
+    be a wrong height. Only the `network` of a layer's station does not: that station has no network
+    then;
+  - an unknown network or word leaves out that compared station, selection, pair or answer
+    (`session_station_dropped`, `session_selection_dropped`, `session_answer_dropped`);
+  - what refers to a layer that was left out goes with it, and a `measure` that is unknown or
+    refers to one is `observed`. Places are checked before anything is left out, and mean the places
+    in the file.
+
+  Damage is damage in a newer version too: everything else of §6 holds. A reader SHOULD NOT save
+  over a file from which it left something out.
+
+## 8. Writing
+
+A writer MUST write only what a reader of §6 takes, and writes the members in the order of the
+tables above, each once, and no space between them. MetOceanViewer refuses to write a session that is
+past a limit (`over_limit`, with the limit's name) or has what the format does not (`bad_option`,
+`bad_encoding`, `noncanonical_unit`, `time_out_of_range`), and tells before it writes
+(`check_session`). It writes to a file beside the target and puts that in its place at the end: an
+error or a cancelled save leaves the old file.
+
+## 9. What is not in a file
+
+The path of any file, the USGS key, the Mapbox token, the user's name or any setting. `source` is a
+file's name alone. Text that a file or a network gave (names, labels) is written as it was given.
+A reader MUST NOT follow or open anything that a text of a session names.
+
+## 10. Tests
+
+- `tests/io/test_session.cpp`: round trips by value, each rule of §6 and §7, each limit, cut and
+  exchanged lines, gzip bombs, a save stopped at every line.
+- `tests/fixtures/io/session/`: files of version 1.0 that every later reader must read, and
+  `worked_example.jsonl`, which is §11.
+- `tests/io/fuzz_session.cpp`: what the reader takes, the writer writes, and it reads back the same.
+- `tools/check_json_schemas.py` validates each line of the fixtures against the schema.
+
+## 11. Worked example
+
+A run with one station and its marks, compared with a CO-OPS station. The text, before gzip:
+
+<!-- worked-example:begin -->
+```json
+{"format":"metoceanviewer-session","version":"1.0","requires":[]}
+{"application":"5.0.0","saved":"2026-10-01T00:00:00Z","display":{"units":"metric","zone":"utc"},"work":{"layers":[{"name":"Ike, run 3","source":"fort.61.nc","kind":"adcirc_netcdf","shown":true,"stations":{"role":"model","color":{"slot":2},"time_shift_ms":0,"columns":[{"quantity":"water_level","unit":"m","datum":"MSL","shift":{"rebase_m":0.11,"onto":"NAVD88"}}],"station":[{"id":"8761724","name":"Grand Isle","lon":-90.25,"lat":29.5}]}},{"name":"Marks","source":"marks.csv","kind":"hwm_csv","shown":true,"marks":{"unit":"m","breaks_m":[-1.5,-1,-0.5,0,0.5,1,1.5],"plot":{"intercept":"free","band":null}}}],"types":{"ndbc":false},"pairing":{"tolerance_m":1000,"manual":[{"layer":0,"station":0,"with":{"network":"noaa_coops","id":"8761724"}}]},"compare":{"range":{"from":1790812800000,"to":1790813520000},"at":{"from":1790812800000,"to":1790813520000},"measure":{"of":"model_minus_observed","layer":0},"members":[{"slot":0,"shown":true,"station":{"network":"noaa_coops","id":"8761724","product":"water_level","interval":"6m","datum":"NAVD88","datum_by":"run"}}]}},"view":{"camera":{"lat":29.5,"lon":-90,"zoom":7.5},"range":{"latest_ms":259200000},"comparing":true}}
+{"answer":{"range":{"from":1790812800000,"to":1790813520000},"station":{"network":"noaa_coops","id":"8761724","product":"water_level","interval":"6m","datum":"NAVD88","datum_by":"run"},"at":{"from":1790812800000,"to":1790813520000},"fetched":1790814000000,"name":"Grand Isle","lon":-89.9567,"lat":29.2633,"columns":[{"role":"observed","quantity":"water_level","unit":"m","datum":"NAVD88"}]}}
+{"axis":[[1790812800000,360000,3]]}
+{"series":{"layer":0,"station":0,"column":0,"axis":0,"value":[null,0.25,0.5],"status":["dry","value","value"]}}
+{"marks":{"layer":1,"mark":[[-90,29,1.5,3.25,3],[180,-0.0,-2,0.1,null]]}}
+{"series":{"answer":0,"column":0,"axis":0,"value":[0.31,null,0.62]}}
+```

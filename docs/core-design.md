@@ -1176,7 +1176,7 @@ Rules for this section:
   non-regular file → `open` / `invalid_argument`; over `max_text_bytes` → `size` /
   `file_too_large` (before allocating); otherwise the real `errno`, never a zero code.
   `read_file_prefix(path, max_bytes)` is the same open and checks for a sniff, with no
-  size limit. B3 test: copy the fixture, chmod 0444, assert opening for write *fails*
+  size limit; `detail::InputFile` (private) is that open file, read in pieces. B3 test: copy the fixture, chmod 0444, assert opening for write *fails*
   (SKIP as root), then read.
 - Text helpers live in `src/io/include/mov/io/detail/` (not `src/io/detail/`: the tests
   and fuzz targets include them; they are not API): `text.hpp` (`core::ascii::next_word` and
@@ -1803,6 +1803,28 @@ nlohmann. It parses nothing, so it has no fuzz target. The tests compare a golde
 checking values exactly and properties in order, for 2,000 seeded random points and the
 extremes of a double.
 
+### 5.11 Sessions — `session.hpp` (Phase 6 P3)
+
+The format is normative in [`session-format.md`](session-format.md), its use in
+[`phase6-design.md`](phase6-design.md) §6. `SessionFile` is the file's contents as plain values
+of io and core: `app` maps its own types to them. Its data are nested (a layer owns its table or
+its marks, an answer its series), so the places by which the text names axes and layers' data are
+not in it; `Shared<T>` holds the data, is never null and compares by value, so a snapshot copies
+no samples.
+
+- **Writing** (`session_write.cpp`): `check_session` first, then one line after the other through
+  `GzipSink` (`gzip.hpp`) into `write_file_atomic`'s stream. What `check_session` lets through
+  can be read back; `session_load` is the memory that the limits count.
+- **Reading** (`json/session_*.cpp`): `detail::LineSource` unpacks a line at a time with
+  `GunzipPieces`, plain text or gzip, each within its limit. `LineDecoder` makes values of each line
+  by itself; `SessionBuilder` (`session_read.cpp`) puts them together: which line may come next,
+  whether the places are there, and what it takes in memory, counted before it is made.
+- **A newer minor version**: `json::Fault::unknown_word` marks a word the reader does not know. It
+  goes up to the smallest part that can be left out whole (a layer, an answer, a station);
+  everything else is an error there too.
+- The catalog reader and the session reader share `json/decode.hpp` (`Decoder`, `Unknowns`,
+  `identify`), their writers `json_blocks.hpp`.
+
 ---
 
 ## 6. Layout and dependencies
@@ -1827,7 +1849,7 @@ src/io/include/mov/io/
   error.hpp warning.hpp read.hpp read_limits.hpp text_file.hpp cf_time.hpp projection.hpp
   netcdf/{name,types,masking,file}.hpp netcdf_library.hpp
   imeds.hpp csv_export.hpp | adcirc_ascii.hpp hwm_file.hpp | adcirc_netcdf.hpp dflow.hpp
-  station_netcdf.hpp file_type.hpp
+  station_netcdf.hpp file_type.hpp session.hpp
   detail/                 text helpers, reporting, atomic file, station groups (private; public only for the tests)
 src/io/*.hpp              the netCDF readers' shared parts (model_netcdf.hpp, station_netcdf_*.hpp, netcdf_kind.hpp; private)
 src/io/netcdf/            file.cpp, nc_call.hpp, ... — the ONLY place that includes <netcdf.h>
@@ -1918,6 +1940,8 @@ right operand's, the `shift_time` overflow limit off by one.
 | csv_export | golden; quoting incl. `;`; `=SUM(A1)` station name → `'=SUM(A1)`; `-1.5` value **not** prefixed; Missing/Dry status; ms timestamps and years outside 0000–9999; multi-column table; daily (`test_daily_text_formats.cpp`): the `date` golden with `statistic` and `sublocation`, no element, years outside 0000–9999, streaming over several chunks; IMEDS refuses daily values (`unsupported_cadence`, no file) |
 | file_type | each fixture, by content only (a renamed file is still found); v5 / foreign / legacy / other-format; CRMS-like; HDF5 user block; truncated netCDF → `Error`; `to_token` |
 | projection | 4326 passthrough; 26915 point (1e-7°) against `utm_reference.py`; Web Mercator; unknown, vertical and geocentric codes; `database_unavailable`; the approximation warning (NAD83 4 m, WGS 84 exact, a ballpark point); `MOV_PROJ_DATA`; a `std::thread` per `Projector` |
+| session | round trips by value and by text of a session with every member and of one with none; the 1.0 files of `tests/fixtures/io/session/`; line 1's limit and that of every other; versions, `requires`, an unknown member in every object and an unknown line in every place; what is left out of a newer file, and what refers to it; cut at every byte, packed or not; each line missing, twice, exchanged; about 60 single damages with their codes; gzip and axis bombs; every refusal of the writer; a save stopped at every poll; hidden: a year of 200 stations (`bench_session.cpp`) |
+| gzip in pieces | `test_gzip_pieces.cpp`, `test_line_source.cpp`: the same as `gunzip` at every size of piece, its errors with their bytes; lines within and past their limits |
 | read chain | `test_read_chain.cpp` compile-time type check plus the runtime runs (§5.0) |
 
 ### 7.3 Fixtures

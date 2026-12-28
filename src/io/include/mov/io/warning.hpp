@@ -200,6 +200,20 @@ enum class WarningCode : std::uint8_t {
   /// Lines of a station file after the stations its count announces, which
   /// ADCIRC does not read either. Subject: empty; the count is the lines.
   extra_station_lines,
+
+  // ---- sessions (docs/session-format.md) ------------------------------------
+  /// A layer of a newer version's file that this one cannot show, left out with
+  /// its data and all that refers to it. Subject: its name.
+  session_layer_dropped,
+  /// A compared station that was left out: of a network this version does not
+  /// know, of something it cannot ask, or of a layer that was left out.
+  /// Subject: its id, or its network's token when it has none; empty for a
+  /// layer's.
+  session_station_dropped,
+  /// The selected station or mark, left out. Subject as above.
+  session_selection_dropped,
+  /// A saved answer that was left out. Subject: the station's name.
+  session_answer_dropped,
 };
 /// A stable lower-case identifier, the same as the enumerator's name
 /// (for logs and tests; user-facing text belongs to the app).

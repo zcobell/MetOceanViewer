@@ -166,6 +166,14 @@ target_sources(
     mov_io
     PRIVATE
         json_blocks.cpp
+        json/session_data.cpp
+        json/session_decode.cpp
+        json/session_layers.cpp
+        json/session_read.cpp
+        json/session_values.cpp
+        json/session_work.cpp
+        session.cpp
+        session_write.cpp
         json_write.cpp
         series_json.cpp
         station_catalog.cpp
