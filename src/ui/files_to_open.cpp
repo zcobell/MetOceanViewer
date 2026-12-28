@@ -48,7 +48,7 @@ bool FilesToOpen::eventFilter(QObject* watched, QEvent* event) {
   if (event->type() != QEvent::FileOpen) {
     return QObject::eventFilter(watched, event);
   }
-  const QUrl file = static_cast<const QFileOpenEvent*>(event)->url();
+  const QUrl file = dynamic_cast<const QFileOpenEvent&>(*event).url();
   if (add_data_) {
     add_data_->addFiles({file});
   } else {

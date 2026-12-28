@@ -16,10 +16,9 @@
 #include <QUrl>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
-#include <optional>
+#include <memory>
 #include <ranges>
 #include <string_view>
-#include <utility>
 
 #include "mov/app/add_data.hpp"
 #include "mov/app/app_services.hpp"
@@ -48,15 +47,16 @@ bool send_open(const QUrl& file) {
 /// An application without its window, in a directory of its own.
 struct Rig {
   mov::test::ScratchDir dir;
-  std::optional<mov::ui::CompositionRoot> root{
-      std::in_place, mov::app::AppServicesOptions::in_directory(dir.path()),
-      mov::ui::NoMapboxCheck{}};
+  std::unique_ptr<mov::ui::CompositionRoot> root =
+      std::make_unique<mov::ui::CompositionRoot>(
+          mov::app::AppServicesOptions::in_directory(dir.path()),
+          mov::ui::NoMapboxCheck{});
 
-  [[nodiscard]] mov::app::AddData& add_data() {
+  [[nodiscard]] mov::app::AddData& add_data() const {
     return *root->state().addData();
   }
   /// The files Add data was given, in the order they came.
-  [[nodiscard]] QStringList names() {
+  [[nodiscard]] QStringList names() const {
     return mov::app::to_list(add_data().files()->files() |
                              std::views::transform(&mov::app::AddFile::name));
   }
@@ -95,7 +95,7 @@ TEST_CASE("The command line's words that are no options name files",
 
 TEST_CASE("A file to open waits until Add data can take it",
           "[ui][files_to_open]") {
-  Rig rig;
+  const Rig rig;
   FilesToOpen files{*qGuiApp, {fixture_url("io/imeds/msl_small.imeds")}};
   CHECK(send_open(fixture_url("io/imeds/mllw_small.imeds")));
   CHECK(rig.names().isEmpty());
@@ -112,7 +112,7 @@ TEST_CASE("A file to open waits until Add data can take it",
 
 TEST_CASE("An application started without a file adds none",
           "[ui][files_to_open]") {
-  Rig rig;
+  const Rig rig;
   FilesToOpen files{*qGuiApp, {}};
   files.deliver_to(rig.add_data());
   CHECK(rig.names().isEmpty());
