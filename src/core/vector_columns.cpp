@@ -70,26 +70,27 @@ SeriesMeta registry_meta(Quantity q, Unit unit) {
 // in detail::derived_vector_tokens (quantity.hpp).
 SeriesMeta generic_meta(const GenericQuantity::Spec& quantity,
                         std::string label, Unit unit) {
-  return SeriesMeta::make({.quantity = GenericQuantity::parse(quantity).value_or(
-                               GenericQuantity::value()),
-                           .label = std::move(label),
-                           .unit = std::move(unit)});
+  return SeriesMeta::make(
+      {.quantity =
+           GenericQuantity::parse(quantity).value_or(GenericQuantity::value()),
+       .label = std::move(label),
+       .unit = std::move(unit)});
 }
 
 SeriesMeta speed_meta(Flow flow, SpeedUnit unit) {
-  return flow == Flow::wind
-             ? registry_meta(Quantity::wind_speed, unit)
-             : generic_meta({.token = "current_speed",
-                             .standard_name = "sea_water_speed"},
-                            "Current speed", unit);
+  return flow == Flow::wind ? registry_meta(Quantity::wind_speed, unit)
+                            : generic_meta({.token = "current_speed",
+                                            .standard_name = "sea_water_speed"},
+                                           "Current speed", unit);
 }
 
 SeriesMeta direction_meta(Flow flow) {
   return flow == Flow::wind
              ? registry_meta(Quantity::wind_direction, degree())
-             : generic_meta({.token = "current_direction",
-                             .standard_name = "sea_water_velocity_to_direction"},
-                            "Current direction (to)", degree());
+             : generic_meta(
+                   {.token = "current_direction",
+                    .standard_name = "sea_water_velocity_to_direction"},
+                   "Current direction (to)", degree());
 }
 
 /// A table's columns of one pair, and how v's values become u's unit.
@@ -142,22 +143,30 @@ Sample converted(Sample s, Affine to_unit) noexcept {
   return value ? finite_or_missing(to_unit(*value)) : s;
 }
 
-/// The bearing the vector (east, north) points to; none for a zero vector.
-Sample bearing_toward(Sample east, Sample north) noexcept {
-  if (east.value() == 0.0 and north.value() == 0.0) {
-    return Sample{Missing{}};
-  }
-  return combine(east, north, [](double x, double y) {
-    return detail::compass_degrees(std::atan2(x, y) /
-                                   detail::radians_per_degree);
-  });
-}
+// Function objects and not functions: a pointer to a function is not inlined
+// into the loop over the samples, which then takes twice as long.
 
-/// The bearing it comes from.
-Sample bearing_from(Sample east, Sample north) noexcept {
-  constexpr Affine reversed{.scale = -1.0};
-  return bearing_toward(converted(east, reversed), converted(north, reversed));
-}
+struct SpeedOf {
+  Sample operator()(Sample u, Sample v) const noexcept {
+    return detail::speed_of(u, v);
+  }
+};
+
+/// The bearing that `along` times (east, north) points to: 1 for the way it
+/// goes, -1 for where it comes from. A zero vector has none.
+struct BearingOf {
+  double along;
+
+  Sample operator()(Sample east, Sample north) const noexcept {
+    if (east.value() == 0.0 and north.value() == 0.0) {
+      return Sample{Missing{}};
+    }
+    return combine(east, north, [this](double x, double y) {
+      return detail::compass_degrees(std::atan2(along * x, along * y) /
+                                     detail::radians_per_degree);
+    });
+  }
+};
 
 /// `table` with a column of `op(u, v)`, unless it has one of that quantity.
 template <class Op>
@@ -186,12 +195,12 @@ StationTable with_pair(StationTable table, const ComponentPair& pair) {
     return table;
   }
   table = with_derived(std::move(table), *of, speed_meta(pair.flow, of->unit),
-                       detail::speed_of);
+                       SpeedOf{});
   if (pair.axes == Axes::grid) {
     return table;
   }
   return with_derived(std::move(table), *of, direction_meta(pair.flow),
-                      pair.flow == Flow::wind ? bearing_from : bearing_toward);
+                      BearingOf{.along = pair.flow == Flow::wind ? -1.0 : 1.0});
 }
 
 }  // namespace

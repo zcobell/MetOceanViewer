@@ -89,31 +89,30 @@ struct Input {
 StationTable table_of(const std::vector<Input>& inputs) {
   std::vector<TimeAxis> axes;
   std::vector<StationRow> rows;
-  for (const auto& [i, column] :
-       std::views::zip(std::views::iota(std::size_t{0}),
-                       inputs.front().per_station)) {
+  for (const auto& [i, column] : std::views::zip(
+           std::views::iota(std::size_t{0}), inputs.front().per_station)) {
     axes.push_back(mov::core::to_vector(
         std::views::iota(std::size_t{0}, column.size()) |
         std::views::transform([i](std::size_t t) {
           return at_ms(static_cast<std::int64_t>((t * 1000) + i));
         })));
     rows.push_back(
-        {.station = FileStation{.id = *StationKey::make(std::format("{}", i)),
-                                .name = StationText{},
-                                .location = *Location::make(
-                                    {.lat = 0.0, .lon = 0.0}),
-                                .native = std::nullopt,
-                                .source = std::nullopt},
+        {.station =
+             FileStation{.id = *StationKey::make(std::format("{}", i)),
+                         .name = StationText{},
+                         .location = *Location::make({.lat = 0.0, .lon = 0.0}),
+                         .native = std::nullopt,
+                         .source = std::nullopt},
          .axis = i});
   }
   auto made = StationTable::make(
-      mov::core::to_vector(inputs | std::views::transform([](const Input& in) {
-                             return Variable{
-                                 .meta = SeriesMeta::make(
-                                     {.quantity = quantity(in.token),
-                                      .unit = in.unit}),
-                                 .per_station = in.per_station};
-                           })),
+      mov::core::to_vector(
+          inputs | std::views::transform([](const Input& in) {
+            return Variable{
+                .meta = SeriesMeta::make(
+                    {.quantity = quantity(in.token), .unit = in.unit}),
+                .per_station = in.per_station};
+          })),
       std::move(axes), std::move(rows));
   REQUIRE(made.has_value());
   return *std::move(made);
@@ -277,26 +276,23 @@ TEST_CASE("the new columns are the quantities that gauges report",
                        std::size_t k) -> const SeriesMeta& {
     return t.schema()[k];
   };
-  const StationTable wind =
-      derived("wind_u", "wind_v", {val(1.0)}, {val(1.0)});
+  const StationTable wind = derived("wind_u", "wind_v", {val(1.0)}, {val(1.0)});
   REQUIRE(wind.schema().size() == 4);
   CHECK(meta(wind, 2) == SeriesMeta::make({.quantity = Quantity::wind_speed,
                                            .label = "Wind speed",
                                            .unit = mps}));
-  CHECK(meta(wind, 3) ==
-        SeriesMeta::make({.quantity = Quantity::wind_direction,
-                          .label = "Wind direction (from)",
-                          .unit = degree()}));
+  CHECK(meta(wind, 3) == SeriesMeta::make({.quantity = Quantity::wind_direction,
+                                           .label = "Wind direction (from)",
+                                           .unit = degree()}));
   const StationTable current =
       derived("current_u", "current_v", {val(1.0)}, {val(1.0)});
   REQUIRE(current.schema().size() == 4);
   CHECK(meta(current, 2) ==
-        SeriesMeta::make(
-            {.quantity = must(GenericQuantity::parse(
-                 {.token = "current_speed",
-                  .standard_name = "sea_water_speed"})),
-             .label = "Current speed",
-             .unit = mps}));
+        SeriesMeta::make({.quantity = must(GenericQuantity::parse(
+                              {.token = "current_speed",
+                               .standard_name = "sea_water_speed"})),
+                          .label = "Current speed",
+                          .unit = mps}));
   CHECK(meta(current, 3) ==
         SeriesMeta::make(
             {.quantity = must(GenericQuantity::parse(
@@ -311,29 +307,28 @@ TEST_CASE("the new columns are the quantities that gauges report",
 
 TEST_CASE("components along a grid give a speed and no direction",
           "[core][vector_columns]") {
-  const StationTable wind =
-      derived("x_wind", "y_wind", {val(3.0)}, {val(4.0)});
+  const StationTable wind = derived("x_wind", "y_wind", {val(3.0)}, {val(4.0)});
   CHECK(tokens(wind) ==
         std::vector<std::string>{"x_wind", "y_wind", "wind_speed"});
   CHECK(only(column(wind, "wind_speed")) == 5.0);
   const StationTable current = derived(
       "sea_water_x_velocity", "sea_water_y_velocity", {val(3.0)}, {val(4.0)});
-  CHECK(tokens(current) ==
-        std::vector<std::string>{"sea_water_x_velocity", "sea_water_y_velocity",
-                                 "current_speed"});
+  CHECK(tokens(current) == std::vector<std::string>{"sea_water_x_velocity",
+                                                    "sea_water_y_velocity",
+                                                    "current_speed"});
   CHECK(only(column(current, "current_speed")) == 5.0);
 }
 
 TEST_CASE("a wind given both ways has the speed of east and north",
           "[core][vector_columns]") {
-  const StationTable table = with_speed_and_direction(
-      table_of({{.token = "x_wind", .unit = mps, .per_station = {{val(6.0)}}},
-                {.token = "y_wind", .unit = mps, .per_station = {{val(8.0)}}},
-                {.token = "wind_u", .unit = mps, .per_station = {{val(3.0)}}},
-                {.token = "wind_v", .unit = mps, .per_station = {{val(4.0)}}}}));
-  CHECK(tokens(table) ==
-        std::vector<std::string>{"x_wind", "y_wind", "wind_u", "wind_v",
-                                 "wind_speed", "wind_direction"});
+  const StationTable table = with_speed_and_direction(table_of(
+      {{.token = "x_wind", .unit = mps, .per_station = {{val(6.0)}}},
+       {.token = "y_wind", .unit = mps, .per_station = {{val(8.0)}}},
+       {.token = "wind_u", .unit = mps, .per_station = {{val(3.0)}}},
+       {.token = "wind_v", .unit = mps, .per_station = {{val(4.0)}}}}));
+  CHECK(tokens(table) == std::vector<std::string>{"x_wind", "y_wind", "wind_u",
+                                                  "wind_v", "wind_speed",
+                                                  "wind_direction"});
   CHECK(only(column(table, "wind_speed")) == 5.0);
 }
 
@@ -355,12 +350,9 @@ TEST_CASE("components in two units of speed", "[core][vector_columns]") {
 TEST_CASE("columns that are no speeds give nothing", "[core][vector_columns]") {
   const auto unchanged = [](std::string_view u, std::optional<Unit> u_unit,
                             std::string_view v, std::optional<Unit> v_unit) {
-    const StationTable file = table_of({{.token = u,
-                                         .unit = std::move(u_unit),
-                                         .per_station = {{val(3.0)}}},
-                                        {.token = v,
-                                         .unit = std::move(v_unit),
-                                         .per_station = {{val(4.0)}}}});
+    const StationTable file = table_of(
+        {{.token = u, .unit = std::move(u_unit), .per_station = {{val(3.0)}}},
+         {.token = v, .unit = std::move(v_unit), .per_station = {{val(4.0)}}}});
     return with_speed_and_direction(file) == file;
   };
   const auto stress = mov::core::parse_unit("m2 s-2");
@@ -393,13 +385,13 @@ TEST_CASE("each station has its own times and values",
           "[core][vector_columns]") {
   const std::array<double, 3> first_u{3.0, 0.0, 1.0};
   const std::array<double, 3> first_v{4.0, -2.0, 0.0};
-  const StationTable table = with_speed_and_direction(table_of(
-      {{.token = "wind_u",
-        .unit = mps,
-        .per_station = {values(first_u), Column{}, {val(-5.0)}}},
-       {.token = "wind_v",
-        .unit = mps,
-        .per_station = {values(first_v), Column{}, {val(12.0)}}}}));
+  const StationTable table = with_speed_and_direction(
+      table_of({{.token = "wind_u",
+                 .unit = mps,
+                 .per_station = {values(first_u), Column{}, {val(-5.0)}}},
+                {.token = "wind_v",
+                 .unit = mps,
+                 .per_station = {values(first_v), Column{}, {val(12.0)}}}}));
   CHECK(column(table, "wind_speed", 0) == Column{val(5.0), val(2.0), val(1.0)});
   CHECK(column(table, "wind_speed", 1).empty());
   CHECK(column(table, "wind_speed", 2) == Column{val(13.0)});
@@ -414,19 +406,18 @@ TEST_CASE("the bearings agree with VectorSeries' cartesian direction",
   // Counter-clockwise from east, toward: the bearing toward is 90 less it.
   const auto turns = std::views::iota(-720, 720);
   const auto component = [&turns](auto f) {
-    return mov::core::to_vector(
-        turns | std::views::transform([f](int i) {
-          const double angle =
-              (i + 0.5) / 2.0 * mov::core::detail::radians_per_degree;
-          return val(2.0 * f(angle));
-        }));
+    return mov::core::to_vector(turns | std::views::transform([f](int i) {
+                                  const double angle =
+                                      (i + 0.5) / 2.0 *
+                                      mov::core::detail::radians_per_degree;
+                                  return val(2.0 * f(angle));
+                                }));
   };
-  const StationTable table =
-      derived("current_u", "current_v",
-              component([](double a) { return std::cos(a); }),
-              component([](double a) { return std::sin(a); }));
-  const auto pair = mov::core::vector_series(
-      table, StationIndex{0}, ColumnIndex{0}, ColumnIndex{1});
+  const StationTable table = derived(
+      "current_u", "current_v", component([](double a) { return std::cos(a); }),
+      component([](double a) { return std::sin(a); }));
+  const auto pair = mov::core::vector_series(table, StationIndex{0},
+                                             ColumnIndex{0}, ColumnIndex{1});
   REQUIRE(pair.has_value());
   const auto cartesian = pair->cartesian_direction();
   const Column bearing = column(table, "current_direction");
