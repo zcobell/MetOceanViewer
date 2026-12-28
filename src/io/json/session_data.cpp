@@ -182,15 +182,13 @@ Decoded<core::TimeAxis> Reader::axis_of(const Value& runs,
       return std::unexpected{read.error()};
     }
     const auto [start, step, times] = *read;
-    // step * (times - 1) is at most what is left up to the last time there is,
-    // so it does not overflow.
+    // Divided, not multiplied: the product could overflow.
     const std::int64_t room =
         core::max_abs_time_ms - start.time_since_epoch().count();
-    if ((last and start <= *last) or
-        step > room / std::max(times - 1, std::int64_t{1})) {
-      if (times > 1 or (last and start <= *last)) {
-        return std::unexpected{fault(ParseErrc::out_of_range, v)};
-      }
+    const bool ends_in_range = times == 1 or step <= room / (times - 1);
+    const bool is_later = not last or start > *last;
+    if (not ends_in_range or not is_later) {
+      return std::unexpected{fault(ParseErrc::out_of_range, v)};
     }
     const AxisRun run{.start = start,
                       .step = std::chrono::milliseconds{step},
