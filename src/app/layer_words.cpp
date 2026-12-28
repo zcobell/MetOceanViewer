@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include "mov/app/layer_words.hpp"
+
+#include <QDateTime>
+#include <QLatin1Char>
+#include <QLocale>
+#include <QString>
+#include <QStringList>
+#include <QTimeZone>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <variant>
+
+#include "mov/app/project_layer.hpp"
+#include "mov/app/to_qstring.hpp"
+#include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/overloaded.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/station_table.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
+#include "mov/view/mark_content.hpp"
+#include "mov/view/project_summary.hpp"
+#include "mov/view/series_display.hpp"
+#include "mov/view/series_settings.hpp"
+#include "mov/view/station_settings.hpp"
+#include "mov/view/time_span.hpp"
+
+namespace mov::app::layer_words {
+
+namespace {
+
+[[nodiscard]] QDateTime utc(core::Time t) {
+  return QDateTime::fromMSecsSinceEpoch(t.time_since_epoch().count(),
+                                        QTimeZone::UTC);
+}
+
+/// "Jul 1 – Jul 3, 2015", "Dec 30, 2014 – Jan 2, 2015", "Jul 1, 2015".
+[[nodiscard]] QString span_text(const QLocale& locale,
+                                const view::TimeSpan& span) {
+  const QDateTime first = utc(span.first);
+  const QDateTime last = utc(span.last);
+  const QString with_year = QStringLiteral("MMM d, yyyy");
+  if (first.date() == last.date()) {
+    return locale.toString(first, with_year);
+  }
+  const QString start = locale.toString(
+      first, first.date().year() == last.date().year() ? QStringLiteral("MMM d")
+                                                       : with_year);
+  return QStringLiteral("%1 – %2").arg(start, locale.toString(last, with_year));
+}
+
+[[nodiscard]] QString count_of(const QLocale& locale, std::size_t n,
+                               const QString& one, const QString& several) {
+  return QStringLiteral("%1 %2").arg(
+      locale.toString(static_cast<qulonglong>(n)), n == 1 ? one : several);
+}
+
+/// "+0.12 m": `by` in the display units.
+[[nodiscard]] QString signed_height(const QLocale& locale, core::Length by,
+                                    core::UnitSystem units) {
+  const core::LengthUnit unit = core::units_of(units).length;
+  return signed_amount(locale, by.as(unit), unit);
+}
+
+/// The shift with its sign, whatever its kind.
+[[nodiscard]] QString signed_shift(const QLocale& locale,
+                                   const core::SeriesMeta& meta,
+                                   const view::ColumnSettings& settings,
+                                   core::UnitSystem units) {
+  if (not settings.shift) {
+    return {};
+  }
+  return std::visit(
+      core::Overloaded{[&](const view::Raise& raise) {
+                         return signed_height(locale, raise.by, units);
+                       },
+                       [&](const view::Rebase& rebase) {
+                         return QStringLiteral("%1, now %2")
+                             .arg(signed_height(locale, rebase.by, units),
+                                  to_qstring(core::to_string(rebase.onto)));
+                       },
+                       [&](const view::PlainOffset& offset) {
+                         const core::SeriesMeta stated =
+                             view::stated_meta(meta, settings.stated);
+                         return signed_amount(locale, offset.by, stated.unit());
+                       }},
+      *settings.shift);
+}
+
+/// Each column with a shift, and what `words` says of it: a series that is no
+/// height by its name, since the layer's heights are what is meant without one.
+template <class Words>
+[[nodiscard]] QStringList shifts_of(const StationLayer& layer, Words words) {
+  const std::span<const core::SeriesMeta> schema = layer.data->table->schema();
+  QStringList parts;
+  // A loop: columns and settings side by side, some skipped.
+  for (std::size_t k = 0; k < schema.size(); ++k) {
+    const view::ColumnSettings& settings =
+        layer.set.series.column(core::ColumnIndex{k});
+    if (not settings.shift) {
+      continue;
+    }
+    const core::SeriesMeta stated =
+        view::stated_meta(schema[k], settings.stated);
+    const QString said = words(schema[k], settings);
+    parts << (view::is_height(stated)
+                  ? said
+                  : QStringLiteral("%1 %2").arg(
+                        to_qstring(view::quantity_title(stated)), said));
+  }
+  return parts;
+}
+
+/// The datum of the layer's heights once stated, "NAVD88" or "datum not
+/// stated"; empty for a layer without heights.
+[[nodiscard]] QString datum_text(const StationLayer& layer) {
+  const std::span<const core::SeriesMeta> schema = layer.data->table->schema();
+  // A loop: the first of the columns that can have one.
+  for (std::size_t k = 0; k < schema.size(); ++k) {
+    const core::SeriesMeta meta = view::adjusted_meta(
+        schema[k], layer.set.series.column(core::ColumnIndex{k}));
+    if (core::datum_applicable(meta.quantity())) {
+      return meta.datum() ? to_qstring(core::to_string(*meta.datum()))
+                          : QStringLiteral("datum not stated");
+    }
+  }
+  return {};
+}
+
+}  // namespace
+
+QString amount(const QLocale& locale, double value) {
+  constexpr int most = 3;
+  constexpr double smallest = 5e-4;
+  if (value != 0.0 and std::abs(value) < smallest) {
+    return locale.toString(value, 'g', 2);
+  }
+  // The fewest decimals that read back as the value with `most` of them.
+  const QLocale plain = QLocale::c();
+  const auto with = [&plain, value](int decimals) {
+    return plain.toString(value, 'f', decimals).remove(QLatin1Char{','});
+  };
+  const double wanted = with(most).toDouble();
+  const auto decimals = std::views::iota(0, most + 1);
+  const auto fewest = std::ranges::find_if(
+      decimals, [&](int d) { return with(d).toDouble() == wanted; });
+  return locale.toString(value, 'f', fewest != decimals.end() ? *fewest : most);
+}
+
+QString signed_amount(const QLocale& locale, double value,
+                      const std::optional<core::Unit>& unit) {
+  const QString sign =
+      value < 0.0 ? locale.negativeSign() : locale.positiveSign();
+  QString text = sign + amount(locale, std::abs(value));
+  if (unit) {
+    text += QStringLiteral(" ") + to_qstring(core::symbol(*unit));
+  }
+  return text;
+}
+
+QString length_of_time(const QLocale& locale, std::chrono::milliseconds time) {
+  using namespace std::chrono;
+  const auto part = [&locale](auto count, const QString& unit) {
+    return QStringLiteral("%1 %2").arg(
+        locale.toString(static_cast<qlonglong>(count)), unit);
+  };
+  const auto whole_hours = floor<hours>(time);
+  const auto whole_minutes = floor<minutes>(time - whole_hours);
+  const auto rest = time - whole_hours - whole_minutes;
+  QStringList parts;
+  if (whole_hours != hours{0}) {
+    parts << part(whole_hours.count(), QStringLiteral("h"));
+  }
+  if (whole_minutes != minutes{0}) {
+    parts << part(whole_minutes.count(), QStringLiteral("min"));
+  }
+  if (rest != milliseconds{0} or parts.isEmpty()) {
+    parts << QStringLiteral("%1 s").arg(
+        amount(locale, duration<double>{rest}.count()));
+  }
+  return parts.join(QLatin1Char{' '});
+}
+
+QString shift(const QLocale& locale, const core::SeriesMeta& meta,
+              const view::ColumnSettings& settings, core::UnitSystem units) {
+  const auto* const raise =
+      settings.shift ? std::get_if<view::Raise>(&*settings.shift) : nullptr;
+  if (raise == nullptr) {
+    return signed_shift(locale, meta, settings, units);
+  }
+  const core::LengthUnit unit = core::units_of(units).length;
+  const double by = raise->by.as(unit);
+  return QStringLiteral("%1 %2 %3")
+      .arg(by < 0.0 ? QStringLiteral("lowered") : QStringLiteral("raised"),
+           amount(locale, std::abs(by)), to_qstring(core::symbol(unit)));
+}
+
+QString later(const QLocale& locale, std::chrono::milliseconds later) {
+  using std::chrono::milliseconds;
+  if (later == milliseconds{0}) {
+    return {};
+  }
+  return later > milliseconds{0}
+             ? QStringLiteral("%1 later").arg(length_of_time(locale, later))
+             : QStringLiteral("%1 earlier").arg(length_of_time(locale, -later));
+}
+
+QString legend_note(const QLocale& locale, const core::SeriesMeta& meta,
+                    const view::SeriesSettings& settings,
+                    core::ColumnIndex column, core::UnitSystem units) {
+  QStringList parts{shift(locale, meta, settings.column(column), units),
+                    later(locale, settings.later())};
+  parts.removeAll(QString{});
+  return parts.join(QStringLiteral(", "));
+}
+
+QString row_line(const QLocale& locale, const ProjectLayer& layer,
+                 core::UnitSystem units) {
+  const StationLayer* const stations = stations_of(layer);
+  if (stations == nullptr) {
+    return facts(locale, layer);
+  }
+  QStringList told = shifts_of(
+      *stations,
+      [&](const core::SeriesMeta& meta, const view::ColumnSettings& settings) {
+        return shift(locale, meta, settings, units);
+      });
+  told << later(locale, stations->set.series.later());
+  told.removeAll(QString{});
+  if (told.isEmpty()) {
+    told << datum_text(*stations);
+  }
+  QStringList parts{stations->set.role == view::LayerRole::model
+                        ? QStringLiteral("Model")
+                        : QStringLiteral("Observations"),
+                    told.join(QStringLiteral(", "))};
+  parts.removeAll(QString{});
+  return parts.join(QStringLiteral(" · "));
+}
+
+QString menu_shift(const QLocale& locale, const ProjectLayer& layer,
+                   core::UnitSystem units) {
+  const StationLayer* const stations = stations_of(layer);
+  if (stations == nullptr) {
+    return {};
+  }
+  QStringList parts = shifts_of(
+      *stations,
+      [&](const core::SeriesMeta& meta, const view::ColumnSettings& settings) {
+        return signed_shift(locale, meta, settings, units);
+      });
+  parts << later(locale, stations->set.series.later());
+  parts.removeAll(QString{});
+  return parts.join(QStringLiteral(", "));
+}
+
+QString fault(view::SettingsFault fault) {
+  switch (fault) {
+    case view::SettingsFault::column_count:
+      return QStringLiteral("These settings are of a file with other series.");
+    case view::SettingsFault::quantity_known:
+    case view::SettingsFault::unit_known:
+    case view::SettingsFault::datum_known:
+      return QStringLiteral("The file says this itself.");
+    case view::SettingsFault::quantity_taken:
+      return QStringLiteral("Another series in this file is this already.");
+    case view::SettingsFault::unit_of_another_kind:
+      return QStringLiteral("This quantity is not measured in this unit.");
+    case view::SettingsFault::no_datum_for_quantity:
+      return QStringLiteral("This quantity is not measured from a datum.");
+    case view::SettingsFault::datum_of_one_station:
+      return QStringLiteral(
+          "A station datum is another one at each station. Choose a datum that "
+          "they share.");
+    case view::SettingsFault::not_a_height:
+      return QStringLiteral(
+          "Only heights can be raised. State the unit first, under \"Units "
+          "and datum\".");
+    case view::SettingsFault::is_a_height:
+      return QStringLiteral("This is a height: raise it instead.");
+    case view::SettingsFault::no_datum_to_leave:
+      return QStringLiteral(
+          "State which datum the heights are on first, under \"Units and "
+          "datum\".");
+    case view::SettingsFault::not_finite:
+      return QStringLiteral("This number is too large.");
+    case view::SettingsFault::time_out_of_range:
+      break;
+  }
+  return QStringLiteral("This is too far to move the times.");
+}
+
+QString facts(const QLocale& locale, const ProjectLayer& layer) {
+  return std::visit(
+      core::Overloaded{
+          [&locale](const StationLayer& stations) {
+            const view::ProjectSummary& summary = stations.data->summary;
+            const QString count =
+                count_of(locale, summary.stations, QStringLiteral("station"),
+                         QStringLiteral("stations"));
+            return summary.span ? QStringLiteral("%1 · %2").arg(
+                                      count, span_text(locale, *summary.span))
+                                : count;
+          },
+          [&locale](const MarkLayer& marks) {
+            const view::MarkSummary summary = view::summarize(*marks.data);
+            const QString count =
+                count_of(locale, summary.marks, QStringLiteral("mark"),
+                         QStringLiteral("marks"));
+            return summary.dry == 0
+                       ? count
+                       : QStringLiteral("%1 · %2 dry")
+                             .arg(count,
+                                  locale.toString(
+                                      static_cast<qulonglong>(summary.dry)));
+          }},
+      layer.content);
+}
+
+}  // namespace mov::app::layer_words

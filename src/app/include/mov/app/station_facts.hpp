@@ -8,9 +8,9 @@
 #include <string_view>
 #include <variant>
 
+#include "mov/app/layer_color.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/station.hpp"
-#include "mov/view/palette.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -29,10 +29,10 @@ struct CatalogSource {
   friend constexpr bool operator==(CatalogSource, CatalogSource) = default;
 };
 
-/// A project layer's station: its layer's palette slot, none once the
-/// layer is gone.
+/// A project layer's station: its layer's color, none once the layer is
+/// gone.
 struct ProjectSource {
-  std::optional<view::PaletteSlot> slot;
+  LayerColor color;
   friend constexpr bool operator==(const ProjectSource&,
                                    const ProjectSource&) = default;
 };
@@ -55,7 +55,7 @@ struct StationFacts {
   /// Its source's token (a provider's, or project_source_token): the
   /// key of Tokens.sourceStyle, the badge's color and glyph.
   QString token;
-  /// Its source's name: "NOAA CO-OPS", or the project layer's file name.
+  /// Its source's name: "NOAA CO-OPS", or the project layer's name.
   QString label;
   /// Its first station type's label ("Water level"), or the project
   /// file's kind ("IMEDS"); empty when unknown.
@@ -68,14 +68,11 @@ struct StationFacts {
   [[nodiscard]] bool from_project() const noexcept {
     return std::holds_alternative<ProjectSource>(source);
   }
-  /// The palette slot's index of a project station whose layer is there;
-  /// 0 otherwise (the badge's color: Tokens.sourceStyle reads it only for
-  /// a project).
-  [[nodiscard]] int palette_index() const noexcept {
-    const auto* project = std::get_if<ProjectSource>(&source);
-    return project != nullptr and project->slot
-               ? static_cast<int>(project->slot->index())
-               : 0;
+  /// Its layer's color, with which Tokens.sourceStyle colors a project
+  /// station; none for any other.
+  [[nodiscard]] LayerColor layer_color() const noexcept {
+    const auto* const project = std::get_if<ProjectSource>(&source);
+    return project != nullptr ? project->color : LayerColor{};
   }
 };
 
@@ -89,7 +86,7 @@ struct StationSources {
 /// `ref`'s facts from what `catalogs` and `projects` hold now. A catalog
 /// station its catalog does not hold keeps its id as its name, its
 /// source's token and label, and no place; a station of a removed project
-/// layer keeps only the project token (no id, name, label, slot or
+/// layer keeps only the project token (no id, name, label, color or
 /// place).
 [[nodiscard]] StationFacts facts_of(const StationLayers& catalogs,
                                     const ProjectLayerListModel& projects,

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <span>
 
+#include "mov/view/ring_step.hpp"
 #include "mov/view/view_scale.hpp"
 
 /// How big the map draws a station marker at each zoom (docs/gui-design.md
@@ -116,6 +117,24 @@ static_assert(std::ranges::all_of(every_marker_kind, [](MarkerKind k) {
   // t is in [0, 1) and both radii are finite, so std::lerp stays between
   // them (it is monotonic and exact at the ends): finite, not negative.
   return *Pixels::make(std::lerp(low.radius.value(), high.radius.value(), t));
+}
+
+/// How much wider each ring of a nest is than the one inside it: a project
+/// ring's stroke, 2 px where it is widest, and 1 px of gap.
+inline constexpr Pixels ring_step_width = *Pixels::make(3);
+
+/// How much wider than a ring that stands alone the ring of `step` is, at
+/// every zoom.
+[[nodiscard]] constexpr Pixels ring_widening(RingStep step) noexcept {
+  return *Pixels::make(static_cast<double>(step.index()) *
+                       ring_step_width.value());
+}
+
+/// The radius of a project station's ring at `step` of its nest.
+[[nodiscard]] constexpr Pixels project_radius(StyleZoom zoom,
+                                              RingStep step) noexcept {
+  return *Pixels::make(marker_radius(MarkerKind::project, zoom).value() +
+                       ring_widening(step).value());
 }
 
 }  // namespace mov::view

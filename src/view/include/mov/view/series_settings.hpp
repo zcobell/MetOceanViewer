@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <span>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/series_ops.hpp"
+#include "mov/core/station_table.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/core/units.hpp"
+
+/// What the user says of the series of a file, and how they are moved
+/// (docs/phase6-design.md section 2.2). The file and its table stay as they
+/// are: `adjusted` applies the settings to a series that is taken from it.
+namespace mov::view {
+
+/// What the user states where the file does not: each is set only for what the
+/// file leaves out.
+struct ColumnStatement {
+  /// For a series the file calls only `value`.
+  std::optional<core::Quantity> quantity{};
+  std::optional<core::Unit> unit{};
+  std::optional<core::VerticalDatum> datum{};
+  friend bool operator==(const ColumnStatement&,
+                         const ColumnStatement&) = default;
+};
+
+/// Every height moves by `by`; the datum stays.
+struct Raise {
+  core::Length by;
+  friend constexpr bool operator==(const Raise&, const Raise&) = default;
+};
+/// The heights are put on another datum: `by` is the height of theirs above
+/// `onto` (core::rebase).
+struct Rebase {
+  core::Length by;
+  core::VerticalDatum onto;
+  friend constexpr bool operator==(const Rebase&, const Rebase&) = default;
+};
+/// A series that is no height moves by `by`, in its own unit.
+struct PlainOffset {
+  double by;
+  friend constexpr bool operator==(const PlainOffset&,
+                                   const PlainOffset&) = default;
+};
+using ColumnShift = std::variant<Raise, Rebase, PlainOffset>;
+
+/// The settings of one of a layer's columns.
+struct ColumnSettings {
+  ColumnStatement stated{};
+  /// Multiplies and offsets the values before the shift, in their own unit.
+  core::Calibration scale{};
+  std::optional<ColumnShift> shift{};
+  friend bool operator==(const ColumnSettings&,
+                         const ColumnSettings&) = default;
+};
+
+/// Why settings do not fit the file.
+enum class SettingsFault : std::uint8_t {
+  /// Not one ColumnSettings for each of the file's columns.
+  column_count,
+  /// A statement of what the file says itself.
+  quantity_known,
+  unit_known,
+  datum_known,
+  /// Another column has the quantity.
+  quantity_taken,
+  /// The unit does not measure the quantity: m/s for a water level.
+  unit_of_another_kind,
+  /// The quantity has no vertical datum.
+  no_datum_for_quantity,
+  /// STND, each station's own zero (core::comparable_across_stations).
+  datum_of_one_station,
+  /// Raise or Rebase of what is no height.
+  not_a_height,
+  /// PlainOffset of a height, which is raised or rebased.
+  is_a_height,
+  /// Rebase of heights whose datum is not known.
+  no_datum_to_leave,
+  /// An offset that is not finite, or is not in the column's unit.
+  not_finite,
+  /// A time shift beyond the times a file can hold.
+  time_out_of_range,
+};
+
+/// The fault, and the column that has it; none for the time and for
+/// column_count.
+struct SettingsError {
+  SettingsFault fault;
+  std::optional<core::ColumnIndex> column{};
+  friend bool operator==(const SettingsError&, const SettingsError&) = default;
+};
+
+/// Whether the series are heights: they can have a datum and have a unit of
+/// length. Only these are raised or put on another datum.
+[[nodiscard]] bool is_height(const core::SeriesMeta& meta);
+
+/// Whether a series of `quantity` may be in `unit`: a unit that converts to
+/// the one the registry has for it. A generic quantity takes every unit.
+[[nodiscard]] bool unit_fits(const core::QuantityId& quantity,
+                             const core::Unit& unit);
+
+/// The settings of a layer's series, which fit the columns of its table
+/// (`schema`): one ColumnSettings a column, and how much later every time is.
+/// Only make and as_read build one, so no other settings can be applied.
+class SeriesSettings {
+ public:
+  struct Fields {
+    /// Every time moves by this much; earlier when negative.
+    std::chrono::milliseconds later{};
+    /// By the column's place in the schema.
+    std::vector<ColumnSettings> columns{};
+    friend bool operator==(const Fields&, const Fields&) = default;
+  };
+
+  /// `fields` if they fit `schema`; else the first fault, the columns in their
+  /// order and the time last.
+  [[nodiscard]] static std::expected<SeriesSettings, SettingsError> make(
+      std::span<const core::SeriesMeta> schema, Fields fields);
+  /// Those that leave every series as the file has it.
+  [[nodiscard]] static SeriesSettings as_read(
+      std::span<const core::SeriesMeta> schema);
+
+  [[nodiscard]] std::chrono::milliseconds later() const noexcept {
+    return fields_.later;
+  }
+  [[nodiscard]] std::span<const ColumnSettings> columns() const& noexcept {
+    return fields_.columns;
+  }
+  [[nodiscard]] std::span<const ColumnSettings> columns() const&& = delete;
+  /// Precondition: the schema has a column `k`.
+  [[nodiscard]] const ColumnSettings& column(core::ColumnIndex k) const& {
+    return fields_.columns[k.value()];
+  }
+  [[nodiscard]] const ColumnSettings& column(core::ColumnIndex) const&& =
+      delete;
+  /// All of them, to change some and make settings again.
+  [[nodiscard]] const Fields& fields() const& noexcept { return fields_; }
+  [[nodiscard]] Fields fields() && noexcept { return std::move(fields_); }
+
+  friend bool operator==(const SeriesSettings&,
+                         const SeriesSettings&) = default;
+
+ private:
+  explicit SeriesSettings(Fields fields) noexcept
+      : fields_{std::move(fields)} {}
+
+  Fields fields_;
+};
+
+/// `meta` with what `stated` adds. Precondition: SeriesSettings::make took the
+/// statement for this column.
+[[nodiscard]] core::SeriesMeta stated_meta(const core::SeriesMeta& meta,
+                                           const ColumnStatement& stated);
+/// What the series are once adjusted: stated_meta, on the datum of a Rebase.
+[[nodiscard]] core::SeriesMeta adjusted_meta(const core::SeriesMeta& meta,
+                                             const ColumnSettings& settings);
+
+/// `value`, one of the column's as the file has it, once adjusted.
+[[nodiscard]] double adjusted_value(double value, const core::SeriesMeta& meta,
+                                    const ColumnSettings& settings);
+
+/// `series`, column `k` of a station, with the settings: the statement, the
+/// scale, the shift and the time, in this order. A value that overflows
+/// becomes Missing. Fails only for a time beyond 64 bits, which no series of
+/// a core::StationTable has. Precondition: `settings` were made with the
+/// schema of its table. O(n): run it on the pool.
+[[nodiscard]] std::expected<core::TimeSeries, core::TimeOverflow> adjusted(
+    core::TimeSeries series, const SeriesSettings& settings,
+    core::ColumnIndex k);
+
+}  // namespace mov::view

@@ -199,6 +199,35 @@ TEST_CASE("DialogFrame's header controls stand between the title and Close",
         "    Button \"Body\" focused\n");
 }
 
+TEST_CASE("DialogFrame's leading button stands at the footer's left end",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(open_dialog(harness, R"(
+  DialogFrame {
+    objectName: "dialog"
+    title: "Shift"
+    Button { objectName: "content"; text: "Body" }
+    leadingButtons: Button { objectName: "remove"; text: "Remove" }
+    buttons: Button { objectName: "apply"; text: "Apply" }
+  }
+)"));
+  const QQuickItem* const footer = item_named(harness, "footer");
+  const auto place = [&](const QQuickItem& item) {
+    return item.mapRectToItem(footer,
+                              QRectF{0.0, 0.0, item.width(), item.height()});
+  };
+  const QRectF remove = place(*item_named(harness, "remove"));
+  const QRectF apply = place(*item_named(harness, "apply"));
+  CHECK(remove.left() == footer->width() - apply.right());
+  CHECK(remove.center().y() == apply.center().y());
+  CHECK(remove.right() < apply.left());
+  // The body before it, and it before the others.
+  for (const char* const name : {"closeButton", "content", "remove", "apply"}) {
+    tab(harness);
+    CHECK(item_named(harness, name)->hasActiveFocus());
+  }
+}
+
 TEST_CASE("DialogFrame draws no subtitle, icon or footer it was not given",
           "[ui][controls]") {
   QuickHarness harness;

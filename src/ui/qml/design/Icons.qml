@@ -17,8 +17,11 @@ QtObject {
             "\ue161": "\udbb8\udd61",
             "\ue2c8": "\udbb8\udec8",
             "\ue312": "\udbb8\udf12",
+            "\ue3b8": "\udbb8\udfb8",
             "\ue3f4": "\udbb8\udff4",
+            "\ue40a": "\udbb9\udc0a",
             "\ue415": "\udbb9\udc15",
+            "\ue41c": "\udbb9\udc1c",
             "\ue502": "\udbb9\udd02",
             "\ue518": "\udbb9\udd18",
             "\ue51c": "\udbb9\udd1c",
@@ -39,6 +42,7 @@ QtObject {
             "\ueb60": "\udbba\udf60",
             "\uef71": "\udbbb\udf71",
             "\uf083": "\udbbc\udc83",
+            "\uf097": "\udbbc\udc97",
             "\uf09a": "\udbbc\udc9a",
             "\uf0be": "\udbbc\udcbe",
             "\uf191": "\udbbc\udd91",
@@ -57,11 +61,13 @@ QtObject {
     readonly property string chevron_left: "\ue5cb"
     readonly property string chevron_right: "\ue5cc"
     readonly property string close: "\ue5cd"
+    readonly property string colorize: "\ue3b8"
     readonly property string dark_mode: "\ue51c"
     readonly property string database: "\uf20e"
     readonly property string dataset: "\uf8ee"
     readonly property string description: "\ue873"
     readonly property string download: "\uf090"
+    readonly property string edit: "\uf097"
     readonly property string error: "\uf8b6"
     readonly property string expand_more: "\ue5cf"
     readonly property string file_open: "\ueaf3"
@@ -79,8 +85,10 @@ QtObject {
     readonly property string map: "\ue55b"
     readonly property string menu: "\ue5d2"
     readonly property string menu_book: "\uea19"
+    readonly property string more_vert: "\ue5d4"
     readonly property string note_add: "\ue89c"
     readonly property string open_in_full: "\uf1ce"
+    readonly property string palette: "\ue40a"
     readonly property string picture_as_pdf: "\ue415"
     readonly property string playlist_remove: "\ueb80"
     readonly property string progress_activity: "\ue9d0"
@@ -96,6 +104,8 @@ QtObject {
     readonly property string stacked_line_chart: "\uf22b"
     readonly property string star: "\uf09a"
     readonly property string stop_circle: "\uef71"
+    readonly property string straighten: "\ue41c"
+    readonly property string swap_vert: "\ue8d5"
     readonly property string system_update: "\uf2cd"
     readonly property string table: "\uf191"
     readonly property string tune: "\ue429"

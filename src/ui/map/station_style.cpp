@@ -24,6 +24,7 @@
 #include <string_view>
 #include <utility>
 
+#include "mov/app/layer_color.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/compare_feature.hpp"
@@ -32,6 +33,7 @@
 #include "mov/view/marker.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/project_payload.hpp"
+#include "mov/view/ring_step.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
 
@@ -74,6 +76,45 @@ template <class F>
     expression.append(value(stop));
   }
   return expression;
+}
+
+/// `["case", ["has", ring(last)], value(last), ..., value(0)]`: what a
+/// project station's feature takes by the ring it stands in
+/// (view::project_feature).
+template <class F>
+[[nodiscard]] QJsonArray by_ring(F value) {
+  QJsonArray expression{QStringLiteral("case")};
+  for (const view::RingStep step :
+       view::RingStep::all | std::views::drop(1) | std::views::reverse) {
+    expression.append(QJsonArray{
+        QStringLiteral("has"), to_qstring(view::project_feature::ring(step))});
+    expression.append(value(step));
+  }
+  expression.append(value(view::RingStep{}));
+  return expression;
+}
+
+/// The radius table's stops for a mark round a station: value(r) at each, `r`
+/// the marker's radius there, a gauge's or, about a nest of project rings
+/// (view::project_feature::widest), its outermost's.
+template <class F>
+[[nodiscard]] QJsonArray at_mark_stops(F value) {
+  return at_radius_stops(
+      view::MarkerKind::gauge, [&value](const view::RadiusStop& stop) {
+        QJsonArray expression{
+            QStringLiteral("match"),
+            QJsonArray{QStringLiteral("get"),
+                       to_qstring(view::project_feature::widest)}};
+        for (const view::RingStep step :
+             view::RingStep::all | std::views::drop(1)) {
+          expression.append(static_cast<int>(step.index()));
+          expression.append(
+              value(std::max(stop.radius, view::project_radius(stop.zoom, step))
+                        .value()));
+        }
+        expression.append(value(stop.radius.value()));
+        return expression;
+      });
 }
 
 /// `["case", ["==", ["get", "active"], false], inactive_opacity, 1]`.
@@ -144,6 +185,16 @@ QJsonArray circle_radius_expression(view::MarkerKind kind) {
   });
 }
 
+QJsonArray project_radius_expression() {
+  constexpr view::MarkerKind kind = view::MarkerKind::project;
+  return at_radius_stops(kind, [](const view::RadiusStop& stop) {
+    return by_ring([&stop](view::RingStep step) {
+      return view::project_radius(stop.zoom, step).value() -
+             marker_stroke_width(kind, stop.zoom);
+    });
+  });
+}
+
 namespace {
 
 /// `["case", ["has", "letter"], member, other]`: what a ring's feature takes
@@ -158,19 +209,16 @@ namespace {
 }  // namespace
 
 QJsonArray ring_radius_expression() {
-  return at_radius_stops(
-      view::MarkerKind::gauge, [](const view::RadiusStop& stop) {
-        return by_membership(stop.radius.value() + compare_marks_width.value(),
-                             stop.radius.value() + view::ring_gap.value());
-      });
+  return at_mark_stops([](double radius) {
+    return by_membership(radius + compare_marks_width.value(),
+                         radius + view::ring_gap.value());
+  });
 }
 
 QJsonArray ring_halo_radius_expression() {
-  return at_radius_stops(
-      view::MarkerKind::gauge, [](const view::RadiusStop& stop) {
-        return by_membership(stop.radius.value() + compare_marks_width.value(),
-                             stop.radius.value());
-      });
+  return at_mark_stops([](double radius) {
+    return by_membership(radius + compare_marks_width.value(), radius);
+  });
 }
 
 QJsonArray ring_halo_width_expression(Ring ring) {
@@ -509,9 +557,7 @@ QJsonObject StationStyle::compareHaloPaint(const QColor& color) const {
   // From the marker on, so that the ring's gap is the halo's too.
   return QJsonObject{
       {QStringLiteral("circle-radius"),
-       at_radius_stops(
-           view::MarkerKind::gauge,
-           [](const view::RadiusStop& stop) { return stop.radius.value(); })},
+       at_mark_stops([](double radius) { return radius; })},
       {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
       {QStringLiteral("circle-stroke-width"), compare_marks_width.value()},
       {QStringLiteral("circle-stroke-color"), ui::css(color)},
@@ -525,10 +571,7 @@ QJsonObject StationStyle::compareRingPaint(const QList<QColor>& slotColors,
   const double gap = view::compare_ring_end.value() - width;
   return QJsonObject{
       {QStringLiteral("circle-radius"),
-       at_radius_stops(view::MarkerKind::gauge,
-                       [gap](const view::RadiusStop& stop) {
-                         return stop.radius.value() + gap;
-                       })},
+       at_mark_stops([gap](double radius) { return radius + gap; })},
       {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
       {QStringLiteral("circle-stroke-width"), width},
       {QStringLiteral("circle-stroke-color"),
@@ -584,7 +627,7 @@ namespace {
 /// view::project_map_layer's keys.
 struct ProjectMapLayer {
   QString property;
-  int slot;
+  app::LayerColor color;
   bool shown;
 };
 
@@ -596,7 +639,7 @@ struct ProjectMapLayer {
   };
   return ProjectMapLayer{
       .property = value(view::project_map_layer::property).toString(),
-      .slot = value(view::project_map_layer::slot).toInt(),
+      .color = value(view::project_map_layer::color).value<app::LayerColor>(),
       .shown = value(view::project_map_layer::shown).toBool()};
 }
 
@@ -618,24 +661,41 @@ QVariantList StationStyle::projectFilter(const QVariantList& mapLayers) const {
       any.push_back(QJsonArray{QStringLiteral("has"), row.property});
     }
   }
-  // ["any"] alone keeps nothing, as it should with no layer shown.
-  return any.toVariantList();
+  // ["any"] alone keeps nothing, as it should with no layer shown. Nor is
+  // anything drawn of a station whose place has rings enough.
+  return QJsonArray{
+      QStringLiteral("all"),
+      QJsonArray{QStringLiteral("!"),
+                 QJsonArray{QStringLiteral("has"),
+                            to_qstring(view::project_feature::undrawn)}},
+      any}
+      .toVariantList();
 }
 
 QJsonObject StationStyle::projectLayout(const QVariantList& mapLayers) const {
   const bool any_shown = std::ranges::any_of(
       mapLayers,
       [](const QVariant& layer) { return project_map_layer_of(layer).shown; });
-  return QJsonObject{{QStringLiteral("visibility"), visibility(any_shown)}};
+  return QJsonObject{
+      {QStringLiteral("visibility"), visibility(any_shown)},
+      // The narrower ring of a nest over the wider: over imagery each is
+      // filled.
+      {QStringLiteral("circle-sort-key"), by_ring([](view::RingStep step) {
+         return -static_cast<int>(step.index());
+       })}};
 }
 
 QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
                                        const QVariantList& palette,
                                        const QColor& fallback,
                                        const QColor& inside) const {
-  // Tokens.sourceStyle's policy: a slot outside the palette is the
-  // fallback color (Tokens warns of it).
-  const auto color_of = [&](int slot) {
+  // Tokens.layerColor's policy: a slot outside the palette is the fallback
+  // color (Tokens warns of it).
+  const auto color_of = [&](const app::LayerColor& color) {
+    if (const QString own = color.own(); not own.isEmpty()) {
+      return QColor{own};
+    }
+    const int slot = color.slot();
     return slot >= 0 and slot < palette.size()
                ? palette.at(slot).value<QColor>()
                : fallback;
@@ -648,14 +708,14 @@ QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
     for (const QVariant& layer : mapLayers) {
       const ProjectMapLayer row = project_map_layer_of(layer);
       by_layer.push_back(QJsonArray{QStringLiteral("has"), row.property});
-      by_layer.push_back(ui::css(color_of(row.slot)));
+      by_layer.push_back(ui::css(color_of(row.color)));
     }
     by_layer.push_back(ui::css(fallback));
     stroke = by_layer;
   }
   constexpr view::MarkerKind kind = view::MarkerKind::project;
   return QJsonObject{
-      {QStringLiteral("circle-radius"), circle_radius_expression(kind)},
+      {QStringLiteral("circle-radius"), project_radius_expression()},
       {QStringLiteral("circle-color"), ui::css(inside)},
       {QStringLiteral("circle-stroke-width"),
        circle_stroke_width_expression(kind)},

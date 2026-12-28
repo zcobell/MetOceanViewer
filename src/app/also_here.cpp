@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "mov/app/compare_set.hpp"
+#include "mov/app/layer_color.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -87,7 +88,11 @@ struct Named {
     }
   });
   for (const ProjectLayer& layer : sources.projects.layers()) {
-    for (const view::ProjectStationRef& ref : layer.data->payload.refs()) {
+    const StationLayer* const stations = stations_of(layer);
+    if (stations == nullptr) {
+      continue;
+    }
+    for (const view::ProjectStationRef& ref : stations->data->payload.refs()) {
       const StationFacts other = facts_of(sources, ref);
       if (other.at and view::StationRef{ref} != station and
           view::at_one_place(here, {.ref = ref, .name = {}, .at = *other.at})) {
@@ -151,8 +156,8 @@ QString AlsoHere::firstSource() const {
   return first(StationChoices::SourceRole).toString();
 }
 
-int AlsoHere::firstSlot() const {
-  return first(StationChoices::SlotRole).toInt();
+LayerColor AlsoHere::firstColor() const {
+  return first(StationChoices::LayerColorRole).value<LayerColor>();
 }
 
 QString AlsoHere::firstDetail() const {

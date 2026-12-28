@@ -103,7 +103,9 @@ using Section = StationListModel::Section;
   });
   if (view::shows_projects(scope)) {
     for (const ProjectLayer& project : projects.layers()) {
-      out.push_back(&project.data->search);
+      if (const StationLayer* const stations = stations_of(project)) {
+        out.push_back(&stations->data->search);
+      }
     }
   }
   return out;
@@ -189,19 +191,23 @@ QVariant StationListModel::data(const QModelIndex& index, int role) const {
       return row.resolved;
     case FavoriteRole:
       return row.favorite;
-    case SlotRole:
-      return row.slot;
+    case LayerColorRole:
+      return QVariant::fromValue(row.color);
     default:
       return {};
   }
 }
 
 QHash<int, QByteArray> StationListModel::roleNames() const {
-  return {{SectionRole, "section"},   {SectionTitleRole, "sectionTitle"},
-          {NameRole, "name"},         {IdRole, "stationId"},
-          {SourceRole, "source"},     {DetailRole, "detail"},
-          {ResolvedRole, "resolved"}, {FavoriteRole, "favorite"},
-          {SlotRole, "paletteSlot"}};
+  return {{SectionRole, "section"},
+          {SectionTitleRole, "sectionTitle"},
+          {NameRole, "name"},
+          {IdRole, "stationId"},
+          {SourceRole, "source"},
+          {DetailRole, "detail"},
+          {ResolvedRole, "resolved"},
+          {FavoriteRole, "favorite"},
+          {LayerColorRole, "layerColor"}};
 }
 
 // ---- StationSearch ----
@@ -297,7 +303,7 @@ StationRow StationSearch::row_of(StationRow::Section section,
                     .name = std::move(found.name),
                     .id = std::move(found.id),
                     .source = std::move(found.token),
-                    .slot = found.palette_index(),
+                    .color = found.layer_color(),
                     .detail = std::move(detail),
                     .resolved = resolved,
                     .favorite = key and favorite_keys_.contains(*key)};

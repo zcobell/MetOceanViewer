@@ -212,7 +212,28 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
   that is less than 500 stations for a year at six minutes (about 1.3 GB). The row then gives the
   number of stations and times. Reading some of the stations is not offered yet.
 
-### 2.5 Tests
+### 2.5 As built (P4)
+
+- **What a display's identity has.** `ProjectSeries` carries the `SeriesSettings` (time shift and
+  columns), not the whole `StationSettings`: a new color or role derives no series again.
+  `SeriesSettings::make` does the checking; role and color have nothing to check.
+- **The legend** says the shift after the series' name ("raised 0.12 m, 1 h later",
+  `ShownSeries::note`). A hidden series stays hidden when its shift changes.
+- **One position** is one to 1e-5° (`view::PositionKey`), so that coordinates kept as floats in one
+  file and as doubles in another still nest. A station that is not drawn, under three others, cannot
+  be clicked; hiding a layer above it brings it back.
+- **What nesting costs**, on the GUI thread, once per change of the layers: 5.1 ms for the rings and
+  24 ms for the points of three layers of 20,000 stations each, all at the same places
+  (`tests/view/bench_view.cpp`, hidden; release preset, dev container, Xeon E5-2696 v4).
+- **The statement of a quantity** is possible only for a series the file calls `value`, a unit and a
+  datum only where the file has none. A statement that the layer's shift stands on cannot be taken
+  back before the shift.
+- **"Compare all stations…"** comes with P19, and the drawing of a `MarkLayer`, its menu's rows and
+  its settings with P12.
+- **The Shift dialog** asks for heights in the display units and for anything else in the series' own.
+  A field that was not edited keeps the exact amount, of which it shows three decimals.
+
+### 2.6 Tests
 
 `view`: `complete` for each missing field of each kind; `StationSettings::make` for each fault;
 `adjusted` against the `core` operations and their order; the ring steps of one to four layers, and

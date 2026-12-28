@@ -54,7 +54,8 @@ struct ChartSeries {
 };
 
 /// Whether two contents' series are the same one, perhaps in other units or
-/// over another time: of the same station, role, quantity and label.
+/// over another time, or shifted by the user: of the same station, role,
+/// quantity and label, but for the label's note (view::ShownSeries::note).
 [[nodiscard]] bool same_series(const ChartSeries& a, const ChartSeries& b);
 
 /// Each series of `next` as visible as the same one was in `before`, and one

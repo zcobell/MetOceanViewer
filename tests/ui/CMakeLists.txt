@@ -129,10 +129,12 @@ mov_add_test(
         test_picker_field.cpp
         test_popover.cpp
         test_progress_bar.cpp
+        test_project_menu.cpp
         test_scroll_mark.cpp
         test_query_bar.cpp
         test_rail.cpp
         test_segmented_control.cpp
+        test_swatch_menu.cpp
         test_text_field.cpp
         test_toast.cpp
         test_toast_area.cpp

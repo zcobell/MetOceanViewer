@@ -36,6 +36,7 @@
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "project_layer_fixtures.hpp"
 
 namespace {
 
@@ -75,10 +76,10 @@ void write_imeds(const std::filesystem::path& path, int seed) {
 [[nodiscard]] Clock::duration display_time(
     const mov::app::ProjectLayer& layer) {
   const auto asked = Clock::now();
-  const QFuture<std::size_t> shown =
-      QtConcurrent::run(QThreadPool::globalInstance(), [data = layer.data] {
+  const QFuture<std::size_t> shown = QtConcurrent::run(
+      QThreadPool::globalInstance(), [data = stations_of(layer)->data] {
         const mov::app::Displayed made = mov::app::derive_display(
-            {.source = mov::app::ProjectSeries{.layer = data, .station = 0},
+            {.source = mov::test::app::series_as_read(data, 0),
              .inputs = {.units = mov::core::UnitSystem::metric,
                         .column = std::nullopt}},
             {.owner =

@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <vector>
 
 #include "mov/core/geo.hpp"
 #include "mov/core/station_table.hpp"
@@ -25,6 +26,14 @@ struct GeoBounds {
                                    const GeoBounds&) = default;
 };
 
+/// The smallest box that holds both; nullopt, for no station, adds nothing.
+[[nodiscard]] std::optional<GeoBounds> join(const std::optional<GeoBounds>& a,
+                                            const std::optional<GeoBounds>& b);
+/// The box of one place.
+[[nodiscard]] constexpr GeoBounds box_of(core::Location at) noexcept {
+  return {.south_west = at, .north_east = at};
+}
+
 struct ProjectSummary {
   std::size_t stations;
   /// None when no station has a time.
@@ -37,5 +46,24 @@ struct ProjectSummary {
 
 /// `table`'s summary: O(stations).
 [[nodiscard]] ProjectSummary summarize(const core::StationTable& table);
+
+/// A value of a column, and the station it was read at.
+struct ValueAt {
+  double value;
+  core::StationIndex station;
+  friend constexpr bool operator==(const ValueAt&, const ValueAt&) = default;
+};
+/// A column's lowest and highest value over all stations, the first station's
+/// where several have it.
+struct ColumnExtremes {
+  ValueAt lowest;
+  ValueAt highest;
+  friend constexpr bool operator==(const ColumnExtremes&,
+                                   const ColumnExtremes&) = default;
+};
+/// The extremes of each column of `table`, in the schema's order; nullopt for
+/// one without a value. O(values): run it on the pool.
+[[nodiscard]] std::vector<std::optional<ColumnExtremes>> column_extremes(
+    const core::StationTable& table);
 
 }  // namespace mov::view

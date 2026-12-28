@@ -40,6 +40,8 @@
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/map_description.hpp"
 #include "mov/view/pick.hpp"
+#include "mov/view/project_payload.hpp"
+#include "mov/view/ring_step.hpp"
 #include "mov/view/station_payload.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -109,6 +111,24 @@ namespace {
           },
           [](const view::ProjectStationRef&) { return QJsonObject{}; }},
       ref);
+}
+
+/// Adds to `properties` how wide the rings are that `ref` stands in, where
+/// several layers have a station (view::nest_rings).
+[[nodiscard]] QJsonObject with_nest(QJsonObject properties,
+                                    const ProjectLayerListModel& projects,
+                                    const view::StationRef& ref) {
+  const auto* const station = std::get_if<view::ProjectStationRef>(&ref);
+  const view::RingStep widest =
+      station != nullptr
+          ? view::ring_of(projects.rings(station->layer), station->station)
+                .widest
+          : view::RingStep{};
+  if (widest != view::RingStep{}) {
+    properties.insert(to_qstring(view::project_feature::widest),
+                      static_cast<int>(widest.index()));
+  }
+  return properties;
 }
 
 [[nodiscard]] QString collection_of(const QJsonArray& features) {
@@ -200,7 +220,7 @@ StationMark MapMarks::mark_of(const std::optional<view::StationRef>& ref,
     return StationMark{};
   }
   return StationMark::of(*facts.at, std::move(facts.name), set_.slot_of(*ref),
-                         properties);
+                         with_nest(properties, sources_.projects, *ref));
 }
 
 void MapMarks::on_installed(core::DataSource source) {
@@ -217,13 +237,14 @@ void MapMarks::on_installed(core::DataSource source) {
 void MapMarks::update_compared() {
   QJsonArray features;
   for (const ComparedMark& mark : compared_marks(set_, sources_)) {
+    const QJsonObject properties{
+        {to_qstring(view::compare_feature::letter), letter_of(mark.slot)},
+        {to_qstring(view::compare_feature::highlighted),
+         mark.id == set_.highlighted()},
+        {to_qstring(view::compare_feature::level),
+         static_cast<int>(mark.level)}};
     features.append(point_feature(
-        mark.at,
-        {{to_qstring(view::compare_feature::letter), letter_of(mark.slot)},
-         {to_qstring(view::compare_feature::highlighted),
-          mark.id == set_.highlighted()},
-         {to_qstring(view::compare_feature::level),
-          static_cast<int>(mark.level)}}));
+        mark.at, with_nest(properties, sources_.projects, mark.station)));
   }
   QString compared = collection_of(features);
   if (compared != compared_) {

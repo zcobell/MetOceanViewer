@@ -12,6 +12,7 @@
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/view/project_payload.hpp"
+#include "mov/view/ring_step.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/station_payload.hpp"
 #include "mov/view/station_ref.hpp"
@@ -40,9 +41,11 @@ struct CatalogPickLayer {
 };
 
 /// A visible project layer: every station of its payload is drawn, as a
-/// project marker, at project_layer_rank.
+/// project marker, at project_layer_rank, but those whose ring is not
+/// (RingPlace). `rings` is as nest_rings gives it, and as the map draws them.
 struct ProjectPickLayer {
   const ProjectPayload& payload;
+  std::span<const RingPlace> rings{};
 };
 
 using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
@@ -58,9 +61,11 @@ inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 /// in the order given). Distances are on the Mercator plane, the shorter
 /// way round across the antimeridian, as the map draws markers.
 /// 1. A hit is a station whose drawn disc (marker_radius of its layer's
-///    marker at scale.zoom()) holds the pointer, edge included. The first
-///    layer by (rank, position in `layers`) with a hit wins, and in it the
-///    hit by (distance, position in the payload).
+///    marker at scale.zoom(), or project_radius of its ring) holds the
+///    pointer, edge included. The first layer by (rank, position in
+///    `layers`) with a hit wins, and in it the hit by (distance, position in
+///    the payload). Of nested rings the innermost that holds the pointer
+///    wins, since its layer is the first of theirs.
 /// 2. With no hit, the station by (distance, rank, position in `layers`,
 ///    position in the payload) within `tolerance` of its center wins.
 /// nullopt when neither finds one.

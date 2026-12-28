@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <chrono>
+#include <cstddef>
+#include <expected>
+#include <optional>
+#include <vector>
+
+#include "mov/core/datum.hpp"
+#include "mov/core/unit_system.hpp"
+#include "mov/view/layer_id.hpp"
+#include "mov/view/series_settings.hpp"
+
+namespace mov::app {
+
+class DisplaySetting;
+class ProjectLayerListModel;
+struct ProjectLayer;
+struct StationLayer;
+
+/// What the "Shift…" dialog of a project layer edits (docs/phase6-design.md
+/// §2.1): how far each column's values move, onto which datum, and how much
+/// later every time is. Nothing changes until apply().
+///
+/// Heights are entered in the display units as they were at open(), anything
+/// else in the series' own. A field that was not edited keeps the amount the
+/// layer has, of which it shows three decimals.
+///
+/// Registered for QML by ui as the uncreatable type `ShiftForm`. GUI thread.
+/// Not final: QML's registration derives from it.
+class ShiftForm : public QObject {
+  Q_OBJECT
+  /// It has a layer to edit: from open() until close(), and until the layer
+  /// goes.
+  Q_PROPERTY(bool active READ active NOTIFY changed FINAL)
+  Q_PROPERTY(QString layerName READ layerName NOTIFY changed FINAL)
+  /// The layer's series, "Water level", "Wind speed", and the one edited.
+  Q_PROPERTY(QStringList columnNames READ columnNames NOTIFY changed FINAL)
+  Q_PROPERTY(int column READ column WRITE setColumn NOTIFY changed FINAL)
+  /// The edited one as the file has it: "Water level, m above NAVD88".
+  Q_PROPERTY(QString columnLine READ columnLine NOTIFY changed FINAL)
+  /// It is a height: it can be raised, or put on another datum.
+  Q_PROPERTY(bool isHeight READ isHeight NOTIFY changed FINAL)
+  /// What is added to every value of it, as typed, and in which unit.
+  Q_PROPERTY(QString amount READ amount WRITE setAmount NOTIFY changed FINAL)
+  Q_PROPERTY(QString amountUnit READ amountUnit NOTIFY changed FINAL)
+  /// How many hours later every value of the layer is, as typed.
+  Q_PROPERTY(QString hours READ hours WRITE setHours NOTIFY changed FINAL)
+  /// "NAVD88"; empty when nobody says which it is, and then the heights cannot
+  /// be put on another.
+  Q_PROPERTY(QString datumNow READ datumNow NOTIFY changed FINAL)
+  /// The heights are put on another datum, a row of datumNames; -1 before one
+  /// is chosen.
+  Q_PROPERTY(bool onAnotherDatum READ onAnotherDatum WRITE setOnAnotherDatum
+                 NOTIFY changed FINAL)
+  Q_PROPERTY(QStringList datumNames READ datumNames NOTIFY changed FINAL)
+  Q_PROPERTY(
+      int datumIndex READ datumIndex WRITE setDatumIndex NOTIFY changed FINAL)
+  /// "At Pensacola, the run's highest value goes from 1.82 m to 1.94 m."; empty
+  /// while there is a problem, or without a value.
+  Q_PROPERTY(QString example READ example NOTIFY changed FINAL)
+  /// Why it cannot be applied; empty when it can.
+  Q_PROPERTY(QString problem READ problem NOTIFY changed FINAL)
+  /// The layer has a shift that can be removed.
+  Q_PROPERTY(bool shifted READ shifted NOTIFY changed FINAL)
+
+ public:
+  /// Both must outlive the form.
+  ShiftForm(ProjectLayerListModel& layers, const DisplaySetting& display,
+            QObject* parent = nullptr);
+  ShiftForm(const ShiftForm&) = delete;
+  ShiftForm& operator=(const ShiftForm&) = delete;
+  ShiftForm(ShiftForm&&) = delete;
+  ShiftForm& operator=(ShiftForm&&) = delete;
+  ~ShiftForm() override;
+
+  /// Edits the layer in row `row`, from what it has; nothing for a row that
+  /// has no stations.
+  Q_INVOKABLE void open(int row);
+  /// Lets go of the layer.
+  Q_INVOKABLE void close();
+  /// Gives the layer what is entered; whether it could (problem is empty).
+  Q_INVOKABLE bool apply();
+  /// Takes every shift off the layer, that of its times too.
+  Q_INVOKABLE void removeShift();
+
+  [[nodiscard]] bool active() const { return layer() != nullptr; }
+  [[nodiscard]] QString layerName() const;
+  [[nodiscard]] QStringList columnNames() const;
+  [[nodiscard]] int column() const { return static_cast<int>(column_); }
+  void setColumn(int column);
+  [[nodiscard]] QString columnLine() const;
+  [[nodiscard]] bool isHeight() const;
+  [[nodiscard]] QString amount() const;
+  void setAmount(const QString& text);
+  [[nodiscard]] QString amountUnit() const;
+  [[nodiscard]] QString hours() const { return hours_; }
+  void setHours(const QString& text);
+  [[nodiscard]] QString datumNow() const;
+  [[nodiscard]] bool onAnotherDatum() const;
+  void setOnAnotherDatum(bool another);
+  [[nodiscard]] QStringList datumNames() const;
+  [[nodiscard]] int datumIndex() const;
+  void setDatumIndex(int index);
+  [[nodiscard]] QString example() const;
+  [[nodiscard]] QString problem() const;
+  [[nodiscard]] bool shifted() const;
+
+ Q_SIGNALS:
+  /// Any of the above.
+  void changed();
+
+ private:
+  /// What is entered for a column.
+  struct Draft {
+    QString amount;
+    bool another;
+    std::optional<core::VerticalDatum> onto;
+  };
+  /// The entries as settings, or why they are none.
+  using Entered = std::expected<view::SeriesSettings, QString>;
+
+  /// The layer edited, if it is still there; and its stations.
+  [[nodiscard]] const ProjectLayer* layer() const;
+  [[nodiscard]] const StationLayer* stations() const;
+  /// The edited column's draft; null without a layer.
+  [[nodiscard]] Draft* draft();
+  [[nodiscard]] const Draft* draft() const;
+  /// A column's meta once stated: what a shift starts from.
+  [[nodiscard]] core::SeriesMeta meta_of(const StationLayer& stations,
+                                         std::size_t column) const;
+  /// The draft that shows what column `column` has now.
+  [[nodiscard]] Draft draft_of(const StationLayer& stations,
+                               std::size_t column) const;
+  [[nodiscard]] QString hours_of(const StationLayer& stations) const;
+  [[nodiscard]] std::vector<core::VerticalDatum> datums() const;
+  /// The shift that column `column`'s draft asks for.
+  [[nodiscard]] std::expected<std::optional<view::ColumnShift>, QString>
+  shift_of(const StationLayer& stations, std::size_t column) const;
+  [[nodiscard]] std::expected<std::chrono::milliseconds, QString> later_of(
+      const StationLayer& stations) const;
+  [[nodiscard]] Entered entered() const;
+
+  ProjectLayerListModel& layers_;
+  const DisplaySetting& display_;
+  std::optional<view::LayerId> layer_;
+  core::UnitSystem units_ = core::UnitSystem::metric;
+  /// One for each column of the layer; empty without one.
+  std::vector<Draft> drafts_;
+  QString hours_;
+  std::size_t column_ = 0;
+};
+
+}  // namespace mov::app

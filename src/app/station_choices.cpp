@@ -20,6 +20,7 @@
 
 #include "mov/app/chart_color.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/layer_color.hpp"
 #include "mov/app/list_row.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
@@ -142,8 +143,8 @@ QVariant StationChoices::data(const QModelIndex& index, int role) const {
       return row.facts.name;
     case SourceRole:
       return row.facts.token;
-    case SlotRole:
-      return row.facts.palette_index();
+    case LayerColorRole:
+      return QVariant::fromValue(row.facts.layer_color());
     case NetworkRole:
       return row.facts.label;
     case DetailRole:
@@ -165,7 +166,7 @@ QVariant StationChoices::data(const QModelIndex& index, int role) const {
 QHash<int, QByteArray> StationChoices::roleNames() const {
   return {{NameRole, "name"},
           {SourceRole, "source"},
-          {SlotRole, "paletteSlot"},
+          {LayerColorRole, "layerColor"},
           {NetworkRole, "network"},
           {DetailRole, "detail"},
           {SelectedRole, "selected"},

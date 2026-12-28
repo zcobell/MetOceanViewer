@@ -42,6 +42,7 @@
 #include "mov/app/settings_page.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
+#include "mov/app/shift_form.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
@@ -49,6 +50,7 @@
 #include "mov/app/stations_here.hpp"
 #include "mov/app/tile_cache_clearer.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/units_form.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/app/usgs_key_setting.hpp"
 #include "mov/app/zone_source.hpp"
@@ -162,6 +164,9 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::SidePanelState* sidePanel READ sidePanel CONSTANT FINAL)
   Q_PROPERTY(mov::app::ProjectLayerListModel* projectLayers READ projectLayers
                  CONSTANT FINAL)
+  /// What the dialogs of a project layer's menu edit.
+  Q_PROPERTY(mov::app::ShiftForm* shiftForm READ shiftForm CONSTANT FINAL)
+  Q_PROPERTY(mov::app::UnitsForm* unitsForm READ unitsForm CONSTANT FINAL)
   Q_PROPERTY(mov::app::AddData* addData READ addData CONSTANT FINAL)
 
  public:
@@ -224,6 +229,8 @@ class AppState : public QObject {
   [[nodiscard]] ProjectLayerListModel* projectLayers() noexcept {
     return &project_layers_;
   }
+  [[nodiscard]] ShiftForm* shiftForm() noexcept { return &shift_form_; }
+  [[nodiscard]] UnitsForm* unitsForm() noexcept { return &units_form_; }
   [[nodiscard]] AddData* addData() noexcept { return &add_data_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
@@ -277,6 +284,8 @@ class AppState : public QObject {
   SettingsPage settings_page_;
   SidePanelState side_panel_;
   UsgsKeySetting usgs_key_;
+  ShiftForm shift_form_;
+  UnitsForm units_form_;
   AddData add_data_;
 };
 

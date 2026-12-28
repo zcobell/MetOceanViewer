@@ -5,8 +5,9 @@ import QtQuick
 import QtQuick.Templates as T
 
 // One row of a Menu (docs/gui-design.md §6.4): an icon, its text, an
-// optional second line of detail, and at the right a shortcut hint or,
-// for a submenu, a chevron.
+// optional second line of detail, and at the right a hint (the shortcut, or
+// what is chosen now) and, for a submenu, a chevron. The row of a submenu has
+// that Menu's `glyph` and `hint`.
 //
 //     MenuRow {
 //         glyph: Icons.settings
@@ -26,12 +27,13 @@ T.MenuItem {
 
     // An Icons codepoint drawn before the text; none when empty (the text
     // stays aligned with the other rows'). Unused by a checkable row.
-    property string glyph: ""
+    property string glyph: (control.subMenu as Menu)?.glyph ?? ""
     // A second line under the text, in a smaller, lighter type.
     property string detail: ""
-    // The shortcut shown at the right ("Ctrl ,"). Text only: the shortcut
-    // itself is the caller's Shortcut or Action.
-    property string shortcutHint: ""
+    // The shortcut shown at the right ("Ctrl ,"), or the value that the row
+    // would change ("+0.12 m"). Text only: the shortcut itself is the caller's
+    // Shortcut or Action.
+    property string shortcutHint: (control.subMenu as Menu)?.hint ?? ""
 
     implicitWidth: Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, control.implicitContentWidth + control.leftPadding + control.rightPadding)
     implicitHeight: Math.max(control.implicitBackgroundHeight + control.topInset + control.bottomInset, control.implicitContentHeight + control.topPadding + control.bottomPadding)
@@ -97,21 +99,21 @@ T.MenuItem {
             }
         }
 
-        // The shortcut hint, or a submenu's chevron, at the right edge.
+        // The hint, then a submenu's chevron, at the right edge.
         Item {
             id: trailing
 
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            implicitWidth: control.subMenu !== null ? chevron.implicitWidth : control.shortcutHint !== "" ? hint.implicitWidth : 0
+            implicitWidth: (control.shortcutHint !== "" ? hint.implicitWidth : 0) + (control.subMenu !== null ? chevron.implicitWidth : 0)
 
             TextLabel {
                 id: hint
 
-                anchors.right: parent.right
+                anchors.right: control.subMenu !== null ? chevron.left : parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                visible: control.subMenu === null && control.shortcutHint !== ""
+                visible: control.shortcutHint !== ""
                 // The least gap between the text and the hint.
                 leftPadding: Tokens.space6
                 text: control.shortcutHint

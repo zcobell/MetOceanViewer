@@ -46,6 +46,10 @@ ModalHost {
     // The footer's buttons, laid out left to right at its right end.
     property alias buttons: buttonRow.data
 
+    // A button apart from those, at the footer's left end: what undoes, say. None
+    // that is visible takes no room.
+    property alias leadingButtons: leadingRow.data
+
     // The dialog's one content child: the frame's layout. The body goes
     // into bodyPane, not here.
     contentData: Item {
@@ -184,7 +188,7 @@ ModalHost {
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
-            implicitWidth: buttonRow.implicitWidth + 2 * Tokens.space6
+            implicitWidth: buttonRow.implicitWidth + (leadingRow.implicitWidth > 0 ? leadingRow.implicitWidth + Tokens.space6 : 0) + 2 * Tokens.space6
             implicitHeight: buttonRow.implicitHeight + 2 * Tokens.space4
             height: footer.implicitHeight
             visible: footer.hasButtons
@@ -194,6 +198,17 @@ ModalHost {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
+            }
+
+            // First: Tab reaches it first, as it stands.
+            Row {
+                id: leadingRow
+
+                objectName: "leadingButtons"
+                anchors.left: parent.left
+                anchors.leftMargin: Tokens.space6
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Tokens.space2
             }
 
             Row {

@@ -52,6 +52,9 @@ mov_add_test(
         test_export_words.cpp
         test_first_run.cpp
         test_geo_point.cpp
+        test_layer_forms.cpp
+        test_layer_settings.cpp
+        test_layer_words.cpp
         test_list_row.cpp
         test_locale_country.cpp
         test_map_camera.cpp

@@ -7,7 +7,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
+#include <format>
 #include <limits>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "mov/core/geo.hpp"
@@ -15,6 +18,7 @@
 #include "mov/core/point_index.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/project_payload.hpp"
+#include "mov/view/ring_step.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {
@@ -81,12 +85,13 @@ TEST_CASE("the project source holds every layer's features, in order",
           R"({"type":"FeatureCollection","features":[]})");
   }
   SECTION("one is its own collection") {
-    const std::vector<const view::ProjectPayload*> one{&a};
+    const std::vector<view::SourceLayer> one{{.payload = &a}};
     CHECK(view::project_source(one) ==
           R"({"type":"FeatureCollection","features":[)" + a.features() + "]}");
   }
   SECTION("several, an empty one among them") {
-    const std::vector<const view::ProjectPayload*> all{&b, &empty, &a};
+    const std::vector<view::SourceLayer> all{
+        {.payload = &b}, {.payload = &empty}, {.payload = &a}};
     CHECK(
         view::project_source(all) ==
         R"({"type":"FeatureCollection","features":[)"
@@ -94,4 +99,32 @@ TEST_CASE("the project source holds every layer's features, in order",
         R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-95,28]},"properties":{"layer_2":true}},)"
         R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-87.2,30.4]},"properties":{"layer_1":true}}]})");
   }
+}
+
+TEST_CASE("a nested ring's step is a property of its feature",
+          "[view][payload]") {
+  const std::vector places{at(1, 2), at(3, 4), at(5, 6), at(7, 8)};
+  const auto payload = view::build_project_payload(view::LayerId{7}, places);
+  const view::LayerRings rings{
+      {},
+      {.step = view::RingStep::make(1), .widest = view::RingStep::all[1]},
+      {.step = view::RingStep::make(2), .widest = view::RingStep::all[2]},
+      {.step = std::nullopt, .widest = view::RingStep::all[2]}};
+  const auto feature = [](const char* coordinates, const char* properties) {
+    return std::format(
+        R"({{"type":"Feature","geometry":{{"type":"Point","coordinates":[{}]}},"properties":{{"layer_7":true{}}}}})",
+        coordinates, properties);
+  };
+  const std::string nested = feature("2,1", "") + ',' +
+                             feature("4,3", R"(,"ring_2":true)") + ',' +
+                             feature("6,5", R"(,"ring_3":true)") + ',' +
+                             feature("8,7", R"(,"undrawn":true)");
+  CHECK(payload.features_with(rings) == nested);
+  CHECK(payload.features_with({}) == payload.features());
+  // Only the nested layer is written anew.
+  const auto other = view::build_project_payload(view::LayerId{8}, places);
+  CHECK(view::project_source(std::vector<view::SourceLayer>{
+            {.payload = &payload, .rings = rings}, {.payload = &other}}) ==
+        R"({"type":"FeatureCollection","features":[)" + nested + ',' +
+            other.features() + "]}");
 }

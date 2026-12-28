@@ -14,7 +14,7 @@ CardHeading {
     required property Details details
 
     // The source's row of Tokens.sourceStyles.
-    readonly property var style: Tokens.sourceStyle(heading.details.sourceToken, heading.details.sourceSlot)
+    readonly property var style: Tokens.sourceStyle(heading.details.sourceToken, heading.details.sourceColor)
 
     badgeColor: heading.style.color
     badgeGlyph: heading.style.glyph

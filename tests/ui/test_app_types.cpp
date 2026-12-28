@@ -128,6 +128,9 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("mapbox").value<QObject*>() == state.mapbox());
   CHECK(probe.property("mapboxUnread").toBool());
   CHECK(probe.property("selection").value<QObject*>() == state.selection());
+  CHECK(probe.property("shiftForm").value<QObject*>() == state.shiftForm());
+  CHECK(probe.property("unitsForm").value<QObject*>() == state.unitsForm());
+  CHECK(probe.property("noForms").toBool());
   CHECK(probe.property("query").value<QObject*>() == state.query());
   CHECK(probe.property("rangeNames").toStringList() ==
         QStringList{

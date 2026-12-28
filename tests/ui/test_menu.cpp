@@ -68,6 +68,8 @@ const QByteArray button_with_menu = R"(
       Menu {
         objectName: "recent"
         title: "Open recent"
+        glyph: Icons.history
+        hint: "3 files"
         MenuRow { objectName: "hindcast"; text: "hindcast.movs" }
       }
     }

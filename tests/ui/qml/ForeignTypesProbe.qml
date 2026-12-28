@@ -41,6 +41,9 @@ Item {
     readonly property AlsoHere alsoHere: probe.appState.alsoHere
     readonly property OverlapTrial overlapTrial: probe.appState.overlapTrial
     readonly property bool trialOfList: probe.overlapTrial.version === OverlapTrial.List && probe.overlapTrial.opensOn === OverlapTrial.SecondClick
+    readonly property ShiftForm shiftForm: probe.appState.shiftForm
+    readonly property UnitsForm unitsForm: probe.appState.unitsForm
+    readonly property bool noForms: !probe.shiftForm.active && !probe.unitsForm.active
     readonly property Query query: probe.appState.query
     readonly property RangeField range: probe.query
     readonly property list<string> rangeNames: probe.query.rangeNames

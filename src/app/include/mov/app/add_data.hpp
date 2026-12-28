@@ -42,7 +42,7 @@ namespace mov::app {
 class NetcdfQueue;
 class NotificationListModel;
 class ProjectLayerListModel;
-struct ProjectLayerData;
+struct StationContent;
 
 /// A file of Add data's list, as AddData follows it.
 struct AddFile {
@@ -70,7 +70,7 @@ struct AddFile {
   /// given twice, so a gap is harmless.
   view::LayerId layer;
   /// Its layer, built and waiting for the files before it to end.
-  std::shared_ptr<const ProjectLayerData> built = nullptr;
+  std::shared_ptr<const StationContent> built = nullptr;
   /// Its layer is being built (after the read): "Preparing the layer…".
   bool building = false;
   /// Its running stage is on the netCDF queue (detection or the read).
@@ -194,8 +194,8 @@ class AddFileListModel : public QAbstractListModel {
 ///   at once (the others wait, so Details and the map's work still get
 ///   threads); the kinds that need options (AddRoute::later) and the unreadable
 ///   ones are listed with the reason. A read becomes a layer on the pool
-///   (build_project_layer); the layers join ProjectLayerListModel in the order
-///   their files came.
+///   (build_station_content); the layers join ProjectLayerListModel in the
+///   order their files came.
 /// - Each file shows its own status: waiting, then running (detecting,
 ///   reading), then where it ended. cancel(row) stops it at once while it
 ///   waits, and at its reader's next stop poll while it is read. A stage
@@ -307,8 +307,7 @@ class AddData : public ToastSource {
   void read_text(std::uint64_t key, io::FileType kind);
   void start_text(std::uint64_t key, io::FileType kind);
   void on_read(std::uint64_t key, QueuedRead<TableRead> read);
-  void on_built(std::uint64_t key,
-                std::shared_ptr<const ProjectLayerData> data);
+  void on_built(std::uint64_t key, std::shared_ptr<const StationContent> data);
   /// Adds the built layers whose files came before every file still under
   /// way, in the order the files came.
   void commit_in_order();

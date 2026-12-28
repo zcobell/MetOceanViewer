@@ -71,6 +71,8 @@ mov_add_module(
         first_run.cpp
         fly_out_layout.cpp
         keychain_thread.cpp
+        layer_color.cpp
+        layer_words.cpp
         locale_country.cpp
         map_camera.cpp
         map_marks.cpp
@@ -107,6 +109,7 @@ mov_add_module(
         settings_store.cpp
         settings_toasts.cpp
         settings_writer.cpp
+        shift_form.cpp
         side_panel_state.cpp
         station_choices.cpp
         station_facts.cpp
@@ -117,6 +120,7 @@ mov_add_module(
         stations_here.cpp
         timer.cpp
         to_message.cpp
+        units_form.cpp
         usgs_key.cpp
         usgs_key_setting.cpp
         view_box.cpp
@@ -153,6 +157,7 @@ mov_add_module(
         include/mov/app/first_run.hpp
         include/mov/app/fly_out_layout.hpp
         include/mov/app/geo_point.hpp
+        include/mov/app/layer_color.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/map_marks.hpp
         include/mov/app/map_pointer.hpp
@@ -175,6 +180,7 @@ mov_add_module(
         include/mov/app/settings_page.hpp
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp
+        include/mov/app/shift_form.hpp
         include/mov/app/side_panel_state.hpp
         include/mov/app/station_choices.hpp
         include/mov/app/station_fetch.hpp
@@ -182,6 +188,7 @@ mov_add_module(
         include/mov/app/station_search.hpp
         include/mov/app/stations_here.hpp
         include/mov/app/toast.hpp
+        include/mov/app/units_form.hpp
         include/mov/app/usgs_key_setting.hpp
         include/mov/app/view_box.hpp
     PUBLIC_LINK mov::providers mov::view Qt6::Core

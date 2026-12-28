@@ -582,7 +582,10 @@ TEST_CASE("A project's row fades in, and out on Remove", "[ui][motion]") {
   CHECK(row()->opacity() < 1.0);
   REQUIRE(clock.pass_until([&] { return row()->opacity() == 1.0; }));
 
-  harness.click(*item_in(*row(), "remove"));
+  // As the menu's Remove does.
+  QObject* const menu = row()->findChild<QObject*>("projectMenu");
+  REQUIRE(menu != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(menu, "removeRequested"));
   CHECK(rig.state().projectLayers()->count() == 1);
   CHECK(clock.pass_until(
       [&] { return rig.state().projectLayers()->count() == 0; }));

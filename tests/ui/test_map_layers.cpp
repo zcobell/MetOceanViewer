@@ -43,6 +43,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRectF>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QThreadPool>
@@ -54,6 +55,7 @@
 #include <array>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -74,6 +76,7 @@
 #include <utility>
 #include <vector>
 
+#include "../app/project_layer_fixtures.hpp"
 #include "../providers/local_http_server.hpp"
 #include "map_beside_details.hpp"
 #include "maplibre_provider.hpp"
@@ -84,6 +87,7 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/layer_color.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
@@ -91,17 +95,21 @@
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/overlap_trial.hpp"
+#include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/shift_form.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
 #include "mov/app/stations_here.hpp"
 #include "mov/app/toast.hpp"
+#include "mov/app/units_form.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/units.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/key_file.hpp"
@@ -124,6 +132,8 @@
 #include "mov/view/basemap.hpp"
 #include "mov/view/compare_mark.hpp"
 #include "mov/view/marker.hpp"
+#include "mov/view/ring_step.hpp"
+#include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/view_scale.hpp"
 #include "window_ratio.hpp"
@@ -2901,7 +2911,9 @@ TEST_CASE("A project's stations are drawn in its palette color",
   using ProjectRole = mov::app::ProjectLayerListModel::Role;
   CHECK(projects.data(projects.index(0), ProjectRole::NameRole).toString() ==
         QStringLiteral("msl_small.imeds"));
-  CHECK(projects.data(projects.index(0), ProjectRole::SlotRole).toInt() == 0);
+  CHECK(projects.data(projects.index(0), ProjectRole::LayerColorRole)
+            .value<mov::app::LayerColor>()
+            .slot() == 0);
   projects.remove(1);
 
   // Its first station in its palette color, over the CO-OPS gauge at the
@@ -2942,6 +2954,198 @@ TEST_CASE("A project's stations are drawn in its palette color",
   static_cast<void>(rig.wait_for_settled_frames(20s));
   WARN("Screenshot: "
        << MapRig::save(window.grabWindow(), "project-layer.png").toStdString());
+}
+
+// Three layers of one file (docs/phase6-design.md §2.2): the innermost ring is
+// the first layer's, the others go round it, each in its layer's color.
+TEST_CASE("Stations at one place stand in nested rings",
+          "[map-layers][nested_rings]") {
+  mov::test::require_maplibre_provider();
+  // Over imagery the rings are filled: the inner ones must be on top.
+  const bool imagery = GENERATE(false, true);
+  CAPTURE(imagery);
+  MapRig rig{imagery
+                 ? MapRigOptions{.stored_mapbox_token = startup::stored_token,
+                                 .stored_basemap =
+                                     mov::view::Basemap::mapbox_satellite}
+                 : MapRigOptions{}};
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  for (const char* const name : {"first", "second", "third"}) {
+    mov::test::app::add_project(projects, "io/imeds/msl_small.imeds",
+                                QString::fromLatin1(name));
+  }
+  // Colors that nothing else on the map has.
+  const std::array colors{QColor{0xff, 0x00, 0xff}, QColor{0x00, 0xaa, 0x00},
+                          QColor{0x00, 0x00, 0xff}};
+  for (int row = 0; row < 3; ++row) {
+    projects.setOwnColor(row, colors.at(static_cast<std::size_t>(row)).name());
+  }
+  const QGeoCoordinate station{39.355, -74.4183};
+  rig.look_at(station, dot_zoom);
+  const double ratio = rig.window().devicePixelRatio();
+  // In the ring of `step`, half way through its stroke, right of the station.
+  const auto on_ring = [&](std::size_t step) {
+    // Qt Location's zoom level is the style zoom plus one.
+    const auto zoom = mov::view::StyleZoom::make(dot_zoom - 1).value();
+    const double radius =
+        mov::view::project_radius(
+            zoom, mov::test::must(mov::view::RingStep::make(step)))
+            .value();
+    return rig.pixel_of(station) +
+           QPoint{static_cast<int>(std::lround((radius - 1.0) * ratio)), 0};
+  };
+  const auto shows = [&](const QImage& frame, std::size_t step,
+                         const QColor& color) {
+    return count_near(frame, on_ring(step), 1, color, 40) >= 2;
+  };
+
+  SECTION("three, each in its color") {
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return shows(frame, 0, colors[0]) and shows(frame, 1, colors[1]) and
+                 shows(frame, 2, colors[2]);
+        },
+        "nested-rings-failed.png"));
+    WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                        imagery ? "nested-rings-imagery.png"
+                                                : "nested-rings.png")
+                               .toStdString());
+  }
+  SECTION("two, once one is hidden") {
+    projects.setShown(1, false);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return shows(frame, 0, colors[0]) and shows(frame, 1, colors[2]) and
+                 not shows(frame, 2, colors[2]);
+        },
+        "nested-rings-two-failed.png"));
+  }
+  SECTION("a click on the outermost selects its station") {
+    const double outer = mov::view::project_radius(
+                             mov::view::StyleZoom::make(dot_zoom - 1).value(),
+                             mov::view::RingStep::all.back())
+                             .value();
+    rig.click_at(rig.scene_of(station) + QPointF{outer - 1.0, 0.0});
+    const auto selected = rig.state().selection()->current();
+    REQUIRE(selected.has_value());
+    const auto* const ref =
+        std::get_if<mov::view::ProjectStationRef>(&*selected);
+    REQUIRE(ref != nullptr);
+    CHECK(ref->layer == projects.layers()[2].id);
+  }
+}
+
+// For review: the menu of a project layer and the dialogs it opens
+// (docs/phase6-design.md §2.1), as layer-<what>-<size>-<light|dark>.png.
+// Hidden: 32 pictures; run it by name.
+TEST_CASE("Screenshots of a project layer's menu and dialogs",
+          "[.][screenshot][layer-screenshot]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  const auto shift = [&](double metres, std::chrono::milliseconds later) {
+    const mov::app::ProjectLayer& layer = projects.layers().back();
+    auto fields = stations_of(layer)->set.series.fields();
+    if (metres != 0.0) {
+      fields.columns[0].shift = mov::view::Raise{
+          mov::core::Length::in(metres, mov::core::LengthUnit::meter)};
+    }
+    fields.later = later;
+    projects.set_series(layer.id, mov::view::SeriesSettings::make(
+                                      stations_of(layer)->data->table->schema(),
+                                      std::move(fields))
+                                      .value());
+  };
+  const auto add = [&](const char* name) {
+    static_cast<void>(mov::test::app::add_table(
+        projects, mov::test::app::run_table(), QString::fromLatin1(name)));
+  };
+  add("Fine mesh");
+  add("Coarse mesh");
+  shift(0.12, 0ms);
+  add("ivan_sensitivity_levee_marsh_fort.61.nc");
+  shift(0.0, 1h);
+  mov::test::app::add_project(projects, "io/imeds/msl_small.imeds",
+                              QStringLiteral("pensacola_usace.imeds"));
+  for (int row = 0; row < 3; ++row) {
+    projects.setModel(row, true);
+  }
+  projects.setShown(3, false);
+  rig.look_at(QGeoCoordinate{30.3, -87.6}, 9);
+
+  QQuickWindow& window = rig.window();
+  const auto object = [&window](const char* name) {
+    auto* const found = window.findChild<QObject*>(QString::fromLatin1(name));
+    INFO(name);
+    REQUIRE(found != nullptr);
+    return found;
+  };
+  const auto open = [](QObject& popup) {
+    REQUIRE(QMetaObject::invokeMethod(&popup, "open"));
+    REQUIRE(mov::test::drive_until(
+        [&] { return popup.property("opened").toBool(); }, 5s));
+  };
+  const auto close = [](QObject& popup) {
+    REQUIRE(QMetaObject::invokeMethod(&popup, "close"));
+    REQUIRE(mov::test::drive_until(
+        [&] { return not popup.property("visible").toBool(); }, 5s));
+  };
+  for (const QSize size : {QSize{1280, 800}, QSize{960, 600}}) {
+    window.resize(size);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.map().height() == size.height(); }, 5s));
+    rig.state().sidePanel()->setOpen(true);
+    for (const bool dark : {false, true}) {
+      rig.state().appearance()->setTheme(
+          dark ? mov::app::Appearance::Theme::Dark
+               : mov::app::Appearance::Theme::Light);
+      const auto shoot = [&](const char* what) {
+        static_cast<void>(rig.wait_for_settled_frames(10s));
+        const std::string name =
+            std::format("layer-{}-{}x{}-{}.png", what, size.width(),
+                        size.height(), dark ? "dark" : "light");
+        WARN("Screenshot: "
+             << MapRig::save(window.grabWindow(), name.c_str()).toStdString());
+      };
+      auto* const row = object("projectRow1");
+      auto* const menu = row->findChild<QObject*>("projectMenu");
+      REQUIRE(menu != nullptr);
+      open(*menu);
+      auto* const colors = menu->findChild<QObject*>("colorMenu");
+      REQUIRE(colors != nullptr);
+      REQUIRE(menu->setProperty("currentIndex", 1));
+      shoot("menu");
+      open(*colors);
+      shoot("colors");
+      close(*colors);
+      close(*menu);
+      for (const auto& [name, what] : {std::pair{"shiftDialog", "shift"},
+                                       std::pair{"unitsDialog", "units"}}) {
+        auto* const dialog = object(name);
+        REQUIRE(QMetaObject::invokeMethod(dialog, "edit", Q_ARG(int, 1)));
+        REQUIRE(mov::test::drive_until(
+            [&] { return dialog->property("opened").toBool(); }, 5s));
+        shoot(what);
+        if (std::string_view{what} == "shift") {
+          rig.state().shiftForm()->setOnAnotherDatum(true);
+          rig.state().shiftForm()->setAmount(QStringLiteral("0.12 m"));
+          shoot("shift-problem");
+        } else {
+          rig.state().unitsForm()->setColumn(2);
+          shoot("units-stated");
+        }
+        close(*dialog);
+      }
+      auto* const rename = object("renameDialog");
+      REQUIRE(QMetaObject::invokeMethod(
+          rename, "rename", Q_ARG(int, 1),
+          Q_ARG(QString, QStringLiteral("Coarse mesh"))));
+      REQUIRE(mov::test::drive_until(
+          [&] { return rename->property("opened").toBool(); }, 5s));
+      shoot("rename");
+      close(*rename);
+    }
+  }
 }
 
 // For a human to look at, not a gate: the markers over New York Harbor on

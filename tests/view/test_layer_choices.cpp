@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// What the user can state of a file's series (mov/view/layer_choices.hpp).
+
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <ranges>
+#include <string_view>
+#include <vector>
+
+#include "mov/core/datum.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/units.hpp"
+#include "mov/view/layer_choices.hpp"
+
+namespace core = mov::core;
+namespace view = mov::view;
+using Names = std::vector<std::string_view>;
+
+namespace {
+
+/// What the menu shows. The units outlive the names.
+Names symbols(const std::vector<core::Unit>& units) {
+  return core::to_vector(units |
+                         std::views::transform([](const core::Unit& unit) {
+                           return core::symbol(unit);
+                         }));
+}
+
+}  // namespace
+
+TEST_CASE("every datum but a station's own can be chosen", "[view][choices]") {
+  for (const core::VerticalDatum datum : core::detail::all_datums) {
+    CAPTURE(core::to_string(datum));
+    CHECK(std::ranges::count(view::datum_choices, datum) ==
+          (datum == core::VerticalDatum::stnd ? 0 : 1));
+  }
+}
+
+TEST_CASE("every quantity but a difference can be chosen", "[view][choices]") {
+  const auto choices = view::quantity_choices();
+  CHECK(choices.size() == core::detail::quantity_registry.size() - 1);
+  CHECK(choices.front() == core::Quantity::water_level);
+  CHECK_FALSE(std::ranges::contains(choices, core::Quantity::difference));
+}
+
+TEST_CASE("a quantity is offered the units that measure it",
+          "[view][choices]") {
+  const auto of = [](core::Quantity q) { return view::unit_choices(q); };
+  const auto level = of(core::Quantity::water_level);
+  CHECK(symbols(level) == Names{"m", "ft", "in"});
+  const auto visibility = of(core::Quantity::visibility);
+  CHECK(symbols(visibility) == Names{"m", "ft", "in", "km", "mi", "nmi"});
+  const auto direction = of(core::Quantity::wind_direction);
+  CHECK(symbols(direction) == Names{"degree"});
+  for (const core::Quantity q : view::quantity_choices()) {
+    CAPTURE(core::token(q));
+    CHECK_FALSE(of(q).empty());
+  }
+}
+
+TEST_CASE("without a quantity every unit is offered", "[view][choices]") {
+  const auto any = view::unit_choices(core::GenericQuantity::value());
+  const Names names = symbols(any);
+  CHECK(std::ranges::contains(names, "m"));
+  CHECK(std::ranges::contains(names, "kt"));
+  CHECK(std::ranges::contains(names, "percent"));
+}

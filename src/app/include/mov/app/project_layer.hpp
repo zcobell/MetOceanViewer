@@ -6,24 +6,27 @@
 #include <QString>
 #include <expected>
 #include <memory>
+#include <optional>
+#include <variant>
+#include <vector>
 
+#include "mov/core/hwm.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/palette.hpp"
+#include "mov/view/mark_content.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
+#include "mov/view/station_settings.hpp"
 
 namespace mov::app {
 
-/// What a project layer is made of (docs/gui-design.md §4.9): the file a
+/// What a layer of stations is made of (docs/gui-design.md §4.9): the file a
 /// user added, as read, with what the map, search and Details need of it.
-/// Immutable once built; ProjectLayer adds what the user changes.
-struct ProjectLayerData {
-  /// The file's name, which names the layer ("gauges.imeds").
-  QString name;
+/// Immutable once built, and shared: the user's settings are StationLayer's.
+struct StationContent {
   /// What detection found.
   io::FileType kind;
   /// The stations and their series, as the reader gave them.
@@ -34,29 +37,57 @@ struct ProjectLayerData {
   view::SearchIndex search;
   /// The Data row's facts and Zoom to's box.
   view::ProjectSummary summary;
+  /// Each column's lowest and highest value, as the file has them
+  /// (view::column_extremes): what the shift's example is made with.
+  std::vector<std::optional<view::ColumnExtremes>> extremes;
 };
 
-/// One project layer in ProjectLayerListModel: its id and data, and what
-/// the user sets on it (its color, decision 56; whether it is shown).
+/// A layer of stations and what the user says of it.
+struct StationLayer {
+  /// Never null.
+  std::shared_ptr<const StationContent> data;
+  /// `set.series` fits the schema of `data`'s table.
+  view::StationSettings set;
+};
+
+/// A layer of high-water marks (docs/phase6-design.md §4). It has neither a
+/// role nor a shift, and its colors are those of its classes.
+struct MarkLayer {
+  /// Never null.
+  std::shared_ptr<const view::MarkContent> data;
+  core::ErrorClasses classes;
+  view::HwmPlotSettings plot;
+};
+
+/// One project layer in ProjectLayerListModel: what every layer has, and what
+/// its kind does.
 struct ProjectLayer {
   view::LayerId id;
-  view::PaletteSlot slot;
+  /// The file's name at first ("gauges.imeds"); the user may give another.
+  QString name;
   bool shown;
-  std::shared_ptr<const ProjectLayerData> data;
+  std::variant<StationLayer, MarkLayer> content;
 };
 
-/// A layer's data, or what the build threw (out of memory).
-using ProjectLayerBuild =
-    std::expected<std::shared_ptr<const ProjectLayerData>, fetch::Thrown>;
+/// `layer`'s stations; null for a layer of marks.
+[[nodiscard]] const StationLayer* stations_of(const ProjectLayer& layer);
 
-/// The data of a layer `id` from a file read as `table`. CPU work in the
+/// The box that holds all of `layer`; nullopt for an empty one.
+[[nodiscard]] std::optional<view::GeoBounds> bounds_of(
+    const ProjectLayer& layer);
+
+/// A layer's stations, or what the build threw (out of memory).
+using StationContentBuild =
+    std::expected<std::shared_ptr<const StationContent>, fetch::Thrown>;
+
+/// The stations of a layer `id` from a file read as `table`. CPU work in the
 /// file's size (the payload with its GeoJSON features, the index, the
-/// search entries): run it on the pool, never on the GUI thread (§3.4 rule
-/// 1). Everything the map's source needs of the layer is made here, so a
-/// layer that is added is drawn: joining the layers' features cannot fail
+/// search entries, the extremes): run it on the pool, never on the GUI thread
+/// (§3.4 rule 1). Everything the map's source needs of the layer is made here,
+/// so a layer that is added is drawn: joining the layers' features cannot fail
 /// (ProjectLayerListModel). `table` must not be null.
-[[nodiscard]] ProjectLayerBuild build_project_layer(
-    view::LayerId id, QString name, io::FileType kind,
+[[nodiscard]] StationContentBuild build_station_content(
+    view::LayerId id, io::FileType kind,
     std::shared_ptr<const core::StationTable> table) noexcept;
 
 }  // namespace mov::app

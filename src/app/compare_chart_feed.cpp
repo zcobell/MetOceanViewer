@@ -26,6 +26,7 @@
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
@@ -39,13 +40,15 @@
 namespace mov::app {
 namespace {
 
-/// The name of `station`'s line under `measure`.
+/// The name of `station`'s line under `measure`, with the series' note: that
+/// its layer is shifted.
 [[nodiscard]] QString label_of(const QString& station,
                                const view::ShownSeries& series,
                                view::Measure measure) {
-  return view::is_stand_in(measure, series)
-             ? QStringLiteral("%1 (predicted)").arg(station)
-             : station;
+  const QString name = view::is_stand_in(measure, series)
+                           ? QStringLiteral("%1 (predicted)").arg(station)
+                           : station;
+  return to_qstring(view::with_note(name.toStdString(), series.note()));
 }
 
 /// The time all of `lines` cover.

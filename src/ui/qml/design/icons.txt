@@ -44,6 +44,14 @@ unfold_less
 language
 add
 
+# Data tab: a project layer's menu; its dialogs
+more_vert
+edit
+palette
+colorize
+straighten
+swap_vert
+
 # Details panel: favorite, download, expand, close, Retry; Compare's Remove all
 star
 playlist_remove

@@ -176,6 +176,8 @@ CompareData::CompareData(CompareDataSources sources, FetchProviders providers,
                    &CompareData::on_choice_changed);
   QObject::connect(display_, &DisplaySetting::changed, this,
                    &CompareData::on_display_changed);
+  QObject::connect(projects_, &ProjectLayerListModel::settingsChanged, this,
+                   &CompareData::on_display_changed);
   for (const auto& member : set_->members()) {
     if (member) {
       on_added(*member);
@@ -502,21 +504,21 @@ void CompareData::show_project(MemberId id,
   if (not std::holds_alternative<Asked>(entry(id)->question)) {
     return;  // unreachable: a halted fetch has no outcome
   }
-  const ProjectLayer* const layer = projects_->find(station.layer);
-  if (layer == nullptr) {
+  std::optional<ProjectSeries> raw = series_of(*projects_, station);
+  if (not raw) {
     // Unreachable: AppState has CompareSet::forget_layer follow
     // ProjectLayerListModel::removed, so a layer's members leave with it.
     qWarning("CompareData: a member of no layer");
     set_state(id, task_failed());
     return;
   }
-  const ProjectSeries raw{.layer = layer->data, .station = station.station};
   if (const auto* const shown = std::get_if<Ready>(&details_->state());
-      shown != nullptr and source_of(shown->arrival) == SeriesSource{raw}) {
+      shown != nullptr and source_of(shown->arrival) == SeriesSource{*raw}) {
     take_seed(id, *shown);
     return;
   }
-  to_display(id, ProjectArrival{.raw = raw, .station = station}, std::nullopt);
+  to_display(id, ProjectArrival{.raw = *std::move(raw), .station = station},
+             std::nullopt);
 }
 
 // ---- The seed ----
@@ -562,6 +564,12 @@ void CompareData::take_seed(MemberId id, const Ready& seed) {
 
 // ---- The displays ----
 
+bool CompareData::is_current(MemberId id, const Ready& ready) const {
+  return ready.inputs == inputs_of(id) and
+         source_of(ready.arrival) ==
+             source_of(up_to_date(ready.arrival, *projects_));
+}
+
 DisplayInputs CompareData::inputs_of(MemberId id) const {
   return display_inputs(display_->choice(),
                         view::station_choice(set_->find(id)->choice));
@@ -575,7 +583,7 @@ void CompareData::on_display_changed() {
     if (ready == nullptr) {
       continue;  // a display to come reads the inputs then
     }
-    if (ready->inputs == inputs_of(id)) {  // changed back
+    if (is_current(id, *ready)) {  // changed back
       drop(take_display(*member));
       continue;
     }
@@ -605,6 +613,7 @@ void CompareData::drop(Display display) {
 
 void CompareData::put_due(MemberId id, Entry& entry, Arrival arrival,
                           std::optional<DerivedSeries> held) const {
+  arrival = up_to_date(std::move(arrival), *projects_);
   const Derivation wanted{.source = source_of(arrival),
                           .inputs = derivation_inputs(inputs_of(id))};
   const auto* const under_way = std::get_if<Derivation>(&entry.display);
@@ -641,6 +650,7 @@ bool CompareData::make_next_display() {
 
 void CompareData::make_display(MemberId id, Entry& entry, DisplayDue due) {
   const DisplayInputs inputs = inputs_of(id);
+  due.arrival = up_to_date(std::move(due.arrival), *projects_);
   const Derivation wanted{.source = source_of(due.arrival),
                           .inputs = derivation_inputs(inputs)};
   entry.display = wanted;
@@ -682,9 +692,9 @@ void CompareData::on_displayed(MemberId id, std::uint64_t key, Arrival arrival,
     Ready ready{.shown = std::make_shared<const Displayed>(*std::move(shown)),
                 .arrival = std::move(arrival),
                 .inputs = inputs};
-    if (inputs == inputs_of(id)) {
+    if (is_current(id, ready)) {
       set_state(id, std::move(ready));
-    } else {  // the units or the zone changed while it was made
+    } else {  // the units, the zone or the layer's settings changed meanwhile
       put_due(id, *member, ready.arrival, series_at_hand(ready));
       drop_on_pool(std::move(ready));
     }

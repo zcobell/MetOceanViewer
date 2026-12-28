@@ -61,3 +61,21 @@ TEST_CASE("an empty project has no span and no bounds", "[view][project]") {
                                         .span = std::nullopt,
                                         .bounds = std::nullopt});
 }
+
+TEST_CASE("a column's extremes name their stations", "[view][project]") {
+  const auto extremes =
+      view::column_extremes(table_of("% IMEDS\n% x\nNOAA UTC MSL\n"
+                                     "A 30.0 -88.0\n"
+                                     "2015 07 01 00 00 00 1.5\n"
+                                     "2015 07 02 00 00 00 -0.5\n"
+                                     "B 29.0 -87.0\n"
+                                     "2015 06 30 12 00 00 2.5\n"
+                                     "C 28.0 -87.0\n"
+                                     "2015 06 30 12 00 00 2.5\n"));
+  REQUIRE(extremes.size() == 1);
+  CHECK(extremes[0] ==
+        view::ColumnExtremes{
+            .lowest = {.value = -0.5, .station = core::StationIndex{0}},
+            .highest = {.value = 2.5, .station = core::StationIndex{1}}});
+  CHECK(view::column_extremes(core::StationTable{}).empty());
+}

@@ -8,10 +8,12 @@ import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // One project layer of the Data tab's "Projects" (docs/gui-design.md §6.6): its
-// palette swatch (a ring, as its markers are drawn), its name and the line
-// under it (stations and time span), then its eye (filled while the layer is
-// shown, struck while it is hidden), Zoom to and Remove. The model holds every
-// value: a button asks the model, and the row shows what the model then says.
+// swatch (a ring, as its markers are drawn), its name and the line under it
+// (what it is used as, and its datum or its shift), then its eye (filled while
+// the layer is shown, struck while it is hidden) and its menu (ProjectMenu). The
+// model holds every value: a button asks the model, and the row shows what the
+// model then says. Pointed at, the name shows in whole, with how many stations
+// and which days there are; a screen reader hears it with the eye.
 RowLayout {
     id: row
 
@@ -19,11 +21,22 @@ RowLayout {
     required property int index
     required property string name
     required property string detail
-    required property int paletteSlot
+    required property string facts
+    required property layerColor layerColor
     required property bool shown
     required property bool canZoom
-    // The model, which shows, zooms to and removes the layer.
+    required property bool hasStations
+    required property bool isModel
+    required property string shift
+    // The model, which shows, zooms to, colors and removes the layer.
     required property ProjectLayerListModel layers
+
+    readonly property alias menuButton: options
+
+    // A dialog is wanted for the layer.
+    signal renameRequested
+    signal unitsRequested
+    signal shiftRequested
 
     objectName: `projectRow${row.index}`
     Layout.fillWidth: true
@@ -37,14 +50,28 @@ RowLayout {
         radius: height / 2
         color: "transparent"
         border.width: 2
-        border.color: Tokens.sourceColor(Tokens.projectSource, row.paletteSlot)
+        border.color: Tokens.layerColor(row.layerColor)
         opacity: row.shown ? 1 : Tokens.disabledOpacity
     }
 
     ColumnLayout {
+        id: words
+
         Layout.fillWidth: true
         Layout.leftMargin: Tokens.space1
         spacing: 0
+
+        HoverHandler {
+            id: hover
+
+            onHoveredChanged: whole.visible = hover.hovered
+        }
+
+        ToolTip {
+            id: whole
+
+            text: row.facts === "" ? row.name : qsTr("%1 · %2").arg(row.name).arg(row.facts)
+        }
 
         TextLabel {
             Layout.fillWidth: true
@@ -57,6 +84,7 @@ RowLayout {
         }
 
         TextLabel {
+            objectName: "detail"
             Layout.fillWidth: true
             text: row.detail
             elide: Text.ElideRight
@@ -74,7 +102,7 @@ RowLayout {
         fillsWhenChecked: true
         glyph: row.shown ? Icons.visibility : Icons.visibility_off
         text: qsTr("Show %1").arg(row.name)
-        Accessible.description: row.detail
+        Accessible.description: [row.detail, row.facts].filter((part, i, all) => part !== "" && all.indexOf(part) === i).join(", ")
         onToggled: row.layers.setShown(row.index, eye.checked)
 
         Binding {
@@ -83,21 +111,54 @@ RowLayout {
     }
 
     IconButton {
-        objectName: "zoomTo"
+        id: options
+
+        objectName: "menuButton"
         // Buttons side by side: the name has the room.
         Layout.leftMargin: -row.spacing
-        glyph: Icons.recenter
-        text: qsTr("Zoom to %1").arg(row.name)
-        enabled: row.canZoom
-        onClicked: row.layers.zoomTo(row.index)
+        glyph: Icons.more_vert
+        text: qsTr("Options for %1").arg(row.name)
+        Accessible.role: Accessible.ButtonMenu
+        onClicked: menu.toggle()
+
+        ProjectMenu {
+            id: menu
+
+            objectName: "projectMenu"
+            // Beside the panel: the rows stay in view.
+            x: options.width
+            y: options.height
+            row: row.index
+            layerColor: row.layerColor
+            canZoom: row.canZoom
+            hasStations: row.hasStations
+            isModel: row.isModel
+            shift: row.shift
+            layers: row.layers
+            onRenameRequested: row.renameRequested()
+            onOwnColorRequested: ownColor.active = true
+            onUnitsRequested: row.unitsRequested()
+            onShiftRequested: row.shiftRequested()
+            onRemoveRequested: motion.remove()
+        }
     }
 
-    IconButton {
-        objectName: "remove"
-        Layout.leftMargin: -row.spacing
-        glyph: Icons.close
-        text: qsTr("Remove %1").arg(row.name)
-        onClicked: motion.remove()
+    // Made when it is wanted, and gone with the layer.
+    Loader {
+        id: ownColor
+
+        active: false
+        visible: false
+        sourceComponent: OwnColorDialog {
+            objectName: "ownColorDialog"
+            selectedColor: Tokens.layerColor(row.layerColor)
+            onChosen: color => row.layers.setOwnColor(row.index, color)
+            onVisibleChanged: {
+                if (!visible)
+                    Qt.callLater(() => ownColor.active = false);
+            }
+            Component.onCompleted: open()
+        }
     }
 
     RowMotion {

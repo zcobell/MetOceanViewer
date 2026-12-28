@@ -123,7 +123,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | Details chart slot | a `Loader`, active while there are data, of `ChartView`, which takes the `Chart` and its panel surface; the chart's content carries the units and the zone | `docs/chart-design.md` §7.1 |
 | `ModalHost` | an in-window modal with a scrim, Escape and focus return | expanded chart (D58) |
 | `view::StationRef` | the identity of anything selectable on the map | D59 compare, Phase 6 layers |
-| `app::ProjectLayerListModel` | project layers with kind, palette slot, visibility and payload | Phase 6 model and HWM layers |
+| `app::ProjectLayerListModel` | project layers of stations or of marks, with the user's settings, visibility and payload | Phase 6 model and HWM layers |
 | `core::PointIndex`, `core::distance` | the index and the distance that pairing will use | Phase 6 pairing |
 | `app::AddData` | detection, per-file status, the silent-add rule | Phase 6 options pane |
 | Per-user / per-session table (§4.10) | which value belongs where | Phase 6 session format |
@@ -1290,7 +1290,7 @@ task: immediate for a task still queued, at the next stop poll for the running o
 
 | Detected kind | Phase 4 |
 |---|---|
-| `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `imeds` | Read: netCDF on the queue, IMEDS on the pool. Added as a project layer with a name, station count, time span, the next palette slot and a visible switch; Zoom to and Remove; its stations on the map, in search and in Details. |
+| `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `imeds` | Read: netCDF on the queue, IMEDS on the pool. Added as a project layer with a name, station count, time span, the next palette slot, a visible switch and a menu (§6.6); its stations on the map, in search and in Details. |
 | `adcirc_netcdf`, `adcirc_ascii`, `dflow_netcdf`, `hwm_csv` | Listed as "arrives in a later version" with the reason. |
 | `unrecognized_text`, `unsupported_netcdf`, `other_format_netcdf`, a read error | Listed as "can't be read", with `describe`'s reason. |
 
@@ -1306,7 +1306,7 @@ statuses; its options pane stays empty until Phase 6.
   `view::adds_silently` are D55's rule over the files' `AddStatus`.
 - `app::AddData` follows each file through detection (`NetcdfQueue::detect`), its read
   (`read_station_netcdf` on the queue, `read_imeds` on the pool with an atomic stop) and its
-  build (`build_project_layer` on the pool), with a stage counter so a cancelled stage's
+  build (`build_station_content` on the pool), with a stage counter so a cancelled stage's
   result is dropped. A `QFutureWatcher` per stage reports its start (waiting → detecting or
   reading) and its end. `AddFileListModel` holds the rows; a row's bar shows only while its
   stage runs (`running`), not while it waits.
@@ -1336,16 +1336,26 @@ statuses; its options pane stays empty until Phase 6.
   tells AddData of its close as the close starts (`aboutToHide`: Done, Close, Escape), so a
   file that ends during the exit transition is the silent batch's; the files that ended
   go.
-- `app::ProjectLayerListModel` holds the layers: a `ProjectLayerData` (the table, the
-  payload with its GeoJSON features, the search index and `view::ProjectSummary`) shared
-  read-only, plus the palette slot and the shown flag. The map's one project source is
-  the layers' features joined (`view::project_source`, `io::join_feature_lists`), once per
-  event-loop turn however many layers came or went in it; the build made the features, so
-  the join cannot fail. `mapLayers` gives QML each layer's property, slot and shown flag,
-  keyed by `view::project_map_layer`.
+- `app::ProjectLayerListModel` holds the layers. A `ProjectLayer` has an id, a name, the shown
+  flag and its content: a `StationLayer` or a `MarkLayer` (P4 of `phase6-design.md`). A station
+  layer is a `StationContent` (the table, the payload with its GeoJSON features, the search
+  index, `view::ProjectSummary` and each column's extremes), shared read-only, and its
+  `view::StationSettings`: the role, the color and the `SeriesSettings`. The map's one project
+  source is the layers' features joined (`view::project_source`, `io::join_feature_lists`),
+  once per event-loop turn however many layers came or went in it; the build made the features,
+  so the join cannot fail. Only a layer whose stations nest (§5.2) has its features written anew.
+  `mapLayers` gives QML each layer's property, color and shown flag, keyed by
+  `view::project_map_layer`.
+- `layersChanged` says that a layer came, went, was shown or hidden, or has another name or color;
+  `settingsChanged(LayerId)` that its role or its `SeriesSettings` changed. Details and
+  `CompareData` display a station of it again on the second, as they do for new units: the
+  `SeriesSettings` are part of a `ProjectSeries`, so an equal one is still shared.
+- `app::ShiftForm` and `app::UnitsForm` (`AppState::shiftForm`, `unitsForm`) hold what the menu's
+  "Shift…" and "Units and datum…" dialogs enter, until Apply. They keep the layer's id, not its row,
+  and let go of it when the layer goes.
 - `app::facts_of` (`mov/app/station_facts.hpp`) is the one place a `StationRef` becomes
   what the UI shows of it: name, id, source (a catalog provider or a project layer with
-  its palette slot), source token and label, type and position. MapMarks, StationSearch
+  its color), source token and label, type and position. MapMarks, StationSearch
   and Details use it; a source added later adds a branch there and a row in
   `Tokens.sourceStyles` (its color and glyph; test_tokens checks a row for each).
 - A project station's Details come from memory: `SelectionFetch` ends with
@@ -2102,11 +2112,16 @@ brightness, so what lies on it is drawn for the basemap, not for the theme:
   (style zooms; Qt Location's `zoomLevel` is one more).
   They start at zoom 9 (D99): at zoom 8 the marker is 10 px across and a glyph does not
   fit in it. The glyph layers filter like their circles.
-- **Project layers (G13):** a ring in the layer's palette color (`Tokens.projectPalette`),
-  no fill, at the `project` radii, above every catalog layer (decision 108: a user's own
+- **Project layers (G13):** a ring in the layer's color (a slot of `Tokens.projectPalette`, or
+  the user's own: `Tokens.layerColor`), no fill, at the `project` radii, above every catalog layer (decision 108: a user's own
   stations are never hidden under a catalog's; pick tries them first). Each color has
   3:1 on its theme's basemap (test_tokens). A hidden layer is filtered out. Hover and
-  selection came with G7b (§5.5).
+  selection came with G7b (§5.5). Where several shown layers have a station at one position (to
+  1e-5°, about a meter), their rings nest (`view::nest_rings`, P4): the first layer's is as wide as
+  ever, each later one 3 px wider, and of more than three the last three are drawn. The feature
+  says which it is (`view::project_feature`), `circle-sort-key` puts the inner ones on top, and the
+  rings of hover, selection and compare go around the widest (`widest_ring` of the mark's feature).
+  A color of the user's own is not checked for contrast.
 
 **Measured (G7a).** `tests/ui/bench_map_layers.cpp`, a hidden benchmark: the main window
 with the bundled catalogs and local one-color basemaps. Host: dev container, Release build
@@ -2269,7 +2284,7 @@ fall outside it (a regression test in `tests/cli/test_network_pure.cpp` pins one
 std::optional<StationRef> pick(std::span<const PickLayer> layers,  // any order
                                MercatorPoint pointer, ViewScale scale, Pixels tolerance);
 struct CatalogPickLayer { const StationPayload& payload; TypeSet shown; CatalogLayer layer; };
-struct ProjectPickLayer { const ProjectPayload& payload; };
+struct ProjectPickLayer { const ProjectPayload& payload; std::span<const RingPlace> rings; };
 using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
 ```
 
@@ -2285,7 +2300,7 @@ not keep them: they refer to payloads it replaces on a refresh.
 Each layer answers with one filtered `nearest_in_mercator` within the larger of its drawn
 radius at `scale.zoom()` and `tolerance`. Then:
 1. A hit is a station whose drawn disc contains the pointer (for a project square, its
-   inscribed disc). The first layer by (rank, position in `layers`) with a hit wins; within
+   inscribed disc; for one in a nest, the outside of its own ring, §5.2). The first layer by (rank, position in `layers`) with a hit wins; within
    it, the station by (distance, position in the payload).
 2. With no hit, the station by (distance, rank, position in `layers`, position in the
    payload) within `tolerance` (`pick_tolerance`, 8 px, for click and hover) wins.
@@ -2685,6 +2700,7 @@ controls not restyled.
 | | `DateField` (G18) | `TextField` | `EditableText` |
 | | `MonthCalendar` (G18) | `T.Control` | `Table` of `Button`s |
 | | `Menu`, `MenuRow`, `MenuSeparator` | `T.Menu`, `T.MenuItem`, `T.MenuSeparator` | `PopupMenu`, `MenuItem`, `Separator` |
+| | `SwatchMenu` (P4 of `phase6-design.md`) | `T.Menu`, `T.MenuItem` | `PopupMenu`, `RadioButton` |
 | overlay (G4c) | `DialogFrame`, `ModalHost` | `T.Dialog` (`Popup.Item`) | `Dialog` |
 | | `Toast` | `T.Control` | `AlertMessage` |
 | | `Popover` (G18) | `T.Popup` (`Popup.Item`) | none; its content has its own |
@@ -3067,8 +3083,12 @@ The approved mockup, described:
   which opens and closes one collapsible panel. The Query tab is gone (decision 120).
   - **Data tab:** "Projects" first: the project layers and a drop hint. With no project
     the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row
-    (`ProjectRow.qml`): a palette ring, the file's name, "N stations · span" (UTC), then the eye
-    (filled while shown, struck while hidden), Zoom to and Remove.
+    (`ProjectRow.qml`): a ring in its color, its name, elided in the middle, and under it what it
+    is used as and its datum or shift ("Model · raised 0.12 m"); then the eye (filled while shown,
+    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Use as, Units and
+    datum…, Shift…, Zoom to and Remove. "N stations · span" (UTC) shows with the whole name when
+    the name is pointed at, and is part of the eye's description. A removed row gives the focus to
+    the one in its place.
     The Data tab's badge counts the layers. The Add data button is the tab's footer.
   - **Then "Observation networks"** (D113): a heading with the network count and
     Collapse all, a filter, and the network tree. A tree row is a country (its code in a

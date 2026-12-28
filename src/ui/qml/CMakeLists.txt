@@ -27,6 +27,7 @@ qt_add_qml_module(
         AddDataDialog.qml
         AddDataDropArea.qml
         AlsoHereRow.qml
+        AmountField.qml
         BrandMenu.qml
         CardGrowth.qml
         CardHeading.qml
@@ -49,6 +50,7 @@ qt_add_qml_module(
         FirstRunCard.qml
         FlyOutDisc.qml
         FocusReturn.qml
+        FormLabel.qml
         HelpMenu.qml
         MacMenuBar.qml
         LagsBehind.qml
@@ -61,6 +63,8 @@ qt_add_qml_module(
         MapZoomer.qml
         NetworkTree.qml
         NetworkTreeRow.qml
+        OwnColorDialog.qml
+        ProjectMenu.qml
         ProjectRow.qml
         QueryBar.qml
         QuitDialog.qml
@@ -68,6 +72,7 @@ qt_add_qml_module(
         RangeButton.qml
         RangePopover.qml
         ReleaseNotesDialog.qml
+        RenameDialog.qml
         RowMotion.qml
         ScaleBar.qml
         SearchPanel.qml
@@ -76,6 +81,7 @@ qt_add_qml_module(
         Shell.qml
         SeverityIcon.qml
         ShellActions.qml
+        ShiftDialog.qml
         ShortcutsDialog.qml
         SidePanel.qml
         StatTile.qml
@@ -91,6 +97,7 @@ qt_add_qml_module(
         ToastArea.qml
         TopRow.qml
         UnitsButton.qml
+        UnitsDialog.qml
         UnitsField.qml
         chart/CardChart.qml
         chart/ChartGestures.qml

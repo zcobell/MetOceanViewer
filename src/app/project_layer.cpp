@@ -3,18 +3,21 @@
 
 #include "mov/app/project_layer.hpp"
 
-#include <QString>
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/app/search_fold.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
+#include "mov/view/mark_content.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
@@ -22,10 +25,25 @@
 
 namespace mov::app {
 
-ProjectLayerBuild build_project_layer(
-    view::LayerId id, QString name, io::FileType kind,
+const StationLayer* stations_of(const ProjectLayer& layer) {
+  return std::get_if<StationLayer>(&layer.content);
+}
+
+std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {
+  return std::visit(
+      core::Overloaded{[](const StationLayer& stations) {
+                         return stations.data->summary.bounds;
+                       },
+                       [](const MarkLayer& marks) {
+                         return view::summarize(*marks.data).bounds;
+                       }},
+      layer.content);
+}
+
+StationContentBuild build_station_content(
+    view::LayerId id, io::FileType kind,
     std::shared_ptr<const core::StationTable> table) noexcept {
-  auto task = [&]() -> ProjectLayerBuild {
+  auto task = [&]() -> StationContentBuild {
     const core::StationTable& stations = *table;
     std::vector<core::Location> locations;
     std::vector<view::SearchEntry> entries;
@@ -47,15 +65,16 @@ ProjectLayerBuild build_project_layer(
     // position above fits the ref's 32 bits once it has returned.
     view::ProjectPayload payload = view::build_project_payload(id, locations);
     const view::ProjectSummary summary = view::summarize(stations);
-    return std::make_shared<const ProjectLayerData>(
-        ProjectLayerData{.name = std::move(name),
-                         .kind = kind,
-                         .table = std::move(table),
-                         .payload = std::move(payload),
-                         .search = view::SearchIndex{std::move(entries)},
-                         .summary = summary});
+    auto extremes = view::column_extremes(stations);
+    return std::make_shared<const StationContent>(
+        StationContent{.kind = kind,
+                       .table = std::move(table),
+                       .payload = std::move(payload),
+                       .search = view::SearchIndex{std::move(entries)},
+                       .summary = summary,
+                       .extremes = std::move(extremes)});
   };
-  auto on_throw = [](fetch::Thrown thrown) noexcept -> ProjectLayerBuild {
+  auto on_throw = [](fetch::Thrown thrown) noexcept -> StationContentBuild {
     return std::unexpected{thrown};
   };
   return fetch::guarded(task, on_throw);

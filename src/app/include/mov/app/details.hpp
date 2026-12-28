@@ -18,6 +18,7 @@
 #include "mov/app/details_chart.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/layer_color.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
@@ -29,6 +30,7 @@
 #include "mov/app/timer.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/steps.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -90,8 +92,9 @@ struct DetailsSubject {
 ///   the previous station is never shown under the new one's header.
 /// - A project station is displayed from its layer's table in memory, on
 ///   the pool as a fetch is, when SelectionFetch ends its turn with
-///   InMemory (it fetches nothing for one). Its footer names the file instead
-///   of the fetch's age.
+///   InMemory (it fetches nothing for one), and again when what the user says
+///   of its layer's series changes (ProjectLayerListModel::settingsChanged).
+///   Its footer names the layer instead of the fetch's age.
 /// - retry() and cancel() are SelectionFetch's.
 ///
 /// Registered for QML by ui as the uncreatable type `Details`. GUI thread.
@@ -126,10 +129,11 @@ class Details : public QObject {
   /// station's layer name.
   Q_PROPERTY(QString sourceName READ sourceName NOTIFY headerChanged FINAL)
   /// "noaa_coops", "usgs", "ndbc" or "project" (station_facts.hpp): with
-  /// sourceSlot, Tokens.sourceStyle gives the badge's color and glyph.
+  /// sourceColor, Tokens.sourceStyle gives the badge's color and glyph.
   Q_PROPERTY(QString sourceToken READ sourceToken NOTIFY headerChanged FINAL)
-  /// A project station's palette slot; 0 for a catalog station.
-  Q_PROPERTY(int sourceSlot READ sourceSlot NOTIFY headerChanged FINAL)
+  /// A project station's layer color; none for a catalog station.
+  Q_PROPERTY(mov::app::LayerColor sourceColor READ sourceColor NOTIFY
+                 headerChanged FINAL)
 
   /// The station's first type's label ("Water level"); empty when the
   /// catalog does not list it.
@@ -203,7 +207,7 @@ class Details : public QObject {
   [[nodiscard]] Severity::Level severity() const;
   [[nodiscard]] QString sourceName() const;
   [[nodiscard]] QString sourceToken() const;
-  [[nodiscard]] int sourceSlot() const;
+  [[nodiscard]] LayerColor sourceColor() const;
   [[nodiscard]] QString stationType() const;
   [[nodiscard]] QString stationName() const;
   [[nodiscard]] QString stationId() const;
@@ -246,9 +250,16 @@ class Details : public QObject {
   void on_outcome(FetchGeneration generation, const FetchOutcome& outcome);
   void on_selection_changed();
   void on_display_changed();
+  /// Displays a shown station of `layer` again, as its settings are now.
+  void on_layer_settings(view::LayerId layer);
+  /// A project layer came, went, or has another name or color.
+  void on_layers_changed();
   /// Shows the last Ready again, or Cancelled.
   void on_cancelled();
 
+  /// Whether a display of `arrival` in `inputs` is what is to be shown now.
+  [[nodiscard]] bool is_current(const Arrival& arrival,
+                                const DisplayInputs& inputs) const;
   /// The display inputs now.
   [[nodiscard]] DisplayInputs inputs_now() const;
   /// Displays `arrival` on the pool in the current display inputs and

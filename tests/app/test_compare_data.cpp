@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <algorithm>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -1237,7 +1238,7 @@ TEST_CASE("a project station's data come from memory", "[app][compare_data]") {
   REQUIRE(layer != nullptr);
   CHECK(source_of(ready.arrival) ==
         mov::app::SeriesSource{
-            mov::app::ProjectSeries{.layer = layer->data, .station = 0}});
+            mov::test::app::series_as_read(stations_of(*layer)->data, 0)});
   // All of its file, whatever the set's range is.
   CHECK_FALSE(requested_of(ready.arrival).has_value());
   CHECK_FALSE(can_retry(rig.state(id)));
@@ -1392,6 +1393,44 @@ TEST_CASE("units, Cancel and Retry of a project station ask nothing",
   CHECK(rig.sent() == 0);
 }
 
+TEST_CASE("a changed shift reaches its layer's members, and no other",
+          "[app][compare_data]") {
+  GlobalPool pool{1};
+  Rig rig{answer};
+  const auto add_run = [&](QString name) {
+    return mov::test::app::add_table(rig.projects, mov::test::app::run_table(),
+                                     std::move(name));
+  };
+  const view::LayerId layer = add_run(QStringLiteral("run"));
+  const MemberId moved =
+      rig.landed(view::ProjectStationRef{.layer = layer, .station = 0});
+  const MemberId other = rig.landed(view::ProjectStationRef{
+      .layer = add_run(QStringLiteral("other")), .station = 0});
+  const auto first_value = [&](MemberId id) {
+    return rig.ready(id).shown->series().series.front().plot().values().front();
+  };
+  const auto beside = rig.ready(other).shown;
+  const Ready before = rig.ready(moved);
+  const double value = first_value(moved);
+  SECTION("its series are derived anew") {
+    mov::test::app::shift(rig.projects, layer, 0.5);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.ready(moved).shown != before.shown; }, 30s));
+    CHECK(first_value(moved) == Catch::Approx(value + 0.5));
+  }
+  SECTION("put back while it is on its way, nothing is another") {
+    pool.hold(1);
+    REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
+    mov::test::app::shift(rig.projects, layer, 0.5);
+    mov::test::app::shift(rig.projects, layer, 0.0);
+    pool.release();
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.compare->displays_running() == 0; }, 30s));
+    CHECK(rig.ready(moved).shown == before.shown);
+  }
+  CHECK(rig.ready(other).shown == beside);
+}
+
 TEST_CASE("a removed layer leaves nothing, and touches nothing else",
           "[app][compare_data]") {
   GlobalPool pool{1};
@@ -1401,7 +1440,7 @@ TEST_CASE("a removed layer leaves nothing, and touches nothing else",
                    &rig.set, &CompareSet::forget_layer);
   const view::ProjectStationRef station = project_station(rig);
   const view::ProjectStationRef second{.layer = station.layer, .station = 1};
-  const std::weak_ptr data = rig.projects.layers().front().data;
+  const std::weak_ptr data = stations_of(rig.projects.layers().front())->data;
   const MemberId gauge = rig.landed(pensacola());
   const auto beside = rig.ready(gauge).shown;
   const int changes = rig.changes[gauge];
@@ -1790,8 +1829,8 @@ TEST_CASE("compared stations come and go at random points",
     const auto* const ready = std::get_if<Ready>(&state);
     if (ready != nullptr and layer != nullptr) {
       expect(source_of(ready->arrival) ==
-                 mov::app::SeriesSource{mov::app::ProjectSeries{
-                     .layer = layer->data, .station = project->ref.station}},
+                 mov::app::SeriesSource{mov::test::app::series_as_read(
+                     stations_of(*layer)->data, project->ref.station)},
              "another project station's series");
     }
   };

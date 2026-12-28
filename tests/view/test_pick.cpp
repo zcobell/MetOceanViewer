@@ -26,8 +26,10 @@
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/nested_rings.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/project_payload.hpp"
+#include "mov/view/ring_step.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/station_payload.hpp"
 #include "mov/view/station_ref.hpp"
@@ -372,4 +374,53 @@ TEST_CASE("pick over one CO-OPS payload drawn as two layers", "[view][pick]") {
                                  .layer = CatalogLayer::coops_predictions}}};
   CHECK(not view::pick(gauges_only, screen.point(3, 0), scale,
                        view::pick_tolerance));
+}
+
+TEST_CASE("a click finds the nested ring it is on", "[view][pick]") {
+  const auto scale = scale_at(8.0);  // the rings end at 5.5, 8.5 and 11.5 px
+  const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
+  const std::vector here{screen.location(0, 0)};
+  const std::vector payloads{project(1, here), project(2, here),
+                             project(3, here), project(4, here)};
+  const auto rings = view::nest_rings(
+      std::vector{&payloads[0], &payloads[1], &payloads[2], &payloads[3]});
+  std::vector<PickLayer> layers;
+  for (std::size_t i = 0; i < payloads.size(); ++i) {
+    layers.emplace_back(
+        ProjectPickLayer{.payload = payloads[i], .rings = rings[i]});
+  }
+  const auto picked = [&](double x) {
+    return view::pick(layers, screen.point(x, 0), scale, px(0));
+  };
+  const auto station_of = [](std::uint32_t layer) {
+    return view::StationRef{
+        view::ProjectStationRef{.layer = view::LayerId{layer}, .station = 0}};
+  };
+  // The first of four layers is not drawn.
+  CHECK(picked(0) == station_of(2));
+  CHECK(picked(5) == station_of(2));
+  CHECK(picked(7) == station_of(3));
+  CHECK(picked(10) == station_of(4));
+  CHECK_FALSE(picked(12).has_value());
+  // Those that are drawn lie on each other, and the first is not among them.
+  CHECK(view::stations_here(layers, station_of(3), screen.point(0, 0), scale) ==
+        std::vector{view::StationHere{.ref = station_of(2), .layer = 1},
+                    view::StationHere{.ref = station_of(3), .layer = 2},
+                    view::StationHere{.ref = station_of(4), .layer = 3}});
+}
+
+TEST_CASE("a click in a wide ring wins over the center of a near one",
+          "[view][pick]") {
+  const auto scale = scale_at(8.0);
+  const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
+  // One layer: a station with the third ring, and one with the first beside.
+  const auto payload =
+      project(1, {screen.location(0, 0), screen.location(18, 0)});
+  const view::LayerRings rings{
+      {.step = view::RingStep::all[2], .widest = view::RingStep::all[2]}, {}};
+  const std::vector<PickLayer> layers{
+      ProjectPickLayer{.payload = payload, .rings = rings}};
+  CHECK(view::pick(layers, screen.point(11, 0), scale, px(8)) ==
+        view::StationRef{
+            view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0}});
 }

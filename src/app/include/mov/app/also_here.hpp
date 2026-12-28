@@ -7,6 +7,7 @@
 #include <QString>
 #include <QVariant>
 
+#include "mov/app/layer_color.hpp"
 #include "mov/app/station_choices.hpp"
 #include "mov/app/station_facts.hpp"
 
@@ -27,7 +28,8 @@ class AlsoHere : public QObject {
   Q_PROPERTY(mov::app::StationChoices* rows READ rows CONSTANT FINAL)
   // The first of them, for the one button that is enough for a single one.
   Q_PROPERTY(QString firstSource READ firstSource NOTIFY changed FINAL)
-  Q_PROPERTY(int firstSlot READ firstSlot NOTIFY changed FINAL)
+  Q_PROPERTY(
+      mov::app::LayerColor firstColor READ firstColor NOTIFY changed FINAL)
   /// "NDBC PILL1 · Fixed stations".
   Q_PROPERTY(QString firstDetail READ firstDetail NOTIFY changed FINAL)
 
@@ -47,7 +49,7 @@ class AlsoHere : public QObject {
 
   [[nodiscard]] StationChoices* rows() noexcept { return &rows_; }
   [[nodiscard]] QString firstSource() const;
-  [[nodiscard]] int firstSlot() const;
+  [[nodiscard]] LayerColor firstColor() const;
   [[nodiscard]] QString firstDetail() const;
 
  Q_SIGNALS:

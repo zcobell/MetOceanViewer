@@ -51,20 +51,23 @@ import MetOceanViewer.Design
 //   in Details, by the expanded chart's, over which it opens, and by the Export
 //   command; it asks Main.qml for the save dialog
 //   (saveFileRequested).
+// - A project layer's dialogs, which its menu in the Data tab asks for
+//   (RenameDialog, UnitsDialog, ShiftDialog; docs/phase6-design.md §2.1).
 // - The question before a quit while an export is saved (QuitDialog; decision
 //   129), which Main.qml's window asks for as it closes.
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
 //   the commands with their keys (ShellActions): what each command does is
 //   here.
 //
-// Focus, when what holds it goes away (one rule, seven cases): a dismissed
+// Focus, when what holds it goes away (one rule, eight cases): a dismissed
 // or expired toast gives it back to the item that had it before, else to
 // the map (`focusFallback`); Details closing with the focus inside, and the
 // first-run card's Dismiss, give it to the map; a part of Details that goes
 // while Details stays, as the chart does for a fetch, gives it to the part in
 // its place (Cancel, Retry, the chart); what Compare mode shows or hides gives
 // it to the Compare button, which says so; the panel's hide button gives it to
-// the current rail tab. A dialog gives it back to its opener; the expanded
+// the current rail tab; a removed project layer gives it to the row in its
+// place. A dialog gives it back to its opener; the expanded
 // chart and the export dialog, whose opener may have gone with the chart, else
 // to the map.
 //
@@ -382,6 +385,10 @@ Item {
                     objectName: "dataPanel"
                     networks: shell.appState.stationLayers.networkTree
                     projectLayers: shell.appState.projectLayers
+                    // Once the menu has closed and given the focus back.
+                    onRenameRequested: (row, name) => Qt.callLater(() => renameDialog.rename(row, name))
+                    onUnitsRequested: row => Qt.callLater(() => unitsDialog.edit(row))
+                    onShiftRequested: row => Qt.callLater(() => shiftDialog.edit(row))
                 }
 
                 // And one footer per tab, in the same order.
@@ -601,6 +608,26 @@ Item {
             if (!expandedChart.ready)
                 Qt.callLater(expandedChart.close);
         }
+    }
+
+    // The dialogs of a project layer's menu (ProjectMenu).
+    RenameDialog {
+        id: renameDialog
+
+        layers: shell.appState.projectLayers
+        focusFallback: shell.focusFallback
+    }
+    UnitsDialog {
+        id: unitsDialog
+
+        form: shell.appState.unitsForm
+        focusFallback: shell.focusFallback
+    }
+    ShiftDialog {
+        id: shiftDialog
+
+        form: shell.appState.shiftForm
+        focusFallback: shell.focusFallback
     }
 
     ExportDialog {

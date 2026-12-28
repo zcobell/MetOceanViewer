@@ -64,6 +64,7 @@
 #include "mov/view/plot_series.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_settings.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
@@ -332,19 +333,17 @@ TEST_CASE("a zone change keeps the series shown; a unit change makes new ones",
 
 TEST_CASE("a display shares, awaits or derives its series",
           "[app][details][chart]") {
-  auto layer = mov::app::build_project_layer(
-      view::LayerId{1}, QStringLiteral("gauges.imeds"),
-      mov::io::FileType::imeds,
+  auto layer = mov::app::build_station_content(
+      view::LayerId{1}, mov::io::FileType::imeds,
       mov::test::app::imeds_table("io/imeds/msl_small.imeds"));
   REQUIRE(layer);
   // A second read of the same file: equal data, another source.
-  auto reread = mov::app::build_project_layer(
-      view::LayerId{1}, QStringLiteral("gauges.imeds"),
-      mov::io::FileType::imeds,
+  auto reread = mov::app::build_station_content(
+      view::LayerId{1}, mov::io::FileType::imeds,
       mov::test::app::imeds_table("io/imeds/msl_small.imeds"));
   REQUIRE(reread);
   const mov::app::Derivation shown{
-      .source = mov::app::ProjectSeries{.layer = *layer, .station = 0},
+      .source = mov::test::app::series_as_read(*layer, 0),
       .inputs = {.units = mov::core::UnitSystem::metric,
                  .column = std::nullopt}};
   const auto with = [&shown](auto change) {
@@ -354,10 +353,19 @@ TEST_CASE("a display shares, awaits or derives its series",
   };
   const std::vector<mov::app::Derivation> others{
       with([&](auto& d) {
-        d.source = mov::app::ProjectSeries{.layer = *reread, .station = 0};
+        d.source = mov::test::app::series_as_read(*reread, 0);
       }),
       with([&](auto& d) {
-        d.source = mov::app::ProjectSeries{.layer = *layer, .station = 1};
+        d.source = mov::test::app::series_as_read(*layer, 1);
+      }),
+      with([&](auto& d) {
+        auto raised = mov::test::app::series_as_read(*layer, 0);
+        auto fields = raised.settings.fields();
+        fields.later = std::chrono::hours{1};
+        raised.settings = view::SeriesSettings::make((*layer)->table->schema(),
+                                                     std::move(fields))
+                              .value();
+        d.source = std::move(raised);
       }),
       with([](auto& d) { d.inputs.units = mov::core::UnitSystem::english; }),
       with([](auto& d) { d.inputs.column = view::NdbcColumn::air_pressure; })};
@@ -859,7 +867,7 @@ TEST_CASE("a project station's data, from its layer in memory",
   CHECK(rig.sent() == 0);  // nothing fetched
   CHECK(rig.details.sourceName() == QStringLiteral("gauges.imeds"));
   CHECK(rig.details.sourceToken() == QStringLiteral("project"));
-  CHECK(rig.details.sourceSlot() == 0);
+  CHECK(rig.details.sourceColor().slot() == 0);
   CHECK(rig.details.stationName() == QStringLiteral("NOAA_8413320"));
   CHECK(rig.details.stationType() == QStringLiteral("IMEDS"));
   // The footer names the file, not a fetch's age.
@@ -882,12 +890,12 @@ TEST_CASE("a project station's data, from its layer in memory",
 TEST_CASE("a project station's display is each column of its table",
           "[app][details]") {
   const view::LayerId id{1};
-  auto built = mov::app::build_project_layer(
-      id, QStringLiteral("gauges.imeds"), mov::io::FileType::imeds,
+  auto built = mov::app::build_station_content(
+      id, mov::io::FileType::imeds,
       mov::test::app::imeds_table("io/imeds/msl_small.imeds"));
   REQUIRE(built);
   const mov::app::Displayed shown = mov::app::derive_display(
-      {.source = mov::app::ProjectSeries{.layer = *built, .station = 0},
+      {.source = mov::test::app::series_as_read(*built, 0),
        .inputs = {.units = mov::core::UnitSystem::metric,
                   .column = std::nullopt}},
       {.owner = view::ProjectStationRef{.layer = id, .station = 0},

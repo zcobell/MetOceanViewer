@@ -9,11 +9,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QtCore/QtTypes>
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -25,12 +29,18 @@
 #include <string_view>
 #include <utility>
 
+#include "mov/app/layer_color.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/test/must.hpp"
 #include "mov/ui/map/station_style.hpp"
+#include "mov/view/layer_color.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/network_table.hpp"
+#include "mov/view/palette.hpp"
 #include "mov/view/parting_box.hpp"
+#include "mov/view/project_payload.hpp"
+#include "mov/view/ring_step.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
 
@@ -353,6 +363,120 @@ TEST_CASE("a layer's style ids are its provider's and its marker's",
   STATIC_REQUIRE_FALSE(mov::ui::draws_glyph(CatalogLayer::coops_predictions));
 }
 
+namespace {
+
+/// What a mark's radius at a zoom stop is about a station that stands alone,
+/// or about a gauge: the last of ["match", ["get", "widest_ring"], ...].
+[[nodiscard]] QJsonValue otherwise(const QJsonValue& at_stop) {
+  const QJsonArray match = at_stop.toArray();
+  REQUIRE(match.size() == 7);
+  CHECK(match.at(0) == "match");
+  CHECK(compact(match.at(1).toArray()) == R"(["get","widest_ring"])");
+  return match.last();
+}
+[[nodiscard]] QJsonArray alone(const QJsonValue& at_stop) {
+  return otherwise(at_stop).toArray();
+}
+
+}  // namespace
+
+// docs/phase6-design.md §2.2.
+TEST_CASE("a mark goes round the outermost ring of a nest",
+          "[station-style][nested_rings]") {
+  using mov::view::MarkerKind;
+  using mov::view::RingStep;
+  const QJsonArray radius =
+      StationStyle{}.compareHaloPaint(Qt::white)["circle-radius"].toArray();
+  qsizetype at = 3;
+  for (const auto& stop : mov::view::radius_stops(MarkerKind::gauge)) {
+    CAPTURE(stop.zoom.value());
+    const QJsonArray match = radius.at(at + 1).toArray();
+    for (const int step : {1, 2}) {
+      CHECK(match.at(2 * step) == step);
+      const auto ring =
+          mov::test::must(RingStep::make(static_cast<std::size_t>(step)));
+      CHECK(match.at((2 * step) + 1).toDouble() ==
+            std::max(stop.radius, mov::view::project_radius(stop.zoom, ring))
+                .value());
+    }
+    at += 2;
+  }
+}
+
+TEST_CASE("a project station's ring is as wide as its place in the nest says",
+          "[station-style][nested_rings]") {
+  using mov::view::MarkerKind;
+  using mov::view::RingStep;
+  const QJsonArray radius = mov::ui::project_radius_expression();
+  const QJsonArray strokes =
+      mov::ui::circle_stroke_width_expression(MarkerKind::project);
+  REQUIRE(radius.size() == strokes.size());
+  qsizetype at = 3;
+  for (const auto& stop : mov::view::radius_stops(MarkerKind::project)) {
+    CAPTURE(stop.zoom.value());
+    CHECK(radius.at(at) == strokes.at(at));
+    // ["case", ["has", "ring_3"], r3, ["has", "ring_2"], r2, r1].
+    const QJsonArray by_ring = radius.at(at + 1).toArray();
+    REQUIRE(by_ring.size() == 6);
+    CHECK(compact(by_ring.at(1).toArray()) == R"(["has","ring_3"])");
+    CHECK(compact(by_ring.at(3).toArray()) == R"(["has","ring_2"])");
+    const double stroke = strokes.at(at + 1).toDouble();
+    for (const auto& [step, place] :
+         {std::pair{std::size_t{2}, 2}, std::pair{std::size_t{1}, 4},
+          std::pair{std::size_t{0}, 5}}) {
+      CHECK(by_ring.at(place).toDouble() + stroke ==
+            Catch::Approx(mov::view::project_radius(
+                              stop.zoom, mov::test::must(RingStep::make(step)))
+                              .value()));
+    }
+    at += 2;
+  }
+}
+
+TEST_CASE("the project layers' colors and filter", "[station-style]") {
+  namespace key = mov::view::project_map_layer;
+  const StationStyle style;
+  const auto name = [](std::string_view text) {
+    return QString::fromLatin1(text.data(),
+                               static_cast<qsizetype>(text.size()));
+  };
+  const auto layer = [&](const char* property, mov::app::LayerColor color,
+                         bool shown) {
+    return QVariant{
+        QVariantMap{{name(key::property), QString::fromLatin1(property)},
+                    {name(key::color), QVariant::fromValue(color)},
+                    {name(key::shown), shown}}};
+  };
+  const QVariantList layers{layer("layer_1",
+                                  mov::view::LayerColor{mov::test::must(
+                                      mov::view::PaletteSlot::make(0))},
+                                  true),
+                            layer("layer_2",
+                                  mov::view::LayerColor{mov::view::OwnColor{
+                                      .red = 1, .green = 2, .blue = 3}},
+                                  false),
+                            layer("layer_3",
+                                  mov::view::LayerColor{mov::test::must(
+                                      mov::view::PaletteSlot::make(5))},
+                                  true)};
+  const QJsonObject layout = style.projectLayout(layers);
+  CHECK(layout["visibility"] == "visible");
+  CHECK(compact(layout["circle-sort-key"].toArray()) ==
+        R"(["case",["has","ring_3"],-2,["has","ring_2"],-1,0])");
+  CHECK(style.projectLayout({})["visibility"] == "none");
+  // A palette of one color: slot 5 has none.
+  const QJsonObject paint =
+      style.projectPaint(layers, {QColor{Qt::red}}, Qt::gray, Qt::transparent);
+  CHECK(compact(paint["circle-stroke-color"].toArray()) ==
+        R"js(["case",["has","layer_1"],"rgba(255, 0, 0, 1)",)js"
+        R"js(["has","layer_2"],"rgba(1, 2, 3, 1)",)js"
+        R"js(["has","layer_3"],"rgba(160, 160, 164, 1)",)js"
+        R"js("rgba(160, 160, 164, 1)"])js");
+  CHECK(compact(QJsonArray::fromVariantList(style.projectFilter(layers))) ==
+        R"(["all",["!",["has","undrawn"]],)"
+        R"(["any",["has","layer_1"],["has","layer_3"]]])");
+}
+
 TEST_CASE("a ring sits outside the largest marker", "[station-style]") {
   using mov::ui::Ring;
   using mov::view::MarkerKind;
@@ -365,7 +489,7 @@ TEST_CASE("a ring sits outside the largest marker", "[station-style]") {
   qsizetype at = 3;
   for (const auto& stop : stops) {
     CHECK(radius.at(at).toDouble() == stop.zoom.value());
-    const QJsonArray start = radius.at(at + 1).toArray();
+    const QJsonArray start = alone(radius.at(at + 1));
     REQUIRE(start.size() == 4);
     CHECK(start.at(0) == "case");
     CHECK(compact(start.at(1).toArray()) == R"(["has","letter"])");
@@ -422,8 +546,8 @@ TEST_CASE("a ring's halo fills its gap to the marker and shows outside it",
     const auto stops = mov::view::radius_stops(mov::view::MarkerKind::gauge);
     for (std::size_t i = 0; i < stops.size(); ++i) {
       const qsizetype at = 4 + (2 * static_cast<qsizetype>(i));
-      const QJsonArray from = halos.at(at).toArray();
-      const QJsonArray drawn = rings.at(at).toArray();
+      const QJsonArray from = alone(halos.at(at));
+      const QJsonArray drawn = alone(rings.at(at));
       // Round a member, whose marks have their halo, from the ring on.
       CHECK(from.at(2) == drawn.at(2));
       CHECK(from.at(3).toDouble() == stops[i].radius.value());
@@ -475,9 +599,10 @@ TEST_CASE("a compared station's ring is in its slot's color, on a halo",
   qsizetype at = 3;
   for (const auto& stop : stops) {
     CHECK(halo_radius.at(at).toDouble() == stop.zoom.value());
-    CHECK(halo_radius.at(at + 1).toDouble() == stop.radius.value());
+    CHECK(otherwise(halo_radius.at(at + 1)).toDouble() == stop.radius.value());
     CHECK(ring_radius.at(at).toDouble() == stop.zoom.value());
-    CHECK(ring_radius.at(at + 1).toDouble() == stop.radius.value() + 2);
+    CHECK(otherwise(ring_radius.at(at + 1)).toDouble() ==
+          stop.radius.value() + 2);
     at += 2;
   }
 }

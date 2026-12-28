@@ -101,6 +101,7 @@ qt_add_qml_module(
         ScrollMark.qml
         SegmentedControl.qml
         StateLayer.qml
+        SwatchMenu.qml
         TextField.qml
         TextLabel.qml
         Toast.qml

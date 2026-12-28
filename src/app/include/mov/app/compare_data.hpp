@@ -153,7 +153,9 @@ struct CompareDataSources {
 ///   the same turn as the others, so it too waits for a range to settle, and
 ///   then takes Details' display of it or has one made. After that a new range
 ///   and a refresh leave it as it is, but for the rules on failed and cancelled
-///   members, which are the same for all.
+///   members, which are the same for all. New settings of its layer
+///   (ProjectLayerListModel::settingsChanged) display it again, as new units
+///   do.
 /// - **Range.** One for the set, resolved to instants once: when the first
 ///   member's fetch starts, from the Query's range (or a seed's), and again
 ///   by set_range() and refresh(). Every fetched member is asked for those
@@ -313,6 +315,8 @@ class CompareData : public QObject {
   void on_outcome(MemberId id, const FetchOutcome& outcome);
   void on_fetched(MemberId id, const Fetched& fetched);
   void show_project(MemberId id, const view::ProjectStationRef& station);
+  /// The units or the zone changed, or the settings of a project layer:
+  /// displays every member again whose display is out of date.
   void on_display_changed();
 
   /// The one place where fetches start: what was put off to this turn.
@@ -341,6 +345,8 @@ class CompareData : public QObject {
   /// The members' ids in slot order: a copy, for a loop that tells.
   [[nodiscard]] std::vector<MemberId> ids() const;
   [[nodiscard]] Entry* entry(MemberId id);
+  /// Whether `ready` shows member `id` as it is to be shown now.
+  [[nodiscard]] bool is_current(MemberId id, const Ready& ready) const;
   /// The display inputs of member `id`, which is in the set.
   [[nodiscard]] DisplayInputs inputs_of(MemberId id) const;
   /// The data of `id` are here: Displaying, until its display is made.

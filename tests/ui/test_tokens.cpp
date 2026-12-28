@@ -29,6 +29,7 @@
 
 #include "control_checklist.hpp"
 #include "mov/app/chart_color.hpp"
+#include "mov/app/layer_color.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/series_ops.hpp"
@@ -40,6 +41,7 @@
 #include "mov/ui/fonts.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/dash.hpp"
+#include "mov/view/layer_color.hpp"
 #include "mov/view/letter_column.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/palette.hpp"
@@ -115,15 +117,15 @@ class Tokens {
     return value(name).value<QList<QColor>>();
   }
 
-  /// Tokens.sourceStyle(source, slot): its color and glyph.
-  [[nodiscard]] std::pair<QColor, QString> source_style(std::string_view source,
-                                                        int slot) const {
+  /// Tokens.sourceStyle(source, layer): its color and glyph.
+  [[nodiscard]] std::pair<QColor, QString> source_style(
+      std::string_view source, const mov::app::LayerColor& layer = {}) const {
     QVariant style;
     REQUIRE(QMetaObject::invokeMethod(
         tokens_, "sourceStyle", Q_RETURN_ARG(QVariant, style),
         Q_ARG(QString, QString::fromUtf8(source.data(), static_cast<qsizetype>(
                                                             source.size()))),
-        Q_ARG(int, slot)));
+        Q_ARG(QVariant, QVariant::fromValue(layer))));
     const QVariantMap map = style.value<QJSValue>().toVariant().toMap();
     return {map.value(QStringLiteral("color")).value<QColor>(),
             map.value(QStringLiteral("glyph")).toString()};
@@ -326,7 +328,7 @@ TEST_CASE("Markers and rings stand out from the basemap",
     // Every network's marker, by its row of Tokens.sourceStyles.
     for (const mov::view::NetworkInfo& network : mov::view::network_table) {
       const std::string_view token = mov::core::to_token(network.source);
-      check_against_basemap(tokens.source_style(token, 0).first,
+      check_against_basemap(tokens.source_style(token).first,
                             std::string{token}, *theme.basemap, 3.0);
     }
     for (const char* const ring : {"selectionRing", "hoverRing"}) {
@@ -385,7 +387,7 @@ TEST_CASE("The map's marks and labels read over satellite imagery",
       {"hoverRing", tokens.color("hoverRing")}};
   for (const mov::view::NetworkInfo& network : mov::view::network_table) {
     const std::string token{mov::core::to_token(network.source)};
-    marks.emplace_back(token, tokens.source_style(token, 0).first);
+    marks.emplace_back(token, tokens.source_style(token).first);
   }
   const QList<QColor> palette = tokens.colors("projectPalette");
   for (qsizetype i = 0; i < palette.size(); ++i) {
@@ -436,7 +438,7 @@ Item {
         && String(shown.projectPalette) === String(Tokens.projectPalette)
         && shown.sourceFallback === Tokens.sourceFallback
         && Object.keys(shown.sources).every(token =>
-            Qt.color(shown.sources[token]) === Tokens.sourceColor(token, 0))
+            Qt.color(shown.sources[token]) === Tokens.sourceColor(token, null))
     readonly property int sources: Object.keys(shown.sources).length
     readonly property bool apart: Tokens.mapPalette(false).selectionRing !== Tokens.mapPalette(true).selectionRing
 }
@@ -834,7 +836,7 @@ TEST_CASE("Two networks of one country have different colors", "[ui][tokens]") {
     INFO("theme " << theme.name);
     tokens.set("dark", theme.dark);
     const auto color = [&tokens](const mov::view::NetworkInfo& network) {
-      return tokens.source_style(mov::core::to_token(network.source), 0).first;
+      return tokens.source_style(mov::core::to_token(network.source)).first;
     };
     for (const mov::view::NetworkInfo& a : mov::view::network_table) {
       for (const mov::view::NetworkInfo& b : mov::view::network_table) {
@@ -859,36 +861,42 @@ TEST_CASE("Every source has a style: each provider's and the projects'",
     for (const mov::view::NetworkInfo& network : mov::view::network_table) {
       const std::string_view token = mov::core::to_token(network.source);
       INFO("source " << token);
-      const auto [color, glyph] = tokens.source_style(token, 0);
+      const auto [color, glyph] = tokens.source_style(token);
       CHECK(color.isValid());
       CHECK(color != fallback);
       CHECK_FALSE(glyph.isEmpty());
     }
-    // A project layer's color is its palette slot's.
+    // A project layer's color is its palette slot's, or its own.
     const QList<QColor> palette = tokens.colors("projectPalette");
-    for (int slot = 0; slot < static_cast<int>(palette.size()); ++slot) {
-      const auto [color, glyph] =
-          tokens.source_style(mov::app::project_source_token, slot);
-      CHECK(color == palette[slot]);
+    REQUIRE(std::cmp_equal(palette.size(), mov::view::PaletteSlot::count));
+    for (std::size_t slot = 0; slot < mov::view::PaletteSlot::count; ++slot) {
+      const auto [color, glyph] = tokens.source_style(
+          mov::app::project_source_token,
+          mov::view::LayerColor{
+              mov::test::must(mov::view::PaletteSlot::make(slot))});
+      CHECK(color == palette[static_cast<qsizetype>(slot)]);
       CHECK_FALSE(glyph.isEmpty());
     }
+    CHECK(tokens
+              .source_style(mov::app::project_source_token,
+                            mov::view::LayerColor{mov::view::OwnColor{
+                                .red = 1, .green = 2, .blue = 3}})
+              .first == QColor(1, 2, 3));
+    // A layer that is gone has none.
+    CHECK(tokens.source_style(mov::app::project_source_token).first ==
+          fallback);
     // No source: the fallback, quietly.
-    CHECK(tokens.source_style("", 0).first == fallback);
+    CHECK(tokens.source_style("").first == fallback);
   }
 }
 
-TEST_CASE("A source or a slot with no style has the fallback, with a warning",
+TEST_CASE("A source with no style has the fallback, with a warning",
           "[ui][tokens]") {
   const Tokens tokens;
   const QColor fallback = tokens.color("sourceFallback");
   const mov::test::MessageCapture messages;
-  CHECK(tokens.source_style("harmonics", 0).first == fallback);
+  CHECK(tokens.source_style("harmonics").first == fallback);
   CHECK(messages.any_contains("no style for the source harmonics"));
-  CHECK(tokens
-            .source_style(mov::app::project_source_token,
-                          static_cast<int>(mov::view::PaletteSlot::count))
-            .first == fallback);
-  CHECK(messages.any_contains("no palette slot"));
 }
 
 TEST_CASE("Project rings stand out from the basemap",

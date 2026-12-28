@@ -181,7 +181,7 @@ Card {
                 required property string name
                 required property string stationId
                 required property string source
-                required property int paletteSlot
+                required property layerColor layerColor
                 required property string detail
                 required property bool resolved
                 required property bool favorite
@@ -240,7 +240,7 @@ Card {
                     width: row.recent ? Tokens.space2 : Tokens.controlHeight - Tokens.space2
                     height: dot.width
                     radius: dot.width / 2
-                    color: Tokens.sourceColor(row.source, row.paletteSlot)
+                    color: Tokens.sourceColor(row.source, row.layerColor)
                 }
 
                 Column {

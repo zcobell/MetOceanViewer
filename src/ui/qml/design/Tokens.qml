@@ -297,6 +297,8 @@ QtObject {
     readonly property int searchFieldMaxWidth: 440
     // The first-run card.
     readonly property int firstRunCardWidth: 560
+    // The fields of a dialog that is a form.
+    readonly property int formWidth: 432
     // A provider's color dot in the Data tab.
     readonly property int providerDotSize: 12
     // The Data tab's network tree (decision 113): the indent of each level.
@@ -445,11 +447,11 @@ QtObject {
     // project_source_token; test_tokens pins the two together).
 
     readonly property string projectSource: "project"
-    // The color of a source, or of a palette slot, with no row: the one
+    // The color of a source, a palette slot or a layer with none: the one
     // fallback.
     readonly property color sourceFallback: tokens._shownMap.sourceFallback
-    // Each source's markers and badges: its color (a project layer's is its
-    // palette slot's, so none here) and its glyph. test_tokens checks a row
+    // Each source's markers and badges: its color (a project layer has
+    // its own, layerColor, so none here) and its glyph. test_tokens checks a row
     // for every core::DataSource token the app shows and projectSource.
     readonly property var sourceStyles: ({
             noaa_coops: {
@@ -470,10 +472,24 @@ QtObject {
             }
         })
 
-    // The style of `source` ({color, glyph}), a project layer's in palette
-    // slot `slot`. No source ("", nothing selected) has the fallback; a
-    // token or a slot with no row has it too, with a warning.
-    function sourceStyle(source: string, slot: int): var {
+    // The color of a project layer: `layer` is the app's layerColor, a slot of
+    // the palette or the user's own color. No color (a layer that is gone) has
+    // the fallback; a slot with no row has it too, with a warning.
+    function layerColor(layer: var): color {
+        if (layer.own !== "")
+            return layer.own;
+        if (layer.slot < 0)
+            return tokens.sourceFallback;
+        const slotColor = tokens.projectPalette[layer.slot];
+        if (slotColor === undefined)
+            console.warn("Tokens: no palette slot", layer.slot);
+        return slotColor ?? tokens.sourceFallback;
+    }
+
+    // The style of `source` ({color, glyph}), a project layer's in its color
+    // `layer` (layerColor). No source ("", nothing selected) has the fallback;
+    // a token with no row has it too, with a warning.
+    function sourceStyle(source: string, layer: var): var {
         if (source === "")
             return {
                 color: tokens.sourceFallback,
@@ -489,15 +505,12 @@ QtObject {
         }
         if (source !== tokens.projectSource)
             return row;
-        const slotColor = tokens.projectPalette[slot];
-        if (slotColor === undefined)
-            console.warn("Tokens: no palette slot", slot);
         return {
-            color: slotColor ?? tokens.sourceFallback,
+            color: tokens.layerColor(layer),
             glyph: row.glyph
         };
     }
-    function sourceColor(source: string, slot: int): color {
-        return tokens.sourceStyle(source, slot).color;
+    function sourceColor(source: string, layer: var): color {
+        return tokens.sourceStyle(source, layer).color;
     }
 }

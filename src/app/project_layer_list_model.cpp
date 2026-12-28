@@ -5,14 +5,13 @@
 
 #include <QAbstractListModel>
 #include <QByteArray>
-#include <QDateTime>
 #include <QHash>
+#include <QList>
 #include <QLocale>
 #include <QMetaObject>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
-#include <QTimeZone>
 #include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
@@ -20,60 +19,32 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
-#include <ranges>
+#include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "mov/app/layer_color.hpp"
+#include "mov/app/layer_words.hpp"
 #include "mov/app/list_row.hpp"
+#include "mov/app/project_layer.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
-#include "mov/core/to_vector.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/io/geojson.hpp"
+#include "mov/view/layer_color.hpp"
+#include "mov/view/nested_rings.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
+#include "mov/view/ring_step.hpp"
+#include "mov/view/series_settings.hpp"
+#include "mov/view/station_settings.hpp"
 
 namespace mov::app {
-
-namespace {
-
-[[nodiscard]] QDateTime utc(core::Time t) {
-  return QDateTime::fromMSecsSinceEpoch(t.time_since_epoch().count(),
-                                        QTimeZone::UTC);
-}
-
-/// "Jul 1 – Jul 3, 2015", "Dec 30, 2014 – Jan 2, 2015", "Jul 1, 2015".
-[[nodiscard]] QString span_text(const QLocale& locale,
-                                const view::TimeSpan& span) {
-  const QDateTime first = utc(span.first);
-  const QDateTime last = utc(span.last);
-  const QString with_year = QStringLiteral("MMM d, yyyy");
-  if (first.date() == last.date()) {
-    return locale.toString(first, with_year);
-  }
-  const QString start = locale.toString(
-      first, first.date().year() == last.date().year() ? QStringLiteral("MMM d")
-                                                       : with_year);
-  return QStringLiteral("%1 – %2").arg(start, locale.toString(last, with_year));
-}
-
-/// The Data row's line: "12 stations · Jul 1 – Jul 3, 2015".
-[[nodiscard]] QString detail_text(const view::ProjectSummary& summary) {
-  const QLocale locale;
-  QString text = summary.stations == 1
-                     ? QStringLiteral("1 station")
-                     : QStringLiteral("%1 stations")
-                           .arg(locale.toString(
-                               static_cast<qulonglong>(summary.stations)));
-  if (summary.span) {
-    text += QStringLiteral(" · ") + span_text(locale, *summary.span);
-  }
-  return text;
-}
-
-}  // namespace
 
 ProjectLayerListModel::ProjectLayerListModel(QObject* parent)
     : QAbstractListModel{parent},
@@ -90,17 +61,29 @@ QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
     return {};
   }
   const ProjectLayer& layer = layers_[static_cast<std::size_t>(index.row())];
+  const StationLayer* const stations = stations_of(layer);
+  const QLocale locale;
   switch (role) {
     case NameRole:
-      return layer.data->name;
+      return layer.name;
     case DetailRole:
-      return detail_text(layer.data->summary);
-    case SlotRole:
-      return static_cast<int>(layer.slot.index());
+      return layer_words::row_line(locale, layer, units_);
+    case FactsRole:
+      return layer_words::facts(locale, layer);
+    case LayerColorRole:
+      return QVariant::fromValue(
+          stations != nullptr ? LayerColor{stations->set.color} : LayerColor{});
     case ShownRole:
       return layer.shown;
     case CanZoomRole:
-      return layer.data->summary.bounds.has_value();
+      return bounds_of(layer).has_value();
+    case HasStationsRole:
+      return stations != nullptr;
+    case IsModelRole:
+      return stations != nullptr and
+             stations->set.role == view::LayerRole::model;
+    case ShiftRole:
+      return layer_words::menu_shift(locale, layer, units_);
     default:
       return {};
   }
@@ -109,29 +92,54 @@ QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
 QHash<int, QByteArray> ProjectLayerListModel::roleNames() const {
   return {{NameRole, "name"},
           {DetailRole, "detail"},
-          {SlotRole, "paletteSlot"},
+          {FactsRole, "facts"},
+          {LayerColorRole, "layerColor"},
           {ShownRole, "shown"},
-          {CanZoomRole, "canZoom"}};
+          {CanZoomRole, "canZoom"},
+          {HasStationsRole, "hasStations"},
+          {IsModelRole, "isModel"},
+          {ShiftRole, "shift"}};
 }
 
 view::LayerId ProjectLayerListModel::reserve_id() noexcept {
   return view::LayerId{next_id_++};
 }
 
-void ProjectLayerListModel::add(view::LayerId id,
-                                std::shared_ptr<const ProjectLayerData> data) {
-  const std::vector<view::PaletteSlot> in_use =
-      core::to_vector(layers_ | std::views::transform(&ProjectLayer::slot));
+view::PaletteSlot ProjectLayerListModel::next_color() const {
+  return view::next_palette_slot(core::filter_map(
+      layers_,
+      [](const ProjectLayer& layer) -> std::optional<view::PaletteSlot> {
+        const StationLayer* const stations = stations_of(layer);
+        const auto* const slot =
+            stations != nullptr
+                ? std::get_if<view::PaletteSlot>(&stations->set.color)
+                : nullptr;
+        return slot != nullptr ? std::optional{*slot} : std::nullopt;
+      }));
+}
+
+void ProjectLayerListModel::add(ProjectLayer layer) {
   const int row = count();
   beginInsertRows({}, row, row);
-  layers_.push_back(ProjectLayer{.id = id,
-                                 .slot = view::next_palette_slot(in_use),
-                                 .shown = true,
-                                 .data = std::move(data)});
+  layers_.push_back(std::move(layer));
   endInsertRows();
+  nest();
   Q_EMIT countChanged();
   rejoin_source();
   Q_EMIT layersChanged();
+}
+
+void ProjectLayerListModel::add(view::LayerId id, QString name,
+                                std::shared_ptr<const StationContent> data) {
+  view::StationSettings set{
+      .role = view::LayerRole::observations,
+      .color = next_color(),
+      .series = view::SeriesSettings::as_read(data->table->schema())};
+  add(ProjectLayer{
+      .id = id,
+      .name = std::move(name),
+      .shown = true,
+      .content = StationLayer{.data = std::move(data), .set = std::move(set)}});
 }
 
 void ProjectLayerListModel::remove(int row) {
@@ -143,6 +151,7 @@ void ProjectLayerListModel::remove(int row) {
   beginRemoveRows({}, row, row);
   layers_.erase(layers_.begin() + row);
   endRemoveRows();
+  nest();
   Q_EMIT countChanged();
   rejoin_source();
   Q_EMIT removed(id);
@@ -150,36 +159,142 @@ void ProjectLayerListModel::remove(int row) {
 }
 
 void ProjectLayerListModel::setShown(int row, bool shown) {
-  const ProjectLayer* const layer = at(row);
+  ProjectLayer* const layer = at(row);
   if (layer == nullptr or layer->shown == shown) {
     return;
   }
-  layers_[static_cast<std::size_t>(row)].shown = shown;
-  const QModelIndex changed_row = index(row);
-  Q_EMIT dataChanged(changed_row, changed_row, {ShownRole});
+  layer->shown = shown;
+  if (nest()) {
+    rejoin_source();
+  }
+  tell_row(row, {ShownRole});
   Q_EMIT layersChanged();
+}
+
+void ProjectLayerListModel::rename(int row, const QString& name) {
+  ProjectLayer* const layer = at(row);
+  QString trimmed = name.trimmed();
+  if (layer == nullptr or trimmed.isEmpty() or layer->name == trimmed) {
+    return;
+  }
+  layer->name = std::move(trimmed);
+  tell_row(row, {NameRole});
+  Q_EMIT layersChanged();
+}
+
+void ProjectLayerListModel::setPaletteSlot(int row, int slot) {
+  const auto made =
+      slot >= 0 ? view::PaletteSlot::make(static_cast<std::size_t>(slot))
+                : std::nullopt;
+  if (made) {
+    set_color(row, *made);
+  }
+}
+
+void ProjectLayerListModel::setOwnColor(int row, const QString& color) {
+  if (const auto own = view::parse_own_color(color.toStdString())) {
+    set_color(row, *own);
+  }
+}
+
+void ProjectLayerListModel::set_color(int row, view::LayerColor color) {
+  view::StationSettings* const set = settings_at(row);
+  if (set == nullptr or set->color == color) {
+    return;
+  }
+  set->color = color;
+  tell_row(row, {LayerColorRole});
+  Q_EMIT layersChanged();
+}
+
+void ProjectLayerListModel::setModel(int row, bool model) {
+  const view::LayerRole role =
+      model ? view::LayerRole::model : view::LayerRole::observations;
+  view::StationSettings* const set = settings_at(row);
+  if (set == nullptr or set->role == role) {
+    return;
+  }
+  set->role = role;
+  const view::LayerId id = at(row)->id;
+  tell_row(row, {DetailRole, IsModelRole});
+  Q_EMIT settingsChanged(id);
+}
+
+void ProjectLayerListModel::set_series(view::LayerId layer,
+                                       view::SeriesSettings series) {
+  const auto found = std::ranges::find(layers_, layer, &ProjectLayer::id);
+  const int row = static_cast<int>(found - layers_.begin());
+  view::StationSettings* const set = settings_at(row);
+  if (set == nullptr or set->series == series) {
+    return;
+  }
+  set->series = std::move(series);
+  tell_row(row, {DetailRole, ShiftRole});
+  Q_EMIT settingsChanged(layer);
+}
+
+void ProjectLayerListModel::set_units(core::UnitSystem units) {
+  if (units_ == units) {
+    return;
+  }
+  units_ = units;
+  if (count() > 0) {
+    Q_EMIT dataChanged(index(0), index(count() - 1), {DetailRole, ShiftRole});
+  }
+}
+
+void ProjectLayerListModel::tell_row(int row, const QList<int>& roles) {
+  const QModelIndex changed = index(row);
+  Q_EMIT dataChanged(changed, changed, roles);
+}
+
+bool ProjectLayerListModel::nest() {
+  // The layers whose stations are drawn, and each one's row.
+  std::vector<const view::ProjectPayload*> drawn;
+  std::vector<std::size_t> rows;
+  // A loop: two lists of the same layers.
+  for (std::size_t row = 0; row < layers_.size(); ++row) {
+    const StationLayer* const stations = stations_of(layers_[row]);
+    if (stations != nullptr and layers_[row].shown) {
+      drawn.push_back(&stations->data->payload);
+      rows.push_back(row);
+    }
+  }
+  std::vector<view::LayerRings> nested = view::nest_rings(drawn);
+  std::vector<view::LayerRings> rings(layers_.size());
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    rings[rows[i]] = std::move(nested[i]);
+  }
+  const bool changed = rings != rings_;
+  rings_ = std::move(rings);
+  return changed;
 }
 
 void ProjectLayerListModel::zoomTo(int row) {
   const ProjectLayer* const layer = at(row);
-  if (layer == nullptr or not layer->data->summary.bounds) {
+  const std::optional<view::GeoBounds> box =
+      layer != nullptr ? bounds_of(*layer) : std::nullopt;
+  if (not box) {
     return;
   }
-  const view::GeoBounds& box = *layer->data->summary.bounds;
   Q_EMIT zoomRequested(
-      GeoPoint{.lat = box.south_west.lat(), .lon = box.south_west.lon()},
-      GeoPoint{.lat = box.north_east.lat(), .lon = box.north_east.lon()});
+      GeoPoint{.lat = box->south_west.lat(), .lon = box->south_west.lon()},
+      GeoPoint{.lat = box->north_east.lat(), .lon = box->north_east.lon()});
 }
 
 QVariantList ProjectLayerListModel::mapLayers() const {
-  return to_list(
-      layers_ |
-      std::views::transform([](const ProjectLayer& layer) -> QVariant {
+  return to_list(core::filter_map(
+      layers_, [](const ProjectLayer& layer) -> std::optional<QVariant> {
         namespace key = view::project_map_layer;
+        const StationLayer* const stations = stations_of(layer);
+        if (stations == nullptr) {
+          return std::nullopt;
+        }
         const io::PropertyName name = view::project_property(layer.id);
         return QVariantMap{
             {to_qstring(key::property), to_qstring(name.view())},
-            {to_qstring(key::slot), static_cast<int>(layer.slot.index())},
+            {to_qstring(key::color),
+             QVariant::fromValue(LayerColor{stations->set.color})},
             {to_qstring(key::shown), layer.shown}};
       }));
 }
@@ -193,10 +308,21 @@ const ProjectLayer* ProjectLayerListModel::find(
 const core::FileStation* ProjectLayerListModel::station(
     const view::ProjectStationRef& ref) const noexcept {
   const ProjectLayer* const layer = find(ref.layer);
-  if (layer == nullptr or ref.station >= layer->data->table->size()) {
+  const StationLayer* const stations =
+      layer != nullptr ? stations_of(*layer) : nullptr;
+  if (stations == nullptr or ref.station >= stations->data->table->size()) {
     return nullptr;
   }
-  return &layer->data->table->station(core::StationIndex{ref.station});
+  return &stations->data->table->station(core::StationIndex{ref.station});
+}
+
+std::span<const view::RingPlace> ProjectLayerListModel::rings(
+    view::LayerId layer) const noexcept {
+  const auto found = std::ranges::find(layers_, layer, &ProjectLayer::id);
+  return found != layers_.end()
+             ? std::span<const view::RingPlace>{rings_[static_cast<std::size_t>(
+                   found - layers_.begin())]}
+             : std::span<const view::RingPlace>{};
 }
 
 const ProjectLayer* ProjectLayerListModel::at(int row) const noexcept {
@@ -204,6 +330,20 @@ const ProjectLayer* ProjectLayerListModel::at(int row) const noexcept {
     return nullptr;
   }
   return &layers_[static_cast<std::size_t>(row)];
+}
+
+ProjectLayer* ProjectLayerListModel::at(int row) noexcept {
+  if (row < 0 or row >= count()) {
+    return nullptr;
+  }
+  return &layers_[static_cast<std::size_t>(row)];
+}
+
+view::StationSettings* ProjectLayerListModel::settings_at(int row) noexcept {
+  ProjectLayer* const layer = at(row);
+  auto* const stations =
+      layer != nullptr ? std::get_if<StationLayer>(&layer->content) : nullptr;
+  return stations != nullptr ? &stations->set : nullptr;
 }
 
 void ProjectLayerListModel::rejoin_source() {
@@ -217,11 +357,15 @@ void ProjectLayerListModel::rejoin_source() {
 
 void ProjectLayerListModel::join_source() {
   join_due_ = false;
-  const std::vector<const view::ProjectPayload*> payloads = core::to_vector(
-      layers_ | std::views::transform([](const ProjectLayer& layer) {
-        return &layer.data->payload;
-      }));
-  geojson_ = QString::fromStdString(view::project_source(payloads));
+  // A loop: layers and rings side by side, the marks' skipped.
+  std::vector<view::SourceLayer> layers;
+  for (std::size_t row = 0; row < layers_.size(); ++row) {
+    if (const StationLayer* const stations = stations_of(layers_[row])) {
+      layers.push_back(
+          {.payload = &stations->data->payload, .rings = rings_[row]});
+    }
+  }
+  geojson_ = QString::fromStdString(view::project_source(layers));
   Q_EMIT geoJsonChanged();
 }
 

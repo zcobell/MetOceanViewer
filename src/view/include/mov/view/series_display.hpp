@@ -91,6 +91,9 @@ enum class InputRole : std::uint8_t { observed, predicted, other };
 struct SeriesInput {
   core::TimeSeries series;
   InputRole role;
+  /// What its label adds of the series ("raised 0.12 m"); none for a series as
+  /// it was fetched or read.
+  std::string note{};
 };
 
 /// A series as the panel shows it, with its drawing: the series, in the
@@ -110,11 +113,13 @@ class ShownSeries {
                                         SeriesRole role,
                                         std::size_t other_index);
   /// The same of values that were computed from ones with `digits`, by a
-  /// conversion or a subtraction, and have none of their own.
+  /// conversion or a subtraction, and have none of their own; `note` as
+  /// SeriesInput has it.
   [[nodiscard]] static ShownSeries make(core::TimeSeries series,
                                         SeriesRole role,
                                         std::size_t other_index,
-                                        ValueDigits digits);
+                                        ValueDigits digits,
+                                        std::string note = {});
 
   ShownSeries(const ShownSeries&) = default;
   ShownSeries(ShownSeries&&) = default;
@@ -148,6 +153,10 @@ class ShownSeries {
   /// data have. O(log n).
   [[nodiscard]] LabelNotation notation() const;
 
+  /// SeriesInput::note.
+  [[nodiscard]] const std::string& note() const& noexcept { return note_; }
+  [[nodiscard]] const std::string& note() const&& = delete;
+
   [[nodiscard]] SeriesRole role() const noexcept { return role_; }
   [[nodiscard]] SeriesColor color() const noexcept { return color_; }
   /// Drawn at first: every series but the residual.
@@ -159,13 +168,14 @@ class ShownSeries {
 
  private:
   ShownSeries(core::TimeSeries series, SeriesRole role, SeriesColor color,
-              ValueDigits digits)
+              ValueDigits digits, std::string note)
       : series_{std::move(series)},
         plot_{PlotSeries::make(series_)},
         swing_{swing_time(plot_)},
         role_{role},
         color_{color},
-        digits_{digits} {}
+        digits_{digits},
+        note_{std::move(note)} {}
 
   core::TimeSeries series_;
   /// Each made from the one before it, which is declared (so initialized)
@@ -175,6 +185,7 @@ class ShownSeries {
   SeriesRole role_;
   SeriesColor color_;
   ValueDigits digits_;
+  std::string note_;
 };
 
 /// The value a series is told by, and when: its highest, or of a residual the
@@ -258,8 +269,12 @@ struct DisplayedSeries {
                                              core::UnitSystem units);
 
 /// The series' label: "Observed", "Predicted" or "Residual" by its role;
-/// for any other its metadata's label, else its quantity's long name.
+/// for any other its metadata's label, else its quantity's long name. Then its
+/// note: "Observed, raised 0.12 m".
 [[nodiscard]] std::string series_label(const ShownSeries& shown);
+
+/// `name` and, after a comma, `note`, if there is one.
+[[nodiscard]] std::string with_note(std::string name, std::string_view note);
 
 /// The chart's title for a series: its registry quantity's long name
 /// ("Water level"), else its label, else "Values".

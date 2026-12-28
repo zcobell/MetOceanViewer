@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The menu of a project layer's row and its dialogs, in the Shell
+// (src/ui/qml/ProjectMenu.qml, RenameDialog.qml, UnitsDialog.qml,
+// ShiftDialog.qml; docs/phase6-design.md §2.1). What the forms make of an entry
+// is tests/app/test_layer_forms.cpp's.
+
+#include <QColor>
+#include <QMetaObject>
+#include <QObject>
+#include <QQuickItem>
+#include <QString>
+#include <QVariant>
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <utility>
+#include <variant>
+
+#include "../app/project_layer_fixtures.hpp"
+#include "control_checklist.hpp"
+#include "mov/app/layer_color.hpp"
+#include "mov/app/project_layer.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/shift_form.hpp"
+#include "mov/app/side_panel_state.hpp"
+#include "mov/core/station_table.hpp"
+#include "mov/core/units.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/quick_harness.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "mov/view/series_settings.hpp"
+#include "mov/view/station_settings.hpp"
+#include "shell_rig.hpp"
+
+using namespace mov::test;
+using namespace std::chrono_literals;
+
+namespace {
+
+using R = mov::app::ProjectLayerListModel::Role;
+
+/// The Shell with its Data tab open on one layer, "Coarse mesh".
+struct MenuRig {
+  explicit MenuRig(ShellWindow size = ShellWindow::usual)
+      : shell{dir.path(), size} {
+    shell.state().sidePanel()->setOpen(true);
+    static_cast<void>(app::add_table(projects(), app::run_table(),
+                                     QStringLiteral("Coarse mesh")));
+    REQUIRE(drive_until(
+        [&] {
+          return harness().find(QStringLiteral("projectRow0")) != nullptr;
+        },
+        5s));
+  }
+
+  [[nodiscard]] QuickHarness& harness() { return shell.harness; }
+  [[nodiscard]] mov::app::ProjectLayerListModel& projects() {
+    return *shell.state().projectLayers();
+  }
+  [[nodiscard]] QVariant role(R of) {
+    return projects().data(projects().index(0), of);
+  }
+  [[nodiscard]] const mov::view::StationSettings& settings() {
+    return stations_of(projects().layers()[0])->set;
+  }
+  [[nodiscard]] QQuickItem& button() {
+    return *item_in(*item_named(harness(), "projectRow0"), "menuButton");
+  }
+  [[nodiscard]] QObject& menu() {
+    auto* const found = item_named(harness(), "projectRow0")
+                            ->findChild<QObject*>("projectMenu");
+    REQUIRE(found != nullptr);
+    return *found;
+  }
+  /// The object named `name` in the menu.
+  template <class T = QQuickItem>
+  [[nodiscard]] T& in_menu(const char* name) {
+    INFO(name);
+    auto* const found =
+        menu().template findChild<T*>(QString::fromLatin1(name));
+    REQUIRE(found != nullptr);
+    return *found;
+  }
+  /// Opens the menu by a click and clicks its row `name`.
+  void choose(const char* name) {
+    harness().click(button());
+    REQUIRE(wait_until_opened(menu()));
+    harness().click(in_menu(name));
+    REQUIRE(wait_until_closed(menu()));
+  }
+  /// The dialog `name`, once its row has opened it.
+  [[nodiscard]] QObject& opened(const char* name) {
+    QObject* const dialog = popup_named(harness(), name);
+    REQUIRE(wait_until_opened(*dialog));
+    return *dialog;
+  }
+  [[nodiscard]] QQuickItem& in(QObject& dialog, const char* name) {
+    return *item_in(*part(dialog, "contentItem"), name);
+  }
+  void type(const QString& text) {
+    for (const QChar& c : text) {
+      harness().press_key(Qt::Key_unknown, Qt::NoModifier, QString{c});
+    }
+  }
+
+  ScratchDir dir;
+  ShellRig shell;
+};
+
+}  // namespace
+
+TEST_CASE("A layer's row tells its use and datum, and names its menu",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  const QString tree = rig.harness().accessibility_tree();
+  INFO(tree.toStdString());
+  CHECK(tree.contains(QStringLiteral("\"Options for Coarse mesh\"")));
+  CHECK(accessible_description(
+            *item_in(*item_named(rig.harness(), "projectRow0"), "eye")) ==
+        QStringLiteral("Observations · NAVD88, 2 stations · Sep 16, 2020"));
+}
+
+TEST_CASE("A layer's menu by keys: its rows, and a color from the palette",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  QuickHarness& harness = rig.harness();
+  open_from_keyboard(harness, rig.button(), rig.menu());
+  const std::string tree = harness.accessibility_tree().toStdString();
+  INFO(tree);
+  for (const char* const name :
+       {"Rename…", "Color", "Use as", "Units and datum…", "Shift…", "Zoom to",
+        "Remove"}) {
+    INFO(name);
+    CHECK(tree.contains(std::format("MenuItem \"{}\"", name)));
+  }
+  // Down to Color, which Right opens at its first.
+  harness.press_key(Qt::Key_Down);
+  harness.press_key(Qt::Key_Down);
+  harness.press_key(Qt::Key_Right);
+  auto& colors = rig.in_menu<QObject>("colorMenu");
+  REQUIRE(wait_until_opened(colors));
+  // A name for every color.
+  CHECK(colors.property("names").toStringList().size() ==
+        colors.property("colors").value<QList<QColor>>().size());
+  harness.press_key(Qt::Key_Right);
+  harness.press_key(Qt::Key_Down);
+  harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  CHECK(rig.role(R::LayerColorRole).value<mov::app::LayerColor>().slot() == 5);
+  CHECK(wait_until_closed(rig.menu()));
+  CHECK(rig.button().hasActiveFocus());
+}
+
+TEST_CASE("A layer is used as a model's from its menu", "[ui][project_menu]") {
+  MenuRig rig;
+  QuickHarness& harness = rig.harness();
+  harness.click(rig.button());
+  REQUIRE(wait_until_opened(rig.menu()));
+  auto& use = rig.in_menu<QObject>("useMenu");
+  CHECK(use.property("hint").toString() == QStringLiteral("Observations"));
+  open_popup(use);
+  QQuickItem& model = rig.in_menu("useAsModel");
+  CHECK_FALSE(model.property("checked").toBool());
+  harness.click(model);
+  CHECK(rig.settings().role == mov::view::LayerRole::model);
+  CHECK(model.property("checked").toBool());
+  CHECK_FALSE(rig.in_menu("useAsObservations").property("checked").toBool());
+  CHECK(use.property("hint").toString() == QStringLiteral("Model"));
+}
+
+TEST_CASE("A layer is renamed", "[ui][project_menu]") {
+  MenuRig rig;
+  QuickHarness& harness = rig.harness();
+  rig.choose("rename");
+  QObject& dialog = rig.opened("renameDialog");
+  QQuickItem& field = rig.in(dialog, "nameField");
+  REQUIRE(field.hasActiveFocus());
+  CHECK(field.property("text").toString() == QStringLiteral("Coarse mesh"));
+  SECTION("typed over, and Enter") {
+    rig.type(QStringLiteral("Run 7"));
+    harness.press_key(Qt::Key_Return);
+    CHECK(rig.role(R::NameRole).toString() == QStringLiteral("Run 7"));
+  }
+  SECTION("not without a name") {
+    REQUIRE(field.setProperty("text", QStringLiteral("  ")));
+    harness.press_key(Qt::Key_Return);
+    CHECK(is_open(dialog));
+    harness.press_key(Qt::Key_Escape);
+    CHECK(rig.role(R::NameRole).toString() == QStringLiteral("Coarse mesh"));
+  }
+  CHECK(wait_until_closed(dialog));
+  // The focus is where it came from.
+  CHECK(rig.button().hasActiveFocus());
+}
+
+TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
+  MenuRig rig;
+  QuickHarness& harness = rig.harness();
+  rig.choose("shift");
+  QObject& dialog = rig.opened("shiftDialog");
+  CHECK(dialog.property("title").toString() ==
+        QStringLiteral("Shift Coarse mesh"));
+  CHECK_FALSE(rig.in(dialog, "removeShiftButton").isVisible());
+  CHECK(focused_name(harness) == QStringLiteral("Add to every height, m"));
+
+  rig.type(QStringLiteral("0.12"));
+  const auto outcome = [&] {
+    return rig.in(dialog, "outcome").property("text").toString();
+  };
+  CHECK(outcome().startsWith(
+      QStringLiteral("At Pensacola, the layer's highest value goes from "
+                     "1.82 m to 1.94 m.")));
+  // The hours, by Tab.
+  tab(harness);
+  CHECK(focused_name(harness) == QStringLiteral("Move in time, h"));
+  rig.type(QStringLiteral("x"));
+  CHECK_FALSE(rig.in(dialog, "applyButton").isEnabled());
+  CHECK(outcome().startsWith(QStringLiteral("Enter the hours")));
+  harness.press_key(Qt::Key_Return);
+  CHECK(is_open(dialog));
+  harness.press_key(Qt::Key_Backspace);
+  rig.type(QStringLiteral("1"));
+  harness.press_key(Qt::Key_Return);
+  CHECK(wait_until_closed(dialog));
+  CHECK(rig.settings().series.later() == 1h);
+  CHECK(rig.role(R::ShiftRole).toString() ==
+        QStringLiteral("+0.12 m, 1 h later"));
+  CHECK(rig.button().hasActiveFocus());
+
+  rig.choose("shift");
+  static_cast<void>(rig.opened("shiftDialog"));
+  harness.click(rig.in(dialog, "removeShiftButton"));
+  CHECK(wait_until_closed(dialog));
+  CHECK(rig.role(R::ShiftRole).toString().isEmpty());
+}
+
+TEST_CASE("Heights are put on another datum, and Cancel changes nothing",
+          "[ui][project_menu]") {
+  // The least window, where the dialog scrolls if it must.
+  MenuRig rig{ShellWindow::narrowest};
+  QuickHarness& harness = rig.harness();
+  rig.choose("shift");
+  QObject& dialog = rig.opened("shiftDialog");
+  QQuickItem& datum = rig.in(dialog, "datumField");
+  CHECK_FALSE(datum.isEnabled());
+  auto& choice = rig.in(dialog, "datumChoice");
+  harness.click(*container_item(choice, 1));
+  CHECK(choice.property("currentIndex").toInt() == 1);
+  CHECK(datum.isEnabled());
+  CHECK(datum.property("displayText").toString() == QStringLiteral("Choose"));
+  CHECK_FALSE(rig.in(dialog, "applyButton").isEnabled());
+  rig.shell.state().shiftForm()->setDatumIndex(0);
+  CHECK(datum.property("displayText").toString() != QStringLiteral("Choose"));
+  CHECK(rig.in(dialog, "applyButton").isEnabled());
+  harness.click(rig.in(dialog, "cancelButton"));
+  CHECK(wait_until_closed(dialog));
+  CHECK(rig.role(R::ShiftRole).toString().isEmpty());
+}
+
+TEST_CASE("What a file leaves out is stated", "[ui][project_menu]") {
+  MenuRig rig;
+  QuickHarness& harness = rig.harness();
+  rig.choose("units");
+  QObject& dialog = rig.opened("unitsDialog");
+  const std::string tree = harness.accessibility_tree().toStdString();
+  INFO(tree);
+  CHECK(tree.contains("StaticText \"Quantity: Water level\""));
+  CHECK(tree.contains("StaticText \"Datum: NAVD88\""));
+  // The series that the file only calls a value.
+  auto& series = rig.in(dialog, "columnField");
+  REQUIRE(QMetaObject::invokeMethod(&series, "activated", Q_ARG(int, 2)));
+  const std::string open_tree = harness.accessibility_tree().toStdString();
+  INFO(open_tree);
+  CHECK(open_tree.contains("ComboBox \"Unit\""));
+  auto* const unit = rig.in(dialog, "unit").findChild<QObject*>("statedPicker");
+  REQUIRE(unit != nullptr);
+  const auto feet =
+      unit->property("model").toStringList().indexOf(QStringLiteral("ft"));
+  REQUIRE(feet > 0);
+  REQUIRE(QMetaObject::invokeMethod(unit, "activated",
+                                    Q_ARG(int, static_cast<int>(feet))));
+  harness.click(rig.in(dialog, "applyButton"));
+  CHECK(wait_until_closed(dialog));
+  CHECK(rig.settings().series.column(mov::core::ColumnIndex{2}).stated.unit ==
+        std::optional<mov::core::Unit>{mov::core::LengthUnit::foot});
+}
+
+TEST_CASE("A color of the user's own, and the dialog goes with its layer",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  QuickHarness& harness = rig.harness();
+  harness.click(rig.button());
+  REQUIRE(wait_until_opened(rig.menu()));
+  open_popup(rig.in_menu<QObject>("colorMenu"));
+  harness.click(rig.in_menu("ownColor"));
+  const auto dialog = [&] {
+    return item_named(harness, "projectRow0")
+        ->findChild<QObject*>("ownColorDialog");
+  };
+  REQUIRE(drive_until([&] { return dialog() != nullptr; }, 5s));
+  SECTION("chosen") {
+    REQUIRE(dialog()->setProperty("selectedColor", QColor{0x12, 0x34, 0x56}));
+    REQUIRE(QMetaObject::invokeMethod(dialog(), "accept"));
+    CHECK(rig.role(R::LayerColorRole).value<mov::app::LayerColor>().own() ==
+          QStringLiteral("#123456"));
+    CHECK(drive_until([&] { return dialog() == nullptr; }, 5s));
+  }
+  SECTION("the layer goes") {
+    rig.projects().remove(0);
+    CHECK(drive_until(
+        [&] { return harness.find(QStringLiteral("projectRow0")) == nullptr; },
+        5s));
+  }
+}
+
+TEST_CASE("A layer removed by keys leaves the focus where it shows",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  QuickHarness& harness = rig.harness();
+  static_cast<void>(app::add_table(rig.projects(), app::run_table(),
+                                   QStringLiteral("Fine mesh")));
+  open_from_keyboard(harness, rig.button(), rig.menu());
+  harness.press_key(Qt::Key_Up);  // the last row
+  harness.press_key(Qt::Key_Return);
+  REQUIRE(drive_until([&] { return rig.projects().count() == 1; }, 5s));
+  REQUIRE(drive_until(
+      [&] {
+        const QQuickItem* const focused = harness.window().activeFocusItem();
+        return focused != nullptr and focused->isVisible() and
+               focused->activeFocusOnTab();
+      },
+      5s));
+}

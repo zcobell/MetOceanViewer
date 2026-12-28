@@ -379,6 +379,34 @@ TEST_CASE("a compared project station is marked until its layer goes",
   CHECK(rig.marks.compared() == StationMark::no_features());
 }
 
+TEST_CASE("a mark goes round the widest ring of its nest", "[app][marks]") {
+  PointerRig rig;
+  const auto add_run = [&](QString name) {
+    return mov::test::app::add_table(rig.projects, mov::test::app::run_table(),
+                                     std::move(name));
+  };
+  // The `widest_ring` of a source's one feature; -1 without.
+  const auto widest = [](const QString& geojson) {
+    const QJsonDocument doc = QJsonDocument::fromJson(geojson.toUtf8());
+    const QJsonArray features = doc["features"].toArray();
+    REQUIRE(features.size() == 1);
+    return features[0]["properties"]["widest_ring"].toInt(-1);
+  };
+  const mov::view::StationRef station = mov::view::ProjectStationRef{
+      .layer = add_run(QStringLiteral("first")), .station = 0};
+  rig.selection.select(station);
+  rig.compared.add(station);
+  CHECK(widest(rig.marks.selected().geojson) == -1);
+  CHECK(widest(rig.marks.compared()) == -1);
+  add_run(QStringLiteral("second"));
+  add_run(QStringLiteral("third"));
+  CHECK(widest(rig.marks.selected().geojson) == 2);
+  CHECK(widest(rig.marks.compared()) == 2);
+  rig.projects.setShown(2, false);
+  CHECK(widest(rig.marks.selected().geojson) == 1);
+  CHECK(widest(rig.marks.compared()) == 1);
+}
+
 TEST_CASE("a compared station's mark follows its catalog",
           "[app][marks][compare]") {
   PointerRig rig;

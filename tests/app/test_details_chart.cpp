@@ -60,6 +60,7 @@
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -215,7 +216,9 @@ TEST_CASE("chart_subject: the station, its parameter and the range",
     const view::ProjectStationRef ref{.layer = view::LayerId{1}, .station = 0};
     CHECK(mov::app::chart_subject(
               mov::app::ProjectArrival{
-                  .raw = {.layer = nullptr, .station = ref.station},
+                  .raw = {.layer = nullptr,
+                          .station = ref.station,
+                          .settings = view::SeriesSettings::as_read({})},
                   .station = ref},
               nothing) ==
           ChartSubject{.station = ref, .parameter = {}, .range = std::nullopt});

@@ -33,6 +33,8 @@ mov_add_test(
         test_menu_rows.cpp
         test_in_view.cpp
         test_map_description.cpp
+        test_mark_content.cpp
+        test_nested_rings.cpp
         test_network_tree.cpp
         test_type_states.cpp
         test_min_max_index.cpp
@@ -46,11 +48,14 @@ mov_add_test(
         test_search_scope.cpp
         test_scale_bar.cpp
         test_series_display.cpp
+        test_series_settings.cpp
         test_settings.cpp
         test_same_place.cpp
         test_station_payload.cpp
         test_station_ref.cpp
         test_stations_here.cpp
+        test_layer_choices.cpp
+        test_layer_color.cpp
         test_letter_column.cpp
         test_tick_label_places.cpp
         test_time_steps.cpp

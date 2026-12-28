@@ -19,6 +19,7 @@
 #include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_words.hpp"
+#include "mov/app/layer_words.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/daily_series.hpp"
@@ -29,6 +30,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/io/part.hpp"
@@ -37,6 +39,7 @@
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_settings.hpp"
 #include "mov/view/zone_offsets.hpp"
 
 namespace mov::app {
@@ -196,13 +199,24 @@ namespace {
       raw);
 }
 
-[[nodiscard]] std::vector<SeriesInput> inputs_of(const ProjectSeries& project) {
+[[nodiscard]] std::vector<SeriesInput> inputs_of(const ProjectSeries& project,
+                                                 core::UnitSystem units) {
   const core::StationTable& table = *project.layer->table;
   const core::StationIndex station{project.station};
+  const QLocale locale;
   return core::to_vector(
       std::views::iota(std::size_t{0}, table.schema().size()) |
       std::views::transform([&](std::size_t k) {
-        return input(table.series(station, core::ColumnIndex{k}));
+        const core::ColumnIndex column{k};
+        // Neither a table's times nor a shift reach the end of the times. If
+        // one ever did, this throws and the display ends Failed.
+        SeriesInput out = input(view::adjusted(table.series(station, column),
+                                               project.settings, column)
+                                    .value());
+        out.note = layer_words::legend_note(locale, table.schema()[k],
+                                            project.settings, column, units)
+                       .toStdString();
+        return out;
       }));
 }
 
@@ -235,11 +249,12 @@ std::shared_ptr<const view::DisplayedSeries> derive_series(
     const Derivation& of) {
   return std::make_shared<const view::DisplayedSeries>(view::display_series(
       std::visit(
-          core::Overloaded{
-              [&of](const std::shared_ptr<const RawSeries>& raw) {
-                return inputs_of(*raw, of.inputs.column);
-              },
-              [](const ProjectSeries& project) { return inputs_of(project); }},
+          core::Overloaded{[&of](const std::shared_ptr<const RawSeries>& raw) {
+                             return inputs_of(*raw, of.inputs.column);
+                           },
+                           [&of](const ProjectSeries& project) {
+                             return inputs_of(project, of.inputs.units);
+                           }},
           of.source),
       of.inputs.units));
 }

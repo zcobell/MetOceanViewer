@@ -11,6 +11,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -22,6 +23,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/marker.hpp"
+#include "mov/view/ring_step.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/station_payload.hpp"
 #include "mov/view/station_ref.hpp"
@@ -64,16 +66,15 @@ struct Probe {
   StyleZoom zoom;
   core::MercatorDistance tolerance;
 
-  /// The nearest station `accept` takes within the larger of the marker's
-  /// radius and the tolerance: one search answers both of pick's steps.
+  /// The nearest station `accept` takes within the larger of the radius they
+  /// are `drawn` with and the tolerance: one search answers both of pick's
+  /// steps.
   template <class Accept>
   [[nodiscard]] std::optional<Candidate> nearest(const core::PointIndex& index,
-                                                 MarkerKind marker,
-                                                 std::size_t rank,
+                                                 Pixels drawn, std::size_t rank,
                                                  std::size_t position,
                                                  Accept accept) const {
-    const core::MercatorDistance radius =
-        scale.distance_of(marker_radius(marker, zoom));
+    const core::MercatorDistance radius = scale.distance_of(drawn);
     return index
         .nearest_in_mercator(pointer, std::max(radius, tolerance), accept)
         .transform([&](const core::Neighbor& n) {
@@ -97,17 +98,37 @@ struct Probe {
               }
               const std::span<const PayloadStation> stations =
                   l.payload.stations();
-              return nearest(l.payload.index(), row.marker, rank_of(l.layer),
-                             position, [stations, drawn](std::uint32_t i) {
+              return nearest(l.payload.index(), marker_radius(row.marker, zoom),
+                             rank_of(l.layer), position,
+                             [stations, drawn](std::uint32_t i) {
                                return not(stations[i].types & drawn).empty();
                              });
             },
-            [&](const ProjectPickLayer& l) -> std::optional<Candidate> {
-              return nearest(l.payload.index(), MarkerKind::project,
-                             project_layer_rank, position,
-                             [](std::uint32_t) { return true; });
+            [&](const ProjectPickLayer& l) {
+              return candidate_of_rings(l, position);
             }},
         layer);
+  }
+
+  /// A search for each ring step the layer's stations may have, since each has
+  /// its own radius: a hit before a near miss, then the nearest.
+  [[nodiscard]] std::optional<Candidate> candidate_of_rings(
+      const ProjectPickLayer& layer, std::size_t position) const {
+    const std::span<const RingStep> steps = std::span{RingStep::all}.first(
+        layer.rings.empty() ? 1 : RingStep::count);
+    const std::vector<Candidate> found =
+        core::filter_map(steps, [&](RingStep step) {
+          return nearest(layer.payload.index(), project_radius(zoom, step),
+                         project_layer_rank, position,
+                         [rings = layer.rings, step](std::uint32_t i) {
+                           return ring_of(rings, i).step == step;
+                         });
+        });
+    const auto best =
+        std::ranges::min_element(found, {}, [](const Candidate& c) {
+          return std::tuple{not c.hit, c.distance, c.index};
+        });
+    return best == found.end() ? std::nullopt : std::optional{*best};
   }
 };
 
@@ -116,9 +137,10 @@ struct DrawnLayer {
   MarkerKind marker;
   std::size_t rank;
   const core::PointIndex* index;
-  /// The catalog's stations; empty for a project layer, which draws all.
+  /// The catalog's stations; empty for a project layer, which has rings.
   std::span<const PayloadStation> stations;
   core::TypeSet drawn;
+  std::span<const RingPlace> rings;
 
   [[nodiscard]] static DrawnLayer of(const PickLayer& layer) {
     return std::visit(
@@ -128,19 +150,27 @@ struct DrawnLayer {
                                              .rank = rank_of(l.layer),
                                              .index = &l.payload.index(),
                                              .stations = l.payload.stations(),
-                                             .drawn = l.shown & row.types};
+                                             .drawn = l.shown & row.types,
+                                             .rings = {}};
                          },
                          [](const ProjectPickLayer& l) {
                            return DrawnLayer{.marker = MarkerKind::project,
                                              .rank = project_layer_rank,
                                              .index = &l.payload.index(),
                                              .stations = {},
-                                             .drawn = {}};
+                                             .drawn = {},
+                                             .rings = l.rings};
                          }},
         layer);
   }
   [[nodiscard]] bool draws(std::uint32_t i) const {
-    return stations.empty() or not(stations[i].types & drawn).empty();
+    return stations.empty() ? ring_of(rings, i).step.has_value()
+                            : not(stations[i].types & drawn).empty();
+  }
+  /// Precondition: draws(i).
+  [[nodiscard]] double radius(std::uint32_t i, StyleZoom zoom) const {
+    return marker_radius(marker, zoom).value() +
+           ring_widening(ring_of(rings, i).step.value_or(RingStep{})).value();
   }
 };
 
@@ -198,7 +228,8 @@ std::vector<StationHere> stations_here(std::span<const PickLayer> layers,
   };
   // No two radii differ by more than the largest one.
   const double largest =
-      std::ranges::max(every_marker_kind | std::views::transform(radius_of));
+      std::ranges::max(every_marker_kind | std::views::transform(radius_of)) +
+      ring_widening(RingStep::all.back()).value();
   const core::MercatorDistance reach =
       scale.distance_of(*Pixels::make(here_tolerance.value() + largest));
 
@@ -221,12 +252,11 @@ std::vector<StationHere> stations_here(std::span<const PickLayer> layers,
       }
     });
     std::ranges::sort(found, {}, &core::Neighbor::index);
-    const double radius = radius_of(drawn.marker);
     std::ranges::transform(
         found, std::back_inserter(nearby), [&](const core::Neighbor& n) {
           return Nearby{.station = {.ref = ref_at(layer, n.index),
                                     .layer = place_in_stack},
-                        .radius = radius,
+                        .radius = drawn.radius(n.index, zoom),
                         .distance = n.distance.world_widths() /
                                     scale.world_widths_per_pixel()};
         });

@@ -22,6 +22,7 @@
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -112,10 +113,15 @@ class Displayed {
 
 /// A project station's series, in memory (docs/gui-design.md §4.7: a
 /// project station's Details come from memory, with no fetch): the layer's
-/// data, kept alive while shown, and the station's position in it.
+/// data, kept alive while shown, the station's position in it, and what the
+/// user says of the layer's series. Other settings are other series, so they
+/// are part of what a display is told by (Derivation).
 struct ProjectSeries {
-  std::shared_ptr<const ProjectLayerData> layer;
+  /// Never null.
+  std::shared_ptr<const StationContent> layer;
   std::uint32_t station;
+  /// They fit `layer`'s schema.
+  view::SeriesSettings settings;
   friend bool operator==(const ProjectSeries&, const ProjectSeries&) = default;
 };
 
@@ -151,9 +157,9 @@ struct DerivationInputs {
 
 [[nodiscard]] DerivationInputs derivation_inputs(const DisplayInputs& inputs);
 
-/// All that derive_series reads. A source compares by identity and is
-/// immutable, so equal derivations give equal series, which displays may
-/// share.
+/// All that derive_series reads. A source compares by identity, and a project
+/// station's by its settings too; both are immutable, so equal derivations
+/// give equal series, which displays may share.
 struct Derivation {
   /// Never a null fetch.
   SeriesSource source;
@@ -198,7 +204,8 @@ using SeriesFrom = std::variant<ShareSeries, Derivation>;
 /// - NDBC: the shown column; nothing when the result lacks it.
 /// - A project station: each column of its table, a water level as observed
 ///   and its prediction as predicted (so a pair gets its residual), the
-///   others as they are.
+///   others as they are; each with its layer's settings (view::adjusted),
+///   which its label names (layer_words::legend_note).
 [[nodiscard]] std::shared_ptr<const view::DisplayedSeries> derive_series(
     const Derivation& of);
 

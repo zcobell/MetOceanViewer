@@ -57,28 +57,29 @@ class HeldHeight {
 };
 
 /// A source of toasts with actions, which acts on none.
-class IdleToasts final : public app::ToastSource {
+class IdleToasts final : public mov::app::ToastSource {
  public:
-  void act(app::ActionId /*id*/,
-           app::RequestGeneration /*generation*/) override {}
+  void act(mov::app::ActionId /*id*/,
+           mov::app::RequestGeneration /*generation*/) override {}
 };
 
 /// A toast with all four buttons: two actions, Details and Close.
-[[nodiscard]] inline app::Toast toast_with_two_actions(IdleToasts& source) {
-  return app::Toast{
-      .kind = app::Toast::Kind::error,
+[[nodiscard]] inline mov::app::Toast toast_with_two_actions(
+    IdleToasts& source) {
+  return mov::app::Toast{
+      .kind = mov::app::Toast::Kind::error,
       .message = {.title = QStringLiteral("The station list is not new"),
                   .body = QStringLiteral(
                       "The server answered with a page that is not a station "
                       "list. The list you have is kept."),
                   .details = QStringLiteral("HTTP 502 Bad Gateway")},
-      .origin = app::ToastOrigin{
+      .origin = mov::app::ToastOrigin{
           .source = &source,
-          .generation = app::RequestGeneration{1},
-          .actions = {
-              {.label = QStringLiteral("Try again"), .id = app::ActionId{1}},
-              {.label = QStringLiteral("Open settings"),
-               .id = app::ActionId{2}}}}};
+          .generation = mov::app::RequestGeneration{1},
+          .actions = {{.label = QStringLiteral("Try again"),
+                       .id = mov::app::ActionId{1}},
+                      {.label = QStringLiteral("Open settings"),
+                       .id = mov::app::ActionId{2}}}}};
 }
 
 }  // namespace mov::test

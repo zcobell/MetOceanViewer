@@ -12,6 +12,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -20,6 +21,8 @@
 /// or here and displayed. The others are what a fetch ends in without data
 /// (station_fetch.hpp).
 namespace mov::app {
+
+class ProjectLayerListModel;
 
 /// A fetch under way.
 struct Loading {
@@ -52,6 +55,19 @@ struct ProjectArrival {
 /// Series as they arrived. Every display of them, in whatever units and zone,
 /// starts from this.
 using Arrival = std::variant<FetchedArrival, ProjectArrival>;
+
+/// The series of `station` as its layer is now, settings and all; nullopt when
+/// `layers` has no such layer of stations (any more).
+[[nodiscard]] std::optional<ProjectSeries> series_of(
+    const ProjectLayerListModel& layers,
+    const view::ProjectStationRef& station);
+/// `arrival` with the settings that a project station's layer has now; as it
+/// is for a fetched station, and for one whose layer is gone. Every display is
+/// made of this, and is out of date once its source is not this one's.
+[[nodiscard]] Arrival up_to_date(Arrival arrival,
+                                 const ProjectLayerListModel& layers);
+/// Whether `arrival` is of a station of `layer`.
+[[nodiscard]] bool is_of(const Arrival& arrival, view::LayerId layer);
 
 /// What a display of `arrival` derives its series from.
 [[nodiscard]] SeriesSource source_of(const Arrival& arrival);

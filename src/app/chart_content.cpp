@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/to_qstring.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
@@ -46,10 +47,17 @@ namespace {
       })));
 }
 
+/// What a series is told by whatever its layer's shift: its label without the
+/// note.
+[[nodiscard]] QString name_of(const ChartSeries& s) {
+  const QString note = to_qstring(shown(s).note());
+  return note.isEmpty() ? s.label : s.label.chopped(note.size());
+}
+
 }  // namespace
 
 bool same_series(const ChartSeries& a, const ChartSeries& b) {
-  return a.owner == b.owner and a.label == b.label and
+  return a.owner == b.owner and name_of(a) == name_of(b) and
          a.series->role() == b.series->role() and
          a.series->series().meta().quantity() ==
              b.series->series().meta().quantity();

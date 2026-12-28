@@ -10,11 +10,11 @@ import MetOceanViewer.Design
 Item {
     id: disc
 
-    // StationFacts' token and palette slot (Tokens.sourceStyle).
+    // StationFacts' token, and its layer's color (Tokens.sourceStyle).
     required property string source
-    required property int paletteSlot
+    required property layerColor layerColor
     property real size: Tokens.stationDiscSize
-    readonly property var look: Tokens.sourceStyle(disc.source, disc.paletteSlot)
+    readonly property var look: Tokens.sourceStyle(disc.source, disc.layerColor)
     readonly property bool hollow: disc.source === Tokens.projectSource
 
     implicitWidth: disc.size

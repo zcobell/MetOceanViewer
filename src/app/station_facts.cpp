@@ -11,6 +11,7 @@
 #include <string_view>
 #include <variant>
 
+#include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/station_layers.hpp"
@@ -64,22 +65,24 @@ template <io::CatalogProvider P>
                                          const view::ProjectStationRef& ref) {
   StationFacts facts{.name = {},
                      .id = {},
-                     .source = ProjectSource{.slot = std::nullopt},
+                     .source = ProjectSource{.color = {}},
                      .token = to_qstring(project_source_token),
                      .label = {},
                      .type = {},
                      .at = std::nullopt};
   const ProjectLayer* const layer = projects.find(ref.layer);
   const core::FileStation* const station = projects.station(ref);
-  if (layer == nullptr or station == nullptr) {
+  const StationLayer* const stations =
+      layer != nullptr ? stations_of(*layer) : nullptr;
+  if (stations == nullptr or station == nullptr) {
     return facts;
   }
   facts.id = to_qstring(station->id.view());
   facts.name =
       station->name.empty() ? facts.id : to_qstring(station->name.view());
-  facts.label = layer->data->name;
-  facts.type = to_qstring(view::file_kind(layer->data->kind).label);
-  facts.source = ProjectSource{.slot = layer->slot};
+  facts.label = layer->name;
+  facts.type = to_qstring(view::file_kind(stations->data->kind).label);
+  facts.source = ProjectSource{.color = stations->set.color};
   facts.at = station->location;
   return facts;
 }

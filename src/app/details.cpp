@@ -24,6 +24,7 @@
 #include "mov/app/details_words.hpp"
 #include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/layer_color.hpp"
 #include "mov/app/message.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
@@ -31,6 +32,7 @@
 #include "mov/core/station.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/coops_menus.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace mov::app {
@@ -101,7 +103,9 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
   QObject::connect(layers_, &StationLayers::installed, this,
                    &Details::headerChanged);
   QObject::connect(projects_, &ProjectLayerListModel::layersChanged, this,
-                   &Details::headerChanged);
+                   &Details::on_layers_changed);
+  QObject::connect(projects_, &ProjectLayerListModel::settingsChanged, this,
+                   &Details::on_layer_settings);
 }
 
 Details::~Details() = default;
@@ -170,14 +174,13 @@ void Details::on_selection_changed() {
 }
 
 void Details::show_project(const view::ProjectStationRef& ref) {
-  const ProjectLayer* const layer = projects_->find(ref.layer);
-  if (layer == nullptr) {
+  std::optional<ProjectSeries> series = series_of(*projects_, ref);
+  if (not series) {
     set_state(Empty{});
     return;
   }
   landed_ = true;
-  display(ProjectArrival{.raw = {.layer = layer->data, .station = ref.station},
-                         .station = ref},
+  display(ProjectArrival{.raw = *std::move(series), .station = ref},
           std::nullopt);
 }
 
@@ -188,6 +191,19 @@ void Details::on_display_changed() {
                                  .inputs = derivation_inputs(shown->inputs)},
                           .series = shown->shown->shared()});
   }
+}
+
+void Details::on_layer_settings(view::LayerId layer) {
+  if (const Ready* shown = ready();
+      shown != nullptr and is_of(shown->arrival, layer)) {
+    on_display_changed();
+  }
+}
+
+void Details::on_layers_changed() {
+  Q_EMIT headerChanged();
+  // It names a project station's layer.
+  Q_EMIT fetchAgeChanged();
 }
 
 void Details::on_cancelled() {
@@ -208,12 +224,18 @@ void Details::on_cancelled() {
   ++display_generation_;
   under_way_.reset();
   install(last_->ready);
-  if (inputs != inputs_now()) {
+  if (not is_current(last_->ready.arrival, inputs)) {
     on_display_changed();
   }
 }
 
 // ---- The state ----
+
+bool Details::is_current(const Arrival& arrival,
+                         const DisplayInputs& inputs) const {
+  return inputs == inputs_now() and
+         source_of(arrival) == source_of(up_to_date(arrival, *projects_));
+}
 
 DisplayInputs Details::inputs_now() const {
   return display_inputs(display_->choice(), query_->request().station);
@@ -222,6 +244,7 @@ DisplayInputs Details::inputs_now() const {
 void Details::display(Arrival arrival,
                       const std::optional<DerivedSeries>& held) {
   const DisplayInputs inputs = inputs_now();
+  arrival = up_to_date(std::move(arrival), *projects_);
   const Derivation wanted{.source = source_of(arrival),
                           .inputs = derivation_inputs(inputs)};
   std::optional<SeriesFrom> from = series_plan(wanted, held, under_way_);
@@ -246,9 +269,9 @@ void Details::display(Arrival arrival,
           return;
         }
         under_way_.reset();
-        // The units, zone or column changed while it was made: made again,
-        // from these series when the zone alone did.
-        if (inputs != inputs_now()) {
+        // The units, zone, column or the layer's settings changed while it was
+        // made: made again, from these series when the zone alone did.
+        if (not is_current(arrival, inputs)) {
           std::optional<DerivedSeries> landed;
           if (shown) {
             landed = DerivedSeries{.of = {.source = source_of(arrival),
@@ -462,7 +485,7 @@ StationFacts Details::header() const {
 
 QString Details::sourceName() const { return header().label; }
 QString Details::sourceToken() const { return header().token; }
-int Details::sourceSlot() const { return header().palette_index(); }
+LayerColor Details::sourceColor() const { return header().layer_color(); }
 QString Details::stationType() const { return header().type; }
 QString Details::stationName() const { return header().name; }
 QString Details::stationId() const { return header().id; }
@@ -513,9 +536,8 @@ QString Details::fetchAge() const {
     return {};
   }
   return std::visit(
-      core::Overloaded{[](const ProjectArrival& project) {
-                         return QStringLiteral("From %1").arg(
-                             project.raw.layer->name);
+      core::Overloaded{[this](const ProjectArrival&) {
+                         return QStringLiteral("From %1").arg(sourceName());
                        },
                        [this](const FetchedArrival& arrival) {
                          return age_text(clock_->now() - arrival.fetched);

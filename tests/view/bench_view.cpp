@@ -20,6 +20,7 @@
 #include <iterator>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,11 +38,16 @@
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/min_max_index.hpp"
+#include "mov/view/nested_rings.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/plot_series.hpp"
+#include "mov/view/project_payload.hpp"
+#include "mov/view/ring_step.hpp"
 #include "mov/view/search.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_payload.hpp"
@@ -229,6 +235,37 @@ core::TimeSeries one_minute_year(bool jittered) {
 }
 
 }  // namespace
+
+// What the GUI thread does as a layer is shown or hidden: three runs over the
+// same stations, every one of them nested.
+TEST_CASE("nested rings of three layers of 20,000 stations",
+          "[.][benchmark][view]") {
+  constexpr std::size_t stations = 20'000;
+  const auto locations = core::to_vector(
+      std::views::iota(std::size_t{0}, stations) |
+      std::views::transform([](std::size_t i) {
+        return core::Location::make(
+                   {.lat = 20.0 + (static_cast<double>(i % 200) * 0.1),
+                    .lon = -98.0 + (static_cast<double>(i / 200) * 0.2)})
+            .value();
+      }));
+  const auto layers = core::to_vector(
+      std::views::iota(std::uint32_t{0}, std::uint32_t{3}) |
+      std::views::transform([&locations](std::uint32_t id) {
+        return view::build_project_payload(view::LayerId{id}, locations);
+      }));
+  const auto shown = core::to_vector(
+      layers |
+      std::views::transform([](const view::ProjectPayload& p) { return &p; }));
+  BENCHMARK("nest_rings") { return view::nest_rings(shown); };
+  const std::vector<view::LayerRings> rings = view::nest_rings(shown);
+  std::vector<view::SourceLayer> drawn;
+  // A loop: layers and rings side by side.
+  for (std::size_t i = 0; i < shown.size(); ++i) {
+    drawn.push_back({.payload = shown[i], .rings = rings[i]});
+  }
+  BENCHMARK("project_source") { return view::project_source(drawn); };
+}
 
 TEST_CASE("PlotSeries::make over a one-minute year", "[.][benchmark][view]") {
   for (const bool jittered : {false, true}) {

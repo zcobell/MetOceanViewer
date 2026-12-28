@@ -242,8 +242,7 @@ TEST_CASE("A project's Data row shows, hides, zooms to and removes it",
   INFO(tree.toStdString());
   CHECK(
       tree.contains(QStringLiteral("Button \"Show msl_small.imeds\" checked")));
-  CHECK(tree.contains(QStringLiteral("Button \"Zoom to msl_small.imeds\"")));
-  CHECK(tree.contains(QStringLiteral("Button \"Remove msl_small.imeds\"")));
+  CHECK(tree.contains(QStringLiteral("\"Options for msl_small.imeds\"")));
   CHECK(tree.contains(
       QStringLiteral("Drop more files here or anywhere on the map")));
 
@@ -266,13 +265,25 @@ TEST_CASE("A project's Data row shows, hides, zooms to and removes it",
   CHECK(mov::test::drive_until(
       [&] { return item_named(harness, "dropZone")->height() == 36.0; }, 5s));
 
+  // Zoom to and Remove are the menu's (test_project_menu.cpp has its rest).
+  QObject* const menu = row->findChild<QObject*>("projectMenu");
+  REQUIRE(menu != nullptr);
+  const auto choose = [&](const char* name) {
+    harness.click(*child("menuButton"));
+    REQUIRE(mov::test::wait_until_opened(*menu));
+    auto* const chosen =
+        menu->findChild<QQuickItem*>(QString::fromLatin1(name));
+    REQUIRE(chosen != nullptr);
+    harness.click(*chosen);
+  };
   int zooms = 0;
   QObject::connect(&projects, &mov::app::ProjectLayerListModel::zoomRequested,
                    [&zooms] { ++zooms; });
-  harness.click(*child("zoomTo"));
+  choose("zoomTo");
   CHECK(zooms == 1);
 
-  harness.click(*child("remove"));
+  REQUIRE(mov::test::wait_until_closed(*menu));
+  choose("remove");
   CHECK(projects.count() == 0);
   REQUIRE(mov::test::drive_until(
       [&] { return harness.find(QStringLiteral("projectRow0")) == nullptr; },

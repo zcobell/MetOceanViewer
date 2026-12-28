@@ -20,6 +20,7 @@
 
 #include "mov/app/compare_set.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/layer_color.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/saved_stations.hpp"
@@ -61,14 +62,14 @@ class StationListModel : public QAbstractListModel {
     NameRole,
     /// QML's role name is `stationId`.
     IdRole,
-    /// The source's token (StationFacts::token): with paletteSlot, the
+    /// The source's token (StationFacts::token): with layerColor, the
     /// badge's style (Tokens.sourceStyle).
     SourceRole,
     DetailRole,
     ResolvedRole,
     FavoriteRole,
-    /// A project station's palette slot (0 for a catalog station).
-    SlotRole,
+    /// A project station's LayerColor (none for a catalog station).
+    LayerColorRole,
   };
 
   explicit StationListModel(QObject* parent = nullptr);
@@ -116,8 +117,8 @@ struct StationRow {
   QString id;
   /// The source's token ("noaa_coops", or "project"): the badge's style.
   QString source;
-  /// A project station's palette slot; 0 for a catalog station.
-  int slot;
+  /// A project station's; none for a catalog station.
+  LayerColor color;
   /// The line under the name, empty for none: for a match of the text (a
   /// result, or a favorite while there is text), the source and where it
   /// lies from the map center; "Not in the current station list" for a

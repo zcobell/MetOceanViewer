@@ -12,6 +12,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -53,13 +54,13 @@ ShownSeries shown(SeriesInput input, core::UnitSystem units,
   const ValueDigits digits = digits_of(input.series);
   auto converted = core::convert(input.series, units);
   if (not converted) {
-    return ShownSeries::make(std::move(input.series), role, other_index,
-                             digits);
+    return ShownSeries::make(std::move(input.series), role, other_index, digits,
+                             std::move(input.note));
   }
   const double scale =
       scale_between(input.series.meta().unit(), converted->meta().unit());
   return ShownSeries::make(*std::move(converted), role, other_index,
-                           scaled(digits, scale));
+                           scaled(digits, scale), std::move(input.note));
 }
 
 const ShownSeries* find_role(std::span<const ShownSeries> series,
@@ -121,9 +122,10 @@ ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
 }
 
 ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
-                              std::size_t other_index, ValueDigits digits) {
+                              std::size_t other_index, ValueDigits digits,
+                              std::string note) {
   return ShownSeries{std::move(series), role, series_color(role, other_index),
-                     digits};
+                     digits, std::move(note)};
 }
 
 LabelNotation ShownSeries::notation() const {
@@ -204,7 +206,10 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   return out;
 }
 
-std::string series_label(const ShownSeries& shown) {
+namespace {
+
+/// series_label without the note.
+[[nodiscard]] std::string series_name(const ShownSeries& shown) {
   switch (shown.role()) {
     case SeriesRole::observed:
       return "Observed";
@@ -220,6 +225,20 @@ std::string series_label(const ShownSeries& shown) {
     return std::string{meta.label()};
   }
   return quantity_title(meta);
+}
+
+}  // namespace
+
+std::string series_label(const ShownSeries& shown) {
+  return with_note(series_name(shown), shown.note());
+}
+
+std::string with_note(std::string name, std::string_view note) {
+  if (not note.empty()) {
+    name += ", ";
+    name += note;
+  }
+  return name;
 }
 
 std::string quantity_title(const core::SeriesMeta& meta) {

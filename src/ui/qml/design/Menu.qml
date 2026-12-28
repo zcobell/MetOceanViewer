@@ -48,6 +48,9 @@ T.Menu {
     // Its distance from that menu, as a menu's from its button.
     overlap: -Tokens.space1
 
+    // Of a submenu, for the row that opens it (MenuRow's glyph and hint).
+    property string glyph: ""
+    property string hint: ""
     // Set by the row of a submenu when a key opens the submenu: Qt gives
     // the submenu's first row the same focus reason from a key as from a
     // click, and only the keyboard's shows the ring.

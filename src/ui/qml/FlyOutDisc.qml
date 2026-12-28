@@ -16,7 +16,7 @@ T.AbstractButton {
     required property string name
     required property string network
     required property string source
-    required property int paletteSlot
+    required property layerColor layerColor
     required property bool selected
     required property chartColor mark
     required property string spokenName
@@ -119,7 +119,7 @@ T.AbstractButton {
                 anchors.fill: parent
                 size: place.disc
                 source: spot.source
-                paletteSlot: spot.paletteSlot
+                layerColor: spot.layerColor
             }
             LetterDisc {
                 x: parent.width - 0.6 * width

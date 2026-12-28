@@ -21,6 +21,11 @@ ColumnLayout {
     required property NetworkTreeListModel networks
     required property ProjectLayerListModel projectLayers
 
+    // A dialog is wanted for the project layer in `row`.
+    signal renameRequested(int row, string name)
+    signal unitsRequested(int row)
+    signal shiftRequested(int row)
+
     readonly property bool hasProjects: panel.projectLayers.count > 0
 
     // Each part sets its distance from the one over it.
@@ -32,13 +37,38 @@ ColumnLayout {
         text: qsTr("Projects")
     }
 
-    Repeater {
-        model: panel.projectLayers
+    ColumnLayout {
+        id: projects
 
-        delegate: ProjectRow {
-            Layout.topMargin: Tokens.space1
-            layers: panel.projectLayers
+        // Where the row that went last stood.
+        property int emptied: 0
+
+        Layout.fillWidth: true
+        visible: panel.hasProjects
+        spacing: 0
+
+        Repeater {
+            id: projectRows
+
+            model: panel.projectLayers
+            onItemRemoved: index => projects.emptied = index
+
+            delegate: ProjectRow {
+                id: project
+
+                Layout.topMargin: Tokens.space1
+                layers: panel.projectLayers
+                onRenameRequested: panel.renameRequested(project.index, project.name)
+                onUnitsRequested: panel.unitsRequested(project.index)
+                onShiftRequested: panel.shiftRequested(project.index)
+            }
         }
+    }
+
+    // A removed row had the focus: the one in its place has it, or the last.
+    readonly property FocusReturn rowsFocus: FocusReturn {
+        area: projects
+        fallback: (projectRows.itemAt(Math.min(projects.emptied, projectRows.count - 1)) as ProjectRow)?.menuButton ?? filter
     }
 
     // The drop zone: the empty state, or a line after the rows. Taller only

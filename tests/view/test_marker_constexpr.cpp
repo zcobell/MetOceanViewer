@@ -9,6 +9,7 @@
 #include <ranges>
 
 #include "mov/view/marker.hpp"
+#include "mov/view/ring_step.hpp"
 #include "mov/view/view_scale.hpp"
 
 namespace {
@@ -93,4 +94,18 @@ TEST_CASE("marker_radius stays between the stops it interpolates",
       return stops.front().radius <= r and r <= stops.back().radius;
     });
   }));
+}
+
+TEST_CASE("each ring of a nest is a step wider", "[view][marker]") {
+  constexpr view::RingStep first = view::RingStep::all[0];
+  constexpr view::RingStep second = view::RingStep::all[1];
+  constexpr view::RingStep third = view::RingStep::all[2];
+  STATIC_REQUIRE(view::project_radius(z(8), first) ==
+                 view::marker_radius(MarkerKind::project, z(8)));
+  STATIC_REQUIRE(view::project_radius(z(8), second) == px(8.5));
+  STATIC_REQUIRE(view::project_radius(z(8), third) == px(11.5));
+  // By the same at every zoom, so the rings never meet.
+  STATIC_REQUIRE(view::project_radius(z(16), third) == px(15.5));
+  STATIC_REQUIRE(view::RingStep::make(0) == view::RingStep{});
+  STATIC_REQUIRE(not view::RingStep::make(view::RingStep::count));
 }

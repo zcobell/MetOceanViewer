@@ -49,7 +49,7 @@ RowLayout {
                 visible: row.single
                 size: Tokens.moreCountHeight
                 source: row.alsoHere.firstSource
-                paletteSlot: row.alsoHere.firstSlot
+                layerColor: row.alsoHere.firstColor
             }
             TextLabel {
                 Layout.fillWidth: true

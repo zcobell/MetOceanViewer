@@ -160,7 +160,7 @@ Popover {
                 required property int index
                 required property string name
                 required property string source
-                required property int paletteSlot
+                required property layerColor layerColor
                 required property string detail
                 required property bool selected
                 required property chartColor mark
@@ -208,7 +208,7 @@ Popover {
 
                         anchors.verticalCenter: parent.verticalCenter
                         source: option.source
-                        paletteSlot: option.paletteSlot
+                        layerColor: option.layerColor
                     }
                     Column {
                         anchors.left: disc.right

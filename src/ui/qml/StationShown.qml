@@ -15,7 +15,7 @@ CardShown {
 
     title: qsTr("%1 · %2").arg(shown.details.stationName).arg(shown.details.seriesTitle)
     subtitle: shown.details.unitLine === "" ? shown.station : qsTr("%1 · %2").arg(shown.station).arg(shown.details.unitLine)
-    glyph: Tokens.sourceStyle(shown.details.sourceToken, shown.details.sourceSlot).glyph
+    glyph: Tokens.sourceStyle(shown.details.sourceToken, shown.details.sourceColor).glyph
     chartName: qsTr("%1 chart, %2").arg(shown.details.seriesTitle).arg(shown.details.stationName)
     chart: shown.details.chart
     hasChart: shown.details.hasChart

@@ -35,6 +35,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
 
 namespace {
 
@@ -45,7 +46,7 @@ namespace core = mov::core;
 constexpr std::size_t minutes = 525'600;
 
 /// Two stations, each with a year of observed and predicted levels.
-[[nodiscard]] std::shared_ptr<const mov::app::ProjectLayerData> year_layer() {
+[[nodiscard]] std::shared_ptr<const mov::app::StationContent> year_layer() {
   core::TimeAxis times;
   core::Column observed;
   core::Column predicted;
@@ -82,8 +83,8 @@ constexpr std::size_t minutes = 525'600;
         .per_station = {predicted, predicted}}},
       {std::move(times)}, {row("a"), row("b")});
   REQUIRE(table.has_value());
-  auto layer = mov::app::build_project_layer(
-      mov::view::LayerId{1}, QStringLiteral("year"), mov::io::FileType::imeds,
+  auto layer = mov::app::build_station_content(
+      mov::view::LayerId{1}, mov::io::FileType::imeds,
       std::make_shared<const core::StationTable>(*std::move(table)));
   REQUIRE(layer.has_value());
   return *layer;
@@ -99,7 +100,7 @@ TEST_CASE("a year pair's display dropped on this thread",
   std::vector<double> drops;
   for (int i = 0; i < 21; ++i) {
     const mov::app::Derivation wanted{
-        .source = mov::app::ProjectSeries{.layer = layer, .station = 0},
+        .source = mov::test::app::series_as_read(layer, 0),
         .inputs = {.units = i % 2 == 0 ? core::UnitSystem::metric
                                        : core::UnitSystem::english,
                    .column = std::nullopt}};

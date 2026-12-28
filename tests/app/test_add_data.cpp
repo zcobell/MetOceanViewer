@@ -26,6 +26,7 @@
 #include <memory>
 #include <string_view>
 #include <thread>
+#include <variant>
 #include <vector>
 
 #include "model_fixtures.hpp"
@@ -46,6 +47,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/add_data.hpp"
+#include "mov/view/palette.hpp"
 #include "nc_fixtures.hpp"
 
 namespace {
@@ -187,10 +189,11 @@ TEST_CASE("a batch that loads without a warning is added silently",
       [&] { return rig.projects.count() == 2 and rig.files().empty(); }, 30s));
   CHECK_FALSE(rig.add.dialogOpen());
   const auto& layers = rig.projects.layers();
-  CHECK(layers[0].data->kind == io::FileType::imeds);
-  CHECK(layers[1].data->kind == io::FileType::station_netcdf);
-  CHECK(layers[0].data->summary.stations == layers[1].data->summary.stations);
-  CHECK(layers[0].slot != layers[1].slot);
+  CHECK(stations_of(layers[0])->data->kind == io::FileType::imeds);
+  CHECK(stations_of(layers[1])->data->kind == io::FileType::station_netcdf);
+  CHECK(stations_of(layers[0])->data->summary.stations ==
+        stations_of(layers[1])->data->summary.stations);
+  CHECK(stations_of(layers[0])->set.color != stations_of(layers[1])->set.color);
   REQUIRE(rig.toasts.rowCount({}) == 1);
   CHECK(rig.toast_title(0) == QStringLiteral("Added 2 files"));
 }
@@ -315,8 +318,7 @@ TEST_CASE("Cancel during detection stops the file at once", "[app][add_data]") {
       [&] { return rig.projects.count() == 1 and rig.files().empty(); }, 30s));
   // Silently: the cancelled file needs no word, and the other was added.
   CHECK_FALSE(rig.add.dialogOpen());
-  CHECK(rig.projects.layers()[0].data->name ==
-        QStringLiteral("mllw_small.imeds"));
+  CHECK(rig.projects.layers()[0].name == QStringLiteral("mllw_small.imeds"));
   REQUIRE(rig.toasts.rowCount({}) == 1);
   CHECK(rig.toast_title(0) == QStringLiteral("Added 1 file"));
 }
@@ -373,10 +375,15 @@ TEST_CASE("the layers join in the order their files came", "[app][add_data]") {
   REQUIRE(mov::test::drive_until(
       [&] { return rig.projects.count() == 2 and rig.settled(); }, 30s));
   const auto& layers = rig.projects.layers();
-  CHECK(layers[0].data->kind == io::FileType::station_netcdf);
-  CHECK(layers[0].slot.index() == 0);
-  CHECK(layers[1].data->kind == io::FileType::imeds);
-  CHECK(layers[1].slot.index() == 1);
+  const auto slot = [&](std::size_t layer) {
+    return std::get<mov::view::PaletteSlot>(
+               stations_of(layers[layer])->set.color)
+        .index();
+  };
+  CHECK(stations_of(layers[0])->data->kind == io::FileType::station_netcdf);
+  CHECK(slot(0) == 0);
+  CHECK(stations_of(layers[1])->data->kind == io::FileType::imeds);
+  CHECK(slot(1) == 1);
 }
 
 TEST_CASE("a file cancelled ahead lets the built ones behind it join",
@@ -391,7 +398,8 @@ TEST_CASE("a file cancelled ahead lets the built ones behind it join",
       [&] { return rig.files().size() == 2 and rig.files()[1].built; }, 30s));
   rig.add.cancel(0);
   CHECK(rig.projects.count() == 1);
-  CHECK(rig.projects.layers()[0].data->kind == io::FileType::imeds);
+  CHECK(stations_of(rig.projects.layers()[0])->data->kind ==
+        io::FileType::imeds);
   *spinner.released = true;
   REQUIRE(
       mov::test::drive_until([&] { return holding.result.isFinished(); }, 30s));
@@ -426,7 +434,7 @@ TEST_CASE("IMEDS reads beyond the limit wait, and say so", "[app][add_data]") {
   pool.release();
   REQUIRE(mov::test::drive_until(
       [&] { return rig.projects.count() == 3 and rig.settled(); }, 30s));
-  CHECK(rig.projects.layers()[2].data->name == QStringLiteral("c.imeds"));
+  CHECK(rig.projects.layers()[2].name == QStringLiteral("c.imeds"));
 }
 
 TEST_CASE("Cancel during a running detection drops its result",

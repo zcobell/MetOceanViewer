@@ -38,7 +38,7 @@ struct StationChoice {
 /// A few stations to choose one of (decision 154): those that lie on each other
 /// on the map (StationsHere). Which of them is selected and which are compared
 /// follows the selection and the compare set. The roles, by QML's names:
-/// `name`, `source` and `paletteSlot` (Tokens.sourceStyle), `network` (its
+/// `name`, `source` and `layerColor` (Tokens.sourceStyle), `network` (its
 /// source's name), `detail` (the second line), `selected`, `mark` (a ChartColor
 /// with the letter of a compared one; without a letter otherwise), and
 /// `spokenName` and `spokenDetail` for screen readers. Registered for QML by ui
@@ -54,7 +54,7 @@ class StationChoices : public QAbstractListModel {
   enum Role : int {
     NameRole = Qt::UserRole + 1,
     SourceRole,
-    SlotRole,
+    LayerColorRole,
     NetworkRole,
     DetailRole,
     SelectedRole,

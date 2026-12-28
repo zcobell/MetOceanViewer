@@ -42,6 +42,7 @@
 #include "mov/app/first_run.hpp"
 #include "mov/app/fly_out_layout.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/layer_color.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
@@ -61,11 +62,13 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/settings_page.hpp"
+#include "mov/app/shift_form.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_choices.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
 #include "mov/app/stations_here.hpp"
+#include "mov/app/units_form.hpp"
 #include "mov/app/usgs_key_setting.hpp"
 #include "mov/app/view_box.hpp"
 
@@ -406,6 +409,33 @@ struct ProjectLayerListModelForeign {
   QML_FOREIGN(mov::app::ProjectLayerListModel)
   QML_NAMED_ELEMENT(ProjectLayerListModel)
   QML_UNCREATABLE("Created by the composition")
+};
+
+/// A project layer's color, from its model's row to Tokens.layerColor.
+struct LayerColorForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::LayerColor)
+  QML_VALUE_TYPE(layerColor)
+};
+
+/// What the dialogs of a project layer's menu edit (AppState::shiftForm and
+/// AppState::unitsForm).
+struct ShiftFormForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ShiftForm)
+  QML_NAMED_ELEMENT(ShiftForm)
+  QML_UNCREATABLE("Created by the composition")
+};
+struct UnitsFormForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::UnitsForm)
+  QML_NAMED_ELEMENT(UnitsForm)
+  QML_UNCREATABLE("Created by the composition")
+};
+struct StatedFieldForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StatedField)
+  QML_VALUE_TYPE(statedField)
 };
 
 /// Add data (AppState::addData): the drop overlay, the dialog and the

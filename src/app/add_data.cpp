@@ -655,21 +655,21 @@ void AddData::on_read(std::uint64_t key, QueuedRead<TableRead> read) {
   file->warnings = read->warnings.size();
   file->message = warnings_text(read->warnings);
   file->building = true;
-  const QFuture<ProjectLayerBuild> build = QtConcurrent::run(
+  const QFuture<StationContentBuild> build = QtConcurrent::run(
       QThreadPool::globalInstance(),
-      [id = file->layer, name = file->name, kind = read->kind,
+      [id = file->layer, kind = read->kind,
        table = std::move(read->table)]() mutable noexcept {
-        return build_project_layer(id, std::move(name), kind, std::move(table));
+        return build_station_content(id, kind, std::move(table));
       });
   file->watcher = watch(
       *this, build, [] {},
-      [this, key, stage](QFuture<ProjectLayerBuild> future) {
+      [this, key, stage](QFuture<StationContentBuild> future) {
         AddFile* const f = files_.find(key);
         if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
           return;  // cancelled while it was built: not added
         }
         retire(*this, f->watcher);
-        ProjectLayerBuild built = providers::take_finished(future);
+        StationContentBuild built = providers::take_finished(future);
         if (not built) {
           finish(key, AddStatus::unreadable,
                  one_line(to_message(ReadError{built.error()})));
@@ -682,7 +682,7 @@ void AddData::on_read(std::uint64_t key, QueuedRead<TableRead> read) {
 }
 
 void AddData::on_built(std::uint64_t key,
-                       std::shared_ptr<const ProjectLayerData> data) {
+                       std::shared_ptr<const StationContent> data) {
   AddFile* const file = files_.find(key);
   file->building = false;
   file->built = std::move(data);
@@ -701,13 +701,14 @@ void AddData::commit_in_order() {
     }
     const std::uint64_t key = next->key;
     AddFile* const file = files_.find(key);
-    std::shared_ptr<const ProjectLayerData> built = std::move(file->built);
+    std::shared_ptr<const StationContent> built = std::move(file->built);
+    QString name = file->name;
     QString message = file->message;
     const std::size_t warnings = file->warnings;
     const view::LayerId id = file->layer;
     // The file ends first: the layer's signals find it added.
     end(key, AddStatus::added, std::move(message), warnings);
-    projects_.add(id, std::move(built));
+    projects_.add(id, std::move(name), std::move(built));
   }
 }
 

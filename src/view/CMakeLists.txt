@@ -27,8 +27,12 @@ mov_add_module(
         fly_out.cpp
         history_limit.cpp
         in_view.cpp
+        layer_choices.cpp
+        layer_color.cpp
         letter_column.cpp
         map_description.cpp
+        mark_content.cpp
+        nested_rings.cpp
         network_tree.cpp
         parting_box.cpp
         pick.cpp
@@ -41,6 +45,7 @@ mov_add_module(
         search.cpp
         scale_bar.cpp
         series_display.cpp
+        series_settings.cpp
         settings.cpp
         station_payload.cpp
         tick_label_places.cpp

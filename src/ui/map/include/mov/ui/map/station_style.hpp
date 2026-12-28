@@ -92,6 +92,10 @@ inline constexpr view::Pixels glyph_pixel_size = *view::Pixels::make(13);
 /// marker, is view::marker_radius at every zoom: exactly what pick takes
 /// it to be.
 [[nodiscard]] QJsonArray circle_radius_expression(view::MarkerKind kind);
+/// `circle-radius` of a project station's ring: view::project_radius less the
+/// stroke at the project's stops, by the ring its feature says it stands in
+/// (view::project_feature::ring).
+[[nodiscard]] QJsonArray project_radius_expression();
 /// `circle-stroke-width` at the same stops (marker_stroke_width).
 [[nodiscard]] QJsonArray circle_stroke_width_expression(view::MarkerKind kind);
 
@@ -198,7 +202,9 @@ inline constexpr std::string_view compare_source_id = "compare";
 /// `circle-radius` of the hover's or the selection's ring, the stroke drawn
 /// outside it: at each of the gauge's radius stops, view::marker_radius plus
 /// view::ring_gap, or plus compare_marks_width for a feature with a member's
-/// letter.
+/// letter. Round a nest of project rings (view::project_feature::widest) it is
+/// view::project_radius of the outermost that is meant, if that is wider; the
+/// compared stations' rings too.
 [[nodiscard]] QJsonArray ring_radius_expression();
 
 /// `icon-translate` of the letters: at each of the gauge's radius stops, from
@@ -576,16 +582,18 @@ class StationStyle : public QObject {
   Q_INVOKABLE [[nodiscard]] QString projectLayerId() const;
   Q_INVOKABLE [[nodiscard]] QString projectSourceId() const;
   /// `["any", ["has", "layer_7"], ...]` over the shown layers; a filter
-  /// that keeps nothing when none is.
+  /// that keeps nothing when none is, and never a station whose ring is not
+  /// drawn (view::project_feature::undrawn).
   Q_INVOKABLE [[nodiscard]] QVariantList projectFilter(
       const QVariantList& mapLayers) const;
-  /// Visible while a layer is shown.
+  /// Visible while a layer is shown; the inner rings of a nest are drawn over
+  /// the outer.
   Q_INVOKABLE [[nodiscard]] QJsonObject projectLayout(
       const QVariantList& mapLayers) const;
   /// A ring (a hollow marker, told from a catalog's disc) in the layer's
-  /// palette color, `palette[slot]`, at the project radii, round `inside`
-  /// (transparent but over satellite imagery); a slot outside the palette is
-  /// `fallback` (Tokens.sourceStyle's policy).
+  /// color, `palette[slot]` or its own, at project_radius_expression, round
+  /// `inside` (transparent but over satellite imagery); a slot outside the
+  /// palette is `fallback` (Tokens.layerColor's policy).
   Q_INVOKABLE [[nodiscard]] QJsonObject projectPaint(
       const QVariantList& mapLayers, const QVariantList& palette,
       const QColor& fallback, const QColor& inside) const;

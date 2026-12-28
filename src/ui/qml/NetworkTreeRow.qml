@@ -169,7 +169,7 @@ Item {
             implicitWidth: Tokens.providerDotSize
             implicitHeight: Tokens.providerDotSize
             radius: height / 2
-            color: Tokens.sourceColor(row.provider, 0)
+            color: Tokens.sourceColor(row.provider, null)
         }
 
         ColumnLayout {

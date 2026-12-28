@@ -22,6 +22,7 @@
 
 #include "map_pointer_rig.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/layer_color.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/station_facts.hpp"
@@ -31,6 +32,7 @@
 #include "mov/io/imeds.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/station_ref.hpp"
@@ -65,6 +67,12 @@ template <class Signal>
   return model.data(model.index(row), r);
 }
 
+[[nodiscard]] mov::app::LayerColor color(const ProjectLayerListModel& model,
+                                         int row) {
+  return role(model, row, ProjectLayerListModel::Role::LayerColorRole)
+      .value<mov::app::LayerColor>();
+}
+
 }  // namespace
 
 TEST_CASE("a project layer's Data row", "[app][project_layers]") {
@@ -79,16 +87,16 @@ TEST_CASE("a project layer's Data row", "[app][project_layers]") {
   CHECK(*changed == 2);
   using R = ProjectLayerListModel::Role;
   CHECK(role(projects, 0, R::NameRole) == QStringLiteral("msl_small.imeds"));
-  const QString detail = role(projects, 0, R::DetailRole).toString();
+  const QString detail = role(projects, 0, R::FactsRole).toString();
   CHECK(detail.startsWith(QStringLiteral("2 stations")));
   CHECK(detail.contains(QStringLiteral("2015")));
   // The next palette slot each.
-  CHECK(role(projects, 0, R::SlotRole) == 0);
-  CHECK(role(projects, 1, R::SlotRole) == 1);
+  CHECK(color(projects, 0).slot() == 0);
+  CHECK(color(projects, 1).slot() == 1);
   CHECK(role(projects, 0, R::ShownRole) == true);
   CHECK(role(projects, 0, R::CanZoomRole) == true);
   CHECK_FALSE(role(projects, 2, R::NameRole).isValid());
-  CHECK(projects.roleNames().value(R::SlotRole) == "paletteSlot");
+  CHECK(projects.roleNames().value(R::LayerColorRole) == "layerColor");
 }
 
 TEST_CASE("show, hide, Zoom to and Remove", "[app][project_layers]") {
@@ -119,7 +127,9 @@ TEST_CASE("show, hide, Zoom to and Remove", "[app][project_layers]") {
   CHECK(map_layer.size() == 3);
   CHECK(map_layer.value(key(view::project_map_layer::property)) ==
         QStringLiteral("layer_%1").arg(id.value()));
-  CHECK(map_layer.value(key(view::project_map_layer::slot)) == 0);
+  CHECK(map_layer.value(key(view::project_map_layer::color))
+            .value<mov::app::LayerColor>()
+            .slot() == 0);
   CHECK(map_layer.value(key(view::project_map_layer::shown)) == false);
 
   projects.zoomTo(0);
@@ -146,12 +156,13 @@ namespace {
 
 /// The source of `projects`' layers as project_source writes it at once.
 [[nodiscard]] QString expected_source(const ProjectLayerListModel& projects) {
-  const auto payloads = mov::core::to_vector(
+  const auto layers = mov::core::to_vector(
       projects.layers() |
-      std::views::transform([](const mov::app::ProjectLayer& layer) {
-        return &layer.data->payload;
+      std::views::transform([&projects](const mov::app::ProjectLayer& layer) {
+        return view::SourceLayer{.payload = &stations_of(layer)->data->payload,
+                                 .rings = projects.rings(layer.id)};
       }));
-  return QString::fromStdString(view::project_source(payloads));
+  return QString::fromStdString(view::project_source(layers));
 }
 
 }  // namespace
@@ -211,9 +222,9 @@ TEST_CASE("a project station's facts come from its layer",
   CHECK(facts.from_project());
   CHECK(facts.token.toStdString() == mov::app::project_source_token);
   CHECK(facts.label == QStringLiteral("msl_small.imeds"));
-  CHECK(facts.palette_index() == 0);
-  CHECK(std::get<mov::app::ProjectSource>(facts.source).slot ==
-        view::PaletteSlot::make(0));
+  CHECK(facts.layer_color().slot() == 0);
+  CHECK(std::get<mov::app::ProjectSource>(facts.source).color ==
+        mov::app::LayerColor{mov::test::must(mov::view::PaletteSlot::make(0))});
   REQUIRE(facts.at.has_value());
   CHECK(facts.at.transform(&mov::core::Location::lat) ==
         std::optional{44.3917});
@@ -235,7 +246,7 @@ TEST_CASE("a project station's facts come from its layer",
   const mov::app::StationFacts gone =
       mov::app::facts_of(rig.layers, rig.projects, ref);
   CHECK(gone.from_project());
-  CHECK(gone.palette_index() == 0);
+  CHECK(gone.layer_color() == mov::app::LayerColor{});
   CHECK(gone.label.isEmpty());
   CHECK_FALSE(gone.at.has_value());
 }

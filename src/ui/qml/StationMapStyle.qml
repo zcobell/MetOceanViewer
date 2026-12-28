@@ -222,7 +222,7 @@ Style {
             const token = source.token;
             const sprite = glyphSprite.createObject(root, {
                 name: source.glyphName,
-                glyph: Qt.binding(() => Tokens.sourceStyle(token, 0).glyph)
+                glyph: Qt.binding(() => Tokens.sourceStyles[token].glyph)
             }) as GlyphSprite;
             sprites[token] = sprite;
             root.add(image, {
@@ -271,7 +271,7 @@ Style {
         }
 
         // The project layers, above every catalog layer (project_layer_rank,
-        // decision 108): each layer's ring in its palette color, the hidden
+        // decision 108): each layer's rings in its color, the hidden
         // ones filtered out.
         root.add(circleLayer, {
             objectName: expressions.projectLayerId(),

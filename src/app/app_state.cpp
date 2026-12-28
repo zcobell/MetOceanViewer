@@ -87,6 +87,13 @@ void count_in_view(const MapCamera& camera, StationLayers& layers) {
   });
 }
 
+/// The rows of the project layers tell heights in the display units.
+void tell_units(const DisplaySetting& display, ProjectLayerListModel& layers) {
+  const auto tell = [&display, &layers] { layers.set_units(display.units()); };
+  tell();
+  QObject::connect(&display, &DisplaySetting::unitsChanged, &layers, tell);
+}
+
 /// A removed project layer's stations can be neither selected nor compared.
 void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                            CompareSet& compared) {
@@ -181,6 +188,8 @@ AppState::AppState(AppStateServices services)
                      services.tile_cache_clearer},
       side_panel_{services.settings_store},
       usgs_key_{services.secrets, services.network, services.timer_source},
+      shift_form_{project_layers_, display_setting_},
+      units_form_{project_layers_},
       add_data_{services.netcdf, project_layers_, notifications_,
                 services.timer_source} {
   connect_parts(services);
@@ -195,6 +204,7 @@ void AppState::connect_parts(const AppStateServices& services) {
                        services.settings_store);
   remember_shown_types(station_layers_, services.settings_store);
   forget_removed_layers(project_layers_, selection_, compare_.set());
+  tell_units(display_setting_, project_layers_);
   count_in_view(map_camera_, station_layers_);
 }
 

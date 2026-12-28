@@ -7,19 +7,35 @@
 // the tests of the layers and of what reads them (search, Details).
 
 #include <QString>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 
+#include "mov/app/displayed.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/core/datum.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/series_settings.hpp"
 
 namespace mov::test::app {
 
@@ -32,16 +48,103 @@ namespace mov::test::app {
       std::move(read->value.table));
 }
 
+/// The series of station `station` of `content`, as they were read.
+[[nodiscard]] inline mov::app::ProjectSeries series_as_read(
+    std::shared_ptr<const mov::app::StationContent> content,
+    std::uint32_t station) {
+  view::SeriesSettings settings =
+      view::SeriesSettings::as_read(content->table->schema());
+  return {.layer = std::move(content),
+          .station = station,
+          .settings = std::move(settings)};
+}
+
+/// A run's table: Pensacola and Dauphin Island, four hours of 2020 each, of
+/// a water level in metres above NAVD88 (highest 1.82 at Pensacola, lowest
+/// -0.4 at Dauphin Island), a wind speed in m/s and a series that the file
+/// calls nothing, without unit or datum.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_table() {
+  using namespace std::chrono_literals;
+  const auto column = [](std::initializer_list<double> values) {
+    core::Column out;
+    std::ranges::transform(values, std::back_inserter(out),
+                           core::finite_or_missing);
+    return out;
+  };
+  const auto station = [](const char* name, double lat, double lon) {
+    return core::StationRow{
+        .station = {.id = core::StationKey::make(name).value(),
+                    .name = core::StationText::make(name).value(),
+                    .location =
+                        core::Location::make({.lat = lat, .lon = lon}).value(),
+                    .native = std::nullopt,
+                    .source = std::nullopt},
+        .axis = 0};
+  };
+  const core::Time start{
+      std::chrono::sys_days{std::chrono::year{2020} / 9 / 16}};
+  auto table = core::StationTable::make(
+      {{.meta = core::SeriesMeta::make({.quantity = core::Quantity::water_level,
+                                        .unit = core::LengthUnit::meter})
+                    .assume_datum(core::VerticalDatum::navd88)
+                    .value(),
+        .per_station = {column({0.5, 1.82, 1.1, 0.2}),
+                        column({0.1, 0.9, -0.4, 0.3})}},
+       {.meta =
+            core::SeriesMeta::make({.quantity = core::Quantity::wind_speed,
+                                    .unit = core::SpeedUnit::meter_per_second}),
+        .per_station = {column({10.0, 31.5, 22.0, 12.0}),
+                        column({11.0, 28.0, 20.0, 9.0})}},
+       {.meta = core::SeriesMeta::make(
+            {.quantity = core::GenericQuantity::value()}),
+        .per_station = {column({1.0, 2.0, 3.0, 4.0}),
+                        column({4.0, 3.0, 2.0, 1.0})}}},
+      {{start, start + 1h, start + 2h, start + 3h}},
+      {station("Pensacola", 30.4044, -87.2112),
+       station("Dauphin Island", 30.2503, -88.075)});
+  REQUIRE(table.has_value());
+  return std::make_shared<const core::StationTable>(*std::move(table));
+}
+
+/// Adds `table` to `projects` as a layer named `name`; its id.
+inline view::LayerId add_table(mov::app::ProjectLayerListModel& projects,
+                               std::shared_ptr<const core::StationTable> table,
+                               QString name) {
+  const view::LayerId id = projects.reserve_id();
+  auto built = mov::app::build_station_content(id, io::FileType::station_netcdf,
+                                               std::move(table));
+  REQUIRE(built);
+  projects.add(id, std::move(name), *std::move(built));
+  return id;
+}
+
 /// Adds IMEDS fixture `fixture` to `projects` as a layer named `name`;
 /// its id.
 inline view::LayerId add_project(mov::app::ProjectLayerListModel& projects,
                                  std::string_view fixture, QString name) {
   const view::LayerId id = projects.reserve_id();
-  auto built = mov::app::build_project_layer(
-      id, std::move(name), io::FileType::imeds, imeds_table(fixture));
+  auto built = mov::app::build_station_content(id, io::FileType::imeds,
+                                               imeds_table(fixture));
   REQUIRE(built);
-  projects.add(id, *std::move(built));
+  projects.add(id, std::move(name), *std::move(built));
   return id;
+}
+
+/// Raises the first series of `layer`, a height, by `metres` and makes it
+/// `later`.
+inline void shift(mov::app::ProjectLayerListModel& projects,
+                  view::LayerId layer, double metres,
+                  std::chrono::milliseconds later = {}) {
+  const mov::app::StationLayer& of = *stations_of(*projects.find(layer));
+  auto fields = of.set.series.fields();
+  fields.columns[0].shift =
+      metres == 0.0
+          ? std::optional<view::ColumnShift>{}
+          : view::Raise{core::Length::in(metres, core::LengthUnit::meter)};
+  fields.later = later;
+  projects.set_series(layer, view::SeriesSettings::make(
+                                 of.data->table->schema(), std::move(fields))
+                                 .value());
 }
 
 }  // namespace mov::test::app

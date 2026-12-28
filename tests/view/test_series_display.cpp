@@ -76,6 +76,23 @@ core::TimeSeries at_mllw(core::TimeSeries s) {
 
 }  // namespace
 
+TEST_CASE("a series' label says how it was moved", "[view][series_display]") {
+  const auto level = core::TimeSeries::make(
+      {core::Time{}}, {mov::test::must(core::Sample::of(1.0))},
+      core::SeriesMeta::make({.quantity = core::Quantity::water_level,
+                              .unit = core::LengthUnit::meter}));
+  REQUIRE(level.has_value());
+  const view::DisplayedSeries shown = view::display_series(
+      {{.series = *level,
+        .role = view::InputRole::observed,
+        .note = "raised 0.12 m"},
+       {.series = *level, .role = view::InputRole::predicted}},
+      core::UnitSystem::metric);
+  CHECK(shown.series[0].note() == "raised 0.12 m");
+  CHECK(view::series_label(shown.series[0]) == "Observed, raised 0.12 m");
+  CHECK(view::series_label(shown.series[1]) == "Predicted");
+}
+
 TEST_CASE("a gauge: observed, predicted, the residual and the pair's tiles",
           "[view][series_display]") {
   const auto observed = at_mllw(
