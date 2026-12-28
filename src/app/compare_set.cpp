@@ -254,8 +254,8 @@ void CompareSet::on_catalog_installed() {
     if (not member) {
       continue;
     }
-    auto choice = view::relist_member(member->choice, *catalog,
-                                      query_->picked_datum());
+    auto choice =
+        view::relist_member(member->choice, *catalog, query_->picked_datum());
     if (choice != member->choice) {
       member->choice = std::move(choice);
       changed.push_back(member->id);

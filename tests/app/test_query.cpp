@@ -605,7 +605,7 @@ TEST_CASE("a range outside what the provider has is refused, or said",
     CHECK(q.setCustomRange(-1, day) == Query::RangeOutcome::BeforeHistory);
     CHECK(s.request == 0);
     CHECK(s.fetch == 0);
-    CHECK(q.rangeIndex() == 0);
+    CHECK(q.rangeIndex() == 1);
     CHECK(q.setCustomRange(0, day) == Query::RangeOutcome::Accepted);
     CHECK(q.rangeLimitNote().isEmpty());
   }
@@ -748,8 +748,8 @@ TEST_CASE("the datum picked last is where the next stations start",
     rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
     REQUIRE(datum_at("8729840") == "MSL");
     q.chooseDatum(row_of(*q.datumMenu(), "NAVD88"));
-    rig.layers.install<Coops>(layer_of<Coops>(catalog_of<Coops>(
-        catalog_text("noaa_coops", R"(
+    rig.layers.install<Coops>(
+        layer_of<Coops>(catalog_of<Coops>(catalog_text("noaa_coops", R"(
 {"id": "8517986", "name": "Air gap", "lon": -74.044831, "lat": 40.606224,
  "coops": {"air_gap": true}})"))));
     REQUIRE(datum_at("8735180").isEmpty());  // not in this list
@@ -865,7 +865,8 @@ TEST_CASE("the next selection starts with the choice given for it",
   rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
   const auto gauge = ref<Coops>("8729840");
   rig.selection.select(gauge);
-  rig.query.chooseDatum(0);
+  // Not a datum: a picked one is kept for the next stations.
+  rig.query.chooseProduct(1);
   const auto made =
       mov::test::must(mov::view::as_member(rig.query.request().station));
   rig.selection.select(ref<Ndbc>("42001"));

@@ -403,16 +403,16 @@ TEST_CASE("a station joins at the datum the user picked last",
   Rig rig;
   rig.install_coops();
   rig.selection.select(pensacola());
-  const auto navd88 = [&rig](const mov::view::MemberChoice& choice) {
+  const auto navd88 = [](const mov::view::MemberChoice& choice) {
     return mov::view::chosen_datum(station_choice(choice)) ==
            mov::core::coops::Datum::navd88;
   };
   const auto* const start =
       std::get_if<mov::view::CoopsChoice>(&rig.query.request().station);
   REQUIRE(start != nullptr);
-  const auto row = std::ranges::find(start->datum_rows(),
-                                     mov::core::coops::Datum::navd88,
-                                     &mov::view::CoopsDatumRow::datum);
+  const auto row =
+      std::ranges::find(start->datum_rows(), mov::core::coops::Datum::navd88,
+                        &mov::view::CoopsDatumRow::datum);
   REQUIRE(row != start->datum_rows().end());
   rig.query.chooseDatum(static_cast<int>(row - start->datum_rows().begin()));
   // Another station is selected, so this one joins by its start.

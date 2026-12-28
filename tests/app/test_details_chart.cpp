@@ -273,10 +273,10 @@ TEST_CASE("the chart, the rows, the tiles and the footer are one display",
   CHECK(series[2].label == QStringLiteral("Residual"));
   CHECK(chart.content().panes(mov::app::PaneLayout::overlay).size() == 2);
 
-  // Its span is the range asked for: the 24 hours up to the request, though
+  // Its span is the range asked for: the 3 days up to the request, though
   // the data are its first 12 minutes. In the zone chosen, a day around it.
   CHECK((chart.content().span() ==
-         mov::test::providers::span(test_now() - 24h, test_now())));
+         mov::test::providers::span(test_now() - 72h, test_now())));
   CHECK(chart.content().zone() ==
         mov::app::zone_offsets(QTimeZone{QByteArrayLiteral("America/Chicago")},
                                mov::test::must(chart.content().span())));

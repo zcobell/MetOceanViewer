@@ -647,7 +647,7 @@ TEST_CASE("the days a range may touch follow the chosen parameter",
 
 TEST_CASE("the request the state makes", "[view][query]") {
   const io::CoopsCatalog catalog = coops_catalog();
-  const core::TimeRange day = last(std::chrono::hours{24});
+  const core::TimeRange days = last(std::chrono::hours{72});
 
   SECTION("CO-OPS: its product at its datum") {
     const view::RequestState request{
@@ -656,19 +656,19 @@ TEST_CASE("the request the state makes", "[view][query]") {
         view::edited_request(request, now) ==
         view::EditedRequest{core::ProviderRequest{cc::Request{
             .station = id<Coops>("8729840"),
-            .range = day,
+            .range = days,
             .product = cc::WaterLevel{
                 .kind =
                     cc::ObservedVsPredicted{.grid = cc::PairedGrid::six_minute},
-                .datum = cc::Datum::mllw}}}});
+                .datum = cc::Datum::msl}}}});
   }
   SECTION("NDBC: standard met, whatever the column") {
     view::RequestState request{
         .station = view::start_choice(ref<Ndbc>("42040"), nullptr)};
     REQUIRE(view::choose_product(request, 3) == EditEffect::display_changed);
     CHECK(view::edited_request(request, now) ==
-          view::EditedRequest{core::ProviderRequest{
-              core::ndbc::StdMet{.station = id<Ndbc>("42040"), .range = day}}});
+          view::EditedRequest{core::ProviderRequest{core::ndbc::StdMet{
+              .station = id<Ndbc>("42040"), .range = days}}});
   }
   SECTION("USGS: the series first, then the adopted series") {
     view::RequestState request{.station = waiting_site()};
@@ -680,7 +680,7 @@ TEST_CASE("the request the state makes", "[view][query]") {
           view::EditedRequest{core::ProviderRequest{
               cu::Request{cu::Continuous{.station = site_id("USGS-07374000"),
                                          .series = by("00065"),
-                                         .range = day}}}});
+                                         .range = days}}}});
   }
   SECTION("USGS with none of the map's parameters: not offered, never sent") {
     const view::RequestState request{

@@ -688,5 +688,5 @@ TEST_CASE("a prediction-only station serves its table's datums, else MSL alone",
   }
   CHECK(mov::core::offered(sabine.caps, predictions_at(Datum::igld85)) ==
         std::unexpected{cc::NotOffered::datum});
-  CHECK(default_query_at(sabine, Datum::mllw));
+  CHECK(default_query_at(sabine, Datum::msl));
 }

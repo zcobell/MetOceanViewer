@@ -303,8 +303,7 @@ TEST_CASE("The Details bar at a CO-OPS station: Parameter, Datum, Range",
   // as its description.
   CHECK(name_of(*field(harness, "parameterField")) ==
         QStringLiteral("Parameter: Water level"));
-  CHECK(name_of(*field(harness, "datumField")) ==
-        QStringLiteral("Datum: MSL"));
+  CHECK(name_of(*field(harness, "datumField")) == QStringLiteral("Datum: MSL"));
   CHECK(name_of(*field(harness, "rangeField")) ==
         QStringLiteral("Range: Last 3 days, up to now"));
   CHECK(mov::test::accessible_description(*field(harness, "datumField")) ==

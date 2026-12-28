@@ -227,7 +227,7 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
         node->text(QAccessible::Name).startsWith(QStringLiteral("Highest"))) {
       const QString name = node->text(QAccessible::Name);
       INFO("name: " << name.toStdString());
-      CHECK(name.startsWith(QStringLiteral("Highest, 0.3 m, Sep 30, ")));
+      CHECK(name.startsWith(QStringLiteral("Highest, 0.3 m, Sep 28, ")));
     }
     tiles += child->property("number").isValid() ? 1 : 0;
   }

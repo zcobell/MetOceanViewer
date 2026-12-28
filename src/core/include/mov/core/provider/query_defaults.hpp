@@ -21,9 +21,9 @@
 namespace mov::core::coops {
 
 /// MSL, which modelers compare with (decision 151), then MLLW, the other tidal
-/// datums from high to low, NAVD88 and IGLD85, and the station datum last. A station with an observed series serves STND and
-/// one without serves MSL (serves), so the order always holds a datum the
-/// station serves.
+/// datums from high to low, NAVD88 and IGLD85, and the station datum last. A
+/// station with an observed series serves STND and one without serves MSL
+/// (serves), so the order always holds a datum the station serves.
 inline constexpr std::array default_datum_order{
     Datum::msl, Datum::mllw,   Datum::mhhw,   Datum::mhw, Datum::mtl,
     Datum::mlw, Datum::navd88, Datum::igld85, Datum::stnd};

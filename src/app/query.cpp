@@ -201,8 +201,8 @@ void Query::chooseProduct(int row) {
 
 void Query::chooseDatum(int row) {
   const auto r = row_from_qml_index(row);
-  const view::EditEffect effect = r ? view::choose_datum(request_, *r)
-                                    : view::EditEffect::no_such_row;
+  const view::EditEffect effect =
+      r ? view::choose_datum(request_, *r) : view::EditEffect::no_such_row;
   // Also the datum there already: the user may want it in place of one that
   // this station does not serve.
   if (effect != view::EditEffect::no_such_row) {

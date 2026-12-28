@@ -90,7 +90,7 @@ const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
 /// The members' fetches with their chart.
 struct Rig : mov::test::app::CompareDataRig {
   /// Pensacola with observations and predictions, Panama City with predictions
-  /// only, both at MLLW.
+  /// only, both at MSL.
   explicit Rig(FakeTransport::Script script)
       : CompareDataRig{std::move(script)} {
     layers.install<Coops>(
@@ -98,10 +98,10 @@ struct Rig : mov::test::app::CompareDataRig {
             mov::test::app::catalog_text("noaa_coops", R"(
 {"id": "8729840", "name": "Pensacola", "lon": -87.2112, "lat": 30.4044,
  "coops": {"observed": ["six_minute"], "predictions": "any_interval",
-           "datums_offered": ["MLLW"], "datums": {"MLLW": -0.188}}},
+           "datums_offered": ["MSL", "MLLW"], "datums": {"MLLW": -0.188}}},
 {"id": "8729108", "name": "Panama City", "lon": -85.6669, "lat": 30.1523,
  "coops": {"predictions": "any_interval",
-           "datums_offered": ["MLLW"], "datums": {"MLLW": -0.2}}})"))));
+           "datums_offered": ["MSL", "MLLW"], "datums": {"MLLW": -0.2}}})"))));
     QObject::connect(chart, &app::Chart::contentChanged, &context,
                      [this] { ++contents; });
   }
@@ -188,7 +188,7 @@ TEST_CASE("each member with data has a line, in its slot's color",
   // It is the display's own series, not a copy.
   CHECK(series[0].series.get() ==
         rig.ready(must(rig.set.members()[0]).id).shown->series().series.data());
-  // The two gauges share MLLW; the site has its own zero.
+  // The two gauges share MSL; the site has its own zero.
   CHECK(rig.content().panes(PaneLayout::overlay).size() == 2);
   CHECK(rig.content().panes(PaneLayout::stacked).size() == 3);
   // What was asked for is shown, though no value reaches its end.
@@ -936,7 +936,7 @@ TEST_CASE("a compared value is read with its letter and its datum",
         .letter();
   };
   CHECK(letter(0) == QStringLiteral("A"));
-  CHECK(text(0, TextRole) == QStringLiteral("0.10 m MLLW"));
+  CHECK(text(0, TextRole) == QStringLiteral("0.10 m MSL"));
   CHECK(letter(1) == QStringLiteral("B"));
 }
 

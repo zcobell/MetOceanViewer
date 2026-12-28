@@ -45,7 +45,8 @@ using core::provider::Usgs;
 
 /// The CO-OPS station's choice under `coops`: `previous` relisted where
 /// the entry still offers it (nullptr: a newly selected station, at `datum`
-/// where it serves it and else at the defaults), or CoopsUnlisted saying why there are no menus.
+/// where it serves it and else at the defaults), or CoopsUnlisted saying why
+/// there are no menus.
 [[nodiscard]] MemberChoice coops_choice(const core::StationId<Coops>& station,
                                         const io::CoopsCatalog* coops,
                                         const CoopsChoice* previous,
@@ -59,8 +60,9 @@ using core::provider::Usgs;
     return CoopsUnlisted{.station = station,
                          .reason = UnlistedReason::not_in_catalog};
   }
-  auto choice = previous == nullptr ? CoopsChoice::start(station, entry->caps, datum)
-                                    : previous->relisted(entry->caps);
+  auto choice = previous == nullptr
+                    ? CoopsChoice::start(station, entry->caps, datum)
+                    : previous->relisted(entry->caps);
   if (not choice) {
     return CoopsUnlisted{.station = station,
                          .reason = UnlistedReason::offers_nothing};

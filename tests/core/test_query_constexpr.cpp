@@ -456,8 +456,8 @@ TEST_CASE("the CO-OPS default datum is MSL, else the first offered",
   };
   STATIC_REQUIRE(coops::default_datum(gauge_at(
                      {Datum::navd88, Datum::mhw, Datum::mllw})) == Datum::mllw);
-  STATIC_REQUIRE(coops::default_datum(
-                     gauge_at({Datum::navd88, Datum::mhw})) == Datum::mhw);
+  STATIC_REQUIRE(coops::default_datum(gauge_at({Datum::navd88, Datum::mhw})) ==
+                 Datum::mhw);
   // Every default is offered: water level at it is never refused for the
   // datum.
   STATIC_REQUIRE(
