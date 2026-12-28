@@ -88,6 +88,7 @@ inline constexpr std::chrono::milliseconds time_shift{core::max_abs_time_ms};
 /// A value that is shared and not changed: a copy is the same data, and two
 /// are equal when their data are. Never null, so there is nothing to ask.
 template <class T>
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions): no moves.
 class Shared {
  public:
   explicit Shared(T value)

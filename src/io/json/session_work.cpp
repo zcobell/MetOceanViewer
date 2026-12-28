@@ -291,12 +291,12 @@ Decoded<SessionCompare> Reader::compare_of(const Value& v,
                 {.code = WarningCode::session_station_dropped,
                  .subject = subject_of_pick(*json::member(m, "station"))});
           }
-          return Member{.slot = slot,
-                        .station = std::move(station).transform(
-                            [shown](StationPick&& pick) {
-                              return ComparedStation{.station = std::move(pick),
-                                                     .shown = shown};
-                            })};
+          Member member{.slot = slot, .station = std::nullopt};
+          if (station) {
+            member.station =
+                ComparedStation{.station = *std::move(station), .shown = shown};
+          }
+          return member;
         });
   };
   const auto members_of = [&](const Value& list) {

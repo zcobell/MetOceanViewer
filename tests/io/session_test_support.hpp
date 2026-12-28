@@ -75,11 +75,11 @@ template <core::Provider P>
 }
 
 [[nodiscard]] inline core::SeriesMeta meta(
-    core::QuantityId quantity, std::string_view label = {},
+    const core::QuantityId& quantity, std::string_view label = {},
     std::optional<std::string_view> unit = std::nullopt,
     std::optional<core::VerticalDatum> datum = std::nullopt) {
   auto made = core::SeriesMeta::make(
-      {.quantity = std::move(quantity),
+      {.quantity = quantity,
        .label = std::string{label},
        .unit = unit ? core::parse_unit(*unit) : std::nullopt});
   return datum ? made.assume_datum(*datum).value() : made;
@@ -242,13 +242,13 @@ template <core::Provider P>
   const io::NdbcStation buoy{.id = id<Ndbc>("42040"),
                              .column = core::Quantity::wave_height};
 
-  const auto series = [](core::SeriesMeta of) {
+  const auto series = [](const core::SeriesMeta& of) {
     return io::Shared<core::TimeSeries>{
         core::TimeSeries::make(
             {at(0), at(6), at(12), at(60)},
             {core::finite_or_missing(1.25), core::Sample{},
              core::finite_or_missing(-0.5), core::finite_or_missing(2.0)},
-            std::move(of))
+            of)
             .value()};
   };
 

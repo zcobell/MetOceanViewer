@@ -431,7 +431,9 @@ Decoded<std::optional<StationPick>> Reader::pick_of(const Value& v,
             .transform([](std::optional<NetworkChoice> choice) {
               return std::move(choice).transform([](NetworkChoice&& c) {
                 return std::visit(
-                    [](auto&& s) { return StationPick{std::move(s)}; },
+                    []<class S>(S&& s) {
+                      return StationPick{std::forward<S>(s)};
+                    },
                     std::move(c));
               });
             });

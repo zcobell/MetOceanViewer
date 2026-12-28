@@ -208,15 +208,14 @@ Decoded<core::NativePoint> Reader::native_of(const Value& v) {
       })
       .and_then([&](const auto& parts) -> Decoded<core::NativePoint> {
         const auto [x, y, epsg] = parts;
-        const auto point =
-            core::Epsg::make(static_cast<int>(epsg))
-                .transform([&](core::Epsg crs) {
-                  return core::NativePoint::make({.x = x, .y = y}, crs);
-                });
-        if (not point or not *point) {  // a JSON number is finite
+        const auto crs = core::Epsg::make(static_cast<int>(epsg));
+        if (not crs) {
           return std::unexpected{fault(ParseErrc::out_of_range, v)};
         }
-        return **point;
+        return core::NativePoint::make({.x = x, .y = y}, *crs)
+            .transform_error([&](const auto& /*not finite*/) {
+              return fault(ParseErrc::out_of_range, v);
+            });
       });
 }
 

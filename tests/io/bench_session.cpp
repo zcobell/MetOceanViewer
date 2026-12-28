@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <ranges>
@@ -114,7 +115,7 @@ TEST_CASE("a year of 200 stations, saved and opened",
   const auto path = dir / "year.movs";
   std::string report;
 
-  auto session = std::optional{make::smallest()};
+  auto session = std::make_unique<io::SessionFile>(make::smallest());
   session->work.layers = {make::station_layer("Year", year_of_a_run())};
   report += std::format("before saving {}\n", peak());
   reset_peak();

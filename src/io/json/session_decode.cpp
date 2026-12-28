@@ -38,7 +38,6 @@
 #include "mov/io/read_limits.hpp"
 #include "mov/io/session.hpp"
 #include "mov/io/warning.hpp"
-#include "session_decode.hpp"
 #include "session_keep.hpp"
 #include "session_reader.hpp"
 

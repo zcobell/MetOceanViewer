@@ -323,7 +323,7 @@ class SessionBuilder {
     return fail(ParseError::make(code, {.line = number_}, what));
   }
 
-  Done take(lines::UnknownLine /*line*/) { return {}; }
+  static Done take(lines::UnknownLine /*line*/) { return {}; }
 
   Done take(lines::AnswerPart part) {
     if (phase_ != Phase::answers) {
@@ -397,30 +397,31 @@ class SessionBuilder {
       lines::LayerDraft draft, LayerData data) {
     using Made = std::variant<SessionStations, SessionMarks>;
     auto made = std::visit(
-        Overloaded{[&](lines::StationsDraft&& s) -> std::expected<Made, Error> {
-                     auto table = std::get<TableData>(std::move(data))
-                                      .table(std::move(s.schema),
-                                             std::move(s.stations), axes_);
-                     if (not table) {
-                       return fail(detail::to_format_error(table.error()));
-                     }
-                     return SessionStations{.role = s.role,
-                                            .color = s.color,
-                                            .time_shift = s.time_shift,
-                                            .columns = std::move(s.columns),
-                                            .table = Shared<core::StationTable>{
-                                                *std::move(table)}};
-                   },
-                   [&](lines::MarksDraft&& m) -> std::expected<Made, Error> {
-                     return SessionMarks{
-                         .unit = m.unit,
-                         .classes = m.classes,
-                         .intercept = m.intercept,
-                         .band = m.band,
-                         .marks = Shared<std::vector<core::HighWaterMark>>{
-                             std::get<std::vector<core::HighWaterMark>>(
-                                 std::move(data))}};
-                   }},
+        Overloaded{
+            [&](lines::StationsDraft s) -> std::expected<Made, Error> {
+              auto table =
+                  std::get<TableData>(std::move(data))
+                      .table(std::move(s.schema), std::move(s.stations), axes_);
+              if (not table) {
+                return fail(detail::to_format_error(table.error()));
+              }
+              return SessionStations{
+                  .role = s.role,
+                  .color = s.color,
+                  .time_shift = s.time_shift,
+                  .columns = std::move(s.columns),
+                  .table = Shared<core::StationTable>{*std::move(table)}};
+            },
+            [&](const lines::MarksDraft& m) -> std::expected<Made, Error> {
+              return SessionMarks{
+                  .unit = m.unit,
+                  .classes = m.classes,
+                  .intercept = m.intercept,
+                  .band = m.band,
+                  .marks = Shared<std::vector<core::HighWaterMark>>{
+                      std::get<std::vector<core::HighWaterMark>>(
+                          std::move(data))}};
+            }},
         std::move(draft.data));
     return std::move(made).transform([&draft](Made of) {
       return SessionLayer{.name = std::move(draft.name),

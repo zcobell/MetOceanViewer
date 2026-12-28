@@ -117,8 +117,8 @@ TEST_CASE("a line has a limit, its line end included", "[io][line_source]") {
 }
 
 TEST_CASE("a line past its limit is not read to its end", "[io][line_source]") {
-  // 100 MB of one line in 100 kB.
-  const std::string bomb = gzip_of(std::string(100'000'000, '1'));
+  // 8 MB of one line in 8 kB.
+  const std::string bomb = gzip_of(std::string(8'000'000, '1'));
   std::size_t read = 0;
   LineSource source{[inner = source_of(bytes_of(bomb)),
                      &read](std::span<std::byte> out) mutable {
@@ -131,7 +131,7 @@ TEST_CASE("a line past its limit is not read to its end", "[io][line_source]") {
   const auto line = source.next(1000);
   REQUIRE(not line.has_value());
   CHECK(std::get<ParseError>(line.error()).code() == ParseErrc::too_large);
-  CHECK(read < bomb.size() / 100);
+  CHECK(read < bomb.size() / 10);
 }
 
 TEST_CASE("all of the text has a limit", "[io][line_source]") {

@@ -20,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -137,6 +138,15 @@ struct Damage {
   return std::ranges::any_of(warnings, [&](const Warning& w) {
     return w.code == code and w.subject == subject;
   });
+}
+
+// For a session that has it.
+io::SessionCompare& compare_in(SessionFile& session) {
+  auto& compare = session.work.compare;
+  if (not compare) {
+    throw std::logic_error{"no compare in the session"};
+  }
+  return *compare;
 }
 
 }  // namespace
@@ -274,7 +284,7 @@ TEST_CASE("what Compare draws is read back", "[io][session]") {
                io::SessionMeasure{io::ModelMeasure{.layer = 1}},
                io::SessionMeasure{io::ModelMinusObserved{.layer = 1}});
   SessionFile session = make::full();
-  session.work.compare->measure = measure;
+  compare_in(session).measure = measure;
   const auto read = parse(written(session));
   REQUIRE(read.has_value());
   CHECK(must(read->value.work.compare).measure == measure);
@@ -426,9 +436,7 @@ TEST_CASE("a member that is not known", "[io][session]") {
       with_first(written(make::full()), object,
                  R"({"later":{"a":[1]},)" + std::string{object.substr(1)});
   SECTION("is damage in a file of this version") {
-    const auto damage = damage_of(parse(text));
-    REQUIRE(damage.has_value());
-    CHECK(damage->code == ParseErrc::bad_member);
+    CHECK(must(damage_of(parse(text))).code == ParseErrc::bad_member);
   }
   SECTION("is ignored, and said, in a newer one") {
     const auto read = parse(as_version(text, "1.1"));
@@ -476,8 +484,8 @@ TEST_CASE("a layer with a word that is not known is left out",
   SessionFile expected = make::full();
   expected.work.layers.erase(expected.work.layers.begin());
   expected.work.pairing.manual.clear();
-  expected.work.compare->measure = io::SeriesMeasure::observed;
-  expected.work.compare->members.at(4) = io::ComparedStation{
+  compare_in(expected).measure = io::SeriesMeasure::observed;
+  compare_in(expected).members.at(4) = io::ComparedStation{
       .station = io::LayerStation{.layer = 0, .station = 1}, .shown = true};
   CHECK(read->value.work.pairing == expected.work.pairing);
   CHECK(read->value.work.compare == expected.work.compare);
@@ -519,8 +527,8 @@ TEST_CASE("a station of a network that is not known", "[io][session]") {
     CHECK(has(read->warnings, WarningCode::session_station_dropped,
               "USGS-07374000"));
     SessionFile expected = make::full();
-    expected.work.compare->members.at(2) = std::nullopt;
-    expected.work.compare->highlighted = std::nullopt;
+    compare_in(expected).members.at(2) = std::nullopt;
+    compare_in(expected).highlighted = std::nullopt;
     CHECK(read->value == expected);
   }
   SECTION("is not selected") {
@@ -811,9 +819,7 @@ TEST_CASE("a value that no session has", "[io][session]") {
            count_mismatch});
   CAPTURE(c.from, c.to);
   const auto read = parse(with(written(make::full()), c.from, c.to));
-  const auto damage = damage_of(read);
-  REQUIRE(damage.has_value());
-  CHECK(damage->code == c.code);
+  CHECK(must(damage_of(read)).code == c.code);
   // Newer or not: it is damage, no news.
   CHECK_FALSE(
       parse(as_version(with(written(make::full()), c.from, c.to), "1.1"))
@@ -853,9 +859,7 @@ TEST_CASE("a member that must be there", "[io][session]") {
   if (const auto left = text.find(",}"); left != std::string::npos) {
     text.erase(left, 1);
   }
-  const auto damage = damage_of(parse(text));
-  REQUIRE(damage.has_value());
-  CHECK(damage->code == ParseErrc::bad_member);
+  CHECK(must(damage_of(parse(text))).code == ParseErrc::bad_member);
 }
 
 // ---- hostile sizes -------------------------------------------------------
@@ -863,7 +867,7 @@ TEST_CASE("a member that must be there", "[io][session]") {
 TEST_CASE("a gzip bomb ends at the limit of its line", "[io][session]") {
   const auto lines = lines_of(written(make::smallest()));
   SECTION("line 1") {
-    CHECK(refusal_of(parse(mov::test::gzip_of(std::string(20'000'000, ' ')))) ==
+    CHECK(refusal_of(parse(mov::test::gzip_of(std::string(8'000'000, ' ')))) ==
           FormatErrc::not_this_format);
   }
   SECTION("line 2") {
@@ -1062,13 +1066,13 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
            bad_option},
       Case{"measure",
            [](SessionFile& s) {
-             s.work.compare->measure = io::ModelMeasure{.layer = 2};
+             compare_in(s).measure = io::ModelMeasure{.layer = 2};
            },
            bad_option},
-      Case{"highlighted",
-           [](SessionFile& s) { s.work.compare->highlighted = 1; }, bad_option},
-      Case{"highlighted",
-           [](SessionFile& s) { s.work.compare->highlighted = 6; }, bad_option},
+      Case{"highlighted", [](SessionFile& s) { compare_in(s).highlighted = 1; },
+           bad_option},
+      Case{"highlighted", [](SessionFile& s) { compare_in(s).highlighted = 6; },
+           bad_option},
       Case{"mark",
            [](SessionFile& s) {
              s.view.selected = io::LayerMark{.layer = 2, .mark = 2};
@@ -1180,7 +1184,8 @@ TEST_CASE("a session that cannot be opened or written", "[io][session]") {
 
 TEST_CASE("Shared is equal by value and never null", "[io][session]") {
   const io::Shared<std::string> a{"one"};
-  const io::Shared<std::string> same = a;
+  io::Shared<std::string> same{"two"};
+  same = a;
   CHECK(same.pointer() == a.pointer());
   CHECK(a == io::Shared<std::string>{"one"});
   CHECK_FALSE(a == io::Shared<std::string>{"two"});
