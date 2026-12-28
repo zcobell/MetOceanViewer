@@ -33,8 +33,9 @@ enum class AddRoute : std::uint8_t {
   read_netcdf,
   /// Read on the pool, as a project layer: a reader of text.
   read_text,
-  /// A reader exists, but the file needs input that the Add data options
-  /// pane is to ask for: listed as arriving in a later version.
+  /// A kind of ours that Add data cannot take yet (it needs input that the
+  /// options pane is to ask for, or has no reader yet): listed as arriving in
+  /// a later version.
   later,
   /// No reader: listed as one that can't be read.
   unreadable,
@@ -106,6 +107,18 @@ inline constexpr std::array file_kind_table{
                  .route = AddRoute::later,
                  .label = "High-water marks",
                  .reason = "High-water marks arrive in a later version.",
+                 .patterns = {}},
+    FileKindInfo{.type = io::FileType::session,
+                 .route = AddRoute::later,
+                 .label = "MetOceanViewer session",
+                 .reason = "This version can't open sessions yet.",
+                 .patterns = {}},
+    FileKindInfo{.type = io::FileType::legacy_session,
+                 .route = AddRoute::later,
+                 .label = "MetOceanViewer 4 session",
+                 .reason =
+                     "This version can't import sessions of MetOceanViewer 4 "
+                     "yet.",
                  .patterns = {}},
     FileKindInfo{.type = io::FileType::unrecognized_text,
                  .route = AddRoute::unreadable,

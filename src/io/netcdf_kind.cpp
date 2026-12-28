@@ -111,6 +111,14 @@ std::expected<bool, Error> is_legacy(const nc::File& file) {
   return has_var(file, "stationXCoordinate");
 }
 
+std::expected<bool, Error> is_legacy_session(const nc::File& file) {
+  auto rows = has_dim(file, "ntimeseries");
+  if (not rows or not *rows) {
+    return rows;
+  }
+  return has_var(file, "timeseries_filename");
+}
+
 /// The kinds that are decided by a yes or no, in order.
 std::expected<std::optional<NetcdfKind>, Error> model_kind(
     const nc::File& file) {
@@ -163,6 +171,13 @@ std::expected<NetcdfKind, Error> classify_netcdf(const nc::File& file) {
   }
   if (*legacy) {
     return NetcdfKind{kind::LegacyStation{}};
+  }
+  auto session = is_legacy_session(file);
+  if (not session) {
+    return std::unexpected{std::move(session).error()};
+  }
+  if (*session) {
+    return NetcdfKind{kind::LegacySession{}};
   }
   return NetcdfKind{std::get<kind::Unrecognized>(std::move(*foreign))};
 }

@@ -192,10 +192,10 @@ class AddFileListModel : public QAbstractListModel {
 ///   (io::detect_file), then routed by view::file_kind: a station netCDF file
 ///   is read on the queue, an IMEDS file on the pool, at most text_read_limit()
 ///   at once (the others wait, so Details and the map's work still get
-///   threads); the kinds that need options (AddRoute::later) and the unreadable
-///   ones are listed with the reason. A read becomes a layer on the pool
-///   (build_project_layer); the layers join ProjectLayerListModel in the order
-///   their files came.
+///   threads); the kinds of a later version (AddRoute::later: those that need
+///   options, and sessions) and the unreadable ones are listed with the reason.
+///   A read becomes a layer on the pool (build_project_layer); the layers join
+///   ProjectLayerListModel in the order their files came.
 /// - Each file shows its own status: waiting, then running (detecting,
 ///   reading), then where it ended. cancel(row) stops it at once while it
 ///   waits, and at its reader's next stop poll while it is read. A stage

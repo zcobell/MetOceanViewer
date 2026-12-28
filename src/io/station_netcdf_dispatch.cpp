@@ -177,6 +177,10 @@ std::unexpected<Error> not_a_station_file(const NetcdfKind& kind) {
             return fail(format_error(FormatErrc::not_this_format,
                                      "station_x_coordinate"));
           },
+          [](const detail::kind::LegacySession&) {
+            return fail(format_error(FormatErrc::not_this_format,
+                                     "timeseries_filename"));
+          },
           [](const detail::kind::OtherFormat&) {
             return fail(format_error(FormatErrc::not_this_format,
                                      ":metoceanviewer_format"));

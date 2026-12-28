@@ -444,6 +444,34 @@ TEST_CASE("convert: inputs it does not convert", "[cli][convert]") {
     CHECK(r.code == 2);
     CHECK(contains(r.err, "use 'metocean-data hwm-stats'"));
   }
+  SECTION("a session belongs to the application, whatever the options") {
+    write_bytes(dir / "storm.movs",
+                R"({"format":"metoceanviewer-session","version":"1.0"})"
+                "\n");
+    write_bytes(dir / "out.csv", "precious");
+    for (const std::vector<std::string>& options :
+         {std::vector<std::string>{},
+          std::vector<std::string>{"--crs", "EPSG:4326"}}) {
+      std::vector<std::string> args{"convert", arg(dir / "storm.movs"), "-o",
+                                    arg(dir / "out.csv")};
+      args.insert(args.end(), options.begin(), options.end());
+      const CliResult r = run(args);
+      CHECK(r.code == 2);
+      CHECK(contains(r.err,
+                     "the input is a session, which the MetOceanViewer "
+                     "application opens"));
+    }
+    CHECK(read_bytes(dir / "out.csv") == "precious");
+  }
+  SECTION("a session of v4 belongs to v4, and its files to convert") {
+    const CliResult r =
+        run({"convert", arg(fixture("io/session/legacy_new_format.mvs")), "-o",
+             "-", "--format", "csv"});
+    CHECK(r.code == 2);
+    CHECK(r.out.empty());
+    CHECK(contains(r.err, "the input is a session of MetOceanViewer 4"));
+    CHECK(contains(r.err, "only the paths of its files: convert those"));
+  }
   SECTION("a broken IMEDS file: the target is left as it was") {
     write_bytes(dir / "out.csv", "precious");
     const CliResult r =

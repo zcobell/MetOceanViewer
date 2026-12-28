@@ -166,6 +166,27 @@ std::expected<std::string, GunzipError> gunzip(
   return out;
 }
 
+std::string gunzip_start(std::span<const std::byte> compressed,
+                         std::size_t max_out) {
+  std::string out;
+  if (not has_gzip_magic(compressed)) {
+    return out;
+  }
+  Inflater z{compressed};
+  while (out.size() < max_out) {
+    const Inflater::Step step =
+        z.step(out, std::min(max_out - out.size(), max_chunk));
+    if (step.status == Z_MEM_ERROR) {
+      throw std::bad_alloc{};
+    }
+    // The end of the member, of its valid data or of the input.
+    if (step.status != Z_OK or (not step.filled and not z.input_left())) {
+      break;
+    }
+  }
+  return out;
+}
+
 namespace {
 
 [[nodiscard]] std::string_view gzip_reason(GzipErrc code) noexcept {

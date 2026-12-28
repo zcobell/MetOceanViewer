@@ -133,7 +133,7 @@ target_sources(
 )
 
 # File-type detection.
-target_sources(mov_io PRIVATE file_type.cpp netcdf_kind.cpp)
+target_sources(mov_io PRIVATE file_type.cpp netcdf_kind.cpp json/session_header.cpp)
 
 # The station netCDF format: the entry points (dispatch), the daily file
 # (daily: decision 34, SN 16), the v5 writer and

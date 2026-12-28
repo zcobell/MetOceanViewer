@@ -18,6 +18,7 @@
 #include <variant>
 
 #include "foreign_support.hpp"
+#include "gzip_test_support.hpp"
 #include "legacy_fixtures.hpp"
 #include "model_fixtures.hpp"
 #include "mov/io/adcirc_ascii.hpp"
@@ -55,6 +56,12 @@ void copy_bytes(const std::filesystem::path& from,
   const std::string bytes = mov::test::read_bytes(from);
   mov::test::write_bytes(to, std::string_view{bytes}.substr(0, keep));
 }
+
+/// The first two lines of a session (docs/phase6-design.md section 6.3).
+constexpr std::string_view session_lines =
+    R"({"format":"metoceanviewer-session","version":"1.0","requires":[]}
+{"application":"5.0.0","saved":"2026-12-20T14:05:11Z","work":{},"view":{}}
+)";
 
 }  // namespace
 
@@ -187,6 +194,112 @@ TEST_CASE("detect: the order of the netCDF tests", "[io][file_type]") {
     spec.cmode = NC_64BIT_OFFSET;
     gen::make_cf(dir / "offset64.nc", spec);
     CHECK(detect(dir / "offset64.nc") == FileType::foreign_cf_netcdf);
+  }
+}
+
+TEST_CASE("detect: a session of v5, packed or unpacked", "[io][file_type]") {
+  const ScratchDir dir;
+  const auto file = dir / "storm.movs";
+  const auto detect_bytes = [&](std::string_view bytes) {
+    mov::test::write_bytes(file, bytes);
+    return detect(file);
+  };
+  SECTION("gzip, as it is saved, and the lines themselves") {
+    CHECK(detect_bytes(mov::test::gzip_of(session_lines)) == FileType::session);
+    CHECK(detect_bytes(session_lines) == FileType::session);
+  }
+  SECTION("edited by hand: a byte order mark, CRLF, members in any order") {
+    CHECK(detect_bytes("\xEF\xBB\xBF" + std::string{session_lines}) ==
+          FileType::session);
+    CHECK(detect_bytes("{ \"version\": \"1.0\", \"format\": "
+                       "\"metoceanviewer-session\" }\r\n{}\r\n") ==
+          FileType::session);
+  }
+  SECTION("a newer version is a session too: its reader says so") {
+    CHECK(detect_bytes(mov::test::gzip_of(
+              R"({"format":"metoceanviewer-session","version":"2.0",)"
+              R"("requires":["tides"],"new":{"a":[1]}})"
+              "\n")) == FileType::session);
+  }
+  SECTION("a long one, of which only the start is read") {
+    // Values that do not pack well: the file is longer than what is sniffed.
+    std::string text{session_lines};
+    std::uint32_t value = 1;
+    while (text.size() < 1'000'000) {
+      value = value * 1'664'525U + 1'013'904'223U;
+      text += std::to_string(value);
+      text += '\n';
+    }
+    const std::string packed = mov::test::gzip_of(text);
+    REQUIRE(packed.size() > 200'000);
+    CHECK(detect_bytes(packed) == FileType::session);
+    // Cut short or damaged further on: still a session, which its reader
+    // calls damaged.
+    CHECK(detect_bytes(std::string_view{packed}.substr(0, 100'000)) ==
+          FileType::session);
+    CHECK(detect_bytes(packed.substr(0, 40'000) + std::string(50'000, 'x')) ==
+          FileType::session);
+  }
+  SECTION("gzip and JSON of anything else is no session") {
+    using mov::test::gzip_of;
+    for (const std::string& other :
+         {gzip_of("hello\n"), gzip_of(""), std::string{"\x1f\x8b"},
+          std::string{"\x1f\x8b\x08 no gzip"},
+          // Text formats are not read packed.
+          gzip_of(mov::test::read_bytes(fixture("io/imeds/mllw_small.imeds"))),
+          std::string{R"({"format":"metoceanviewer-series","version":"1.0"})"},
+          std::string{R"({"format":["metoceanviewer-session"]})"},
+          std::string{R"({"about":{"format":"metoceanviewer-session"}})"},
+          std::string{R"(["metoceanviewer-session"])"},
+          std::string{R"({"format":"metoceanviewer-session")"},
+          // Only the first line says it.
+          "{}\n" + std::string{session_lines}}) {
+      CAPTURE(other.substr(0, 60));
+      CHECK(detect_bytes(other) == FileType::unrecognized_text);
+    }
+  }
+  SECTION("a bomb is unpacked no further than its start") {
+    CHECK(detect_bytes(mov::test::gzip_of(std::string(
+              std::size_t{64} << 20, '\0'))) == FileType::unrecognized_text);
+  }
+}
+
+TEST_CASE("detect: a session of v4", "[io][file_type]") {
+  SECTION("v4's own test files") {
+    CHECK(detect(fixture("io/session/legacy_new_format.mvs")) ==
+          FileType::legacy_session);
+    CHECK(detect(fixture("io/session/legacy_old_format.mvs")) ==
+          FileType::legacy_session);
+  }
+  const ScratchDir dir;
+  const auto file = dir / "session.mvs";
+  SECTION("without a row: v4 defined the dimension with no length") {
+    {
+      gen::Cdf nc{file};
+      nc.var("timeseries_filename", NC_STRING, {nc.dim("ntimeseries", 0)});
+    }
+    CHECK(detect(file) == FileType::legacy_session);
+  }
+  SECTION("the dimension or the variable alone is not one") {
+    {
+      gen::Cdf nc{file};
+      nc.var("timeseries_names", NC_STRING, {nc.dim("ntimeseries", 2)});
+    }
+    CHECK(detect(file) == FileType::unsupported_netcdf);
+    {
+      gen::Cdf nc{file};
+      nc.var("timeseries_filename", NC_STRING, {nc.dim("n", 2)});
+    }
+    CHECK(detect(file) == FileType::unsupported_netcdf);
+  }
+  SECTION("the station reader names what makes it none of its files") {
+    const auto read = io::inspect_station_netcdf(
+        fixture("io/session/legacy_new_format.mvs"), {});
+    REQUIRE_FALSE(read.has_value());
+    const auto* error = std::get_if<io::FormatError>(&read.error());
+    REQUIRE(error != nullptr);
+    CHECK(error->code == io::FormatErrc::not_this_format);
+    CHECK(error->subject == "timeseries_filename");
   }
 }
 
@@ -361,6 +474,8 @@ TEST_CASE("detect: the tokens", "[io][file_type]") {
   CHECK(io::to_token(FileType::imeds) == "imeds");
   CHECK(io::to_token(FileType::adcirc_ascii) == "adcirc_ascii");
   CHECK(io::to_token(FileType::hwm_csv) == "hwm_csv");
+  CHECK(io::to_token(FileType::session) == "session");
+  CHECK(io::to_token(FileType::legacy_session) == "legacy_session");
   CHECK(io::to_token(FileType::unrecognized_text) == "unrecognized_text");
   CHECK(io::to_token(FileType::unsupported_netcdf) == "unsupported_netcdf");
   CHECK(io::to_token(FileType::other_format_netcdf) == "other_format_netcdf");
