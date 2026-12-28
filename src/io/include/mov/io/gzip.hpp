@@ -122,7 +122,9 @@ class GunzipPieces {
   /// Inflates from the start of `in` into `out`, until one of them is used up
   /// or the member ends. With `out` full there may be more to come from what
   /// was taken already: go on, with an empty `in` if need be. Once the member
-  /// has ended, any more input is `extra_member` or `trailing_bytes`.
+  /// has ended, any more input is `extra_member` (also a magic's first byte
+  /// alone) or `trailing_bytes`. What inflates before the input is `corrupt`
+  /// is given, and the error by the next step.
   [[nodiscard]] std::expected<Step, GzipError> step(
       std::span<const std::byte> in, std::span<char> out);
 

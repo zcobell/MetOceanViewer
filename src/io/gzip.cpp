@@ -99,50 +99,41 @@ class InflateState {
   z_stream stream_{};
 };
 
-// Inflates a member that is in memory whole.
-class Inflater {
+// Inflates a member that is in memory whole onto a text, step by step.
+class Inflation {
  public:
-  explicit Inflater(std::span<const std::byte> input) : input_{input} {}
+  explicit Inflation(std::span<const std::byte> input) : left_{input} {}
 
-  // The bytes of the input zlib has taken.
   [[nodiscard]] std::uint64_t offset() const noexcept {
-    return fed_ - state_.stream().avail_in;
+    return pieces_.offset();
   }
+  [[nodiscard]] const std::string& text() const& noexcept { return text_; }
+  [[nodiscard]] std::string text() && { return std::move(text_); }
 
-  [[nodiscard]] bool input_left() const noexcept {
-    return state_.stream().avail_in > 0 or fed_ < input_.size();
-  }
-
-  struct Step {
-    int status;
-    bool filled;  // all of `room` was written: more output may be pending
-  };
-
-  // Inflates at most `room` more bytes onto the end of `out`, feeding the
-  // next piece of input when zlib has none, and shrinks `out` to what was
-  // written.
-  Step step(std::string& out, std::size_t room) {
-    z_stream& stream = state_.stream();
-    if (stream.avail_in == 0 and fed_ < input_.size()) {
-      const std::size_t n = std::min(input_.size() - fed_, max_feed);
-      stream.next_in = zlib_in(input_.data() + fed_);
-      stream.avail_in = static_cast<uInt>(n);
-      fed_ += n;
+  // At most `room` bytes more; false once the member and the input have ended
+  // together.
+  [[nodiscard]] std::expected<bool, GzipError> step(std::size_t room) {
+    const std::size_t old = text_.size();
+    text_.resize(old + room);
+    const auto step = pieces_.step(left_, std::span{text_}.subspan(old));
+    text_.resize(old + (step ? step->made : 0));
+    if (not step) {
+      return std::unexpected{step.error()};
     }
-    const std::size_t old = out.size();
-    out.resize(old + room);
-    stream.next_out = zlib_out(out.data() + old);
-    stream.avail_out = static_cast<uInt>(room);
-    const int status = state_.run();
-    const bool filled = stream.avail_out == 0;
-    out.resize(old + room - stream.avail_out);
-    return {.status = status, .filled = filled};
+    left_ = left_.subspan(step->taken);
+    // Only once nothing comes any more: what is wrong with the end of the
+    // input is said after the text before it.
+    if (left_.empty() and not pieces_.ended() and step->made == 0) {
+      return std::unexpected{
+          GzipError{.code = GzipErrc::truncated, .offset = offset()}};
+    }
+    return not(left_.empty() and pieces_.ended());
   }
 
  private:
-  std::span<const std::byte> input_;
-  std::size_t fed_ = 0;
-  InflateState state_;
+  std::span<const std::byte> left_;
+  GunzipPieces pieces_;
+  std::string text_;
 };
 
 [[nodiscard]] std::unexpected<GunzipError> failure(GzipErrc code,
@@ -163,54 +154,40 @@ std::expected<std::string, GunzipError> gunzip(
   const std::uintmax_t limit =
       max_out == std::numeric_limits<std::uintmax_t>::max() ? max_out
                                                             : max_out + 1;
-  Inflater z{compressed};
-  std::string out;
-  int status = Z_OK;
-  while (status != Z_STREAM_END) {
+  Inflation z{compressed};
+  // A loop with a word: each step goes on where the last one stopped.
+  for (bool more = true; more;) {
     if (stop.stop_requested()) {
       return std::unexpected{GunzipError{core::Cancelled{}}};
     }
-    const std::size_t chunk = std::clamp(out.size(), min_chunk, max_chunk);
-    const auto room = static_cast<std::size_t>(
-        std::min<std::uintmax_t>(chunk, limit - out.size()));
-    const Inflater::Step step = z.step(out, room);
-    status = step.status;
-    if (out.size() > max_out) {
+    const std::size_t size = z.text().size();
+    const std::size_t chunk = std::clamp(size, min_chunk, max_chunk);
+    const auto step = z.step(static_cast<std::size_t>(
+        std::min<std::uintmax_t>(chunk, limit - size)));
+    if (not step) {
+      return std::unexpected{GunzipError{step.error()}};
+    }
+    if (z.text().size() > max_out) {
       return failure(GzipErrc::too_large, z.offset());
     }
-    if (status == Z_DATA_ERROR or status == Z_NEED_DICT) {
-      return failure(GzipErrc::corrupt, z.offset());
-    }
-    if (status != Z_STREAM_END and not step.filled and not z.input_left()) {
-      return failure(GzipErrc::truncated, z.offset());
-    }
+    more = *step;
   }
-  const std::uint64_t end = z.offset();
-  if (end < compressed.size()) {
-    const auto rest = compressed.subspan(static_cast<std::size_t>(end));
-    return failure(has_gzip_magic(rest) ? GzipErrc::extra_member
-                                        : GzipErrc::trailing_bytes,
-                   end);
-  }
-  return out;
+  return std::move(z).text();
 }
 
 std::string gunzip_start(std::span<const std::byte> compressed,
                          std::size_t max_out) {
-  std::string out;
   if (not has_gzip_magic(compressed)) {
-    return out;
+    return {};
   }
-  Inflater z{compressed};
-  while (out.size() < max_out) {
-    const Inflater::Step step =
-        z.step(out, std::min(max_out - out.size(), max_chunk));
-    // The end of the member, of its valid data or of the input.
-    if (step.status != Z_OK or (not step.filled and not z.input_left())) {
-      break;
-    }
+  Inflation z{compressed};
+  // Until there is enough, or the end of the member, of its valid data or of
+  // the input.
+  while (
+      z.text().size() < max_out and
+      z.step(std::min(max_out - z.text().size(), max_chunk)).value_or(false)) {
   }
-  return out;
+  return std::move(z).text();
 }
 
 // ---- in pieces
@@ -220,6 +197,8 @@ struct GunzipPieces::State {
   InflateState inflate;
   std::uint64_t taken = 0;
   bool ended = false;
+  // zlib has refused what came last; its text before that was given.
+  bool corrupt = false;
 };
 
 GunzipPieces::GunzipPieces() : state_{std::make_unique<State>()} {}
@@ -244,6 +223,9 @@ std::expected<GunzipPieces::Step, GzipError> GunzipPieces::step(
                        (in.size() == 1 or has_gzip_magic(in));
     return failed(magic ? GzipErrc::extra_member : GzipErrc::trailing_bytes);
   }
+  if (state_->corrupt) {
+    return failed(GzipErrc::corrupt);
+  }
   z_stream& stream = state_->inflate.stream();
   const std::size_t offered = std::min(in.size(), max_feed);
   const std::size_t room = std::min(out.size(), max_chunk);
@@ -263,6 +245,10 @@ std::expected<GunzipPieces::Step, GzipError> GunzipPieces::step(
     case Z_BUF_ERROR:  // nothing to do with what it was given
       return step;
     default:  // Z_DATA_ERROR, Z_NEED_DICT
+      state_->corrupt = true;
+      if (step.made > 0) {
+        return step;
+      }
       return failed(GzipErrc::corrupt);
   }
 }

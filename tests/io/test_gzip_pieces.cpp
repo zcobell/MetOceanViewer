@@ -130,6 +130,25 @@ TEST_CASE("the errors in pieces are gunzip's", "[io][gzip]") {
   }
 }
 
+TEST_CASE("what inflates before the damage is given first", "[io][gzip]") {
+  const std::string plain = noise(5000);
+  std::string bad = gzip_of(plain);
+  bad[bad.size() - 6] = static_cast<char>(bad[bad.size() - 6] ^ 1);  // its CRC
+  GunzipPieces pieces;
+  std::string room(plain.size() + 1, ' ');
+  const auto step = pieces.step(bytes_of(bad), room);
+  REQUIRE(step.has_value());
+  CHECK(room.substr(0, step->made) == plain);
+  CHECK_FALSE(pieces.ended());
+  // The error comes next, whatever is asked for, and stays.
+  for (const std::string_view more :
+       {std::string_view{}, std::string_view{bad}}) {
+    const auto after = pieces.step(bytes_of(more), room);
+    REQUIRE_FALSE(after.has_value());
+    CHECK(after.error().code == GzipErrc::corrupt);
+  }
+}
+
 TEST_CASE("GzipSink writes a member that gunzip reads", "[io][gzip]") {
   const std::string plain = std::string(300'000, 'b') + noise(3'000'000);
   std::string gz;
