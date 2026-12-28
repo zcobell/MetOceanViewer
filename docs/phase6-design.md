@@ -734,13 +734,12 @@ told "lines or members in the wrong order", not "damaged".
 
 ### 6.6 Opening from the system
 
-- The packages register `.mvs` as v5's session type today (`packaging/macos/Info.plist.in:78`,
-  `packaging/windows/installer.iss:24`, `packaging/linux/io.github.zcobell.metoceanviewer.xml:9`),
-  from before D57. They must register **`.movs`** as ours, and offer `.mvs` as a file that we can
-  open, without taking it from an installed v4.
-- Linux and Windows pass the file as an argument; `run_application` reads arguments only for the
-  self-test (`src/ui/application.cpp:207`). macOS sends a `QFileOpenEvent`, which may come before
-  the window is there, so it is kept until it is.
+- The packages register **`.movs`** as ours, and offer `.mvs` as a file that we can open, without
+  taking it from an installed v4 (built in P1; `docs/packaging.md`, "Keep in sync").
+- Linux and Windows pass the file as an argument. macOS sends a `QFileOpenEvent`, which may come
+  before the window is there, so it is kept until it is. `ui::FilesToOpen`
+  (`mov/ui/files_to_open.hpp`, P1) takes both to Add data, which tells the two kinds of session
+  from other files and says that this version cannot open them yet. P14 and P16 replace that.
 - A second start with a file opens a second window with its own session.
 
 ### 6.7 Tests
@@ -927,7 +926,8 @@ files. Of v4 sessions and HWM files only v4's own test files are there, with tho
 
 ## 11. Sync items for other documents
 
-To change when this page is approved; nothing is changed yet.
+To change as the packages are built. Done: `packaging.md` with `packaging/`, and `cli.md` on
+session files (P1).
 
 | Page | What |
 |---|---|

@@ -43,6 +43,7 @@ mov_add_module(
     SOURCES
         application.cpp
         color_scheme.cpp
+        files_to_open.cpp
         fonts.cpp
         keychain_self_test.cpp
         maplibre_tile_cache.cpp
