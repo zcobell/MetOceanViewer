@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <concepts>
 #include <cstddef>
@@ -20,6 +21,21 @@ namespace mov::core {
 /// A UTC instant with millisecond resolution. The time zone is a display
 /// concern and never appears in the core.
 using Time = std::chrono::sys_time<std::chrono::milliseconds>;
+
+/// |later - earlier|, saturated at Time::duration's maximum (292 million
+/// years): two times can be 2^64 ms apart. Their difference as unsigned
+/// 64-bit counts is exact modulo 2^64, and so exact.
+[[nodiscard]] constexpr Time::duration step_between(Time earlier,
+                                                    Time later) noexcept {
+  const auto [from, to] = std::ranges::minmax(earlier, later);
+  const std::uint64_t apart =
+      static_cast<std::uint64_t>(to.time_since_epoch().count()) -
+      static_cast<std::uint64_t>(from.time_since_epoch().count());
+  constexpr auto most =
+      static_cast<std::uint64_t>(Time::duration::max().count());
+  return Time::duration{
+      static_cast<Time::duration::rep>(std::min(apart, most))};
+}
 
 /// Largest |time| in milliseconds since the epoch that a double represents
 /// exactly (SN section 7): 2^53 - 1.

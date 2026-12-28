@@ -41,4 +41,26 @@ using ShiftError = std::variant<UnknownUnit, NotALengthSeries,
 [[nodiscard]] std::expected<TimeSeries, ShiftError> shift(
     TimeSeries s, VerticalDatum to, const DatumTable& table);
 
+/// The offset is NaN or infinite, or becomes so in the unit of the series.
+struct NonFiniteOffset {
+  friend constexpr bool operator==(NonFiniteOffset, NonFiniteOffset) = default;
+};
+using RebaseError = std::variant<UnknownUnit, NotALengthSeries,
+                                 UnknownSourceDatum, NonFiniteOffset>;
+
+/// Expresses a series in the datum `onto` by an offset the caller states,
+/// where shift takes it from a station's table: `by` (converted to the
+/// series' unit) is added to every value, so it is the height of the series'
+/// own datum above `onto`. That holds for the series' own datum too: the
+/// values move by `by` and the datum stays.
+///
+/// Checks, in this order: the series has a unit (UnknownUnit), the unit is a
+/// LengthUnit (NotALengthSeries), a datum is engaged (UnknownSourceDatum: a
+/// datum that is not there is stated with assume_datum), `by` is finite
+/// (NonFiniteOffset). Missing and Dry are kept, and a value that overflows
+/// becomes Missing.
+[[nodiscard]] std::expected<TimeSeries, RebaseError> rebase(TimeSeries s,
+                                                            Length by,
+                                                            VerticalDatum onto);
+
 }  // namespace mov::core

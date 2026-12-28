@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -42,14 +41,7 @@ namespace detail {
 
 }  // namespace detail
 
-/// |later - earlier|, saturated at Time::duration's maximum.
-[[nodiscard]] constexpr core::Time::duration step_between(
-    core::Time earlier, core::Time later) noexcept {
-  constexpr auto max =
-      static_cast<std::uint64_t>(core::Time::duration::max().count());
-  return core::Time::duration{static_cast<core::Time::duration::rep>(
-      std::min(detail::distance(earlier, later), max))};
-}
+using core::step_between;
 
 /// The steps between successive times: times.size() - 1 of them (none for
 /// fewer than two times), each saturated (step_between).

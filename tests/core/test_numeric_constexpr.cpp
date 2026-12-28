@@ -93,3 +93,12 @@ TEST_CASE("round_half_away rounds halves away from zero",
   // The documented precondition's upper end.
   STATIC_REQUIRE(round_half_away(4.0e18) == 4'000'000'000'000'000'000);
 }
+
+TEST_CASE("at_most and at_least clamp one side", "[core][numeric][constexpr]") {
+  using mov::core::detail::at_least;
+  using mov::core::detail::at_most;
+  STATIC_REQUIRE(at_most(1.5, 1.0) == 1.0);
+  STATIC_REQUIRE(at_most(0.5, 1.0) == 0.5);
+  STATIC_REQUIRE(at_least(-0.5, 0.0) == 0.0);
+  STATIC_REQUIRE(at_least(0.5, 0.0) == 0.5);
+}
