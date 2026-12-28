@@ -28,6 +28,7 @@
 #include <variant>
 #include <vector>
 
+#include "decode.hpp"
 #include "mov/core/ascii.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/enum_set.hpp"
@@ -63,6 +64,8 @@ namespace tokens = detail::catalog;
 using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
+using json::Decoded;
+using json::Fault;
 using json::Field;
 using json::Keep;
 using json::Value;
@@ -104,19 +107,7 @@ constexpr std::array coops_fields{
     Field{.name = "datums", .keep = &datums_keep}};
 constexpr Keep coops_keep{.fields = coops_fields, .unknown_names = true};
 
-constexpr std::array series_fields{
-    Field{.name = "id", .keep = &json::leaf},
-    Field{.name = "parameter", .keep = &json::leaf},
-    Field{.name = "statistic", .keep = &json::leaf},
-    Field{.name = "sublocation", .keep = &json::leaf},
-    Field{.name = "parameter_name", .keep = &json::leaf},
-    Field{.name = "description", .keep = &json::leaf},
-    Field{.name = "primary", .keep = &json::leaf},
-    Field{.name = "unit", .keep = &json::leaf},
-    Field{.name = "first", .keep = &json::leaf},
-    Field{.name = "last", .keep = &json::leaf}};
-constexpr Keep series_keep{.fields = series_fields, .unknown_names = true};
-constexpr Keep series_list_keep{.element = &series_keep,
+constexpr Keep series_list_keep{.element = &json::usgs_series_keep,
                                 .max_elements = max_series};
 constexpr std::array usgs_fields{
     Field{.name = "series", .keep = &series_list_keep}};
@@ -154,216 +145,14 @@ constexpr Keep document_keep{.fields = document_fields, .unknown_names = true};
 // station, core-design.md section 5), and each USGS series besides.
 constexpr std::size_t elements_per_station = 16;
 
-// ---- failures and unknown content
-// ------------------------------------------
-
-// A failure and where it is in the body: the first in document order is the
-// one reported.
-struct Fault {
-  std::size_t offset;
-  Error error;
-};
-
-template <class T>
-using Decoded = std::expected<T, Fault>;
-
-// Members and tokens the reader does not know, by where they are. In a file
-// of this minor or an older one the first is an error; in a newer one each
-// path is a warning with its count.
-class Unknowns {
- public:
-  static constexpr std::size_t max_paths = 32;
-
-  void add(std::string path, std::size_t offset) {
-    first_ = std::min(first_.value_or(offset), offset);
-    if (const auto found = counts_.find(path); found != counts_.end()) {
-      ++found->second;
-    } else if (counts_.size() < max_paths) {
-      counts_.emplace(std::move(path), 1);
-    } else {
-      ++other_;
-    }
-  }
-
-  [[nodiscard]] std::optional<std::size_t> first() const noexcept {
-    return first_;
-  }
-
-  void report(std::vector<Warning>& warnings) const {
-    std::ranges::transform(
-        counts_, std::back_inserter(warnings), [](const auto& counted) {
-          const auto& [path, count] = counted;
-          return Warning{.code = WarningCode::newer_content_ignored,
-                         .subject = path,
-                         .count = count};
-        });
-    append_if_counted(warnings, {.code = WarningCode::newer_content_ignored,
-                                 .subject = "other",
-                                 .count = other_});
-  }
-
- private:
-  std::map<std::string, std::size_t, std::less<>> counts_;
-  std::size_t other_ = 0;
-  std::optional<std::size_t> first_;
-};
-
 // One decoded station of whichever provider its block names.
 using AnyEntry =
     core::apply_types<core::map_types<CatalogProviders, CatalogEntry>,
                       std::variant>;
 
-class Decoder {
+class CatalogDecoder : public json::Decoder {
  public:
-  explicit Decoder(std::string_view body) : body_{body} {}
-
-  [[nodiscard]] Unknowns& unknowns() noexcept { return unknowns_; }
-
-  [[nodiscard]] Fault fault(ParseErrc code, std::size_t offset) const {
-    return Fault{.offset = offset,
-                 .error = Error{json::error_at(code, body_, offset)}};
-  }
-  [[nodiscard]] Fault fault(ParseErrc code, const Value& at) const {
-    return fault(code, at.offset);
-  }
-
-  // Records the members of `object` that `keep` does not name.
-  void note_unknown(const Value& object, const Keep& keep,
-                    std::string_view path) {
-    const json::Object* members = json::as_object(object);
-    if (members == nullptr) {
-      return;
-    }
-    for (const json::Member& m : *members) {
-      if (not std::ranges::contains(keep.fields, std::string_view{m.name},
-                                    &Field::name)) {
-        const std::string name = detail::subject_of(m.name);
-        unknowns_.add(path.empty() ? name : std::string{path} + "." + name,
-                      m.key_offset);
-      }
-    }
-  }
-
-  // ---- members ----
-
-  [[nodiscard]] Decoded<const Value*> required(const Value& object,
-                                               std::string_view name) const {
-    const Value* v = json::member(object, name);
-    if (v == nullptr) {
-      return std::unexpected{fault(ParseErrc::bad_member, object)};
-    }
-    return v;
-  }
-
-  [[nodiscard]] Decoded<const json::Object*> object_of(const Value& v) const {
-    const json::Object* o = json::as_object(v);
-    if (o == nullptr) {
-      return std::unexpected{fault(ParseErrc::bad_member, v)};
-    }
-    return o;
-  }
-
-  [[nodiscard]] Decoded<const json::Array*> array_of(const Value& v) const {
-    const json::Array* a = json::as_array(v);
-    if (a == nullptr) {
-      return std::unexpected{fault(ParseErrc::bad_member, v)};
-    }
-    return a;
-  }
-
-  [[nodiscard]] Decoded<std::string_view> string_of(const Value& v) const {
-    const std::string* s = json::as_string(v);
-    if (s == nullptr) {
-      return std::unexpected{fault(ParseErrc::bad_member, v)};
-    }
-    return std::string_view{*s};
-  }
-
-  [[nodiscard]] Decoded<double> number_of(const Value& v) const {
-    const std::optional<double> d = json::as_double(v);
-    if (not d) {
-      return std::unexpected{fault(ParseErrc::bad_member, v)};
-    }
-    return *d;
-  }
-
-  [[nodiscard]] Decoded<bool> bool_of(const Value& v) const {
-    const bool* b = std::get_if<bool>(&v.data);
-    if (b == nullptr) {
-      return std::unexpected{fault(ParseErrc::bad_member, v)};
-    }
-    return *b;
-  }
-
-  [[nodiscard]] Decoded<core::StationText> text_of(const Value& v) const {
-    return string_of(v).and_then(
-        [&](std::string_view s) -> Decoded<core::StationText> {
-          auto t = core::StationText::make(std::string{s});
-          if (not t) {
-            return std::unexpected{fault(ParseErrc::bad_member, v)};
-          }
-          return *std::move(t);
-        });
-  }
-
-  // An optional text member: absent is empty text.
-  [[nodiscard]] Decoded<core::StationText> optional_text(
-      const Value& object, std::string_view name) const {
-    const Value* v = json::member(object, name);
-    if (v == nullptr) {
-      return core::StationText{};
-    }
-    return text_of(*v);
-  }
-
-  [[nodiscard]] Decoded<std::chrono::sys_days> date_of(const Value& v) const {
-    return string_of(v).and_then(
-        [&](std::string_view s) -> Decoded<std::chrono::sys_days> {
-          const auto day = detail::json_text::parse_date(s);
-          if (not day) {
-            return std::unexpected{fault(ParseErrc::bad_date, v)};
-          }
-          return *day;
-        });
-  }
-
-  [[nodiscard]] Decoded<core::Time> timestamp_of(const Value& v) const {
-    return string_of(v).and_then(
-        [&](std::string_view s) -> Decoded<core::Time> {
-          const auto t = detail::json_text::parse_timestamp(s);
-          if (not t) {
-            return std::unexpected{fault(ParseErrc::bad_date, v)};
-          }
-          return *t;
-        });
-  }
-
-  // `first` and `last` of an object, either absent.
-  [[nodiscard]] Decoded<core::ValidRange> validity_of(
-      const Value& object) const {
-    std::optional<std::chrono::sys_days> first;
-    std::optional<std::chrono::sys_days> last;
-    if (const Value* v = json::member(object, "first")) {
-      auto day = date_of(*v);
-      if (not day) {
-        return std::unexpected{std::move(day).error()};
-      }
-      first = *day;
-    }
-    const Value* last_value = json::member(object, "last");
-    if (last_value != nullptr) {
-      auto day = date_of(*last_value);
-      if (not day) {
-        return std::unexpected{std::move(day).error()};
-      }
-      last = *day;
-    }
-    const auto range = core::ValidRange::make({.first = first, .last = last});
-    if (not range) {
-      return std::unexpected{fault(ParseErrc::out_of_range, *last_value)};
-    }
-    return *range;
-  }
+  using json::Decoder::Decoder;
 
   // A set of tokens: each a string, none repeated. An unknown token is
   // recorded (`<path>[]=<token>`) and left out.
@@ -400,8 +189,8 @@ class Decoder {
       if (const std::optional<E> value = lookup(*token)) {
         set.insert(*value);
       } else {
-        unknowns_.add(std::string{path} + "[]=" + detail::subject_of(*token),
-                      element.offset);
+        unknowns().add(std::string{path} + "[]=" + detail::subject_of(*token),
+                       element.offset);
       }
     }
     return set;
@@ -446,7 +235,7 @@ class Decoder {
       if (const auto p = tokens::value_of(tokens::predictions_tokens, *token)) {
         caps.predictions = *p;
       } else {
-        unknowns_.add(
+        unknowns().add(
             "stations[].coops.predictions=" + detail::subject_of(*token),
             v->offset);
       }
@@ -501,99 +290,6 @@ class Decoder {
     return *table;
   }
 
-  // `sublocation`: absent is the main sensor; present, a Sublocation.
-  [[nodiscard]] Decoded<std::optional<core::usgs::Sublocation>> sublocation_of(
-      const Value& row) const {
-    const Value* v = json::member(row, "sublocation");
-    if (v == nullptr) {
-      return std::optional<core::usgs::Sublocation>{};
-    }
-    const auto s = string_of(*v);
-    if (not s) {
-      return std::unexpected{s.error()};
-    }
-    auto made = core::usgs::Sublocation::make(std::string{*s});
-    if (not made) {  // empty: write no member instead
-      return std::unexpected{fault(ParseErrc::bad_member, *v)};
-    }
-    return std::optional{*std::move(made)};
-  }
-
-  // `unit`: absent is none; present, text parse_unit reads.
-  [[nodiscard]] Decoded<std::optional<core::Unit>> unit_of(
-      const Value& row) const {
-    const Value* v = json::member(row, "unit");
-    if (v == nullptr) {
-      return std::optional<core::Unit>{};
-    }
-    const auto s = string_of(*v);
-    if (not s) {
-      return std::unexpected{s.error()};
-    }
-    auto unit = core::parse_unit(*s);
-    if (not unit) {  // blank text: write no member instead
-      return std::unexpected{fault(ParseErrc::bad_member, *v)};
-    }
-    return unit;
-  }
-
-  [[nodiscard]] Decoded<core::usgs::SeriesInfo> series_of(const Value& row) {
-    if (auto o = object_of(row); not o) {
-      return std::unexpected{std::move(o).error()};
-    }
-    note_unknown(row, series_keep, "stations[].usgs.series[]");
-    auto id = code_of<core::usgs::TimeSeriesId>(row, "id");
-    if (not id) {
-      return std::unexpected{std::move(id).error()};
-    }
-    auto parameter = code_of<core::usgs::ParameterCode>(row, "parameter");
-    if (not parameter) {
-      return std::unexpected{std::move(parameter).error()};
-    }
-    auto statistic = code_of<core::usgs::StatisticId>(row, "statistic");
-    if (not statistic) {
-      return std::unexpected{std::move(statistic).error()};
-    }
-    auto sublocation = sublocation_of(row);
-    if (not sublocation) {
-      return std::unexpected{std::move(sublocation).error()};
-    }
-    auto name = optional_text(row, "parameter_name");
-    if (not name) {
-      return std::unexpected{std::move(name).error()};
-    }
-    auto description = optional_text(row, "description");
-    if (not description) {
-      return std::unexpected{std::move(description).error()};
-    }
-    bool primary = false;
-    if (const Value* v = json::member(row, "primary")) {
-      auto b = bool_of(*v);
-      if (not b) {
-        return std::unexpected{std::move(b).error()};
-      }
-      primary = *b;
-    }
-    auto unit = unit_of(row);
-    if (not unit) {
-      return std::unexpected{std::move(unit).error()};
-    }
-    auto validity = validity_of(row);
-    if (not validity) {
-      return std::unexpected{std::move(validity).error()};
-    }
-    return core::usgs::SeriesInfo{
-        .id = *id,
-        .parameter = *parameter,
-        .statistic = *statistic,
-        .parameter_name = std::string{name->view()},
-        .primary = primary,
-        .unit = *std::move(unit),
-        .validity = *validity,
-        .sublocation = *std::move(sublocation),
-        .description = std::string{description->view()}};
-  }
-
   // The series, and how many there are (against the element limit).
   [[nodiscard]] Decoded<core::Capabilities<Usgs>> usgs_of(
       const Value& block, std::string_view station_id) {
@@ -609,8 +305,9 @@ class Decoder {
     if (not rows) {
       return std::unexpected{rows.error()};
     }
-    auto series = core::traverse(
-        **rows, [this](const Value& row) { return series_of(row); });
+    auto series = core::traverse(**rows, [this](const Value& row) {
+      return usgs_series_of(row, "stations[].usgs.series[]");
+    });
     if (not series) {
       return std::unexpected{std::move(series).error()};
     }
@@ -690,21 +387,6 @@ class Decoder {
   }
 
  private:
-  // A USGS code member (Code::make, exactly as written).
-  template <class Code>
-  [[nodiscard]] Decoded<Code> code_of(const Value& row,
-                                      std::string_view name) const {
-    return required(row, name).and_then([&](const Value* v) {
-      return string_of(*v).and_then([&](std::string_view s) -> Decoded<Code> {
-        auto c = Code::make(s);
-        if (not c) {
-          return std::unexpected{fault(ParseErrc::bad_member, *v)};
-        }
-        return *c;
-      });
-    });
-  }
-
   // The provider's block (the station id names a USGS station's series
   // errors).
   [[nodiscard]] Decoded<core::Capabilities<Coops>> caps_of(
@@ -790,40 +472,10 @@ class Decoder {
     }
     return tokens::canonical(*location);
   }
-
-  std::string_view body_;
-  Unknowns unknowns_;
 };
 
 // ---- the document
 // ------------------------------------------------------------
-
-struct Version {
-  unsigned major;
-  unsigned minor;
-};
-
-// "<major>.<minor>": digits without a leading zero (but "0"), at most 9 each.
-std::optional<Version> parse_version(std::string_view text) {
-  const auto number = [](std::string_view digits) -> std::optional<unsigned> {
-    if (digits.empty() or digits.size() > core::ascii::max_decimal_digits or
-        (digits.size() > 1 and digits.front() == '0') or
-        not std::ranges::all_of(digits, core::ascii::is_digit)) {
-      return std::nullopt;
-    }
-    return static_cast<unsigned>(core::ascii::decode_decimal(digits));
-  };
-  const std::size_t dot = text.find('.');
-  if (dot == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const auto major = number(text.substr(0, dot));
-  const auto minor = number(text.substr(dot + 1));
-  if (not major or not minor) {
-    return std::nullopt;
-  }
-  return Version{.major = *major, .minor = *minor};
-}
 
 // What a station costs against ReadLimits::max_elements: its share, and
 // each of its USGS series.
@@ -864,7 +516,7 @@ class Stations {
  public:
   // Decodes one element of the stations array; an error only past the
   // element limit.
-  std::expected<void, Error> add(Decoder& decoder, std::string_view text,
+  std::expected<void, Error> add(CatalogDecoder& decoder, std::string_view text,
                                  const Value& element, const ReadContext& ctx) {
     elements_ += cost_of(element);
     if (elements_ > ctx.limits.max_elements) {
@@ -933,40 +585,11 @@ class Stations {
   std::size_t elements_ = 0;
 };
 
-// format and version: what the file is, before anything else is judged.
-std::expected<Version, Error> identify(const Value& root) {
-  const Value* format = json::member(root, "format");
-  const std::string* format_text =
-      format == nullptr ? nullptr : json::as_string(*format);
-  if (format_text == nullptr or *format_text != catalog_format) {
-    return detail::fail(detail::format_error(
-        FormatErrc::not_this_format, format_text == nullptr
-                                         ? std::string{}
-                                         : detail::subject_of(*format_text)));
-  }
-  const Value* version = json::member(root, "version");
-  const std::string* version_text =
-      version == nullptr ? nullptr : json::as_string(*version);
-  if (version_text == nullptr) {
-    return detail::fail(detail::format_error(FormatErrc::bad_version, ""));
-  }
-  const auto parsed = parse_version(*version_text);
-  if (not parsed) {
-    return detail::fail(detail::format_error(
-        FormatErrc::bad_version, detail::subject_of(*version_text)));
-  }
-  if (parsed->major != catalog_major) {
-    return detail::fail(detail::format_error(
-        FormatErrc::unsupported_version, detail::subject_of(*version_text)));
-  }
-  return *parsed;
-}
-
 // The provider the file names: a catalog provider. A token core does not
 // know is a network added after this reader (a minor change, decision 115):
 // FormatError unknown_provider, which says so by name, where a source core
 // knows that has no catalog (harmonics) is bad_member.
-Decoded<tokens::CatalogKind> provider_of(Decoder& d, const Value& root) {
+Decoded<tokens::CatalogKind> provider_of(CatalogDecoder& d, const Value& root) {
   return d.required(root, "provider").and_then([&](const Value* v) {
     return d.string_of(*v).and_then(
         [&](std::string_view s) -> Decoded<tokens::CatalogKind> {
@@ -993,7 +616,7 @@ bool unknown_provider(const Fault& fault) {
   return format != nullptr and format->code == FormatErrc::unknown_provider;
 }
 
-Decoded<CatalogHeader> header_of(Decoder& d, const Value& root) {
+Decoded<CatalogHeader> header_of(CatalogDecoder& d, const Value& root) {
   auto generated = d.required(root, "generated").and_then([&](const Value* v) {
     return d.timestamp_of(*v);
   });
@@ -1042,8 +665,8 @@ struct Header {
   CatalogHeader header;
 };
 
-Decoded<Header> judge(Decoder& d, const Value& root, const Stations& stations,
-                      bool newer) {
+Decoded<Header> judge(CatalogDecoder& d, const Value& root,
+                      const Stations& stations, bool newer) {
   std::vector<Fault> faults;
   d.note_unknown(root, document_keep, "");
   const auto provider = provider_of(d, root);
@@ -1096,7 +719,7 @@ std::expected<void, Error> check_clock(const StationCatalog& catalog,
 std::expected<Read<StationCatalog>, Error> parse_catalog_text(
     std::string_view text, std::optional<core::Time> now,
     const ReadContext& ctx) {
-  Decoder decoder{text};
+  CatalogDecoder decoder{text};
   Stations stations;
   const json::OnElement on_station =
       [&](std::size_t /*index*/,
@@ -1107,7 +730,8 @@ std::expected<Read<StationCatalog>, Error> parse_catalog_text(
   if (not document) {
     return std::unexpected{document.error()};
   }
-  const auto version = identify(document->root);
+  const auto version =
+      json::identify(document->root, catalog_format, catalog_major);
   if (not version) {
     return std::unexpected{version.error()};
   }

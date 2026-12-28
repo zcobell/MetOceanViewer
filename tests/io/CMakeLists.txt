@@ -87,6 +87,15 @@ mov_add_fuzz_test(
 )
 mov_add_fuzz_test(fuzz_parse_hwm_csv SOURCES fuzz_parse_hwm_csv.cpp LIBRARIES mov::io CORPUS io/parse_hwm_csv)
 
+# Sessions (docs/session-format.md): gzip in pieces, the lines, the format.
+mov_add_test(
+    mov_io_session_tests
+    SOURCES
+        test_gzip_pieces.cpp
+        test_line_source.cpp
+    LIBRARIES mov::io ZLIB::ZLIB
+)
+
 # IMEDS and CSV.
 mov_add_test(
     mov_io_text_formats_tests

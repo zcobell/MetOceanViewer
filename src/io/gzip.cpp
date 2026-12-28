@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// gunzip: the only source that includes zlib (the third_party_include_gate
-// test checks it).
+// gunzip and its opposite: the only source that includes zlib (the
+// third_party_include_gate test checks it).
 
 #include "mov/io/gzip.hpp"
 
@@ -11,12 +11,15 @@
 #include <cstdint>
 #include <expected>
 #include <limits>
+#include <memory>
 #include <new>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/core/cancelled.hpp"
 #include "mov/core/overloaded.hpp"
@@ -49,34 +52,51 @@ static_assert(max_feed <= std::numeric_limits<uInt>::max());
   return static_cast<Bytef*>(static_cast<void*>(p));
 }
 
-// One gzip member's inflate state (windowBits 16 + MAX_WBITS: a gzip header
-// and trailer, never zlib's or raw deflate), released on every path.
+// windowBits: a gzip header and trailer, never zlib's or raw deflate.
+constexpr int gzip_window = 16 + MAX_WBITS;
+
+// What zlib says when it cannot start: memory, else Z_VERSION_ERROR or
+// Z_STREAM_ERROR: a zlib that does not match its header, or arguments it
+// refuses. Neither is the input's fault.
+void started(int status) {
+  if (status == Z_MEM_ERROR) {
+    throw std::bad_alloc{};
+  }
+  if (status != Z_OK) {
+    throw std::logic_error{"zlib does not start"};
+  }
+}
+
+// One gzip member's inflate state, released on every path. zlib keeps a
+// pointer to the z_stream, so it stays where it is.
+class InflateState {
+ public:
+  InflateState() { started(inflateInit2(&stream_, gzip_window)); }
+  InflateState(const InflateState&) = delete;
+  InflateState& operator=(const InflateState&) = delete;
+  InflateState(InflateState&&) = delete;
+  InflateState& operator=(InflateState&&) = delete;
+  ~InflateState() { inflateEnd(&stream_); }
+
+  [[nodiscard]] z_stream& stream() noexcept { return stream_; }
+  [[nodiscard]] const z_stream& stream() const noexcept { return stream_; }
+
+ private:
+  z_stream stream_{};
+};
+
+// Inflates a member that is in memory whole.
 class Inflater {
  public:
-  explicit Inflater(std::span<const std::byte> input) : input_{input} {
-    const int status = inflateInit2(&stream_, 16 + MAX_WBITS);
-    if (status == Z_MEM_ERROR) {
-      throw std::bad_alloc{};
-    }
-    if (status != Z_OK) {
-      // Z_VERSION_ERROR or Z_STREAM_ERROR: a zlib that does not match its
-      // header, or arguments it refuses. Neither is the input's fault.
-      throw std::logic_error{"inflateInit2 failed"};
-    }
-  }
-  Inflater(const Inflater&) = delete;
-  Inflater& operator=(const Inflater&) = delete;
-  Inflater(Inflater&&) = delete;
-  Inflater& operator=(Inflater&&) = delete;
-  ~Inflater() { inflateEnd(&stream_); }
+  explicit Inflater(std::span<const std::byte> input) : input_{input} {}
 
   // The bytes of the input zlib has taken.
   [[nodiscard]] std::uint64_t offset() const noexcept {
-    return fed_ - stream_.avail_in;
+    return fed_ - state_.stream().avail_in;
   }
 
   [[nodiscard]] bool input_left() const noexcept {
-    return stream_.avail_in > 0 or fed_ < input_.size();
+    return state_.stream().avail_in > 0 or fed_ < input_.size();
   }
 
   struct Step {
@@ -88,26 +108,27 @@ class Inflater {
   // next piece of input when zlib has none, and shrinks `out` to what was
   // written.
   Step step(std::string& out, std::size_t room) {
-    if (stream_.avail_in == 0 and fed_ < input_.size()) {
+    z_stream& stream = state_.stream();
+    if (stream.avail_in == 0 and fed_ < input_.size()) {
       const std::size_t n = std::min(input_.size() - fed_, max_feed);
-      stream_.next_in = zlib_in(input_.data() + fed_);
-      stream_.avail_in = static_cast<uInt>(n);
+      stream.next_in = zlib_in(input_.data() + fed_);
+      stream.avail_in = static_cast<uInt>(n);
       fed_ += n;
     }
     const std::size_t old = out.size();
     out.resize(old + room);
-    stream_.next_out = zlib_out(out.data() + old);
-    stream_.avail_out = static_cast<uInt>(room);
-    const int status = inflate(&stream_, Z_NO_FLUSH);
-    const bool filled = stream_.avail_out == 0;
-    out.resize(old + room - stream_.avail_out);
+    stream.next_out = zlib_out(out.data() + old);
+    stream.avail_out = static_cast<uInt>(room);
+    const int status = inflate(&stream, Z_NO_FLUSH);
+    const bool filled = stream.avail_out == 0;
+    out.resize(old + room - stream.avail_out);
     return {.status = status, .filled = filled};
   }
 
  private:
   std::span<const std::byte> input_;
   std::size_t fed_ = 0;
-  z_stream stream_{};
+  InflateState state_;
 };
 
 [[nodiscard]] std::unexpected<GunzipError> failure(GzipErrc code,
@@ -186,6 +207,139 @@ std::string gunzip_start(std::span<const std::byte> compressed,
   }
   return out;
 }
+
+// ---- in pieces
+// ---------------------------------------------------------------
+
+struct GunzipPieces::State {
+  InflateState inflate;
+  std::uint64_t taken = 0;
+  bool ended = false;
+};
+
+GunzipPieces::GunzipPieces() : state_{std::make_unique<State>()} {}
+GunzipPieces::GunzipPieces(GunzipPieces&&) noexcept = default;
+GunzipPieces& GunzipPieces::operator=(GunzipPieces&&) noexcept = default;
+GunzipPieces::~GunzipPieces() = default;
+
+bool GunzipPieces::ended() const noexcept { return state_->ended; }
+std::uint64_t GunzipPieces::offset() const noexcept { return state_->taken; }
+
+std::expected<GunzipPieces::Step, GzipError> GunzipPieces::step(
+    std::span<const std::byte> in, std::span<char> out) {
+  const auto failed = [this](GzipErrc code) {
+    return std::unexpected{GzipError{.code = code, .offset = state_->taken}};
+  };
+  if (state_->ended) {
+    if (in.empty()) {
+      return Step{.taken = 0, .made = 0};
+    }
+    // A magic cut after its first byte is still a second member's.
+    const bool magic = in.front() == gzip_magic.front() and
+                       (in.size() == 1 or has_gzip_magic(in));
+    return failed(magic ? GzipErrc::extra_member : GzipErrc::trailing_bytes);
+  }
+  z_stream& stream = state_->inflate.stream();
+  const std::size_t offered = std::min(in.size(), max_feed);
+  const std::size_t room = std::min(out.size(), max_chunk);
+  stream.next_in = zlib_in(in.data());
+  stream.avail_in = static_cast<uInt>(offered);
+  stream.next_out = zlib_out(out.data());
+  stream.avail_out = static_cast<uInt>(room);
+  const int status = inflate(&stream, Z_NO_FLUSH);
+  const Step step{.taken = offered - stream.avail_in,
+                  .made = room - stream.avail_out};
+  state_->taken += step.taken;
+  switch (status) {
+    case Z_STREAM_END:
+      state_->ended = true;
+      return step;
+    case Z_OK:
+    case Z_BUF_ERROR:  // nothing to do with what it was given
+      return step;
+    case Z_MEM_ERROR:
+      throw std::bad_alloc{};
+    case Z_DATA_ERROR:
+    case Z_NEED_DICT:
+      return failed(GzipErrc::corrupt);
+    default:
+      throw std::logic_error{"inflate: inconsistent stream state"};
+  }
+}
+
+namespace {
+
+// Level 1: a session is numbers in text, of which level 6 makes a file about a
+// tenth smaller in three times the time (docs/session-format.md).
+constexpr int deflate_level = Z_BEST_SPEED;
+
+class DeflateState {
+ public:
+  DeflateState() {
+    constexpr int memory_level = 8;  // zlib's default
+    started(deflateInit2(&stream_, deflate_level, Z_DEFLATED, gzip_window,
+                         memory_level, Z_DEFAULT_STRATEGY));
+  }
+  DeflateState(const DeflateState&) = delete;
+  DeflateState& operator=(const DeflateState&) = delete;
+  DeflateState(DeflateState&&) = delete;
+  DeflateState& operator=(DeflateState&&) = delete;
+  ~DeflateState() { deflateEnd(&stream_); }
+
+  [[nodiscard]] z_stream& stream() noexcept { return stream_; }
+
+ private:
+  z_stream stream_{};
+};
+
+}  // namespace
+
+struct GzipSink::State {
+  explicit State(Out o) : out{std::move(o)} {}
+
+  // Deflates what the stream holds and hands over each full buffer, and with
+  // Z_FINISH the rest. False once `out` has said stop.
+  bool run(int flush) {
+    z_stream& stream = deflate.stream();
+    int status = Z_OK;
+    do {
+      stream.next_out = zlib_out(buffer.data());
+      stream.avail_out = static_cast<uInt>(buffer.size());
+      status = ::deflate(&stream, flush);
+      if (status == Z_STREAM_ERROR) {
+        throw std::logic_error{"deflate: inconsistent stream state"};
+      }
+      const std::size_t made = buffer.size() - stream.avail_out;
+      go_on =
+          go_on and (made == 0 or out(std::string_view{buffer.data(), made}));
+    } while (go_on and stream.avail_out == 0 and status != Z_STREAM_END);
+    return go_on;
+  }
+
+  Out out;
+  DeflateState deflate;
+  std::vector<char> buffer = std::vector<char>(min_chunk);
+  bool go_on = true;
+};
+
+GzipSink::GzipSink(Out out) : state_{std::make_unique<State>(std::move(out))} {}
+GzipSink::~GzipSink() = default;
+
+bool GzipSink::write(std::string_view text) {
+  z_stream& stream = state_->deflate.stream();
+  // One piece at a time: zlib counts in uInt.
+  while (state_->go_on and not text.empty()) {
+    const std::string_view piece = text.substr(0, max_feed);
+    text.remove_prefix(piece.size());
+    stream.next_in =
+        static_cast<const Bytef*>(static_cast<const void*>(piece.data()));
+    stream.avail_in = static_cast<uInt>(piece.size());
+    static_cast<void>(state_->run(Z_NO_FLUSH));
+  }
+  return state_->go_on;
+}
+
+bool GzipSink::finish() { return state_->go_on and state_->run(Z_FINISH); }
 
 namespace {
 
