@@ -20,6 +20,7 @@
 #include <numbers>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -123,8 +124,16 @@ TEST_CASE("a year of 200 stations, saved and opened",
   report += std::format("saving {}\n", peak());
   report += std::format("file: {} MB\n",
                         std::filesystem::file_size(path) / 1'000'000);
-  report += std::format(
-      "text: {} MB\n", io::format_session(*session).value().size() / 1'000'000);
+  // Without gzip and the disk: what the text alone costs.
+  {
+    const std::string text = timed(report, "save as text, in memory", [&] {
+                               return io::format_session(*session);
+                             }).value();
+    report += std::format("text: {} MB\n", text.size() / 1'000'000);
+    CHECK(timed(report, "open the text, in memory", [&] {
+            return io::parse_session(std::as_bytes(std::span{text}), {});
+          }).has_value());
+  }
   const auto expected = *session;
   timed(report, "free a copy that is shared", [&] {
     session.reset();
