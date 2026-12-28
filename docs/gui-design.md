@@ -2418,6 +2418,8 @@ every change, so the first frame has a view (and counts) without a pan.
   - **Fly-out** (`StationFlyOut.qml`): the same clicks on discs round the point, over the dimmed
     map. Up to five have their names beside them, more are in rings and named one at a time. Arrows
     go round. Where the discs do not fit, the list opens instead.
+  - The selected station's own marker is drawn over the others here, by layers that repeat the
+    catalogs' over the selection's source (`selected-…`).
 - **Sprites** (`mov/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
   `GlyphSprite`) for provider glyphs, project squares and, in Phase 6, HWM classes:
   - drawn on the GUI thread with `QPainter` into a `QImage` at the window's device pixel

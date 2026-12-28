@@ -25,9 +25,6 @@ namespace mov::view {
 
 namespace {
 
-/// The property a USGS site that is not current carries, as `false`.
-constexpr std::string_view active_property = "active";
-
 /// Whether P's features carry the `active` property (decision 92's
 /// current sites are USGS's).
 template <io::CatalogProvider P>

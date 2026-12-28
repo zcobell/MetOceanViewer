@@ -78,6 +78,10 @@ Style {
     readonly property MapPalette marks: Tokens.mapPalette(root.darkMarks)
     readonly property color insideRings: root.imagery ? root.marks.markerStroke : "transparent"
 
+    // The layer that draws the selected station as catalog layer `id` does.
+    function selectedId(id: string): string {
+        return `selected-${id}`;
+    }
     function features(geojson: string): string {
         return geojson.length > 0 ? geojson : root.emptyFeatures;
     }
@@ -277,6 +281,29 @@ Style {
             paint: Qt.binding(() => expressions.projectPaint(root.projectLayers.mapLayers, root.marks.projectPalette, root.marks.sourceFallback, root.insideRings))
         });
 
+        // The selected station's own marker over those that lie on it (decision
+        // 154): each catalog layer again, over the selection's source, whose
+        // feature has its types while there are others and else none.
+        for (const layer of layers) {
+            root.add(circleLayer, {
+                objectName: root.selectedId(layer.layerId),
+                styleId: root.selectedId(layer.layerId),
+                source: expressions.ringSourceId(StationStyle.SelectionRing),
+                layout: Qt.binding(() => layer.circleLayout(root.shown)),
+                paint: Qt.binding(() => layer.circlePaint(root.sourceColor(layer.source.token), root.marks.markerStroke, root.insideRings))
+            });
+            if (!layer.hasGlyph)
+                continue;
+            const sprite = sprites[layer.source.token] as GlyphSprite;
+            root.add(glyphLayer, {
+                objectName: root.selectedId(layer.glyphLayerId),
+                styleId: root.selectedId(layer.glyphLayerId),
+                source: expressions.ringSourceId(StationStyle.SelectionRing),
+                layout: Qt.binding(() => layer.glyphLayout(root.shown, sprite.pathDevicePixelRatio)),
+                paint: expressions.glyphPaint()
+            });
+        }
+
         // The compared stations' rings, the highlighted one's above the others',
         // then the hover's and the selection's, each over its halo.
         for (const highlighted of [false, true]) {
@@ -327,13 +354,10 @@ Style {
         });
         for (const layer of layers) {
             const filter = () => layer.filter(root.shown);
-            root.add(layerFilter, {
-                styleId: layer.layerId,
-                expression: Qt.binding(filter)
-            });
-            if (layer.hasGlyph) {
+            const ids = layer.hasGlyph ? [layer.layerId, layer.glyphLayerId] : [layer.layerId];
+            for (const id of [...ids, ...ids.map(root.selectedId)]) {
                 root.add(layerFilter, {
-                    styleId: layer.glyphLayerId,
+                    styleId: id,
                     expression: Qt.binding(filter)
                 });
             }

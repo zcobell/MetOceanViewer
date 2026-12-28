@@ -432,6 +432,20 @@ TEST_CASE("the selected station's mark counts the others here",
   CHECK(rig.marks.selected().more == 1);
 }
 
+TEST_CASE("the selected station is drawn on top of the others here",
+          "[app][marks][here]") {
+  CrowdedRig rig;
+  rig.selection.select(buoy());
+  // Its feature has its types, by which its layer's filter draws it.
+  CHECK(rig.marks.selected().geojson.contains(
+      QStringLiteral(R"("ndbc.buoy":true)")));
+  // Alone, only its ring.
+  rig.layers.set_shown(mov::core::TypeSet{ST::ndbc_buoy});
+  REQUIRE(rig.marks.selected().more == 0);
+  CHECK(rig.marks.selected().geojson.contains(
+      QStringLiteral(R"("properties":{})")));
+}
+
 TEST_CASE("a station on the selected one gets no hover label",
           "[app][marks][here]") {
   CrowdedRig rig;

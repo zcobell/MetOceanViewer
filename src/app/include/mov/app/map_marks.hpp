@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <optional>
@@ -35,7 +36,9 @@ struct StationMark {
   Q_PROPERTY(QString name MEMBER name FINAL)
   /// The ring's source: a GeoJSON FeatureCollection of the one point, or
   /// of none when not shown. A compared station's point has its letter
-  /// (view::compare_feature).
+  /// (view::compare_feature). The selected one's has, while others lie on it,
+  /// what its catalog's feature has (its types), by which the map draws its
+  /// disc on top of theirs.
   Q_PROPERTY(QString geojson MEMBER geojson FINAL)
   /// The selected station's: how many other stations lie on its marker
   /// (view::stations_here), of those drawn. 0 for the hovered one.
@@ -52,9 +55,10 @@ struct StationMark {
   /// is a station.
   [[nodiscard]] static QString no_features();
   /// The mark of a station named `name` at `location`, with the slot it has
-  /// in the compare set, if any.
+  /// in the compare set, if any. Its feature has `properties` too.
   [[nodiscard]] static StationMark of(core::Location location, QString name,
-                                      std::optional<view::CompareSlot> slot);
+                                      std::optional<view::CompareSlot> slot,
+                                      QJsonObject properties = {});
 
   friend bool operator==(const StationMark&, const StationMark&) = default;
 };
@@ -135,8 +139,8 @@ class MapMarks : public QObject {
   void on_installed(core::DataSource source);
   /// The mark of `ref` (facts_of): not shown for no station, and for one that
   /// neither an installed catalog nor a project layer holds.
-  [[nodiscard]] StationMark mark_of(
-      const std::optional<view::StationRef>& ref) const;
+  [[nodiscard]] StationMark mark_of(const std::optional<view::StationRef>& ref,
+                                    const QJsonObject& properties = {}) const;
 
   const Selection& selection_;
   const MapPointer& pointer_;

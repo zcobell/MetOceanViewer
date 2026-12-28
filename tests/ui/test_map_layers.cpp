@@ -2602,7 +2602,8 @@ TEST_CASE("The highlighted member's marks lie over a neighbor's",
 }
 
 // Decision 154: a second click on Pilottown's gauge shows the two stations
-// there, under the label's pill as a list or fanned out.
+// there, under the label's pill as a list or fanned out; the one chosen is
+// then drawn on top.
 TEST_CASE("Pilottown's two stations can both be picked on the map",
           "[map-layers][here]") {
   mov::test::require_maplibre_provider();
@@ -2639,6 +2640,12 @@ TEST_CASE("Pilottown's two stations can both be picked on the map",
     rig.state().stationsHere()->choose(1);
     CHECK(selection.current() == twin);
     CHECK_FALSE(here.isOpen());
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return count_near(frame, rig.pixel_of(where), dot_half,
+                            rig.token("ndbc")) >= 9;
+        },
+        "here-on-top.png"));
   }
   // The map's own move closes them.
   selection.clear();

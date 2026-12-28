@@ -10,6 +10,8 @@
 #include <QObject>
 #include <QString>
 #include <algorithm>
+#include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <optional>
 #include <string_view>
@@ -31,12 +33,14 @@
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/compare_feature.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/map_description.hpp"
 #include "mov/view/pick.hpp"
+#include "mov/view/station_payload.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -73,6 +77,40 @@ namespace {
           {QStringLiteral("properties"), properties}};
 }
 
+/// The properties of `ref`'s feature in its catalog's source
+/// (view::BuiltPayload), by which the station layers' filters and paint draw
+/// it; none for a project station.
+[[nodiscard]] QJsonObject drawn_properties(const StationLayers& layers,
+                                           const view::StationRef& ref) {
+  return std::visit(
+      core::Overloaded{
+          [&layers]<io::CatalogProvider P>(const view::CatalogRef<P>& r) {
+            QJsonObject properties;
+            const SharedLayer<P>& layer = layers.layer<P>();
+            const auto* const entry =
+                layer ? layer->catalog->find(r.id) : nullptr;
+            if (entry == nullptr) {
+              return properties;
+            }
+            const core::TypeSet types = core::station_types(entry->caps);
+            for (const core::StationType type : core::station_types_of<P>()) {
+              if (types.contains(type)) {
+                properties.insert(to_qstring(core::to_token(type)), true);
+              }
+            }
+            if constexpr (std::same_as<P, core::provider::Usgs>) {
+              if (not core::usgs_site_current(
+                      entry->caps, std::chrono::floor<std::chrono::days>(
+                                       layer->catalog->header().generated))) {
+                properties.insert(to_qstring(view::active_property), false);
+              }
+            }
+            return properties;
+          },
+          [](const view::ProjectStationRef&) { return QJsonObject{}; }},
+      ref);
+}
+
 [[nodiscard]] QString collection_of(const QJsonArray& features) {
   if (features.isEmpty()) {
     return StationMark::no_features();
@@ -91,8 +129,8 @@ QString StationMark::no_features() {
 }
 
 StationMark StationMark::of(core::Location location, QString name,
-                            std::optional<view::CompareSlot> slot) {
-  QJsonObject properties;
+                            std::optional<view::CompareSlot> slot,
+                            QJsonObject properties) {
   if (slot) {
     properties.insert(to_qstring(view::compare_feature::letter),
                       letter_of(*slot));
@@ -152,8 +190,8 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
 
 MapMarks::~MapMarks() = default;
 
-StationMark MapMarks::mark_of(
-    const std::optional<view::StationRef>& ref) const {
+StationMark MapMarks::mark_of(const std::optional<view::StationRef>& ref,
+                              const QJsonObject& properties) const {
   if (not ref) {
     return StationMark{};
   }
@@ -161,7 +199,8 @@ StationMark MapMarks::mark_of(
   if (not facts.at) {
     return StationMark{};
   }
-  return StationMark::of(*facts.at, std::move(facts.name), set_.slot_of(*ref));
+  return StationMark::of(*facts.at, std::move(facts.name), set_.slot_of(*ref),
+                         properties);
 }
 
 void MapMarks::on_installed(core::DataSource source) {
@@ -205,7 +244,11 @@ void MapMarks::update_rings() {
   const std::vector<view::StationHere> here =
       selected_ref ? stations_here(camera_, sources_, *selected_ref)
                    : std::vector<view::StationHere>{};
-  StationMark selected = mark_of(selected_ref);
+  // With others on it, its own disc is drawn on top of theirs.
+  StationMark selected = mark_of(
+      selected_ref, here.size() > 1
+                        ? drawn_properties(sources_.catalogs, *selected_ref)
+                        : QJsonObject{});
   selected.more = std::max(static_cast<int>(here.size()) - 1, 0);
   const bool on_selected =
       hovered_ref == selected_ref or

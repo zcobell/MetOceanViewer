@@ -1195,7 +1195,9 @@ style A). The mockups are not in the repository.
      stations out round their point. Settings › Map has the choice, headed "Trial", and another
      one: open on the second click or on the first, which then selects nothing. Both last until the
      application closes and are in no settings file. The losing version and the choices then go
-     (`OverlapTrial` is their one place). `docs/gui-design.md` §5.3 and §5.5.
+     (`OverlapTrial` is their one place). Still to be
+     approved, in a commit of its own: the selected station's marker drawn on top.
+     `docs/gui-design.md` §5.3 and §5.5.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
