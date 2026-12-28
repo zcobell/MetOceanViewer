@@ -476,6 +476,13 @@ the F12 rows). The rewritten metadata is computed before the `from == to` test: 
 metadata copy on the identity path, in exchange for reading `from` and the new metadata
 from one fact. A `DatumTable` that carries its station is deferred (§9.3).
 
+`rebase(series, by, onto)` is the same move by an offset the user states (a layer "put on
+another datum", `docs/phase6-design.md` §2.1): `by`, a `Length`, is the height of the series'
+own datum above `onto` and is added to every value. `RebaseError = variant<UnknownUnit,
+NotALengthSeries, UnknownSourceDatum, NonFiniteOffset>`, in that order; the first three are
+`shift`'s, checked in one place. Onto the series' own datum it still moves the values, where
+`shift` returns the series as it is.
+
 ### 2.12 Core error inventory
 
 | Function family | Error (narrow) |
@@ -493,6 +500,7 @@ from one fact. A `DatumTable` that carries its station is deferred (§9.3).
 | `shift_time` | `TimeOverflow` |
 | `DatumTable::from_heights` / `offset` | `DatumTableError` / `MissingOffset` |
 | `shift` | `ShiftError` |
+| `rebase` | `RebaseError` |
 | `StationTable::make` / `from_series` | `TableError` |
 | `checked_elevation`, `model_value` | `ElevationError` |
 | `ErrorClasses::make` | `ClassBreaksError` |
@@ -1890,7 +1898,7 @@ Conventions:
 | vector_series | non-pair rejected; `assume_components`; B1 magnitude 0.0507918… (u = 0.049298094833, v = 0.012227184139); N7; direction cases incl. (−1, −0.0) → 180; zero → Missing; derived meta table (§2.9); `magnitude3` 2, 3, 6 → 7 | — |
 | series_ops | slice (both overloads); `shift_time` overflow at the front and the back, off-by-one; `scale_offset`; `convert` (table and series, identity, equal `OtherUnit`); `extent` (B13, B14) + `join` associativity, commutativity, idempotence and identity over 13 extents; `Bucket` identity exact, associativity exact on dyadic data (all fields, `first` / `last` included) and within 1e-9 absolute on arbitrary doubles in [−1000, 1000], ties keep the left operand, peak equals `max_element` on 200 random series, `mean()` bit-identical to the plain sum over n, the ±1.7e308 groupings equal, finite and zero; `residual` every `ResidualErrc`, join, combine rule; `tests/core/series_ops_helpers.hpp` (seeded generators, dyadic rows, optional accessors) | `Bucket` small cases, the ±1.7e308 groupings |
 | datum | strings and aliases (N8); `from_heights` normalizes, MSL missing, equal duplicate ok, conflicting → error, NaN → error; `offset(d, d) = 0` even when unknown; antisymmetry; transitivity on dyadic values (exact) and random values (1e-12); F12 rows (`tests/core/datum_fixture.hpp`) | all but F12 |
-| datum_shift | pinned check order; nulls / Dry kept; result datum; input unchanged on error; The Battery +0.77527 m | — |
+| datum_shift | pinned check order; nulls / Dry kept; result datum; input unchanged on error; The Battery +0.77527 m; `rebase`: equal to `shift` by a table's offset, the unit of the series, its own datum, each `RebaseError` | — |
 | hwm | `is_dry` edges; `checked_elevation` / `model_value` bounds; `classify` at every break, decimal ties in meters and feet (`hwm_ties.csv`, `hwm_ties_ft.csv`: `1.8,2.3`, `11.00,12.50`, `-9.94,-6.44`, `12.49999` / `12.50001`); defaults; invalid breaks (NaN first) | all |
 | hwm_stats | `Moments` identity exact, `of(Dry)` = identity, fold halves ≈ whole; `wet_moments` bit-identical to the explicit left fold and different from the reversed one; golden free and origin (F8, `golden.py`); `fit` alternative matches mode (N1); σ n−1 (D17); threshold rows (N2); legacy closed forms agree (free); every `HwmStatsError`; R² nullopt rules; 1e-12 relative | `Moments` small |
 | provider vocabulary (§2.13) | `split` exact multiples, remainders, a span past the range, the whole time line, 2^64 − 1 windows counted and indexed, the view's range concepts and `std::ranges::to`, the laws on a grid and on 2,000 seeded random ranges; `WindowSpan` make and of; `aligned` floor and ceiling for negative times, refusal only at the ends of the time line (5,000 random ranges); the S8 minute law, also for a CO-OPS month (L1); `DayRange` `make` and its year bounds; `EnumSet` order, repeats, the monoid laws, `DenseEnum` refusing gaps and shuffles; `Required` and the non-default products; CO-OPS datum table round trip and pinned wire tokens, `max_window` and `shape` for every product; USGS code grammars, the statistic constants, `collection_of`, `registry_quantity` rows and `quantity_of` (equal to `parse`), `max_window`; `Sublocation` grammar; `SeriesSet` order, duplicate ids, grouping and epoch order; `resolve` by parameter (epochs, sub-ranges, precedence, sublocation choice) and by id with each `ResolveError`; `map_default`; `offered` truth tables for both providers with their check order (`serves`: STND with an observed series, MSL without; subordinate stations); NDBC `precedence`; `DailySeries::make` errors and their order; `GaugeStation` has no `datums` | all but the USGS requests, `SeriesSet`, `resolve`, USGS `offered`, `quantity_of`, `DailySeries` |
