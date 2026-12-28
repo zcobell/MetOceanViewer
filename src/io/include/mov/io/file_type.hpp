@@ -42,7 +42,7 @@ enum class FileType : std::uint8_t {
   /// A high-water-mark CSV (`read_hwm_csv`).
   hwm_csv,
   /// A session of v5 (`.movs`, docs/phase6-design.md section 6.3), of whatever
-  /// version. Its reader is not built yet.
+  /// version.
   session,
   /// A session of v4 (`.mvs`, docs/legacy-formats.md section 10;
   /// `read_legacy_session`).

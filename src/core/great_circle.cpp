@@ -10,6 +10,7 @@
 #include "mov/core/detail/numeric.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/units.hpp"
+#include "vector_math.hpp"
 
 namespace mov::core {
 
@@ -32,13 +33,6 @@ using detail::radians_per_degree;
   const bool same = from.lat() == to.lat() and dlon == 0.0;
   const bool antipode = from.lat() == -to.lat() and dlon == 180.0;
   return at_pole(from) or same or antipode;
-}
-
-// An atan2 angle in degrees, (-180, 180], as a compass bearing in
-// [0, 360). -1e-15 + 360 rounds to 360, and -0 must read as 0.
-[[nodiscard]] double compass_degrees(double degrees) noexcept {
-  const double turned = degrees < 0.0 ? degrees + 360.0 : degrees;
-  return turned >= 360.0 or turned == 0.0 ? 0.0 : turned;
 }
 
 }  // namespace
@@ -71,7 +65,7 @@ std::optional<Bearing> initial_bearing(Location from, Location to) noexcept {
   const double east = std::sin(dlambda) * std::cos(phi_2);
   const double north = (std::cos(phi_1) * std::sin(phi_2)) -
                        (std::sin(phi_1) * std::cos(phi_2) * std::cos(dlambda));
-  return Bearing{compass_degrees(std::atan2(east, north) / radians_per_degree)};
+  return Bearing{detail::compass_bearing(east, north)};
 }
 
 }  // namespace mov::core

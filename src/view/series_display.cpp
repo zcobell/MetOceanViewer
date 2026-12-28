@@ -50,16 +50,17 @@ namespace {
 ShownSeries shown(SeriesInput input, core::UnitSystem units,
                   std::size_t other_index) {
   const SeriesRole role = series_role(input.role);
+  const SeriesOrigin origin = input.origin;
   const ValueDigits digits = digits_of(input.series);
   auto converted = core::convert(input.series, units);
   if (not converted) {
-    return ShownSeries::make(std::move(input.series), role, other_index,
-                             digits);
+    return ShownSeries::make(std::move(input.series), role, other_index, digits,
+                             origin);
   }
   const double scale =
       scale_between(input.series.meta().unit(), converted->meta().unit());
   return ShownSeries::make(*std::move(converted), role, other_index,
-                           scaled(digits, scale));
+                           scaled(digits, scale), origin);
 }
 
 const ShownSeries* find_role(std::span<const ShownSeries> series,
@@ -96,8 +97,12 @@ std::vector<StatTile> pair_tiles(const ShownSeries& observed,
   return tiles;
 }
 
-/// The series' highest, lowest and mean, when it has a value.
+/// The series' highest, lowest and mean, when it has a value and is no
+/// direction (core::is_direction).
 std::vector<StatTile> single_tiles(const ShownSeries& series) {
+  if (core::is_direction(series.series().meta().quantity())) {
+    return {};
+  }
   const auto stats = core::quick_stats(series.series()).stats;
   if (not stats) {
     return {};
@@ -121,9 +126,10 @@ ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
 }
 
 ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
-                              std::size_t other_index, ValueDigits digits) {
+                              std::size_t other_index, ValueDigits digits,
+                              SeriesOrigin origin) {
   return ShownSeries{std::move(series), role, series_color(role, other_index),
-                     digits};
+                     digits, origin};
 }
 
 LabelNotation ShownSeries::notation() const {

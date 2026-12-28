@@ -240,6 +240,42 @@ TEST_CASE("detect: a session of v5, packed or unpacked", "[io][file_type]") {
     CHECK(detect_bytes(packed.substr(0, 40'000) + std::string(50'000, 'x')) ==
           FileType::session);
   }
+  SECTION("a first line that ends within the 64 KiB looked at, not after") {
+    // A writer keeps to 4 KiB (section 6.3).
+    const auto first_line_of = [](std::size_t bytes) {
+      std::string line = R"({"format":"metoceanviewer-session","x":")";
+      line.append(bytes - line.size() - std::string_view{"\"}\n"}.size(), 'x');
+      return line + "\"}\n";
+    };
+    constexpr std::size_t window = 65'536;
+    const std::string within = first_line_of(window) + "{}\n";
+    const std::string beyond = first_line_of(window + 1) + "{}\n";
+    REQUIRE(within.find('\n') == window - 1);
+    REQUIRE(beyond.find('\n') == window);
+    CHECK(detect_bytes(within) == FileType::session);
+    CHECK(detect_bytes(mov::test::gzip_of(within)) == FileType::session);
+    CHECK(detect_bytes(beyond) == FileType::unrecognized_text);
+    CHECK(detect_bytes(mov::test::gzip_of(beyond)) ==
+          FileType::unrecognized_text);
+  }
+  SECTION("a gzip member that ends with the first line") {
+    // Its reader refuses the second member; it is a session all the same.
+    const std::size_t line = session_lines.find('\n') + 1;
+    const std::string first = mov::test::gzip_of(session_lines.substr(0, line));
+    CHECK(detect_bytes(first + mov::test::gzip_of(session_lines.substr(
+                                   line))) == FileType::session);
+    CHECK(detect_bytes(first) == FileType::session);
+    // Without its line end it is not known to be whole.
+    CHECK(detect_bytes(mov::test::gzip_of(session_lines.substr(0, line - 1))) ==
+          FileType::unrecognized_text);
+  }
+  SECTION("a first line that is not UTF-8 is not JSON") {
+    const std::string latin1 =
+        "{\"format\":\"metoceanviewer-session\",\"by\":\"Andr\xE9\"}\n{}\n";
+    CHECK(detect_bytes(latin1) == FileType::unrecognized_text);
+    CHECK(detect_bytes(mov::test::gzip_of(latin1)) ==
+          FileType::unrecognized_text);
+  }
   SECTION("gzip and JSON of anything else is no session") {
     using mov::test::gzip_of;
     for (const std::string& other :

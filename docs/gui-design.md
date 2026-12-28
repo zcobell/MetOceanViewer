@@ -1158,7 +1158,8 @@ Project stations select the same way. Their Details come from memory, with no fe
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
   predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and
-  largest residual for a pair, else the first series' highest, lowest and mean; plus the
+  largest residual for a pair, else the first series' highest, lowest and mean, but none for a
+  direction (`core::is_direction`: the mean of 350° and 10° is not south); plus the
   count and the median step. `app::derive_display` picks the series from the `RawSeries`
   (CO-OPS shapes, the USGS instantaneous series, the NDBC shown column) and words the tiles in
   the display zone. A tile's value has the digits that its series comes with
@@ -2205,10 +2206,9 @@ whole world. `MercatorBox::of_view` builds the box a view shows (§5.4). A toler
 pixels becomes a distance through `view::ViewScale::distance_of` (§5.4), the scale taken
 from the view. Of equally near points, `nearest_in_mercator` returns the lowest index; with
 a predicate it returns the nearest point the predicate accepts, by the same branch and
-bound on squared distances. Phase 6 adds
-`nearest_on_ground(Location, Length)` for pairing: a Mercator box that bounds the circle,
-with a 1 % margin, then `core::distance` on the candidates. It is not built until it has a
-caller.
+bound on squared distances. `core::nearest_on_ground` is the search for pairing: a Mercator
+box that bounds the circle, with a margin, then `core::distance` on the candidates
+(`docs/core-design.md` §2.15).
 
 Why a static k-d tree:
 - **It works the same at every zoom.** A hash grid like the prototype's has cells fixed in
@@ -3057,7 +3057,7 @@ The approved mockup, described:
 
 - **Top row:**
   - **Brand card:** the app name, plus a menu button with New, Open, Open recent, Save,
-    Save as, Add data, Import legacy `.mvs`, Export, Settings, Check for updates, About and
+    Save as, Add data, Import MetOceanViewer 4 session, Export, Settings, Check for updates, About and
     Quit. The session items are disabled until Phase 6, and Export while there is
     no chart to export and no export to cancel. Quit asks first while an export is
     being saved (decision 129). D78 removes the unsaved-changes dot.

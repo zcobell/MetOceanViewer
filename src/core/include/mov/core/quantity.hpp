@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -345,13 +346,18 @@ static_assert(std::ranges::is_sorted(datum_free_tokens,
                                      std::ranges::less_equal{}),
               "each token once, in increasing order");
 
+// The token of the speed that core computes from a current's components
+// (vector_columns.hpp). It has no vertical datum either.
+inline constexpr std::string_view current_speed_token = "current_speed";
+
 }  // namespace detail
 
 /// THE datum predicate: whether a quantity can carry a vertical datum. Of
 /// the registry only water_level and water_level_prediction can; of the
 /// generic quantities (legacy files put a datum on `value`) all but
-/// detail::datum_free_tokens, since nothing else says what one measures. By
-/// token alone, so two quantities of one token always agree.
+/// detail::datum_free_tokens and detail::current_speed_token, since nothing
+/// else says what one measures. By token alone, so two quantities of one token
+/// always agree.
 [[nodiscard]] constexpr bool datum_applicable(Quantity q) noexcept {
   return q == Quantity::water_level or q == Quantity::water_level_prediction;
 }
@@ -359,8 +365,27 @@ static_assert(std::ranges::is_sorted(datum_free_tokens,
   if (const Quantity* registry = std::get_if<Quantity>(&q)) {
     return datum_applicable(*registry);
   }
-  return std::ranges::find(detail::datum_free_tokens, token(q)) ==
-         detail::datum_free_tokens.end();
+  return token(q) != detail::current_speed_token and
+         not std::ranges::contains(detail::datum_free_tokens, token(q));
+}
+
+/// Whether a quantity is a direction: an angle on which 350 and 10 degrees are
+/// 20 apart, so that a mean, a highest and a lowest of its values say nothing.
+/// Of the registry those in degrees; of the generic quantities those whose CF
+/// standard name has the word (`sea_water_velocity_to_direction`).
+[[nodiscard]] constexpr bool is_direction(Quantity q) noexcept {
+  return info(q).canonical_unit == "degree";
+}
+[[nodiscard]] constexpr bool is_direction(const QuantityId& q) noexcept {
+  if (const Quantity* registry = std::get_if<Quantity>(&q)) {
+    return is_direction(*registry);
+  }
+  const GenericQuantity* generic = std::get_if<GenericQuantity>(&q);
+  return generic != nullptr and
+         std::ranges::contains(
+             generic->standard_name() | std::views::split('_'),
+             std::string_view{"direction"},
+             [](auto word) { return std::string_view{word}; });
 }
 
 namespace detail {
