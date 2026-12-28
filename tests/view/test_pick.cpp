@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +25,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/nested_rings.hpp"
@@ -382,9 +384,11 @@ TEST_CASE("a click finds the nested ring it is on", "[view][pick]") {
   const std::vector here{screen.location(0, 0)};
   const std::vector payloads{project(1, here), project(2, here),
                              project(3, here), project(4, here)};
-  const auto rings = view::nest_rings(
-      std::vector{&payloads[0], &payloads[1], &payloads[2], &payloads[3]});
+  const auto rings = view::nest_rings(core::to_vector(
+      payloads | std::views::transform([](const auto& p) { return &p; })));
   std::vector<PickLayer> layers;
+  layers.reserve(payloads.size());
+  // A loop: payloads and rings side by side.
   for (std::size_t i = 0; i < payloads.size(); ++i) {
     layers.emplace_back(
         ProjectPickLayer{.payload = payloads[i], .rings = rings[i]});
@@ -401,7 +405,7 @@ TEST_CASE("a click finds the nested ring it is on", "[view][pick]") {
   CHECK(picked(5) == station_of(2));
   CHECK(picked(7) == station_of(3));
   CHECK(picked(10) == station_of(4));
-  CHECK_FALSE(picked(12).has_value());
+  CHECK(not picked(12).has_value());
   // Those that are drawn lie on each other, and the first is not among them.
   CHECK(view::stations_here(layers, station_of(3), screen.point(0, 0), scale) ==
         std::vector{view::StationHere{.ref = station_of(2), .layer = 1},

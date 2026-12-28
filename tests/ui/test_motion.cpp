@@ -583,7 +583,7 @@ TEST_CASE("A project's row fades in, and out on Remove", "[ui][motion]") {
   REQUIRE(clock.pass_until([&] { return row()->opacity() == 1.0; }));
 
   // As the menu's Remove does.
-  QObject* const menu = row()->findChild<QObject*>("projectMenu");
+  auto* const menu = row()->findChild<QObject*>("projectMenu");
   REQUIRE(menu != nullptr);
   REQUIRE(QMetaObject::invokeMethod(menu, "removeRequested"));
   CHECK(rig.state().projectLayers()->count() == 1);
@@ -635,7 +635,10 @@ TEST_CASE("A popup keeps its layout as it closes", "[ui][motion]") {
     }
     ++seen;
     const auto& face = *motion_of(*popup).property("face").value<QQuickItem*>();
-    const auto before = places_in(face);
+    // Only what shows: a hidden layout may settle later.
+    auto before = places_in(face);
+    std::erase_if(before,
+                  [](const auto& at) { return not at.first->isVisible(); });
     REQUIRE(QMetaObject::invokeMethod(popup, "close"));
     REQUIRE(leaving(harness) != nullptr);
     static_cast<void>(harness.window().grabWindow());

@@ -50,8 +50,8 @@ namespace {
 /// What a series is told by whatever its layer's shift: its label without the
 /// note.
 [[nodiscard]] QString name_of(const ChartSeries& s) {
-  const QString note = to_qstring(shown(s).note());
-  return note.isEmpty() ? s.label : s.label.chopped(note.size());
+  const QString note = to_qstring(view::with_note({}, shown(s).note()));
+  return s.label.endsWith(note) ? s.label.chopped(note.size()) : s.label;
 }
 
 }  // namespace

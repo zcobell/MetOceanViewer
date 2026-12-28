@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,9 +21,10 @@ namespace {
 [[nodiscard]] std::optional<std::uint8_t> channel(std::string_view text,
                                                   std::size_t at) {
   const std::string_view digits = text.substr(at, 2);
-  const char* const end = digits.data() + digits.size();
+  const char* const begin = std::to_address(digits.begin());
+  const char* const end = std::to_address(digits.end());
   std::uint8_t value{};
-  const auto [stop, error] = std::from_chars(digits.data(), end, value, 16);
+  const auto [stop, error] = std::from_chars(begin, end, value, 16);
   return error == std::errc{} and stop == end ? std::optional{value}
                                               : std::nullopt;
 }

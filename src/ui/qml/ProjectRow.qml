@@ -139,7 +139,9 @@ RowLayout {
             onOwnColorRequested: ownColor.active = true
             onUnitsRequested: row.unitsRequested()
             onShiftRequested: row.shiftRequested()
-            onRemoveRequested: motion.remove()
+            // Once the menu has closed and its button has the focus again: the
+            // focus then goes on from there (DataPanel).
+            onRemoveRequested: Qt.callLater(motion.remove)
         }
     }
 

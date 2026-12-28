@@ -43,6 +43,7 @@ DialogFrame {
     buttons: [
         Button {
             objectName: "cancelButton"
+            variant: Button.Quiet
             text: qsTr("Cancel")
             onClicked: dialog.close()
         },

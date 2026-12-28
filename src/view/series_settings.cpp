@@ -77,9 +77,11 @@ namespace {
 
 /// Whether `by` is finite, in the unit of the heights too.
 [[nodiscard]] bool finite_in(core::Length by, const core::SeriesMeta& heights) {
-  const auto* const unit = std::get_if<core::LengthUnit>(&*heights.unit());
-  return std::isfinite(by.as(core::LengthUnit::meter)) and unit != nullptr and
-         std::isfinite(by.as(*unit));
+  const std::optional<core::Unit>& unit = heights.unit();
+  const auto* const length =
+      unit ? std::get_if<core::LengthUnit>(&*unit) : nullptr;
+  return std::isfinite(by.as(core::LengthUnit::meter)) and length != nullptr and
+         std::isfinite(by.as(*length));
 }
 
 /// Why `shift` cannot move the series of `meta`, if it cannot.
@@ -189,10 +191,10 @@ namespace {
     // make refuses what core::rebase does.
     return core::rebase(std::move(series), rebase->by, rebase->onto).value();
   }
-  const double by = offset_in(*shift, series.meta());
-  return core::scale_offset(
-      std::move(series),
-      core::Calibration::make({.scale = 1.0, .offset = by}).value());
+  const auto by = core::Calibration::make(
+      {.scale = 1.0, .offset = offset_in(*shift, series.meta())});
+  // make refuses an offset that is not finite.
+  return by ? core::scale_offset(std::move(series), *by) : series;
 }
 
 }  // namespace
@@ -254,7 +256,7 @@ core::SeriesMeta stated_meta(const core::SeriesMeta& meta,
 
 core::SeriesMeta adjusted_meta(const core::SeriesMeta& meta,
                                const ColumnSettings& settings) {
-  const core::SeriesMeta stated = stated_meta(meta, settings.stated);
+  core::SeriesMeta stated = stated_meta(meta, settings.stated);
   const auto* const rebase =
       settings.shift ? std::get_if<Rebase>(&*settings.shift) : nullptr;
   if (rebase == nullptr) {

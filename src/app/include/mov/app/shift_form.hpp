@@ -133,12 +133,12 @@ class ShiftForm : public QObject {
   [[nodiscard]] Draft* draft();
   [[nodiscard]] const Draft* draft() const;
   /// A column's meta once stated: what a shift starts from.
-  [[nodiscard]] core::SeriesMeta meta_of(const StationLayer& stations,
-                                         std::size_t column) const;
+  [[nodiscard]] static core::SeriesMeta meta_of(const StationLayer& stations,
+                                                std::size_t column);
   /// The draft that shows what column `column` has now.
   [[nodiscard]] Draft draft_of(const StationLayer& stations,
                                std::size_t column) const;
-  [[nodiscard]] QString hours_of(const StationLayer& stations) const;
+  [[nodiscard]] static QString hours_of(const StationLayer& stations);
   [[nodiscard]] std::vector<core::VerticalDatum> datums() const;
   /// The shift that column `column`'s draft asks for.
   [[nodiscard]] std::expected<std::optional<view::ColumnShift>, QString>

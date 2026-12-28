@@ -3026,14 +3026,31 @@ TEST_CASE("Stations at one place stand in nested rings",
                              mov::view::RingStep::all.back())
                              .value();
     rig.click_at(rig.scene_of(station) + QPointF{outer - 1.0, 0.0});
-    const auto selected = rig.state().selection()->current();
-    REQUIRE(selected.has_value());
+    const mov::view::StationRef selected =
+        mov::test::must(rig.state().selection()->current());
     const auto* const ref =
-        std::get_if<mov::view::ProjectStationRef>(&*selected);
+        std::get_if<mov::view::ProjectStationRef>(&selected);
     REQUIRE(ref != nullptr);
     CHECK(ref->layer == projects.layers()[2].id);
   }
 }
+
+namespace {
+
+/// The item named `name` that shows in `within`: a Repeater's rows are nobody's
+/// QObject children.
+QQuickItem* shown_item(const QQuickItem& within, const QString& name) {
+  for (QQuickItem* const child : within.childItems()) {
+    QQuickItem* const found =
+        child->objectName() == name ? child : shown_item(*child, name);
+    if (found != nullptr) {
+      return found;
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
 
 // For review: the menu of a project layer and the dialogs it opens
 // (docs/phase6-design.md §2.1), as layer-<what>-<size>-<light|dark>.png.
@@ -3107,7 +3124,9 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
         WARN("Screenshot: "
              << MapRig::save(window.grabWindow(), name.c_str()).toStdString());
       };
-      auto* const row = object("projectRow1");
+      const auto* const row =
+          shown_item(*window.contentItem(), QStringLiteral("projectRow1"));
+      REQUIRE(row != nullptr);
       auto* const menu = row->findChild<QObject*>("projectMenu");
       REQUIRE(menu != nullptr);
       open(*menu);

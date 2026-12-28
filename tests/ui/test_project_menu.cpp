@@ -41,6 +41,11 @@ namespace {
 
 using R = mov::app::ProjectLayerListModel::Role;
 
+/// The part `name` of `dialog`.
+[[nodiscard]] QQuickItem& in(QObject& dialog, const char* name) {
+  return *item_in(*part(dialog, "contentItem"), name);
+}
+
 /// The Shell with its Data tab open on one layer, "Coarse mesh".
 struct MenuRig {
   explicit MenuRig(ShellWindow size = ShellWindow::usual)
@@ -95,9 +100,6 @@ struct MenuRig {
     QObject* const dialog = popup_named(harness(), name);
     REQUIRE(wait_until_opened(*dialog));
     return *dialog;
-  }
-  [[nodiscard]] QQuickItem& in(QObject& dialog, const char* name) {
-    return *item_in(*part(dialog, "contentItem"), name);
   }
   void type(const QString& text) {
     for (const QChar& c : text) {
@@ -160,7 +162,7 @@ TEST_CASE("A layer is used as a model's from its menu", "[ui][project_menu]") {
   auto& use = rig.in_menu<QObject>("useMenu");
   CHECK(use.property("hint").toString() == QStringLiteral("Observations"));
   open_popup(use);
-  QQuickItem& model = rig.in_menu("useAsModel");
+  const QQuickItem& model = rig.in_menu("useAsModel");
   CHECK_FALSE(model.property("checked").toBool());
   harness.click(model);
   CHECK(rig.settings().role == mov::view::LayerRole::model);
@@ -174,7 +176,7 @@ TEST_CASE("A layer is renamed", "[ui][project_menu]") {
   QuickHarness& harness = rig.harness();
   rig.choose("rename");
   QObject& dialog = rig.opened("renameDialog");
-  QQuickItem& field = rig.in(dialog, "nameField");
+  QQuickItem& field = in(dialog, "nameField");
   REQUIRE(field.hasActiveFocus());
   CHECK(field.property("text").toString() == QStringLiteral("Coarse mesh"));
   SECTION("typed over, and Enter") {
@@ -201,12 +203,12 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
   QObject& dialog = rig.opened("shiftDialog");
   CHECK(dialog.property("title").toString() ==
         QStringLiteral("Shift Coarse mesh"));
-  CHECK_FALSE(rig.in(dialog, "removeShiftButton").isVisible());
+  CHECK_FALSE(in(dialog, "removeShiftButton").isVisible());
   CHECK(focused_name(harness) == QStringLiteral("Add to every height, m"));
 
   rig.type(QStringLiteral("0.12"));
   const auto outcome = [&] {
-    return rig.in(dialog, "outcome").property("text").toString();
+    return in(dialog, "outcome").property("text").toString();
   };
   CHECK(outcome().startsWith(
       QStringLiteral("At Pensacola, the layer's highest value goes from "
@@ -215,7 +217,7 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
   tab(harness);
   CHECK(focused_name(harness) == QStringLiteral("Move in time, h"));
   rig.type(QStringLiteral("x"));
-  CHECK_FALSE(rig.in(dialog, "applyButton").isEnabled());
+  CHECK_FALSE(in(dialog, "applyButton").isEnabled());
   CHECK(outcome().startsWith(QStringLiteral("Enter the hours")));
   harness.press_key(Qt::Key_Return);
   CHECK(is_open(dialog));
@@ -230,7 +232,7 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
 
   rig.choose("shift");
   static_cast<void>(rig.opened("shiftDialog"));
-  harness.click(rig.in(dialog, "removeShiftButton"));
+  harness.click(in(dialog, "removeShiftButton"));
   CHECK(wait_until_closed(dialog));
   CHECK(rig.role(R::ShiftRole).toString().isEmpty());
 }
@@ -242,18 +244,18 @@ TEST_CASE("Heights are put on another datum, and Cancel changes nothing",
   QuickHarness& harness = rig.harness();
   rig.choose("shift");
   QObject& dialog = rig.opened("shiftDialog");
-  QQuickItem& datum = rig.in(dialog, "datumField");
+  const QQuickItem& datum = in(dialog, "datumField");
   CHECK_FALSE(datum.isEnabled());
-  auto& choice = rig.in(dialog, "datumChoice");
+  auto& choice = in(dialog, "datumChoice");
   harness.click(*container_item(choice, 1));
   CHECK(choice.property("currentIndex").toInt() == 1);
   CHECK(datum.isEnabled());
   CHECK(datum.property("displayText").toString() == QStringLiteral("Choose"));
-  CHECK_FALSE(rig.in(dialog, "applyButton").isEnabled());
+  CHECK_FALSE(in(dialog, "applyButton").isEnabled());
   rig.shell.state().shiftForm()->setDatumIndex(0);
   CHECK(datum.property("displayText").toString() != QStringLiteral("Choose"));
-  CHECK(rig.in(dialog, "applyButton").isEnabled());
-  harness.click(rig.in(dialog, "cancelButton"));
+  CHECK(in(dialog, "applyButton").isEnabled());
+  harness.click(in(dialog, "cancelButton"));
   CHECK(wait_until_closed(dialog));
   CHECK(rig.role(R::ShiftRole).toString().isEmpty());
 }
@@ -268,19 +270,19 @@ TEST_CASE("What a file leaves out is stated", "[ui][project_menu]") {
   CHECK(tree.contains("StaticText \"Quantity: Water level\""));
   CHECK(tree.contains("StaticText \"Datum: NAVD88\""));
   // The series that the file only calls a value.
-  auto& series = rig.in(dialog, "columnField");
+  auto& series = in(dialog, "columnField");
   REQUIRE(QMetaObject::invokeMethod(&series, "activated", Q_ARG(int, 2)));
   const std::string open_tree = harness.accessibility_tree().toStdString();
   INFO(open_tree);
   CHECK(open_tree.contains("ComboBox \"Unit\""));
-  auto* const unit = rig.in(dialog, "unit").findChild<QObject*>("statedPicker");
+  auto* const unit = in(dialog, "unit").findChild<QObject*>("statedPicker");
   REQUIRE(unit != nullptr);
   const auto feet =
       unit->property("model").toStringList().indexOf(QStringLiteral("ft"));
   REQUIRE(feet > 0);
   REQUIRE(QMetaObject::invokeMethod(unit, "activated",
                                     Q_ARG(int, static_cast<int>(feet))));
-  harness.click(rig.in(dialog, "applyButton"));
+  harness.click(in(dialog, "applyButton"));
   CHECK(wait_until_closed(dialog));
   CHECK(rig.settings().series.column(mov::core::ColumnIndex{2}).stated.unit ==
         std::optional<mov::core::Unit>{mov::core::LengthUnit::foot});
@@ -321,7 +323,13 @@ TEST_CASE("A layer removed by keys leaves the focus where it shows",
   static_cast<void>(app::add_table(rig.projects(), app::run_table(),
                                    QStringLiteral("Fine mesh")));
   open_from_keyboard(harness, rig.button(), rig.menu());
-  harness.press_key(Qt::Key_Up);  // the last row
+  // To the last row.
+  REQUIRE(drive_until(
+      [&] {
+        harness.press_key(Qt::Key_Down);
+        return rig.in_menu("remove").hasActiveFocus();
+      },
+      5s));
   harness.press_key(Qt::Key_Return);
   REQUIRE(drive_until([&] { return rig.projects().count() == 1; }, 5s));
   REQUIRE(drive_until(

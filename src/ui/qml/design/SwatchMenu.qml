@@ -20,7 +20,8 @@ import QtQuick.Templates as T
 //         MenuRow { text: qsTr("Own color…") }
 //     }
 //
-// It shows `chosen` (-1 for none of them) and never sets it: `picked` is the
+// The colors fill their rows: the declared rows go on from the last disc. It
+// shows `chosen` (-1 for none of them) and never sets it: `picked` is the
 // user's choice, and its owner's to take. The arrow keys move over the discs as
 // they stand, and Left from the first column closes a submenu; Space and Enter
 // choose. To screen readers each is a radio button with the name of its color.
@@ -41,16 +42,20 @@ Menu {
         readonly property real disc: Tokens.controlHeight
         readonly property real cell: grid.disc + Tokens.space4
 
-        // Moves the highlight from disc `index` as `key` says; whether there is
-        // a disc there. Every other key is the menu's.
+        // Moves the highlight from disc `index` as `key` says: down from the last
+        // discs to the first row under them. Whether it did; every other key is
+        // the menu's.
         function move(index: int, key: int): bool {
             const back = control.mirrored ? Qt.Key_Right : Qt.Key_Left;
             const on = control.mirrored ? Qt.Key_Left : Qt.Key_Right;
             const column = index % control.columns;
             const step = key === back && column > 0 ? -1 : key === on && column < control.columns - 1 ? 1 : key === Qt.Key_Up ? -control.columns : key === Qt.Key_Down ? control.columns : 0;
-            const next = index + step;
-            if (step === 0 || next < 0 || next >= control.colors.length)
+            const next = Math.min(index + step, control.colors.length);
+            if (step === 0)
                 return false;
+            // Nothing over the first row, and perhaps nothing under the last.
+            if (next < 0 || next >= control.count)
+                return true;
             // The keyboard's reason, so the ring shows.
             control.itemAt(next).forceActiveFocus(Qt.TabFocusReason);
             return true;
@@ -60,7 +65,8 @@ Menu {
     contentItem: GridView {
         objectName: "swatchGrid"
         implicitWidth: control.columns * grid.cell
-        implicitHeight: contentHeight
+        // The last row needs no room under it.
+        implicitHeight: contentHeight - Tokens.space3
         cellWidth: grid.cell
         cellHeight: grid.cell
         model: control.contentModel
@@ -95,11 +101,15 @@ Menu {
             text: control.names[swatch.index] ?? ""
             width: grid.cell
             height: grid.cell
+            // The trigger toggles the check, and `chosen` says it again.
+            checkable: true
+            checked: swatch.isChosen
             Accessible.role: Accessible.RadioButton
-            Accessible.checkable: true
-            Accessible.checked: swatch.isChosen
 
-            onTriggered: control.picked(swatch.index)
+            onTriggered: {
+                swatch.checked = Qt.binding(() => swatch.isChosen);
+                control.picked(swatch.index);
+            }
             Keys.onPressed: event => event.accepted = grid.move(swatch.index, event.key)
 
             contentItem: Item {

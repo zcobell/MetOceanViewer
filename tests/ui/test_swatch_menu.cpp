@@ -32,8 +32,8 @@ const QByteArray button_with_swatches = R"(
       objectName: "menu"
       y: parent.height
       title: "Color"
-      colors: ["#c00000", "#00c000", "#0000c0", "#c0c000", "#00c0c0", "#c000c0"]
-      names: ["Red", "Green", "Blue", "Yellow", "Teal", "Pink"]
+      colors: ["#c00000", "#00c000", "#0000c0", "#c0c000", "#00c0c0", "#c000c0", "#808080", "#c08040"]
+      names: ["Red", "Green", "Blue", "Yellow", "Teal", "Pink", "Gray", "Brown"]
       property string log: ""
       chosen: 1
       onPicked: index => {
@@ -80,7 +80,8 @@ TEST_CASE("A SwatchMenu's colors are radio buttons with names",
   CHECK(swatch(harness, 3).y() == swatch(harness, 0).y());
   CHECK(swatch(harness, 4).x() == swatch(harness, 0).x());
   CHECK(swatch(harness, 4).y() > swatch(harness, 0).y());
-  CHECK(swatch(harness, 6).y() > swatch(harness, 4).y());
+  CHECK(swatch(harness, 8).x() == swatch(harness, 0).x());
+  CHECK(swatch(harness, 8).y() > swatch(harness, 4).y());
 }
 
 TEST_CASE("The arrow keys move over a SwatchMenu's colors as they stand",
@@ -103,6 +104,8 @@ TEST_CASE("The arrow keys move over a SwatchMenu's colors as they stand",
   on(4);
   harness.press_key(Qt::Key_Up);
   on(0);
+  harness.press_key(Qt::Key_Up);  // nothing there
+  on(0);
   // The last of its row.
   for (int i = 0; i < 5; ++i) {
     harness.press_key(Qt::Key_Right);
@@ -115,7 +118,7 @@ TEST_CASE("The arrow keys move over a SwatchMenu's colors as they stand",
   CHECK(item_named(harness, "opener")->hasActiveFocus());
 }
 
-TEST_CASE("From a SwatchMenu's last color Down goes to the row under them",
+TEST_CASE("From a SwatchMenu's last colors Down goes to the row under them",
           "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, button_with_swatches));
@@ -137,4 +140,10 @@ TEST_CASE("A click takes a SwatchMenu's color", "[ui][controls]") {
   harness.click(swatch(harness, 4));
   CHECK(log(harness) == QStringLiteral("4;"));
   CHECK(wait_until_closed(*popup_named(harness, "menu")));
+  // The chosen one again: it stays the chosen one.
+  harness.click(*item_named(harness, "opener"));
+  REQUIRE(wait_until_opened(*popup_named(harness, "menu")));
+  harness.click(swatch(harness, 4));
+  CHECK(wait_until_closed(*popup_named(harness, "menu")));
+  CHECK(swatch(harness, 4).property("checked").toBool());
 }

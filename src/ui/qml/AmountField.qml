@@ -34,7 +34,8 @@ ColumnLayout {
         id: input
 
         Layout.fillWidth: true
-        rightPadding: unitLabel.visible ? unitLabel.implicitWidth + Tokens.space3 + Tokens.space2 : Tokens.space3
+        // Asked instead of the label's `visible`, which is false as the dialog leaves.
+        rightPadding: amount.unit !== "" ? unitLabel.implicitWidth + Tokens.space3 + Tokens.space2 : Tokens.space3
         maximumLength: 40
         placeholderText: "0"
         inputMethodHints: Qt.ImhFormattedNumbersOnly

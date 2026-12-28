@@ -266,7 +266,7 @@ TEST_CASE("A project's Data row shows, hides, zooms to and removes it",
       [&] { return item_named(harness, "dropZone")->height() == 36.0; }, 5s));
 
   // Zoom to and Remove are the menu's (test_project_menu.cpp has its rest).
-  QObject* const menu = row->findChild<QObject*>("projectMenu");
+  auto* const menu = row->findChild<QObject*>("projectMenu");
   REQUIRE(menu != nullptr);
   const auto choose = [&](const char* name) {
     harness.click(*child("menuButton"));

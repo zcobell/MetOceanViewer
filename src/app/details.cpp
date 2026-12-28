@@ -220,11 +220,12 @@ void Details::on_cancelled() {
     set_state(Cancelled{});
     return;
   }
-  const DisplayInputs inputs = last_->ready.inputs;
+  // Its own copy: install may tell of it.
+  const Ready last = last_->ready;
   ++display_generation_;
   under_way_.reset();
-  install(last_->ready);
-  if (not is_current(last_->ready.arrival, inputs)) {
+  install(last);
+  if (not is_current(last.arrival, last.inputs)) {
     on_display_changed();
   }
 }

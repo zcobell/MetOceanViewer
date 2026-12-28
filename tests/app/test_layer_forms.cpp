@@ -26,6 +26,7 @@
 #include "mov/core/units.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/series_settings.hpp"
 #include "mov/view/settings.hpp"
 #include "project_layer_fixtures.hpp"
@@ -58,10 +59,9 @@ struct Rig {
   }
   /// The raise of the water level, in metres.
   [[nodiscard]] double raise() const {
-    const auto& set = column(level).shift;
-    REQUIRE(set.has_value());
-    REQUIRE(std::holds_alternative<view::Raise>(*set));
-    return std::get<view::Raise>(*set).by.as(core::LengthUnit::meter);
+    const view::ColumnShift set = mov::test::must(column(level).shift);
+    REQUIRE(std::holds_alternative<view::Raise>(set));
+    return std::get<view::Raise>(set).by.as(core::LengthUnit::meter);
   }
 
   mov::test::ManualTime time{core::Time{}};
@@ -187,9 +187,8 @@ TEST_CASE("heights are put on another datum", "[app][layer_forms]") {
         QStringLiteral("At Pensacola, the layer's highest value goes from "
                        "1.82 m above NAVD88 to 2.02 m above MLLW."));
   REQUIRE(rig.shift.apply());
-  const auto& shift = rig.column(level).shift;
-  REQUIRE(shift.has_value());
-  CHECK(std::get<view::Rebase>(*shift).onto == core::VerticalDatum::mllw);
+  const view::ColumnShift shift = mov::test::must(rig.column(level).shift);
+  CHECK(std::get<view::Rebase>(shift).onto == core::VerticalDatum::mllw);
   // Opened again, it is still NAVD88 that the heights leave.
   rig.shift.open(0);
   CHECK(rig.shift.onAnotherDatum());

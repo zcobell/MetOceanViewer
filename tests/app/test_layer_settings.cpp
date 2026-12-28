@@ -43,7 +43,6 @@ namespace {
 using namespace std::chrono_literals;
 using Catch::Approx;
 using mov::app::ProjectLayerListModel;
-using mov::app::ProjectSeries;
 using mov::app::Ready;
 using mov::test::app::shift;
 using R = ProjectLayerListModel::Role;
@@ -166,7 +165,10 @@ TEST_CASE("stations at one place stand in rings", "[app][project_layers]") {
   CHECK(step(a) == 0);
   CHECK(step(b) == 1);
   CHECK(view::ring_of(projects.rings(a), 0).widest.index() == 1);
-  const Told told{projects};
+  Told told{projects};
+  // The map is told of the two in the next turn.
+  REQUIRE(mov::test::drive_until([&] { return told.sources == 1; }, 5s));
+  told.sources = 0;
   SECTION("hiding one leaves the other alone, and rewrites the points") {
     projects.setShown(1, false);
     CHECK(projects.rings(a).empty());

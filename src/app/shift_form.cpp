@@ -131,7 +131,7 @@ const ShiftForm::Draft* ShiftForm::draft() const {
 }
 
 core::SeriesMeta ShiftForm::meta_of(const StationLayer& stations,
-                                    std::size_t column) const {
+                                    std::size_t column) {
   return view::stated_meta(
       stations.data->table->schema()[column],
       stations.set.series.column(core::ColumnIndex{column}).stated);
@@ -151,7 +151,7 @@ ShiftForm::Draft ShiftForm::draft_of(const StationLayer& stations,
       .onto = rebase != nullptr ? std::optional{rebase->onto} : std::nullopt};
 }
 
-QString ShiftForm::hours_of(const StationLayer& stations) const {
+QString ShiftForm::hours_of(const StationLayer& stations) {
   return amount_text(static_cast<double>(stations.set.series.later().count()) /
                      ms_per_hour);
 }
@@ -196,7 +196,7 @@ bool ShiftForm::apply() {
 
 void ShiftForm::removeShift() {
   const StationLayer* const edited = stations();
-  if (edited == nullptr) {
+  if (edited == nullptr or not layer_) {
     return;
   }
   view::SeriesSettings::Fields fields = edited->set.series.fields();

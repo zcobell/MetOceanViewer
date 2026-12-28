@@ -244,9 +244,10 @@ TEST_CASE("nested rings of three layers of 20,000 stations",
   const auto locations = core::to_vector(
       std::views::iota(std::size_t{0}, stations) |
       std::views::transform([](std::size_t i) {
+        const std::size_t column = i / 200;
         return core::Location::make(
                    {.lat = 20.0 + (static_cast<double>(i % 200) * 0.1),
-                    .lon = -98.0 + (static_cast<double>(i / 200) * 0.2)})
+                    .lon = -98.0 + (static_cast<double>(column) * 0.2)})
             .value();
       }));
   const auto layers = core::to_vector(
@@ -260,6 +261,7 @@ TEST_CASE("nested rings of three layers of 20,000 stations",
   BENCHMARK("nest_rings") { return view::nest_rings(shown); };
   const std::vector<view::LayerRings> rings = view::nest_rings(shown);
   std::vector<view::SourceLayer> drawn;
+  drawn.reserve(shown.size());
   // A loop: layers and rings side by side.
   for (std::size_t i = 0; i < shown.size(); ++i) {
     drawn.push_back({.payload = shown[i], .rings = rings[i]});
