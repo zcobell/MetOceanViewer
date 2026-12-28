@@ -78,7 +78,7 @@ template <class Error>
     case MapboxVerdict::rejected:
       return QStringLiteral(
           "Mapbox refused the stored token: it may have been deleted or "
-          "restricted. Enter a new one, or choose another basemap.");
+          "restricted. Enter a new one, or choose another map style.");
     case MapboxVerdict::unreachable:
       return kept_in(storage) +
              QStringLiteral(

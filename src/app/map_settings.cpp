@@ -4,6 +4,7 @@
 #include "mov/app/map_settings.hpp"
 
 #include <QFileInfo>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -11,6 +12,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <ranges>
@@ -162,9 +164,16 @@ void MapSettings::settle_basemap() {
 }
 
 void MapSettings::choose(std::optional<view::Basemap> basemap) {
+  const std::uint64_t before = generation_;
   settings_->update([basemap](view::UserSettings& settings) {
     settings.preferences.basemap = basemap;
   });
+  // The reason was told for an earlier pick, whose toast may be gone.
+  if (warned_ and generation_ == before) {
+    withdraw(RequestGeneration{generation_});
+    warned_.reset();
+    follow_token();
+  }
 }
 
 void MapSettings::chooseIndex(int index) {
@@ -183,6 +192,14 @@ QStringList MapSettings::basemapNames() {
                  }));
 }
 
+QList<int> MapSettings::serviceRows() {
+  return to_list(view::every_basemap |
+                 std::views::filter(view::starts_service) |
+                 std::views::transform([](view::Basemap basemap) {
+                   return static_cast<int>(basemap);
+                 }));
+}
+
 int MapSettings::chosenIndex() const noexcept {
   return chosen_ ? static_cast<int>(*chosen_) : -1;
 }
@@ -195,6 +212,10 @@ QStringList MapSettings::styleUrls(Service service) {
 
 MapSettings::Service MapSettings::service() const noexcept {
   return static_cast<Service>(view::info(shown_).service);
+}
+
+bool MapSettings::imagery() const noexcept {
+  return view::info(shown_).imagery;
 }
 
 int MapSettings::mapTypeIndex() const noexcept { return map_type_; }
@@ -240,9 +261,13 @@ QString MapSettings::mapboxToken() const {
 }
 
 void MapSettings::act(ActionId id, RequestGeneration generation) {
-  if (id == use_openfreemap_action and warned_.has_value() and
-      generation == RequestGeneration{generation_}) {
+  if (not warned_ or generation != RequestGeneration{generation_}) {
+    return;
+  }
+  if (id == use_openfreemap_action) {
     followTheme();
+  } else if (id == open_settings_action) {
+    Q_EMIT settingsRequested();
   }
 }
 
@@ -296,7 +321,9 @@ void MapSettings::follow_token() {
           ToastOrigin{.source = this,
                       .generation = RequestGeneration{generation_},
                       .actions = {{.label = QStringLiteral("Use OpenFreeMap"),
-                                   .id = use_openfreemap_action}}}});
+                                   .id = use_openfreemap_action},
+                                  {.label = QStringLiteral("Open Settings"),
+                                   .id = open_settings_action}}}});
 }
 
 void MapSettings::on_inputs_changed() {

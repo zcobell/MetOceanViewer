@@ -13,10 +13,12 @@
 #include <QQuickItem>
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
+#include <utility>
 
 #include "control_checklist.hpp"
 #include "mov/app/app_services.hpp"
@@ -24,6 +26,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/settings_page.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
@@ -134,18 +137,45 @@ TEST_CASE("The basemap picker lists the theme's and every basemap",
   const ScratchDir dir;
   ControlsRig rig{dir.path()};
   QObject& menu = open_picker(rig);
-  // Follow the theme, a separator, then the basemaps in table order.
+  // Follow the theme, then the basemaps in table order, a separator before
+  // each service's.
   REQUIRE(menu.property("count").toInt() ==
-          2 + static_cast<int>(mov::view::basemap_table.size()));
+          1 + static_cast<int>(mov::view::every_basemap_service.size() +
+                               mov::view::basemap_table.size()));
+  const auto is_separator = [&menu](int index) {
+    return menu_row(menu, index)->inherits("QQuickMenuSeparator");
+  };
+  CHECK(is_separator(1));
+  CHECK(is_separator(5));
   CHECK(menu_row(menu, 0)->property("text").toString() ==
         QStringLiteral("Follow the theme"));
   CHECK(menu_row(menu, 2)->property("text").toString() ==
         QStringLiteral("Positron"));
   CHECK(menu_row(menu, 4)->property("text").toString() ==
         QStringLiteral("Liberty"));
+  for (const auto& [index, name] :
+       {std::pair{6, "Mapbox"}, std::pair{7, "Mapbox Streets"},
+        std::pair{8, "Mapbox Outdoors"}, std::pair{9, "Mapbox Satellite"},
+        std::pair{10, "Mapbox Satellite with labels"}}) {
+    CHECK_FALSE(is_separator(index));
+    CHECK(menu_row(menu, index)->property("text").toString() ==
+          QString::fromUtf8(name));
+  }
+  // The names are those of Settings' picker, which has no separators.
+  QStringList names = mov::app::MapSettings::basemapNames();
+  names.prepend(QStringLiteral("Follow the theme"));
+  CHECK(rig.root.state().settingsPage()->basemapNames() == names);
   // A first run follows the theme.
   CHECK(checked(*menu_row(menu, 0)));
   CHECK_FALSE(checked(*menu_row(menu, 4)));
+}
+
+TEST_CASE("The picker's button says what it opens, as Settings does",
+          "[ui][map_controls]") {
+  const ScratchDir dir;
+  const ControlsRig rig{dir.path()};
+  const QQuickItem* const button = item_named(rig.harness, "basemapButton");
+  CHECK(button->property("text").toString() == QStringLiteral("Map style"));
 }
 
 TEST_CASE("A basemap picked stays checked, alone, even picked again",

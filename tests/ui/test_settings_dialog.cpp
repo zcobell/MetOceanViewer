@@ -216,6 +216,21 @@ TEST_CASE("Release notes with markup are shown as plain text",
             "https://github.com/zcobell/MetOceanViewer/releases/tag/v99.0.0")});
 }
 
+// The map's own picker has no room to say why a Mapbox style is not shown.
+TEST_CASE("The toast of a Mapbox pick without a token opens Settings › Map",
+          "[ui][settings][mapbox]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QObject* const dialog = popup_named(rig.harness, "settingsDialog");
+  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  rig.state().mapSettings()->choose(mov::view::Basemap::mapbox_satellite);
+  REQUIRE(drive_until([&toasts] { return toasts.rowCount({}) == 1; }, 10s));
+  CHECK_FALSE(dialog->property("opened").toBool());
+  toasts.act(0, 1);
+  REQUIRE(wait_until_opened(*dialog));
+  CHECK(item_named(rig.harness, "mapboxTokenField")->isVisible());
+}
+
 TEST_CASE("Settings › Map keeps the Mapbox token and offers the way back",
           "[ui][settings][mapbox]") {
   const ScratchDir dir;

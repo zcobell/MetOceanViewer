@@ -137,7 +137,7 @@ DialogFrame {
             }
             RailTab {
                 implicitWidth: 92
-                glyph: Icons.layers
+                glyph: Icons.map
                 text: qsTr("Map")
             }
             RailTab {
@@ -255,12 +255,12 @@ DialogFrame {
                 }
 
                 Setting {
-                    label: qsTr("Basemap")
+                    label: qsTr("Map style")
 
                     PickerField {
                         objectName: "basemapPicker"
                         Layout.fillWidth: true
-                        Accessible.name: qsTr("Basemap")
+                        Accessible.name: qsTr("Map style")
                         model: dialog.appState.settingsPage.basemapNames
                         currentIndex: dialog.appState.settingsPage.basemapIndex
                         onActivated: index => dialog.appState.settingsPage.chooseBasemap(index)
@@ -271,7 +271,7 @@ DialogFrame {
                     objectName: "mapboxFallback"
                     visible: dialog.appState.mapSettings.fallback
                     label: qsTr("The map shows OpenFreeMap")
-                    hint: qsTr("Mapbox needs a working access token. Until it has one, the map shows the theme's OpenFreeMap basemap.")
+                    hint: qsTr("Mapbox needs a working access token. Until it has one, the map shows OpenFreeMap in the theme's style.")
 
                     Button {
                         objectName: "useOpenFreeMapButton"
@@ -321,7 +321,7 @@ DialogFrame {
                 }
                 Setting {
                     label: qsTr("Mapbox access token")
-                    hint: qsTr("For the Mapbox basemap: a public token (pk.…) from your own Mapbox account, whose terms and pricing apply. It is checked with Mapbox, then kept in the system keychain, never in settings or session files. Mapbox's tiles are kept in memory only.")
+                    hint: qsTr("For the Mapbox styles: a public token (pk.…) from your own Mapbox account, whose terms and pricing apply. Mapbox counts each map tile as a request on it. It is checked with Mapbox, then kept in the system keychain, never in settings or session files. Mapbox's tiles are kept in memory only.")
 
                     TextField {
                         id: mapboxTokenField

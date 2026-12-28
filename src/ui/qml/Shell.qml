@@ -257,6 +257,15 @@ Item {
             shell.openLink(link);
         }
     }
+    // The action of the toast that says why the Mapbox style picked is not
+    // shown (MapSettings).
+    Connections {
+        target: shell.appState.mapSettings
+
+        function onSettingsRequested() {
+            shell.openSettings("map");
+        }
+    }
     Connections {
         target: shell.actions.search
 

@@ -5,17 +5,21 @@
 // the user's choice and the Mapbox token, and what the map plugin and the
 // sprites are given.
 
+#include <QList>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <utility>
 
 #include "catalog_test_support.hpp"
 #include "fake_keychain.hpp"
@@ -156,7 +160,12 @@ TEST_CASE("the picker's rows choose a basemap or the theme's",
   QObject::connect(&rig.map, &MapSettings::choiceChanged, [&] { ++choices; });
   CHECK(MapSettings::basemapNames() ==
         QStringList{QStringLiteral("Positron"), QStringLiteral("Dark"),
-                    QStringLiteral("Liberty"), QStringLiteral("Mapbox")});
+                    QStringLiteral("Liberty"), QStringLiteral("Mapbox"),
+                    QStringLiteral("Mapbox Streets"),
+                    QStringLiteral("Mapbox Outdoors"),
+                    QStringLiteral("Mapbox Satellite"),
+                    QStringLiteral("Mapbox Satellite with labels")});
+  CHECK(MapSettings::serviceRows() == QList<int>{0, 3});
   CHECK(rig.map.chosenIndex() == -1);
 
   rig.map.chooseIndex(2);
@@ -166,7 +175,7 @@ TEST_CASE("the picker's rows choose a basemap or the theme's",
   CHECK(choices == 1);
 
   // Rows that are none change nothing.
-  rig.map.chooseIndex(4);
+  rig.map.chooseIndex(8);
   rig.map.chooseIndex(-2);
   CHECK(rig.map.chosenIndex() == 2);
   CHECK(choices == 1);
@@ -202,8 +211,13 @@ TEST_CASE("each service's styles are its plugin's, in table order",
             QStringLiteral("https://tiles.openfreemap.org/styles/dark"),
             QStringLiteral("https://tiles.openfreemap.org/styles/liberty")});
   CHECK(MapSettings::styleUrls(MapSettings::Service::Mapbox) ==
-        QStringList{QStringLiteral("mapbox://styles/mapbox/light-v10"),
-                    QStringLiteral("mapbox://styles/mapbox/dark-v10")});
+        QStringList{
+            QStringLiteral("mapbox://styles/mapbox/light-v10"),
+            QStringLiteral("mapbox://styles/mapbox/dark-v10"),
+            QStringLiteral("mapbox://styles/mapbox/streets-v11"),
+            QStringLiteral("mapbox://styles/mapbox/outdoors-v11"),
+            QStringLiteral("mapbox://styles/mapbox/satellite-v9"),
+            QStringLiteral("mapbox://styles/mapbox/satellite-streets-v11")});
   CHECK(rig.map.service() == MapSettings::Service::OpenFreeMap);
   CHECK(rig.map.attribution() ==
         QStringLiteral("© OpenFreeMap © OpenMapTiles "
@@ -250,6 +264,49 @@ TEST_CASE("Mapbox with a checked token: its plugin, the theme's style",
   CHECK(rig.map.mapboxToken().isEmpty());
   CHECK(rig.token_changes == 2);
   CHECK(rig.toasts.rowCount({}) == 0);
+}
+
+// Main.qml makes the map again when the service or the token changes.
+TEST_CASE("from one Mapbox basemap to another only the map type changes",
+          "[app][map_settings]") {
+  Rig rig;
+  rig.save_token();
+  rig.map.choose(Basemap::mapbox);
+  CHECK_FALSE(rig.map.imagery());
+  const int tokens = rig.token_changes;
+  const std::size_t asked = rig.check.asked.size();
+  const std::array rows{
+      std::pair{Basemap::mapbox_streets, 2},
+      std::pair{Basemap::mapbox_outdoors, 3},
+      std::pair{Basemap::mapbox_satellite, 4},
+      std::pair{Basemap::mapbox_satellite_streets, 5},
+      std::pair{Basemap::mapbox, 0},
+  };
+  int changes = rig.changes;
+  for (const auto& [basemap, map_type] : rows) {
+    rig.map.choose(basemap);
+    CHECK(rig.map.shown() == basemap);
+    CHECK(rig.map.mapTypeIndex() == map_type);
+    CHECK(rig.changes == ++changes);
+    CHECK(rig.map.imagery() == mov::view::info(basemap).imagery);
+    CHECK(rig.map.attribution().contains(QStringLiteral("© Maxar")) ==
+          rig.map.imagery());
+    CHECK(rig.map.attributionLogo() ==
+          QStringLiteral("images/mapbox-logo.svg"));
+    CHECK_FALSE(rig.map.diskCache());
+    CHECK(rig.map.service() == MapSettings::Service::Mapbox);
+    CHECK(rig.map.mapboxToken() == token_text);
+  }
+  CHECK(rig.token_changes == tokens);
+  CHECK(rig.check.asked.size() == asked);
+  CHECK(rig.toasts.rowCount({}) == 0);
+
+  // The satellite styles have one look: the theme changes nothing shown.
+  rig.map.choose(Basemap::mapbox_satellite);
+  changes = rig.changes;
+  set_theme(rig.store, mov::view::ThemePreference::dark);
+  CHECK(rig.map.mapTypeIndex() == 4);
+  CHECK(rig.changes == changes);
 }
 
 namespace {
@@ -437,7 +494,8 @@ TEST_CASE("without a usable token, a toast offers OpenFreeMap",
   CHECK(rig.toasts
             .data(rig.toasts.index(0, 0),
                   mov::app::NotificationListModel::ActionsRole)
-            .toStringList() == QStringList{QStringLiteral("Use OpenFreeMap")});
+            .toStringList() == QStringList{QStringLiteral("Use OpenFreeMap"),
+                                           QStringLiteral("Open Settings")});
 
   SECTION("its action follows the theme again") {
     rig.toasts.act(0, 0);
@@ -463,6 +521,36 @@ TEST_CASE("without a usable token, a toast offers OpenFreeMap",
         [&rig] { return rig.toasts.rowCount({}) == 1; }, 10s));
     CHECK(toast_body(rig.toasts, 0)
               .startsWith(QStringLiteral("Mapbox needs your access token.")));
+  }
+
+  SECTION("each further pick of a Mapbox basemap says it again") {
+    rig.toasts.dismiss(0);
+    rig.map.choose(Basemap::mapbox_satellite);
+    REQUIRE(rig.toasts.rowCount({}) == 1);
+    CHECK(toast_body(rig.toasts, 0)
+              .startsWith(QStringLiteral("Mapbox needs your access token.")));
+    // While it is up, it is not doubled.
+    rig.map.choose(Basemap::mapbox_streets);
+    CHECK(rig.toasts.rowCount({}) == 1);
+    // The same row again.
+    rig.toasts.dismiss(0);
+    rig.map.choose(Basemap::mapbox_streets);
+    REQUIRE(rig.toasts.rowCount({}) == 1);
+    // Its action answers for the latest pick.
+    rig.toasts.act(0, 0);
+    CHECK(rig.store.current().preferences.basemap == std::nullopt);
+    CHECK(rig.toasts.rowCount({}) == 0);
+    CHECK(rig.check.asked.empty());
+  }
+
+  SECTION("its other action asks for the settings, and keeps the pick") {
+    int asked = 0;
+    QObject::connect(&rig.map, &MapSettings::settingsRequested,
+                     [&asked] { ++asked; });
+    rig.toasts.act(0, 1);
+    CHECK(asked == 1);
+    CHECK(rig.store.current().preferences.basemap == Basemap::mapbox);
+    CHECK(rig.map.fallback());
   }
 
   SECTION("another basemap takes it back") {
