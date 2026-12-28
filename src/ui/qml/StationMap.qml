@@ -213,6 +213,14 @@ Item {
         visible: QuietFocus.isRinged(mapView)
 
         FocusRing {}
+        // Over satellite imagery the ring's color alone may be the ground's.
+        Rectangle {
+            anchors.fill: parent
+            visible: mapView.appState.mapSettings.imagery
+            color: "transparent"
+            border.color: Tokens.surfaceSolid
+            border.width: Tokens.focusRingWidth
+        }
     }
 
     // Taps and hovers on the stations (§5.5), over the whole map.

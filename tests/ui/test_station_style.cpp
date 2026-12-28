@@ -183,7 +183,7 @@ TEST_CASE("a map layer gives its expressions for QML", "[station-style]") {
   SECTION("a gauge is filled; a prediction is a ring of the fill color") {
     const QColor fill{0x12, 0xab, 0x34};
     const QColor stroke{Qt::white};
-    const QJsonObject gauge = ndbc.circlePaint(fill, stroke);
+    const QJsonObject gauge = ndbc.circlePaint(fill, stroke, Qt::transparent);
     CHECK(gauge["circle-color"].toString() == "rgba(18, 171, 52, 1)");
     CHECK(gauge["circle-stroke-color"].toString() == "rgba(255, 255, 255, 1)");
     CHECK(gauge["circle-radius"].toArray() ==
@@ -193,11 +193,16 @@ TEST_CASE("a map layer gives its expressions for QML", "[station-style]") {
           R"(["case",["==",["get","active"],false],0.45,1])");
     CHECK(gauge["circle-stroke-opacity"] == gauge["circle-opacity"]);
 
-    const QJsonObject ring = predictions.circlePaint(fill, stroke);
+    const QJsonObject ring =
+        predictions.circlePaint(fill, stroke, Qt::transparent);
     CHECK(ring["circle-color"].toString() == "rgba(0, 0, 0, 0)");
     CHECK(ring["circle-stroke-color"].toString() == "rgba(18, 171, 52, 1)");
     CHECK(ring["circle-radius"].toArray() ==
           mov::ui::circle_radius_expression(mov::view::MarkerKind::prediction));
+    // Over satellite imagery it has a color inside; a gauge has its fill.
+    CHECK(predictions.circlePaint(fill, stroke, stroke)["circle-color"] ==
+          "rgba(255, 255, 255, 1)");
+    CHECK(ndbc.circlePaint(fill, stroke, stroke) == gauge);
   }
 
   SECTION("the style ids are style_ids'") {
@@ -259,7 +264,7 @@ TEST_CASE("a map layer gives its expressions for QML", "[station-style]") {
     CHECK(compact(QJsonArray::fromVariantList(none.filter(every_type))) ==
           R"(["any"])");
     CHECK(compact(none.circleLayout(every_type)) == R"({"visibility":"none"})");
-    CHECK(none.circlePaint(Qt::red, Qt::white).isEmpty());
+    CHECK(none.circlePaint(Qt::red, Qt::white, Qt::white).isEmpty());
     CHECK(none.glyphLayout(every_type, 1.0).isEmpty());
   }
 }
@@ -387,6 +392,45 @@ TEST_CASE("a ring sits outside the largest marker", "[station-style]") {
   CHECK(paint["circle-stroke-color"] == "rgba(31, 111, 235, 1)");
   CHECK(style.ringPaint(StationStyle::RingLayer::HoverRing,
                         Qt::black)["circle-stroke-width"] == 2.0);
+}
+
+// Over satellite imagery (docs/gui-design.md §5.2).
+TEST_CASE("a ring's halo fills its gap to the marker and shows outside it",
+          "[station-style]") {
+  const StationStyle style;
+  for (const auto& [layer, width] :
+       {std::pair{StationStyle::RingLayer::HoverRing, 2.0},
+        std::pair{StationStyle::RingLayer::SelectionRing, 3.0}}) {
+    const QJsonObject halo = style.ringHaloPaint(layer, Qt::white);
+    const QJsonObject ring = style.ringPaint(layer, Qt::black);
+    CHECK(halo["circle-color"] == "rgba(0, 0, 0, 0)");
+    CHECK(halo["circle-stroke-color"] == "rgba(255, 255, 255, 1)");
+    // ["case", ["has", "letter"], a member's, another station's].
+    const QJsonArray widths = halo["circle-stroke-width"].toArray();
+    REQUIRE(widths.size() == 4);
+    const QJsonArray halos = halo["circle-radius"].toArray();
+    const QJsonArray rings = ring["circle-radius"].toArray();
+    REQUIRE(halos.size() == rings.size());
+    const auto stops = mov::view::radius_stops(mov::view::MarkerKind::gauge);
+    for (std::size_t i = 0; i < stops.size(); ++i) {
+      const qsizetype at = 4 + (2 * static_cast<qsizetype>(i));
+      const QJsonArray from = halos.at(at).toArray();
+      const QJsonArray drawn = rings.at(at).toArray();
+      // Round a member, whose marks have their halo, from the ring on.
+      CHECK(from.at(2) == drawn.at(2));
+      CHECK(from.at(3).toDouble() == stops[i].radius.value());
+      for (const qsizetype which : {2, 3}) {
+        CHECK(from.at(which).toDouble() + widths.at(which).toDouble() ==
+              Catch::Approx(drawn.at(which).toDouble() + width + 1.0));
+      }
+    }
+  }
+  CHECK(style.ringHaloLayerId(StationStyle::RingLayer::HoverRing) ==
+        "hover-ring-halo");
+  CHECK(style.ringHaloLayerId(StationStyle::RingLayer::SelectionRing) ==
+        "selection-ring-halo");
+  CHECK(compact(style.ringHaloLayout(true)) == R"({"visibility":"visible"})");
+  CHECK(compact(style.ringHaloLayout(false)) == R"({"visibility":"none"})");
 }
 
 // docs/chart-design.md §7.3.

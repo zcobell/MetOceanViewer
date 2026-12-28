@@ -81,6 +81,7 @@ qt_add_qml_module(
         Menu.qml
         MenuField.qml
         MenuRow.qml
+        MapPalette.qml
         MenuSeparator.qml
         ModalHost.qml
         MonthCalendar.qml

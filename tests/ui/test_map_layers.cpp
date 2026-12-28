@@ -16,6 +16,8 @@
 #include <qpa/qplatformdrag.h>
 #include <qpa/qwindowsysteminterface.h>
 
+#include <QByteArray>
+#include <QByteArrayList>
 #include <QColor>
 #include <QCoreApplication>
 #include <QDir>
@@ -136,6 +138,8 @@ const QColor dark_background{0x20, 0x26, 0x2e};
 const QColor liberty_background{0xf5, 0xe6, 0xc8};
 // basemap-mapbox-{light,dark}-style.json: Mapbox's two, its service's order.
 const QColor mapbox_light_background{0xd8, 0xf0, 0xdc};
+const QColor mapbox_streets_background{0xe2, 0xcf, 0xe8};
+const QColor mapbox_outdoors_background{0xcf, 0xe3, 0xb4};
 
 [[nodiscard]] QString fixture_url(const char* name) {
   return QUrl::fromLocalFile(QString::fromStdString(
@@ -261,6 +265,59 @@ mov::test::providers::FakeResponse refuse(
       .what = mov::fetch::TransportErrc::host_not_found};
 }
 
+// A satellite style in the place of Mapbox's, in `dir`; its URL. A raster
+// source of JPEG tiles, as Mapbox's is: each the made-up imagery-tile.jpg
+// (water, woods, fields, beaches and clouds). With `labels`, a white road
+// drawn over it, as Mapbox's satellite-streets draws its vector layers.
+[[nodiscard]] QString write_satellite_style(
+    const std::filesystem::path& dir, bool labels,
+    const QString& tiles = fixture_url("imagery-tile.jpg")) {
+  QJsonObject sources{{"mapbox", QJsonObject{{"type", "raster"},
+                                             {"tiles", QJsonArray{tiles}},
+                                             {"tileSize", 256},
+                                             {"maxzoom", 22}}}};
+  QJsonArray layers{
+      QJsonObject{{"id", "background"},
+                  {"type", "background"},
+                  {"paint", QJsonObject{{"background-color", "#0a1531"}}}},
+      QJsonObject{{"id", "satellite"},
+                  {"type", "raster"},
+                  {"source", "mapbox"},
+                  {"paint", QJsonObject{{"raster-fade-duration", 0}}}}};
+  if (labels) {
+    const QJsonArray road{QJsonArray{-179.0, 30.0}, QJsonArray{179.0, 30.0}};
+    sources.insert("road",
+                   QJsonObject{{"type", "geojson"},
+                               {"data", QJsonObject{{"type", "LineString"},
+                                                    {"coordinates", road}}}});
+    layers.append(QJsonObject{
+        {"id", "road"},
+        {"type", "line"},
+        {"source", "road"},
+        {"paint", QJsonObject{{"line-color", "#ffffff"}, {"line-width", 4}}}});
+  }
+  const std::filesystem::path path =
+      dir / (labels ? "satellite-streets.json" : "satellite.json");
+  std::ofstream{path} << QJsonDocument{QJsonObject{{"version", 8},
+                                                   {"sources", sources},
+                                                   {"layers", layers}}}
+                             .toJson()
+                             .toStdString();
+  return QUrl::fromLocalFile(QString::fromStdU16String(path.u16string()))
+      .toString();
+}
+
+// Mapbox's styles as the tests have them, in its service's order.
+[[nodiscard]] QStringList local_mapbox_styles(
+    const std::filesystem::path& dir) {
+  return {fixture_url("basemap-mapbox-light-style.json"),
+          fixture_url("basemap-mapbox-dark-style.json"),
+          fixture_url("basemap-mapbox-streets-style.json"),
+          fixture_url("basemap-mapbox-outdoors-style.json"),
+          write_satellite_style(dir, false),
+          write_satellite_style(dir, true)};
+}
+
 // What a MapRig is made with.
 struct MapRigOptions {
   // OpenFreeMap's real basemaps (network) instead of the local ones.
@@ -269,7 +326,8 @@ struct MapRigOptions {
   QString light_basemap = {};
   // The data providers' requests get its answers.
   mov::test::providers::FakeTransport::Script answer = refuse;
-  // Mapbox's styles (light, dark); local fixtures when empty.
+  // The first of Mapbox's styles, in its service's order; the local ones for
+  // the rest.
   QStringList mapbox_styles = {};
   // How the token is checked: by nobody (every token unverified) unless a
   // test checks it.
@@ -277,6 +335,7 @@ struct MapRigOptions {
   // A token stored, with Mapbox picked, before the window opens: a start
   // of a Mapbox user.
   std::optional<std::string> stored_mapbox_token = std::nullopt;
+  mov::view::Basemap stored_basemap = mov::view::Basemap::mapbox;
   // The glyphs' sprites cannot be written until store_sprites().
   bool sprites_held = false;
 };
@@ -298,7 +357,7 @@ std::optional<BundledLayers>& bundled_layers() {
 // network.
 class MapRig {
  public:
-  explicit MapRig(MapRigOptions options = {})
+  explicit MapRig(const MapRigOptions& options = {})
       : dir_{},
         root_{root_options(dir_, options), options.mapbox_check},
         warnings_{root_.engine()} {
@@ -313,11 +372,9 @@ class MapRig {
             static_cast<qsizetype>(mov::view::service_styles(
                                        mov::view::BasemapService::openfreemap)
                                        .count));
-    QStringList mapbox_styles = std::move(options.mapbox_styles);
-    if (mapbox_styles.isEmpty()) {
-      mapbox_styles = {fixture_url("basemap-mapbox-light-style.json"),
-                       fixture_url("basemap-mapbox-dark-style.json")};
-    }
+    const QStringList mapbox_styles =
+        options.mapbox_styles +
+        local_mapbox_styles(dir_.path()).mid(options.mapbox_styles.size());
     REQUIRE(mapbox_styles.size() ==
             static_cast<qsizetype>(
                 mov::view::service_styles(mov::view::BasemapService::mapbox)
@@ -614,7 +671,9 @@ class MapRig {
       std::filesystem::create_directories(dir.path() / "secrets");
       REQUIRE(mov::io::write_key_file(dir.path() / "secrets" / "mapbox-token",
                                       *rig.stored_mapbox_token));
-      std::ofstream{dir.path() / "settings.ini"} << "[map]\nbasemap=mapbox\n";
+      std::ofstream{dir.path() / "settings.ini"}
+          << "[map]\nbasemap="
+          << mov::view::info(rig.stored_basemap).setting_value << '\n';
     }
     if (rig.sprites_held) {
       // A file where their directory would be.
@@ -1012,6 +1071,43 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
 }
 
 namespace {
+namespace imagery {
+
+// Whether the frame's left half, clear of the cards and controls, has the
+// tile's water, woods and clouds.
+[[nodiscard]] bool shows(const QImage& frame) {
+  int water = 0;
+  int woods = 0;
+  int clouds = 0;
+  for (int y = frame.height() / 4; y < frame.height() * 3 / 4; y += 5) {
+    for (int x = frame.width() / 8; x < frame.width() / 2; x += 5) {
+      const QColor c = frame.pixelColor(x, y);
+      water += c.blue() > c.green() + 25 and c.green() > c.red() ? 1 : 0;
+      woods += c.green() > c.blue() + 10 and c.green() > c.red() + 5 ? 1 : 0;
+      clouds += near_colour(c, QColor{252, 252, 252}, 4) ? 1 : 0;
+    }
+  }
+  constexpr int least = 40;
+  return water > least and woods > least and clouds > least;
+}
+
+// The texts of the attribution's links, in order.
+[[nodiscard]] QStringList attribution_of(QQuickItem& attribution) {
+  QStringList texts;
+  const auto visit = [&texts](const auto& self, QQuickItem& item) -> void {
+    if (item.objectName() == QLatin1String("attributionLink")) {
+      texts.append(item.property("text").toString());
+    }
+    for (QQuickItem* const child : item.childItems()) {
+      self(self, *child);
+    }
+  };
+  visit(visit, attribution);
+  return texts;
+}
+
+}  // namespace imagery
+
 namespace startup {
 
 using mov::providers::test::LocalHttpServer;
@@ -1146,6 +1242,41 @@ TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
   CHECK_FALSE(messages.any_contains(startup::stored_token));
 }
 
+// A start on another of Mapbox's styles asks for that one and no other, so
+// that none is counted on the user's account for nothing.
+TEST_CASE("A start on Mapbox Satellite asks for that style only",
+          "[map-layers][mapbox-start][mapbox-styles]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir styles_dir;
+  // "/0" to "/5": the style's place in its service's order.
+  QByteArrayList bodies;
+  for (const QString& url : local_mapbox_styles(styles_dir.path())) {
+    QFile file{QUrl{url}.toLocalFile()};
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    bodies.append(file.readAll());
+  }
+  const startup::LocalHttpServer server{
+      [&bodies](const startup::ReceivedRequest& request) {
+        return startup::ServerReply{
+            .headers = {{"Content-Type", "application/json"}},
+            .body = bodies.value(request.target.mid(1).toInt())};
+      }};
+  QStringList urls;
+  for (qsizetype i = 0; i < bodies.size(); ++i) {
+    urls.append(server.url(QByteArray{"/"} + QByteArray::number(i)).toString());
+  }
+  MapRig rig{{.mapbox_styles = urls,
+              .stored_mapbox_token = startup::stored_token,
+              .stored_basemap = mov::view::Basemap::mapbox_satellite}};
+  CHECK(rig.wait_for_frame(imagery::shows, "satellite-start.png"));
+  CHECK(rig.maps_made() == 1);
+  REQUIRE_FALSE(server.requests().empty());
+  CHECK(std::ranges::all_of(server.requests(), [](const auto& request) {
+    return request.target == "/4";
+  }));
+  CHECK_FALSE(std::filesystem::exists(startup::tile_db(rig)));
+}
+
 // Mapbox not reached at the start: OpenFreeMap (its cached tiles) and a
 // toast, then Mapbox once it answers.
 TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
@@ -1181,6 +1312,125 @@ TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
   REQUIRE(mov::test::drive_until([&] { return rig.maps_made() == 3; }, 30s));
   CHECK(settings.service() == mov::app::MapSettings::Service::Mapbox);
   CHECK_FALSE(messages.any_contains(startup::stored_token));
+}
+
+// Decision 148: from one Mapbox style to another the map stays, and Mapbox is
+// not asked about the token again; the raster style's marks are drawn for
+// imagery, in both themes.
+TEST_CASE("One map shows each of Mapbox's styles in turn",
+          "[map-layers][mapbox-styles]") {
+  mov::test::require_maplibre_provider();
+  const startup::LocalHttpServer mapbox{startup::accepts};
+  MapRig rig{{.mapbox_check = startup::api_at(mapbox.port()),
+              .stored_mapbox_token = startup::stored_token}};
+  rig.layers().set_shown(every_type);
+  mov::app::MapSettings& settings = *rig.state().mapSettings();
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return rig.state().mapbox()->state() ==
+               mov::app::MapboxSetting::State::Accepted;
+      },
+      30s));
+  const std::size_t asked = mapbox.requests().size();
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
+  const QGeoCoordinate gauge = mov::test::must(
+      isolated(coops, has("noaa_coops.water_level"), coops, clearance_m));
+  const QColor fill = rig.token("coops");
+  rig.look_at(gauge, dot_zoom);
+  const auto shows_gauge_on = [&](const QColor& ground, const char* name) {
+    return rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(gauge);
+          return near_colour(frame.pixelColor(centre), fill) and
+                 near_colour(frame.pixelColor(centre + QPoint{12, 0}), ground);
+        },
+        name);
+  };
+  auto* const attribution =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("attribution"));
+  REQUIRE(attribution != nullptr);
+  const QStringList street_links{QStringLiteral("© Mapbox"),
+                                 QStringLiteral("© OpenStreetMap"),
+                                 QStringLiteral("Improve this map")};
+  const QStringList satellite_links{
+      QStringLiteral("© Mapbox"), QStringLiteral("© OpenStreetMap"),
+      QStringLiteral("© Maxar"), QStringLiteral("Improve this map")};
+
+  CHECK(shows_gauge_on(mapbox_light_background, "styles-light.png"));
+  settings.choose(mov::view::Basemap::mapbox_streets);
+  CHECK(shows_gauge_on(mapbox_streets_background, "styles-streets.png"));
+  settings.choose(mov::view::Basemap::mapbox_outdoors);
+  CHECK(shows_gauge_on(mapbox_outdoors_background, "styles-outdoors.png"));
+  CHECK(imagery::attribution_of(*attribution) == street_links);
+
+  // From a vector style to a raster one.
+  for (const auto basemap : {mov::view::Basemap::mapbox_satellite,
+                             mov::view::Basemap::mapbox_satellite_streets}) {
+    INFO(mov::view::info(basemap).name);
+    settings.choose(basemap);
+    for (const auto theme : {mov::app::Appearance::Theme::Light,
+                             mov::app::Appearance::Theme::Dark}) {
+      rig.state().appearance()->setTheme(theme);
+      CHECK(rig.wait_for_frame(
+          [&](const QImage& frame) {
+            // The light theme's marker in both themes.
+            return imagery::shows(frame) and
+                   near_colour(frame.pixelColor(rig.pixel_of(gauge)), fill);
+          },
+          "styles-satellite.png"));
+    }
+    CHECK(imagery::attribution_of(*attribution) == satellite_links);
+    CHECK(rig.window()
+              .findChild<QQuickItem*>(QStringLiteral("attributionLogo"))
+              ->isVisible());
+    rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  }
+  // And back.
+  settings.choose(mov::view::Basemap::mapbox_streets);
+  CHECK(shows_gauge_on(mapbox_streets_background, "styles-streets-again.png"));
+  CHECK(rig.maps_made() == 1);
+  CHECK(mapbox.requests().size() == asked);
+}
+
+// docs/gui-design.md §5.1: the longest attribution, in the least window, beside
+// the Details card or not.
+TEST_CASE("The satellite styles' attribution fits the least window",
+          "[map-layers][mapbox-styles]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.stored_mapbox_token = startup::stored_token,
+              .stored_basemap = mov::view::Basemap::mapbox_satellite}};
+  rig.window().resize(960, 600);
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.map().height() == 600; }, 5s));
+  const auto item = [&rig](const char* name) {
+    auto* const found =
+        rig.window().findChild<QQuickItem*>(QString::fromUtf8(name));
+    REQUIRE(found != nullptr);
+    return found;
+  };
+  for (const bool details : {false, true}) {
+    INFO("details " << details);
+    if (details) {
+      const auto pensacola =
+          mov::core::StationId<mov::core::provider::Coops>::make("8729840");
+      REQUIRE(pensacola.has_value());
+      rig.state().selection()->select(
+          mov::view::CatalogRef<mov::core::provider::Coops>{.id = *pensacola});
+      REQUIRE(mov::test::drive_until(
+          [&] { return item("detailsFrame")->isVisible(); }, 10s));
+    }
+    REQUIRE(rig.wait_for_settled_frames(20s));
+    const QRectF strip = mov::test::scene_rect(*item("attribution"));
+    CHECK(QRectF{0, 0, 960, 600}.contains(strip));
+    CHECK(strip.width() < 480);
+    for (const char* const name : {"scaleBar", "mapControls", "detailsFrame"}) {
+      INFO(name);
+      if (item(name)->isVisible()) {
+        CHECK_FALSE(mov::test::scene_rect(*item(name)).intersects(strip));
+      }
+    }
+  }
 }
 
 // Mapbox refuses the stored token: OpenFreeMap, and the toast says why.
@@ -2678,4 +2928,94 @@ TEST_CASE("Screenshot of the main window on Mapbox",
   WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
                                       "map-mapbox-light.png")
                              .toStdString());
+}
+
+// Saves mapbox-styles-*.png for review: the satellite style's place under
+// markers, a selected station and compared ones, in both themes; the map's
+// menu of styles, and Settings' picker. The imagery is the made-up tile, or
+// MOV_IMAGERY_TILES, a URL template of tiles ("file:///.../{z}-{y}-{x}").
+TEST_CASE("Screenshots of the satellite style and the pickers",
+          "[.][screenshot][mapbox-styles-screenshot]") {
+  mov::test::require_maplibre_provider();
+  using Theme = mov::app::Appearance::Theme;
+  const mov::test::ScratchDir styles_dir;
+  const std::optional<std::string> tiles = mov::test::env("MOV_IMAGERY_TILES");
+  QStringList styles = local_mapbox_styles(styles_dir.path()).first(4);
+  if (tiles) {
+    styles.append(write_satellite_style(styles_dir.path(), false,
+                                        QString::fromStdString(*tiles)));
+  }
+  MapRig rig{{.answer = mov::test::providers::answer,
+              .mapbox_styles = styles,
+              .stored_mapbox_token = startup::stored_token,
+              .stored_basemap = mov::view::Basemap::mapbox_satellite}};
+  const auto shoot = [&rig](const std::string& name) {
+    mov::app::NotificationListModel& toasts = *rig.state().notifications();
+    while (toasts.rowCount({}) > 0) {
+      toasts.dismiss(0);
+    }
+    if (not rig.wait_for_settled_frames(20s)) {
+      WARN("The map was still changing after 20 s");
+    }
+    WARN("Screenshot: " << MapRig::save(
+                               rig.window().grabWindow(),
+                               ("mapbox-styles-" + name + ".png").c_str())
+                               .toStdString());
+  };
+  const auto invoke = [&rig](const char* name, const char* method) {
+    auto* const object =
+        rig.window().findChild<QObject*>(QString::fromUtf8(name));
+    REQUIRE(object != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(object, method));
+  };
+  const auto pensacola = compare::gauge();
+  const auto creek = compare::ref<mov::core::provider::Usgs>("USGS-02376115");
+  const auto perdido = compare::ref<compare::Ndbc>("PPTA1");
+  for (const bool dark : {false, true}) {
+    rig.state().appearance()->setTheme(dark ? Theme::Dark : Theme::Light);
+    const std::string theme = dark ? "dark" : "light";
+    mov::app::CompareSet& set = rig.state().compare().set();
+    rig.state().selection()->clear();
+    rig.window().resize(1280, 800);
+    rig.look_at(QGeoCoordinate{30.4, -87.2}, 10.4);
+    shoot(theme + "-markers");
+    rig.state().selection()->select(pensacola);
+    rig.look_at(QGeoCoordinate{30.4, -87.0}, 10.4);
+    shoot(theme + "-selected");
+    rig.state().selection()->clear();
+    set.add(pensacola);
+    set.add(creek);
+    set.add(perdido);
+    shoot(theme + "-compared");
+    for (const auto& station : {pensacola, creek, perdido}) {
+      set.remove(compare::member_of(rig, station));
+    }
+    rig.state().selection()->select(pensacola);
+    rig.window().resize(960, 600);
+    REQUIRE(
+        mov::test::drive_until([&] { return rig.map().height() == 600; }, 5s));
+    invoke("basemapMenu", "open");
+    shoot(theme + "-menu-least-window");
+    invoke("basemapMenu", "close");
+    rig.state().selection()->clear();
+    invoke("basemapMenu", "open");
+    shoot(theme + "-menu");
+    invoke("basemapMenu", "close");
+    auto* const settings =
+        rig.window().findChild<QObject*>(QStringLiteral("settingsDialog"));
+    REQUIRE(settings != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(settings, "openAt",
+                                      Q_ARG(QString, QStringLiteral("map"))));
+    REQUIRE(mov::test::drive_until(
+        [&] { return settings->property("opened").toBool(); }, 10s));
+    auto* const picker =
+        rig.window().findChild<QQuickItem*>(QStringLiteral("basemapPicker"));
+    REQUIRE(picker != nullptr);
+    rig.click_at(
+        picker->mapToScene(QPointF{picker->width() / 2, picker->height() / 2}));
+    shoot(theme + "-settings");
+    REQUIRE(QMetaObject::invokeMethod(settings, "close"));
+    REQUIRE(mov::test::drive_until(
+        [&] { return not settings->property("visible").toBool(); }, 10s));
+  }
 }

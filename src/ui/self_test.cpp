@@ -3,12 +3,17 @@
 
 #include "mov/ui/self_test.hpp"
 
+#include <QBuffer>
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QGeoServiceProvider>
 #include <QGuiApplication>
+#include <QIODevice>
 #include <QIcon>
+#include <QImage>
+#include <QImageReader>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QSqlDatabase>
@@ -126,6 +131,22 @@ using Outcome = std::expected<std::string, std::string>;
     return std::unexpected{std::string{"empty (no SVG image plugin?)"}};
   }
   return "renders";
+}
+
+// Mapbox's satellite tiles are JPEG, which MapLibre decodes with Qt's image
+// format plugins: written and read back, so that the plugin itself is asked.
+[[nodiscard]] Outcome check_jpeg() {
+  QImage drawn{16, 16, QImage::Format_RGB32};
+  drawn.fill(Qt::gray);
+  QByteArray bytes;
+  QBuffer buffer{&bytes};
+  if (not buffer.open(QIODevice::WriteOnly) or not drawn.save(&buffer, "JPG") or
+      QImage::fromData(bytes).size() != drawn.size()) {
+    return std::unexpected{
+        "no JPEG image plugin (formats: " +
+        QImageReader::supportedImageFormats().join(", ").toStdString() + ")"};
+  }
+  return "decodes";
 }
 
 // The basemap and its tiles are HTTPS.
@@ -287,6 +308,7 @@ bool run_self_test(std::ostream& out, const FontRegistration& fonts) {
       report(out, "QML module", check_main_qml()),
       report(out, "file dialog fallback", check_file_dialog_fallback()),
       report(out, "window icon", check_window_icon()),
+      report(out, "satellite tile format", check_jpeg()),
       report(out, "fonts", check_fonts(fonts)),
       report(out, "TLS", check_tls()),
       report(out, "SQL driver", check_sqlite()),

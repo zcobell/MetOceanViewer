@@ -1,0 +1,12 @@
+{
+  "version": 8,
+  "name": "Background only, the place of Mapbox's outdoors style: one opaque colour, no sources, no network",
+  "sources": {},
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {"background-color": "#cfe3b4"}
+    }
+  ]
+}

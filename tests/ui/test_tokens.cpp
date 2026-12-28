@@ -25,6 +25,7 @@
 #include <tuple>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "control_checklist.hpp"
 #include "mov/app/chart_color.hpp"
@@ -352,6 +353,101 @@ TEST_CASE("Compare marks and the rings round them stand out from their halo",
       check_at_least(tokens, "selectionRing", "markerStroke", 3.0);
       check_at_least(tokens, "hoverRing", "markerStroke", 3.0);
     }
+  }
+}
+
+// Satellite imagery has no color of its own to test on. These are the medians
+// of patches of the USGS National Map's public imagery (2026-12-27).
+TEST_CASE("The map's marks and labels read over satellite imagery",
+          "[ui][tokens][contrast]") {
+  struct Ground {
+    const char* name;
+    QColor color;
+  };
+  const std::array grounds{
+      Ground{.name = "ocean", .color = {0x0a, 0x15, 0x31}},
+      Ground{.name = "bay", .color = {0x36, 0x43, 0x50}},
+      Ground{.name = "shelf", .color = {0x29, 0x58, 0x90}},
+      Ground{.name = "forest", .color = {0x53, 0x5d, 0x42}},
+      Ground{.name = "field", .color = {0xa2, 0x8f, 0x7e}},
+      Ground{.name = "city", .color = {0xa3, 0xa5, 0x97}},
+      Ground{.name = "beach", .color = {0xed, 0xea, 0xe5}},
+      Ground{.name = "cloud", .color = {0xff, 0xff, 0xff}},
+  };
+
+  // The marks are the light theme's in both (StationMapStyle), each with an
+  // edge of markerStroke: a mark's two colors tell it from each other, and one
+  // of them from the ground. The least is white on the city's gray.
+  Tokens tokens;
+  const QColor edge = tokens.color("markerStroke");
+  std::vector<std::pair<std::string, QColor>> marks{
+      {"selectionRing", tokens.color("selectionRing")},
+      {"hoverRing", tokens.color("hoverRing")}};
+  for (const mov::view::NetworkInfo& network : mov::view::network_table) {
+    const std::string token{mov::core::to_token(network.source)};
+    marks.emplace_back(token, tokens.source_style(token, 0).first);
+  }
+  const QList<QColor> palette = tokens.colors("projectPalette");
+  for (qsizetype i = 0; i < palette.size(); ++i) {
+    marks.emplace_back("projectPalette " + std::to_string(i), palette[i]);
+  }
+  for (const auto& [name, color] : marks) {
+    check_at_least(color, name, edge, "markerStroke", 3.0);
+    for (const Ground& ground : grounds) {
+      INFO(name << " on " << ground.name);
+      CHECK(std::max(contrast(color, ground.color),
+                     contrast(edge, ground.color)) >= 2.4);
+    }
+  }
+
+  // The attribution's box is translucent, and the scale bar with its text.
+  for (const Theme& theme : themes) {
+    tokens.set("dark", theme.dark);
+    const auto opacity =
+        static_cast<float>(tokens.value("imageryOverlayOpacity").toDouble());
+    const auto laid = [opacity](QColor color, const QColor& ground) {
+      color.setAlphaF(opacity);
+      return over(color, ground);
+    };
+    const QColor text = tokens.color("textSecondary");
+    for (const Ground& ground : grounds) {
+      INFO("theme " << theme.name);
+      const QColor box = laid(tokens.color("surfaceSolid"), ground.color);
+      check_at_least(text, "the attribution", box, ground.name, 4.5);
+      check_at_least(laid(text, ground.color), "the scale", box, ground.name,
+                     4.5);
+    }
+  }
+}
+
+// The providers' colors are written once, by token (MapPalette.sources).
+TEST_CASE("Tokens.mapPalette has the theme's colors", "[ui][tokens]") {
+  QuickHarness harness;
+  const QObject* const probe =
+      &mov::test::require_loaded(harness.load_source(R"(
+import QtQuick
+import MetOceanViewer.Design
+
+Item {
+    readonly property MapPalette shown: Tokens.mapPalette(Tokens.dark)
+    readonly property bool same: shown.markerStroke === Tokens.markerStroke
+        && shown.selectionRing === Tokens.selectionRing
+        && shown.hoverRing === Tokens.hoverRing
+        && String(shown.projectPalette) === String(Tokens.projectPalette)
+        && shown.sourceFallback === Tokens.sourceFallback
+        && Object.keys(shown.sources).every(token =>
+            Qt.color(shown.sources[token]) === Tokens.sourceColor(token, 0))
+    readonly property int sources: Object.keys(shown.sources).length
+    readonly property bool apart: Tokens.mapPalette(false).selectionRing !== Tokens.mapPalette(true).selectionRing
+}
+)"));
+  for (const bool dark : {false, true}) {
+    mov::test::set_token_input(harness, "dark", dark);
+    INFO("dark " << dark);
+    CHECK(probe->property("same").toBool());
+    CHECK(probe->property("apart").toBool());
+    CHECK(std::cmp_equal(probe->property("sources").toInt(),
+                         mov::view::network_table.size()));
   }
 }
 

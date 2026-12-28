@@ -24,6 +24,7 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -33,6 +34,8 @@
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/map_marks.hpp"
+#include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -59,6 +62,7 @@
 #include "mov/ui/map/glyph_sprite.hpp"
 #include "mov/ui/map/station_style.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
+#include "mov/view/basemap.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_layer.hpp"
@@ -209,7 +213,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       {.id = std::string{mov::ui::project_style_ids.layer}, .type = "circle"});
   // Then the compared stations' rings, each over its halo, the highlighted
   // one's over the others', the hover's and the selection's ring, and over
-  // them all the compared stations' letters, the highlighted one's last
+  // them all the compared stations' letters, the highlighted one's last;
+  // the hover's and the selection's ring each over its halo
   // (docs/gui-design.md §5.2, layers 6 to 9).
   using mov::ui::CompareLayer;
   for (const bool highlighted : {false, true}) {
@@ -221,6 +226,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   }
   for (const mov::ui::Ring ring :
        {mov::ui::Ring::hover, mov::ui::Ring::selection}) {
+    expected.push_back(
+        {.id = std::string{mov::ui::halo_style_id(ring)}, .type = "circle"});
     expected.push_back(
         {.id = std::string{mov::ui::style_ids(ring).layer}, .type = "circle"});
   }
@@ -292,6 +299,125 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   }
   CHECK(letters == 12);
   CHECK(letter_images() == drawn);
+}
+
+// docs/gui-design.md §5.2: over satellite imagery the marks are the light
+// theme's in both themes, on halos and with the hollow ones filled.
+TEST_CASE("StationMapStyle draws the marks for the ground they lie on",
+          "[station-style]") {
+  mov::test::ManualTime time{start};
+  const mov::test::FakeZones zones{{"UTC"}};
+  const mov::test::ScratchDir dir;
+  const mov::app::SettingsReport report{};
+  mov::app::SettingsStore store{mov::view::UserSettings{}};
+  const mov::app::SettingsWriter writer{store, time, dir / "settings.ini",
+                                        mov::view::UserSettings{}};
+  mov::providers::Network network{
+      mov::providers::NetworkOptions{},
+      std::make_unique<mov::providers::QnamTransport>()};
+  mov::providers::CatalogStore catalogs{network, dir / "stations"};
+  mov::test::providers::DataProviderSet providers{network};
+  mov::providers::UpdateCheck update_check{network};
+  const mov::app::SecretStore secrets{
+      mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  mov::test::FakeMapboxCheck mapbox_check;
+  const std::filesystem::path map_cache_dir = dir / "map";
+  mov::ui::MapLibreTileCacheClearer clearer;
+  mov::app::NetcdfQueue netcdf;
+  QThreadPool image_pool;
+  mov::app::AppState state{{.clock = time,
+                            .timer_source = time,
+                            .chart_timers = time,
+                            .zones = zones,
+                            .settings_report = report,
+                            .settings_store = store,
+                            .settings_writer = writer,
+                            .catalogs = catalogs,
+                            .map_cache_dir = map_cache_dir,
+                            .tile_cache_clearer = clearer,
+                            .network = network,
+                            .providers = providers.refs(),
+                            .usgs_key_step = mov::app::no_usgs_key,
+                            .update_check = update_check,
+                            .secrets = secrets,
+                            .mapbox_check = mapbox_check,
+                            .netcdf = netcdf,
+                            .image_page = {},
+                            .image_pool = image_pool,
+                            .home_country = std::nullopt}};
+  mov::test::QuickHarness harness;
+  const QObject* const style = &mov::test::require_loaded(harness.load(
+      QStringLiteral("MetOceanViewer"), QStringLiteral("StationMapStyle"),
+      {{QStringLiteral("stationLayers"),
+        QVariant::fromValue(static_cast<QObject*>(state.stationLayers()))},
+       {QStringLiteral("mapSettings"),
+        QVariant::fromValue(static_cast<QObject*>(state.mapSettings()))},
+       {QStringLiteral("mapMarks"),
+        QVariant::fromValue(static_cast<QObject*>(state.mapMarks()))},
+       {QStringLiteral("projectLayers"),
+        QVariant::fromValue(static_cast<QObject*>(state.projectLayers()))},
+       {QStringLiteral("devicePixelRatio"), 1.0}}));
+  const auto paint = [style](std::string_view id, const char* key) {
+    const auto* const layer =
+        style->findChild<const QObject*>(QString::fromUtf8(id));
+    REQUIRE(layer != nullptr);
+    return layer->property("paint").toJsonObject()[key].toString();
+  };
+  const auto halo_shown = [style](mov::ui::Ring ring) {
+    const auto* const layer = style->findChild<const QObject*>(
+        QString::fromUtf8(mov::ui::halo_style_id(ring)));
+    REQUIRE(layer != nullptr);
+    return layer->property("layout").toJsonObject()["visibility"] == "visible";
+  };
+  using mov::ui::Ring;
+  using mov::view::CatalogLayer;
+  const std::string gauge = mov::ui::style_ids(CatalogLayer::usgs).circle;
+  const std::string prediction =
+      mov::ui::style_ids(CatalogLayer::coops_predictions).circle;
+  const std::string_view selection = mov::ui::style_ids(Ring::selection).layer;
+  const QString light_fill = paint(gauge, "circle-color");
+  const QString light_ring = paint(selection, "circle-stroke-color");
+  const QString hollow = QStringLiteral("rgba(0, 0, 0, 0)");
+  const QString white = QStringLiteral("rgba(255, 255, 255, 1)");
+  CHECK(paint(prediction, "circle-color") == hollow);
+  CHECK_FALSE(halo_shown(Ring::selection));
+
+  // The dark theme on its own basemap has its own colors.
+  mov::test::set_token_input(harness, "dark", true);
+  CHECK(paint(gauge, "circle-color") != light_fill);
+  CHECK(paint(selection, "circle-stroke-color") != light_ring);
+  CHECK_FALSE(halo_shown(Ring::selection));
+
+  REQUIRE(state.mapbox()->save(QStringLiteral("pk.test-token")));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        if (mapbox_check.waiting() > 0) {
+          mapbox_check.answer(mov::app::MapboxVerdict::accepted);
+        }
+        return not state.mapbox()->busy();
+      },
+      std::chrono::seconds{10}));
+  state.mapSettings()->choose(mov::view::Basemap::mapbox_satellite);
+  REQUIRE(state.mapSettings()->imagery());
+  for (const bool dark : {true, false}) {
+    INFO("dark " << dark);
+    mov::test::set_token_input(harness, "dark", dark);
+    CHECK(paint(gauge, "circle-color") == light_fill);
+    CHECK(paint(gauge, "circle-stroke-color") == white);
+    CHECK(paint(prediction, "circle-color") == white);
+    CHECK(paint(mov::ui::project_style_ids.layer, "circle-color") == white);
+    CHECK(paint(selection, "circle-stroke-color") == light_ring);
+    for (const Ring ring : {Ring::hover, Ring::selection}) {
+      CHECK(halo_shown(ring));
+      CHECK(paint(mov::ui::halo_style_id(ring), "circle-stroke-color") ==
+            white);
+    }
+  }
+
+  // Mapbox's street map is no imagery.
+  state.mapSettings()->choose(mov::view::Basemap::mapbox_streets);
+  CHECK(paint(prediction, "circle-color") == hollow);
+  CHECK_FALSE(halo_shown(Ring::hover));
 }
 
 TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
