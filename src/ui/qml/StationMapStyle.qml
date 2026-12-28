@@ -11,8 +11,8 @@ import MetOceanViewer.Design
 // S7): one GeoJSON source per provider, from StationLayers; one circle
 // layer per visual kind, filtered by the shown types; and, from
 // StationStyle.glyphMinZoom, the provider's glyph over each gauge, a
-// sprite drawn by GlyphSprite (§5.5). Colors come from Tokens through
-// StationStyle.css, so a theme switch is a paint change. Every style id
+// sprite drawn by GlyphSprite (§5.5). Colors come from Tokens.mapPalette
+// through StationStyle.css, so a theme switch is a paint change. Every style id
 // comes from StationStyle (style_ids); who owns which part of a marker's
 // look is written in station_style.hpp.
 //
@@ -22,8 +22,8 @@ import MetOceanViewer.Design
 // a mapSource whose token names its StationLayers.source); a circle
 // layer, and a glyph layer over a gauge, per row of the layer table
 // (StationStyle.layersBottomUp, each a mapLayer with its expressions). A
-// provider's color and glyph are its row of Tokens.sourceStyles, by its
-// token. So a new provider is table rows, and this file does not change.
+// provider's color is its row of MapPalette.sources and its glyph its row of
+// Tokens.sourceStyles, by its token. So a new provider is table rows, and this file does not change.
 //
 // Set as the MapView's `MapLibre.style`. The plugin applies parameters in
 // the order they are added and again, in that order, every time the
@@ -69,13 +69,21 @@ Style {
     readonly property string emptyFeatures: '{"type":"FeatureCollection","features":[]}'
     readonly property list<string> shown: root.stationLayers.shownTypes
 
+    // Over satellite imagery (docs/gui-design.md §5.2) the marks are the light
+    // theme's in both themes, the hollow ones have their outline's color
+    // inside, and the hover's and the selection's ring lie on a halo of it: the
+    // ground may have any color.
+    readonly property bool imagery: root.mapSettings.imagery
+    readonly property bool darkMarks: Tokens.dark && !root.imagery
+    readonly property MapPalette marks: Tokens.mapPalette(root.darkMarks)
+    readonly property color insideRings: root.imagery ? root.marks.markerStroke : "transparent"
+
     function features(geojson: string): string {
         return geojson.length > 0 ? geojson : root.emptyFeatures;
     }
-    // The style of the catalog provider whose token is `token`: its row of
-    // Tokens.sourceStyles.
-    function sourceStyle(token: string): var {
-        return Tokens.sourceStyle(token, 0);
+    // The color of the catalog provider whose token is `token`.
+    function sourceColor(token: string): color {
+        return root.marks.sources[token] ?? root.marks.sourceFallback;
     }
 
     StationStyle {
@@ -111,7 +119,7 @@ Style {
             color: letter.palette.compareSlotText
             discColor: letter.palette.compareSlots[letter.slot]
             glyphSize: expressions.compareLetterSize
-            // Tokens.markerStroke, the halo's color, in the letter's own theme.
+            // MapPalette.markerStroke, the halo's color, in the letter's own theme.
             outlineColor: letter.palette.surface
             outlineWidth: expressions.compareDiscOutline
             pixelSize: expressions.compareSpriteSize
@@ -210,7 +218,7 @@ Style {
             const token = source.token;
             const sprite = glyphSprite.createObject(root, {
                 name: source.glyphName,
-                glyph: Qt.binding(() => root.sourceStyle(token).glyph)
+                glyph: Qt.binding(() => Tokens.sourceStyle(token, 0).glyph)
             }) as GlyphSprite;
             sprites[token] = sprite;
             root.add(image, {
@@ -244,7 +252,7 @@ Style {
                 styleId: layer.layerId,
                 source: layer.source.sourceId,
                 layout: Qt.binding(() => layer.circleLayout(root.shown)),
-                paint: Qt.binding(() => layer.circlePaint(root.sourceStyle(token).color, Tokens.markerStroke))
+                paint: Qt.binding(() => layer.circlePaint(root.sourceColor(token), root.marks.markerStroke, root.insideRings))
             });
             if (!layer.hasGlyph)
                 continue;
@@ -266,31 +274,38 @@ Style {
             styleId: expressions.projectLayerId(),
             source: expressions.projectSourceId(),
             layout: Qt.binding(() => expressions.projectLayout(root.projectLayers.mapLayers)),
-            paint: Qt.binding(() => expressions.projectPaint(root.projectLayers.mapLayers, Tokens.projectPalette, Tokens.sourceFallback))
+            paint: Qt.binding(() => expressions.projectPaint(root.projectLayers.mapLayers, root.marks.projectPalette, root.marks.sourceFallback, root.insideRings))
         });
 
         // The compared stations' rings, the highlighted one's above the others',
-        // then the hover's and the selection's.
+        // then the hover's and the selection's, each over its halo.
         for (const highlighted of [false, true]) {
             root.add(circleLayer, {
                 objectName: expressions.compareLayerId(StationStyle.CompareHalo, highlighted),
                 styleId: expressions.compareLayerId(StationStyle.CompareHalo, highlighted),
                 source: expressions.compareSourceId(),
-                paint: Qt.binding(() => expressions.compareHaloPaint(Tokens.markerStroke))
+                paint: Qt.binding(() => expressions.compareHaloPaint(root.marks.markerStroke))
             });
             root.add(circleLayer, {
                 objectName: expressions.compareLayerId(StationStyle.CompareRing, highlighted),
                 styleId: expressions.compareLayerId(StationStyle.CompareRing, highlighted),
                 source: expressions.compareSourceId(),
-                paint: Qt.binding(() => expressions.compareRingPaint(Tokens.compareSlots, highlighted))
+                paint: Qt.binding(() => expressions.compareRingPaint(root.marks.chart.compareSlots, highlighted))
             });
         }
         for (const ring of [StationStyle.HoverRing, StationStyle.SelectionRing]) {
             root.add(circleLayer, {
+                objectName: expressions.ringHaloLayerId(ring),
+                styleId: expressions.ringHaloLayerId(ring),
+                source: expressions.ringSourceId(ring),
+                layout: Qt.binding(() => expressions.ringHaloLayout(root.imagery)),
+                paint: Qt.binding(() => expressions.ringHaloPaint(ring, root.marks.markerStroke))
+            });
+            root.add(circleLayer, {
                 objectName: expressions.ringLayerId(ring),
                 styleId: expressions.ringLayerId(ring),
                 source: expressions.ringSourceId(ring),
-                paint: Qt.binding(() => expressions.ringPaint(ring, ring === StationStyle.SelectionRing ? Tokens.selectionRing : Tokens.hoverRing))
+                paint: Qt.binding(() => expressions.ringPaint(ring, ring === StationStyle.SelectionRing ? root.marks.selectionRing : root.marks.hoverRing))
             });
         }
         // Then the letters, in the same order.
@@ -299,7 +314,7 @@ Style {
                 objectName: expressions.compareLayerId(StationStyle.CompareLetter, highlighted),
                 styleId: expressions.compareLayerId(StationStyle.CompareLetter, highlighted),
                 source: expressions.compareSourceId(),
-                layout: Qt.binding(() => expressions.compareLetterLayout(letterSprites[Tokens.dark ? 1 : 0].map(sprite => sprite.pathDevicePixelRatio), Tokens.dark)),
+                layout: Qt.binding(() => expressions.compareLetterLayout(letterSprites[root.darkMarks ? 1 : 0].map(sprite => sprite.pathDevicePixelRatio), root.darkMarks)),
                 paint: expressions.compareLetterPaint()
             });
         }

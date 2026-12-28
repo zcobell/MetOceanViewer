@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -62,8 +63,10 @@ struct MapSettingsServices {
 ///   made with a stored token at once, while Mapbox is asked (decision
 ///   117). Once it is known that the token cannot be used (none, refused,
 ///   unreadable, Mapbox unreachable), a warning toast says why, with "Use
-///   OpenFreeMap"; it is replaced when the reason changes and taken back
-///   when there is none.
+///   OpenFreeMap" and "Open Settings"; it is replaced when the reason changes,
+///   posted again when the user picks a Mapbox basemap again, and taken back
+///   when there is no reason. A pick of another Mapbox basemap changes only the
+///   map type: the token is not asked about again.
 /// - The tile cache's directory and size are read once, here: the plugin
 ///   takes them when the map is made, so a new size applies at the next
 ///   start (decision 86). Mapbox's map keeps no disk cache (diskCache).
@@ -74,6 +77,9 @@ class MapSettings : public ToastSource {
   Q_OBJECT
   /// The shown basemap's service: which plugin the map is made with.
   Q_PROPERTY(Service service READ service NOTIFY basemapChanged FINAL)
+  /// The shown basemap's ground is satellite imagery
+  /// (view::BasemapInfo::imagery): what lies on it is drawn for that.
+  Q_PROPERTY(bool imagery READ imagery NOTIFY basemapChanged FINAL)
   /// The map type of the shown basemap in the theme: an index into
   /// styleUrls(service) and the plugin's supportedMapTypes.
   Q_PROPERTY(int mapTypeIndex READ mapTypeIndex NOTIFY basemapChanged FINAL)
@@ -117,6 +123,9 @@ class MapSettings : public ToastSource {
   /// Every basemap's name, in the table's order: the map's basemap picker
   /// (§5.6) lists them after "Follow the theme".
   Q_PROPERTY(QStringList basemapNames READ basemapNames CONSTANT FINAL)
+  /// The rows of basemapNames at which a service's basemaps start
+  /// (view::starts_service): the picker sets them apart there.
+  Q_PROPERTY(QList<int> serviceRows READ serviceRows CONSTANT FINAL)
   /// The basemap the user picked (`map/basemap`): its row of basemapNames,
   /// or -1 while the basemap follows the theme (QML's currentIndex
   /// convention for "none").
@@ -129,6 +138,8 @@ class MapSettings : public ToastSource {
 
   /// The fallback toast's action: choose the theme's basemap.
   static constexpr ActionId use_openfreemap_action{1};
+  /// The fallback toast's action: settingsRequested().
+  static constexpr ActionId open_settings_action{2};
 
   /// The longest the map waits at the start for a Mapbox pick's token to
   /// be read before it is made with OpenFreeMap (basemapSettled).
@@ -148,7 +159,8 @@ class MapSettings : public ToastSource {
   /// The basemap shown now.
   [[nodiscard]] view::Basemap shown() const noexcept { return shown_; }
   /// Stores the user's basemap (`map/basemap`), or none to follow the
-  /// theme; basemapChanged() follows if the shown basemap changes.
+  /// theme; basemapChanged() follows if the shown basemap changes. A pick
+  /// that cannot be shown says why, each time.
   void choose(std::optional<view::Basemap> basemap);
   /// choose() for QML: row `index` of basemapNames, or the theme's for -1.
   /// Any other index is ignored.
@@ -162,6 +174,7 @@ class MapSettings : public ToastSource {
   /// (mapTypeIndex), but the plugin's list is longer than this one.
   Q_INVOKABLE static QStringList styleUrls(Service service);
   [[nodiscard]] Service service() const noexcept;
+  [[nodiscard]] bool imagery() const noexcept;
   [[nodiscard]] int mapTypeIndex() const noexcept;
   [[nodiscard]] QString attribution() const;
   [[nodiscard]] QVariantList attributionLinks() const;
@@ -175,6 +188,7 @@ class MapSettings : public ToastSource {
   [[nodiscard]] QString tileCacheSize() const { return tile_cache_size_; }
   [[nodiscard]] QString spriteDirectory() const { return sprite_dir_; }
   [[nodiscard]] static QStringList basemapNames();
+  [[nodiscard]] static QList<int> serviceRows();
   [[nodiscard]] int chosenIndex() const noexcept;
 
   void act(ActionId id, RequestGeneration generation) override;
@@ -186,14 +200,20 @@ class MapSettings : public ToastSource {
   void mapboxTokenChanged();
   void fallbackChanged();
   void basemapSettledChanged();
+  /// The user wants to see the token's settings, Settings › Map: the shell
+  /// opens them.
+  void settingsRequested();
 
  private:
   /// Resolves the basemap again from the store, the theme and the token.
   void on_inputs_changed();
   /// The user's pick is a basemap whose service needs a token.
   [[nodiscard]] bool needs_token() const noexcept;
-  /// Reads the token, when the user's pick needs one not yet read.
+  /// Reads the token, when the user's pick needs one not yet read. Asked at
+  /// the start, and when the pick comes to need one.
   void load_token();
+  /// The toast that says why the pick is not shown, of this generation_.
+  [[nodiscard]] Toast fallback_toast();
   /// Posts or takes back the fallback toast; settles the start's wait.
   void follow_token();
   /// The start's wait is over (basemapSettled).

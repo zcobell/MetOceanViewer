@@ -162,9 +162,9 @@ enum class Ring : std::uint8_t { hover, selection };
 /// So no mark of a station hides another of its own, and a member's looks the
 /// same selected or not. A favorite has no mark on the map.
 ///
-/// The halo and the letter's outline are Tokens.markerStroke, on which every
-/// slot's color has 3:1 (test_tokens). The marks can therefore be told from
-/// whatever basemap lies under them.
+/// The halo and the letter's outline are MapPalette.markerStroke, on which
+/// every slot's color has 3:1 (test_tokens). The marks can therefore be told
+/// from whatever basemap lies under them.
 enum class CompareLayer : std::uint8_t { halo, ring, letter };
 
 /// The halo that shows outside the member's ring, which starts view::ring_gap
@@ -206,11 +206,29 @@ inline constexpr std::string_view compare_source_id = "compare";
 /// (view::compare_letter_offset).
 [[nodiscard]] QJsonArray compare_letter_translate_expression();
 
+/// What a ring's halo shows outside the ring, over satellite imagery only
+/// (docs/gui-design.md §5.2): there the ring's color alone may be the
+/// ground's.
+inline constexpr view::Pixels ring_halo_width = *view::Pixels::make(1);
+
+/// `circle-stroke-width` of the halo under `ring`, from view::marker_radius
+/// to ring_halo_width outside the ring, so that it fills the ring's gap to the
+/// marker; round a compared station, whose own halo is there already, from
+/// the ring's inner edge. The halo's `circle-radius` is
+/// ring_halo_radius_expression.
+[[nodiscard]] QJsonArray ring_halo_width_expression(Ring ring);
+[[nodiscard]] QJsonArray ring_halo_radius_expression();
+
 /// The style ids of a ring: its circle layer and its GeoJSON source.
 struct RingStyleIds {
   std::string_view layer;
   std::string_view source;
 };
+
+/// The style id of the layer of a ring's halo, which draws the ring's source.
+[[nodiscard]] constexpr std::string_view halo_style_id(Ring ring) noexcept {
+  return ring == Ring::selection ? "selection-ring-halo" : "hover-ring-halo";
+}
 
 [[nodiscard]] constexpr RingStyleIds style_ids(Ring ring) noexcept {
   return ring == Ring::selection
@@ -395,10 +413,11 @@ class MapLayer {
   Q_INVOKABLE [[nodiscard]] QJsonObject circleLayout(
       const QStringList& shownTypes) const;
   /// The circle layer's paint: a disc of `fill` with a `stroke` ring, or
-  /// for a prediction layer a ring of `fill` and no disc; dimmed where
-  /// `active` is false.
+  /// for a prediction layer a ring of `fill` round `inside` (transparent but
+  /// over satellite imagery); dimmed where `active` is false.
   Q_INVOKABLE [[nodiscard]] QJsonObject circlePaint(const QColor& fill,
-                                                    const QColor& stroke) const;
+                                                    const QColor& stroke,
+                                                    const QColor& inside) const;
   /// The glyph layer's layout: its provider's glyph image at
   /// glyphPixelSize / pixel ratio (the sprite is drawn at a pixel ratio,
   /// GlyphSprite's pathDevicePixelRatio, and MapLibre takes every image at
@@ -502,6 +521,12 @@ class StationStyle : public QObject {
   /// (ring_width) at ring_radius_expression.
   Q_INVOKABLE [[nodiscard]] QJsonObject ringPaint(RingLayer ring,
                                                   const QColor& color) const;
+  /// The paint of the halo under that ring, in `color`, and its layout: shown
+  /// only over satellite imagery.
+  Q_INVOKABLE [[nodiscard]] QJsonObject ringHaloPaint(
+      RingLayer ring, const QColor& color) const;
+  Q_INVOKABLE [[nodiscard]] QJsonObject ringHaloLayout(bool imagery) const;
+  Q_INVOKABLE [[nodiscard]] QString ringHaloLayerId(RingLayer ring) const;
   /// style_ids(ring): the ring's circle layer and its source.
   Q_INVOKABLE [[nodiscard]] QString ringLayerId(RingLayer ring) const;
   Q_INVOKABLE [[nodiscard]] QString ringSourceId(RingLayer ring) const;
@@ -557,12 +582,13 @@ class StationStyle : public QObject {
   /// Visible while a layer is shown.
   Q_INVOKABLE [[nodiscard]] QJsonObject projectLayout(
       const QVariantList& mapLayers) const;
-  /// A ring (no fill: a hollow marker, told from a catalog's disc) in the
-  /// layer's palette color, `palette[slot]`, at the project radii; a slot
-  /// outside the palette is `fallback` (Tokens.sourceStyle's policy).
+  /// A ring (a hollow marker, told from a catalog's disc) in the layer's
+  /// palette color, `palette[slot]`, at the project radii, round `inside`
+  /// (transparent but over satellite imagery); a slot outside the palette is
+  /// `fallback` (Tokens.sourceStyle's policy).
   Q_INVOKABLE [[nodiscard]] QJsonObject projectPaint(
       const QVariantList& mapLayers, const QVariantList& palette,
-      const QColor& fallback) const;
+      const QColor& fallback, const QColor& inside) const;
 
   // NOLINTEND(readability-convert-member-functions-to-static)
 };

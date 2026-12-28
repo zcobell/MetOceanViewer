@@ -54,7 +54,7 @@ const QByteArray button_with_menu = R"(
       }
       MenuRow {
         objectName: "export"
-        glyph: Icons.layers
+        glyph: Icons.map
         text: "Export <i>all</i>"
         detail: "PNG, PDF or CSV"
         onTriggered: sessionMenu.log += "export;"

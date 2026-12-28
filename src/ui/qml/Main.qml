@@ -323,6 +323,7 @@ Basic.ApplicationWindow {
         anchors.bottom: mapControls.bottom
         mapScale: window.appState.mapScale
         hasPlace: shell.mapLayout.scaleBarHasPlace
+        overImagery: window.appState.mapSettings.imagery
         // Measured again when the bar moves (a resized window, Details).
         onXChanged: window.mapView?.measureScale()
         onYChanged: window.mapView?.measureScale()

@@ -22,7 +22,7 @@ QtObject {
             "\ue502": "\udbb9\udd02",
             "\ue518": "\udbb9\udd18",
             "\ue51c": "\udbb9\udd1c",
-            "\ue53b": "\udbb9\udd3b",
+            "\ue55b": "\udbb9\udd5b",
             "\ue766": "\udbb9\udf66",
             "\ue798": "\udbb9\udf98",
             "\ue873": "\udbba\udc73",
@@ -73,10 +73,10 @@ QtObject {
     readonly property string ios_share: "\ue6b8"
     readonly property string keyboard: "\ue312"
     readonly property string language: "\uea07"
-    readonly property string layers: "\ue53b"
     readonly property string left_panel_close: "\uf717"
     readonly property string light_mode: "\ue518"
     readonly property string logout: "\ue9ba"
+    readonly property string map: "\ue55b"
     readonly property string menu: "\ue5d2"
     readonly property string menu_book: "\uea19"
     readonly property string note_add: "\ue89c"

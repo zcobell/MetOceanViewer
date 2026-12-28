@@ -17,6 +17,8 @@ Rectangle {
     required property MapScale mapScale
     // Whether there is a place for it beside the controls: MapLayout says.
     property bool hasPlace: true
+    // Whether it lies over satellite imagery: MapSettings.imagery.
+    property bool overImagery: false
     // The longest the bar can be: what Main.qml measures.
     readonly property int room: Tokens.mapScaleWidth - 2 * Tokens.space1
     readonly property int barHeight: 4
@@ -28,7 +30,7 @@ Rectangle {
     implicitHeight: distance.implicitHeight + Tokens.space1 + scaleBar.barHeight + 2 * Tokens.space1
     visible: scaleBar.mapScale.shown && scaleBar.hasPlace
     color: Tokens.surfaceSolid
-    opacity: Tokens.mapOverlayOpacity
+    opacity: scaleBar.overImagery ? Tokens.imageryOverlayOpacity : Tokens.mapOverlayOpacity
     radius: Tokens.radiusSmall
 
     Accessible.role: Accessible.StaticText

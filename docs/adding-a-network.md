@@ -142,8 +142,9 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 
 ## 7. ui
 
-25. **[test]** A color in `Tokens.qml` (`readonly property color <name>`, light and dark)
-    and a row of `Tokens.sourceStyles` keyed by the token, with its glyph.
+25. **[test]** A color in `MapPalette.qml` (`sources`, light and dark, keyed by the token), its
+    alias in `Tokens.qml` (`readonly property color <name>`), and a row of `Tokens.sourceStyles`
+    keyed by the token, with its glyph.
     `tests/ui/test_tokens.cpp` fails without the row, and checks every row's color for
     contrast on both basemaps (WCAG 3:1) and that the networks of one country have
     different colors (decision 113). Tests that state the tree's literal rows or totals

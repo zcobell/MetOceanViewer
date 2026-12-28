@@ -8,7 +8,7 @@ import MetOceanViewer.Design
 
 // The map's controls at the bottom right, or left of the Details card when
 // that needs their corner (MapLayout; docs/gui-design.md §5.6), top to
-// bottom: the basemap picker, Reset view, Zoom in and Zoom out, each on a
+// bottom: the picker of the map's style, Reset view, Zoom in and Zoom out, each on a
 // card, the two zoom buttons on one. Main.qml does what they ask, as the
 // map's keys do; the picker sets the basemap itself (MapSettings). The
 // column is Tokens.mapControlsWidth wide, which the toasts stay clear of.
@@ -61,8 +61,8 @@ Column {
 
             objectName: "basemapButton"
             anchors.horizontalCenter: parent.horizontalCenter
-            glyph: Icons.layers
-            text: qsTr("Basemap")
+            glyph: Icons.map
+            text: qsTr("Map style")
             onClicked: basemapMenu.toggle()
 
             // Opens to the left of the button, its bottom at the button's.
@@ -82,12 +82,19 @@ Column {
                     checked: controls.mapSettings.chosenIndex === -1
                     onTriggered: controls.choose(followTheme, -1)
                 }
-                MenuSeparator {}
                 // The basemaps' rows follow, from the Instantiator below.
             }
 
+            Component {
+                id: serviceSeparator
+
+                MenuSeparator {}
+            }
+
             // One row per basemap (a Menu takes rows made at run time
-            // through insertItem), after the theme's and the separator.
+            // through addItem), after the theme's, a separator before each
+            // service's. The model never changes, so the rows are added once,
+            // in its order.
             Instantiator {
                 model: controls.mapSettings.basemapNames
 
@@ -102,7 +109,11 @@ Column {
                     checked: controls.mapSettings.chosenIndex === basemapRow.index
                     onTriggered: controls.choose(basemapRow, basemapRow.index)
                 }
-                onObjectAdded: (index, row) => basemapMenu.insertItem(index + 2, row as MenuRow)
+                onObjectAdded: (index, row) => {
+                    if (controls.mapSettings.serviceRows.includes(index))
+                        basemapMenu.addItem(serviceSeparator.createObject(basemapMenu.contentItem) as MenuSeparator);
+                    basemapMenu.addItem(row as MenuRow);
+                }
                 onObjectRemoved: (index, row) => basemapMenu.removeItem(row as MenuRow)
             }
         }

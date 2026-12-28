@@ -22,7 +22,7 @@ import QtQuick
 // the WCAG ratios of §6.1 in both themes): docs/gui-design.md §6.1 lists
 // each change. Change a color, run that test.
 //
-// A token written as another (`selectionRing: tokens.focusRing`) is an alias: the
+// A token written as another (`focusRing: tokens._shownMap.selectionRing`) is an alias: the
 // two roles change together. Two tokens that only happen to share a value
 // are written apart, with a comment where that is not obvious.
 QtObject {
@@ -70,6 +70,23 @@ QtObject {
     ]
     readonly property ChartPalette _shown: tokens.palette(tokens.dark, tokens.highContrast)
 
+    // ---- the map's colors --------------------------------------------------
+
+    // Those of a theme, whichever is shown: over satellite imagery the marks
+    // are the light theme's (docs/gui-design.md §5.2).
+    function mapPalette(dark: bool): MapPalette {
+        return tokens._mapPalettes[dark ? 1 : 0];
+    }
+    readonly property list<MapPalette> _mapPalettes: [
+        MapPalette {
+            chart: tokens.palette(false, false)
+        },
+        MapPalette {
+            chart: tokens.palette(true, false)
+        }
+    ]
+    readonly property MapPalette _shownMap: tokens.mapPalette(tokens.dark)
+
     // ---- surfaces ----------------------------------------------------------
 
     // A card's fill: surfaceSolid, or surfaceSolid at frostOpacity over the
@@ -91,6 +108,9 @@ QtObject {
     readonly property color scrim: tokens.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.alpha(tokens._ink, 0.32)
     // Small labels laid straight on the map (the basemap attribution).
     readonly property real mapOverlayOpacity: 0.8
+    // The same over satellite imagery, whose ground may be of any brightness:
+    // textSecondary keeps 4.5:1 on it (test_tokens).
+    readonly property real imageryOverlayOpacity: 0.9
 
     // ---- lines (translucent: they darken or lighten what is under them) ---
 
@@ -121,7 +141,7 @@ QtObject {
 
     readonly property color accent: tokens.dark ? "#2676d8" : "#1f6feb"
     readonly property color accentSoft: tokens.dark ? Qt.rgba(0.30, 0.60, 1.0, 0.16) : Qt.rgba(0.12, 0.44, 0.92, 0.10)
-    readonly property color focusRing: tokens.dark ? "#4c9aff" : "#1668e3"
+    readonly property color focusRing: tokens._shownMap.selectionRing
     readonly property color positive: tokens.dark ? "#3fb68b" : "#12805c"
     readonly property color warning: tokens.dark ? "#e0a33a" : "#b26b00"
     readonly property color warningSoft: tokens.dark ? Qt.rgba(0.88, 0.64, 0.23, 0.14) : "#fff4e0"
@@ -130,10 +150,9 @@ QtObject {
 
     // ---- providers (marker fills; 3:1 against the theme's basemap) ---------
 
-    // The observed series' blue: the two change together.
-    readonly property color coops: tokens._shown.observed
-    readonly property color usgs: tokens.dark ? "#00a888" : "#007d5d"
-    readonly property color ndbc: tokens.dark ? "#e76624" : "#c24400"
+    readonly property color coops: tokens._shownMap.sources.noaa_coops
+    readonly property color usgs: tokens._shownMap.sources.usgs
+    readonly property color ndbc: tokens._shownMap.sources.ndbc
 
     // ---- series (ChartPalette) ---------------------------------------------
 
@@ -149,23 +168,19 @@ QtObject {
     readonly property color axisLine: tokens._shown.axisLine
 
     // ---- projects (decision 56): view::PaletteSlot indexes this list -------
-    // A project station is a ring with no halo: each color has 3:1 on its
-    // theme's basemap, land and water (test_tokens).
 
-    // The first ones are the compare slots'.
-    readonly property list<color> projectPalette: [...tokens.compareSlots, ...(tokens.dark ? ["#b0b8c4", "#6aa9ff"] : ["#4b5361", "#1257c4"])]
+    readonly property list<color> projectPalette: tokens._shownMap.projectPalette
 
     // ---- high-water marks: one per class of core::ErrorClasses,
     // lowest first, blue through gray to red (decision 54) -------------------
 
     readonly property list<color> hwmClasses: tokens.dark ? ["#4f8fe8", "#74a9ed", "#8fb6e4", "#8c9db4", "#a99795", "#e3a083", "#ec8968", "#e2654a"] : ["#1f5fbf", "#578ed7", "#85afe1", "#9aabc2", "#bba8a4", "#e6a283", "#e07b59", "#c8452c"]
 
-    // ---- map ---------------------------------------------------------------
+    // ---- map (MapPalette) --------------------------------------------------
 
-    readonly property color markerStroke: tokens.surfaceSolid
-    readonly property color selectionRing: tokens.focusRing
-    // Neutral, so that it never reads as a selection.
-    readonly property color hoverRing: tokens.dark ? "#b3b9c3" : "#4b5361"
+    readonly property color markerStroke: tokens._shownMap.markerStroke
+    readonly property color selectionRing: tokens._shownMap.selectionRing
+    readonly property color hoverRing: tokens._shownMap.hoverRing
 
     // ---- type (Inter; the application font is Inter at bodySize) ----------
 
@@ -420,7 +435,7 @@ QtObject {
     readonly property string projectSource: "project"
     // The color of a source, or of a palette slot, with no row: the one
     // fallback.
-    readonly property color sourceFallback: tokens.textTertiary
+    readonly property color sourceFallback: tokens._shownMap.sourceFallback
     // Each source's markers and badges: its color (a project layer's is its
     // palette slot's, so none here) and its glyph. test_tokens checks a row
     // for every core::DataSource token the app shows and projectSource.

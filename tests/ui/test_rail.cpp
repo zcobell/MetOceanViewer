@@ -30,7 +30,7 @@ const QByteArray rail_then_button = R"(
     onActivated: parent.clicks += 1
     RailTab { glyph: Icons.database; text: "Data"; badge: 3 }
     RailTab { glyph: Icons.tune; text: "Query" }
-    RailTab { glyph: Icons.layers; text: "Layers" }
+    RailTab { glyph: Icons.map; text: "Layers" }
   }
   Button {
     objectName: "after"

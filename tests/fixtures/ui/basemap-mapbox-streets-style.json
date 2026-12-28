@@ -1,0 +1,12 @@
+{
+  "version": 8,
+  "name": "Background only, the place of Mapbox's streets style: one opaque colour, no sources, no network",
+  "sources": {},
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {"background-color": "#e2cfe8"}
+    }
+  ]
+}

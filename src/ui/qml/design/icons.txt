@@ -75,8 +75,8 @@ info
 warning
 error
 
-# Map controls: basemap picker, reset view, zoom out (zoom in is `add`)
-layers
+# Map controls: the map's style, reset view, zoom out (zoom in is `add`)
+map
 recenter
 remove
 

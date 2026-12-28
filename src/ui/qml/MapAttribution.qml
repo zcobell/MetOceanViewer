@@ -29,7 +29,7 @@ Row {
 
         implicitWidth: links.implicitWidth + 2 * Tokens.space1
         implicitHeight: links.implicitHeight + 2 * Tokens.space1
-        color: Qt.alpha(Tokens.surfaceSolid, Tokens.mapOverlayOpacity)
+        color: Qt.alpha(Tokens.surfaceSolid, root.mapSettings.imagery ? Tokens.imageryOverlayOpacity : Tokens.mapOverlayOpacity)
         radius: Tokens.radiusSmall
 
         Row {
