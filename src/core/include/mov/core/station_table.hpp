@@ -13,6 +13,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -223,6 +224,8 @@ class StationTable {
   /// The column whose quantity has this token, if any.
   [[nodiscard]] std::optional<ColumnIndex> column_of(
       const QuantityId& q) const noexcept;
+  [[nodiscard]] std::optional<ColumnIndex> column_of(
+      std::string_view token) const noexcept;
 
   /// The number of stations.
   [[nodiscard]] std::size_t size() const noexcept { return rows_.size(); }
@@ -282,21 +285,6 @@ class StationTable {
     for (Column& column : columns_[k.value()]) {
       std::ranges::transform(column, column.begin(), f);
     }
-    return std::move(*this);
-  }
-
-  /// Core only (with_speed_and_direction): `variable` as a column after the
-  /// others. Preconditions, which make would report as errors: no column has
-  /// its token, and it has a column as long as the axis for every station.
-  [[nodiscard]] StationTable with_column(const detail::CoreKey& /*key*/,
-                                         Variable variable) && {
-    assert(not column_of(variable.meta.quantity()));
-    assert(std::ranges::equal(
-        variable.per_station, rows_, {},
-        [](const Column& c) { return c.size(); },
-        [this](const StationRow& row) { return axes_[row.axis].size(); }));
-    schema_.push_back(std::move(variable.meta));
-    columns_.push_back(std::move(variable.per_station));
     return std::move(*this);
   }
 

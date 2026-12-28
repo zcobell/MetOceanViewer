@@ -26,8 +26,7 @@ struct ProjectLayerData {
   QString name;
   /// What detection found.
   io::FileType kind;
-  /// The stations and their series, as the reader gave them, and after them
-  /// those of core::with_speed_and_direction.
+  /// The stations and their series, as the reader gave them.
   std::shared_ptr<const core::StationTable> table;
   /// The map's features and the pointer's index (view::build_project_payload).
   view::ProjectPayload payload;

@@ -176,15 +176,16 @@ sort, the reader gives the warning `crs_mismatch`.
 
 **Speed and direction.** `windx`, `windy` are where the wind blows to: ADCIRC makes them of a
 speed and a direction as -W sin(dir), -W cos(dir) (AD `src/wind.F:3320`). v5 computes both
-back (`mov/core/vector_columns.hpp`).
+back (`mov/core/vector_columns.hpp`). Of a velocity it computes the speed only, because of the
+next paragraph.
 
 **Velocities on a rotated pole** (negative ICS) are along the rotated axes in files written
 before July 2026, those of the STOFS version included: `fort.62` interpolates `UU2`, `VV2` as they
 are computed. Since AD commit bdc53165 they are turned to east and north for the output
 (`updateGeographicOutputVelocity`, `src/write_output.F:1809`). The wind is east and north in
 both. As the file does not say that the pole is rotated (§2.3), the reader takes them as
-east and north: the speed is right and the direction of the current is off by the angle between
-the two frames.
+east and north: the speed is right, and a direction would be off by the angle between the two
+frames, with nothing to show it.
 
 ## 3. ADCIRC ASCII
 

@@ -290,9 +290,7 @@ class AddData : public ToastSource {
     io::FileType kind;
   };
   /// Reads the file at `path` with the reader of its kind, which must be one
-  /// that is read (view::is_read), and gives its wind and current a speed and
-  /// a direction (core::with_speed_and_direction). On the thread that the
-  /// kind's route names.
+  /// that is read (view::is_read). On the thread that the kind's route names.
   [[nodiscard]] static std::expected<TableRead, io::Error> read_table(
       io::FileType kind, const std::filesystem::path& path,
       const io::ReadContext& ctx);

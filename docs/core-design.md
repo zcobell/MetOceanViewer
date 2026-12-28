@@ -385,23 +385,21 @@ and separator, or `vector` when nothing is left):
 to degrees; a zero vector is `Missing`. `magnitude3(horizontal, w)` is `std::hypot` of
 three (pinned with 2, 3, 6 → 7) with its own `VerticalErrc`.
 
-**Columns of a table — `vector_columns.hpp`.** `with_speed_and_direction(StationTable)` adds
-the speed and the compass direction of a table's wind and current after its own columns; the
-header has the rules and the pairs. Add data applies it to every file it reads. Beside
-`VectorSeries`:
+**What follows from a table's columns — `vector_columns.hpp`.** `derived_columns(table)` lists the
+speed and direction of a table's wind and the speed of its current, by their metadata and without
+reading a sample; `derive(table, station, column)` computes one at one station. The header has the
+rules and the pairs. Beside `VectorSeries`:
 
-- It goes over the columns, so no axis and no component is copied. The speed is
-  `detail::speed_of` (`src/core/vector_math.hpp`), which `magnitude` uses too. A test holds
-  the bearing to `cartesian_direction`.
+- Nothing is added to the table: files and sessions hold no derived quantity
+  (`docs/station-netcdf.md` §6).
 - The results are the gauges' quantities, so that a run's wind can be compared with a gauge's:
-  `wind_speed`, and `wind_direction`, which is meteorological. A current has no registry
-  quantity: it gets the generic tokens `current_speed` and `current_direction` with CF's
-  names (`sea_water_speed`, `sea_water_velocity_to_direction`). Those two are not
+  `wind_speed`, and `wind_direction`, which is meteorological. A current's speed has no registry
+  quantity: it gets the generic token `current_speed` with CF's name `sea_water_speed`, and is not
   `datum_applicable`.
-- The pairs of a projected grid (decision 28) give `wind_speed` and `current_speed` without a
-  direction.
 - Components in two units of speed are converted to u's, where `VectorSeries::make` refuses
-  them: the quantities are known here. Any other unit, or none, adds nothing.
+  them: the quantities are known here. Any other unit, or none, gives nothing.
+- The kernels are shared (`src/core/vector_math.hpp`). A test holds the results to `magnitude`
+  and `cartesian_direction`.
 
 ### 2.10 Series operations — `series_ops.hpp`
 
@@ -1827,7 +1825,7 @@ extremes of a double.
 src/core/include/mov/core/
   time.hpp units.hpp geo.hpp sample.hpp quantity.hpp datum.hpp        vocabulary I
   meta.hpp timeseries.hpp station.hpp station_table.hpp vector_series.hpp  vocabulary II
-  vector_columns.hpp                                                  a table's speeds and directions
+  vector_columns.hpp                                                  what follows from a table's columns
   series_ops.hpp datum_shift.hpp                                       operations
   hwm.hpp hwm_stats.hpp                                                HWM
   ascii.hpp utf8.hpp overloaded.hpp cancelled.hpp stop_token.hpp      helpers other layers use
@@ -1907,7 +1905,7 @@ Conventions:
 | timeseries | `make` length/order errors with index; `with_samples`; `into_parts`; `normalize`: clean fast path untouched, descents counted, first duplicate kept, conflicting count, stable order; `normalizing_order` identity, order, call arguments, agreement with `normalize` | — |
 | station, station_table | `StationText` / `StationKey` / `StationId` grammars per provider; seven `DataSource` tokens; each `TableError`; check order; `single_axis` (one axis, equal axes, 1 ms difference, pooled); `series(i, k)` round trip; `from_series` schema mismatch and `TimeOutOfRange`; `StationSelection` duplicates / out of range / `applies_to`; `is_valid_utf8` table 3-7 | key, text, utf8 |
 | vector_series | non-pair rejected; `assume_components`; B1 magnitude 0.0507918… (u = 0.049298094833, v = 0.012227184139); N7; direction cases incl. (−1, −0.0) → 180; zero → Missing; derived meta table (§2.9); `magnitude3` 2, 3, 6 → 7 | — |
-| vector_columns | eight ways by hand, from and to; [0, 360) beside north; calm; Missing and Dry; column order and meta; grid pairs; two units; stress, no unit, half a pair → unchanged; twice = once; stations on their own axes; agreement with `VectorSeries`; real `fort.62` and `fort.72` (io) | — |
+| vector_columns | eight ways by hand; [0, 360) beside north; calm; Missing and Dry; order and meta; grid pairs; two units; stress, no unit, half a pair, two of a component → nothing; a quantity of the table's own → not derived; stations on their own axes; agreement with `VectorSeries`; real `fort.62` and `fort.72` (io) | — |
 | series_ops | slice (both overloads); `shift_time` overflow at the front and the back, off-by-one; `scale_offset`; `convert` (table and series, identity, equal `OtherUnit`); `extent` (B13, B14) + `join` associativity, commutativity, idempotence and identity over 13 extents; `Bucket` identity exact, associativity exact on dyadic data (all fields, `first` / `last` included) and within 1e-9 absolute on arbitrary doubles in [−1000, 1000], ties keep the left operand, peak equals `max_element` on 200 random series, `mean()` bit-identical to the plain sum over n, the ±1.7e308 groupings equal, finite and zero; `residual` every `ResidualErrc`, join, combine rule; `tests/core/series_ops_helpers.hpp` (seeded generators, dyadic rows, optional accessors) | `Bucket` small cases, the ±1.7e308 groupings |
 | datum | strings and aliases (N8); `from_heights` normalizes, MSL missing, equal duplicate ok, conflicting → error, NaN → error; `offset(d, d) = 0` even when unknown; antisymmetry; transitivity on dyadic values (exact) and random values (1e-12); F12 rows (`tests/core/datum_fixture.hpp`) | all but F12 |
 | datum_shift | pinned check order; nulls / Dry kept; result datum; input unchanged on error; The Battery +0.77527 m | — |

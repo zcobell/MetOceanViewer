@@ -170,6 +170,62 @@ TEST_CASE("all of a station's series include the hidden ones",
   CHECK(tables.front().schema().size() == 3);
 }
 
+TEST_CASE("a data file holds no series that is computed from others",
+          "[view][export]") {
+  const auto speed = [](Quantity q, double value) {
+    return hourly({.quantity = q, .unit = core::SpeedUnit::meter_per_second},
+                  {value});
+  };
+  const auto display = std::make_shared<const view::DisplayedSeries>(
+      view::display_series({{.series = speed(Quantity::wind_u, 3.0),
+                             .role = view::InputRole::other},
+                            {.series = speed(Quantity::wind_v, 4.0),
+                             .role = view::InputRole::other},
+                            {.series = speed(Quantity::wind_speed, 5.0),
+                             .role = view::InputRole::other,
+                             .origin = view::SeriesOrigin::components}},
+                           core::UnitSystem::metric));
+  auto chart = station_chart(gauge("8761724", "Grand Isle"), display);
+  const auto tokens_in = [](const Planned& planned) {
+    std::vector<std::string> tokens;
+    for (const view::PlannedTable& table : planned_tables(planned)) {
+      for (const auto& series : table.front().series) {
+        tokens.emplace_back(core::token(series->series().meta().quantity()));
+      }
+    }
+    return tokens;
+  };
+  const std::vector<std::string> own{"wind_u", "wind_v"};
+  for (const DataFormat format :
+       {DataFormat::csv, DataFormat::station_netcdf}) {
+    CAPTURE(format);
+    for (const SeriesChoice series : {SeriesChoice::shown, SeriesChoice::all}) {
+      CHECK(tokens_in(view::plan_export(
+                asking(format, series, RangeChoice::whole), chart)) == own);
+    }
+  }
+  CHECK(tokens_in(view::plan_export(
+            asking(DataFormat::csv, SeriesChoice::all, RangeChoice::whole),
+            compare_chart({view::CompareMember{
+                .state = view::ReadyMember{.station = gauge("8761724", "GI"),
+                                           .display = display},
+                .shown = true}}))) == own);
+
+  // The speed alone is shown: a file has nothing of it, an image has.
+  chart.series[0].shown = false;
+  chart.series[1].shown = false;
+  CHECK(problem_of<view::NothingToExport>(
+            view::plan_export(shown_as(DataFormat::csv), chart))
+            .why == view::NothingReason::only_computed);
+  CHECK(view::plan_export(view::ImageExport{ImageFormat::png}, chart)
+            .has_value());
+  // Hidden too, it is the usual reason.
+  chart.series[2].shown = false;
+  CHECK(problem_of<view::NothingToExport>(
+            view::plan_export(shown_as(DataFormat::csv), chart))
+            .why == view::NothingReason::all_hidden);
+}
+
 TEST_CASE("the window keeps the samples in it", "[view][export]") {
   auto chart =
       station_chart(gauge("8761724", "Grand Isle"), display_of(tide_gauge()));

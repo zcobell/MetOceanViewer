@@ -1310,8 +1310,7 @@ TEST_CASE("speed and direction are of the vectors of ADCIRC's schema",
   using mov::io::CrsKind;
   using mov::io::detail::adcirc_schema;
   using mov::io::detail::AdcircWind;
-  const auto added = [](std::vector<mov::core::SeriesMeta> schema) {
-    const std::size_t own = schema.size();
+  const auto derived = [](const std::vector<mov::core::SeriesMeta>& schema) {
     const auto table = mov::core::StationTable::make(
         mov::core::to_vector(
             schema | std::views::transform([](const auto& meta) {
@@ -1319,27 +1318,26 @@ TEST_CASE("speed and direction are of the vectors of ADCIRC's schema",
             })),
         {}, {});
     REQUIRE(table.has_value());
-    const auto with = mov::core::with_speed_and_direction(*table);
-    return mov::core::to_vector(with.schema() | std::views::drop(own) |
-                                std::views::transform([](const auto& meta) {
-                                  return std::string{
-                                      mov::core::token(meta.quantity())};
-                                }));
+    return mov::core::to_vector(
+        mov::core::derived_columns(*table) |
+        std::views::transform([](const mov::core::DerivedColumn& column) {
+          return std::string{mov::core::token(column.meta().quantity())};
+        }));
   };
   using Tokens = std::vector<std::string>;
-  CHECK(added(adcirc_schema(AdcircKind::wind, CrsKind::geographic)) ==
+  CHECK(derived(adcirc_schema(AdcircKind::wind, CrsKind::geographic)) ==
         Tokens{"wind_speed", "wind_direction"});
-  CHECK(added(adcirc_schema(AdcircKind::wind, CrsKind::projected)) ==
+  CHECK(derived(adcirc_schema(AdcircKind::wind, CrsKind::projected)) ==
         Tokens{"wind_speed"});
-  CHECK(added(adcirc_schema(AdcircKind::velocity, CrsKind::geographic)) ==
-        Tokens{"current_speed", "current_direction"});
-  CHECK(added(adcirc_schema(AdcircKind::velocity, CrsKind::projected)) ==
+  CHECK(derived(adcirc_schema(AdcircKind::velocity, CrsKind::geographic)) ==
+        Tokens{"current_speed"});
+  CHECK(derived(adcirc_schema(AdcircKind::velocity, CrsKind::projected)) ==
         Tokens{"current_speed"});
   for (const CrsKind grid : {CrsKind::geographic, CrsKind::projected}) {
-    CHECK(added(adcirc_schema(AdcircKind::wind, grid,
-                              {.wind = AdcircWind::stress}))
+    CHECK(derived(adcirc_schema(AdcircKind::wind, grid,
+                                {.wind = AdcircWind::stress}))
               .empty());
-    CHECK(added(adcirc_schema(AdcircKind::elevation, grid)).empty());
+    CHECK(derived(adcirc_schema(AdcircKind::elevation, grid)).empty());
   }
 }
 

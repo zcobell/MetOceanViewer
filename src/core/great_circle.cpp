@@ -65,8 +65,7 @@ std::optional<Bearing> initial_bearing(Location from, Location to) noexcept {
   const double east = std::sin(dlambda) * std::cos(phi_2);
   const double north = (std::cos(phi_1) * std::sin(phi_2)) -
                        (std::sin(phi_1) * std::cos(phi_2) * std::cos(dlambda));
-  return Bearing{
-      detail::compass_degrees(std::atan2(east, north) / radians_per_degree)};
+  return Bearing{detail::compass_bearing(east, north)};
 }
 
 }  // namespace mov::core
