@@ -160,8 +160,8 @@ TEST_CASE("the picker's rows choose a basemap or the theme's",
   int choices = 0;
   QObject::connect(&rig.map, &MapSettings::choiceChanged, [&] { ++choices; });
   CHECK(MapSettings::basemapNames() ==
-        QStringList{QStringLiteral("Positron"), QStringLiteral("Dark"),
-                    QStringLiteral("Liberty"), QStringLiteral("Mapbox"),
+        QStringList{QStringLiteral("Light"), QStringLiteral("Dark"),
+                    QStringLiteral("Color"), QStringLiteral("Mapbox"),
                     QStringLiteral("Mapbox Streets"),
                     QStringLiteral("Mapbox Outdoors"),
                     QStringLiteral("Mapbox Satellite"),
