@@ -64,7 +64,6 @@ using core::Unit;
 using core::VerticalDatum;
 using mov::test::at_minute;
 using mov::test::at_ms;
-using mov::test::axis_of;
 using mov::test::level_meta;
 using mov::test::make_series;
 using mov::test::minutes_between;
