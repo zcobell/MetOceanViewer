@@ -97,8 +97,12 @@ std::vector<StatTile> pair_tiles(const ShownSeries& observed,
   return tiles;
 }
 
-/// The series' highest, lowest and mean, when it has a value.
+/// The series' highest, lowest and mean, when it has a value and is no
+/// direction (core::is_direction).
 std::vector<StatTile> single_tiles(const ShownSeries& series) {
+  if (core::is_direction(series.series().meta().quantity())) {
+    return {};
+  }
   const auto stats = core::quick_stats(series.series()).stats;
   if (not stats) {
     return {};

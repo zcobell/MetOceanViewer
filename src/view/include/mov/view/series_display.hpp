@@ -250,7 +250,8 @@ struct DisplayedSeries {
   std::optional<core::ResidualErrc> residual_error;
   /// For an observed and predicted pair: peak observed, peak predicted
   /// and largest residual. Otherwise the first series' highest, lowest and
-  /// mean. A series without a value gives no tile.
+  /// mean. A series without a value gives no tile, and neither does a
+  /// direction, whose highest, lowest and mean say nothing.
   std::vector<StatTile> tiles;
   /// The values of the first series (Missing and Dry samples excluded).
   std::size_t values = 0;

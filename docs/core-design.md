@@ -293,7 +293,11 @@ drawn on (chart-design.md §5.6); it is not the residual's pairing rule (§2.10)
 `detail::datum_free_tokens`: USGS parameters whose description in the official parameter-codes
 collection is not a height. The rule is by token, so a series read back from a file has the same
 answer as one just fetched. A listed quantity cannot be given a datum (`assume_datum` returns
-`not_applicable`), and its residual does not need one.
+`not_applicable`), and its residual does not need one. The speed that core derives from a
+current's components (§2.9) is the one other token with that answer.
+
+`is_direction` is true of the registry's quantities in degrees and of a generic one whose CF
+standard name has the word `direction`: values with no highest, lowest or arithmetic mean.
 
 ### 2.6 Series metadata — `meta.hpp` (C3)
 

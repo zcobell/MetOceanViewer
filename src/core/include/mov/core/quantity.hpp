@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -366,6 +367,25 @@ inline constexpr std::string_view current_speed_token = "current_speed";
   }
   return token(q) != detail::current_speed_token and
          not std::ranges::contains(detail::datum_free_tokens, token(q));
+}
+
+/// Whether a quantity is a direction: an angle on which 350 and 10 degrees are
+/// 20 apart, so that a mean, a highest and a lowest of its values say nothing.
+/// Of the registry those in degrees; of the generic quantities those whose CF
+/// standard name has the word (`sea_water_velocity_to_direction`).
+[[nodiscard]] constexpr bool is_direction(Quantity q) noexcept {
+  return info(q).canonical_unit == "degree";
+}
+[[nodiscard]] constexpr bool is_direction(const QuantityId& q) noexcept {
+  if (const Quantity* registry = std::get_if<Quantity>(&q)) {
+    return is_direction(*registry);
+  }
+  const GenericQuantity* generic = std::get_if<GenericQuantity>(&q);
+  return generic != nullptr and
+         std::ranges::contains(
+             generic->standard_name() | std::views::split('_'),
+             std::string_view{"direction"},
+             [](auto word) { return std::string_view{word}; });
 }
 
 namespace detail {
