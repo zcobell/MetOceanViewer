@@ -1,7 +1,7 @@
 # MetOceanViewer v5 — Phase 6 design: model data, high-water marks and sessions
 
 Status: **approved by the owner, with its drawings (2026-12-25)**. Revision 2, after three
-reviews. Nothing of it is built. The owner's answers are D130 to D143 (§10).
+reviews. What is built says so where it stands (§2.5). The owner's answers are D130 to D143 (§10).
 References to code are to commit `926aa37e` (`ui-loose-ends`, for `phase5`).
 
 **Reading order.** §0 (overview, decisions) → §1 (scope) → the parts, §2 to §8 → §9 (work

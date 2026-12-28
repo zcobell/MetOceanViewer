@@ -2880,7 +2880,12 @@ As built (G4b; the composite group):
   (`cascade: true`, which Qt otherwise sets by platform). Qt focuses the submenu's first row with
   the same reason after a key as after a click, so the row of a submenu sets the submenu's
   `openedFromKeyboard` on Right, Space or Enter, and the first row shows the ring only then.
-  `MenuSeparator` is the third piece of the menu group.
+  `MenuSeparator` is the third piece of the menu group. The row of a nested `Menu` shows that
+  menu's `glyph` and, beside the chevron, its `hint`: what is chosen in it ("Model").
+- **`SwatchMenu`** is a `Menu` that chooses a color: discs four in a row, the chosen one ringed and
+  checked, then its declared rows. It shows `chosen` and tells `picked(index)`. The arrow keys move
+  over the discs as they stand, Down from the last of them to the first row under them. To screen
+  readers each is a radio button with its color's name.
 - **Popups.** `Menu` and the `PickerField`'s list set `popupType: Popup.Item`, since the
   style may otherwise choose a native menu or window, and both draw on `RaisedSurface`
   (internal; G4c) with `elevationMenu` and `surfaceSolid`. Their rows draw
@@ -2963,7 +2968,7 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   dialog is one. Its header holds an optional icon tile (`glyph`), the title, an optional
   `subtitle`, the `headerControls`, if any, and a Close `IconButton`; Tab goes through them in that
   order. Its footer holds the `buttons`, laid out at its right end, and shows only when there is
-  one. Both are laid out in the dialog's content, not in `T.Dialog`'s `header` and `footer`, which
+  one; a button apart from those (`leadingButtons`: Remove shift) stands at its left end. Both are laid out in the dialog's content, not in `T.Dialog`'s `header` and `footer`, which
   Qt adds after the content among the popup's children, so that Tab and screen readers would reach
   the body first. Callers do not set `header`, `footer` or `standardButtons`: `buttons` is the way
   to add buttons. The body is the dialog's children, inside `bodyPadding` (`space6`; 0 for a body
