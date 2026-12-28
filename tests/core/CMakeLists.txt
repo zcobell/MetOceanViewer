@@ -135,6 +135,7 @@ mov_add_test(
         test_capabilities.cpp
         test_daily_series.cpp
         test_query.cpp
+        test_shared.cpp
         test_station_type.cpp
     CONSTEXPR_SOURCES
         test_windows_constexpr.cpp

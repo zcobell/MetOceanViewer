@@ -216,6 +216,19 @@ TEST_CASE("every variable has one column per station",
         std::unexpected{schema_error(SchemaErrc::station_count_mismatch, 0)});
 }
 
+TEST_CASE("the axes that stations have, each once", "[core][station_table]") {
+  const StationTable t =
+      StationTable::make({blank(u_meta, 3, 1)},
+                         {axis({9}), axis({1}), axis({2})},
+                         {row("a", 2), row("b", 1), row("c", 2)})
+          .value();
+  // The one that no station has is gone.
+  REQUIRE(t.axes().size() == 2);
+  CHECK(t.axis_of(StationIndex{0}) == t.axis_of(StationIndex{2}));
+  CHECK(t.axes()[t.axis_of(StationIndex{0})] == axis({2}));
+  CHECK(t.axes()[t.axis_of(StationIndex{1})] == axis({1}));
+}
+
 TEST_CASE("each row's axis must exist", "[core][station_table]") {
   CHECK(StationTable::make({blank(u_meta, 2, 1)}, {axis({1})},
                            {row("a", 0), row("b", 1)}) ==

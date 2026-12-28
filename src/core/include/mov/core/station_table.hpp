@@ -247,6 +247,16 @@ class StationTable {
     return axes_[rows_[i.value()].axis];
   }
   [[nodiscard]] std::span<const Time> times(StationIndex i) const&& = delete;
+  /// The pool of axes: each is some station's, and those of all stations are
+  /// here. Two may be equal.
+  [[nodiscard]] std::span<const TimeAxis> axes() const& noexcept {
+    return axes_;
+  }
+  [[nodiscard]] std::span<const TimeAxis> axes() const&& = delete;
+  /// The station's axis, by its place in axes().
+  [[nodiscard]] std::size_t axis_of(StationIndex i) const {
+    return rows_[i.value()].axis;
+  }
   [[nodiscard]] std::span<const Sample> column(StationIndex i,
                                                ColumnIndex k) const& {
     return columns_[k.value()][i.value()];
