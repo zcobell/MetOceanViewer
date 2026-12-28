@@ -56,7 +56,7 @@ std::vector<HighWaterMark> read_marks(const std::string& name,
 }
 
 void check_against_golden(const std::string& name, LengthUnit unit) {
-  const Golden golden{name};
+  const Golden golden{"core/hwm", name};
   const auto marks = read_marks(name, unit);
   // The parser and the test-only loader the core tests use agree.
   CHECK(marks == mov::test::load_hwm_csv(name, unit));

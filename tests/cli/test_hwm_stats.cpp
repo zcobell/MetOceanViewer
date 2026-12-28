@@ -85,7 +85,7 @@ TEST_CASE("hwm-stats: the JSON report agrees with golden.py",
   const bool feet = c.unit == mov::core::LengthUnit::foot;
   // golden.txt holds lengths in metres; the report gives them in --units.
   const double per_unit = feet ? metres_per_foot : 1.0;
-  const mov::test::Golden golden{c.name};
+  const mov::test::Golden golden{"core/hwm", c.name};
   for (const std::string_view mode : {"free", "origin"}) {
     CAPTURE(c.name, mode);
     std::vector<std::string> args{"hwm-stats",       hwm(c.name), "--units",

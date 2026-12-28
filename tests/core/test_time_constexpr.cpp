@@ -19,6 +19,7 @@ using mov::core::checked_time;
 using mov::core::DateTimeError;
 using mov::core::max_abs_time_ms;
 using mov::core::parse_utc_datetime;
+using mov::core::step_between;
 using mov::core::Time;
 using mov::core::TimeRange;
 using mov::core::TimeRangeError;
@@ -123,6 +124,17 @@ TEST_CASE("ValidRange make", "[core][time][constexpr]") {
                  ValidRangeError::inverted);
   STATIC_REQUIRE_FALSE(*ValidRange::make({.first = a, .last = b}) ==
                        *ValidRange::make({.first = a, .last = a}));
+}
+
+TEST_CASE("step_between saturates and never overflows",
+          "[core][time][constexpr]") {
+  using std::chrono::milliseconds;
+  STATIC_REQUIRE(step_between(at_ms(5), at_ms(5)) == milliseconds{0});
+  STATIC_REQUIRE(step_between(at_ms(-5), at_ms(7)) == milliseconds{12});
+  STATIC_REQUIRE(step_between(at_ms(7), at_ms(-5)) == milliseconds{12});
+  STATIC_REQUIRE(step_between(at_ms(0), Time::max()) == milliseconds::max());
+  STATIC_REQUIRE(step_between(at_ms(-1), Time::max()) == milliseconds::max());
+  STATIC_REQUIRE(step_between(Time::min(), Time::max()) == milliseconds::max());
 }
 
 TEST_CASE("checked_time double overload", "[core][time][constexpr]") {

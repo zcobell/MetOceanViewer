@@ -71,12 +71,12 @@ Add a derived series `observed - predicted` (surge/non-tidal residual) when both
 It is a pure function: inner-join on exact timestamps (both are 6-minute from CO-OPS,
 GMT, same datum, per PA §2.1), producing a new `TimeSeries` with a label and units.
 Rules to avoid a bug farm: same datum and units are enforced by the type (return
-`expected<TimeSeries, Error>` otherwise); no interpolation in v5.0, so mismatched grids
-give a short or empty result and an explicit message; hourly vs 6-minute is rejected, not
+`expected<TimeSeries, Error>` otherwise); a residual interpolates nothing, so mismatched
+grids give a short or empty result and an explicit message; hourly vs 6-minute is rejected, not
 resampled. UI: one toggle in the legend, chart shows it as an extra line (or lower
 panel). Only CO-OPS water level
-qualifies in 5.0. The same function later serves model-minus-observed (phase 6), which
-is the real payoff, since HWM/model comparison stats then reuse it.
+qualifies in 5.0. Model against observed is not this function: it interpolates the model
+to the gauge's times and has rules of its own (decision 131, `docs/phase6-design.md` §3.2).
 
 **D. Station search (#4).** With all ~40k stations in GeoJSON layers (plan §2.4) there is
 no way to find a known gauge except panning. Search box over the normalized station
