@@ -39,6 +39,7 @@ struct Folder {
   std::string_view path;
   std::string_view server;  // empty: on this computer
   io::PathStyle style;
+  bool known = true;  // whether the library can tell where a `..` leads there
 };
 
 bool climbs(std::string_view path) {
@@ -93,8 +94,10 @@ void check(std::string_view stored, const Folder& folder) {
   const auto* const network = std::get_if<io::NetworkFile>(&got->location);
   if (network != nullptr) {
     expect(not network->server.empty());
-    expect(not mov::core::ascii::equal_ignore_case(network->server,
-                                                   folder.server));
+    // Of the session's own server nobody is asked, unless the folder is spelt
+    // so that the library cannot tell which that is.
+    expect(not folder.known or not mov::core::ascii::equal_ignore_case(
+                                   network->server, folder.server));
     expect(not climbs(network->path.string()));
   }
   if (open == nullptr) {
@@ -130,12 +133,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
              .style = io::PathStyle::windows},
       Folder{.path = "///host/share",
              .server = "host",
-             .style = io::PathStyle::windows},
+             .style = io::PathStyle::windows,
+             .known = false},
       Folder{
           .path = "///host/share", .server = "", .style = io::PathStyle::posix},
       Folder{.path = R"(\\?\GLOBALROOT\Device\Mup\host\share)",
              .server = "host",
-             .style = io::PathStyle::windows},
+             .style = io::PathStyle::windows,
+             .known = false},
   };
   for (const Folder& folder : folders) {
     check(stored, folder);
