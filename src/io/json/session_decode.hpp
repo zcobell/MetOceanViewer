@@ -8,6 +8,7 @@
 #pragma once
 
 #include <chrono>
+#include <compare>
 #include <cstddef>
 #include <expected>
 #include <functional>
@@ -25,6 +26,7 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
@@ -35,6 +37,16 @@
 namespace mov::io::detail::session {
 
 // ---- line 2 --------------------------------------------------------------
+
+/// A layer or a station by its place in the file, where those that are left out
+/// count too.
+enum class LayerInFile : std::size_t {};
+struct StationInFile {
+  LayerInFile layer;
+  core::StationIndex station;
+  friend constexpr auto operator<=>(const StationInFile&,
+                                    const StationInFile&) = default;
+};
 
 /// The data lines that a layer has further down: one for each column of each
 /// station, or one of marks. None that this version knows, for a kind of layer
@@ -47,15 +59,19 @@ struct MarkLine {};
 struct UnknownLines {};
 using LayerLines = std::variant<SeriesLines, MarkLine, UnknownLines>;
 
+/// A column of a layer: as the file had it, and its settings.
+struct ColumnDraft {
+  core::SeriesMeta meta;
+  SessionColumn settings;
+};
+
 /// A layer without its data.
 struct StationsDraft {
   std::optional<FileType> kind;
   SessionRole role;
   SessionColor color;
   std::chrono::milliseconds time_shift;
-  std::vector<SessionColumn> columns;
-  /// Of the columns, as the file had them.
-  std::vector<core::SeriesMeta> schema;
+  std::vector<ColumnDraft> columns;
   std::vector<core::FileStation> stations;
 };
 struct MarksDraft {
@@ -95,12 +111,16 @@ struct HeaderDraft {
 
 // ---- the other lines -----------------------------------------------------
 
+/// A series of an answer, without its data.
+struct AnswerColumn {
+  AnswerRole role;
+  core::SeriesMeta meta;
+};
 /// An answer without its series.
 struct AnswerDraft {
   /// `series` is empty.
   SessionAnswer answer;
-  std::vector<AnswerRole> roles;
-  std::vector<core::SeriesMeta> schema;
+  std::vector<AnswerColumn> columns;
 };
 /// An answer of the file: how many series it has further down, and what it is;
 /// nullopt for one that is left out.
@@ -110,20 +130,21 @@ struct AnswerPart {
 };
 
 /// Whose data a line has, by the places in the file.
+enum class AnswerInFile : std::size_t {};
 struct ColumnOfLayer {
-  std::size_t layer;
-  std::size_t station;
-  std::size_t column;
+  LayerInFile layer;
+  core::StationIndex station;
+  core::ColumnIndex column;
   friend bool operator==(const ColumnOfLayer&, const ColumnOfLayer&) = default;
 };
 struct ColumnOfAnswer {
-  std::size_t answer;
-  std::size_t column;
+  AnswerInFile answer;
+  core::ColumnIndex column;
   friend bool operator==(const ColumnOfAnswer&,
                          const ColumnOfAnswer&) = default;
 };
 struct MarksOfLayer {
-  std::size_t layer;
+  LayerInFile layer;
   friend bool operator==(const MarksOfLayer&, const MarksOfLayer&) = default;
 };
 using DataOwner = std::variant<ColumnOfLayer, ColumnOfAnswer, MarksOfLayer>;
@@ -145,17 +166,16 @@ using OtherLine =
 
 // ---- reading them --------------------------------------------------------
 
-/// Reads the lines in turn, and collects what is noticed.
+/// Reads the lines in turn, and collects what is noticed. A ParseError of a
+/// line has the column, and 1 for the line: which it is, the caller knows.
 class LineDecoder {
  public:
-  /// `number` is a line's, for the errors.
   [[nodiscard]] std::expected<void, Error> first(std::string_view line,
                                                  const ReadContext& ctx);
   [[nodiscard]] std::expected<HeaderDraft, Error> header(
       std::string_view line, const ReadContext& ctx);
   /// Takes what the line holds from `budget` before it is made.
   [[nodiscard]] std::expected<OtherLine, Error> other(std::string_view line,
-                                                      std::size_t number,
                                                       MemoryBudget& budget,
                                                       const ReadContext& ctx);
 
@@ -167,8 +187,5 @@ class LineDecoder {
   std::vector<Warning> warnings_;
   json::Unknowns unknowns_;
 };
-
-/// `error` as one of line `number` of the file: a line is parsed by itself.
-[[nodiscard]] Error at_line(Error error, std::size_t number);
 
 }  // namespace mov::io::detail::session

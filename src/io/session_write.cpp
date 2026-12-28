@@ -12,9 +12,8 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <functional>
-#include <iterator>
-#include <optional>
 #include <ostream>
 #include <ranges>
 #include <span>
@@ -38,6 +37,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/detail/json_write.hpp"
@@ -122,6 +122,12 @@ void append_position(Members& m, const core::Location& at) {
   append_number(m.member("lat"), at.lat());
 }
 
+// Takes the text of a line so far, at each item of its long lists: it can
+// count it and throw it away, since nothing looks back at it.
+using AfterItem = std::function<void(std::string&)>;
+// Leaves the line whole.
+void whole_line(std::string& /*line*/) {}
+
 // `quantity`, and what the file says of a column. A quantity that is not in
 // the registry can have a standard name of its own.
 void append_meta(Members& m, const core::SeriesMeta& meta) {
@@ -151,8 +157,8 @@ void append_id(Members& m, const core::StationId<P>& id) {
 }
 
 void append_place(Members& m, const LayerStation& place) {
-  append_count(m.member("layer"), place.layer);
-  append_count(m.member("station"), place.station);
+  append_count(m.member("layer"), place.layer.value());
+  append_count(m.member("station"), place.station.value());
 }
 
 void append_datum_by(Members& m, DatumPickedBy by) {
@@ -315,7 +321,8 @@ void append_file_station(std::string& out, const core::FileStation& station) {
   m.close();
 }
 
-void append_stations(std::string& out, const SessionStations& layer) {
+void append_stations(std::string& out, const SessionStations& layer,
+                     const AfterItem& done) {
   const core::StationTable& table = *layer.table;
   Members m{out};
   if (layer.kind) {
@@ -331,8 +338,9 @@ void append_stations(std::string& out, const SessionStations& layer) {
                  append_column(o, std::get<0>(column), std::get<1>(column));
                });
   append_array(m.member("station"), table.stations(),
-               [&table](std::string& o, core::StationIndex i) {
+               [&](std::string& o, core::StationIndex i) {
                  append_file_station(o, table.station(i));
+                 done(o);
                });
   m.close();
 }
@@ -355,13 +363,15 @@ void append_marks(std::string& out, const SessionMarks& layer) {
   m.close();
 }
 
-void append_layer(std::string& out, const SessionLayer& layer) {
+void append_layer(std::string& out, const SessionLayer& layer,
+                  const AfterItem& done) {
   Members m{out};
   jt::append_string(m.member("name"), layer.name.view());
   jt::append_string(m.member("source"), layer.source.view());
   append_bool(m.member("shown"), layer.shown);
-  std::visit(core::Overloaded{[&m](const SessionStations& data) {
-                                append_stations(m.member("stations"), data);
+  std::visit(core::Overloaded{[&](const SessionStations& data) {
+                                append_stations(m.member("stations"), data,
+                                                done);
                               },
                               [&m](const SessionMarks& data) {
                                 append_marks(m.member("marks"), data);
@@ -372,11 +382,12 @@ void append_layer(std::string& out, const SessionLayer& layer) {
 
 // ---- line 2 --------------------------------------------------------------
 
-void append_pairing(std::string& out, const SessionPairing& pairing) {
+void append_pairing(std::string& out, const SessionPairing& pairing,
+                    const AfterItem& done) {
   Members m{out};
   append_meters(m.member("tolerance_m"), pairing.tolerance);
   append_array(m.member("manual"), pairing.manual,
-               [](std::string& o, const auto& pair) {
+               [&done](std::string& o, const auto& pair) {
                  const auto& [station, partner] = pair;
                  Members row{o};
                  append_place(row, station);
@@ -387,15 +398,16 @@ void append_pairing(std::string& out, const SessionPairing& pairing) {
                    with += "null";
                  }
                  row.close();
+                 done(o);
                });
   m.close();
 }
 
 void append_measure(std::string& out, const SessionMeasure& measure) {
   Members m{out};
-  const auto of_layer = [&m](std::string_view token, std::size_t layer) {
+  const auto of_layer = [&m](std::string_view token, LayerIndex layer) {
     jt::append_string(m.member("of"), token);
-    append_count(m.member("layer"), layer);
+    append_count(m.member("layer"), layer.value());
   };
   std::visit(
       core::Overloaded{
@@ -435,15 +447,19 @@ void append_compare(std::string& out, const SessionCompare& compare) {
   m.close();
 }
 
-void append_work(std::string& out, const SessionWork& work) {
+void append_work(std::string& out, const SessionWork& work,
+                 const AfterItem& done) {
   Members m{out};
-  append_array(m.member("layers"), work.layers, append_layer);
+  append_array(m.member("layers"), work.layers,
+               [&done](std::string& o, const SessionLayer& layer) {
+                 append_layer(o, layer, done);
+               });
   Members types{m.member("types")};
   for (const auto& [type, shown] : work.types) {
     append_bool(types.member(type), shown);
   }
   types.close();
-  append_pairing(m.member("pairing"), work.pairing);
+  append_pairing(m.member("pairing"), work.pairing, done);
   if (work.compare) {
     append_compare(m.member("compare"), *work.compare);
   }
@@ -467,7 +483,8 @@ void append_view(std::string& out, const SessionView& view) {
                                 },
                                 [&selected](const LayerMark& mark) {
                                   Members row{selected};
-                                  append_count(row.member("layer"), mark.layer);
+                                  append_count(row.member("layer"),
+                                               mark.layer.value());
                                   append_count(row.member("mark"), mark.mark);
                                   row.close();
                                 }},
@@ -487,7 +504,8 @@ void append_view(std::string& out, const SessionView& view) {
   m.close();
 }
 
-void append_header(std::string& out, const SessionFile& session) {
+void append_header(std::string& out, const SessionFile& session,
+                   const AfterItem& done) {
   Members m{out};
   jt::append_string(m.member("application"), session.application.view());
   jt::append_timestamp(m.member("saved"), session.saved);
@@ -498,7 +516,7 @@ void append_header(std::string& out, const SessionFile& session) {
   }
   jt::append_string(display.member("zone"), session.display.zone.view());
   display.close();
-  append_work(m.member("work"), session.work);
+  append_work(m.member("work"), session.work, done);
   append_view(m.member("view"), session.view);
   append_count(m.member("answers"), session.answers.size());
   m.close();
@@ -586,11 +604,11 @@ void append_series(std::string& out, AppendOwner append_owner, std::size_t axis,
   line.close();
 }
 
-void append_mark_line(std::string& out, std::size_t layer,
+void append_mark_line(std::string& out, LayerIndex layer,
                       std::span<const core::HighWaterMark> marks) {
   Members line{out};
   Members m{line.member("marks")};
-  append_count(m.member("layer"), layer);
+  append_count(m.member("layer"), layer.value());
   append_array(
       m.member("mark"), marks,
       [](std::string& o, const core::HighWaterMark& mark) {
@@ -616,7 +634,7 @@ void append_mark_line(std::string& out, std::size_t layer,
 
 // ---- the file ------------------------------------------------------------
 
-// Hands each line over, once it is whole and within its limit.
+// Hands each line over once it is whole, until the sink has enough.
 class LineWriter {
  public:
   // Takes a line with its line end; false to stop.
@@ -624,51 +642,29 @@ class LineWriter {
 
   explicit LineWriter(Sink sink) : sink_{std::move(sink)} {}
 
-  // The line that `append(out)` writes; false once there is nothing more to
-  // write: the sink has said stop, or a limit is passed.
+  // The line that `append(out)` writes, unless the sink has said stop.
   template <class Append>
-  bool line(std::size_t limit, std::string_view what, Append append) {
+  void line(Append append) {
+    if (stopped_) {
+      return;
+    }
     line_.clear();
     append(line_);
     line_.push_back('\n');
-    written_ += line_.size();
-    if (line_.size() > limit or written_ > limits::text_bytes) {
-      return refuse(line_.size() > limit ? what : "text");
-    }
-    return sink_(line_);
-  }
-
-  // Ends the writing: the session has too much of `what`. Always false.
-  bool refuse(std::string_view what) {
-    over_ = what;
-    return false;
-  }
-
-  // The bytes of the lines so far.
-  [[nodiscard]] std::uint64_t written() const noexcept { return written_; }
-
-  // The limit that was passed.
-  [[nodiscard]] std::expected<void, FormatError> outcome() const {
-    if (over_) {
-      return std::unexpected{
-          detail::format_error(FormatErrc::over_limit, std::string{*over_})};
-    }
-    return {};
+    stopped_ = not sink_(line_);
   }
 
  private:
   Sink sink_;
   std::string line_;
-  std::uint64_t written_ = 0;
-  std::optional<std::string_view> over_;
+  bool stopped_ = false;
 };
 
 void append_first_line(std::string& out, const SessionFile& session) {
   Members m{out};
   jt::append_string(m.member("format"), detail::session_format);
-  jt::append_string(m.member("version"),
-                    std::to_string(session_major) + "." +
-                        std::to_string(words::minor_of(session)));
+  jt::append_string(m.member("version"), std::format("{}.{}", session_major,
+                                                     words::minor_of(session)));
   m.member("requires") += "[]";
   m.close();
 }
@@ -676,143 +672,135 @@ void append_first_line(std::string& out, const SessionFile& session) {
 // The different axes of the whole session, and the number of each series'.
 struct Axes {
   detail::AxisPool pool;
-  // By layer (none for one of marks) and station, and by answer and series.
+  // By layer (none for one of marks) and axis of its table, and by answer and
+  // series.
   std::vector<std::vector<std::size_t>> of_layers;
   std::vector<std::vector<std::size_t>> of_answers;
 };
 
 [[nodiscard]] Axes axes_of(const SessionFile& session) {
   Axes axes;
-  const auto number = [&axes](std::span<const core::Time> times) {
-    return axes.pool.add(times).index;
+  const auto numbers = [&pool = axes.pool](const auto& all) {
+    return core::to_vector(
+        all | std::views::transform([&pool](std::span<const core::Time> times) {
+          return pool.add(times).index;
+        }));
   };
-  for (const SessionLayer& layer : session.work.layers) {
-    std::vector<std::size_t>& of_layer = axes.of_layers.emplace_back();
-    if (const auto* const data = std::get_if<SessionStations>(&layer.data)) {
-      const core::StationTable& table = *data->table;
-      std::ranges::transform(
-          table.stations(), std::back_inserter(of_layer),
-          [&](core::StationIndex i) { return number(table.times(i)); });
-    }
-  }
-  for (const SessionAnswer& answer : session.answers) {
-    std::ranges::transform(
-        answer.series, std::back_inserter(axes.of_answers.emplace_back()),
-        [&](const AnswerSeries& s) { return number(s.series->times()); });
-  }
+  axes.of_layers = core::to_vector(
+      session.work.layers | std::views::transform([&](const SessionLayer& l) {
+        const auto* const data = std::get_if<SessionStations>(&l.data);
+        return data != nullptr ? numbers(data->table->axes())
+                               : std::vector<std::size_t>{};
+      }));
+  axes.of_answers = core::to_vector(
+      session.answers | std::views::transform([&](const SessionAnswer& a) {
+        return numbers(a.series |
+                       std::views::transform([](const AnswerSeries& s) {
+                         return s.series->times();
+                       }));
+      }));
   return axes;
 }
 
-// The data lines of layer `l`; false once there is nothing more to write.
-[[nodiscard]] bool write_layer(LineWriter& to, std::size_t l,
-                               const SessionLayer& layer,
-                               std::span<const std::size_t> axes) {
+[[nodiscard]] auto indices(const std::ranges::sized_range auto& items) {
+  return std::views::iota(std::size_t{0}, std::ranges::size(items));
+}
+
+// The data lines of layer `l`.
+void write_layer(LineWriter& to, LayerIndex l, const SessionLayer& layer,
+                 std::span<const std::size_t> axes) {
   if (const auto* const marks = std::get_if<SessionMarks>(&layer.data)) {
-    return to.line(limits::line_bytes, "line", [&](std::string& out) {
-      append_mark_line(out, l, *marks->marks);
-    });
+    to.line([&](std::string& out) { append_mark_line(out, l, *marks->marks); });
+    return;
   }
   const core::StationTable& table =
       *std::get<SessionStations>(layer.data).table;
-  const auto columns = std::views::iota(std::size_t{0}, table.schema().size());
-  return std::ranges::all_of(table.stations(), [&](core::StationIndex i) {
-    return std::ranges::all_of(columns, [&](std::size_t k) {
-      return to.line(limits::line_bytes, "line", [&](std::string& out) {
+  // Loops with a word: a line for each column of each station, in this order.
+  for (const core::StationIndex i : table.stations()) {
+    for (const std::size_t k : indices(table.schema())) {
+      to.line([&](std::string& out) {
         append_series(
             out,
             [&](Members& m) {
-              append_place(m, {.layer = l, .station = i.value()});
+              append_place(m, {.layer = l, .station = i});
               append_count(m.member("column"), k);
             },
-            axes[i.value()], table.column(i, core::ColumnIndex{k}));
+            axes[table.axis_of(i)], table.column(i, core::ColumnIndex{k}));
       });
+    }
+  }
+}
+
+void write_answer_series(LineWriter& to, std::size_t a,
+                         const SessionAnswer& answer,
+                         std::span<const std::size_t> axes) {
+  for (const std::size_t k : indices(answer.series)) {
+    to.line([&](std::string& out) {
+      append_series(
+          out,
+          [&](Members& m) {
+            append_count(m.member("answer"), a);
+            append_count(m.member("column"), k);
+          },
+          axes[k], answer.series[k].series->samples());
     });
-  });
+  }
 }
 
-[[nodiscard]] bool write_answer_series(LineWriter& to, std::size_t a,
-                                       const SessionAnswer& answer,
-                                       std::span<const std::size_t> axes) {
-  return std::ranges::all_of(
-      std::views::iota(std::size_t{0}, answer.series.size()),
-      [&](std::size_t k) {
-        return to.line(limits::line_bytes, "line", [&](std::string& out) {
-          append_series(
-              out,
-              [&](Members& m) {
-                append_count(m.member("answer"), a);
-                append_count(m.member("column"), k);
-              },
-              axes[k], answer.series[k].series->samples());
-        });
-      });
-}
-
-// Every line, in the format's order, until the sink stops or a limit is
-// passed. Precondition: check_session(session).
+// Every line, in the format's order, until the sink stops.
+// Precondition: check_session(session), which has seen to the limits.
 void write_lines(LineWriter& to, const SessionFile& session) {
-  const auto other_line = [&to](const auto& append) {
-    return to.line(limits::line_bytes, "line", append);
-  };
-  const auto indices = [](const auto& items) {
-    return std::views::iota(std::size_t{0}, items.size());
-  };
   const auto& layers = session.work.layers;
   const auto& answers = session.answers;
-  if (not to.line(
-          limits::first_line_bytes, "first line",
-          [&session](std::string& out) { append_first_line(out, session); }) or
-      not to.line(
-          limits::header_line_bytes, "header line",
-          [&session](std::string& out) { append_header(out, session); })) {
-    return;
-  }
-  const std::uint64_t before = to.written();
-  if (not std::ranges::all_of(answers, [&](const SessionAnswer& answer) {
-        return other_line(
-            [&answer](std::string& out) { append_answer(out, answer); });
-      })) {
-    return;
-  }
-  // What the answers say of their stations is kept in memory too, and has no
-  // other limit.
-  if (words::data_load(session) + (to.written() - before) >
-      limits::memory_bytes) {
-    to.refuse("memory");
-    return;
+  to.line([&](std::string& out) { append_first_line(out, session); });
+  to.line([&](std::string& out) { append_header(out, session, whole_line); });
+  // Loops with a word: each line is written when its turn comes.
+  for (const SessionAnswer& answer : answers) {
+    to.line([&](std::string& out) { append_answer(out, answer); });
   }
   const Axes axes = axes_of(session);
-  static_cast<void>(
-      std::ranges::all_of(axes.pool.axes(),
-                          [&](std::span<const core::Time> times) {
-                            return other_line([times](std::string& out) {
-                              append_axis(out, times);
-                            });
-                          }) and
-      std::ranges::all_of(indices(layers),
-                          [&](std::size_t l) {
-                            return write_layer(to, l, layers[l],
-                                               axes.of_layers[l]);
-                          }) and
-      std::ranges::all_of(indices(answers), [&](std::size_t a) {
-        return write_answer_series(to, a, answers[a], axes.of_answers[a]);
-      }));
+  for (const std::span<const core::Time> times : axes.pool.axes()) {
+    to.line([&](std::string& out) { append_axis(out, times); });
+  }
+  for (const std::size_t l : indices(layers)) {
+    write_layer(to, LayerIndex{l}, layers[l], axes.of_layers[l]);
+  }
+  for (const std::size_t a : indices(answers)) {
+    write_answer_series(to, a, answers[a], axes.of_answers[a]);
+  }
 }
 
 }  // namespace
 
+std::uint64_t detail::session::header_line_size(const SessionFile& session) {
+  std::uint64_t size = 1;  // the line end
+  std::string text;
+  const auto count = [&size](std::string& piece) {
+    size += piece.size();
+    piece.clear();
+  };
+  append_header(text, session, count);
+  count(text);
+  return size;
+}
+
+std::uint64_t detail::session::answer_line_size(const SessionAnswer& answer) {
+  std::string text;
+  append_answer(text, answer);
+  return std::uint64_t{text.size()} + 1;
+}
+
 std::expected<std::string, FormatError> format_session(
     const SessionFile& session) {
-  return check_session(session).and_then(
-      [&session]() -> std::expected<std::string, FormatError> {
-        std::string text;
-        LineWriter to{[&text](std::string_view line) {
-          text += line;
-          return true;
-        }};
-        write_lines(to, session);
-        return to.outcome().transform([&text] { return std::move(text); });
-      });
+  return check_session(session).transform([&session] {
+    std::string text;
+    LineWriter to{[&text](std::string_view line) {
+      text += line;
+      return true;
+    }};
+    write_lines(to, session);
+    return text;
+  });
 }
 
 std::expected<void, Error> write_session(const std::filesystem::path& path,
@@ -832,9 +820,6 @@ std::expected<void, Error> write_session(const std::filesystem::path& path,
           return file.write("") and packed.write(line);
         }};
         write_lines(to, session);
-        if (auto ok = to.outcome(); not ok) {
-          return detail::fail(std::move(ok).error());
-        }
         static_cast<void>(packed.finish());
         return file.body_result();
       },

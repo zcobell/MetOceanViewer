@@ -405,25 +405,20 @@ Decoded<NetworkChoice> Reader::choice_in(core::provider::Ndbc /*of*/,
       });
 }
 
-Decoded<LayerStation> Reader::place_in(const Value& v,
-                                       const LayerPlaces& layers) const {
-  return io::collect(
-             [&] {
-               return at(v, "layer", [&](const Value& n) {
-                 return index_of(n, layers.size());
-               });
-             },
-             [&] { return required(v, "station"); })
-      .and_then([&](const auto& parts) -> Decoded<LayerStation> {
-        const auto [l, station] = parts;
-        if (std::holds_alternative<MarkLine>(layers.lines(l))) {
-          return std::unexpected{fault(ParseErrc::out_of_range, *station)};
-        }
-        const auto* const lines = std::get_if<SeriesLines>(&layers.lines(l));
-        return index_of(*station,
-                        lines != nullptr ? lines->stations : limits::stations)
-            .transform([l](std::size_t s) {
-              return LayerStation{.layer = l, .station = s};
+Decoded<StationInFile> Reader::place_in(const Value& v,
+                                        const LayerPlaces& layers) const {
+  return at(v, "layer",
+            [&](const Value& n) { return layer_place_of<MarkLine>(n, layers); })
+      .and_then([&](LayerInFile layer) {
+        const auto* const lines =
+            std::get_if<SeriesLines>(&layers.lines(layer));
+        const std::size_t end =
+            lines != nullptr ? lines->stations : limits::stations;
+        return at(v, "station",
+                  [&](const Value& n) { return index_of(n, end); })
+            .transform([layer](std::size_t s) {
+              return StationInFile{.layer = layer,
+                                   .station = core::StationIndex{s}};
             });
       });
 }
@@ -438,11 +433,9 @@ Decoded<std::optional<StationPick>> Reader::pick_of(const Value& v,
                              "datum_by", "parameter", "sublocation", "column",
                              "mark"})
               .and_then([&] { return place_in(v, layers); })
-              .transform([&layers](const LayerStation& place) {
-                return layers.kept(place.layer).transform([&](std::size_t l) {
-                  return StationPick{
-                      LayerStation{.layer = l, .station = place.station}};
-                });
+              .transform([&layers](const StationInFile& place) {
+                return layers.kept(place).transform(
+                    [](const LayerStation& kept) { return StationPick{kept}; });
               });
         }
         const auto choice = [&](auto provider) {

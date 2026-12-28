@@ -142,13 +142,17 @@ Decoded<AnswerDraft> Reader::answer_draft_of(const Value& v,
     constexpr std::string_view path{"answer.columns[]"};
     return opened(c, answer_column_keep, path).and_then([&] {
       return io::collect(
-          [&] {
-            return at(c, "role", [&](const Value& s) {
-              return token_of(s, std::string{path} + ".role",
-                              answer_role_tokens);
-            });
-          },
-          [&] { return meta_in(c, path, warnings); });
+                 [&] {
+                   return at(c, "role", [&](const Value& s) {
+                     return token_of(s, std::string{path} + ".role",
+                                     answer_role_tokens);
+                   });
+                 },
+                 [&] { return meta_in(c, path, warnings); })
+          .transform([](auto&& parts) {
+            auto& [role, meta] = parts;
+            return AnswerColumn{.role = role, .meta = std::move(meta)};
+          });
     });
   };
   return io::collect([&] { return resolved_range_in(v); },
@@ -175,8 +179,7 @@ Decoded<AnswerDraft> Reader::answer_draft_of(const Value& v,
                                     .fetched = fetched,
                                     .name = std::move(name),
                                     .location = location},
-            .roles = core::to_vector(columns | std::views::elements<0>),
-            .schema = core::to_vector(columns | std::views::elements<1>)};
+            .columns = std::move(columns)};
       });
 }
 
@@ -335,7 +338,8 @@ Decoded<DataLine> Reader::series_line_of(const Value& series,
           })
           .transform([](const auto& at_places) {
             const auto [a, k] = at_places;
-            return DataOwner{ColumnOfAnswer{.answer = a, .column = k}};
+            return DataOwner{ColumnOfAnswer{.answer = AnswerInFile{a},
+                                            .column = core::ColumnIndex{k}}};
           });
     }
     return io::collect([&] { return at(series, "layer", place); },
@@ -343,8 +347,9 @@ Decoded<DataLine> Reader::series_line_of(const Value& series,
                        [&] { return at(series, "column", place); })
         .transform([](const auto& at_places) {
           const auto [l, i, k] = at_places;
-          return DataOwner{
-              ColumnOfLayer{.layer = l, .station = i, .column = k}};
+          return DataOwner{ColumnOfLayer{.layer = LayerInFile{l},
+                                         .station = core::StationIndex{i},
+                                         .column = core::ColumnIndex{k}}};
         });
   };
   return opened(series, series_keep, "series")
@@ -435,7 +440,7 @@ Decoded<DataLine> Reader::mark_line_of(const Value& marks,
       })
       .transform([](auto&& parts) {
         auto& [layer, rows] = parts;
-        return DataLine{.owner = MarksOfLayer{.layer = layer},
+        return DataLine{.owner = MarksOfLayer{.layer = LayerInFile{layer}},
                         .data = std::move(rows)};
       });
 }

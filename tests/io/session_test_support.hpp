@@ -66,6 +66,12 @@ inline constexpr std::int64_t october_ms = 1'790'812'800'000;
                                               std::int64_t to) {
   return core::Between{.range = minutes(from, to)};
 }
+/// Station `station` of layer `layer`.
+[[nodiscard]] constexpr io::LayerStation place(std::size_t layer,
+                                               std::size_t station) {
+  return {.layer = io::LayerIndex{layer},
+          .station = core::StationIndex{station}};
+}
 /// `range`, asked when it was `from` to `to`.
 [[nodiscard]] inline core::ResolvedRange resolved(const core::QueryRange& range,
                                                   std::int64_t from,
@@ -193,7 +199,6 @@ template <core::Provider P>
   using core::provider::Coops;
   using core::provider::Ndbc;
   using core::provider::Usgs;
-  using io::LayerStation;
   namespace coops = core::coops;
   namespace usgs = core::usgs;
 
@@ -264,20 +269,17 @@ template <core::Provider P>
   session.work.layers = {std::move(run), std::move(observed),
                          std::move(high_water)};
   session.work.types = {{"noaa_coops", false}, {"some_later_one", true}};
-  session.work.pairing.manual = {
-      {{.layer = 0, .station = 0}, id<Coops>("8761724")},
-      {{.layer = 0, .station = 1}, LayerStation{.layer = 1, .station = 0}},
-      {{.layer = 1, .station = 0}, std::nullopt}};
+  session.work.pairing.manual = {{place(0, 0), id<Coops>("8761724")},
+                                 {place(0, 1), place(1, 0)},
+                                 {place(1, 0), std::nullopt}};
   session.work.compare = io::SessionCompare{
       .range = resolved(latest(std::chrono::hours{1}), 0, 60),
-      .measure = io::ModelMinusObserved{.layer = 0},
-      .members = {
-          io::ComparedStation{.station = grand_isle, .shown = true},
-          std::nullopt,
-          io::ComparedStation{.station = baton_rouge, .shown = false},
-          io::ComparedStation{.station = buoy, .shown = true},
-          io::ComparedStation{.station = LayerStation{.layer = 1, .station = 1},
-                              .shown = true}}};
+      .measure = io::ModelMinusObserved{.layer = io::LayerIndex{0}},
+      .members = {io::ComparedStation{.station = grand_isle, .shown = true},
+                  std::nullopt,
+                  io::ComparedStation{.station = baton_rouge, .shown = false},
+                  io::ComparedStation{.station = buoy, .shown = true},
+                  io::ComparedStation{.station = place(1, 1), .shown = true}}};
   session.view.range = between(-60, 60);
   session.view.selected = io::StationPick{grand_isle};
   session.view.window = minutes(5, 25);
@@ -367,11 +369,10 @@ template <core::Provider P>
   io::SessionFile session = smallest();
   session.work.layers = {std::move(run), mark_layer("Marks")};
   session.work.types = {{"ndbc", false}};
-  session.work.pairing.manual = {
-      {{.layer = 0, .station = 0}, id<Coops>("8761724")}};
+  session.work.pairing.manual = {{place(0, 0), id<Coops>("8761724")}};
   session.work.compare = io::SessionCompare{
       .range = resolved(between(0, 12), 0, 12),
-      .measure = io::ModelMinusObserved{.layer = 0},
+      .measure = io::ModelMinusObserved{.layer = io::LayerIndex{0}},
       .members = {io::ComparedStation{.station = grand_isle, .shown = true}}};
   session.view.comparing = true;
   session.answers = {io::SessionAnswer{

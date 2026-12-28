@@ -96,6 +96,7 @@ mov_add_test(
         bench_session.cpp
         test_session.cpp
         test_session_growth.cpp
+        test_session_laws.cpp
         test_session_schema.cpp
     LIBRARIES mov::io ZLIB::ZLIB nlohmann_json::nlohmann_json
 )

@@ -75,29 +75,35 @@ class LayerPlaces {
   explicit LayerPlaces(std::span<const LayerPart> layers) : layers_{layers} {
     std::ranges::transform(layers, std::back_inserter(kept_),
                            [n = std::size_t{0}](const LayerPart& part) mutable {
-                             return part.layer ? std::optional{n++}
+                             return part.layer ? std::optional{LayerIndex{n++}}
                                                : std::nullopt;
                            });
   }
 
   [[nodiscard]] std::size_t size() const noexcept { return layers_.size(); }
-  [[nodiscard]] const LayerLines& lines(std::size_t layer) const {
-    return layers_[layer].lines;
+  [[nodiscard]] const LayerLines& lines(LayerInFile layer) const {
+    return layers_[std::to_underlying(layer)].lines;
   }
   // The layer's place among those that are kept; nullopt when it is left out.
-  [[nodiscard]] std::optional<std::size_t> kept(std::size_t layer) const {
-    return kept_[layer];
+  [[nodiscard]] std::optional<LayerIndex> kept(LayerInFile layer) const {
+    return kept_[std::to_underlying(layer)];
+  }
+  [[nodiscard]] std::optional<LayerStation> kept(
+      const StationInFile& place) const {
+    return kept(place.layer).transform([&place](LayerIndex layer) {
+      return LayerStation{.layer = layer, .station = place.station};
+    });
   }
   // The stations of a layer that is kept; nullptr for one of marks, or left
   // out.
-  [[nodiscard]] const StationsDraft* stations(std::size_t layer) const {
-    const auto& draft = layers_[layer].layer;
+  [[nodiscard]] const StationsDraft* stations(LayerInFile layer) const {
+    const auto& draft = layers_[std::to_underlying(layer)].layer;
     return draft ? std::get_if<StationsDraft>(&draft->data) : nullptr;
   }
 
  private:
   std::span<const LayerPart> layers_;
-  std::vector<std::optional<std::size_t>> kept_;
+  std::vector<std::optional<LayerIndex>> kept_;
 };
 
 // Compare, and the slots that the file names: those that were left out too.
@@ -306,19 +312,19 @@ class Reader : public json::Decoder {
 
   // A layer of the file that a value names, of stations or of marks.
   template <class NotThis>
-  [[nodiscard]] Decoded<std::size_t> layer_place_of(
+  [[nodiscard]] Decoded<LayerInFile> layer_place_of(
       const Value& n, const LayerPlaces& layers) const {
     return index_of(n, layers.size())
-        .and_then([&](std::size_t l) -> Decoded<std::size_t> {
-          if (std::holds_alternative<NotThis>(layers.lines(l))) {
+        .and_then([&](std::size_t l) -> Decoded<LayerInFile> {
+          if (std::holds_alternative<NotThis>(layers.lines(LayerInFile{l}))) {
             return std::unexpected{fault(ParseErrc::out_of_range, n)};
           }
-          return l;
+          return LayerInFile{l};
         });
   }
-  // A station of a layer, by its place in the file.
-  [[nodiscard]] Decoded<LayerStation> place_in(const Value& v,
-                                               const LayerPlaces& layers) const;
+  // The station of a layer that an object names.
+  [[nodiscard]] Decoded<StationInFile> place_in(
+      const Value& v, const LayerPlaces& layers) const;
 
   // A station of a network or a layer, or nullopt for one that is left out.
   [[nodiscard]] Decoded<std::optional<StationPick>> pick_of(
@@ -337,8 +343,8 @@ class Reader : public json::Decoder {
   [[nodiscard]] Decoded<core::Calibration> scale_of(const Value& v);
   [[nodiscard]] Decoded<std::variant<RaisedBy, RebasedBy, AddedTo>> shift_of(
       const Value& v);
-  [[nodiscard]] Decoded<std::pair<core::SeriesMeta, SessionColumn>> column_of(
-      const Value& v, std::vector<Warning>& warnings);
+  [[nodiscard]] Decoded<ColumnDraft> column_of(const Value& v,
+                                               std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<core::NativePoint> native_of(const Value& v);
   [[nodiscard]] Decoded<std::optional<core::DataSource>> source_of(
       const Value& v);

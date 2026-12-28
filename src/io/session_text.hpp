@@ -337,11 +337,51 @@ class MemoryBudget {
     return true;
   }
 
+  friend constexpr bool operator==(const MemoryBudget&,
+                                   const MemoryBudget&) = default;
+
  private:
   std::uint64_t left_;
 };
 
 /// session_load of all its layers and answers.
 [[nodiscard]] std::uint64_t data_load(const SessionFile& session);
+
+// ---- text ----------------------------------------------------------------
+
+/// The bytes of line 2 and of an answer's line as they are written, the line
+/// end included. Little memory, however long: the text is not kept.
+[[nodiscard]] std::uint64_t header_line_size(const SessionFile& session);
+[[nodiscard]] std::uint64_t answer_line_size(const SessionAnswer& answer);
+
+// The most that is written, in bytes, so that no other line needs a look at
+// its text: what the counts and the memory allow is within the limits.
+
+/// "-1.2345678901234567e-308,"; a dry sample's "null," and its run are less.
+inline constexpr std::uint64_t value_text = 25;
+/// Five numbers in brackets, and a comma.
+inline constexpr std::uint64_t mark_text = (5 * value_text) + 2;
+/// "[-9007199254740991,18014398509481982,4194304],".
+inline constexpr std::uint64_t run_text = 46;
+/// What is around the values, marks or runs of a line.
+inline constexpr std::uint64_t frame_text = 96;
+
+static_assert(frame_text + (session_limits::values * value_text) <=
+              session_limits::line_bytes);
+static_assert(frame_text + (session_limits::marks * mark_text) <=
+              session_limits::line_bytes);
+static_assert(frame_text + (session_limits::axis_runs * run_text) <=
+              session_limits::line_bytes);
+// All together, three times the memory at most: a run has two times or more,
+// but for an axis' last. Lines of no marks take none.
+static_assert(value_text <= 3 * value_bytes and mark_text <= 3 * mark_bytes and
+              run_text <= 3 * 2 * time_bytes and
+              frame_text <= 3 * series_bytes and
+              frame_text + run_text <= 3 * axis_bytes);
+static_assert(session_limits::first_line_bytes +
+                  session_limits::header_line_bytes +
+                  (session_limits::layers * frame_text) +
+                  (3 * session_limits::memory_bytes) <=
+              session_limits::text_bytes);
 
 }  // namespace mov::io::detail::session

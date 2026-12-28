@@ -305,6 +305,8 @@ A reader MUST NOT follow or open anything that a text of a session names.
   exchanged lines, gzip bombs, a save stopped at every line.
 - `tests/fixtures/io/session/`: files of version 1.0 that every later reader must read, and
   `worked_example.jsonl`, which is §11.
+- `tests/io/test_session_laws.cpp`: 2,000 sessions made up from fixed seeds: what can be written is
+  read back as it was.
 - `tests/io/fuzz_session.cpp`: what the reader takes, the writer writes, and it reads back the same.
 - `tools/check_json_schemas.py` validates each line of the fixtures against the schema.
 

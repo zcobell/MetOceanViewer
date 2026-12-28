@@ -169,8 +169,8 @@ Decoded<std::variant<RaisedBy, RebasedBy, AddedTo>> Reader::shift_of(
   });
 }
 
-Decoded<std::pair<core::SeriesMeta, SessionColumn>> Reader::column_of(
-    const Value& v, std::vector<Warning>& warnings) {
+Decoded<ColumnDraft> Reader::column_of(const Value& v,
+                                       std::vector<Warning>& warnings) {
   constexpr std::string_view path{"work.layers[].stations.columns[]"};
   return opened(v, column_keep, path)
       .and_then([&] {
@@ -191,11 +191,11 @@ Decoded<std::pair<core::SeriesMeta, SessionColumn>> Reader::column_of(
       })
       .transform([](auto&& parts) {
         auto& [meta, stated, scale, shift] = parts;
-        return std::pair{
-            std::move(meta),
-            SessionColumn{.stated = std::move(stated).value_or(ColumnStated{}),
-                          .scale = scale.value_or(core::Calibration{}),
-                          .shift = shift}};
+        return ColumnDraft{
+            .meta = std::move(meta),
+            .settings = {.stated = std::move(stated).value_or(ColumnStated{}),
+                         .scale = scale.value_or(core::Calibration{}),
+                         .shift = shift}};
       });
 }
 
@@ -321,14 +321,12 @@ Decoded<StationsDraft> Reader::stations_of(const Value& v,
       })
       .transform([](auto&& parts) {
         auto& [of, role, color, shift, columns, stations] = parts;
-        return StationsDraft{
-            .kind = of.value_or(std::nullopt),
-            .role = role,
-            .color = color,
-            .time_shift = shift,
-            .columns = core::to_vector(columns | std::views::values),
-            .schema = core::to_vector(columns | std::views::keys),
-            .stations = std::move(stations)};
+        return StationsDraft{.kind = of.value_or(std::nullopt),
+                             .role = role,
+                             .color = color,
+                             .time_shift = shift,
+                             .columns = std::move(columns),
+                             .stations = std::move(stations)};
       });
 }
 

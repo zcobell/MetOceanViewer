@@ -205,8 +205,8 @@ TEST_CASE("a station without a pick, and a mark, can be selected",
           .id = make::id<core::provider::Usgs>("USGS-07374000")}}},
       Selected{io::StationPick{
           io::NdbcStation{.id = make::id<core::provider::Ndbc>("42040")}}},
-      Selected{io::StationPick{io::LayerStation{.layer = 1, .station = 1}}},
-      Selected{io::LayerMark{.layer = 2, .mark = 1}});
+      Selected{io::StationPick{make::place(1, 1)}},
+      Selected{io::LayerMark{.layer = io::LayerIndex{2}, .mark = 1}});
   SessionFile session = make::full();
   session.view.selected = selected;
   const auto read = parse(written(session));
@@ -215,12 +215,12 @@ TEST_CASE("a station without a pick, and a mark, can be selected",
 }
 
 TEST_CASE("what Compare draws is read back", "[io][session]") {
-  const io::SessionMeasure measure =
-      GENERATE(io::SessionMeasure{io::SeriesMeasure::observed},
-               io::SessionMeasure{io::SeriesMeasure::predicted},
-               io::SessionMeasure{io::SeriesMeasure::residual},
-               io::SessionMeasure{io::ModelMeasure{.layer = 1}},
-               io::SessionMeasure{io::ModelMinusObserved{.layer = 1}});
+  const io::SessionMeasure measure = GENERATE(
+      io::SessionMeasure{io::SeriesMeasure::observed},
+      io::SessionMeasure{io::SeriesMeasure::predicted},
+      io::SessionMeasure{io::SeriesMeasure::residual},
+      io::SessionMeasure{io::ModelMeasure{.layer = io::LayerIndex{1}}},
+      io::SessionMeasure{io::ModelMinusObserved{.layer = io::LayerIndex{1}}});
   SessionFile session = make::full();
   compare_in(session).measure = measure;
   const auto read = parse(written(session));
@@ -502,10 +502,10 @@ TEST_CASE("a layer with a word that is not known is left out",
   // new places.
   SessionFile expected = make::full();
   expected.work.layers.erase(expected.work.layers.begin());
-  expected.work.pairing.manual = {{{.layer = 0, .station = 0}, std::nullopt}};
+  expected.work.pairing.manual = {{make::place(0, 0), std::nullopt}};
   compare_in(expected).measure = io::SeriesMeasure::observed;
-  compare_in(expected).members.at(4) = io::ComparedStation{
-      .station = io::LayerStation{.layer = 0, .station = 1}, .shown = true};
+  compare_in(expected).members.at(4) =
+      io::ComparedStation{.station = make::place(0, 1), .shown = true};
   CHECK(read->value.work.pairing == expected.work.pairing);
   CHECK(read->value.work.compare == expected.work.compare);
   CHECK(read->value == expected);
@@ -972,11 +972,16 @@ TEST_CASE("a value that no session has", "[io][session]") {
 
 TEST_CASE("a selected mark must be there", "[io][session]") {
   SessionFile session = make::full();
-  session.view.selected = io::LayerMark{.layer = 2, .mark = 1};
+  session.view.selected = io::LayerMark{.layer = io::LayerIndex{2}, .mark = 1};
   const std::string text = written(session);
+  // Where the marks are, since none is known before.
+  const auto lines = lines_of(text);
+  const auto marks = std::ranges::find_if(
+      lines, [](const std::string& l) { return l.starts_with(R"({"marks")"); });
   CHECK(damage_of(parse(with(text, R"("selected":{"layer":2,"mark":1})",
                              R"("selected":{"layer":2,"mark":2})"))) ==
-        Damage{.code = ParseErrc::out_of_range, .line = 2});
+        Damage{.code = ParseErrc::out_of_range,
+               .line = static_cast<std::size_t>(marks - lines.begin()) + 1});
   CHECK(damage_of(parse(with(text, R"("selected":{"layer":2,"mark":1})",
                              R"("selected":{"layer":0,"mark":1})"))) ==
         Damage{.code = ParseErrc::out_of_range, .line = 2});
@@ -1155,8 +1160,7 @@ TEST_CASE("a session of too much is not written, nor read", "[io][session]") {
     session.work.layers = {make::station_layer("a", make::table())};
     for (const std::size_t i :
          std::views::iota(std::size_t{0}, limits::manual_pairs + 1)) {
-      session.work.pairing.manual.emplace(
-          io::LayerStation{.layer = 0, .station = i}, std::nullopt);
+      session.work.pairing.manual.emplace(make::place(0, i), std::nullopt);
     }
     CHECK(over() == "pairs");
   }
@@ -1219,20 +1223,17 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
            bad_option},
       Case{"station",
            [](SessionFile& s) {
-             s.work.pairing.manual.emplace(
-                 io::LayerStation{.layer = 0, .station = 2}, std::nullopt);
+             s.work.pairing.manual.emplace(make::place(0, 2), std::nullopt);
            },
            bad_option},
       Case{"pair",
            [](SessionFile& s) {
-             s.work.pairing.manual[{.layer = 1, .station = 0}] =
-                 io::LayerStation{.layer = 1, .station = 0};
+             s.work.pairing.manual[make::place(1, 0)] = make::place(1, 0);
            },
            bad_option},
       Case{"pair",
            [](SessionFile& s) {
-             s.work.pairing.manual[{.layer = 1, .station = 0}] =
-                 io::LayerStation{.layer = 0, .station = 0};
+             s.work.pairing.manual[make::place(1, 0)] = make::place(0, 0);
            },
            bad_option},
       Case{"members",
@@ -1253,7 +1254,8 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
            bad_option},
       Case{"measure",
            [](SessionFile& s) {
-             compare_in(s).measure = io::ModelMeasure{.layer = 2};
+             compare_in(s).measure =
+                 io::ModelMeasure{.layer = io::LayerIndex{2}};
            },
            bad_option},
       Case{"highlighted", [](SessionFile& s) { s.view.highlighted = 1; },
@@ -1262,12 +1264,14 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
            bad_option},
       Case{"mark",
            [](SessionFile& s) {
-             s.view.selected = io::LayerMark{.layer = 2, .mark = 2};
+             s.view.selected =
+                 io::LayerMark{.layer = io::LayerIndex{2}, .mark = 2};
            },
            bad_option},
       Case{"mark",
            [](SessionFile& s) {
-             s.view.selected = io::LayerMark{.layer = 0, .mark = 0};
+             s.view.selected =
+                 io::LayerMark{.layer = io::LayerIndex{0}, .mark = 0};
            },
            bad_option},
       Case{"marks",

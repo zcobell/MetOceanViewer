@@ -32,6 +32,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/json_write.hpp"
 #include "mov/io/detail/reporting.hpp"
@@ -58,7 +59,7 @@ using detail::Checked;
   return holds ? Checked{} : refuse(code, subject);
 }
 
-[[nodiscard]] Checked within(std::size_t count, std::size_t limit,
+[[nodiscard]] Checked within(std::uint64_t count, std::uint64_t limit,
                              std::string_view subject) {
   return require(count <= limit, FormatErrc::over_limit, subject);
 }
@@ -186,6 +187,19 @@ template <std::ranges::input_range R, class Check>
   });
 }
 
+// Each axis once, however many stations have it; a failure names the first.
+[[nodiscard]] Checked check_axes(const core::StationTable& table) {
+  return each(table.axes(), check_axis)
+      .transform_error([&table](FormatError error) {
+        const auto stations = table.stations();
+        const auto first = std::ranges::find(
+            stations, error.index.value_or(0),
+            [&table](core::StationIndex i) { return table.axis_of(i); });
+        error.index = (*first).value();
+        return error;
+      });
+}
+
 [[nodiscard]] Checked check_data(const SessionStations& layer) {
   const core::StationTable& table = *layer.table;
   return require(not layer.kind or
@@ -208,18 +222,12 @@ template <std::ranges::input_range R, class Check>
       })
       .and_then([&table] { return each(table.schema(), check_meta); })
       .and_then([&layer] { return each(layer.columns, check_column); })
-      .and_then([&table]() -> Checked {
-        // Axes that stations share are looked at once.
-        const core::Time* last = nullptr;
-        return each(table.stations(), [&](core::StationIndex i) -> Checked {
-          const auto times = table.times(i);
-          const bool seen = times.data() == last and not times.empty();
-          last = times.data();
-          return check_station(table.station(i)).and_then([&] {
-            return seen ? Checked{} : check_axis(times);
-          });
+      .and_then([&table] {
+        return each(table.stations(), [&table](core::StationIndex i) {
+          return check_station(table.station(i));
         });
-      });
+      })
+      .and_then([&table] { return check_axes(table); });
 }
 
 [[nodiscard]] bool can_be_read(const core::HighWaterMark& mark) {
@@ -262,8 +270,9 @@ class Places {
 
   [[nodiscard]] Checked check(const LayerStation& place) const {
     const auto* const layer = data_of<SessionStations>(place.layer);
-    return require(layer != nullptr and place.station < layer->table->size(),
-                   FormatErrc::bad_option, "station");
+    return require(
+        layer != nullptr and place.station.value() < layer->table->size(),
+        FormatErrc::bad_option, "station");
   }
   [[nodiscard]] Checked check(const LayerMark& place) const {
     const auto* const layer = data_of<SessionMarks>(place.layer);
@@ -283,11 +292,11 @@ class Places {
                                       const LayerStation& station) const {
     return check(partner).and_then([&] {
       const auto* const place = std::get_if<LayerStation>(&partner);
-      return require(
-          place == nullptr or (*place != station and
-                               data_of<SessionStations>(place->layer)->role !=
-                                   SessionRole::model),
-          FormatErrc::bad_option, "pair");
+      const auto* const layer =
+          place != nullptr ? data_of<SessionStations>(place->layer) : nullptr;
+      return require(layer == nullptr or (*place != station and
+                                          layer->role != SessionRole::model),
+                     FormatErrc::bad_option, "pair");
     });
   }
   [[nodiscard]] Checked check(const SessionMeasure& measure) const {
@@ -303,9 +312,10 @@ class Places {
 
  private:
   template <class Data>
-  [[nodiscard]] const Data* data_of(std::size_t layer) const {
-    return layer < layers_.size() ? std::get_if<Data>(&layers_[layer].data)
-                                  : nullptr;
+  [[nodiscard]] const Data* data_of(LayerIndex layer) const {
+    return layer.value() < layers_.size()
+               ? std::get_if<Data>(&layers_[layer.value()].data)
+               : nullptr;
   }
 
   std::span<const SessionLayer> layers_;
@@ -415,6 +425,21 @@ class Places {
 
 // ---- memory --------------------------------------------------------------
 
+// Both what the data take and, with the text of the answers, what is kept.
+[[nodiscard]] Checked check_memory(const SessionFile& session) {
+  const auto texts = core::to_vector(
+      session.answers | std::views::transform(words::answer_line_size));
+  return each(texts,
+              [](std::uint64_t size) {
+                return within(size, limits::line_bytes, "answer line");
+              })
+      .and_then([&] {
+        const std::uint64_t text = std::reduce(texts.begin(), texts.end());
+        return within(words::data_load(session) + text, limits::memory_bytes,
+                      "memory");
+      });
+}
+
 [[nodiscard]] std::uint64_t axis_load(std::size_t times) noexcept {
   return words::axis_bytes + (words::time_bytes * std::uint64_t{times});
 }
@@ -474,13 +499,13 @@ bool is_same_work(const SessionWork& a, const SessionWork& b) {
 }
 
 std::uint64_t session_load(const core::StationTable& table) {
+  // The table's axes can be equal.
   detail::AxisPool pool;
-  // A loop with a word: the axes are counted as the pool finds them.
-  std::uint64_t axes = 0;
-  for (const core::StationIndex i : table.stations()) {
-    const auto times = table.times(i);
-    axes += pool.add(times).is_new ? axis_load(times.size()) : 0;
-  }
+  std::ranges::for_each(table.axes(),
+                        [&pool](const auto& axis) { pool.add(axis); });
+  const std::uint64_t axes = std::transform_reduce(
+      pool.axes().begin(), pool.axes().end(), std::uint64_t{0}, std::plus{},
+      [](std::span<const core::Time> axis) { return axis_load(axis.size()); });
   const std::uint64_t series =
       std::uint64_t{table.size()} * table.schema().size();
   return axes + (words::series_bytes * series) +
@@ -527,9 +552,10 @@ std::expected<void, FormatError> check_session(const SessionFile& session) {
       })
       .and_then([&] { return each(session.answers, check_answer); })
       .and_then([&] {
-        return require(words::data_load(session) <= limits::memory_bytes,
-                       FormatErrc::over_limit, "memory");
-      });
+        return within(words::header_line_size(session),
+                      limits::header_line_bytes, "header line");
+      })
+      .and_then([&] { return check_memory(session); });
 }
 
 }  // namespace mov::io

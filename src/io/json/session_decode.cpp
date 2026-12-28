@@ -4,7 +4,6 @@
 #include "session_decode.hpp"
 
 #include <algorithm>
-#include <cstddef>
 #include <expected>
 #include <string>
 #include <string_view>
@@ -47,9 +46,9 @@ namespace mov::io::detail::session {
 namespace {
 
 // The line as JSON, keeping what `keep` names.
-[[nodiscard]] std::expected<Value, Error> parsed(std::string_view line,
-                                                 const Keep& keep,
-                                                 const ReadContext& ctx) {
+[[nodiscard]] std::expected<Value, Error> json_of(std::string_view line,
+                                                  const Keep& keep,
+                                                  const ReadContext& ctx) {
   // What the parser takes at the start of a body, and says of an empty one.
   if (json::bom_length(line) > 0 or is_blank(line)) {
     return fail(json::error_at(ParseErrc::not_json, line, 0));
@@ -61,25 +60,13 @@ namespace {
 
 }  // namespace
 
-// ---- the lines in turn
-// -------------------------------------------------------
-
-Error at_line(Error error, std::size_t number) {
-  if (const auto* const parse = std::get_if<ParseError>(&error)) {
-    return ParseError::make(parse->code(),
-                            {.line = number, .column = parse->column()},
-                            parse->context());
-  }
-  return error;
-}
-
 std::expected<void, Error> LineDecoder::first(std::string_view line,
                                               const ReadContext& ctx) {
   // Whatever else is in it, a file without this line is no session.
   if (not is_session_header(line)) {
     return fail(format_error(FormatErrc::not_this_format, ""));
   }
-  const auto root = parsed(line, first_keep, ctx);
+  const auto root = json_of(line, first_keep, ctx);
   if (not root) {
     return std::unexpected{root.error()};
   }
@@ -118,7 +105,7 @@ std::expected<void, Error> LineDecoder::first(std::string_view line,
 
 std::expected<HeaderDraft, Error> LineDecoder::header(std::string_view line,
                                                       const ReadContext& ctx) {
-  const auto root = parsed(line, header_keep, ctx);
+  const auto root = json_of(line, header_keep, ctx);
   if (not root) {
     return std::unexpected{root.error()};
   }
@@ -135,12 +122,11 @@ std::expected<HeaderDraft, Error> LineDecoder::header(std::string_view line,
 }
 
 std::expected<OtherLine, Error> LineDecoder::other(std::string_view line,
-                                                   std::size_t number,
                                                    MemoryBudget& budget,
                                                    const ReadContext& ctx) {
-  const auto root = parsed(line, line_keep, ctx);
+  const auto root = json_of(line, line_keep, ctx);
   if (not root) {
-    return std::unexpected{at_line(root.error(), number)};
+    return std::unexpected{root.error()};
   }
   Reader read{line, newer_};
   auto decoded = [&]() -> Decoded<OtherLine> {
@@ -181,11 +167,10 @@ std::expected<OtherLine, Error> LineDecoder::other(std::string_view line,
         .transform(as_line);
   }();
   if (not decoded) {
-    return std::unexpected{at_line(std::move(decoded).error().error, number)};
+    return std::unexpected{std::move(decoded).error().error};
   }
   if (const auto unknown = read.unknowns().first(); unknown and not newer_) {
-    return std::unexpected{
-        at_line(read.fault(ParseErrc::bad_member, *unknown).error, number)};
+    return std::unexpected{read.fault(ParseErrc::bad_member, *unknown).error};
   }
   unknowns_.add_counts(read.unknowns());
   return *std::move(decoded);

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <chrono>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -44,9 +45,12 @@
 /// the application makes of them (its layer ids, its menus) is not known here.
 ///
 /// A layer owns its data and an answer its series; layers and stations are
-/// named by their place. Everything else that a file of the format cannot hold
-/// is refused by the writer (check_session), and everything the reader gives,
-/// the writer takes.
+/// named by their place. What a file of the format cannot hold, check_session
+/// refuses. Two laws hold:
+///
+///   - whatever a reader gives can be written: check_session holds for it;
+///   - where check_session(s) holds, parse_session(format_session(s)) is `s`,
+///     without a warning, and write_session fails for the disk or a stop only.
 namespace mov::io {
 
 inline constexpr unsigned session_major = 1;
@@ -87,11 +91,22 @@ inline constexpr std::chrono::milliseconds time_shift{core::max_abs_time_ms};
 
 // ---- stations ------------------------------------------------------------
 
-/// A station of a layer, by the layer's place in SessionWork::layers and the
-/// station's in the layer's table.
+/// A layer of a session: its place in SessionWork::layers.
+class LayerIndex {
+ public:
+  constexpr LayerIndex() noexcept = default;
+  explicit constexpr LayerIndex(std::size_t l) noexcept : l_{l} {}
+  [[nodiscard]] constexpr std::size_t value() const noexcept { return l_; }
+  friend constexpr auto operator<=>(LayerIndex, LayerIndex) = default;
+
+ private:
+  std::size_t l_{};
+};
+
+/// A station of a layer, by its place in the layer's table.
 struct LayerStation {
-  std::size_t layer;
-  std::size_t station;
+  LayerIndex layer;
+  core::StationIndex station;
   friend constexpr auto operator<=>(const LayerStation&,
                                     const LayerStation&) = default;
 };
@@ -266,11 +281,11 @@ struct SessionPairing {
 enum class SeriesMeasure : std::uint8_t { observed, predicted, residual };
 /// The run of a layer, and the run less the observations.
 struct ModelMeasure {
-  std::size_t layer;
+  LayerIndex layer;
   friend constexpr bool operator==(ModelMeasure, ModelMeasure) = default;
 };
 struct ModelMinusObserved {
-  std::size_t layer;
+  LayerIndex layer;
   friend constexpr bool operator==(ModelMinusObserved,
                                    ModelMinusObserved) = default;
 };
@@ -330,7 +345,7 @@ struct SessionCamera {
 
 /// A mark of a layer, by their places.
 struct LayerMark {
-  std::size_t layer;
+  LayerIndex layer;
   std::size_t mark;
   friend constexpr bool operator==(const LayerMark&,
                                    const LayerMark&) = default;
@@ -430,7 +445,9 @@ struct SessionFile {
 /// the other codes are for text that is not UTF-8 (`bad_encoding`), a unit
 /// whose name reads back as another (`noncanonical_unit`), a time that no file
 /// holds (`time_out_of_range`), and a place, number or combination that no
-/// reader gives (`bad_option`). O(1) in the values, O(n) in the times.
+/// reader gives (`bad_option`). Its time is that of the text of line 2 and of
+/// the answers' lines, which it measures, and O(1) in the values, O(n) in the
+/// times: some 0.1 s at the limits.
 [[nodiscard]] std::expected<void, FormatError> check_session(
     const SessionFile& session);
 
@@ -455,7 +472,8 @@ struct SessionFile {
 /// major version) and `unsupported_feature` (line 1 asks for something that
 /// this version does not know) say that nothing of the file can be read;
 /// ParseError `wrong_order` that its lines are in another order; any other
-/// that it is damaged, with the line.
+/// that it is damaged, with the line. `over_limit` is a session that is within
+/// the limits as it was written, but would not be when it is written again.
 ///
 /// A file of a newer minor version is read as far as it is known, with the
 /// warning `minor_newer`; each `session_..._dropped` names a part that was left

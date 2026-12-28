@@ -117,17 +117,17 @@ Decoded<ManualPairs> Reader::pairs_of(const Value& v, const LayerPlaces& layers,
   };
   // A pair by the place in the file, and what is kept of it.
   struct Row {
-    LayerStation in_file;
+    StationInFile in_file;
     std::optional<Pair> kept;
   };
   // A partner is what was observed: not the station itself, nor a run's.
   const auto check_layer_partner = [&](const Value& s,
-                                       LayerStation of) -> Decoded<void> {
+                                       StationInFile of) -> Decoded<void> {
     if (json::member(s, "layer") == nullptr) {
       return {};
     }
     return place_in(s, layers).and_then(
-        [&](const LayerStation& place) -> Decoded<void> {
+        [&](const StationInFile& place) -> Decoded<void> {
           const StationsDraft* const layer = layers.stations(place.layer);
           if (place == of or
               (layer != nullptr and layer->role == SessionRole::model)) {
@@ -137,7 +137,7 @@ Decoded<ManualPairs> Reader::pairs_of(const Value& v, const LayerPlaces& layers,
         });
   };
   const auto with_of = [&](const Value& s,
-                           LayerStation of) -> Decoded<std::optional<With>> {
+                           StationInFile of) -> Decoded<std::optional<With>> {
     if (json::is_null(s)) {
       return std::optional{With{}};
     }
@@ -151,7 +151,7 @@ Decoded<ManualPairs> Reader::pairs_of(const Value& v, const LayerPlaces& layers,
               [](const StationPick& p) { return With{station_of(p)}; });
         });
   };
-  const auto kept_of = [&](LayerStation in_file,
+  const auto kept_of = [&](StationInFile in_file,
                            std::optional<With> with) -> std::optional<Pair> {
     const StationsDraft* const layer = layers.stations(in_file.layer);
     if (layer == nullptr) {
@@ -160,18 +160,18 @@ Decoded<ManualPairs> Reader::pairs_of(const Value& v, const LayerPlaces& layers,
     if (not with) {
       warnings.push_back(
           {.code = WarningCode::session_pair_dropped,
-           .subject = std::string{layer->stations[in_file.station].id.view()}});
+           .subject = std::string{
+               layer->stations[in_file.station.value()].id.view()}});
       return std::nullopt;
     }
-    return layers.kept(in_file.layer).transform([&](std::size_t l) {
-      return Pair{.station = {.layer = l, .station = in_file.station},
-                  .with = *std::move(with)};
+    return layers.kept(in_file).transform([&](const LayerStation& station) {
+      return Pair{.station = station, .with = *std::move(with)};
     });
   };
   const auto row_of = [&](const Value& row) {
     return opened(row, pair_keep, "work.pairing.manual[]")
         .and_then([&] { return place_in(row, layers); })
-        .and_then([&](const LayerStation& in_file) {
+        .and_then([&](const StationInFile& in_file) {
           return at(row, "with",
                     [&](const Value& s) { return with_of(s, in_file); })
               .transform([&](std::optional<With> with) {
@@ -253,9 +253,9 @@ Decoded<std::optional<SessionMeasure>> Reader::measure_of(
               [&](const Value& n) {
                 return layer_place_of<MarkLine>(n, layers);
               })
-        .transform([&](std::size_t l) {
+        .transform([&](LayerInFile l) {
           return layers.kept(l).transform(
-              [minus](std::size_t kept) -> SessionMeasure {
+              [minus](LayerIndex kept) -> SessionMeasure {
                 if (minus) {
                   return ModelMinusObserved{.layer = kept};
                 }
@@ -439,9 +439,9 @@ Reader::selected_of(const Value& v, const LayerPlaces& layers,
             return layer_place_of<SeriesLines>(n, layers);
           });
         })
-        .and_then([&](std::size_t l) {
+        .and_then([&](LayerInFile l) {
           return index_of(mark, limits::marks).transform([&](std::size_t m) {
-            return layers.kept(l).transform([m](std::size_t kept) {
+            return layers.kept(l).transform([m](LayerIndex kept) {
               return Selected{LayerMark{.layer = kept, .mark = m}};
             });
           });
