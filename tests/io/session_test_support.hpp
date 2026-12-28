@@ -66,6 +66,12 @@ inline constexpr std::int64_t october_ms = 1'790'812'800'000;
                                               std::int64_t to) {
   return core::Between{.range = minutes(from, to)};
 }
+/// `range`, asked when it was `from` to `to`.
+[[nodiscard]] inline core::ResolvedRange resolved(const core::QueryRange& range,
+                                                  std::int64_t from,
+                                                  std::int64_t to) {
+  return core::ResolvedRange::make(range, minutes(from, to)).value();
+}
 [[nodiscard]] inline core::QueryRange latest(milliseconds span) {
   return core::Latest{.span = must(core::WindowSpan::make(span))};
 }
@@ -147,26 +153,25 @@ template <core::Provider P>
   return io::SessionLayer{
       .name = text(name),
       .source = text("fort.61.nc"),
-      .kind = io::FileType::adcirc_netcdf,
       .shown = true,
       .data = io::SessionStations{
+          .kind = io::FileType::adcirc_netcdf,
           .role = io::SessionRole::model,
           .color = io::PaletteColor{.slot = 2},
           .time_shift = milliseconds{0},
           .columns = std::move(columns),
-          .table = io::Shared<core::StationTable>{std::move(data)}}};
+          .table = core::Shared<core::StationTable>{std::move(data)}}};
 }
 [[nodiscard]] inline io::SessionLayer mark_layer(std::string_view name) {
   return io::SessionLayer{
       .name = text(name),
       .source = text("marks.csv"),
-      .kind = io::FileType::hwm_csv,
       .shown = true,
       .data = io::SessionMarks{
           .unit = io::MarkUnit::meter,
           .classes = core::ErrorClasses::meters_default(),
           .intercept = core::Intercept::free,
-          .marks = io::Shared<std::vector<core::HighWaterMark>>{marks()}}};
+          .marks = core::Shared<std::vector<core::HighWaterMark>>{marks()}}};
 }
 
 /// Nothing that may be absent.
@@ -209,10 +214,10 @@ template <core::Provider P>
   }
   auto observed = station_layer("Gauges", table());
   observed.source = text("gauges.imeds");
-  observed.kind = io::FileType::imeds;
   observed.shown = false;
   {
     auto& data = std::get<io::SessionStations>(observed.data);
+    data.kind = io::FileType::imeds;
     data.role = io::SessionRole::observations;
     data.color = io::RgbColor{.red = 0, .green = 128, .blue = 255};
   }
@@ -233,17 +238,18 @@ template <core::Provider P>
           .datum = coops::Datum::navd88,
           .datum_by = io::DatumPickedBy::follows_run}};
   const auto gage_height = usgs::ParameterCode::make("00065").value();
+  const usgs::ByParameter at_lock{
+      .parameter = gage_height,
+      .sublocation = usgs::Sublocation::make("Lock").value()};
   const io::UsgsStation baton_rouge{
       .id = id<Usgs>("USGS-07374000"),
-      .pick = io::UsgsPick{
-          .series = {.parameter = gage_height,
-                     .sublocation = usgs::Sublocation::make("Lock").value()},
-          .datum_by = io::DatumPickedBy::user}};
+      .pick =
+          io::UsgsPick{.series = at_lock, .datum_by = io::DatumPickedBy::user}};
   const io::NdbcStation buoy{.id = id<Ndbc>("42040"),
                              .column = core::Quantity::wave_height};
 
   const auto series = [](const core::SeriesMeta& of) {
-    return io::Shared<core::TimeSeries>{
+    return core::Shared<core::TimeSeries>{
         core::TimeSeries::make(
             {at(0), at(6), at(12), at(60)},
             {core::finite_or_missing(1.25), core::Sample{},
@@ -259,31 +265,30 @@ template <core::Provider P>
                          std::move(high_water)};
   session.work.types = {{"noaa_coops", false}, {"some_later_one", true}};
   session.work.pairing.manual = {
-      {.station = {.layer = 0, .station = 0}, .with = id<Coops>("8761724")},
-      {.station = {.layer = 0, .station = 1}, .with = std::nullopt},
-      {.station = {.layer = 1, .station = 0},
-       .with = LayerStation{.layer = 0, .station = 1}}};
+      {{.layer = 0, .station = 0}, id<Coops>("8761724")},
+      {{.layer = 0, .station = 1}, LayerStation{.layer = 1, .station = 0}},
+      {{.layer = 1, .station = 0}, std::nullopt}};
   session.work.compare = io::SessionCompare{
-      .range = between(0, 60),
-      .at = minutes(0, 60),
+      .range = resolved(latest(std::chrono::hours{1}), 0, 60),
       .measure = io::ModelMinusObserved{.layer = 0},
-      .members = {io::ComparedStation{.station = grand_isle, .shown = true},
-                  std::nullopt,
-                  io::ComparedStation{.station = baton_rouge, .shown = false},
-                  io::ComparedStation{.station = buoy, .shown = true},
-                  io::ComparedStation{
-                      .station = LayerStation{.layer = 1, .station = 1},
-                      .shown = true}},
-      .highlighted = 2};
+      .members = {
+          io::ComparedStation{.station = grand_isle, .shown = true},
+          std::nullopt,
+          io::ComparedStation{.station = baton_rouge, .shown = false},
+          io::ComparedStation{.station = buoy, .shown = true},
+          io::ComparedStation{.station = LayerStation{.layer = 1, .station = 1},
+                              .shown = true}}};
   session.view.range = between(-60, 60);
   session.view.selected = io::StationPick{grand_isle};
   session.view.window = minutes(5, 25);
+  session.view.highlighted = 2;
+  session.view.picked_datum = coops::Datum::mllw;
   session.view.comparing = true;
   session.answers = {
       io::SessionAnswer{
-          .range = between(0, 60),
-          .station = grand_isle,
-          .at = minutes(0, 60),
+          .range = resolved(between(0, 60), 0, 60),
+          .station = io::CoopsAnswer{.id = grand_isle.id,
+                                     .pick = must(grand_isle.pick)},
           .fetched = at(61),
           .name = text("Grand Isle"),
           .location = location(29.2633, -89.9567),
@@ -295,31 +300,35 @@ template <core::Provider P>
                       .series =
                           series(meta(core::Quantity::water_level, "", "m"))}}},
       io::SessionAnswer{
-          .range = latest(std::chrono::hours{1}),
-          .station = baton_rouge,
-          .at = minutes(0, 60),
+          .range = resolved(latest(std::chrono::hours{1}), 0, 60),
+          .station =
+              io::UsgsAnswer{
+                  .id = baton_rouge.id,
+                  .series = at_lock,
+                  .site = usgs::SeriesSet::make(
+                              {usgs::SeriesInfo{
+                                  .id = usgs::TimeSeriesId::make(
+                                            std::string(32, 'a'))
+                                            .value(),
+                                  .parameter = gage_height,
+                                  .statistic =
+                                      usgs::StatisticId::instantaneous(),
+                                  .parameter_name = "Gage height",
+                                  .primary = true,
+                                  .unit = core::parse_unit("ft"),
+                                  .validity = core::ValidRange::make(
+                                                  {.first = std::nullopt,
+                                                   .last = std::nullopt})
+                                                  .value()}})
+                              .value()},
           .fetched = at(61),
           .name = text(""),
           .location = location(30.4456, -91.1917),
-          .site =
-              usgs::SeriesSet::make(
-                  {usgs::SeriesInfo{
-                      .id = usgs::TimeSeriesId::make(std::string(32, 'a'))
-                                .value(),
-                      .parameter = gage_height,
-                      .statistic = usgs::StatisticId::instantaneous(),
-                      .parameter_name = "Gage height",
-                      .primary = true,
-                      .unit = core::parse_unit("ft"),
-                      .validity = core::ValidRange::make({.first = std::nullopt,
-                                                          .last = std::nullopt})
-                                      .value()}})
-                  .value(),
           .series = {{.role = io::AnswerRole::other,
                       .series = series(meta(core::QuantityId{}))}}},
-      io::SessionAnswer{.range = latest(std::chrono::days{45}),
+      io::SessionAnswer{.range = resolved(latest(std::chrono::days{45}), 0,
+                                          std::int64_t{45} * 24 * 60),
                         .station = buoy,
-                        .at = minutes(0, 60),
                         .fetched = at(61),
                         .name = text("Buoy"),
                         .location = location(29.2, -88.2)}};
@@ -359,22 +368,21 @@ template <core::Provider P>
   session.work.layers = {std::move(run), mark_layer("Marks")};
   session.work.types = {{"ndbc", false}};
   session.work.pairing.manual = {
-      {.station = {.layer = 0, .station = 0}, .with = id<Coops>("8761724")}};
+      {{.layer = 0, .station = 0}, id<Coops>("8761724")}};
   session.work.compare = io::SessionCompare{
-      .range = between(0, 12),
-      .at = minutes(0, 12),
+      .range = resolved(between(0, 12), 0, 12),
       .measure = io::ModelMinusObserved{.layer = 0},
       .members = {io::ComparedStation{.station = grand_isle, .shown = true}}};
   session.view.comparing = true;
   session.answers = {io::SessionAnswer{
-      .range = between(0, 12),
-      .station = grand_isle,
-      .at = minutes(0, 12),
+      .range = resolved(between(0, 12), 0, 12),
+      .station =
+          io::CoopsAnswer{.id = grand_isle.id, .pick = must(grand_isle.pick)},
       .fetched = at(20),
       .name = text("Grand Isle"),
       .location = location(29.2633, -89.9567),
       .series = {{.role = io::AnswerRole::observed,
-                  .series = io::Shared<core::TimeSeries>{
+                  .series = core::Shared<core::TimeSeries>{
                       core::TimeSeries::make(
                           times,
                           {core::finite_or_missing(0.31), core::Sample{},

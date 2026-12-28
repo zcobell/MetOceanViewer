@@ -49,6 +49,7 @@ using LayerLines = std::variant<SeriesLines, MarkLine, UnknownLines>;
 
 /// A layer without its data.
 struct StationsDraft {
+  std::optional<FileType> kind;
   SessionRole role;
   SessionColor color;
   std::chrono::milliseconds time_shift;
@@ -66,7 +67,6 @@ struct MarksDraft {
 struct LayerDraft {
   core::StationText name;
   core::StationText source;
-  FileType kind;
   bool shown;
   std::variant<StationsDraft, MarksDraft> data;
 };
@@ -89,6 +89,8 @@ struct HeaderDraft {
   SessionPairing pairing;
   std::optional<SessionCompare> compare;
   SessionView view;
+  /// How many `answer` lines follow.
+  std::size_t answers;
 };
 
 // ---- the other lines -----------------------------------------------------

@@ -56,8 +56,9 @@ Research on the candidate networks is in `research/gauge-networks.md`.
    `accept_refresh` (`src/io/station_catalog.cpp`). A missing one is a link error naming
    the function.
    **[compile]** The station in a session file: an alternative of `io::NetworkChoice` and of
-   `StationPick` and `SessionStation` (`session.hpp`), its `choice_in`
-   (`src/io/json/session_values.cpp`) and its `PickMembers` (`src/io/session_write.cpp`).
+   `StationPick`, `SessionStation` and `AnsweredStation` (`session.hpp`), its `choice_in`
+   (`src/io/json/session_values.cpp`), its `answered_in` (`src/io/json/session_data.cpp`) and its
+   `PickMembers` (`src/io/session_write.cpp`).
    A new entry of `CatalogProviders` does not compile without a `choice_in`, nor a new
    alternative without its `PickMembers`.
 9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz

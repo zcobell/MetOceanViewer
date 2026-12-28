@@ -18,8 +18,10 @@
 #include <span>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include "mov/core/enum_table.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/overloaded.hpp"
@@ -203,22 +205,58 @@ static_assert(std::ranges::all_of(every_product, [](const auto& row) {
 
 // ---- a file's kind -------------------------------------------------------
 
-/// The kinds of file that a layer of stations or of marks comes from.
-inline constexpr std::array layer_kinds{
+/// The kinds of file that a layer of stations comes from.
+inline constexpr std::array station_kinds{
     FileType::station_netcdf,        FileType::foreign_cf_netcdf,
     FileType::legacy_station_netcdf, FileType::adcirc_netcdf,
     FileType::dflow_netcdf,          FileType::imeds,
-    FileType::adcirc_ascii,          FileType::hwm_csv};
-
-[[nodiscard]] constexpr bool is_layer_kind(FileType kind, bool marks) noexcept {
-  return std::ranges::contains(layer_kinds, kind) and
-         (kind == FileType::hwm_csv) == marks;
-}
+    FileType::adcirc_ascii};
 
 /// Whether `name` names a file and no folder: what a session keeps of where a
 /// layer came from.
 [[nodiscard]] constexpr bool is_file_name(std::string_view name) noexcept {
   return name.find_first_of("/\\") == std::string_view::npos;
+}
+
+/// Whether a station has two places among `members`, whatever is asked of it.
+[[nodiscard]] inline bool is_station_twice(
+    std::span<const std::optional<ComparedStation>> members) {
+  const std::vector<SessionStation> stations = core::filter_map(
+      members, [](const std::optional<ComparedStation>& member) {
+        return member.transform(
+            [](const ComparedStation& m) { return station_of(m.station); });
+      });
+  return std::ranges::any_of(stations, [&stations](const SessionStation& s) {
+    return std::ranges::count(stations, s) > 1;
+  });
+}
+
+/// The lowest minor version that has all that `session` uses, which is the one
+/// that is written: an older reader takes a file that has nothing new to it.
+/// A word or a member of a later version is asked for here.
+[[nodiscard]] constexpr unsigned minor_of(
+    const SessionFile& /*session*/) noexcept {
+  return 0;
+}
+
+// ---- samples -------------------------------------------------------------
+
+/// Calls `f(first, count)` for each longest run of dry samples.
+template <std::invocable<std::size_t, std::size_t> F>
+constexpr void for_each_dry_run(std::span<const core::Sample> samples, F f) {
+  // A loop with a word: each search starts where the last one ended.
+  auto from = samples.begin();
+  while (true) {
+    const auto first =
+        std::ranges::find_if(from, samples.end(), &core::Sample::is_dry);
+    if (first == samples.end()) {
+      return;
+    }
+    from =
+        std::ranges::find_if_not(first, samples.end(), &core::Sample::is_dry);
+    f(static_cast<std::size_t>(first - samples.begin()),
+      static_cast<std::size_t>(from - first));
+  }
 }
 
 // ---- an axis -------------------------------------------------------------
@@ -273,6 +311,8 @@ constexpr void for_each_run(std::span<const core::Time> times, F f) {
 inline constexpr std::uint64_t value_bytes = 16;
 inline constexpr std::uint64_t time_bytes = 8;
 inline constexpr std::uint64_t axis_bytes = 64;
+/// Besides its values: also a series without any has a line of its own.
+inline constexpr std::uint64_t series_bytes = 64;
 inline constexpr std::uint64_t mark_bytes = 48;
 static_assert(sizeof(core::Sample) == value_bytes and
               sizeof(core::Time) == time_bytes and

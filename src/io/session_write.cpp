@@ -163,31 +163,45 @@ void append_datum_by(Members& m, DatumPickedBy by) {
 struct PickMembers {
   Members& m;
 
-  void operator()(const CoopsStation& s) const {
-    append_id(m, s.id);
-    if (not s.pick) {
-      return;
-    }
-    const words::ProductText product = words::text_of(s.pick->product);
+  void operator()(const CoopsPick& pick) const {
+    const words::ProductText product = words::text_of(pick.product);
     jt::append_string(m.member("product"), product.product);
     if (product.interval) {
       jt::append_string(m.member("interval"), *product.interval);
     }
     jt::append_string(m.member("datum"),
-                      detail::catalog::datum_token(s.pick->datum));
-    append_datum_by(m, s.pick->datum_by);
+                      detail::catalog::datum_token(pick.datum));
+    append_datum_by(m, pick.datum_by);
+  }
+  void operator()(const CoopsStation& s) const {
+    append_id(m, s.id);
+    if (s.pick) {
+      operator()(*s.pick);
+    }
+  }
+  void operator()(const CoopsAnswer& s) const {
+    append_id(m, s.id);
+    operator()(s.pick);
+  }
+  void operator()(const core::usgs::ByParameter& series) const {
+    jt::append_string(m.member("parameter"), series.parameter.view());
+    if (series.sublocation) {
+      jt::append_string(m.member("sublocation"), series.sublocation->view());
+    }
   }
   void operator()(const UsgsStation& s) const {
     append_id(m, s.id);
     if (not s.pick) {
       return;
     }
-    const core::usgs::ByParameter& series = s.pick->series;
-    jt::append_string(m.member("parameter"), series.parameter.view());
-    if (series.sublocation) {
-      jt::append_string(m.member("sublocation"), series.sublocation->view());
+    operator()(s.pick->series);
+    if (s.pick->datum_by) {
+      append_datum_by(m, *s.pick->datum_by);
     }
-    append_datum_by(m, s.pick->datum_by);
+  }
+  void operator()(const UsgsAnswer& s) const {
+    append_id(m, s.id);
+    operator()(s.series);
   }
   void operator()(const NdbcStation& s) const {
     append_id(m, s.id);
@@ -304,6 +318,9 @@ void append_file_station(std::string& out, const core::FileStation& station) {
 void append_stations(std::string& out, const SessionStations& layer) {
   const core::StationTable& table = *layer.table;
   Members m{out};
+  if (layer.kind) {
+    jt::append_string(m.member("kind"), to_token(*layer.kind));
+  }
   jt::append_string(m.member("role"),
                     words::token_of(words::role_tokens, layer.role));
   append_color(m.member("color"), layer.color);
@@ -342,7 +359,6 @@ void append_layer(std::string& out, const SessionLayer& layer) {
   Members m{out};
   jt::append_string(m.member("name"), layer.name.view());
   jt::append_string(m.member("source"), layer.source.view());
-  jt::append_string(m.member("kind"), to_token(layer.kind));
   append_bool(m.member("shown"), layer.shown);
   std::visit(core::Overloaded{[&m](const SessionStations& data) {
                                 append_stations(m.member("stations"), data);
@@ -360,12 +376,13 @@ void append_pairing(std::string& out, const SessionPairing& pairing) {
   Members m{out};
   append_meters(m.member("tolerance_m"), pairing.tolerance);
   append_array(m.member("manual"), pairing.manual,
-               [](std::string& o, const ManualPair& pair) {
+               [](std::string& o, const auto& pair) {
+                 const auto& [station, partner] = pair;
                  Members row{o};
-                 append_place(row, pair.station);
+                 append_place(row, station);
                  std::string& with = row.member("with");
-                 if (pair.with) {
-                   append_station(with, *pair.with);
+                 if (partner) {
+                   append_station(with, *partner);
                  } else {
                    with += "null";
                  }
@@ -396,8 +413,11 @@ void append_measure(std::string& out, const SessionMeasure& measure) {
 
 void append_compare(std::string& out, const SessionCompare& compare) {
   Members m{out};
-  append_range(m.member("range"), compare.range);
-  append_bounds(m.member("at"), compare.at);
+  append_range(m.member("range"), query_range(compare.range));
+  if (const auto* const resolved =
+          std::get_if<core::ResolvedRange>(&compare.range)) {
+    append_bounds(m.member("at"), resolved->at());
+  }
   append_measure(m.member("measure"), compare.measure);
   const auto places = std::views::iota(std::size_t{0}, SessionCompare::slots);
   append_array(m.member("members"),
@@ -412,9 +432,6 @@ void append_compare(std::string& out, const SessionCompare& compare) {
                  append_pick(row.member("station"), member->station);
                  row.close();
                });
-  if (compare.highlighted) {
-    append_count(m.member("highlighted"), *compare.highlighted);
-  }
   m.close();
 }
 
@@ -440,7 +457,9 @@ void append_view(std::string& out, const SessionView& view) {
   append_number(camera.member("lon"), view.camera.center.lon());
   append_number(camera.member("zoom"), view.camera.zoom);
   camera.close();
-  append_range(m.member("range"), view.range);
+  if (view.range) {
+    append_range(m.member("range"), *view.range);
+  }
   if (view.selected) {
     std::string& selected = m.member("selected");
     std::visit(core::Overloaded{[&selected](const StationPick& station) {
@@ -457,6 +476,13 @@ void append_view(std::string& out, const SessionView& view) {
   if (view.window) {
     append_bounds(m.member("window"), *view.window);
   }
+  if (view.highlighted) {
+    append_count(m.member("highlighted"), *view.highlighted);
+  }
+  if (view.picked_datum) {
+    jt::append_string(m.member("picked_datum"),
+                      detail::catalog::datum_token(*view.picked_datum));
+  }
   append_bool(m.member("comparing"), view.comparing);
   m.close();
 }
@@ -466,12 +492,15 @@ void append_header(std::string& out, const SessionFile& session) {
   jt::append_string(m.member("application"), session.application.view());
   jt::append_timestamp(m.member("saved"), session.saved);
   Members display{m.member("display")};
-  jt::append_string(display.member("units"),
-                    words::token_of(words::unit_tokens, session.display.units));
+  if (const auto units = session.display.units) {
+    jt::append_string(display.member("units"),
+                      words::token_of(words::unit_tokens, *units));
+  }
   jt::append_string(display.member("zone"), session.display.zone.view());
   display.close();
   append_work(m.member("work"), session.work);
   append_view(m.member("view"), session.view);
+  append_count(m.member("answers"), session.answers.size());
   m.close();
 }
 
@@ -480,14 +509,14 @@ void append_header(std::string& out, const SessionFile& session) {
 void append_answer(std::string& out, const SessionAnswer& answer) {
   Members line{out};
   Members m{line.member("answer")};
-  append_range(m.member("range"), answer.range);
+  append_range(m.member("range"), answer.range.range());
   append_pick(m.member("station"), answer.station);
-  append_bounds(m.member("at"), answer.at);
+  append_bounds(m.member("at"), answer.range.at());
   append_time(m.member("fetched"), answer.fetched);
   jt::append_string(m.member("name"), answer.name.view());
   append_position(m, answer.location);
-  if (answer.site) {
-    detail::append_usgs_series(m.member("site"), *answer.site);
+  if (const auto* const usgs = std::get_if<UsgsAnswer>(&answer.station)) {
+    detail::append_usgs_series(m.member("site"), usgs->site);
   }
   append_array(m.member("columns"), answer.series,
                [](std::string& o, const AnswerSeries& s) {
@@ -520,11 +549,18 @@ void append_axis(std::string& out, std::span<const core::Time> times) {
   line.close();
 }
 
-std::string_view status_of(const core::Sample& s) {
-  if (s.is_value()) {
-    return "value";
-  }
-  return s.is_dry() ? "dry" : "missing";
+// `[[first,count],…]`: which of the missing samples are dry.
+void append_dry(std::string& out, std::span<const core::Sample> samples) {
+  out.push_back('[');
+  bool is_first = true;
+  words::for_each_dry_run(samples, [&](std::size_t first, std::size_t count) {
+    out += std::exchange(is_first, false) ? "[" : ",[";
+    append_count(out, first);
+    out.push_back(',');
+    append_count(out, count);
+    out.push_back(']');
+  });
+  out.push_back(']');
 }
 
 // `append_owner(m)` names whose series it is.
@@ -544,10 +580,7 @@ void append_series(std::string& out, AppendOwner append_owner, std::size_t axis,
                  }
                });
   if (std::ranges::any_of(samples, &core::Sample::is_dry)) {
-    append_array(m.member("status"), samples,
-                 [](std::string& o, const core::Sample& s) {
-                   jt::append_string(o, status_of(s));
-                 });
+    append_dry(m.member("dry"), samples);
   }
   m.close();
   line.close();
@@ -630,11 +663,12 @@ class LineWriter {
   std::optional<std::string_view> over_;
 };
 
-void append_first_line(std::string& out) {
+void append_first_line(std::string& out, const SessionFile& session) {
   Members m{out};
   jt::append_string(m.member("format"), detail::session_format);
-  jt::append_string(m.member("version"), std::to_string(session_major) + "." +
-                                             std::to_string(session_minor));
+  jt::append_string(m.member("version"),
+                    std::to_string(session_major) + "." +
+                        std::to_string(words::minor_of(session)));
   m.member("requires") += "[]";
   m.close();
 }
@@ -725,7 +759,9 @@ void write_lines(LineWriter& to, const SessionFile& session) {
   };
   const auto& layers = session.work.layers;
   const auto& answers = session.answers;
-  if (not to.line(limits::first_line_bytes, "first line", append_first_line) or
+  if (not to.line(
+          limits::first_line_bytes, "first line",
+          [&session](std::string& out) { append_first_line(out, session); }) or
       not to.line(
           limits::header_line_bytes, "header line",
           [&session](std::string& out) { append_header(out, session); })) {

@@ -361,8 +361,18 @@ constexpr std::array warning_codes{
     Row<WarningCode>{
         WarningCode::session_answer_dropped,
         "a station's saved data that need a newer version were left out"},
+    Row<WarningCode>{WarningCode::session_pair_dropped,
+                     "a station's pair that needs a newer version was left "
+                     "out"},
+    Row<WarningCode>{WarningCode::session_compare_dropped,
+                     "the comparison needs a newer version and was left out"},
+    Row<WarningCode>{WarningCode::session_measure_replaced,
+                     "what Compare showed needs a newer version: it shows the "
+                     "observations"},
+    Row<WarningCode>{WarningCode::session_datum_dropped,
+                     "a datum was dropped of a quantity that has none"},
 };
-static_assert(in_order(warning_codes, WarningCode::session_answer_dropped));
+static_assert(in_order(warning_codes, WarningCode::session_datum_dropped));
 
 // ---- the fetch-only enumerations: exhaustive switches
 // -------------------------

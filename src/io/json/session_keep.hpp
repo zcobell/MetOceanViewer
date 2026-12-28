@@ -29,6 +29,7 @@ using json::leaf;
 
 inline constexpr std::size_t max_features = 64;
 inline constexpr std::size_t numbers_of_run = 3;  // start, step, count
+inline constexpr std::size_t numbers_of_dry = 2;  // first, count
 inline constexpr std::size_t numbers_of_mark =
     5;  // lon, lat, ground, observed, model
 inline constexpr std::size_t breaks =
@@ -123,6 +124,7 @@ inline constexpr Keep station_keep = object(station_fields);
 inline constexpr Keep station_list_keep{.element = &station_keep,
                                         .max_elements = limits::stations};
 inline constexpr std::array stations_fields{
+    Field{.name = "kind", .keep = &leaf},
     Field{.name = "role", .keep = &leaf},
     Field{.name = "color", .keep = &color_keep},
     Field{.name = "time_shift_ms", .keep = &leaf},
@@ -144,7 +146,6 @@ inline constexpr Keep marks_keep = object(marks_fields);
 inline constexpr std::array layer_fields{
     Field{.name = "name", .keep = &leaf},
     Field{.name = "source", .keep = &leaf},
-    Field{.name = "kind", .keep = &leaf},
     Field{.name = "shown", .keep = &leaf},
     Field{.name = "stations", .keep = &stations_keep},
     Field{.name = "marks", .keep = &marks_keep}};
@@ -179,8 +180,7 @@ inline constexpr std::array compare_fields{
     Field{.name = "range", .keep = &range_keep},
     Field{.name = "at", .keep = &bounds_keep},
     Field{.name = "measure", .keep = &measure_keep},
-    Field{.name = "members", .keep = &members_keep},
-    Field{.name = "highlighted", .keep = &leaf}};
+    Field{.name = "members", .keep = &members_keep}};
 inline constexpr Keep compare_keep = object(compare_fields);
 inline constexpr std::array work_fields{
     Field{.name = "layers", .keep = &layers_keep},
@@ -198,6 +198,8 @@ inline constexpr std::array view_fields{
     Field{.name = "range", .keep = &range_keep},
     Field{.name = "selected", .keep = &pick_keep},
     Field{.name = "window", .keep = &bounds_keep},
+    Field{.name = "highlighted", .keep = &leaf},
+    Field{.name = "picked_datum", .keep = &leaf},
     Field{.name = "comparing", .keep = &leaf}};
 inline constexpr Keep view_keep = object(view_fields);
 
@@ -206,7 +208,8 @@ inline constexpr std::array header_fields{
     Field{.name = "saved", .keep = &leaf},
     Field{.name = "display", .keep = &display_keep},
     Field{.name = "work", .keep = &work_keep},
-    Field{.name = "view", .keep = &view_keep}};
+    Field{.name = "view", .keep = &view_keep},
+    Field{.name = "answers", .keep = &leaf}};
 inline constexpr Keep header_keep = object(header_fields);
 
 inline constexpr Keep site_keep{.element = &json::usgs_series_keep,
@@ -239,6 +242,10 @@ inline constexpr Keep axis_keep{.element = &run_keep,
                                 .max_elements = limits::axis_runs};
 inline constexpr Keep values_keep{.element = &leaf,
                                   .max_elements = limits::values};
+inline constexpr Keep dry_run_keep{.element = &leaf,
+                                   .max_elements = numbers_of_dry};
+inline constexpr Keep dry_keep{.element = &dry_run_keep,
+                               .max_elements = limits::values};
 inline constexpr std::array series_fields{
     Field{.name = "layer", .keep = &leaf},
     Field{.name = "station", .keep = &leaf},
@@ -246,7 +253,7 @@ inline constexpr std::array series_fields{
     Field{.name = "column", .keep = &leaf},
     Field{.name = "axis", .keep = &leaf},
     Field{.name = "value", .keep = &values_keep},
-    Field{.name = "status", .keep = &values_keep}};
+    Field{.name = "dry", .keep = &dry_keep}};
 inline constexpr Keep series_keep = object(series_fields);
 inline constexpr Keep mark_keep{.element = &leaf,
                                 .max_elements = numbers_of_mark};

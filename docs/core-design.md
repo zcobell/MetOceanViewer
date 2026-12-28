@@ -830,6 +830,9 @@ What the app's query (the Details bar) asks and how each catalog station is type
   `Latest{WindowSpan}` (a preset; it ends at now floored to the minute) or
   `Between{TimeRange}` (Custom). `range_at(range, now)` resolves it and is
   `RangeOutOfBounds` only when the floored end or the begin leaves ±`max_abs_time_ms`.
+  `ResolvedRange` keeps a range with the instants that it was once, for a saved answer: `make`
+  takes no others than the range allows (its own for `Between`, any as long as the span for
+  `Latest`).
   - `coops::Query{range, product, datum}`: `ProductChoice` is a product without its
     datum (the three level kinds, `Meteorological`, `AirGap`). Neither it nor
     `LevelKind` has a default (`ObservedLevel::series` is `Required`), so a query without
@@ -1904,12 +1907,14 @@ The format is normative in [`session-format.md`](session-format.md), its use in
 [`phase6-design.md`](phase6-design.md) §6. `SessionFile` is the file's contents as plain values
 of io and core: `app` maps its own types to them. Its data are nested (a layer owns its table or
 its marks, an answer its series), so the places by which the text names axes and layers' data are
-not in it; `Shared<T>` holds the data, is never null and compares by value, so a snapshot copies
-no samples.
+not in it; `core::Shared<T>` (`shared.hpp`) holds the data, is never null and compares by value, so
+a snapshot copies no samples. The instants that a range was go with it as a
+`core::ResolvedRange` (`provider/query.hpp`), which cannot hold others than the range allows.
 
 - **Writing** (`session_write.cpp`): `check_session` first, then one line after the other through
   `GzipSink` (`gzip.hpp`) into `write_file_atomic`'s stream. What `check_session` lets through
-  can be read back; `session_load` is the memory that the limits count.
+  can be read back, and what is read can be written (`test_session_laws.cpp`, on sessions made up
+  from fixed seeds); `session_load` is the memory that the limits count.
 - **Reading** (`json/session_*.cpp`): `detail::LineSource` unpacks a line at a time with
   `GunzipPieces`, plain text or gzip, each within its limit. `LineDecoder` makes values of each line
   by itself; `SessionBuilder` (`session_read.cpp`) puts them together: which line may come next,
@@ -2041,7 +2046,7 @@ right operand's, the `shift_time` overflow limit off by one.
 | csv_export | golden; quoting incl. `;`; `=SUM(A1)` station name → `'=SUM(A1)`; `-1.5` value **not** prefixed; Missing/Dry status; ms timestamps and years outside 0000–9999; multi-column table; daily (`test_daily_text_formats.cpp`): the `date` golden with `statistic` and `sublocation`, no element, years outside 0000–9999, streaming over several chunks; IMEDS refuses daily values (`unsupported_cadence`, no file) |
 | file_type | each fixture, by content only (a renamed file is still found); v5 / foreign / legacy / other-format; CRMS-like; HDF5 user block; truncated netCDF → `Error`; `to_token` |
 | projection | 4326 passthrough; 26915 point (1e-7°) against `utm_reference.py`; Web Mercator; unknown, vertical and geocentric codes; `database_unavailable`; the approximation warning (NAD83 4 m, WGS 84 exact, a ballpark point); `MOV_PROJ_DATA`; a `std::thread` per `Projector` |
-| session | round trips by value and by text of a session with every member and of one with none; the 1.0 files of `tests/fixtures/io/session/`; line 1's limit and that of every other; versions, `requires`, an unknown member in every object and an unknown line in every place; what is left out of a newer file, and what refers to it; cut at every byte, packed or not; each line missing, twice, exchanged; about 60 single damages with their codes; gzip and axis bombs; every refusal of the writer; a save stopped at every poll; hidden: a year of 200 stations (`bench_session.cpp`) |
+| session | the words of 1.0, pinned; round trips by value and by text of a session with every member and of one with none; the 1.0 files of `tests/fixtures/io/session/`; line 1's limit and that of every other; versions, `requires`, an unknown member in every object and an unknown line in every place; what is left out of a newer file, and what refers to it; cut at every byte, packed or not; each line missing, twice, exchanged; about 60 single damages with their codes; gzip and axis bombs; every refusal of the writer; a save stopped at every poll; hidden: a year of 200 stations (`bench_session.cpp`) |
 | gzip in pieces | `test_gzip_pieces.cpp`, `test_line_source.cpp`: the same as `gunzip` at every size of piece, its errors with their bytes; lines within and past their limits |
 | read chain | `test_read_chain.cpp` compile-time type check plus the runtime runs (§5.0) |
 

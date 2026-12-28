@@ -271,6 +271,9 @@ class SessionBuilder {
   [[nodiscard]] std::expected<SessionFile, Error> finish(
       std::size_t number) && {
     number_ = number;
+    if (auto ok = check_answers(); not ok) {
+      return std::unexpected{std::move(ok).error()};
+    }
     if (order_.next()) {
       return refuse(ParseErrc::count_mismatch, "data that are not there");
     }
@@ -324,12 +327,25 @@ class SessionBuilder {
     return fail(ParseError::make(code, {.line = number_}, what));
   }
 
+  // Whether as many answers came as line 2 says.
+  [[nodiscard]] Done check_answers() const {
+    return answers_.size() == header_.answers
+               ? Done{}
+               : refuse(ParseErrc::count_mismatch, "answers");
+  }
+  // To the lines after the answers.
+  Done go_on(Phase to) {
+    const bool first = phase_ == Phase::answers;
+    phase_ = to;
+    return first ? check_answers() : Done{};
+  }
+
   Done take(lines::AnswerPart part) {
     if (phase_ != Phase::answers) {
       return refuse(ParseErrc::wrong_order, "answer");
     }
-    if (answers_.size() == limits::answers) {
-      return refuse(ParseErrc::too_large, "answers");
+    if (answers_.size() == header_.answers) {
+      return refuse(ParseErrc::count_mismatch, "answers");
     }
     order_.add_answer(part.series);
     answers_.push_back({.draft = std::move(part.answer), .series = {}});
@@ -340,13 +356,13 @@ class SessionBuilder {
     if (phase_ == Phase::data) {
       return refuse(ParseErrc::wrong_order, "axis");
     }
-    phase_ = Phase::axes;
-    axes_.add(std::move(axis));
-    return {};
+    return go_on(Phase::axes).transform([&] { axes_.add(std::move(axis)); });
   }
 
   Done take(lines::DataLine line) {
-    phase_ = Phase::data;
+    if (auto ok = go_on(Phase::data); not ok) {
+      return ok;
+    }
     if (order_.is_unknown(line.owner)) {
       return {};
     }
@@ -405,11 +421,12 @@ class SessionBuilder {
                 return fail(detail::to_format_error(table.error()));
               }
               return SessionStations{
+                  .kind = s.kind,
                   .role = s.role,
                   .color = s.color,
                   .time_shift = s.time_shift,
                   .columns = std::move(s.columns),
-                  .table = Shared<core::StationTable>{*std::move(table)}};
+                  .table = core::Shared<core::StationTable>{*std::move(table)}};
             },
             [&](const lines::MarksDraft& m) -> std::expected<Made, Error> {
               return SessionMarks{
@@ -417,7 +434,7 @@ class SessionBuilder {
                   .classes = m.classes,
                   .intercept = m.intercept,
                   .band = m.band,
-                  .marks = Shared<std::vector<core::HighWaterMark>>{
+                  .marks = core::Shared<std::vector<core::HighWaterMark>>{
                       std::get<std::vector<core::HighWaterMark>>(
                           std::move(data))}};
             }},
@@ -425,7 +442,6 @@ class SessionBuilder {
     return std::move(made).transform([&draft](Made of) {
       return SessionLayer{.name = std::move(draft.name),
                           .source = std::move(draft.source),
-                          .kind = draft.kind,
                           .shown = draft.shown,
                           .data = std::move(of)};
     });
@@ -444,7 +460,8 @@ class SessionBuilder {
         return refuse(ParseErrc::count_mismatch, "answer");
       }
       answer.series.push_back(
-          {.role = role, .series = Shared<core::TimeSeries>{*std::move(made)}});
+          {.role = role,
+           .series = core::Shared<core::TimeSeries>{*std::move(made)}});
     }
     return answer;
   }

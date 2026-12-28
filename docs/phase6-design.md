@@ -644,6 +644,18 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   the login session nothing is asked (D129).
 - **Too large to save:** said when the layer that makes it so is added, in its row and once in a
   toast, not at the first Save.
+- **For P14:** what the state's types allow and a file does not, `to_file` sees to, so that no Save is
+  refused for it (`io::check_session` says what is):
+  - a layer's `source` is a name without `/` and `\`, at most 4 KiB, and UTF-8. A Linux file name can
+    have a `\` or other bytes: P14 replaces them;
+  - a pair by hand whose partner is in a model layer is left out: a layer that is made a run loses the
+    pairs that others have with it;
+  - an empty tray is no `SessionCompare`, whatever its range and measure are;
+  - `SeriesSettings`, `Stated` and the shifts are in `view` twice as many as needed: they move into
+    `core`, shared with `io::SessionColumn` (review of P3, 13). Until then `to_file` and `from_file`
+    turn one into the other, and a layer whose settings a table does not take is dropped as a newer
+    file's is (`session_layer_dropped`);
+  - `io::remove_abandoned_writes` takes away what a crash during a save left beside the file.
 - **Saving** shows the toast with Cancel after a second, like an export; the done toast gives the
   file's size.
 - **The file changed meanwhile** (another window, a synchronized folder): Save asks before it
@@ -673,7 +685,7 @@ told "the lines are in the wrong order", not "damaged".
 
 ```text
 {"format":"metoceanviewer-session","version":"1.0","requires":[]}    at most 4 KiB
-{"application":"5.0.0","saved":"2026-12-20T14:05:11Z","display":{…},"work":{…},"view":{…}}
+{"application":"5.0.0","saved":"2026-12-20T14:05:11Z","display":{…},"work":{…},"view":{…},"answers":1}
 {"answer":{…}}                                                       one line each
 {"axis":[[1094601600000,360000,2400],[1095465960000,360000,12]]}     runs of [start, step, count], ms
 {"series":{"layer":0,"station":0,"column":0,"axis":0,"value":[0.123,null,…]}}
@@ -685,22 +697,23 @@ told "the lines are in the wrong order", not "damaged".
 
 | Object | Members |
 |---|---|
-| `display` | `units` (`metric`, `english`), `zone` (as `defaults/displayZone`) |
+| `display` | `units`? (`metric`, `english`), `zone` (as `defaults/displayZone`) |
 | `work` | `layers`, `types` (token to bool, unknown ones kept), `pairing`, `compare`? |
-| a layer | `name`, `source` (file name only), `kind` (`io::FileType` token), `shown`, and either `stations` or `marks` |
-| `stations` | `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, native?, network?}` (`native`: `{x, y, epsg}`, which a station netCDF export writes) |
+| a layer | `name`, `source` (file name only), `shown`, and either `stations` or `marks` |
+| `stations` | `kind`? (`io::FileType` token, for information), `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, native?, network?}` (`native`: `{x, y, epsg}`, which a station netCDF export writes) |
 | a column | `quantity`, `standard_name`? (of a quantity that is not in the registry), `label`?, `unit`?, `datum`? as in the file; `stated`?: `{quantity?, unit?, datum?}`; `scale`?: `{factor, offset}`; `shift`?: `{"raise_m"}`, `{"rebase_m", "onto"}` or `{"add"}` |
 | `marks` | `unit` (`m`, `ft`), `breaks_m` (7), `plot`: `{intercept: "free" or "through_zero", band: 1, 2, 3 or null}` |
 | `pairing` | `tolerance_m`, `manual`: a list of `{layer, station, with: a station or null}` |
-| `compare` | `range`, `at`, `measure` (`{"of": "observed", …}`, with `layer` for a model's), `members`: a list of `{slot, shown, station}`, `highlighted`? |
-| `view` | `camera` `{lat, lon, zoom}`, `range`, `selected`? (a station, or `{layer, mark}`), `window`? `{from, to}`, `comparing` |
-| a station | by `network`: `noaa_coops` `{id}` and, once picked, `{product, interval?, datum, datum_by}`; `usgs` `{id}` and, once picked, `{parameter, sublocation?, datum_by}`; `ndbc` `{id, column?}`; or `{layer, station}`. A network without a rule here is an unknown station |
+| `compare` | `range`, `at`?, `measure` (`{"of": "observed", …}`, with `layer` for a model's), `members`: a list of 1 to 6 `{slot, shown, station}`, no station twice |
+| `view` | `camera` `{lat, lon, zoom}`, `range`?, `selected`? (a station, or `{layer, mark}`), `window`? `{from, to}`, `highlighted`? (a slot), `picked_datum`? (CO-OPS), `comparing` |
+| `answers` | how many `answer` lines follow, so that a cut file is known for one |
+| a station | by `network`: `noaa_coops` `{id}` and, once picked, `{product, interval?, datum, datum_by}`; `usgs` `{id}` and, once picked, `{parameter, sublocation?, datum_by?}`; `ndbc` `{id, column?}`; or `{layer, station}`. A network without a rule here is an unknown station |
 | a range | `{"latest_ms"}` or `{"from", "to"}` |
-| an answer | `range` and `station` (its question), `at`, `fetched`, `name`, `lon`, `lat`, `site`? (USGS series, as `docs/station-catalog.md` writes them), `columns` with a `role` each. Its series follow with `answer` in place of `layer` and `station` |
+| an answer | `range` and `station` (its question), `at` (`core::ResolvedRange`: it agrees with `range`), `fetched`, `name`, `lon`, `lat`, `site` (USGS only: the site's series, as `docs/station-catalog.md` writes them), `columns` with a `role` each. Its series follow with `answer` in place of `layer` and `station` |
 
 - **Values** are the shortest text that reads back as the same double; `-0.0` keeps its point, as a
-  JSON reader takes `-0` for an integer. Missing is `null`; a series with Dry samples has `status`,
-  as in series JSON.
+  JSON reader takes `-0` for an integer. Missing is `null`; a series with Dry samples has their
+  runs, `"dry":[[first,count],…]`, and not a word for every sample as series JSON does.
 - **Indices and pooled axes exist in the text only.** `io::SessionFile` nests its data: a layer owns
   its table or its marks, an answer its series, and layers are named by position. So a session in
   memory cannot hold an index into nothing.
@@ -710,9 +723,13 @@ told "the lines are in the wrong order", not "damaged".
   anything else, so a 2.0 file says "needs a newer version" and not "is damaged". A minor version
   adds; what an older reader may not ignore without drawing wrong numbers, such as a new kind of
   shift, is named in `requires`, and a reader that does not know a name there refuses the file.
+  The words are pinned to the minor by a test ("the words of version 1.0"), and a file states the
+  lowest minor that has all it uses. The registry of quantities may grow without either: a token that
+  it knows by now wins over the `standard_name` beside it.
 - **What is dropped, whole.** An unknown token in a layer's columns drops that layer, never the one
   member: a height without its new datum would be a wrong height. An unknown network drops that
-  compared station or answer. Indices are resolved before anything is dropped.
+  compared station or answer. Words that only inform (a layer's `kind`, `units`) read as nothing.
+  Indices are resolved before anything is dropped. Each has its warning.
 - When anything was dropped, or the file's minor version is newer, the open file is `Partial`: the
   warning names what is missing, and Save becomes Save as, since it would destroy the rest.
 
@@ -720,16 +737,18 @@ told "the lines are in the wrong order", not "damaged".
 
 | Limit | Value |
 |---|---|
-| series values (16 bytes), axes (64 and 8 a time), marks (48) and the text of the `answer` lines, all together | 1 GiB in memory |
+| series (64 and 16 a value), axes (64 and 8 a time), marks (48) and the text of the `answer` lines, all together | 1 GiB in memory |
 | values of one series; runs of one axis | 2²² (40 years at 6 minutes); 2²⁰ |
-| line 1, with its line end; line 2, the header; any other line; all of the text | 4 KiB; 64 MiB; 128 MiB; 4 GiB |
+| line 1, with its line end; line 2, the header; any other line; all of the text | 4 KiB; 16 MiB; 128 MiB; 4 GiB |
 | layers; stations of a layer; columns; answers; compared; pairs by hand; marks | 1,000; 2¹⁷; 64; 1,000; 6; 100,000; 1,000,000 |
 | a name or label; nesting | 4 KiB; `wire::max_json_depth` (16) |
 
 - Every array has its `Keep::max_elements` (`detail/json.hpp`), so it is cut off while it is parsed
   and not after. The sum is checked with each axis and series, before its values are made. An axis is
   made through the checked time functions, with a positive step.
-- The writer keeps the same limits: what we save, we can open.
+- The writer keeps the same limits: what we save, we can open. `check_session` finds all that
+  `write_session` can refuse, before a file is opened: it measures line 2 and the `answer` lines, and
+  bounds the others by their counts. Raising a limit takes a name in `requires`.
 - **Peak, saving:** the tables, which are shared, and one line. `gzip` is a sink in front of
   `write_file_atomic`'s stream, never a string. **Opening:** the new session's values, one line
   with its parsed form (about 48 bytes a number: 0.3 GiB at the limit), and the session still open.

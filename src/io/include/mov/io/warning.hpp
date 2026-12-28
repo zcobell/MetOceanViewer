@@ -214,6 +214,19 @@ enum class WarningCode : std::uint8_t {
   session_selection_dropped,
   /// A saved answer that was left out. Subject: the station's name.
   session_answer_dropped,
+  /// The pair that the user made of a station, left out: its partner is of a
+  /// network this version does not know, or of a layer that was left out.
+  /// Subject: the id of the station that has no pair now.
+  session_pair_dropped,
+  /// Compare, left out with all its stations: this version does not know its
+  /// range. Subject: empty.
+  session_compare_dropped,
+  /// Compare draws the observations: this version does not know what it drew,
+  /// or it drew a layer that was left out. Subject: the measure's token.
+  session_measure_replaced,
+  /// A datum that a quantity cannot have, dropped: a quantity that was a
+  /// file's own and is one of the registry now. Subject: its token.
+  session_datum_dropped,
 };
 /// A stable lower-case identifier, the same as the enumerator's name
 /// (for logs and tests; user-facing text belongs to the app).

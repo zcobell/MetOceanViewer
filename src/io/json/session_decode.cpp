@@ -32,6 +32,7 @@
 #include "mov/io/detail/json.hpp"
 #include "mov/io/detail/reporting.hpp"
 #include "mov/io/detail/session_header.hpp"
+#include "mov/io/detail/text.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/read.hpp"
@@ -49,6 +50,10 @@ namespace {
 [[nodiscard]] std::expected<Value, Error> parsed(std::string_view line,
                                                  const Keep& keep,
                                                  const ReadContext& ctx) {
+  // What the parser takes at the start of a body, and says of an empty one.
+  if (json::bom_length(line) > 0 or is_blank(line)) {
+    return fail(json::error_at(ParseErrc::not_json, line, 0));
+  }
   return json::parse(line, keep, {.limits = {}, .stop = ctx.stop})
       .transform(
           [](json::Document document) { return std::move(document.root); });

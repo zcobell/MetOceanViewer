@@ -70,7 +70,8 @@ TEST_CASE("the session schema's limits are the reader's",
         limits::site_series);
   CHECK(at("axis_line/properties/axis/maxItems") == limits::axis_runs);
   CHECK(at("values/maxItems") == limits::values);
-  CHECK(at("status/maxItems") == limits::values);
+  CHECK(at("dry/maxItems") == limits::values);
+  CHECK(at("header_line/properties/answers/maximum") == limits::answers);
   CHECK(at("marks_line/properties/marks/properties/mark/maxItems") ==
         limits::marks);
 }

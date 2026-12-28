@@ -52,6 +52,7 @@
 #include "mov/test/must.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "session_test_support.hpp"
+#include "session_text_support.hpp"
 
 namespace {
 
@@ -65,80 +66,17 @@ using io::SessionFile;
 using io::Warning;
 using io::WarningCode;
 using mov::test::must;
-
-using Result = std::expected<io::Read<SessionFile>, io::Error>;
-
-[[nodiscard]] Result parse(std::string_view text,
-                           const io::ReadContext& ctx = {}) {
-  return io::parse_session(mov::test::bytes_of(text), ctx);
-}
-[[nodiscard]] std::string written(const SessionFile& session) {
-  return io::format_session(session).value();
-}
-
-[[nodiscard]] std::vector<std::string> lines_of(std::string_view text) {
-  REQUIRE(text.ends_with('\n'));
-  text.remove_suffix(1);
-  return core::to_vector(text | std::views::split('\n') |
-                         std::views::transform([](auto&& line) {
-                           return std::string{std::string_view{line}};
-                         }));
-}
-[[nodiscard]] std::string joined(const std::vector<std::string>& lines) {
-  return core::joined(lines, "\n") + "\n";
-}
-
-// `text` with its one `from` as `to`.
-[[nodiscard]] std::string with(std::string text, std::string_view from,
-                               std::string_view to) {
-  const auto at = text.find(from);
-  CAPTURE(from);
-  REQUIRE(at != std::string::npos);
-  REQUIRE(text.find(from, at + 1) == std::string::npos);
-  return text.replace(at, from.size(), to);
-}
-// The same of the first of them.
-[[nodiscard]] std::string with_first(std::string text, std::string_view from,
-                                     std::string_view to) {
-  const auto at = text.find(from);
-  CAPTURE(from);
-  REQUIRE(at != std::string::npos);
-  return text.replace(at, from.size(), to);
-}
-[[nodiscard]] std::string as_version(std::string text,
-                                     std::string_view version) {
-  return with(std::move(text), R"("version":"1.0")",
-              std::format(R"("version":"{}")", version));
-}
-
-struct Damage {
-  ParseErrc code;
-  std::size_t line;
-  friend bool operator==(const Damage&, const Damage&) = default;
-};
-[[nodiscard]] std::optional<Damage> damage_of(const Result& read) {
-  if (read) {
-    return std::nullopt;
-  }
-  const auto* const parse = std::get_if<io::ParseError>(&read.error());
-  return parse == nullptr ? std::nullopt
-                          : std::optional{Damage{.code = parse->code(),
-                                                 .line = parse->line()}};
-}
-[[nodiscard]] std::optional<FormatErrc> refusal_of(const Result& read) {
-  if (read) {
-    return std::nullopt;
-  }
-  const auto* const format = std::get_if<io::FormatError>(&read.error());
-  return format == nullptr ? std::nullopt : std::optional{format->code};
-}
-
-[[nodiscard]] bool has(const std::vector<Warning>& warnings, WarningCode code,
-                       std::string_view subject) {
-  return std::ranges::any_of(warnings, [&](const Warning& w) {
-    return w.code == code and w.subject == subject;
-  });
-}
+using mov::test::session::as_version;
+using mov::test::session::Damage;
+using mov::test::session::damage_of;
+using mov::test::session::has;
+using mov::test::session::joined;
+using mov::test::session::lines_of;
+using mov::test::session::parse;
+using mov::test::session::refusal_of;
+using mov::test::session::with;
+using mov::test::session::with_first;
+using mov::test::session::written;
 
 // For a session that has it.
 io::SessionCompare& compare_in(SessionFile& session) {
@@ -163,7 +101,7 @@ TEST_CASE("the smallest session, as it is in the file", "[io][session]") {
         R"("work":{"layers":[],"types":{},)"
         R"("pairing":{"tolerance_m":1000,"manual":[]}},)"
         R"("view":{"camera":{"lat":29.5,"lon":-90,"zoom":7.5},)"
-        R"("range":{"latest_ms":259200000},"comparing":false}})"
+        R"("range":{"latest_ms":259200000},"comparing":false},"answers":0})"
         "\n");
   const auto read = parse(text);
   REQUIRE(read.has_value());
@@ -290,6 +228,72 @@ TEST_CASE("what Compare draws is read back", "[io][session]") {
   CHECK(must(read->value.work.compare).measure == measure);
 }
 
+TEST_CASE("Compare's range need not have been anything yet", "[io][session]") {
+  SessionFile session = make::full();
+  compare_in(session).range = make::latest(std::chrono::days{3});
+  const auto read = parse(written(session));
+  REQUIRE(read.has_value());
+  CHECK(read->value == session);
+  CHECK(io::query_range(must(read->value.work.compare).range) ==
+        make::latest(std::chrono::days{3}));
+}
+
+TEST_CASE("what is a change of the work", "[io][session]") {
+  const io::SessionWork work = make::full().work;
+  CHECK(io::is_same_work(work, work));
+  SessionFile later = make::full();
+  SECTION("not that the range was asked again") {
+    compare_in(later).range =
+        make::resolved(make::latest(std::chrono::hours{1}), 6, 66);
+    CHECK_FALSE(later.work == work);
+    CHECK(io::is_same_work(work, later.work));
+  }
+  SECTION("another range") {
+    compare_in(later).range = make::latest(std::chrono::hours{2});
+    CHECK_FALSE(io::is_same_work(work, later.work));
+  }
+  SECTION("another station, layer, type or pair") {
+    using Change = void (*)(io::SessionWork&);
+    const Change change = GENERATE(
+        Change{[](io::SessionWork& w) { w.compare = std::nullopt; }},
+        Change{[](io::SessionWork& w) { w.layers.at(1).shown = true; }},
+        Change{[](io::SessionWork& w) { w.types["usgs"] = true; }},
+        Change{[](io::SessionWork& w) { w.pairing.manual.clear(); }});
+    change(later.work);
+    CHECK_FALSE(io::is_same_work(work, later.work));
+  }
+}
+
+TEST_CASE("dry samples are written as runs", "[io][session]") {
+  using core::Dry;
+  using core::Sample;
+  const Sample wet = core::finite_or_missing(1.0);
+  const auto [samples, dry] = GENERATE_COPY(
+      std::pair{std::vector<Sample>{wet, Sample{}, wet}, std::string{}},
+      std::pair{std::vector<Sample>{Dry{}, Dry{}, Dry{}},
+                std::string{R"(,"dry":[[0,3]])"}},
+      std::pair{std::vector<Sample>{Dry{}, wet, Dry{}, Dry{}, Sample{}, Dry{}},
+                std::string{R"(,"dry":[[0,1],[2,2],[5,1]])"}});
+  SessionFile session = make::smallest();
+  const auto times = core::to_vector(
+      std::views::iota(std::int64_t{0},
+                       static_cast<std::int64_t>(samples.size())) |
+      std::views::transform([](std::int64_t i) { return make::at(i); }));
+  session.work.layers = {make::station_layer(
+      "a",
+      core::StationTable::make(
+          {core::Variable{.meta = make::meta(core::Quantity::water_level),
+                          .per_station = {samples}}},
+          {times},
+          {core::StationRow{.station = make::file_station("a", ""), .axis = 0}})
+          .value())};
+  const std::string text = written(session);
+  CHECK(lines_of(text).back().ends_with("]" + dry + "}}"));
+  const auto read = parse(text);
+  REQUIRE(read.has_value());
+  CHECK(read->value == session);
+}
+
 TEST_CASE("axes that are the same are in the file once", "[io][session]") {
   const auto lines = lines_of(written(make::full()));
   CHECK(std::ranges::count_if(lines, [](const std::string& line) {
@@ -336,6 +340,21 @@ TEST_CASE("a packed file of version 1.0", "[io][session]") {
       io::read_session(mov::test::fixture("io/session/full.movs"), {});
   REQUIRE(read.has_value());
   CHECK(read->value == make::full());
+}
+
+TEST_CASE("numbers at the edges of a double", "[io][session]") {
+  const auto zoom = [](std::string_view number) {
+    const auto read = parse(with(written(make::smallest()), R"("zoom":7.5)",
+                                 std::format(R"("zoom":{})", number)));
+    REQUIRE(read.has_value());
+    return read->value.view.camera.zoom;
+  };
+  // An integer has no sign at zero.
+  CHECK_FALSE(std::signbit(zoom("-0")));
+  CHECK(std::signbit(zoom("-0.0")));
+  // Too small for a double, and nearest to zero: no error.
+  CHECK(zoom("1e-400") == 0.0);
+  CHECK(std::signbit(zoom("-1e-400")));
 }
 
 // ---- line 1 --------------------------------------------------------------
@@ -417,13 +436,13 @@ TEST_CASE("a member that is not known", "[io][session]") {
   // Where each object of the format opens.
   const std::string_view object = GENERATE(
       R"({"application")", R"({"units":"english")", R"({"layers":[)",
-      R"({"name":"Ike, run 3")", R"({"role":"model","color")", R"({"slot":2})",
+      R"({"name":"Ike, run 3")", R"({"kind":"adcirc_netcdf")", R"({"slot":2})",
       R"({"rgb":[)", R"({"quantity":"salt")",
       R"({"quantity":"water_level","unit":"ft")", R"({"factor")",
       R"({"rebase_m")", R"({"id":"8761724","name":"Gr)", R"({"x":500000.25)",
       R"({"unit":"ft","breaks_m")", R"({"intercept")", R"({"tolerance_m")",
       R"({"layer":0,"station":0,"with")",
-      R"({"range":{"from":1790812800000,"to":1790816400000},"at":)",
+      R"({"range":{"latest_ms":3600000},"at":)",
       R"({"of":"model_minus_observed")", R"({"slot":0,"shown":true)",
       R"({"camera")", R"({"lat":29.5,"lon":-90,"zoom")", R"({"answer":{)",
       R"({"role":"observed","quantity")", R"({"range":{"latest_ms":3600000})",
@@ -464,9 +483,7 @@ TEST_CASE("a line that is not known", "[io][session]") {
 TEST_CASE("a layer with a word that is not known is left out",
           "[io][session]") {
   const auto change =
-      GENERATE(std::pair{R"("kind":"adcirc_netcdf")", R"("kind":"grib")"},
-               std::pair{R"("role":"model")", R"("role":"ensemble")"},
-               std::pair{R"("kind":"adcirc_netcdf")", R"("kind":"hwm_csv")"},
+      GENERATE(std::pair{R"("role":"model")", R"("role":"ensemble")"},
                std::pair{R"("onto":"NAVD88")", R"("onto":"Mars")"},
                std::pair{R"("stated":{"quantity":"water_level")",
                          R"("stated":{"quantity":"later")"});
@@ -479,11 +496,13 @@ TEST_CASE("a layer with a word that is not known is left out",
   const auto read = parse(as_version(text, "1.1"));
   REQUIRE(read.has_value());
   CHECK(has(read->warnings, WarningCode::session_layer_dropped, "Ike, run 3"));
+  CHECK(has(read->warnings, WarningCode::session_measure_replaced,
+            "model_minus_observed"));
   // With all that refers to it, and the others keep their data and get their
   // new places.
   SessionFile expected = make::full();
   expected.work.layers.erase(expected.work.layers.begin());
-  expected.work.pairing.manual.clear();
+  expected.work.pairing.manual = {{{.layer = 0, .station = 0}, std::nullopt}};
   compare_in(expected).measure = io::SeriesMeasure::observed;
   compare_in(expected).members.at(4) = io::ComparedStation{
       .station = io::LayerStation{.layer = 0, .station = 1}, .shown = true};
@@ -494,9 +513,8 @@ TEST_CASE("a layer with a word that is not known is left out",
 
 TEST_CASE("a kind of layer that is not known is left out with its lines",
           "[io][session]") {
-  const std::string layer =
-      R"({"name":"Track","source":"t.txt","kind":"best_track","shown":true,)"
-      R"("track":{"points":3}},)";
+  const std::string layer = R"({"name":"Track","source":"t.txt","shown":true,)"
+                            R"("track":{"points":3}},)";
   auto lines = lines_of(written(make::smallest()));
   lines.at(1) = with(lines.at(1), R"("layers":[)",
                      R"("layers":[)" + layer.substr(0, layer.size() - 1));
@@ -528,7 +546,7 @@ TEST_CASE("a station of a network that is not known", "[io][session]") {
               "USGS-07374000"));
     SessionFile expected = make::full();
     compare_in(expected).members.at(2) = std::nullopt;
-    compare_in(expected).highlighted = std::nullopt;
+    expected.view.highlighted = std::nullopt;
     CHECK(read->value == expected);
   }
   SECTION("is not selected") {
@@ -552,13 +570,13 @@ TEST_CASE("a station of a network that is not known", "[io][session]") {
     SessionFile expected = make::full();
     expected.work.pairing.manual.erase(expected.work.pairing.manual.begin());
     CHECK(read->value == expected);
+    CHECK(has(read->warnings, WarningCode::session_pair_dropped, "8761724"));
   }
   SECTION("has no answer") {
     const auto read = parse(
         as_version(with(text,
                         R"("station":{"network":"usgs","id":"USGS-07374000",)"
-                        R"("parameter":"00065","sublocation":"Lock",)"
-                        R"("datum_by":"user"},"at":)",
+                        R"("parameter":"00065","sublocation":"Lock"},"at":)",
                         R"("station":{"network":"bom","id":"1"},"at":)"),
                    "1.1"));
     REQUIRE(read.has_value());
@@ -596,6 +614,31 @@ TEST_CASE("a product, a measure or a unit system that is not known",
           Damage{.code = ParseErrc::bad_member, .line = 2});
     CHECK(parse(as_version(wrong, "1.1")).has_value());
   }
+  SECTION("a kind of file says nothing") {
+    const std::string later =
+        with(text, R"("kind":"adcirc_netcdf")", R"("kind":"grib")");
+    CHECK(damage_of(parse(later)) ==
+          Damage{.code = ParseErrc::bad_member, .line = 2});
+    const auto read = parse(as_version(later, "1.1"));
+    REQUIRE(read.has_value());
+    CHECK(has(read->warnings, WarningCode::newer_content_ignored,
+              "work.layers[].stations.kind=grib"));
+    SessionFile expected = make::full();
+    std::get<io::SessionStations>(expected.work.layers.at(0).data).kind =
+        std::nullopt;
+    CHECK(read->value == expected);
+  }
+  SECTION("a picked datum is none") {
+    const std::string later =
+        with(text, R"("picked_datum":"MLLW")", R"("picked_datum":"MARS")");
+    CHECK(damage_of(parse(later)) ==
+          Damage{.code = ParseErrc::bad_member, .line = 2});
+    const auto read = parse(as_version(later, "1.1"));
+    REQUIRE(read.has_value());
+    CHECK(has(read->warnings, WarningCode::newer_content_ignored,
+              "view.picked_datum=MARS"));
+    CHECK_FALSE(read->value.view.picked_datum.has_value());
+  }
   SECTION("a measure is the observations") {
     const auto read = parse(as_version(
         with(text, R"("of":"model_minus_observed")", R"("of":"spectrum")"),
@@ -603,12 +646,16 @@ TEST_CASE("a product, a measure or a unit system that is not known",
     REQUIRE(read.has_value());
     CHECK(must(read->value.work.compare).measure ==
           io::SessionMeasure{io::SeriesMeasure::observed});
+    CHECK(
+        has(read->warnings, WarningCode::session_measure_replaced, "spectrum"));
   }
-  SECTION("a unit system is metric") {
+  SECTION("a unit system is none") {
     const auto read = parse(as_version(
         with(text, R"("units":"english")", R"("units":"nautical")"), "1.1"));
     REQUIRE(read.has_value());
-    CHECK(read->value.display.units == core::UnitSystem::metric);
+    CHECK_FALSE(read->value.display.units.has_value());
+    CHECK(has(read->warnings, WarningCode::newer_content_ignored,
+              "display.units=nautical"));
   }
 }
 
@@ -660,10 +707,8 @@ TEST_CASE("a line that is missing, twice there or elsewhere", "[io][session]") {
     auto fewer = lines;
     fewer.erase(fewer.begin() + static_cast<std::ptrdiff_t>(at));
     CAPTURE(at);
-    // An answer without a series is asked for by nothing. (In a packed file,
-    // gzip's checksum misses it.)
-    const std::size_t empty_answer = first_axis - 1;
-    CHECK(parse(joined(fewer)).has_value() == (at == empty_answer));
+    // Also an answer without a series, of which no data tell.
+    CHECK_FALSE(parse(joined(fewer)).has_value());
   }
   SECTION("a data line twice") {
     const std::size_t at = GENERATE_COPY(range(first_data, lines.size()));
@@ -689,10 +734,31 @@ TEST_CASE("a line that is missing, twice there or elsewhere", "[io][session]") {
     auto other = lines;
     std::swap(other.at(first_axis - 1), other.at(first_axis));
     CHECK(damage_of(parse(joined(other))) ==
-          Damage{.code = ParseErrc::wrong_order, .line = first_axis + 1});
+          Damage{.code = ParseErrc::count_mismatch, .line = first_axis});
+  }
+  SECTION("one more answer after the axes") {
+    auto other = lines;
+    other.insert(other.begin() + static_cast<std::ptrdiff_t>(first_axis) + 1,
+                 lines.at(first_axis - 1));
+    CHECK(damage_of(parse(joined(other))) ==
+          Damage{.code = ParseErrc::wrong_order, .line = first_axis + 2});
   }
   SECTION("an empty line") {
-    CHECK_FALSE(parse(joined(lines) + "\n").has_value());
+    const std::size_t at =
+        GENERATE_COPY(range(std::size_t{1}, lines.size() + 1));
+    auto more = lines;
+    more.insert(more.begin() + static_cast<std::ptrdiff_t>(at), "");
+    CHECK(damage_of(parse(joined(more))) ==
+          Damage{.code = ParseErrc::not_json, .line = at + 1});
+  }
+  SECTION("a line with a byte order mark") {
+    const std::size_t at = GENERATE_COPY(range(std::size_t{1}, lines.size()));
+    auto other = lines;
+    other.at(at).insert(0, "\xEF\xBB\xBF");
+    CHECK(damage_of(parse(joined(other))) ==
+          Damage{.code = ParseErrc::not_json, .line = at + 1});
+    other.front().insert(0, "\xEF\xBB\xBF");
+    CHECK(refusal_of(parse(joined(other))) == FormatErrc::not_this_format);
   }
   SECTION("two lines in one") {
     auto other = lines;
@@ -725,12 +791,35 @@ TEST_CASE("a value that no session has", "[io][session]") {
            R"("station":{"layer":1.5,"station":1})", bad_member},
       Case{R"("station":{"layer":1,"station":1})",
            R"("station":{"layer":2,"station":0})", out_of_range},
-      Case{R"({"layer":0,"station":1,"with":null})",
-           R"({"layer":0,"station":9,"with":null})", out_of_range},
+      Case{R"({"layer":1,"station":0,"with":null})",
+           R"({"layer":1,"station":9,"with":null})", out_of_range},
+      // A pair twice, with itself and with a run.
+      Case{R"({"layer":1,"station":0,"with":null})",
+           R"({"layer":0,"station":0,"with":null})", bad_member},
+      Case{R"({"layer":1,"station":0,"with":null})",
+           R"({"layer":1,"station":0,"with":{"layer":1,"station":0}})",
+           bad_member},
+      Case{R"({"layer":1,"station":0,"with":null})",
+           R"({"layer":1,"station":0,"with":{"layer":0,"station":0}})",
+           bad_member},
       Case{R"("highlighted":2)", R"("highlighted":1)", out_of_range},
       Case{R"("highlighted":2)", R"("highlighted":6)", out_of_range},
       Case{R"({"slot":3,)", R"({"slot":6,)", out_of_range},
       Case{R"({"slot":3,)", R"({"slot":2,)", bad_member},
+      Case{
+          R"("station":{"network":"ndbc","id":"42040","column":"wave_height"}})"
+          R"(,{"slot":4)",
+          R"("station":{"network":"usgs","id":"USGS-07374000"}},{"slot":4)",
+          bad_member},
+      // Instants that the range was not.
+      Case{R"("at":{"from":1790812800000,"to":1790816400000},"measure")",
+           R"("at":{"from":1790812800000,"to":1790816400001},"measure")",
+           bad_member},
+      Case{R"("at":{"from":1790812800000,"to":1790816400000},"fetched":)"
+           R"(1790816460000,"name":"Grand Isle")",
+           R"("at":{"from":1790812800001,"to":1790816400001},"fetched":)"
+           R"(1790816460000,"name":"Grand Isle")",
+           bad_member},
       Case{R"("layer":0,"station":0,"column":0,"axis":0)",
            R"("layer":0,"station":0,"column":0,"axis":2)", out_of_range},
       Case{R"("layer":0,"station":0,"column":0,"axis":0)",
@@ -784,13 +873,22 @@ TEST_CASE("a value that no session has", "[io][session]") {
            R"("window":{"from":1890813100000)", out_of_range},
       Case{R"("saved":"2026-10-01T00:00:00Z")", R"("saved":"yesterday")",
            bad_date},
-      Case{R"({"latest_ms":3600000})", R"({"latest_ms":0})", out_of_range},
-      Case{R"({"latest_ms":3600000})", R"({"latest_ms":3600000,"from":0})",
-           bad_member},
+      Case{R"({"latest_ms":3888000000})", R"({"latest_ms":0})", out_of_range},
+      Case{R"({"latest_ms":3888000000})",
+           R"({"latest_ms":3888000000,"from":0})", bad_member},
       // Words and text.
       Case{R"("parameter":"00065","sublocation":"Lock","datum_by":"user"}},)",
            R"("parameter":"65","sublocation":"Lock","datum_by":"user"}},)",
            bad_member},
+      // An answer has what was asked, and only a USGS site has series.
+      Case{R"("parameter":"00065","sublocation":"Lock"},"at")",
+           R"("parameter":"00065","sublocation":"Lock","datum_by":"run"},"at")",
+           bad_member},
+      Case{R"("id":"USGS-07374000","parameter":"00065","sublocation":"Lock"},)",
+           R"("id":"USGS-07374000"},)", bad_member},
+      Case{R"("name":"Buoy",)", R"("name":"Buoy","site":[],)", bad_member},
+      Case{R"("answers":3)", R"("answers":1001)", too_large},
+      Case{R"("answers":3)", R"("answers":-1)", out_of_range},
       Case{R"("source":"gauges.imeds")",
            R"("source":"/data/run3/gauges.imeds")", bad_member},
       Case{R"("source":"gauges.imeds")", R"("source":"C:\\gauges.imeds")",
@@ -800,23 +898,69 @@ TEST_CASE("a value that no session has", "[io][session]") {
       Case{R"("name":"Gauges")", R"("name":null)", bad_member},
       Case{R"("some_later_one":true)", R"("some_later_one":1)", bad_member},
       // Values.
-      Case{R"("value":[-0.0,5e-324,null,null],"status":["value",)"
-           R"("value","dry","missing"]}})"
+      Case{R"("value":[-0.0,5e-324,null,null],"dry":[[2,1]]}})"
            "\n"
            R"({"series":{"layer":0,"station":0,"column":1)",
-           R"("value":[-0.0,5e-324,null,null],"status":["value",)"
-           R"("value","value","missing"]}})"
+           R"("value":[-0.0,5e-324,null,null],"dry":[[1,1]]}})"
            "\n"
            R"({"series":{"layer":0,"station":0,"column":1)",
            bad_member},
-      Case{R"("value":[-0.0,5e-324,null,null],"status":["value",)"
-           R"("value","dry","missing"]}})"
+      Case{R"("value":[-0.0,5e-324,null,null],"dry":[[2,1]]}})"
            "\n"
            R"({"series":{"layer":0,"station":0,"column":1)",
-           R"("value":[-0.0,5e-324,null,null],"status":["value"]}})"
+           R"("value":[-0.0,5e-324,null,null],"dry":[[2]]}})"
            "\n"
            R"({"series":{"layer":0,"station":0,"column":1)",
-           count_mismatch});
+           bad_member},
+      Case{R"("value":[-0.0,5e-324,null,null],"dry":[[2,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           R"("value":[-0.0,5e-324,null,null],"dry":[[2,0]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           out_of_range},
+      Case{R"("value":[-0.0,5e-324,null,null],"dry":[[2,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           R"("value":[-0.0,5e-324,null,null],"dry":[[2,3]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           out_of_range},
+      Case{R"("value":[-0.0,5e-324,null,null],"dry":[[2,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           R"("value":[-0.0,5e-324,null,null],"dry":[[4,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           out_of_range},
+      Case{R"("value":[-0.0,5e-324,null,null],"dry":[[2,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           R"("value":[-0.0,5e-324,null,null],"dry":[[2,2],[3,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           out_of_range},
+      Case{R"("value":[-0.0,5e-324,null,null],"dry":[[2,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           R"("value":[-0.0,5e-324,null,null],"dry":[[3,1],[2,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           out_of_range},
+      Case{R"("value":[-0.0,5e-324,null,null],"dry":[[2,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           R"("value":[-0.0,5e-324,null,null],"dry":[2,1]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           bad_member},
+      Case{R"("value":[-0.0,5e-324,null,null],"dry":[[2,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           R"("value":[-0.0,5e-324,null,null],"dry":null}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           bad_member});
   CAPTURE(c.from, c.to);
   const auto read = parse(with(written(make::full()), c.from, c.to));
   CHECK(must(damage_of(read)).code == c.code);
@@ -851,7 +995,7 @@ TEST_CASE("a member that must be there", "[io][session]") {
                R"("types":{"noaa_coops":false,"some_later_one":true},)",
                R"("role":"observations",)", R"("tolerance_m":1000,)",
                R"("comparing":true)", R"("intercept":"through_zero",)",
-               R"(,"onto":"NAVD88")", R"(,"offset":-0.0)",
+               R"(,"answers":3)", R"(,"onto":"NAVD88")", R"(,"offset":-0.0)",
                R"("fetched":1790816460000,)");
   CAPTURE(member);
   // Without it, and without a comma that is left over.
@@ -906,6 +1050,7 @@ TEST_CASE("what is read is what a session takes", "[io][session]") {
   SessionFile session = make::full();
   session.answers.clear();
   session.work.compare = std::nullopt;
+  session.view.highlighted = std::nullopt;
   const auto load = std::ranges::fold_left(
       session.work.layers, std::uint64_t{0},
       [](std::uint64_t sum, const io::SessionLayer& layer) {
@@ -918,9 +1063,9 @@ TEST_CASE("what is read is what a session takes", "[io][session]") {
                                            }},
                           layer.data);
       });
-  // Per table: an axis of four times and one of none, and 12 values; and two
-  // marks.
-  CHECK(load == (2 * ((2 * 64) + (4 * 8) + (12 * 16))) + (2 * 48));
+  // Per table: an axis of four times and one of none, and six series of 12
+  // values together; and two marks.
+  CHECK(load == (2 * ((2 * 64) + (4 * 8) + (6 * 64) + (12 * 16))) + (2 * 48));
   const std::string text = written(session);
   const auto within = [&text](std::uint64_t bytes) {
     return parse(text, {.limits = {.max_result_bytes = bytes}}).has_value();
@@ -999,16 +1144,20 @@ TEST_CASE("a session of too much is not written, nor read", "[io][session]") {
     session.answers.assign(limits::answers, make::full().answers.at(2));
     const std::string text = written(session);
     CHECK(parse(text).has_value());
-    CHECK(damage_of(parse(text + lines_of(text).back() + "\n")) ==
-          Damage{.code = ParseErrc::too_large, .line = limits::answers + 3});
+    CHECK(
+        damage_of(parse(text + lines_of(text).back() + "\n")) ==
+        Damage{.code = ParseErrc::count_mismatch, .line = limits::answers + 3});
     session.answers.push_back(session.answers.front());
     CHECK(over() == "answers");
   }
   SECTION("pairs") {
+    // The count is said before that the stations are not there.
     session.work.layers = {make::station_layer("a", make::table())};
-    session.work.pairing.manual.assign(
-        limits::manual_pairs + 1,
-        {.station = {.layer = 0, .station = 0}, .with = std::nullopt});
+    for (const std::size_t i :
+         std::views::iota(std::size_t{0}, limits::manual_pairs + 1)) {
+      session.work.pairing.manual.emplace(
+          io::LayerStation{.layer = 0, .station = i}, std::nullopt);
+    }
     CHECK(over() == "pairs");
   }
 }
@@ -1043,7 +1192,8 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
            bad_option},
       Case{"kind",
            [](SessionFile& s) {
-             s.work.layers.at(0).kind = io::FileType::hwm_csv;
+             std::get<io::SessionStations>(s.work.layers.at(0).data).kind =
+                 io::FileType::hwm_csv;
            },
            bad_option},
       Case{"columns",
@@ -1052,6 +1202,14 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
                  .columns.pop_back();
            },
            bad_option},
+      Case{"unit",
+           [](SessionFile& s) {
+             std::get<io::SessionStations>(s.work.layers.at(0).data)
+                 .columns.at(0)
+                 .stated.unit =
+                 core::parse_unit(std::string(limits::string_bytes + 1, 'u'));
+           },
+           over_limit},
       Case{"shift",
            [](SessionFile& s) {
              std::get<io::SessionStations>(s.work.layers.at(0).data)
@@ -1061,7 +1219,36 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
            bad_option},
       Case{"station",
            [](SessionFile& s) {
-             s.work.pairing.manual.at(0).station.station = 2;
+             s.work.pairing.manual.emplace(
+                 io::LayerStation{.layer = 0, .station = 2}, std::nullopt);
+           },
+           bad_option},
+      Case{"pair",
+           [](SessionFile& s) {
+             s.work.pairing.manual[{.layer = 1, .station = 0}] =
+                 io::LayerStation{.layer = 1, .station = 0};
+           },
+           bad_option},
+      Case{"pair",
+           [](SessionFile& s) {
+             s.work.pairing.manual[{.layer = 1, .station = 0}] =
+                 io::LayerStation{.layer = 0, .station = 0};
+           },
+           bad_option},
+      Case{"members",
+           [](SessionFile& s) {
+             compare_in(s).members = {};
+             s.view.highlighted = std::nullopt;
+           },
+           bad_option},
+      Case{"members",
+           [](SessionFile& s) {
+             // The same station, though something else is asked of it.
+             compare_in(s).members.at(1) = io::ComparedStation{
+                 .station =
+                     io::UsgsStation{
+                         .id = make::id<core::provider::Usgs>("USGS-07374000")},
+                 .shown = true};
            },
            bad_option},
       Case{"measure",
@@ -1069,9 +1256,9 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
              compare_in(s).measure = io::ModelMeasure{.layer = 2};
            },
            bad_option},
-      Case{"highlighted", [](SessionFile& s) { compare_in(s).highlighted = 1; },
+      Case{"highlighted", [](SessionFile& s) { s.view.highlighted = 1; },
            bad_option},
-      Case{"highlighted", [](SessionFile& s) { compare_in(s).highlighted = 6; },
+      Case{"highlighted", [](SessionFile& s) { s.view.highlighted = 6; },
            bad_option},
       Case{"mark",
            [](SessionFile& s) {
@@ -1088,7 +1275,8 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
              auto marks = make::marks();
              marks.at(0).ground = make::meters(nan);
              std::get<io::SessionMarks>(s.work.layers.at(2).data).marks =
-                 io::Shared<std::vector<core::HighWaterMark>>{std::move(marks)};
+                 core::Shared<std::vector<core::HighWaterMark>>{
+                     std::move(marks)};
            },
            bad_option},
       Case{"window",
@@ -1178,19 +1366,4 @@ TEST_CASE("a session that cannot be opened or written", "[io][session]") {
           FormatErrc::bad_option);
     CHECK_FALSE(std::filesystem::exists(path));
   }
-}
-
-// ---- Shared --------------------------------------------------------------
-
-TEST_CASE("Shared is equal by value and never null", "[io][session]") {
-  const io::Shared<std::string> a{"one"};
-  io::Shared<std::string> same{"two"};
-  same = a;
-  CHECK(same.pointer() == a.pointer());
-  CHECK(a == io::Shared<std::string>{"one"});
-  CHECK_FALSE(a == io::Shared<std::string>{"two"});
-  CHECK(a->size() == 3);
-  CHECK_FALSE(io::Shared<std::string>::of(nullptr).has_value());
-  CHECK(*must(io::Shared<std::string>::of(
-            std::make_shared<const std::string>("one"))) == *a);
 }

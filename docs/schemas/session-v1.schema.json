@@ -185,9 +185,6 @@
         }
       },
       "dependentRequired": {
-        "parameter": [
-          "datum_by"
-        ],
         "sublocation": [
           "parameter"
         ],
@@ -258,18 +255,80 @@
         "user"
       ]
     },
-    "network_choice": {
-      "oneOf": [
-        {
-          "$ref": "#/$defs/coops_station"
+    "coops_answered": {
+      "type": "object",
+      "required": [
+        "network",
+        "id",
+        "product",
+        "datum",
+        "datum_by"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "const": "noaa_coops"
         },
-        {
-          "$ref": "#/$defs/usgs_station"
+        "id": {
+          "type": "string"
         },
-        {
-          "$ref": "#/$defs/ndbc_station"
+        "product": {
+          "anyOf": [
+            {
+              "enum": [
+                "water_level",
+                "predictions",
+                "observed_vs_predicted",
+                "air_gap"
+              ]
+            },
+            {
+              "$ref": "station-catalog-v1.schema.json#/$defs/met"
+            }
+          ]
+        },
+        "interval": {
+          "enum": [
+            "1m",
+            "5m",
+            "6m",
+            "10m",
+            "15m",
+            "30m",
+            "1h"
+          ]
+        },
+        "datum": {
+          "$ref": "station-catalog-v1.schema.json#/$defs/coops_datum"
+        },
+        "datum_by": {
+          "$ref": "#/$defs/datum_by"
         }
-      ]
+      }
+    },
+    "usgs_answered": {
+      "type": "object",
+      "required": [
+        "network",
+        "id",
+        "parameter"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "const": "usgs"
+        },
+        "id": {
+          "type": "string"
+        },
+        "parameter": {
+          "type": "string",
+          "pattern": "^[0-9]{5}$"
+        },
+        "sublocation": {
+          "$ref": "#/$defs/text"
+        }
+      }
     },
     "station_pick": {
       "oneOf": [
@@ -348,7 +407,8 @@
         "saved",
         "display",
         "work",
-        "view"
+        "view",
+        "answers"
       ],
       "additionalProperties": false,
       "properties": {
@@ -362,7 +422,6 @@
         "display": {
           "type": "object",
           "required": [
-            "units",
             "zone"
           ],
           "additionalProperties": false,
@@ -383,6 +442,12 @@
         },
         "view": {
           "$ref": "#/$defs/view"
+        },
+        "answers": {
+          "description": "How many answer lines follow.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
         }
       }
     },
@@ -467,7 +532,6 @@
       "required": [
         "name",
         "source",
-        "kind",
         "shown"
       ],
       "additionalProperties": false,
@@ -486,18 +550,6 @@
             }
           ]
         },
-        "kind": {
-          "enum": [
-            "station_netcdf",
-            "foreign_cf_netcdf",
-            "legacy_station_netcdf",
-            "adcirc_netcdf",
-            "dflow_netcdf",
-            "imeds",
-            "adcirc_ascii",
-            "hwm_csv"
-          ]
-        },
         "shown": {
           "type": "boolean"
         },
@@ -512,24 +564,12 @@
         {
           "required": [
             "stations"
-          ],
-          "properties": {
-            "kind": {
-              "not": {
-                "const": "hwm_csv"
-              }
-            }
-          }
+          ]
         },
         {
           "required": [
             "marks"
-          ],
-          "properties": {
-            "kind": {
-              "const": "hwm_csv"
-            }
-          }
+          ]
         }
       ]
     },
@@ -544,6 +584,18 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "kind": {
+          "description": "What the file was, for information.",
+          "enum": [
+            "station_netcdf",
+            "foreign_cf_netcdf",
+            "legacy_station_netcdf",
+            "adcirc_netcdf",
+            "dflow_netcdf",
+            "imeds",
+            "adcirc_ascii"
+          ]
+        },
         "role": {
           "enum": [
             "model",
@@ -829,7 +881,6 @@
       "type": "object",
       "required": [
         "range",
-        "at",
         "measure",
         "members"
       ],
@@ -905,12 +956,8 @@
               }
             }
           },
-          "maxItems": 6
-        },
-        "highlighted": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 5
+          "maxItems": 6,
+          "minItems": 1
         }
       }
     },
@@ -918,7 +965,6 @@
       "type": "object",
       "required": [
         "camera",
-        "range",
         "comparing"
       ],
       "additionalProperties": false,
@@ -968,6 +1014,15 @@
         "window": {
           "$ref": "#/$defs/bounds"
         },
+        "highlighted": {
+          "description": "The place of a compared station.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "picked_datum": {
+          "$ref": "station-catalog-v1.schema.json#/$defs/coops_datum"
+        },
         "comparing": {
           "type": "boolean"
         }
@@ -998,7 +1053,17 @@
               "$ref": "#/$defs/range"
             },
             "station": {
-              "$ref": "#/$defs/network_choice"
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/coops_answered"
+                },
+                {
+                  "$ref": "#/$defs/usgs_answered"
+                },
+                {
+                  "$ref": "#/$defs/ndbc_station"
+                }
+              ]
             },
             "at": {
               "$ref": "#/$defs/bounds"
@@ -1057,6 +1122,27 @@
                 }
               },
               "maxItems": 64
+            }
+          },
+          "if": {
+            "properties": {
+              "station": {
+                "properties": {
+                  "network": {
+                    "const": "usgs"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "site"
+            ]
+          },
+          "else": {
+            "properties": {
+              "site": false
             }
           }
         }
@@ -1135,8 +1221,8 @@
                 "value": {
                   "$ref": "#/$defs/values"
                 },
-                "status": {
-                  "$ref": "#/$defs/status"
+                "dry": {
+                  "$ref": "#/$defs/dry"
                 }
               }
             },
@@ -1167,8 +1253,8 @@
                 "value": {
                   "$ref": "#/$defs/values"
                 },
-                "status": {
-                  "$ref": "#/$defs/status"
+                "dry": {
+                  "$ref": "#/$defs/dry"
                 }
               }
             }
@@ -1186,14 +1272,25 @@
       },
       "maxItems": 4194304
     },
-    "status": {
+    "dry": {
+      "description": "Runs of dry samples: the first and how many. `value` is null there.",
       "type": "array",
       "items": {
-        "enum": [
-          "value",
-          "missing",
-          "dry"
-        ]
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4194303
+          },
+          {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4194304
+          }
+        ],
+        "minItems": 2,
+        "maxItems": 2
       },
       "maxItems": 4194304
     },

@@ -71,6 +71,18 @@ Fault Reader::unknown_word(const Value& v, std::string_view path,
   return unknown;
 }
 
+Fault Reader::no_alternative(const Value& v, const Keep& keep) const {
+  Fault none = fault(ParseErrc::bad_member, v);
+  const json::Object* const members = json::as_object(v);
+  none.unknown_word =
+      members != nullptr and
+      not std::ranges::all_of(*members, [&keep](const json::Member& m) {
+        return std::ranges::contains(keep.fields, std::string_view{m.name},
+                                     &Field::name);
+      });
+  return none;
+}
+
 Decoded<std::int64_t> Reader::integer_of(const Value& v, std::int64_t low,
                                          std::int64_t high) const {
   const auto n = json::as_int(v);
@@ -162,13 +174,17 @@ Decoded<core::QueryRange> Reader::range_of(const Value& v,
   return opened(v, range_keep, path)
       .and_then([&]() -> Decoded<core::QueryRange> {
         const Value* const latest = json::member(v, "latest_ms");
+        const bool is_between = json::member(v, "from") != nullptr or
+                                json::member(v, "to") != nullptr;
+        if (latest == nullptr and not is_between) {
+          return std::unexpected{no_alternative(v, range_keep)};
+        }
         if (latest == nullptr) {
           return between_in(v).transform([](const core::TimeRange& range) {
             return core::QueryRange{core::Between{.range = range}};
           });
         }
-        if (json::member(v, "from") != nullptr or
-            json::member(v, "to") != nullptr) {
+        if (is_between) {
           return std::unexpected{fault(ParseErrc::bad_member, v)};
         }
         return ms_of(*latest).and_then(
@@ -203,8 +219,9 @@ Decoded<core::QuantityId> Reader::quantity_in(const Value& v) const {
                      [&] { return if_there(v, "standard_name", word); })
       .and_then([&](const auto& names) -> Decoded<core::QuantityId> {
         const auto& [token, standard_name] = names;
-        const auto known = core::parse_quantity_token(token);
-        if (known and not standard_name) {
+        // Also with a standard name: the token was the file's own when that
+        // was written, and the registry has grown since.
+        if (const auto known = core::parse_quantity_token(token)) {
           return core::QuantityId{*known};
         }
         auto generic = core::GenericQuantity::parse(
@@ -216,8 +233,8 @@ Decoded<core::QuantityId> Reader::quantity_in(const Value& v) const {
       });
 }
 
-Decoded<core::SeriesMeta> Reader::meta_in(const Value& v,
-                                          std::string_view path) {
+Decoded<core::SeriesMeta> Reader::meta_in(const Value& v, std::string_view path,
+                                          std::vector<Warning>& warnings) {
   return io::collect([&] { return quantity_in(v); },
                      [&] {
                        return if_there(v, "label", [this](const Value& s) {
@@ -234,7 +251,7 @@ Decoded<core::SeriesMeta> Reader::meta_in(const Value& v,
                          return datum_of(s, std::string{path} + ".datum");
                        });
                      })
-      .and_then([&](auto&& parts) -> Decoded<core::SeriesMeta> {
+      .transform([&](auto&& parts) {
         auto& [quantity, label, unit, datum] = parts;
         auto meta = core::SeriesMeta::make(
             {.quantity = std::move(quantity),
@@ -245,7 +262,12 @@ Decoded<core::SeriesMeta> Reader::meta_in(const Value& v,
         }
         auto with_datum = meta.assume_datum(*datum);
         if (not with_datum) {
-          return std::unexpected{fault(ParseErrc::bad_member, v)};
+          // What is known now of the quantity, and was not when the file was
+          // written: it is no height.
+          warnings.push_back(
+              {.code = WarningCode::session_datum_dropped,
+               .subject = std::string{core::token(meta.quantity())}});
+          return meta;
         }
         return *std::move(with_datum);
       });
@@ -322,6 +344,17 @@ Decoded<NetworkChoice> Reader::choice_in(core::provider::Coops /*of*/,
       });
 }
 
+Decoded<core::usgs::ByParameter> Reader::parameter_in(const Value& v) const {
+  return io::collect(
+             [&] { return code_of<core::usgs::ParameterCode>(v, "parameter"); },
+             [&] { return sublocation_of(v); })
+      .transform([](auto&& parts) {
+        auto& [parameter, sublocation] = parts;
+        return core::usgs::ByParameter{.parameter = parameter,
+                                       .sublocation = std::move(sublocation)};
+      });
+}
+
 Decoded<NetworkChoice> Reader::choice_in(core::provider::Usgs /*of*/,
                                          const Value& v,
                                          std::string_view path) {
@@ -336,20 +369,17 @@ Decoded<NetworkChoice> Reader::choice_in(core::provider::Usgs /*of*/,
         if (not picked) {
           return UsgsStation{.id = std::move(id)};
         }
-        return io::collect(
-                   [&] {
-                     return code_of<core::usgs::ParameterCode>(v, "parameter");
-                   },
-                   [&] { return sublocation_of(v); },
-                   [&] { return datum_by_in(v, path); })
+        const auto who = [&](const Value& s) {
+          return token_of(s, std::string{path} + ".datum_by", datum_by_tokens);
+        };
+        return io::collect([&] { return parameter_in(v); },
+                           [&] { return if_there(v, "datum_by", who); })
             .transform([&](auto&& parts) {
-              auto& [parameter, sublocation, by] = parts;
+              auto& [series, by] = parts;
               return NetworkChoice{UsgsStation{
                   .id = std::move(id),
-                  .pick = UsgsPick{
-                      .series = {.parameter = parameter,
-                                 .sublocation = std::move(sublocation)},
-                      .datum_by = by}}};
+                  .pick =
+                      UsgsPick{.series = std::move(series), .datum_by = by}}};
             });
       });
 }
@@ -375,61 +405,52 @@ Decoded<NetworkChoice> Reader::choice_in(core::provider::Ndbc /*of*/,
       });
 }
 
-Decoded<NetworkChoice> Reader::choice_in(const Value& v,
-                                         std::string_view path) {
-  return none_of(v, {"layer", "station", "mark"})
-      .and_then([&] { return required(v, "network"); })
-      .and_then([&](const Value* network) {
-        return network_of(*network, std::string{path} + ".network");
-      })
-      .and_then([&](catalog::CatalogKind kind) {
-        return std::visit(
-            [&](auto provider) { return choice_in(provider, v, path); }, kind);
-      });
-}
-
-Decoded<std::optional<LayerStation>> Reader::place_in(const Value& v) const {
+Decoded<LayerStation> Reader::place_in(const Value& v,
+                                       const LayerPlaces& layers) const {
   return io::collect(
              [&] {
-               return at(v, "layer", [this](const Value& n) {
-                 return index_of(n, layers_.size());
+               return at(v, "layer", [&](const Value& n) {
+                 return index_of(n, layers.size());
                });
              },
              [&] { return required(v, "station"); })
-      .and_then([&](const auto& parts) -> Decoded<std::optional<LayerStation>> {
-        const auto& [l, station] = parts;
-        const LayerPlace& layer = layers_[l];
-        if (std::holds_alternative<MarkLine>(layer.lines)) {
+      .and_then([&](const auto& parts) -> Decoded<LayerStation> {
+        const auto [l, station] = parts;
+        if (std::holds_alternative<MarkLine>(layers.lines(l))) {
           return std::unexpected{fault(ParseErrc::out_of_range, *station)};
         }
-        const auto* const lines = std::get_if<SeriesLines>(&layer.lines);
+        const auto* const lines = std::get_if<SeriesLines>(&layers.lines(l));
         return index_of(*station,
                         lines != nullptr ? lines->stations : limits::stations)
-            .transform([&layer](std::size_t s) {
-              return layer.kept.transform([s](std::size_t kept) {
-                return LayerStation{.layer = kept, .station = s};
-              });
+            .transform([l](std::size_t s) {
+              return LayerStation{.layer = l, .station = s};
             });
       });
 }
 
 Decoded<std::optional<StationPick>> Reader::pick_of(const Value& v,
-                                                    std::string_view path) {
+                                                    std::string_view path,
+                                                    const LayerPlaces& layers) {
   return opened(v, pick_keep, path)
       .and_then([&]() -> Decoded<std::optional<StationPick>> {
         if (json::member(v, "layer") != nullptr) {
           return none_of(v, {"network", "id", "product", "interval", "datum",
                              "datum_by", "parameter", "sublocation", "column",
                              "mark"})
-              .and_then([&] { return place_in(v); })
-              .transform([](const std::optional<LayerStation>& place) {
-                return place.transform(
-                    [](const LayerStation& p) { return StationPick{p}; });
+              .and_then([&] { return place_in(v, layers); })
+              .transform([&layers](const LayerStation& place) {
+                return layers.kept(place.layer).transform([&](std::size_t l) {
+                  return StationPick{
+                      LayerStation{.layer = l, .station = place.station}};
+                });
               });
         }
-        return left_out_if_newer(choice_in(v, path))
-            .transform([](std::optional<NetworkChoice> choice) {
-              return std::move(choice).transform([](NetworkChoice&& c) {
+        const auto choice = [&](auto provider) {
+          return choice_in(provider, v, path);
+        };
+        return left_out_if_newer(by_network(v, path, choice))
+            .transform([](std::optional<NetworkChoice> known) {
+              return std::move(known).transform([](NetworkChoice&& c) {
                 return std::visit(
                     []<class S>(S&& s) {
                       return StationPick{std::forward<S>(s)};
@@ -440,14 +461,16 @@ Decoded<std::optional<StationPick>> Reader::pick_of(const Value& v,
       });
 }
 
+std::string Reader::subject_in(const Value& v, std::string_view name) {
+  const Value* const member = json::member(v, name);
+  const std::string* const text =
+      member != nullptr ? json::as_string(*member) : nullptr;
+  return text != nullptr ? subject_of(*text) : std::string{};
+}
+
 std::string Reader::subject_of_pick(const Value& v) {
-  for (const std::string_view name : {"id", "network"}) {
-    const Value* const text = json::member(v, name);
-    if (text != nullptr and json::as_string(*text) != nullptr) {
-      return subject_of(*json::as_string(*text));
-    }
-  }
-  return {};
+  std::string id = subject_in(v, "id");
+  return id.empty() ? subject_in(v, "network") : id;
 }
 
 }  // namespace mov::io::detail::session

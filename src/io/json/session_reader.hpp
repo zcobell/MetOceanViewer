@@ -5,14 +5,18 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <initializer_list>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -51,6 +55,7 @@
 #include "mov/io/session.hpp"
 #include "mov/io/warning.hpp"
 #include "session_decode.hpp"
+#include "session_keep.hpp"
 
 namespace mov::io::detail::session {
 
@@ -63,12 +68,43 @@ using json::Keep;
 using json::leaf;
 using json::Value;
 
-// Where the layers of the file are among those that are kept, and how many
-// stations each has.
-struct LayerPlace {
-  LayerLines lines;
-  // nullopt: left out.
-  std::optional<std::size_t> kept;
+// The layers of the file, for what names one by its place there. It keeps a
+// view: the layers must outlive it.
+class LayerPlaces {
+ public:
+  explicit LayerPlaces(std::span<const LayerPart> layers) : layers_{layers} {
+    std::ranges::transform(layers, std::back_inserter(kept_),
+                           [n = std::size_t{0}](const LayerPart& part) mutable {
+                             return part.layer ? std::optional{n++}
+                                               : std::nullopt;
+                           });
+  }
+
+  [[nodiscard]] std::size_t size() const noexcept { return layers_.size(); }
+  [[nodiscard]] const LayerLines& lines(std::size_t layer) const {
+    return layers_[layer].lines;
+  }
+  // The layer's place among those that are kept; nullopt when it is left out.
+  [[nodiscard]] std::optional<std::size_t> kept(std::size_t layer) const {
+    return kept_[layer];
+  }
+  // The stations of a layer that is kept; nullptr for one of marks, or left
+  // out.
+  [[nodiscard]] const StationsDraft* stations(std::size_t layer) const {
+    const auto& draft = layers_[layer].layer;
+    return draft ? std::get_if<StationsDraft>(&draft->data) : nullptr;
+  }
+
+ private:
+  std::span<const LayerPart> layers_;
+  std::vector<std::optional<std::size_t>> kept_;
+};
+
+// Compare, and the slots that the file names: those that were left out too.
+struct CompareDraft {
+  // nullopt when nothing is left of it.
+  std::optional<SessionCompare> compare{};
+  std::array<bool, SessionCompare::slots> named{};
 };
 
 // Decodes the values of one line. A Fault that is an `unknown_word` leaves out
@@ -125,6 +161,11 @@ class Reader : public json::Decoder {
       return core::traverse(*elements, std::ref(decode));
     });
   }
+  // The fault of an object that is one of several, told by the names of its
+  // members, and has none of theirs: a word that is not known when `keep` does
+  // not name all it has, as a later version's alternative.
+  [[nodiscard]] Fault no_alternative(const Value& v, const Keep& keep) const;
+
   // Checks that `v` is an object, and notes what `keep` does not name.
   [[nodiscard]] Decoded<void> opened(const Value& v, const Keep& keep,
                                      std::string_view path) {
@@ -205,8 +246,8 @@ class Reader : public json::Decoder {
   [[nodiscard]] Decoded<core::Unit> unit_text_of(const Value& v) const;
   [[nodiscard]] Decoded<core::QuantityId> quantity_in(const Value& v) const;
   // The metadata of a column that is open (its unknown members are noted).
-  [[nodiscard]] Decoded<core::SeriesMeta> meta_in(const Value& v,
-                                                  std::string_view path);
+  [[nodiscard]] Decoded<core::SeriesMeta> meta_in(
+      const Value& v, std::string_view path, std::vector<Warning>& warnings);
 
   // ---- stations ----
 
@@ -235,6 +276,8 @@ class Reader : public json::Decoder {
       const Value& v, std::initializer_list<std::string_view> names) const;
   [[nodiscard]] Decoded<CoopsPick> coops_pick_in(const Value& v,
                                                  std::string_view path);
+  [[nodiscard]] Decoded<core::usgs::ByParameter> parameter_in(
+      const Value& v) const;
   [[nodiscard]] Decoded<NetworkChoice> choice_in(core::provider::Coops /*of*/,
                                                  const Value& v,
                                                  std::string_view path);
@@ -244,19 +287,46 @@ class Reader : public json::Decoder {
   [[nodiscard]] Decoded<NetworkChoice> choice_in(core::provider::Ndbc /*of*/,
                                                  const Value& v,
                                                  std::string_view path);
-  // The station of a network that an open object names.
-  [[nodiscard]] Decoded<NetworkChoice> choice_in(const Value& v,
-                                                 std::string_view path);
+  // The network that an open object names, for `decode(provider)`.
+  template <class F>
+  [[nodiscard]] auto by_network(const Value& v, std::string_view path, F decode)
+      -> std::invoke_result_t<F&, core::provider::Coops> {
+    const Value* const network = json::member(v, "network");
+    if (network == nullptr) {
+      return std::unexpected{no_alternative(v, pick_keep)};
+    }
+    return none_of(v, {"layer", "station", "mark"})
+        .and_then([&] {
+          return network_of(*network, std::string{path} + ".network");
+        })
+        .and_then([&](catalog::CatalogKind kind) {
+          return std::visit(decode, kind);
+        });
+  }
 
-  // A station of a layer: checked against the file, then named by the place
-  // that it has among the kept layers; nullopt when its layer is left out.
-  [[nodiscard]] Decoded<std::optional<LayerStation>> place_in(
-      const Value& v) const;
+  // A layer of the file that a value names, of stations or of marks.
+  template <class NotThis>
+  [[nodiscard]] Decoded<std::size_t> layer_place_of(
+      const Value& n, const LayerPlaces& layers) const {
+    return index_of(n, layers.size())
+        .and_then([&](std::size_t l) -> Decoded<std::size_t> {
+          if (std::holds_alternative<NotThis>(layers.lines(l))) {
+            return std::unexpected{fault(ParseErrc::out_of_range, n)};
+          }
+          return l;
+        });
+  }
+  // A station of a layer, by its place in the file.
+  [[nodiscard]] Decoded<LayerStation> place_in(const Value& v,
+                                               const LayerPlaces& layers) const;
 
   // A station of a network or a layer, or nullopt for one that is left out.
   [[nodiscard]] Decoded<std::optional<StationPick>> pick_of(
-      const Value& v, std::string_view path);
+      const Value& v, std::string_view path, const LayerPlaces& layers);
 
+  // The text of the member `name`, for a warning; empty without one.
+  [[nodiscard]] static std::string subject_in(const Value& v,
+                                              std::string_view name);
   // What a warning calls a station that is left out.
   [[nodiscard]] static std::string subject_of_pick(const Value& v);
 
@@ -268,14 +338,16 @@ class Reader : public json::Decoder {
   [[nodiscard]] Decoded<std::variant<RaisedBy, RebasedBy, AddedTo>> shift_of(
       const Value& v);
   [[nodiscard]] Decoded<std::pair<core::SeriesMeta, SessionColumn>> column_of(
-      const Value& v);
+      const Value& v, std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<core::NativePoint> native_of(const Value& v);
   [[nodiscard]] Decoded<std::optional<core::DataSource>> source_of(
       const Value& v);
   [[nodiscard]] Decoded<core::FileStation> file_station_of(const Value& v);
-  [[nodiscard]] Decoded<StationsDraft> stations_of(const Value& v);
+  [[nodiscard]] Decoded<StationsDraft> stations_of(
+      const Value& v, std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<MarksDraft> marks_of(const Value& v);
-  [[nodiscard]] Decoded<LayerDraft> layer_of(const Value& v);
+  [[nodiscard]] Decoded<LayerDraft> layer_of(const Value& v,
+                                             std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<LayerLines> lines_of(const Value& layer) const;
 
   // ---- line 2 ----
@@ -284,25 +356,65 @@ class Reader : public json::Decoder {
       const Value& v, std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<std::map<std::string, bool, std::less<>>> types_of(
       const Value& v) const;
-  [[nodiscard]] Decoded<std::optional<ManualPair>> pair_of(const Value& v);
-  [[nodiscard]] Decoded<SessionPairing> pairing_of(const Value& v);
-  [[nodiscard]] Decoded<SessionMeasure> measure_of(const Value& v);
-  [[nodiscard]] Decoded<SessionCompare> compare_of(
-      const Value& v, std::vector<Warning>& warnings);
+  [[nodiscard]] Decoded<ManualPairs> pairs_of(const Value& v,
+                                              const LayerPlaces& layers,
+                                              std::vector<Warning>& warnings);
+  [[nodiscard]] Decoded<SessionPairing> pairing_of(
+      const Value& v, const LayerPlaces& layers,
+      std::vector<Warning>& warnings);
+  [[nodiscard]] Decoded<std::optional<SessionMeasure>> measure_of(
+      const Value& v, const LayerPlaces& layers);
+  [[nodiscard]] Decoded<std::optional<CompareRange>> compare_range_in(
+      const Value& compare);
+  // The compared stations by slot, and the slots that the file names.
+  struct Members {
+    std::array<std::optional<ComparedStation>, SessionCompare::slots> stations;
+    std::array<bool, SessionCompare::slots> named;
+  };
+  [[nodiscard]] Decoded<Members> members_of(const Value& v,
+                                            const LayerPlaces& layers,
+                                            std::vector<Warning>& warnings);
+  [[nodiscard]] Decoded<CompareDraft> compare_of(
+      const Value& v, const LayerPlaces& layers,
+      std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<SessionCamera> camera_of(const Value& v);
+  [[nodiscard]] Decoded<std::optional<std::variant<StationPick, LayerMark>>>
+  selected_of(const Value& v, const LayerPlaces& layers,
+              std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<SessionView> view_of(const Value& v,
+                                             const LayerPlaces& layers,
+                                             const CompareDraft& compare,
                                              std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<SessionDisplay> display_of(const Value& v);
+  struct WorkAndView {
+    std::vector<LayerPart> layers;
+    std::map<std::string, bool, std::less<>> types;
+    SessionPairing pairing;
+    std::optional<SessionCompare> compare;
+    SessionView view;
+  };
+  [[nodiscard]] Decoded<WorkAndView> work_and_view_of(
+      const Value& work, const Value& view, std::vector<Warning>& warnings);
 
   // ---- the other lines ----
 
-  [[nodiscard]] Decoded<AnswerDraft> answer_draft_of(const Value& v);
+  [[nodiscard]] Decoded<AnsweredStation> answered_in(
+      core::provider::Coops /*of*/, const Value& station, const Value& answer);
+  [[nodiscard]] Decoded<AnsweredStation> answered_in(
+      core::provider::Usgs /*of*/, const Value& station, const Value& answer);
+  [[nodiscard]] Decoded<AnsweredStation> answered_in(
+      core::provider::Ndbc /*of*/, const Value& station, const Value& answer);
+  [[nodiscard]] Decoded<core::ResolvedRange> resolved_range_in(const Value& v);
+  [[nodiscard]] Decoded<AnswerDraft> answer_draft_of(
+      const Value& v, std::vector<Warning>& warnings);
+  // Makes the samples of the runs of `dry` dry.
+  [[nodiscard]] Decoded<void> set_dry(const Value& dry,
+                                      std::span<core::Sample> samples) const;
   [[nodiscard]] Decoded<std::vector<core::Sample>> samples_in(
       const Value& series) const;
   [[nodiscard]] Decoded<core::HighWaterMark> mark_of(const Value& v) const;
 
   bool newer_;
-  std::vector<LayerPlace> layers_;
 };
 
 }  // namespace mov::io::detail::session

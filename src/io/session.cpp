@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <variant>
 
 #include "axis_pool.hpp"
@@ -137,17 +138,17 @@ template <std::ranges::input_range R, class Check>
       });
 }
 
+[[nodiscard]] Checked check_unit(const std::optional<core::Unit>& unit) {
+  return unit ? check_text(core::udunits(*unit), "unit").and_then([&unit] {
+    return detail::check_unit(*unit, "unit");
+  })
+              : Checked{};
+}
+
 [[nodiscard]] Checked check_meta(const core::SeriesMeta& meta) {
   return check_quantity(meta.quantity())
       .and_then([&meta] { return check_text(meta.label(), "label"); })
-      .and_then([&meta]() -> Checked {
-        if (const auto& unit = meta.unit()) {
-          return check_text(core::udunits(*unit), "unit").and_then([&unit] {
-            return detail::check_unit(*unit, "unit");
-          });
-        }
-        return {};
-      });
+      .and_then([&meta] { return check_unit(meta.unit()); });
 }
 
 [[nodiscard]] Checked check_axis(std::span<const core::Time> times) {
@@ -166,21 +167,17 @@ template <std::ranges::input_range R, class Check>
 // ---- layers --------------------------------------------------------------
 
 [[nodiscard]] Checked check_column(const SessionColumn& column) {
-  const Checked unit = column.stated.unit
-                           ? detail::check_unit(*column.stated.unit, "unit")
-                           : Checked{};
-  if (not unit) {
-    return unit;
-  }
-  if (not column.shift) {
-    return {};
-  }
-  return std::visit(
-      core::Overloaded{
-          [](const RaisedBy& s) { return check_length(s.by, "shift"); },
-          [](const RebasedBy& s) { return check_length(s.by, "shift"); },
-          [](const AddedTo& s) { return check_number(s.amount, "shift"); }},
-      *column.shift);
+  return check_unit(column.stated.unit).and_then([&column] {
+    if (not column.shift) {
+      return Checked{};
+    }
+    return std::visit(
+        core::Overloaded{
+            [](const RaisedBy& s) { return check_length(s.by, "shift"); },
+            [](const RebasedBy& s) { return check_length(s.by, "shift"); },
+            [](const AddedTo& s) { return check_number(s.amount, "shift"); }},
+        *column.shift);
+  });
 }
 
 [[nodiscard]] Checked check_station(const core::FileStation& station) {
@@ -191,7 +188,11 @@ template <std::ranges::input_range R, class Check>
 
 [[nodiscard]] Checked check_data(const SessionStations& layer) {
   const core::StationTable& table = *layer.table;
-  return within(table.size(), limits::stations, "stations")
+  return require(not layer.kind or
+                     std::ranges::contains(words::station_kinds, *layer.kind),
+                 FormatErrc::bad_option, "kind")
+      .and_then(
+          [&] { return within(table.size(), limits::stations, "stations"); })
       .and_then([&table] {
         return within(table.schema().size(), limits::columns, "columns");
       })
@@ -247,12 +248,6 @@ template <std::ranges::input_range R, class Check>
                        FormatErrc::bad_option, "source");
       })
       .and_then([&] {
-        return require(
-            words::is_layer_kind(
-                layer.kind, std::holds_alternative<SessionMarks>(layer.data)),
-            FormatErrc::bad_option, "kind");
-      })
-      .and_then([&] {
         return std::visit([](const auto& data) { return check_data(data); },
                           layer.data);
       });
@@ -282,6 +277,18 @@ class Places {
   [[nodiscard]] Checked check(const StationPick& station) const {
     const auto* const place = std::get_if<LayerStation>(&station);
     return place == nullptr ? Checked{} : check(*place);
+  }
+  // What may be the partner of `station`: what was observed.
+  [[nodiscard]] Checked check_partner(const SessionStation& partner,
+                                      const LayerStation& station) const {
+    return check(partner).and_then([&] {
+      const auto* const place = std::get_if<LayerStation>(&partner);
+      return require(
+          place == nullptr or (*place != station and
+                               data_of<SessionStations>(place->layer)->role !=
+                                   SessionRole::model),
+          FormatErrc::bad_option, "pair");
+    });
   }
   [[nodiscard]] Checked check(const SessionMeasure& measure) const {
     return std::visit(
@@ -313,9 +320,10 @@ class Places {
         return within(pairing.manual.size(), limits::manual_pairs, "pairs");
       })
       .and_then([&] {
-        return each(pairing.manual, [&places](const ManualPair& pair) {
-          return places.check(pair.station).and_then([&] {
-            return pair.with ? places.check(*pair.with) : Checked{};
+        return each(pairing.manual, [&places](const auto& pair) {
+          const auto& [station, with] = pair;
+          return places.check(station).and_then([&] {
+            return with ? places.check_partner(*with, station) : Checked{};
           });
         });
       });
@@ -323,8 +331,13 @@ class Places {
 
 [[nodiscard]] Checked check_compare(const SessionCompare& compare,
                                     const Places& places) {
-  return check_range(compare.range, "compare range")
-      .and_then([&] { return check_range(compare.at, "compare range"); })
+  const auto* const resolved = std::get_if<core::ResolvedRange>(&compare.range);
+  return check_range(query_range(compare.range), "compare range")
+      .and_then([&] {
+        return resolved != nullptr
+                   ? check_range(resolved->at(), "compare range")
+                   : Checked{};
+      })
       .and_then([&] { return places.check(compare.measure); })
       .and_then([&] {
         return each(compare.members,
@@ -333,17 +346,27 @@ class Places {
                     });
       })
       .and_then([&] {
-        return require(not compare.highlighted or
-                           (*compare.highlighted < SessionCompare::slots and
-                            compare.members.at(*compare.highlighted)),
-                       FormatErrc::bad_option, "highlighted");
+        const bool is_any = std::ranges::any_of(
+            compare.members, [](const auto& m) { return m.has_value(); });
+        return require(is_any and not words::is_station_twice(compare.members),
+                       FormatErrc::bad_option, "members");
       });
 }
 
+// Whether `slot` is one that is taken.
+[[nodiscard]] bool is_compared(const std::optional<SessionCompare>& compare,
+                               std::size_t slot) {
+  return compare and slot < SessionCompare::slots and
+         compare->members.at(slot).has_value();
+}
+
 [[nodiscard]] Checked check_view(const SessionView& view,
+                                 const SessionWork& work,
                                  const Places& places) {
   return check_number(view.camera.zoom, "zoom")
-      .and_then([&] { return check_range(view.range, "range"); })
+      .and_then([&] {
+        return view.range ? check_range(*view.range, "range") : Checked{};
+      })
       .and_then([&] {
         return view.selected
                    ? std::visit(
@@ -353,27 +376,33 @@ class Places {
       })
       .and_then([&] {
         return view.window ? check_range(*view.window, "window") : Checked{};
+      })
+      .and_then([&] {
+        return require(not view.highlighted or
+                           is_compared(work.compare, *view.highlighted),
+                       FormatErrc::bad_option, "highlighted");
       });
 }
 
 // ---- answers -------------------------------------------------------------
 
+[[nodiscard]] Checked check_site(const core::usgs::SeriesSet& site) {
+  return within(site.size(), limits::site_series, "site series").and_then([&] {
+    return detail::check_usgs_series(site, "site series");
+  });
+}
+
 [[nodiscard]] Checked check_answer(const SessionAnswer& answer) {
-  return check_range(answer.range, "answer range")
-      .and_then([&] { return check_range(answer.at, "answer range"); })
+  return check_range(answer.range.range(), "answer range")
+      .and_then([&] { return check_range(answer.range.at(), "answer range"); })
       .and_then([&] { return check_time(answer.fetched, "fetched"); })
       .and_then([&] { return check_text(answer.name.view(), "station name"); })
       .and_then([&] {
         return within(answer.series.size(), limits::columns, "columns");
       })
       .and_then([&] {
-        return answer.site ? within(answer.site->size(), limits::site_series,
-                                    "site series")
-                                 .and_then([&] {
-                                   return detail::check_usgs_series(
-                                       *answer.site, "site series");
-                                 })
-                           : Checked{};
+        const auto* const usgs = std::get_if<UsgsAnswer>(&answer.station);
+        return usgs != nullptr ? check_site(usgs->site) : Checked{};
       })
       .and_then([&] {
         return each(answer.series, [](const AnswerSeries& s) {
@@ -415,6 +444,35 @@ std::uint64_t detail::session::data_load(const SessionFile& session) {
   return sum_of(session.work.layers) + sum_of(session.answers);
 }
 
+SessionStation station_of(const StationPick& pick) {
+  return std::visit(
+      core::Overloaded{
+          [](const LayerStation& place) { return SessionStation{place}; },
+          [](const auto& station) { return SessionStation{station.id}; }},
+      pick);
+}
+
+core::QueryRange query_range(const CompareRange& range) {
+  return std::visit(
+      core::Overloaded{
+          [](const core::QueryRange& asked) { return asked; },
+          [](const core::ResolvedRange& resolved) { return resolved.range(); }},
+      range);
+}
+
+bool is_same_work(const SessionWork& a, const SessionWork& b) {
+  const auto without_instants = [](std::optional<SessionCompare> compare) {
+    return std::move(compare).transform([](SessionCompare c) {
+      c.range = query_range(c.range);
+      return c;
+    });
+  };
+  // Bound by name, so that a new member is not forgotten here.
+  const auto& [layers, types, pairing, compare] = a;
+  return layers == b.layers and types == b.types and pairing == b.pairing and
+         without_instants(compare) == without_instants(b.compare);
+}
+
 std::uint64_t session_load(const core::StationTable& table) {
   detail::AxisPool pool;
   // A loop with a word: the axes are counted as the pool finds them.
@@ -423,7 +481,10 @@ std::uint64_t session_load(const core::StationTable& table) {
     const auto times = table.times(i);
     axes += pool.add(times).is_new ? axis_load(times.size()) : 0;
   }
-  return axes + (words::value_bytes * std::uint64_t{table.total_samples()});
+  const std::uint64_t series =
+      std::uint64_t{table.size()} * table.schema().size();
+  return axes + (words::series_bytes * series) +
+         (words::value_bytes * std::uint64_t{table.total_samples()});
 }
 
 std::uint64_t session_load(
@@ -432,7 +493,7 @@ std::uint64_t session_load(
 }
 
 std::uint64_t session_load(const core::TimeSeries& series) noexcept {
-  return axis_load(series.size()) +
+  return axis_load(series.size()) + words::series_bytes +
          (words::value_bytes * std::uint64_t{series.size()});
 }
 
@@ -460,7 +521,7 @@ std::expected<void, FormatError> check_session(const SessionFile& session) {
       .and_then([&] {
         return work.compare ? check_compare(*work.compare, places) : Checked{};
       })
-      .and_then([&] { return check_view(session.view, places); })
+      .and_then([&] { return check_view(session.view, work, places); })
       .and_then([&] {
         return within(session.answers.size(), limits::answers, "answers");
       })

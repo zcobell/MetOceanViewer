@@ -9,6 +9,7 @@
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -50,13 +51,26 @@
 
 namespace mov::io::detail::session {
 
-Decoded<AnswerDraft> Reader::answer_draft_of(const Value& v) {
-  const auto station = [&](const Value& s) {
-    return opened(s, pick_keep, "answer.station").and_then([&] {
-      return choice_in(s, "answer.station");
-    });
-  };
-  const auto site = [&](const Value& list) {
+Decoded<AnsweredStation> Reader::answered_in(core::provider::Coops /*of*/,
+                                             const Value& station,
+                                             const Value& answer) {
+  return none_of(station, {"parameter", "sublocation", "column"})
+      .and_then([&] { return none_of(answer, {"site"}); })
+      .and_then([&] {
+        return io::collect(
+            [&] { return id_in<core::provider::Coops>(station); },
+            [&] { return coops_pick_in(station, "answer.station"); });
+      })
+      .transform([](auto&& parts) {
+        auto& [id, pick] = parts;
+        return AnsweredStation{CoopsAnswer{.id = std::move(id), .pick = pick}};
+      });
+}
+
+Decoded<AnsweredStation> Reader::answered_in(core::provider::Usgs /*of*/,
+                                             const Value& station,
+                                             const Value& answer) {
+  const auto site_of = [&](const Value& list) {
     return list_of(list,
                    [this](const Value& row) {
                      return usgs_series_of(row, "answer.site[]");
@@ -70,7 +84,61 @@ Decoded<AnswerDraft> Reader::answer_draft_of(const Value& v) {
           return *std::move(set);
         });
   };
-  const auto column = [this](const Value& c) {
+  return none_of(station,
+                 {"product", "interval", "datum", "datum_by", "column"})
+      .and_then([&] {
+        return io::collect([&] { return id_in<core::provider::Usgs>(station); },
+                           [&] { return parameter_in(station); },
+                           [&] { return at(answer, "site", site_of); });
+      })
+      .transform([](auto&& parts) {
+        auto& [id, series, site] = parts;
+        return AnsweredStation{UsgsAnswer{.id = std::move(id),
+                                          .series = std::move(series),
+                                          .site = std::move(site)}};
+      });
+}
+
+Decoded<AnsweredStation> Reader::answered_in(core::provider::Ndbc ndbc,
+                                             const Value& station,
+                                             const Value& answer) {
+  return none_of(answer, {"site"})
+      .and_then([&] { return choice_in(ndbc, station, "answer.station"); })
+      .transform([](NetworkChoice choice) {
+        return AnsweredStation{std::get<NdbcStation>(std::move(choice))};
+      });
+}
+
+Decoded<core::ResolvedRange> Reader::resolved_range_in(const Value& v) {
+  const auto range = [this](const Value& r) {
+    return range_of(r, "answer.range");
+  };
+  const auto bounds = [this](const Value& r) {
+    return bounds_of(r, "answer.at");
+  };
+  return io::collect([&] { return at(v, "range", range); },
+                     [&] { return at(v, "at", bounds); })
+      .and_then([&](const auto& parts) -> Decoded<core::ResolvedRange> {
+        const auto& [asked, at_time] = parts;
+        const auto resolved = core::ResolvedRange::make(asked, at_time);
+        if (not resolved) {
+          return std::unexpected{
+              fault(ParseErrc::bad_member, *json::member(v, "at"))};
+        }
+        return *resolved;
+      });
+}
+
+Decoded<AnswerDraft> Reader::answer_draft_of(const Value& v,
+                                             std::vector<Warning>& warnings) {
+  const auto station = [&](const Value& s) {
+    return opened(s, pick_keep, "answer.station").and_then([&] {
+      return by_network(s, "answer.station", [&](auto provider) {
+        return answered_in(provider, s, v);
+      });
+    });
+  };
+  const auto column = [&](const Value& c) {
     constexpr std::string_view path{"answer.columns[]"};
     return opened(c, answer_column_keep, path).and_then([&] {
       return io::collect(
@@ -80,47 +148,33 @@ Decoded<AnswerDraft> Reader::answer_draft_of(const Value& v) {
                               answer_role_tokens);
             });
           },
-          [&] { return meta_in(c, path); });
+          [&] { return meta_in(c, path, warnings); });
     });
   };
-  return io::collect(
-             [&] {
-               return at(v, "range", [this](const Value& r) {
-                 return range_of(r, "answer.range");
-               });
-             },
-             [&] { return at(v, "station", station); },
-             [&] {
-               return at(v, "at", [this](const Value& r) {
-                 return bounds_of(r, "answer.at");
-               });
-             },
-             [&] {
-               return at(v, "fetched",
-                         [this](const Value& t) { return time_of(t); });
-             },
-             [&] {
-               return at(v, "name",
-                         [this](const Value& s) { return name_of(s); });
-             },
-             [&] { return position_in(v); },
-             [&] { return if_there(v, "site", site); },
-             [&] {
-               return at(v, "columns", [&](const Value& list) {
-                 return list_of(list, column);
-               });
-             })
+  return io::collect([&] { return resolved_range_in(v); },
+                     [&] { return at(v, "station", station); },
+                     [&] {
+                       return at(v, "fetched",
+                                 [this](const Value& t) { return time_of(t); });
+                     },
+                     [&] {
+                       return at(v, "name",
+                                 [this](const Value& s) { return name_of(s); });
+                     },
+                     [&] { return position_in(v); },
+                     [&] {
+                       return at(v, "columns", [&](const Value& list) {
+                         return list_of(list, column);
+                       });
+                     })
       .transform([](auto&& parts) {
-        auto& [range, choice, at_time, fetched, name, location, series,
-               columns] = parts;
+        auto& [range, answered, fetched, name, location, columns] = parts;
         return AnswerDraft{
             .answer = SessionAnswer{.range = range,
-                                    .station = std::move(choice),
-                                    .at = at_time,
+                                    .station = std::move(answered),
                                     .fetched = fetched,
                                     .name = std::move(name),
-                                    .location = location,
-                                    .site = std::move(series)},
+                                    .location = location},
             .roles = core::to_vector(columns | std::views::elements<0>),
             .schema = core::to_vector(columns | std::views::elements<1>)};
       });
@@ -136,17 +190,15 @@ Decoded<AnswerPart> Reader::answer_of(const Value& answer,
       .and_then([&] {
         return io::collect(
             [&] { return at(answer, "columns", size); },
-            [&] { return left_out_if_newer(answer_draft_of(answer)); });
+            [&] {
+              return left_out_if_newer(answer_draft_of(answer, warnings));
+            });
       })
       .transform([&](auto&& parts) {
         auto& [series, draft] = parts;
         if (not draft) {
-          const Value* const name = json::member(answer, "name");
-          const std::string* const text =
-              name != nullptr ? json::as_string(*name) : nullptr;
-          warnings.push_back(
-              {.code = WarningCode::session_answer_dropped,
-               .subject = text != nullptr ? subject_of(*text) : std::string{}});
+          warnings.push_back({.code = WarningCode::session_answer_dropped,
+                              .subject = subject_in(answer, "name")});
         }
         return AnswerPart{.series = series, .answer = std::move(draft)};
       });
@@ -214,59 +266,60 @@ Decoded<core::TimeAxis> Reader::axis_of(const Value& runs,
           });
 }
 
-namespace {
-
-// A sample of `value` with its word in `status`; nullopt when they disagree.
-std::optional<core::Sample> with_status(core::Sample sample,
-                                        const Value& word) {
-  const std::string* const text = json::as_string(word);
-  if (text == nullptr) {
-    return std::nullopt;
-  }
-  if (*text == "dry" and sample.is_missing()) {
-    return core::Sample{core::Dry{}};
-  }
-  if (*text == (sample.is_value() ? "value" : "missing")) {
-    return sample;
-  }
-  return std::nullopt;
+Decoded<void> Reader::set_dry(const Value& dry,
+                              std::span<core::Sample> samples) const {
+  // Where the last run ended: a run starts there or later.
+  std::size_t end = 0;
+  const auto run_of = [&](const Value& v) -> Decoded<std::monostate> {
+    const auto numbers = array_of(v);
+    if (not numbers) {
+      return std::unexpected{numbers.error()};
+    }
+    if ((*numbers)->size() != numbers_of_dry) {
+      return std::unexpected{fault(ParseErrc::bad_member, v)};
+    }
+    const auto first = index_of((**numbers)[0], samples.size());
+    if (not first) {
+      return std::unexpected{first.error()};
+    }
+    const auto count = integer_of(
+        (**numbers)[1], 1, static_cast<std::int64_t>(samples.size() - *first));
+    if (not count) {
+      return std::unexpected{count.error()};
+    }
+    if (*first < end) {
+      return std::unexpected{fault(ParseErrc::out_of_range, v)};
+    }
+    const auto run = samples.subspan(*first, static_cast<std::size_t>(*count));
+    if (not std::ranges::all_of(run, &core::Sample::is_missing)) {
+      return std::unexpected{fault(ParseErrc::bad_member, v)};
+    }
+    std::ranges::fill(run, core::Sample{core::Dry{}});
+    end = *first + run.size();
+    return std::monostate{};
+  };
+  return list_of(dry, run_of).transform([](const auto& /*runs*/) {});
 }
-
-}  // namespace
 
 Decoded<std::vector<core::Sample>> Reader::samples_in(
     const Value& series) const {
-  const auto values =
-      at(series, "value", [this](const Value& list) { return array_of(list); });
-  if (not values) {
-    return std::unexpected{values.error()};
-  }
-  auto samples =
-      core::traverse(**values, [this](const Value& v) -> Decoded<core::Sample> {
-        if (json::is_null(v)) {
-          return core::Sample{};
-        }
-        return number_of(v).transform(core::finite_or_missing);
-      });
-  const Value* const status = json::member(series, "status");
-  if (not samples or status == nullptr) {
-    return samples;
-  }
-  const auto words = array_of(*status);
-  if (not words) {
-    return std::unexpected{words.error()};
-  }
-  if ((*words)->size() != samples->size()) {
-    return std::unexpected{fault(ParseErrc::count_mismatch, *status)};
-  }
-  for (auto&& [word, sample] : std::views::zip(**words, *samples)) {
-    const std::optional<core::Sample> read = with_status(sample, word);
-    if (not read) {
-      return std::unexpected{fault(ParseErrc::bad_member, word)};
+  const auto sample_of = [this](const Value& v) -> Decoded<core::Sample> {
+    if (json::is_null(v)) {
+      return core::Sample{};
     }
-    sample = *read;
-  }
-  return samples;
+    return number_of(v).transform(core::finite_or_missing);
+  };
+  return at(series, "value",
+            [&](const Value& list) { return list_of(list, sample_of); })
+      .and_then([&](std::vector<core::Sample> samples)
+                    -> Decoded<std::vector<core::Sample>> {
+        if (const Value* const dry = json::member(series, "dry")) {
+          if (auto set = set_dry(*dry, samples); not set) {
+            return std::unexpected{std::move(set).error()};
+          }
+        }
+        return samples;
+      });
 }
 
 Decoded<DataLine> Reader::series_line_of(const Value& series,
@@ -303,7 +356,8 @@ Decoded<DataLine> Reader::series_line_of(const Value& series,
               return at(series, "value", [&](const Value& list) {
                 return array_of(list).and_then(
                     [&](const json::Array* values) -> Decoded<std::size_t> {
-                      if (not budget.take(values->size(), value_bytes)) {
+                      if (not budget.take(1, series_bytes) or
+                          not budget.take(values->size(), value_bytes)) {
                         return std::unexpected{
                             fault(ParseErrc::too_large, list)};
                       }

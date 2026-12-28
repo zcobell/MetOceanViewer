@@ -11,7 +11,6 @@
 #include <filesystem>
 #include <functional>
 #include <map>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -28,6 +27,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/shared.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
@@ -59,7 +59,7 @@ namespace session_limits {
 /// Line 1, line 2 and every other line, each with its line end, and all of
 /// them. Line 1 is found by detect_file in the first 64 KiB of the file.
 inline constexpr std::size_t first_line_bytes = std::size_t{4} << 10;
-inline constexpr std::size_t header_line_bytes = std::size_t{64} << 20;
+inline constexpr std::size_t header_line_bytes = std::size_t{16} << 20;
 inline constexpr std::size_t line_bytes = std::size_t{128} << 20;
 inline constexpr std::uint64_t text_bytes = std::uint64_t{4} << 30;
 /// What the data take in memory (session_load), with the text of the `answer`
@@ -84,45 +84,6 @@ inline constexpr std::size_t string_bytes = std::size_t{4} << 10;
 inline constexpr std::chrono::milliseconds time_shift{core::max_abs_time_ms};
 
 }  // namespace session_limits
-
-/// A value that is shared and not changed: a copy is the same data, and two
-/// are equal when their data are. Never null, so there is nothing to ask.
-template <class T>
-// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions): no moves.
-class Shared {
- public:
-  explicit Shared(T value)
-      : data_{std::make_shared<const T>(std::move(value))} {}
-  /// nullopt for null. The pointer may alias what owns the data.
-  [[nodiscard]] static std::optional<Shared> of(std::shared_ptr<const T> data) {
-    if (data == nullptr) {
-      return std::nullopt;
-    }
-    return Shared{SharedTag{}, std::move(data)};
-  }
-
-  // Copies only: a move would leave a null behind.
-  Shared(const Shared&) = default;
-  Shared& operator=(const Shared&) = default;
-  ~Shared() = default;
-
-  [[nodiscard]] const T& operator*() const noexcept { return *data_; }
-  [[nodiscard]] const T* operator->() const noexcept { return data_.get(); }
-  [[nodiscard]] const std::shared_ptr<const T>& pointer() const& noexcept {
-    return data_;
-  }
-
-  friend bool operator==(const Shared& a, const Shared& b) {
-    return a.data_ == b.data_ or *a.data_ == *b.data_;
-  }
-
- private:
-  struct SharedTag {};
-  Shared(SharedTag /*tag*/, std::shared_ptr<const T> data)
-      : data_{std::move(data)} {}
-
-  std::shared_ptr<const T> data_;
-};
 
 // ---- stations ------------------------------------------------------------
 
@@ -166,7 +127,9 @@ struct CoopsStation {
 
 struct UsgsPick {
   core::usgs::ByParameter series;
-  DatumPickedBy datum_by;
+  /// nullopt while the user has nothing to do with it: the series is on the
+  /// datum that the site has.
+  std::optional<DatumPickedBy> datum_by{};
   friend bool operator==(const UsgsPick&, const UsgsPick&) = default;
 };
 /// A USGS site; no pick while its series are not known.
@@ -189,6 +152,9 @@ using NetworkChoice = std::variant<CoopsStation, UsgsStation, NdbcStation>;
 /// The same, or a station of a layer, of which nothing is asked.
 using StationPick =
     std::variant<CoopsStation, UsgsStation, NdbcStation, LayerStation>;
+
+/// The station alone, whatever is asked of it.
+[[nodiscard]] SessionStation station_of(const StationPick& pick);
 
 // ---- layers --------------------------------------------------------------
 
@@ -244,6 +210,9 @@ struct SessionColumn {
 };
 
 struct SessionStations {
+  /// What the file was that it came from: a kind of station file. For
+  /// information; nullopt for one that this version does not know.
+  std::optional<FileType> kind{};
   SessionRole role;
   SessionColor color;
   /// How much later every time is shown.
@@ -251,7 +220,7 @@ struct SessionStations {
   /// One for each column of the table, of which there is at least one.
   std::vector<SessionColumn> columns;
   /// As the file had them, without the settings.
-  Shared<core::StationTable> table;
+  core::Shared<core::StationTable> table;
   friend bool operator==(const SessionStations&,
                          const SessionStations&) = default;
 };
@@ -266,7 +235,7 @@ struct SessionMarks {
   core::ErrorClasses classes;
   core::Intercept intercept;
   std::optional<MarkBand> band{};
-  Shared<std::vector<core::HighWaterMark>> marks;
+  core::Shared<std::vector<core::HighWaterMark>> marks;
   friend bool operator==(const SessionMarks&, const SessionMarks&) = default;
 };
 
@@ -275,8 +244,6 @@ struct SessionLayer {
   /// The name of the file it came from, without its folder: a `/` or `\` is
   /// refused.
   core::StationText source;
-  /// `hwm_csv` for marks, and a kind of station file for stations.
-  FileType kind;
   bool shown;
   std::variant<SessionStations, SessionMarks> data;
   friend bool operator==(const SessionLayer&, const SessionLayer&) = default;
@@ -284,16 +251,13 @@ struct SessionLayer {
 
 // ---- the work ------------------------------------------------------------
 
-/// The user's own pair for a station of a run; nullopt for "None".
-struct ManualPair {
-  LayerStation station;
-  std::optional<SessionStation> with;
-  friend bool operator==(const ManualPair&, const ManualPair&) = default;
-};
+/// The user's own pair of a station of a run; nullopt for "None". A partner is
+/// what was observed: never the station itself, nor one of another run.
+using ManualPairs = std::map<LayerStation, std::optional<SessionStation>>;
 
 struct SessionPairing {
   core::Length tolerance;
-  std::vector<ManualPair> manual{};
+  ManualPairs manual{};
   friend bool operator==(const SessionPairing&,
                          const SessionPairing&) = default;
 };
@@ -321,22 +285,26 @@ struct ComparedStation {
                          const ComparedStation&) = default;
 };
 
+/// A range, with the instants that it was once something was asked for it.
+using CompareRange = std::variant<core::QueryRange, core::ResolvedRange>;
+
+/// The range of either.
+[[nodiscard]] core::QueryRange query_range(const CompareRange& range);
+
 struct SessionCompare {
   /// The places A to F: a station keeps its place.
   static constexpr std::size_t slots = 6;
 
-  core::QueryRange range;
-  /// The instants that `range` was.
-  core::TimeRange at;
+  CompareRange range;
   SessionMeasure measure;
+  /// At least one, and no station twice: with none there is no SessionCompare.
   std::array<std::optional<ComparedStation>, slots> members{};
-  /// The place of the highlighted station: one that is taken.
-  std::optional<std::size_t> highlighted{};
   friend bool operator==(const SessionCompare&,
                          const SessionCompare&) = default;
 };
 
-/// What the user has made: a change of it is a change of the session.
+/// What the user has made: a change of it (is_same_work) is a change of the
+/// session.
 struct SessionWork {
   /// In the order of the application's list.
   std::vector<SessionLayer> layers{};
@@ -347,6 +315,10 @@ struct SessionWork {
   std::optional<SessionCompare> compare{};
   friend bool operator==(const SessionWork&, const SessionWork&) = default;
 };
+
+/// Whether the user has changed nothing between the two: they are equal, but
+/// for the instants that Compare's range was, which each new answer moves.
+[[nodiscard]] bool is_same_work(const SessionWork& a, const SessionWork& b);
 
 // ---- the view ------------------------------------------------------------
 
@@ -367,11 +339,16 @@ struct LayerMark {
 /// Where the user was looking: saved, and no change of the session.
 struct SessionView {
   SessionCamera camera;
-  /// The Details panel's.
-  core::QueryRange range;
+  /// The Details panel's; nullopt for one that this version does not know.
+  std::optional<core::QueryRange> range{};
   std::optional<std::variant<StationPick, LayerMark>> selected{};
   /// The part of the time axis that the chart shows; nullopt for all of it.
   std::optional<core::TimeRange> window{};
+  /// The place in Compare of the highlighted station: one that is taken.
+  std::optional<std::size_t> highlighted{};
+  /// The datum that the user last picked of a CO-OPS station, for the next one;
+  /// nullopt while none was, and for one that this version does not know.
+  std::optional<core::coops::Datum> picked_datum{};
   bool comparing;
   friend bool operator==(const SessionView&, const SessionView&) = default;
 };
@@ -382,22 +359,35 @@ enum class AnswerRole : std::uint8_t { observed, predicted, other };
 
 struct AnswerSeries {
   AnswerRole role;
-  Shared<core::TimeSeries> series;
+  core::Shared<core::TimeSeries> series;
   friend bool operator==(const AnswerSeries&, const AnswerSeries&) = default;
 };
+
+/// Whose answer it is, with what was asked: one alternative a network
+/// (docs/adding-a-network.md).
+struct CoopsAnswer {
+  core::StationId<core::provider::Coops> id;
+  CoopsPick pick;
+  friend bool operator==(const CoopsAnswer&, const CoopsAnswer&) = default;
+};
+struct UsgsAnswer {
+  core::StationId<core::provider::Usgs> id;
+  core::usgs::ByParameter series;
+  /// The series that the site has.
+  core::usgs::SeriesSet site;
+  friend bool operator==(const UsgsAnswer&, const UsgsAnswer&) = default;
+};
+using AnsweredStation = std::variant<CoopsAnswer, UsgsAnswer, NdbcStation>;
 
 /// What a network answered, and the question (docs/phase6-design.md section
 /// 5).
 struct SessionAnswer {
-  core::QueryRange range;
-  NetworkChoice station;
-  /// The instants that `range` was when it was asked, and when the answer came.
-  core::TimeRange at;
+  core::ResolvedRange range;
+  AnsweredStation station;
+  /// When the answer came.
   core::Time fetched;
   core::StationText name;
   core::Location location;
-  /// The series of a USGS site; nullopt for the other networks.
-  std::optional<core::usgs::SeriesSet> site{};
   std::vector<AnswerSeries> series{};
   friend bool operator==(const SessionAnswer&, const SessionAnswer&) = default;
 };
@@ -406,7 +396,8 @@ struct SessionAnswer {
 
 /// For information only: opening a session changes no setting (decision 140).
 struct SessionDisplay {
-  core::UnitSystem units;
+  /// nullopt for one that this version does not know.
+  std::optional<core::UnitSystem> units{};
   /// As the setting `defaults/displayZone` has it.
   core::StationText zone;
   friend bool operator==(const SessionDisplay&,
@@ -425,9 +416,9 @@ struct SessionFile {
 };
 
 /// What of a session is kept in memory, in bytes: what session_limits limits
-/// to `memory_bytes`. A value takes 16, a time 8 and a mark 48, and an axis 64
-/// besides its times. So the size of a session is that of its layers and
-/// answers added up; axes that are equal count once within a layer only.
+/// to `memory_bytes`. A value takes 16, a time 8 and a mark 48, and a series
+/// and an axis 64 each besides. So the size of a session is that of its layers
+/// and answers added up; axes that are equal count once within a layer only.
 [[nodiscard]] std::uint64_t session_load(const core::StationTable& table);
 [[nodiscard]] std::uint64_t session_load(
     std::span<const core::HighWaterMark> marks) noexcept;
@@ -468,8 +459,9 @@ struct SessionFile {
 ///
 /// A file of a newer minor version is read as far as it is known, with the
 /// warning `minor_newer`; each `session_..._dropped` names a part that was left
-/// out, whatever referred to it included. Saving over such a file would lose
-/// the rest.
+/// out, whatever referred to it included, and `session_measure_replaced` and
+/// `newer_content_ignored` what was read as something else or as nothing.
+/// Saving over such a file would lose the rest.
 [[nodiscard]] std::expected<Read<SessionFile>, Error> read_session(
     const std::filesystem::path& path, const ReadContext& ctx);
 [[nodiscard]] std::expected<Read<SessionFile>, Error> parse_session(

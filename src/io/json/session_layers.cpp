@@ -55,7 +55,10 @@ Decoded<SessionColor> Reader::color_of(const Value& v) {
       .and_then([&]() -> Decoded<SessionColor> {
         const Value* const slot = json::member(v, "slot");
         const Value* const rgb = json::member(v, "rgb");
-        if ((slot == nullptr) == (rgb == nullptr)) {
+        if (slot == nullptr and rgb == nullptr) {
+          return std::unexpected{no_alternative(v, color_keep)};
+        }
+        if (slot != nullptr and rgb != nullptr) {
           return std::unexpected{fault(ParseErrc::bad_member, v)};
         }
         constexpr std::size_t bytes = 256;
@@ -155,6 +158,9 @@ Decoded<std::variant<RaisedBy, RebasedBy, AddedTo>> Reader::shift_of(
             return Shift{RebasedBy{.by = by, .onto = onto}};
           });
     }
+    if (json::member(v, "add") == nullptr) {
+      return std::unexpected{no_alternative(v, shift_keep)};
+    }
     return none_of(v, {"onto"})
         .and_then([&] {
           return at(v, "add", [this](const Value& n) { return number_of(n); });
@@ -164,12 +170,12 @@ Decoded<std::variant<RaisedBy, RebasedBy, AddedTo>> Reader::shift_of(
 }
 
 Decoded<std::pair<core::SeriesMeta, SessionColumn>> Reader::column_of(
-    const Value& v) {
+    const Value& v, std::vector<Warning>& warnings) {
   constexpr std::string_view path{"work.layers[].stations.columns[]"};
   return opened(v, column_keep, path)
       .and_then([&] {
         return io::collect(
-            [&] { return meta_in(v, path); },
+            [&] { return meta_in(v, path, warnings); },
             [&] {
               return if_there(v, "stated",
                               [this](const Value& s) { return stated_of(s); });
@@ -269,10 +275,22 @@ Decoded<core::FileStation> Reader::file_station_of(const Value& v) {
       });
 }
 
-Decoded<StationsDraft> Reader::stations_of(const Value& v) {
+Decoded<StationsDraft> Reader::stations_of(const Value& v,
+                                           std::vector<Warning>& warnings) {
+  // For information only: a layer of a kind that is not known is shown too.
+  const auto kind = [this](const Value& s) {
+    return left_out_if_newer(
+        token_of(s, "work.layers[].stations.kind", [](std::string_view word) {
+          const auto known = std::ranges::find(
+              station_kinds, word, [](FileType k) { return to_token(k); });
+          return known != station_kinds.end() ? std::optional{*known}
+                                              : std::nullopt;
+        }));
+  };
   return opened(v, stations_keep, "work.layers[].stations")
       .and_then([&] {
         return io::collect(
+            [&] { return if_there(v, "kind", kind); },
             [&] {
               return at(v, "role", [this](const Value& s) {
                 return token_of(s, "work.layers[].stations.role", role_tokens);
@@ -287,9 +305,10 @@ Decoded<StationsDraft> Reader::stations_of(const Value& v) {
                         [this](const Value& s) { return ms_of(s); });
             },
             [&] {
-              return at(v, "columns", [this](const Value& list) {
-                return list_of(list,
-                               [this](const Value& c) { return column_of(c); });
+              return at(v, "columns", [&](const Value& list) {
+                return list_of(list, [&](const Value& c) {
+                  return column_of(c, warnings);
+                });
               });
             },
             [&] {
@@ -301,8 +320,9 @@ Decoded<StationsDraft> Reader::stations_of(const Value& v) {
             });
       })
       .transform([](auto&& parts) {
-        auto& [role, color, shift, columns, stations] = parts;
+        auto& [of, role, color, shift, columns, stations] = parts;
         return StationsDraft{
+            .kind = of.value_or(std::nullopt),
             .role = role,
             .color = color,
             .time_shift = shift,
@@ -374,7 +394,8 @@ Decoded<MarksDraft> Reader::marks_of(const Value& v) {
       });
 }
 
-Decoded<LayerDraft> Reader::layer_of(const Value& v) {
+Decoded<LayerDraft> Reader::layer_of(const Value& v,
+                                     std::vector<Warning>& warnings) {
   using Data = std::variant<StationsDraft, MarksDraft>;
   const Value* const stations = json::member(v, "stations");
   const auto text = [this](const Value& s) { return name_of(s); };
@@ -392,27 +413,14 @@ Decoded<LayerDraft> Reader::layer_of(const Value& v) {
                    });
              },
              [&] {
-               return at(v, "kind", [&](const Value& s) {
-                 return token_of(
-                     s, "work.layers[].kind", [&](std::string_view word) {
-                       const auto kind = std::ranges::find(
-                           layer_kinds, word,
-                           [](FileType k) { return to_token(k); });
-                       return kind != layer_kinds.end() and
-                                      is_layer_kind(*kind, stations == nullptr)
-                                  ? std::optional{*kind}
-                                  : std::nullopt;
-                     });
-               });
-             },
-             [&] {
                return at(v, "shown",
                          [this](const Value& b) { return bool_of(b); });
              },
              [&]() -> Decoded<Data> {
                if (stations != nullptr) {
-                 return stations_of(*stations).transform(
-                     [](StationsDraft s) { return Data{std::move(s)}; });
+                 return stations_of(*stations, warnings)
+                     .transform(
+                         [](StationsDraft s) { return Data{std::move(s)}; });
                }
                return at(v, "marks", [this](const Value& m) {
                  return marks_of(m).transform(
@@ -420,10 +428,9 @@ Decoded<LayerDraft> Reader::layer_of(const Value& v) {
                });
              })
       .transform([](auto&& parts) {
-        auto& [name, source, kind, shown, data] = parts;
+        auto& [name, source, shown, data] = parts;
         return LayerDraft{.name = std::move(name),
                           .source = std::move(source),
-                          .kind = kind,
                           .shown = shown,
                           .data = std::move(data)};
       });
