@@ -28,7 +28,7 @@ add_subdirectory(support)
 #        on every CI platform.
 #   GUI  label `gui`: renders, so it needs a display and OpenGL
 #        (mov_add_gui_run). Jobs without a display exclude the label.
-#   PARTS <tag>...  (GUI) runs the executable as several ctest tests instead
+#   PARTS <tag>...  runs the executable as several ctest tests instead
 #        of one: <name>_<tag> has the cases with that Catch2 tag and none of
 #        the tags before it, <name>_rest those with none of them. So every
 #        case that is not hidden runs exactly once, in its part's random
@@ -49,15 +49,16 @@ add_subdirectory(support)
 # fails without the opt-in.
 function(mov_add_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "QT;GUI;LIVE" "" "SOURCES;CONSTEXPR_SOURCES;LIBRARIES;PARTS")
-    if(arg_PARTS AND NOT arg_GUI)
-        message(FATAL_ERROR "mov_add_test(${name}): PARTS needs GUI")
+    if(arg_PARTS AND (arg_LIVE OR NOT (arg_QT OR arg_GUI)))
+        message(FATAL_ERROR "mov_add_test(${name}): PARTS needs QT or GUI")
     endif()
     if(arg_LIVE)
         if(arg_GUI OR arg_CONSTEXPR_SOURCES)
             message(FATAL_ERROR "mov_add_test(${name}): LIVE combines with QT only")
         endif()
         if(arg_QT)
-            _mov_add_qt_test_executable(${name} live "${arg_SOURCES}" "${arg_LIBRARIES}")
+            _mov_test_executable(${name} NO_TEST SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES})
+            _mov_add_qt_parts(live ${name})
         else()
             _mov_test_executable(${name} CATCH_MAIN SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES})
             set_tests_properties(${name} PROPERTIES LABELS live)
@@ -73,11 +74,11 @@ function(mov_add_test name)
         if(arg_CONSTEXPR_SOURCES)
             message(FATAL_ERROR "mov_add_test(${name}): CONSTEXPR_SOURCES do not combine with QT or GUI")
         endif()
+        _mov_test_executable(${name} NO_TEST SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES})
         if(arg_GUI)
-            _mov_test_executable(${name} NO_TEST SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES})
-            _mov_add_gui_parts(${name} ${arg_PARTS})
+            _mov_add_qt_parts(gui ${name} ${arg_PARTS})
         else()
-            _mov_add_qt_test_executable(${name} qt "${arg_SOURCES}" "${arg_LIBRARIES}")
+            _mov_add_qt_parts(qt ${name} ${arg_PARTS})
         endif()
         return()
     endif()
@@ -209,14 +210,38 @@ function(mov_add_gui_run test)
     endif()
 endfunction()
 
-# _mov_add_gui_parts(<executable> [<tag>...])
+# _mov_add_qt_run(<label> <test> <executable> [<filter>])
 #
-# The ctest tests of a GUI executable: one, or its PARTS (mov_add_test). Their
+# One ctest test of a Qt executable: with the label `gui` on a display
+# (mov_add_gui_run), else offscreen.
+function(_mov_add_qt_run label test executable)
+    set(arguments --warn NoAssertions ${ARGN})
+    if(label STREQUAL "gui")
+        mov_add_gui_run(${test} COMMAND $<TARGET_FILE:${executable}> ${arguments})
+        return()
+    endif()
+    # The target's name, so that a cross build runs it through its emulator.
+    add_test(NAME ${test} COMMAND ${executable} ${arguments})
+    set_tests_properties(
+        ${test}
+        PROPERTIES LABELS ${label} TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+    )
+    if(WIN32)
+        set_property(
+            TEST ${test}
+            APPEND
+            PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+        )
+    endif()
+endfunction()
+
+# _mov_add_qt_parts(<label> <executable> [<tag>...])
+#
+# The ctest tests of a Qt executable: one, or its PARTS (mov_add_test). Their
 # names are in the executable's property MOV_CTEST_NAMES.
-function(_mov_add_gui_parts name)
-    set(command $<TARGET_FILE:${name}> --warn NoAssertions)
+function(_mov_add_qt_parts label name)
     if(NOT ARGN)
-        mov_add_gui_run(${name} COMMAND ${command})
+        _mov_add_qt_run(${label} ${name} ${name})
         set_property(TARGET ${name} PROPERTY MOV_CTEST_NAMES ${name})
         return()
     endif()
@@ -225,26 +250,13 @@ function(_mov_add_gui_parts name)
     set(others "~[.]")
     foreach(tag IN LISTS ARGN)
         string(MAKE_C_IDENTIFIER "${tag}" part)
-        mov_add_gui_run(${name}_${part} COMMAND ${command} "[${tag}]${others}")
+        _mov_add_qt_run(${label} ${name}_${part} ${name} "[${tag}]${others}")
         list(APPEND tests ${name}_${part})
         string(APPEND others "~[${tag}]")
     endforeach()
-    mov_add_gui_run(${name}_rest COMMAND ${command} "${others}")
+    _mov_add_qt_run(${label} ${name}_rest ${name} "${others}")
     list(APPEND tests ${name}_rest)
     set_property(TARGET ${name} PROPERTY MOV_CTEST_NAMES ${tests})
-endfunction()
-
-function(_mov_add_qt_test_executable name label sources libraries)
-    _mov_test_executable(${name} SOURCES ${sources} LIBRARIES ${libraries})
-    set_tests_properties(${name} PROPERTIES LABELS ${label} TIMEOUT 120)
-    set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT QT_QPA_PLATFORM=offscreen)
-    if(WIN32)
-        set_property(
-            TEST ${name}
-            APPEND
-            PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
-        )
-    endif()
 endfunction()
 
 # Every executable of the `live` label (mov_add_test(... LIVE ...) adds

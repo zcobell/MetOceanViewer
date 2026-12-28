@@ -94,6 +94,7 @@ endif()
 mov_add_test(
     mov_ui_quick_tests
     QT
+    PARTS export compare_card shell expanded_chart chart_motion details chart_view controls
     SOURCES
         quick_main.cpp
         test_quick_harness.cpp
@@ -174,14 +175,14 @@ mov_add_test(
 target_compile_definitions(mov_ui_quick_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
-# 70 s on four free cores; the default 120 s leaves too little for a loaded
-# machine or an instrumented build (560 s with ASan and UBSan, eight tests at
-# once on six cores).
-set(quick_tests_timeout 400)
-if(MOV_ENABLE_SANITIZER_ADDRESS)
-    set(quick_tests_timeout 900)
+# In parts, side by side: as one test it took 376 s of a full run. An
+# instrumented build is several times as slow.
+get_target_property(quick_tests mov_ui_quick_tests MOV_CTEST_NAMES)
+set(quick_tests_timeout 200)
+if(MOV_ENABLE_COVERAGE OR MOV_ENABLE_SANITIZER_ADDRESS)
+    set(quick_tests_timeout 600)
 endif()
-set_tests_properties(mov_ui_quick_tests PROPERTIES TIMEOUT ${quick_tests_timeout})
+set_tests_properties(${quick_tests} PROPERTIES TIMEOUT ${quick_tests_timeout})
 # The sprites of a ratio-2 screen (docs/gui-design.md §5.5): the "[sprite]"
 # cases again, with Qt scaling the offscreen screen by 2.
 add_test(NAME mov_ui_quick_tests_dpr2 COMMAND mov_ui_quick_tests "[sprite]")

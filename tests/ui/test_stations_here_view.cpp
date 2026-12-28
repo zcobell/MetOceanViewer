@@ -582,8 +582,9 @@ TEST_CASE("the fly-out's keys go round, compare and select", "[ui][here]") {
   rig.harness.press_key(Qt::Key_Return, Qt::ShiftModifier);
   CHECK(rig.state().compare().set().slot_of(buoy(0)).has_value());
   CHECK(is_open(popup));
-  SECTION("Enter") { rig.harness.press_key(Qt::Key_Return); }
-  SECTION("Space") { rig.harness.press_key(Qt::Key_Space); }
+  const Qt::Key key = GENERATE(Qt::Key_Return, Qt::Key_Space);
+  CAPTURE(key);
+  rig.harness.press_key(key);
   CHECK(rig.selected() == buoy(0));
   CHECK(wait_until_closed(popup));
 }
