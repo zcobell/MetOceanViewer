@@ -2631,7 +2631,7 @@ The layout is A2's (§0.4).
   - **On any basemap.** The ring lies on a halo of `Tokens.markerStroke`, 1 px beyond it and through
     the gap to the marker, and the letter's disc has an outline of it. Each slot color has 3:1 on
     `markerStroke` in both themes (`test_tokens`). So a mark does not depend on the map under it: it
-    works with the dark theme's colors on Liberty. Over satellite imagery the marks have the light
+    works with the dark theme's colors on the Color map. Over satellite imagery the marks have the light
     theme's colors in both themes, as every mark does there (`docs/gui-design.md` §5.2). High
     contrast changes nothing here, as it changes no ring on the map.
   - **Several marks on one station**, from the marker outward: the member's ring; the hover's or

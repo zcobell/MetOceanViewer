@@ -1177,6 +1177,9 @@ style A). The mockups are not in the repository.
      and their names are provisional, owner to confirm. So are the light theme's marks over
      satellite imagery in both themes, and "Map style" for the button on the map and in Settings.
      `docs/gui-design.md` §5.1, §5.2 and §5.6.
+149. **OpenFreeMap's maps are named by their look (decided 2026-12-27).** The pickers say Light,
+     Dark and Color for OpenFreeMap's Positron, Dark and Liberty. The settings file keeps
+     `positron` and `liberty`.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

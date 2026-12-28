@@ -117,7 +117,8 @@ struct BasemapInfo {
   BasemapService service;
   /// The `map/basemap` setting's value for it.
   std::string_view setting_value;
-  /// The name a picker shows.
+  /// The name a picker shows: what it looks like, not always its service's name
+  /// for it (decision 149).
   std::string_view name;
   /// Its MapLibre style in the light theme.
   std::string_view light_style;
@@ -171,7 +172,7 @@ inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::positron,
                 .service = BasemapService::openfreemap,
                 .setting_value = "positron",
-                .name = "Positron",
+                .name = "Light",
                 .light_style = "https://tiles.openfreemap.org/styles/positron",
                 .dark_style = "https://tiles.openfreemap.org/styles/positron",
                 .imagery = false,
@@ -189,7 +190,7 @@ inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::liberty,
                 .service = BasemapService::openfreemap,
                 .setting_value = "liberty",
-                .name = "Liberty",
+                .name = "Color",
                 .light_style = "https://tiles.openfreemap.org/styles/liberty",
                 .dark_style = "https://tiles.openfreemap.org/styles/liberty",
                 .imagery = false,

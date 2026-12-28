@@ -150,9 +150,9 @@ TEST_CASE("The basemap picker lists the theme's and every basemap",
   CHECK(menu_row(menu, 0)->property("text").toString() ==
         QStringLiteral("Follow the theme"));
   CHECK(menu_row(menu, 2)->property("text").toString() ==
-        QStringLiteral("Positron"));
+        QStringLiteral("Light"));
   CHECK(menu_row(menu, 4)->property("text").toString() ==
-        QStringLiteral("Liberty"));
+        QStringLiteral("Color"));
   for (const auto& [index, name] :
        {std::pair{6, "Mapbox"}, std::pair{7, "Mapbox Streets"},
         std::pair{8, "Mapbox Outdoors"}, std::pair{9, "Mapbox Satellite"},
@@ -183,12 +183,12 @@ TEST_CASE("A basemap picked stays checked, alone, even picked again",
   const ScratchDir dir;
   ControlsRig rig{dir.path()};
   QObject& menu = open_picker(rig);
-  rig.harness.click(*menu_row(menu, 4));  // Liberty
+  rig.harness.click(*menu_row(menu, 4));  // Color
   REQUIRE(wait_until_closed(menu));
   CHECK(rig.map_settings().shown() == mov::view::Basemap::liberty);
   CHECK(rig.map_settings().chosenIndex() == 2);
 
-  // Picked again: still Liberty, still checked (the click toggles the row).
+  // Picked again: still Color, still checked (the click toggles the row).
   open_picker(rig);
   CHECK(checked(*menu_row(menu, 4)));
   CHECK_FALSE(checked(*menu_row(menu, 0)));
