@@ -359,6 +359,41 @@ DialogFrame {
                     color: Tokens.textSecondary
                     wrapMode: Text.Wrap
                 }
+
+                // ---- Trial: stations on top of each other (decision 154) ----
+                SectionHeading {
+                    Layout.topMargin: Tokens.space2
+                    text: qsTr("Trial")
+                }
+                TextLabel {
+                    Layout.fillWidth: true
+                    text: qsTr("Two ways to pick one of several stations at one place, to compare. One will stay. These two choices last until the app closes.")
+                    color: Tokens.textSecondary
+                    wrapMode: Text.Wrap
+                }
+                Setting {
+                    label: qsTr("Stations on top of each other")
+
+                    SegmentedControl {
+                        objectName: "overlapVersionControl"
+                        Accessible.name: qsTr("Stations on top of each other")
+                        model: [qsTr("List"), qsTr("Fly-out")]
+                        currentIndex: dialog.appState.overlapTrial.version
+                        onActivated: index => dialog.appState.overlapTrial.version = index
+                    }
+                }
+                Setting {
+                    label: qsTr("Open it on")
+                    hint: qsTr("The second click: the first selects the top station. The first click: it opens at once and selects none.")
+
+                    SegmentedControl {
+                        objectName: "overlapOpensOnControl"
+                        Accessible.name: qsTr("Open it on")
+                        model: [qsTr("Second click"), qsTr("First click")]
+                        currentIndex: dialog.appState.overlapTrial.opensOn
+                        onActivated: index => dialog.appState.overlapTrial.opensOn = index
+                    }
+                }
             }
 
             // ---- Data sources ----------------------------------------------

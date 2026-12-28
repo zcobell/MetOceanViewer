@@ -17,18 +17,24 @@ import MetOceanViewer.Design
 // such a tap says so to tapAt, and on empty map it does nothing more. The
 // window's overlay hears each press before the popups close and before the
 // map does, while anything shows in it; OpenPopups tells whether a popover or
-// a menu was open then.
+// a menu was open then. A press that closes the stations here (StationsHere) is
+// one of its own: MapPointer then does not show them again.
 Item {
     id: area
 
     required property MapPointer mapPointer
+    // Whose press outside MapPointer is told of; null without.
+    property StationsHere stationsHere: null
+    // Whether the pointer over the map hovers its stations.
+    property bool hovers: true
 
-    // A popover or a menu was open as the press being delivered began. Known
-    // only while it is delivered: a press that never reaches the map leaves
-    // nothing behind.
+    // A popover or a menu was open as the press being delivered began, and
+    // which: MapPointer.Press. Known only while it is delivered: a press that
+    // never reaches the map leaves nothing behind.
     property bool popupAtPress: false
-    // The press of the tap under way closed a popover or a menu.
-    property bool tapClosedPopup: false
+    property int closedAtPress: MapPointer.Plain
+    // What the press of the tap under way closed.
+    property int tapClosed: MapPointer.Plain
 
     function forgetPress() {
         area.popupAtPress = false;
@@ -36,6 +42,7 @@ Item {
 
     T.Overlay.onPressed: {
         area.popupAtPress = OpenPopups.anyOpen;
+        area.closedAtPress = area.stationsHere?.open ? MapPointer.ClosedStations : MapPointer.ClosedPopup;
         Qt.callLater(area.forgetPress);
     }
 
@@ -46,17 +53,18 @@ Item {
         acceptedButtons: Qt.LeftButton
         onPressedChanged: {
             if (tap.pressed) {
-                area.tapClosedPopup = area.popupAtPress;
+                area.tapClosed = area.popupAtPress ? area.closedAtPress : MapPointer.Plain;
                 area.popupAtPress = false;
             }
         }
-        onTapped: eventPoint => area.mapPointer.tapAt(eventPoint.position, tap.point.modifiers, area.tapClosedPopup ? MapPointer.ClosedPopup : MapPointer.Plain)
+        onTapped: eventPoint => area.mapPointer.tapAt(eventPoint.position, tap.point.modifiers, area.tapClosed, tap.tapCount)
     }
 
     HoverHandler {
         id: hover
 
         objectName: "mapHover"
+        enabled: area.hovers
         cursorShape: area.mapPointer.overStation ? Qt.PointingHandCursor : Qt.ArrowCursor
         onPointChanged: {
             if (hover.hovered)

@@ -27,6 +27,7 @@
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/overlap_trial.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -145,6 +146,32 @@ TEST_CASE("Settings' controls write the settings", "[ui][settings]") {
     CHECK(rig.state().appearance()->theme() ==
           mov::app::Appearance::Theme::Dark);
   }
+}
+
+// Decision 154, a trial: how to pick one of the stations at one place.
+TEST_CASE("Settings' trial of the stations on each other applies at once",
+          "[ui][settings][here]") {
+  using mov::app::OverlapTrial;
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QObject* const dialog = popup_named(rig.harness, "settingsDialog");
+  const OverlapTrial& trial = *rig.state().overlapTrial();
+  open_at(*dialog, "map");
+  const QString tree = rig.harness.accessibility_tree();
+  INFO(tree.toStdString());
+  CHECK(tree.contains(QStringLiteral("Heading \"Trial\"")));
+  CHECK(tree.contains(QStringLiteral("\"Stations on top of each other\"")));
+  CHECK(tree.contains(QStringLiteral("\"Open it on\"")));
+  QQuickItem* const version = item_named(rig.harness, "overlapVersionControl");
+  QQuickItem* const opens = item_named(rig.harness, "overlapOpensOnControl");
+  CHECK(version->property("currentIndex") == 0);
+  CHECK(opens->property("currentIndex") == 0);
+  REQUIRE(QMetaObject::invokeMethod(version, "activated", Q_ARG(int, 1)));
+  REQUIRE(QMetaObject::invokeMethod(opens, "activated", Q_ARG(int, 1)));
+  CHECK(trial.version() == OverlapTrial::Version::FlyOut);
+  CHECK(trial.opensOn() == OverlapTrial::OpensOn::FirstClick);
+  CHECK(version->property("currentIndex") == 1);
+  CHECK(opens->property("currentIndex") == 1);
 }
 
 // Decision 120: the units and the zone are one setting, applied at once to

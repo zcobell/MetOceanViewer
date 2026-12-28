@@ -39,6 +39,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/fly_out_layout.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
@@ -49,6 +50,7 @@
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
@@ -59,8 +61,10 @@
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/app/side_panel_state.hpp"
+#include "mov/app/station_choices.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/app/stations_here.hpp"
 #include "mov/app/usgs_key_setting.hpp"
 #include "mov/app/view_box.hpp"
 
@@ -182,6 +186,38 @@ struct StationMarkForeign {
   QML_FOREIGN(mov::app::StationMark)
   QML_VALUE_TYPE(stationMark)
   QML_STRUCTURED_VALUE
+};
+
+/// The stations that lie on each other, while one is picked
+/// (AppState::stationsHere).
+struct StationsHereForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StationsHere)
+  QML_NAMED_ELEMENT(StationsHere)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The rows of a few stations to choose from (StationsHere::rows).
+struct StationChoicesForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StationChoices)
+  QML_NAMED_ELEMENT(StationChoices)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Where the fly-out's discs stand (StationsHere::flyOut).
+struct FlyOutLayoutForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::FlyOutLayout)
+  QML_VALUE_TYPE(flyOutLayout)
+};
+
+/// The trial's choices (decision 154; AppState::overlapTrial).
+struct OverlapTrialForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::OverlapTrial)
+  QML_NAMED_ELEMENT(OverlapTrial)
+  QML_UNCREATABLE("Created by the composition")
 };
 
 /// A time range as the bar's Range field edits it: the selected station's

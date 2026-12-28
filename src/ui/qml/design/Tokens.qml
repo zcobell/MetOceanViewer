@@ -111,6 +111,9 @@ QtObject {
     // The same over satellite imagery, whose ground may be of any brightness:
     // textSecondary keeps 4.5:1 on it (test_tokens).
     readonly property real imageryOverlayOpacity: 0.9
+    // Over the map while the stations at one point fan out over it: its markers
+    // stay, dimmed.
+    readonly property color mapVeil: Qt.alpha(tokens.surfaceSolid, 0.55)
 
     // ---- lines (translucent: they darken or lighten what is under them) ---
 
@@ -275,6 +278,15 @@ QtObject {
     // up and to the right of a gauge at its largest (view::compare_letter_offset)
     // and 9 px in radius. A selected member's ring ends at 21.
     readonly property int mapMarkRadius: 24
+    // The stations here (decision 154): a disc with a source's color and glyph,
+    // the count on the selected station's label, and the list and its rows.
+    readonly property int stationDiscSize: 26
+    readonly property int moreCountHeight: 18
+    readonly property int stationListWidth: 360
+    readonly property int stationListRows: 8
+    readonly property int stationRowHeight: 46
+    // The lines from the point to the discs that fanned out.
+    readonly property real flyOutLineWidth: 1.5
     // The least width of the free map beside Details for which the open side
     // panel counts (docs/chart-design.md §7.1).
     readonly property int freeMapMinWidth: 120
