@@ -79,6 +79,9 @@ struct Wanted {
   std::optional<Samples> samples;
   /// Whether predictions can stand in for observations: not in an IMEDS file.
   bool stand_ins{};
+  /// Whether series computed from others go in: not in data
+  /// (docs/station-netcdf.md section 6).
+  bool computed{};
 };
 
 using Window = std::optional<core::TimeRange>;
@@ -136,15 +139,24 @@ struct Selection {
   /// for, which are not hidden from it.
   std::size_t offered{0};
   std::size_t asked{0};
+  /// Series are asked for, all of them computed, and those do not go in.
+  bool only_computed{false};
   std::vector<Contributor> contributors;
   std::vector<SkippedMember> skipped;
   /// The contributors with predictions for observations.
   std::vector<NamedMember> stand_ins;
 };
 
+bool is_computed(const SharedSeries& s) {
+  return s->origin() == SeriesOrigin::components;
+}
+
 /// The series that give the request something to write or draw (NoSamples).
 std::vector<SharedSeries> with_samples(std::vector<SharedSeries> series,
                                        const Wanted& wanted) {
+  if (not wanted.computed) {
+    std::erase_if(series, is_computed);
+  }
   if (wanted.samples) {
     std::erase_if(series, [&](const SharedSeries& s) {
       return not ends_of(*s, *wanted.samples);
@@ -161,6 +173,9 @@ Selection select(const StationSnapshot& chart, const Wanted& wanted) {
       std::views::transform(&ChartedSeries::series));
   Selection selection{.offered = chart.series.size(),
                       .asked = asked.size(),
+                      .only_computed = not wanted.computed and
+                                       not asked.empty() and
+                                       std::ranges::all_of(asked, is_computed),
                       .contributors = {},
                       .skipped = {},
                       .stand_ins = {}};
@@ -276,6 +291,9 @@ NothingReason nothing_reason(const Selection& chosen, const Wanted& wanted,
   }
   if (chosen.asked == 0) {
     return hidden;
+  }
+  if (chosen.only_computed) {
+    return NothingReason::only_computed;
   }
   if (not chosen.skipped.empty() and all_skipped_for<OnlyPredictions>(chosen)) {
     return NothingReason::only_predictions;
@@ -912,7 +930,8 @@ std::expected<ExportPlan, ExportProblem> plan_of(const DataExport& request,
   const Samples samples = samples_of(request, chart);
   return selected(chart, {.series = request.series,
                           .samples = samples,
-                          .stand_ins = request.format != DataFormat::imeds})
+                          .stand_ins = request.format != DataFormat::imeds,
+                          .computed = false})
       .and_then([&](Selection chosen) {
         return detail::ExportPlanner::data(request.format, std::move(chosen),
                                            samples);
@@ -924,7 +943,8 @@ std::expected<ExportPlan, ExportProblem> plan_of(const ImageExport& request,
                                                  const Snapshot& chart) {
   return selected(chart, {.series = SeriesChoice::shown,
                           .samples = drawn_samples(chart),
-                          .stand_ins = true})
+                          .stand_ins = true,
+                          .computed = true})
       .and_then([&](Selection chosen) {
         return detail::ExportPlanner::image(request.format, std::move(chosen),
                                             chart.window);

@@ -203,9 +203,18 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 ### 2.4 Components, errors, limits
 
 - **Wind and currents.** ADCIRC writes components, gauges give speed and direction. A layer with a
-  registered pair gets a speed column through `VectorSeries::magnitude`, and wind also the direction
-  it blows *from*, derived from `cartesian_direction`. On a projected grid the components are along
-  the grid's axes, which leaves the speed right and the direction unknown: speed only.
+  registered pair gets a speed, and wind also the direction it blows *from*. On a projected grid the
+  components are along the grid's axes, which leaves the speed right and the direction unknown: speed
+  only. A current gets a speed only: a velocity file of an older ADCIRC on a rotated pole would give a
+  wrong direction, and nothing in the file shows it (`docs/model-formats.md` §2.4).
+- **Speed and direction are computed for the station shown** (`core::derived_columns`,
+  `core::derive`; `inputs_of` in `src/app/displayed.cpp`), on the pool, with its display. The layer's
+  table holds what the file does. So the read limit below is of the whole table, Cancel has nothing
+  more to stop, and a session stores no derived column. A menu lists them without computing one. A
+  data export leaves them out (`view::SeriesOrigin`, `docs/station-netcdf.md` §6); an image draws
+  them.
+- **Winds at two heights** have one standard name, and which u is of which v is not known: a table
+  with a second column of a component's standard name gets neither speed nor direction.
 - A reader's error about an option (`cold_start_required`, `station_count_mismatch`) comes back to
   the pane with the field marked. Other errors are shown as now.
 - A read is limited to 2²⁷ values and 1 GiB, of memory or of text (`read_limits.hpp:31`). In ASCII

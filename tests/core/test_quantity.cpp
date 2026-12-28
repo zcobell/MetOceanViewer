@@ -161,6 +161,21 @@ TEST_CASE("QuantityId holds either a registry entry or a generic quantity",
   }
 }
 
+TEST_CASE("is_direction: a generic quantity by its standard name",
+          "[core][quantity]") {
+  const auto named = [](std::string_view standard_name) {
+    return mov::core::is_direction(QuantityId{generic("x", standard_name)});
+  };
+  CHECK(named("sea_water_velocity_to_direction"));
+  CHECK(named("sea_surface_wave_mean_from_direction"));
+  CHECK(named("direction_of_sea_ice_velocity"));
+  CHECK(not named("sea_surface_wave_directional_spread"));
+  CHECK(not named("wind_speed"));
+  CHECK(not named(""));
+  // The token says nothing.
+  CHECK(not mov::core::is_direction(QuantityId{generic("direction")}));
+}
+
 TEST_CASE("datum_applicable: water levels, and generic unless listed",
           "[core][quantity]") {
   CHECK(datum_applicable(QuantityId{GenericQuantity::value()}));

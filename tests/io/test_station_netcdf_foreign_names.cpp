@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,6 +26,8 @@
 #include "model_fixtures.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/vector_columns.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "mov/io/warning.hpp"
@@ -373,6 +376,51 @@ TEST_CASE("foreign: standard names that are exactly a registry quantity",
   CHECK(t.schema()[8].quantity() ==
         core::QuantityId{core::Quantity::air_pressure});
   CHECK(t.schema()[8].unit() == unit("mb"));
+}
+
+TEST_CASE("foreign: winds of two heights have no speed",
+          "[io][station_nc][foreign]") {
+  struct Wind {
+    const char* name;
+    const char* standard;
+    const char* units;  // nullptr: none is written
+  };
+  const auto derived = [](const std::vector<Wind>& winds) {
+    const auto read = read_spec(with([&winds](Cdf& f, int station, int sample) {
+      for (const Wind& wind : winds) {
+        f.var(wind.name, NC_DOUBLE, {station, sample});
+        f.text(wind.name, "standard_name", wind.standard);
+        if (wind.units != nullptr) {
+          f.text(wind.name, "units", wind.units);
+        }
+        f.put(wind.name, matrix(1.0));
+      }
+    }));
+    return core::to_vector(
+        core::derived_columns(read.value.table) |
+        std::views::transform([](const core::DerivedColumn& column) {
+          return std::string{core::token(column.meta().quantity())};
+        }));
+  };
+  constexpr const char* east = "eastward_wind";
+  constexpr const char* north = "northward_wind";
+  // Of each standard name the first with a unit is the registry's: here u100
+  // and v10.
+  CHECK(derived({{.name = "u10", .standard = east, .units = nullptr},
+                 {.name = "u100", .standard = east, .units = "m s-1"},
+                 {.name = "v10", .standard = north, .units = "m s-1"},
+                 {.name = "v100", .standard = north, .units = "m s-1"}})
+            .empty());
+  // And here u10 and v100.
+  CHECK(derived({{.name = "u10", .standard = east, .units = "m s-1"},
+                 {.name = "v100", .standard = north, .units = "m s-1"},
+                 {.name = "v10", .standard = north, .units = "m s-1"},
+                 {.name = "u100", .standard = east, .units = "m s-1"}})
+            .empty());
+  // One of each belongs together, whatever its name.
+  CHECK(derived({{.name = "u", .standard = east, .units = "m s-1"},
+                 {.name = "v", .standard = north, .units = "m s-1"}}) ==
+        std::vector<std::string>{"wind_speed", "wind_direction"});
 }
 
 TEST_CASE("foreign: a variable name that is no token gets a substitute",

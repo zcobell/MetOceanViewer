@@ -13,6 +13,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -223,6 +224,8 @@ class StationTable {
   /// The column whose quantity has this token, if any.
   [[nodiscard]] std::optional<ColumnIndex> column_of(
       const QuantityId& q) const noexcept;
+  [[nodiscard]] std::optional<ColumnIndex> column_of(
+      std::string_view token) const noexcept;
 
   /// The number of stations.
   [[nodiscard]] std::size_t size() const noexcept { return rows_.size(); }

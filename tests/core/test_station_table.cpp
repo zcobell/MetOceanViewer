@@ -165,6 +165,8 @@ TEST_CASE("column_of finds a column by quantity token",
   CHECK(t.column_of(Quantity::current_u) == std::optional{c0});
   CHECK(not t.column_of(Quantity::water_level).has_value());
   CHECK(not t.column_of(GenericQuantity::value()).has_value());
+  CHECK(t.column_of("current_v") == std::optional{c1});
+  CHECK(not t.column_of("current").has_value());
 }
 
 TEST_CASE("series(i, k) materializes one column", "[core][station_table]") {
