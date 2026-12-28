@@ -1186,6 +1186,15 @@ style A). The mockups are not in the repository.
      compare with it. Every tidal station of the bundled list that started at MLLW offers MSL
      (1,260 of them); Great Lakes gauges still start at IGLD85. The command line still has no
      default datum.
+152. **One button clears the comparison, with Undo (decided 2026-12-27, owner).** From two
+     stations on, the Compare card's header has "Remove all" (`playlist_remove`) where Details has
+     its star. It takes every station out at once and asks nothing. The emptied card says "5
+     stations removed from compare" and has Undo, which brings back the stations in their slots,
+     their parameters and datums, their lines shown or hidden, and the range as it was asked for.
+     Undo is there until a station is added, also when the card was closed and opened again. The
+     cross of one station still has no Undo (Q10). With it, a key held on a `Button` or an
+     `IconButton` presses it once, so that an Enter held on "Remove all" does not run into Undo.
+     `docs/chart-design.md` §6.3 and §7.3.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

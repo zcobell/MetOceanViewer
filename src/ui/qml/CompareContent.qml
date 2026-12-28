@@ -11,7 +11,8 @@ import MetOceanViewer.Design
 // DetailsFrame where Station mode has the DetailsPanel: the compared stations,
 // the selected one while it is not among them, their chart, with each one's
 // letter at its line's end, and how many of them have loaded. While none has a
-// line the chart's place says why.
+// line the chart's place says why. After "Remove all" it says so in the list's
+// place, with Undo, until a station is added.
 ColumnLayout {
     id: content
 
@@ -36,6 +37,12 @@ ColumnLayout {
             change();
     }
 
+    // Takes all stations out, and gives the focus to Undo.
+    function clear(byKeyboard: bool) {
+        content.panel.clear();
+        QuietFocus.give(undo, byKeyboard ? Qt.TabFocusReason : Qt.OtherFocusReason);
+    }
+
     QtObject {
         id: own
 
@@ -56,6 +63,35 @@ ColumnLayout {
 
         function onAnnounced(text: string) {
             content.Accessible.announce(text);
+        }
+    }
+
+    RowLayout {
+        objectName: "compareCleared"
+        Layout.fillWidth: true
+        visible: content.panel.canUndoClear
+        spacing: Tokens.space3
+
+        TextLabel {
+            objectName: "compareClearedText"
+            Layout.fillWidth: true
+            text: content.panel.clearedText
+            font.weight: Tokens.weightMedium
+        }
+
+        Button {
+            id: undo
+
+            objectName: "compareUndoClear"
+            variant: Button.Quiet
+            text: qsTr("Undo")
+            Accessible.name: content.panel.undoName
+            // It goes with its row: the focus goes to the list that is back.
+            onClicked: {
+                const byKeyboard = undo.visualFocus;
+                content.panel.undoClear();
+                members.take(byKeyboard);
+            }
         }
     }
 

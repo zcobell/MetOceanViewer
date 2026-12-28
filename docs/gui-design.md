@@ -479,7 +479,7 @@ AppState     (composition only: owns the view-models, holds no logic)
   FirstRun, Favorites, Recents, StationSearch, ReleaseCheck, SettingsPage, SidePanelState,
   UsgsKeySetting, AddData
 Compare      (composition only, owned by AppState)
-  CompareSet, CompareData, CompareChartFeed, ComparePanel, CompareAnnouncer
+  CompareSet, CompareData, CompareUndo, CompareChartFeed, ComparePanel, CompareAnnouncer
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 ```
 
@@ -547,7 +547,7 @@ marked ★ and ★★):
 | `Selection` | `changed` | `ComparePanel` (the candidate row) |
 | `CompareSet` | `added`, `removed`, `shownChanged`, `highlightedChanged` | `ComparePanel` (its rows, the candidate) |
 | `CompareData`, `CompareChartFeed` and its `Chart` | `stateChanged`, `rangeChanged`; `measureChanged`; `contentChanged` | `ComparePanel` (the rows' words, the title, the unit) |
-| `CompareSet`, `CompareData` | `added`, `addRefused`, `takenOut`, `layerForgotten`; `stateChanged` | `CompareAnnouncer` → `ComparePanel::announced` (QML) or `NotificationListModel` |
+| `CompareSet`, `CompareData` | `added`, `removed`, `letIn`, `addRefused`, `takenOut`, `layerForgotten`, `cleared`, `restored`; `stateChanged` | `CompareAnnouncer` → `ComparePanel::announced` (QML) or `NotificationListModel` |
 | `CompareSet` | `added`, `removed`, `choiceChanged` | `CompareData` (its members' fetches, on the next turn) |
 | `DisplaySetting` | `changed` | `Details`, `CompareData` (they display what they hold again) |
 | `CompareData` | `stateChanged`, `rangeChanged` | `CompareChartFeed` (the lines, the window) |
@@ -556,6 +556,10 @@ marked ★ and ★★):
 | `CompareChartFeed`'s `Chart` | `visibilityChanged` (the chart's legend) | `CompareChartFeed`, which calls `CompareSet::set_shown` ★★ |
 | `CompareData` | calls `CompareSet::adopt(id, station, SiteSeries, now)`; reads `Details::state()` (the seed) and `ProjectLayerListModel::find` (a project station's data) | `CompareSet` (USGS menus; emits nothing) |
 | `ComparePanel` | `add(ref)`, `remove(id)`, `set_shown(id, shown)`, `highlight(id)` | `CompareSet` |
+| `ComparePanel` | `clear()`, `undo()` | `CompareUndo` |
+| `CompareUndo` | `clear()`, `put_back(kept)`; `set_range` | `CompareSet`; `CompareData` |
+| `CompareSet`, `ProjectLayerListModel`, `StationLayers` | `added`; `removed(id)`; `installed(source)` | `CompareUndo` (the offer ends, loses the layer's stations, relists the choices) |
+| `CompareUndo` | `offerChanged` | `ComparePanel` (the emptied card's words) |
 | `ComparePanel` | `set_measure`; `retry(id)`, `cancel(id)`, `set_range` | `CompareChartFeed`; `CompareData` |
 | `ComparePanel` | `start_with(choice)`, then `select(ref, fly_to)` | `Query`, `Selection` (a member's Details) |
 | `ProjectLayerListModel` | `removed(id)` | `Selection`, `CompareSet` (`forget_layer`) |
@@ -1119,7 +1123,8 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 
 **`Details`** shows:
 - **Header:** provider and station type, name, id and position, a favorite star (an
-  outline, filled for a favorite; §4.8), Export (the export dialog,
+  outline, filled for a favorite; §4.8; in Compare mode "Remove all" has its place,
+  `docs/chart-design.md` §7.3), Export (the export dialog,
   `docs/chart-design.md` §7.4; enabled with a chart to export, or an export to cancel), Expand
   (the chart over the window, §7.2 there; enabled with a chart) and a close button.
 - **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
@@ -2696,6 +2701,11 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   icons and placeholders inside a control are `Accessible.ignored`; the control carries the
   name. A disabled control is drawn at `disabledOpacity`. Return and the keypad's Enter
   call `click()`, since Qt's buttons take only Space.
+- **A held key presses once** (`Button`, `IconButton`; D152). A press can put the focus on another
+  button, which the repeats would press: an Enter held on "Remove all" would go on to its Undo.
+  Return and Enter act on the first press only. Space acts on its release, and X11 and Wayland tell
+  a repeat as a release and a press, so the repeats of Space are left out too
+  (`tests/ui/held_key.hpp`).
 - **API.** `Button { variant: Button.Primary; glyph: Icons.add; text: … }`, its
   variants an enum, `Secondary` by default. `IconButton` requires `glyph` and `text`; the
   text is drawn only as its `ToolTip`, shown on hover and on keyboard focus. A checkable

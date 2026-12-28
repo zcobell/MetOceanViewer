@@ -82,6 +82,7 @@ QtObject {
     readonly property string note_add: "\ue89c"
     readonly property string open_in_full: "\uf1ce"
     readonly property string picture_as_pdf: "\ue415"
+    readonly property string playlist_remove: "\ueb80"
     readonly property string progress_activity: "\ue9d0"
     readonly property string recenter: "\uf4c0"
     readonly property string refresh: "\ue5d5"
