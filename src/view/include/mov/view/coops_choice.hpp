@@ -34,7 +34,7 @@ class CoopsChoice {
   /// and datum (core::coops::default_query): observed against predicted at
   /// 6 minutes for a gauge, its first met product or air gap for a met or
   /// air-gap station, predictions at 6 minutes for a prediction-only one;
-  /// MLLW if served, else the next of core::coops::default_datum_order.
+  /// MSL if served, else the next of core::coops::default_datum_order.
   /// nullopt when the station offers nothing (no catalog keeps such a
   /// station, decision 91).
   [[nodiscard]] static std::optional<CoopsChoice> start(

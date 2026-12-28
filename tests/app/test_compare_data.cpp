@@ -880,7 +880,7 @@ TEST_CASE("a seeded member is fetched for another range",
   CHECK(rig.fetched(id).request.range == core::QueryRange{settled_range()});
   // A changed choice then asks again over that range.
   install_pensacola(rig, R"({"observed": ["six_minute"],
-      "datums_offered": ["MSL"], "datums": {}})");
+      "datums_offered": ["MLLW"], "datums": {"MLLW": -0.188}})");
   rig.turn();
   REQUIRE(rig.land());
   CHECK(rig.fetched(id).requested == settled_range().range);
@@ -934,7 +934,7 @@ TEST_CASE("a changed choice aborts the request before it",
   REQUIRE(mov::test::drive_until([&] { return rig.sent() == 1; }, 10s));
   const HttpRequest old = rig.fake.log->requests.front();
   install_pensacola(rig, R"({"observed": ["six_minute"],
-      "datums_offered": ["MSL"], "datums": {}})");
+      "datums_offered": ["MLLW"], "datums": {"MLLW": -0.188}})");
   rig.turn();
   REQUIRE(mov::test::drive_until(
       [&] {
@@ -944,7 +944,7 @@ TEST_CASE("a changed choice aborts the request before it",
       10s));
   CHECK_FALSE(rig.fake.transport->complete(old.url.toString(), answer(old)));
   const HttpRequest latest = rig.fake.log->requests.back();
-  CHECK(latest.url.toString().contains(QStringLiteral("MSL")));
+  CHECK(latest.url.toString().contains(QStringLiteral("MLLW")));
   REQUIRE(rig.fake.transport->complete(QString{}, answer(latest)));
   REQUIRE(rig.land());
   CHECK(rig.ready(id).shown->series().series.size() == 1);
@@ -962,7 +962,7 @@ TEST_CASE("data are labelled with the request that brought them",
       view::station_choice(rig.set.find(id)->choice);
   rig.compare->set_range(settled_range());
   install_pensacola(rig, R"({"observed": ["six_minute"],
-      "datums_offered": ["MSL"], "datums": {}})");
+      "datums_offered": ["MLLW"], "datums": {"MLLW": -0.188}})");
   REQUIRE(view::station_choice(rig.set.find(id)->choice) != asked);
   REQUIRE(mov::test::drive_until(
       [&] {
@@ -1049,7 +1049,7 @@ TEST_CASE("cancel ends a member wherever it is on its way",
   rig.compare->set_range(settled_range());
   rig.time.advance(CompareData::range_settle);
   install_pensacola(rig, R"({"observed": ["six_minute"],
-      "datums_offered": ["MSL"], "datums": {}})");
+      "datums_offered": ["MLLW"], "datums": {"MLLW": -0.188}})");
   rig.display.chooseUnits(1);
   rig.turn();
   CHECK(rig.shows<Cancelled>(id));
@@ -1141,7 +1141,7 @@ TEST_CASE("units and zone show the series held again, and fetch nothing",
   };
   REQUIRE(mov::test::drive_until(all_current, 30s));
   const Ready english = rig.ready(gauge);
-  CHECK(english.shown->text().unit_line == QStringLiteral("ft above MLLW"));
+  CHECK(english.shown->text().unit_line == QStringLiteral("ft above MSL"));
   CHECK(source_of(english.arrival) == source_of(metric.arrival));
   // A zone alone words the same series.
   rig.set_zone("UTC");

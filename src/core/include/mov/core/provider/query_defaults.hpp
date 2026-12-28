@@ -20,13 +20,13 @@
 /// and the first entry the station offers.
 namespace mov::core::coops {
 
-/// MLLW, then the tidal datums from high to low, NAVD88 and IGLD85, and the
-/// station datum last. A station with an observed series serves STND and
+/// MSL, which modelers compare with (decision 151), then MLLW, the other tidal
+/// datums from high to low, NAVD88 and IGLD85, and the station datum last. A station with an observed series serves STND and
 /// one without serves MSL (serves), so the order always holds a datum the
 /// station serves.
 inline constexpr std::array default_datum_order{
-    Datum::mllw, Datum::mhhw,   Datum::mhw,    Datum::mtl, Datum::msl,
-    Datum::mlw,  Datum::navd88, Datum::igld85, Datum::stnd};
+    Datum::msl, Datum::mllw,   Datum::mhhw,   Datum::mhw, Datum::mtl,
+    Datum::mlw, Datum::navd88, Datum::igld85, Datum::stnd};
 static_assert(default_datum_order.size() == every_datum.size() and
               std::ranges::is_permutation(default_datum_order, every_datum) and
               default_datum_order.back() == Datum::stnd);

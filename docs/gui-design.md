@@ -975,8 +975,8 @@ zone `DisplaySetting::changed`: Details shows what it holds again.
 **Defaults for a newly selected station** (`core` default orders; `coops::default_query`
 and `usgs::default_query` build the whole query, `nullopt` for a station with nothing to
 offer):
-- **CO-OPS gauge:** observed against predicted at 6-minute interval, at MLLW if offered,
-  else the first offered datum (a gauge serves STND, listed or not).
+- **CO-OPS gauge:** observed against predicted at 6-minute interval, at MSL if offered
+  (decision 151), else the first offered datum (a gauge serves STND, listed or not).
 - **CO-OPS met or air-gap station:** its first met product (wind, pressure, the
   temperatures, then the rest), else air gap, even when it also has harmonic predictions.
 - **CO-OPS prediction-only station:** predictions at 6-minute interval with the same datum

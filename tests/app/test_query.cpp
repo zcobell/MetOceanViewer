@@ -208,7 +208,7 @@ TEST_CASE("the CO-OPS menus and defaults follow the selected station type",
     CHECK(q.parameterNote().isEmpty());
   };
   starts_at("8729840",
-            {.product = "Water level", .datum = "MLLW", .datum_applies = true});
+            {.product = "Water level", .datum = "MSL", .datum_applies = true});
   starts_at(
       "8735180",
       {.product = "Air pressure", .datum = "MSL", .datum_applies = false});
@@ -228,9 +228,9 @@ TEST_CASE("the CO-OPS menus and defaults follow the selected station type",
         "Tidal");
   CHECK(datums.data(datums.index(3), mov::app::MenuListModel::GroupRole) ==
         "Geodetic and station");
-  CHECK(datums.data(datums.index(2), mov::app::MenuListModel::ChosenRole)
+  CHECK(datums.data(datums.index(1), mov::app::MenuListModel::ChosenRole)
             .toBool());
-  CHECK(datums.chosenIndex() == 2);
+  CHECK(datums.chosenIndex() == 1);
   const mov::app::MenuListModel& products = *q.productMenu();
   CHECK(products.data(products.index(0), mov::app::MenuListModel::GroupRole) ==
         "Water level");

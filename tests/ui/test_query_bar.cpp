@@ -297,18 +297,18 @@ TEST_CASE("The Details bar at a CO-OPS station: Parameter, Datum, Range",
 
   CHECK(field(harness, "queryBar")->isVisible());
   CHECK(text_of(harness, "parameterField") == QStringLiteral("Water level"));
-  CHECK(text_of(harness, "datumField") == QStringLiteral("MLLW"));
+  CHECK(text_of(harness, "datumField") == QStringLiteral("MSL"));
   CHECK(text_of(harness, "rangeField") == QStringLiteral("Last 3 days"));
   // Screen readers hear each field's label and value, the value's meaning
   // as its description.
   CHECK(name_of(*field(harness, "parameterField")) ==
         QStringLiteral("Parameter: Water level"));
   CHECK(name_of(*field(harness, "datumField")) ==
-        QStringLiteral("Datum: MLLW"));
+        QStringLiteral("Datum: MSL"));
   CHECK(name_of(*field(harness, "rangeField")) ==
         QStringLiteral("Range: Last 3 days, up to now"));
   CHECK(mov::test::accessible_description(*field(harness, "datumField")) ==
-        QStringLiteral("Mean lower low water"));
+        QStringLiteral("Mean sea level"));
 
   SECTION("Tab: the header's buttons, then Parameter, Datum and Range") {
     QQuickItem* const close = item_named(harness, "detailsCloseButton");
@@ -368,6 +368,7 @@ TEST_CASE("The Details bar at a CO-OPS station: Parameter, Datum, Range",
     mov::test::open_from_keyboard(harness, *field(harness, "datumField"),
                                   *popup);
     // Five datums: no filter field, the list takes the keys.
+    harness.press_key(Qt::Key_Down);  // MLLW
     harness.press_key(Qt::Key_Down);  // NAVD88
     harness.press_key(Qt::Key_Return);
     REQUIRE(mov::test::wait_until_closed(*popup));
@@ -487,21 +488,21 @@ TEST_CASE("A failed fetch keeps the Details bar", "[ui][details][query-bar]") {
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Failed);
   CHECK(field(harness, "queryBar")->isVisible());
-  CHECK(text_of(harness, "datumField") == QStringLiteral("MLLW"));
+  CHECK(text_of(harness, "datumField") == QStringLiteral("MSL"));
   CHECK(reason_of(harness, "datumField").isEmpty());
   // Another datum is a new request: the way out of a failure.
   const auto sent = rig.fake.log->requests.size();
   QObject* const popup = menu_popup(harness, "datumField");
   harness.click(*field(harness, "datumField"));
   REQUIRE(mov::test::wait_until_opened(*popup));
-  harness.press_key(Qt::Key_Up);  // MSL
+  harness.press_key(Qt::Key_Down);  // MLLW
   harness.press_key(Qt::Key_Return);
   REQUIRE(mov::test::wait_until_closed(*popup));
-  CHECK(text_of(harness, "datumField") == QStringLiteral("MSL"));
+  CHECK(text_of(harness, "datumField") == QStringLiteral("MLLW"));
   rig.time.advance(0ms);  // the edit's fetch starts in the next turn
   REQUIRE(rig.settle());
   CHECK(rig.fake.log->requests.size() > sent);
-  CHECK(rig.fake.log->urls().back().contains(QStringLiteral("datum=MSL")));
+  CHECK(rig.fake.log->urls().back().contains(QStringLiteral("datum=MLLW")));
   CHECK(field(harness, "queryBar")->isVisible());
 }
 
@@ -1003,7 +1004,7 @@ TEST_CASE("The units quick menu edits the one setting",
   QQuickItem* const button = item_named(harness, "unitsButton");
   CHECK(name_of(*button) == QStringLiteral("Units and time zone"));
   CHECK(mov::test::accessible_description(*button) ==
-        QStringLiteral("m above MLLW, UTC"));
+        QStringLiteral("m above MSL, UTC"));
   auto* const menu = button->findChild<QObject*>(QStringLiteral("unitsMenu"));
   REQUIRE(menu != nullptr);
   mov::test::open_from_keyboard(harness, *button, *menu);
@@ -1028,7 +1029,7 @@ TEST_CASE("The units quick menu edits the one setting",
           mov::core::UnitSystem::english);
     REQUIRE(mov::test::drive_until(
         [&rig] {
-          return rig.details.unitLine() == QStringLiteral("ft above MLLW");
+          return rig.details.unitLine() == QStringLiteral("ft above MSL");
         },
         10s));
     rig.time.advance(0ms);  // a fetch would start in the next turn
@@ -1184,7 +1185,7 @@ TEST_CASE("At the card's width the Details bar and units line elide nothing",
   // The units line: the unit and datum whole, the zone as "UTC".
   const QQuickItem* const units = field(harness, "unitsButton");
   for (const QString& text :
-       {QStringLiteral("m above MLLW"), QStringLiteral("· UTC")}) {
+       {QStringLiteral("m above MSL"), QStringLiteral("· UTC")}) {
     INFO(text.toStdString());
     const QList<const QQuickItem*> labels = shown_texts(*units, text);
     REQUIRE(labels.size() == 1);

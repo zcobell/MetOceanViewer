@@ -818,7 +818,7 @@ What the app's query (the Details bar) asks and how each catalog station is type
 
   Each result converts to `ProviderRequest`, the variant of the three request types.
 - **Defaults** (§4.7), each an order of preference and the first entry the station offers:
-  - `coops::default_datum` takes the first datum of MLLW, MHHW, MHW, MTL, MSL, MLW,
+  - `coops::default_datum` takes the first datum of MSL, MLLW, MHHW, MHW, MTL, MLW,
     NAVD88, IGLD85, STND that the station `serves` (`offered` uses the same predicate).
     A station with an observed series serves STND and the datums it lists; one without
     serves its table's datums, or MSL alone with no table. Either way STND or MSL is in

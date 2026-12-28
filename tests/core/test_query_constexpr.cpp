@@ -438,23 +438,26 @@ TEST_CASE("an NDBC query becomes standard met over its range",
                      at_ms(INT64_MIN)) == std::unexpected{RangeOutOfBounds{}});
 }
 
-TEST_CASE("the CO-OPS default datum is MLLW, else the first offered",
+TEST_CASE("the CO-OPS default datum is MSL, else the first offered",
           "[core][query][constexpr]") {
-  STATIC_REQUIRE(coops::default_datum(gauge()) == Datum::mllw);
+  STATIC_REQUIRE(coops::default_datum(gauge()) == Datum::msl);
   STATIC_REQUIRE(coops::default_datum(great_lakes()) == Datum::igld85);
   // A station without an observed series: MSL when it has no table.
   STATIC_REQUIRE(coops::default_datum(prediction_only()) == Datum::msl);
   STATIC_REQUIRE(coops::default_datum(big_salt_lake()) == Datum::msl);
   STATIC_REQUIRE(coops::default_datum(prediction_only_with_table()) ==
-                 Datum::mllw);
+                 Datum::msl);
   // A gauge with no datum listed: STND.
   STATIC_REQUIRE(coops::default_datum(station_kind(1)) == Datum::stnd);
-  constexpr CoopsCaps no_mllw = [] {
+  constexpr auto gauge_at = [](coops::DatumSet offered) {
     CoopsCaps caps = gauge();
-    caps.datums_offered = {Datum::navd88, Datum::mhw, Datum::msl};
+    caps.datums_offered = offered;
     return caps;
-  }();
-  STATIC_REQUIRE(coops::default_datum(no_mllw) == Datum::mhw);
+  };
+  STATIC_REQUIRE(coops::default_datum(gauge_at(
+                     {Datum::navd88, Datum::mhw, Datum::mllw})) == Datum::mllw);
+  STATIC_REQUIRE(coops::default_datum(
+                     gauge_at({Datum::navd88, Datum::mhw})) == Datum::mhw);
   // Every default is offered: water level at it is never refused for the
   // datum.
   STATIC_REQUIRE(
@@ -574,7 +577,7 @@ TEST_CASE("the CO-OPS default query", "[core][query][constexpr]") {
   constexpr core::QueryRange latest = Latest{.span = one_day};
   STATIC_REQUIRE(
       coops::default_query(gauge(), latest) ==
-      coops::Query{.range = latest, .product = paired6, .datum = Datum::mllw});
+      coops::Query{.range = latest, .product = paired6, .datum = Datum::msl});
   STATIC_REQUIRE(coops::default_query(great_lakes(), latest) ==
                  coops::Query{.range = latest,
                               .product = observed6,
@@ -593,7 +596,7 @@ TEST_CASE("the CO-OPS default query", "[core][query][constexpr]") {
   STATIC_REQUIRE(coops::default_query(prediction_only_with_table(), latest) ==
                  coops::Query{.range = latest,
                               .product = predicted6,
-                              .datum = Datum::mllw});
+                              .datum = Datum::msl});
   // A default query is a request.
   STATIC_REQUIRE(coops::default_query(gauge(), latest)
                      .transform([](const coops::Query& q) {
