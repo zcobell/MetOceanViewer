@@ -159,8 +159,9 @@ namespace {
   const auto layers = mov::core::to_vector(
       projects.layers() |
       std::views::transform([&projects](const mov::app::ProjectLayer& layer) {
-        return view::SourceLayer{.payload = &stations_of(layer)->data->payload,
-                                 .rings = projects.rings(layer.id)};
+        return view::SourceLayer{
+            .payload = &stations_of(layer)->data()->payload,
+            .rings = projects.rings(layer.id)};
       }));
   return QString::fromStdString(view::project_source(layers));
 }

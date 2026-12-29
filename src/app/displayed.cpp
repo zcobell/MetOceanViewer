@@ -213,20 +213,24 @@ namespace {
         const core::ColumnIndex column{k};
         // Neither a table's times nor a shift reach the end of the times. If
         // one ever did, this throws and the display ends Failed.
-        SeriesInput out = input(view::adjusted(table.series(station, column),
-                                               project.settings, column)
-                                    .value());
-        out.note = layer_words::legend_note(locale, table.schema()[k],
-                                            project.settings, column, units)
-                       .toStdString();
+        const core::TimeSeries& read = table.series(station, column);
+        SeriesInput out =
+            input(view::adjusted(read, project.settings, column).value());
+        out.note = layer_words::series_note(locale, table.schema()[k],
+                                            project.settings, column, units);
+        // Of the values as read: the sums have the noise of their addition.
+        out.digits =
+            view::adjusted_digits(view::digits_of(read), table.schema()[k],
+                                  project.settings.column(column));
         return out;
       }));
   // Computed here, for the station shown, and not when the file is read: the
   // layer holds what its file does. From the file's own components, in the
   // units that the user states, and later as the layer is: to add to one
   // component says nothing of the wind.
-  const std::string note =
-      layer_words::later(locale, project.settings.later()).toStdString();
+  const view::SeriesNote note{
+      .moved =
+          layer_words::later(locale, project.settings.later()).toStdString()};
   std::ranges::transform(
       core::derived_columns(
           view::stated_schema(table.schema(), project.settings)),

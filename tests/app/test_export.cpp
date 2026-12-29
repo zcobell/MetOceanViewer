@@ -501,13 +501,69 @@ TEST_CASE("an export writes station netCDF in canonical units, and says so",
   CHECK(read_bytes(dir / "a.nc") == read_bytes(dir / "direct.nc"));
 }
 
+TEST_CASE("an export says what the user did to its series", "[app][export]") {
+  const ScratchDir dir;
+  Rig rig;
+  const view::LayerId id = mov::test::app::add_table(
+      rig.projects, mov::test::app::run_table(), QStringLiteral("run"));
+  const app::StationLayer& layer = *app::stations_of(*rig.projects.find(id));
+  auto fields = layer.set().series.fields();
+  fields.later = std::chrono::hours{1};
+  fields.columns[0].shift =
+      view::Raise{core::Length::in(0.12, core::LengthUnit::meter)};
+  fields.columns[2].stated.unit = core::SpeedUnit::knot;
+  REQUIRE(rig.projects.set_series(id, fields));
+  const app::Displayed shown = app::derive_display(
+      {.source = app::ProjectSeries{.layer = layer.data(),
+                                    .station = 0,
+                                    .settings = layer.set().series},
+       .inputs = {.units = core::UnitSystem::metric, .column = std::nullopt}},
+      {.owner = view::ProjectStationRef{.layer = id, .station = 0},
+       .requested = {},
+       .zone = QTimeZone::utc(),
+       .now = rig.time.now()});
+  rig.chart.set_content(shown.chart(), app::Reset{});
+
+  const QString raised =
+      QStringLiteral("Water level: raised 0.12 m, 1 h later");
+  // In every format: a CSV cannot say it itself.
+  for (const Format format :
+       {Format::Csv, Format::StationNetcdf, Format::Png}) {
+    CAPTURE(format);
+    const QStringList told = rig.exporter->altered(Scope::Station, format,
+                                                   Series::All, Range::Whole);
+    REQUIRE(told.size() == 3);
+    CHECK(told[0] == raised);
+    CHECK(told[1] == QStringLiteral("Wind speed: 1 h later"));
+    CHECK(told[2].endsWith(
+        QStringLiteral(": 1 h later; unit kt stated by the user")));
+  }
+  rig.save(Format::StationNetcdf, dir / "a.nc", Series::All);
+  rig.finish();
+  CHECK(rig.details().contains(raised));
+
+  // The file says it too, whoever gets it.
+  const auto prepared = rig.tables({.format = view::DataFormat::station_netcdf,
+                                    .series = view::SeriesChoice::all,
+                                    .range = view::RangeChoice::whole});
+  const auto& netcdf = std::get<view::StationNetcdfTable>(prepared);
+  const std::string comment = mov::test::must(netcdf.comment);
+  CHECK(comment.starts_with(
+      "Pensacola (Pensacola), Water level: raised 0.12 m, 1 h later\n"));
+  REQUIRE(io::write_station_netcdf(
+              dir / "direct.nc", netcdf.table, {.comment = comment},
+              std::chrono::floor<std::chrono::seconds>(rig.time.now()))
+              .has_value());
+  CHECK(read_bytes(dir / "a.nc") == read_bytes(dir / "direct.nc"));
+}
+
 TEST_CASE("an export of a model's wind holds the file's own columns",
           "[app][export]") {
   const ScratchDir dir;
   Rig rig;
   const view::LayerId id = mov::test::app::add_table(
       rig.projects, mov::test::app::wind_table(), QStringLiteral("fort.72"));
-  const auto layer = app::stations_of(*rig.projects.find(id))->data;
+  const auto layer = app::stations_of(*rig.projects.find(id))->data();
   const app::Displayed shown = app::derive_display(
       {.source = mov::test::app::series_as_read(layer, 0),
        .inputs = {.units = core::UnitSystem::metric, .column = std::nullopt}},

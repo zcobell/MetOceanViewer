@@ -21,6 +21,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/value_digits.hpp"
 
 /// What the user says of the series of a file, and how they are moved
 /// (docs/phase6-design.md section 2.2). The file and its table stay as they
@@ -43,26 +44,28 @@ struct Raise {
   core::Length by;
   friend constexpr bool operator==(const Raise&, const Raise&) = default;
 };
-/// The heights are put on another datum: `by` is the height of theirs above
-/// `onto` (core::rebase).
+/// The heights are put on another datum: `by` is the height of `from`, the one
+/// they are on, above `onto` (core::rebase). It is of these two only, so
+/// heights that turn out to be on another than `from` do not take it.
 struct Rebase {
+  core::VerticalDatum from;
   core::Length by;
   core::VerticalDatum onto;
   friend constexpr bool operator==(const Rebase&, const Rebase&) = default;
 };
-/// A series that is no height moves by `by`, in its own unit.
+/// A series that is no height moves by `by` in `unit`, which is its own; none
+/// for a series whose unit nobody says. So 5 kn never become 5 m/s when the
+/// unit is stated anew. A direction in degrees stays in [0, 360).
 struct PlainOffset {
   double by;
-  friend constexpr bool operator==(const PlainOffset&,
-                                   const PlainOffset&) = default;
+  std::optional<core::Unit> unit{};
+  friend bool operator==(const PlainOffset&, const PlainOffset&) = default;
 };
 using ColumnShift = std::variant<Raise, Rebase, PlainOffset>;
 
 /// The settings of one of a layer's columns.
 struct ColumnSettings {
   ColumnStatement stated{};
-  /// Multiplies and offsets the values before the shift, in their own unit.
-  core::Calibration scale{};
   std::optional<ColumnShift> shift{};
   friend bool operator==(const ColumnSettings&,
                          const ColumnSettings&) = default;
@@ -80,6 +83,9 @@ enum class SettingsFault : std::uint8_t {
   quantity_taken,
   /// The unit does not measure the quantity: m/s for a water level.
   unit_of_another_kind,
+  /// It leaves values above a datum in a unit that is no length: "kn above
+  /// MSL".
+  datum_without_length,
   /// The quantity has no vertical datum.
   no_datum_for_quantity,
   /// STND, each station's own zero (core::comparable_across_stations).
@@ -90,6 +96,14 @@ enum class SettingsFault : std::uint8_t {
   is_a_height,
   /// Rebase of heights whose datum is not known.
   no_datum_to_leave,
+  /// Rebase from another datum than the one the heights are on.
+  leaves_another_datum,
+  /// Rebase of heights on STND: one length cannot be right at every station.
+  leaves_station_datum,
+  /// Rebase onto the datum that the heights are on.
+  same_datum,
+  /// PlainOffset in another unit than the column's.
+  offset_in_another_unit,
   /// An offset that is not finite, or is not in the column's unit.
   not_finite,
   /// A time shift beyond the times a file can hold.
@@ -103,6 +117,38 @@ struct SettingsError {
   std::optional<core::ColumnIndex> column{};
   friend bool operator==(const SettingsError&, const SettingsError&) = default;
 };
+
+/// Whether `fault` is of a shift, and not of what is stated.
+[[nodiscard]] bool is_of_shift(SettingsFault fault) noexcept;
+
+/// What a file says of one thing of a series.
+enum class FileSays : std::uint8_t {
+  /// What it is, so it cannot be stated.
+  known,
+  /// Nothing: the user can state it.
+  open,
+  /// There is no such thing: a wind speed has no datum.
+  not_applicable,
+};
+/// What can be stated of a column, once `stated` is: a quantity or a unit
+/// decides whether there is a datum.
+struct ColumnFields {
+  FileSays quantity;
+  FileSays unit;
+  FileSays datum;
+  friend bool operator==(const ColumnFields&, const ColumnFields&) = default;
+};
+[[nodiscard]] ColumnFields fields_of(const core::SeriesMeta& meta,
+                                     const ColumnStatement& stated);
+
+/// What the user says the series measures, else what the file says.
+[[nodiscard]] core::QuantityId quantity_with(const core::SeriesMeta& meta,
+                                             const ColumnStatement& stated);
+
+/// `stated` without the unit and the datum that do not go with the rest of it:
+/// what is left when the user states another quantity or unit.
+[[nodiscard]] ColumnStatement without_misfits(const core::SeriesMeta& meta,
+                                              ColumnStatement stated);
 
 /// Whether the series are heights: they can have a datum and have a unit of
 /// length. Only these are raised or put on another datum.
@@ -127,7 +173,8 @@ class SeriesSettings {
   };
 
   /// `fields` if they fit `schema`; else the first fault, the columns in their
-  /// order and the time last.
+  /// order and the time last. A Raise or a PlainOffset by 0 is no shift, so
+  /// the settings have none; a Rebase by 0 is one.
   [[nodiscard]] static std::expected<SeriesSettings, SettingsError> make(
       std::span<const core::SeriesMeta> schema, Fields fields);
   /// Those that leave every series as the file has it.
@@ -166,6 +213,7 @@ class SeriesSettings {
 [[nodiscard]] core::SeriesMeta stated_meta(const core::SeriesMeta& meta,
                                            const ColumnStatement& stated);
 /// What the series are once adjusted: stated_meta, on the datum of a Rebase.
+/// Precondition: as stated_meta.
 [[nodiscard]] core::SeriesMeta adjusted_meta(const core::SeriesMeta& meta,
                                              const ColumnSettings& settings);
 
@@ -175,16 +223,25 @@ class SeriesSettings {
     std::span<const core::SeriesMeta> schema, const SeriesSettings& settings);
 
 /// `value`, one of the column's as the file has it, once adjusted.
+/// Precondition: as adjusted_meta.
 [[nodiscard]] double adjusted_value(double value, const core::SeriesMeta& meta,
                                     const ColumnSettings& settings);
 
 /// `series`, column `k` of a station, with the settings: the statement, the
-/// scale, the shift and the time, in this order. A value that overflows
+/// shift and the time, in this order. A value that overflows
 /// becomes Missing. Fails only for a time beyond 64 bits, which no series of
 /// a core::StationTable has. Precondition: `settings` were made with the
 /// schema of its table. O(n): run it on the pool.
 [[nodiscard]] std::expected<core::TimeSeries, core::TimeOverflow> adjusted(
     core::TimeSeries series, const SeriesSettings& settings,
     core::ColumnIndex k);
+
+/// The digits of the values of column `k` once adjusted, of which `as_read` are
+/// those the file has: a shift adds its own, as an amount of metres or of feet,
+/// whichever needs fewer. Asked of the adjusted values themselves, floats that
+/// moved would seem computed.
+[[nodiscard]] ValueDigits adjusted_digits(ValueDigits as_read,
+                                          const core::SeriesMeta& meta,
+                                          const ColumnSettings& settings);
 
 }  // namespace mov::view

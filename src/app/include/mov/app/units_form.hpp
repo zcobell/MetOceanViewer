@@ -11,16 +11,16 @@
 #include <optional>
 #include <vector>
 
+#include "mov/app/edited_series.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/units.hpp"
-#include "mov/view/layer_id.hpp"
 #include "mov/view/series_settings.hpp"
 
 namespace mov::app {
 
+class LayerKey;
 class ProjectLayerListModel;
-struct ProjectLayer;
-struct StationLayer;
+class StationLayer;
 
 /// One thing a file says of a series, or that the user states because it does
 /// not. QML's name is `statedField`.
@@ -57,14 +57,17 @@ class UnitsForm : public QObject {
   /// As ShiftForm::active.
   Q_PROPERTY(bool active READ active NOTIFY changed FINAL)
   Q_PROPERTY(QString layerName READ layerName NOTIFY changed FINAL)
-  /// The layer's series as the file names them, and the one edited.
+  /// The layer's series, and the one edited.
   Q_PROPERTY(QStringList columnNames READ columnNames NOTIFY changed FINAL)
   Q_PROPERTY(int column READ column WRITE setColumn NOTIFY changed FINAL)
   Q_PROPERTY(mov::app::StatedField quantity READ quantity NOTIFY changed FINAL)
   Q_PROPERTY(mov::app::StatedField unit READ unit NOTIFY changed FINAL)
   Q_PROPERTY(mov::app::StatedField datum READ datum NOTIFY changed FINAL)
-  /// The file leaves nothing out, of any column: there is nothing to state.
+  /// The file leaves nothing out of the series edited: there is nothing to
+  /// state.
   Q_PROPERTY(bool complete READ complete NOTIFY changed FINAL)
+  /// Something is entered that the layer does not have.
+  Q_PROPERTY(bool edited READ edited NOTIFY changed FINAL)
   /// Why it cannot be applied; empty when it can.
   Q_PROPERTY(QString problem READ problem NOTIFY changed FINAL)
 
@@ -78,11 +81,11 @@ class UnitsForm : public QObject {
   ~UnitsForm() override;
 
   /// As ShiftForm's.
-  Q_INVOKABLE void open(int row);
+  Q_INVOKABLE void open(const mov::app::LayerKey& layer);
   Q_INVOKABLE void close();
   Q_INVOKABLE bool apply();
-  /// States a row of the field's choices. Another quantity keeps the unit and
-  /// the datum that go with it, and clears the others.
+  /// States a row of the field's choices. Another quantity or unit keeps what
+  /// goes with it, and clears the rest (view::without_misfits).
   Q_INVOKABLE void chooseQuantity(int row);
   Q_INVOKABLE void chooseUnit(int row);
   Q_INVOKABLE void chooseDatum(int row);
@@ -90,12 +93,15 @@ class UnitsForm : public QObject {
   [[nodiscard]] bool active() const { return stations() != nullptr; }
   [[nodiscard]] QString layerName() const;
   [[nodiscard]] QStringList columnNames() const;
-  [[nodiscard]] int column() const { return static_cast<int>(column_); }
+  [[nodiscard]] int column() const {
+    return static_cast<int>(edited_.column());
+  }
   void setColumn(int column);
   [[nodiscard]] StatedField quantity() const;
   [[nodiscard]] StatedField unit() const;
   [[nodiscard]] StatedField datum() const;
   [[nodiscard]] bool complete() const;
+  [[nodiscard]] bool edited() const;
   [[nodiscard]] QString problem() const;
 
  Q_SIGNALS:
@@ -106,23 +112,28 @@ class UnitsForm : public QObject {
   /// The entries as settings, or why they are none.
   using Entered = std::expected<view::SeriesSettings, QString>;
 
-  [[nodiscard]] const ProjectLayer* layer() const;
-  [[nodiscard]] const StationLayer* stations() const;
+  [[nodiscard]] const StationLayer* stations() const {
+    return edited_.stations();
+  }
   /// The edited column's statement, and what the file says of it; null without
   /// a layer.
   [[nodiscard]] view::ColumnStatement* stated();
   [[nodiscard]] const view::ColumnStatement* stated() const;
-  [[nodiscard]] const core::SeriesMeta* file() const;
-  /// The quantity of the edited column, stated or known. Precondition: active.
-  [[nodiscard]] core::QuantityId quantity_now() const;
+  [[nodiscard]] const core::SeriesMeta* file() const { return edited_.file(); }
+  /// What the file says and leaves open of the edited column, given its
+  /// statement. Precondition: active.
+  [[nodiscard]] view::ColumnFields fields() const;
+  /// The units that can be stated. Precondition: active.
   [[nodiscard]] std::vector<core::Unit> units() const;
+  /// Makes `next` the edited column's statement, but for what does not go with
+  /// the rest of it.
+  void state(const view::ColumnStatement& next);
   [[nodiscard]] Entered entered() const;
 
   ProjectLayerListModel& layers_;
-  std::optional<view::LayerId> layer_;
+  EditedSeries edited_;
   /// One for each column of the layer; empty without one.
   std::vector<view::ColumnStatement> stated_;
-  std::size_t column_ = 0;
 };
 
 }  // namespace mov::app

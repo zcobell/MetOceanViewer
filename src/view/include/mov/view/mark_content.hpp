@@ -4,12 +4,10 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <vector>
 
 #include "mov/core/hwm.hpp"
-#include "mov/core/hwm_stats.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/project_summary.hpp"
 
@@ -22,18 +20,6 @@ struct MarkContent {
   /// The unit of the file's heights, which the user states.
   core::LengthUnit unit;
   friend bool operator==(const MarkContent&, const MarkContent&) = default;
-};
-
-/// Half the width of the band about the plot's line, in standard deviations.
-enum class BandWidth : std::uint8_t { one, two, three };
-
-/// The scatter plot's settings.
-struct HwmPlotSettings {
-  core::Intercept intercept = core::Intercept::free;
-  /// nullopt: no band.
-  std::optional<BandWidth> band{};
-  friend constexpr bool operator==(const HwmPlotSettings&,
-                                   const HwmPlotSettings&) = default;
 };
 
 /// What a layer of marks is told by.

@@ -96,14 +96,31 @@ enum class SeriesOrigin : std::uint8_t {
   components,
 };
 
+/// What the user did to a series, in words; both empty for one as it was
+/// fetched or read.
+struct SeriesNote {
+  /// How it was moved: "raised 0.12 m, 1 h later". The legend adds it to the
+  /// series' name.
+  std::string moved{};
+  /// What the file did not say of it: "unit m and datum MSL stated". Only a
+  /// file that is written tells it (MemberNotes::altered).
+  std::string stated{};
+
+  [[nodiscard]] bool empty() const noexcept {
+    return moved.empty() and stated.empty();
+  }
+  friend bool operator==(const SeriesNote&, const SeriesNote&) = default;
+};
+
 /// A fetched series and its part, as the provider's result gives it.
 struct SeriesInput {
   core::TimeSeries series;
   InputRole role;
-  /// What its label adds of the series ("raised 0.12 m"); none for a series as
-  /// it was fetched or read.
-  std::string note{};
+  SeriesNote note{};
   SeriesOrigin origin = SeriesOrigin::given;
+  /// The digits its values come with, where the values no longer say so
+  /// (adjusted_digits); nullopt for those of the values.
+  std::optional<ValueDigits> digits{};
 };
 
 /// A series as the panel shows it, with its drawing: the series, in the
@@ -128,7 +145,7 @@ class ShownSeries {
   [[nodiscard]] static ShownSeries make(
       core::TimeSeries series, SeriesRole role, std::size_t other_index,
       ValueDigits digits, SeriesOrigin origin = SeriesOrigin::given,
-      std::string note = {});
+      SeriesNote note = {});
 
   ShownSeries(const ShownSeries&) = default;
   ShownSeries(ShownSeries&&) = default;
@@ -162,9 +179,9 @@ class ShownSeries {
   /// data have. O(log n).
   [[nodiscard]] LabelNotation notation() const;
 
-  /// SeriesInput::note.
-  [[nodiscard]] const std::string& note() const& noexcept { return note_; }
-  [[nodiscard]] const std::string& note() const&& = delete;
+  /// SeriesInput::note; of a residual, what was done to its two series.
+  [[nodiscard]] const SeriesNote& note() const& noexcept { return note_; }
+  [[nodiscard]] const SeriesNote& note() const&& = delete;
 
   [[nodiscard]] SeriesRole role() const noexcept { return role_; }
   [[nodiscard]] SeriesOrigin origin() const noexcept { return origin_; }
@@ -178,7 +195,7 @@ class ShownSeries {
 
  private:
   ShownSeries(core::TimeSeries series, SeriesRole role, SeriesColor color,
-              ValueDigits digits, SeriesOrigin origin, std::string note)
+              ValueDigits digits, SeriesOrigin origin, SeriesNote note)
       : series_{std::move(series)},
         plot_{PlotSeries::make(series_)},
         swing_{swing_time(plot_)},
@@ -197,7 +214,7 @@ class ShownSeries {
   SeriesColor color_;
   ValueDigits digits_;
   SeriesOrigin origin_;
-  std::string note_;
+  SeriesNote note_;
 };
 
 /// The value a series is told by, and when: its highest, or of a residual the
@@ -283,12 +300,9 @@ struct DisplayedSeries {
                                              core::UnitSystem units);
 
 /// The series' label: "Observed", "Predicted" or "Residual" by its role;
-/// for any other its metadata's label, else its quantity's long name. Then its
-/// note: "Observed, raised 0.12 m".
+/// for any other its metadata's label, else its quantity's long name. Its note
+/// is apart (ShownSeries::note).
 [[nodiscard]] std::string series_label(const ShownSeries& shown);
-
-/// `name` and, after a comma, `note`, if there is one.
-[[nodiscard]] std::string with_note(std::string name, std::string_view note);
 
 /// The chart's title for a series: its registry quantity's long name
 /// ("Water level"), else its label, else "Values".

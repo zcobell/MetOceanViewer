@@ -29,6 +29,9 @@ struct ValueDigits {
 /// has the digits that a float is printed with. O(n).
 [[nodiscard]] ValueDigits digits_of(const core::TimeSeries& s);
 
+/// Those of one value.
+[[nodiscard]] ValueDigits digits_of(double value);
+
 /// The digits after a conversion by `scale`, which is positive: the fewest
 /// decimals that keep steps of the last one apart. 0.01 ft is 0.003 m: 3.
 [[nodiscard]] ValueDigits scaled(ValueDigits digits, double scale) noexcept;

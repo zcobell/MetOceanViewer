@@ -163,11 +163,13 @@ struct DrawnLayer {
                          }},
         layer);
   }
-  [[nodiscard]] bool draws(std::uint32_t i) const {
-    return stations.empty() ? ring_of(rings, i).step.has_value()
-                            : not(stations[i].types & drawn).empty();
+  /// Whether station `i` is one of those the map shows here. A project
+  /// station always is, also where the rings of later layers cover its own: a
+  /// click must lead to it.
+  [[nodiscard]] bool shows(std::uint32_t i) const {
+    return stations.empty() or not(stations[i].types & drawn).empty();
   }
-  /// Precondition: draws(i).
+  /// Of a station without a ring, the first ring's. Precondition: shows(i).
   [[nodiscard]] double radius(std::uint32_t i, StyleZoom zoom) const {
     return marker_radius(marker, zoom).value() +
            ring_widening(ring_of(rings, i).step.value_or(RingStep{})).value();
@@ -247,7 +249,7 @@ std::vector<StationHere> stations_here(std::span<const PickLayer> layers,
     const DrawnLayer drawn = DrawnLayer::of(layer);
     found.clear();
     drawn.index->for_each_within(place, reach, [&](core::Neighbor n) {
-      if (drawn.draws(n.index)) {
+      if (drawn.shows(n.index)) {
         found.push_back(n);
       }
     });

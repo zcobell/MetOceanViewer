@@ -52,7 +52,8 @@ ShownSeries shown(SeriesInput input, core::UnitSystem units,
                   std::size_t other_index) {
   const SeriesRole role = series_role(input.role);
   const SeriesOrigin origin = input.origin;
-  const ValueDigits digits = digits_of(input.series);
+  const ValueDigits digits =
+      input.digits ? *input.digits : digits_of(input.series);
   auto converted = core::convert(input.series, units);
   if (not converted) {
     return ShownSeries::make(std::move(input.series), role, other_index, digits,
@@ -78,6 +79,25 @@ StatTile tile(TileKind kind, const ShownSeries& of, core::Extreme extreme) {
                   .unit = of.series().meta().unit(),
                   .notation = of.notation(),
                   .at = extreme.time};
+}
+
+/// The note of observed - predicted: what was done to either, "observed raised
+/// 0.12 m".
+[[nodiscard]] SeriesNote note_of_difference(const SeriesNote& observed,
+                                            const SeriesNote& predicted) {
+  const auto both = [&](std::string SeriesNote::* part) {
+    std::string text;
+    if (not(observed.*part).empty()) {
+      text = "observed " + observed.*part;
+    }
+    if (not(predicted.*part).empty()) {
+      text += text.empty() ? "predicted " : ", predicted ";
+      text += predicted.*part;
+    }
+    return text;
+  };
+  return {.moved = both(&SeriesNote::moved),
+          .stated = both(&SeriesNote::stated)};
 }
 
 /// Peak observed, peak predicted and largest residual, each when its
@@ -129,7 +149,7 @@ ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
 
 ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
                               std::size_t other_index, ValueDigits digits,
-                              SeriesOrigin origin, std::string note) {
+                              SeriesOrigin origin, SeriesNote note) {
   return ShownSeries{
       std::move(series), role, series_color(role, other_index), digits, origin,
       std::move(note)};
@@ -204,9 +224,10 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   const std::ptrdiff_t observed_at = observed - out.series.data();
   const std::ptrdiff_t predicted_at = predicted - out.series.data();
   if (residual) {
-    out.series.push_back(
-        ShownSeries::make(*std::move(residual), SeriesRole::residual, 0,
-                          finer(observed->digits(), predicted->digits())));
+    out.series.push_back(ShownSeries::make(
+        *std::move(residual), SeriesRole::residual, 0,
+        finer(observed->digits(), predicted->digits()), SeriesOrigin::given,
+        note_of_difference(observed->note(), predicted->note())));
   } else {
     out.residual_error = residual.error();
   }
@@ -216,10 +237,7 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   return out;
 }
 
-namespace {
-
-/// series_label without the note.
-[[nodiscard]] std::string series_name(const ShownSeries& shown) {
+std::string series_label(const ShownSeries& shown) {
   switch (shown.role()) {
     case SeriesRole::observed:
       return "Observed";
@@ -235,20 +253,6 @@ namespace {
     return std::string{meta.label()};
   }
   return quantity_title(meta);
-}
-
-}  // namespace
-
-std::string series_label(const ShownSeries& shown) {
-  return with_note(series_name(shown), shown.note());
-}
-
-std::string with_note(std::string name, std::string_view note) {
-  if (not note.empty()) {
-    name += ", ";
-    name += note;
-  }
-  return name;
 }
 
 std::string quantity_title(const core::SeriesMeta& meta) {

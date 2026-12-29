@@ -233,7 +233,8 @@ view::MemberNotes Export::notes_of(
                                         : std::vector<view::SkippedMember>{},
           .stand_ins = {},
           .out_of_view = {},
-          .computed = {}};
+          .computed = {},
+          .altered = {}};
 }
 
 QString Export::refusal(Scope scope, Format format, Series series,
@@ -267,6 +268,12 @@ QString Export::standIns(Scope scope, Format format, Series series,
 QStringList Export::computed(Scope scope, Format format, Series series,
                              Range range) const {
   return computed_lines(
+      notes_of(ask(scope, request_of(format, series, range)).planned));
+}
+
+QStringList Export::altered(Scope scope, Format format, Series series,
+                            Range range) const {
+  return altered_lines(
       notes_of(ask(scope, request_of(format, series, range)).planned));
 }
 
@@ -402,8 +409,10 @@ Export::PoolStage Export::shape_and_write(const view::DataPlan& plan,
                 io::write_imeds(file, imeds.table, "MetOceanViewer", stop));
           },
           [](view::StationNetcdfTable& netcdf) -> PoolStage {
-            return ShapedNetcdf{std::make_shared<const core::StationTable>(
-                std::move(netcdf.table))};
+            return ShapedNetcdf{
+                .table = std::make_shared<const core::StationTable>(
+                    std::move(netcdf.table)),
+                .comment = std::move(netcdf.comment)};
           }},
       prepared);
 }
@@ -439,7 +448,7 @@ void Export::on_pool_stage(PoolStage stage) {
   std::visit(
       core::Overloaded{
           [this](io::FileWritten& written) { finish(std::move(written)); },
-          [this](ShapedNetcdf& table) { write_netcdf(std::move(table)); },
+          [this](ShapedNetcdf& shaped) { write_netcdf(std::move(shaped)); },
           [this](const LaidOutPdf& pdf) { paint_pdf(pdf); }},
       *stage);
 }
@@ -469,14 +478,15 @@ void Export::paint_pdf(const LaidOutPdf& pdf) {
          });
 }
 
-void Export::write_netcdf(ShapedNetcdf table) {
+void Export::write_netcdf(ShapedNetcdf shaped) {
   assert(running_);
   if (running_->stop->load()) {
     finish(cancelled());  // no need to wait for the queue
     return;
   }
   providers::Posted<Written> posted = services_.netcdf.write(
-      std::move(table), running_->file,
+      std::move(shaped.table), {.comment = std::move(shaped.comment)},
+      running_->file,
       std::chrono::floor<std::chrono::seconds>(services_.clock.now()),
       running_->token);
   running_->queued = std::move(posted.stop);

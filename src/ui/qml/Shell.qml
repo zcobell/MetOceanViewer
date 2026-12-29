@@ -165,6 +165,18 @@ Item {
         Qt.callLater(() => settingsDialog.openAt(section));
     }
 
+    // Opens a dialog of a project layer's menu, one of ProjectMenu.Dialog.
+    function editLayer(dialog: int, layer: layerKey) {
+        switch (dialog) {
+        case ProjectMenu.Rename:
+            return renameDialog.edit(layer);
+        case ProjectMenu.Units:
+            return unitsDialog.edit(layer);
+        case ProjectMenu.Shift:
+            return shiftDialog.edit(layer);
+        }
+    }
+
     // Opens the export dialog, one at a time with its save dialog. Not every
     // platform's save dialog keeps the button in Details from being pressed;
     // and that is not disabled meanwhile, since it would lose the focus it gets
@@ -386,9 +398,7 @@ Item {
                     networks: shell.appState.stationLayers.networkTree
                     projectLayers: shell.appState.projectLayers
                     // Once the menu has closed and given the focus back.
-                    onRenameRequested: (row, name) => Qt.callLater(() => renameDialog.rename(row, name))
-                    onUnitsRequested: row => Qt.callLater(() => unitsDialog.edit(row))
-                    onShiftRequested: row => Qt.callLater(() => shiftDialog.edit(row))
+                    onDialogRequested: (dialog, layer) => Qt.callLater(shell.editLayer, dialog, layer)
                 }
 
                 // And one footer per tab, in the same order.

@@ -254,8 +254,8 @@ constexpr std::chrono::sys_seconds made_at{
 TEST_CASE("the netCDF queue writes a station file", "[app][netcdf_queue]") {
   const mov::test::ScratchDir dir;
   NetcdfQueue queue;
-  const auto written =
-      finished(queue.write(small_table(), dir / "a.nc", made_at, {}).result);
+  const auto written = finished(
+      queue.write(small_table(), {}, dir / "a.nc", made_at, {}).result);
   REQUIRE(written.has_value());
   const auto read =
       io::read_station_netcdf(dir / "a.nc", io::AllStations{}, {});
@@ -263,7 +263,7 @@ TEST_CASE("the netCDF queue writes a station file", "[app][netcdf_queue]") {
   CHECK(read->value.table.total_samples() == small_table()->total_samples());
 
   const auto failed = finished(
-      queue.write(small_table(), dir.path() / "gone" / "a.nc", made_at, {})
+      queue.write(small_table(), {}, dir.path() / "gone" / "a.nc", made_at, {})
           .result);
   REQUIRE(not failed.has_value());
   CHECK(
@@ -282,7 +282,7 @@ TEST_CASE("a write on the queue hears its caller's stop and its own",
   // The caller's: a value, so its continuation runs.
   const auto stopped =
       finished(queue
-                   .write(small_table(), dir / "a.nc", made_at,
+                   .write(small_table(), {}, dir / "a.nc", made_at,
                           mov::core::StopToken{[] { return true; }})
                    .result);
   REQUIRE(not stopped.has_value());
@@ -290,7 +290,7 @@ TEST_CASE("a write on the queue hears its caller's stop and its own",
   // Asked before anything else: not even a table nobody can write is looked at.
   const auto unread =
       finished(queue
-                   .write(std::make_shared<const mov::core::StationTable>(),
+                   .write(std::make_shared<const mov::core::StationTable>(), {},
                           dir / "a.nc", made_at,
                           mov::core::StopToken{[] { return true; }})
                    .result);
@@ -299,7 +299,7 @@ TEST_CASE("a write on the queue hears its caller's stop and its own",
 
   // The queue's, at its first poll of the caller's: before the rename.
   auto cancel = std::make_shared<std::atomic<bool>>(false);
-  const auto dropped = queue.write(small_table(), dir / "a.nc", made_at,
+  const auto dropped = queue.write(small_table(), {}, dir / "a.nc", made_at,
                                    mov::core::StopToken{[&queue, cancel] {
                                      if (not cancel->exchange(true)) {
                                        queue.cancel_all();

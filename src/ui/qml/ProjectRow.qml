@@ -12,8 +12,10 @@ import MetOceanViewer.Design
 // (what it is used as, and its datum or its shift), then its eye (filled while
 // the layer is shown, struck while it is hidden) and its menu (ProjectMenu). The
 // model holds every value: a button asks the model, and the row shows what the
-// model then says. Pointed at, the name shows in whole, with how many stations
-// and which days there are; a screen reader hears it with the eye.
+// model then says. Pointed at, or with
+// the focus on a button, the name shows in whole, with how many stations and
+// which days there are, until Escape; a screen reader hears it with the eye.
+// Where later layers cover some of its stations, a third line says how many.
 RowLayout {
     id: row
 
@@ -22,6 +24,9 @@ RowLayout {
     required property string name
     required property string detail
     required property string facts
+    required property string covered
+    required property string spoken
+    required property layerKey layerKey
     required property layerColor layerColor
     required property bool shown
     required property bool canZoom
@@ -33,10 +38,16 @@ RowLayout {
 
     readonly property alias menuButton: options
 
-    // A dialog is wanted for the layer.
-    signal renameRequested
-    signal unitsRequested
-    signal shiftRequested
+    // One of ProjectMenu.Dialog is wanted for the layer.
+    signal dialogRequested(int dialog, layerKey layer)
+
+    // Escape on a button: closes the button's own tooltip (IconButton) and this
+    // one, which came with the same focus.
+    function closeFacts(event: var) {
+        if (whole.visible)
+            event.accepted = true;
+        whole.visible = false;
+    }
 
     objectName: `projectRow${row.index}`
     Layout.fillWidth: true
@@ -61,15 +72,19 @@ RowLayout {
         Layout.leftMargin: Tokens.space1
         spacing: 0
 
+        // Pointed at, or with a button reached by keys.
+        readonly property bool askedFor: hover.hovered || eye.visualFocus || (options.visualFocus && !menu.visible)
+        // Set, not bound, so that Escape can close it.
+        onAskedForChanged: whole.visible = words.askedFor
+
         HoverHandler {
             id: hover
-
-            onHoveredChanged: whole.visible = hover.hovered
         }
 
         ToolTip {
             id: whole
 
+            objectName: "whole"
             text: row.facts === "" ? row.name : qsTr("%1 · %2").arg(row.name).arg(row.facts)
         }
 
@@ -92,6 +107,17 @@ RowLayout {
             font.pixelSize: Tokens.labelSize
             Accessible.ignored: true
         }
+
+        TextLabel {
+            objectName: "covered"
+            Layout.fillWidth: true
+            visible: row.covered !== ""
+            text: row.covered
+            wrapMode: Text.Wrap
+            color: Tokens.textSecondary
+            font.pixelSize: Tokens.labelSize
+            Accessible.ignored: true
+        }
     }
 
     IconButton {
@@ -102,8 +128,9 @@ RowLayout {
         fillsWhenChecked: true
         glyph: row.shown ? Icons.visibility : Icons.visibility_off
         text: qsTr("Show %1").arg(row.name)
-        Accessible.description: [row.detail, row.facts].filter((part, i, all) => part !== "" && all.indexOf(part) === i).join(", ")
+        Accessible.description: row.spoken
         onToggled: row.layers.setShown(row.index, eye.checked)
+        Keys.onEscapePressed: event => row.closeFacts(event)
 
         Binding {
             eye.checked: row.shown
@@ -120,6 +147,7 @@ RowLayout {
         text: qsTr("Options for %1").arg(row.name)
         Accessible.role: Accessible.ButtonMenu
         onClicked: menu.toggle()
+        Keys.onEscapePressed: event => row.closeFacts(event)
 
         ProjectMenu {
             id: menu
@@ -135,10 +163,8 @@ RowLayout {
             isModel: row.isModel
             shift: row.shift
             layers: row.layers
-            onRenameRequested: row.renameRequested()
+            onDialogRequested: dialog => row.dialogRequested(dialog, row.layerKey)
             onOwnColorRequested: ownColor.active = true
-            onUnitsRequested: row.unitsRequested()
-            onShiftRequested: row.shiftRequested()
             // Once the menu has closed and its button has the focus again: the
             // focus then goes on from there (DataPanel).
             onRemoveRequested: Qt.callLater(motion.remove)

@@ -46,6 +46,7 @@ mov_add_module(
         scale_bar.cpp
         series_display.cpp
         series_settings.cpp
+        shift_example.cpp
         settings.cpp
         station_payload.cpp
         tick_label_places.cpp

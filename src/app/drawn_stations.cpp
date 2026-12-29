@@ -37,7 +37,7 @@ std::vector<view::PickLayer> drawn_layers(StationSources sources) {
     const StationLayer* const stations = stations_of(project);
     if (project.shown and stations != nullptr) {
       layers.emplace_back(
-          view::ProjectPickLayer{.payload = stations->data->payload,
+          view::ProjectPickLayer{.payload = stations->data()->payload,
                                  .rings = projects.rings(project.id)});
     }
   }

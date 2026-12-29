@@ -253,7 +253,7 @@ ChartTableModel::Table ChartTableModel::table_of(const Chart& chart) {
       const ChartSeries& s = content.series()[i];
       out.columns.push_back({.series = i, .notation = s.series->notation()});
       out.heads.push_back(
-          {.label = s.label,
+          {.label = full_label(s),
            .unit = QString::fromStdString(
                view::unit_line(s.series->series().meta())),
            .color = s.color,
@@ -337,7 +337,7 @@ QString ChartTableModel::spoken(const Chart& chart, Time at) const {
     const ChartSeries& s = chart.content().series()[c.series];
     const Cell cell = cell_at(*s.series, at, chart.now());
     return chart_words::spoken(
-        s.label, cell.state,
+        full_label(s), cell.state,
         cell.value ? chart_words::quantity(locale, *cell.value, c.notation,
                                            s.series->series().meta().unit())
                    : QString{});

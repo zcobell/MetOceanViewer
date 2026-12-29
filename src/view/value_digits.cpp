@@ -70,6 +70,22 @@ struct Rounding {
   return decimals;
 }
 
+/// `digits` once `value` counts too, which is read with `most` decimals at
+/// most.
+[[nodiscard]] ValueDigits with_value(ValueDigits digits, double value, int most,
+                                     const Rounding& rounding) {
+  int decimals = digits.decimals;
+  while (decimals <= most and not fits(value, decimals, rounding)) {
+    ++decimals;
+  }
+  if (decimals <= most) {
+    digits.decimals = decimals;
+  } else {
+    digits.computed = true;
+  }
+  return digits;
+}
+
 }  // namespace
 
 ValueDigits digits_of(const core::TimeSeries& s) {
@@ -84,18 +100,17 @@ ValueDigits digits_of(const core::TimeSeries& s) {
   ValueDigits out{.decimals = 0, .computed = false};
   for (const core::Sample& sample : s.samples()) {
     if (const auto value = sample.value()) {
-      int decimals = out.decimals;
-      while (decimals <= most and not fits(*value, decimals, rounding)) {
-        ++decimals;
-      }
-      if (decimals <= most) {
-        out.decimals = decimals;
-      } else {
-        out.computed = true;
-      }
+      out = with_value(out, *value, most, rounding);
     }
   }
   return out;
+}
+
+ValueDigits digits_of(double value) {
+  const Rounding rounding{.floats = is_float(value),
+                          .largest = std::abs(value)};
+  return with_value({.decimals = 0, .computed = false}, value,
+                    decimals_to_try(rounding), rounding);
 }
 
 ValueDigits scaled(ValueDigits digits, double scale) noexcept {

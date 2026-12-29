@@ -72,7 +72,7 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
   const core::SeriesMeta& meta = shown.series->series().meta();
   switch (role) {
     case LabelRole:
-      return shown.label;
+      return full_label(shown);
     case UnitRole:
       return meta.unit() ? to_qstring(core::symbol(*meta.unit())) : QString{};
     case DatumRole:

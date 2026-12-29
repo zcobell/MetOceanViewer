@@ -189,11 +189,12 @@ TEST_CASE("a batch that loads without a warning is added silently",
       [&] { return rig.projects.count() == 2 and rig.files().empty(); }, 30s));
   CHECK_FALSE(rig.add.dialogOpen());
   const auto& layers = rig.projects.layers();
-  CHECK(stations_of(layers[0])->data->kind == io::FileType::imeds);
-  CHECK(stations_of(layers[1])->data->kind == io::FileType::station_netcdf);
-  CHECK(stations_of(layers[0])->data->summary.stations ==
-        stations_of(layers[1])->data->summary.stations);
-  CHECK(stations_of(layers[0])->set.color != stations_of(layers[1])->set.color);
+  CHECK(stations_of(layers[0])->data()->kind == io::FileType::imeds);
+  CHECK(stations_of(layers[1])->data()->kind == io::FileType::station_netcdf);
+  CHECK(stations_of(layers[0])->data()->summary.stations ==
+        stations_of(layers[1])->data()->summary.stations);
+  CHECK(stations_of(layers[0])->set().color !=
+        stations_of(layers[1])->set().color);
   REQUIRE(rig.toasts.rowCount({}) == 1);
   CHECK(rig.toast_title(0) == QStringLiteral("Added 2 files"));
 }
@@ -403,12 +404,12 @@ TEST_CASE("the layers join in the order their files came", "[app][add_data]") {
   const auto& layers = rig.projects.layers();
   const auto slot = [&](std::size_t layer) {
     return std::get<mov::view::PaletteSlot>(
-               stations_of(layers[layer])->set.color)
+               stations_of(layers[layer])->set().color)
         .index();
   };
-  CHECK(stations_of(layers[0])->data->kind == io::FileType::station_netcdf);
+  CHECK(stations_of(layers[0])->data()->kind == io::FileType::station_netcdf);
   CHECK(slot(0) == 0);
-  CHECK(stations_of(layers[1])->data->kind == io::FileType::imeds);
+  CHECK(stations_of(layers[1])->data()->kind == io::FileType::imeds);
   CHECK(slot(1) == 1);
 }
 
@@ -424,7 +425,7 @@ TEST_CASE("a file cancelled ahead lets the built ones behind it join",
       [&] { return rig.files().size() == 2 and rig.files()[1].built; }, 30s));
   rig.add.cancel(0);
   CHECK(rig.projects.count() == 1);
-  CHECK(stations_of(rig.projects.layers()[0])->data->kind ==
+  CHECK(stations_of(rig.projects.layers()[0])->data()->kind ==
         io::FileType::imeds);
   *spinner.released = true;
   REQUIRE(

@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "mov/app/edited_series.hpp"
+#include "mov/app/layer_key.hpp"
 #include "mov/app/layer_words.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -82,26 +84,13 @@ template <std::ranges::random_access_range R>
   return to_qstring(core::to_string(datum));
 }
 
-/// Whether the file calls the series only `value`.
-[[nodiscard]] bool unnamed(const core::SeriesMeta& meta) {
-  return meta.quantity() == core::QuantityId{core::GenericQuantity::value()};
-}
-
-/// Whether a fault is of the shift the layer has already, not of a statement.
-[[nodiscard]] bool of_the_shift(view::SettingsFault fault) {
-  return fault == view::SettingsFault::not_a_height or
-         fault == view::SettingsFault::is_a_height or
-         fault == view::SettingsFault::no_datum_to_leave or
-         fault == view::SettingsFault::not_finite;
-}
-
 }  // namespace
 
 UnitsForm::UnitsForm(ProjectLayerListModel& layers, QObject* parent)
-    : QObject{parent}, layers_{layers} {
+    : QObject{parent}, layers_{layers}, edited_{layers} {
   QObject::connect(&layers_, &ProjectLayerListModel::removed, this,
                    [this](view::LayerId id) {
-                     if (layer_ == id) {
+                     if (edited_.id() == id) {
                        close();
                      }
                    });
@@ -109,177 +98,144 @@ UnitsForm::UnitsForm(ProjectLayerListModel& layers, QObject* parent)
 
 UnitsForm::~UnitsForm() = default;
 
-const ProjectLayer* UnitsForm::layer() const {
-  return layer_ ? layers_.find(*layer_) : nullptr;
-}
-
-const StationLayer* UnitsForm::stations() const {
-  const ProjectLayer* const edited = layer();
-  return edited != nullptr ? stations_of(*edited) : nullptr;
-}
-
 view::ColumnStatement* UnitsForm::stated() {
-  return column_ < stated_.size() ? &stated_[column_] : nullptr;
+  return edited_.column() < stated_.size() ? &stated_[edited_.column()]
+                                           : nullptr;
 }
 
 const view::ColumnStatement* UnitsForm::stated() const {
-  return column_ < stated_.size() ? &stated_[column_] : nullptr;
+  return edited_.column() < stated_.size() ? &stated_[edited_.column()]
+                                           : nullptr;
 }
 
-const core::SeriesMeta* UnitsForm::file() const {
-  const StationLayer* const edited = stations();
-  return edited != nullptr and column_ < stated_.size()
-             ? &edited->data->table->schema()[column_]
-             : nullptr;
-}
-
-core::QuantityId UnitsForm::quantity_now() const {
-  const core::SeriesMeta meta =
-      view::stated_meta(*file(), {.quantity = stated()->quantity});
-  return meta.quantity();
+view::ColumnFields UnitsForm::fields() const {
+  return view::fields_of(*file(), *stated());
 }
 
 std::vector<core::Unit> UnitsForm::units() const {
-  return file() != nullptr ? view::unit_choices(quantity_now())
-                           : std::vector<core::Unit>{};
+  std::vector<core::Unit> units =
+      view::unit_choices(view::quantity_with(*file(), *stated()));
+  if (file()->datum()) {
+    // Nothing but a height is above a datum.
+    std::erase_if(units, [](const core::Unit& unit) {
+      return not std::holds_alternative<core::LengthUnit>(unit);
+    });
+  }
+  return units;
 }
 
-void UnitsForm::open(int row) {
-  const auto layers = layers_.layers();
-  if (row < 0 or static_cast<std::size_t>(row) >= layers.size()) {
+void UnitsForm::open(const LayerKey& layer) {
+  if (not edited_.open(layer)) {
     return;
   }
-  const ProjectLayer& edited = layers[static_cast<std::size_t>(row)];
-  const StationLayer* const stations = stations_of(edited);
-  if (stations == nullptr) {
-    return;
-  }
-  layer_ = edited.id;
-  column_ = 0;
   stated_ =
-      core::to_vector(stations->set.series.columns() |
+      core::to_vector(stations()->set().series.columns() |
                       std::views::transform(&view::ColumnSettings::stated));
   Q_EMIT changed();
 }
 
 void UnitsForm::close() {
-  layer_.reset();
+  edited_.close();
   stated_.clear();
-  column_ = 0;
   Q_EMIT changed();
 }
 
 bool UnitsForm::apply() {
+  const std::optional<view::LayerId> layer = edited_.id();
   Entered settings = entered();
-  if (not layer_ or not settings) {
-    return false;
-  }
-  layers_.set_series(*layer_, *std::move(settings));
-  return true;
+  return layer and settings and
+         layers_.set_series(*layer, std::move(*settings).fields()).has_value();
 }
 
 void UnitsForm::setColumn(int column) {
-  const auto k = static_cast<std::size_t>(column);
-  if (column < 0 or k >= stated_.size() or k == column_) {
-    return;
+  if (edited_.choose(column)) {
+    Q_EMIT changed();
   }
-  column_ = k;
+}
+
+void UnitsForm::state(const view::ColumnStatement& next) {
+  *stated() = view::without_misfits(*file(), next);
   Q_EMIT changed();
 }
 
 void UnitsForm::chooseQuantity(int row) {
-  view::ColumnStatement* const edited = stated();
-  if (edited == nullptr or not unnamed(*file())) {
+  if (file() == nullptr or fields().quantity != view::FileSays::open) {
     return;
   }
-  edited->quantity = choice_at(view::quantity_choices(), row);
-  if (edited->unit and not std::ranges::contains(units(), *edited->unit)) {
-    edited->unit.reset();
-  }
-  if (not core::datum_applicable(quantity_now())) {
-    edited->datum.reset();
-  }
-  Q_EMIT changed();
+  view::ColumnStatement next = *stated();
+  next.quantity = choice_at(view::quantity_choices(), row);
+  state(next);
 }
 
 void UnitsForm::chooseUnit(int row) {
-  view::ColumnStatement* const edited = stated();
-  if (edited == nullptr or file()->unit()) {
+  if (file() == nullptr or fields().unit != view::FileSays::open) {
     return;
   }
-  edited->unit = choice_at(units(), row);
-  Q_EMIT changed();
+  view::ColumnStatement next = *stated();
+  next.unit = choice_at(units(), row);
+  state(next);
 }
 
 void UnitsForm::chooseDatum(int row) {
-  view::ColumnStatement* const edited = stated();
-  if (edited == nullptr or file()->datum() or
-      not core::datum_applicable(quantity_now())) {
+  if (file() == nullptr or fields().datum != view::FileSays::open) {
     return;
   }
-  edited->datum = choice_at(view::datum_choices, row);
-  Q_EMIT changed();
+  view::ColumnStatement next = *stated();
+  next.datum = choice_at(view::datum_choices, row);
+  state(next);
 }
 
 // ---- What it shows ----
 
-QString UnitsForm::layerName() const {
-  const ProjectLayer* const edited = layer();
-  return edited != nullptr ? edited->name : QString{};
-}
+QString UnitsForm::layerName() const { return edited_.layer_name(); }
 
-QStringList UnitsForm::columnNames() const {
-  const StationLayer* const edited = stations();
-  if (edited == nullptr) {
-    return {};
-  }
-  return to_list(edited->data->table->schema() |
-                 std::views::transform([](const core::SeriesMeta& meta) {
-                   return to_qstring(view::quantity_title(meta));
-                 }));
-}
+QStringList UnitsForm::columnNames() const { return edited_.names(); }
 
 StatedField UnitsForm::quantity() const {
-  const core::SeriesMeta* const meta = file();
-  if (meta == nullptr) {
+  if (file() == nullptr) {
     return {};
   }
-  return unnamed(*meta) ? open_field(view::quantity_choices(),
-                                     stated()->quantity, quantity_name)
-                        : known_field(to_qstring(view::quantity_title(*meta)));
+  return fields().quantity == view::FileSays::open
+             ? open_field(view::quantity_choices(), stated()->quantity,
+                          quantity_name)
+             : known_field(to_qstring(view::quantity_title(*file())));
 }
 
 StatedField UnitsForm::unit() const {
-  const core::SeriesMeta* const meta = file();
-  if (meta == nullptr) {
+  if (file() == nullptr) {
     return {};
   }
-  return meta->unit() ? known_field(unit_name(*meta->unit()))
-                      : open_field(units(), stated()->unit, unit_name);
+  return file()->unit() ? known_field(unit_name(*file()->unit()))
+                        : open_field(units(), stated()->unit, unit_name);
 }
 
 StatedField UnitsForm::datum() const {
-  const core::SeriesMeta* const meta = file();
-  if (meta == nullptr) {
+  if (file() == nullptr) {
     return {};
   }
-  if (const auto known = meta->datum()) {
+  if (const auto known = file()->datum()) {
     return known_field(datum_name(*known));
   }
-  return core::datum_applicable(quantity_now())
+  return fields().datum == view::FileSays::open
              ? open_field(view::datum_choices, stated()->datum, datum_name)
              : StatedField{};
 }
 
 bool UnitsForm::complete() const {
-  const StationLayer* const edited = stations();
-  return edited != nullptr and
-         std::ranges::all_of(
-             edited->data->table->schema(), [](const core::SeriesMeta& meta) {
-               return not unnamed(meta) and meta.unit() and
-                      (meta.datum() or
-                       not core::datum_applicable(meta.quantity()));
-             });
+  if (file() == nullptr) {
+    return false;
+  }
+  using enum view::FileSays;
+  // Of the file alone: a statement can be taken back.
+  const view::ColumnFields says = view::fields_of(*file(), {});
+  return says.quantity != open and says.unit != open and says.datum != open;
+}
+
+bool UnitsForm::edited() const {
+  const StationLayer* const of = stations();
+  return of != nullptr and
+         not std::ranges::equal(stated_, of->set().series.columns(), {}, {},
+                                &view::ColumnSettings::stated);
 }
 
 UnitsForm::Entered UnitsForm::entered() const {
@@ -287,26 +243,21 @@ UnitsForm::Entered UnitsForm::entered() const {
   if (edited == nullptr) {
     return std::unexpected{QString{}};
   }
-  view::SeriesSettings::Fields fields = edited->set.series.fields();
+  view::SeriesSettings::Fields fields = edited->set().series.fields();
   // A loop: columns and statements side by side.
   for (std::size_t k = 0; k < fields.columns.size(); ++k) {
     fields.columns[k].stated = stated_[k];
   }
-  return view::SeriesSettings::make(edited->data->table->schema(),
+  return view::SeriesSettings::make(edited->data()->table->schema(),
                                     std::move(fields))
       .transform_error([&](const view::SettingsError& error) {
         const QString words =
-            of_the_shift(error.fault)
+            view::is_of_shift(error.fault)
                 ? QStringLiteral(
                       "This series is shifted, and the shift does not go with "
                       "this. Remove the shift first.")
                 : layer_words::fault(error.fault);
-        const bool here = not error.column or error.column->value() == column_;
-        return here ? words
-                    : QStringLiteral("%1: %2").arg(
-                          columnNames()[static_cast<qsizetype>(
-                              error.column->value())],
-                          words);
+        return edited_.named(error, words);
       });
 }
 

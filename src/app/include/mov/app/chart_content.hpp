@@ -42,8 +42,8 @@ struct ChartSeries {
   std::shared_ptr<const view::ShownSeries> series;
   view::StationRef owner;
   ChartColor color;
-  /// Its name in the readout, the legend and the description: "Observed", or
-  /// the station's name in compare.
+  /// What it is told by: "Observed", or the station's name in compare. Not
+  /// what the user did to it, which full_label adds.
   QString label;
   /// Whether it is drawn before the user says otherwise: in Details every
   /// series but the residual (ShownSeries::visible), in compare as the set has
@@ -53,9 +53,13 @@ struct ChartSeries {
   std::optional<Debut> debut = std::nullopt;
 };
 
+/// Its name in the readout, the legend and the description: its label, and how
+/// the user moved it (view::ShownSeries::note), "Observed, raised 0.12 m".
+[[nodiscard]] QString full_label(const ChartSeries& series);
+
 /// Whether two contents' series are the same one, perhaps in other units or
 /// over another time, or shifted by the user: of the same station, role,
-/// quantity and label, but for the label's note (view::ShownSeries::note).
+/// quantity and label.
 [[nodiscard]] bool same_series(const ChartSeries& a, const ChartSeries& b);
 
 /// Each series of `next` as visible as the same one was in `before`, and one

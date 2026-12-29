@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include "mov/app/layer_words.hpp"
@@ -43,12 +44,10 @@ struct Layer {
   explicit Layer(Change change) {
     const auto id = mov::test::app::add_table(
         projects, mov::test::app::run_table(), QStringLiteral("run"));
-    auto fields = layer().set.series.fields();
+    auto fields = layer().set().series.fields();
     change(fields);
-    projects.set_series(
-        id, view::SeriesSettings::make(layer().data->table->schema(),
-                                       std::move(fields))
-                .value());
+    const auto accepted = projects.set_series(id, std::move(fields));
+    REQUIRE(accepted);
   }
   [[nodiscard]] const mov::app::StationLayer& layer() const {
     return *stations_of(projects.layers()[0]);
@@ -59,9 +58,9 @@ struct Layer {
   [[nodiscard]] QString menu() const {
     return words::menu_shift(english, projects.layers()[0], metric);
   }
-  [[nodiscard]] QString note(std::size_t column) const {
-    return words::legend_note(english, layer().data->table->schema()[column],
-                              layer().set.series, core::ColumnIndex{column},
+  [[nodiscard]] view::SeriesNote note(std::size_t column) const {
+    return words::series_note(english, layer().data()->table->schema()[column],
+                              layer().set().series, core::ColumnIndex{column},
                               metric);
   }
 
@@ -92,7 +91,7 @@ TEST_CASE("a layer as it was read tells its datum", "[app][layer_words]") {
   const Layer plain{[](auto&) {}};
   CHECK(plain.row() == QStringLiteral("Observations · NAVD88"));
   CHECK(plain.menu().isEmpty());
-  CHECK(plain.note(0).isEmpty());
+  CHECK(plain.note(0).empty());
 }
 
 TEST_CASE("a shifted layer tells its shift", "[app][layer_words]") {
@@ -104,9 +103,10 @@ TEST_CASE("a shifted layer tells its shift", "[app][layer_words]") {
     CHECK(layer.row() ==
           QStringLiteral("Observations · raised 0.12 m, 1 h later"));
     CHECK(layer.menu() == "+0.12 m, 1 h later");
-    CHECK(layer.note(0) == "raised 0.12 m, 1 h later");
+    CHECK(layer.note(0) ==
+          view::SeriesNote{.moved = "raised 0.12 m, 1 h later"});
     // The wind was moved in time alone.
-    CHECK(layer.note(1) == "1 h later");
+    CHECK(layer.note(1).moved == "1 h later");
   }
   SECTION("lowered, in feet") {
     const Layer layer{
@@ -116,33 +116,83 @@ TEST_CASE("a shifted layer tells its shift", "[app][layer_words]") {
   }
   SECTION("onto another datum") {
     const Layer layer{[](auto& fields) {
-      fields.columns[0].shift = view::Rebase{.by = raised(0.12).by,
-                                             .onto = core::VerticalDatum::mllw};
+      fields.columns[0].shift =
+          view::Rebase{.from = core::VerticalDatum::navd88,
+                       .by = raised(0.12).by,
+                       .onto = core::VerticalDatum::mllw};
     }};
     CHECK(layer.row() == QStringLiteral("Observations · +0.12 m, now MLLW"));
   }
   SECTION("a series that is no height, by its name") {
-    const Layer layer{
-        [](auto& fields) { fields.columns[1].shift = view::PlainOffset{1.0}; }};
+    const Layer layer{[](auto& fields) {
+      fields.columns[1].shift = view::PlainOffset{
+          .by = 1.0, .unit = core::SpeedUnit::meter_per_second};
+    }};
     CHECK(layer.row() == QStringLiteral("Observations · Wind speed +1 m/s"));
-    CHECK(layer.note(1) == "+1 m/s");
+    CHECK(layer.note(1).moved == "+1 m/s");
   }
 }
 
+TEST_CASE("a shift does not hide that the datum is missing",
+          "[app][layer_words]") {
+  // The other series are no heights: a wind in m/s, and values without a unit.
+  mov::app::ProjectLayerListModel projects;
+  const auto id = mov::test::app::add_project(
+      projects, "io/imeds/header_unit_no_datum.imeds",
+      QStringLiteral("gauges"));
+  const auto row = [&] {
+    return words::row_line(english, projects.layers()[0], metric);
+  };
+  CHECK(row() == QStringLiteral("Observations · datum not stated"));
+  mov::test::app::shift(projects, id, 0.0, 1h);
+  CHECK(row() == QStringLiteral("Observations · 1 h later, datum not stated"));
+}
+
+TEST_CASE("what was stated is told apart from the shift",
+          "[app][layer_words]") {
+  const Layer layer{[](auto& fields) {
+    fields.columns[2].stated = {
+        .quantity = core::Quantity::water_level_prediction,
+        .unit = core::LengthUnit::meter,
+        .datum = core::VerticalDatum::msl};
+    fields.columns[2].shift = raised(0.12);
+  }};
+  CHECK(layer.note(2) ==
+        view::SeriesNote{.moved = "raised 0.12 m",
+                         .stated = "quantity Predicted water level, unit m, "
+                                   "datum MSL stated by the user"});
+}
+
 TEST_CASE("the facts are the stations and the days", "[app][layer_words]") {
-  const Layer layer{[](auto&) {}};
-  CHECK(words::facts(english, layer.projects.layers()[0]) ==
-        QStringLiteral("2 stations · Sep 16, 2020"));
+  const auto facts = [](std::chrono::milliseconds later) {
+    const Layer layer{[later](auto& fields) { fields.later = later; }};
+    return words::facts(english, layer.projects.layers()[0]);
+  };
+  CHECK(facts(0h) == QStringLiteral("2 stations · Sep 16, 2020"));
+  // The days as the chart has them.
+  CHECK(facts(48h) == QStringLiteral("2 stations · Sep 18, 2020"));
 }
 
 TEST_CASE("every fault says what is wrong", "[app][layer_words]") {
   using enum view::SettingsFault;
+  std::set<QString> sentences;
   for (const auto fault :
        {column_count, quantity_known, unit_known, datum_known, quantity_taken,
         unit_of_another_kind, no_datum_for_quantity, datum_of_one_station,
-        not_a_height, is_a_height, no_datum_to_leave, not_finite,
-        time_out_of_range}) {
+        datum_without_length, not_a_height, is_a_height, no_datum_to_leave,
+        leaves_another_datum, leaves_station_datum, same_datum,
+        offset_in_another_unit, not_finite, time_out_of_range}) {
     CAPTURE(static_cast<int>(fault));
     CHECK(words::fault(fault).endsWith(QLatin1Char{'.'}));
+    sentences.insert(words::fault(fault));
   }
+  // Only what the file knows itself is one sentence for three.
+  CHECK(sentences.size() == 16);
+  // Those that a user meets in the dialogs.
+  CHECK(words::fault(quantity_taken) ==
+        "Another series in this file already has this quantity.");
+  CHECK(words::fault(same_datum) == "The heights are on this datum already.");
+  CHECK(words::fault(no_datum_to_leave).startsWith("State which datum"));
+  CHECK(words::fault(time_out_of_range) ==
+        "This is too far to move the times.");
 }

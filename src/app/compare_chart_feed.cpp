@@ -40,15 +40,13 @@
 namespace mov::app {
 namespace {
 
-/// The name of `station`'s line under `measure`, with the series' note: that
-/// its layer is shifted.
+/// The name of `station`'s line under `measure`.
 [[nodiscard]] QString label_of(const QString& station,
                                const view::ShownSeries& series,
                                view::Measure measure) {
-  const QString name = view::is_stand_in(measure, series)
-                           ? QStringLiteral("%1 (predicted)").arg(station)
-                           : station;
-  return to_qstring(view::with_note(name.toStdString(), series.note()));
+  return view::is_stand_in(measure, series)
+             ? QStringLiteral("%1 (predicted)").arg(station)
+             : station;
 }
 
 /// The time all of `lines` cover.

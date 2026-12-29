@@ -16,9 +16,12 @@ DialogFrame {
     id: dialog
 
     required property UnitsForm form
+    // Nothing can be stated of the series shown, nor was of another: there is
+    // nothing to apply.
+    readonly property bool onlyTells: dialog.form.complete && !dialog.form.edited
 
-    function edit(row: int) {
-        dialog.form.open(row);
+    function edit(layer: layerKey) {
+        dialog.form.open(layer);
         if (dialog.form.active)
             dialog.open();
     }
@@ -78,13 +81,13 @@ DialogFrame {
         Button {
             objectName: "cancelButton"
             variant: Button.Quiet
-            text: dialog.form.complete ? qsTr("Close") : qsTr("Cancel")
+            text: dialog.onlyTells ? qsTr("Close") : qsTr("Cancel")
             onClicked: dialog.close()
         },
         Button {
             objectName: "applyButton"
             variant: Button.Primary
-            visible: !dialog.form.complete
+            visible: !dialog.onlyTells
             text: qsTr("Apply")
             enabled: dialog.form.problem === ""
             onClicked: {
@@ -153,15 +156,10 @@ DialogFrame {
                 onChosen: row => dialog.form.chooseDatum(row)
             }
 
-            TextLabel {
-                objectName: "problem"
+            OutcomeLine {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                visible: dialog.form.problem !== ""
-                text: dialog.form.problem
-                color: Tokens.danger
-                font.pixelSize: Tokens.labelSize
-                wrapMode: Text.Wrap
+                live: dialog.opened
+                problem: dialog.form.problem
             }
         }
     }

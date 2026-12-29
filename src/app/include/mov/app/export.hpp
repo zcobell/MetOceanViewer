@@ -175,6 +175,13 @@ class Export : public ToastSource {
   [[nodiscard]] Q_INVOKABLE QStringList computed(Scope scope, Format format,
                                                  Series series,
                                                  Range range) const;
+  /// The series that such a file has otherwise than they were fetched or read,
+  /// and what the user did to them: "Water level: raised 0.12 m; datum MSL
+  /// stated by the user"; of a comparison with the station before it. A netCDF
+  /// file says it itself; CSV and IMEDS have no place for it.
+  [[nodiscard]] Q_INVOKABLE QStringList altered(Scope scope, Format format,
+                                                Series series,
+                                                Range range) const;
   /// Takes the chart as it is now for saveTo, in place of an earlier
   /// proposal, and gives the file to propose: a local URL in the folder of the
   /// last export of this session, first the user's documents folder. Empty,
@@ -199,9 +206,8 @@ class Export : public ToastSource {
   void savingChanged();
   /// An export has ended: busy() is false, and its toast is shown.
   void ended(mov::app::Export::End end);
-  /// What refusal(), leftOut(), standIns() and computed() say of `scope` may
-  /// differ
-  /// (ExportSource::on_change).
+  /// What refusal(), leftOut(), standIns(), computed() and altered() say of
+  /// `scope` may differ (ExportSource::on_change).
   void sourceChanged(mov::app::Export::Scope scope);
 
  private:
@@ -220,7 +226,12 @@ class Export : public ToastSource {
   };
 
   /// A station netCDF table on its way from the pool to the queue. Never null.
-  using ShapedNetcdf = std::shared_ptr<const core::StationTable>;
+  struct ShapedNetcdf {
+    /// Never null.
+    std::shared_ptr<const core::StationTable> table;
+    /// view::StationNetcdfTable::comment.
+    std::optional<std::string> comment;
+  };
   /// A PDF's picture on its way from the pool to the GUI thread.
   struct LaidOutPdf {
     ChartPicture picture;
@@ -279,7 +290,7 @@ class Export : public ToastSource {
   /// Shows `toast` as the export's, in place of the one it has.
   void show(Toast toast, std::vector<ToastAction> actions);
   void on_pool_stage(PoolStage stage);
-  void write_netcdf(ShapedNetcdf table);
+  void write_netcdf(ShapedNetcdf shaped);
   void paint_pdf(const LaidOutPdf& pdf);
   /// The one end of an export, however it ends: releases it, shows its toast.
   void finish(const Exported& written);

@@ -170,6 +170,39 @@ TEST_CASE("all of a station's series include the hidden ones",
   CHECK(tables.front().schema().size() == 3);
 }
 
+TEST_CASE("a station netCDF file has a comment on what the user changed",
+          "[view][export]") {
+  const auto comment_with = [](view::SeriesNote note, std::string name) {
+    auto inputs = std::vector<view::SeriesInput>{
+        {.series = level_on(VerticalDatum::mllw).front(),
+         .role = view::InputRole::observed,
+         .note = std::move(note)}};
+    const auto chart = station_chart(
+        gauge("8761724", std::move(name)),
+        std::make_shared<const view::DisplayedSeries>(
+            view::display_series(std::move(inputs), core::UnitSystem::metric)));
+    const auto planned =
+        view::plan_export(shown_as(DataFormat::station_netcdf), chart);
+    CHECK(planned->notes().altered.size() ==
+          std::get<view::StationNetcdfPlan>(data_of(planned).tables())
+              .comment.transform([](const std::string&) { return 1U; })
+              .value_or(0U));
+    return std::get<view::StationNetcdfTable>(
+               view::prepare_export(data_of(planned)))
+        .comment;
+  };
+  CHECK_FALSE(comment_with({}, "Grand Isle").has_value());
+  CHECK(comment_with({.moved = "raised 0.12 m"}, "Grand Isle") ==
+        "8761724 (Grand Isle), Water level: raised 0.12 m");
+  CHECK(comment_with({.moved = "1 h later", .stated = "unit m stated"}, "") ==
+        "8761724, Water level: 1 h later; unit m stated");
+  // The writer refuses a longer text, and the data matter more.
+  const std::string all = mov::test::must(comment_with(
+      {.moved = std::string(io::StationNcWriteOptions::max_option_bytes, 'x')},
+      "Grand Isle"));
+  CHECK(all == "1 series changed by the user");
+}
+
 TEST_CASE("a data file holds no series that is computed from others",
           "[view][export]") {
   const auto speed = [](Quantity q, double value) {

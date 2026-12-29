@@ -707,10 +707,9 @@ void AddData::commit_in_order() {
     QString name = file->name;
     QString message = file->message;
     const std::size_t warnings = file->warnings;
-    const view::LayerId id = file->layer;
     // The file ends first: the layer's signals find it added.
     end(key, AddStatus::added, std::move(message), warnings);
-    projects_.add(id, std::move(name), std::move(built));
+    projects_.add(std::move(name), std::move(built));
   }
 }
 

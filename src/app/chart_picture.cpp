@@ -148,7 +148,7 @@ class Layout {
     const QString note = in_.legend_notes.value(static_cast<qsizetype>(series));
     return (s.color.has_letter() ? s.color.letter() + QStringLiteral("  ")
                                  : QString{}) +
-           s.label +
+           full_label(s) +
            (note.isEmpty() ? QString{} : QStringLiteral(" · ") + note);
   }
 

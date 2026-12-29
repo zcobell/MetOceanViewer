@@ -92,7 +92,8 @@ struct Named {
     if (stations == nullptr) {
       continue;
     }
-    for (const view::ProjectStationRef& ref : stations->data->payload.refs()) {
+    for (const view::ProjectStationRef& ref :
+         stations->data()->payload.refs()) {
       const StationFacts other = facts_of(sources, ref);
       if (other.at and view::StationRef{ref} != station and
           view::at_one_place(here, {.ref = ref, .name = {}, .at = *other.at})) {

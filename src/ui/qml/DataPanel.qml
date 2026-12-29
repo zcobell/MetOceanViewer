@@ -21,10 +21,8 @@ ColumnLayout {
     required property NetworkTreeListModel networks
     required property ProjectLayerListModel projectLayers
 
-    // A dialog is wanted for the project layer in `row`.
-    signal renameRequested(int row, string name)
-    signal unitsRequested(int row)
-    signal shiftRequested(int row)
+    // One of ProjectMenu.Dialog is wanted for a project layer.
+    signal dialogRequested(int dialog, layerKey layer)
 
     readonly property bool hasProjects: panel.projectLayers.count > 0
 
@@ -56,13 +54,9 @@ ColumnLayout {
             onItemRemoved: index => projects.successor = (projectRows.itemAt(Math.min(index, projectRows.count - 1)) as ProjectRow)?.menuButton ?? null
 
             delegate: ProjectRow {
-                id: project
-
                 Layout.topMargin: Tokens.space1
                 layers: panel.projectLayers
-                onRenameRequested: panel.renameRequested(project.index, project.name)
-                onUnitsRequested: panel.unitsRequested(project.index)
-                onShiftRequested: panel.shiftRequested(project.index)
+                onDialogRequested: (dialog, layer) => panel.dialogRequested(dialog, layer)
             }
         }
     }

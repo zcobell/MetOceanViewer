@@ -77,7 +77,7 @@ void write_imeds(const std::filesystem::path& path, int seed) {
     const mov::app::ProjectLayer& layer) {
   const auto asked = Clock::now();
   const QFuture<std::size_t> shown = QtConcurrent::run(
-      QThreadPool::globalInstance(), [data = stations_of(layer)->data] {
+      QThreadPool::globalInstance(), [data = stations_of(layer)->data()] {
         const mov::app::Displayed made = mov::app::derive_display(
             {.source = mov::test::app::series_as_read(data, 0),
              .inputs = {.units = mov::core::UnitSystem::metric,

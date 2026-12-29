@@ -59,7 +59,13 @@ const core::SeriesMeta unnamed = meta(core::GenericQuantity::value());
 core::Length meters(double m) {
   return core::Length::in(m, core::LengthUnit::meter);
 }
-view::ColumnSettings moved(view::ColumnShift by) { return {.shift = by}; }
+view::ColumnSettings moved(view::ColumnShift by) {
+  return {.shift = std::move(by)};
+}
+/// Of `wind`.
+view::ColumnShift faster(double by) {
+  return view::PlainOffset{.by = by, .unit = core::SpeedUnit::meter_per_second};
+}
 
 /// What make says of one column with `settings`.
 std::optional<Fault> fault(const core::SeriesMeta& of,
@@ -137,6 +143,8 @@ TEST_CASE("a statement adds what the file leaves out", "[view][settings]") {
                                  .datum = core::VerticalDatum::mllw}}));
   CHECK_FALSE(fault(unnamed, {.stated = {.datum = core::VerticalDatum::msl}}));
   CHECK_FALSE(fault(unnamed, {.stated = {.unit = core::SpeedUnit::knot}}));
+  CHECK_FALSE(fault(unnamed, {.stated = {.unit = core::LengthUnit::foot,
+                                         .datum = core::VerticalDatum::msl}}));
 }
 
 TEST_CASE("the parts of a statement must go together", "[view][settings]") {
@@ -157,7 +165,25 @@ TEST_CASE("the parts of a statement must go together", "[view][settings]") {
         Fault::datum_of_one_station);
 }
 
+TEST_CASE("nothing but a height is stated to be above a datum",
+          "[view][settings]") {
+  CHECK(fault(unnamed, {.stated = {.unit = core::SpeedUnit::knot,
+                                   .datum = core::VerticalDatum::msl}}) ==
+        Fault::datum_without_length);
+  // One half is the file's.
+  CHECK(fault(meta(core::GenericQuantity::value(), core::SpeedUnit::knot),
+              {.stated = {.datum = core::VerticalDatum::msl}}) ==
+        Fault::datum_without_length);
+  CHECK(fault(meta(core::GenericQuantity::value(), std::nullopt,
+                   core::VerticalDatum::msl),
+              {.stated = {.unit = core::SpeedUnit::knot}}) ==
+        Fault::datum_without_length);
+}
+
 TEST_CASE("a file's own odd unit is not the user's fault", "[view][settings]") {
+  CHECK_FALSE(fault(meta(core::GenericQuantity::value(), core::SpeedUnit::knot,
+                         core::VerticalDatum::msl),
+                    {}));
   CHECK_FALSE(
       fault(meta(core::Quantity::wind_speed, core::LengthUnit::meter), {}));
 }
@@ -182,32 +208,157 @@ TEST_CASE("only heights are raised", "[view][settings]") {
   CHECK_FALSE(fault(unnamed, {.stated = {.unit = core::LengthUnit::meter},
                               .shift = view::Raise{meters(0.12)}}));
   CHECK(fault(level, moved(view::PlainOffset{0.12})) == Fault::is_a_height);
-  CHECK_FALSE(fault(wind, moved(view::PlainOffset{0.12})));
+  CHECK_FALSE(fault(wind, moved(faster(0.12))));
   CHECK_FALSE(fault(unnamed, moved(view::PlainOffset{0.12})));
 }
 
-TEST_CASE("another datum needs one to leave", "[view][settings]") {
-  const view::ColumnShift onto_mllw =
-      view::Rebase{.by = meters(0.12), .onto = core::VerticalDatum::mllw};
-  CHECK_FALSE(fault(level, moved(onto_mllw)));
-  CHECK(fault(level_without_datum, moved(onto_mllw)) ==
-        Fault::no_datum_to_leave);
+TEST_CASE("an offset is in the unit of its column", "[view][settings]") {
+  CHECK(fault(wind, moved(view::PlainOffset{0.12})) ==
+        Fault::offset_in_another_unit);
+  // Stated anew, 5 kn are not 5 m/s.
+  const view::PlainOffset knots{.by = 5.0, .unit = core::SpeedUnit::knot};
   CHECK_FALSE(fault(
-      level_without_datum,
-      {.stated = {.datum = core::VerticalDatum::msl}, .shift = onto_mllw}));
-  CHECK(fault(wind, moved(onto_mllw)) == Fault::not_a_height);
-  CHECK(fault(level, moved(view::Rebase{.by = meters(0),
-                                        .onto = core::VerticalDatum::stnd})) ==
+      unnamed, {.stated = {.unit = core::SpeedUnit::knot}, .shift = knots}));
+  CHECK(fault(unnamed, {.stated = {.unit = core::SpeedUnit::meter_per_second},
+                        .shift = knots}) == Fault::offset_in_another_unit);
+  CHECK(fault(unnamed, moved(knots)) == Fault::offset_in_another_unit);
+}
+
+TEST_CASE("another datum needs one to leave", "[view][settings]") {
+  using enum core::VerticalDatum;
+  const auto rebased = [](core::VerticalDatum from, core::VerticalDatum onto) {
+    return view::Rebase{.from = from, .by = meters(0.12), .onto = onto};
+  };
+  CHECK_FALSE(fault(level, moved(rebased(navd88, mllw))));
+  CHECK(fault(level_without_datum, moved(rebased(msl, mllw))) ==
+        Fault::no_datum_to_leave);
+  CHECK_FALSE(fault(level_without_datum,
+                    {.stated = {.datum = msl}, .shift = rebased(msl, mllw)}));
+  CHECK(
+      fault(meta(core::Quantity::wind_speed, core::SpeedUnit::meter_per_second),
+            moved(rebased(msl, mllw))) == Fault::not_a_height);
+  CHECK(fault(level, moved(rebased(navd88, stnd))) ==
         Fault::datum_of_one_station);
+}
+
+TEST_CASE("an offset between two datums is of these two", "[view][settings]") {
+  using enum core::VerticalDatum;
+  const view::Rebase from_navd88{
+      .from = navd88, .by = meters(0.12), .onto = mllw};
+  // Stated to be on NAVD88, moved, then stated to be on MSL after all.
+  CHECK(fault(level_without_datum,
+              {.stated = {.datum = msl}, .shift = from_navd88}) ==
+        Fault::leaves_another_datum);
+  CHECK(fault(level_without_datum,
+              {.stated = {.datum = mllw}, .shift = from_navd88}) ==
+        Fault::leaves_another_datum);
+  CHECK(fault(level, moved(view::Rebase{.from = navd88,
+                                        .by = meters(0.12),
+                                        .onto = navd88})) == Fault::same_datum);
+  // Each station's own zero: one length cannot be right for all.
+  CHECK(fault(meta(core::Quantity::water_level, core::LengthUnit::meter, stnd),
+              moved(view::Rebase{
+                  .from = stnd, .by = meters(0.12), .onto = navd88})) ==
+        Fault::leaves_station_datum);
+}
+
+TEST_CASE("a shift by nothing is none", "[view][settings]") {
+  const auto shift = [](const core::SeriesMeta& of, view::ColumnShift by) {
+    const view::SeriesSettings settings = settings_of(of, moved(std::move(by)));
+    return settings.column(core::ColumnIndex{0}).shift;
+  };
+  CHECK_FALSE(shift(level, view::Raise{meters(0.0)}).has_value());
+  CHECK_FALSE(shift(wind, faster(0.0)).has_value());
+  // This one says something: the two datums are one height.
+  CHECK(shift(level, view::Rebase{.from = core::VerticalDatum::navd88,
+                                  .by = meters(0.0),
+                                  .onto = core::VerticalDatum::msl})
+            .has_value());
+}
+
+TEST_CASE("a direction stays within the circle", "[view][settings]") {
+  const core::SeriesMeta direction =
+      meta(core::Quantity::wind_direction, core::degree());
+  const auto turned = [&](double value, double by) {
+    const view::ColumnSettings settings =
+        moved(view::PlainOffset{.by = by, .unit = core::degree()});
+    const auto out =
+        view::adjusted(
+            core::TimeSeries::make({core::Time{0h}},
+                                   {must(core::Sample::of(value))}, direction)
+                .value(),
+            settings_of(direction, settings), core::ColumnIndex{0})
+            .value();
+    const double turned_value = must(out.samples()[0].value());
+    CHECK(turned_value == view::adjusted_value(value, direction, settings));
+    return turned_value;
+  };
+  CHECK(turned(350.0, 20.0) == 10.0);
+  CHECK(turned(10.0, -20.0) == 350.0);
+  CHECK(turned(350.0, 10.0) == 0.0);
+  CHECK(turned(10.0, -10.0 - 1e-14) < 360.0);
+  CHECK(turned(90.0, 725.0) == 95.0);
+  // As the file has it, when nothing turns it.
+  CHECK(view::adjusted_value(360.0, direction, {}) == 360.0);
+}
+
+TEST_CASE("what a file leaves open can be stated", "[view][settings]") {
+  using enum view::FileSays;
+  using Fields = view::ColumnFields;
+  CHECK(view::fields_of(level, {}) ==
+        Fields{.quantity = known, .unit = known, .datum = known});
+  CHECK(view::fields_of(wind, {}) ==
+        Fields{.quantity = known, .unit = known, .datum = not_applicable});
+  CHECK(view::fields_of(unnamed, {}) ==
+        Fields{.quantity = open, .unit = open, .datum = open});
+  // What is stated decides whether there is a datum.
+  CHECK(view::fields_of(unnamed, {.quantity = core::Quantity::wind_speed})
+            .datum == not_applicable);
+  CHECK(view::fields_of(unnamed, {.unit = core::SpeedUnit::knot}).datum ==
+        not_applicable);
+  CHECK(view::fields_of(unnamed, {.unit = core::LengthUnit::foot}).datum ==
+        open);
+}
+
+TEST_CASE("another quantity or unit drops what does not go with it",
+          "[view][settings]") {
+  const view::ColumnStatement height{.unit = core::LengthUnit::foot,
+                                     .datum = core::VerticalDatum::msl};
+  CHECK(view::without_misfits(unnamed, height) == height);
+  view::ColumnStatement as_wind = height;
+  as_wind.quantity = core::Quantity::wind_speed;
+  CHECK(view::without_misfits(unnamed, as_wind) ==
+        view::ColumnStatement{.quantity = core::Quantity::wind_speed});
+  CHECK(view::without_misfits(unnamed, {.unit = core::SpeedUnit::knot,
+                                        .datum = core::VerticalDatum::msl}) ==
+        view::ColumnStatement{.unit = core::SpeedUnit::knot});
+}
+
+TEST_CASE("a shift adds the digits of its amount and no others",
+          "[view][settings]") {
+  using Digits = view::ValueDigits;
+  const Digits three{.decimals = 3, .computed = false};
+  const auto after = [&](const core::SeriesMeta& of, view::ColumnShift by) {
+    return view::adjusted_digits(three, of, moved(std::move(by)));
+  };
+  CHECK(view::adjusted_digits(three, level, {}) == three);
+  CHECK(after(level, view::Raise{meters(0.12)}) == three);
+  CHECK(after(level, view::Raise{meters(0.1234)}) ==
+        Digits{.decimals = 4, .computed = false});
+  // 0.4 ft is 0.12192 m: a tenth of a foot needs two decimals of a metre.
+  CHECK(after(level, view::Raise{core::Length::in(
+                         0.4, core::LengthUnit::foot)}) == three);
+  CHECK(after(wind, faster(1.25)) == three);
 }
 
 TEST_CASE("an offset is finite, in the column's unit too", "[view][settings]") {
   CHECK(fault(level, moved(view::Raise{meters(infinite)})) ==
         Fault::not_finite);
-  CHECK(fault(level, moved(view::Rebase{.by = meters(infinite),
+  CHECK(fault(level, moved(view::Rebase{.from = core::VerticalDatum::navd88,
+                                        .by = meters(infinite),
                                         .onto = core::VerticalDatum::mllw})) ==
         Fault::not_finite);
-  CHECK(fault(wind, moved(view::PlainOffset{infinite})) == Fault::not_finite);
+  CHECK(fault(wind, moved(faster(infinite))) == Fault::not_finite);
   const core::SeriesMeta inches =
       meta(core::Quantity::water_level, core::LengthUnit::inch,
            core::VerticalDatum::msl);
@@ -248,7 +399,8 @@ TEST_CASE("adjusted series are what the core operations make",
   }
   SECTION("on another datum") {
     CHECK(
-        apply(level, moved(view::Rebase{.by = meters(0.5),
+        apply(level, moved(view::Rebase{.from = core::VerticalDatum::navd88,
+                                        .by = meters(0.5),
                                         .onto = core::VerticalDatum::mllw})) ==
         core::rebase(was, meters(0.5), core::VerticalDatum::mllw));
   }
@@ -257,22 +409,20 @@ TEST_CASE("adjusted series are what the core operations make",
   }
 }
 
-TEST_CASE(
-    "the statement, the scale, the shift and the time are applied in "
-    "this order",
-    "[view][settings]") {
-  // The shift is in the stated unit, and is not scaled.
+TEST_CASE("the statement, the shift and the time are applied in this order",
+          "[view][settings]") {
+  // The shift is in the stated unit.
   const view::ColumnSettings all{
       .stated = {.quantity = core::Quantity::water_level,
                  .unit = core::LengthUnit::foot,
                  .datum = core::VerticalDatum::navd88},
-      .scale = must(core::Calibration::make({.scale = 2.0, .offset = 1.0})),
-      .shift = view::Rebase{.by = core::Length::in(10, core::LengthUnit::foot),
+      .shift = view::Rebase{.from = core::VerticalDatum::navd88,
+                            .by = core::Length::in(10, core::LengthUnit::foot),
                             .onto = core::VerticalDatum::mllw}};
   const core::TimeSeries out = apply(unnamed, all, 1h);
-  CHECK_THAT(must(out.samples()[0].value()), WithinAbs(13.0, 1e-12));
+  CHECK_THAT(must(out.samples()[0].value()), WithinAbs(11.0, 1e-12));
   CHECK_FALSE(out.samples()[1].value().has_value());
-  CHECK_THAT(must(out.samples()[2].value()), WithinAbs(6.0, 1e-12));
+  CHECK_THAT(must(out.samples()[2].value()), WithinAbs(7.5, 1e-12));
   CHECK(out.times()[0] == core::Time{1h});
   CHECK(out.meta().quantity() == core::QuantityId{core::Quantity::water_level});
   CHECK(out.meta().unit() == core::Unit{core::LengthUnit::foot});
@@ -281,7 +431,7 @@ TEST_CASE(
 
   // What the dialog says beforehand is what comes out.
   CHECK(view::adjusted_meta(unnamed, all) == out.meta());
-  CHECK_THAT(view::adjusted_value(1.0, unnamed, all), WithinAbs(13.0, 1e-12));
+  CHECK_THAT(view::adjusted_value(1.0, unnamed, all), WithinAbs(11.0, 1e-12));
   CHECK(view::adjusted_value(1.0, unnamed, {}) == 1.0);
   CHECK(view::adjusted_meta(level, {}) == level);
 }

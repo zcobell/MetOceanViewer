@@ -131,7 +131,7 @@ Menu {
                         anchors.centerIn: parent
                         visible: swatch.isChosen
                         glyph: Icons.check
-                        color: Tokens.compareSlotText
+                        color: Tokens.swatchCheck
                     }
                 }
                 // Round the chosen one, and fainter round the one pointed at.

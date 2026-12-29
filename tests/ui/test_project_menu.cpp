@@ -25,6 +25,7 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/shift_form.hpp"
 #include "mov/app/side_panel_state.hpp"
+#include "mov/app/units_form.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -68,7 +69,7 @@ struct MenuRig {
     return projects().data(projects().index(0), of);
   }
   [[nodiscard]] const mov::view::StationSettings& settings() {
-    return stations_of(projects().layers()[0])->set;
+    return stations_of(projects().layers()[0])->set();
   }
   [[nodiscard]] QQuickItem& button() {
     return *item_in(*item_named(harness(), "projectRow0"), "menuButton");
@@ -164,6 +165,11 @@ TEST_CASE("A layer is used as a model's from its menu", "[ui][project_menu]") {
   open_popup(use);
   const QQuickItem& model = rig.in_menu("useAsModel");
   CHECK_FALSE(model.property("checked").toBool());
+  // One of two, not two switches.
+  const std::string tree = harness.accessibility_tree().toStdString();
+  INFO(tree);
+  CHECK(tree.contains("RadioButton \"Model\"\n"));
+  CHECK(tree.contains("RadioButton \"Observations\" checked"));
   harness.click(model);
   CHECK(rig.settings().role == mov::view::LayerRole::model);
   CHECK(model.property("checked").toBool());
@@ -201,6 +207,8 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
   QuickHarness& harness = rig.harness();
   rig.choose("shift");
   QObject& dialog = rig.opened("shiftDialog");
+  // The two amounts are side by side, whichever has a hint.
+  CHECK(in(dialog, "amountField").y() == in(dialog, "hoursField").y());
   CHECK(dialog.property("title").toString() ==
         QStringLiteral("Shift Coarse mesh"));
   CHECK_FALSE(in(dialog, "removeShiftButton").isVisible());
@@ -215,7 +223,7 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
                      "1.82 m to 1.94 m.")));
   // The hours, by Tab.
   tab(harness);
-  CHECK(focused_name(harness) == QStringLiteral("Move in time, h"));
+  CHECK(focused_name(harness) == QStringLiteral("Make later by, h"));
   rig.type(QStringLiteral("x"));
   CHECK_FALSE(in(dialog, "applyButton").isEnabled());
   CHECK(outcome().startsWith(QStringLiteral("Enter the hours")));
@@ -252,8 +260,12 @@ TEST_CASE("Heights are put on another datum, and Cancel changes nothing",
   CHECK(datum.isEnabled());
   CHECK(datum.property("displayText").toString() == QStringLiteral("Choose"));
   CHECK_FALSE(in(dialog, "applyButton").isEnabled());
-  rig.shell.state().shiftForm()->setDatumIndex(0);
+  REQUIRE(QMetaObject::invokeMethod(&in(dialog, "datumField"), "activated",
+                                    Q_ARG(int, 0)));
   CHECK(datum.property("displayText").toString() != QStringLiteral("Choose"));
+  // Not without the difference between the two.
+  CHECK_FALSE(in(dialog, "applyButton").isEnabled());
+  rig.shell.state().shiftForm()->setAmount(QStringLiteral("0"));
   CHECK(in(dialog, "applyButton").isEnabled());
   harness.click(in(dialog, "cancelButton"));
   CHECK(wait_until_closed(dialog));
@@ -269,6 +281,10 @@ TEST_CASE("What a file leaves out is stated", "[ui][project_menu]") {
   INFO(tree);
   CHECK(tree.contains("StaticText \"Quantity: Water level\""));
   CHECK(tree.contains("StaticText \"Datum: NAVD88\""));
+  // Nothing can be stated of the water level: there is nothing to apply.
+  CHECK_FALSE(in(dialog, "applyButton").isVisible());
+  CHECK(in(dialog, "cancelButton").property("text").toString() ==
+        QStringLiteral("Close"));
   // The series that the file only calls a value.
   auto& series = in(dialog, "columnField");
   REQUIRE(QMetaObject::invokeMethod(&series, "activated", Q_ARG(int, 2)));
@@ -282,7 +298,16 @@ TEST_CASE("What a file leaves out is stated", "[ui][project_menu]") {
   REQUIRE(feet > 0);
   REQUIRE(QMetaObject::invokeMethod(unit, "activated",
                                     Q_ARG(int, static_cast<int>(feet))));
-  harness.click(in(dialog, "applyButton"));
+  // The button has just come: it gets its place beside the other.
+  const QQuickItem& apply = in(dialog, "applyButton");
+  const QQuickItem& cancel = in(dialog, "cancelButton");
+  REQUIRE(drive_until(
+      [&] {
+        return apply.mapToScene({}).x() >=
+               cancel.mapToScene({cancel.width(), 0}).x();
+      },
+      5s));
+  harness.click(apply);
   CHECK(wait_until_closed(dialog));
   CHECK(rig.settings().series.column(mov::core::ColumnIndex{2}).stated.unit ==
         std::optional<mov::core::Unit>{mov::core::LengthUnit::foot});
@@ -332,11 +357,96 @@ TEST_CASE("A layer removed by keys leaves the focus where it shows",
       5s));
   harness.press_key(Qt::Key_Return);
   REQUIRE(drive_until([&] { return rig.projects().count() == 1; }, 5s));
-  REQUIRE(drive_until(
+  // On the row that took its place.
+  CHECK(drive_until(
       [&] {
-        const QQuickItem* const focused = harness.window().activeFocusItem();
-        return focused != nullptr and focused->isVisible() and
-               focused->activeFocusOnTab();
+        return focused_name(harness) == QStringLiteral("Options for Fine mesh");
       },
       5s));
+}
+
+TEST_CASE("A row's facts come with the keyboard's focus, until Escape",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  QuickHarness& harness = rig.harness();
+  auto* const row = item_named(harness, "projectRow0");
+  auto* const facts = row->findChild<QObject*>("whole");
+  REQUIRE(facts != nullptr);
+  item_in(*row, "eye")->forceActiveFocus(Qt::TabFocusReason);
+  CHECK(wait_until_opened(*facts));
+  CHECK(facts->property("text").toString() ==
+        QStringLiteral("Coarse mesh · 2 stations · Sep 16, 2020"));
+  harness.press_key(Qt::Key_Escape);
+  CHECK(wait_until_closed(*facts));
+  // And again with the next button.
+  tab(harness);
+  CHECK(rig.button().hasActiveFocus());
+}
+
+TEST_CASE("A row says that later layers cover its stations",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  for (const char* const name : {"b", "c", "d"}) {
+    static_cast<void>(app::add_table(rig.projects(), app::run_table(),
+                                     QString::fromLatin1(name)));
+  }
+  const QQuickItem& covered =
+      *item_in(*item_named(rig.harness(), "projectRow0"), "covered");
+  CHECK(covered.isVisible());
+  CHECK(covered.property("text").toString() ==
+        QStringLiteral("2 of 2 stations lie under later layers"));
+}
+
+TEST_CASE("No text of a layer's dialogs is cut in the least window",
+          "[ui][project_menu]") {
+  MenuRig rig{ShellWindow::narrowest};
+  // Each text that is shown and does not fit its item.
+  const auto cut = [](QObject& dialog) {
+    QStringList out;
+    const auto all = part(dialog, "contentItem")->findChildren<QQuickItem*>();
+    for (const QQuickItem* const item : all) {
+      if (not item->isVisible() or not item->inherits("QQuickText")) {
+        continue;
+      }
+      const bool too_wide =
+          item->property("contentWidth").toReal() > item->width() + 1.0;
+      if (item->property("truncated").toBool() or too_wide) {
+        out << item->property("text").toString();
+      }
+    }
+    return out.join(QStringLiteral(" | ")).toStdString();
+  };
+  const auto close = [](QObject& dialog) {
+    REQUIRE(QMetaObject::invokeMethod(&dialog, "close"));
+    REQUIRE(wait_until_closed(dialog));
+  };
+  SECTION("shift") {
+    rig.choose("shift");
+    QObject& dialog = rig.opened("shiftDialog");
+    mov::app::ShiftForm& form = *rig.shell.state().shiftForm();
+    CHECK(cut(dialog).empty());
+    form.setOnAnotherDatum(true);
+    form.setDatumIndex(0);
+    CHECK(cut(dialog).empty());  // a problem
+    form.setAmount(QStringLiteral("0.12"));
+    form.setHours(QStringLiteral("1"));
+    CHECK(cut(dialog).empty());  // the longest example
+    form.setColumn(2);
+    CHECK(cut(dialog).empty());  // no datum to leave
+    close(dialog);
+  }
+  SECTION("units and datum") {
+    rig.choose("units");
+    QObject& dialog = rig.opened("unitsDialog");
+    CHECK(cut(dialog).empty());
+    rig.shell.state().unitsForm()->setColumn(2);
+    CHECK(cut(dialog).empty());
+    close(dialog);
+  }
+  SECTION("rename") {
+    rig.choose("rename");
+    QObject& dialog = rig.opened("renameDialog");
+    CHECK(cut(dialog).empty());
+    close(dialog);
+  }
 }

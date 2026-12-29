@@ -243,6 +243,19 @@ struct NamedMember {
   friend bool operator==(const NamedMember&, const NamedMember&) = default;
 };
 
+/// A series that the file has otherwise than it was fetched or read, and what
+/// the user did to it.
+struct AlteredSeries {
+  /// nullopt for the station in Details.
+  std::optional<CompareSlot> slot;
+  NamedStation station;
+  /// What it is of ("Water level"), also where the chart says "Observed".
+  std::string series;
+  /// Not empty.
+  SeriesNote note;
+  friend bool operator==(const AlteredSeries&, const AlteredSeries&) = default;
+};
+
 /// Where a file differs from what the user may think it holds. The members are
 /// a comparison's, each list by slot. For the dialog, the done toast (Q24) and
 /// an image's own text.
@@ -257,10 +270,13 @@ struct MemberNotes {
   /// have, as they are computed from its others (SeriesOrigin::components);
   /// each once.
   std::vector<std::string> computed{};
+  /// The series that are shifted, or of which the user stated what their file
+  /// does not say, station by station.
+  std::vector<AlteredSeries> altered{};
 
   [[nodiscard]] bool empty() const noexcept {
     return skipped.empty() and stand_ins.empty() and out_of_view.empty() and
-           computed.empty();
+           computed.empty() and altered.empty();
   }
   friend bool operator==(const MemberNotes&, const MemberNotes&) = default;
 };
@@ -381,6 +397,8 @@ struct ImedsPlan {
 };
 struct StationNetcdfPlan {
   PlannedTable table;
+  /// StationNetcdfTable::comment.
+  std::optional<std::string> comment;
 };
 
 /// The tables of a data file, by its format, which can hold them. A
@@ -429,7 +447,7 @@ class ExportPlan {
   [[nodiscard]] const Task& task() const& noexcept { return task_; }
   [[nodiscard]] const Task& task() const&& = delete;
 
-  /// Of a station only `computed`.
+  /// Of a station only `computed` and `altered`.
   [[nodiscard]] const MemberNotes& notes() const& noexcept { return notes_; }
   [[nodiscard]] const MemberNotes& notes() const&& = delete;
 
@@ -486,6 +504,10 @@ struct ImedsTable {
 /// io::write_station_netcdf's table.
 struct StationNetcdfTable {
   core::StationTable table;
+  /// What the user did to the series, for io::StationNcWriteOptions::comment:
+  /// a line for each of MemberNotes::altered, "8761305 (Shell Beach), Water
+  /// level: raised 0.12 m". None without one.
+  std::optional<std::string> comment;
 };
 /// What to write, and by its type with which writer.
 using PreparedExport = std::variant<CsvTables, ImedsTable, StationNetcdfTable>;

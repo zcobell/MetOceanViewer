@@ -30,6 +30,23 @@ QtObject {
     // is a ring with no halo. The first ones are the compare slots'.
     readonly property list<color> projectPalette: [...palette.chart.compareSlots, ...(palette.dark ? ["#b0b8c4", "#6aa9ff"] : ["#4b5361", "#1257c4"])]
 
+    // What each of them is called, in the same order.
+    readonly property list<string> projectColorNames: [qsTr("Pink"), qsTr("Ochre"), qsTr("Violet"), qsTr("Teal"), qsTr("Orange"), qsTr("Green"), qsTr("Gray"), qsTr("Blue")]
+
+    // The color of a project layer: `layer` is the app's layerColor, a slot of
+    // the palette or the user's own color. No color (a layer that is gone) has
+    // the fallback; a slot with no row has it too, with a warning.
+    function layerColor(layer: var): color {
+        if (layer.own !== "")
+            return layer.own;
+        if (layer.slot < 0)
+            return palette.sourceFallback;
+        const slotColor = palette.projectPalette[layer.slot];
+        if (slotColor === undefined)
+            console.warn("MapPalette: no palette slot", layer.slot);
+        return slotColor ?? palette.sourceFallback;
+    }
+
     // A marker's outline, and the halo under a compared station's ring; over
     // imagery, under every ring.
     readonly property color markerStroke: palette.chart.surface

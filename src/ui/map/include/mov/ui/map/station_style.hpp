@@ -591,11 +591,11 @@ class StationStyle : public QObject {
   Q_INVOKABLE [[nodiscard]] QJsonObject projectLayout(
       const QVariantList& mapLayers) const;
   /// A ring (a hollow marker, told from a catalog's disc) in the layer's
-  /// color, `palette[slot]` or its own, at project_radius_expression, round
-  /// `inside` (transparent but over satellite imagery); a slot outside the
-  /// palette is `fallback` (Tokens.layerColor's policy).
+  /// color, `colors[i]` for `mapLayers[i]` (MapPalette.layerColor), at
+  /// project_radius_expression, round `inside` (transparent but over satellite
+  /// imagery); `fallback` for one without.
   Q_INVOKABLE [[nodiscard]] QJsonObject projectPaint(
-      const QVariantList& mapLayers, const QVariantList& palette,
+      const QVariantList& mapLayers, const QVariantList& colors,
       const QColor& fallback, const QColor& inside) const;
 
   // NOLINTEND(readability-convert-member-functions-to-static)

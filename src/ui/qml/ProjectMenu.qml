@@ -20,17 +20,23 @@ Menu {
     required property string shift
     required property ProjectLayerListModel layers
 
-    signal renameRequested
+    // The dialogs that the menu asks its owner for (Shell opens them).
+    enum Dialog {
+        Rename,
+        Units,
+        Shift
+    }
+
+    // One of Dialog is wanted for the layer.
+    signal dialogRequested(int dialog)
     signal ownColorRequested
-    signal unitsRequested
-    signal shiftRequested
     signal removeRequested
 
     MenuRow {
         objectName: "rename"
         glyph: Icons.edit
         text: qsTr("Rename…")
-        onTriggered: menu.renameRequested()
+        onTriggered: menu.dialogRequested(ProjectMenu.Rename)
     }
 
     SwatchMenu {
@@ -39,15 +45,14 @@ Menu {
         glyph: Icons.palette
         enabled: menu.hasStations
         colors: Tokens.projectPalette
-        // In the palette's order (MapPalette.projectPalette).
-        names: [qsTr("Pink"), qsTr("Ochre"), qsTr("Violet"), qsTr("Teal"), qsTr("Orange"), qsTr("Green"), qsTr("Gray"), qsTr("Blue")]
+        names: Tokens.projectColorNames
         chosen: menu.layerColor.slot
         onPicked: index => menu.layers.setPaletteSlot(menu.row, index)
 
         MenuRow {
             objectName: "ownColor"
             glyph: Icons.colorize
-            text: qsTr("Own color…")
+            text: qsTr("Custom color…")
             shortcutHint: menu.layerColor.own
             onTriggered: menu.ownColorRequested()
         }
@@ -67,6 +72,8 @@ Menu {
 
             objectName: "useAsModel"
             checkable: true
+            // One of the two, not a switch.
+            Accessible.role: Accessible.RadioButton
             checked: menu.isModel
             text: qsTr("Model")
             // The trigger toggled the check: the layer says.
@@ -80,6 +87,8 @@ Menu {
 
             objectName: "useAsObservations"
             checkable: true
+            // One of the two, not a switch.
+            Accessible.role: Accessible.RadioButton
             checked: !menu.isModel
             text: qsTr("Observations")
             onTriggered: {
@@ -94,7 +103,7 @@ Menu {
         glyph: Icons.straighten
         text: qsTr("Units and datum…")
         enabled: menu.hasStations
-        onTriggered: menu.unitsRequested()
+        onTriggered: menu.dialogRequested(ProjectMenu.Units)
     }
     MenuRow {
         objectName: "shift"
@@ -102,7 +111,7 @@ Menu {
         text: qsTr("Shift…")
         shortcutHint: menu.shift
         enabled: menu.hasStations
-        onTriggered: menu.shiftRequested()
+        onTriggered: menu.dialogRequested(ProjectMenu.Shift)
     }
     MenuSeparator {}
     MenuRow {

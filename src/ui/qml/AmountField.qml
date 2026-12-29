@@ -18,6 +18,9 @@ ColumnLayout {
     required property string label
     required property string unit
     required property string value
+    // A line under the field, which a screen reader hears with it; none if
+    // empty.
+    property string hint: ""
     readonly property alias field: input
 
     signal edited(string text)
@@ -40,6 +43,7 @@ ColumnLayout {
         placeholderText: "0"
         inputMethodHints: Qt.ImhFormattedNumbersOnly
         Accessible.name: amount.unit === "" ? amount.label : qsTr("%1, %2").arg(amount.label).arg(amount.unit)
+        Accessible.description: amount.hint
         onTextEdited: amount.edited(input.text)
         onAccepted: amount.accepted()
 
@@ -58,5 +62,16 @@ ColumnLayout {
             color: Tokens.textSecondary
             Accessible.ignored: true
         }
+    }
+
+    TextLabel {
+        Layout.fillWidth: true
+        visible: amount.hint !== ""
+        text: amount.hint
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+        wrapMode: Text.Wrap
+        // The field's description.
+        Accessible.ignored: true
     }
 }

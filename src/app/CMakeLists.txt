@@ -88,6 +88,7 @@ mov_add_module(
         no_keychain.cpp
         notification_list_model.cpp
         overlap_trial.cpp
+        edited_series.cpp
         project_layer.cpp
         project_layer_list_model.cpp
         provider_layer.cpp
@@ -168,6 +169,7 @@ mov_add_module(
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/overlap_trial.hpp
+        include/mov/app/layer_key.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
         include/mov/app/range_field.hpp

@@ -1545,3 +1545,25 @@ TEST_CASE("The export dialog's pictures", "[.][export-screenshot]") {
     }
   }
 }
+
+TEST_CASE("The export dialog names the series that the user changed",
+          "[ui][export]") {
+  ExportRig rig;
+  auto& projects = *rig.shell.state().projectLayers();
+  const mov::view::LayerId layer =
+      app::add_table(projects, app::run_table(), QStringLiteral("run.nc"));
+  app::shift(projects, layer, 0.12);
+  rig.shell.state().selection()->select(
+      mov::view::ProjectStationRef{.layer = layer, .station = 0});
+  REQUIRE(
+      drive_until([&rig] { return rig.series().rowCount({}) == 3; }, patience));
+  rig.open();
+  CHECK(QAccessible::queryAccessibleInterface(&rig.item("exportButton"))
+            ->text(QAccessible::Description) ==
+        QStringLiteral("1 series has your changes"));
+  const std::string tree = rig.harness().accessibility_tree().toStdString();
+  INFO(tree);
+  CHECK(
+      tree.contains("    Grouping \"In this file with your changes\"\n"
+                    "      StaticText \"Water level: raised 0.12 m\"\n"));
+}

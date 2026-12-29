@@ -47,17 +47,17 @@ namespace {
       })));
 }
 
-/// What a series is told by whatever its layer's shift: its label without the
-/// note.
-[[nodiscard]] QString name_of(const ChartSeries& s) {
-  const QString note = to_qstring(view::with_note({}, shown(s).note()));
-  return s.label.endsWith(note) ? s.label.chopped(note.size()) : s.label;
-}
-
 }  // namespace
 
+QString full_label(const ChartSeries& series) {
+  const std::string& moved = shown(series).note().moved;
+  return moved.empty()
+             ? series.label
+             : QStringLiteral("%1, %2").arg(series.label, to_qstring(moved));
+}
+
 bool same_series(const ChartSeries& a, const ChartSeries& b) {
-  return a.owner == b.owner and name_of(a) == name_of(b) and
+  return a.owner == b.owner and a.label == b.label and
          a.series->role() == b.series->role() and
          a.series->series().meta().quantity() ==
              b.series->series().meta().quantity();

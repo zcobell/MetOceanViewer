@@ -43,6 +43,7 @@
 #include "mov/app/fly_out_layout.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/layer_color.hpp"
+#include "mov/app/layer_key.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
@@ -416,6 +417,13 @@ struct LayerColorForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::LayerColor)
   QML_VALUE_TYPE(layerColor)
+};
+
+/// Which project layer, from its model's row to a dialog and back.
+struct LayerKeyForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::LayerKey)
+  QML_VALUE_TYPE(layerKey)
 };
 
 /// What the dialogs of a project layer's menu edit (AppState::shiftForm and

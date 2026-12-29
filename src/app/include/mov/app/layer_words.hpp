@@ -7,13 +7,18 @@
 #include <QString>
 #include <chrono>
 #include <optional>
+#include <span>
 
 #include "mov/app/project_layer.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/ring_step.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/series_settings.hpp"
+#include "mov/view/shift_example.hpp"
+#include "mov/view/station_settings.hpp"
 
 /// The words for a project layer's settings (docs/phase6-design.md §2.1), in
 /// the Data tab, the layer's menu, its dialogs and the chart's legend. Heights
@@ -40,17 +45,23 @@ namespace mov::app::layer_words {
 [[nodiscard]] QString later(const QLocale& locale,
                             std::chrono::milliseconds later);
 
-/// What a series' legend adds to its name: its shift and its layer's, "raised
-/// 0.12 m, 1 h later". Empty for a series as it was read.
-[[nodiscard]] QString legend_note(const QLocale& locale,
-                                  const core::SeriesMeta& meta,
-                                  const view::SeriesSettings& settings,
-                                  core::ColumnIndex column,
-                                  core::UnitSystem units);
+/// What the user stated of the series that `meta` says the file has: "unit m,
+/// datum MSL stated by the user". Empty for nothing.
+[[nodiscard]] QString stated(const core::SeriesMeta& meta,
+                             const view::ColumnStatement& by);
+
+/// What was done to a layer's series: its shift and its layer's, "raised 0.12
+/// m, 1 h later", and what was stated of it.
+[[nodiscard]] view::SeriesNote series_note(const QLocale& locale,
+                                           const core::SeriesMeta& meta,
+                                           const view::SeriesSettings& settings,
+                                           core::ColumnIndex column,
+                                           core::UnitSystem units);
 
 /// The second line of the layer's row: what it is used as, then how it is
 /// shifted, or else the datum of its heights: "Model · NAVD88", "Model · raised
-/// 0.12 m, 1 h later", "Observations · datum not stated". The shift of a series
+/// 0.12 m, 1 h later". That nobody stated the datum is told in any case:
+/// "Observations · raised 0.12 m, datum not stated". The shift of a series
 /// that is no height has its name: "Wind speed +1 m/s". A layer without heights
 /// has no datum to tell. Of a layer of marks, `facts`.
 [[nodiscard]] QString row_line(const QLocale& locale, const ProjectLayer& layer,
@@ -61,10 +72,30 @@ namespace mov::app::layer_words {
                                  const ProjectLayer& layer,
                                  core::UnitSystem units);
 
+/// What a shift comes to: "At Pensacola, the run's highest value goes from 1.82
+/// m to 1.94 m.", or, onto another datum, "from 1.82 m above NAVD88 to 1.94 m
+/// above MLLW". `station` is the example's.
+[[nodiscard]] QString example(const QLocale& locale,
+                              const view::ShiftExample& example,
+                              const core::FileStation& station,
+                              view::LayerRole role);
+
 /// Why settings cannot be applied, and what to do instead.
 [[nodiscard]] QString fault(view::SettingsFault fault);
 
-/// "12 stations · Jul 1 – Jul 3, 2015"; "116 marks · 13 dry".
+/// "12 stations · Jul 1 – Jul 3, 2015", the days with the layer's shift in
+/// time; "116 marks · 13 dry".
 [[nodiscard]] QString facts(const QLocale& locale, const ProjectLayer& layer);
+
+/// "3 of 120 stations lie under later layers": of a layer with `rings`, how
+/// many have no ring, since enough later layers have a station there. Empty
+/// for none.
+[[nodiscard]] QString covered(const QLocale& locale,
+                              std::span<const view::RingPlace> rings);
+
+/// row_line, facts and covered as one text, each thing once.
+[[nodiscard]] QString spoken(const QLocale& locale, const ProjectLayer& layer,
+                             core::UnitSystem units,
+                             std::span<const view::RingPlace> rings);
 
 }  // namespace mov::app::layer_words

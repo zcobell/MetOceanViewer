@@ -114,6 +114,17 @@ TEST_CASE("one position is the same place to about a meter", "[view][rings]") {
     CHECK(nested({{at(10, 180)}, {at(10, -180)}})[1] ==
           view::LayerRings{ring(1, 1)});
   }
+  SECTION("a float and the double it was made of") {
+    // All the digits a model's double has, over the Gulf and the east coast.
+    CHECK(std::ranges::all_of(std::views::iota(0, 1000), [](int i) {
+      const double lat = 25.0 + (i * 0.0173205080756887);
+      const double lon = -98.0 + (i * 0.0271828182845904);
+      return view::position_key(at(lat, lon)) ==
+             view::position_key(
+                 at(static_cast<double>(static_cast<float>(lat)),
+                    static_cast<double>(static_cast<float>(lon))));
+    }));
+  }
   SECTION("latitude and longitude do not mix") {
     CHECK(view::position_key(at(-90, -180)) != view::position_key(at(-90, 0)));
     CHECK(view::position_key(at(90, 179.99999)) !=

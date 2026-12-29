@@ -13,11 +13,13 @@
 #include <QVariant>
 #include <QVariantList>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <span>
 #include <vector>
 
 #include "mov/app/geo_point.hpp"
+#include "mov/app/layer_key.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/unit_system.hpp"
@@ -72,6 +74,12 @@ class ProjectLayerListModel : public QAbstractListModel {
     DetailRole,
     /// "12 stations · Jul 1 – Jul 3, 2015" (UTC); "116 marks · 13 dry".
     FactsRole,
+    /// "3 of 120 stations lie under later layers"; empty when all are drawn.
+    CoveredRole,
+    /// All of these three in one text, for a screen reader.
+    SpokenRole,
+    /// Its LayerKey: what a dialog holds, which stays when rows go.
+    LayerKeyRole,
     /// Its LayerColor; none for a layer of marks.
     LayerColorRole,
     ShownRole,
@@ -102,13 +110,15 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// (build_station_content) needs it before the layer is added.
   [[nodiscard]] view::LayerId reserve_id() noexcept;
 
-  /// Adds `layer` at the end as it is; reserve_id gave its id, and no layer
-  /// has it. Emits layersChanged(); the map's source follows on the next turn.
-  void add(ProjectLayer layer);
-  /// The same of the stations of a file (built for `id`), shown, as
-  /// observations, in the next_color(), its series as they were read.
-  void add(view::LayerId id, QString name,
-           std::shared_ptr<const StationContent> data);
+  /// Adds `layer` at the end, shown; reserve_id gave the id its data were
+  /// built for, and no layer has it. Emits layersChanged(); the map's source
+  /// follows on the next turn.
+  void add(QString name, StationLayer layer);
+  /// The same of a layer of marks, whose data know no id.
+  void add(view::LayerId id, QString name, MarkLayer layer);
+  /// The same of the stations of a file, as observations, in the next_color(),
+  /// their series as they were read.
+  void add(QString name, std::shared_ptr<const StationContent> data);
   /// The palette slot that the fewest layers have, the first of them.
   [[nodiscard]] view::PaletteSlot next_color() const;
 
@@ -122,8 +132,11 @@ class ProjectLayerListModel : public QAbstractListModel {
   Q_INVOKABLE void zoomTo(int row);
   // Of a row that is not there, and of a layer of marks where that has no such
   // thing, each of these changes nothing.
-  /// Names row `row`; a blank name is no name, and changes nothing.
-  Q_INVOKABLE void rename(int row, const QString& name);
+  /// Names the layer; a blank name is no name, and changes nothing.
+  Q_INVOKABLE void rename(const mov::app::LayerKey& layer, const QString& name);
+  /// Its name; empty for a layer that is not there.
+  Q_INVOKABLE [[nodiscard]] QString nameOf(
+      const mov::app::LayerKey& layer) const;
   /// Colors row `row` with a slot of Tokens.projectPalette, or with a color of
   /// the user's own ("#rrggbb").
   Q_INVOKABLE void setPaletteSlot(int row, int slot);
@@ -132,8 +145,10 @@ class ProjectLayerListModel : public QAbstractListModel {
   Q_INVOKABLE void setModel(int row, bool model);
 
   /// Sets what the user says of `layer`'s series, and how they are shifted.
-  /// Precondition: `series` was made with the schema of its table.
-  void set_series(view::LayerId layer, view::SeriesSettings series);
+  /// Nothing changes, and it says why, when they do not fit its file. Nothing
+  /// to do, and no error, without such a layer of stations.
+  [[nodiscard]] std::expected<void, view::SettingsError> set_series(
+      view::LayerId layer, view::SeriesSettings::Fields series);
   /// The units the rows' texts are in.
   void set_units(core::UnitSystem units);
 
@@ -176,12 +191,17 @@ class ProjectLayerListModel : public QAbstractListModel {
 
  private:
   [[nodiscard]] const ProjectLayer* at(int row) const noexcept;
-  /// The same, to change; and the settings of its stations, if it has any.
+  /// The same, to change; and its stations, if it has any.
   [[nodiscard]] ProjectLayer* at(int row) noexcept;
-  [[nodiscard]] view::StationSettings* settings_at(int row) noexcept;
+  [[nodiscard]] StationLayer* stations_at(int row) noexcept;
+  /// The row of the layer `key` names; -1 without it.
+  [[nodiscard]] int row_of(const LayerKey& key) const noexcept;
+  void append(ProjectLayer layer);
   void set_color(int row, view::LayerColor color);
   /// Row `row`'s texts of its settings changed.
   void tell_row(int row, const QList<int>& roles);
+  /// The rows' texts of their rings, if any `changed`.
+  void tell_rings(bool changed);
   /// Works the nested rings out again; whether one is another now.
   bool nest();
   /// Joins the source again on the next turn, once for every change made

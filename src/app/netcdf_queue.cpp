@@ -36,11 +36,13 @@ providers::Posted<QueuedRead<io::FileDetection>> NetcdfQueue::detect(
 }
 
 providers::Posted<Written> NetcdfQueue::write(
-    std::shared_ptr<const core::StationTable> table, std::filesystem::path file,
+    std::shared_ptr<const core::StationTable> table,
+    io::StationNcWriteOptions options, std::filesystem::path file,
     std::chrono::sys_seconds now, core::StopToken stop) {
   return post<io::FileWritten>(
       providers::SerialQueue::Priority::normal,
-      [table = std::move(table), file = std::move(file), now,
+      [table = std::move(table), options = std::move(options),
+       file = std::move(file), now,
        stop = std::move(stop)](const core::StopToken& task_stop)
           -> std::expected<io::FileWritten, io::Error> {
         const core::StopToken either{[&stop, &task_stop] {
@@ -49,7 +51,7 @@ providers::Posted<Written> NetcdfQueue::write(
         if (either.stop_requested()) {
           return std::unexpected{io::Error{io::Cancelled{}}};
         }
-        return io::write_station_netcdf(file, *table, {}, now, either);
+        return io::write_station_netcdf(file, *table, options, now, either);
       });
 }
 

@@ -72,6 +72,7 @@ qt_add_qml_module(
         RangeButton.qml
         RangePopover.qml
         ReleaseNotesDialog.qml
+        OutcomeLine.qml
         RenameDialog.qml
         RowMotion.qml
         ScaleBar.qml

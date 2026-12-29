@@ -1238,7 +1238,7 @@ TEST_CASE("a project station's data come from memory", "[app][compare_data]") {
   REQUIRE(layer != nullptr);
   CHECK(source_of(ready.arrival) ==
         mov::app::SeriesSource{
-            mov::test::app::series_as_read(stations_of(*layer)->data, 0)});
+            mov::test::app::series_as_read(stations_of(*layer)->data(), 0)});
   // All of its file, whatever the set's range is.
   CHECK_FALSE(requested_of(ready.arrival).has_value());
   CHECK_FALSE(can_retry(rig.state(id)));
@@ -1440,7 +1440,7 @@ TEST_CASE("a removed layer leaves nothing, and touches nothing else",
                    &rig.set, &CompareSet::forget_layer);
   const view::ProjectStationRef station = project_station(rig);
   const view::ProjectStationRef second{.layer = station.layer, .station = 1};
-  const std::weak_ptr data = stations_of(rig.projects.layers().front())->data;
+  const std::weak_ptr data = stations_of(rig.projects.layers().front())->data();
   const MemberId gauge = rig.landed(pensacola());
   const auto beside = rig.ready(gauge).shown;
   const int changes = rig.changes[gauge];
@@ -1830,7 +1830,7 @@ TEST_CASE("compared stations come and go at random points",
     if (ready != nullptr and layer != nullptr) {
       expect(source_of(ready->arrival) ==
                  mov::app::SeriesSource{mov::test::app::series_as_read(
-                     stations_of(*layer)->data, project->ref.station)},
+                     stations_of(*layer)->data(), project->ref.station)},
              "another project station's series");
     }
   };

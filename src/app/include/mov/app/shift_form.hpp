@@ -12,17 +12,17 @@
 #include <optional>
 #include <vector>
 
+#include "mov/app/edited_series.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/unit_system.hpp"
-#include "mov/view/layer_id.hpp"
 #include "mov/view/series_settings.hpp"
 
 namespace mov::app {
 
 class DisplaySetting;
+class LayerKey;
 class ProjectLayerListModel;
-struct ProjectLayer;
-struct StationLayer;
+class StationLayer;
 
 /// What the "Shift…" dialog of a project layer edits (docs/phase6-design.md
 /// §2.1): how far each column's values move, onto which datum, and how much
@@ -52,9 +52,10 @@ class ShiftForm : public QObject {
   Q_PROPERTY(QString amountUnit READ amountUnit NOTIFY changed FINAL)
   /// How many hours later every value of the layer is, as typed.
   Q_PROPERTY(QString hours READ hours WRITE setHours NOTIFY changed FINAL)
-  /// "NAVD88"; empty when nobody says which it is, and then the heights cannot
-  /// be put on another.
+  /// "NAVD88"; empty when nobody says which it is.
   Q_PROPERTY(QString datumNow READ datumNow NOTIFY changed FINAL)
+  /// Why the heights cannot be put on another datum; empty when they can.
+  Q_PROPERTY(QString datumObstacle READ datumObstacle NOTIFY changed FINAL)
   /// The heights are put on another datum, a row of datumNames; -1 before one
   /// is chosen.
   Q_PROPERTY(bool onAnotherDatum READ onAnotherDatum WRITE setOnAnotherDatum
@@ -62,8 +63,9 @@ class ShiftForm : public QObject {
   Q_PROPERTY(QStringList datumNames READ datumNames NOTIFY changed FINAL)
   Q_PROPERTY(
       int datumIndex READ datumIndex WRITE setDatumIndex NOTIFY changed FINAL)
-  /// "At Pensacola, the run's highest value goes from 1.82 m to 1.94 m."; empty
-  /// while there is a problem, or without a value.
+  /// "At Pensacola, the run's highest value goes from 1.82 m to 1.94 m. Every
+  /// value is 1 h later."; empty while there is a problem, or without a
+  /// shift.
   Q_PROPERTY(QString example READ example NOTIFY changed FINAL)
   /// Why it cannot be applied; empty when it can.
   Q_PROPERTY(QString problem READ problem NOTIFY changed FINAL)
@@ -80,9 +82,9 @@ class ShiftForm : public QObject {
   ShiftForm& operator=(ShiftForm&&) = delete;
   ~ShiftForm() override;
 
-  /// Edits the layer in row `row`, from what it has; nothing for a row that
-  /// has no stations.
-  Q_INVOKABLE void open(int row);
+  /// Edits `layer`, from what it has; nothing for one that is not there or has
+  /// no stations.
+  Q_INVOKABLE void open(const mov::app::LayerKey& layer);
   /// Lets go of the layer.
   Q_INVOKABLE void close();
   /// Gives the layer what is entered; whether it could (problem is empty).
@@ -90,10 +92,12 @@ class ShiftForm : public QObject {
   /// Takes every shift off the layer, that of its times too.
   Q_INVOKABLE void removeShift();
 
-  [[nodiscard]] bool active() const { return layer() != nullptr; }
+  [[nodiscard]] bool active() const { return stations() != nullptr; }
   [[nodiscard]] QString layerName() const;
   [[nodiscard]] QStringList columnNames() const;
-  [[nodiscard]] int column() const { return static_cast<int>(column_); }
+  [[nodiscard]] int column() const {
+    return static_cast<int>(edited_.column());
+  }
   void setColumn(int column);
   [[nodiscard]] QString columnLine() const;
   [[nodiscard]] bool isHeight() const;
@@ -103,6 +107,7 @@ class ShiftForm : public QObject {
   [[nodiscard]] QString hours() const { return hours_; }
   void setHours(const QString& text);
   [[nodiscard]] QString datumNow() const;
+  [[nodiscard]] QString datumObstacle() const;
   [[nodiscard]] bool onAnotherDatum() const;
   void setOnAnotherDatum(bool another);
   [[nodiscard]] QStringList datumNames() const;
@@ -126,9 +131,9 @@ class ShiftForm : public QObject {
   /// The entries as settings, or why they are none.
   using Entered = std::expected<view::SeriesSettings, QString>;
 
-  /// The layer edited, if it is still there; and its stations.
-  [[nodiscard]] const ProjectLayer* layer() const;
-  [[nodiscard]] const StationLayer* stations() const;
+  [[nodiscard]] const StationLayer* stations() const {
+    return edited_.stations();
+  }
   /// The edited column's draft; null without a layer.
   [[nodiscard]] Draft* draft();
   [[nodiscard]] const Draft* draft() const;
@@ -149,12 +154,11 @@ class ShiftForm : public QObject {
 
   ProjectLayerListModel& layers_;
   const DisplaySetting& display_;
-  std::optional<view::LayerId> layer_;
+  EditedSeries edited_;
   core::UnitSystem units_ = core::UnitSystem::metric;
   /// One for each column of the layer; empty without one.
   std::vector<Draft> drafts_;
   QString hours_;
-  std::size_t column_ = 0;
 };
 
 }  // namespace mov::app

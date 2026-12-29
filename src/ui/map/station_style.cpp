@@ -24,7 +24,6 @@
 #include <string_view>
 #include <utility>
 
-#include "mov/app/layer_color.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/compare_feature.hpp"
@@ -627,7 +626,6 @@ namespace {
 /// view::project_map_layer's keys.
 struct ProjectMapLayer {
   QString property;
-  app::LayerColor color;
   bool shown;
 };
 
@@ -639,7 +637,6 @@ struct ProjectMapLayer {
   };
   return ProjectMapLayer{
       .property = value(view::project_map_layer::property).toString(),
-      .color = value(view::project_map_layer::color).value<app::LayerColor>(),
       .shown = value(view::project_map_layer::shown).toBool()};
 }
 
@@ -686,29 +683,20 @@ QJsonObject StationStyle::projectLayout(const QVariantList& mapLayers) const {
 }
 
 QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
-                                       const QVariantList& palette,
+                                       const QVariantList& colors,
                                        const QColor& fallback,
                                        const QColor& inside) const {
-  // Tokens.layerColor's policy: a slot outside the palette is the fallback
-  // color (Tokens warns of it).
-  const auto color_of = [&](const app::LayerColor& color) {
-    if (const QString own = color.own(); not own.isEmpty()) {
-      return QColor{own};
-    }
-    const int slot = color.slot();
-    return slot >= 0 and slot < palette.size()
-               ? palette.at(slot).value<QColor>()
-               : fallback;
-  };
   // A feature no shown layer marks is filtered out; it would be the
   // fallback.
   QJsonValue stroke = ui::css(fallback);
   if (not mapLayers.isEmpty()) {
     QJsonArray by_layer{QStringLiteral("case")};
-    for (const QVariant& layer : mapLayers) {
-      const ProjectMapLayer row = project_map_layer_of(layer);
-      by_layer.push_back(QJsonArray{QStringLiteral("has"), row.property});
-      by_layer.push_back(ui::css(color_of(row.color)));
+    // A loop: two elements a layer, of two lists side by side.
+    for (qsizetype i = 0; i < mapLayers.size(); ++i) {
+      by_layer.push_back(QJsonArray{
+          QStringLiteral("has"), project_map_layer_of(mapLayers[i]).property});
+      by_layer.push_back(
+          ui::css(i < colors.size() ? colors[i].value<QColor>() : fallback));
     }
     by_layer.push_back(ui::css(fallback));
     stroke = by_layer;

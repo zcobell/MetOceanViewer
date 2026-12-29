@@ -37,13 +37,17 @@ io::PropertyName project_property(LayerId layer) {
 PositionKey position_key(core::Location at) noexcept {
   constexpr double per_degree = 1e5;
   constexpr std::uint64_t around = 36'000'000;  // of longitude
-  const auto cells = [](double degrees) {
-    return static_cast<std::uint64_t>(std::llround(degrees * per_degree));
+  // As floats: the two files of one place would else fall on two sides of a
+  // cell's edge, a quarter of the time where they have all their digits.
+  // Counted from the least latitude and longitude, so neither is negative; 180
+  // degrees east is 180 west.
+  const auto cells = [](double degrees, double least) {
+    return static_cast<std::uint64_t>(std::llround(
+        (static_cast<double>(static_cast<float>(degrees)) - least) *
+        per_degree));
   };
-  // A latitude and a longitude counted from their least, so neither is
-  // negative; 180 degrees east is 180 west.
-  const std::uint64_t north = cells(at.lat() + 90.0);
-  const std::uint64_t east = cells(at.lon() + 180.0) % around;
+  const std::uint64_t north = cells(at.lat(), -90.0);
+  const std::uint64_t east = cells(at.lon(), -180.0) % around;
   return PositionKey{(north * around) + east};
 }
 

@@ -30,7 +30,7 @@ class SeriesListModel : public QAbstractListModel {
 
  public:
   enum Role : int {
-    /// view::series_label: "Observed", "Predicted", a product's label.
+    /// full_label: "Observed", "Predicted", a product's label.
     LabelRole = Qt::UserRole + 1,
     /// The unit's symbol ("m"); empty without a unit.
     UnitRole,

@@ -6,7 +6,7 @@ import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // A constant shift of a project layer (docs/phase6-design.md §2.1, decision
-// 134): what is added to every value of one of its series, whether its heights
+// 52): what is added to every value of one of its series, whether its heights
 // are then on another datum, and how much later all of it is. ShiftForm holds
 // what is entered and says what comes of it: at the foot the highest value
 // before and after, or why the shift cannot be applied. Nothing changes until
@@ -16,8 +16,8 @@ DialogFrame {
 
     required property ShiftForm form
 
-    function edit(row: int) {
-        dialog.form.open(row);
+    function edit(layer: layerKey) {
+        dialog.form.open(layer);
         if (dialog.form.active)
             dialog.open();
     }
@@ -102,6 +102,8 @@ DialogFrame {
 
                     objectName: "amountField"
                     Layout.fillWidth: true
+                    // One line, though only one has a hint.
+                    Layout.alignment: Qt.AlignTop
                     label: dialog.form.isHeight ? qsTr("Add to every height") : qsTr("Add to every value")
                     unit: dialog.form.amountUnit
                     value: dialog.form.amount
@@ -111,7 +113,9 @@ DialogFrame {
                 AmountField {
                     objectName: "hoursField"
                     Layout.fillWidth: true
-                    label: qsTr("Move in time")
+                    Layout.alignment: Qt.AlignTop
+                    label: qsTr("Make later by")
+                    hint: qsTr("Negative is earlier.")
                     unit: qsTr("h")
                     value: dialog.form.hours
                     onEdited: text => dialog.form.hours = text
@@ -138,9 +142,9 @@ DialogFrame {
                     }
                     ChoiceRow {
                         glyph: Icons.swap_vert
-                        enabled: dialog.form.datumNow !== ""
-                        text: qsTr("The heights are then on another datum")
-                        caption: enabled ? qsTr("You know the difference between the two at this place") : qsTr("The datum they are on now is not known. State it first, under “Units and datum”.")
+                        enabled: dialog.form.datumObstacle === ""
+                        text: qsTr("Put the heights on another datum")
+                        caption: enabled ? qsTr("The same difference is used at every station.") : dialog.form.datumObstacle
                     }
                 }
 
@@ -168,47 +172,12 @@ DialogFrame {
                 }
             }
 
-            // What comes of it, or why nothing does.
-            Rectangle {
-                id: outcome
-
-                readonly property bool isProblem: dialog.form.problem !== ""
-
+            OutcomeLine {
                 Layout.fillWidth: true
-                implicitHeight: outcomeText.implicitHeight + 2 * Tokens.space3
-                radius: Tokens.radiusMedium
-                color: outcome.isProblem ? Tokens.dangerSoft : Tokens.surfaceSunken
-
-                TextLabel {
-                    id: outcomeText
-
-                    objectName: "outcome"
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.margins: Tokens.space3
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: outcome.isProblem ? dialog.form.problem : [dialog.form.example, qsTr("The file is not changed. The shift is shown in the list and the chart.")].filter(said => said !== "").join("\n")
-                    color: outcome.isProblem ? Tokens.danger : Tokens.textSecondary
-                    font.pixelSize: Tokens.labelSize
-                    wrapMode: Text.Wrap
-                }
+                live: dialog.opened
+                problem: dialog.form.problem
+                outcome: [dialog.form.example, qsTr("The file is not changed. The shift is shown in the list and the chart.")].filter(said => said !== "").join("\n")
             }
         }
-    }
-
-    Connections {
-        target: dialog.form
-
-        // A problem as it comes up, not at every key.
-        function onChanged() {
-            if (dialog.form.problem !== said.last && dialog.opened && dialog.form.problem !== "")
-                outcomeText.Accessible.announce(dialog.form.problem, Accessible.AnnouncementPoliteness.Polite);
-            said.last = dialog.form.problem;
-        }
-    }
-    QtObject {
-        id: said
-
-        property string last: ""
     }
 }

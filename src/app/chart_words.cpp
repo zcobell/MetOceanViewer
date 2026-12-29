@@ -190,9 +190,10 @@ QString quantity(const QLocale& locale, double value,
 }
 
 QString name(const ChartSeries& series) {
+  const QString label = full_label(series);
   return series.color.has_letter()
-             ? QStringLiteral("%1 %2").arg(series.color.letter(), series.label)
-             : series.label;
+             ? QStringLiteral("%1 %2").arg(series.color.letter(), label)
+             : label;
 }
 
 QString with_datum(const ChartSeries& series, const QString& value) {
@@ -316,7 +317,7 @@ QString station_pane_title(const ChartContent& content,
   if (several) {
     parts << quantity;
   }
-  parts << series.label;
+  parts << full_label(series);
   return parts.join(QStringLiteral(" · "));
 }
 

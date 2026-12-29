@@ -21,9 +21,31 @@
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
+#include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/view/station_settings.hpp"
 
 namespace mov::app {
+
+std::expected<StationLayer, view::SettingsError> StationLayer::make(
+    std::shared_ptr<const StationContent> data, view::LayerRole role,
+    view::LayerColor color, view::SeriesSettings::Fields series) {
+  return view::SeriesSettings::make(data->table->schema(), std::move(series))
+      .transform([&](view::SeriesSettings settings) {
+        return StationLayer{
+            std::move(data),
+            view::StationSettings{
+                .role = role, .color = color, .series = std::move(settings)}};
+      });
+}
+
+std::expected<void, view::SettingsError> StationLayer::set_series(
+    view::SeriesSettings::Fields series) {
+  return view::SeriesSettings::make(data_->table->schema(), std::move(series))
+      .transform([this](view::SeriesSettings settings) {
+        set_.series = std::move(settings);
+      });
+}
 
 const StationLayer* stations_of(const ProjectLayer& layer) {
   return std::get_if<StationLayer>(&layer.content);
@@ -32,7 +54,7 @@ const StationLayer* stations_of(const ProjectLayer& layer) {
 std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {
   return std::visit(
       core::Overloaded{[](const StationLayer& stations) {
-                         return stations.data->summary.bounds;
+                         return stations.data()->summary.bounds;
                        },
                        [](const MarkLayer& marks) {
                          return view::summarize(*marks.data).bounds;
@@ -67,7 +89,8 @@ StationContentBuild build_station_content(
     const view::ProjectSummary summary = view::summarize(stations);
     auto extremes = view::column_extremes(stations);
     return std::make_shared<const StationContent>(
-        StationContent{.kind = kind,
+        StationContent{.id = id,
+                       .kind = kind,
                        .table = std::move(table),
                        .payload = std::move(payload),
                        .search = view::SearchIndex{std::move(entries)},

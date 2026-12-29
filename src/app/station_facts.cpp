@@ -81,8 +81,8 @@ template <io::CatalogProvider P>
   facts.name =
       station->name.empty() ? facts.id : to_qstring(station->name.view());
   facts.label = layer->name;
-  facts.type = to_qstring(view::file_kind(stations->data->kind).label);
-  facts.source = ProjectSource{.color = stations->set.color};
+  facts.type = to_qstring(view::file_kind(stations->data()->kind).label);
+  facts.source = ProjectSource{.color = stations->set().color};
   facts.at = station->location;
   return facts;
 }

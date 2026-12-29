@@ -49,6 +49,7 @@ mov_add_test(
         test_scale_bar.cpp
         test_series_display.cpp
         test_series_settings.cpp
+        test_shift_example.cpp
         test_settings.cpp
         test_same_place.cpp
         test_station_payload.cpp

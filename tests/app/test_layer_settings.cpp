@@ -22,6 +22,7 @@
 
 #include "details_rig.hpp"
 #include "mov/app/layer_color.hpp"
+#include "mov/app/layer_key.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/core/hwm.hpp"
@@ -85,12 +86,13 @@ TEST_CASE("a layer is renamed", "[app][project_layers]") {
   ProjectLayerListModel projects;
   add_run(projects, QStringLiteral("run.nc"));
   const Told told{projects};
-  projects.rename(0, QStringLiteral("  Coarse mesh "));
+  const mov::app::LayerKey run{projects.layers()[0].id};
+  projects.rename(run, QStringLiteral("  Coarse mesh "));
   CHECK(role(projects, 0, R::NameRole) == QStringLiteral("Coarse mesh"));
   CHECK(told.layers == 1);
-  projects.rename(0, QStringLiteral("  "));           // no name
-  projects.rename(0, QStringLiteral("Coarse mesh"));  // the same
-  projects.rename(1, QStringLiteral("x"));            // no row
+  projects.rename(run, QStringLiteral("  "));           // no name
+  projects.rename(run, QStringLiteral("Coarse mesh"));  // the same
+  projects.rename({}, QStringLiteral("x"));             // no layer
   CHECK(role(projects, 0, R::NameRole) == QStringLiteral("Coarse mesh"));
   CHECK(told.layers == 1);
 }
@@ -186,19 +188,63 @@ TEST_CASE("stations at one place stand in rings", "[app][project_layers]") {
   }
 }
 
+TEST_CASE("a row says how many of its stations lie under later layers",
+          "[app][project_layers]") {
+  ProjectLayerListModel projects;
+  // What a row says at the moment it is there, not after.
+  QStringList at_insert;
+  QObject::connect(&projects, &ProjectLayerListModel::rowsInserted, &projects,
+                   [&](const QModelIndex&, int first) {
+                     at_insert
+                         << role(projects, first, R::CoveredRole).toString();
+                   });
+  for (const auto* const name : {"a", "b", "c"}) {
+    add_run(projects, QString::fromLatin1(name));
+  }
+  CHECK(role(projects, 0, R::CoveredRole).toString().isEmpty());
+  add_run(projects, QStringLiteral("d"));
+  CHECK(role(projects, 0, R::CoveredRole) ==
+        QStringLiteral("2 of 2 stations lie under later layers"));
+  CHECK(role(projects, 0, R::SpokenRole)
+            .toString()
+            .endsWith(QStringLiteral(", 2 of 2 stations lie under later "
+                                     "layers")));
+  CHECK(role(projects, 3, R::CoveredRole).toString().isEmpty());
+  CHECK(at_insert == QStringList(4, QString{}));
+  // The rows that go tell it too.
+  projects.setShown(2, false);
+  CHECK(role(projects, 0, R::CoveredRole).toString().isEmpty());
+  projects.setShown(2, true);
+  projects.remove(1);
+  CHECK(role(projects, 0, R::CoveredRole).toString().isEmpty());
+}
+
+TEST_CASE("only settings that fit the file make a layer",
+          "[app][project_layers]") {
+  ProjectLayerListModel projects;
+  add_run(projects, QStringLiteral("run"));
+  const mov::app::StationLayer& layer = *stations_of(projects.layers()[0]);
+  CHECK(layer.id() == projects.layers()[0].id);
+  const auto refused = mov::app::StationLayer::make(
+      layer.data(), view::LayerRole::model, layer.set().color, {});
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().fault == view::SettingsFault::column_count);
+  const Told told{projects};
+  const view::SeriesSettings before = layer.set().series;
+  CHECK_FALSE(projects.set_series(layer.id(), {}));
+  CHECK(layer.set().series == before);
+  CHECK(told.settings.empty());
+}
+
 TEST_CASE("a layer of marks is a row without stations",
           "[app][project_layers]") {
   ProjectLayerListModel projects;
   add_run(projects, QStringLiteral("run"));
   const auto id = projects.reserve_id();
-  projects.add(mov::app::ProjectLayer{
-      .id = id,
-      .name = QStringLiteral("marks.csv"),
-      .shown = true,
-      .content = mov::app::MarkLayer{
-          .data = std::make_shared<const view::MarkContent>(),
-          .classes = core::ErrorClasses::feet_default(),
-          .plot = {}}});
+  projects.add(
+      id, QStringLiteral("marks.csv"),
+      mov::app::MarkLayer{.data = std::make_shared<const view::MarkContent>(),
+                          .classes = core::ErrorClasses::feet_default()});
   CHECK(role(projects, 1, R::HasStationsRole) == false);
   CHECK(role(projects, 0, R::HasStationsRole) == true);
   CHECK(role(projects, 1, R::DetailRole) == QStringLiteral("0 marks"));
@@ -299,7 +345,8 @@ TEST_CASE("Details follows the settings of its station's layer",
     int headers = 0;
     QObject::connect(&rig.details, &mov::app::Details::headerChanged,
                      &rig.details, [&] { ++headers; });
-    rig.projects.rename(0, QStringLiteral("Coarse mesh"));
+    rig.projects.rename(rig.projects.layers()[0].id,
+                        QStringLiteral("Coarse mesh"));
     CHECK(headers >= 1);
     CHECK(rig.details.sourceName() == QStringLiteral("Coarse mesh"));
     rig.projects.setOwnColor(0, QStringLiteral("#102030"));

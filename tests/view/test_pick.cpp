@@ -406,9 +406,10 @@ TEST_CASE("a click finds the nested ring it is on", "[view][pick]") {
   CHECK(picked(7) == station_of(3));
   CHECK(picked(10) == station_of(4));
   CHECK(not picked(12).has_value());
-  // Those that are drawn lie on each other, and the first is not among them.
+  // A click on the nest leads to all four, the first too.
   CHECK(view::stations_here(layers, station_of(3), screen.point(0, 0), scale) ==
-        std::vector{view::StationHere{.ref = station_of(2), .layer = 1},
+        std::vector{view::StationHere{.ref = station_of(1), .layer = 0},
+                    view::StationHere{.ref = station_of(2), .layer = 1},
                     view::StationHere{.ref = station_of(3), .layer = 2},
                     view::StationHere{.ref = station_of(4), .layer = 3}});
 }

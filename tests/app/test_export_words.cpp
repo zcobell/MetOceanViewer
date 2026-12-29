@@ -326,7 +326,12 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
       .stand_ins = {{.slot = slot(0), .station = named("870", "Pensacola")},
                     {.slot = slot(2), .station = named("872", "")}},
       .out_of_view = {{.slot = slot(1), .station = named("871", "Bay")}},
-      .computed = {"Wind speed", "Wind direction"}};
+      .computed = {"Wind speed", "Wind direction"},
+      .altered = {{.slot = slot(1),
+                   .station = named("871", "Bay"),
+                   .series = "Water level",
+                   .note = {.moved = "raised 0.12 m",
+                            .stated = "datum MSL stated by the user"}}}};
   const Toast noted = export_toast(
       file,
       io::FileWritten{
@@ -344,7 +349,9 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
   const QStringList lines = noted.message.details.split(u'\n');
   CHECK(noted.message.body.contains(
       QStringLiteral("2 computed series were left out.")));
-  REQUIRE(lines.size() == 7);
+  CHECK(noted.message.body.contains(
+      QStringLiteral("1 series has your changes.")));
+  REQUIRE(lines.size() == 8);
   CHECK(lines[0] == skipped_line(notes.skipped[0]));
   CHECK(lines[1] ==
         QStringLiteral("Predicted, not observed: A Pensacola, C 872"));
@@ -352,8 +359,11 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
   CHECK(lines[3] ==
         QStringLiteral("Wind speed: computed from its components; not "
                        "exported"));
-  CHECK(lines[5].contains(QStringLiteral("12")));
-  CHECK(lines[6].contains(QStringLiteral("water_level")));
+  CHECK(lines[5] ==
+        QStringLiteral("B Bay, Water level: raised 0.12 m; datum MSL stated "
+                       "by the user"));
+  CHECK(lines[6].contains(QStringLiteral("12")));
+  CHECK(lines[7].contains(QStringLiteral("water_level")));
 }
 
 TEST_CASE("the toast of a file that may not have reached the disk",

@@ -13,21 +13,22 @@ DialogFrame {
 
     required property ProjectLayerListModel layers
 
-    // Its layer's row, and the name it had.
-    property int row: -1
+    // The layer, and the name it had.
+    property layerKey layer
     property string before: ""
     readonly property bool canApply: field.text.trim() !== ""
 
-    function rename(row: int, name: string) {
-        dialog.row = row;
-        dialog.before = name;
-        field.text = name;
-        dialog.open();
+    function edit(layer: layerKey) {
+        dialog.layer = layer;
+        dialog.before = dialog.layers.nameOf(layer);
+        field.text = dialog.before;
+        if (dialog.before !== "")
+            dialog.open();
     }
     function apply() {
         if (!dialog.canApply)
             return;
-        dialog.layers.rename(dialog.row, field.text);
+        dialog.layers.rename(dialog.layer, field.text);
         dialog.close();
     }
 

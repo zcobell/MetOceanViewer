@@ -29,15 +29,12 @@
 #include <string_view>
 #include <utility>
 
-#include "mov/app/layer_color.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/test/must.hpp"
 #include "mov/ui/map/station_style.hpp"
-#include "mov/view/layer_color.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/network_table.hpp"
-#include "mov/view/palette.hpp"
 #include "mov/view/parting_box.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/ring_step.hpp"
@@ -440,33 +437,21 @@ TEST_CASE("the project layers' colors and filter", "[station-style]") {
     return QString::fromLatin1(text.data(),
                                static_cast<qsizetype>(text.size()));
   };
-  const auto layer = [&](const char* property, mov::app::LayerColor color,
-                         bool shown) {
+  const auto layer = [&](const char* property, bool shown) {
     return QVariant{
         QVariantMap{{name(key::property), QString::fromLatin1(property)},
-                    {name(key::color), QVariant::fromValue(color)},
                     {name(key::shown), shown}}};
   };
-  const QVariantList layers{layer("layer_1",
-                                  mov::view::LayerColor{mov::test::must(
-                                      mov::view::PaletteSlot::make(0))},
-                                  true),
-                            layer("layer_2",
-                                  mov::view::LayerColor{mov::view::OwnColor{
-                                      .red = 1, .green = 2, .blue = 3}},
-                                  false),
-                            layer("layer_3",
-                                  mov::view::LayerColor{mov::test::must(
-                                      mov::view::PaletteSlot::make(5))},
-                                  true)};
+  const QVariantList layers{layer("layer_1", true), layer("layer_2", false),
+                            layer("layer_3", true)};
   const QJsonObject layout = style.projectLayout(layers);
   CHECK(layout["visibility"] == "visible");
   CHECK(compact(layout["circle-sort-key"].toArray()) ==
         R"(["case",["has","ring_3"],-2,["has","ring_2"],-1,0])");
   CHECK(style.projectLayout({})["visibility"] == "none");
-  // A palette of one color: slot 5 has none.
-  const QJsonObject paint =
-      style.projectPaint(layers, {QColor{Qt::red}}, Qt::gray, Qt::transparent);
+  // The third has no color.
+  const QJsonObject paint = style.projectPaint(
+      layers, {QColor{Qt::red}, QColor{1, 2, 3}}, Qt::gray, Qt::transparent);
   CHECK(compact(paint["circle-stroke-color"].toArray()) ==
         R"js(["case",["has","layer_1"],"rgba(255, 0, 0, 1)",)js"
         R"js(["has","layer_2"],"rgba(1, 2, 3, 1)",)js"

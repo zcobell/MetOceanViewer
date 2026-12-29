@@ -75,7 +75,7 @@ DialogFrame {
     property int series: Export.Shown
     property int range: Export.Whole
 
-    // Counted up when the source changed, for the four below to ask again.
+    // Counted up when the source changed, for the lines below to ask again.
     property int sourceRevision: 0
     // Per format why it cannot hold what is chosen; "" when it can.
     readonly property list<string> refusals: dialog.askRefusals(dialog.sourceRevision)
@@ -85,8 +85,10 @@ DialogFrame {
     readonly property string standIns: dialog.askStandIns(dialog.sourceRevision)
     // The computed series that it would not have.
     readonly property list<string> computed: dialog.askComputed(dialog.sourceRevision)
+    // The series that it would have otherwise than their source gave them.
+    readonly property list<string> altered: dialog.askAltered(dialog.sourceRevision)
     // All in short, for a screen reader; "" when the file is what is asked for.
-    readonly property string remarks: [dialog.counted(dialog.leftOut.length, qsTr("1 station is not in this file"), qsTr("%1 stations are not in this file")), dialog.standIns, dialog.counted(dialog.computed.length, qsTr("1 computed series is not in this file"), qsTr("%1 computed series are not in this file"))].filter(said => said !== "").join(". ")
+    readonly property string remarks: [dialog.counted(dialog.leftOut.length, qsTr("1 station is not in this file"), qsTr("%1 stations are not in this file")), dialog.standIns, dialog.counted(dialog.computed.length, qsTr("1 computed series is not in this file"), qsTr("%1 computed series are not in this file")), dialog.counted(dialog.altered.length, qsTr("1 series has your changes"), qsTr("%1 series have your changes"))].filter(said => said !== "").join(". ")
     // The row of the format chosen: the user's, or while that one is refused
     // the first of data that is not. So the list does not rest on a disabled
     // row, which the keyboard could not leave. An image never stands in: it
@@ -189,6 +191,10 @@ DialogFrame {
 
     function askComputed(revision: int): list<string> {
         return dialog.exporter.computed(dialog.scope, dialog.formats[dialog.chosenRow].format, dialog.series, dialog.range);
+    }
+
+    function askAltered(revision: int): list<string> {
+        return dialog.exporter.altered(dialog.scope, dialog.formats[dialog.chosenRow].format, dialog.series, dialog.range);
     }
 
     // `one`, or `several` with their number in it; "" for none.
@@ -336,6 +342,38 @@ DialogFrame {
 
                     Repeater {
                         model: [...dialog.leftOut, ...dialog.computed]
+
+                        TextLabel {
+                            required property string modelData
+
+                            Layout.fillWidth: true
+                            text: modelData
+                            color: Tokens.textSecondary
+                            font.pixelSize: Tokens.labelSize
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    objectName: "alteredList"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    visible: dialog.altered.length > 0
+                    spacing: Tokens.space1
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: qsTr("In this file with your changes")
+
+                    TextLabel {
+                        Layout.fillWidth: true
+                        text: qsTr("In this file with your changes:")
+                        font.pixelSize: Tokens.labelSize
+                        // The group's name.
+                        Accessible.ignored: true
+                    }
+
+                    Repeater {
+                        model: dialog.altered
 
                         TextLabel {
                             required property string modelData

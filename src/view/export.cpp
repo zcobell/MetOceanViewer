@@ -678,6 +678,71 @@ bool is_compare(std::span<const Contributor> contributors) {
   return contributors.front().slot.has_value();
 }
 
+/// The name of a series without its chart: "Water level". A chart calls it
+/// "Observed", which says nothing in a file or beside its name.
+std::string name_alone(const ShownSeries& shown) {
+  const bool named_by_role = shown.role() == SeriesRole::observed or
+                             shown.role() == SeriesRole::predicted;
+  return named_by_role ? quantity_title(shown.series().meta())
+                       : series_label(shown);
+}
+
+/// The series of `contributors` that the user shifted, or stated something of.
+std::vector<AlteredSeries> altered_of(
+    std::span<const Contributor> contributors) {
+  std::vector<AlteredSeries> altered;
+  // A loop: a station's series each, some of them left out.
+  for (const Contributor& c : contributors) {
+    std::ranges::transform(
+        c.series | std::views::filter([](const SharedSeries& s) {
+          return not s->note().empty();
+        }),
+        std::back_inserter(altered), [&c](const SharedSeries& s) {
+          return AlteredSeries{.slot = c.slot,
+                               .station = c.station.named(),
+                               .series = name_alone(*s),
+                               .note = s->note()};
+        });
+  }
+  return altered;
+}
+
+/// "8761305 (Shell Beach), Water level: raised 0.12 m; unit m stated by the
+/// user".
+std::string comment_line(const AlteredSeries& altered) {
+  std::string line{altered.station.id.view()};
+  if (not altered.station.name.empty()) {
+    line += std::format(" ({})", altered.station.name.view());
+  }
+  line += std::format(", {}: {}", altered.series, altered.note.moved);
+  if (not altered.note.moved.empty() and not altered.note.stated.empty()) {
+    line += "; ";
+  }
+  return line + altered.note.stated;
+}
+
+/// StationNetcdfTable::comment. Names have no bound, an attribute of ours has:
+/// of what would not fit, only the number is told.
+std::optional<std::string> comment_of(std::span<const AlteredSeries> altered) {
+  constexpr std::size_t room = io::StationNcWriteOptions::max_option_bytes - 64;
+  std::string comment;
+  // A loop: it stops at the first line without room.
+  for (std::size_t i = 0; i < altered.size(); ++i) {
+    const std::string line = comment_line(altered[i]);
+    if (comment.size() + line.size() + 1 > room) {
+      comment +=
+          comment.empty()
+              ? std::format("{} series changed by the user", altered.size())
+              : std::format("\nand {} more series changed by the user",
+                            altered.size() - i);
+      break;
+    }
+    comment += comment.empty() ? "" : "\n";
+    comment += line;
+  }
+  return comment.empty() ? std::nullopt : std::optional{std::move(comment)};
+}
+
 DataPlan::Tables tables_of(DataFormat format,
                            std::span<const Contributor> contributors) {
   switch (format) {
@@ -690,7 +755,8 @@ DataPlan::Tables tables_of(DataFormat format,
     case DataFormat::station_netcdf:
       break;
   }
-  return StationNetcdfPlan{one_table(contributors)};
+  return StationNetcdfPlan{.table = one_table(contributors),
+                           .comment = comment_of(altered_of(contributors))};
 }
 
 // ---- File names ----
@@ -894,10 +960,13 @@ std::vector<NamedMember> out_of(core::TimeRange window,
 
 /// What `chosen` tells of its members and series.
 MemberNotes notes_of(Selection chosen, std::vector<NamedMember> out_of_view) {
+  // Before the members are moved from.
+  std::vector<AlteredSeries> altered = altered_of(chosen.contributors);
   return {.skipped = std::move(chosen.skipped),
           .stand_ins = std::move(chosen.stand_ins),
           .out_of_view = std::move(out_of_view),
-          .computed = std::move(chosen.computed)};
+          .computed = std::move(chosen.computed),
+          .altered = std::move(altered)};
 }
 
 }  // namespace
@@ -1049,7 +1118,9 @@ PreparedExport prepare_export(const DataPlan& plan) {
                        },
                        [&](const StationNetcdfPlan& netcdf) -> PreparedExport {
                          assert(placed(netcdf.table));
-                         return StationNetcdfTable{prepared(netcdf.table)};
+                         return StationNetcdfTable{
+                             .table = prepared(netcdf.table),
+                             .comment = netcdf.comment};
                        }},
       plan.tables());
 }

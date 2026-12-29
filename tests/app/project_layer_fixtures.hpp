@@ -107,6 +107,28 @@ namespace mov::test::app {
   return std::make_shared<const core::StationTable>(*std::move(table));
 }
 
+/// A gauge whose file names a datum, MSL, and neither a quantity nor a unit, as
+/// an IMEDS file can.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable>
+table_of_values_above_msl() {
+  auto table = core::StationTable::make(
+      {{.meta =
+            core::SeriesMeta::make({.quantity = core::GenericQuantity::value()})
+                .assume_datum(core::VerticalDatum::msl)
+                .value(),
+        .per_station = {{core::finite_or_missing(1.5)}}}},
+      {{core::Time{std::chrono::sys_days{std::chrono::year{2020} / 9 / 16}}}},
+      {{.station = {.id = core::StationKey::make("1").value(),
+                    .name = {},
+                    .location =
+                        core::Location::make({.lat = 29, .lon = -90}).value(),
+                    .native = {},
+                    .source = {}},
+        .axis = 0}});
+  REQUIRE(table);
+  return std::make_shared<const core::StationTable>(*std::move(table));
+}
+
 /// Adds `table` to `projects` as a layer named `name`; its id.
 inline view::LayerId add_table(mov::app::ProjectLayerListModel& projects,
                                std::shared_ptr<const core::StationTable> table,
@@ -115,7 +137,7 @@ inline view::LayerId add_table(mov::app::ProjectLayerListModel& projects,
   auto built = mov::app::build_station_content(id, io::FileType::station_netcdf,
                                                std::move(table));
   REQUIRE(built);
-  projects.add(id, std::move(name), *std::move(built));
+  projects.add(std::move(name), *std::move(built));
   return id;
 }
 
@@ -151,7 +173,7 @@ inline view::LayerId add_project(mov::app::ProjectLayerListModel& projects,
   auto built = mov::app::build_station_content(id, io::FileType::imeds,
                                                imeds_table(fixture));
   REQUIRE(built);
-  projects.add(id, std::move(name), *std::move(built));
+  projects.add(std::move(name), *std::move(built));
   return id;
 }
 
@@ -161,15 +183,14 @@ inline void shift(mov::app::ProjectLayerListModel& projects,
                   view::LayerId layer, double metres,
                   std::chrono::milliseconds later = {}) {
   const mov::app::StationLayer& of = *stations_of(*projects.find(layer));
-  auto fields = of.set.series.fields();
+  auto fields = of.set().series.fields();
   fields.columns[0].shift =
       metres == 0.0
           ? std::optional<view::ColumnShift>{}
           : view::Raise{core::Length::in(metres, core::LengthUnit::meter)};
   fields.later = later;
-  projects.set_series(layer, view::SeriesSettings::make(
-                                 of.data->table->schema(), std::move(fields))
-                                 .value());
+  const auto accepted = projects.set_series(layer, std::move(fields));
+  REQUIRE(accepted);
 }
 
 }  // namespace mov::test::app

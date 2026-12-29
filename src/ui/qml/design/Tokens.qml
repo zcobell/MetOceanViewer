@@ -172,7 +172,10 @@ QtObject {
 
     // ---- projects (decision 56): view::PaletteSlot indexes this list -------
 
+    // The check mark on a disc of projectPalette (SwatchMenu).
+    readonly property color swatchCheck: tokens._shown.compareSlotText
     readonly property list<color> projectPalette: tokens._shownMap.projectPalette
+    readonly property list<string> projectColorNames: tokens._shownMap.projectColorNames
 
     // ---- high-water marks: one per class of core::ErrorClasses,
     // lowest first, blue through gray to red (decision 54) -------------------
@@ -472,18 +475,9 @@ QtObject {
             }
         })
 
-    // The color of a project layer: `layer` is the app's layerColor, a slot of
-    // the palette or the user's own color. No color (a layer that is gone) has
-    // the fallback; a slot with no row has it too, with a warning.
+    // The color of a project layer (MapPalette.layerColor), in the theme shown.
     function layerColor(layer: var): color {
-        if (layer.own !== "")
-            return layer.own;
-        if (layer.slot < 0)
-            return tokens.sourceFallback;
-        const slotColor = tokens.projectPalette[layer.slot];
-        if (slotColor === undefined)
-            console.warn("Tokens: no palette slot", layer.slot);
-        return slotColor ?? tokens.sourceFallback;
+        return tokens._shownMap.layerColor(layer);
     }
 
     // The style of `source` ({color, glyph}), a project layer's in its color

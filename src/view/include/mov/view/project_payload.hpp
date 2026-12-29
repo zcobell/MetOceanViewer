@@ -58,9 +58,11 @@ inline constexpr std::string_view undrawn = "undrawn";
 inline constexpr std::string_view widest = "widest_ring";
 }  // namespace project_feature
 
-/// Where a station is, to about a meter: 1e-5 degrees, as the coordinates of
-/// one place agree between a file that has them as text and one that has them
-/// as floats. Equal keys are one position.
+/// Where a station is, to about a meter: cells of 1e-5 degrees, of the
+/// coordinates as floats, so a coordinate has one key as a double and as the
+/// float a file made of it. Equal keys are one position; two stations a hair
+/// apart can still fall into two cells. See same_place.hpp for the other
+/// rules of "the same place".
 enum class PositionKey : std::uint64_t {};
 [[nodiscard]] PositionKey position_key(core::Location at) noexcept;
 

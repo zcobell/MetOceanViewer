@@ -89,11 +89,13 @@ struct StationHere {
 };
 
 /// The stations whose markers lie on `station`'s, itself among them, in a view
-/// of `scale`: each drawn station S with
+/// of `scale`: each shown station S with
 ///
 ///     distance(station, S) < here_tolerance + |radius(station) - radius(S)|
 ///
-/// between centers, the radii those the map draws at scale.zoom(). So "here"
+/// between centers, the radii those the map draws at scale.zoom(). A project
+/// station whose ring later layers cover (RingPlace::step) is shown too, with
+/// the first ring's radius: the list is where a click finds it. So "here"
 /// is mutual, but does not chain: A and C may each lie on B and not on each
 /// other. By layer from the top, then by position in the payload; the layers
 /// rank as in pick.

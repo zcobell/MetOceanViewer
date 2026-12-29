@@ -192,7 +192,7 @@ struct Read {
                          std::views::transform([](const auto& line) {
                            const auto& [s, shown] = line;
                            return ReadoutRow{
-                               .label = s.label,
+                               .label = full_label(s),
                                .color = s.color,
                                .predicted = s.series->role() ==
                                             view::SeriesRole::predicted,

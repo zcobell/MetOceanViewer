@@ -278,7 +278,7 @@ Style {
             styleId: expressions.projectLayerId(),
             source: expressions.projectSourceId(),
             layout: Qt.binding(() => expressions.projectLayout(root.projectLayers.mapLayers)),
-            paint: Qt.binding(() => expressions.projectPaint(root.projectLayers.mapLayers, root.marks.projectPalette, root.marks.sourceFallback, root.insideRings))
+            paint: Qt.binding(() => expressions.projectPaint(root.projectLayers.mapLayers, root.projectLayers.mapLayers.map(layer => root.marks.layerColor(layer.color)), root.marks.sourceFallback, root.insideRings))
         });
 
         // The selected station's own marker over those that lie on it (decision

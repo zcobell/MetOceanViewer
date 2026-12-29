@@ -104,7 +104,7 @@ using Section = StationListModel::Section;
   if (view::shows_projects(scope)) {
     for (const ProjectLayer& project : projects.layers()) {
       if (const StationLayer* const stations = stations_of(project)) {
-        out.push_back(&stations->data->search);
+        out.push_back(&stations->data()->search);
       }
     }
   }

@@ -24,9 +24,9 @@ std::optional<ProjectSeries> series_of(const ProjectLayerListModel& layers,
   if (stations == nullptr) {
     return std::nullopt;
   }
-  return ProjectSeries{.layer = stations->data,
+  return ProjectSeries{.layer = stations->data(),
                        .station = station.station,
-                       .settings = stations->set.series};
+                       .settings = stations->set().series};
 }
 
 Arrival up_to_date(Arrival arrival, const ProjectLayerListModel& layers) {

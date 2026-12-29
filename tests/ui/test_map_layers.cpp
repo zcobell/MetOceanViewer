@@ -88,6 +88,7 @@
 #include "mov/app/details.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/layer_color.hpp"
+#include "mov/app/layer_key.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
@@ -3054,7 +3055,7 @@ QQuickItem* shown_item(const QQuickItem& within, const QString& name) {
 
 // For review: the menu of a project layer and the dialogs it opens
 // (docs/phase6-design.md §2.1), as layer-<what>-<size>-<light|dark>.png.
-// Hidden: 32 pictures; run it by name.
+// Hidden: 28 pictures; run it by name.
 TEST_CASE("Screenshots of a project layer's menu and dialogs",
           "[.][screenshot][layer-screenshot]") {
   mov::test::require_maplibre_provider();
@@ -3062,16 +3063,14 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
   mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
   const auto shift = [&](double metres, std::chrono::milliseconds later) {
     const mov::app::ProjectLayer& layer = projects.layers().back();
-    auto fields = stations_of(layer)->set.series.fields();
+    auto fields = stations_of(layer)->set().series.fields();
     if (metres != 0.0) {
       fields.columns[0].shift = mov::view::Raise{
           mov::core::Length::in(metres, mov::core::LengthUnit::meter)};
     }
     fields.later = later;
-    projects.set_series(layer.id, mov::view::SeriesSettings::make(
-                                      stations_of(layer)->data->table->schema(),
-                                      std::move(fields))
-                                      .value());
+    const auto accepted = projects.set_series(layer.id, std::move(fields));
+    REQUIRE(accepted);
   };
   const auto add = [&](const char* name) {
     static_cast<void>(mov::test::app::add_table(
@@ -3107,6 +3106,7 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
     REQUIRE(mov::test::drive_until(
         [&] { return not popup.property("visible").toBool(); }, 5s));
   };
+  const mov::app::LayerKey layer{projects.layers()[1].id};
   for (const QSize size : {QSize{1280, 800}, QSize{960, 600}}) {
     window.resize(size);
     REQUIRE(mov::test::drive_until(
@@ -3117,7 +3117,7 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
           dark ? mov::app::Appearance::Theme::Dark
                : mov::app::Appearance::Theme::Light);
       const auto shoot = [&](const char* what) {
-        static_cast<void>(rig.wait_for_settled_frames(10s));
+        REQUIRE(rig.wait_for_settled_frames(10s));
         const std::string name =
             std::format("layer-{}-{}x{}-{}.png", what, size.width(),
                         size.height(), dark ? "dark" : "light");
@@ -3141,7 +3141,8 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
       for (const auto& [name, what] : {std::pair{"shiftDialog", "shift"},
                                        std::pair{"unitsDialog", "units"}}) {
         auto* const dialog = object(name);
-        REQUIRE(QMetaObject::invokeMethod(dialog, "edit", Q_ARG(int, 1)));
+        REQUIRE(QMetaObject::invokeMethod(dialog, "edit",
+                                          Q_ARG(mov::app::LayerKey, layer)));
         REQUIRE(mov::test::drive_until(
             [&] { return dialog->property("opened").toBool(); }, 5s));
         shoot(what);
@@ -3156,9 +3157,8 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
         close(*dialog);
       }
       auto* const rename = object("renameDialog");
-      REQUIRE(QMetaObject::invokeMethod(
-          rename, "rename", Q_ARG(int, 1),
-          Q_ARG(QString, QStringLiteral("Coarse mesh"))));
+      REQUIRE(QMetaObject::invokeMethod(rename, "edit",
+                                        Q_ARG(mov::app::LayerKey, layer)));
       REQUIRE(mov::test::drive_until(
           [&] { return rename->property("opened").toBool(); }, 5s));
       shoot("rename");

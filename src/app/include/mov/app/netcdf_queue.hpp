@@ -25,6 +25,7 @@
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/io/station_netcdf.hpp"
 #include "mov/providers/serial_queue.hpp"
 
 namespace mov::app {
@@ -93,8 +94,8 @@ class NetcdfQueue {
   /// became of the file stops it with `stop`, then TaskStop::drop_if_queued.
   [[nodiscard]] providers::Posted<Written> write(
       std::shared_ptr<const core::StationTable> table,
-      std::filesystem::path file, std::chrono::sys_seconds now,
-      core::StopToken stop);
+      io::StationNcWriteOptions options, std::filesystem::path file,
+      std::chrono::sys_seconds now, core::StopToken stop);
 
   /// Cancels every task, the running one at its next stop poll, without
   /// waiting: the first step of the teardown, so that the join that

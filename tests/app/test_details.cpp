@@ -966,10 +966,13 @@ TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
   const view::ColumnStatement knots{.unit = mov::core::SpeedUnit::knot};
   const auto series = series_of(
       view::SeriesSettings::make(
-          schema,
-          {.later = 1h,
-           .columns = {{.stated = knots, .shift = view::PlainOffset{10.0}},
-                       {.stated = knots}}})
+          schema, {.later = 1h,
+                   .columns = {{.stated = knots,
+                                .shift =
+                                    view::PlainOffset{
+                                        .by = 10.0,
+                                        .unit = mov::core::SpeedUnit::knot}},
+                               {.stated = knots}}})
           .value());
   REQUIRE(series.size() == 4);
   // The component is moved, in knots on a metric display.
@@ -978,7 +981,7 @@ TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
   // 5 knots, of the file's own components.
   CHECK_THAT(series[2].plot().values()[0],
              Catch::Matchers::WithinRel(5.0 * 1852.0 / 3600.0));
-  CHECK(series[2].note() == "1 h later");
+  CHECK(series[2].note() == view::SeriesNote{.moved = "1 h later"});
   CHECK(series[2].series().times()[0] ==
         (*built)->table->times(mov::core::StationIndex{0})[0] + 1h);
   CHECK(series[3].series().times()[0] == series[2].series().times()[0]);

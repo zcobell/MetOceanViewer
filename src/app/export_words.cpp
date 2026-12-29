@@ -275,6 +275,16 @@ template <class Member, class Line>
   return QStringLiteral("%1: computed from its components").arg(shown(name));
 }
 
+[[nodiscard]] QString altered_line(const view::AlteredSeries& altered) {
+  QStringList done{shown(altered.note.moved), shown(altered.note.stated)};
+  done.removeAll(QString{});
+  const QString line = QStringLiteral("%1: %2").arg(
+      shown(altered.series), done.join(QStringLiteral("; ")));
+  return altered.slot ? QStringLiteral("%1, %2").arg(
+                            called(*altered.slot, altered.station), line)
+                      : line;
+}
+
 /// " 1 station was left out.", or `several` with their number in it; "" for
 /// none.
 [[nodiscard]] QString counted(std::size_t count, const QString& one,
@@ -373,7 +383,10 @@ template <class Member, class Line>
               QStringLiteral(" %1 stations have no data in the window.")) +
       counted(notes.computed.size(),
               QStringLiteral(" 1 computed series was left out."),
-              QStringLiteral(" %1 computed series were left out."));
+              QStringLiteral(" %1 computed series were left out.")) +
+      counted(notes.altered.size(),
+              QStringLiteral(" 1 series has your changes."),
+              QStringLiteral(" %1 series have your changes."));
   if (written.not_durable) {
     body += QStringLiteral(
         " The system could not confirm that it reached the disk.");
@@ -387,6 +400,7 @@ template <class Member, class Line>
   details += lines_of(notes.computed, [](const std::string& name) {
     return QStringLiteral("%1; not exported").arg(computed_line(name));
   });
+  details += altered_lines(notes);
   details += lines_of(written.warnings, [](const io::Warning& warning) {
     return QString::fromStdString(fetch::describe(warning));
   });
@@ -507,6 +521,10 @@ QString stand_ins_line(const view::MemberNotes& notes) {
 
 QStringList computed_lines(const view::MemberNotes& notes) {
   return lines_of(notes.computed, computed_line);
+}
+
+QStringList altered_lines(const view::MemberNotes& notes) {
+  return lines_of(notes.altered, altered_line);
 }
 
 QString not_shown_line(const view::SkippedMember& member) {
