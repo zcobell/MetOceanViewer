@@ -1245,12 +1245,21 @@ style A). The mockups are not in the repository.
      (`OverlapTrial` is their one place). Still to be approved, each in a commit of its own: "Also
      here" in Details, and the selected station's marker drawn on top. `docs/gui-design.md` §5.3
      and §5.5.
-155. **A layer's shift in time is given in seconds, minutes, hours or days (decided 2026-12-29,
-     owner),** not in hours only. The Shift dialog has the unit beside the number and starts at
-     hours. Another unit keeps the number that was typed and changes what it means. A shift is
-     shown and told in the longest unit in which it is a whole number (90 min, 1 h, 2 d, 30 s), else
-     in hours: in the dialog, the layer's row and menu, Details, the chart and the exports. Sessions
-     keep it in milliseconds, as before. `docs/gui-design.md` §4.9.
+     *2026-12-29, owner: both versions stay for now.* Undecided is also whether the choice stays
+     as a setting of its own.
+155. **A layer's time shift is typed in seconds, minutes, hours or days (decided 2026-12-29,
+     owner).** Hours are the default. It is shown in the largest unit that gives a whole number.
+156. **A project layer's line style is the user's (decided 2026-12-29, owner):** solid, long dashes
+     or dotted, beside Color in the layer's menu. The short dash stays the predicted tide's. A
+     line too dense for its pattern is drawn solid, as a predicted one is. Marker shapes are not a
+     choice: a shape says what a station is.
+157. **A gauge on a datum of the run goes before a nearer one without (decided 2026-12-29,
+     owner),** among the gauges within the tolerance and in the same step of the pairing rule
+     (`docs/phase6-design.md` §3.4). Without a common datum there are no statistics (D135).
+158. **Details and Compare have a Refresh button (decided 2026-12-29, owner),** which fetches again
+     what is shown. A reopened session shows its saved answers, and needs it.
+159. **A reopened session keeps the picked CO-OPS datum (decided 2026-12-29, owner)** for the
+     stations chosen next, as D153 does while the application runs.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
