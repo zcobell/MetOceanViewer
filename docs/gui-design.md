@@ -764,15 +764,16 @@ Two objects share the work:
 `Details` derives what the panel shows from a `Fetched` outcome, or from a project layer's table:
 series in display units, labels, the tiles, the residual of an observed and predicted pair, and the
 chart's content (`docs/chart-design.md` §6.2). §4.7 has the rules of a display. Its inputs are
-`DisplayInputs`: the units and the zone, which `DisplaySetting` holds, and the NDBC column. The
+`DisplayInputs`: the units and the zone, which `DisplaySetting` holds, and the NDBC column; of a
+project layer also its `SeriesSettings` (what the user states of its series, and their shift). The
 `Query` holds the choice of column with the station; `view::shown_column(choice, has)` gives the
 column shown.
 
 - It runs on the pool, with the inputs read when it starts. A generation (`display_generation_`)
   drops a result that something newer has overtaken; the task is never cancelled, and its future
   never stored in a chain.
-- `DisplaySetting::changed` and `Query::displayChanged` run it again on the raw series held.
-  Nothing is fetched.
+- `DisplaySetting::changed`, `Query::displayChanged` and, for a station of that layer,
+  `ProjectLayerListModel::settingsChanged` run it again on the raw series held. Nothing is fetched.
 - Statistics are computed from the converted series.
 
 `Details::state()` returns `const DetailsState&`, the variant that tests assert on (§4.7). QML sees
@@ -1350,12 +1351,27 @@ statuses; its options pane stays empty until Phase 6.
   `mapLayers` gives QML each layer's property, color and shown flag, keyed by
   `view::project_map_layer`.
 - `layersChanged` says that a layer came, went, was shown or hidden, or has another name or color;
-  `settingsChanged(LayerId)` that its role or its `SeriesSettings` changed. Details and
+  `settingsChanged(LayerId)` that its role or its `SeriesSettings` changed. A `StationLayer` is made
+  and changed only with settings that fit its file. Details and
   `CompareData` display a station of it again on the second, as they do for new units: the
   `SeriesSettings` are part of a `ProjectSeries`, so an equal one is still shared.
 - `app::ShiftForm` and `app::UnitsForm` (`AppState::shiftForm`, `unitsForm`) hold what the menu's
-  "Shift…" and "Units and datum…" dialogs enter, until Apply. They keep the layer's id, not its row,
-  and let go of it when the layer goes.
+  "Shift…" and "Units and datum…" dialogs enter, until Apply. Both hold an `app::EditedSeries`:
+  the layer, by its id and not its row, and which of its series is shown.
+- **From the menu to the curve.** What happens between "Shift…" and the moved line, in order:
+  1. `ProjectMenu` asks for a dialog (`dialogRequested`), and `ProjectRow` adds the layer's
+     `layerKey`; `DataPanel` passes both on. `Shell.editLayer` opens `ShiftDialog`.
+  2. `ShiftForm` holds the text, says what is wrong with it or gives an example
+     (`view::shift_example`), and on Apply makes `SeriesSettings::Fields` of it.
+  3. `ProjectLayerListModel::set_series` has the layer check them against its file
+     (`StationLayer::set_series`, `SeriesSettings::make`), then emits `settingsChanged(id)`.
+  4. `Details` and `CompareData`, if they show a station of the layer, ask `series_plan` whether
+     the series at hand still are what is wanted. The settings are part of `Derivation`, so they
+     are not.
+  5. On the pool, `derive_series` applies them: `view::adjusted` to each column of the file, with
+     its note (`layer_words::series_note`) and its digits (`view::adjusted_digits`).
+  6. `worded` makes the chart's content, of which the views draw the line. `app::full_label` adds
+     the note to the series' name in the legend and the readout.
 - `app::facts_of` (`mov/app/station_facts.hpp`) is the one place a `StationRef` becomes
   what the UI shows of it: name, id, source (a catalog provider or a project layer with
   its color), source token and label, type and position. MapMarks, StationSearch
@@ -1962,8 +1978,9 @@ in no other list (`src/io/include/mov/io/wire/coops_catalog.hpp:44-48`). GC chan
 
 **Sources and layers** (S7). There is one GeoJSON source per provider (three), plus one for
 the project layers (as built in G13: one source of every project layer's stations, each
-feature marked `{"layer_<id>": true}` by `view::project_property`, and one circle layer whose
-filter and stroke colors are keyed by that property; MapLibre Qt's style parameters are
+feature marked `{"layer_<id>": true}` by `view::project_property`, and since P4 `ring_2`, `ring_3`
+or `undrawn` where rings nest, so that to show or hide a layer can change the data; and one circle
+layer whose filter and stroke colors are keyed by that property; MapLibre Qt's style parameters are
 declared once, so a layer added or removed changes the data, not the parameters). Each feature
 carries one boolean property per type it has, and `active: false` for a USGS site that is not
 current (D92; the rule is under **Payload** below):
@@ -2121,7 +2138,9 @@ brightness, so what lies on it is drawn for the basemap, not for the theme:
   3:1 on its theme's basemap (test_tokens). A hidden layer is filtered out. Hover and
   selection came with G7b (§5.5). Where several shown layers have a station at one position (to
   1e-5°, about a meter), their rings nest (`view::nest_rings`, P4): the first layer's is as wide as
-  ever, each later one 3 px wider, and of more than three the last three are drawn. The feature
+  ever, each later one 3 px wider, and of more than three the last three are drawn. A click there
+  still lists all of them (`view::stations_here`), and the layer's row says how many of its stations
+  "lie under later layers". The feature
   says which it is (`view::project_feature`), `circle-sort-key` puts the inner ones on top, and the
   rings of hover, selection and compare go around the widest (`widest_ring` of the mark's feature).
   A color of the user's own is not checked for contrast.
@@ -2314,12 +2333,13 @@ hardware; G7b's tests click and hover overlapping markers with them. Tests
 cover overlapping markers, the stacking order, ties and types not shown.
 
 **The stations here** (decision 154, a trial): `view::stations_here(layers, station, place, scale)`
-gives `station` and every drawn station of whose marker less than 4 px (`here_tolerance`) shows
-beside its own, or the other way round: `distance < 4 px + |radius − radius|`. That one can
-neither be seen nor be aimed at. It does not matter where on the marker the pointer is.
-`view::parting_box` says whether zooming in parts them, `view::fly_out` where the discs of the
-fly-out stand, and `view::at_one_place` which stations share a place on the ground: within 100 m, or
-a CO-OPS gauge and NDBC's record of it within 3 km.
+gives `station` and every shown station (one whose ring later layers cover too) of whose marker less
+than 4 px (`here_tolerance`) shows beside its own, or the other way round: `distance < 4 px +
+|radius − radius|`. That one can neither be seen nor be aimed at. It does not matter where on the
+marker the pointer is. `view::parting_box` says whether zooming in parts them, `view::fly_out` where
+the discs of the fly-out stand, and `view::at_one_place` which stations share a place on the ground:
+within 100 m, or a CO-OPS gauge and NDBC's record of it within 3 km. Why there are three rules of
+"the same place" is told once, in `mov/view/same_place.hpp`.
 
 ### 5.4 Camera and zoom
 
@@ -3094,8 +3114,9 @@ The approved mockup, described:
     is used as and its datum or shift ("Model · raised 0.12 m"); then the eye (filled while shown,
     struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Use as, Units and
     datum…, Shift…, Zoom to and Remove. "N stations · span" (UTC) shows with the whole name when
-    the name is pointed at, and is part of the eye's description. A removed row gives the focus to
-    the one in its place.
+    the name is pointed at or a button has the keyboard's focus, until Escape, and is part of the
+    eye's description. Where later layers cover some of its stations, a third line says how many. A
+    removed row gives the focus to the one in its place.
     The Data tab's badge counts the layers. The Add data button is the tab's footer.
   - **Then "Observation networks"** (D113): a heading with the network count and
     Collapse all, a filter, and the network tree. A tree row is a country (its code in a

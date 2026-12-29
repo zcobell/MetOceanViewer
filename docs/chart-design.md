@@ -1405,15 +1405,16 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
   - The pointer's crosshair is a place on the screen, so it stays under the pointer throughout.
   - A window at its full span follows the new span ("Last 24 hours", fetched an hour later, is
     whole again).
-  - Hidden series are matched by role, quantity and label, not by their index. So a hidden Observed
+  - Hidden series are matched by role, quantity and label (without the note of a shift, which
+    `ChartSeries::label` does not have), not by their index. So a hidden Observed
     does not hide the Predicted that stands alone in a range after now.
   - A station selected again after another is a new chart, whether or not the other's data came.
   - The range is the Range field's setting, not its instants. The NDBC parameter is the column
     shown, so choosing the default column by name changes nothing. A project station has no range.
 - `Cancelled` shows the last `Ready` again (GD §4.3). If the units or the zone changed meanwhile,
   that is in the old ones at first, and it is displayed anew at once.
-- A project station takes the same path (`Details::show_project`), so its chart needs nothing
-  more. Its span is its samples' extent, since nothing was requested.
+- A project station takes the same path (`Details::show_project`), and is displayed again when its
+  layer's settings change (GD §4.9). Its span is its samples' extent, since nothing was requested.
 
 ### 6.3 Compare (D59, D88; K18)
 
@@ -1848,6 +1849,10 @@ and words why not. Export plans again at the press. `ExportPlan` has a private c
   - `stand_ins`: members whose prediction stands in for observations (`view::is_stand_in`, §6.3);
   - `out_of_view`: members that an image names in its legend, though they have no value in its
     window;
+  - `altered`: the series that the user shifted, or stated something of, and what
+    (`ShownSeries::note`), for every format and for a station too. A netCDF file says it itself, a
+    line for each in its `comment` attribute (`StationNetcdfTable::comment`); a CSV has only its
+    column names and IMEDS only its three header lines, so there the dialog and the toast say it;
   - `computed`: the names of the series asked for that a data file leaves out because the application
     computed them (the speed and direction of a run's components); a station's file has this note too;
 - `file_name()`, below.
@@ -2725,6 +2730,8 @@ unless no station is left. Those with predictions for observations have a line o
 "Predicted, not observed: A Pensacola" (`Export::standIns()`). For a screen reader the first list is
 a group. Changes to both are announced politely, and both are in the description of Export.
 
+The series that a file has with the user's changes are listed under "In this file with your
+changes:" ("Water level: raised 0.12 m", `Export::altered()`).
 The computed series that a data file leaves out stand in the same list ("Wind speed: computed from
 its components", `Export::computed()`), for a single station too, and are announced and described
 like the others.
@@ -2858,7 +2865,7 @@ since 0 does the same. A press on the plots focuses the chart without the ring, 
 | `brushHandleWidth`, `brushHandleHeight`, `brushBorderWidth` | 8, 26, 2 | 8, 26, 3 |
 | `overviewShadeOpacity` (of `surfaceSolid`, beside the band) | 0.62 | |
 | `legendWidth`, `chartSharedPaneMinHeight` | 272, 120 | |
-| `compareSlots` | pink, amber, violet, cyan, orange, green; `projectPalette` begins with them | |
+| `compareSlots` | pink, ochre, violet, teal, orange, green; `projectPalette` begins with them | |
 | `compareSlotText` | the letter on a slot: `surfaceSolid` (white / #1b1e24) | |
 | `gridLine` | #dde1e7 / #30353f | `axisLine` |
 

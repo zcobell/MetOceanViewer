@@ -134,8 +134,8 @@ Zoom to and Remove leave the row, which gives a long name their room; it is elid
 
 **Shift** is by hand (D52), a column at a time, with a time shift for the whole layer. A height is
 either *raised* ("+0.12 m", on the same datum) or *put on another datum* ("+0.12 m, now MLLW").
-Any other quantity gets a plain offset in its own unit. A shifted layer says so in its row and in
-the chart's legend.
+Any other quantity gets a plain offset in its own unit; a direction stays within the circle. A
+shifted layer says so in its row, in the chart's legend and in what is exported.
 
 ### 2.2 Layers and their settings
 
@@ -143,26 +143,25 @@ the chart's legend.
 shift, and the user's settings leave the immutable data:
 
 ```cpp
-struct StationLayer { std::shared_ptr<const StationContent> data; StationSettings set; };
-struct MarkLayer    { std::shared_ptr<const MarkContent> data; core::ErrorClasses classes;
-                      HwmPlotSettings plot; };
+class  StationLayer;   // StationContent, shared, and StationSettings that fit it: only by make
+struct MarkLayer    { std::shared_ptr<const MarkContent> data; core::ErrorClasses classes; };
 struct ProjectLayer { view::LayerId id; QString name; bool shown;
                       std::variant<StationLayer, MarkLayer> content; };
 
 struct Raise { core::Length by; };                                 // the datum stays
-struct Rebase { core::Length by; core::VerticalDatum onto; };
-struct PlainOffset { double by; };                                 // the series' own unit
+struct Rebase { core::VerticalDatum from; core::Length by; core::VerticalDatum onto; };
+struct PlainOffset { double by; std::optional<core::Unit> unit; }; // the series' own unit
 struct ColumnSettings { ColumnStatement stated;                    // quantity, unit, datum
-                        core::Calibration scale;                   // imported from v4 (§7)
                         std::optional<std::variant<Raise, Rebase, PlainOffset>> shift; };
 ```
 
 - `StationSettings` (`view`) has the role, the color (`variant<PaletteSlot, OwnColor>`), the time
-  shift and a `ColumnSettings` per column. Its `make(schema, …)` checks all of it once and names
-  the column at fault: a statement must not contradict what the file says, a height shift needs a
-  length, `Rebase` needs a datum to leave.
-- `view::adjusted(TimeSeries, ColumnSettings, time shift)` applies the statement, the scale, the
-  shift and the time, in that order, on the pool; only a time out of range is left to fail. The
+  shift and a `ColumnSettings` per column. `SeriesSettings::make(schema, …)` checks the last two once
+  and names the column at fault: a statement must not contradict what the file says, a height shift
+  needs a length, `Rebase` leaves the datum that the heights are on, and one that is the same at
+  every station.
+- `view::adjusted(TimeSeries, SeriesSettings, column)` applies the statement, the shift and the
+  time, in that order, on the pool; only a time out of range is left to fail. The
   table is shared, never copied. `Rebase` needs `core::rebase(series, by, onto)`, since only `core`
   may change a datum that is set (`meta.hpp:89`).
 - **The settings are part of a display's identity.** Details and Compare reuse series whose
@@ -170,13 +169,13 @@ struct ColumnSettings { ColumnStatement stated;                    // quantity, 
   `{layer, station}` (`displayed.hpp:107`). `ProjectSeries` therefore gains the `StationSettings`;
   otherwise a shift would change nothing on the screen.
 - `ProjectLayerListModel::settingsChanged(LayerId)` tells of a change. Its listeners: Details and
-  `CompareFetch`, which display the station again as they do for new units; `ModelComparison`
+  `CompareData`, which display the station again as they do for new units; `ModelComparison`
   (§3.5); `Sessions` (§6.5). Export takes what is displayed at the press and needs no signal.
 - **Runs with the same station list.** Their rings would cover each other, so they nest: of the shown
   layers with a station at one position, the first has its ring as now, and each later one is a step
   wider (a ring's width and 1 px of gap). With more than three, the three topmost are drawn, which are
   the last in the layers' order. The step is a property of the feature, worked out when a layer comes,
-  goes, or is shown or hidden. `view::marker_radius` takes the step, so that a click hits what is
+  goes, or is shown or hidden. `view::project_radius` takes the step, so that a click hits what is
   drawn, and the rings of hover and selection go around the widest.
 
 ### 2.3 Adding, inside
@@ -227,10 +226,22 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
   columns), not the whole `StationSettings`: a new color or role derives no series again.
   `SeriesSettings::make` does the checking; role and color have nothing to check.
 - **The legend** says the shift after the series' name ("raised 0.12 m, 1 h later",
-  `ShownSeries::note`). A hidden series stays hidden when its shift changes.
-- **One position** is one to 1e-5° (`view::PositionKey`), so that coordinates kept as floats in one
-  file and as doubles in another still nest. A station that is not drawn, under three others, cannot
-  be clicked; hiding a layer above it brings it back.
+  `ShownSeries::note`). A hidden series stays hidden when its shift changes. The dialog and the
+  toast of an export, and a netCDF file itself, say the shift and what the user stated.
+- **One position** is one to 1e-5° (`view::PositionKey`), of the coordinates as floats, so that
+  those kept as floats in one file and as doubles in another still nest.
+- **A station that is not drawn,** under three others, is still found: a click on the rings lists it
+  with them, search finds it, Details names it under "Also here", and hiding a later layer draws it
+  again. Its layer's row says "120 of 120 stations lie under later layers".
+- **An offset is of what it was given for.** A `Rebase` keeps the datum it left and a `PlainOffset`
+  its unit, so that a statement made afterwards cannot turn 5 kt into 5 m/s, or a difference from MSL
+  into one from NAVD88: it is refused until the shift is removed. A shift by nothing is no shift,
+  but for a `Rebase` by a typed 0.
+- **A computed speed or direction** (§2.4) comes from the file's own components in the unit that is
+  stated for them, and moves in time with the layer. A shift of a component does not reach it: it is
+  no height, and to add to one component alone says nothing of the wind.
+- **A scale** (§7) comes with P16, which gives it its words in the row and the legend; the settings of
+  the scatter plot come with P13.
 - **What nesting costs**, on the GUI thread, once per change of the layers: 5.1 ms for the rings and
   24 ms for the points of three layers of 20,000 stations each, all at the same places
   (`tests/view/bench_view.cpp`, hidden; release preset, dev container, Xeon E5-2696 v4).
@@ -939,6 +950,17 @@ one leads.
   test then checks them, and `docs/packaging.md` names them. To test on a Mac where v4 was chosen for
   `.mvs` first: it has to stay the choice.
 - P3 stays "1.0 draft" until P14 has saved every kind of layer.
+- **For P9,** from P4's review: `table.series()` and `table.column_of()` see the file and not the
+  settings. Pairing by them would miss a stated quantity and compare values that are not shifted.
+  `StationLayer` should offer the only way: a station's adjusted series, the adjusted meta, and
+  `column_of` an adjusted quantity. A layer's role is no part of a display's identity, so pairing
+  listens to `settingsChanged` itself.
+- **For P12:** search, pick, "Also here" and the map leave a layer of marks out by
+  `stations_of(…) == nullptr`, so the compiler does not list these places; use `std::visit` there.
+  `MarkContent::unit` is the unit the file was read in, which `io::SessionMarks` calls the one shown.
+  Decide which: another unit of the file means to read it again.
+- **For P14:** `StationLayer`, `MarkLayer` and `ProjectLayer` have no `==`, which "changed" (§6.5)
+  needs. A scale that is imported (P16) has to be told in the row and the legend, "× 1.05" (§7).
 - **To cut first:** P19, then P18.
 
 **The approved drawings** (D143) are outside the repository (D79): Add data's pane; Details in the light
