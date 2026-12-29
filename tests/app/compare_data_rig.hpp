@@ -72,7 +72,9 @@ struct CompareDataRig : DetailsRig {
   }
   /// The next turn of the event loop, for the timers.
   void turn() { time.advance(0ms); }
-  [[nodiscard]] mov::app::MemberState state(mov::app::MemberId id) const {
+  /// Good until the next turn or change, as CompareData::state is.
+  [[nodiscard]] const mov::app::MemberState& state(
+      mov::app::MemberId id) const {
     const mov::app::MemberState* const s = compare->state(id);
     REQUIRE(s != nullptr);
     return *s;

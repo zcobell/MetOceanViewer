@@ -272,7 +272,9 @@ template <core::Provider P>
   session.work.pairing.manual = {{place(0, 0), id<Coops>("8761724")},
                                  {place(0, 1), place(1, 0)},
                                  {place(1, 0), std::nullopt}};
-  session.work.compare = io::SessionCompare{
+  // Named, and not a temporary: GCC 14 warns at -O3 of the empty member's
+  // station, which nobody reads.
+  const io::SessionCompare compare{
       .range = resolved(latest(std::chrono::hours{1}), 0, 60),
       .measure = io::ModelMinusObserved{.layer = io::LayerIndex{0}},
       .members = {io::ComparedStation{.station = grand_isle, .shown = true},
@@ -280,6 +282,7 @@ template <core::Provider P>
                   io::ComparedStation{.station = baton_rouge, .shown = false},
                   io::ComparedStation{.station = buoy, .shown = true},
                   io::ComparedStation{.station = place(1, 1), .shown = true}}};
+  session.work.compare = compare;
   session.view.range = between(-60, 60);
   session.view.selected = io::StationPick{grand_isle};
   session.view.window = minutes(5, 25);
