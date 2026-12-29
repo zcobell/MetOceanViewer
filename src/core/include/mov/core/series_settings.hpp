@@ -184,6 +184,15 @@ class SeriesSettings {
   [[nodiscard]] static SeriesSettings as_read(
       std::span<const SeriesMeta> schema);
 
+  // Copied out of line, as view::AxisKey is: inlined, GCC 14 at -O3 reports a
+  // column's unit as read uninitialized when a copy of the vector throws
+  // (-Wmaybe-uninitialized, a false alarm).
+  SeriesSettings(const SeriesSettings& other);
+  SeriesSettings& operator=(const SeriesSettings& other);
+  SeriesSettings(SeriesSettings&&) noexcept = default;
+  SeriesSettings& operator=(SeriesSettings&&) noexcept = default;
+  ~SeriesSettings() = default;
+
   [[nodiscard]] std::chrono::milliseconds later() const noexcept {
     return fields_.later;
   }
@@ -196,8 +205,8 @@ class SeriesSettings {
     return fields_.columns[k.value()];
   }
   [[nodiscard]] const ColumnSettings& column(ColumnIndex) const&& = delete;
-  /// All of them, to change some and make settings again.
-  [[nodiscard]] const Fields& fields() const& noexcept { return fields_; }
+  /// A copy of all of them, to change some and make settings again.
+  [[nodiscard]] Fields fields() const&;
   [[nodiscard]] Fields fields() && noexcept { return std::move(fields_); }
 
   friend bool operator==(const SeriesSettings&,

@@ -201,7 +201,7 @@ DerivationInputs derivation_inputs(const DisplayInputs& inputs) {
 }
 
 std::optional<SeriesFrom> series_plan(
-    const Derivation& wanted, const std::optional<DerivedSeries>& held,
+    Derivation wanted, const std::optional<DerivedSeries>& held,
     const std::optional<Derivation>& under_way) {
   if (held and held->of == wanted) {
     return ShareSeries{.series = held->series};

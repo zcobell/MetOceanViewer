@@ -199,7 +199,7 @@ using SeriesFrom = std::variant<ShareSeries, Derivation>;
 /// lands, it is worded in the zone of that moment. The one place that decides
 /// that series are not derived twice.
 [[nodiscard]] std::optional<SeriesFrom> series_plan(
-    const Derivation& wanted, const std::optional<DerivedSeries>& held,
+    Derivation wanted, const std::optional<DerivedSeries>& held,
     const std::optional<Derivation>& under_way);
 
 /// The series of `of`'s source in its unit system and, for NDBC, its column
