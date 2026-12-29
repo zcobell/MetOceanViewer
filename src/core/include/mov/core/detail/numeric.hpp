@@ -40,6 +40,17 @@ using core::without_negative_zero;
                                ~double_sign_bit);
 }
 
+/// Clamps for a statistic that rounding can push past its bound. A NaN passes
+/// through to the finite check that follows: std::min and std::max return
+/// their first argument when the comparison is false, which can turn a NaN
+/// into the bound, a plausible number.
+[[nodiscard]] constexpr double at_most(double v, double hi) noexcept {
+  return v > hi ? hi : v;
+}
+[[nodiscard]] constexpr double at_least(double v, double lo) noexcept {
+  return v < lo ? lo : v;
+}
+
 /// v rounded to the nearest integer, halves away from zero (like llround).
 /// Precondition: v is finite and |v| < 2^62. Exact: the fraction is taken
 /// after truncation, so no intermediate rounds.

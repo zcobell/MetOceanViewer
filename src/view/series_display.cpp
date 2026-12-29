@@ -51,16 +51,18 @@ namespace {
 ShownSeries shown(SeriesInput input, core::UnitSystem units,
                   std::size_t other_index) {
   const SeriesRole role = series_role(input.role);
+  const SeriesOrigin origin = input.origin;
   const ValueDigits digits = digits_of(input.series);
   auto converted = core::convert(input.series, units);
   if (not converted) {
     return ShownSeries::make(std::move(input.series), role, other_index, digits,
-                             std::move(input.note));
+                             origin, std::move(input.note));
   }
   const double scale =
       scale_between(input.series.meta().unit(), converted->meta().unit());
   return ShownSeries::make(*std::move(converted), role, other_index,
-                           scaled(digits, scale), std::move(input.note));
+                           scaled(digits, scale), origin,
+                           std::move(input.note));
 }
 
 const ShownSeries* find_role(std::span<const ShownSeries> series,
@@ -97,8 +99,12 @@ std::vector<StatTile> pair_tiles(const ShownSeries& observed,
   return tiles;
 }
 
-/// The series' highest, lowest and mean, when it has a value.
+/// The series' highest, lowest and mean, when it has a value and is no
+/// direction (core::is_direction).
 std::vector<StatTile> single_tiles(const ShownSeries& series) {
+  if (core::is_direction(series.series().meta().quantity())) {
+    return {};
+  }
   const auto stats = core::quick_stats(series.series()).stats;
   if (not stats) {
     return {};
@@ -123,9 +129,10 @@ ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
 
 ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
                               std::size_t other_index, ValueDigits digits,
-                              std::string note) {
-  return ShownSeries{std::move(series), role, series_color(role, other_index),
-                     digits, std::move(note)};
+                              SeriesOrigin origin, std::string note) {
+  return ShownSeries{
+      std::move(series), role, series_color(role, other_index), digits, origin,
+      std::move(note)};
 }
 
 LabelNotation ShownSeries::notation() const {
@@ -141,6 +148,9 @@ LabelNotation ShownSeries::notation() const {
 
 std::optional<core::Extreme> peak_of(
     const ShownSeries& shown, const std::optional<core::TimeRange>& within) {
+  if (core::is_direction(shown.series().meta().quantity())) {
+    return std::nullopt;
+  }
   const PlotSeries& plot = shown.plot();
   const auto at = [&plot](std::size_t i) {
     return core::Extreme{.value = plot.values()[i], .time = plot.times()[i]};

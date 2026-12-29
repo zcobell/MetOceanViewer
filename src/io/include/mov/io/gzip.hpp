@@ -88,6 +88,14 @@ using GunzipError = std::variant<GzipError, core::Cancelled>;
     std::span<const std::byte> compressed, std::uintmax_t max_out,
     const StopToken& stop = {});
 
+/// The first `max_out` bytes that `compressed` inflates to, for a reader that
+/// only sniffs what kind of file it has: `compressed` may be just the start of
+/// a file. Fewer where the input ends or stops being gzip, none for what is
+/// not gzip: what is wrong with a file is for its reader to say (gunzip).
+/// Allocation failure throws as gunzip's does.
+[[nodiscard]] std::string gunzip_start(std::span<const std::byte> compressed,
+                                       std::size_t max_out);
+
 /// A gunzip failure as an io::Error, for a reader that inflates its input:
 /// ParseError `too_large` past the cap, else `bad_gzip` with the compressed
 /// offset as the column and the reason as the detail; a stop is Cancelled.

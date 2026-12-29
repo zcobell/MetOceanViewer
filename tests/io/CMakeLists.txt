@@ -233,6 +233,9 @@ target_sources(
         test_station_netcdf_hostile.cpp
         test_station_netcdf_legacy.cpp
 )
+# test_file_type.cpp packs its sessions with zlib itself (gzip_test_support.hpp).
+find_package(ZLIB REQUIRED)
+target_link_libraries(mov_io_station_netcdf_tests PRIVATE ZLIB::ZLIB)
 target_sources(mov_io_netcdf_tests PRIVATE test_station_nc_handles.cpp)
 target_link_libraries(mov_io_netcdf_tests PRIVATE mov_station_nc_canonical)
 
@@ -330,7 +333,6 @@ mov_add_fuzz_test(
 # The recorded files in tests/fixtures/io/ndbc/ (provenance.txt there). The
 # tests and fuzz targets make gzip bodies with zlib itself
 # (gzip_test_support.hpp).
-find_package(ZLIB REQUIRED)
 mov_add_test(
     mov_io_ndbc_tests
     SOURCES test_gzip.cpp test_ndbc_targets.cpp test_ndbc_stdmet.cpp test_ndbc_stations.cpp

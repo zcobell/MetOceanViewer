@@ -173,6 +173,40 @@ TEST_CASE("a decompression bomb stops at the cap", "[io][gzip]") {
   CHECK(e.offset < gz.size());
 }
 
+TEST_CASE("the start of a member, for a reader that only sniffs",
+          "[io][gzip]") {
+  using mov::io::gunzip_start;
+  const std::string gz =
+      mov::test::read_bytes(mov::test::fixture("io/ndbc/41002h1973.txt.gz"));
+  const std::string text = gunzip(bytes_of(gz), no_cap).value();
+  SECTION("as many bytes as asked for, or all there are") {
+    CHECK(gunzip_start(bytes_of(gz), 0).empty());
+    CHECK(gunzip_start(bytes_of(gz), 1) == text.substr(0, 1));
+    CHECK(gunzip_start(bytes_of(gz), 1000) == text.substr(0, 1000));
+    CHECK(gunzip_start(bytes_of(gz), text.size()) == text);
+    CHECK(gunzip_start(bytes_of(gz), text.size() + 1) == text);
+  }
+  SECTION("of a cut or damaged member, what came before") {
+    const std::string cut =
+        gunzip_start(bytes_of(gz).first(gz.size() / 2), text.size());
+    CHECK(cut.size() > 1000);
+    CHECK(text.starts_with(cut));
+    std::string damaged = gz;
+    damaged.replace(gz.size() / 2, 64, 64, '\xff');
+    CHECK(gunzip_start(bytes_of(damaged), 1000) == text.substr(0, 1000));
+  }
+  SECTION("nothing of what is not gzip, or no more than its header") {
+    CHECK(gunzip_start(bytes_of(""), 10).empty());
+    CHECK(gunzip_start(bytes_of("hello"), 10).empty());
+    CHECK(gunzip_start(bytes_of(gz).first(2), 10).empty());
+    CHECK(gunzip_start(bytes_of("\x1f\x8b\x08 no gzip"), 10).empty());
+  }
+  SECTION("a bomb gives no more than was asked for") {
+    const std::string bomb = gzip_of(std::string(std::size_t{64} << 20, '\0'));
+    CHECK(gunzip_start(bytes_of(bomb), 100) == std::string(100, '\0'));
+  }
+}
+
 TEST_CASE("a stop request cancels before the next chunk", "[io][gzip]") {
   const std::string gz = gzip_of(std::string(std::size_t{3} << 20, 'q'));
   const mov::core::StopToken stop{[] { return true; }};

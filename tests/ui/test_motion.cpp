@@ -162,6 +162,18 @@ std::vector<QObject*> moving_popups(const ShellRig& rig) {
   return popups;
 }
 
+/// The Shell's CardMotion of `card`.
+const QObject& card_motion_of(const ShellRig& rig, const QQuickItem& card) {
+  const QList<QObject*> objects = rig.shell().findChildren<QObject*>();
+  const auto motion =
+      std::ranges::find_if(objects, [&card](const QObject* object) {
+        return object->property("arrived").isValid() and
+               object->property("card").value<QQuickItem*>() == &card;
+      });
+  REQUIRE(motion != objects.end());
+  return **motion;
+}
+
 mov::app::Toast toast(const char* title) {
   return {.kind = mov::app::Toast::Kind::info,
           .message = {.title = QString::fromLatin1(title),
@@ -449,8 +461,14 @@ TEST_CASE("Details slides in where nothing showed, and out", "[ui][motion]") {
   CHECK(card->isVisible());
   CHECK(card->opacity() < 1.0);
   CHECK(drawn_at(*card).x() > home);
-  REQUIRE(clock.pass_until(
-      [&] { return card->opacity() == 1.0 and drawn_at(*card).x() == home; }));
+  // Not only where it is drawn: Qt's transforms are floats, in which the last
+  // two milliseconds of the way are none.
+  const QObject& motion = card_motion_of(rig, *card);
+  REQUIRE(clock.pass_until([&] {
+    return card->opacity() == 1.0 and
+           motion.property("arrived").toDouble() == 1.0;
+  }));
+  CHECK(drawn_at(*card).x() == home);
 
   const QRectF stood{card->position(), card->size()};
   rig.state().selection()->clear();

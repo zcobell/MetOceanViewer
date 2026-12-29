@@ -169,6 +169,11 @@ class SeriesSettings {
 [[nodiscard]] core::SeriesMeta adjusted_meta(const core::SeriesMeta& meta,
                                              const ColumnSettings& settings);
 
+/// The columns of `schema` with what the user states of them. Precondition:
+/// `settings` were made with it.
+[[nodiscard]] std::vector<core::SeriesMeta> stated_schema(
+    std::span<const core::SeriesMeta> schema, const SeriesSettings& settings);
+
 /// `value`, one of the column's as the file has it, once adjusted.
 [[nodiscard]] double adjusted_value(double value, const core::SeriesMeta& meta,
                                     const ColumnSettings& settings);

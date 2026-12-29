@@ -7,8 +7,10 @@
 #include <QLocale>
 #include <QString>
 #include <QTimeZone>
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -31,6 +33,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/core/vector_columns.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/io/part.hpp"
@@ -204,7 +207,7 @@ namespace {
   const core::StationTable& table = *project.layer->table;
   const core::StationIndex station{project.station};
   const QLocale locale;
-  return core::to_vector(
+  std::vector<SeriesInput> inputs = core::to_vector(
       std::views::iota(std::size_t{0}, table.schema().size()) |
       std::views::transform([&](std::size_t k) {
         const core::ColumnIndex column{k};
@@ -218,6 +221,25 @@ namespace {
                        .toStdString();
         return out;
       }));
+  // Computed here, for the station shown, and not when the file is read: the
+  // layer holds what its file does. From the file's own components, in the
+  // units that the user states, and later as the layer is: to add to one
+  // component says nothing of the wind.
+  const std::string note =
+      layer_words::later(locale, project.settings.later()).toStdString();
+  std::ranges::transform(
+      core::derived_columns(
+          view::stated_schema(table.schema(), project.settings)),
+      std::back_inserter(inputs), [&](const core::DerivedColumn& column) {
+        return SeriesInput{
+            .series = core::shift_time(core::derive(table, station, column),
+                                       project.settings.later())
+                          .value(),
+            .role = InputRole::other,
+            .note = note,
+            .origin = view::SeriesOrigin::components};
+      });
+  return inputs;
 }
 
 /// The chart of `series`, of which each ChartSeries is a part.

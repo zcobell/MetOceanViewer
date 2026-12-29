@@ -108,6 +108,8 @@ template <class File>
     case io::FileType::dflow_netcdf:
     case io::FileType::adcirc_ascii:
     case io::FileType::hwm_csv:
+    case io::FileType::session:
+    case io::FileType::legacy_session:
     case io::FileType::unrecognized_text:
     case io::FileType::unsupported_netcdf:
     case io::FileType::other_format_netcdf:

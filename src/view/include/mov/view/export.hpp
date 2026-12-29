@@ -243,9 +243,9 @@ struct NamedMember {
   friend bool operator==(const NamedMember&, const NamedMember&) = default;
 };
 
-/// Where a comparison's file differs from what the user may think it holds,
-/// each list by slot. For the dialog, the done toast (Q24) and an image's own
-/// text.
+/// Where a file differs from what the user may think it holds. The members are
+/// a comparison's, each list by slot. For the dialog, the done toast (Q24) and
+/// an image's own text.
 struct MemberNotes {
   std::vector<SkippedMember> skipped;
   /// In the file with predictions where observations are asked for
@@ -253,9 +253,14 @@ struct MemberNotes {
   std::vector<NamedMember> stand_ins;
   /// An image's: in its legend, without a value in its window.
   std::vector<NamedMember> out_of_view;
+  /// The names (series_label) of the series asked for that a data file does not
+  /// have, as they are computed from its others (SeriesOrigin::components);
+  /// each once.
+  std::vector<std::string> computed{};
 
   [[nodiscard]] bool empty() const noexcept {
-    return skipped.empty() and stand_ins.empty() and out_of_view.empty();
+    return skipped.empty() and stand_ins.empty() and out_of_view.empty() and
+           computed.empty();
   }
   friend bool operator==(const MemberNotes&, const MemberNotes&) = default;
 };
@@ -270,6 +275,9 @@ enum class NothingReason : std::uint8_t {
   all_hidden,
   /// Every member is.
   members_hidden,
+  /// The series shown are computed from others (SeriesOrigin::components),
+  /// which are hidden. An image has them all the same.
+  only_computed,
   /// A member is not ready or sits out: NothingToExport::skipped says which.
   members_left_out,
   /// The members have predictions alone, and the format takes none for
@@ -421,7 +429,7 @@ class ExportPlan {
   [[nodiscard]] const Task& task() const& noexcept { return task_; }
   [[nodiscard]] const Task& task() const&& = delete;
 
-  /// Of the compare members; empty for a station.
+  /// Of a station only `computed`.
   [[nodiscard]] const MemberNotes& notes() const& noexcept { return notes_; }
   [[nodiscard]] const MemberNotes& notes() const&& = delete;
 

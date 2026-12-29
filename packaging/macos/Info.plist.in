@@ -6,8 +6,8 @@
   Info.plist of MetOceanViewer.app, configured by mov_set_app_metadata()
   (cmake/Packaging.cmake): identity of plan §6.19, version from
   project(VERSION), minimum macOS from CMAKE_OSX_DEPLOYMENT_TARGET (§6.24),
-  and the session document type
-  (.mvs; JSON in v5, netCDF in v4, so it conforms to public.data only).
+  and the document type, the session (.movs). It conforms to public.data
+  only: a .movs that conformed to gzip would be offered to Archive Utility.
 -->
 <plist version="1.0">
 <dict>
@@ -75,7 +75,7 @@
       <dict>
         <key>public.filename-extension</key>
         <array>
-          <string>mvs</string>
+          <string>movs</string>
         </array>
       </dict>
     </dict>

@@ -27,7 +27,8 @@ import MetOceanViewer.Design
 //
 // Under the formats it names the compared stations that the file would not have,
 // and why (Export::leftOut), and those with predictions for observations
-// (Export::standIns). A screen reader hears it when it changes, and at Export.
+// (Export::standIns); and the series that it would not have, being computed
+// (Export::computed). A screen reader hears it when it changes, and at Export.
 //
 // An image is of the chart as shown: series and range are then fixed at that,
 // and disabled.
@@ -74,7 +75,7 @@ DialogFrame {
     property int series: Export.Shown
     property int range: Export.Whole
 
-    // Counted up when the source changed, for the three below to ask again.
+    // Counted up when the source changed, for the four below to ask again.
     property int sourceRevision: 0
     // Per format why it cannot hold what is chosen; "" when it can.
     readonly property list<string> refusals: dialog.askRefusals(dialog.sourceRevision)
@@ -82,8 +83,10 @@ DialogFrame {
     // those that it has with predictions for observations.
     readonly property list<string> leftOut: dialog.askLeftOut(dialog.sourceRevision)
     readonly property string standIns: dialog.askStandIns(dialog.sourceRevision)
-    // Both in short, for a screen reader; "" when the file is what is asked for.
-    readonly property string remarks: [dialog.leftOut.length === 0 ? "" : dialog.leftOut.length === 1 ? qsTr("1 station is not in this file") : qsTr("%1 stations are not in this file").arg(dialog.leftOut.length), dialog.standIns].filter(said => said !== "").join(". ")
+    // The computed series that it would not have.
+    readonly property list<string> computed: dialog.askComputed(dialog.sourceRevision)
+    // All in short, for a screen reader; "" when the file is what is asked for.
+    readonly property string remarks: [dialog.counted(dialog.leftOut.length, qsTr("1 station is not in this file"), qsTr("%1 stations are not in this file")), dialog.standIns, dialog.counted(dialog.computed.length, qsTr("1 computed series is not in this file"), qsTr("%1 computed series are not in this file"))].filter(said => said !== "").join(". ")
     // The row of the format chosen: the user's, or while that one is refused
     // the first of data that is not. So the list does not rest on a disabled
     // row, which the keyboard could not leave. An image never stands in: it
@@ -184,6 +187,15 @@ DialogFrame {
         return dialog.exporter.standIns(dialog.scope, dialog.formats[dialog.chosenRow].format, dialog.series, dialog.range);
     }
 
+    function askComputed(revision: int): list<string> {
+        return dialog.exporter.computed(dialog.scope, dialog.formats[dialog.chosenRow].format, dialog.series, dialog.range);
+    }
+
+    // `one`, or `several` with their number in it; "" for none.
+    function counted(count: int, one: string, several: string): string {
+        return count === 0 ? "" : count === 1 ? one : several.arg(count);
+    }
+
     function exportNow() {
         const chosen = dialog.formats[dialog.chosenRow];
         const file = dialog.exporter.propose(dialog.scope, chosen.format, dialog.series, dialog.range);
@@ -213,7 +225,7 @@ DialogFrame {
     }
     onRemarksChanged: {
         if (dialog.opened)
-            formatList.Accessible.announce(dialog.remarks === "" ? qsTr("Every station is in this file") : dialog.remarks, Accessible.AnnouncementPoliteness.Polite);
+            formatList.Accessible.announce(dialog.remarks !== "" ? dialog.remarks : dialog.scope === Export.Compare ? qsTr("Every station is in this file") : qsTr("Every series is in this file"), Accessible.AnnouncementPoliteness.Polite);
     }
 
     Connections {
@@ -309,7 +321,7 @@ DialogFrame {
                     Layout.fillWidth: true
                     // The formats set the dialog's width, not these.
                     Layout.preferredWidth: 0
-                    visible: dialog.leftOut.length > 0
+                    visible: dialog.leftOut.length + dialog.computed.length > 0
                     spacing: Tokens.space1
                     Accessible.role: Accessible.Grouping
                     Accessible.name: qsTr("Not in this file")
@@ -323,7 +335,7 @@ DialogFrame {
                     }
 
                     Repeater {
-                        model: dialog.leftOut
+                        model: [...dialog.leftOut, ...dialog.computed]
 
                         TextLabel {
                             required property string modelData

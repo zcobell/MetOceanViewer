@@ -102,6 +102,7 @@ mov_add_test(
         test_chart_types.cpp
         test_color_scheme.cpp
         test_composition_root.cpp
+        test_files_to_open.cpp
         test_default_font.cpp
         test_plain_text_check.cpp
         test_text_controls.cpp

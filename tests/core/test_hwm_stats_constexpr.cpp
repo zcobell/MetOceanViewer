@@ -62,10 +62,11 @@ constexpr Moments explicit_fold(std::span<const HighWaterMark> marks) {
 
 // The wet part of two Moments, ignoring how many marks were seen.
 constexpr bool same_wet_part(const Moments& a, const Moments& b) {
-  return a.n() == b.n() and a.mean_x() == b.mean_x() and
-         a.mean_y() == b.mean_y() and a.mean_e() == b.mean_e() and
-         a.m2x() == b.m2x() and a.m2y() == b.m2y() and a.cxy() == b.cxy() and
-         a.m2e() == b.m2e();
+  return a.wet().n() == b.wet().n() and a.wet().mean_x() == b.wet().mean_x() and
+         a.wet().mean_y() == b.wet().mean_y() and
+         a.wet().mean_e() == b.wet().mean_e() and
+         a.wet().m2x() == b.wet().m2x() and a.wet().m2y() == b.wet().m2y() and
+         a.wet().cxy() == b.wet().cxy() and a.wet().m2e() == b.wet().m2e();
 }
 
 template <class... Args>
@@ -102,15 +103,15 @@ TEST_CASE("Moments has no raw-number constructor",
 
 TEST_CASE("Moments identity", "[core][hwm_stats][constexpr]") {
   constexpr Moments zero{};
-  STATIC_REQUIRE(zero.n() == 0);
+  STATIC_REQUIRE(zero.wet().n() == 0);
   STATIC_REQUIRE(zero.seen() == 0);
-  STATIC_REQUIRE(zero.mean_x() == 0.0);
-  STATIC_REQUIRE(zero.mean_y() == 0.0);
-  STATIC_REQUIRE(zero.mean_e() == 0.0);
-  STATIC_REQUIRE(zero.m2x() == 0.0);
-  STATIC_REQUIRE(zero.m2y() == 0.0);
-  STATIC_REQUIRE(zero.cxy() == 0.0);
-  STATIC_REQUIRE(zero.m2e() == 0.0);
+  STATIC_REQUIRE(zero.wet().mean_x() == 0.0);
+  STATIC_REQUIRE(zero.wet().mean_y() == 0.0);
+  STATIC_REQUIRE(zero.wet().mean_e() == 0.0);
+  STATIC_REQUIRE(zero.wet().m2x() == 0.0);
+  STATIC_REQUIRE(zero.wet().m2y() == 0.0);
+  STATIC_REQUIRE(zero.wet().cxy() == 0.0);
+  STATIC_REQUIRE(zero.wet().m2e() == 0.0);
   STATIC_REQUIRE(zero + zero == zero);
   STATIC_REQUIRE(identity_is_exact(Moments::of(mark_m(1.0, 2.0))));
   STATIC_REQUIRE(identity_is_exact(pair()));
@@ -120,21 +121,21 @@ TEST_CASE("Moments::of a wet mark is one observation",
           "[core][hwm_stats][constexpr]") {
   constexpr Moments one = Moments::of(mark_m(2.0, 3.5));
   STATIC_REQUIRE(one.seen() == 1);
-  STATIC_REQUIRE(one.n() == 1);
-  STATIC_REQUIRE(one.mean_x() == 2.0);
-  STATIC_REQUIRE(one.mean_y() == 3.5);
-  STATIC_REQUIRE(one.mean_e() == 1.5);
-  STATIC_REQUIRE(one.m2x() == 0.0);
-  STATIC_REQUIRE(one.m2y() == 0.0);
-  STATIC_REQUIRE(one.cxy() == 0.0);
-  STATIC_REQUIRE(one.m2e() == 0.0);
+  STATIC_REQUIRE(one.wet().n() == 1);
+  STATIC_REQUIRE(one.wet().mean_x() == 2.0);
+  STATIC_REQUIRE(one.wet().mean_y() == 3.5);
+  STATIC_REQUIRE(one.wet().mean_e() == 1.5);
+  STATIC_REQUIRE(one.wet().m2x() == 0.0);
+  STATIC_REQUIRE(one.wet().m2y() == 0.0);
+  STATIC_REQUIRE(one.wet().cxy() == 0.0);
+  STATIC_REQUIRE(one.wet().m2e() == 0.0);
 }
 
 TEST_CASE("Moments::of a dry mark is seen but not wet",
           "[core][hwm_stats][constexpr]") {
   constexpr Moments dry = Moments::of(mark_m(2.0, -99999.0));
   STATIC_REQUIRE(dry.seen() == 1);
-  STATIC_REQUIRE(dry.n() == 0);
+  STATIC_REQUIRE(dry.wet().n() == 0);
   STATIC_REQUIRE(same_wet_part(dry, Moments{}));
   STATIC_REQUIRE(dry != Moments{});  // it was seen
   STATIC_REQUIRE(Moments::of(mark_m(2.0, -999.0)) == dry);
@@ -147,27 +148,27 @@ TEST_CASE("Moments::of a dry mark is seen but not wet",
   STATIC_REQUIRE(before.seen() == 2);
   STATIC_REQUIRE(same_wet_part(before, wet));
   STATIC_REQUIRE((dry + dry).seen() == 2);
-  STATIC_REQUIRE((dry + dry).n() == 0);
+  STATIC_REQUIRE((dry + dry).wet().n() == 0);
 }
 
 TEST_CASE("Moments combine of two observations (exact case)",
           "[core][hwm_stats][constexpr]") {
   constexpr Moments m = pair();
-  STATIC_REQUIRE(m.n() == 2);
+  STATIC_REQUIRE(m.wet().n() == 2);
   STATIC_REQUIRE(m.seen() == 2);
-  STATIC_REQUIRE(m.mean_x() == 2.0);
-  STATIC_REQUIRE(m.mean_y() == 4.0);
-  STATIC_REQUIRE(m.mean_e() == 2.0);
-  STATIC_REQUIRE(m.m2x() == 2.0);  // (1-2)^2 + (3-2)^2
-  STATIC_REQUIRE(m.m2y() == 8.0);  // (2-4)^2 + (6-4)^2
-  STATIC_REQUIRE(m.cxy() == 4.0);  // (-1)(-2) + (1)(2)
-  STATIC_REQUIRE(m.m2e() == 2.0);  // (1-2)^2 + (3-2)^2
+  STATIC_REQUIRE(m.wet().mean_x() == 2.0);
+  STATIC_REQUIRE(m.wet().mean_y() == 4.0);
+  STATIC_REQUIRE(m.wet().mean_e() == 2.0);
+  STATIC_REQUIRE(m.wet().m2x() == 2.0);  // (1-2)^2 + (3-2)^2
+  STATIC_REQUIRE(m.wet().m2y() == 8.0);  // (2-4)^2 + (6-4)^2
+  STATIC_REQUIRE(m.wet().cxy() == 4.0);  // (-1)(-2) + (1)(2)
+  STATIC_REQUIRE(m.wet().m2e() == 2.0);  // (1-2)^2 + (3-2)^2
 }
 
 TEST_CASE("wet_moments is the ordered left fold over the marks",
           "[core][hwm_stats][constexpr]") {
   STATIC_REQUIRE(wet_moments(Marks{}) == Moments{});
-  STATIC_REQUIRE(wet_moments(with_dry).n() == 3);
+  STATIC_REQUIRE(wet_moments(with_dry).wet().n() == 3);
   STATIC_REQUIRE(wet_moments(with_dry).seen() == 5);
   STATIC_REQUIRE(wet_moments(with_dry) == explicit_fold(with_dry));
   constexpr std::array<HighWaterMark, 2> two{mark_m(1.0, 2.0),

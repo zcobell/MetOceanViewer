@@ -201,10 +201,14 @@ std::expected<StationTable, TableError> StationTable::from_series(
 
 std::optional<ColumnIndex> StationTable::column_of(
     const QuantityId& q) const noexcept {
-  const auto it =
-      std::ranges::find_if(schema_, [wanted = token(q)](const SeriesMeta& m) {
-        return token(m.quantity()) == wanted;
-      });
+  return column_of(token(q));
+}
+
+std::optional<ColumnIndex> StationTable::column_of(
+    std::string_view token) const noexcept {
+  const auto it = std::ranges::find(schema_, token, [](const SeriesMeta& m) {
+    return core::token(m.quantity());
+  });
   if (it == schema_.end()) {
     return std::nullopt;
   }

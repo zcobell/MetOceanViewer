@@ -27,8 +27,9 @@ TEST_CASE("add data reads the kinds that need no input (decision 74)",
   STATIC_REQUIRE(view::file_kind(FileType::legacy_station_netcdf).route ==
                  AddRoute::read_netcdf);
   STATIC_REQUIRE(view::file_kind(FileType::imeds).route == AddRoute::read_text);
-  for (const FileType kind : {FileType::adcirc_netcdf, FileType::dflow_netcdf,
-                              FileType::adcirc_ascii, FileType::hwm_csv}) {
+  for (const FileType kind :
+       {FileType::adcirc_netcdf, FileType::dflow_netcdf, FileType::adcirc_ascii,
+        FileType::hwm_csv, FileType::session, FileType::legacy_session}) {
     CHECK(view::file_kind(kind).route == AddRoute::later);
     CHECK_FALSE(view::file_kind(kind).reason.empty());
   }
@@ -38,6 +39,11 @@ TEST_CASE("add data reads the kinds that need no input (decision 74)",
     CHECK(view::file_kind(kind).route == AddRoute::unreadable);
     CHECK_FALSE(view::file_kind(kind).reason.empty());
   }
+  // Which of the two sessions it is, the list says.
+  STATIC_REQUIRE(view::file_kind(FileType::session).label ==
+                 "MetOceanViewer session");
+  STATIC_REQUIRE(view::file_kind(FileType::legacy_session).label ==
+                 "MetOceanViewer 4 session");
   STATIC_REQUIRE(view::file_kind(FileType::imeds).label == "IMEDS");
   STATIC_REQUIRE(view::file_kind(FileType::imeds).reason.empty());
 }

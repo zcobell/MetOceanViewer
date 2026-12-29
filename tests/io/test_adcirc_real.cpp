@@ -32,6 +32,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "mov/core/vector_columns.hpp"
 #include "mov/io/adcirc_ascii.hpp"
 #include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/file_type.hpp"
@@ -430,6 +431,57 @@ TEST_CASE("real ADCIRC ASCII: the four outputs of one run",
   check_places(read.value, pamlico);
   check_times(read.value, mov::test::cold_start(), seconds{18000}, 9);
   check_cells(read.value, output.cells);
+}
+
+TEST_CASE("real ADCIRC output: speed and direction of the wind",
+          "[io][adcirc][ascii][real]") {
+  // From the numbers of the text: sqrt(u^2 + v^2).
+  const mov::test::ScratchDir dir;
+  mov::test::write_bytes(dir / "stations.txt", pamlico_station_file);
+  const auto first_of = [&dir](std::string_view name, AdcircKind kind) {
+    const StationTable table =
+        value_of(mov::io::read_adcirc_ascii(
+                     real(name), dir / "stations.txt", Epsg::wgs84(),
+                     {.kind = kind,
+                      .cold_start = mov::test::cold_start(),
+                      .stations = StationSelection::all(3)},
+                     {}))
+            .value;
+    return mov::core::to_vector(
+        mov::core::derived_columns(table) |
+        std::views::transform([&](const auto& c) {
+          const auto series =
+              mov::core::derive(table, mov::core::StationIndex{0}, c);
+          return series.samples().front().value().value_or(-1.0);
+        }));
+  };
+  // u is 1.3e-16 and v -0.608: from the north, which is 0 and not 360.
+  CHECK(first_of("apes/fort.72", AdcircKind::wind) ==
+        std::vector{6.0828653893E-001, 0.0});
+  // u is -5.3107333321E-004 and v -1.3141036755E-004.
+  const std::vector<double> current =
+      first_of("apes/fort.62", AdcircKind::velocity);
+  REQUIRE(current.size() == 1);
+  CHECK_THAT(current.front(), Catch::Matchers::WithinRel(5.470900931e-4, 1e-9));
+}
+
+TEST_CASE("real ADCIRC netCDF: no speed where the station is dry",
+          "[io][adcirc][netcdf][real]") {
+  const StationTable table =
+      read_nc("subgrid-serial/fort.62.nc", AdcircKind::velocity, 8).value;
+  const auto derived = mov::core::derived_columns(table);
+  REQUIRE(derived.size() == 1);
+  const auto speed_at = [&](std::size_t station) {
+    return mov::core::derive(table, mov::core::StationIndex{station},
+                             derived.front());
+  };
+  for (const std::size_t i : galveston_dry) {
+    CAPTURE(i);
+    const auto dry = speed_at(i);
+    CHECK(std::ranges::all_of(dry.samples(), &Sample::is_missing));
+  }
+  const auto wet = speed_at(7);
+  CHECK(wet.samples()[47].is_value());
 }
 
 TEST_CASE("real ADCIRC output is recognized by its content",

@@ -14,6 +14,7 @@ mov_add_test(
         test_timeseries.cpp
         test_station.cpp
         test_station_table.cpp
+        test_vector_columns.cpp
         test_vector_series.cpp
         test_stop_token.cpp
     CONSTEXPR_SOURCES
@@ -40,7 +41,7 @@ mov_add_test(
 # ("[benchmark]", run on a Release build).
 mov_add_test(
     mov_core_geometry_tests
-    SOURCES test_geometry.cpp test_point_index.cpp bench_point_index.cpp
+    SOURCES test_geometry.cpp test_point_index.cpp test_nearest_on_ground.cpp bench_point_index.cpp
     CONSTEXPR_SOURCES test_geometry_constexpr.cpp
     LIBRARIES mov::core
 )
@@ -83,24 +84,34 @@ mov_add_test(
     LIBRARIES mov::core
 )
 
-# golden.txt is what golden.py prints; the HWM golden tests read it. This
-# keeps the two from drifting. golden.py needs Python 3.11
+# The sums of model against observed, the measures and the peaks.
+mov_add_test(
+    mov_core_skill_tests
+    SOURCES test_pair_moments.cpp test_skill.cpp test_peaks.cpp
+    CONSTEXPR_SOURCES test_pair_moments_constexpr.cpp test_skill_constexpr.cpp
+    LIBRARIES mov::core
+)
+
+# Each golden.txt is what the golden.py beside it prints; the golden tests read
+# it. This keeps the two from drifting. The scripts need Python 3.11
 # (statistics.linear_regression with proportional=True). CI presets set
 # MOV_REQUIRE_GOLDEN_CHECKS so a runner without Python cannot skip the check
 # silently.
 option(MOV_REQUIRE_GOLDEN_CHECKS "Fail configuration if Python >= 3.11 is missing (the golden checks need it)" OFF)
 find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
-    add_test(
-        NAME hwm_golden_is_current
-        COMMAND
-            ${Python3_EXECUTABLE} -I "${PROJECT_SOURCE_DIR}/tests/fixtures/core/hwm/golden.py" --check
-            "${PROJECT_SOURCE_DIR}/tests/fixtures/core/hwm/golden.txt"
-    )
+    foreach(golden IN ITEMS hwm skill)
+        add_test(
+            NAME ${golden}_golden_is_current
+            COMMAND
+                ${Python3_EXECUTABLE} -I "${PROJECT_SOURCE_DIR}/tests/fixtures/core/${golden}/golden.py" --check
+                "${PROJECT_SOURCE_DIR}/tests/fixtures/core/${golden}/golden.txt"
+        )
+    endforeach()
 elseif(MOV_REQUIRE_GOLDEN_CHECKS)
     message(FATAL_ERROR "Python >= 3.11 not found, and MOV_REQUIRE_GOLDEN_CHECKS is ON")
 else()
-    message(STATUS "Python >= 3.11 not found: hwm_golden_is_current is not registered")
+    message(STATUS "Python >= 3.11 not found: hwm_golden_is_current and skill_golden_is_current are not registered")
 endif()
 
 # Series operations and the datum shift. A separate executable only because

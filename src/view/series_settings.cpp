@@ -9,6 +9,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -267,6 +269,15 @@ core::SeriesMeta adjusted_meta(const core::SeriesMeta& meta,
                                  .unit = stated.unit()})
       .assume_datum(rebase->onto)
       .value();
+}
+
+std::vector<core::SeriesMeta> stated_schema(
+    std::span<const core::SeriesMeta> schema, const SeriesSettings& settings) {
+  std::vector<core::SeriesMeta> stated;
+  stated.reserve(schema.size());
+  std::ranges::transform(schema, settings.columns(), std::back_inserter(stated),
+                         stated_meta, std::identity{}, &ColumnSettings::stated);
+  return stated;
 }
 
 double adjusted_value(double value, const core::SeriesMeta& meta,

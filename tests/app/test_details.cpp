@@ -16,6 +16,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -907,4 +908,78 @@ TEST_CASE("a project station's display is each column of its table",
         "Values");  // IMEDS names no quantity
   CHECK_FALSE(shown.text().summary.isEmpty());
   CHECK_FALSE(shown.text().tiles.empty());
+}
+
+TEST_CASE("a project station's display has the speed and direction of its wind",
+          "[app][details]") {
+  const view::LayerId id{1};
+  auto built = mov::app::build_station_content(
+      id, mov::io::FileType::station_netcdf, mov::test::app::wind_table());
+  REQUIRE(built);
+  const auto shown = mov::app::derive_series(
+      {.source = mov::test::app::series_as_read(*built, 0),
+       .inputs = {.units = mov::core::UnitSystem::metric,
+                  .column = std::nullopt}});
+  // After the file's own, so that these keep their places.
+  REQUIRE(shown->series.size() == 4);
+  const auto is = [&shown](std::size_t i, mov::core::Quantity q,
+                           view::SeriesOrigin origin) {
+    const view::ShownSeries& series = shown->series[i];
+    return series.series().meta().quantity() == mov::core::QuantityId{q} and
+           series.origin() == origin;
+  };
+  using enum mov::core::Quantity;
+  using enum view::SeriesOrigin;
+  CHECK(is(0, wind_u, given));
+  CHECK(is(1, wind_v, given));
+  CHECK(is(2, wind_speed, components));
+  CHECK(is(3, wind_direction, components));
+  CHECK(shown->series[2].plot().values()[0] == 5.0);
+  // From the north-west: 270 + atan(4 / 3), which is 53.13 degrees.
+  CHECK(std::abs(shown->series[3].plot().values()[0] - 323.1301023541560) <
+        1e-9);
+  // The layer holds what its file does.
+  CHECK((*built)->table->schema().size() == 2);
+}
+
+TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
+          "[app][details]") {
+  using namespace std::chrono_literals;
+  // The file leaves the unit out, so nothing is computed from it as read.
+  const auto built = mov::app::build_station_content(
+      view::LayerId{1}, mov::io::FileType::station_netcdf,
+      mov::test::app::wind_table(std::nullopt));
+  REQUIRE(built);
+  const auto series_of = [&](view::SeriesSettings settings) {
+    return mov::app::derive_series(
+               {.source =
+                    mov::app::ProjectSeries{.layer = *built,
+                                            .station = 0,
+                                            .settings = std::move(settings)},
+                .inputs = {.units = mov::core::UnitSystem::metric,
+                           .column = std::nullopt}})
+        ->series;
+  };
+  const auto schema = (*built)->table->schema();
+  CHECK(series_of(view::SeriesSettings::as_read(schema)).size() == 2);
+
+  const view::ColumnStatement knots{.unit = mov::core::SpeedUnit::knot};
+  const auto series = series_of(
+      view::SeriesSettings::make(
+          schema,
+          {.later = 1h,
+           .columns = {{.stated = knots, .shift = view::PlainOffset{10.0}},
+                       {.stated = knots}}})
+          .value());
+  REQUIRE(series.size() == 4);
+  // The component is moved, in knots on a metric display.
+  CHECK_THAT(series[0].plot().values()[0],
+             Catch::Matchers::WithinRel(13.0 * 1852.0 / 3600.0));
+  // 5 knots, of the file's own components.
+  CHECK_THAT(series[2].plot().values()[0],
+             Catch::Matchers::WithinRel(5.0 * 1852.0 / 3600.0));
+  CHECK(series[2].note() == "1 h later");
+  CHECK(series[2].series().times()[0] ==
+        (*built)->table->times(mov::core::StationIndex{0})[0] + 1h);
+  CHECK(series[3].series().times()[0] == series[2].series().times()[0]);
 }

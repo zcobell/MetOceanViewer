@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "golden_fixture.hpp"
 #include "hwm_fixture.hpp"
 #include "hwm_helpers.hpp"
 #include "mov/core/hwm.hpp"
@@ -110,20 +111,21 @@ long double wide(double v) { return static_cast<long double>(v); }
 // larger of itself and the spread (it may be near zero), the M2 sums against
 // themselves, the cross sum against the geometric mean of the other two.
 bool moments_near(const Moments& a, const Moments& b, double rel = 1e-12) {
-  const auto n = static_cast<double>(std::max<std::size_t>(a.n(), 1));
+  const auto n = static_cast<double>(std::max<std::size_t>(a.wet().n(), 1));
   const auto mean_near = [&](double u, double v, double m2) {
     const double scale =
         std::max({std::abs(u), std::abs(v), std::sqrt(m2 / n)});
     return std::abs(u - v) <= rel * scale;
   };
-  const double cross_scale = std::sqrt(a.m2x() * a.m2y());
-  return a.n() == b.n() and a.seen() == b.seen() and
-         mean_near(a.mean_x(), b.mean_x(), a.m2x()) and
-         mean_near(a.mean_y(), b.mean_y(), a.m2y()) and
-         mean_near(a.mean_e(), b.mean_e(), a.m2e()) and
-         near(a.m2x(), b.m2x(), rel) and near(a.m2y(), b.m2y(), rel) and
-         near(a.m2e(), b.m2e(), rel) and
-         std::abs(a.cxy() - b.cxy()) <= rel * cross_scale;
+  const double cross_scale = std::sqrt(a.wet().m2x() * a.wet().m2y());
+  return a.wet().n() == b.wet().n() and a.seen() == b.seen() and
+         mean_near(a.wet().mean_x(), b.wet().mean_x(), a.wet().m2x()) and
+         mean_near(a.wet().mean_y(), b.wet().mean_y(), a.wet().m2y()) and
+         mean_near(a.wet().mean_e(), b.wet().mean_e(), a.wet().m2e()) and
+         near(a.wet().m2x(), b.wet().m2x(), rel) and
+         near(a.wet().m2y(), b.wet().m2y(), rel) and
+         near(a.wet().m2e(), b.wet().m2e(), rel) and
+         std::abs(a.wet().cxy() - b.wet().cxy()) <= rel * cross_scale;
 }
 
 HwmStats stats_of(std::span<const HighWaterMark> marks, Intercept mode) {
@@ -253,11 +255,11 @@ TEST_CASE("Moments survives data far from zero", "[core][hwm_stats][moments]") {
     marks.push_back(raw_mark(x, (2.0 * x) - 1.9e8));
   }
   const Moments m = wet_moments(marks);
-  CHECK(m.n() == 10);
-  CHECK(near(m.mean_x(), 1e8 + 4.5, 1e-14));
-  CHECK(near(m.m2x(), 82.5, 1e-12));
-  CHECK(near(m.m2y(), 4.0 * 82.5, 1e-12));
-  CHECK(near(m.cxy(), 2.0 * 82.5, 1e-12));
+  CHECK(m.wet().n() == 10);
+  CHECK(near(m.wet().mean_x(), 1e8 + 4.5, 1e-14));
+  CHECK(near(m.wet().m2x(), 82.5, 1e-12));
+  CHECK(near(m.wet().m2y(), 4.0 * 82.5, 1e-12));
+  CHECK(near(m.wet().cxy(), 2.0 * 82.5, 1e-12));
   const HwmStats s = stats_of(marks, Intercept::free);
   CHECK(near(slope_of(s), 2.0, 1e-12));
   CHECK(near(in_metres(std::get<Free>(s.fit).intercept), -1.9e8, 1e-12));
@@ -295,10 +297,10 @@ TEST_CASE("Moments agrees with a two-pass reference on many marks",
     }
   }
   const Moments m = wet_moments(marks);
-  CHECK(static_cast<long double>(m.n()) == n);
-  CHECK(near(m.m2x(), static_cast<double>(sxx), 1e-11));
-  CHECK(near(m.m2y(), static_cast<double>(syy), 1e-11));
-  CHECK(near(m.cxy(), static_cast<double>(sxy), 1e-11));
+  CHECK(static_cast<long double>(m.wet().n()) == n);
+  CHECK(near(m.wet().m2x(), static_cast<double>(sxx), 1e-11));
+  CHECK(near(m.wet().m2y(), static_cast<double>(syy), 1e-11));
+  CHECK(near(m.wet().cxy(), static_cast<double>(sxy), 1e-11));
   const HwmStats s = stats_of(marks, Intercept::free);
   CHECK(near(slope_of(s), static_cast<double>(sxy / sxx), 1e-11));
   REQUIRE(s.r_squared.has_value());
@@ -310,7 +312,7 @@ TEST_CASE("Moments agrees with a two-pass reference on many marks",
 namespace {
 
 void check_against_golden(const std::string& fixture, LengthUnit unit) {
-  const Golden golden{fixture};
+  const Golden golden{"core/hwm", fixture};
   const auto marks = load_hwm_csv(fixture, unit);
   CHECK(marks.size() == golden.count("total"));
 
@@ -737,7 +739,7 @@ TEST_CASE("total is the number of marks folded, wet or dry",
                          mark_m(5.0, 6.0)};
   const Moments m = wet_moments(marks);
   CHECK(m.seen() == 5);
-  CHECK(m.n() == 3);
+  CHECK(m.wet().n() == 3);
   const HwmStats s = stats_of(marks, Intercept::free);
   CHECK(s.total == 5);
   CHECK(s.wet == 3);

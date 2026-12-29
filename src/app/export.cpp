@@ -232,7 +232,8 @@ view::MemberNotes Export::notes_of(
   return {.skipped = nothing != nullptr ? nothing->skipped
                                         : std::vector<view::SkippedMember>{},
           .stand_ins = {},
-          .out_of_view = {}};
+          .out_of_view = {},
+          .computed = {}};
 }
 
 QString Export::refusal(Scope scope, Format format, Series series,
@@ -260,6 +261,12 @@ QStringList Export::leftOut(Scope scope, Format format, Series series,
 QString Export::standIns(Scope scope, Format format, Series series,
                          Range range) const {
   return stand_ins_line(
+      notes_of(ask(scope, request_of(format, series, range)).planned));
+}
+
+QStringList Export::computed(Scope scope, Format format, Series series,
+                             Range range) const {
+  return computed_lines(
       notes_of(ask(scope, request_of(format, series, range)).planned));
 }
 

@@ -41,6 +41,11 @@ enum class FileType : std::uint8_t {
   adcirc_ascii,
   /// A high-water-mark CSV (`read_hwm_csv`).
   hwm_csv,
+  /// A session of v5 (`.movs`, docs/phase6-design.md section 6.3), of whatever
+  /// version.
+  session,
+  /// A session of v4 (`.mvs`, docs/legacy-formats.md section 10).
+  legacy_session,
   /// A text or binary file none of the text readers recognizes, an empty file
   /// included.
   unrecognized_text,
@@ -116,9 +121,13 @@ using FileDetection =
 /// variables, in this order: `metoceanviewer_format` (a file naming another
 /// format than ours is `other_format_netcdf`, with the name), global `model` =
 /// "ADCIRC", the D-Flow FM station coordinate variables, `featureType`
-/// timeSeries with CF-1.6 or later, and the legacy `time_station_0001` or
-/// `time_station_0000001`. Any other netCDF file is `unsupported_netcdf`. Text
-/// is recognized by its first lines (at most 64 KiB are read): IMEDS (a first
+/// timeSeries with CF-1.6 or later, the legacy `time_station_0001` or
+/// `time_station_0000001`, and a v4 session's `ntimeseries` and
+/// `timeseries_filename`. Any other netCDF file is `unsupported_netcdf`. A
+/// session of v5 is known by its first line, a JSON object whose `format` is
+/// "metoceanviewer-session", in a gzip file or as text; any other gzip file is
+/// `unrecognized_text`. Other text is recognized by its first lines (at most
+/// 64 KiB are read, of the file and of what it unpacks to): IMEDS (a first
 /// line `% IMEDS ...`, or a station block after the three header lines), ADCIRC
 /// ASCII (the `NSnaps NStations DT NSPOOL NCOLS` line, whose header is
 /// returned) and the high-water-mark CSV (its rows, or a header over them).
