@@ -230,7 +230,6 @@ Item {
         anchors.fill: parent
         mapPointer: mapView.appState.mapPointer
         stationsHere: mapView.appState.stationsHere
-        hovers: !stationsHereView.fannedOut
     }
 
     // The names of the hovered and the selected station, the selected
@@ -249,7 +248,6 @@ Item {
         objectName: "selectionLabel"
         parent: mapView.map
         z: 2
-        visible: selectionLabel.mark.shown && !stationsHereView.fannedOut
         mark: mapView.appState.mapMarks.selected
         stationMap: mapView.map
         mapLayout: mapView.mapLayout
@@ -259,11 +257,8 @@ Item {
 
     // The stations that lie on each other, while one is picked.
     StationsHereView {
-        id: stationsHereView
-
         anchors.fill: parent
         here: mapView.appState.stationsHere
-        trial: mapView.appState.overlapTrial
         map: mapView.map
         mapLayout: mapView.mapLayout
         label: selectionLabel

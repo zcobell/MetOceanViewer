@@ -19,7 +19,7 @@
 #include "mov/view/view_scale.hpp"
 
 /// Which station the pointer is on, and which others lie under it
-/// (docs/gui-design.md section 5.3, S6 and decision 154).
+/// (docs/gui-design.md section 5.3, S6 and decision 161).
 ///
 /// The caller (app::MapPointer) builds the PickLayers for each pick from the
 /// layers that are visible at that moment, and does not keep them: they

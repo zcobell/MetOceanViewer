@@ -13,7 +13,7 @@ import MetOceanViewer.Design
 // item, not a symbol layer, so the station layers never depend on the
 // basemap's glyph server. Hidden while the mark is not shown.
 //
-// With other stations on its marker (`mark.more`, decision 154) the name is
+// With other stations on its marker (`mark.more`, decision 161) the name is
 // followed by their number, "+2", and the whole pill is a button that asks for
 // them: it takes its own presses, which the map under it then does not get.
 // Without, the map gets them.

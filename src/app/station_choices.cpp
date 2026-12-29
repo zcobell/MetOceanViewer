@@ -145,8 +145,6 @@ QVariant StationChoices::data(const QModelIndex& index, int role) const {
       return row.facts.token;
     case LayerColorRole:
       return QVariant::fromValue(row.facts.layer_color());
-    case NetworkRole:
-      return row.facts.label;
     case DetailRole:
       return detail_of(row);
     case SelectedRole:
@@ -167,7 +165,6 @@ QHash<int, QByteArray> StationChoices::roleNames() const {
   return {{NameRole, "name"},
           {SourceRole, "source"},
           {LayerColorRole, "layerColor"},
-          {NetworkRole, "network"},
           {DetailRole, "detail"},
           {SelectedRole, "selected"},
           {MarkRole, "mark"},

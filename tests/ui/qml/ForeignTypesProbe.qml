@@ -36,11 +36,7 @@ Item {
     readonly property bool selectedMarkShown: probe.selectedMark.shown
     readonly property StationsHere stationsHere: probe.appState.stationsHere
     readonly property StationChoices choices: probe.stationsHere.rows
-    readonly property flyOutLayout noFlyOut: probe.stationsHere.flyOut(Qt.point(0, 0), Qt.rect(0, 0, 0, 0))
-    readonly property bool fliesOut: probe.noFlyOut.fits
     readonly property AlsoHere alsoHere: probe.appState.alsoHere
-    readonly property OverlapTrial overlapTrial: probe.appState.overlapTrial
-    readonly property bool trialOfList: probe.overlapTrial.version === OverlapTrial.List && probe.overlapTrial.opensOn === OverlapTrial.SecondClick
     readonly property ShiftForm shiftForm: probe.appState.shiftForm
     readonly property UnitsForm unitsForm: probe.appState.unitsForm
     readonly property bool noForms: !probe.shiftForm.active && !probe.unitsForm.active

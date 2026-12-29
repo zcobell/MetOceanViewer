@@ -1246,7 +1246,7 @@ style A). The mockups are not in the repository.
      here" in Details, and the selected station's marker drawn on top. `docs/gui-design.md` §5.3
      and §5.5.
      *2026-12-29, owner: both versions stay for now.* Undecided is also whether the choice stays
-     as a setting of its own.
+     as a setting of its own. *Ended by decision 161.*
 155. **A layer's time shift is typed in seconds, minutes, hours or days (decided 2026-12-29,
      owner).** Hours are the default. It is shown in the largest unit that gives a whole number.
 156. **A project layer's line style is the user's (decided 2026-12-29, owner):** solid, long dashes

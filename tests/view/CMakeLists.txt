@@ -27,7 +27,6 @@ mov_add_test(
         test_decimate.cpp
         test_display.cpp
         test_export.cpp
-        test_fly_out.cpp
         test_frosting.cpp
         test_history_limit.cpp
         test_menu_rows.cpp

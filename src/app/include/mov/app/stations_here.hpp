@@ -4,12 +4,9 @@
 #pragma once
 
 #include <QObject>
-#include <QPointF>
-#include <QRectF>
 #include <optional>
 #include <vector>
 
-#include "mov/app/fly_out_layout.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/station_choices.hpp"
 #include "mov/app/station_facts.hpp"
@@ -23,9 +20,9 @@ class MapCamera;
 class Selection;
 
 /// The stations that lie on each other at one point of the map, while the user
-/// picks one of them (docs/gui-design.md §5.5, decision 154): the list and the
-/// fly-out both show `rows`, and ask here for what a row does. MapPointer opens
-/// it, by its rules for a tap, and so does the selected station's label.
+/// picks one of them (docs/gui-design.md §5.5, decision 161): the list shows
+/// `rows`, and asks here for what a row does. MapPointer opens it, by its rules
+/// for a tap, and so does the selected station's label.
 ///
 /// It closes by itself when the map moves (MapCamera::viewChanged), as the
 /// markers may no longer lie on each other; when the selection changes; and
@@ -74,10 +71,6 @@ class StationsHere : public QObject {
   Q_INVOKABLE void choose(int row);
   /// Adds the station of `row` to the compare set, or takes it out; stays open.
   Q_INVOKABLE void toggleCompared(int row);
-  /// Where the discs of the fly-out go: about `at`, their point on the map, in
-  /// `room`, the part of the map no card covers.
-  Q_INVOKABLE [[nodiscard]] mov::app::FlyOutLayout flyOut(
-      QPointF at, const QRectF& room) const;
   /// Closes and asks the map to fly in, where that parts them.
   Q_INVOKABLE void zoomIn();
 

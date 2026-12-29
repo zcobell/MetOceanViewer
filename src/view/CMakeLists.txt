@@ -24,7 +24,6 @@ mov_add_module(
         decimate.cpp
         display.cpp
         export.cpp
-        fly_out.cpp
         history_limit.cpp
         in_view.cpp
         layer_choices.cpp

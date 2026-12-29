@@ -16,7 +16,6 @@
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
-#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/saved_answers.hpp"
@@ -76,7 +75,6 @@ struct PointerRig {
   mov::app::Query query{selection, layers, saved, time, display};
   mov::app::CompareSet compared{
       query, {.catalogs = layers, .projects = projects, .answers = &saved}};
-  mov::app::OverlapTrial trial;
   mov::app::StationsHere here{
       camera,
       {.catalogs = layers, .projects = projects, .answers = &saved},
@@ -88,8 +86,7 @@ struct PointerRig {
                                              .answers = &saved},
                                 .compared = compared,
                                 .selection = selection,
-                                .here = here,
-                                .trial = trial}};
+                                .here = here}};
   mov::app::MapMarks marks{
       selection,
       pointer,

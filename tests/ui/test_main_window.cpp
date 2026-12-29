@@ -1507,20 +1507,17 @@ TEST_CASE("Screenshot of Settings › Map with Mapbox picked and no token",
   auto* const field =
       window.findChild<QQuickItem*>(QStringLiteral("mapboxTokenField"));
   REQUIRE(field != nullptr);
-  // The page scrolled until the token field shows whole at its bottom: the
-  // page's height settles as its rows lay out.
+  // The page scrolled to its end, where the token field is: the page's
+  // height settles as its rows lay out, so it scrolls until the field
+  // shows whole inside it.
   auto* const page = window.findChild<QQuickItem*>(QStringLiteral("mapPage"));
   REQUIRE(page != nullptr);
   REQUIRE(mov::test::drive_until(
       [page, field] {
-        const auto place = [page, field] {
-          return field->mapRectToItem(
-              page, QRectF{0, 0, field->width(), field->height()});
-        };
-        page->setProperty("contentY",
-                          std::max(0.0, page->property("contentY").toReal() +
-                                            place().bottom() - page->height()));
-        const QRectF shown = place();
+        page->setProperty("contentY", page->property("contentHeight").toReal() -
+                                          page->height());
+        const QRectF shown = field->mapRectToItem(
+            page, QRectF{0, 0, field->width(), field->height()});
         return field->isVisible() and shown.top() >= 0 and
                shown.bottom() <= page->height();
       },
