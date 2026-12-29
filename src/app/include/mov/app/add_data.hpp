@@ -23,9 +23,12 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <variant>
 #include <vector>
 
+#include "mov/app/marks_options.hpp"
 #include "mov/app/read_error.hpp"
+#include "mov/app/selected_file.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/station_table.hpp"
@@ -35,14 +38,21 @@
 #include "mov/io/warning.hpp"
 #include "mov/providers/serial_queue.hpp"
 #include "mov/view/add_data.hpp"
+#include "mov/view/add_form.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/mark_content.hpp"
 
 namespace mov::app {
 
+class DisplaySetting;
 class NetcdfQueue;
 class NotificationListModel;
 class ProjectLayerListModel;
 struct StationContent;
+
+/// What a layer is made of, built off the GUI thread; never null.
+using BuiltLayer = std::variant<std::shared_ptr<const StationContent>,
+                                std::shared_ptr<const view::MarkContent>>;
 
 /// A file of Add data's list, as AddData follows it.
 struct AddFile {
@@ -69,21 +79,27 @@ struct AddFile {
   /// order their reads end in. A folder's goes unused: ids are never
   /// given twice, so a gap is harmless.
   view::LayerId layer;
+  /// What is asked of the user (AddStatus::needs_options), with the answers;
+  /// kept while the file is read, which can lead back to it. None for a file
+  /// that nothing is asked of.
+  std::optional<view::AddForm> form = std::nullopt;
+  /// How it is read, from when its read is due.
+  std::optional<view::LayerPlan> plan = std::nullopt;
   /// Its layer, built and waiting for the files before it to end.
-  std::shared_ptr<const StationContent> built = nullptr;
+  std::optional<BuiltLayer> built = std::nullopt;
   /// Its layer is being built (after the read): "Preparing the layer…".
   bool building = false;
   /// Its running stage is on the netCDF queue (detection or the read).
   bool on_queue = false;
   /// Its stage on the queue has run past AddData::not_responding.
   bool not_responding = false;
-  /// It holds one of the pool's IMEDS read slots (text_read_limit).
+  /// It holds one of the pool's read slots (text_read_limit).
   bool holds_pool_slot = false;
   /// Stops its task on the netCDF queue (detection or read).
   providers::TaskStop queued_stop = {};
   /// That task's future, to hear its end once it stops responding.
   QFuture<void> queued_future = {};
-  /// Stops its IMEDS read on the pool (polled by the reader).
+  /// Stops its read on the pool (polled by the reader).
   std::shared_ptr<std::atomic<bool>> pool_stop = nullptr;
   /// Watches the running stage's future (its start and end); none when
   /// no stage runs.
@@ -106,6 +122,7 @@ class AddFileListModel : public QAbstractListModel {
     Queued,
     Detecting,
     Reading,
+    NeedsOptions,
     Added,
     Later,
     Unreadable,
@@ -148,6 +165,7 @@ class AddFileListModel : public QAbstractListModel {
   /// The file `key`, or null. Only to read, or to change before its row
   /// is redrawn (changed): a signal emitted meanwhile may change the list.
   [[nodiscard]] AddFile* find(std::uint64_t key) noexcept;
+  [[nodiscard]] const AddFile* find(std::uint64_t key) const noexcept;
   /// The row of file `key`, or none.
   [[nodiscard]] std::optional<int> row_of(std::uint64_t key) const noexcept;
 
@@ -190,15 +208,22 @@ class AddFileListModel : public QAbstractListModel {
 /// - addFiles() takes local files only; a folder is listed as refused (decision
 ///   83). Each file is detected on the netCDF queue ahead of every read
 ///   (io::detect_file), then routed by view::file_kind: a station netCDF file
-///   is read on the queue, an IMEDS file on the pool, at most text_read_limit()
-///   at once (the others wait, so Details and the map's work still get
-///   threads); the others (AddRoute::later, AddRoute::unreadable) are listed
-///   with the reason. A read becomes a layer on the pool
+///   is read on the queue, a file of text on the pool, at most
+///   text_read_limit() at once (the others wait, so Details and the map's work
+///   still get threads); the others (AddRoute::later, AddRoute::unreadable)
+///   are listed with the reason. A read becomes a layer on the pool
 ///   (build_station_content); the layers join ProjectLayerListModel in the
 ///   order their files came.
+/// - A file that does not say all that its layer needs (docs/phase6-design.md
+///   §2) stops at AddStatus::needs_options with a view::AddForm, which the
+///   pane of the dialog shows for the file that is selected (SelectedFile, and
+///   an object for each kind of form: MarksOptions). add() reads it with the
+///   plan its form makes (view::complete). It holds nothing up meanwhile: its
+///   layer joins behind those that are added before the user answers.
 /// - Each file shows its own status: waiting, then running (detecting,
 ///   reading), then where it ended. cancel(row) stops it at once while it
-///   waits, and at its reader's next stop poll while it is read. A stage
+///   waits, and at its reader's next stop poll while it is read; a file whose
+///   options the user gave goes back to them. A stage
 ///   on the queue that runs past not_responding shows "Not responding":
 ///   netCDF-C cannot be interrupted, so its Cancel only stops waiting for
 ///   it, and the files behind it on the queue say they wait for it.
@@ -221,9 +246,15 @@ class AddData : public ToastSource {
   /// The dialog shows the list: opened by a batch that needs it;
   /// closeDialog() ends it.
   Q_PROPERTY(bool dialogOpen READ dialogOpen NOTIFY dialogOpenChanged FINAL)
+  /// The file the pane shows, and its form by kind.
+  Q_PROPERTY(mov::app::SelectedFile* selected READ selected CONSTANT FINAL)
+  Q_PROPERTY(mov::app::MarksOptions* marks READ marks CONSTANT FINAL)
   /// The files under way.
   Q_PROPERTY(int pendingCount READ pendingCount NOTIFY filesChanged FINAL)
-  /// The files added, and those that need the user (for the footer).
+  /// The files that need options, and those of them that add() takes.
+  Q_PROPERTY(int askingCount READ askingCount NOTIFY filesChanged FINAL)
+  Q_PROPERTY(int readyCount READ readyCount NOTIFY filesChanged FINAL)
+  /// The files added, and those not added or with warnings.
   Q_PROPERTY(int addedCount READ addedCount NOTIFY filesChanged FINAL)
   Q_PROPERTY(int problemCount READ problemCount NOTIFY filesChanged FINAL)
   /// The file chooser's name filters (view::add_name_filters).
@@ -238,14 +269,14 @@ class AddData : public ToastSource {
   /// The toast's Cancel.
   static constexpr ActionId cancel_batch{1};
 
-  /// How many IMEDS reads (each with its layer's build) run on the pool at
+  /// How many reads of text (each with its layer's build) run on the pool at
   /// once: half the pool's threads, at least 2.
   [[nodiscard]] static std::size_t text_read_limit() noexcept;
 
   /// Each must outlive the object.
   AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
           NotificationListModel& toasts, TimerSource& timers,
-          QObject* parent = nullptr);
+          const DisplaySetting& display, QObject* parent = nullptr);
   AddData(const AddData&) = delete;
   AddData& operator=(const AddData&) = delete;
   AddData(AddData&&) = delete;
@@ -259,6 +290,11 @@ class AddData : public ToastSource {
   [[nodiscard]] Q_INVOKABLE static bool accepts(const QList<QUrl>& urls);
   /// Adds every local file of `urls`; other URLs are ignored.
   Q_INVOKABLE void addFiles(const QList<QUrl>& urls);
+  /// Reads the file of row `row` with the options its form has, if they are
+  /// complete.
+  Q_INVOKABLE void add(int row);
+  /// The same of every file whose options are complete.
+  Q_INVOKABLE void addAll();
   /// Stops row `row`'s file, if it is under way.
   Q_INVOKABLE void cancel(int row);
   /// The dialog is asked to close (Done, Esc): called at once, not after
@@ -267,8 +303,12 @@ class AddData : public ToastSource {
   Q_INVOKABLE void closeDialog();
 
   [[nodiscard]] AddFileListModel* files() noexcept { return &files_; }
+  [[nodiscard]] SelectedFile* selected() noexcept { return &selected_; }
+  [[nodiscard]] MarksOptions* marks() noexcept { return &marks_; }
   [[nodiscard]] bool dialogOpen() const noexcept { return dialog_open_; }
   [[nodiscard]] int pendingCount() const;
+  [[nodiscard]] int askingCount() const;
+  [[nodiscard]] int readyCount() const;
   [[nodiscard]] int addedCount() const;
   [[nodiscard]] int problemCount() const;
   [[nodiscard]] static QStringList nameFilters();
@@ -282,36 +322,40 @@ class AddData : public ToastSource {
   void filesChanged();
 
  private:
-  /// What a read gives, whatever the reader: the table and its warnings.
-  struct TableRead {
-    std::shared_ptr<const core::StationTable> table;
+  /// What a read gives, whatever the reader: stations or marks, never null,
+  /// and the warnings.
+  struct FileRead {
+    std::variant<std::shared_ptr<const core::StationTable>,
+                 std::shared_ptr<const view::MarkContent>>
+        content;
     std::vector<io::Warning> warnings;
-    /// What detection found, which named the reader.
-    io::FileType kind;
   };
-  /// Reads the file at `path` with the reader of its kind, which must be one
-  /// that is read (view::is_read). On the thread that the kind's route names.
-  [[nodiscard]] static std::expected<TableRead, io::Error> read_table(
-      io::FileType kind, const std::filesystem::path& path,
+  /// Reads the file at `path` as `plan` says: on the netCDF queue or on the
+  /// pool, as view::reads_netcdf has it.
+  [[nodiscard]] static std::expected<FileRead, io::Error> read_file(
+      const view::LayerPlan& plan, const std::filesystem::path& path,
       const io::ReadContext& ctx);
-  /// A read waiting for a pool slot.
-  struct WaitingRead {
-    std::uint64_t key;
-    io::FileType kind;
-  };
 
   void detect(std::uint64_t key);
   void on_detected(std::uint64_t key,
                    const QueuedRead<io::FileDetection>& detected);
-  void read_netcdf(std::uint64_t key, io::FileType kind);
-  void read_text(std::uint64_t key, io::FileType kind);
-  void start_text(std::uint64_t key, io::FileType kind);
-  void on_read(std::uint64_t key, QueuedRead<TableRead> read);
-  void on_built(std::uint64_t key, std::shared_ptr<const StationContent> data);
+  /// File `key` waits for the user, who fills in `form`.
+  void ask(std::uint64_t key, view::AddForm form);
+  /// Reads file `key` as `plan` says, once it is its turn.
+  void read(std::uint64_t key, const view::LayerPlan& plan);
+  void read_on_queue(std::uint64_t key);
+  /// With a slot of the pool's; without one, admit_waiting starts it.
+  void read_on_pool(std::uint64_t key);
+  void start_on_pool(std::uint64_t key);
+  void on_read(std::uint64_t key, QueuedRead<FileRead> read);
+  /// Its stations are read: the layer is built of them on the pool.
+  void build(std::uint64_t key,
+             std::shared_ptr<const core::StationTable> table);
+  void on_built(std::uint64_t key, BuiltLayer layer);
   /// Adds the built layers whose files came before every file still under
   /// way, in the order the files came.
   void commit_in_order();
-  /// Starts the waiting IMEDS reads while there are free slots.
+  /// Starts the waiting reads of text while there are free slots.
   void admit_waiting();
   /// Frees `file`'s pool slot, if it holds one.
   void release_pool_slot(AddFile& file);
@@ -352,11 +396,15 @@ class AddData : public ToastSource {
   ProjectLayerListModel& projects_;
   NotificationListModel& toasts_;
   TimerSource& timers_;
+  const DisplaySetting& display_;
   AddFileListModel files_;
+  SelectedFile selected_;
+  MarksOptions marks_;
   bool dialog_open_ = false;
   std::uint64_t next_key_ = 1;
-  /// The IMEDS reads waiting for a slot, in the order they came.
-  std::deque<WaitingRead> waiting_reads_;
+  /// The files whose read waits for a slot of the pool's, in the order they
+  /// came.
+  std::deque<std::uint64_t> waiting_reads_;
   std::size_t running_reads_ = 0;
   /// The silent batch: its generation (the toast's request), whether its
   /// progress toast shows, and the timer that shows it.

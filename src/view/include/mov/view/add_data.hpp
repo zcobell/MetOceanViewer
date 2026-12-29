@@ -22,17 +22,19 @@
 /// app's AddData runs them; nothing here touches a file.
 namespace mov::view {
 
-/// What Add data does with a file of a kind (decision 74: only the kinds
-/// that need no input are read).
+/// What Add data does with a file of a kind.
 ///
-/// The two that read a file say where, not with what: the kind chooses the
-/// reader (reader_of in src/app/add_data.cpp).
+/// The two that read a file at once say where, not with what: the kind chooses
+/// the reader (reader_of in src/app/add_data.cpp).
 enum class AddRoute : std::uint8_t {
   /// Read on the netCDF queue, as a project layer: every reader that calls
   /// netCDF-C, which is not thread-safe.
   read_netcdf,
   /// Read on the pool, as a project layer: a reader of text.
   read_text,
+  /// Read on the pool as a layer of marks, once the user has said the unit of
+  /// its heights (MarksForm).
+  read_marks,
   /// A kind of ours that Add data does not take yet: listed as arriving in a
   /// later version, with the row's reason.
   later,
@@ -40,9 +42,13 @@ enum class AddRoute : std::uint8_t {
   unreadable,
 };
 
+/// Whether a file on this route is read with nothing asked first.
+[[nodiscard]] constexpr bool reads_at_once(AddRoute route) noexcept {
+  return route == AddRoute::read_netcdf or route == AddRoute::read_text;
+}
 /// Whether a file on this route becomes a project layer.
 [[nodiscard]] constexpr bool is_read(AddRoute route) noexcept {
-  return route == AddRoute::read_netcdf or route == AddRoute::read_text;
+  return reads_at_once(route) or route == AddRoute::read_marks;
 }
 
 /// A kind of file as Add data lists it.
@@ -103,10 +109,10 @@ inline constexpr std::array file_kind_table{
                      "for yet.",
                  .patterns = {}},
     FileKindInfo{.type = io::FileType::hwm_csv,
-                 .route = AddRoute::later,
+                 .route = AddRoute::read_marks,
                  .label = "High-water marks",
-                 .reason = "High-water marks arrive in a later version.",
-                 .patterns = {}},
+                 .reason = {},
+                 .patterns = "*.csv"},
     FileKindInfo{.type = io::FileType::session,
                  .route = AddRoute::later,
                  .label = "MetOceanViewer session",
@@ -162,13 +168,17 @@ static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
 
 /// Where a file of Add data's list is (docs/gui-design.md section 4.9).
 /// The first three are pending: queued, then running (detection on the
-/// netCDF queue; the read and the layer's build), then one of the others.
+/// netCDF queue; the read and the layer's build), then one of the others. A
+/// file that needs options goes back to queued once the user adds it.
 enum class AddStatus : std::uint8_t {
   /// Waiting for the netCDF queue, for detection or the read.
   queued,
   detecting,
   /// Being read and made into a layer.
   reading,
+  /// It waits for the user, who says in the pane what the file does not
+  /// (AddForm). No work of it is under way, and no other file waits for it.
+  needs_options,
   /// Added as a project layer.
   added,
   /// A kind that arrives in a later version (AddRoute::later).
@@ -197,7 +207,8 @@ struct AddOutcome {
 };
 
 /// Whether a file's outcome needs the dialog (decision 55): anything but a
-/// pending file or one added without a warning. A cancel is the user's own
+/// pending file or one added without a warning, so a file that needs options
+/// too. A cancel is the user's own
 /// doing and needs no dialog.
 [[nodiscard]] constexpr bool needs_dialog(AddOutcome outcome) noexcept {
   return not pending(outcome.status) and

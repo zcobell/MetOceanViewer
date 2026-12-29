@@ -14,6 +14,7 @@ mov_add_module(
         camera_view.cpp
         civil_time.cpp
         add_data.cpp
+        add_form.cpp
         axis_key.cpp
         chart_facts.cpp
         compare.cpp

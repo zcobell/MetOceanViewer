@@ -50,6 +50,7 @@
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
+#include "mov/app/marks_options.hpp"
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -60,6 +61,7 @@
 #include "mov/app/range_field.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/saved_stations.hpp"
+#include "mov/app/selected_file.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/settings_page.hpp"
@@ -460,6 +462,20 @@ struct AddFileListModelForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::AddFileListModel)
   QML_NAMED_ELEMENT(AddFileListModel)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The file that Add data's pane shows, and what it asks of a file of marks.
+struct SelectedFileForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::SelectedFile)
+  QML_NAMED_ELEMENT(SelectedFile)
+  QML_UNCREATABLE("Created by the composition")
+};
+struct MarksOptionsForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MarksOptions)
+  QML_NAMED_ELEMENT(MarksOptions)
   QML_UNCREATABLE("Created by the composition")
 };
 

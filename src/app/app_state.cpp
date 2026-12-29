@@ -195,7 +195,7 @@ AppState::AppState(AppStateServices services)
       shift_form_{project_layers_, display_setting_},
       units_form_{project_layers_},
       add_data_{services.netcdf, project_layers_, notifications_,
-                services.timer_source} {
+                services.timer_source, display_setting_} {
   connect_parts(services);
 }
 

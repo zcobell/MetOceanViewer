@@ -142,6 +142,7 @@ mov_add_test(
         test_shell.cpp
         test_shell_commands.cpp
         test_add_data_drop.cpp
+        test_add_data_dialog.cpp
         test_settings_dialog.cpp
         test_network_tree.cpp
         test_toggle.cpp
