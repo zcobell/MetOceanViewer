@@ -4,6 +4,7 @@
 #include "mov/app/selection.hpp"
 
 #include <optional>
+#include <utility>
 #include <variant>
 
 #include "mov/view/layer_id.hpp"
@@ -14,9 +15,9 @@ namespace mov::app {
 
 Selection::~Selection() = default;
 
-void Selection::select(const view::Selected& ref, Reveal reveal) {
+void Selection::select(view::Selected ref, Reveal reveal) {
   if (current_ != ref) {
-    current_ = ref;
+    current_ = std::move(ref);
     Q_EMIT changed();
   }
   if (reveal == Reveal::fly_to) {

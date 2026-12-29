@@ -42,8 +42,10 @@ ColumnLayout {
                 Accessible.ignored: true
             }
         }
-        Divider {
+        Rectangle {
             Layout.fillWidth: true
+            implicitHeight: Tokens.outlineWidth
+            color: Tokens.divider
         }
     }
 

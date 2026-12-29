@@ -519,14 +519,14 @@ highest nearly the orange of NDBC, whose discs stand beside the marks. The netwo
 |---|---|---|---|---|---|
 | light, lowest | `#1f5fbf` | 4.2 from `#0d6dcf` | `#1c3f94` | 14.8 | 13.6 |
 | light, highest | `#c8452c` | 2.7 from `#c24400` | `#96001e` | 14.3 | 10.4 |
-| dark, lowest | `#4f8fe8` | 2.5 from `#338ced` | `#3b5dd6` | 12.1 | 10.4 |
+| dark, lowest | `#4f8fe8` | 2.5 from `#338ced` | `#3c60d3` | 11.5 | 10.2 |
 | dark, highest | `#e2654a` | 3.3 from `#e76624` | `#d02246` | 13.9 | 10.4 |
 
 The distance is Euclidean in OKLab, times 100. "All three" are the usual sight and the two common
 forms of red-green color blindness, complete (Machado et al. 2009). The three colors this design
 first proposed for the light highest, dark lowest and dark highest class had 7.4, 9.5 and 6.8 there.
 `tests/ui/test_tokens.cpp` requires 10 between an end class and each network's color for all three,
-and 3:1 on the map.
+and 3:1 on the map and on the card.
 
 **Choosing a mark** shows its card: observed, modeled, error, ground, the water's depth over the
 ground, the class, the position, and "Mark 37 of gustav.csv" (the file has no names).

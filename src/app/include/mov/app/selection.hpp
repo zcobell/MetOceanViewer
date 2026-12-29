@@ -53,7 +53,7 @@ class Selection : public QObject {
   /// it was selected already: the user asked to see it. changed() always comes
   /// first, so a listener of both sees current() settled when the reveal
   /// arrives.
-  void select(const view::Selected& ref, Reveal reveal = Reveal::in_place);
+  void select(view::Selected ref, Reveal reveal = Reveal::in_place);
   /// Clears the selection; changed() unless there was none.
   Q_INVOKABLE void clear();
   /// Project layer `layer` was removed: a station or a mark of it is no longer
