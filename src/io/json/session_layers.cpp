@@ -480,14 +480,15 @@ Decoded<std::optional<LayerDraft>> Reader::layer_of(
                  });
                });
              })
-      .transform([](auto&& parts) {
+      .transform([](auto&& parts) -> std::optional<LayerDraft> {
         auto& [name, source, shown, data] = parts;
-        return std::move(data).transform([&](Data of) {
-          return LayerDraft{.name = std::move(name),
-                            .source = std::move(source),
-                            .shown = shown,
-                            .data = std::move(of)};
-        });
+        if (not data) {
+          return std::nullopt;
+        }
+        return LayerDraft{.name = std::move(name),
+                          .source = std::move(source),
+                          .shown = shown,
+                          .data = *std::move(data)};
       });
 }
 

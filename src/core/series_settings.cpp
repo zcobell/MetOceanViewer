@@ -374,6 +374,12 @@ std::expected<SeriesSettings, SettingsError> SeriesSettings::make(
   return SeriesSettings{std::move(fields)};
 }
 
+SeriesSettings::SeriesSettings(const SeriesSettings& other) = default;
+SeriesSettings& SeriesSettings::operator=(const SeriesSettings& other) =
+    default;
+
+SeriesSettings::Fields SeriesSettings::fields() const& { return fields_; }
+
 SeriesSettings SeriesSettings::as_read(std::span<const SeriesMeta> schema) {
   return SeriesSettings{
       Fields{.columns = std::vector<ColumnSettings>(schema.size())}};
