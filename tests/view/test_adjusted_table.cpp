@@ -31,8 +31,8 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr core::StationIndex first{0};
-constexpr core::StationIndex second{1};
+constexpr core::StationIndex pensacola{0};
+constexpr core::StationIndex dauphin{1};
 const core::QuantityId unknown{core::GenericQuantity::value()};
 constexpr core::QuantityId wind_speed{core::Quantity::wind_speed};
 
@@ -67,7 +67,7 @@ TEST_CASE("a series is found by the quantity that the user states",
   CHECK(level->meta().datum() == core::VerticalDatum::navd88);
   CHECK(stated.find(unknown) == nullptr);
 
-  const core::TimeSeries values = stated.values(second, *level);
+  const core::TimeSeries values = stated.values(dauphin, *level);
   CHECK(values.meta() == level->meta());
   REQUIRE(values.size() == 1);
   CHECK(values.times().front() == t::first_time + 1h);
@@ -89,13 +89,13 @@ TEST_CASE("a computed series is one of the layer's", "[view][adjusted]") {
   REQUIRE(computed != nullptr);
   CHECK(computed->column() == std::nullopt);
 
-  const core::TimeSeries values = wind.values(first, *computed);
+  const core::TimeSeries values = wind.values(pensacola, *computed);
   CHECK(values.meta().quantity() == wind_speed);
   CHECK_THAT(must(values.samples().front().value()), WithinAbs(5.0, 1e-12));
   CHECK(values.times().front() == t::first_time - 2h);
 
-  CHECK(wind.has_value(first, *computed));
-  CHECK_FALSE(wind.has_value(second, *computed));
+  CHECK(wind.has_value(pensacola, *computed));
+  CHECK_FALSE(wind.has_value(dauphin, *computed));
 }
 
 TEST_CASE("a station without a measured value has none", "[view][adjusted]") {
@@ -106,19 +106,19 @@ TEST_CASE("a station without a measured value has none", "[view][adjusted]") {
       2));
   const view::AdjustedSeries* const level = read.find(t::water_level);
   REQUIRE(level != nullptr);
-  CHECK(read.has_value(first, *level));
-  CHECK_FALSE(read.has_value(second, *level));
+  CHECK(read.has_value(pensacola, *level));
+  CHECK_FALSE(read.has_value(dauphin, *level));
 }
 
 TEST_CASE("a station's times move with the layer", "[view][adjusted]") {
   const auto table = t::table(two_places(), {t::level()}, 3);
   const view::AdjustedTable moved{
       table, t::settings(*table, {.later = 30min, .columns = {{}}})};
-  const core::TimeRange range = must(moved.times(first));
+  const core::TimeRange range = must(moved.times(pensacola));
   CHECK(range.begin() == t::first_time + 30min);
   CHECK(range.end() == t::first_time + 2h + 30min + 1ms);
 
-  CHECK(t::as_read(t::table(two_places(), {t::level()}, 0)).times(first) ==
+  CHECK(t::as_read(t::table(two_places(), {t::level()}, 0)).times(pensacola) ==
         std::nullopt);
 }
 

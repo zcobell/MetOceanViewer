@@ -90,7 +90,7 @@ struct TestColumn {
 };
 
 [[nodiscard]] inline core::SeriesMeta meta_of(const TestColumn& c) {
-  const core::SeriesMeta meta =
+  core::SeriesMeta meta =
       core::SeriesMeta::make({.quantity = c.quantity, .unit = c.unit});
   if (not c.datum) {
     return meta;
@@ -160,8 +160,9 @@ struct TestColumn {
 /// `table` as the file has it.
 [[nodiscard]] inline mov::view::AdjustedTable as_read(
     std::shared_ptr<const core::StationTable> table) {
-  core::SeriesSettings none = core::SeriesSettings::as_read(table->schema());
-  return {std::move(table), std::move(none)};
+  const core::SeriesSettings none =
+      core::SeriesSettings::as_read(table->schema());
+  return {std::move(table), none};
 }
 
 inline constexpr core::QuantityId water_level{core::Quantity::water_level};

@@ -41,6 +41,7 @@ mov_add_test(
         test_min_max_index.cpp
         test_observed_choice.cpp
         test_pairing.cpp
+        test_pairing_snapshot.cpp
         test_pick.cpp
         test_plot_series.cpp
         test_project_payload.cpp

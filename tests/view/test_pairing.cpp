@@ -49,7 +49,7 @@
 #include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
 #include "pairing_support.hpp"
-#include "snapshot_gauges.hpp"
+#include "view_test_support.hpp"
 
 namespace core = mov::core;
 namespace io = mov::io;
@@ -562,18 +562,18 @@ std::vector<view::Paired> scan(const view::PairingInputs& inputs,
 /// Runs, observations and gauges on a grid of 40 m around a place, so that
 /// distances repeat and stations stand on each other.
 view::PairingInputs random_inputs(mov::test::view::SplitMix& random) {
-  constexpr std::array<std::pair<double, double>, 3> centers{
-      {{30.0, -88.0}, {52.0, 180.0}, {-77.0, 0.0}}};
-  const auto [lat, lon] = centers.at(random.below(centers.size()));
-  const auto place = [&random, lat, lon] {
+  const std::array centers{t::at(30.0, -88.0), t::at(52.0, 180.0),
+                           t::at(-77.0, 0.0)};
+  const core::Location center = centers.at(random.below(centers.size()));
+  const auto place = [&random, center] {
     const auto steps = [&random] {
       return 40.0 * static_cast<double>(random.between(-6, 6));
     };
     const double cos_lat = 0.5;  // near enough for a grid
     const double east = steps() * t::degrees_per_meter / cos_lat;
-    const double at = lon + east;
-    return t::at(lat + (steps() * t::degrees_per_meter),
-                 at > 180.0 ? at - 360.0 : at);
+    const double lon = center.lon() + east;
+    return t::at(center.lat() + (steps() * t::degrees_per_meter),
+                 lon > 180.0 ? lon - 360.0 : lon);
   };
   const auto places = [&] {
     std::vector<core::Location> out;
@@ -740,32 +740,4 @@ TEST_CASE("a gauge has the runs' stations that have it, and no other",
     pairs += forward.size();
   }
   CHECK(pairs > 100);
-}
-
-TEST_CASE("a run at every CO-OPS water level gauge pairs with CO-OPS",
-          "[view][pairing][snapshot]") {
-  using mov::test::view::Coops;
-  view::PairingInputs inputs{.gauges = mov::test::view::snapshot_gauges()};
-  std::vector<core::Location> places;
-  for (const auto& gauge : std::get<view::SharedGauges<Coops>>(inputs.gauges)
-                               ->catalog()
-                               .entries()) {
-    if (view::ObservedOf<Coops>::offer(gauge.caps, Quantity::water_level) ==
-        view::Offer::yes) {
-      places.push_back(gauge.station.location);
-    }
-  }
-  inputs.layers.push_back(t::run(1, places));
-  std::size_t with_a_twin = 0;
-  for (std::uint32_t i = 0; i < places.size(); ++i) {
-    const std::vector<view::Paired> reach =
-        view::within_reach(inputs, t::station(1, i), water_level);
-    REQUIRE_FALSE(reach.empty());
-    REQUIRE(pair_of(inputs, t::station(1, i)) == Pairing{reach.front()});
-    REQUIRE(
-        std::holds_alternative<view::CatalogRef<Coops>>(reach.front().station));
-    with_a_twin += reach.back().by == PairedBy::possible_gauge ? 1U : 0U;
-  }
-  // NDBC lists many of them again (docs/phase6-design.md section 3.4).
-  CHECK(with_a_twin > 100);
 }

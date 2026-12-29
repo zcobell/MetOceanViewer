@@ -31,7 +31,6 @@
 #include "mov/view/observed_choice.hpp"
 #include "mov/view/query_state.hpp"
 #include "pairing_support.hpp"
-#include "snapshot_layers.hpp"
 
 namespace core = mov::core;
 namespace cc = mov::core::coops;
@@ -198,31 +197,6 @@ TEST_CASE("NDBC: the column of the quantity, which it may not have",
   CHECK(asked(buoys, Quantity::discharge) == std::nullopt);
   CHECK(view::ObservedOf<Ndbc>::offer(buoy.caps, Quantity::discharge) ==
         Offer::no);
-}
-
-TEST_CASE("something is asked exactly of a gauge that offers it",
-          "[view][observed]") {
-  const auto quantities =
-      std::views::iota(0, static_cast<int>(Quantity::difference) + 1) |
-      std::views::transform([](int q) { return static_cast<Quantity>(q); });
-  const auto agree = [&]<class P>(const io::Catalog<P>& catalog) {
-    return std::ranges::all_of(quantities, [&](Quantity quantity) {
-      return std::ranges::all_of(
-          // Enough of them: the whole of USGS takes seconds in a debug build.
-          catalog.entries() | std::views::take(1500),
-          [quantity](const io::CatalogEntry<P>& gauge) {
-            const bool offers =
-                view::ObservedOf<P>::offer(gauge.caps, quantity) != Offer::no;
-            return offers == view::observed_choice(gauge, quantity, {})
-                                 .has_value() and
-                   (not offers or view::ObservedOf<P>::has(quantity));
-          });
-    });
-  };
-  for (const char* const network : {"noaa_coops", "usgs", "ndbc"}) {
-    CAPTURE(network);
-    CHECK(std::visit(agree, mov::test::view::snapshot(network)));
-  }
 }
 
 TEST_CASE("a series that the user chose is theirs, also where it was chosen",

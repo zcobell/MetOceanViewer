@@ -64,7 +64,7 @@ namespace {
 template <io::CatalogProvider P>
 [[nodiscard]] std::expected<const io::CatalogEntry<P>*, WhyGone> entry_of(
     const Gauges& gauges, const CatalogRef<P>& ref) {
-  const SharedGauges<P>& network = std::get<SharedGauges<P>>(gauges);
+  const auto& network = std::get<SharedGauges<P>>(gauges);
   if (network == nullptr) {
     return std::unexpected{WhyGone::no_catalog};
   }
@@ -187,7 +187,7 @@ void for_each_source(const PairingInputs& inputs,
     return;  // no network has a quantity that only a file names
   }
   for_each_catalog_provider([&]<class P>() {
-    const SharedGauges<P>& gauges = std::get<SharedGauges<P>>(inputs.gauges);
+    const auto& gauges = std::get<SharedGauges<P>>(inputs.gauges);
     if (gauges != nullptr and ObservedOf<P>::has(*registered)) {
       f(NetworkSource<P>{.gauges = gauges.get(),
                          .quantity = *registered,

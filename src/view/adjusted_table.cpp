@@ -30,33 +30,36 @@
 
 namespace mov::view {
 
-AdjustedTable::AdjustedTable(std::shared_ptr<const core::StationTable> table,
-                             core::SeriesSettings settings)
-    : table_{std::move(table)}, settings_{std::move(settings)} {
-  const std::span<const core::SeriesMeta> schema = table_->schema();
-  assert(settings_.columns().size() == schema.size());
-  series_ = core::to_vector(
+AdjustedTable::Made AdjustedTable::make(
+    std::shared_ptr<const core::StationTable> table,
+    const core::SeriesSettings& settings) {
+  const std::span<const core::SeriesMeta> schema = table->schema();
+  assert(settings.columns().size() == schema.size());
+  std::vector<AdjustedSeries> series = core::to_vector(
       std::views::iota(std::size_t{0}, schema.size()) |
       std::views::transform([&](std::size_t k) {
         const core::ColumnIndex column{k};
         return AdjustedSeries{
-            core::adjusted_meta(schema[k], settings_.column(column)), column};
+            core::adjusted_meta(schema[k], settings.column(column)), column};
       }));
   // Of the components in the units that the user states. A shift of one
   // component says nothing of the wind, so none reaches it.
   std::ranges::transform(
-      core::derived_columns(core::stated_schema(schema, settings_)),
-      std::back_inserter(series_), [](const core::DerivedColumn& column) {
+      core::derived_columns(core::stated_schema(schema, settings)),
+      std::back_inserter(series), [](const core::DerivedColumn& column) {
         return AdjustedSeries{column.meta(), column};
       });
+  return {.table = std::move(table),
+          .settings = settings,
+          .series = std::move(series)};
 }
 
 const AdjustedSeries* AdjustedTable::find(
     const core::QuantityId& quantity) const& noexcept {
   const auto found = std::ranges::find(
-      series_, core::token(quantity),
+      made_->series, core::token(quantity),
       [](const AdjustedSeries& s) { return core::token(s.meta().quantity()); });
-  return found != series_.end() ? &*found : nullptr;
+  return found != made_->series.end() ? &*found : nullptr;
 }
 
 core::TimeSeries AdjustedTable::values(core::StationIndex station,
@@ -65,14 +68,15 @@ core::TimeSeries AdjustedTable::values(core::StationIndex station,
   // of the times. If one ever did, value() throws.
   return std::visit(
       core::Overloaded{[&](core::ColumnIndex column) {
-                         return core::adjusted(table_->series(station, column),
-                                               settings_, column)
+                         return core::adjusted(
+                                    made_->table->series(station, column),
+                                    made_->settings, column)
                              .value();
                        },
                        [&](const core::DerivedColumn& column) {
-                         return core::shift_time(
-                                    core::derive(*table_, station, column),
-                                    settings_.later())
+                         return core::shift_time(core::derive(*made_->table,
+                                                              station, column),
+                                                 made_->settings.later())
                              .value();
                        }},
       series.from_);
@@ -83,12 +87,12 @@ bool AdjustedTable::has_value(core::StationIndex station,
   return std::visit(
       core::Overloaded{[&](core::ColumnIndex column) {
                          return std::ranges::any_of(
-                             table_->column(station, column),
+                             made_->table->column(station, column),
                              &core::Sample::is_value);
                        },
                        [&](const core::DerivedColumn& column) {
                          const core::TimeSeries computed =
-                             core::derive(*table_, station, column);
+                             core::derive(*made_->table, station, column);
                          return std::ranges::any_of(computed.samples(),
                                                     &core::Sample::is_value);
                        }},
@@ -97,14 +101,14 @@ bool AdjustedTable::has_value(core::StationIndex station,
 
 std::optional<core::TimeRange> AdjustedTable::times(
     core::StationIndex station) const {
-  const std::span<const core::Time> axis = table_->times(station);
+  const std::span<const core::Time> axis = made_->table->times(station);
   if (axis.empty()) {
     return std::nullopt;
   }
   // Half-open, so the last time needs a millisecond more.
   const auto range = core::TimeRange::make(
-      axis.front() + settings_.later(),
-      axis.back() + settings_.later() + std::chrono::milliseconds{1});
+      axis.front() + made_->settings.later(),
+      axis.back() + made_->settings.later() + std::chrono::milliseconds{1});
   return range ? std::optional{*range} : std::nullopt;
 }
 

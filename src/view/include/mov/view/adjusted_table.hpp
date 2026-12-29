@@ -15,6 +15,7 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_settings.hpp"
+#include "mov/core/shared.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -52,18 +53,19 @@ class AdjustedSeries {
 /// the file's table, shared and unchanged, and the settings of its series.
 /// Whoever pairs, compares or draws a layer's series takes them from here:
 /// `StationTable::column_of` and `series` know neither a quantity that the user
-/// stated nor a shift.
+/// stated nor a shift. A value that does not change; a copy shares it.
 class AdjustedTable {
  public:
   /// Preconditions: `table` is not null, and `settings` were made with its
   /// schema.
   AdjustedTable(std::shared_ptr<const core::StationTable> table,
-                core::SeriesSettings settings);
+                const core::SeriesSettings& settings)
+      : made_{make(std::move(table), settings)} {}
 
   /// The file's columns in their order, then those computed from them
   /// (core::derived_columns).
   [[nodiscard]] std::span<const AdjustedSeries> series() const& noexcept {
-    return series_;
+    return made_->series;
   }
   [[nodiscard]] std::span<const AdjustedSeries> series() const&& = delete;
   /// The series of `quantity`, by its token; null without one.
@@ -73,13 +75,15 @@ class AdjustedTable {
       const core::QuantityId& quantity) const&& = delete;
 
   /// The number of stations.
-  [[nodiscard]] std::size_t size() const noexcept { return table_->size(); }
+  [[nodiscard]] std::size_t size() const noexcept {
+    return made_->table->size();
+  }
 
   // Preconditions below: `station` is below size(), and `series` is one of
   // series().
 
   [[nodiscard]] core::Location location(core::StationIndex station) const {
-    return table_->station(station).location;
+    return made_->table->station(station).location;
   }
   /// The samples of `series` at `station`, with every setting applied. Copies
   /// them: O(n), for the pool.
@@ -97,13 +101,23 @@ class AdjustedTable {
 
   /// Of the same table, not of an equal one, with equal settings.
   friend bool operator==(const AdjustedTable& a, const AdjustedTable& b) {
-    return a.table_ == b.table_ and a.settings_ == b.settings_;
+    return a.made_.pointer() == b.made_.pointer() or
+           (a.made_->table == b.made_->table and
+            a.made_->settings == b.made_->settings);
   }
 
  private:
-  std::shared_ptr<const core::StationTable> table_;
-  core::SeriesSettings settings_;
-  std::vector<AdjustedSeries> series_;  // made of the other two
+  struct Made {
+    std::shared_ptr<const core::StationTable> table;
+    core::SeriesSettings settings;
+    std::vector<AdjustedSeries> series;  // made of the other two
+  };
+
+  [[nodiscard]] static Made make(
+      std::shared_ptr<const core::StationTable> table,
+      const core::SeriesSettings& settings);
+
+  core::Shared<Made> made_;
 };
 
 }  // namespace mov::view
