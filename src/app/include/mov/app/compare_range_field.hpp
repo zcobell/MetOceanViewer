@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <chrono>
+#include <optional>
 #include <vector>
 
 #include "mov/app/clock.hpp"
@@ -30,6 +31,8 @@ class Query;
 ///   the longest history among them, and past today when one's parameter has
 ///   predictions (decision 121). A member whose data end sooner says so in its
 ///   row. A file's station can have data on any day: with one, all are offered.
+/// - Over a session's instants (CompareData::session_instants) it shows those,
+///   and never now's.
 /// - "Fetch range" with the range that is there asks again for the members that
 ///   have no data (CompareData::set_range).
 ///
@@ -53,6 +56,8 @@ class CompareRangeField final : public RangeField {
 
  protected:
   [[nodiscard]] core::QueryRange asked_range() const override;
+  [[nodiscard]] std::optional<core::TimeRange> session_instants()
+      const override;
   [[nodiscard]] view::DayLimits day_limits(
       std::chrono::sys_days today) const override;
   void choose(const core::QueryRange& range) override;

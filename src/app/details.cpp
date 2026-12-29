@@ -155,6 +155,7 @@ void Details::on_outcome(FetchGeneration /*generation*/,
             landed_ = true;
             display(FetchedArrival{.raw = fetched.shared(),
                                    .station = *station,
+                                   .asked = query_->request().range,
                                    .request = query_->request(),
                                    .requested = *requested,
                                    .fetched = clock_->now()},

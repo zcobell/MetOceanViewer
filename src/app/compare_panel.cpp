@@ -36,6 +36,7 @@
 #include "mov/app/list_row.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/range_field.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_fetch.hpp"
@@ -146,15 +147,21 @@ void ComparePanel::follow() {
   // Times, days, and which day today is.
   QObject::connect(display_, &DisplaySetting::zoneChanged, this, [this] {
     tell_rows({PeakTimeRole, NoteRole, SentenceRole});
+    Q_EMIT wordsChanged();
   });
   QObject::connect(selection_, &Selection::changed, this,
                    &ComparePanel::tell_candidate);
+  const auto on_names = [this] {
+    tell_rows({NameRole, SentenceRole});
+    tell_candidate();
+    Q_EMIT wordsChanged();
+  };
   QObject::connect(&stations_.catalogs, &StationLayers::installed, this,
-                   [this] {
-                     tell_rows({NameRole, SentenceRole});
-                     tell_candidate();
-                     Q_EMIT wordsChanged();
-                   });
+                   on_names);
+  if (stations_.answers != nullptr) {
+    QObject::connect(stations_.answers, &SavedAnswers::replaced, this,
+                     on_names);
+  }
 }
 
 // ---- The rows ----
@@ -231,6 +238,7 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
   const std::optional<core::TimeRange> covered = data_->covered();
   const QTimeZone zone = display_->time_zone();
   const core::Time now = clock_->now();
+  const Unanswered* const in_vain = data_->not_refreshed(row.id);
   return compare_words::row_text(
       {.standing = standing_of(row),
        .range = covered,
@@ -239,7 +247,10 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
        .published = view::published(choice),
        .cut_at_today =
            covered and view::cut_at_today(choice, day_in(zone, covered->end()),
-                                          day_in(zone, now))},
+                                          day_in(zone, now)),
+       .not_refreshed =
+           in_vain != nullptr ? std::optional{*in_vain} : std::nullopt,
+       .gone = member.gone},
       QLocale{}, zone, now);
 }
 
@@ -532,6 +543,24 @@ std::size_t ComparePanel::answered() const {
 
 QString ComparePanel::loadedText() const {
   return compare_words::loaded(answered(), rows_.size());
+}
+
+QString ComparePanel::savedText() const {
+  const auto fetched = core::filter_map(rows_, [this](const Row& row) {
+    const MemberState* const state = data_->state(row.id);
+    const auto* const ready =
+        state != nullptr ? std::get_if<Ready>(state) : nullptr;
+    const auto* const arrival =
+        ready != nullptr ? std::get_if<FetchedArrival>(&ready->arrival)
+                         : nullptr;
+    return arrival != nullptr and saved_in(*arrival) != nullptr
+               ? std::optional{arrival->fetched}
+               : std::nullopt;
+  });
+  return fetched.empty()
+             ? QString{}
+             : compare_words::saved(std::ranges::min(fetched), QLocale{},
+                                    display_->time_zone(), clock_->now());
 }
 
 bool ComparePanel::allLoaded() const { return answered() == rows_.size(); }

@@ -130,15 +130,16 @@ template <std::invocable<core::Quantity> Find>
 
 [[nodiscard]] std::vector<SeriesInput> inputs_of(
     const view::SavedAnswer& saved, std::optional<view::NdbcColumn> chosen) {
-  if (not std::holds_alternative<view::NdbcChoice>(saved.asked.choice)) {
-    return saved.inputs;
+  const std::vector<SeriesInput>& inputs = saved.parts().inputs;
+  if (not std::holds_alternative<view::NdbcChoice>(saved.parts().choice)) {
+    return inputs;
   }
   return shown_input(
-      [&saved](core::Quantity q) -> const core::TimeSeries* {
+      [&inputs](core::Quantity q) -> const core::TimeSeries* {
         const auto found = std::ranges::find(
-            saved.inputs, io::ColumnKey{.quantity = q},
+            inputs, io::ColumnKey{.quantity = q},
             [](const SeriesInput& i) { return io::ColumnKey::of(i.series); });
-        return found != saved.inputs.end() ? &found->series : nullptr;
+        return found != inputs.end() ? &found->series : nullptr;
       },
       chosen);
 }

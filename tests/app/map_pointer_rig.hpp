@@ -19,6 +19,7 @@
 #include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
@@ -71,24 +72,30 @@ struct PointerRig {
   mov::app::Selection selection;
   FakeZones zones{{"UTC"}};
   mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::Query query{selection, layers, time, display};
-  mov::app::CompareSet compared{query,
-                                {.catalogs = layers, .projects = projects}};
+  mov::app::SavedAnswers saved;
+  mov::app::Query query{selection, layers, saved, time, display};
+  mov::app::CompareSet compared{
+      query, {.catalogs = layers, .projects = projects, .answers = &saved}};
   mov::app::OverlapTrial trial;
   mov::app::StationsHere here{
-      camera, {.catalogs = layers, .projects = projects}, selection, compared};
-  mov::app::MapPointer pointer{
-      {.camera = camera,
-       .stations = {.catalogs = layers, .projects = projects},
-       .compared = compared,
-       .selection = selection,
-       .here = here,
-       .trial = trial}};
-  mov::app::MapMarks marks{selection,
-                           pointer,
-                           compared,
-                           {.catalogs = layers, .projects = projects},
-                           camera};
+      camera,
+      {.catalogs = layers, .projects = projects, .answers = &saved},
+      selection,
+      compared};
+  mov::app::MapPointer pointer{{.camera = camera,
+                                .stations = {.catalogs = layers,
+                                             .projects = projects,
+                                             .answers = &saved},
+                                .compared = compared,
+                                .selection = selection,
+                                .here = here,
+                                .trial = trial}};
+  mov::app::MapMarks marks{
+      selection,
+      pointer,
+      compared,
+      {.catalogs = layers, .projects = projects, .answers = &saved},
+      camera};
 };
 
 }  // namespace mov::test::app

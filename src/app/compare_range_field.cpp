@@ -73,6 +73,10 @@ core::QueryRange CompareRangeField::asked_range() const {
   return range != nullptr ? asked_of(*range) : query_->request().range;
 }
 
+std::optional<core::TimeRange> CompareRangeField::session_instants() const {
+  return data_->session_instants();
+}
+
 view::DayLimits CompareRangeField::day_limits(
     std::chrono::sys_days today) const {
   if (has_file()) {

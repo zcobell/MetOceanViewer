@@ -24,8 +24,10 @@
 
 #include "mov/app/choice_catalog.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/details_words.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/to_qstring.hpp"
@@ -45,6 +47,8 @@
 #include "mov/view/network_table.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/range_preset.hpp"
+#include "mov/view/saved_answer.hpp"
+#include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
@@ -75,35 +79,22 @@ void warn_no_such_row(const char* what) {
   std::unreachable();  // the switch is total
 }
 
-/// What is gone, as its menu named it. A product that no menu has can only come
-/// from a session of another version.
-[[nodiscard]] QString label_of(const view::NoLongerOffered& gone) {
-  return std::visit(
-      core::Overloaded{
-          [](const core::coops::ProductChoice& product) {
-            const auto row = view::row_of(view::coops_product_menu, product,
-                                          &view::CoopsProductRow::choice);
-            return row ? to_qstring(view::coops_product_menu[*row].label)
-                       : QStringLiteral("the saved parameter");
-          },
-          [](core::coops::Datum datum) {
-            return to_qstring(core::to_string(core::coops::to_vertical(datum)));
-          }},
-      gone);
-}
-
 }  // namespace
 
 Query::Query(const Selection& selection, const StationLayers& layers,
-             const Clock& clock, const DisplaySetting& display, QObject* parent)
+             const SavedAnswers& saved, const Clock& clock,
+             const DisplaySetting& display, QObject* parent)
     : RangeField{clock, display, parent},
       selection_{&selection},
-      layers_{&layers} {
+      layers_{&layers},
+      saved_{&saved} {
   on_selection_changed();
   QObject::connect(selection_, &Selection::changed, this,
                    &Query::on_selection_changed);
   QObject::connect(layers_, &StationLayers::installed, this,
                    &Query::on_catalog_installed);
+  QObject::connect(saved_, &SavedAnswers::replaced, this,
+                   [this] { picked_since_opening_ = false; });
   QObject::connect(this, &Query::menusChanged, this, &Query::rangeNotesChanged);
   QObject::connect(this, &Query::choiceChanged, this,
                    &Query::rangeNotesChanged);
@@ -116,10 +107,9 @@ void Query::refresh_menus() {
   datums_.set_menu(view::datum_menu(request_.station));
 }
 
-void Query::set_station(view::StationChoice station,
-                        std::optional<view::NoLongerOffered> gone) {
-  request_.station = std::move(station);
-  gone_ = gone;
+void Query::set_station(view::Relisted<view::StationChoice> station) {
+  request_.station = std::move(station.choice);
+  gone_ = station.gone;
   refresh_menus();
   Q_EMIT menusChanged();
   Q_EMIT choiceChanged();
@@ -128,16 +118,33 @@ void Query::set_station(view::StationChoice station,
 void Query::on_selection_changed() {
   const std::optional<view::StationRef>& selected = selection_->current();
   const auto given = std::exchange(next_, std::nullopt);
-  if (given and view::station_of(*given) == selected) {
-    const view::StationChoice made = view::station_choice(*given);
-    view::StationChoice choice = listed(made);
-    const auto gone = view::no_longer_offered(made, choice);
-    set_station(std::move(choice), gone);
-  } else {
-    set_station(
-        view::start_choice(selected, choice_catalog(*layers_), picked_datum_));
-  }
+  set_station(given and view::station_of(*given) == selected
+                  ? listed(view::station_choice(*given))
+                  : start_of(selected));
   Q_EMIT stationChanged();
+}
+
+view::Relisted<view::StationChoice> Query::start_of(
+    const std::optional<view::StationRef>& selected) const {
+  const auto saved = selected.and_then([this](const view::StationRef& station) {
+    return saved_choice_of(station);
+  });
+  if (saved) {
+    return {.choice = view::station_choice(saved->choice), .gone = saved->gone};
+  }
+  return {.choice = view::start_choice(selected, choice_catalog(*layers_),
+                                       picked_datum_),
+          .gone = std::nullopt};
+}
+
+std::optional<view::Relisted<view::MemberChoice>> Query::saved_choice_of(
+    const view::StationRef& station) const {
+  return saved_->choice_of(station, request_.range)
+      .transform([this](const view::SavedChoice& saved) {
+        return view::choose_again(
+            saved, choice_catalog(*layers_),
+            picked_since_opening_ ? picked_datum_ : std::nullopt);
+      });
 }
 
 void Query::start_with(view::MemberChoice made) {
@@ -145,15 +152,19 @@ void Query::start_with(view::MemberChoice made) {
     next_ = std::move(made);
     return;
   }
-  const view::StationChoice given = view::station_choice(made);
-  view::StationChoice choice = listed(given);
-  if (choice == request_.station) {
+  view::Relisted<view::StationChoice> given =
+      listed(view::station_choice(made));
+  if (given.choice == request_.station) {
+    // What it is already, perhaps in place of what is gone.
+    if (std::exchange(gone_, given.gone) != given.gone) {
+      Q_EMIT choiceChanged();
+    }
     return;
   }
-  const auto gone = view::no_longer_offered(given, choice);
   // All that is chosen of a buoy is the column shown.
-  const bool only_shown = std::holds_alternative<view::NdbcChoice>(choice);
-  set_station(std::move(choice), gone);
+  const bool only_shown =
+      std::holds_alternative<view::NdbcChoice>(given.choice);
+  set_station(std::move(given));
   if (only_shown) {
     Q_EMIT displayChanged();
   } else {
@@ -161,22 +172,26 @@ void Query::start_with(view::MemberChoice made) {
   }
 }
 
-view::StationChoice Query::listed(const view::StationChoice& choice) const {
+view::Relisted<view::StationChoice> Query::listed(
+    const view::StationChoice& choice) const {
   const io::CoopsCatalog* const catalog = choice_catalog(*layers_);
   return catalog != nullptr ? view::relist(choice, *catalog, picked_datum_)
-                            : choice;
+                            : view::Relisted<view::StationChoice>{
+                                  .choice = choice, .gone = std::nullopt};
 }
 
 void Query::on_catalog_installed(core::DataSource source) {
   if (source != core::DataSource::noaa_coops) {
     return;
   }
-  view::StationChoice relisted = listed(request_.station);
-  if (relisted == request_.station) {
+  view::Relisted<view::StationChoice> relisted = listed(request_.station);
+  if (relisted.choice == request_.station) {
     return;
   }
-  const auto gone = view::no_longer_offered(request_.station, relisted);
-  set_station(std::move(relisted), gone);
+  if (not relisted.gone) {
+    relisted.gone = gone_;  // of an earlier catalog, and gone still
+  }
+  set_station(std::move(relisted));
   Q_EMIT requestEdited();
 }
 
@@ -185,7 +200,7 @@ void Query::adopt(const core::StationId<core::provider::Usgs>& station,
   const auto today = std::chrono::floor<std::chrono::days>(clock().now());
   if (auto adopted = view::adopt_series(request_.station, station,
                                         std::move(site), today)) {
-    set_station(*std::move(adopted));
+    set_station({.choice = *std::move(adopted), .gone = gone_});
   }
 }
 
@@ -247,6 +262,7 @@ void Query::chooseDatum(int row) {
   // this station does not serve.
   if (effect != view::EditEffect::no_such_row) {
     picked_datum_ = view::chosen_datum(request_.station);
+    picked_since_opening_ = true;
   }
   forget_gone(effect);
   announce(effect, &Query::choiceChanged, "datum");
@@ -304,7 +320,7 @@ QString Query::datumNote() const {
 
 QString Query::goneNote() const {
   return gone_ ? QStringLiteral("This station no longer offers %1")
-                     .arg(label_of(*gone_))
+                     .arg(gone_label(*gone_))
                : QString{};
 }
 

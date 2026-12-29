@@ -16,7 +16,6 @@
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/station_ref.hpp"
-#include "mov/view/usgs_series_menu.hpp"
 
 namespace mov::app {
 
@@ -34,13 +33,13 @@ SeriesSource source_of(const Arrival& arrival) {
 FetchedArrival saved_arrival(std::shared_ptr<const view::SavedAnswer> answer,
                              view::StationRef station,
                              view::RequestState request) {
-  const core::TimeRange at = answer->at;
-  const core::Time fetched = answer->fetched;
-  return {.raw = std::move(answer),
+  const view::SavedAnswerParts& kept = answer->parts();
+  return {.raw = answer,
           .station = std::move(station),
+          .asked = kept.range,
           .request = std::move(request),
-          .requested = at,
-          .fetched = fetched};
+          .requested = kept.at,
+          .fetched = kept.fetched};
 }
 
 std::shared_ptr<const view::SavedAnswer> saved_in(
@@ -51,35 +50,29 @@ std::shared_ptr<const view::SavedAnswer> saved_in(
 }
 
 std::shared_ptr<const view::SavedAnswer> saved_answer(
-    view::Question asked, const FetchedArrival& arrival, core::StationText name,
+    const FetchedArrival& arrival, core::StationText name,
     core::Location location) {
-  const auto* const kept =
-      std::get_if<std::shared_ptr<const view::SavedAnswer>>(&arrival.raw);
-  if (kept != nullptr and (*kept)->asked == asked) {
-    return *kept;
-  }
-  const auto* const usgs =
-      std::get_if<view::UsgsChoice>(&arrival.request.station);
-  return std::make_shared<const view::SavedAnswer>(view::SavedAnswer{
-      .asked = std::move(asked),
-      .at = arrival.requested,
-      .fetched = arrival.fetched,
-      .name = std::move(name),
-      .location = location,
-      .site = usgs != nullptr ? usgs->series.transform(
-                                    [](const view::UsgsSeriesMenu& menu) {
-                                      return menu.site();
-                                    })
-                              : std::nullopt,
-      .inputs = std::visit(
-          core::Overloaded{
-              [](const std::shared_ptr<const RawSeries>& raw) {
-                return all_inputs(*raw);
-              },
-              [](const std::shared_ptr<const view::SavedAnswer>& saved) {
-                return saved->inputs;
-              }},
-          arrival.raw)});
+  using Shared = std::shared_ptr<const view::SavedAnswer>;
+  return std::visit(
+      core::Overloaded{
+          [](const Shared& saved) { return saved; },
+          [&](const std::shared_ptr<const RawSeries>& raw) -> Shared {
+            auto choice = view::answered_choice(arrival.request.station);
+            if (not choice) {
+              return nullptr;
+            }
+            auto made = view::SavedAnswer::make({.range = arrival.asked,
+                                                 .choice = *std::move(choice),
+                                                 .at = arrival.requested,
+                                                 .fetched = arrival.fetched,
+                                                 .name = std::move(name),
+                                                 .location = location,
+                                                 .inputs = all_inputs(*raw)});
+            return made ? std::make_shared<const view::SavedAnswer>(
+                              *std::move(made))
+                        : nullptr;
+          }},
+      arrival.raw);
 }
 
 view::StationRef station_of(const Arrival& arrival) {

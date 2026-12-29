@@ -60,6 +60,13 @@ struct Displaying {
 using MemberState = std::variant<Waiting, Fetching, Displaying, Ready, Unlisted,
                                  NotOffered, Failed, Stalled, Cancelled>;
 
+/// What a member that got no data ended in.
+using Unanswered =
+    std::variant<Unlisted, NotOffered, Failed, Stalled, Cancelled>;
+
+/// `state` when it is such an end, else nullopt.
+[[nodiscard]] std::optional<Unanswered> unanswered(const MemberState& state);
+
 /// Whether CompareData::cancel does anything: the member is on its way to
 /// data. (can_retry, station_fetch.hpp, says whether retry does.)
 [[nodiscard]] bool can_cancel(const MemberState& state);
@@ -166,9 +173,9 @@ struct CompareDataSources {
 ///   what loads goes on loading, and nothing new starts.
 /// - **What a range that settled starts again:** every fetched member when its
 ///   instants changed; and of all members those that failed or stalled, and
-///   those whose range was not over when they were fetched. refresh() settles
-///   the range at once, a Latest one at the new now, and starts cancelled
-///   members as well.
+///   those whose range was not over when they were fetched, by the session too.
+///   refresh() settles the range at once, a Latest one at the new now, and
+///   starts cancelled members as well.
 /// - **Cancel stays:** a member the user cancelled is started again only by
 ///   retry() and refresh(), not by a new range or a new catalog.
 /// - **Seed.** Details may already show the answer to the request that a member
@@ -178,12 +185,19 @@ struct CompareDataSources {
 ///   waiting for is sent a second time.
 /// - **Saved answers** (SavedAnswers, docs/phase6-design.md §5). A member whose
 ///   question the open session has the answer to, over the set's instants,
-///   takes that and sends nothing. restore_range() gives the set the instants
-///   that it was saved with; asked for again later, the same range has them
-///   again, as long as a member's answer is given. A first member with an
-///   answer brings the answer's instants. What a member asks is then compared
-///   by question, so a catalog that lands changes nothing. refresh() and
-///   retry() ask the network and set the answers aside.
+///   takes that and sends nothing. What it asks is then compared by question,
+///   so a catalog that lands changes nothing.
+/// - **"The latest 3 days" are the session's** while SessionLatest::holds:
+///   restore_range(), or the first member with an answer, gives the set the
+///   instants that they were saved with, and the same range asked for again
+///   has them again.
+/// - **refresh() and retry() ask the network**, whatever the session has. A
+///   member that gets nothing, or is cancelled, takes its saved answer over the
+///   set's instants again, and not_refreshed() says why. A refresh of a Latest
+///   range has other instants, those of now, over which there is no saved
+///   answer: when it brings no member anything, the set goes back to the
+///   session's instants, and all of them to their answers. Once it has brought
+///   one its data, the session's instants are past.
 /// - **A changed choice** (CompareSet::choiceChanged) fetches again only when
 ///   it makes another request of the same range.
 /// - **Displays.** A changed DisplaySetting displays the series held again and
@@ -241,6 +255,14 @@ class CompareData : public QObject {
   [[nodiscard]] std::optional<MemberStanding> standing_of(
       MemberId id, view::Measure measure) const;
 
+  /// How the refresh() or the retry() ended for member `id`, which shows its
+  /// saved answer again; null when it shows what it was asked for. Good until
+  /// the next turn or change.
+  [[nodiscard]] const Unanswered* not_refreshed(MemberId id) const;
+  /// The set's instants while they are the ones that a session was saved with;
+  /// nullopt when they are of now, and without a range.
+  [[nodiscard]] std::optional<core::TimeRange> session_instants() const;
+
   /// The set's range; null when the set is empty, and before its first
   /// member's fetch starts. Good until the next turn or change.
   [[nodiscard]] const CompareRange* range() const;
@@ -252,7 +274,8 @@ class CompareData : public QObject {
   /// asked for, and its instants `at` then, not those of now. For the members
   /// that CompareSet::put_back() has just brought; nothing without members.
   void restore_range(const core::QueryRange& asked, const core::TimeRange& at);
-  /// Settles the range asked for now (the class comment says what is fetched).
+  /// Settles the range asked for now (the class comment says what is fetched),
+  /// and asks the network. It is all that a "Refresh" needs.
   void refresh();
   /// Fetches member `id` again over the set's range, when it can_retry.
   void retry(MemberId id);
@@ -287,7 +310,10 @@ class CompareData : public QObject {
   struct StartDue {
     /// When the data it had arrived, which are out of date: Details may have no
     /// newer ones, and does not seed it then.
-    std::optional<core::Time> newer_than;
+    std::optional<core::Time> newer_than = std::nullopt;
+    AskFirst first = AskFirst::session;
+    /// Of a member that goes back to its saved answer: not_refreshed().
+    std::optional<Unanswered> not_refreshed = std::nullopt;
   };
   /// What was asked for it, by its fetch or of Details.
   struct Asked {
@@ -295,13 +321,20 @@ class CompareData : public QObject {
     /// The instants of state's range; nullopt when it has none.
     std::optional<core::TimeRange> range;
     SentRequest sent;
-    /// The set's range as it was asked for: `state`'s is its instants.
-    core::QueryRange as_asked;
+    /// The same with the set's range as it was asked for: `state`'s is its
+    /// instants.
+    view::Question question;
+    AskFirst first;
     /// The session's answer that it took; null when it asked elsewhere.
     SharedAnswer saved;
+    /// StartDue's.
+    std::optional<Unanswered> not_refreshed;
   };
   /// The user cancelled it: nothing is asked until the user asks.
-  struct Withdrawn {};
+  struct Withdrawn {
+    /// Of what was cancelled.
+    AskFirst first;
+  };
   using Question = std::variant<StartDue, Asked, Withdrawn>;
 
   struct Entry {
@@ -324,7 +357,17 @@ class CompareData : public QObject {
     bool changed;
   };
   /// Who settles the range.
-  enum class SettledBy : std::uint8_t { time, refresh };
+  enum class SettledBy : std::uint8_t {
+    fetch_range,  ///< set_range(), once it has stood
+    refresh,
+    session,  ///< its instants are the session's (again)
+  };
+  /// Whose instants "the latest 3 days" have, once session_range_ is there.
+  enum class SessionLatest : std::uint8_t {
+    holds,    ///< the session's
+    leaving,  ///< now's: a refresh asked for them, and nothing has come yet
+    past,     ///< now's
+  };
 
   void on_added(const Member& member);
   void on_removed(MemberId id);
@@ -341,11 +384,24 @@ class CompareData : public QObject {
   void settle(SettledBy by);
   /// Makes `next` the set's range, and starts again what it says of `by`.
   void settle_at(const SettledRange& next, SettledBy by);
-  /// The instants of `asked`: those it was saved with while a member has an
-  /// answer of them, else those of now.
+  /// The session's instants of `asked`, while they hold and a member has an
+  /// answer of them; else nullopt.
+  [[nodiscard]] std::optional<core::TimeRange> session_at(
+      const core::QueryRange& asked) const;
+  /// `asked` with the instants that it has now: session_at, else the clock's.
   [[nodiscard]] SettledRange instants_now(const core::QueryRange& asked) const;
+  /// The session's range, when a refresh has left it for nothing: every fetched
+  /// member has ended without data; else nullopt.
+  [[nodiscard]] std::optional<SettledRange> back_to_session() const;
+  /// After a member that was `ended` asked got nothing, or left: the next turn
+  /// sees who goes back to a saved answer.
+  void turn_for_saved(AskFirst ended);
+  /// Whether `member` was given a saved answer.
+  [[nodiscard]] static bool is_saved(const Entry& member);
   /// Whether a member in `state` is fetched anew over the same instants.
   [[nodiscard]] static bool out_of_date(const MemberState& state);
+  /// Who is asked first by `question`.
+  [[nodiscard]] static AskFirst first_of(const Question& question);
   /// Whether `member` starts again when the range settles, whose instants
   /// `moved`.
   [[nodiscard]] static bool starts_again(const Entry& member, bool is_fetched,
@@ -358,6 +414,12 @@ class CompareData : public QObject {
       const core::QueryRange& asked) const;
   /// Whether `id`'s choice makes another request than the one that was made.
   [[nodiscard]] bool asks_anew(MemberId id) const;
+  /// How member `id` starts again in this turn, over the same range: its choice
+  /// changed, or it goes back to its saved answer; nullopt when it does not.
+  [[nodiscard]] std::optional<StartDue> starts_in_turn(
+      MemberId id, const SettledRange& range);
+  /// Newer data have come to member `id` than the session has.
+  void on_newer(MemberId id);
   void start(MemberId id, const SettledRange& range);
   /// Details' Ready when it answers what `choice` asks over `range`, else null.
   /// Always null for a project station, which asks nothing: show_project()
@@ -366,8 +428,8 @@ class CompareData : public QObject {
       const view::MemberChoice& choice, const core::TimeRange& range,
       std::optional<core::Time> newer_than) const;
   void take_seed(MemberId id, const Ready& seed);
-  /// The answer given to member `id` over `range`, once it has adopted the USGS
-  /// site's series that came with it; null for none.
+  /// The session's answer to member `id` over `range`, once it has adopted the
+  /// session's series of its USGS site; null for none.
   [[nodiscard]] SharedAnswer answer_for(MemberId id, const SettledRange& range);
   /// Shows member `id` the `saved` answer, which its question has.
   void take_saved(MemberId id, const SharedAnswer& saved);
@@ -427,9 +489,14 @@ class CompareData : public QObject {
   std::unique_ptr<Timer> settle_timer_;
   std::map<MemberId, Entry> entries_;
   std::optional<CompareRange> range_;
-  /// The range that was taken from saved answers last, with their instants.
-  /// They hold while one of those answers is given (instants_now).
-  std::optional<SettledRange> saved_range_;
+  /// A range of the open session with the instants that it was saved with, the
+  /// last that the set had.
+  struct SessionRange {
+    core::QueryRange asked;
+    core::TimeRange at;
+  };
+  std::optional<SessionRange> session_range_;
+  SessionLatest session_latest_ = SessionLatest::holds;
   std::size_t displays_running_ = 0;
 };
 

@@ -245,7 +245,8 @@ TEST_CASE("a CO-OPS station without menus says why", "[view][query][coops]") {
   const io::CoopsCatalog catalog = coops_catalog();
   const auto unlisted = [](std::string_view station,
                            view::UnlistedReason reason) {
-    return view::CoopsUnlisted{.station = id<Coops>(station), .reason = reason};
+    return view::CoopsUnlisted{
+        .station = id<Coops>(station), .reason = reason, .wish = std::nullopt};
   };
   CHECK(view::start_choice(ref<Coops>("8729840"), nullptr) ==
         StationChoice{unlisted("8729840", view::UnlistedReason::no_catalog)});
@@ -272,7 +273,7 @@ TEST_CASE("USGS, NDBC and project stations start without a CO-OPS catalog",
   const StationChoice usgs = waiting_site();
   CHECK(usgs ==
         StationChoice{view::UsgsChoice{.station = site_id("USGS-07374000"),
-                                       .series = std::nullopt}});
+                                       .series = view::UsgsPending{}}});
   CHECK(view::series_pending(usgs));
   CHECK(view::product_menu(usgs) == view::Menu{});
 
@@ -314,25 +315,29 @@ TEST_CASE("a new CO-OPS catalog relists the CO-OPS choice",
     const view::Menu datums = view::datum_menu(request.station);
     REQUIRE(view::choose_datum(request, row_of(datums, "MHHW")) ==
             EditEffect::request_edited);
-    const StationChoice relisted = view::relist(request.station, second);
+    const auto [relisted, lost] = view::relist(request.station, second);
     // Predictions are gone: the default product (observed) at MHHW, kept.
+    CHECK(lost ==
+          view::NoLongerOffered{cc::ProductChoice{cc::ObservedVsPredicted{}}});
     CHECK(chosen_label(view::product_menu(relisted)) == "Observed only, 6 min");
     CHECK(chosen_label(view::datum_menu(relisted)) == "MHHW");
     CHECK(coops_of(relisted).caps() == second.find(id<Coops>("8729840"))->caps);
   }
   SECTION("a station the new catalog drops is unlisted") {
     const StationChoice had = view::start_choice(ref<Coops>("8517986"), &first);
-    const StationChoice gone = view::relist(had, second);
+    const StationChoice gone = view::relist(had, second).choice;
     CHECK(gone == StationChoice{view::CoopsUnlisted{
                       .station = id<Coops>("8517986"),
                       .reason = view::UnlistedReason::not_in_catalog,
                       .wish = coops_of(had).wish()}});
     // Back in the next one, it is as it was left.
-    CHECK(view::relist(gone, first) == had);
+    CHECK(view::relist(gone, first) ==
+          view::Relisted<StationChoice>{.choice = had, .gone = std::nullopt});
   }
   SECTION("an unlisted station is listed once a catalog has it") {
     const StationChoice listed =
-        view::relist(view::start_choice(ref<Coops>("8729840"), nullptr), first);
+        view::relist(view::start_choice(ref<Coops>("8729840"), nullptr), first)
+            .choice;
     CHECK(listed == view::start_choice(ref<Coops>("8729840"), &first));
   }
   SECTION("every other choice is left as it is") {
@@ -342,7 +347,7 @@ TEST_CASE("a new CO-OPS catalog relists the CO-OPS choice",
           view::start_choice(view::StationRef{view::ProjectStationRef{
                                  .layer = view::LayerId{1}, .station = 0}},
                              nullptr)}) {
-      CHECK(view::relist(other, second) == other);
+      CHECK(view::relist(other, second).choice == other);
     }
   }
 }
@@ -372,9 +377,11 @@ TEST_CASE("a compare member's choice always names its station",
       CHECK(view::is_fetched(member) ==
             not std::holds_alternative<view::ProjectStationRef>(station));
 
-      const view::MemberChoice relisted = view::relist_member(member, second);
-      CHECK(view::station_of(relisted) == station);
-      CHECK(view::station_choice(relisted) == view::relist(choice, second));
+      const auto relisted = view::relist_member(member, second);
+      const auto as_station = view::relist(choice, second);
+      CHECK(view::station_of(relisted.choice) == station);
+      CHECK(view::station_choice(relisted.choice) == as_station.choice);
+      CHECK(relisted.gone == as_station.gone);
 
       const auto with_series =
           view::adopt_member(member, river_site, river(), today);

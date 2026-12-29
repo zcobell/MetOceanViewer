@@ -50,8 +50,21 @@ namespace mov::test::app {
   const auto* const arrival =
       std::get_if<mov::app::FetchedArrival>(&ready->arrival);
   REQUIRE(arrival != nullptr);
-  return mov::app::saved_answer(must(view::question_of(rig.query.request())),
-                                *arrival, kept_name(), kept_place());
+  auto kept = mov::app::saved_answer(*arrival, kept_name(), kept_place());
+  REQUIRE(kept != nullptr);
+  return kept;
+}
+
+/// `answer` with its parts changed by `change`, which must leave its instants
+/// its range's.
+template <class Change>
+[[nodiscard]] mov::app::SharedAnswer changed(
+    const mov::app::SharedAnswer& answer, Change change) {
+  view::SavedAnswerParts parts = answer->parts();
+  change(parts);
+  auto made = view::SavedAnswer::make(std::move(parts));
+  REQUIRE(made.has_value());
+  return std::make_shared<const view::SavedAnswer>(*std::move(made));
 }
 
 /// Selects the station of `choice` in `rig` as a restore does.
@@ -61,6 +74,14 @@ inline void restore_choice(DetailsRig& rig, const view::SavedChoice& choice) {
   rig.select(view::station_of(made));
 }
 
+/// Asks `rig`'s query for `range`, which its station must allow.
+inline void choose_range(DetailsRig& rig, const core::Between& range) {
+  REQUIRE(
+      rig.query.setCustomRange(range.range.begin().time_since_epoch().count(),
+                               range.range.end().time_since_epoch().count()) ==
+      mov::app::Query::RangeOutcome::Accepted);
+}
+
 /// The answer to `choice` that a run at `now` got, over `range` or the default
 /// one.
 [[nodiscard]] inline mov::app::SharedAnswer answered(
@@ -68,13 +89,11 @@ inline void restore_choice(DetailsRig& rig, const view::SavedChoice& choice) {
     const std::optional<core::Between>& range = std::nullopt,
     core::Time now = test_now()) {
   DetailsRig rig{mov::test::providers::answer, true, now};
-  if (range) {
-    REQUIRE(rig.query.setCustomRange(
-                range->range.begin().time_since_epoch().count(),
-                range->range.end().time_since_epoch().count()) ==
-            mov::app::Query::RangeOutcome::Accepted);
-  }
   restore_choice(rig, choice);
+  if (range) {
+    choose_range(rig, *range);
+    rig.time.advance(0ms);
+  }
   REQUIRE(rig.settle());
   return kept_by(rig);
 }

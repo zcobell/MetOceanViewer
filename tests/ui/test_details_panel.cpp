@@ -125,8 +125,8 @@ struct Rig {
   // the system zone is the machine's (UTC in CI, US Central on a desk).
   mov::app::SettingsStore settings{in_utc()};
   mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::Query query{selection, layers, time, display};
   mov::app::SavedAnswers saved;
+  mov::app::Query query{selection, layers, saved, time, display};
   mov::app::SelectionFetch fetch{
       {.selection = selection, .query = query, .saved = saved},
       providers.refs(),
@@ -480,7 +480,6 @@ TEST_CASE("Details of an open session: its data, newer ones, and back",
   REQUIRE(ready != nullptr);
   // What is shown, opened again as a session of its own.
   rig.saved.replace({mov::app::saved_answer(
-      mov::test::must(mov::view::question_of(rig.query.request())),
       std::get<mov::app::FetchedArrival>(ready->arrival), {}, anywhere())});
   rig.time.advance(0ms);
   REQUIRE(lands());

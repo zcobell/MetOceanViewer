@@ -133,7 +133,8 @@ MemberChoice start_member(const StationRef& station,
             return coops_choice(ref.id, coops, std::nullopt, datum);
           },
           [](const CatalogRef<Usgs>& ref) -> MemberChoice {
-            return UsgsChoice{.station = ref.id, .series = std::nullopt};
+            return UsgsChoice{.station = ref.id,
+                              .series = UsgsPending{.wish = std::nullopt}};
           },
           [](const CatalogRef<Ndbc>& ref) -> MemberChoice {
             return NdbcChoice{.station = ref.id, .column = std::nullopt};
@@ -151,10 +152,42 @@ StationChoice start_choice(const std::optional<StationRef>& selected,
                   : StationChoice{NoStation{}};
 }
 
-MemberChoice relist_member(const MemberChoice& current,
-                           const io::CoopsCatalog& coops,
-                           const std::optional<core::coops::Datum>& datum) {
-  return std::visit(
+namespace {
+
+/// The wish of a CO-OPS station's choice; nullopt without one, and for any
+/// other station.
+[[nodiscard]] std::optional<CoopsWish> wish_of(const MemberChoice& choice) {
+  if (const auto* const listed = std::get_if<CoopsChoice>(&choice)) {
+    return listed->wish();
+  }
+  const auto* const unlisted = std::get_if<CoopsUnlisted>(&choice);
+  return unlisted != nullptr ? unlisted->wish : std::nullopt;
+}
+
+/// What `before` chose, or wished for, that `after`, which it was relisted to,
+/// had to replace.
+[[nodiscard]] std::optional<NoLongerOffered> no_longer_offered(
+    const MemberChoice& before, const MemberChoice& after) {
+  const std::optional<CoopsWish> wish = wish_of(before);
+  const auto* const now = std::get_if<CoopsChoice>(&after);
+  if (not wish or now == nullptr) {
+    return std::nullopt;
+  }
+  if (wish->product != now->product().choice) {
+    return wish->product;
+  }
+  if (now->datum_applies() and wish->datum != now->datum().datum) {
+    return wish->datum;
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+Relisted<MemberChoice> relist_member(
+    const MemberChoice& current, const io::CoopsCatalog& coops,
+    const std::optional<core::coops::Datum>& datum) {
+  MemberChoice relisted = std::visit(
       core::Overloaded{
           [&](const CoopsUnlisted& unlisted) {
             return coops_choice(unlisted.station, &coops, unlisted.wish, datum);
@@ -166,14 +199,19 @@ MemberChoice relist_member(const MemberChoice& current,
           [](const UsgsChoice& c) -> MemberChoice { return c; },
           [](const NdbcChoice& c) -> MemberChoice { return c; }},
       current);
+  const auto gone = no_longer_offered(current, relisted);
+  return {.choice = std::move(relisted), .gone = gone};
 }
 
-StationChoice relist(const StationChoice& current,
-                     const io::CoopsCatalog& coops,
-                     const std::optional<core::coops::Datum>& datum) {
+Relisted<StationChoice> relist(const StationChoice& current,
+                               const io::CoopsCatalog& coops,
+                               const std::optional<core::coops::Datum>& datum) {
   const std::optional<MemberChoice> station = as_member(current);
-  return station ? station_choice(relist_member(*station, coops, datum))
-                 : current;
+  if (not station) {
+    return {.choice = current, .gone = std::nullopt};
+  }
+  const Relisted<MemberChoice> listed = relist_member(*station, coops, datum);
+  return {.choice = station_choice(listed.choice), .gone = listed.gone};
 }
 
 std::optional<MemberChoice> adopt_member(const MemberChoice& current,
@@ -184,7 +222,11 @@ std::optional<MemberChoice> adopt_member(const MemberChoice& current,
   if (usgs == nullptr or usgs->station != station) {
     return std::nullopt;
   }
-  const auto keep = usgs->series ? usgs->series->chosen_series() : usgs->wish;
+  const auto keep = std::visit(
+      core::Overloaded{
+          [](const UsgsPending& pending) { return pending.wish; },
+          [](const UsgsSeriesMenu& menu) { return menu.chosen_series(); }},
+      usgs->series);
   return UsgsChoice{
       .station = station,
       .series = UsgsSeriesMenu::adopt(std::move(site), keep, today)};
@@ -210,10 +252,9 @@ EditEffect choose_product(RequestState& request, std::size_t row) {
       core::Overloaded{
           [row](CoopsChoice& choice) { return choice.choose_product(row); },
           [row](UsgsChoice& choice) {
-            if (not choice.series) {
-              return EditEffect::no_such_row;
-            }
-            return choice.series->choose(row);
+            auto* const menu = std::get_if<UsgsSeriesMenu>(&choice.series);
+            return menu != nullptr ? menu->choose(row)
+                                   : EditEffect::no_such_row;
           },
           [row](NdbcChoice& choice) {
             if (row >= ndbc_column_menu.size()) {
@@ -253,30 +294,6 @@ std::optional<core::coops::ProductChoice> coops_product(
              : std::nullopt;
 }
 
-std::optional<NoLongerOffered> no_longer_offered(const StationChoice& before,
-                                                 const StationChoice& after) {
-  const auto* const now = std::get_if<CoopsChoice>(&after);
-  if (now == nullptr) {
-    return std::nullopt;
-  }
-  const auto* const listed = std::get_if<CoopsChoice>(&before);
-  const auto* const unlisted = std::get_if<CoopsUnlisted>(&before);
-  const std::optional<CoopsWish> wish = listed != nullptr
-                                            ? std::optional{listed->wish()}
-                                        : unlisted != nullptr ? unlisted->wish
-                                                              : std::nullopt;
-  if (not wish) {
-    return std::nullopt;
-  }
-  if (wish->product != now->product().choice) {
-    return wish->product;
-  }
-  if (now->datum_applies() and wish->datum != now->datum().datum) {
-    return wish->datum;
-  }
-  return std::nullopt;
-}
-
 Menu product_menu(const StationChoice& station) {
   return std::visit(
       core::Overloaded{
@@ -286,18 +303,20 @@ Menu product_menu(const StationChoice& station) {
                            choice.product_index());
           },
           [](const UsgsChoice& choice) {
-            if (not choice.series) {
+            const auto* const menu =
+                std::get_if<UsgsSeriesMenu>(&choice.series);
+            if (menu == nullptr) {
               return Menu{};
             }
             return Menu{.rows = core::to_vector(
-                            choice.series->rows() |
+                            menu->rows() |
                             std::views::transform([](const UsgsSeriesRow& row) {
                               return MenuRow{.label = row.label,
                                              .detail = row.detail,
                                              .group = std::string{row.group},
                                              .dormant = row.dormant};
                             })),
-                        .chosen = choice.series->chosen_row()};
+                        .chosen = menu->chosen_row()};
           },
           [](const NdbcChoice& choice) {
             return menu_of(
@@ -382,7 +401,7 @@ Published published(const StationChoice& station) {
 
 bool series_pending(const StationChoice& station) {
   const auto* usgs = std::get_if<UsgsChoice>(&station);
-  return usgs != nullptr and not usgs->series;
+  return usgs != nullptr and std::holds_alternative<UsgsPending>(usgs->series);
 }
 
 std::expected<core::Between, CustomRangeError> custom_range(
@@ -431,15 +450,17 @@ EditedRequest edited_request(const RequestState& request, core::Time now) {
                                    choice.core_query(request.range), now));
           },
           [&](const UsgsChoice& choice) -> EditedRequest {
-            if (not choice.series) {
+            const auto* const menu =
+                std::get_if<UsgsSeriesMenu>(&choice.series);
+            if (menu == nullptr) {
               return SeriesFirst{.station = choice.station};
             }
-            const auto chosen = choice.series->chosen_series();
+            const auto chosen = menu->chosen_series();
             if (not chosen) {
               return core::QueryProblem{core::usgs::NotOffered::parameter};
             }
             return as_edited_request(core::make_request(
-                choice.station, choice.series->site(),
+                choice.station, menu->site(),
                 core::usgs::Query{.range = request.range, .series = *chosen},
                 now));
           },

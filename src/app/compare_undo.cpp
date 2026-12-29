@@ -18,7 +18,6 @@
 #include "mov/core/provider/query.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/query_state.hpp"
 
 namespace mov::app {
 
@@ -67,8 +66,7 @@ ClearedCompare ClearedCompare::relisted(const io::CoopsCatalog& catalog) const {
       members_, listed.members_.begin(),
       [&catalog](const std::optional<KeptMember>& member) {
         return member.transform([&catalog](const KeptMember& was) {
-          return KeptMember{.choice = view::relist_member(was.choice, catalog),
-                            .shown = was.shown};
+          return mov::app::relisted(was, &catalog);
         });
       });
   return listed;

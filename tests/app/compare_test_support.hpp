@@ -19,6 +19,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
@@ -104,8 +105,10 @@ struct CompareRig {
   mov::app::Selection selection;
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
-  mov::app::Query query{selection, layers, time, display};
-  mov::app::CompareSet set{query, {.catalogs = layers, .projects = projects}};
+  mov::app::SavedAnswers saved;
+  mov::app::Query query{selection, layers, saved, time, display};
+  mov::app::CompareSet set{
+      query, {.catalogs = layers, .projects = projects, .answers = &saved}};
 };
 
 }  // namespace mov::test::app

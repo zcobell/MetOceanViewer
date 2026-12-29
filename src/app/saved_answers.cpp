@@ -10,9 +10,13 @@
 #include <optional>
 #include <ranges>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/app/display_task.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/provider/usgs.hpp"
+#include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/query_state.hpp"
@@ -24,11 +28,16 @@ namespace mov::app {
 namespace {
 
 /// The answer of the first of `entries` that passes `wanted`; null for none.
-template <class Entry, std::predicate<const Entry&> Wanted>
-[[nodiscard]] SharedAnswer first_answer(const std::vector<Entry>& entries,
-                                        Wanted wanted) {
+template <std::ranges::forward_range Entries,
+          std::predicate<std::ranges::range_reference_t<Entries>> Wanted>
+[[nodiscard]] SharedAnswer first_answer(const Entries& entries, Wanted wanted) {
   const auto found = std::ranges::find_if(entries, wanted);
-  return found != entries.end() ? found->answer : nullptr;
+  return found != std::ranges::end(entries) ? found->answer : nullptr;
+}
+
+[[nodiscard]] bool is_of(const view::SavedAnswer& answer,
+                         const view::StationRef& station) {
+  return view::station_of(view::from_saved(answer.asked().choice)) == station;
 }
 
 }  // namespace
@@ -50,63 +59,68 @@ void SavedAnswers::replace(std::vector<SharedAnswer> answers) {
 
 SharedAnswer SavedAnswers::find(const view::Question& asked) const {
   return first_answer(entries_, [&asked](const Entry& entry) {
-    return entry.standing == Standing::given and
-           view::same_question(entry.answer->asked, asked);
+    return entry.newer == Newer::none and entry.answer->asked() == asked;
   });
 }
 
 SharedAnswer SavedAnswers::find(const view::Question& asked,
                                 const core::TimeRange& at) const {
   return first_answer(entries_, [&](const Entry& entry) {
-    return entry.standing == Standing::given and entry.answer->at == at and
-           view::same_question(entry.answer->asked, asked);
+    return entry.newer != Newer::same_instants and
+           entry.answer->parts().at == at and entry.answer->asked() == asked;
   });
 }
 
-bool SavedAnswers::move_all(const view::Question& asked, Standing from,
-                            Standing to) {
-  // A loop: it changes what it finds, and says whether it found any.
-  bool moved = false;
-  for (Entry& entry : entries_) {
-    if (entry.standing == from and
-        view::same_question(entry.answer->asked, asked)) {
-      entry.standing = to;
-      moved = true;
-    }
-  }
-  return moved;
-}
-
-void SavedAnswers::set_aside(const view::Question& asked) {
-  move_all(asked, Standing::given, Standing::aside);
-}
-
-bool SavedAnswers::put_back(const view::Question& asked) {
-  return move_all(asked, Standing::aside, Standing::given);
-}
-
-bool SavedAnswers::is_aside(const view::Question& asked) const {
-  return std::ranges::any_of(entries_, [&asked](const Entry& entry) {
-    return entry.standing == Standing::aside and
-           view::same_question(entry.answer->asked, asked);
+void SavedAnswers::newer_came(const view::Question& asked,
+                              const core::TimeRange& at) {
+  auto answered = entries_ | std::views::filter([&asked](const Entry& entry) {
+                    return entry.answer->asked() == asked;
+                  });
+  std::ranges::for_each(answered, [&at](Entry& entry) {
+    entry.newer = std::max(entry.newer, entry.answer->parts().at == at
+                                            ? Newer::same_instants
+                                            : Newer::other_instants);
   });
-}
-
-void SavedAnswers::spend(const view::Question& asked) {
-  move_all(asked, Standing::given, Standing::spent);
-  move_all(asked, Standing::aside, Standing::spent);
 }
 
 std::optional<SavedAnswers::Place> SavedAnswers::place_of(
     const view::StationRef& station) const {
-  const SharedAnswer of_it =
-      first_answer(entries_, [&station](const Entry& entry) {
-        return view::station_of(view::from_saved(entry.answer->asked.choice)) ==
-               station;
+  const SharedAnswer found = first_answer(
+      entries_,
+      [&station](const Entry& entry) { return is_of(*entry.answer, station); });
+  return found != nullptr
+             ? std::optional{Place{.name = found->parts().name,
+                                   .location = found->parts().location}}
+             : std::nullopt;
+}
+
+std::optional<view::SavedChoice> SavedAnswers::choice_of(
+    const view::StationRef& station, const core::QueryRange& range) const {
+  const SharedAnswer over_range =
+      first_answer(entries_, [&](const Entry& entry) {
+        return entry.answer->parts().range == range and
+               is_of(*entry.answer, station);
       });
-  return of_it != nullptr ? std::optional{Place{.name = of_it->name,
-                                                .location = of_it->location}}
-                          : std::nullopt;
+  const SharedAnswer found =
+      over_range != nullptr
+          ? over_range
+          : first_answer(entries_, [&station](const Entry& entry) {
+              return is_of(*entry.answer, station);
+            });
+  return found != nullptr ? std::optional{found->asked().choice} : std::nullopt;
+}
+
+const view::UsgsAnswer* SavedAnswers::site_of(
+    const core::StationId<core::provider::Usgs>& station) const {
+  const auto sites =
+      entries_ | std::views::transform([](const Entry& entry) {
+        return std::get_if<view::UsgsAnswer>(&entry.answer->parts().choice);
+      });
+  const auto found =
+      std::ranges::find_if(sites, [&station](const view::UsgsAnswer* site) {
+        return site != nullptr and site->station == station;
+      });
+  return found != sites.end() ? *found : nullptr;
 }
 
 }  // namespace mov::app

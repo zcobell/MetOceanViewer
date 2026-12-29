@@ -35,6 +35,9 @@ struct Loading {
 struct FetchedArrival {
   AnswerSource raw;
   view::StationRef station;
+  /// The range as it was asked for: "the latest 7 days" also of a compared
+  /// station, whose `request` has the instants of its set.
+  core::QueryRange asked;
   /// The request state at the outcome. Compare fetches with
   /// view::edited_request, which ignores the NDBC column.
   view::RequestState request;
@@ -54,13 +57,13 @@ struct FetchedArrival {
 [[nodiscard]] std::shared_ptr<const view::SavedAnswer> saved_in(
     const FetchedArrival& arrival);
 
-/// `arrival` as a session keeps it: the answer to `asked`, of the station
-/// called `name` at `location`. A range that was asked for as "the latest 7
-/// days" stays that, though the compared stations are fetched over its instants
-/// (FetchedArrival::request). An answer that is a saved one already is shared.
-/// Copies the series: they are values.
+/// `arrival` as a session keeps it, of the station called `name` at `location`:
+/// the answer to the question that the arrival itself was asked. One that is a
+/// saved answer already is shared; of others the series are copied, being
+/// values. Null for an arrival that answers no question, which a fetch never
+/// makes.
 [[nodiscard]] std::shared_ptr<const view::SavedAnswer> saved_answer(
-    view::Question asked, const FetchedArrival& arrival, core::StationText name,
+    const FetchedArrival& arrival, core::StationText name,
     core::Location location);
 
 /// A project station's series: its file's, all of them. Nobody asked a server

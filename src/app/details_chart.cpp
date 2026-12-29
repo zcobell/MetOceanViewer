@@ -33,8 +33,10 @@ namespace {
             return coops.product().choice;
           },
           [](const view::UsgsChoice& usgs) -> ChartParameter {
+            const auto* const menu =
+                std::get_if<view::UsgsSeriesMenu>(&usgs.series);
             const auto chosen =
-                usgs.series ? usgs.series->chosen_series() : std::nullopt;
+                menu != nullptr ? menu->chosen_series() : std::nullopt;
             return chosen ? ChartParameter{*chosen} : ChartParameter{};
           },
           [&shown](const view::NdbcChoice&) -> ChartParameter {

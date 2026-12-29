@@ -1561,7 +1561,9 @@ fetch again. The sink adopts (it never returns `SeriesFirst`) and does not throw
   set's instants, and sends nothing. `restore_range(asked, at)` settles the set at the instants it was
   saved with. Asked for again later, the same range has those instants again, as long as a member
   has a given answer of them. A first member with an answer brings the answer's instants. `refresh()`
-  and `retry(id)` set the answers aside.
+  and `retry(id)` ask the network. A member that gets nothing takes its answer again, and
+  `not_refreshed(id)` says why; after a refresh of a Latest range the whole set goes back, and only
+  when no member got data.
 - `SelectionFetch` is the `Selection`/`Query` adapter over one `StationFetch`; its sink calls
   `Query::adopt`.
 - `CompareData`'s sink calls `CompareSet::adopt`.

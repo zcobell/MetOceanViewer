@@ -27,6 +27,7 @@
 #include "mov/view/range_preset.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
+#include "saved_answer_support.hpp"
 
 namespace {
 
@@ -137,6 +138,48 @@ TEST_CASE("the same custom range asks again for who has no data",
   CHECK(std::holds_alternative<SettlingRange>(rig.range()));
   rig.time.advance(CompareData::range_settle);
   CHECK_FALSE(rig.on_its_way(late));
+}
+
+TEST_CASE("over a session's instants the field shows those",
+          "[app][compare_range][saved_answers]") {
+  const auto level =
+      mov::test::app::answered(mov::test::app::saved_pensacola());
+  const core::QueryRange asked = level->parts().range;
+  const core::TimeRange at = level->parts().at;
+  Rig rig;
+  const QString preset = rig.query.rangeText();
+  rig.time.advance(std::chrono::days{90});
+  rig.saved.replace({level});
+  rig.add(pensacola());
+  rig.turn();
+  REQUIRE(rig.land());
+  const auto shows_saved = [&] {
+    CHECK(rig.field.rangeIndex() == static_cast<int>(view::range_row(asked)));
+    CHECK(rig.field.rangeStartMs() == QVariant{ms(at.begin())});
+    CHECK(rig.field.rangeEndMs() == QVariant{ms(at.end())});
+    CHECK(rig.field.rangeText() == "Sep 28 – Oct 1");
+    CHECK(rig.field.rangeDescription().contains("Oct 1, 2026"));
+    CHECK(rig.field.presetSpans().at(rig.field.rangeIndex()).contains("Oct 1"));
+  };
+  shows_saved();
+  // Of the other presets now is the end still.
+  CHECK(rig.field.presetSpans().front().endsWith("now"));
+  // Asked for again it settles at the same.
+  rig.field.chooseRange(0);
+  rig.time.advance(CompareData::range_settle);
+  CHECK(rig.field.rangeText() != "Sep 28 – Oct 1");
+  rig.field.chooseRange(static_cast<int>(view::range_row(asked)));
+  shows_saved();
+  rig.time.advance(CompareData::range_settle);
+  shows_saved();
+  // Refreshed it is of now.
+  rig.told = 0;
+  rig.compare->refresh();
+  CHECK(rig.told > 0);
+  CHECK(rig.field.rangeText() == preset);
+  const auto now = core::range_at(asked, rig.time.now());
+  REQUIRE(now.has_value());
+  CHECK(rig.field.rangeEndMs() == QVariant{ms(now->end())});
 }
 
 TEST_CASE("a day is offered when one member can have data on it",

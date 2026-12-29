@@ -6,6 +6,7 @@
 #include <QObject>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <variant>
@@ -21,6 +22,7 @@
 #include "mov/core/time.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/saved_answer.hpp"
 
 namespace mov::app {
 
@@ -44,6 +46,12 @@ struct SelectionFetchSources {
   SavedAnswers& saved;
 };
 
+/// Who is asked first.
+enum class AskFirst : std::uint8_t {
+  session,  ///< the open session's answers, and without one the network
+  network,  ///< a Refresh or a Retry: newer data than the session's are wanted
+};
+
 /// The fetch of the selected station's data (docs/gui-design.md §4.3).
 ///
 /// - Selection::changed stops the current fetch at once (a result for the
@@ -63,14 +71,18 @@ struct SelectionFetchSources {
 ///   Query::adopt (the StationFetch's sink), and the data request is the
 ///   query's after the adoption.
 /// - **Saved answers** (SavedAnswers, docs/phase6-design.md §5). Before
-/// anything
-///   is sent, a restart looks for the session's answer to the query's question
-///   (view::question_of), and with one ends Restored. It has the USGS site's
-///   series too, which go to Query::adopt. A site whose series had to be
-///   fetched is looked up again once its series, and so its question, are
-///   known. While an answer is shown, an edit is compared with its question and
-///   not with a request: a catalog that lands changes nothing then, nor does
-///   the time.
+///   anything is sent, a restart takes a USGS site's series from the session,
+///   which go to Query::adopt, and looks for the session's answer to the
+///   query's question (view::question_of): with one it ends Restored. A site
+///   whose series had to be fetched is looked up again once they, and so its
+///   question, are known. While an answer is shown, an edit is compared with
+///   its question and not with a request: a catalog that lands changes nothing
+///   then, nor does the time.
+/// - **retry()** asks the network, whatever the session has, and goes on doing
+///   so while the question stays the same: also when the site's series come
+///   first, or a catalog lands before the request can be made. Newer data are
+///   told of (SavedAnswers::newer_came). Another question, a selection,
+///   cancel() and show_saved() end that.
 /// - cancel() stops the fetch in flight or the restart due this turn. With a
 ///   saved answer to the question it ends Restored: the user is where they were
 ///   before they asked for newer data.
@@ -105,11 +117,12 @@ class SelectionFetch : public QObject {
   /// Stops the fetch in flight, or the restart due this turn, and ends it
   /// Cancelled, or Restored; nothing when neither is there.
   void cancel();
-  /// Fetches the current selection and query again, now, from the network: a
-  /// saved answer to them is set aside.
+  /// Fetches the current selection and query again, now, from the network,
+  /// whatever is shown: also in place of a saved answer, so that a "Refresh" of
+  /// the shown data needs no more than this.
   void retry();
 
-  /// Whether a saved answer to the query's question was set aside, for
+  /// Whether the session has an answer to the query's question, for
   /// show_saved().
   [[nodiscard]] bool has_saved() const;
   /// Ends Restored with that answer, now; nothing without one.
@@ -155,15 +168,18 @@ class SelectionFetch : public QObject {
   /// Stops the fetch now and restarts it on the zero-delay timer.
   void schedule_restart();
   void restart();
-  /// The saved answer to the query's question, once the query has adopted the
-  /// USGS site's series that came with it; null for none.
-  [[nodiscard]] SharedAnswer saved_answer();
-  /// Stops the fetch and ends Restored with saved_answer(); false, and nothing
-  /// done, without one. Nothing may follow a true: a slot of the outcome may
-  /// have started another fetch.
+  /// The query's question; of a USGS site whose series are not known yet the
+  /// one it has with the session's, if it has them.
+  [[nodiscard]] std::optional<view::Question> question() const;
+  /// Has the query adopt the session's series of a USGS site that waits for
+  /// them.
+  void adopt_saved_series();
+  /// Stops the fetch and ends Restored with the session's answer to the query's
+  /// question; false, and nothing done, without one. Nothing may follow a true:
+  /// a slot of the outcome may have started another fetch.
   [[nodiscard]] bool give_saved();
   /// The sink of station_: adopts `series` into the query and returns the
-  /// query's request at `now`, or gives the saved answer to it.
+  /// query's request at `now`.
   [[nodiscard]] view::EditedRequest adopt(
       const core::StationId<core::provider::Usgs>& station,
       core::usgs::SiteSeries series, core::Time now);
@@ -173,6 +189,11 @@ class SelectionFetch : public QObject {
   const Clock* clock_;
   StationFetch station_;
   std::unique_ptr<Timer> restart_timer_;
+  /// Of the next restart, and of the fetch under way.
+  AskFirst first_ = AskFirst::session;
+  /// What the last restart asked, with a USGS site's series once they are here;
+  /// nullopt with nothing selected.
+  std::optional<view::Question> asked_;
   /// The last fetch ended in data.
   bool fetched_ = false;
   /// The answer that the last one ended in, Restored; else null.

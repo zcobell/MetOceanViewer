@@ -158,6 +158,9 @@ RangeField::RangeOutcome RangeField::setCustomRange(qint64 startMs,
 }
 
 std::optional<core::TimeRange> RangeField::covered() const {
+  if (const auto theirs = session_instants()) {
+    return theirs;
+  }
   const auto range = core::range_at(asked_range(), clock_->now());
   return range ? std::optional{*range} : std::nullopt;
 }
@@ -203,7 +206,8 @@ int RangeField::rangeIndex() const {
 }
 
 QString RangeField::rangeText() const {
-  if (const auto preset = view::preset_of(asked_range())) {
+  const auto preset = view::preset_of(asked_range());
+  if (preset and not session_instants()) {
     return to_qstring(view::info(*preset).label);
   }
   const auto range = covered();
@@ -220,7 +224,7 @@ QString RangeField::rangeText() const {
 
 QString RangeField::rangeDescription() const {
   QString name = rangeNames().at(rangeIndex());
-  if (view::preset_of(asked_range())) {
+  if (view::preset_of(asked_range()) and not session_instants()) {
     // No bounds: they move with the clock, and this text does not.
     return QStringLiteral("%1, up to now").arg(name);
   }
@@ -299,9 +303,15 @@ QString RangeField::note_of(view::DayProblem problem) const {
 
 QStringList RangeField::presetSpans() const {
   const core::Time now = clock_->now();
+  const auto theirs = session_instants();
   const auto spans =
       view::range_preset_table |
       std::views::transform([&](const view::RangePresetInfo& row) {
+        if (theirs and view::range_of(row.preset) == asked_range()) {
+          return QStringLiteral("%1 – %2").arg(
+              bound_text(theirs->begin(), false),
+              bound_text(theirs->end(), false));
+        }
         const auto range = core::range_at(view::range_of(row.preset), now);
         return range ? QStringLiteral("%1 – now")
                            .arg(bound_text(range->begin(), false))

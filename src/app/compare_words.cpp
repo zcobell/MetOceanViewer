@@ -57,8 +57,10 @@ namespace {
       why);
 }
 
-/// Why `subject` has no line; empty for a Drawn.
-[[nodiscard]] QString state_text(const RowSubject& subject) {
+/// Why a member in `standing`, of what `subject` says besides, has no line;
+/// empty for a Drawn.
+[[nodiscard]] QString state_text(const MemberStanding& standing,
+                                 const RowSubject& subject) {
   return std::visit(
       core::Overloaded{
           [](const Waiting&) { return progress_words({}); },
@@ -87,11 +89,11 @@ namespace {
             return stalled_words(subject.source).title;
           },
           [](const Cancelled&) { return QStringLiteral("Cancelled"); }},
-      subject.standing);
+      standing);
 }
 
 /// What `subject`'s line does not say, or why there is none; mostly empty.
-[[nodiscard]] QString note_text(const RowSubject& subject,
+[[nodiscard]] QString line_note(const RowSubject& subject,
                                 const QTimeZone& zone) {
   if (const auto* const elsewhere = std::get_if<Elsewhere>(&subject.standing)) {
     return QStringLiteral("Its values: %1")
@@ -111,6 +113,27 @@ namespace {
     return not_yet_verified_words();
   }
   return {};
+}
+
+/// RowText::note: what was asked in vain first, then what `subject`'s line does
+/// not say.
+[[nodiscard]] QString note_text(const RowSubject& subject,
+                                const QTimeZone& zone) {
+  QStringList notes;
+  if (subject.not_refreshed) {
+    const auto ended =
+        std::visit([](const auto& end) { return MemberStanding{end}; },
+                   *subject.not_refreshed);
+    notes
+        << QStringLiteral("Not refreshed: %1").arg(state_text(ended, subject));
+  }
+  if (subject.gone) {
+    notes
+        << QStringLiteral("No longer offers %1").arg(gone_label(*subject.gone));
+  }
+  notes << line_note(subject, zone);
+  notes.removeAll(QString{});
+  return notes.join(QStringLiteral(" · "));
 }
 
 /// RowText::parts, of a row whose state is `state`.
@@ -164,7 +187,7 @@ namespace {
 
 RowText row_text(const RowSubject& subject, const QLocale& locale,
                  const QTimeZone& zone, core::Time now) {
-  const QString state = state_text(subject);
+  const QString state = state_text(subject.standing, subject);
   RowText text{.parts = parts_of(subject, state),
                .peak = {},
                .peak_time = {},
@@ -266,6 +289,11 @@ QString unit_line(const ChartContent& chart) {
   }
   return to_qstring(view::unit_line(
       chart.series()[panes.front().series.front()].series->series().meta()));
+}
+
+QString saved(core::Time fetched, const QLocale& locale, const QTimeZone& zone,
+              core::Time now) {
+  return QStringLiteral("Saved %1").arg(time_text(locale, fetched, zone, now));
 }
 
 QString loaded(std::size_t answered, std::size_t members) {

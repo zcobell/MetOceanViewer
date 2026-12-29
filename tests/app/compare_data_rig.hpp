@@ -133,7 +133,8 @@ struct CompareDataRig : DetailsRig {
   }
 
   QObject context;
-  mov::app::CompareSet set{query, {.catalogs = layers, .projects = projects}};
+  mov::app::CompareSet set{
+      query, {.catalogs = layers, .projects = projects, .answers = &saved}};
   std::map<mov::app::MemberId, int> changes;
   int ranges = 0;
   bool told_inside_set = false;

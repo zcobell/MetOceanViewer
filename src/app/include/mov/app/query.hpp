@@ -16,6 +16,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/range_field.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/coops.hpp"
@@ -37,8 +38,10 @@ namespace mov::app {
 /// edits by row, and says what changed. The Parameter and Datum menus are list
 /// models that every change of the state refreshes.
 ///
-/// - The selection's change starts the station's choice at its defaults
-///   (view::start_choice), or at start_with's; the range carries over.
+/// - The selection's change starts the station's choice at start_with's; or at
+///   the one that the open session has of it (SavedAnswers::choice_of,
+///   docs/phase6-design.md §5), with the datum picked since it was opened; or
+///   at its defaults (view::start_choice). The range carries over.
 ///   SelectionFetch hears Selection::changed itself; here only the menus'
 ///   NOTIFYs and stationChanged() (the bar's popups close) are emitted.
 /// - requestEdited(): the user edited the range, product, datum or USGS
@@ -83,11 +86,11 @@ class Query : public RangeField {
   Q_PROPERTY(QString goneNote READ goneNote NOTIFY choiceChanged FINAL)
 
  public:
-  /// Each reference must outlive the object. `display` gives the zone of
-  /// the range's texts and days.
+  /// Each reference must outlive the object. `saved` are the open session's
+  /// answers; `display` gives the zone of the range's texts and days.
   Query(const Selection& selection, const StationLayers& layers,
-        const Clock& clock, const DisplaySetting& display,
-        QObject* parent = nullptr);
+        const SavedAnswers& saved, const Clock& clock,
+        const DisplaySetting& display, QObject* parent = nullptr);
   Query(const Query&) = delete;
   Query& operator=(const Query&) = delete;
   Query(Query&&) = delete;
@@ -110,6 +113,11 @@ class Query : public RangeField {
       const noexcept {
     return picked_datum_;
   }
+  /// `station` as the open session has it, and what is no longer offered of it;
+  /// nullopt when it has none. A datum picked since the session was opened goes
+  /// before the saved one, where the station serves it.
+  [[nodiscard]] std::optional<view::Relisted<view::MemberChoice>>
+  saved_choice_of(const view::StationRef& station) const;
 
   /// Installs USGS site `station`'s series (the selection's fetch has
   /// them: SeriesFirst). Ignored unless `station` is the selected site.
@@ -158,13 +166,15 @@ class Query : public RangeField {
   void fetch(const core::QueryRange& range) override;
 
  private:
-  /// Replaces the station's choice (not a user edit) and notifies the
-  /// menus. `gone` is what it was to be and is not.
-  void set_station(view::StationChoice station,
-                   std::optional<view::NoLongerOffered> gone = std::nullopt);
+  /// Replaces the station's choice (not a user edit) and what is gone of it,
+  /// and notifies the menus.
+  void set_station(view::Relisted<view::StationChoice> station);
   /// `choice` with the menus of the installed catalog, if there is one.
-  [[nodiscard]] view::StationChoice listed(
+  [[nodiscard]] view::Relisted<view::StationChoice> listed(
       const view::StationChoice& choice) const;
+  /// What station `selected` starts at, but for start_with.
+  [[nodiscard]] view::Relisted<view::StationChoice> start_of(
+      const std::optional<view::StationRef>& selected) const;
   /// The user chose, unless `effect` says that there was no such row: the note
   /// of what is gone goes.
   void forget_gone(view::EditEffect effect);
@@ -182,8 +192,11 @@ class Query : public RangeField {
 
   const Selection* selection_;
   const StationLayers* layers_;
+  const SavedAnswers* saved_;
   view::RequestState request_;
   std::optional<core::coops::Datum> picked_datum_;
+  /// picked_datum_ was picked since the session was opened.
+  bool picked_since_opening_ = false;
   std::optional<view::NoLongerOffered> gone_;
   /// start_with's, until the next selection.
   std::optional<view::MemberChoice> next_;

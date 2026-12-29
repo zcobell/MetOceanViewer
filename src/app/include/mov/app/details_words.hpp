@@ -37,5 +37,7 @@ namespace mov::app {
                                         const QString& provider);
 /// A CO-OPS station whose menus are not known.
 [[nodiscard]] Message unlisted_words(view::UnlistedReason reason);
+/// What a station no longer offers, as its menu named it.
+[[nodiscard]] QString gone_label(const view::NoLongerOffered& gone);
 
 }  // namespace mov::app

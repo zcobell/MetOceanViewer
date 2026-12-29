@@ -100,7 +100,8 @@ struct DetailsRig {
   mov::app::ProjectLayerListModel projects;
   mov::app::SettingsStore settings{view::UserSettings{}};
   mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::Query query{selection, layers, time, display};
+  mov::app::SavedAnswers saved;
+  mov::app::Query query{selection, layers, saved, time, display};
 
   /// The display inputs now.
   [[nodiscard]] mov::app::DisplayInputs inputs() const {
@@ -113,7 +114,6 @@ struct DetailsRig {
       s.preferences.display.zone = zone;
     });
   }
-  mov::app::SavedAnswers saved;
   mov::app::SelectionFetch fetch{
       {.selection = selection, .query = query, .saved = saved},
       providers.refs(),

@@ -11,6 +11,7 @@
 
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/query.hpp"
+#include "mov/core/required.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/edit_effect.hpp"
@@ -32,7 +33,7 @@ struct CoopsWish {
   core::coops::ProductChoice product;
   /// Kept while the product takes none (CoopsChoice::choose_datum).
   core::coops::Datum datum;
-  DatumBy datum_by = DatumBy::by_default;
+  core::Required<DatumBy> datum_by;
   friend bool operator==(const CoopsWish&, const CoopsWish&) = default;
 };
 

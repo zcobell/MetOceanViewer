@@ -7,11 +7,15 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <variant>
 #include <vector>
 
 #include "mov/core/geo.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -27,17 +31,25 @@ using SharedAnswer = std::shared_ptr<const view::SavedAnswer>;
 /// Whoever is about to fetch asks here first (find), and with an answer it
 /// sends nothing:
 ///
-/// | Who            | Where                                              |
-/// |----------------|----------------------------------------------------|
-/// | SelectionFetch | its restart, and once a USGS site's series are here |
-/// | CompareData    | a member's start, likewise                         |
+/// | Who            | Where                                                  |
+/// |----------------|--------------------------------------------------------|
+/// | SelectionFetch | its restart                                            |
+/// | CompareData    | a member's start, and once its USGS site's series come |
 ///
-/// An answer is in one of three standings, one for all answers to a question:
-/// - **given**: find() has it.
-/// - **aside**: a Refresh or a Retry asks the network the question instead.
-///   put_back() makes it given again, when that brought nothing.
-/// - **spent**: the network has answered. An older answer never takes the place
-///   of a newer one, so it is not given any more. It still names its station.
+/// **An older answer never takes the place of a newer one.** Whoever gets newer
+/// data says so (newer_came), and from then on:
+/// - no answer to that question over the same instants is given to anyone;
+/// - one over other instants, as of "the latest 3 days" of the day of saving,
+///   is given only to who names those instants: the compared stations, which
+///   are all shown over the same ones.
+///
+/// **To pass the table by is the asker's own affair**: one that a Refresh or a
+/// Retry sends to the network does not call find(), and when that brings
+/// nothing it calls find() again. Nothing is set aside here, so no asker takes
+/// or gives back another's answer.
+///
+/// Whatever became of its answer, a station keeps its name, place, choice and
+/// USGS series here.
 ///
 /// Asking takes time in the number of answers: a session has one for each
 /// station that was shown, not one for each station of a catalog.
@@ -68,39 +80,47 @@ class SavedAnswers : public QObject {
   /// The answer given to `asked`; null for none. Of several, over other
   /// instants, the first of replace()'s.
   [[nodiscard]] SharedAnswer find(const view::Question& asked) const;
-  /// The same over the instants `at`: for the compared stations, whose data are
-  /// all of the same ones.
+  /// The same over the instants `at`: for the compared stations.
   [[nodiscard]] SharedAnswer find(const view::Question& asked,
                                   const core::TimeRange& at) const;
 
-  /// The network is asked instead: the answers given to `asked` are set aside.
-  void set_aside(const view::Question& asked);
-  /// Gives again what was set aside; whether anything was.
-  bool put_back(const view::Question& asked);
-  /// Whether put_back() has something to give.
-  [[nodiscard]] bool is_aside(const view::Question& asked) const;
-  /// The network has answered `asked`: no saved answer to it is given again.
-  void spend(const view::Question& asked);
+  /// Newer data than any saved ones have come to answer `asked`, over the
+  /// instants `at` (the class comment).
+  void newer_came(const view::Question& asked, const core::TimeRange& at);
 
-  /// `station` as saved, whatever the standing of its answer; nullopt when the
-  /// session has none of it.
+  /// `station` as saved; nullopt when the session has no answer of it.
   [[nodiscard]] std::optional<Place> place_of(
       const view::StationRef& station) const;
+  /// What was picked of `station`, over `range` where the session has that;
+  /// nullopt when it has no answer of the station.
+  [[nodiscard]] std::optional<view::SavedChoice> choice_of(
+      const view::StationRef& station, const core::QueryRange& range) const;
+  /// The series that `choice` (a StationChoice or a MemberChoice) waits for,
+  /// when it is of a USGS site that the session has them of; else null. Good
+  /// until replace().
+  template <class Choice>
+  [[nodiscard]] const view::UsgsAnswer* series_for(const Choice& choice) const {
+    const auto* const usgs = std::get_if<view::UsgsChoice>(&choice);
+    return usgs != nullptr and
+                   std::holds_alternative<view::UsgsPending>(usgs->series)
+               ? site_of(usgs->station)
+               : nullptr;
+  }
 
  Q_SIGNALS:
   /// The answers are another session's.
   void replaced();
 
  private:
-  enum class Standing : std::uint8_t { given, aside, spent };
+  [[nodiscard]] const view::UsgsAnswer* site_of(
+      const core::StationId<core::provider::Usgs>& station) const;
+
+  /// What newer data have come since, in rising order: the higher stays.
+  enum class Newer : std::uint8_t { none, other_instants, same_instants };
   struct Entry {
     SharedAnswer answer;
-    Standing standing = Standing::given;
+    Newer newer = Newer::none;
   };
-
-  /// Gives every answer to `asked` that is in `from` the standing `to`; whether
-  /// there was one.
-  bool move_all(const view::Question& asked, Standing from, Standing to);
 
   std::vector<Entry> entries_;
 };

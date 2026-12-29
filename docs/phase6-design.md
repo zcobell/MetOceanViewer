@@ -563,8 +563,8 @@ second place to keep in step:
 - `CoopsUnlisted` gains `optional<CoopsWish{ProductChoice, Datum, DatumBy}>`. `relist` hands it to
   the catalog's entry as `CoopsChoice` already does for a kept choice (`coops_choice.hpp`,
   `choose_in`).
-- `UsgsChoice` gains `optional<usgs::ByParameter>`, which `adopt_series` gives `UsgsSeriesMenu::adopt`
-  as the row to keep.
+- `UsgsChoice` is either `UsgsPending{optional<usgs::ByParameter> wish}` or its `UsgsSeriesMenu`;
+  `adopt_series` gives the wish to `UsgsSeriesMenu::adopt` as the row to keep.
 - `view::saved_choice(MemberChoice) -> SavedChoice` is total: a resolved choice gives its product,
   parameter or column, an unresolved one its wish, unchanged. So saving before a catalog has landed
   loses nothing. `view::from_saved(SavedChoice)` gives the unresolved choice.
@@ -572,10 +572,16 @@ second place to keep in step:
 ```cpp
 using SavedChoice = std::variant<SavedCoops, SavedUsgs, NdbcChoice, ProjectStation>;
 struct Question { core::QueryRange range; SavedChoice choice; };   // the range as asked: "Latest 7 days"
-struct SavedAnswer { Question asked; core::TimeRange at; core::Time fetched;
-                     core::StationText name; core::Location location;
-                     std::optional<core::usgs::SiteSeries> site;   // USGS: the menu
-                     std::vector<view::SeriesInput> inputs; };     // NDBC: every column
+
+struct CoopsAnswer { StationId<Coops> station; CoopsWish wish; };
+struct UsgsAnswer  { StationId<Usgs> station; usgs::ByParameter series; usgs::SiteSeries site; };  // the menu
+using AnsweredChoice = std::variant<CoopsAnswer, UsgsAnswer, NdbcChoice>;   // no project station
+struct SavedAnswerParts { core::QueryRange range; AnsweredChoice choice;
+                          core::TimeRange at; core::Time fetched;
+                          core::StationText name; core::Location location;
+                          std::vector<SeriesInput> inputs; };      // NDBC: every column
+class SavedAnswer { static std::expected<SavedAnswer, SavedAnswerError> make(SavedAnswerParts);
+                    const SavedAnswerParts& parts(); const Question& asked(); };
 ```
 
 **The rule.** *Two questions are the same when the range asked for and the choice are equal,
@@ -601,12 +607,13 @@ Open, is given to the three that fetch. Each asks it at the one place where it w
   and when none has it any more.
 - **USGS** menus are made from `site`, so the parameter can be changed; another parameter fetches.
 
-**When it ends.** Refresh and Retry pass the table by and take the question out of it. When they
-fail, Details shows the error as always, with "Show the saved data", which puts the answer back.
-Another question (another station, product, datum or range) fetches as usual, and coming back to the
-first gives the saved answer again. When a new catalog no longer offers the saved product or
-datum, the choice falls to the default as today; that is another question, so it is fetched, and a
-note says which product is gone. It is the only case in which opening leads to a request.
+**When it ends.** Refresh and Retry ask the network, whatever the table has. When they bring nothing,
+Details shows the error as always, with "Show the saved data"; Compare shows the saved answer again,
+and the row says why. Another question (another station, product, datum or range) fetches as usual,
+and coming back to the first gives the saved answer again. When a new catalog no longer offers the
+saved product or datum, the choice falls to the default as today; that is another question, so it is
+fetched, and a note says which product is gone, in Details and in the compared station's row. It is
+the only case in which opening leads to a request.
 
 **What a save writes:** the answers of what is shown then: Details, the compared stations, the pair.
 
@@ -617,9 +624,35 @@ menu; "Latest" opened a year later; the same gauge in Details and in Compare on 
 with its own answer; Refresh, its failure, and the way back; a product that is gone.
 
 **As built (P5).** As above, and:
-- **Standing.** A Refresh or a Retry sets an answer *aside*, for "Show the saved data". Once Details
-  has newer data the answer is *spent*: it is not given again, for a newer answer never gives way to
-  an older one. It still names its station.
+- **`SavedAnswer::make`** refuses instants that are not the range's: a `Between` must be them, a
+  `Latest` as long as they are. The question is made of the parts, so the two cannot differ.
+  `app::saved_answer(arrival, name, location)` makes the answer of what is shown, under the question
+  that the arrival itself carries (`FetchedArrival::asked`).
+- **Newer data** (`SavedAnswers::newer_came(question, at)`), from Details or from Compare, take the
+  answer out of use for good, for an older answer never follows a newer one. An answer over the same
+  instants is given to nobody any more. One over other instants is given only to who asks for those
+  (`find(question, at)`): Details' three days until now do not take the curve from a comparison that
+  stands at the session's three days.
+- **Nothing is set aside in the table.** Who asks the network first (`AskFirst::network`) remembers it
+  for that fetch alone and does not look into the table, not even when a USGS site's series come or
+  a catalog lands. Whoever gets nothing looks again. So Details and Compare cannot put back what the
+  other one asked for.
+- **Coming back to a station.** A station of the session that is selected, or added to Compare,
+  starts at its saved choice, the one over the query's range if it has several, and a USGS site with
+  its saved series. That holds for as long as the session is open, also after newer data came. A datum
+  that the user picked since the session was opened goes first where the station serves it (decision
+  153).
+- **"Latest" in Compare is the session's** until newer data come: the set's instants are the saved
+  ones, the Range field shows those days instead of the preset's name, and the footer says "Saved …",
+  the time of the oldest answer shown. "Fetch range" over the same range asks again for the members
+  whose answer stopped short of it, as in Details.
+- **A Refresh of Compare** over a Latest range asks for the instants of now. If no station gets
+  data, by failure or Cancel, the set goes back to the session's instants and every station to its
+  answer. Once one station has its data the set stays at now: a station that failed shows its error,
+  since its answer is over other instants and would be drawn beside data of another time. Over a
+  fixed range, and after a Retry, each station goes back for itself. "No data" counts as nothing.
+- **The seam for a Refresh button** is `SelectionFetch::retry()` and `CompareData::refresh()`. Both are
+  complete and tested; whether there is a button, and where, is the owner's to decide.
 - **What does not count** in a question, besides the NDBC column: who chose the datum, and the datum
   of a product that takes none. Neither changes a request.
 - **Several answers to one question** may differ in their instants (Details' and Compare's of one
@@ -627,11 +660,11 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   takes only one over its own instants.
 - **The order of a restore** (P14): `SavedAnswers::replace`, then `Query` and `Selection`, then
   `CompareSet::put_back` and `CompareData::restore_range`, in one turn.
-- `app::saved_answer` makes the answer of what is shown.
 - The footer uses the app's own date style, "Saved Dec 20, 14:05", with the year when it is another.
 - `DatumBy::follows_run` is stored and compared like the others; nothing sets it before P9. The USGS
   choice has no `DatumBy` yet.
-- Compare has no way back to a saved answer after a Refresh that failed; Details has the button.
+- **A save while newer data are being asked for** (P14) writes the saved answers of what is asked, as
+  they are what can be shown. It may also share the `RawSeries` instead of copying it.
 - `PairFetch` (P10) is to ask the table as the other two do.
 
 ---

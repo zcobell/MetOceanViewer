@@ -392,7 +392,7 @@ TEST_CASE("a USGS member adopts its site's series, then has its data",
   REQUIRE(member != nullptr);
   const auto* const site = std::get_if<view::UsgsChoice>(&member->choice);
   REQUIRE(site != nullptr);
-  CHECK(site->series.has_value());
+  CHECK(std::holds_alternative<view::UsgsSeriesMenu>(site->series));
   CHECK(rig.fetched(id).request.station ==
         view::station_choice(member->choice));
 }
@@ -503,7 +503,8 @@ TEST_CASE("a row says each state it does not draw as it is",
   CHECK(as_is(NotOffered{.problem = core::RangeOutOfBounds{}}));
   CHECK(as_is(mov::app::Unlisted{
       .station = {.station = std::get<view::CatalogRef<Coops>>(pensacola()).id,
-                  .reason = view::UnlistedReason::not_in_catalog}}));
+                  .reason = view::UnlistedReason::not_in_catalog,
+                  .wish = std::nullopt}}));
   CHECK(as_is(Stalled{}));
   CHECK(as_is(Cancelled{}));
   CHECK(as_is(
@@ -1638,188 +1639,6 @@ TEST_CASE("the selected station behind silent compared ones is told in time",
 
 // ---- Stress ----
 
-// ---- The open session's answers ----
-
-namespace {
-
-/// The members that a session kept, as its comparison is put back.
-void put_back(Rig& rig, const std::vector<SharedAnswer>& answers) {
-  mov::app::KeptMembers kept;
-  std::ranges::transform(answers, kept.begin(), [](const SharedAnswer& a) {
-    return mov::app::KeptMember{.choice = view::from_saved(a->asked.choice),
-                                .shown = true};
-  });
-  rig.set.put_back(kept);
-}
-
-/// The saved answer that member `id` shows; null when it shows a fetch's data.
-[[nodiscard]] SharedAnswer shown_answer(const Rig& rig, MemberId id) {
-  return mov::app::saved_in(rig.fetched(id));
-}
-
-constexpr core::coops::ProductChoice hourly_observed =
-    core::coops::ObservedLevel{.series = core::coops::Observed::hourly};
-
-}  // namespace
-
-TEST_CASE("a restored comparison takes the session's answers",
-          "[app][compare_data][saved_answers]") {
-  const std::vector<SharedAnswer> answers{
-      answered(saved_pensacola(hourly_observed)), answered(saved_river()),
-      answered(saved_buoy())};
-  const bool catalog_first = GENERATE(true, false);
-  INFO("catalog first " << catalog_first);
-  Rig rig{hang, fetch::RetryPolicy::defaults(), catalog_first};
-  rig.time.advance(std::chrono::days{365});
-  rig.saved.replace(answers);
-  put_back(rig, answers);
-  const view::SavedAnswer& any = *answers.front();
-  rig.compare->restore_range(any.asked.range, any.at);
-  // As it was asked for, over the instants of then.
-  const CompareRange saved =
-      SettledRange{.asked = any.asked.range, .at = any.at};
-  CHECK(rig.range() == saved);
-  rig.turn();
-  REQUIRE(rig.land());
-  const auto all_saved = [&] {
-    for (std::size_t i = 0; i < answers.size(); ++i) {
-      CAPTURE(i);
-      const Member& member = must(rig.set.members()[i]);
-      CHECK(shown_answer(rig, member.id) == answers[i]);
-      CHECK(view::saved_choice(member.choice) == answers[i]->asked.choice);
-    }
-    CHECK(rig.sent() == 0);
-  };
-  all_saved();
-  // The catalog, which lands after them or again, changes no question.
-  rig.layers.install<Coops>(layer_of<Coops>(mov::test::app::coops_stations()));
-  rig.turn();
-  REQUIRE(rig.land());
-  all_saved();
-
-  SECTION("another range and back: the saved instants") {
-    rig.compare->set_range(settled_range());
-    rig.time.advance(CompareData::range_settle);
-    REQUIRE(mov::test::drive_until([&] { return rig.sent() > 0; }, 10s));
-    rig.compare->set_range(any.asked.range);
-    rig.time.advance(CompareData::range_settle);
-    REQUIRE(rig.land());
-    CHECK(rig.range() == saved);
-    const std::size_t sent = rig.sent();
-    CHECK(shown_answer(rig, must(rig.set.members()[0]).id) == answers[0]);
-    CHECK(shown_answer(rig, must(rig.set.members()[1]).id) == answers[1]);
-    rig.time.advance(1h);
-    CHECK(rig.sent() == sent);
-  }
-  SECTION("its own signals told nothing while the set was telling") {
-    CHECK_FALSE(rig.told_inside_set);
-  }
-}
-
-TEST_CASE("one gauge in Details and compared, on two datums",
-          "[app][compare_data][saved_answers]") {
-  const SharedAnswer above_navd =
-      answered(saved_pensacola(hourly_observed, core::coops::Datum::navd88));
-  const SharedAnswer above_mhhw =
-      answered(saved_pensacola(hourly_observed, core::coops::Datum::mhhw));
-  Rig rig{hang};
-  rig.time.advance(48h);
-  rig.saved.replace({above_navd, above_mhhw});
-  mov::test::app::restore_choice(rig, above_navd->asked.choice);
-  put_back(rig, {above_mhhw});
-  rig.compare->restore_range(above_mhhw->asked.range, above_mhhw->at);
-  rig.turn();
-  REQUIRE(rig.settle());
-  REQUIRE(rig.land());
-  const MemberId id = must(rig.set.members()[0]).id;
-  CHECK(shown_answer(rig, id) == above_mhhw);
-  const auto* const details = std::get_if<Ready>(&rig.details.state());
-  REQUIRE(details != nullptr);
-  CHECK(source_of(details->arrival) == mov::app::SeriesSource{above_navd});
-  CHECK(rig.sent() == 0);
-}
-
-TEST_CASE("the first station compared brings its saved instants",
-          "[app][compare_data][saved_answers]") {
-  const SharedAnswer level = answered(saved_pensacola(hourly_observed));
-  Rig rig{hang};
-  rig.time.advance(48h);
-  rig.saved.replace({level});
-  mov::test::app::restore_choice(rig, level->asked.choice);
-  REQUIRE(rig.settle());
-  const MemberId id = rig.add(pensacola());
-  rig.turn();
-  REQUIRE(rig.land());
-  CHECK(rig.range() == CompareRange{SettledRange{.asked = level->asked.range,
-                                                 .at = level->at}});
-  CHECK(shown_answer(rig, id) == level);
-  // Details' display, not one of its own.
-  CHECK(rig.ready(id).shown == std::get<Ready>(rig.details.state()).shown);
-  CHECK(rig.sent() == 0);
-}
-
-TEST_CASE("a restored comparison asks the network when it is told to",
-          "[app][compare_data][saved_answers]") {
-  const std::vector<SharedAnswer> answers{
-      answered(saved_pensacola(hourly_observed)), answered(saved_buoy())};
-  Rig rig{answer};
-  rig.time.advance(5h);
-  rig.saved.replace(answers);
-  put_back(rig, answers);
-  const view::SavedAnswer& any = *answers.front();
-  rig.compare->restore_range(any.asked.range, any.at);
-  const MemberId level = must(rig.set.members()[0]).id;
-  const MemberId waves = must(rig.set.members()[1]).id;
-
-  SECTION("Refresh: all, over the instants of now") {
-    rig.turn();
-    REQUIRE(rig.land());
-    REQUIRE(rig.sent() == 0);
-    rig.compare->refresh();
-    rig.turn();
-    REQUIRE(rig.land());
-    CHECK(shown_answer(rig, level) == nullptr);
-    CHECK(shown_answer(rig, waves) == nullptr);
-    CHECK(instants_of(rig.range()) ==
-          core::range_at(any.asked.range, rig.time.now()));
-  }
-  SECTION("Retry of one that was stopped: over the instants of all") {
-    rig.compare->cancel(level);
-    rig.turn();
-    REQUIRE(rig.land());
-    CHECK(rig.shows<Cancelled>(level));
-    REQUIRE(rig.sent() == 0);
-    rig.compare->retry(level);
-    rig.turn();
-    REQUIRE(rig.land());
-    CHECK(shown_answer(rig, level) == nullptr);
-    CHECK(shown_answer(rig, waves) == answers[1]);
-    CHECK(instants_of(rig.range()) == any.at);
-  }
-}
-
-TEST_CASE("a compared site's series come, and its answer with them",
-          "[app][compare_data][saved_answers]") {
-  const SharedAnswer whole = answered(saved_river());
-  view::SavedAnswer without = *whole;
-  without.site.reset();
-  const auto kept =
-      std::make_shared<const view::SavedAnswer>(std::move(without));
-  Rig rig{hang};
-  rig.saved.replace({kept});
-  put_back(rig, {kept});
-  rig.compare->restore_range(kept->asked.range, kept->at);
-  rig.turn();
-  const MemberId id = must(rig.set.members()[0]).id;
-  CHECK(rig.shows<Fetching>(id));
-  REQUIRE(mov::test::drive_until([&] { return rig.sent() == 1; }, 10s));
-  REQUIRE(rig.fake.transport->complete_all(answer));
-  REQUIRE(rig.land());
-  CHECK(shown_answer(rig, id) == kept);
-  CHECK(rig.sent() == 1);
-  CHECK(rig.idle());
-}
-
 namespace {
 
 [[nodiscard]] unsigned stress_seed() {
@@ -1896,6 +1715,30 @@ TEST_CASE("compared stations come and go at random points",
                         : std::optional{here[static_cast<std::size_t>(
                               pick(static_cast<int>(here.size())))]};
   };
+  // Once newer data for a question and its instants have been shown, no saved
+  // answer to it is taken afterwards. A member takes its data when it leaves
+  // Waiting or Fetching; `taken` is what was newer then.
+  using Newer = std::vector<std::pair<view::Question, core::TimeRange>>;
+  Newer newer;
+  std::map<MemberId, Newer> taken;
+  QObject::connect(&rig.saved, &mov::app::SavedAnswers::replaced, &rig.context,
+                   [&] { newer.clear(); });
+  const auto note_newer = [&newer](const mov::app::Arrival& arrival,
+                                   const view::SavedChoice& choice) {
+    const auto* const f = std::get_if<mov::app::FetchedArrival>(&arrival);
+    if (f != nullptr and mov::app::saved_in(*f) == nullptr) {
+      newer.emplace_back(view::Question{.range = f->asked, .choice = choice},
+                         f->requested);
+    }
+  };
+  QObject::connect(
+      &rig.details, &mov::app::Details::stateChanged, &rig.context, [&] {
+        const auto* const ready = std::get_if<Ready>(&rig.details.state());
+        const auto asked = view::question_of(rig.query.request());
+        if (ready != nullptr and asked) {
+          note_newer(ready->arrival, asked->choice);
+        }
+      });
   std::size_t landed = 0;
   std::set<MemberId> gone;
   std::vector<std::string> violations;
@@ -2035,8 +1878,24 @@ TEST_CASE("compared stations come and go at random points",
           return;
         }
         check_all();
+        if (std::holds_alternative<Waiting>(*state) or
+            std::holds_alternative<Fetching>(*state)) {
+          taken.erase(id);
+        } else {
+          taken.try_emplace(id, newer);
+        }
         if (const auto* const ready = std::get_if<Ready>(state)) {
           ++landed;
+          const auto* const f =
+              std::get_if<mov::app::FetchedArrival>(&ready->arrival);
+          const SharedAnswer saved =
+              f != nullptr ? mov::app::saved_in(*f) : nullptr;
+          expect(saved == nullptr or
+                     not std::ranges::contains(
+                         taken.at(id),
+                         std::pair{saved->asked(), saved->parts().at}),
+                 "a saved answer over newer data");
+          note_newer(ready->arrival, view::saved_choice(member->choice));
           expect(ready->inputs == mov::app::display_inputs(
                                       rig.display.choice(),
                                       view::station_choice(member->choice)),

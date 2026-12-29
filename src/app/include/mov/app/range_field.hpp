@@ -62,11 +62,12 @@ class RangeField : public QObject {
   /// "Dec 19"; one that ends at midnight ends the day before). Unless both
   /// are in the current year, the last has its year, and the first too when
   /// they differ ("Aug 25 – 31, 2005", "Dec 19, 2025 – Jan 25, 2026").
-  /// rangeDescription has the times.
+  /// Of a preset with the instants of a session, those days. rangeDescription
+  /// has the times.
   Q_PROPERTY(QString rangeText READ rangeText NOTIFY rangeChanged FINAL)
   /// The range in full, for the field's tooltip and screen readers: a
-  /// preset's name and that it ends now, or a Custom range's bounds with
-  /// their times, years and zone.
+  /// preset's name and that it ends now, or a Custom range's bounds, or those
+  /// of a session, with their times, years and zone.
   Q_PROPERTY(
       QString rangeDescription READ rangeDescription NOTIFY rangeChanged FINAL)
   /// The instants the range covers when read, in milliseconds since the
@@ -117,7 +118,8 @@ class RangeField : public QObject {
   Q_INVOKABLE mov::app::RangeField::RangeOutcome setCustomRange(qint64 startMs,
                                                                 qint64 endMs);
   /// Each preset's span at the clock's now, in rangeNames' order (Custom
-  /// has none): "Dec 21, 21:12 – now".
+  /// has none): "Dec 21, 21:12 – now"; of the one shown with the instants of a
+  /// session, those: "Sep 28, 03:00 – Oct 1, 03:00".
   Q_INVOKABLE [[nodiscard]] QStringList presetSpans() const;
   /// The instant typed in a date field (view::parse_civil_time), in the
   /// display zone, in milliseconds since the epoch; undefined when
@@ -177,6 +179,12 @@ class RangeField : public QObject {
 
   /// The range shown, as it was asked for.
   [[nodiscard]] virtual core::QueryRange asked_range() const = 0;
+  /// The instants of asked_range() where they are not now's: those that an open
+  /// session was saved with; nullopt otherwise.
+  [[nodiscard]] virtual std::optional<core::TimeRange> session_instants()
+      const {
+    return std::nullopt;
+  }
   /// The days a range may touch, as of `today`.
   [[nodiscard]] virtual view::DayLimits day_limits(
       std::chrono::sys_days today) const = 0;
@@ -194,7 +202,7 @@ class RangeField : public QObject {
   /// when there can be.
   [[nodiscard]] std::optional<view::DayProblem> end_problem(
       const view::DayLimits& limits) const;
-  /// The range's instants at the clock's now.
+  /// The range's instants: a session's, else at the clock's now.
   [[nodiscard]] std::optional<core::TimeRange> covered() const;
   [[nodiscard]] view::DayLimits limits_now() const;
   /// `ms` in the display zone, and its day on that zone's calendar.

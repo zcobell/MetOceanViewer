@@ -31,6 +31,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
@@ -347,7 +348,8 @@ TEST_CASE("what a session kept gets its menus from the installed catalog",
           .product =
               mov::core::coops::PredictedLevel{
                   .interval = mov::core::coops::PredictionInterval::sixty},
-          .datum = mov::core::coops::Datum::mhhw}};
+          .datum = mov::core::coops::Datum::mhhw,
+          .datum_by = view::DatumBy::user}};
   KeptMembers kept;
   kept[slot('B').index()] =
       mov::app::KeptMember{.choice = view::from_saved(saved), .shown = true};
@@ -579,7 +581,8 @@ TEST_CASE("a station added before the query has heard that it is selected",
   std::function<void()> on_selected = [] {};
   QObject::connect(&selection, &mov::app::Selection::changed, &selection,
                    [&] { on_selected(); });
-  const mov::app::Query query{selection, layers, time, display};
+  const mov::app::SavedAnswers saved;
+  const mov::app::Query query{selection, layers, saved, time, display};
   CompareSet set{query, {.catalogs = layers, .projects = projects}};
 
   selection.select(pensacola());

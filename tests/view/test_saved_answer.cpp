@@ -10,12 +10,14 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
+#include <expected>
 #include <optional>
 #include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "mov/core/geo.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -130,21 +132,22 @@ TEST_CASE("a catalog gives a wish its rows", "[view][saved][coops]") {
       GENERATE_COPY(coops(hourly_observed, cc::Datum::navd88),
                     coops(wind, cc::Datum::mhhw, DatumBy::by_default),
                     coops(hourly_pair, cc::Datum::mllw, DatumBy::follows_run));
-  const view::MemberChoice listed = view::relist_member(
+  const auto [listed, lost] = view::relist_member(
       view::from_saved(saved), catalog, cc::Datum::mhhw /* the user's pick */);
+  CHECK_FALSE(lost.has_value());
   REQUIRE(std::holds_alternative<view::CoopsChoice>(listed));
   CHECK(view::saved_choice(listed) == saved);
   // Another catalog, and none any more: the choice is not lost.
-  const view::MemberChoice again = view::relist_member(listed, catalog);
+  const view::MemberChoice again = view::relist_member(listed, catalog).choice;
   CHECK(again == listed);
   const io::CoopsCatalog empty =
       catalog_from_text<Coops>(mov::test::catalog_text("noaa_coops", R"(
 {"id": "9063020", "name": "Buffalo", "lon": -78.89, "lat": 42.88,
  "coops": {"observed": ["six_minute"], "datums_offered": ["IGLD85"]}})"));
-  const view::MemberChoice gone = view::relist_member(listed, empty);
+  const view::MemberChoice gone = view::relist_member(listed, empty).choice;
   REQUIRE(std::holds_alternative<view::CoopsUnlisted>(gone));
   CHECK(view::saved_choice(gone) == saved);
-  CHECK(view::relist_member(gone, catalog) == listed);
+  CHECK(view::relist_member(gone, catalog).choice == listed);
 }
 
 TEST_CASE("a wish is dated and predicted as the choice it becomes",
@@ -155,7 +158,7 @@ TEST_CASE("a wish is dated and predicted as the choice it becomes",
     const view::MemberChoice waiting =
         view::from_saved(coops(product, cc::Datum::msl));
     const view::StationChoice before = view::station_choice(waiting);
-    const view::StationChoice after = view::relist(before, catalog);
+    const view::StationChoice after = view::relist(before, catalog).choice;
     CHECK(view::coops_product(before) == product);
     CHECK(view::coops_product(after) == product);
     CHECK(view::published(before) == view::published(after));
@@ -174,8 +177,9 @@ TEST_CASE("a site's series give a wish its row", "[view][saved][usgs]") {
   const auto adopted =
       must(view::adopt_member(view::from_saved(saved), river(), series, today));
   const auto& usgs = std::get<view::UsgsChoice>(adopted);
-  CHECK(must(usgs.series).chosen_series() == by("00010"));
-  CHECK_FALSE(usgs.wish.has_value());
+  const auto* const menu = std::get_if<view::UsgsSeriesMenu>(&usgs.series);
+  REQUIRE(menu != nullptr);
+  CHECK(menu->chosen_series() == by("00010"));
   CHECK(view::saved_choice(adopted) == saved);
   // A series that the site has no more falls to the default.
   const auto fallen =
@@ -221,10 +225,10 @@ TEST_CASE("the same question, whatever changes no request", "[view][saved]") {
   const auto same = [&](const view::SavedChoice& a,
                         const view::SavedChoice& b) {
     CHECK(view::same_choice(a, b) == view::same_choice(b, a));
-    CHECK_FALSE(view::same_question({.range = week, .choice = a},
-                                    {.range = day, .choice = b}));
-    return view::same_question({.range = week, .choice = a},
-                               {.range = week, .choice = b});
+    CHECK(view::Question{.range = week, .choice = a} !=
+          view::Question{.range = day, .choice = b});
+    return view::Question{.range = week, .choice = a} ==
+           view::Question{.range = week, .choice = b};
   };
   const view::SavedChoice hourly = coops(hourly_observed, cc::Datum::navd88);
   SECTION("CO-OPS") {
@@ -280,7 +284,7 @@ TEST_CASE("what a new catalog no longer offers", "[view][saved][coops]") {
   const io::CoopsCatalog full = full_catalog();
   const io::CoopsCatalog poorer = poorer_catalog();
   const auto after = [&](const view::StationChoice& before) {
-    return view::no_longer_offered(before, view::relist(before, poorer));
+    return view::relist(before, poorer).gone;
   };
   const auto waiting = [](const view::SavedChoice& saved) {
     return view::station_choice(view::from_saved(saved));
@@ -288,7 +292,8 @@ TEST_CASE("what a new catalog no longer offers", "[view][saved][coops]") {
   // From a wish, and from a choice that was listed.
   const view::StationChoice pair = waiting(coops(hourly_pair, cc::Datum::msl));
   CHECK(after(pair) == view::NoLongerOffered{hourly_pair});
-  CHECK(after(view::relist(pair, full)) == view::NoLongerOffered{hourly_pair});
+  CHECK(after(view::relist(pair, full).choice) ==
+        view::NoLongerOffered{hourly_pair});
   CHECK(after(waiting(coops(hourly_observed, cc::Datum::navd88))) ==
         view::NoLongerOffered{cc::Datum::navd88});
   // The product names both.
@@ -304,5 +309,149 @@ TEST_CASE("what a new catalog no longer offers", "[view][saved][coops]") {
                   .has_value());
   CHECK_FALSE(after(view::NoStation{}).has_value());
   // No menus at all is said another way (UnlistedReason).
-  CHECK_FALSE(view::no_longer_offered(pair, pair).has_value());
+  const io::CoopsCatalog empty =
+      catalog_from_text<Coops>(mov::test::catalog_text("noaa_coops", R"(
+{"id": "9063020", "name": "Buffalo", "lon": -78.89, "lat": 42.88,
+ "coops": {"observed": ["six_minute"], "datums_offered": ["IGLD85"]}})"));
+  CHECK_FALSE(view::relist(pair, empty).gone.has_value());
+}
+
+// ---- The answers ----
+
+namespace {
+
+/// What a make() made, which must not have failed.
+template <class T, class E>
+T made_of(std::expected<T, E> made) {
+  REQUIRE(made.has_value());
+  return *std::move(made);
+}
+
+const core::Time saved_at{today + std::chrono::hours{6}};
+
+core::TimeRange last_days(int days, core::Time end = saved_at) {
+  return made_of(core::TimeRange::make(end - std::chrono::days{days}, end));
+}
+
+/// Wave heights of the buoy over `range`, whose instants were `at`.
+view::SavedAnswerParts parts_of(const core::QueryRange& range,
+                                const core::TimeRange& at) {
+  return {
+      .range = range,
+      .choice = view::NdbcChoice{.station = buoy(),
+                                 .column = view::NdbcColumn::wave_height},
+      .at = at,
+      .fetched = saved_at,
+      .name = made_of(core::StationText::make("Mobile South")),
+      .location = made_of(core::Location::make({.lat = 29.2, .lon = -88.2})),
+      .inputs = {}};
+}
+
+const core::QueryRange three_days =
+    core::Latest{.span = core::WindowSpan::of<3, std::chrono::days>()};
+
+}  // namespace
+
+TEST_CASE("an answer's instants are its range's", "[view][saved]") {
+  const auto made = [](const core::QueryRange& range,
+                       const core::TimeRange& at) {
+    return view::SavedAnswer::make(parts_of(range, at));
+  };
+  constexpr auto other = view::SavedAnswerError::other_instants;
+  // The latest 3 days were any 3 days.
+  CHECK(made(three_days, last_days(3)).has_value());
+  CHECK(made(three_days, last_days(3, saved_at + std::chrono::days{90}))
+            .has_value());
+  CHECK(made(three_days, last_days(2)) == std::unexpected{other});
+  const core::QueryRange these = core::Between{.range = last_days(2)};
+  CHECK(made(these, last_days(2)).has_value());
+  CHECK(made(these, last_days(3)) == std::unexpected{other});
+  CHECK(made(these, last_days(2, saved_at + std::chrono::hours{1})) ==
+        std::unexpected{other});
+}
+
+TEST_CASE("an answer names its question, and is equal with all its parts",
+          "[view][saved]") {
+  const auto parts = parts_of(three_days, last_days(3));
+  const auto answer = view::SavedAnswer::make(parts);
+  REQUIRE(answer.has_value());
+  CHECK(answer->parts() == parts);
+  CHECK(answer->asked() ==
+        view::Question{.range = three_days,
+                       .choice = view::NdbcChoice{.station = buoy(),
+                                                  .column = std::nullopt}});
+  CHECK(view::SavedAnswer::make(parts) == answer);
+  auto shown_otherwise = parts;
+  shown_otherwise.choice =
+      view::NdbcChoice{.station = buoy(), .column = std::nullopt};
+  const auto other = view::SavedAnswer::make(shown_otherwise);
+  REQUIRE(other.has_value());
+  // The same question, and another answer.
+  CHECK(other->asked() == answer->asked());
+  CHECK(*other != *answer);
+}
+
+TEST_CASE("only what a network can have answered is kept", "[view][saved]") {
+  const auto kept = [](const view::SavedChoice& saved) {
+    return view::answered_choice(view::station_choice(view::from_saved(saved)));
+  };
+  const view::SavedChoice hourly = coops(hourly_observed, cc::Datum::navd88);
+  CHECK(view::saved_choice(must(kept(hourly))) == hourly);
+  const view::SavedChoice waves = view::NdbcChoice{
+      .station = buoy(), .column = view::NdbcColumn::wave_height};
+  CHECK(view::saved_choice(must(kept(waves))) == waves);
+  CHECK_FALSE(
+      kept(view::SavedCoops{.station = pensacola(), .wish = std::nullopt})
+          .has_value());
+  CHECK_FALSE(kept(view::ProjectStation{
+                       .ref = {.layer = view::LayerId{2}, .station = 5}})
+                  .has_value());
+  CHECK_FALSE(view::answered_choice(view::NoStation{}).has_value());
+
+  // A site with its series, which the answer keeps, and before they are here.
+  const view::SavedChoice stage =
+      view::SavedUsgs{.station = river(), .series = by("00065")};
+  CHECK_FALSE(kept(stage).has_value());
+  const core::usgs::SiteSeries series =
+      site({{.id = 'a', .code = "00060"}, {.id = 'b', .code = "00065"}});
+  const auto listed =
+      must(view::adopt_member(view::from_saved(stage), river(), series, today));
+  const auto answered =
+      must(view::answered_choice(view::station_choice(listed)));
+  CHECK(view::saved_choice(answered) == stage);
+  CHECK(std::get<view::UsgsAnswer>(answered).site == series);
+}
+
+TEST_CASE("a saved choice chosen again", "[view][saved][coops]") {
+  const io::CoopsCatalog full = full_catalog();
+  const io::CoopsCatalog poorer = poorer_catalog();
+  const view::SavedChoice saved = coops(hourly_observed, cc::Datum::navd88);
+  const auto datum_of = [](const view::Relisted<view::MemberChoice>& made) {
+    return view::chosen_datum(view::station_choice(made.choice));
+  };
+  SECTION("no catalog yet: as it was saved") {
+    const auto made = view::choose_again(saved, nullptr, cc::Datum::mhhw);
+    CHECK(view::saved_choice(made.choice) == saved);
+    CHECK_FALSE(made.gone.has_value());
+  }
+  SECTION("with its menus") {
+    const auto made = view::choose_again(saved, &full, std::nullopt);
+    CHECK(view::saved_choice(made.choice) == saved);
+    CHECK_FALSE(made.gone.has_value());
+  }
+  SECTION("the datum picked since goes first where it is served") {
+    const auto made = view::choose_again(saved, &full, cc::Datum::mhhw);
+    CHECK(datum_of(made) == cc::Datum::mhhw);
+    CHECK(view::coops_product(view::station_choice(made.choice)) ==
+          hourly_observed);
+    CHECK(datum_of(view::choose_again(saved, &full, cc::Datum::igld85)) ==
+          cc::Datum::navd88);
+  }
+  SECTION("what is gone, unless the pick stands for it") {
+    CHECK(view::choose_again(saved, &poorer, std::nullopt).gone ==
+          view::NoLongerOffered{cc::Datum::navd88});
+    const auto picked = view::choose_again(saved, &poorer, cc::Datum::mhhw);
+    CHECK(datum_of(picked) == cc::Datum::mhhw);
+    CHECK_FALSE(picked.gone.has_value());
+  }
 }

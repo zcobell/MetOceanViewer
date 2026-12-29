@@ -91,6 +91,7 @@ enum class InputRole : std::uint8_t { observed, predicted, other };
 struct SeriesInput {
   core::TimeSeries series;
   InputRole role;
+  friend bool operator==(const SeriesInput&, const SeriesInput&) = default;
 };
 
 /// A series as the panel shows it, with its drawing: the series, in the

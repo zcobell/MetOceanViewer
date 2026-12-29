@@ -5,10 +5,12 @@
 
 #include <QObject>
 #include <chrono>
+#include <optional>
 #include <utility>
 #include <variant>
 
 #include "mov/app/saved_answers.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
 
@@ -38,9 +40,12 @@ SelectionFetch::SelectionFetch(SelectionFetchSources sources,
       &station_, &StationFetch::outcome, this,
       [this](FetchGeneration generation, const FetchOutcome& result) {
         fetched_ = std::holds_alternative<Fetched>(result);
-        if (const auto asked = view::question_of(query_->request());
-            fetched_ and asked) {
-          saved_->spend(*asked);
+        const auto& sent = station_.sent();
+        // The question that was sent, whatever the query has become.
+        if (fetched_ and asked_ and sent) {
+          if (const auto at = core::range_at(asked_->range, sent->now)) {
+            saved_->newer_came(*asked_, *at);
+          }
         }
         const SelectionOutcome ended = std::visit(
             [](const auto& o) { return SelectionOutcome{o}; }, result);
@@ -55,8 +60,10 @@ SelectionFetch::SelectionFetch(SelectionFetchSources sources,
   QObject::connect(query_, &Query::fetchAsked, this,
                    &SelectionFetch::on_fetch_asked);
   // Another session: what is shown or on its way was the last one's.
-  QObject::connect(saved_, &SavedAnswers::replaced, this,
-                   &SelectionFetch::schedule_restart);
+  QObject::connect(saved_, &SavedAnswers::replaced, this, [this] {
+    first_ = AskFirst::session;
+    schedule_restart();
+  });
 }
 
 void SelectionFetch::cancel() {
@@ -64,9 +71,7 @@ void SelectionFetch::cancel() {
     return;
   }
   restart_timer_->stop();
-  if (const auto asked = view::question_of(query_->request())) {
-    saved_->put_back(*asked);
-  }
+  first_ = AskFirst::session;
   if (give_saved()) {
     return;
   }
@@ -83,33 +88,37 @@ void SelectionFetch::cancel() {
 }
 
 void SelectionFetch::retry() {
-  if (const auto asked = view::question_of(query_->request())) {
-    saved_->set_aside(*asked);
-  }
+  first_ = AskFirst::network;
   restart();
 }
 
 bool SelectionFetch::has_saved() const {
-  const auto asked = view::question_of(query_->request());
-  return asked and saved_->is_aside(*asked);
+  const std::optional<view::Question> asked = question();
+  return asked and saved_->find(*asked) != nullptr;
 }
 
 void SelectionFetch::show_saved() {
-  const auto asked = view::question_of(query_->request());
-  if (asked and saved_->put_back(*asked)) {
+  if (has_saved()) {
+    first_ = AskFirst::session;
     restart();
   }
 }
 
-void SelectionFetch::on_selection_changed() { schedule_restart(); }
+void SelectionFetch::on_selection_changed() {
+  first_ = AskFirst::session;
+  schedule_restart();
+}
 
 void SelectionFetch::on_request_edited() {
+  const bool same_question = view::question_of(query_->request()) == asked_;
+  if (not same_question) {
+    first_ = AskFirst::session;
+  }
   if (restart_timer_->active()) {
     return;  // the restart due this turn reads the query then
   }
   if (restored_ != nullptr) {
-    const auto asked = view::question_of(query_->request());
-    if (not asked or not view::same_question(*asked, restored_->asked)) {
+    if (not same_question) {
       schedule_restart();
     }
     return;
@@ -129,8 +138,9 @@ void SelectionFetch::on_fetch_asked() {
   }
   if (restored_ != nullptr) {
     // As below: the range was over when the answer was fetched.
-    if (restored_->at.end() > restored_->fetched) {
-      saved_->set_aside(restored_->asked);
+    const view::SavedAnswerParts& kept = restored_->parts();
+    if (kept.at.end() > kept.fetched) {
+      first_ = AskFirst::network;
       schedule_restart();
     }
     return;
@@ -158,37 +168,40 @@ void SelectionFetch::restart() {
   restart_timer_->stop();
   fetched_ = false;
   restored_.reset();
-  if (give_saved()) {
+  if (first_ == AskFirst::session and give_saved()) {
     return;
   }
+  asked_ = view::question_of(query_->request());
   const core::Time now = clock_->now();
   station_.start(view::edited_request(query_->request(), now), now);
 }
 
-SharedAnswer SelectionFetch::saved_answer() {
-  const auto asked = view::question_of(query_->request());
-  SharedAnswer answer = asked ? saved_->find(*asked) : nullptr;
-  const auto* const usgs =
-      std::get_if<view::UsgsChoice>(&query_->request().station);
-  if (answer == nullptr or usgs == nullptr or usgs->series) {
-    return answer;
+std::optional<view::Question> SelectionFetch::question() const {
+  view::RequestState asked = query_->request();
+  if (const auto* const site = saved_->series_for(asked.station)) {
+    const auto today = std::chrono::floor<std::chrono::days>(clock_->now());
+    asked.station =
+        view::adopt_series(asked.station, site->station, site->site, today)
+            .value_or(asked.station);
   }
-  if (not answer->site) {
-    return nullptr;  // its menu would wait for ever: ask the network
+  return view::question_of(asked);
+}
+
+void SelectionFetch::adopt_saved_series() {
+  if (const auto* const site = saved_->series_for(query_->request().station)) {
+    query_->adopt(core::StationId{site->station}, site->site);
   }
-  query_->adopt(core::StationId{usgs->station}, *answer->site);
-  // A site without the series that was saved of it is asked of another one.
-  const auto adopted = view::question_of(query_->request());
-  return adopted and view::same_question(*adopted, answer->asked) ? answer
-                                                                  : nullptr;
 }
 
 bool SelectionFetch::give_saved() {
-  SharedAnswer answer = saved_answer();
+  adopt_saved_series();
+  const auto asked = view::question_of(query_->request());
+  SharedAnswer answer = asked ? saved_->find(*asked) : nullptr;
   if (answer == nullptr) {
     return false;
   }
   station_.stop();
+  asked_ = asked;
   fetched_ = false;
   restored_ = answer;
   Q_EMIT outcome(station_.generation(), Restored{.answer = std::move(answer)});
@@ -200,9 +213,9 @@ view::EditedRequest SelectionFetch::adopt(
     core::usgs::SiteSeries series, core::Time now) {
   // Emits nothing that comes back here (§4.1 ★).
   query_->adopt(station, std::move(series));
-  if (give_saved()) {
-    return view::NothingToFetch{};  // this fetch is stopped: nobody reads it
-  }
+  // The session has no answer: with one it would have had the series, and none
+  // would have been asked for.
+  asked_ = view::question_of(query_->request());
   return view::edited_request(query_->request(), now);
 }
 

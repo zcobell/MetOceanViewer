@@ -123,7 +123,8 @@ struct StationRow {
   /// lies from the map center; "Not in the current station list" for a
   /// station no installed catalog has.
   QString detail;
-  /// Whether an installed catalog or a project layer has the station.
+  /// Whether an installed catalog, a project layer or the open session has the
+  /// station.
   bool resolved;
   bool favorite;
   friend bool operator==(const StationRow&, const StationRow&) = default;
@@ -131,9 +132,9 @@ struct StationRow {
 
 /// What StationSearch reads and changes; each must outlive it.
 struct StationSearchServices {
-  const StationLayers& layers;
-  /// The project layers: their stations are searched too.
-  const ProjectLayerListModel& projects;
+  /// The catalogs and the project layers are searched. A favorite or a recent
+  /// station of the open session, which they do not have, is named as there.
+  StationSources stations;
   Selection& selection;
   CompareSet& compared;
   /// The settled view's center orders ties and places each result.

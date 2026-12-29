@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <expected>
 #include <optional>
 #include <variant>
 #include <vector>
@@ -13,6 +15,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/io/station_catalog.hpp"
 #include "mov/view/coops_choice.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
@@ -59,35 +62,106 @@ using SavedChoice =
 [[nodiscard]] bool same_choice(const SavedChoice& a, const SavedChoice& b);
 
 /// What is asked of a station, whatever the time is: "the latest 7 days" is the
-/// same question next year, though another request (edited_request).
+/// same question next year, though another request (edited_request). Two are
+/// equal when their ranges are and their choices ask the same (same_choice), so
+/// equal questions need not have equal members.
 struct Question {
   /// As it was asked for.
   core::QueryRange range;
   SavedChoice choice;
-  friend bool operator==(const Question&, const Question&) = default;
+  friend bool operator==(const Question& a, const Question& b) {
+    return a.range == b.range and same_choice(a.choice, b.choice);
+  }
 };
 
 /// The question that `request` asks; nullopt when nothing is selected.
 [[nodiscard]] std::optional<Question> question_of(const RequestState& request);
 
-/// Whether the ranges asked for are equal and the choices the same
-/// (same_choice).
-[[nodiscard]] bool same_question(const Question& a, const Question& b);
+/// The choice behind a CO-OPS station's data: a SavedCoops that picks.
+struct CoopsAnswer {
+  core::StationId<core::provider::Coops> station;
+  CoopsWish wish;
+  friend bool operator==(const CoopsAnswer&, const CoopsAnswer&) = default;
+};
+/// The choice behind a USGS site's data, with all of the site's series, for its
+/// menu.
+struct UsgsAnswer {
+  core::StationId<core::provider::Usgs> station;
+  core::usgs::ByParameter series;
+  core::usgs::SiteSeries site;
+  friend bool operator==(const UsgsAnswer&, const UsgsAnswer&) = default;
+};
+/// What a network was asked when it answered: one alternative per network. A
+/// project station is none, as nobody asks for its data.
+using AnsweredChoice = std::variant<CoopsAnswer, UsgsAnswer, NdbcChoice>;
 
-/// A station's data as a session keeps them.
-struct SavedAnswer {
-  Question asked;
-  /// The instants that `asked`'s range was when it was fetched.
+/// `answered` without a site's series.
+[[nodiscard]] SavedChoice saved_choice(const AnsweredChoice& answered);
+
+/// `station` as its answer keeps it; nullopt for a choice that no network can
+/// have answered: nothing or a project station selected, nothing picked of a
+/// CO-OPS station, or a USGS site whose series are not known or not chosen.
+[[nodiscard]] std::optional<AnsweredChoice> answered_choice(
+    const StationChoice& station);
+
+/// What a SavedAnswer is made of.
+struct SavedAnswerParts {
+  /// As it was asked for.
+  core::QueryRange range;
+  AnsweredChoice choice;
+  /// The instants that `range` was when it was fetched.
   core::TimeRange at;
   /// When the series arrived from the network.
   core::Time fetched;
   /// The station's name and place, for when no catalog has it.
   core::StationText name;
   core::Location location;
-  /// A USGS site's series, for its menu; nullopt for the other networks.
-  std::optional<core::usgs::SiteSeries> site;
   /// The series; of NDBC every column of the file, whichever is shown.
   std::vector<SeriesInput> inputs;
+  friend bool operator==(const SavedAnswerParts&,
+                         const SavedAnswerParts&) = default;
 };
+
+/// Why SavedAnswer::make made none.
+enum class SavedAnswerError : std::uint8_t {
+  /// `at` is no instants of `range`: another range than a Between, or not as
+  /// long as a Latest.
+  other_instants,
+};
+
+/// A station's data as a session keeps them. Its instants are its range's: only
+/// make builds one.
+class SavedAnswer {
+ public:
+  [[nodiscard]] static std::expected<SavedAnswer, SavedAnswerError> make(
+      SavedAnswerParts parts);
+
+  [[nodiscard]] const SavedAnswerParts& parts() const& noexcept {
+    return parts_;
+  }
+  [[nodiscard]] const SavedAnswerParts& parts() const&& = delete;
+  /// The question that it answers: its range, and what was picked.
+  [[nodiscard]] const Question& asked() const& noexcept { return asked_; }
+  [[nodiscard]] const Question& asked() const&& = delete;
+
+  friend bool operator==(const SavedAnswer& a, const SavedAnswer& b) {
+    return a.parts_ == b.parts_;  // asked_ is made of them
+  }
+
+ private:
+  explicit SavedAnswer(SavedAnswerParts parts);
+
+  SavedAnswerParts parts_;
+  Question asked_;
+};
+
+/// `saved` chosen again, as a station that a session has is shown: with the
+/// menus of `coops`, the CO-OPS catalog in use, or null before one is
+/// installed; and what that no longer offers. `picked`, the datum that the user
+/// picked since the session was opened, goes before the saved one where the
+/// station serves it.
+[[nodiscard]] Relisted<MemberChoice> choose_again(
+    const SavedChoice& saved, const io::CoopsCatalog* coops,
+    const std::optional<core::coops::Datum>& picked);
 
 }  // namespace mov::view

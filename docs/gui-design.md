@@ -668,12 +668,12 @@ Two objects share the work:
 - **The open session's answers** (`app::SavedAnswers`, `docs/phase6-design.md` §5). A restart asks
   the table for the query's `view::Question` first. With an answer it sends nothing and ends
   `Restored{answer}`, which has no `started`; a USGS site's saved series go to `Query::adopt` on the
-  way. The adopt sink asks again, since a site's question is known only with its series.
+  way.
   - While an answer is shown, an edit restarts only if it makes another question. So neither a
     catalog that lands nor the time sends a request.
-  - `retry()` sets the answer aside, and so does "Fetch" for a range that was not over when the
-    answer was fetched. `cancel()` and `show_saved()` give it back; a `Fetched` outcome ends it, so
-    older data never take the place of newer ones.
+  - `retry()` asks the network, and so does "Fetch" for a range that was not over when the answer was
+    fetched; that holds until the question is another. `cancel()` and `show_saved()` give the answer;
+    a `Fetched` outcome ends it, so older data never take the place of newer ones.
 
 **`StationFetch`:**
 - **Requests.** `start(EditedRequest, now)` stops the fetch in flight and makes the request.

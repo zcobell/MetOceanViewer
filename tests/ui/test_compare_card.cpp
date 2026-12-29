@@ -420,6 +420,7 @@ TEST_CASE("Tab goes on to the Retry of the current row, or its Cancel",
   Rig rig{answers};
   rig.compare({1, 3, 4});
   CHECK(rig.text("compareLoaded") == "1 of 3 stations loaded");
+  CHECK_FALSE(rig.item("compareSaved").isVisible());  // nothing of a session
   focus_list(rig);
   rig.press(Qt::Key_Down);
   CHECK(rig.focused() ==

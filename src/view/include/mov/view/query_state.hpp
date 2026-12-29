@@ -73,18 +73,23 @@ struct CoopsUnlisted {
   UnlistedReason reason;
   /// What to choose once it is listed: what a session or an earlier catalog
   /// left it at. nullopt for a station that nobody has chosen anything of.
-  std::optional<CoopsWish> wish = std::nullopt;
+  std::optional<CoopsWish> wish;
   friend bool operator==(const CoopsUnlisted&, const CoopsUnlisted&) = default;
 };
 
+/// The series of a USGS site are not known yet.
+struct UsgsPending {
+  /// What to choose once they are (a session's); nullopt for the default.
+  std::optional<core::usgs::ByParameter> wish;
+  friend bool operator==(const UsgsPending&, const UsgsPending&) = default;
+};
+
 /// A USGS site: its series menu once the selection's fetch has the site's
-/// series (adopt_series), nullopt until then. The catalog holds only the
-/// map's series (decision 33), so it cannot fill the menu.
+/// series (adopt_series). The catalog holds only the map's series (decision
+/// 33), so it cannot fill the menu.
 struct UsgsChoice {
   core::StationId<core::provider::Usgs> station;
-  std::optional<UsgsSeriesMenu> series;
-  /// What to choose once they are known (a session's); nullopt from then on.
-  std::optional<core::usgs::ByParameter> wish = std::nullopt;
+  std::variant<UsgsPending, UsgsSeriesMenu> series;
   friend bool operator==(const UsgsChoice&, const UsgsChoice&) = default;
 };
 
@@ -166,15 +171,32 @@ struct RequestState {
     const StationRef& station, const io::CoopsCatalog* coops,
     const std::optional<core::coops::Datum>& datum = std::nullopt);
 
+/// What a newly installed catalog does not offer of a choice: its product, or
+/// else its datum.
+using NoLongerOffered =
+    std::variant<core::coops::ProductChoice, core::coops::Datum>;
+
+/// A Choice (StationChoice or MemberChoice) under another catalog, and what had
+/// to be replaced in it: one value, so that whoever takes the choice has the
+/// loss to tell of in hand.
+template <class Choice>
+struct Relisted {
+  Choice choice;
+  /// What was chosen, or wished for, and is not offered; nullopt when all that
+  /// is asked for is as it was, and for a station that is not listed.
+  std::optional<NoLongerOffered> gone;
+  friend bool operator==(const Relisted&, const Relisted&) = default;
+};
+
 /// `current` under a newly installed CO-OPS catalog: a CO-OPS station's
 /// menus from its new entry, keeping its choice where the entry still
 /// offers it (CoopsChoice::relisted), or CoopsUnlisted with that choice as
 /// its wish; any other choice as it is. A station that had no menus gets its
 /// wish, or else starts, at `datum` as in start_choice.
-[[nodiscard]] StationChoice relist(
+[[nodiscard]] Relisted<StationChoice> relist(
     const StationChoice& current, const io::CoopsCatalog& coops,
     const std::optional<core::coops::Datum>& datum = std::nullopt);
-[[nodiscard]] MemberChoice relist_member(
+[[nodiscard]] Relisted<MemberChoice> relist_member(
     const MemberChoice& current, const io::CoopsCatalog& coops,
     const std::optional<core::coops::Datum>& datum = std::nullopt);
 
@@ -198,17 +220,6 @@ struct RequestState {
 /// nullopt for any other choice, and without a wish.
 [[nodiscard]] std::optional<core::coops::ProductChoice> coops_product(
     const StationChoice& station);
-
-/// What a newly installed catalog does not offer of a choice: its product, or
-/// else its datum.
-using NoLongerOffered =
-    std::variant<core::coops::ProductChoice, core::coops::Datum>;
-
-/// What `before` chose, or wished for, that `after` had to replace: `before`
-/// relisted under a newly installed catalog. nullopt when nothing that is
-/// asked for was, and for a station that is not listed.
-[[nodiscard]] std::optional<NoLongerOffered> no_longer_offered(
-    const StationChoice& before, const StationChoice& after);
 
 // ---- Edits ----
 

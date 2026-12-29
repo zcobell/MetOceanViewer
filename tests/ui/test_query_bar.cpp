@@ -152,8 +152,8 @@ struct Rig {
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
   mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::Query query{selection, layers, time, display};
   mov::app::SavedAnswers saved;
+  mov::app::Query query{selection, layers, saved, time, display};
   mov::app::SelectionFetch fetch{
       {.selection = selection, .query = query, .saved = saved},
       providers.refs(),
@@ -772,7 +772,8 @@ TEST_CASE("What a station no longer offers is said until the next choice",
   rig.query.start_with(mov::view::from_saved(mov::view::SavedCoops{
       .station = mov::test::providers::station<Coops>("8729840"),
       .wish = mov::view::CoopsWish{.product = mov::core::coops::AirGap{},
-                                   .datum = mov::core::coops::Datum::msl}}));
+                                   .datum = mov::core::coops::Datum::msl,
+                                   .datum_by = mov::view::DatumBy::user}}));
   rig.select_pensacola();
   CHECK(note->isVisible());
   CHECK(note->property("text") ==
