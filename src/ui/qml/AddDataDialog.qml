@@ -4,7 +4,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // The Add data dialog (docs/gui-design.md §4.9, docs/phase6-design.md §2.1,

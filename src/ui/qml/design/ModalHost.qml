@@ -117,10 +117,6 @@ T.Dialog {
         if (!item || opener.covered)
             return;
         QuietFocus.give(item, opener.reason);
-        // Qt may have given it the focus already, for another reason; the
-        // reason decides whether its ring shows.
-        if (item instanceof T.Control)
-            (item as T.Control).focusReason = opener.reason;
     }
 
     T.Overlay.modal: Rectangle {

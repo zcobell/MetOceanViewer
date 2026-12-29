@@ -126,7 +126,7 @@ TEST_CASE("Add data: a 50-file drop beside a Details display",
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
   mov::app::QtTimerSource timers;
-  mov::test::FakeZones zones{{"UTC"}};
+  const mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   const mov::app::DisplaySetting display{settings, zones, time};
   mov::app::AddData add{queue, projects, toasts, timers, display};

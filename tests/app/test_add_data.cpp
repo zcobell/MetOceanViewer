@@ -817,7 +817,7 @@ TEST_CASE("the pane goes on to the next file that needs options",
                     fixture_url(marks_csv),
                     fixture_url("io/hwm/hwm_dry_marks.csv")});
   rig.drive();
-  mov::app::SelectedFile& selected = *rig.add.selected();
+  const mov::app::SelectedFile& selected = *rig.add.selected();
   // Before the one that can't be read, which nothing can be done about.
   CHECK(selected.row() == 1);
   rig.add.add(1);
@@ -863,8 +863,11 @@ TEST_CASE("marks that can't be read say why", "[app][add_data][options]") {
   const mov::test::ScratchDir dir;
   {
     std::ofstream marks{dir / "marks.csv"};
-    marks << "-90.1,29.9,0.5,1.0,1.5\n-90.2,29.9,0.6,2.0,1.75\n"
-          << "-90.3,29.9,0.7,2.5,high\n";
+    // Past the lines that say what kind of file it is.
+    for (int row = 0; row < 20; ++row) {
+      marks << "-90.1,29.9,0.5,1.0,1.5\n";
+    }
+    marks << "-90.3,29.9,0.7,2.5,high\n";
   }
   Rig rig;
   rig.add.addFiles({url_of(dir / "marks.csv")});

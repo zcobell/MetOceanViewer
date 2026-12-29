@@ -179,7 +179,7 @@ TEST_CASE("A file under way is cancelled in its row", "[ui][add_data]") {
   pool.hold(2);
   REQUIRE(drive_until([&] { return pool.holding() == 2; }, 30s));
   rig.harness().click(rig.item("addButton"));
-  QQuickItem& cancel = *item_in(rig.item("addFile0"), "cancelButton");
+  const QQuickItem& cancel = *item_in(rig.item("addFile0"), "cancelButton");
   REQUIRE(cancel.isVisible());
   CHECK(rig.item("progress").isVisible());
   rig.harness().click(cancel);

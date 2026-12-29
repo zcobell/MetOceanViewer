@@ -466,10 +466,11 @@ void AddData::add(int row) {
   }
   const std::uint64_t key = file.key;
   if (const auto plan = view::complete(*file.form)) {
-    read(key, *plan);
+    // Before the read, whose first change moves the pane on.
     if (row == selected_.row()) {
       selected_.release();
     }
+    read(key, *plan);
   }
 }
 
