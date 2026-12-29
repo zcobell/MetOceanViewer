@@ -279,7 +279,7 @@ void ReleaseCheck::tell(Toast::Kind kind, Message message) {
 void ReleaseCheck::tell_up_to_date() {
   tell(Toast::Kind::success,
        Message{.title = QStringLiteral("You are up to date"),
-               .body = QStringLiteral("Version %1 is the latest release.")
+               .body = QStringLiteral("No release is newer than version %1.")
                            .arg(runningVersion()),
                .details = {}});
 }

@@ -3,6 +3,7 @@
 
 #include "mov/core/version.hpp"
 
+#include <algorithm>
 #include <format>
 #include <string>
 
@@ -10,17 +11,32 @@
 
 namespace mov::core {
 
-std::string_view version() noexcept { return build_info::version; }
+namespace {
 
-VersionNumber version_number() noexcept {
-  return VersionNumber{.major_version = build_info::version_major,
-                       .minor_version = build_info::version_minor,
-                       .patch_version = build_info::version_patch};
+/// A constant, so a MOV_VERSION that parse_version refuses does not compile.
+constexpr VersionNumber built = *parse_version(build_info::version);
+
+[[nodiscard]] std::string_view name_of(PreRelease::Stage stage) {
+  return std::ranges::find(detail::stage_names, stage,
+                           &detail::StageName::stage)
+      ->name;
 }
 
+}  // namespace
+
+std::string_view version() noexcept { return build_info::version; }
+
+VersionNumber version_number() noexcept { return built; }
+
 std::string to_string(VersionNumber version) {
-  return std::format("{}.{}.{}", version.major_version, version.minor_version,
-                     version.patch_version);
+  const std::string release =
+      std::format("{}.{}.{}", version.major_version, version.minor_version,
+                  version.patch_version);
+  if (not version.pre_release) {
+    return release;
+  }
+  return std::format("{}-{}.{}", release, name_of(version.pre_release->stage()),
+                     version.pre_release->number());
 }
 
 }  // namespace mov::core

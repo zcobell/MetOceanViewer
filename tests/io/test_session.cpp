@@ -122,6 +122,15 @@ TEST_CASE("the smallest session, as it is in the file", "[io][session]") {
   CHECK(read->warnings.empty());
 }
 
+TEST_CASE("a session of a pre-release names it, and reads back",
+          "[io][session]") {
+  SessionFile session = make::smallest();
+  session.application = make::text("5.0.0-beta.1");
+  const auto read = parse(written(session));
+  REQUIRE(read.has_value());
+  CHECK(read->value == session);
+}
+
 TEST_CASE("everything a session has is read back", "[io][session]") {
   const SessionFile session = make::full();
   const std::string text = written(session);

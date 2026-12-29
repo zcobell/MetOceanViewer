@@ -72,7 +72,7 @@ class ReleaseCheck : public ToastSource {
   /// A check is under way.
   Q_PROPERTY(bool checking READ checking NOTIFY changed FINAL)
   Q_PROPERTY(Status status READ status NOTIFY changed FINAL)
-  /// "5.0.0".
+  /// "5.0.0", "5.0.0-beta.1".
   Q_PROPERTY(QString runningVersion READ runningVersion CONSTANT FINAL)
   /// The latest release's version, "" when none is known.
   Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY changed FINAL)

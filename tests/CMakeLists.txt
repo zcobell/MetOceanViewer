@@ -308,6 +308,14 @@ add_test(
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/core_detail_fence/run.cmake"
 )
 
+# MOV_PRERELEASE in the version and in the packages' metadata.
+add_test(
+    NAME prerelease_version
+    COMMAND
+        ${CMAKE_COMMAND} "-DMOV_REPO=${PROJECT_SOURCE_DIR}" "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/prerelease_version"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/version/run.cmake"
+)
+
 # The guards themselves: each must reject what it exists to reject.
 add_test(
     NAME layering_guard_rejects_violations

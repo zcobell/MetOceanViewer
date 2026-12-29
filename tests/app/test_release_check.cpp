@@ -90,13 +90,20 @@ view::UpdateRecord stored(std::chrono::milliseconds age, bool newer) {
 
 struct Rig {
   explicit Rig(FakeTransport::Script script,
-               const view::UserSettings& initial = view::UserSettings{})
+               const view::UserSettings& initial = view::UserSettings{},
+               mov::core::VersionNumber version = running)
       : time{mov::test::app::mid_november()},
         fake{mov::test::providers::fake_network(
             std::move(script),
             mov::providers::NetworkOptions{
                 .clock_start = mov::test::app::mid_november()})},
-        settings{initial} {}
+        settings{initial},
+        check{mov::app::ReleaseCheckServices{.check = update,
+                                             .settings = settings,
+                                             .toasts = model,
+                                             .clock = time,
+                                             .timers = time,
+                                             .running = version}} {}
 
   [[nodiscard]] bool settle() {
     return mov::test::drive_until([this] { return not check.checking(); }, 30s);
@@ -114,12 +121,7 @@ struct Rig {
   mov::providers::UpdateCheck update{*fake.network};
   mov::app::SettingsStore settings;
   NotificationListModel model{time};
-  ReleaseCheck check{mov::app::ReleaseCheckServices{.check = update,
-                                                    .settings = settings,
-                                                    .toasts = model,
-                                                    .clock = time,
-                                                    .timers = time,
-                                                    .running = running}};
+  ReleaseCheck check;
 };
 
 view::UserSettings with_record(view::UpdateRecord record) {
@@ -211,6 +213,32 @@ TEST_CASE("a newer release is stored and told, with Details and Download",
   REQUIRE(rig.toasts() == 1);
   rig.model.act(0, 1);
   CHECK(opened == QUrl{QString::fromStdString(page)});
+}
+
+TEST_CASE("someone on a beta is told of the release, not of an older one",
+          "[app][release_check]") {
+  const auto beta = mov::test::must(mov::core::parse_version("5.0.0-beta.1"));
+  SECTION("5.0.0 is out") {
+    Rig rig{[](const HttpRequest&) { return release("v5.0.0"); }, {}, beta};
+    CHECK(rig.check.runningVersion() == QStringLiteral("5.0.0-beta.1"));
+    rig.check.start();
+    REQUIRE(rig.settle());
+    CHECK(rig.check.status() == ReleaseCheck::Status::UpdateAvailable);
+    REQUIRE(rig.toasts() == 1);
+    CHECK(rig.toast(NotificationListModel::TitleRole).toString() ==
+          QStringLiteral("Version 5.0.0 is available"));
+    CHECK(rig.toast(NotificationListModel::BodyRole).toString() ==
+          QStringLiteral("You have version 5.0.0-beta.1."));
+  }
+  SECTION("only 4.5.1 is: the beta is newer, and not called a release") {
+    Rig rig{[](const HttpRequest&) { return release("v4.5.1"); }, {}, beta};
+    rig.check.checkNow();
+    REQUIRE(rig.settle());
+    CHECK(rig.check.status() == ReleaseCheck::Status::Current);
+    REQUIRE(rig.toasts() == 1);
+    CHECK(rig.toast(NotificationListModel::BodyRole).toString() ==
+          QStringLiteral("No release is newer than version 5.0.0-beta.1."));
+  }
 }
 
 TEST_CASE("NotModified keeps the stored outcome", "[app][release_check]") {

@@ -14,7 +14,8 @@
 # Service and must not need libsecret (QtKeychain dlopen()s it). Then it runs
 # the packaged command-line tool, metocean-data, offline: --version, an
 # unknown command (its exit status must come through), the compiled-in NDBC
-# catalog, and a convert that needs the packaged proj.db.
+# catalog, and a convert that needs the packaged proj.db. The version it prints
+# must be the <v> of the package's name, a pre-release included.
 #
 #   packaging/smoke-test.sh MetOceanViewer-<v>-linux-x86_64.AppImage
 #       on the xcb platform (under xvfb-run when there is no display; fails
@@ -39,6 +40,11 @@ if [[ $# -ne 1 || ! -f "$1" ]]; then
   exit 2
 fi
 package="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+if [[ ! "$(basename "$1")" =~ ^MetOceanViewer-(.+)-(linux|macos|windows)- ]]; then
+  echo "smoke-test: $1 is not named MetOceanViewer-<version>-<system>-..." >&2
+  exit 2
+fi
+version="${BASH_REMATCH[1]}"
 # The input of the convert check and the font notices, from the checkout
 # this script is in.
 checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -193,8 +199,8 @@ cli_tests() {
 
   run_cli "$@" --version
   [[ ${cli_status} -eq 0 ]] || cli_fail "--version: exit status ${cli_status}"
-  grep -Eqx 'metocean-data [0-9]+\.[0-9]+\.[0-9]+' "${work}/cli.out" ||
-    cli_fail "--version printed something else"
+  grep -Fqx "metocean-data ${version}" "${work}/cli.out" ||
+    cli_fail "--version did not print the version of the package's name, ${version}"
   cat "${work}/cli.out"
 
   # A usage error is exit 2: the exit status comes through any wrapper.

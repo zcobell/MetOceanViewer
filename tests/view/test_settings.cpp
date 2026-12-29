@@ -643,6 +643,18 @@ TEST_CASE("the update check's record round-trips under state/updates/",
   CHECK(entries.at("state/updates/url") == release_url);
 }
 
+TEST_CASE("the update check's record keeps a pre-release", "[view][settings]") {
+  const UserSettings settings = with_record(UpdateRecord{
+      .checked = mov::core::Time{std::chrono::milliseconds{0}},
+      .etag = std::nullopt,
+      .latest = KnownRelease{
+          .version = mov::test::must(mov::core::parse_version("5.0.0-beta.1")),
+          .url = std::string{release_url}}});
+  const SettingsEntries entries = serialize_user_settings(settings);
+  CHECK(entries.at("state/updates/latest") == "5.0.0-beta.1");
+  CHECK(parse_user_settings(entries).settings == settings);
+}
+
 TEST_CASE("a bad update record value is reported and dropped",
           "[view][settings]") {
   // Not the project's release page: never opened.

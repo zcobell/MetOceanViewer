@@ -183,7 +183,7 @@ struct EntityTagText {
     return std::string{tag.view()};
   }
 };
-/// "major.minor.patch" (core::parse_version).
+/// "5.1.0" (core::parse_version).
 struct VersionText {
   [[nodiscard]] static constexpr std::expected<core::VersionNumber, ValueFault>
   parse(std::string_view text) noexcept {

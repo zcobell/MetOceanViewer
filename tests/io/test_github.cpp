@@ -71,6 +71,16 @@ TEST_CASE("a release without notes has empty notes; a tag without v reads",
   CHECK(upper->value.version.minor_version == 2);
 }
 
+TEST_CASE("a release tagged as a pre-release reads its version",
+          "[io][github]") {
+  const auto r = gh::parse_latest_release(
+      R"({"tag_name":"v5.0.0-beta.1","html_url":"https://github.com/zcobell/MetOceanViewer/releases/tag/v5.0.0-beta.1"})",
+      {});
+  REQUIRE(r);
+  CHECK(r->value.tag == "v5.0.0-beta.1");
+  CHECK(r->value.version == mov::core::parse_version("5.0.0-beta.1"));
+}
+
 TEST_CASE("a latest-release body of the wrong shape is bad_member",
           "[io][github]") {
   CHECK(parse_error("[]") == ParseErrc::bad_member);

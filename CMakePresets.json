@@ -289,6 +289,7 @@
         "MOV_ENABLE_HARDENING": "OFF",
         "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
+        "MOV_PRERELEASE": "$env{MOV_PRERELEASE}",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       },
       "condition": {
@@ -311,6 +312,7 @@
         "MOV_ENABLE_HARDENING": "OFF",
         "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
+        "MOV_PRERELEASE": "$env{MOV_PRERELEASE}",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       }
     },
@@ -328,6 +330,7 @@
         "MOV_ENABLE_HARDENING": "OFF",
         "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
+        "MOV_PRERELEASE": "$env{MOV_PRERELEASE}",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON",
         "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "ProgramDatabase"
       }

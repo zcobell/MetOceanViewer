@@ -11,7 +11,7 @@ mov_add_module(
 # Speed and direction of a table's components (docs/phase6-design.md section 2.4).
 target_sources(mov_core PRIVATE vector_columns.cpp)
 
-# Generated from project(VERSION); private, the public API is mov/core/version.hpp.
+# Generated from MOV_VERSION (cmake/Version.cmake); private, the public API is mov/core/version.hpp.
 configure_file(
     "${PROJECT_SOURCE_DIR}/cmake/version.hpp.in"
     "${CMAKE_CURRENT_BINARY_DIR}/generated/mov/core/build_info.hpp"

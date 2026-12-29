@@ -8,7 +8,9 @@
 #                                        Info.plist and the .icns (macOS), the
 #                                        VERSIONINFO, icon and application
 #                                        manifest (Windows). Every version
-#                                        comes from project(VERSION).
+#                                        comes from project(VERSION), and in
+#                                        texts the pre-release too
+#                                        (MOV_VERSION, Version.cmake).
 #   mov_stage_projection_data(<target>)  copies proj.db to where the
 #                                        application (or metocean-data) looks
 #                                        for it, so a build tree behaves like
