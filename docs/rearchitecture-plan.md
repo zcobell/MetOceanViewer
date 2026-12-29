@@ -1271,6 +1271,11 @@ style A). The mockups are not in the repository.
 162. **Mapbox Satellite is one map style with a "Labels" checkbox (decided 2026-12-29, owner;
      amends 148),** though Mapbox has a style for each. The checkbox is remembered while another
      style is shown.
+163. **The map's buttons stand at the bottom left for good (decided 2026-12-29, owner; amends 124
+     and 146).** One card under the Data tab holds Map style, Reset view and the zoom buttons. It
+     does not move or hide when a station is selected, when Details grows, or when Data opens or
+     closes: the open Data panel leaves the strip below its tab free for them, and nothing of the
+     panel covers them. The scale bar goes to the bottom right, beside the attribution.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
