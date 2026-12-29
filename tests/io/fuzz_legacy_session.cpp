@@ -91,29 +91,29 @@ struct Variable {
   bool of_rows;
 };
 constexpr auto variables = std::to_array<Variable>({
-    {"timeseries_filename", NC_STRING, true},
-    {"timeseries_names", NC_STRING, true},
-    {"timeseries_colors", NC_STRING, true},
-    {"timeseries_filetype", NC_INT, true},
-    {"timeseries_coldstartdate", NC_STRING, true},
-    {"timeseries_stationfile", NC_STRING, true},
-    {"timeseries_xshift", NC_DOUBLE, true},
-    {"timeseries_yshift", NC_DOUBLE, true},
-    {"timeseries_units", NC_DOUBLE, true},
-    {"timeseries_checkState", NC_INT, true},
-    {"timeseries_epsg", NC_INT, true},
-    {"timeseries_dflowvar", NC_STRING, true},
-    {"timeseries_layer", NC_INT, true},
-    {"timeseries_linestyle", NC_INT, true},
-    {"timeseries_plottitle", NC_STRING, false},
-    {"timeseries_xlabel", NC_STRING, false},
-    {"timeseries_ylabel", NC_STRING, false},
-    {"timeseries_startdate", NC_STRING, false},
-    {"timeseries_enddate", NC_STRING, false},
-    {"timeseries_ymin", NC_DOUBLE, false},
-    {"timeseries_ymax", NC_DOUBLE, false},
-    {"timeseries_autodate", NC_INT, false},
-    {"timeseries_autoy", NC_INT, false},
+    {.name = "timeseries_filename", .type = NC_STRING, .of_rows = true},
+    {.name = "timeseries_names", .type = NC_STRING, .of_rows = true},
+    {.name = "timeseries_colors", .type = NC_STRING, .of_rows = true},
+    {.name = "timeseries_filetype", .type = NC_INT, .of_rows = true},
+    {.name = "timeseries_coldstartdate", .type = NC_STRING, .of_rows = true},
+    {.name = "timeseries_stationfile", .type = NC_STRING, .of_rows = true},
+    {.name = "timeseries_xshift", .type = NC_DOUBLE, .of_rows = true},
+    {.name = "timeseries_yshift", .type = NC_DOUBLE, .of_rows = true},
+    {.name = "timeseries_units", .type = NC_DOUBLE, .of_rows = true},
+    {.name = "timeseries_checkState", .type = NC_INT, .of_rows = true},
+    {.name = "timeseries_epsg", .type = NC_INT, .of_rows = true},
+    {.name = "timeseries_dflowvar", .type = NC_STRING, .of_rows = true},
+    {.name = "timeseries_layer", .type = NC_INT, .of_rows = true},
+    {.name = "timeseries_linestyle", .type = NC_INT, .of_rows = true},
+    {.name = "timeseries_plottitle", .type = NC_STRING, .of_rows = false},
+    {.name = "timeseries_xlabel", .type = NC_STRING, .of_rows = false},
+    {.name = "timeseries_ylabel", .type = NC_STRING, .of_rows = false},
+    {.name = "timeseries_startdate", .type = NC_STRING, .of_rows = false},
+    {.name = "timeseries_enddate", .type = NC_STRING, .of_rows = false},
+    {.name = "timeseries_ymin", .type = NC_DOUBLE, .of_rows = false},
+    {.name = "timeseries_ymax", .type = NC_DOUBLE, .of_rows = false},
+    {.name = "timeseries_autodate", .type = NC_INT, .of_rows = false},
+    {.name = "timeseries_autoy", .type = NC_INT, .of_rows = false},
 });
 constexpr auto types = std::to_array<nc_type>(
     {NC_BYTE, NC_CHAR, NC_SHORT, NC_INT, NC_FLOAT, NC_DOUBLE, NC_UBYTE,
@@ -146,11 +146,11 @@ constexpr auto texts = std::to_array<const char*>({"",
                                                    "/data/a.imeds",
                                                    "..",
                                                    ".",
-                                                   "\\\\host\\share\\a.nc",
+                                                   R"(\\host\share\a.nc)",
                                                    "//host/share/a.nc",
-                                                   "C:\\data\\a.nc",
-                                                   "\\\\?\\C:\\a.nc",
-                                                   "a\\..\\..\\b",
+                                                   R"(C:\data\a.nc)",
+                                                   R"(\\?\C:\a.nc)",
+                                                   R"(a\..\..\b)",
                                                    "IMEDS",
                                                    "NETCDF",
                                                    "-99991",
@@ -166,7 +166,8 @@ constexpr auto texts = std::to_array<const char*>({"",
 std::string text(Choices& in) {
   if (in.one_in(32)) {
     // At and over the longest text a session may hold.
-    return std::string(io::max_legacy_text_bytes - 1 + (in.u8() % 3), 'x');
+    std::string longest(io::max_legacy_text_bytes - 1 + (in.u8() % 3), 'x');
+    return longest;
   }
   if (in.one_in(4)) {
     std::string bytes(in.u8() % 16, '\0');

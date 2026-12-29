@@ -758,14 +758,14 @@ TEST_CASE("no display of the range before lands on the new one",
   rig.compare->set_range(settled_range());
   rig.time.advance(CompareData::range_settle);
   bool old_data = false;
-  QObject::connect(rig.compare.get(), &CompareData::stateChanged, &rig.context,
-                   [&](MemberId id) {
-                     const MemberState s = rig.state(id);
-                     const auto* const ready = std::get_if<Ready>(&s);
-                     old_data = old_data or (ready != nullptr and
-                                             requested_of(ready->arrival) !=
-                                                 settled_range().range);
-                   });
+  QObject::connect(
+      rig.compare.get(), &CompareData::stateChanged, &rig.context,
+      [&](MemberId id) {
+        const auto* const ready = std::get_if<Ready>(&rig.state(id));
+        old_data =
+            old_data or (ready != nullptr and
+                         requested_of(ready->arrival) != settled_range().range);
+      });
   for (const MemberId id : all) {
     CHECK(rig.on_its_way(id));
   }
