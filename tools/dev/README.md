@@ -226,6 +226,43 @@ it runs from the build tree without environment variables.
   MapLibre is built in release only, and a Debug app would load Qt's debug DLLs
   beside the release ones MapLibre links.
 
+## netCDF-C
+
+vcpkg builds netCDF-C from the overlay port `cmake/vcpkg-ports/netcdf-c`. It
+replaces vcpkg's own port in every preset, the Qt-free and package ones too
+(`overlay-ports` in `vcpkg-configuration.json`). It is the port of the pinned
+baseline (4.9.3, port-version 3), features unchanged, with fixes netCDF-C has
+made since for files whose names or counts are over its limits. Each patch is
+one upstream pull request (github.com/Unidata/netcdf-c), without its tests:
+
+| Patch | What | In a release |
+|---|---|---|
+| `upstream-3153.patch` | Classic files: the size of a string does not overflow | 4.10.0 |
+| `upstream-3191.patch` | Classic files: nor do the sizes of the dimension, variable and attribute lists | 4.10.0 |
+| `upstream-3402.patch` | Classic files: names are cut at `NC_MAX_NAME`, dimensions of a variable limited to `NC_MAX_VAR_DIMS` (CVE-2025-14932 to 14936) | 4.10.1 |
+| `upstream-3421.patch` | Classic files: nor does the length of an attribute's values | after 4.10.1 |
+| `upstream-3458.patch` | Classic files: a name longer than the file is an error before it is allocated | after 4.10.1 |
+| `upstream-3376.patch` | Classic files: a header that ends early is an error, not an assertion | after 4.10.1 |
+| `upstream-3491.patch` | netCDF-4 files: a name longer than `NC_MAX_NAME` is an error | after 4.10.1 |
+
+Why not 4.10.1: it has only the first three, so the port would still carry
+patches, and it changes much else (nearly 90,000 lines of difference to 4.9.3,
+among them how netCDF-4 data is written).
+
+- `tests/io/test_nc_limits.cpp` has the files. To see whether a new netCDF-C
+  needs a patch, take it out of the portfile's `PATCHES` and run that test in
+  the preset `asan`.
+- `libsrc/attr.c` is generated from `attr.m4`; a build without `m4` compiles the
+  copy in the source archive, so 3191 and 3402 patch both.
+- `GETFATTR` is off: netCDF-C would call that program where the build host has it.
+- `port-version` is vcpkg's plus 100, so that a build log tells the two apart
+  (`netcdf-c[core,netcdf-4]:x64-linux@4.9.3#103`). Raise it with every change here.
+- On a new baseline: copy `ports/netcdf-c` from vcpkg at that commit over the
+  port, put the header, `GETFATTR` and the `PATCHES` lines still needed back, and
+  rebuild. vcpkg fails the build when a patch does not apply. When none is
+  needed, delete the directory: the baseline's port then takes its place, with
+  no other change.
+
 ## MapLibre Native Qt
 
 The map is MapLibre Native Qt's Qt Location plugin (`Plugin { name:
@@ -358,6 +395,8 @@ Studio developer prompt).
 - `cmake_minimum_required` in `CMakeLists.txt` and `cmakeMinimumRequired` in
   `CMakePresets.json` follow `CMAKE_VERSION` (the only version CI exercises).
 - `actions/*` versions in the workflow and composite actions (Dependabot).
+- `cmake/vcpkg-ports/netcdf-c` is the port of the vcpkg baseline plus patches: a
+  new baseline needs a new copy ("netCDF-C" above).
 - `mov_qt_version` in `cmake/vcpkg-ports/maplibre-native-qt/portfile.cmake`
   and `cmake/vcpkg-ports/qtkeychain/portfile.cmake` equals `QT_VERSION` (the
   ports check it; the MapLibre configure too).

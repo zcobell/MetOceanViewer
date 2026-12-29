@@ -14,7 +14,8 @@ writes <dir>/MetOceanViewer-<version>-sources.tar.xz, holding:
     vcpkg/downloads/       the source archives of the vcpkg ports the packages
                            link (vcpkg install --only-downloads, manifest mode,
                            baseline of vcpkg-configuration.json)
-    vcpkg/ports/<port>/    their port recipes (portfile, patches) at the baseline
+    vcpkg/ports/<port>/    their port recipes (portfile, patches): the overlay
+                           port where there is one, else the baseline's
     maplibre-native-qt/    MapLibre Native Qt and the submodules it is built
                            from, at the commit the overlay port pins
     qtkeychain/            the QtKeychain release archive the overlay port
@@ -125,8 +126,10 @@ def copy_vcpkg_sources(stage: Path, work: Path) -> list[str]:
         if archive.is_file() and not NOT_SOURCES.match(archive.name):
             shutil.copy2(archive, target / "downloads" / archive.name)
     for port in ports:
-        recipe = vcpkg_root / "ports" / port
-        if recipe.is_dir():
+        # An overlay port replaces vcpkg's own (netcdf-c).
+        recipes = (REPO / "cmake/vcpkg-ports" / port, vcpkg_root / "ports" / port)
+        recipe = next((path for path in recipes if path.is_dir()), None)
+        if recipe:
             shutil.copytree(recipe, target / "ports" / port)
     baseline = run("git", "-C", str(vcpkg_root), "rev-parse", "HEAD",
                    stdout=subprocess.PIPE, text=True).stdout.strip()  # fmt: skip

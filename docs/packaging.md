@@ -600,7 +600,7 @@ lists the contents:
 | Included | What |
 |---|---|
 | `metoceanviewer/` | this repository at the tag (`git archive`), without the legacy v4 trees no v5 package contains |
-| `vcpkg/downloads/`, `vcpkg/ports/`, `vcpkg/BASELINE` | the source archives and recipes of the vcpkg ports at the pinned baseline (`vcpkg install --only-downloads`): netCDF-C, HDF5, libaec, PROJ, SQLite, zlib, nlohmann-json, tinyxml2 (and Catch2, used only by tests) |
+| `vcpkg/downloads/`, `vcpkg/ports/`, `vcpkg/BASELINE` | the source archives and recipes of the vcpkg ports at the pinned baseline (`vcpkg install --only-downloads`), an overlay port's recipe where there is one (netCDF-C, with its patches): netCDF-C, HDF5, libaec, PROJ, SQLite, zlib, nlohmann-json, tinyxml2 (and Catch2, used only by tests) |
 | `maplibre-native-qt/` | MapLibre Native Qt at the overlay port's commit, with the submodules the port builds |
 | `qtkeychain/` | the QtKeychain release archive the overlay port builds (statically linked into the app), its SHA-512 checked |
 | `qt/` | the source archives of the Qt modules the packages ship (qtbase, qtdeclarative, qtlocation, qtpositioning, qtsvg), from Qt's online repository, checked against `packaging/sources/qt-sources.sha256` |

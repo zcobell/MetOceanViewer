@@ -160,6 +160,7 @@ mov_add_test(
         test_nc_call.cpp
         test_nc_file.cpp
         test_nc_hostile.cpp
+        test_nc_limits.cpp
         test_nc_masking.cpp
         test_nc_name.cpp
         test_nc_paths.cpp

@@ -8,6 +8,9 @@ packaging/licenses/** -text
 # checkout (Windows runners convert text to CRLF otherwise).
 docs/schemas/** text eol=lf
 *.qml text eol=lf
+# The patches of the overlay ports.
+cmake/vcpkg-ports/**/*.patch text eol=lf
+cmake/vcpkg-ports/**/*.diff text eol=lf
 # The station snapshots compiled into the program, gzipped (decision 44).
 *.gz binary
 # Fonts compiled into the application (src/ui/qml/design/fonts/).

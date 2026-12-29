@@ -1,0 +1,22 @@
+Backport of Unidata/netcdf-c pull request 3153, "Fix integer overflow vulnerability in NC string memory allocation"
+(merge commit 0e0cb290673fa5a8056df603a95d6bdc7865e9c4; released in 4.10.0),
+without its tests.
+
+diff --git a/libdispatch/dstring.c b/libdispatch/dstring.c
+index 1349717c8c..3a88b438b5 100644
+--- a/libdispatch/dstring.c
++++ b/libdispatch/dstring.c
+@@ -231,7 +231,12 @@ NC_string *
+ new_NC_string(size_t slen, const char *str)
+ {
+ 	NC_string *ncstrp;
+-	size_t sz = M_RNDUP(sizeof(NC_string)) + slen + 1;
++	size_t sz;
++
++	if (slen > SIZE_MAX - M_RNDUP(sizeof(NC_string)) - 1)
++		return NULL;
++	
++	sz = M_RNDUP(sizeof(NC_string)) + slen + 1;
+ 
+ #if 0
+ 	sz = _RNDUP(sz, X_ALIGN);
