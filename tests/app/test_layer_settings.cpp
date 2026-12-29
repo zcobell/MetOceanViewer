@@ -11,6 +11,7 @@
 #include <QVariant>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -347,6 +348,33 @@ struct Shown {
 }
 
 }  // namespace
+
+TEST_CASE("a model's values are shown to the millimetre, and kept in full",
+          "[app][project_layers][details]") {
+  const double computed = GENERATE(1.934930585, 2.0 / 3.0);
+  const auto [metric, feet] =
+      computed > 1.0
+          ? std::pair{QStringLiteral("1.935 m"), QStringLiteral("6.348 ft")}
+          : std::pair{QStringLiteral("0.667 m"), QStringLiteral("2.187 ft")};
+  CAPTURE(computed);
+  mov::test::app::DetailsRig rig{mov::test::providers::answer};
+  const auto id = mov::test::app::add_table(
+      rig.projects,
+      mov::test::app::prediction_table(core::Quantity::water_level, computed),
+      QStringLiteral("run"));
+  rig.select(view::ProjectStationRef{.layer = id, .station = 0});
+  REQUIRE(rig.settle());
+  const auto highest = [&rig] {
+    const auto* const ready = std::get_if<Ready>(&rig.details.state());
+    return ready != nullptr ? ready->shown->text().tiles.front().value
+                            : QString{};
+  };
+  CHECK(highest() == metric);
+  // What the exports write.
+  CHECK(shown_in(rig).value == computed);
+  rig.display.chooseUnits(1);
+  CHECK(mov::test::drive_until([&] { return highest() == feet; }, 10s));
+}
 
 TEST_CASE("a zoomed chart of Details stays zoomed under another line style",
           "[app][project_layers][details]") {

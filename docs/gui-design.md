@@ -1182,15 +1182,16 @@ Project stations select the same way. Their Details come from memory, with no fe
   count and the median step. `app::derive_display` picks the series from the `RawSeries`
   (CO-OPS shapes, the USGS instantaneous series, the NDBC shown column) and words the tiles in
   the display zone. A tile's value has the digits that its series comes with
-  (`ShownSeries::notation`, as in the chart's table), whatever the zoom; a pane's digits follow its
-  ticks instead. The tile's time is short, "Dec 21, 20:54", but never ambiguous (`app::time_text`):
-  it has the year when that is not the current one, and the zone's letters in the hour that clocks
-  read twice. `derive_display` runs on the pool through `run_guarded`. A display whose inputs
-  (`DisplayInputs`, §4.4) are no longer current when it finishes is made again. A change of the zone
-  alone shares the series shown, or those of the display under way, and words the tiles again
-  (`docs/chart-design.md` §5.1). Each series has a `view::SeriesColor`, an index into
-  `Tokens.seriesColors`: observed, predicted and residual have their own, the other series
-  (CO-OPS wind's three) take the rest in turn.
+  (`ShownSeries::notation`, as in the chart's table), whatever the zoom, and a file's no more than its
+  unit's display precision (`view::file_digits`); a pane's digits follow its ticks instead. The
+  tile's time is short, "Dec 21, 20:54", but never ambiguous (`app::time_text`): it has the year
+  when that is not the current one, and the zone's letters in the hour that clocks read twice.
+  `derive_display` runs on the pool through `run_guarded`. A display whose inputs (`DisplayInputs`,
+  §4.4) are no longer current when it finishes is made again. A change of the zone alone shares the
+  series shown, or those of the display under way, and words the tiles again (`docs/chart-design.md`
+  §5.1). Each series has a `view::SeriesColor`, an index into `Tokens.seriesColors`: observed,
+  predicted and residual have their own, the other series (CO-OPS wind's three) take the rest in
+  turn.
 - **Projection.** `kind` (`Details.Ready`, …), `loadingTitle`, `progressKnown`,
   `progressFraction` (over the steps), `progressText`, the message's title, body and details,
   `canRetry`, the header fields,
@@ -3136,11 +3137,12 @@ The approved mockup, described:
     the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row
     (`ProjectRow.qml`): a ring in its color, its name, elided in the middle, and under it what it
     is used as and its datum or shift ("Model · raised 0.12 m"); then the eye (filled while shown,
-    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Line style (disabled for a
-    layer of predictions alone, with the reason under it), Use as, Units and datum…, Shift…, Zoom to and Remove. "N stations · span" (UTC) shows with the whole name when
-    the name is pointed at or a button has the keyboard's focus, until Escape, and is part of the
-    eye's description. Where later layers cover some of its stations, a third line says how many. A
-    removed row gives the focus to the one in its place.
+    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Line style (disabled for
+    a layer of predictions alone, with the reason under it), Use as, Units and datum…, Shift…, Zoom
+    to and Remove. "N stations · span" (UTC) shows with the whole name when the name is pointed at
+    or a button has the keyboard's focus, until Escape, and is part of the eye's description. Where
+    later layers cover some of its stations, a third line says how many. A removed row gives the
+    focus to the one in its place.
     The Data tab's badge counts the layers. The Add data button is the tab's footer.
   - **Then "Observation networks"** (D113): a heading with the network count and
     Collapse all, a filter, and the network tree. A tree row is a country (its code in a

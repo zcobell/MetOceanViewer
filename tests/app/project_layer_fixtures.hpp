@@ -190,12 +190,13 @@ inline view::LayerId add_table(mov::app::ProjectLayerListModel& projects,
 /// A station with one series: a predicted tide in metres, or one of which the
 /// file does not say what it is.
 [[nodiscard]] inline std::shared_ptr<const core::StationTable> prediction_table(
-    core::QuantityId quantity = core::Quantity::water_level_prediction) {
+    core::QuantityId quantity = core::Quantity::water_level_prediction,
+    double value = 0.25) {
   auto table = core::StationTable::make(
       {core::Variable{
           .meta = core::SeriesMeta::make({.quantity = std::move(quantity),
                                           .unit = core::LengthUnit::meter}),
-          .per_station = {{core::finite_or_missing(0.25)}}}},
+          .per_station = {{core::finite_or_missing(value)}}}},
       {{core::Time{std::chrono::sys_days{std::chrono::year{2026} / 9 / 1}}}},
       {{.station = {.id = core::StationKey::make("1").value(),
                     .name = {},

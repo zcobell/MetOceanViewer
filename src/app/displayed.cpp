@@ -245,10 +245,11 @@ namespace {
             input(core::adjusted(read, project.settings, column).value());
         out.note = layer_words::series_note(locale, table.schema()[k],
                                             project.settings, column, units);
-        // Of the values as read: the sums have the noise of their addition.
-        out.digits =
-            view::adjusted_digits(view::digits_of(read), table.schema()[k],
-                                  project.settings.column(column));
+        // Of the values as read: the sums have the noise of their addition. An
+        // adjusted series is in the unit that the file or the user gives it.
+        out.digits = view::adjusted_digits(
+            view::file_digits(view::digits_of(read), out.series.meta().unit()),
+            table.schema()[k], project.settings.column(column));
         return out;
       }));
   // Computed here, for the station shown, and not when the file is read: the
@@ -262,13 +263,17 @@ namespace {
       core::derived_columns(
           core::stated_schema(table.schema(), project.settings)),
       std::back_inserter(inputs), [&](const core::DerivedColumn& column) {
-        return SeriesInput{
-            .series = core::shift_time(core::derive(table, station, column),
-                                       project.settings.later())
-                          .value(),
-            .role = InputRole::other,
-            .note = note,
-            .origin = view::SeriesOrigin::components};
+        core::TimeSeries series =
+            core::shift_time(core::derive(table, station, column),
+                             project.settings.later())
+                .value();
+        const view::ValueDigits digits =
+            view::file_digits(view::digits_of(series), series.meta().unit());
+        return SeriesInput{.series = std::move(series),
+                           .role = InputRole::other,
+                           .note = note,
+                           .origin = view::SeriesOrigin::components,
+                           .digits = digits};
       });
   return inputs;
 }

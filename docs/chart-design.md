@@ -2565,7 +2565,10 @@ The layout is A2's (§0.4).
     series has as many decimals as the longest of its fetched values, so a gage height of 12.34 ft
     reads "12.34" in a flood too. In another unit it has the fewest decimals that keep steps of that
     last decimal apart (`view::scaled`: 0.01 ft is 0.003 m, three decimals), not the digits that the
-    multiplication makes. A residual has the decimals of the finer of its pair. A value without a
+    multiplication makes. A file's values, which a model computed and may store with nine decimals,
+    have no more than their unit's display precision (`view::file_digits`, `view::display_decimals`:
+    three for m, two for ft, m/s and °C, one for hPa; three for a unit nobody states), unless the
+    whole series spans too little for them: 1.934930585 m reads "1.935". A residual has the decimals of the finer of its pair. A value without a
     last digit (a third) was computed, and is written as finely as on an axis over the whole series.
     The exported file has every value in full.
   - A time has its year when the chart's whole span needs one, as in the readout.
