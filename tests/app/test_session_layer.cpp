@@ -99,8 +99,7 @@ using mov::test::must;
 /// of its file apart from the layer's own: `source` is that.
 [[nodiscard]] io::SessionLayer to_file(const app::ProjectLayer& layer,
                                        std::string_view source) {
-  const app::StationLayer& stations =
-      std::get<app::StationLayer>(layer.content);
+  const auto& stations = std::get<app::StationLayer>(layer.content);
   return {.name = core::StationText::make(layer.name.toStdString()).value(),
           .source = core::StationText::make(std::string{source}).value(),
           .shown = layer.shown,

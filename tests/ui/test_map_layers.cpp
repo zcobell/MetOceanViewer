@@ -1772,9 +1772,12 @@ TEST_CASE("A click on a marker selects its station and rings it",
       "select-ring.png"));
   // For review: the selected station, its ring, label and Details.
   static_cast<void>(MapRig::save(rig.window().grabWindow(), "selection.png"));
-  // The label sits to the right of the ring.
+  // The label sits clear of the ring, on the side that Details leaves free:
+  // the card is higher while the fetch runs than once it has failed.
   const QPointF label_left = label->mapToScene(QPointF{0, label->height() / 2});
-  CHECK(label_left.x() > rig.scene_of(buoy).x() + 10);
+  const double on_the_right = label_left.x() - rig.scene_of(buoy).x();
+  const double on_the_left = -on_the_right - label->width();
+  CHECK(std::max(on_the_right, on_the_left) > 10);
   CHECK(std::abs(label_left.y() - rig.scene_of(buoy).y()) < 2);
 
   // Elsewhere, then the same station selected from a list: the map flies
