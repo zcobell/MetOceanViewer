@@ -194,7 +194,7 @@ ColumnLayout {
                 row: row.index
                 layerColor: row.layerColor
                 canZoom: row.canZoom
-                    isModel: row.isModel
+                isModel: row.isModel
                 shift: row.shift
                 layers: row.layers
                 onDialogRequested: dialog => row.dialogRequested(dialog, row.layerKey)
@@ -223,6 +223,7 @@ ColumnLayout {
         Layout.fillWidth: true
         // Under the name.
         Layout.leftMargin: Tokens.providerDotSize + Tokens.space2 + Tokens.space1
+        Layout.bottomMargin: Tokens.space2
         active: !row.hasStations && row.shown
         visible: active
         sourceComponent: MarkLegend {

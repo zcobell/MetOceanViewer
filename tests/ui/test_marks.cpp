@@ -56,6 +56,10 @@ struct MarkRig {
     REQUIRE(drive_until(
         [&] { return harness().find(QStringLiteral("classList")) != nullptr; },
         5s));
+    // The rows are placed by the next frame's polish: until then a click on one
+    // is a click on the last.
+    REQUIRE(drive_until(
+        [&] { return legend_row(1).y() >= legend_row(0).height(); }, 5s));
   }
 
   [[nodiscard]] QuickHarness& harness() { return shell.harness; }

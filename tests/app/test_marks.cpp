@@ -208,7 +208,7 @@ TEST_CASE("a tap selects the mark under it", "[app][marks][pointer]") {
   CHECK(rig.marks.hovered().name == QStringLiteral("Mark 1 · +0.55 m"));
 
   // It is not compared.
-  rig.pointer.tapAt(at, true);
+  rig.pointer.tapAt(at, int{Qt::ShiftModifier});
   CHECK_FALSE(rig.selection.active());
   CHECK(rig.compared.members().empty());
   int taps = 0;

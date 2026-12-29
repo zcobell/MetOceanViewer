@@ -6,7 +6,7 @@ import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // A headline statistic of the Details panel (docs/gui-design.md §4.7): its
-// label after the swatch of the series it is of, the value large with
+// label after the swatch of the series it is of (none if transparent), the value large with
 // tabular digits, and when it was measured. One name to screen readers:
 // "Peak observed, 0.30 m, Oct 1, 03:06".
 Rectangle {
@@ -35,6 +35,7 @@ Rectangle {
             spacing: Tokens.space1 + 2
 
             Rectangle {
+                visible: tile.swatchColor.a > 0
                 implicitWidth: Tokens.space2
                 implicitHeight: Tokens.space2
                 radius: width / 2
