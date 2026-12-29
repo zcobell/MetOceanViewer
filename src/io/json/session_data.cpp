@@ -301,7 +301,12 @@ Decoded<void> Reader::set_dry(const Value& dry,
     end = *first + run.size();
     return std::monostate{};
   };
-  return list_of(dry, run_of).transform([](const auto& /*runs*/) {});
+  return list_of(dry, run_of).and_then([&](const auto& runs) -> Decoded<void> {
+    if (runs.empty()) {  // it is absent then
+      return std::unexpected{fault(ParseErrc::bad_member, dry)};
+    }
+    return {};
+  });
 }
 
 Decoded<std::vector<core::Sample>> Reader::samples_in(

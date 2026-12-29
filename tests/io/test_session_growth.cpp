@@ -98,7 +98,10 @@ TEST_CASE("the words of version 1.0", "[io][session]") {
   INFO(
       "A word that is not listed here is new: raise the minor "
       "(io::session_minor), have minor_of (src/io/session_text.hpp) ask for "
-      "it, then add it here and to docs/schemas/session-v1.schema.json.");
+      "it, then add it here and to docs/schemas/session-v1.schema.json. A "
+      "quantity is new in two places only, and minor_of asks there: "
+      "`stated.quantity`, and the `column` of an NDBC station. As the "
+      "`quantity` of a column a token that is not known is the file's own.");
   CHECK(io::session_major == 1);
   CHECK(io::session_minor == 0);
 
@@ -232,6 +235,31 @@ TEST_CASE("a quantity that the registry has learned", "[io][session]") {
     CHECK_FALSE(first_column(read->value).datum().has_value());
     CHECK(
         has(read->warnings, WarningCode::session_datum_dropped, "wind_speed"));
+  }
+}
+
+// The places where a quantity of a later registry needs a later minor version,
+// and the one where it does not.
+TEST_CASE("a quantity that this registry does not have", "[io][session]") {
+  const std::string text = written(make::full());
+  SECTION("is the file's own as a column's quantity") {
+    const auto read = parse(with_first(written(make::worked_example()),
+                                       R"("quantity":"water_level")",
+                                       R"("quantity":"surge")"));
+    REQUIRE(read.has_value());
+    CHECK(core::token(first_column(read->value).quantity()) == "surge");
+    CHECK(read->warnings.empty());
+  }
+  SECTION("is no word of 1.0 as what the user states") {
+    CHECK(must(damage_of(parse(
+                   with_first(text, R"("stated":{"quantity":"water_level")",
+                              R"("stated":{"quantity":"surge")"))))
+              .code == ParseErrc::bad_member);
+  }
+  SECTION("is no word of 1.0 as the column of an NDBC station") {
+    CHECK(must(damage_of(parse(with_first(text, R"("column":"wave_height")",
+                                          R"("column":"surge")"))))
+              .code == ParseErrc::bad_member);
   }
 }
 

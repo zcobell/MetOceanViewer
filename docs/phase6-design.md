@@ -721,11 +721,15 @@ told "the lines are in the wrong order", not "damaged".
   session by it, from the first 64 KiB of the text.
 - **Versions** follow our other formats (`docs/station-netcdf.md` §13). Line 1 is read alone, before
   anything else, so a 2.0 file says "needs a newer version" and not "is damaged". A minor version
-  adds; what an older reader may not ignore without drawing wrong numbers, such as a new kind of
-  shift, is named in `requires`, and a reader that does not know a name there refuses the file.
+  adds; what an older reader would ignore and then draw wrong numbers, such as a new member of a
+  column that changes its values, is named in `requires`, and a reader that does not know a name
+  there refuses the file. A new alternative, such as another kind of shift, needs no name: the layer
+  is left out.
   The words are pinned to the minor by a test ("the words of version 1.0"), and a file states the
-  lowest minor that has all it uses. The registry of quantities may grow without either: a token that
-  it knows by now wins over the `standard_name` beside it.
+  lowest minor that has all it uses. A quantity more in the registry is a new word in
+  `stated.quantity` and in the `column` of an NDBC station, and `minor_of` asks at those two places.
+  As a column's `quantity` it is none: a token that is not known is the file's own there, and one that
+  the registry knows by now wins over the `standard_name` beside it.
 - **What is dropped, whole.** An unknown token in a layer's columns drops that layer, never the one
   member: a height without its new datum would be a wrong height. An unknown network drops that
   compared station or answer. Words that only inform (a layer's `kind`, `units`) read as nothing.

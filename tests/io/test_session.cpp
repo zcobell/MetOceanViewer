@@ -688,6 +688,19 @@ TEST_CASE("a cut file is never read", "[io][session]") {
   }
 }
 
+// No data line tells of an answer without series: only the count in line 2
+// does.
+TEST_CASE("a file cut before an answer without series", "[io][session]") {
+  SessionFile session = make::smallest();
+  session.answers = {make::full().answers.at(2)};
+  REQUIRE(session.answers.front().series.empty());
+  auto lines = lines_of(written(session));
+  REQUIRE(lines.size() == 3);
+  lines.pop_back();
+  CHECK(damage_of(parse(joined(lines))) ==
+        Damage{.code = ParseErrc::count_mismatch, .line = 2});
+}
+
 TEST_CASE("a line that is missing, twice there or elsewhere", "[io][session]") {
   const auto lines = lines_of(written(make::full()));
   const auto starts = [&lines](std::string_view with) {
@@ -951,6 +964,13 @@ TEST_CASE("a value that no session has", "[io][session]") {
            "\n"
            R"({"series":{"layer":0,"station":0,"column":1)",
            R"("value":[-0.0,5e-324,null,null],"dry":[2,1]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           bad_member},
+      Case{R"("value":[-0.0,5e-324,null,null],"dry":[[2,1]]}})"
+           "\n"
+           R"({"series":{"layer":0,"station":0,"column":1)",
+           R"("value":[-0.0,5e-324,null,null],"dry":[]}})"
            "\n"
            R"({"series":{"layer":0,"station":0,"column":1)",
            bad_member},

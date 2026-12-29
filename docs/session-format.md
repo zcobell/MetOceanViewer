@@ -172,7 +172,7 @@ axis that nothing uses.
 | `layer`, `station`, `column`; or `answer`, `column` | whose data |
 | `axis` | its times. All columns of a station name the same |
 | `value` | one for each time: a number, or `null` for a missing one |
-| `dry`? | which of the missing values are dry: runs `[first,count]`, in order and none over another. `first` is counted from 0, `count` is at least 1, and `value` MUST be `null` in all of a run. Absent when none is dry |
+| `dry`? | which of the missing values are dry: runs `[first,count]`, at least one, in order and none over another. `first` is counted from 0, `count` is at least 1, and `value` MUST be `null` in all of a run. Absent when none is dry |
 
 ### 4.4 `marks`
 
@@ -232,7 +232,7 @@ the reading; nothing of a damaged file is given.
 | the gzip stream ends early, is damaged, or has something after it | `bad_gzip` |
 | a line is no JSON, not UTF-8, empty, or starts with a byte order mark | `not_json` |
 | `saved` is no time | `bad_date` |
-| a member is missing, repeated, of another kind, or not known (§7); a word is not known; an `at` that `range` was not; a dry sample that has a value; a station that is paired twice, with itself or with a run, or compared twice; the columns of a station with different axes | `bad_member` |
+| a member is missing, repeated, of another kind, or not known (§7); a word is not known; an `at` that `range` was not; a dry sample that has a value; a `dry` without a run; a station that is paired twice, with itself or with a run, or compared twice; the columns of a station with different axes | `bad_member` |
 | a place that is not there; a number beyond a double; a number, time or position out of its range; times that do not increase | `out_of_range` |
 | fewer or more values than times, or `answer` lines than `answers`; the file ends before its last data line | `count_mismatch` |
 | a known line in another place than §2 gives it, or twice | `wrong_order` |
@@ -250,12 +250,17 @@ does not know. A **minor** version only adds. Line 1 stays as it is in all versi
 `version` and `requires`, in at most 4 KiB.
 
 - **`requires`** names what a reader must know to read the file without drawing something wrong. A
-  minor version that adds, say, a new kind of `shift` names it there. A reader that does not know a
-  name refuses the file. Version 1.0 knows no names and writes an empty list. **A limit of §5 that is
-  raised** needs a name too, in the files that need the room: to an older reader they are damaged.
+  minor version that adds a member beside known ones which changes the numbers (say, `clip` in a
+  column) names it there: an older reader would ignore the member and draw a wrong height. A new
+  alternative (say, another kind of `shift`) needs no name, since the layer is left out (below). A
+  reader that does not know a name refuses the file. Version 1.0 knows no names and writes an empty
+  list. **A limit of §5 that is raised** needs a name too, in the files that need the room: to an
+  older reader they are damaged.
 - **A file of the reader's own minor version or an older one** may have nothing that the reader does
-  not know: an unknown member, word or line is an error. The words (quantities, datums, products,
-  units, kinds, measures and so on) are those of the minor version: one more of any is a new one.
+  not know: an unknown member, word or line is an error. The words (datums, products, units, kinds,
+  measures and so on) are those of the minor version: one more of any is a new one. So are the
+  quantities in `stated.quantity` and in the `column` of an NDBC station, and there alone: as the
+  `quantity` of a column, a token that is not known is the file's own, in any version.
 - **The registry of quantities grows**, and a token that was a file's own when it was written can be
   one of the registry now. The registry wins: a `standard_name` beside it is ignored, and a `datum`
   that the quantity cannot have is dropped (`session_datum_dropped`). That is no error in any

@@ -233,7 +233,10 @@ inline constexpr std::array station_kinds{
 
 /// The lowest minor version that has all that `session` uses, which is the one
 /// that is written: an older reader takes a file that has nothing new to it.
-/// A word or a member of a later version is asked for here.
+/// A word or a member of a later version is asked for here. A quantity that the
+/// registry gains is one in two places: `stated.quantity`, and the `column` of
+/// an NDBC station. As a column's own quantity it needs no new version, since a
+/// token that a reader does not know is the file's own there.
 [[nodiscard]] constexpr unsigned minor_of(
     const SessionFile& /*session*/) noexcept {
   return 0;

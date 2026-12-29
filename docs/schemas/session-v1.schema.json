@@ -1292,6 +1292,7 @@
         "minItems": 2,
         "maxItems": 2
       },
+      "minItems": 1,
       "maxItems": 4194304
     },
     "marks_line": {
