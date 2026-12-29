@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <utility>
+
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN  // NOLINT(cppcoreguidelines-macro-usage)
@@ -28,7 +30,8 @@ class FileHandle {
   explicit FileHandle(HANDLE handle) noexcept : handle_{handle} {}
   FileHandle(const FileHandle&) = delete;
   FileHandle& operator=(const FileHandle&) = delete;
-  FileHandle(FileHandle&&) = delete;
+  FileHandle(FileHandle&& other) noexcept
+      : handle_{std::exchange(other.handle_, INVALID_HANDLE_VALUE)} {}
   FileHandle& operator=(FileHandle&&) = delete;
   ~FileHandle() {
     if (is_open()) {
@@ -52,7 +55,7 @@ class FileHandle {
   explicit FileHandle(int fd) noexcept : fd_{fd} {}
   FileHandle(const FileHandle&) = delete;
   FileHandle& operator=(const FileHandle&) = delete;
-  FileHandle(FileHandle&&) = delete;
+  FileHandle(FileHandle&& other) noexcept : fd_{std::exchange(other.fd_, -1)} {}
   FileHandle& operator=(FileHandle&&) = delete;
   ~FileHandle() {
     if (is_open()) {

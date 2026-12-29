@@ -46,7 +46,9 @@ mov_add_module(
         atomic_file.cpp
         cf_time.cpp
         error.cpp
+        input_file.cpp
         key_file.cpp
+        line_source.cpp
         part.cpp
         netcdf/attribute.cpp
         netcdf/blocks.cpp
@@ -83,6 +85,7 @@ target_sources(
         wire/body.cpp
         wire/service.cpp
         wire/coops_targets.cpp
+        json/decode.cpp
         json/document.cpp
         json/coops_classify.cpp
         json/coops_data.cpp
@@ -165,6 +168,16 @@ target_sources(
 target_sources(
     mov_io
     PRIVATE
+        json_blocks.cpp
+        json/session_data.cpp
+        json/session_decode.cpp
+        json/session_layers.cpp
+        json/session_read.cpp
+        json/session_series.cpp
+        json/session_values.cpp
+        json/session_work.cpp
+        session.cpp
+        session_write.cpp
         json_write.cpp
         series_json.cpp
         station_catalog.cpp

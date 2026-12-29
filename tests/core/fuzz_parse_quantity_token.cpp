@@ -39,8 +39,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   }
   if (generic) {
     const mov::core::QuantityId id{*generic};
-    // Datum-applicable unless it is one of the listed USGS parameters.
+    // Datum-applicable unless it is one of the listed USGS parameters, or the
+    // speed computed from a current's components.
     const bool datum_free =
+        text == mov::core::detail::current_speed_token or
         std::ranges::contains(mov::core::detail::datum_free_tokens, text);
     if (mov::core::token(id) != text or generic->standard_name() != text or
         mov::core::datum_applicable(id) == datum_free) {

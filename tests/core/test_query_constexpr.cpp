@@ -609,3 +609,26 @@ TEST_CASE("the query of each provider", "[core][query][constexpr]") {
   STATIC_REQUIRE(std::same_as<core::Query<provider::Usgs>, core::usgs::Query>);
   STATIC_REQUIRE(std::same_as<core::Query<provider::Ndbc>, core::ndbc::Query>);
 }
+
+TEST_CASE("a range and the instants that it was", "[core][query][constexpr]") {
+  using core::ResolvedRange;
+  constexpr auto range_of = [](std::int64_t from, std::int64_t to) {
+    return *core::TimeRange::make(core::Time{std::chrono::milliseconds{from}},
+                                  core::Time{std::chrono::milliseconds{to}});
+  };
+  constexpr core::QueryRange fixed = core::Between{.range = range_of(5, 9)};
+  constexpr core::QueryRange latest = Latest{.span = core::WindowSpan::of<4>()};
+  constexpr std::unexpected other{core::OtherInstants{}};
+
+  STATIC_REQUIRE(ResolvedRange::make(fixed, range_of(5, 9))->range() == fixed);
+  STATIC_REQUIRE(ResolvedRange::make(fixed, range_of(5, 9))->at() ==
+                 range_of(5, 9));
+  STATIC_REQUIRE(ResolvedRange::make(fixed, range_of(6, 10)) == other);
+  // Of the latest, only how long it was is known.
+  STATIC_REQUIRE(ResolvedRange::make(latest, range_of(-2, 2)).has_value());
+  STATIC_REQUIRE(ResolvedRange::make(latest, range_of(-2, 3)) == other);
+  // Longer than a span can be.
+  STATIC_REQUIRE(ResolvedRange::make(latest, *core::TimeRange::make(
+                                                 core::Time::min(),
+                                                 core::Time::max())) == other);
+}

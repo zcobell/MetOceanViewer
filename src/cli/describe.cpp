@@ -94,8 +94,9 @@ constexpr std::array parse_codes{
     TokenRow<ParseErrc>{ParseErrc::not_json, "not_json"},
     TokenRow<ParseErrc>{ParseErrc::bad_member, "bad_member"},
     TokenRow<ParseErrc>{ParseErrc::bad_gzip, "bad_gzip"},
+    TokenRow<ParseErrc>{ParseErrc::wrong_order, "wrong_order"},
 };
-static_assert(in_order(parse_codes, ParseErrc::bad_gzip));
+static_assert(in_order(parse_codes, ParseErrc::wrong_order));
 
 using io::NcOp;
 constexpr std::array nc_ops{
@@ -181,8 +182,11 @@ constexpr std::array format_codes{
                          "unsupported_statistic"},
     TokenRow<FormatErrc>{FormatErrc::time_not_midnight, "time_not_midnight"},
     TokenRow<FormatErrc>{FormatErrc::unknown_provider, "unknown_provider"},
+    TokenRow<FormatErrc>{FormatErrc::unsupported_feature,
+                         "unsupported_feature"},
+    TokenRow<FormatErrc>{FormatErrc::over_limit, "over_limit"},
 };
-static_assert(in_order(format_codes, FormatErrc::unknown_provider));
+static_assert(in_order(format_codes, FormatErrc::over_limit));
 
 // Tokens only: usage_message composes each code's text around its subject.
 constexpr std::array usage_codes{

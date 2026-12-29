@@ -24,8 +24,8 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 
 - A new provider is a **minor** change to every file format that names providers (plan
   decision 115): the station catalog (`station-catalog.md` §9), series JSON
-  (`series-json.md` §7) and station netCDF (`station-netcdf.md` §13). Bump the minor of
-  each format the network appears in. Older readers skip the new provider's tokens and
+  (`series-json.md` §7), station netCDF (`station-netcdf.md` §13) and sessions
+  (`session-format.md` §7). Bump the minor of each format the network appears in. Older readers skip the new provider's tokens and
   blocks; they do not refuse the file.
 - Station-type tokens are network-qualified (plan decision 116): `<network token>.<name>`,
   so the new network's `water_level` is `bom.water_level`, beside `noaa_coops.water_level`.
@@ -55,6 +55,12 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 8. **[compile]** The explicit instantiations of `Catalog<P>`, `choose_catalog` and
    `accept_refresh` (`src/io/station_catalog.cpp`). A missing one is a link error naming
    the function.
+   **[compile]** The station in a session file: an alternative of `io::NetworkChoice` and of
+   `StationPick`, `SessionStation` and `AnsweredStation` (`session.hpp`), its `choice_in`
+   (`src/io/json/session_values.cpp`), its `answered_in` (`src/io/json/session_data.cpp`) and its
+   `PickMembers` (`src/io/session_write.cpp`).
+   A new entry of `CatalogProviders` does not compile without a `choice_in`, nor a new
+   alternative without its `PickMembers`.
 9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz
    targets and tests (house rule: every parser gets a test). A quantity outside the registry is
    generic, and the chart gives each station its own pane for it unless the series names a datum. A
@@ -63,7 +69,9 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 10. **[unchecked]** The format docs and schemas that list provider tokens:
     `station-catalog.md` §4 and §6 and `schemas/station-catalog-v1.schema.json` (the
     `provider` enum and the block), `series-json.md` §4 and `schemas/series-v1.schema.json`
-    (`provider`), `station-netcdf.md` §5 (`station_provider`). Bump each minor (§1).
+    (`provider`), `station-netcdf.md` §5 (`station_provider`), `session-format.md` §3.4 and
+    `schemas/session-v1.schema.json` (a definition, and the lists of stations). Bump each minor
+    (§1).
 
 ## 4. fetch and providers
 

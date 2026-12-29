@@ -59,11 +59,11 @@ TEST_CASE("describe: every enumerator has its own token", "[cli][describe]") {
   using mov::io::ParseErrc;
   // The phrases are fetch's (tests/fetch/test_describe.cpp).
   check_distinct(FileOp::remove, [](FileOp e) { return cli_detail::token(e); });
-  check_distinct(ParseErrc::bad_gzip,
+  check_distinct(ParseErrc::wrong_order,
                  [](ParseErrc e) { return cli_detail::token(e); });
   check_distinct(NcOp::free_string,
                  [](NcOp e) { return cli_detail::token(e); });
-  check_distinct(FormatErrc::unknown_provider,
+  check_distinct(FormatErrc::over_limit,
                  [](FormatErrc e) { return cli_detail::token(e); });
   // Usage errors have tokens; their text is composed around the subject
   // (the usage test case below covers every code).

@@ -98,8 +98,9 @@ constexpr std::array parse_codes{
     Row<ParseErrc>{ParseErrc::bad_member,
                    "a JSON member is missing, repeated or of the wrong type"},
     Row<ParseErrc>{ParseErrc::bad_gzip, "not a valid gzip stream"},
+    Row<ParseErrc>{ParseErrc::wrong_order, "the lines are in the wrong order"},
 };
-static_assert(in_order(parse_codes, ParseErrc::bad_gzip));
+static_assert(in_order(parse_codes, ParseErrc::wrong_order));
 
 using io::NcOp;
 constexpr std::array nc_ops{
@@ -227,8 +228,11 @@ constexpr std::array format_codes{
     Row<FormatErrc>{FormatErrc::unknown_provider,
                     "a station catalog of a network this version does not "
                     "know"},
+    Row<FormatErrc>{FormatErrc::unsupported_feature,
+                    "it needs a newer version of MetOceanViewer"},
+    Row<FormatErrc>{FormatErrc::over_limit, "too much for one session"},
 };
-static_assert(in_order(format_codes, FormatErrc::unknown_provider));
+static_assert(in_order(format_codes, FormatErrc::over_limit));
 
 using io::WarningCode;
 // The token is io::to_token's; it is not repeated here.
@@ -346,8 +350,29 @@ constexpr std::array warning_codes{
     Row<WarningCode>{WarningCode::extra_station_lines,
                      "lines after the last station of the count were not "
                      "read"},
+    Row<WarningCode>{WarningCode::session_layer_dropped,
+                     "a layer that needs a newer version was left out"},
+    Row<WarningCode>{
+        WarningCode::session_station_dropped,
+        "a compared station that needs a newer version was left out"},
+    Row<WarningCode>{
+        WarningCode::session_selection_dropped,
+        "the selected station needs a newer version and was left out"},
+    Row<WarningCode>{
+        WarningCode::session_answer_dropped,
+        "a station's saved data that need a newer version were left out"},
+    Row<WarningCode>{WarningCode::session_pair_dropped,
+                     "a station's pair that needs a newer version was left "
+                     "out"},
+    Row<WarningCode>{WarningCode::session_compare_dropped,
+                     "the comparison needs a newer version and was left out"},
+    Row<WarningCode>{WarningCode::session_measure_replaced,
+                     "what Compare showed needs a newer version: it shows the "
+                     "observations"},
+    Row<WarningCode>{WarningCode::session_datum_dropped,
+                     "a datum was dropped of a quantity that has none"},
 };
-static_assert(in_order(warning_codes, WarningCode::extra_station_lines));
+static_assert(in_order(warning_codes, WarningCode::session_datum_dropped));
 
 // ---- the fetch-only enumerations: exhaustive switches
 // -------------------------
