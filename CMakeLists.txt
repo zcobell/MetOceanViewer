@@ -11,6 +11,12 @@ if(MOV_ENABLE_QT)
     list(APPEND VCPKG_MANIFEST_FEATURES gui)
 endif()
 
+# vcpkg need not say after each install how to use every package. Here, not in
+# the presets: a build that configures again by itself does not read those.
+if(NOT "--no-print-usage" IN_LIST VCPKG_INSTALL_OPTIONS)
+    list(APPEND VCPKG_INSTALL_OPTIONS --no-print-usage)
+endif()
+
 # The single source of truth for the version: cmake/version.hpp.in, Info.plist,
 # the Windows VERSIONINFO and manifest, and the CPack metadata are generated
 # from it (cmake/Packaging.cmake, packaging/).
