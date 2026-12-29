@@ -78,10 +78,10 @@ constexpr std::size_t values_per_poll = std::size_t{1} << 16;
 }
 static_assert(json_number("-1.25e-3,") == "-1.25e-3" and
               json_number("0.5]") == "0.5" and json_number("10") == "10" and
-              json_number("01") == "0" and json_number("-") == "" and
-              json_number("+1") == "" and json_number(".5") == "" and
-              json_number("1.") == "" and json_number("1e") == "" and
-              json_number("1e+") == "" and json_number("") == "");
+              json_number("01") == "0" and json_number("-").empty() and
+              json_number("+1").empty() and json_number(".5").empty() and
+              json_number("1.").empty() and json_number("1e").empty() and
+              json_number("1e+").empty() and json_number("").empty());
 
 // Takes the text piece by piece, from its start.
 class Scanner {

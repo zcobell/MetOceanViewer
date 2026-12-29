@@ -24,8 +24,11 @@ TEST_CASE("Shared is equal by value", "[core][shared]") {
 
 TEST_CASE("Shared is never null", "[core][shared]") {
   CHECK_FALSE(Shared<std::string>::of(nullptr).has_value());
+  // What a move leaves is the point, so it is not const.
+  // NOLINTNEXTLINE(misc-const-correctness)
   Shared<std::string> a =
       must(Shared<std::string>::of(std::make_shared<const std::string>("one")));
+  // NOLINTNEXTLINE(performance-move-const-arg): a move copies
   const Shared<std::string> b = std::move(a);
   CHECK(*b == "one");
   CHECK(*a == "one");  // NOLINT(bugprone-use-after-move): a move copies

@@ -462,7 +462,7 @@ std::string Reader::subject_in(const Value& v, std::string_view name) {
 }
 
 std::string Reader::subject_of_pick(const Value& v) {
-  std::string id = subject_in(v, "id");
+  const std::string id = subject_in(v, "id");
   return id.empty() ? subject_in(v, "network") : id;
 }
 

@@ -139,12 +139,12 @@ TEST_CASE("what inflates before the damage is given first", "[io][gzip]") {
   const auto step = pieces.step(bytes_of(bad), room);
   REQUIRE(step.has_value());
   CHECK(room.substr(0, step->made) == plain);
-  CHECK_FALSE(pieces.ended());
+  CHECK(not pieces.ended());
   // The error comes next, whatever is asked for, and stays.
   for (const std::string_view more :
        {std::string_view{}, std::string_view{bad}}) {
     const auto after = pieces.step(bytes_of(more), room);
-    REQUIRE_FALSE(after.has_value());
+    REQUIRE(not after.has_value());
     CHECK(after.error().code == GzipErrc::corrupt);
   }
 }

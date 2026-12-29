@@ -1079,6 +1079,41 @@ TEST_CASE("what is read is what a session takes", "[io][session]") {
   CHECK_FALSE(within(load - 1));
 }
 
+// Three stations: two of the empty axis, and the last with these times.
+TEST_CASE("an axis of too much is said with its first station",
+          "[io][session]") {
+  const auto refusal = [](std::size_t count, auto ms) {
+    auto times = core::to_vector(std::views::iota(std::size_t{0}, count) |
+                                 std::views::transform([ms](std::size_t i) {
+                                   return core::Time{std::chrono::milliseconds{
+                                       ms(static_cast<std::int64_t>(i))}};
+                                 }));
+    const auto row = [](std::string_view id, std::size_t axis) {
+      return core::StationRow{.station = make::file_station(id, ""),
+                              .axis = axis};
+    };
+    SessionFile session = make::smallest();
+    session.work.layers = {make::station_layer(
+        "a",
+        core::StationTable::make(
+            {core::Variable{.meta = make::meta(core::Quantity::water_level),
+                            .per_station = {{}, {}, core::Column(count)}}},
+            {{}, std::move(times)}, {row("1", 0), row("2", 0), row("3", 1)})
+            .value())};
+    return io::check_session(session);
+  };
+  const auto too_much = [](std::string_view subject) {
+    return std::unexpected{io::FormatError{.code = FormatErrc::over_limit,
+                                           .subject = std::string{subject},
+                                           .index = 2}};
+  };
+  CHECK(refusal(limits::values + 1, [](std::int64_t i) { return i; }) ==
+        too_much("values"));
+  // No three of the squares are a step apart: a run for each two.
+  CHECK(refusal((2 * limits::axis_runs) + 1,
+                [](std::int64_t i) { return i * i; }) == too_much("axis runs"));
+}
+
 TEST_CASE("a session of too much is not written, nor read", "[io][session]") {
   SessionFile session = make::smallest();
   const auto over = [&session] {

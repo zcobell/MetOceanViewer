@@ -89,7 +89,7 @@ TEST_CASE("a series as it is written is read without the parser",
 }
 
 TEST_CASE("the writer's series are read without the parser", "[io][session]") {
-  io::SessionFile session = make::full();
+  const io::SessionFile session = make::full();
   const auto lines = make::lines_of(make::written(session));
   std::size_t series = 0;
   for (const std::string& line : lines) {

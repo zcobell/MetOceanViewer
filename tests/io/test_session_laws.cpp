@@ -87,7 +87,7 @@ class Maker {
 
   // Any double that is a number, among them those with an odd text.
   double number() {
-    const double any = std::bit_cast<double>(random_());
+    const auto any = std::bit_cast<double>(random_());
     return chance() and std::isfinite(any)
                ? any
                : pick(std::array{0.0, -0.0, 5e-324, 1e21, -1e-7, 0.1,

@@ -90,10 +90,8 @@ struct OtherInstants {
 /// its own, and a Latest was as long as its span. When that was is not checked.
 class ResolvedRange {
  public:
-  // std::visit throws only on a valueless variant.
-  // NOLINTNEXTLINE(bugprone-exception-escape)
   [[nodiscard]] static constexpr std::expected<ResolvedRange, OtherInstants>
-  make(const QueryRange& range, const TimeRange& at) noexcept {
+  make(const QueryRange& range, const TimeRange& at) {
     const bool agree = std::visit(
         Overloaded{
             [&at](const Latest& latest) {

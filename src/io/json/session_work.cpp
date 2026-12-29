@@ -338,7 +338,7 @@ Decoded<Reader::Members> Reader::members_of(const Value& v,
           }
           return Member{
               .slot = slot,
-              .station = std::move(station).transform([&](StationPick pick) {
+              .station = std::move(station).transform([&](StationPick&& pick) {
                 return ComparedStation{.station = std::move(pick),
                                        .shown = shown};
               })};
@@ -567,7 +567,7 @@ Decoded<Reader::WorkAndView> Reader::work_and_view_of(
           auto& [types, pairing, compared] = made;
           CompareDraft compare = std::move(compared).value_or(CompareDraft{});
           return view_of(view, layers, compare, warnings)
-              .transform([&](SessionView looking) {
+              .transform([&](SessionView&& looking) {
                 return WorkAndView{.layers = std::move(parts),
                                    .types = std::move(types),
                                    .pairing = std::move(pairing),
