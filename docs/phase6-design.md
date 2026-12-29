@@ -501,7 +501,7 @@ the measure is Observed again.
   network for a pair only after that.
 - Measured (release, one core of a 2.2 GHz Xeon E5-2696 v4; `[benchmark]` in
   `tests/view/bench_view.cpp`): 3,000 stations of a run against the 19,617 gauges that we ship take
-  72 ms, nearly all of it to name the nearest of the 2,767 that pair with nothing. With a file of
+  about 75 ms, nearly all of it to name the nearest of the 2,767 that pair with nothing. With a file of
   observations beside them they take 3 ms. One station takes 2 µs, and so do the runs beside one
   gauge. An index of the 16,902 USGS sites takes 2.5 ms to build.
 
