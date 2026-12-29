@@ -1283,6 +1283,9 @@ style A). The mockups are not in the repository.
      they still never move, hide or lie under anything when Data or Details opens. A second click
      on the header's icon and name closes the panel, as on the card. Add data stays pinned at the
      panel's foot.
+165. **The packages are not signed (decided 2026-12-29, owner; replaces the signing of 1 and §4).**
+     No Apple Developer or Azure account. Release notes, README and the DMG's window tell users how
+     to open the application the first time (`docs/release-plan.md` §4).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

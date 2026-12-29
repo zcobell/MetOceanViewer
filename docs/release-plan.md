@@ -1,6 +1,6 @@
 # Release plan
 
-**Status: proposed 2026-12-29; the owner has not decided yet.** How a version of MetOceanViewer v5
+**Status: proposed 2026-12-29. Decided so far: no signing (plan §6, decision 165).** How a version of MetOceanViewer v5
 gets onto the GitHub release page with its packages. How the packages themselves are made is in
 [packaging.md](packaging.md).
 
@@ -42,26 +42,26 @@ as the builds take.
 | 3 | A manual run needs the workflow on the default branch, and `master` has only v4 | The first run is a beta tag, which needs nothing on `master` |
 | 4 | The weekly run, the pull request runs and `live-api.yml`'s nightly run would start once v5 is the default branch | Take out those triggers until the owner turns CI on. Tags and manual runs stay |
 | 5 | The macOS and Windows jobs have never run | Repair what the first beta finds. Windows needs the most: the Qt layers have never been compiled with MSVC, nor the netCDF tests run on a real Windows |
-| 6 | The packages are unsigned | §4 |
+| 6 | The packages stay unsigned (decision 165) | Tell users how to open them the first time (§4) |
 | 7 | v4 reads `mov_release_revision.txt`, not the Releases API | When 5.0.0 is published, decide whether v4 users are told through that file |
 
-## 4. Signing
+## 4. No signing
 
-Unsigned packages work, but the systems warn: macOS blocks the first start until the user presses
-Open Anyway in System Settings › Privacy & Security, and Windows shows a SmartScreen warning. The
-signing steps are written and start to work when their secrets are set
-([packaging.md, Secrets](packaging.md#secrets)).
+The owner does not open signing accounts (decision 165), so the systems warn once per download:
 
-| | Account | Cost (checked 2026-12-29) |
-|---|---|---|
-| macOS | Apple Developer Program | 99 USD a year |
-| Windows | Azure Artifact Signing, Basic; open to individuals in the USA and Canada, and needs a paid Azure subscription | 9.99 USD a month |
-| Linux | none | |
+- **macOS** blocks the first start. The user opens the application once, then presses Open Anyway
+  in System Settings › Privacy & Security, within about an hour. The application is still signed
+  ad hoc, without an account, because Apple Silicon runs nothing without a signature.
+- **Windows** shows a SmartScreen warning: More info, then Run anyway. Where Windows 11's Smart App
+  Control is on, it may block the application with no way around; to be tested with the beta.
+- **Linux** shows nothing; the AppImage has to be made executable.
 
-Apple's comes first: a signed and notarized DMG opens normally at once. The Windows signature
-does not end the warning by itself: Microsoft gives a new publisher no instant trust, and says it
-may take weeks and hundreds of installs. It does show who made the installer. Both services check
-the applicant's identity, so neither should be left to the last week.
+The release notes, the README and the DMG's window say this in two lines, and name
+`SHA256SUMS.txt` and `gh attestation verify`, with which a download can be checked. To test in the
+first beta: whether macOS asks again for the keychain, where the map service's token is, after
+every update of an application without a lasting signature.
+
+The workflow's signing steps skip themselves without secrets. They stay as they are, unused.
 
 ## 5. Cost of the builds
 
@@ -72,19 +72,15 @@ job has to move to `macos-26` before then.
 
 ## 6. Order of work
 
-1. Gaps 1, 2 and 4, with tests for the version rules. This needs no GitHub run.
+1. Gaps 1, 2, 4 and 6, with tests for the version rules. This needs no GitHub run.
 2. Rebuild the AppImage here with the merged Phase 6 work.
 3. With the owner's word: push `v5.0.0-beta.1`. Repair the macOS and Windows jobs until the draft is
    complete; the draft stays unpublished meanwhile.
 4. The owner installs the DMG and the Windows installer from the draft, and publishes the beta or
    deletes it.
-5. The owner opens the signing accounts and sets the secrets. A second beta proves the signing;
-   then `MOV_REQUIRE_SIGNING=true`, so that no release goes out unsigned by mistake.
-6. At 5.0.0: protect `v*` tags, make v5 the default branch, tag, test the draft, publish.
+5. At 5.0.0: protect `v*` tags, make v5 the default branch, tag, test the draft, publish.
 
 ## 7. For the owner to decide
 
 1. The tag first and a draft to publish (§2), or everything public without a last look.
 2. Betas before 5.0.0, and whether others may see them.
-3. The two signing accounts, and when. Recommended: Apple's before 5.0.0, Azure's if the Windows
-   users ask for it.
