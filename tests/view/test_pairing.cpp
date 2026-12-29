@@ -628,6 +628,55 @@ view::PairingInputs random_inputs(mov::test::view::SplitMix& random) {
   return inputs;
 }
 
+/// Runs, and a few stations that can be their partners, anywhere on the earth:
+/// most of what is asked does not offer the quantity, and the nearest that does
+/// may be beyond a pole or the antimeridian.
+view::PairingInputs random_wide_inputs(mov::test::view::SplitMix& random) {
+  const auto place = [&random] {
+    const auto up_to = [&random](std::int64_t limit) {
+      return static_cast<double>(random.between(-limit * 1000, limit * 1000)) /
+             1000.0;
+    };
+    // One in four is within a degree of a pole, one in four of 180 degrees.
+    switch (random.below(4)) {
+      case 0:
+        return t::at(random.below(2) == 0 ? 89.5 : -89.5, up_to(180));
+      case 1:
+        return t::at(up_to(80), random.below(2) == 0 ? 179.8 : -179.8);
+      default:
+        return t::at(up_to(80), up_to(180));
+    }
+  };
+  const auto places = [&place](std::size_t n) {
+    std::vector<core::Location> out;
+    std::ranges::generate_n(std::back_inserter(out),
+                            static_cast<std::ptrdiff_t>(n), place);
+    return out;
+  };
+  const auto gauges = [&](std::string_view prefix, std::string_view says) {
+    return core::to_vector(
+        std::views::iota(std::size_t{10}, 10 + (5 * random.below(9))) |
+        std::views::transform([&](std::size_t i) {
+          return t::TestGauge{.id = std::format("{}{}", prefix, i),
+                              .place = place(),
+                              .says = random.below(4) == 0 ? says : "{}"};
+        }));
+  };
+  view::PairingInputs inputs{
+      .layers = {t::run(1, places(8))},
+      .gauges = t::installed({.coops = gauges("87298", t::observes_levels),
+                              .usgs = gauges("USGS-023785", t::gage_height),
+                              // Every one of them may have the quantity.
+                              .ndbc = random.below(3) == 0
+                                          ? gauges("420", "{}")
+                                          : std::vector<t::TestGauge>{}}),
+      .tolerance = t::meters(static_cast<double>(random.below(300'000)))};
+  if (random.below(3) == 0) {
+    inputs.layers.push_back(t::observations(2, places(1 + random.below(3))));
+  }
+  return inputs;
+}
+
 /// Every station of the runs of `inputs`.
 std::vector<view::ProjectStationRef> run_stations(
     const view::PairingInputs& inputs) {
@@ -654,9 +703,10 @@ TEST_CASE("pairs are those of a scan, in any order of the layers",
           "[view][pairing][property]") {
   mov::test::view::SplitMix random{20261229};
   std::array<std::size_t, 4> by_step{};
-  for (int round = 0; round < 60; ++round) {
+  for (int round = 0; round < 120; ++round) {
     CAPTURE(round);
-    const view::PairingInputs inputs = random_inputs(random);
+    const view::PairingInputs inputs =
+        round % 2 == 0 ? random_inputs(random) : random_wide_inputs(random);
     view::PairingInputs reversed = inputs;
     std::ranges::reverse(reversed.layers);
     for (const view::ProjectStationRef& run : run_stations(inputs)) {
@@ -701,9 +751,10 @@ TEST_CASE("a gauge has the runs' stations that have it, and no other",
           "[view][pairing][property]") {
   mov::test::view::SplitMix random{42};
   std::size_t pairs = 0;
-  for (int round = 0; round < 60; ++round) {
+  for (int round = 0; round < 120; ++round) {
     CAPTURE(round);
-    const view::PairingInputs inputs = random_inputs(random);
+    const view::PairingInputs inputs =
+        round % 2 == 0 ? random_inputs(random) : random_wide_inputs(random);
     // From the runs' side: station by partner, of the runs that are shown.
     std::vector<std::pair<StationRef, view::ProjectStationRef>> forward;
     std::vector<std::pair<StationRef, view::ProjectStationRef>> inverse;
