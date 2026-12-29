@@ -1468,6 +1468,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `appearance/reduceMotion` | bool: nothing moves (D147, §6.7) | false | preference | user | G20 |
 | `appearance/translucentPanels` | Auto, On, Off | Auto | preference | user | G8 |
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
+| `map/satelliteLabels` | bool: Satellite has labels (D162, §5.1) | true | preference | user | P6 |
 | `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
 | `defaults/units` | metric, english | metric | preference | user, applied at once (D120) | G10a, G18 |
 | `defaults/displayZone` | `System`, or a zone id (IANA, or a Qt offset id such as `UTC-05:00`) | the system zone | preference | user, applied at once (D120) | G10a, G18 |
@@ -1787,15 +1788,23 @@ KWallet, and a keychain that prompts.
     terms' readings (GPL, the Licensed Application, layers over the map), the v10 styles,
     the logo's source, the memory-only cache, a check at each start, and the probe outside
     `providers::Network`.
-  - **The styles offered (D148).** Each name is the same in the map's menu and in Settings:
+  - **The styles offered (D148, D162).** Each name is the same in the map's menu and in Settings:
 
     | Name | Style | `map/basemap` |
     |---|---|---|
     | Mapbox | `light-v10`, or `dark-v10` in the dark theme | `mapbox` |
     | Mapbox Streets | `streets-v11` | `mapboxStreets` |
     | Mapbox Outdoors | `outdoors-v11` | `mapboxOutdoors` |
-    | Mapbox Satellite | `satellite-v9`, imagery alone | `mapboxSatellite` |
-    | Mapbox Satellite with labels | `satellite-streets-v11` | `mapboxSatelliteStreets` |
+    | Mapbox Satellite, "Labels" off | `satellite-v9`, imagery alone | `mapboxSatellite` |
+    | Mapbox Satellite, "Labels" on | `satellite-streets-v11` | `mapboxSatelliteStreets` |
+
+    Satellite is one choice with a check box, "Labels" under it in the map's menu and "Labels on
+    satellite" under the picker in Settings, enabled while Satellite is picked. The box is on at
+    first, since place names help to find a station, and `map/satelliteLabels` remembers it while
+    another style is picked. `map/basemap` still names the real style, and where that is one of the
+    two, it decides: a file from before the box keeps its map. `view::map_styles` is what the
+    pickers list, `view::BasemapChoice` the pick and its labels. All else, such as the token, the
+    attribution and the cache, goes by the real style.
 
     The versions are those MapLibre Native's own Mapbox configuration lists
     (`TileServerOptions::MapboxConfiguration`); newer ones have not been tried.
@@ -2533,12 +2542,17 @@ every change, so the first frame has a view (and counts) without a pan.
     `Tokens.mapControlsWidth` (`controlHeight` + 2 × `space1` = 42 px) wide, and sits
     `space2` above the attribution. The picker's button is a folded map, "Map style", as
     Settings › Map calls the same choice; the layers glyph it had before reads as data layers, and
-    "Basemap" is a word of the trade. It is a `Menu` that opens to the button's left: "Follow the
-    theme", then
+    "Basemap" is a word of the trade. A zoom button is disabled at the map's zoom limit.
+  - **The style menu** (`MapStyleMenu.qml`) opens to the button's left: "Follow the theme", then
     `MapSettings.basemapNames`, with a separator before each service's (`serviceRows`), checking
-    `chosenIndex` (−1 follows the theme) and choosing through `chooseIndex`. It scrolls where the
-    window is too low for its rows. A zoom button is disabled at the map's
-    zoom limit.
+    `chosenIndex` (−1 follows the theme) and choosing through `chooseIndex`; under Satellite, its
+    "Labels" (§5.1). It scrolls where the window is too low for its rows.
+  - **It stays open on a pick (D162),** alone among the app's menus: the map changes behind it, the
+    check mark moves, and one can try one style after the other. A press outside it, Esc and its
+    button close it. With the keys, Enter and Space pick and the focus stays on the row; Down goes
+    from Satellite to "Labels", enabled by the pick, not by its tiles. Qt's `Menu` closes on any
+    `MenuItem` triggered, so the rows are none: radio buttons and a check box, drawn as the other
+    menus' rows are. Qt's arrow keys go through them, from the row that has the focus.
   - **Scale bar.** `view::scale_bar` (`scale_bar.hpp`) takes the ground distance across the
     bar's room (144 px) and the units. Below 1 km (1 mi) it reads in m (ft), not in
     fractions of a km, and it shows no bar below 1 m (1 ft). `app::MapScale` keeps the

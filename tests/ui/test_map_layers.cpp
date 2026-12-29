@@ -1390,12 +1390,19 @@ TEST_CASE("One map shows each of Mapbox's styles in turn",
   CHECK(shows_gauge_on(mapbox_outdoors_background, "styles-outdoors.png"));
   CHECK(imagery::attribution_of(*attribution) == street_links);
 
-  // From a vector style to a raster one.
+  // From a vector style to a raster one; then the labels alone (decision
+  // 162): the camera stays.
+  settings.chooseIndex(mov::app::MapSettings::satelliteRow());
+  CHECK(settings.shown() == mov::view::Basemap::mapbox_satellite_streets);
   for (const auto basemap : {mov::view::Basemap::mapbox_satellite,
                              mov::view::Basemap::mapbox_satellite_streets}) {
-    INFO(mov::view::info(basemap).name);
-    settings.choose(basemap);
+    INFO(mov::view::info(basemap).setting_value);
     const bool roads = basemap == mov::view::Basemap::mapbox_satellite_streets;
+    const QGeoCoordinate centre =
+        rig.map().property("center").value<QGeoCoordinate>();
+    settings.setSatelliteLabels(roads);
+    CHECK(settings.shown() == basemap);
+    CHECK(rig.map().property("center").value<QGeoCoordinate>() == centre);
     for (const auto theme : {mov::app::Appearance::Theme::Light,
                              mov::app::Appearance::Theme::Dark}) {
       rig.state().appearance()->setTheme(theme);
@@ -3376,12 +3383,13 @@ TEST_CASE("Screenshots of the satellite style and the pickers",
                                       Q_ARG(QString, QStringLiteral("map"))));
     REQUIRE(mov::test::drive_until(
         [&] { return settings->property("opened").toBool(); }, 10s));
+    shoot(theme + "-settings");
     auto* const picker =
         rig.window().findChild<QQuickItem*>(QStringLiteral("basemapPicker"));
     REQUIRE(picker != nullptr);
     rig.click_at(
         picker->mapToScene(QPointF{picker->width() / 2, picker->height() / 2}));
-    shoot(theme + "-settings");
+    shoot(theme + "-settings-picker");
     REQUIRE(QMetaObject::invokeMethod(settings, "close"));
     REQUIRE(mov::test::drive_until(
         [&] { return not settings->property("visible").toBool(); }, 10s));

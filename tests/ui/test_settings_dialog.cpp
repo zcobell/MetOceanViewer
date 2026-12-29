@@ -124,6 +124,22 @@ TEST_CASE("Settings' controls write the settings", "[ui][settings]") {
     click_laid_out(rig.harness, *item_named(rig.harness, "reduceMotionToggle"));
     CHECK(rig.state().appearance()->reduceMotion());
   }
+  SECTION("Satellite's labels, while Satellite is picked") {
+    mov::app::MapSettings& map = *rig.state().mapSettings();
+    open_at(*dialog, "map");
+    QQuickItem* const labels = item_named(rig.harness, "satelliteLabelsBox");
+    CHECK(labels->property("text").toString() ==
+          QStringLiteral("Labels on satellite"));
+    CHECK(labels->property("checked").toBool());  // decision 162: on at first
+    CHECK_FALSE(labels->isEnabled());
+    map.chooseIndex(mov::app::MapSettings::satelliteRow());
+    CHECK(labels->isEnabled());
+    click_laid_out(rig.harness, *labels);
+    CHECK_FALSE(map.satelliteLabels());
+    // Turned on in the map's menu, they are on here.
+    map.setSatelliteLabels(true);
+    CHECK(labels->property("checked").toBool());
+  }
   SECTION("the tile cache's Clear: at once, and says when it is done") {
     using Clear = mov::app::SettingsPage::TileCacheClear;
     const mov::app::SettingsPage& page = *rig.state().settingsPage();

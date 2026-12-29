@@ -138,7 +138,7 @@ TEST_CASE("the basemap follows the theme", "[app][map_settings]") {
 TEST_CASE("the user's basemap holds in both themes", "[app][map_settings]") {
   Rig rig;
   rig.map.choose(Basemap::liberty);
-  CHECK(rig.store.current().preferences.basemap == Basemap::liberty);
+  CHECK(rig.store.current().preferences.basemap.basemap() == Basemap::liberty);
   CHECK(rig.map.shown() == Basemap::liberty);
   CHECK(rig.map.mapTypeIndex() == 2);
   CHECK(rig.changes == 1);
@@ -149,7 +149,7 @@ TEST_CASE("the user's basemap holds in both themes", "[app][map_settings]") {
 
   // Following the theme again.
   rig.map.choose(std::nullopt);
-  CHECK(rig.store.current().preferences.basemap == std::nullopt);
+  CHECK(rig.store.current().preferences.basemap.basemap() == std::nullopt);
   CHECK(rig.map.shown() == Basemap::dark);
   CHECK(rig.changes == 2);
 }
@@ -164,19 +164,19 @@ TEST_CASE("the picker's rows choose a basemap or the theme's",
                     QStringLiteral("Color"), QStringLiteral("Mapbox"),
                     QStringLiteral("Mapbox Streets"),
                     QStringLiteral("Mapbox Outdoors"),
-                    QStringLiteral("Mapbox Satellite"),
-                    QStringLiteral("Mapbox Satellite with labels")});
+                    QStringLiteral("Mapbox Satellite")});
   CHECK(MapSettings::serviceRows() == QList<int>{0, 3});
+  CHECK(MapSettings::satelliteRow() == 6);
   CHECK(rig.map.chosenIndex() == -1);
 
   rig.map.chooseIndex(2);
-  CHECK(rig.store.current().preferences.basemap == Basemap::liberty);
+  CHECK(rig.store.current().preferences.basemap.basemap() == Basemap::liberty);
   CHECK(rig.map.chosenIndex() == 2);
   CHECK(rig.map.shown() == Basemap::liberty);
   CHECK(choices == 1);
 
   // Rows that are none change nothing.
-  rig.map.chooseIndex(8);
+  rig.map.chooseIndex(7);
   rig.map.chooseIndex(-2);
   CHECK(rig.map.chosenIndex() == 2);
   CHECK(choices == 1);
@@ -185,7 +185,7 @@ TEST_CASE("the picker's rows choose a basemap or the theme's",
   rig.map.chooseIndex(1);
   CHECK(rig.map.shown() == Basemap::dark);
   rig.map.chooseIndex(-1);
-  CHECK(rig.store.current().preferences.basemap == std::nullopt);
+  CHECK(rig.store.current().preferences.basemap.basemap() == std::nullopt);
   CHECK(rig.map.chosenIndex() == -1);
   CHECK(rig.map.shown() == Basemap::positron);
   CHECK(choices == 3);
@@ -194,9 +194,65 @@ TEST_CASE("the picker's rows choose a basemap or the theme's",
   CHECK(choices == 3);
 }
 
+// Decision 162.
+TEST_CASE("Satellite is one row, its labels turned on and off",
+          "[app][map_settings]") {
+  Rig rig;
+  rig.save_token();
+  int choices = 0;
+  int labels = 0;
+  QObject::connect(&rig.map, &MapSettings::choiceChanged, [&] { ++choices; });
+  QObject::connect(&rig.map, &MapSettings::satelliteLabelsChanged,
+                   [&] { ++labels; });
+  // On at first.
+  CHECK(rig.map.satelliteLabels());
+  rig.map.chooseIndex(MapSettings::satelliteRow());
+  CHECK(rig.map.shown() == Basemap::mapbox_satellite_streets);
+  CHECK(rig.map.chosenIndex() == 6);
+  CHECK(choices == 1);
+  CHECK(labels == 0);
+
+  // Off: the same row, another map type of the same map.
+  const int tokens = rig.token_changes;
+  rig.map.setSatelliteLabels(false);
+  CHECK(rig.map.shown() == Basemap::mapbox_satellite);
+  CHECK(rig.map.chosenIndex() == 6);
+  CHECK_FALSE(rig.map.satelliteLabels());
+  CHECK(rig.map.mapTypeIndex() == 4);
+  CHECK(rig.token_changes == tokens);
+  CHECK(labels == 1);
+
+  // Remembered over another style, which they leave alone.
+  rig.map.chooseIndex(2);
+  CHECK_FALSE(rig.map.satelliteLabels());
+  rig.map.chooseIndex(6);
+  CHECK(rig.map.shown() == Basemap::mapbox_satellite);
+  rig.map.chooseIndex(-1);
+  const int changes = rig.changes;
+  rig.map.setSatelliteLabels(true);
+  CHECK(rig.map.satelliteLabels());
+  CHECK(rig.changes == changes);
+  CHECK(rig.map.chosenIndex() == -1);
+}
+
+TEST_CASE("Satellite without a token keeps its labels to choose",
+          "[app][map_settings]") {
+  Rig rig;
+  rig.map.chooseIndex(6);
+  REQUIRE(rig.settle_token());
+  REQUIRE(rig.toasts.rowCount({}) == 1);
+  CHECK(rig.map.fallback());
+  CHECK(rig.map.chosenIndex() == 6);
+  rig.map.setSatelliteLabels(false);
+  CHECK(rig.map.chosenIndex() == 6);
+  CHECK(rig.map.shown() == Basemap::positron);
+  // The reason is on the screen once.
+  CHECK(rig.toasts.rowCount({}) == 1);
+}
+
 TEST_CASE("a stored basemap is shown from the start", "[app][map_settings]") {
   mov::view::UserSettings settings;
-  settings.preferences.basemap = Basemap::dark;
+  settings.preferences.basemap = mov::view::BasemapChoice{Basemap::dark};
   const Rig rig{settings};
   CHECK(rig.map.shown() == Basemap::dark);
   CHECK(rig.map.chosenIndex() == 1);
@@ -394,7 +450,7 @@ TEST_CASE("Mapbox unreachable: OpenFreeMap and a toast, then Mapbox again",
 TEST_CASE("a stored Mapbox pick with a stored token: Mapbox from the start",
           "[app][map_settings]") {
   mov::view::UserSettings settings;
-  settings.preferences.basemap = Basemap::mapbox;
+  settings.preferences.basemap = mov::view::BasemapChoice{Basemap::mapbox};
   const mov::test::ScratchDir dir;
   mov::test::ManualTime time{mov::test::app::mid_november()};
   mov::test::FakeMapboxCheck check;
@@ -429,7 +485,7 @@ TEST_CASE("a stored Mapbox pick with a stored token: Mapbox from the start",
 TEST_CASE("the start waits for the token's read only so long",
           "[app][map_settings]") {
   mov::view::UserSettings settings;
-  settings.preferences.basemap = Basemap::mapbox;
+  settings.preferences.basemap = mov::view::BasemapChoice{Basemap::mapbox};
   const mov::test::ScratchDir dir;
   mov::test::ManualTime time{mov::test::app::mid_november()};
   mov::test::FakeMapboxCheck check;
@@ -465,7 +521,7 @@ TEST_CASE("the start waits for the token's read only so long",
 TEST_CASE("another Mapbox style does not ask a silent keychain again",
           "[app][map_settings]") {
   mov::view::UserSettings settings;
-  settings.preferences.basemap = Basemap::mapbox;
+  settings.preferences.basemap = mov::view::BasemapChoice{Basemap::mapbox};
   const mov::test::ScratchDir dir;
   mov::test::ManualTime time{mov::test::app::mid_november()};
   mov::test::FakeMapboxCheck check;
@@ -510,7 +566,7 @@ TEST_CASE("the start does not wait for a basemap without a token",
 TEST_CASE("a stored Mapbox pick is loaded from the start",
           "[app][map_settings]") {
   mov::view::UserSettings settings;
-  settings.preferences.basemap = Basemap::mapbox;
+  settings.preferences.basemap = mov::view::BasemapChoice{Basemap::mapbox};
   Rig rig{settings};
   CHECK(rig.map.chosenIndex() == 3);
   CHECK(rig.mapbox.busy());
@@ -539,7 +595,7 @@ TEST_CASE("without a usable token, a toast offers OpenFreeMap",
 
   SECTION("its action follows the theme again") {
     rig.toasts.act(0, 0);
-    CHECK(rig.store.current().preferences.basemap == std::nullopt);
+    CHECK(rig.store.current().preferences.basemap.basemap() == std::nullopt);
     CHECK_FALSE(rig.map.fallback());
     CHECK(rig.toasts.rowCount({}) == 0);
   }
@@ -584,7 +640,7 @@ TEST_CASE("without a usable token, a toast offers OpenFreeMap",
     REQUIRE(rig.toasts.rowCount({}) == 1);
     // Its action answers for the latest pick.
     rig.toasts.act(0, 0);
-    CHECK(rig.store.current().preferences.basemap == std::nullopt);
+    CHECK(rig.store.current().preferences.basemap.basemap() == std::nullopt);
     CHECK(rig.toasts.rowCount({}) == 0);
     CHECK(rig.check.asked.empty());
   }
@@ -595,7 +651,7 @@ TEST_CASE("without a usable token, a toast offers OpenFreeMap",
                      [&asked] { ++asked; });
     rig.toasts.act(0, 1);
     CHECK(asked == 1);
-    CHECK(rig.store.current().preferences.basemap == Basemap::mapbox);
+    CHECK(rig.store.current().preferences.basemap.basemap() == Basemap::mapbox);
     CHECK(rig.map.fallback());
   }
 
@@ -653,7 +709,7 @@ TEST_CASE("following the theme drops the user's pick", "[app][map_settings]") {
   Rig rig;
   rig.map.choose(Basemap::liberty);
   rig.map.followTheme();
-  CHECK(rig.store.current().preferences.basemap == std::nullopt);
+  CHECK(rig.store.current().preferences.basemap.basemap() == std::nullopt);
   CHECK(rig.map.chosenIndex() == -1);
 }
 

@@ -61,15 +61,12 @@ const view::Preferences& SettingsPage::preferences() const {
 
 QStringList SettingsPage::basemapNames() {
   return QStringList{QStringLiteral("Follow the theme")} +
-         to_list(view::basemap_table |
-                 std::views::transform([](const view::BasemapInfo& row) {
-                   return to_qstring(row.name);
-                 }));
+         MapSettings::basemapNames();
 }
 
 int SettingsPage::basemapIndex() const {
-  const auto& chosen = preferences().basemap;
-  return chosen ? static_cast<int>(std::to_underlying(*chosen)) + 1 : 0;
+  const auto chosen = preferences().basemap.basemap();
+  return chosen ? static_cast<int>(view::style_row(*chosen)) + 1 : 0;
 }
 
 QStringList SettingsPage::tileCacheNames() const {
@@ -84,12 +81,11 @@ int SettingsPage::tileCacheIndex() const {
 }
 
 void SettingsPage::chooseBasemap(int row) {
-  const auto r = checked_row(row, view::basemap_table.size() + 1, "basemap");
+  const auto r = checked_row(row, view::map_styles.size() + 1, "basemap");
   if (not r) {
     return;
   }
-  map_->choose(*r == 0 ? std::nullopt
-                       : std::optional{view::basemap_table[*r - 1].basemap});
+  map_->chooseIndex(static_cast<int>(*r) - 1);
 }
 
 void SettingsPage::chooseTileCache(int row) {

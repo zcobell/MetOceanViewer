@@ -259,8 +259,8 @@ legacy dialects; the writer emits only the new one.
 - Basemaps (decisions 3, 61, 81; `docs/gui-design.md` §5.1):
   - OpenFreeMap's keyless vector styles: `positron` in light mode, `dark` in dark mode,
     `liberty` as a choice.
-  - Mapbox's styles via the user's token: light and dark, streets, outdoors, satellite, and
-    satellite with labels (decision 148).
+  - Mapbox's styles via the user's token: light and dark, streets, outdoors, and satellite
+    with or without labels (decisions 148 and 162).
 
 ### 2.5 Charts
 
@@ -1270,7 +1270,9 @@ style A). The mockups are not in the repository.
      all. "Also here" in Details and the selected station's marker on top stay.
 162. **Mapbox Satellite is one map style with a "Labels" checkbox (decided 2026-12-29, owner;
      amends 148),** though Mapbox has a style for each. The checkbox is remembered while another
-     style is shown.
+     style is shown. The map's own menu of styles stays open on a pick, whatever the style, so that
+     one can look at them in turn and tick "Labels" on the way; a press outside it, Esc or its
+     button closes it. The application's other menus still close on a pick.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

@@ -266,6 +266,18 @@ DialogFrame {
                         onActivated: index => dialog.appState.settingsPage.chooseBasemap(index)
                     }
                 }
+                // Satellite's (decision 162), kept while another style is chosen.
+                CheckBox {
+                    id: satelliteLabels
+
+                    readonly property MapSettings map: dialog.appState.mapSettings
+
+                    objectName: "satelliteLabelsBox"
+                    text: qsTr("Labels on satellite")
+                    enabled: satelliteLabels.map.chosenIndex === satelliteLabels.map.satelliteRow
+                    checked: satelliteLabels.map.satelliteLabels
+                    onToggled: satelliteLabels.map.satelliteLabels = satelliteLabels.checked
+                }
                 // A Mapbox pick without a usable token (§5.1).
                 Setting {
                     objectName: "mapboxFallback"

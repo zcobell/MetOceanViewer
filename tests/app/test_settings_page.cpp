@@ -82,17 +82,22 @@ std::filesystem::path fill_tile_cache(const std::filesystem::path& map_dir) {
 
 }  // namespace
 
-TEST_CASE("the basemap follows the theme or is one of the table's",
+TEST_CASE("the basemap follows the theme or is one of the map's styles",
           "[app][settings_page]") {
   Rig rig;
   CHECK(rig.page.basemapNames().size() ==
-        static_cast<qsizetype>(view::basemap_table.size() + 1));
+        static_cast<qsizetype>(view::map_styles.size() + 1));
   CHECK(rig.page.basemapIndex() == 0);
   rig.page.chooseBasemap(3);
-  CHECK(rig.preferences().basemap == view::basemap_table[2].basemap);
+  CHECK(rig.preferences().basemap.basemap() == view::Basemap::liberty);
   CHECK(rig.page.basemapIndex() == 3);
+  // One row for Satellite, with labels or without.
+  rig.page.chooseBasemap(7);
+  CHECK(rig.preferences().basemap.basemap() ==
+        view::Basemap::mapbox_satellite_streets);
+  CHECK(rig.page.basemapIndex() == 7);
   rig.page.chooseBasemap(0);
-  CHECK(rig.preferences().basemap == std::nullopt);
+  CHECK(rig.preferences().basemap.basemap() == std::nullopt);
 }
 
 TEST_CASE("the tile cache's size is one of the presets, or the size in use",

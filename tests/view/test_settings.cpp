@@ -237,7 +237,7 @@ TEST_CASE("the user's settings round-trip", "[view][settings]") {
                                   .reduce_motion = not updates,
                                   .updates_enabled = updates,
                                   .display = display,
-                                  .basemap = basemap,
+                                  .basemap = BasemapChoice{basemap, updates},
                                   .tile_cache = *cache},
                   .remembered = {.first_run_dismissed = dismissed,
                                  .favorites = {},
@@ -298,6 +298,7 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
                         {"defaults/displayZone", "System"},
                         {"defaults/units", "metric"},
                         {"map/basemap", "followTheme"},
+                        {"map/satelliteLabels", "true"},
                         {"map/tileCacheMiB", "1024"},
                         {"state/camera", "34,-83.5,5.1"},
                         {"state/favorites", ""},
@@ -338,7 +339,9 @@ TEST_CASE("a first run takes every default, with no problem",
   CHECK(first.settings.preferences.display.zone == DisplayZone{SystemZone{}});
   // The basemap follows the theme (decision 61); a 1 GiB tile cache
   // (decision 98).
-  CHECK(first.settings.preferences.basemap == std::nullopt);
+  CHECK(first.settings.preferences.basemap.basemap() == std::nullopt);
+  // Satellite has labels until they are turned off (decision 162).
+  CHECK(first.settings.preferences.basemap.satellite_labels());
   CHECK(first.settings.preferences.tile_cache.mib() == 1024);
   CHECK(first.problems.empty());
 }
@@ -398,18 +401,47 @@ TEST_CASE("the basemap is a basemap's token, or followTheme",
     INFO(row.setting_value);
     const ParsedSettings read =
         parse_user_settings({{"map/basemap", std::string{row.setting_value}}});
-    CHECK(read.settings.preferences.basemap == row.basemap);
+    CHECK(read.settings.preferences.basemap.basemap() == row.basemap);
     CHECK(read.problems.empty());
   }
   CHECK(parse_user_settings({{"map/basemap", "followTheme"}})
-            .settings.preferences.basemap == std::nullopt);
+            .settings.preferences.basemap.basemap() == std::nullopt);
   for (const char* const value : {"Positron", "osm", "", "follow theme"}) {
     INFO(value);
     const ParsedSettings bad = parse_user_settings({{"map/basemap", value}});
-    CHECK(bad.settings.preferences.basemap == std::nullopt);
+    CHECK(bad.settings.preferences.basemap.basemap() == std::nullopt);
     CHECK(bad.problems ==
           std::vector{rejected("map/basemap", value, ValueFault::unreadable)});
   }
+}
+
+// Decision 162: a file from before the check box keeps its map.
+TEST_CASE("a Satellite basemap is read with or without its labels",
+          "[view][settings]") {
+  const auto read = [](const SettingsEntries& entries) {
+    const ParsedSettings parsed = parse_user_settings(entries);
+    CHECK(parsed.problems.empty());
+    return parsed.settings.preferences.basemap;
+  };
+  CHECK(read({{"map/basemap", "mapboxSatellite"}}) ==
+        BasemapChoice{Basemap::mapbox_satellite, false});
+  CHECK(read({{"map/basemap", "mapboxSatelliteStreets"}}) ==
+        BasemapChoice{Basemap::mapbox_satellite_streets, true});
+  // Of two that disagree, in a file edited by hand, the basemap holds.
+  CHECK_FALSE(read({{"map/basemap", "mapboxSatellite"},
+                    {"map/satelliteLabels", "true"}})
+                  .satellite_labels());
+  // Remembered while another style is shown.
+  CHECK_FALSE(
+      read({{"map/basemap", "mapbox"}, {"map/satelliteLabels", "false"}})
+          .satellite_labels());
+  CHECK(read({{"map/basemap", "mapbox"}}).satellite_labels());
+
+  const ParsedSettings bad =
+      parse_user_settings({{"map/satelliteLabels", "off"}});
+  CHECK(bad.settings.preferences.basemap.satellite_labels());
+  CHECK(bad.problems == std::vector{rejected("map/satelliteLabels", "off",
+                                             ValueFault::unreadable)});
 }
 
 TEST_CASE("the tile cache is 64 to 2047 MiB", "[view][settings]") {
