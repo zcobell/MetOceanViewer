@@ -1245,6 +1245,12 @@ style A). The mockups are not in the repository.
      (`OverlapTrial` is their one place). Still to be approved, each in a commit of its own: "Also
      here" in Details, and the selected station's marker drawn on top. `docs/gui-design.md` §5.3
      and §5.5.
+155. **A layer's shift in time is given in seconds, minutes, hours or days (decided 2026-12-29,
+     owner),** not in hours only. The Shift dialog has the unit beside the number and starts at
+     hours. Another unit keeps the number that was typed and changes what it means. A shift is
+     shown and told in the longest unit in which it is a whole number (90 min, 1 h, 2 d, 30 s), else
+     in hours: in the dialog, the layer's row and menu, Details, the chart and the exports. Sessions
+     keep it in milliseconds, as before. `docs/gui-design.md` §4.9.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

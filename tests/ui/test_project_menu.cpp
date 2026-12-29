@@ -215,7 +215,7 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
   rig.choose("shift");
   QObject& dialog = rig.opened("shiftDialog");
   // The two amounts are side by side, whichever has a hint.
-  CHECK(in(dialog, "amountField").y() == in(dialog, "hoursField").y());
+  CHECK(in(dialog, "amountField").y() == in(dialog, "laterField").y());
   CHECK(dialog.property("title").toString() ==
         QStringLiteral("Shift Coarse mesh"));
   CHECK_FALSE(in(dialog, "removeShiftButton").isVisible());
@@ -228,12 +228,12 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
   CHECK(outcome().startsWith(
       QStringLiteral("At Pensacola, the layer's highest value goes from "
                      "1.82 m to 1.94 m.")));
-  // The hours, by Tab.
+  // The time, by Tab.
   tab(harness);
   CHECK(focused_name(harness) == QStringLiteral("Make later by, h"));
   rig.type(QStringLiteral("x"));
   CHECK_FALSE(in(dialog, "applyButton").isEnabled());
-  CHECK(outcome().startsWith(QStringLiteral("Enter the hours")));
+  CHECK(outcome().startsWith(QStringLiteral("Enter how much later")));
   harness.press_key(Qt::Key_Return);
   CHECK(is_open(dialog));
   harness.press_key(Qt::Key_Backspace);
@@ -250,6 +250,54 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
   harness.click(in(dialog, "removeShiftButton"));
   CHECK(wait_until_closed(dialog));
   CHECK(rig.role(R::ShiftRole).toString().isEmpty());
+}
+
+TEST_CASE("The unit of a shift in time is chosen beside its number",
+          "[ui][project_menu]") {
+  MenuRig rig{ShellWindow::narrowest};
+  QuickHarness& harness = rig.harness();
+  rig.choose("shift");
+  QObject& dialog = rig.opened("shiftDialog");
+  QQuickItem& time = in(dialog, "laterField");
+  QQuickItem& unit = *item_in(time, "unitField");
+  CHECK(unit.isVisible());
+  // The amount's unit is given.
+  CHECK_FALSE(item_in(in(dialog, "amountField"), "unitField")->isVisible());
+  CHECK(unit.property("displayText").toString() == QStringLiteral("h"));
+
+  tab(harness);
+  rig.type(QStringLiteral("90"));
+  tab(harness);
+  CHECK(focused_name(harness) == QStringLiteral("Make later by, unit"));
+  // Closed, Up takes the unit before.
+  harness.press_key(Qt::Key_Up);
+  CHECK(unit.property("displayText").toString() == QStringLiteral("min"));
+  // The same number, of the other unit.
+  auto* const field = time.property("field").value<QQuickItem*>();
+  REQUIRE(field != nullptr);
+  CHECK(field->property("text").toString() == QStringLiteral("90"));
+  backtab(harness);
+  CHECK(focused_name(harness) == QStringLiteral("Make later by, min"));
+  CHECK(in(dialog, "outcome")
+            .property("text")
+            .toString()
+            .startsWith(QStringLiteral("Every value is 90 min later.")));
+  harness.click(in(dialog, "applyButton"));
+  CHECK(wait_until_closed(dialog));
+  CHECK(rig.settings().series.later() == 90min);
+  CHECK(rig.role(R::ShiftRole).toString() == QStringLiteral("90 min later"));
+
+  // A choice that is cancelled is not there the next time.
+  rig.choose("shift");
+  static_cast<void>(rig.opened("shiftDialog"));
+  CHECK(field->property("text").toString() == QStringLiteral("+90"));
+  REQUIRE(QMetaObject::invokeMethod(&unit, "activated", Q_ARG(int, 3)));
+  CHECK(unit.property("displayText").toString() == QStringLiteral("d"));
+  harness.click(in(dialog, "cancelButton"));
+  CHECK(wait_until_closed(dialog));
+  rig.choose("shift");
+  static_cast<void>(rig.opened("shiftDialog"));
+  CHECK(unit.property("displayText").toString() == QStringLiteral("min"));
 }
 
 TEST_CASE("Heights are put on another datum, and Cancel changes nothing",
@@ -433,7 +481,8 @@ TEST_CASE("No text of a layer's dialogs is cut in the least window",
     form.setDatumIndex(0);
     CHECK(cut(dialog).empty());  // a problem
     form.setAmount(QStringLiteral("0.12"));
-    form.setHours(QStringLiteral("1"));
+    form.setLater(QStringLiteral("-1000.25"));
+    form.setLaterUnit(1);
     CHECK(cut(dialog).empty());  // the longest example
     form.setColumn(2);
     CHECK(cut(dialog).empty());  // no datum to leave

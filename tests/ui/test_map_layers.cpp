@@ -3151,6 +3151,11 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
         shoot(what);
         if (std::string_view{what} == "shift") {
           rig.state().shiftForm()->setOnAnotherDatum(true);
+          rig.state().shiftForm()->setAmount(QStringLiteral("0.12"));
+          rig.state().shiftForm()->setDatumIndex(0);
+          rig.state().shiftForm()->setLater(QStringLiteral("-90"));
+          rig.state().shiftForm()->setLaterUnit(1);
+          shoot("shift-filled");
           rig.state().shiftForm()->setAmount(QStringLiteral("0.12 m"));
           shoot("shift-problem");
         } else {

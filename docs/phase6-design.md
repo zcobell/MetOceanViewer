@@ -252,7 +252,8 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 - **"Compare all stations…"** comes with P19, and the drawing of a `MarkLayer`, its menu's rows and
   its settings with P12.
 - **The Shift dialog** asks for heights in the display units and for anything else in the series' own.
-  A field that was not edited keeps the exact amount, of which it shows three decimals.
+  A field that was not edited keeps the exact amount, of which it shows three decimals. A shift in
+  time has a unit to choose (decision 155, `docs/gui-design.md` §4.9).
 
 ### 2.6 Tests
 

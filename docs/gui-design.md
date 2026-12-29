@@ -1376,6 +1376,11 @@ statuses; its options pane stays empty until Phase 6.
 - `app::ShiftForm` and `app::UnitsForm` (`AppState::shiftForm`, `unitsForm`) hold what the menu's
   "Shift…" and "Units and datum…" dialogs enter, until Apply. Both hold an `app::EditedSeries`:
   the layer, by its id and not its row, and which of its series is shown.
+- **How much later** a layer is has its unit (s, min, h or d) in a picker beside the number
+  (`AmountField.units`; decision 155). It starts at hours, and choosing another keeps the number.
+  `view::amount_of` picks the unit in which a shift is shown again and told everywhere
+  (`layer_words::later`): the longest in which it is a whole number, else hours. Only the dialog
+  knows of units: the settings and the session files have milliseconds.
 - **From the menu to the curve.** What happens between "Shift…" and the moved line, in order:
   1. `ProjectMenu` asks for a dialog (`dialogRequested`), and `ProjectRow` adds the layer's
      `layerKey`; `DataPanel` passes both on. `Shell.editLayer` opens `ShiftDialog`.
