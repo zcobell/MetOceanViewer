@@ -858,13 +858,20 @@ std::string proposed_name(std::span<const Contributor> contributors,
 /// The first and last sample that will be written.
 std::optional<TimeSpan> ends_of(std::span<const Contributor> contributors,
                                 const Samples& wanted) {
-  return std::ranges::fold_left(
-      contributors | std::views::transform(&Contributor::series) |
-          std::views::join | std::views::transform([&](const SharedSeries& s) {
-            return ends_of(*s, wanted);
-          }),
-      std::optional<TimeSpan>{},
-      [](const auto& a, const auto& b) { return join(a, b); });
+  // Station by station, not over views::join: GCC 14 at -O3 takes its inner
+  // iterator for maybe uninitialized (a false alarm).
+  const auto joined = [](auto ends) {
+    return std::ranges::fold_left(
+        std::move(ends), std::optional<TimeSpan>{},
+        [](const auto& a, const auto& b) { return join(a, b); });
+  };
+  const auto ends_of_station = [&](const Contributor& c) {
+    return joined(c.series |
+                  std::views::transform([&wanted](const SharedSeries& s) {
+                    return ends_of(*s, wanted);
+                  }));
+  };
+  return joined(contributors | std::views::transform(ends_of_station));
 }
 
 /// The members of an image, all with a line somewhere, that have no value in
