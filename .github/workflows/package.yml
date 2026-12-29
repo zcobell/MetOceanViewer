@@ -6,19 +6,25 @@
 # the application's --self-test, with build provenance attestations and the
 # split debug symbols as artifacts.
 #
-#   tag v*             release build: cold (no caches), signed when the
-#                      secrets exist (required with the repository variable
-#                      MOV_REQUIRE_SIGNING=true), then a draft GitHub Release
-#   manual run         the same packages as workflow artifacts, no release
-#   pull request       when packaging inputs change; unsigned, no attestation
-#   weekly             catches tool and runner drift; unsigned; also checks
-#                      the vendored fonts against their upstream release
+#   tag v*             release build: cold (no caches), then a draft GitHub
+#                      Release. The tag is v<project(VERSION)>, or that with
+#                      -alpha.<n>, -beta.<n> or -rc.<n>, which makes packages
+#                      of that name and a draft pre-release (tools/release.py)
+#   manual run         the same packages as workflow artifacts, no release;
+#                      also checks the vendored fonts against their upstream
+#                      release
 #
-# UNVERIFIED: the macOS and Windows jobs have not run yet; the first manual
-# run is their test (docs/packaging.md, "What the owner must do").
+# There is no weekly or pull request run until the owner turns CI on
+# (docs/release-plan.md section 3).
 #
-# Signing secrets live in the GitHub Environment "release", which only tag
-# builds use (the owner restricts it to v* tags):
+# UNVERIFIED: the macOS and Windows jobs have not run yet; the first beta is
+# their test (docs/release-plan.md section 6).
+#
+# The packages are not signed (plan decision 165). The steps for it skip
+# themselves without their secrets, unless the repository variable
+# MOV_REQUIRE_SIGNING is 'true'. The secrets would live in the GitHub
+# Environment "release", which only tag builds use (the owner restricts it to
+# v* tags):
 #   macOS    APPLE_CERTIFICATE_P12_BASE64, APPLE_CERTIFICATE_PASSWORD,
 #            APPLE_SIGNING_IDENTITY (signing), and APPLE_API_KEY_P8_BASE64,
 #            APPLE_API_KEY_ID, APPLE_API_ISSUER_ID (notarization)
@@ -35,26 +41,10 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/package.yml
-      - .github/actions/**
-      - cmake/Packaging.cmake
-      - cmake/app_identity.hpp.in
-      - cmake/vcpkg-ports/**
-      - packaging/**
-      - src/cli/CMakeLists.txt
-      - src/cli/qt/CMakeLists.txt
-      - src/ui/CMakeLists.txt
-      - tools/dev/appimage/**
-      - tools/dev/run.sh
-      - tools/versions.env
-  schedule:
-    - cron: '17 6 * * 1'
 
 concurrency:
   group: package-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -69,8 +59,27 @@ env:
   MOV_REQUIRE_SIGNING: ${{ startsWith(github.ref, 'refs/tags/') && vars.MOV_REQUIRE_SIGNING == 'true' }}
 
 jobs:
+  # What the packages are called. A tag that is not the project's version
+  # stops here, before the builds.
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python3 tools/release.py version "${TAG}" >>"${GITHUB_OUTPUT}"
+
   linux:
     name: AppImage (Ubuntu 22.04 build)
+    needs: version
     runs-on: ubuntu-24.04
     # Every run builds the image, GCC included (8 min on 20 cores here; an
     # estimated 30-60 on CI's 4, not yet measured), and a
@@ -82,6 +91,7 @@ jobs:
       attestations: write
       artifact-metadata: write
     env:
+      MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
       # tools/dev/run.sh: the Ubuntu 22.04 image (glibc 2.35, a GCC release
       # built from source in it). Its caches and Qt live beside the checkout; a release
       # build starts with empty ones and turns vcpkg's binary cache and
@@ -158,7 +168,6 @@ jobs:
               packaging/smoke-test.sh build/package-linux/packages/*.AppImage'
 
       - name: Attest build provenance
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: build/package-linux/packages/*.AppImage
@@ -188,6 +197,7 @@ jobs:
 
   macos:
     name: DMG (macOS arm64)
+    needs: version
     runs-on: macos-15
     timeout-minutes: 150
     # Signing secrets: tag builds only (see the header).
@@ -197,6 +207,8 @@ jobs:
       id-token: write
       attestations: write
       artifact-metadata: write
+    env:
+      MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
     defaults:
       run:
         shell: bash
@@ -309,7 +321,6 @@ jobs:
           spctl --assess --type open --context context:primary-signature --verbose=2 "${dmg}"
 
       - name: Attest build provenance
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: build/package-macos/packages/*.dmg
@@ -335,6 +346,7 @@ jobs:
 
   windows:
     name: Installer and zip (Windows x64)
+    needs: version
     runs-on: windows-2022
     timeout-minutes: 150
     # Signing secrets: tag builds only (see the header).
@@ -344,6 +356,8 @@ jobs:
       id-token: write
       attestations: write
       artifact-metadata: write
+    env:
+      MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
     defaults:
       run:
         shell: bash
@@ -490,7 +504,6 @@ jobs:
           if ($bad -gt 0) { exit 1 }
 
       - name: Attest build provenance
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
@@ -522,7 +535,7 @@ jobs:
   # pins both); the icon font's upstream is checked on every pre-commit run.
   fonts-upstream:
     name: Bundled fonts match their upstream release
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -535,7 +548,7 @@ jobs:
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux, macos, windows]
+    needs: [version, linux, macos, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -550,16 +563,6 @@ jobs:
         with:
           cache-key: release-sources
           cold: 'true'
-      # The tag names the version the packages carry: project(VERSION).
-      - name: Tag and project version agree
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          version="$(sed -n 's/^ *VERSION \([0-9][0-9.]*\)$/\1/p' CMakeLists.txt | head -n 1)"
-          if [[ -z "${version}" || "${TAG}" != "v${version}" ]]; then
-            echo "::error::tag ${TAG} does not match project(VERSION ${version:-?}) in CMakeLists.txt"
-            exit 1
-          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: package-*
@@ -570,29 +573,22 @@ jobs:
       # recipes, MapLibre Native Qt with its submodules, the Qt module sources,
       # and the sources referenced by URL and checksum (docs/packaging.md).
       - name: Source archive
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           references=()
           for section in packages/*.ubuntu-sources.md; do
             references+=(--reference "${section}")
           done
-          python3 tools/source_archive.py --output-dir packages --work-dir "${RUNNER_TEMP}" "${references[@]}"
+          python3 tools/source_archive.py --output-dir packages --work-dir "${RUNNER_TEMP}" \
+            --version "${VERSION}" "${references[@]}"
       - name: Checksums
         working-directory: packages
         run: sha256sum -- * | tee SHA256SUMS.txt
-      # Only drafts are created or changed; the owner publishes. A published
-      # release is never touched.
-      - name: Create or update the draft release
+      # A draft, which the owner publishes. A release that is published already
+      # gets the files only if it has none (tools/release.py).
+      - name: Put the files on the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: |
-          if draft="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft 2>/dev/null)"; then
-            if [[ "${draft}" != true ]]; then
-              echo "::error::release ${TAG} is already published; refusing to change its files"
-              exit 1
-            fi
-            gh release upload "${TAG}" packages/* --clobber --repo "${GITHUB_REPOSITORY}"
-          else
-            gh release create "${TAG}" packages/* --draft --verify-tag --generate-notes \
-              --title "MetOceanViewer ${TAG#v}" --repo "${GITHUB_REPOSITORY}"
-          fi
+        run: python3 tools/release.py publish "${TAG}" --repo "${GITHUB_REPOSITORY}" packages/*

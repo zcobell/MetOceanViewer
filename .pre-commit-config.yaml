@@ -140,3 +140,9 @@ repos:
     additional_dependencies: [lizard==1.24.1]
     files: ^tools/(lizard_cli|test_lizard_cli)\.py$
     pass_filenames: false
+  - id: release-self-test
+    name: release tags and the draft release (self-test)
+    entry: python tools/test_release.py
+    language: python
+    files: ^(tools/(release|test_release|source_archive)\.py|packaging/first-start\.md|CMakeLists\.txt)$
+    pass_filenames: false

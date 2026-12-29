@@ -5,9 +5,10 @@
 Make the corresponding-source archive every GitHub Release carries (GPL-3.0 §6).
 
     python3 tools/source_archive.py --output-dir <dir> [--work-dir <dir>]
-        [--reference <file>]...
+        [--version <version>] [--reference <file>]...
 
-writes <dir>/MetOceanViewer-<version>-sources.tar.xz, holding:
+writes <dir>/MetOceanViewer-<version>-sources.tar.xz (<version>: what the
+packages are named by, project(VERSION) unless given), holding:
 
     metoceanviewer/        this repository at HEAD (git archive), without the
                            legacy v4 trees the packages do not contain
@@ -313,10 +314,13 @@ def main() -> int:
     parser.add_argument(
         "--work-dir", type=Path, help="scratch space (default: a temporary dir)"
     )
+    parser.add_argument(
+        "--version", default=project_version(), help="the packages' version"
+    )
     parser.add_argument("--reference", type=Path, action="append", default=[],
                         help="a Markdown section to append to SOURCES.md")  # fmt: skip
     args = parser.parse_args()
-    version = project_version()
+    version = args.version
     with tempfile.TemporaryDirectory(dir=args.work_dir) as tmp:
         work = Path(tmp)
         name = f"MetOceanViewer-{version}-sources"

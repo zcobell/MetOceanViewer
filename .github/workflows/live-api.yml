@@ -1,21 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Zach Cobell
 #
-# The live-API job (docs/providers-design.md §10.5): nightly, opt-in, never
-# required. It runs the tests labelled `live` (one small request per check,
-# asserting structure only) against the real CO-OPS, USGS, NDBC and GitHub
-# APIs. An unreachable origin skips its check (each check retries once); a
-# changed shape fails it. A failure opens one issue labelled `live-api`, or
-# comments on the open one, with the run's link. The job itself never turns
-# a commit red: it is continue-on-error and no branch protection names it.
+# The live-API job (docs/providers-design.md §10.5): started by hand, never
+# required. The owner may let it run nightly once CI is on
+# (docs/release-plan.md section 3). It runs the tests labelled `live` (one
+# small request per check, asserting structure only) against the real CO-OPS,
+# USGS, NDBC and GitHub APIs. An unreachable origin skips its check (each
+# check retries once); a changed shape fails it. A failure opens one issue
+# labelled `live-api`, or comments on the open one, with the run's link. The
+# job itself never turns a commit red: it is continue-on-error and no branch
+# protection names it.
 #
 # Third-party actions are pinned as in ci.yml.
 
 name: Live APIs
 
 on:
-  schedule:
-    - cron: '17 6 * * *' # 06:17 UTC, nightly
   workflow_dispatch:
 
 concurrency:
@@ -80,7 +80,7 @@ jobs:
         shell: bash # with pipefail, so a failing ctest fails the step through tee
         run: ctest --test-dir build/dev-qt -L live -V 2>&1 | tee live.log
 
-      # A skip is green, so a check that skips every night (a hostname gone
+      # A skip is green, so a check that skips every time (a hostname gone
       # for good) would never be seen: list the skips in the run's summary.
       - name: List skipped checks
         if: always() && steps.live.outcome != 'skipped'
@@ -111,7 +111,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          title="Nightly live-API check failed"
+          title="Live-API check failed"
           failed="build/dev-qt/Testing/Temporary/LastTestsFailed.log"
           {
             echo "The live-API job failed on $(date -u '+%Y-%m-%d %H:%M UTC'): ${RUN_URL}"
@@ -136,7 +136,7 @@ jobs:
           } > issue-body.md
           # --force: create, or update the existing label; no error hidden.
           gh label create live-api --repo "${GITHUB_REPOSITORY}" --force --color D93F0B \
-            --description "The nightly live-API job failed"
+            --description "The live-API job failed"
           number="$(gh issue list --repo "${GITHUB_REPOSITORY}" --label live-api --state open \
             --limit 100 --json number,title \
             --jq "map(select(.title == \"${title}\")) | first | .number // empty")"

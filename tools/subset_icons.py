@@ -6,7 +6,7 @@ Subset the Material Symbols Rounded icon font to the icons the QML uses.
 
     tools/dev/run.sh python3 tools/subset_icons.py                    # write the outputs
     tools/dev/run.sh python3 tools/subset_icons.py --check            # verify they are current
-    tools/dev/run.sh python3 tools/subset_icons.py --verify-upstream  # Inter's release (weekly CI)
+    tools/dev/run.sh python3 tools/subset_icons.py --verify-upstream  # Inter's release (package.yml, manual runs)
 
 Inputs (docs/gui-design.md §6.3, §7):
 

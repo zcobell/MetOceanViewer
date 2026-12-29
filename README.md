@@ -19,6 +19,20 @@ parity, the v4 code described below stays in the tree unchanged.
 - Recorded API responses in `docs/provider-apis/` are reference material; tests
   copy the minimal pieces they need into `tests/fixtures/`.
 
+### The first start of a v5 package
+
+<!-- The text of packaging/first-start.md, which is also in the release notes; tools/test_release.py compares them. -->
+
+The packages are not signed, so macOS and Windows warn about each new download:
+
+- **macOS**: open MetOceanViewer once and dismiss the warning. Then press Open Anyway in System Settings > Privacy & Security, which offers it for about an hour after the first try.
+- **Windows**: if SmartScreen shows a warning, press More info, then Run anyway.
+- **Linux**: make the AppImage executable: `chmod +x MetOceanViewer-*.AppImage`.
+
+To check a download, compare its SHA-256 with `SHA256SUMS.txt`, or run `gh attestation verify <file> --repo zcobell/MetOceanViewer`.
+
+## v4
+
 Multipurpose tool for viewing hydrodynamic model data, such as ADCIRC, with a gui interface. The code is written in Qt C++ and is designed to run on Windows, Mac, and Linux systems.
 
 <img src="https://github.com/zcobell/MetOceanViewer/blob/master/MetOceanViewer/img/workswith.png" alt="Works with Windows, Mac, and Linux" width="200">

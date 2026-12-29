@@ -3,8 +3,8 @@
 **Status (2026-10-07):** the Linux AppImage is built and verified end to end
 (in the dev environment: package build, tests, smoke tests on bare Ubuntu
 22.04, Ubuntu 24.04, Fedora). The macOS DMG and the Windows installer and zip
-are implemented but **have never run**; the first run of the package workflow
-is their test. Nothing is signed, by decision (plan §6.165).
+are implemented but **have never run**; the first beta is their test
+([release-plan.md](release-plan.md) §6). Nothing is signed, by decision (plan §6.165).
 
 How MetOceanViewer v5 becomes the release packages of plan §4: a DMG for
 macOS 14+ on Apple Silicon, an installer and a portable zip for Windows 10
@@ -26,7 +26,10 @@ them it is skipped with a notice and the packages are unsigned (see
 
 | What | Where |
 |---|---|
-| Version, the single source | `project(VERSION ...)` in `CMakeLists.txt` |
+| Version, the single source of its numbers | `project(VERSION ...)` in `CMakeLists.txt` |
+| A pre-release of it (`beta.1`) | `MOV_PRERELEASE`, `cmake/Version.cmake` ([Version](#version)) |
+| Release tags, the draft release | `tools/release.py`, tested by `tools/test_release.py` (hook `release-self-test`) |
+| What users read before the first start | `packaging/first-start.md` ([The first start](#the-first-start)) |
 | Identity (plan §6.19), install layout, install rules | `cmake/Packaging.cmake` |
 | The same values for the C++ code | `cmake/app_identity.hpp.in` → `mov/ui/app_identity.hpp` |
 | CPack configuration | `packaging/CMakeLists.txt`, `packaging/cpack-project-config.cmake` |
@@ -42,10 +45,29 @@ them it is skipped with a notice and the packages are unsigned (see
 | CI | `.github/workflows/package.yml` |
 | AppImage build image | `tools/dev/appimage/Dockerfile` |
 
-`project(VERSION)` feeds `mov::core::version()`, the Info.plist
-(`CFBundleShortVersionString`, `CFBundleVersion`), the Windows `VERSIONINFO`
-and manifest `assemblyIdentity`, the CPack package version and file names,
-and the release job's check that the tag is `v<version>`.
+## Version
+
+`project(VERSION)` is numbers only. A beta's packages also have a pre-release:
+the CMake cache variable `MOV_PRERELEASE`, empty by default, or `alpha.<n>`,
+`beta.<n>` or `rc.<n>` with n from 1. `cmake/Version.cmake` checks it and joins the
+two to `MOV_VERSION` (`5.0.0-beta.1`). The package presets take it from the
+environment variable of the same name, in which the workflow puts what the tag
+says. So a beta is a tag, not a change of the source.
+
+| Where | 5.0.0-beta.1 shows as |
+|---|---|
+| `mov::core::version()`: the About box, `metocean-data --version`, User-Agent, exported files, sessions | `5.0.0-beta.1` |
+| Package and source archive names, Inno Setup's `AppVersion` | `5.0.0-beta.1` |
+| `VERSIONINFO`, the texts `FileVersion` and `ProductVersion` | `5.0.0-beta.1`, with the flag `VS_FF_PRERELEASE` |
+| `VERSIONINFO`, the binary fields; the manifest's `assemblyIdentity` | `5.0.0.0`: numbers only |
+| Info.plist, `CFBundleShortVersionString` and `CFBundleVersion` | `5.0.0`: Apple allows numbers and periods only, so Finder does not tell a beta from its release |
+
+`mov::core::parse_version` reads a version back, and orders 5.0.0-beta.2 <
+5.0.0-beta.10 < 5.0.0-rc.1 < 5.0.0 as SemVer does. The update check asks GitHub for the
+latest release, which is never a pre-release: someone on a beta is told of 5.0.0, but
+not of the next beta. No program reads the version that a session or an exported file
+names. The ctest `prerelease_version` checks the metadata files, and the smoke test
+that `metocean-data --version` prints the version in the package's name.
 
 ## Building packages locally
 
@@ -68,6 +90,9 @@ The first run builds the image (a few minutes) and, in it, the vcpkg ports
 and MapLibre (another compiler, so the dev image's binary cache does not
 apply). The CPack step downloads linuxdeploy, its Qt plugin and the AppImage
 runtime to `build/package-linux/_packaging-tools/` and checks their SHA-256.
+
+To build a beta's packages here, on any platform, set the variable, as in
+`MOV_PRERELEASE=beta.1 MOV_DEV_IMAGE=appimage tools/dev/run.sh cmake --workflow --preset package-linux`.
 
 **macOS (DMG).** *Unverified.* On a Mac with Xcode 16.2+ and the native setup
 of `tools/dev/README.md` (vcpkg, Qt in `QT_ROOT_DIR`):
@@ -176,7 +201,8 @@ registered and MetOceanViewer 4's `.mvs` is not. On Windows it first writes the
 
 Then it runs the packaged `metocean-data` offline, through the AppImage's
 two entry points (first argument, and a link named `metocean-data`), from
-the mounted bundle, the unpacked zip and the installed tree: `--version`;
+the mounted bundle, the unpacked zip and the installed tree: `--version`,
+which must print the version in the package's file name;
 an unknown command, whose exit status 2 must come through; `stations list
 --provider ndbc`, which must list over 100 stations including 41002 from the
 compiled-in snapshot (with `HOME` in the work directory, so no cached
@@ -552,16 +578,19 @@ documentation; not yet run.*
 
 | Trigger | What happens |
 |---|---|
-| tag `v*` | release build: cold, signed when the secrets exist, attested, then a draft GitHub Release |
-| manual run (Actions, Package, Run workflow) | the packages as workflow artifacts, attested; no release |
-| pull request touching packaging inputs | build, test, package, smoke-test; unsigned, no attestation |
-| weekly (Monday) | the same, to catch tool and runner drift |
+| tag `v<x.y.z>`, or with `-alpha.<n>`, `-beta.<n>`, `-rc.<n>` | release build: cold, attested, then a draft GitHub Release, a pre-release if the tag has a suffix. Any other `v*` tag stops before the builds |
+| manual run (Actions, Package, Run workflow) | the packages as workflow artifacts, attested; no release. Also checks the bundled fonts against their upstream release. GitHub offers it once the workflow is on the default branch |
+
+Nothing runs by itself: the weekly and the pull request runs were taken out on 2026-12-29,
+until the owner turns CI on.
 
 Each platform job configures, builds and tests (`ctest -LE gui`) before any
 secret is in its environment. It then packages, smoke-tests, attests build
-provenance (`actions/attest`; tags and manual runs), and uploads the packages
+provenance (`actions/attest`), and uploads the packages
 and the split symbols (`symbols-<platform>`) as artifacts:
 
+- **version** runs first: `tools/release.py version` checks the tag against
+  `project(VERSION)` and gives the other jobs the version and `MOV_PRERELEASE`.
 - **linux** builds in the Ubuntu 22.04 image through `tools/dev/run.sh`. It
   smoke-tests the AppImage on the Ubuntu 24.04 runner (the system
   libstdc++), again with Ubuntu 22.04's libstdc++ first on
@@ -569,11 +598,16 @@ and the split symbols (`symbols-<platform>`) as artifacts:
   floor, the bundled libstdc++).
 - **macos** (macos-15, Xcode 16.2) and **windows** (windows-2022) use the
   CI toolchains and share the build-test jobs' vcpkg caches.
-- **release** (tags only) checks that the tag is `v` + `project(VERSION)`,
-  collects the packages, builds the [corresponding source](#corresponding-source)
-  archive, writes `SHA256SUMS.txt` over all of them, and creates a **draft**
-  GitHub Release, or replaces the files of an existing draft on a rerun. It
-  refuses to touch a published release. The owner publishes the draft.
+- **release** (tags only) collects the packages, builds the [corresponding
+  source](#corresponding-source) archive, writes `SHA256SUMS.txt` over all of them, and
+  runs `tools/release.py publish`:
+
+  | The tag's release | What happens |
+  |---|---|
+  | none | a **draft** is made, for the owner to publish; its notes are [the first start](#the-first-start), then GitHub's generated ones |
+  | a draft (a rerun) | its files are replaced |
+  | published, without files | the files are added; nothing else changes |
+  | published, with files | the job fails and changes nothing. After an upload that broke off, delete the files on the release page, then run the job again |
 
 **Release builds are cold.** A tag build restores no cache: vcpkg's binary
 cache is off (`VCPKG_BINARY_SOURCES=clear`), ccache and sccache are off, Qt is
@@ -664,9 +698,9 @@ package-macos`.
 
 ## What the owner must do
 
-1. **First run.** Run the Package workflow by hand on `v5` (Actions, Package,
-   Run workflow). The macOS and Windows jobs have never run; fix what they
-   find before the first tag.
+1. **First run.** The tag `v5.0.0-beta.1` ([release-plan.md](release-plan.md) §6). A manual
+   run needs the workflow on the default branch, which `master` does not have. The macOS
+   and Windows jobs have never run; the draft stays unpublished until they pass.
 2. **Signing: none** (plan §6.165). The steps for it stay in the workflow and skip themselves
    without the secrets above.
 3. **Windows.** Before a release, run `mov_io_netcdf_tests` once on a real Windows. HDF5
@@ -685,8 +719,8 @@ package-macos`.
 6. **AppStream metainfo.** Add `usr/share/metainfo/<app id>.metainfo.xml`
    (description, screenshots) when there is something to publish;
    `appimagetool` warns until then.
-7. **Releasing.** Push `v<project(VERSION)>` (the release job checks it),
-   review the draft release, and publish it.
+7. **Releasing.** Push `v<project(VERSION)>`, or that with a pre-release (the
+   workflow checks it first), review the draft release, and publish it.
 
 ## Keep in sync
 
@@ -697,6 +731,7 @@ Values repeated across files; change them together.
 | Application id `io.github.zcobell.metoceanviewer` | `cmake/Packaging.cmake` (`MOV_APP_ID`: Info.plist, manifest, `app_identity.hpp`, Inno `AppId`), the file names `packaging/linux/<id>.desktop` and `<id>.xml`, the `Icon=` line of the `.desktop` file and the `<icon>` of the MIME file |
 | Session file type `.movs` | Info.plist (`UTExportedTypeDeclarations`, `<id>.session`), `packaging/windows/installer.iss` (ProgID `MetOceanViewer.Session`), `packaging/smoke-test.sh` (the registry entries it checks), `packaging/linux/<id>.xml` (`application/x-metoceanviewer-session`) and the `.desktop` `MimeType=` |
 | Install layout | `cmake/Packaging.cmake` (`MOV_INSTALL_*`, `MOV_APP_PROJ_DATA_DIR`); repeated in the layout table above, `installer.iss` (`{app}\bin`, `plugins`, `qml`), `appimage.cmake` (`usr/plugins/geoservices`, `usr/qml/MapLibre/Location`, `usr/share/...`) and `smoke-test.sh` (`bin/metoceanviewer.exe`, `MetOceanViewer.app`) |
+| The forms of a pre-release | `cmake/Version.cmake`, `mov::core::parse_version`, `TAG` in `tools/release.py` |
 | Command-line tool name `metocean-data` | the target (`src/cli/CMakeLists.txt`), `TOOLS` in `src/ui/CMakeLists.txt`, the AppRun hook (`apprun-hooks/mov-runtime.sh.in`), `smoke-test.sh`, the symbol artifacts and signing root in `package.yml`, `docs/cli.md` |
 | DMG window geometry | `packaging/macos/dmg-setup.applescript` (window bounds, icon positions) and `dmg-background.svg` (660 x 400, arrow between the icons) |
 | Bare Ubuntu 22.04 package list | `package.yml` (smoke test) and the list under [Linux](#linux) |
@@ -751,9 +786,17 @@ script refuses a fontTools other than its `FONTTOOLS`, because the subset's
 bytes depend on it. `tools/test_subset_icons.py` (hook
 `icon-font-self-test`) checks that `--check` catches a stale subset, that
 every other failure exits 2 (offline too), and that the three fontTools pins
-agree. `--verify-upstream`, run weekly by `package.yml`, downloads Inter's
+agree. `--verify-upstream`, run by `package.yml` when it is started by hand, downloads Inter's
 release archive and checks it and the files taken from it against
 `SOURCES.txt`.
+
+## The first start
+
+The packages are not signed (plan §6.165), so macOS and Windows warn. What users need to
+know is in `packaging/first-start.md`: the release job puts it at the head of the draft's
+notes, and the README has the same text (`tools/test_release.py` compares them). Each
+paragraph is one line, because GitHub shows a line break in release notes as one. A
+release published by hand before its files came keeps the notes its author wrote.
 
 ## Known gaps
 
