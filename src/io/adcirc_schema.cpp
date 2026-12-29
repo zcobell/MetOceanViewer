@@ -47,22 +47,27 @@ core::SeriesMeta grid_meta(std::string_view token, std::string label,
                       std::move(label), std::move(unit));
 }
 
+// None where the caller's user states it.
+std::optional<core::Unit> unit_of_heights(const AdcircColumns& columns) {
+  if (columns.heights == HeightUnit::not_stated) {
+    return std::nullopt;
+  }
+  return core::Unit{columns.units == AdcircUnits::english
+                        ? core::LengthUnit::foot
+                        : core::LengthUnit::meter};
+}
+
 }  // namespace
 
 std::vector<core::SeriesMeta> adcirc_schema(AdcircKind kind, CrsKind grid,
                                             AdcircColumns columns) {
   using core::Quantity;
   const bool english = columns.units == AdcircUnits::english;
-  const std::optional<core::Unit> height =
-      columns.heights == HeightUnit::not_stated
-          ? std::nullopt
-          : std::optional{core::Unit{english ? core::LengthUnit::foot
-                                             : core::LengthUnit::meter}};
   const core::Unit speed{english ? core::SpeedUnit::foot_per_second
                                  : core::SpeedUnit::meter_per_second};
   switch (kind) {
     case AdcircKind::elevation:
-      return {meta_of(Quantity::water_level, height)};
+      return {meta_of(Quantity::water_level, unit_of_heights(columns))};
     case AdcircKind::velocity:
       if (grid == CrsKind::projected) {
         return {
@@ -97,7 +102,7 @@ std::vector<core::SeriesMeta> adcirc_schema(AdcircKind kind, CrsKind grid,
     case AdcircKind::water_level_correction:
       return {
           generic_meta({.token = "water_level_correction", .standard_name = ""},
-                       "water level correction", height)};
+                       "water level correction", unit_of_heights(columns))};
   }
   return {};
 }
