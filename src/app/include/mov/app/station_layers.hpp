@@ -65,7 +65,7 @@ class LayerSource : public QObject {
 
 /// The catalog station layers (docs/gui-design.md §5.2, §6.6): each
 /// provider's installed layer (catalog, payload, GeoJSON), the station types
-/// the user shows, and the counts in view per type, with the Data tab's
+/// the user shows, and the counts in view per type, with the Data panel's
 /// network tree (network_tree(): its rows, open groups and filter). GUI thread;
 /// what it holds is shared read-only, so a layer handed out stays valid
 /// after another replaces it.
@@ -88,7 +88,7 @@ class LayerSource : public QObject {
 /// final: QML's registration derives from it.
 class StationLayers : public QObject {
   Q_OBJECT
-  /// The Data tab's network tree.
+  /// The Data panel's network tree.
   Q_PROPERTY(mov::app::NetworkTreeListModel* networkTree READ network_tree
                  CONSTANT FINAL)
   /// The tokens of the shown types, for the style layers' filters.
@@ -98,7 +98,7 @@ class StationLayers : public QObject {
   /// With no home country: the countries A–Z, every network's defaults.
   explicit StationLayers(QObject* parent = nullptr);
   /// `home`: the system locale's country (locale_country), first in the
-  /// Data tab and the one whose networks a first run shows.
+  /// Data panel and the one whose networks a first run shows.
   explicit StationLayers(std::optional<view::CountryCode> home,
                          QObject* parent = nullptr);
   StationLayers(const StationLayers&) = delete;

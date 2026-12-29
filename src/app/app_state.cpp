@@ -41,7 +41,7 @@ void tell_settings_faults(const SettingsReport& report,
                    });
 }
 
-/// Opens the groups of the Data tab that the user left open, and remembers
+/// Opens the groups of the Data panel that the user left open, and remembers
 /// every change (decision 113).
 void remember_open_groups(NetworkTreeListModel& tree, SettingsStore& settings) {
   tree.set_saved_groups(settings.current().remembered.network_groups);

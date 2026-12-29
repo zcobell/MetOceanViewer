@@ -5,7 +5,7 @@ import QtQuick
 import MetOceanViewer.Design
 
 // How a row of the user's own comes and goes (docs/gui-design.md §6.7): a
-// project's in the Data tab, a compared station's. A new one fades in. One the
+// project's in the Data panel, a compared station's. A new one fades in. One the
 // user removes fades out in its place and is then `removed`: the rows under it
 // move up once.
 //

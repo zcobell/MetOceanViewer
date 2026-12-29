@@ -7,7 +7,7 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// One project layer of the Data tab's "Projects" (docs/gui-design.md §6.6): its
+// One project layer of the Data panel's "Projects" (docs/gui-design.md §6.6): its
 // swatch (a ring, as its markers are drawn), its name and the line under it
 // (what it is used as, and its datum or its shift), then its eye (filled while
 // the layer is shown, struck while it is hidden) and its menu (ProjectMenu). The

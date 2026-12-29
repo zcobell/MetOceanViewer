@@ -20,13 +20,13 @@
 #include "mov/view/country.hpp"
 #include "mov/view/type_visibility.hpp"
 
-/// The catalog providers as the Data tab's "Observation networks" show
+/// The catalog providers as the Data panel's "Observation networks" show
 /// them (docs/gui-design.md sections 5.2 and 6.6): each provider's name and
 /// country, the order networks are listed in, and the station types' names.
 /// The tree of rows itself is network_tree.hpp's.
 namespace mov::view {
 
-/// A catalog provider, its name as the Data tab shows it, and where it
+/// A catalog provider, its name as the Data panel shows it, and where it
 /// sits there: under the country of the agency that runs it, or
 /// International (decision 113), at its rank among that country's networks.
 struct NetworkInfo {
@@ -43,7 +43,7 @@ struct NetworkInfo {
 /// below), so a new provider is one more entry there and one more row here,
 /// at the same place (docs/adding-a-network.md). That order numbers
 /// per-provider state (Network) and is never shown: every list of networks
-/// the user sees is in display_order's, or the Data tab's, which puts the
+/// the user sees is in display_order's, or the Data panel's, which puts the
 /// home country first (network_tree.hpp).
 inline constexpr std::array network_table{
     NetworkInfo{.source = core::DataSource::noaa_coops,
@@ -159,7 +159,7 @@ template <std::size_t N>
 }
 
 /// Every network in the order the user sees them listed: the search's
-/// source chips, Settings' Data sources, and the Data tab within a country.
+/// source chips, Settings' Data sources, and the Data panel within a country.
 inline constexpr auto display_order =
     []<std::size_t... I>(std::index_sequence<I...> /*networks*/) {
       constexpr auto order = listed_order(network_table);
@@ -216,7 +216,7 @@ static_assert(network_table_follows_catalog_providers(),
 
 }  // namespace detail
 
-/// A catalog provider's name as the Data tab, the toasts and the log show
+/// A catalog provider's name as the Data panel, the toasts and the log show
 /// it.
 template <io::CatalogProvider P>
 inline constexpr std::string_view network_label = network_of<P>.label();
@@ -242,7 +242,7 @@ constexpr void for_each_listed_provider(F f) {
   }
 }
 
-/// A station type's name as its Data tab row shows it (station_type_views).
+/// A station type's name as its Data panel row shows it (station_type_views).
 [[nodiscard]] constexpr std::string_view label(core::StationType t) noexcept {
   return view_of(t).label;
 }

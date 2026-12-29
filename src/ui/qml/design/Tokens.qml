@@ -296,11 +296,11 @@ QtObject {
     readonly property int firstRunCardWidth: 560
     // The fields of a dialog that is a form.
     readonly property int formWidth: 432
-    // A provider's color dot in the Data tab.
+    // A provider's color dot in the Data panel.
     readonly property int providerDotSize: 12
-    // The Data tab's network tree (decision 113): the indent of each level.
+    // The Data panel's network tree (decision 113): the indent of each level.
     readonly property int treeIndent: 16
-    // The Data tab's drop zone: the hint, and the line it is under projects.
+    // The Data panel's drop zone: the hint, and the line it is under projects.
     readonly property int dropZoneHeight: 84
     readonly property int dropLineHeight: 36
 

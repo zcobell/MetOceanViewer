@@ -7,7 +7,7 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// One row of the Data tab's network tree (NetworkTree.qml; docs/gui-design.md
+// One row of the Data panel's network tree (NetworkTree.qml; docs/gui-design.md
 // §6.6, decision 113), indented by its depth: a country (its code, or a globe
 // for International), a network (its color dot) or a station type. A country or
 // network has a chevron that opens and closes it, a caption under its name, and

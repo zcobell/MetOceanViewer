@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The Data tab's network tree (mov/view/network_tree.hpp; decision 113),
+// The Data panel's network tree (mov/view/network_tree.hpp; decision 113),
 // over the catalog's networks and over a made-up list in four countries and
 // International, since v5.0's networks are all in the United States.
 

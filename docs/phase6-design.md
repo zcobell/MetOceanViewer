@@ -122,7 +122,7 @@ programs' sources (branch `model-formats`); P8 follows what that finds.
 - **Remembered** until the application closes: the coordinate system and datum used last. A cold
   start is never carried to another run by itself.
 
-**A layer's row** in the Data tab has its name, a second line ("Model · NAVD88", "Model · raised
+**A layer's row** in the Data panel has its name, a second line ("Model · NAVD88", "Model · raised
 0.12 m", "Observations · datum not stated"), the eye, and a menu button. The menu holds, from the top:
 - Rename…; Color (the eight palette slots, then a color of one's own); Use as (Model, Observations);
   "Units and datum…" for what the file leaves out (an IMEDS or v4 file calls its series only

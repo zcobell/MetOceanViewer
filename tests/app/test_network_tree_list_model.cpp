@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The Data tab's network tree as a list model
+// The Data panel's network tree as a list model
 // (mov/app/network_tree_list_model.hpp; decision 113), over made-up
 // networks in three countries and International: the rows and their roles,
 // opening and closing as row inserts and removes, the filter and the open

@@ -21,8 +21,8 @@
 #include "mov/view/station_settings.hpp"
 
 /// The words for a project layer's settings (docs/phase6-design.md §2.1), in
-/// the Data tab, the layer's menu, its dialogs and the chart's legend. Heights
-/// are in the display units, everything else in the series' own.
+/// the Data panel, the layer's menu, its dialogs and the chart's legend.
+/// Heights are in the display units, everything else in the series' own.
 namespace mov::app::layer_words {
 
 /// `value` with three decimals at most and none that is 0: "0.12". A smaller

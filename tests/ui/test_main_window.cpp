@@ -1090,7 +1090,7 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
 // - details-bar-custom.png, details-bar-future.png: a Custom range before
 //   now and one past it (decision 121), and details-range-future.png: the
 //   popover on that one;
-// - details-data-tab.png, details-data-tab-dark.png: the Data tab open
+// - details-data-tab.png, details-data-tab-dark.png: the Data panel open
 //   beside the card;
 // - details-units-menu.png: the units quick menu on the chart's units line;
 // - details-parameter-usgs.png: a USGS site's Parameter menu, filtered;
@@ -1147,7 +1147,7 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
   close(range);
   rig.fetch([&] { state.query()->chooseRange(last_3_days); });
 
-  // The Data tab beside the card.
+  // The Data panel beside the card.
   state.sidePanel()->setOpen(true);
   shoot(window, "details-data-tab.png");
   state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);

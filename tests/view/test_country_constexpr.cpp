@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The countries the Data tab groups networks by (mov/view/country.hpp).
+// The countries the Data panel groups networks by (mov/view/country.hpp).
 
 #include <algorithm>
 #include <array>
@@ -65,7 +65,7 @@ TEST_CASE("two countries of one name are listed by code, equal ones together",
   STATIC_REQUIRE(before(north, south));
   STATIC_REQUIRE(not before(south, north));
   STATIC_REQUIRE(not before(south, south));
-  // What the Data tab's list of countries relies on: sort, then unique.
+  // What the Data panel's list of countries relies on: sort, then unique.
   STATIC_REQUIRE([before] {
     std::array listed{south, north, south};
     std::ranges::sort(listed, before);

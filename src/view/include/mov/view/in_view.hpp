@@ -16,7 +16,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/view/station_payload.hpp"
 
-/// The Data tab's counts of the stations in view (docs/gui-design.md
+/// The Data panel's counts of the stations in view (docs/gui-design.md
 /// sections 5.4 and 6.6): per station type, and per provider the stations
 /// the map draws.
 namespace mov::view {

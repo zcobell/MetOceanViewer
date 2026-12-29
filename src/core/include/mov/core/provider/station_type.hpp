@@ -52,7 +52,7 @@ struct StationTypeInfo {
 };
 
 /// The type table: one row per type, in enumerator order, each provider's
-/// rows together in the order the Data tab and the CLI list them.
+/// rows together in the order the Data panel and the CLI list them.
 inline constexpr std::array station_type_table{
     StationTypeInfo{.type = StationType::coops_water_level,
                     .source = DataSource::noaa_coops,

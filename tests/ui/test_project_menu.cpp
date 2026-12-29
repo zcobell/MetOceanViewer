@@ -49,7 +49,7 @@ using R = mov::app::ProjectLayerListModel::Role;
   return *item_in(*part(dialog, "contentItem"), name);
 }
 
-/// The Shell with its Data tab open on one layer, "Coarse mesh".
+/// The Shell with its Data panel open on one layer, "Coarse mesh".
 struct MenuRig {
   explicit MenuRig(ShellWindow size = ShellWindow::usual)
       : shell{dir.path(), size} {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// StationLayers and its Data tab rows (docs/gui-design.md §5.2, §5.4,
+// StationLayers and its Data panel rows (docs/gui-design.md §5.2, §5.4,
 // §6.6): installs, the counts per type in view, the shown types and the
 // switches, rows that emit only what changed, and the camera's settled view
 // reaching the counts through AppState's wiring.
@@ -404,7 +404,7 @@ TEST_CASE("the camera's settled view reaches the counts", "[app][layers]") {
   CHECK(known_counts<Coops>(layers).drawn == 2);
 }
 
-TEST_CASE("the Data tab's open groups are the user's settings",
+TEST_CASE("the Data panel's open groups are the user's settings",
           "[app][layers]") {
   mov::test::app::AppStateRig rig{mov::test::app::active_stations};
   mov::app::AppState& state = *rig.state;

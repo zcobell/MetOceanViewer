@@ -3,7 +3,7 @@
 
 // The shell over the map (src/ui/qml/Shell.qml; docs/gui-design.md §6.6),
 // on the composition's AppState in a scratch directory, without the map:
-// Tab order across the shell, the rail and its panel, the Data tab's rows
+// Tab order across the shell, the Data button and its panel, the panel's rows
 // bound to StationLayers, the Details frame, the first-run card (its
 // dismissal remembered in the settings file), and the layout in the
 // narrowest window. The commands: test_shell_commands.cpp.
@@ -83,13 +83,13 @@ using mov::test::providers::HttpRequest;
 
 namespace {
 
-/// The Data tab's row `index` (NetworkTreeListModel's order, as shown).
+/// The Data panel's row `index` (NetworkTreeListModel's order, as shown).
 QQuickItem* network_row(const QuickHarness& harness, int index) {
   return item_named(harness, ("networkRow" + std::to_string(index)).c_str());
 }
 
 /// The index of `source`'s network row, or with `type` of that type's
-/// row, among the Data tab's rows now.
+/// row, among the Data panel's rows now.
 int row_of(const mov::app::NetworkTreeListModel& rows,
            mov::core::DataSource source,
            std::optional<StationType> type = std::nullopt) {
@@ -454,7 +454,7 @@ TEST_CASE("Add data has a line over it while the list goes on under it",
 
 // A type's name starts under its network's, and every count ends at one edge,
 // left of an eye or of a switch.
-TEST_CASE("The Data tab has one column of names and one of counts",
+TEST_CASE("The Data panel has one column of names and one of counts",
           "[ui][shell][tree]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
@@ -502,7 +502,7 @@ TEST_CASE("The drop zone is a dashed hint", "[ui][shell]") {
   CHECK(color_of(*outline) == token_color(rig.harness, "outlineControl"));
 }
 
-TEST_CASE("The Data tab's rows show StationLayers and switch its types",
+TEST_CASE("The Data panel's rows show StationLayers and switch its types",
           "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
