@@ -17,6 +17,7 @@
         "BUILD_TESTING": "ON",
         "CMAKE_JOB_POOLS": "link=4",
         "CMAKE_JOB_POOL_LINK": "link",
+        "VCPKG_INSTALL_OPTIONS": "--no-print-usage",
         "MOV_WARNINGS_AS_ERRORS": "ON",
         "MOV_ENABLE_HARDENING": "ON",
         "MOV_REQUIRE_LOCALES": "ON"

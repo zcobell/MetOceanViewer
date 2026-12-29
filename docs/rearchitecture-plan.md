@@ -1260,6 +1260,10 @@ style A). The mockups are not in the repository.
      what is shown. A reopened session shows its saved answers, and needs it.
 159. **A reopened session keeps the picked CO-OPS datum (decided 2026-12-29, owner)** for the
      stations chosen next, as D153 does while the application runs.
+160. **A tide-only run may be compared with NOAA's predicted tide (decided 2026-12-29, owner),** as
+     a choice: the measured water level stays the first. Such a run has no surge, and against a
+     measurement the weather counts as its error. Only where CO-OPS predicts the station's tide,
+     and in the run's datum as D133 has it.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

@@ -52,6 +52,24 @@ if(MOV_ENABLE_QT)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set(OpenGL_GL_PREFERENCE LEGACY)
     endif()
+    # On macOS it is the system's framework. vcpkg's toolchain looks for
+    # frameworks last, so where XQuartz is installed FindOpenGL took its
+    # /usr/X11R6/lib/libGL.dylib, and CMake warned for every target. A
+    # variable that is set is neither searched for again nor read from an older
+    # build tree's cache.
+    if(APPLE)
+        block()
+            set(CMAKE_FIND_FRAMEWORK ONLY)
+            find_library(MOV_OPENGL_FRAMEWORK OpenGL REQUIRED)
+            mark_as_advanced(MOV_OPENGL_FRAMEWORK)
+        endblock()
+        set(OPENGL_gl_LIBRARY "${MOV_OPENGL_FRAMEWORK}")
+        set(OPENGL_glu_LIBRARY "${MOV_OPENGL_FRAMEWORK}")
+    endif()
+    # Known, and meant: <rhi/qrhi.h>, for the renderer's name, comes with
+    # Qt6::GuiPrivate, which ties the build to the Qt it was built with. The
+    # packages carry that Qt.
+    set(QT_NO_PRIVATE_MODULE_WARNING ON)
     find_package(
         Qt6
         ${MOV_QT_MINIMUM_VERSION}
