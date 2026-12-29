@@ -187,6 +187,27 @@ inline view::LayerId add_table(mov::app::ProjectLayerListModel& projects,
   return id;
 }
 
+/// A station with one series: a predicted tide in metres, or one of which the
+/// file does not say what it is.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> prediction_table(
+    core::QuantityId quantity = core::Quantity::water_level_prediction) {
+  auto table = core::StationTable::make(
+      {core::Variable{
+          .meta = core::SeriesMeta::make({.quantity = std::move(quantity),
+                                          .unit = core::LengthUnit::meter}),
+          .per_station = {{core::finite_or_missing(0.25)}}}},
+      {{core::Time{std::chrono::sys_days{std::chrono::year{2026} / 9 / 1}}}},
+      {{.station = {.id = core::StationKey::make("1").value(),
+                    .name = {},
+                    .location =
+                        core::Location::make({.lat = 30, .lon = -88}).value(),
+                    .native = {},
+                    .source = {}},
+        .axis = 0}});
+  REQUIRE(table);
+  return std::make_shared<const core::StationTable>(*std::move(table));
+}
+
 /// A station with a wind of 5 m/s at one time, as a model file has it: its
 /// components, 3 to the east and 4 to the south, in `unit` as the file says.
 [[nodiscard]] inline std::shared_ptr<const core::StationTable> wind_table(

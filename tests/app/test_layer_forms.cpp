@@ -182,7 +182,7 @@ TEST_CASE("a time is entered in the unit chosen", "[app][layer_forms]") {
       Row{"-1.5", in_days, -36h, "36 h earlier", "-36", in_hours},
       Row{"24", in_hours, 24h, "1 d later", "+1", in_days},
       // No whole number of any unit: hours.
-      Row{"4.5", in_seconds, 4500ms, "0.001 h later", "+0.001", in_hours});
+      Row{"4.5", in_seconds, 4500ms, "4.5 s later", "+4.5", in_seconds});
   CAPTURE(row.typed, row.unit);
   Rig rig;
   rig.shift.open(rig.key());

@@ -18,6 +18,7 @@ Menu {
     required property int row
     required property layerColor layerColor
     required property int lineStyle
+    required property bool onlyPredictions
     required property bool canZoom
     required property bool hasStations
     required property bool isModel
@@ -67,7 +68,7 @@ Menu {
     component StyleRow: MenuRow {
         id: style
 
-        // Its place among the styles, and the view::LinePattern of such a line.
+        // Its place among the styles, and the LinePattern of such a line.
         required property int place
         required property int linePattern
         readonly property bool isChosen: menu.lineStyle === style.place
@@ -100,26 +101,28 @@ Menu {
         objectName: "lineStyleMenu"
         title: qsTr("Line style")
         glyph: Icons.line_style
-        hint: menu.hasStations ? lineStyles.names[menu.lineStyle] : ""
-        enabled: menu.hasStations
+        // A prediction's dash says what it is, so no style changes it.
+        detail: menu.onlyPredictions ? qsTr("Predictions keep their short dashes") : ""
+        hint: menu.hasStations && !menu.onlyPredictions ? lineStyles.names[menu.lineStyle] : ""
+        enabled: menu.hasStations && !menu.onlyPredictions
 
         StyleRow {
             objectName: "solidLine"
-            place: 0
-            linePattern: 0
-            text: lineStyles.names[0]
+            place: LineStyle.Solid
+            linePattern: LinePattern.Solid
+            text: lineStyles.names[LineStyle.Solid]
         }
         StyleRow {
             objectName: "longDashes"
-            place: 1
-            linePattern: 2
-            text: lineStyles.names[1]
+            place: LineStyle.LongDashes
+            linePattern: LinePattern.LongDashes
+            text: lineStyles.names[LineStyle.LongDashes]
         }
         StyleRow {
             objectName: "dottedLine"
-            place: 2
-            linePattern: 3
-            text: lineStyles.names[2]
+            place: LineStyle.Dotted
+            linePattern: LinePattern.Dotted
+            text: lineStyles.names[LineStyle.Dotted]
         }
     }
 

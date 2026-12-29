@@ -73,7 +73,7 @@ const QString none_here = QStringLiteral("No values here");
       {.width_px = width_px,
        .device_pixel_ratio = 1.0,
        .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
-       .min_dashed_swing_px = view::min_dashed_swing_px},
+       .line_widths = {}},
       QLocale::c());
 }
 
@@ -384,7 +384,8 @@ TEST_CASE("a predicted line is dashed while its dashes can be seen",
   // change its mind in a pan.
   const auto limit = std::chrono::floor<std::chrono::minutes>(
       mov::test::must(scene.content.series()[0].series->swing()) *
-      (scene.size.width_px / scene.size.min_dashed_swing_px));
+      (scene.size.width_px /
+       (view::min_dashed_swing_widths * scene.size.line_widths.other)));
   for (const bool below : {true, false}) {
     scene.show(range(t0 + 240h, t0 + 240h + limit + (below ? -2min : 2min)));
     for (int pan = 0; pan < 100; ++pan) {
@@ -439,13 +440,15 @@ TEST_CASE("long dashes give way to a solid line before short ones do",
   observed.quantity = core::Quantity::water_level;
   Scene scene{content_from({observed, hourly_tide(60)})
                   .with_line(view::LineStyle::long_dashes)};
-  // 364 hours is the short dashes' limit in 440 px, 196 the long ones'.
-  scene.show(range(t0 + 240h, t0 + 240h + 220h));
+  // 364 hours is the short dashes' limit in 440 px, for a line of 1.5 px. The
+  // run's water level is drawn 2 px wide, and 147 hours the limit of its long
+  // ones: at 196 of 1.5 px, it repeats every 26 px.
+  scene.show(range(t0 + 240h, t0 + 240h + 150h));
   const auto drawing = scene.draw();
   CHECK(drawing.series[0].pattern == view::LinePattern::solid);
   CHECK_FALSE(drawing.series[0].dense);
   CHECK(drawing.series[1].pattern == view::LinePattern::short_dashes);
-  scene.show(range(t0 + 240h, t0 + 240h + 180h));
+  scene.show(range(t0 + 240h, t0 + 240h + 144h));
   CHECK(scene.draw().series[0].pattern == view::LinePattern::long_dashes);
 }
 

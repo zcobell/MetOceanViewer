@@ -3,6 +3,7 @@
 
 #include "mov/app/project_layer.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -14,7 +15,9 @@
 #include "mov/app/search_fold.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
@@ -48,6 +51,15 @@ std::expected<void, core::SettingsError> StationLayer::set_series(
   return core::SeriesSettings::make(data_->table->schema(), std::move(series))
       .transform([this](core::SeriesSettings settings) {
         set_.series = std::move(settings);
+      });
+}
+
+bool only_predictions(const StationLayer& layer) {
+  return std::ranges::all_of(
+      core::stated_schema(layer.data()->table->schema(), layer.set().series),
+      [](const core::SeriesMeta& meta) {
+        return meta.quantity() ==
+               core::QuantityId{core::Quantity::water_level_prediction};
       });
 }
 

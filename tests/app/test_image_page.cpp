@@ -46,7 +46,7 @@ namespace {
   return {.size = QSizeF{1920.0, 1080.0},
           .max_height = 2000.0,
           .dpi = 192.0,
-          .min_dashed_swing_px = 12.5,
+          .line_widths = {.observed = 3.0, .other = 2.5},
           .text_size = [](const QString&,
                           app::PictureFont) { return QSizeF{10.0, 10.0}; },
           .paint = {},
@@ -99,7 +99,7 @@ TEST_CASE("an image is of the chart as it is", "[app][chart][image]") {
   CHECK(in.size == QSizeF{1920.0, 1080.0});
   CHECK(in.max_height == 2000.0);
   CHECK(in.dpi == 192.0);
-  CHECK(in.min_dashed_swing_px == 12.5);
+  CHECK(in.line_widths == mov::view::LineWidths{.observed = 3.0, .other = 2.5});
 }
 
 TEST_CASE("an image's texts from outside are printable",

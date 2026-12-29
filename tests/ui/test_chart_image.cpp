@@ -364,14 +364,14 @@ TEST_CASE("a picture is painted in the design's colors and sizes",
       return color.isValid() and color.alpha() == 255;
     }));
     for (const double size :
-         {style.line_width, style.secondary_line_width, style.min_dashed_swing,
-          style.point_size, style.rule_width, style.now_width,
+         {style.line_widths.observed, style.line_widths.other, style.point_size,
+          style.rule_width, style.now_width,
           static_cast<double>(style.faces.title_px),
           static_cast<double>(style.faces.label_px)}) {
       CHECK(size > 0.0);
     }
     CHECK(style.faces.family == QStringLiteral("Inter"));
-    return style.line_width;
+    return style.line_widths.observed;
   };
   const double usual = check_whole(rig.style(PictureTheme::shown));
   // On paper too the lines are the window's.
@@ -564,8 +564,8 @@ TEST_CASE("a line stroked in pieces is one line", "[ui][chart_image]") {
   whole.fill(style.surface);
   QPainter painter{&whole};
   painter.setRenderHint(QPainter::Antialiasing);
-  QPen pen{style.series_colors[0], 2.0 * style.line_width, Qt::SolidLine,
-           Qt::FlatCap, Qt::BevelJoin};
+  QPen pen{style.series_colors[0], 2.0 * style.line_widths.observed,
+           Qt::SolidLine, Qt::FlatCap, Qt::BevelJoin};
   const auto dash = view::dash_of(c.pattern);
   if (dash) {
     pen.setDashPattern({dash->dash, dash->gap});

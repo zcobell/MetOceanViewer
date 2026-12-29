@@ -200,6 +200,38 @@ TEST_CASE("A layer's lines are solid, in long dashes or dotted, from its menu",
   CHECK(styles.property("hint").toString() == QStringLiteral("Long dashes"));
 }
 
+TEST_CASE("The menu of a layer of predictions says why it has no line style",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  auto& styles = rig.in_menu<QObject>("lineStyleMenu");
+  CHECK(styles.property("detail").toString().isEmpty());
+  rig.projects().remove(0);
+  static_cast<void>(app::add_table(rig.projects(), app::prediction_table(),
+                                   QStringLiteral("Tide")));
+  REQUIRE(drive_until(
+      [&] {
+        return rig.harness().accessibility_tree().contains(
+            QStringLiteral("\"Options for Tide\""));
+      },
+      5s));
+  auto& none = rig.in_menu<QObject>("lineStyleMenu");
+  CHECK_FALSE(none.property("enabled").toBool());
+  CHECK(none.property("hint").toString().isEmpty());
+  CHECK(none.property("detail").toString() ==
+        QStringLiteral("Predictions keep their short dashes"));
+  rig.harness().click(rig.button());
+  REQUIRE(wait_until_opened(rig.menu()));
+  // Its row, the third, shows the reason and tells it to a screen reader.
+  QQuickItem* row = nullptr;
+  REQUIRE(QMetaObject::invokeMethod(&rig.menu(), "itemAt",
+                                    Q_RETURN_ARG(QQuickItem*, row), 2));
+  REQUIRE(row != nullptr);
+  CHECK(row->property("text").toString() == QStringLiteral("Line style"));
+  CHECK_FALSE(row->isEnabled());
+  CHECK(accessible_description(*row) ==
+        QStringLiteral("Predictions keep their short dashes"));
+}
+
 TEST_CASE("A layer is used as a model's from its menu", "[ui][project_menu]") {
   MenuRig rig;
   QuickHarness& harness = rig.harness();

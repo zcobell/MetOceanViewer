@@ -205,7 +205,8 @@ QPen ChartPainter::line_pen(const app::ChartColor& color, bool observed,
                             view::LinePattern pattern, double scale) const {
   // As LineLayer.qml strokes them.
   QPen pen{color_of(color),
-           scale * (observed ? style_.line_width : style_.secondary_line_width),
+           scale * (observed ? style_.line_widths.observed
+                             : style_.line_widths.other),
            Qt::SolidLine, Qt::FlatCap, Qt::BevelJoin};
   if (const auto dash = view::dash_of(pattern)) {
     pen.setDashPattern({dash->dash, dash->gap});

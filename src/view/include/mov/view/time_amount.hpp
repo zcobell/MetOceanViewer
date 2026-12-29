@@ -53,7 +53,8 @@ struct TimeAmount {
 };
 
 /// `time` in the longest unit in which it is a whole number: 90 min, 1 h, 2 d,
-/// 30 s. In hours when there is none, and for no time at all.
+/// 30 s. In seconds when there is none, 4.5 s: three decimals of them are every
+/// millisecond. No time at all is 0 h, the unit an empty field starts with.
 [[nodiscard]] constexpr TimeAmount amount_of(
     std::chrono::milliseconds time) noexcept {
   using std::chrono::milliseconds;
@@ -66,7 +67,7 @@ struct TimeAmount {
         return time % candidate.length == milliseconds{0};
       });
   const TimeUnitInfo& told =
-      whole != longest_first.end() ? *whole : info(TimeUnit::hour);
+      whole != longest_first.end() ? *whole : info(TimeUnit::second);
   return {.count = static_cast<double>(time.count()) /
                    static_cast<double>(told.length.count()),
           .unit = told.unit};

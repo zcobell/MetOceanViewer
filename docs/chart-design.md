@@ -820,7 +820,7 @@ Compare draw a new one at once, in the same window and with the same series show
 solid line when its ups and downs are too close: a year of tides in 1,280 px is a band, where dashes
 tell nothing and cost the most of all (§2.3). `dashes_show` decides, per series and drawing. A
 series' *swing time* is the time in which its line travels its whole range once; on the time axis it
-must be 7.5 px wide or wider. That limit was chosen by eye, from tides of one and of three
+must be five line widths wide or wider, 7.5 px for the prediction. That limit was chosen by eye, from tides of one and of three
 constituents drawn at 3 to 10.5 px a swing. The smaller strokes of a mixed tide are closer together
 than a swing time. Below the limit they are less than a dash's gap apart (4.5 px), and the eye joins
 the dashes across them, into rows.
@@ -839,13 +839,27 @@ the dashes across them, into rows.
 - The overview has its own width, so it can be solid above a dashed pane. For an exported image the
   rule takes its width in logical pixels, at any resolution. `SeriesLines::pattern` has the answer.
   The swatches in a picture follow it (§6.4); those on the screen do not.
-- In high contrast the lines and their dashes are larger, and the limit with them: 12.5 px, five line
-  widths as before (`Tokens.chartMinDashedSwing`).
+- In high contrast the lines and their dashes are larger, and the limit with them: 12.5 px for a
+  prediction. A drawing is told how wide the lines are (`view::LineWidths`).
 - **The other patterns have the same rule** (`drawn_pattern`), its limit in proportion to their
-  period. Long dashes, 13 line widths from one to the next where the short ones have 7, need 13.9
-  px a swing: a tide of one constituent has them for up to 8 days in the card and 23 in 1,280 px,
-  and short ones for 15 and 44. Dots keep the limit of the short dashes, although they stand
-  closer: a band shows them no better, and they would cost by its length.
+  period and to the line's width. Long dashes are 13 line widths from one to the next where the short
+  ones have 7. A run's water level has the role "observed", as a gauge's has, and is drawn 2 px wide
+  where a prediction has 1.5: its long dashes repeat every 26 px and need 18.6 px a swing, its dots
+  10 px. So a tide of one constituent has them for these windows:
+
+  | Line | In the card (441 px) | In 1,280 px |
+  |---|---|---|
+  | a prediction, short dashes | 15 days | 44 days |
+  | a run's water level, long dashes | 6 days | 17 days |
+  | a run's water level, dots | 11 days | 33 days |
+  | another series of a run (1.5 px), long dashes | 8 days | 23 days |
+  | another series of a run, dots | 15 days | 44 days |
+
+  Dots have the limit that short dashes of their width would have, although they stand closer: a band
+  shows them no better, and they would cost by its length. A comparison's highlighted line, which is
+  wider, keeps the pattern that it had.
+- A layer whose series are all predictions has no style to choose: they keep the short dash, and the
+  menu's Line style is disabled and says so.
 - Without its dashes a prediction is told from the observed line by its color, its width and its
   name in the readout. Without color, as in a grayscale print, its legend has blocks (§6.4).
 
@@ -1277,7 +1291,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
     the panel overlays whatever the expanded chart does;
   - `setGeometry(SurfaceGeometry{widthPx, devicePixelRatio, paneHeightsPx,
     timeLabelSpacingPx, dayLabelSpacingPx, monthLabelSpacingPx, minValueSpacingPx, zoomPillPx,
-    nowLabelPx, minDashedSwingPx, overviewWidthPx})`, with the plots' width,
+    nowLabelPx, observedLinePx, otherLinePx, overviewWidthPx})`, with the plots' width,
     `ChartView.plotWidth`. The three label spacings are one `view::TimeLabelSpacing` in C++ (§5.5):
     for each kind, the widest of `tickSamples`' texts plus a gap. `zoomPillPx` and `nowLabelPx` are
     K23's free pixels, 0 where the pill or the label stands elsewhere. Where both are there, the
@@ -1296,7 +1310,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
     refills a line. The minute that takes now across an end of the window is level 1: the first
     pane's room for "Now" and an empty pane's words depend on it;
   - the overview has its own mark: content, visibility, its width, the room of its dates and the
-    least swing that shows dashes.
+    widths of the lines, which decide on their dashes (§5.2).
 - **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
   once. An inactive surface computes one frame only: the empty one, when its chart is cleared. So it
@@ -1369,7 +1383,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
 
 **`app::chart_picture(PictureInputs) -> ChartPicture`** is a pure function, run on the pool.
 `PictureInputs` holds the content (which shares its series), the visibility, the layout, the window,
-now, the image's size in device units, the DPI, the dashes' least swing, the title block's lines and
+now, the image's size in device units, the DPI, the lines' widths, the title block's lines and
 the footer, the locale, and a function that measures a text, since `app` has no fonts. That function
 comes from `ui` and runs on the pool. It owns plain values (family, weight and size per
 `PictureFont`) and makes its `QFont` and `QFontMetricsF` there: captured fonts would share data with
@@ -2006,7 +2020,7 @@ The tables:
 `mov/app/image_page.hpp` is `app`'s side; `mov/ui/chart/chart_image.hpp` and `chart_painter.hpp` are
 `ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes.
 1. At the press Export asks `ui` for an `ImagePage` (`ExportServices::image_page`, with the format
-   and the number of panes): the page's size and resolution, the dashes' least swing, how wide a
+   and the number of panes): the page's size and resolution, the lines' widths, how wide a
    text is, and a function that paints a picture into a file's bytes. All are plain values.
    `ui::picture_style` reads the colors from `Tokens.palette` and the sizes from `Tokens` through
    the engine; none is copied into C++. `app::picture_inputs` adds the chart as it is and the words

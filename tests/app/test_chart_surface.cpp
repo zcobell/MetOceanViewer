@@ -1538,7 +1538,7 @@ TEST_CASE("the overview's dashes ask its own width, and high contrast's limit",
            view::LinePattern::solid;
   };
   CHECK(dashed());
-  geometry.min_dashed_swing_px = 12.5;
+  geometry.other_line_px = 2.5;
   expanded.setGeometry(geometry);
   rig.turn();
   CHECK_FALSE(dashed());

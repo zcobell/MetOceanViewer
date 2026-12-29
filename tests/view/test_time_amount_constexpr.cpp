@@ -34,8 +34,10 @@ TEST_CASE("a time that is earlier has the same unit", "[view][time_amount]") {
   STATIC_REQUIRE(amount_of(-24h) == TimeAmount{-1.0, TimeUnit::day});
 }
 
-TEST_CASE("no time, and no whole number, are told in hours",
+TEST_CASE("what is no whole number is told in seconds, no time in hours",
           "[view][time_amount]") {
   STATIC_REQUIRE(amount_of(0ms) == TimeAmount{0.0, TimeUnit::hour});
-  STATIC_REQUIRE(amount_of(4500ms) == TimeAmount{0.00125, TimeUnit::hour});
+  STATIC_REQUIRE(amount_of(4500ms) == TimeAmount{4.5, TimeUnit::second});
+  STATIC_REQUIRE(amount_of(-1ms) == TimeAmount{-0.001, TimeUnit::second});
+  STATIC_REQUIRE(amount_of(1h + 1ms) == TimeAmount{3600.001, TimeUnit::second});
 }

@@ -50,9 +50,10 @@ struct SurfaceGeometry {
   Q_PROPERTY(double nowLabelPx MEMBER now_label_px FINAL)
   /// The overview strip's width; 0 for a surface without one.
   Q_PROPERTY(double overviewWidthPx MEMBER overview_width_px FINAL)
-  /// The least width of a dashed line's swing time (view::DashScale), in
-  /// the panes and the overview.
-  Q_PROPERTY(double minDashedSwingPx MEMBER min_dashed_swing_px FINAL)
+  /// How wide the lines are drawn (view::LineWidths), in the panes and the
+  /// overview: whether a line has its pattern depends on it.
+  Q_PROPERTY(double observedLinePx MEMBER observed_line_px FINAL)
+  Q_PROPERTY(double otherLinePx MEMBER other_line_px FINAL)
 
  public:
   double width_px = 0.0;
@@ -63,7 +64,12 @@ struct SurfaceGeometry {
   double zoom_pill_px = 0.0;
   double now_label_px = 0.0;
   double overview_width_px = 0.0;
-  double min_dashed_swing_px = view::min_dashed_swing_px;
+  double observed_line_px = view::LineWidths{}.observed;
+  double other_line_px = view::LineWidths{}.other;
+
+  [[nodiscard]] view::LineWidths line_widths() const noexcept {
+    return {.observed = observed_line_px, .other = other_line_px};
+  }
 
   [[nodiscard]] double time_label_spacing_px() const noexcept {
     return time_labels.time_px;

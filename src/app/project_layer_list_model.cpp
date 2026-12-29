@@ -64,6 +64,24 @@ namespace {
   return stations != nullptr and stations->set().role == view::LayerRole::model;
 }
 
+/// The roles that only a layer of stations gives a value of its own.
+[[nodiscard]] QVariant of_stations(const StationLayer* stations, int role) {
+  switch (role) {
+    case ProjectLayerListModel::LayerColorRole:
+      return QVariant::fromValue(color_of(stations));
+    case ProjectLayerListModel::LineStyleRole:
+      return static_cast<int>(line_of(stations));
+    case ProjectLayerListModel::OnlyPredictionsRole:
+      return stations != nullptr and only_predictions(*stations);
+    case ProjectLayerListModel::HasStationsRole:
+      return stations != nullptr;
+    case ProjectLayerListModel::IsModelRole:
+      return is_model(stations);
+    default:
+      return {};
+  }
+}
+
 }  // namespace
 
 ProjectLayerListModel::ProjectLayerListModel(QObject* parent)
@@ -96,22 +114,14 @@ QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
       return layer_words::spoken(locale, layer, units_, rings(layer.id));
     case LayerKeyRole:
       return QVariant::fromValue(LayerKey{layer.id});
-    case LayerColorRole:
-      return QVariant::fromValue(color_of(stations));
-    case LineStyleRole:
-      return static_cast<int>(line_of(stations));
     case ShownRole:
       return layer.shown;
     case CanZoomRole:
       return bounds_of(layer).has_value();
-    case HasStationsRole:
-      return stations != nullptr;
-    case IsModelRole:
-      return is_model(stations);
     case ShiftRole:
       return layer_words::menu_shift(locale, layer, units_);
     default:
-      return {};
+      return of_stations(stations, role);
   }
 }
 
@@ -124,6 +134,7 @@ QHash<int, QByteArray> ProjectLayerListModel::roleNames() const {
           {LayerKeyRole, "layerKey"},
           {LayerColorRole, "layerColor"},
           {LineStyleRole, "lineStyle"},
+          {OnlyPredictionsRole, "onlyPredictions"},
           {ShownRole, "shown"},
           {CanZoomRole, "canZoom"},
           {HasStationsRole, "hasStations"},
@@ -296,7 +307,8 @@ std::expected<void, core::SettingsError> ProjectLayerListModel::set_series(
   const core::SeriesSettings before = stations->set().series;
   auto done = stations->set_series(std::move(series));
   if (done and stations->set().series != before) {
-    tell_row(row, {DetailRole, FactsRole, SpokenRole, ShiftRole});
+    tell_row(row, {DetailRole, FactsRole, SpokenRole, OnlyPredictionsRole,
+                   ShiftRole});
     Q_EMIT settingsChanged(layer);
   }
   return done;

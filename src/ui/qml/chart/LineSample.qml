@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Shapes
+import MetOceanViewer
 import MetOceanViewer.Design
 
 // A level piece of a line in one of the patterns, as LineLayer strokes it: what
@@ -11,7 +12,7 @@ Shape {
     id: sample
 
     required property color color
-    // A view::LinePattern.
+    // A LinePattern.
     required property int linePattern
 
     implicitWidth: Tokens.lineSampleWidth
@@ -24,7 +25,7 @@ Shape {
         fillColor: "transparent"
         strokeColor: sample.color
         strokeWidth: Tokens.chartLineWidth
-        strokeStyle: sample.linePattern === 0 ? ShapePath.SolidLine : ShapePath.DashLine
+        strokeStyle: sample.linePattern === LinePattern.Solid ? ShapePath.SolidLine : ShapePath.DashLine
         dashPattern: Tokens.lineDashes[sample.linePattern]
         capStyle: ShapePath.FlatCap
 

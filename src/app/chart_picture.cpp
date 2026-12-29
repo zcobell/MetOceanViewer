@@ -297,7 +297,8 @@ class Layout {
                      .time_labels = {},
                      .min_value_spacing_px = 2.0 * label_height,
                      .free_top_px = now_room,
-                     .min_dashed_swing_px = px(in_.min_dashed_swing_px)};
+                     .line_widths = {.observed = px(in_.line_widths.observed),
+                                     .other = px(in_.line_widths.other)}};
     if (count == 0 or size.pane_heights_px.back() < px(least_plot)) {
       return;
     }

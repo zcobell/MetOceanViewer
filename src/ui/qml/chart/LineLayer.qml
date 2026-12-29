@@ -105,7 +105,7 @@ Item {
                             fillColor: "transparent"
                             strokeColor: Tokens.seriesColor(series.seriesColor)
                             strokeWidth: series.highlighted ? Tokens.chartHighlightLineWidth : series.observed ? Tokens.chartLineWidth : Tokens.chartSecondaryLineWidth
-                            strokeStyle: series.linePattern === 0 ? ShapePath.SolidLine : ShapePath.DashLine
+                            strokeStyle: series.linePattern === LinePattern.Solid ? ShapePath.SolidLine : ShapePath.DashLine
                             dashPattern: Tokens.lineDashes[series.linePattern]
                             // A square or round cap would reach half a line width
                             // into a gap.

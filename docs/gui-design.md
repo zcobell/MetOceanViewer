@@ -1379,7 +1379,8 @@ statuses; its options pane stays empty until Phase 6.
 - **How much later** a layer is has its unit (s, min, h or d) in a picker beside the number
   (`AmountField.units`; decision 155). It starts at hours, and choosing another keeps the number.
   `view::amount_of` picks the unit in which a shift is shown again and told everywhere
-  (`layer_words::later`): the longest in which it is a whole number, else hours. Only the dialog
+  (`layer_words::later`): the longest in which it is a whole number, else seconds, whose three
+  decimals are every millisecond the settings keep. Only the dialog
   knows of units: the settings and the session files have milliseconds.
 - **From the menu to the curve.** What happens between "Shift…" and the moved line, in order:
   1. `ProjectMenu` asks for a dialog (`dialogRequested`), and `ProjectRow` adds the layer's
@@ -3135,8 +3136,8 @@ The approved mockup, described:
     the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row
     (`ProjectRow.qml`): a ring in its color, its name, elided in the middle, and under it what it
     is used as and its datum or shift ("Model · raised 0.12 m"); then the eye (filled while shown,
-    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Line style, Use
-    as, Units and datum…, Shift…, Zoom to and Remove. "N stations · span" (UTC) shows with the whole name when
+    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Line style (disabled for a
+    layer of predictions alone, with the reason under it), Use as, Units and datum…, Shift…, Zoom to and Remove. "N stations · span" (UTC) shows with the whole name when
     the name is pointed at or a button has the keyboard's focus, until Escape, and is part of the
     eye's description. Where later layers cover some of its stations, a third line says how many. A
     removed row gives the focus to the one in its place.

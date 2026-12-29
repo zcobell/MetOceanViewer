@@ -336,10 +336,6 @@ QtObject {
     // the predicted series' short dashes, then the long dashes and the dots that
     // a project layer can have.
     readonly property list<var> lineDashes: [[], [4, 3], [10, 3], [1, 2]]
-    // A line in short dashes is solid where its strokes up and down are closer
-    // than this on average, and one in another pattern by the same rule
-    // (view::drawn_pattern).
-    readonly property real chartMinDashedSwing: 5 * tokens.chartSecondaryLineWidth
     // The dot of a sample with a gap on both sides.
     readonly property int chartPointSize: tokens.highContrast ? 5 : 4
     readonly property int crosshairWidth: tokens.highContrast ? 2 : 1

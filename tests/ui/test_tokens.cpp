@@ -559,12 +559,12 @@ TEST_CASE("The letters' column is the one their places are worked out for",
         mov::view::letter_column_px);
 }
 
-TEST_CASE("The limit of the dashes follows the line's width", "[ui][tokens]") {
-  Tokens tokens;
-  CHECK(tokens.value("chartMinDashedSwing").toDouble() ==
-        mov::view::min_dashed_swing_px);
-  tokens.set("highContrast", true);
-  CHECK(tokens.value("chartMinDashedSwing").toDouble() == 12.5);
+TEST_CASE("The dashes' limit is worked out for the lines' widths",
+          "[ui][tokens]") {
+  const Tokens tokens;
+  constexpr mov::view::LineWidths widths;
+  CHECK(tokens.value("chartLineWidth").toDouble() == widths.observed);
+  CHECK(tokens.value("chartSecondaryLineWidth").toDouble() == widths.other);
 }
 
 TEST_CASE("The chart's sizes are the approved drawings'", "[ui][tokens]") {

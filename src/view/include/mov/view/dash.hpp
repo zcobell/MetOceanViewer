@@ -39,7 +39,7 @@ struct Dash {
   friend constexpr bool operator==(const Dash&, const Dash&) = default;
 };
 
-/// The prediction's, which the least swing below was chosen for.
+/// The prediction's, which min_dashed_swing_widths was chosen for.
 inline constexpr Dash short_dash{.dash = 4.0, .gap = 3.0};
 
 /// The dash of a pattern; nullopt for a solid line. The screen's are
@@ -59,23 +59,34 @@ inline constexpr Dash short_dash{.dash = 4.0, .gap = 3.0};
   return std::nullopt;
 }
 
-/// The least width of a swing time at which dashes are still a line, in logical
-/// pixels: Tokens.chartMinDashedSwing, five line widths, without high contrast
-/// (tests/ui/test_tokens.cpp pins it). Chosen by eye, for the short dashes.
-/// Where it is that wide, a mixed tide's smaller strokes are about a dash's gap
-/// apart (4.5 px); once they are closer than that the eye joins the dashes
-/// across them, into rows.
-inline constexpr double min_dashed_swing_px = 7.5;
+/// The least width of a swing time at which short dashes are still a line, in
+/// widths of the line. Chosen by eye, 7.5 px for the prediction's 1.5 px. Where
+/// it is that wide, a mixed tide's smaller strokes are about a dash's gap apart
+/// (4.5 px); once they are closer than that the eye joins the dashes across
+/// them, into rows.
+inline constexpr double min_dashed_swing_widths = 5.0;
 
-/// A plot's width and its min_dashed_swing_px, in one unit.
+/// How wide the lines are drawn: Tokens.chartLineWidth for an observed series
+/// and for the water level of a run, whose role is `observed` too, and
+/// Tokens.chartSecondaryLineWidth for the others. In logical pixels by default,
+/// without high contrast (tests/ui/test_tokens.cpp pins them).
+struct LineWidths {
+  double observed = 2.0;
+  double other = 1.5;
+  friend constexpr bool operator==(const LineWidths&,
+                                   const LineWidths&) = default;
+};
+
+/// The widths of a plot and of the line in it, in one unit.
 struct DashScale {
   double width_px;
-  double min_swing_px;
+  double line_px;
 };
 
 /// Whether a line of `swing` is drawn with short dashes in a plot of a
-/// `window`'s width: when its swing time is min_swing_px wide or wider. Else it
-/// is a band of color, and drawn solid whatever its pattern (drawn_pattern).
+/// `window`'s width: when its swing time is min_dashed_swing_widths wide or
+/// wider. Else it is a band of color, and drawn solid whatever its pattern
+/// (drawn_pattern).
 ///
 /// The answer depends on the scale of the time axis, and on nothing that the
 /// window shows. So a pan that leaves the plot its width never changes the
@@ -84,7 +95,8 @@ struct DashScale {
                                          core::Time::duration window,
                                          DashScale scale) noexcept {
   return not swing or
-         *swing * scale.width_px >= SwingTime{window} * scale.min_swing_px;
+         *swing * scale.width_px >=
+             SwingTime{window} * (min_dashed_swing_widths * scale.line_px);
 }
 
 /// What a line of `pattern` is stroked with in that plot: its pattern while
@@ -100,9 +112,9 @@ struct DashScale {
   const std::optional<Dash> dash = dash_of(pattern);
   const double times =
       dash ? std::max(1.0, dash->period() / short_period) : 1.0;
-  return dashes_show(swing, window,
-                     {.width_px = scale.width_px,
-                      .min_swing_px = times * scale.min_swing_px})
+  return dashes_show(
+             swing, window,
+             {.width_px = scale.width_px, .line_px = times * scale.line_px})
              ? pattern
              : LinePattern::solid;
 }

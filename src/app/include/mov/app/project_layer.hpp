@@ -109,6 +109,11 @@ struct ProjectLayer {
 /// `layer`'s stations; null for a layer of marks.
 [[nodiscard]] const StationLayer* stations_of(const ProjectLayer& layer);
 
+/// Whether each of the layer's series is a predicted tide, as the file says or
+/// the user states. Such a line keeps its short dashes, so the layer has no
+/// line style to choose (view::pattern_of).
+[[nodiscard]] bool only_predictions(const StationLayer& layer);
+
 /// The box that holds all of `layer`; nullopt for an empty one.
 [[nodiscard]] std::optional<view::GeoBounds> bounds_of(
     const ProjectLayer& layer);

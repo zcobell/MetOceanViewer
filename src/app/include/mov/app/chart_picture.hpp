@@ -19,6 +19,7 @@
 #include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/viewport.hpp"
 
 /// The chart laid out as an image or a page (docs/chart-design.md §6.1,
@@ -149,9 +150,9 @@ struct PictureInputs {
   double max_height;
   /// Device units per inch: logical_dpi is one per logical pixel.
   double dpi;
-  /// The least width of a dashed line's swing time (view::DashScale), in
-  /// logical pixels.
-  double min_dashed_swing_px;
+  /// How wide the painter draws the lines, in logical pixels: whether a line
+  /// has its pattern depends on it (view::drawn_pattern).
+  view::LineWidths line_widths;
   /// The title, and the lines of the title block under it; then the line at
   /// the picture's foot. One wider than the picture ends in "…".
   QString title;

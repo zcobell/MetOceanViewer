@@ -48,7 +48,7 @@ class FakePage {
           .size = size,
           .max_height = size.height(),
           .dpi = 96.0,
-          .min_dashed_swing_px = view::min_dashed_swing_px,
+          .line_widths = {},
           .text_size =
               [](const QString& text, mov::app::PictureFont) {
                 return QSizeF{7.0 * static_cast<double>(text.size()), 14.0};

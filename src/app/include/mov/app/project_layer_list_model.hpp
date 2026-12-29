@@ -85,6 +85,9 @@ class ProjectLayerListModel : public QAbstractListModel {
     /// The row of its view::LineStyle among view::line_styles; 0, solid, for a
     /// layer of marks, which has no lines.
     LineStyleRole,
+    /// Its lines are all predicted tides, which keep their short dashes: it has
+    /// no line style to choose.
+    OnlyPredictionsRole,
     ShownRole,
     /// Zoom to has a box to go to (the layer is not empty).
     CanZoomRole,

@@ -13,6 +13,7 @@
 
 #include "mov/app/chart_picture.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/line_style.hpp"
 
 class QPainter;
@@ -51,10 +52,7 @@ struct PictureStyle {
   QList<QColor> compare_slots;
   /// A station's letter, on its slot's color.
   QColor letter;
-  /// The observed series' line, and the others'.
-  double line_width;
-  double secondary_line_width;
-  double min_dashed_swing;
+  view::LineWidths line_widths;
   double point_size;
   double rule_width;
   double now_width;

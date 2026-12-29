@@ -125,7 +125,8 @@ programs' sources (branch `model-formats`); P8 follows what that finds.
 **A layer's row** in the Data tab has its name, a second line ("Model · NAVD88", "Model · raised
 0.12 m", "Observations · datum not stated"), the eye, and a menu button. The menu holds, from the top:
 - Rename…; Color (the eight palette slots, then a color of one's own); Line style (solid, long
-  dashes, dotted; decision 156); Use as (Model, Observations);
+  dashes, dotted; decision 156; disabled for a layer of predictions alone, which keep their short
+  dashes); Use as (Model, Observations);
   "Units and datum…" for what the file leaves out (an IMEDS or v4 file calls its series only
   `value`); "Shift…", with the present shift beside it;
 - "Compare all stations…" (§3.6, for a Model layer); Zoom to;

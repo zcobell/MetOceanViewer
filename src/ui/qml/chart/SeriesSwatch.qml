@@ -13,7 +13,7 @@ Row {
     id: swatch
 
     required property color color
-    // A view::LinePattern, as the models have it.
+    // A LinePattern, as the models have it.
     required property int linePattern
 
     spacing: Tokens.swatchGap

@@ -32,6 +32,8 @@ Item {
     property string timeLabels: ""
     property string readoutText: ""
     readonly property int letterCount: letters.count
+    readonly property list<int> linePatterns: [LinePattern.Solid, LinePattern.ShortDashes, LinePattern.LongDashes, LinePattern.Dotted]
+    readonly property list<int> lineStyles: [LineStyle.Solid, LineStyle.LongDashes, LineStyle.Dotted]
     // Of the views nested in the first pane's delegate.
     property int nestedTicks: -1
     property int nestedValues: -1

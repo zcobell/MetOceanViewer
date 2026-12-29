@@ -19,6 +19,7 @@
 #include "mov/app/write_error.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/export.hpp"
 #include "mov/view/viewport.hpp"
 
@@ -49,7 +50,7 @@ struct ImagePage {
   QSizeF size;
   double max_height;
   double dpi;
-  double min_dashed_swing_px;
+  view::LineWidths line_widths;
   std::function<QSizeF(const QString&, PictureFont)> text_size;
   ImagePainter paint;
   PaintThread paint_on;

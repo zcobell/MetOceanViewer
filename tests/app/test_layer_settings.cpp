@@ -164,6 +164,29 @@ TEST_CASE("a layer's lines are solid until the user says otherwise",
   CHECK(projects.line_style(station) == view::LineStyle::solid);
 }
 
+TEST_CASE("a layer of predictions alone has no line style to choose",
+          "[app][project_layers]") {
+  ProjectLayerListModel projects;
+  add_run(projects, QStringLiteral("a run"));
+  CHECK(role(projects, 0, R::OnlyPredictionsRole) == false);
+  mov::test::app::add_table(projects, mov::test::app::prediction_table(),
+                            QStringLiteral("a tide"));
+  CHECK(role(projects, 1, R::OnlyPredictionsRole) == true);
+  // The file may not say so, and the user does.
+  const auto id = mov::test::app::add_table(
+      projects,
+      mov::test::app::prediction_table(core::GenericQuantity::value()),
+      QStringLiteral("unnamed"));
+  CHECK(role(projects, 2, R::OnlyPredictionsRole) == false);
+  const Told told{projects};
+  auto fields = stations_of(*projects.find(id))->set().series.fields();
+  fields.columns[0].stated.quantity = core::Quantity::water_level_prediction;
+  const auto accepted = projects.set_series(id, std::move(fields));
+  REQUIRE(accepted);
+  CHECK(told.settings == std::vector{id});
+  CHECK(role(projects, 2, R::OnlyPredictionsRole) == true);
+}
+
 TEST_CASE("a layer is used as a model's or as observations",
           "[app][project_layers]") {
   ProjectLayerListModel projects;
