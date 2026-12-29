@@ -66,8 +66,8 @@ struct PictureCurves {
   ChartColor color;
   /// The observed series, drawn wider than the others.
   bool observed;
-  /// The predicted series, while its dashes can be seen (SeriesLines::dashed).
-  bool dashed;
+  /// As SeriesLines::pattern.
+  view::LinePattern pattern;
   QList<QList<QPointF>> lines;
   QList<QPointF> markers;
 };
@@ -75,8 +75,7 @@ struct PictureCurves {
 /// A series' mark in the legend, beside its name.
 struct PictureSwatch {
   enum class Shape : std::uint8_t {
-    line,    ///< across the middle of the box
-    dashes,  ///< the same, dashed
+    line,  ///< across the middle of the box, in `pattern`
     /// The whole box: for the series of a pane that has a line too dense to
     /// follow (SeriesLines::dense). There lines are bands of color, and in
     /// print without color of gray, whose tone a block shows better than a
@@ -88,6 +87,9 @@ struct PictureSwatch {
   /// As PictureCurves::observed.
   bool observed;
   Shape shape;
+  /// As the series' line is drawn in this picture: solid where that is too
+  /// dense for its own.
+  view::LinePattern pattern;
 };
 
 /// A compared station's letter on a disc view::letter_disc_px wide, right of

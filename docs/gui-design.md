@@ -1204,8 +1204,8 @@ Project stations select the same way. Their Details come from memory, with no fe
   under the header when the Shell's cap is shorter than the panel. The panel shows one part per kind
   in one column rather than a `StackLayout`, so it is as tall as the part shown. The chart slot is a
   `Loader` of `ChartView`, made with the data and gone with them: loading, errors and "no data" are
-  the panel's other parts, never the chart's. A chip's swatch (`SeriesSwatch`) is dashed where the
-  chart dashes the line. The frame clips its scrolled content a little outside it, so no focus ring
+  the panel's other parts, never the chart's. A chip's swatch (`SeriesSwatch`) has the pattern of the
+  line: short dashes for a prediction, else the layer's own (`docs/chart-design.md` §5.2). The frame clips its scrolled content a little outside it, so no focus ring
   is cut off. The chart under the pointer and the keys: `docs/chart-design.md` §7.1, §7.5.
 
 ### 4.8 Search, favorites, recents
@@ -3135,8 +3135,8 @@ The approved mockup, described:
     the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row
     (`ProjectRow.qml`): a ring in its color, its name, elided in the middle, and under it what it
     is used as and its datum or shift ("Model · raised 0.12 m"); then the eye (filled while shown,
-    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Use as, Units and
-    datum…, Shift…, Zoom to and Remove. "N stations · span" (UTC) shows with the whole name when
+    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Line style, Use
+    as, Units and datum…, Shift…, Zoom to and Remove. "N stations · span" (UTC) shows with the whole name when
     the name is pointed at or a button has the keyboard's focus, until Escape, and is part of the
     eye's description. Where later layers cover some of its stations, a third line says how many. A
     removed row gives the focus to the one in its place.

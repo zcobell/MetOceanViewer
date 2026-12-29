@@ -21,6 +21,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/axis_key.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/zone_offsets.hpp"
 
@@ -54,6 +55,10 @@ QString full_label(const ChartSeries& series) {
   return moved.empty()
              ? series.label
              : QStringLiteral("%1, %2").arg(series.label, to_qstring(moved));
+}
+
+view::LinePattern pattern_of(const ChartSeries& series) {
+  return view::pattern_of(shown(series).role(), series.line);
 }
 
 bool same_series(const ChartSeries& a, const ChartSeries& b) {
@@ -105,6 +110,13 @@ ChartContent ChartContent::with_debut(std::optional<Debut> debut) const {
   ChartContent content = *this;
   std::ranges::for_each(content.series_,
                         [&](ChartSeries& s) { s.debut = debut; });
+  return content;
+}
+
+ChartContent ChartContent::with_line(view::LineStyle line) const {
+  ChartContent content = *this;
+  std::ranges::for_each(content.series_,
+                        [line](ChartSeries& s) { s.line = line; });
   return content;
 }
 

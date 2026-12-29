@@ -31,8 +31,9 @@ class LineListModel : public app::ChartListModel {
     ColorRole,
     /// As in app::PaneSeries.
     ObservedRole,
-    /// As in app::SeriesLines.
-    DashedRole,
+    /// app::SeriesLines::pattern, a view::LinePattern. QML's name is
+    /// `linePattern`.
+    PatternRole,
     /// As in app::PaneSeries.
     DebutRole,
   };

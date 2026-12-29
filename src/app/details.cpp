@@ -108,6 +108,8 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
                    this, &Details::on_layers_changed);
   QObject::connect(&sources_.projects, &ProjectLayerListModel::settingsChanged,
                    this, &Details::on_layer_settings);
+  QObject::connect(&sources_.projects, &ProjectLayerListModel::lineStyleChanged,
+                   this, &Details::on_line_style);
   if (sources_.answers != nullptr) {
     QObject::connect(sources_.answers, &SavedAnswers::replaced, this,
                      &Details::headerChanged);
@@ -212,6 +214,18 @@ void Details::on_layer_settings(view::LayerId layer) {
       shown != nullptr and is_of(shown->arrival, layer)) {
     on_display_changed();
   }
+}
+
+void Details::on_line_style(view::LayerId layer) {
+  const Ready* const shown = ready();
+  if (shown == nullptr or not is_of(shown->arrival, layer)) {
+    return;
+  }
+  // The series, their texts and the window are the same.
+  std::optional<ChartState> left = chart_.state();
+  chart_.set_content(
+      as_drawn(*shown),
+      left ? ContentPolicy{Restore{.state = *std::move(left)}} : Reset{});
 }
 
 void Details::on_layers_changed() {
@@ -375,6 +389,11 @@ void Details::install(Ready ready) {
   Q_EMIT fetchAgeChanged();
 }
 
+ChartContent Details::as_drawn(const Ready& ready) const {
+  return ready.shown->chart().with_debut(debut_).with_line(
+      sources_.projects.line_style(station_of(ready.arrival)));
+}
+
 void Details::show_state(const ContentPolicy& policy) {
   const std::uint64_t turn = ++shows_;
   const Ready* const now = ready();
@@ -383,9 +402,8 @@ void Details::show_state(const ContentPolicy& policy) {
       now != nullptr ? now->shown : nullptr;
   // An empty chart stays as it is through a fetch's progress.
   if (shown != nullptr or not chart_.content().series().empty()) {
-    chart_.set_content(
-        shown != nullptr ? shown->chart().with_debut(debut_) : ChartContent{},
-        policy);
+    chart_.set_content(now != nullptr ? as_drawn(*now) : ChartContent{},
+                       policy);
   }
   if (turn != shows_) {
     drop_on_pool(std::move(shown));  // perhaps its last owner

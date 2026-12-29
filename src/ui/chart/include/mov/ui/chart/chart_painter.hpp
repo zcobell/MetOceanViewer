@@ -13,6 +13,7 @@
 
 #include "mov/app/chart_picture.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/view/line_style.hpp"
 
 class QPainter;
 
@@ -53,8 +54,6 @@ struct PictureStyle {
   /// The observed series' line, and the others'.
   double line_width;
   double secondary_line_width;
-  /// Of a predicted line, in line widths.
-  QList<double> dash;
   double min_dashed_swing;
   double point_size;
   double rule_width;
@@ -89,7 +88,7 @@ class ChartPainter {
   void swatch(QPainter& painter, const app::PictureSwatch& swatch,
               double scale) const;
   [[nodiscard]] QPen line_pen(const app::ChartColor& color, bool observed,
-                              bool dashed, double scale) const;
+                              view::LinePattern pattern, double scale) const;
   [[nodiscard]] bool curves(QPainter& painter, const app::PictureCurves& curves,
                             double scale, const core::StopToken& stop) const;
   void text(QPainter& painter, const app::PictureText& text,

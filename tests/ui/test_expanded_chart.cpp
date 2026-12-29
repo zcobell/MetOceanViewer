@@ -40,6 +40,7 @@
 #include "mov/test/pointer.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace app = mov::app;
@@ -892,15 +893,18 @@ TEST_CASE("Dashes show in the panes and in the overview at each one's scale",
   ExpandedRig rig{chart::content_from({chart::hourly_tide(40)})};
   rig.open();
   const auto dashed = [&rig] {
-    return mov::test::must(rig.surface().drawing()).series.front().dashed;
+    return mov::test::must(rig.surface().drawing()).series.front().pattern ==
+           mov::view::LinePattern::short_dashes;
   };
   const auto overview_dashed = [&rig] {
-    return rig.surface().overview_drawing().series.front().dashed;
+    return rig.surface().overview_drawing().series.front().pattern ==
+           mov::view::LinePattern::short_dashes;
   };
   const auto legend_dashed = [&rig] {
     return item_named(rig.harness(), "legendSeries0")
-        ->property("predicted")
-        .toBool();
+               ->property("linePattern")
+               .toInt() ==
+           static_cast<int>(mov::view::LinePattern::short_dashes);
   };
   CHECK_FALSE(dashed());
   CHECK_FALSE(overview_dashed());

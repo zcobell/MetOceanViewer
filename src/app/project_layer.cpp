@@ -18,6 +18,7 @@
 #include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/mark_content.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
@@ -29,13 +30,16 @@ namespace mov::app {
 
 std::expected<StationLayer, core::SettingsError> StationLayer::make(
     std::shared_ptr<const StationContent> data, view::LayerRole role,
-    view::LayerColor color, core::SeriesSettings::Fields series) {
+    view::LayerColor color, view::LineStyle line,
+    core::SeriesSettings::Fields series) {
   return core::SeriesSettings::make(data->table->schema(), std::move(series))
       .transform([&](core::SeriesSettings settings) {
         return StationLayer{
             std::move(data),
-            view::StationSettings{
-                .role = role, .color = color, .series = std::move(settings)}};
+            view::StationSettings{.role = role,
+                                  .color = color,
+                                  .line = line,
+                                  .series = std::move(settings)}};
       });
 }
 

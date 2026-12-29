@@ -18,6 +18,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/io/session.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "session_text.hpp"
 
 namespace {
 
@@ -43,6 +44,11 @@ TEST_CASE("the session schema's enums are the reader's tokens",
         core::to_vector(core::Enumerators<core::VerticalDatum>::values |
                         std::views::transform([](core::VerticalDatum d) {
                           return std::string{core::to_string(d)};
+                        })));
+  CHECK(at("stations/properties/line/enum").get<std::vector<std::string>>() ==
+        core::to_vector(mov::io::detail::session::line_tokens |
+                        std::views::transform([](const auto& row) {
+                          return std::string{row.token};
                         })));
   // Every source, in order.
   const auto sources =

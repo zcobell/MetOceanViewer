@@ -28,6 +28,7 @@
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/legacy_path.hpp"
+#include "mov/io/line_style.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
 
@@ -48,6 +49,7 @@ enum class LegacySetting : std::uint8_t {
   y_shift,
   time_shift,
   shown,
+  line_style,
   dflow_layer,
   dflow_variable,
 };
@@ -155,6 +157,10 @@ struct LegacyRow {
   std::optional<std::chrono::milliseconds> time_shift;
   /// True also when the file does not say, as in v4.
   bool shown;
+  /// The nearest of ours: v4's dashes are long dashes, and both its dashes with
+  /// dots are dots. What v4 drew solid is solid, and so is its "no line",
+  /// which hid what `shown` says is there. v4's default: solid.
+  std::optional<LineStyle> line_style;
   std::optional<LegacyDflowChoice> dflow;
   std::vector<UnusableSetting> unusable;
   friend bool operator==(const LegacyRow&, const LegacyRow&) = default;
@@ -201,8 +207,6 @@ struct LegacyNotImported {
   bool axis_labels;
   /// v4 was told not to choose the y range itself.
   bool y_range;
-  /// A line that is not solid.
-  bool line_styles;
   friend constexpr bool operator==(const LegacyNotImported&,
                                    const LegacyNotImported&) = default;
 };

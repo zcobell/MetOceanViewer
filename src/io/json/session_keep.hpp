@@ -123,6 +123,7 @@ inline constexpr std::array stations_fields{
     Field{.name = "kind", .keep = &leaf},
     Field{.name = "role", .keep = &leaf},
     Field{.name = "color", .keep = &color_keep},
+    Field{.name = "line", .keep = &leaf},
     Field{.name = "time_shift_ms", .keep = &leaf},
     Field{.name = "columns", .keep = &columns_keep},
     Field{.name = "station", .keep = &station_list_keep}};

@@ -260,9 +260,9 @@ struct PaneSeries {
   ChartColor color;
   /// The observed series, drawn wider than the others.
   bool observed = false;
-  /// The predicted series, whose swatch is dashed (and its line:
-  /// SeriesLines::dashed).
-  bool predicted = false;
+  /// What its swatch shows, and its line while that can be seen
+  /// (SeriesLines::pattern).
+  view::LinePattern pattern = view::LinePattern::solid;
   /// Debut::serial, as QML has it: 0 for a line that is there at once.
   int debut = 0;
 

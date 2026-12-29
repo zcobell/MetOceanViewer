@@ -81,7 +81,9 @@
 #include "mov/ui/chart/chart_image.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/export.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 #include "pdf_reader.hpp"
 #include "recorded_answers.hpp"
@@ -368,7 +370,6 @@ TEST_CASE("a picture is painted in the design's colors and sizes",
           static_cast<double>(style.faces.label_px)}) {
       CHECK(size > 0.0);
     }
-    CHECK(style.dash == QList<double>{4.0, 3.0});
     CHECK(style.faces.family == QStringLiteral("Inter"));
     return style.line_width;
   };
@@ -412,9 +413,9 @@ TEST_CASE("a PNG is the chart in the theme shown", "[ui][chart_image]") {
     };
     const auto& series = picture.panes.front().series;
     REQUIRE(series.size() == 2);
-    CHECK_FALSE(series[0].dashed);
+    CHECK(series[0].pattern == view::LinePattern::solid);
     CHECK(on_line(series[0], style.series_colors[0]) > 0.9);
-    CHECK(series[1].dashed);
+    CHECK(series[1].pattern == view::LinePattern::short_dashes);
     const double dashes = on_line(series[1], style.series_colors[1]);
     CHECK(dashes > 0.35);
     CHECK(dashes < 0.8);
@@ -513,14 +514,22 @@ TEST_CASE("a line stroked in pieces is one line", "[ui][chart_image]") {
   struct Case {
     std::string name;
     std::vector<double> steps;
-    bool dashed = false;
+    view::LinePattern pattern = view::LinePattern::solid;
   };
   const Case c = GENERATE(
       Case{.name = "gentle", .steps = {40.5}},
       Case{.name = "steep", .steps = {2.5}},
       Case{.name = "in turn", .steps = {2.5, 2.5, 2.5, 40.5, 9.5, 2.5, 40.5}},
       // One stroke: its dashes run on over the bends.
-      Case{.name = "dashed", .steps = {40.5}, .dashed = true});
+      Case{.name = "dashed",
+           .steps = {40.5},
+           .pattern = view::LinePattern::short_dashes},
+      Case{.name = "long dashes",
+           .steps = {40.5},
+           .pattern = view::LinePattern::long_dashes},
+      Case{.name = "dotted",
+           .steps = {40.5},
+           .pattern = view::LinePattern::dotted});
   CAPTURE(c.name);
   app::ChartPicture picture{.title = {},
                             .size = {4200.0, 200.0},
@@ -544,7 +553,7 @@ TEST_CASE("a line stroked in pieces is one line", "[ui][chart_image]") {
   picture.panes.push_back({.plot = QRectF{QPointF{}, picture.size},
                            .series = {{.color = view::SeriesColor{0},
                                        .observed = true,
-                                       .dashed = c.dashed,
+                                       .pattern = c.pattern,
                                        .lines = {line},
                                        .markers = {}}}});
   ImageRig rig{made_tide(1)};
@@ -557,8 +566,9 @@ TEST_CASE("a line stroked in pieces is one line", "[ui][chart_image]") {
   painter.setRenderHint(QPainter::Antialiasing);
   QPen pen{style.series_colors[0], 2.0 * style.line_width, Qt::SolidLine,
            Qt::FlatCap, Qt::BevelJoin};
-  if (c.dashed) {
-    pen.setDashPattern(style.dash);
+  const auto dash = view::dash_of(c.pattern);
+  if (dash) {
+    pen.setDashPattern({dash->dash, dash->gap});
   }
   painter.setPen(pen);
   painter.drawPolyline(line.constData(), static_cast<int>(line.size()));
@@ -578,7 +588,7 @@ TEST_CASE("a line stroked in pieces is one line", "[ui][chart_image]") {
   // Where two strokes meet, their smoothed edges are blended one after the
   // other, and a single one is half a pixel longer. A gap or a missing join
   // would be most of the color's 242.
-  CHECK(most <= (c.dashed ? 0 : 128));
+  CHECK(most <= (dash ? 0 : 128));
 }
 
 TEST_CASE("a paint told to stop makes no file", "[ui][chart_image]") {
@@ -765,6 +775,47 @@ TEST_CASE("a PDF's lines are paths, in light colors", "[ui][chart_image]") {
   CHECK(pdf.content().count(u'[') == 2 + pdf.content().count("[]0"));
 }
 
+TEST_CASE("a layer's style is in its lines and its swatch, in both formats",
+          "[ui][chart_image]") {
+  // Of an observed line, 2 px wide, at 3.125 dots each: its dashes, and those
+  // of its swatch, of which two fit in 24 px.
+  struct Case {
+    view::LineStyle style;
+    std::array<double, 2> line;
+    std::array<double, 2> swatch;
+  };
+  constexpr double fit = 24.0 / 46.0;
+  const Case c = GENERATE_COPY(Case{.style = view::LineStyle::long_dashes,
+                                    .line = {62.5, 18.75},
+                                    .swatch = {fit * 62.5, fit * 18.75}},
+                               Case{.style = view::LineStyle::dotted,
+                                    .line = {6.25, 12.5},
+                                    .swatch = {6.25, 12.5}});
+  ImageRig rig{compared(1, 2, view::SeriesRole::observed, tides_apart)
+                   .with_line(c.style)};
+  const PdfReader pdf{rig.file(ImageFormat::pdf)};
+  static const QRegularExpression dash{
+      QStringLiteral(R"(\[([\d.]+) ([\d.]+) \]0 +d\n)")};
+  std::vector<std::array<double, 2>> dashes;
+  for (const auto& found : dash.globalMatch(pdf.content())) {
+    dashes.push_back(
+        {found.captured(1).toDouble(), found.captured(2).toDouble()});
+  }
+  REQUIRE(dashes.size() == 2);
+  for (const std::size_t i : {std::size_t{0}, std::size_t{1}}) {
+    CAPTURE(i);
+    CHECK(dashes[0].at(i) == Approx(c.line.at(i)).margin(0.01));
+    CHECK(dashes[1].at(i) == Approx(c.swatch.at(i)).margin(0.01));
+  }
+
+  // The PNG is of the same picture.
+  const app::ImagePage page = rig.page(ImageFormat::png);
+  const app::ChartPicture picture = rig.picture(page);
+  const app::PictureCurves& curves = picture.panes.front().series.front();
+  CHECK(curves.pattern == view::pattern_of(c.style));
+  CHECK(picture.legend.front().pattern == curves.pattern);
+}
+
 TEST_CASE("a PDF's page holds 8 panes, not 24", "[ui][chart_image]") {
   ImageRig rig{made_tide(1)};
   // Export says so (ImageExportError::no_room).
@@ -792,6 +843,22 @@ TEST_CASE("Pictures of exported charts", "[ui][chart_image][screenshot]") {
   save(QStringLiteral("page.pdf"), gauge.file(ImageFormat::pdf));
   gauge.set_token("dark", true);
   save(QStringLiteral("dark.png"), gauge.file(ImageFormat::png));
+
+  // Three runs, each in its line style.
+  const auto lines = [&save](std::size_t days, const QString& name) {
+    const app::ChartContent solid =
+        compared(3, days, view::SeriesRole::observed, tides_apart);
+    std::vector<app::ChartSeries> runs{solid.series().begin(),
+                                       solid.series().end()};
+    for (std::size_t i = 0; i < runs.size(); ++i) {
+      runs[i].line = view::line_styles.at(i);
+    }
+    ImageRig rig{chart::content_of(std::move(runs))};
+    save(name + QStringLiteral(".png"), rig.file(ImageFormat::png));
+    save(name + QStringLiteral(".pdf"), rig.file(ImageFormat::pdf));
+  };
+  lines(3, QStringLiteral("line-styles"));
+  lines(8, QStringLiteral("line-styles-8-days"));
 
   // A prediction too dense for dashes.
   ImageRig year{made_tide(365), QStringLiteral("A made tide"),
@@ -870,9 +937,11 @@ TEST_CASE("Six series in one pane as images", "[.][benchmark][chart_image]") {
     const app::ImagePage page = rig.page(format);
     const app::ChartPicture picture = rig.picture(page);
     REQUIRE(picture.panes.size() == 1);
-    CHECK(std::ranges::all_of(picture.panes.front().series,
-                              &app::PictureCurves::dashed) ==
-          (load.role == view::SeriesRole::predicted));
+    const bool dashed = std::ranges::all_of(
+        picture.panes.front().series, [](const app::PictureCurves& curves) {
+          return curves.pattern == view::LinePattern::short_dashes;
+        });
+    CHECK(dashed == (load.role == view::SeriesRole::predicted));
     WARN(name << ": " << made(page.paint(picture, {})).size() << " bytes");
     BENCHMARK(name + ", laid out") { return rig.picture(page); };
     BENCHMARK(name + ", painted and encoded") {

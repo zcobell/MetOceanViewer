@@ -503,6 +503,7 @@ class SessionBuilder {
                   .kind = s.kind,
                   .role = s.role,
                   .color = s.color,
+                  .line = s.line,
                   .settings = std::move(s.settings),
                   .table = core::Shared<core::StationTable>{*std::move(table)}};
             },

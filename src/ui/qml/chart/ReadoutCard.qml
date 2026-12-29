@@ -40,7 +40,7 @@ Item {
         id: row
 
         required property chartColor seriesColor
-        required property bool predicted
+        required property int linePattern
         required property string label
         required property bool drawn
         required property int valueState
@@ -52,7 +52,7 @@ Item {
 
         SeriesMark {
             seriesColor: row.seriesColor
-            predicted: row.predicted
+            linePattern: row.linePattern
         }
 
         TextLabel {

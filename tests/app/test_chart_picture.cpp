@@ -30,6 +30,7 @@
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/dash.hpp"
 #include "mov/view/letter_column.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
@@ -286,11 +287,13 @@ TEST_CASE("a picture dashes a predicted line at any resolution as a chart does",
   const auto dashed = [&in] {
     const auto picture = app::chart_picture(in);
     REQUIRE(picture.panes.size() == 1);
-    const bool in_pane = picture.panes.front().series.front().dashed;
+    const auto in_pane = picture.panes.front().series.front().pattern;
+    const bool is_dashed = in_pane == view::LinePattern::short_dashes;
     // The swatch shows what the pane does.
+    CHECK(picture.legend.front().pattern == in_pane);
     CHECK(picture.legend.front().shape ==
-          (in_pane ? Shape::dashes : Shape::block));
-    return in_pane;
+          (is_dashed ? Shape::line : Shape::block));
+    return is_dashed;
   };
   // About 900 px of 1,440 hours: 4 a swing, then 16.
   CHECK_FALSE(dashed());
@@ -325,8 +328,28 @@ TEST_CASE("a picture's legend has blocks for the pane of a solid prediction",
   CHECK(app::chart_picture(in).legend.front().shape == Shape::block);
   in.visible = {true, true, true};
   in.viewport = in.viewport.zoomed(t0, 0.1);
-  CHECK(shapes() ==
-        std::vector<Shape>{Shape::line, Shape::dashes, Shape::line});
+  CHECK(shapes() == std::vector<Shape>{Shape::line, Shape::line, Shape::line});
+  CHECK(app::chart_picture(in).legend[1].pattern ==
+        view::LinePattern::short_dashes);
+}
+
+TEST_CASE("a picture's swatch has the pattern that its line has there",
+          "[app][chart][chart_picture]") {
+  auto observed = hourly_tide(60);
+  observed.role = view::SeriesRole::observed;
+  observed.quantity = core::Quantity::water_level;
+  const view::LineStyle style =
+      GENERATE(view::LineStyle::long_dashes, view::LineStyle::dotted);
+  auto in = inputs(content_from({observed}).with_line(style), {true});
+  const auto pattern = [&in] {
+    const auto picture = app::chart_picture(in);
+    const auto drawn = picture.panes.front().series.front().pattern;
+    CHECK(picture.legend.front().pattern == drawn);
+    return drawn;
+  };
+  CHECK(pattern() == view::LinePattern::solid);
+  in.viewport = in.viewport.zoomed(t0, 0.1);
+  CHECK(pattern() == view::pattern_of(style));
 }
 
 TEST_CASE("a picture names its series in the legend",
@@ -337,7 +360,9 @@ TEST_CASE("a picture names its series in the legend",
   CHECK(picture.legend[0].color == app::ChartColor{view::SeriesColor{0}});
   CHECK(picture.legend[0].observed);
   CHECK(picture.legend[0].shape == Shape::line);
-  CHECK(picture.legend[1].shape == Shape::dashes);
+  CHECK(picture.legend[0].pattern == view::LinePattern::solid);
+  CHECK(picture.legend[1].shape == Shape::line);
+  CHECK(picture.legend[1].pattern == view::LinePattern::short_dashes);
   CHECK(has_text(picture, QStringLiteral("Observed")));
   CHECK(has_text(picture, QStringLiteral("Predicted")));
   CHECK_FALSE(has_text(picture, QStringLiteral("Residual")));

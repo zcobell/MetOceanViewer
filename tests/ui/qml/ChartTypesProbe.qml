@@ -131,7 +131,7 @@ Item {
     component ReadoutProbe: Item {
         required property string label
         required property chartColor seriesColor
-        required property bool predicted
+        required property int linePattern
         required property bool seriesVisible
         required property bool drawn
         required property int valueState

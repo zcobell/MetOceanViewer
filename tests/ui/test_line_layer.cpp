@@ -46,6 +46,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/chart/line_feeder.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 #include "window_ratio.hpp"
 
@@ -436,7 +437,7 @@ TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
   CHECK(Lines{}.roleNames() == Names{{Lines::PolylinesRole, "polylines"},
                                      {Lines::ColorRole, "seriesColor"},
                                      {Lines::ObservedRole, "observed"},
-                                     {Lines::DashedRole, "dashed"},
+                                     {Lines::PatternRole, "linePattern"},
                                      {Lines::DebutRole, "debut"}});
   CHECK(Markers{}.roleNames() == Names{{Markers::AcrossRole, "across"},
                                        {Markers::UpRole, "up"},
@@ -452,6 +453,7 @@ TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
   const app::ChartColor color = mov::test::must(view::CompareSlot::make(2));
   series.color = color;
   series.debut = app::Debut{.serial = 3};
+  series.line = view::LineStyle::dotted;
   std::vector<app::ChartSeries> all;
   all.push_back(std::move(series));
   LineRig rig{chart::content_of(std::move(all))};
@@ -462,7 +464,8 @@ TEST_CASE("The line models' cells are what their roles say", "[ui][lines]") {
   CHECK(line(Lines::PolylinesRole).value<QList<QList<QPointF>>>().size() == 2);
   CHECK(line(Lines::ColorRole).value<app::ChartColor>() == color);
   CHECK(line(Lines::ObservedRole).toBool());
-  CHECK_FALSE(line(Lines::DashedRole).toBool());
+  CHECK(line(Lines::PatternRole).toInt() ==
+        static_cast<int>(view::LinePattern::dotted));
   CHECK(line(Lines::DebutRole).toInt() == 3);
   REQUIRE(feeder.markers()->rowCount({}) == 1);
   const auto marker = [&](int role) {

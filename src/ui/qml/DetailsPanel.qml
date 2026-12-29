@@ -298,21 +298,23 @@ ColumnLayout {
                 required property int index
                 required property string label
                 required property chartColor seriesColor
-                required property bool predicted
+                required property int linePattern
                 required property bool shown
 
                 objectName: `seriesChip${chip.index}`
                 text: chip.label
                 checkable: true
                 checked: chip.shown
-                leftPadding: Tokens.space3 + Tokens.space4
+                leftPadding: Tokens.space3 + swatch.width + Tokens.space1
                 onToggled: panel.showSeries(chip.index, chip.checked)
 
                 SeriesSwatch {
+                    id: swatch
+
                     x: Tokens.space3
                     anchors.verticalCenter: parent.verticalCenter
                     color: Tokens.seriesColor(chip.seriesColor)
-                    dashed: chip.predicted
+                    linePattern: chip.linePattern
                 }
             }
         }

@@ -10,12 +10,15 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <iterator>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -31,6 +34,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/imeds.hpp"
@@ -124,6 +128,48 @@ table_of_values_above_msl() {
                         core::Location::make({.lat = 29, .lon = -90}).value(),
                     .native = {},
                     .source = {}},
+        .axis = 0}});
+  REQUIRE(table);
+  return std::make_shared<const core::StationTable>(*std::move(table));
+}
+
+/// A run's water level at Pensacola, above NAVD88: five days of September 2020,
+/// hourly, of a surge on a tide, `later` than the first run's by so many hours
+/// and `higher` than it, in metres.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of_five_days(
+    double later = 0.0, double higher = 0.0) {
+  using namespace std::chrono_literals;
+  constexpr std::int64_t samples = 121;
+  constexpr double pi = std::numbers::pi;
+  const core::Time start{
+      std::chrono::sys_days{std::chrono::year{2020} / 9 / 14}};
+  const auto level = [later, higher](std::int64_t hour) {
+    const double t = static_cast<double>(hour) - later;
+    const double surge = 1.6 * std::exp(-std::pow((t - 54.0) / 16.0, 2));
+    const double tide = 0.35 * std::sin(2.0 * pi * t / 12.42);
+    // To a millimetre, as such files have it.
+    return core::finite_or_missing(
+        std::round((higher + surge + tide) * 1000.0) / 1000.0);
+  };
+  const auto hours = std::views::iota(std::int64_t{0}, samples);
+  auto table = core::StationTable::make(
+      {{.meta = core::SeriesMeta::make({.quantity = core::Quantity::water_level,
+                                        .unit = core::LengthUnit::meter})
+                    .assume_datum(core::VerticalDatum::navd88)
+                    .value(),
+        .per_station = {core::to_vector(hours |
+                                        std::views::transform(level))}}},
+      {core::to_vector(hours |
+                       std::views::transform([start](std::int64_t hour) {
+                         return start + (hour * 1h);
+                       }))},
+      {{.station = {.id = core::StationKey::make("Pensacola").value(),
+                    .name = core::StationText::make("Pensacola").value(),
+                    .location =
+                        core::Location::make({.lat = 30.4044, .lon = -87.2112})
+                            .value(),
+                    .native = std::nullopt,
+                    .source = std::nullopt},
         .axis = 0}});
   REQUIRE(table);
   return std::make_shared<const core::StationTable>(*std::move(table));

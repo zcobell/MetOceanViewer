@@ -39,6 +39,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/io/geojson.hpp"
 #include "mov/view/layer_color.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/nested_rings.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/project_payload.hpp"
@@ -53,6 +54,10 @@ namespace {
 /// The color of a layer's stations; none for a layer of marks.
 [[nodiscard]] LayerColor color_of(const StationLayer* stations) {
   return stations != nullptr ? LayerColor{stations->set().color} : LayerColor{};
+}
+
+[[nodiscard]] view::LineStyle line_of(const StationLayer* stations) {
+  return stations != nullptr ? stations->set().line : view::LineStyle::solid;
 }
 
 [[nodiscard]] bool is_model(const StationLayer* stations) {
@@ -93,6 +98,8 @@ QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
       return QVariant::fromValue(LayerKey{layer.id});
     case LayerColorRole:
       return QVariant::fromValue(color_of(stations));
+    case LineStyleRole:
+      return static_cast<int>(line_of(stations));
     case ShownRole:
       return layer.shown;
     case CanZoomRole:
@@ -116,6 +123,7 @@ QHash<int, QByteArray> ProjectLayerListModel::roleNames() const {
           {SpokenRole, "spoken"},
           {LayerKeyRole, "layerKey"},
           {LayerColorRole, "layerColor"},
+          {LineStyleRole, "lineStyle"},
           {ShownRole, "shown"},
           {CanZoomRole, "canZoom"},
           {HasStationsRole, "hasStations"},
@@ -175,7 +183,8 @@ void ProjectLayerListModel::add(QString name,
       core::SeriesSettings::as_read(data->table->schema()).fields();
   add(std::move(name),
       StationLayer::make(std::move(data), view::LayerRole::observations,
-                         next_color(), std::move(as_read))
+                         next_color(), view::LineStyle::solid,
+                         std::move(as_read))
           .value());
 }
 
@@ -250,6 +259,19 @@ void ProjectLayerListModel::set_color(int row, view::LayerColor color) {
   stations->set_color(color);
   tell_row(row, {LayerColorRole});
   Q_EMIT layersChanged();
+}
+
+void ProjectLayerListModel::setLineStyle(int row, int style) {
+  const auto line = style >= 0
+                        ? view::line_style_at(static_cast<std::size_t>(style))
+                        : std::nullopt;
+  StationLayer* const stations = stations_at(row);
+  if (not line or stations == nullptr or stations->set().line == *line) {
+    return;
+  }
+  stations->set_line(*line);
+  tell_row(row, {LineStyleRole});
+  Q_EMIT lineStyleChanged(stations->id());
 }
 
 void ProjectLayerListModel::setModel(int row, bool model) {
@@ -368,6 +390,14 @@ const core::FileStation* ProjectLayerListModel::station(
     return nullptr;
   }
   return &stations->data()->table->station(core::StationIndex{ref.station});
+}
+
+view::LineStyle ProjectLayerListModel::line_style(
+    const view::StationRef& ref) const noexcept {
+  const auto* const place = std::get_if<view::ProjectStationRef>(&ref);
+  const ProjectLayer* const layer =
+      place != nullptr ? find(place->layer) : nullptr;
+  return line_of(layer != nullptr ? stations_of(*layer) : nullptr);
 }
 
 std::span<const view::RingPlace> ProjectLayerListModel::rings(

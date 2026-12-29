@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import MetOceanViewer.Design
 
 // The menu of a project layer's row (docs/gui-design.md §6.6,
 // docs/phase6-design.md §2.1): its name, and for a layer of stations its color,
-// what it is used as, its units and datum and its shift; then Zoom to and
-// Remove. Color and use change at once; the rest asks its owner for a dialog.
+// how its lines are drawn, what it is used as, its units and datum and its
+// shift; then Zoom to and Remove. Color, line style and use change at once; the
+// rest asks its owner for a dialog.
 Menu {
     id: menu
 
     // The row's values (ProjectLayerListModel's roles).
     required property int row
     required property layerColor layerColor
+    required property int lineStyle
     required property bool canZoom
     required property bool hasStations
     required property bool isModel
@@ -55,6 +59,67 @@ Menu {
             text: qsTr("Custom color…")
             shortcutHint: menu.layerColor.own
             onTriggered: menu.ownColorRequested()
+        }
+    }
+
+    // The rows are view::line_styles, each with a line drawn so. A row is one of
+    // three, not a switch.
+    component StyleRow: MenuRow {
+        id: style
+
+        // Its place among the styles, and the view::LinePattern of such a line.
+        required property int place
+        required property int linePattern
+        readonly property bool isChosen: menu.lineStyle === style.place
+
+        rightPadding: Tokens.space2 + Tokens.lineSampleWidth + Tokens.space6
+        checkable: true
+        Accessible.role: Accessible.RadioButton
+        checked: style.isChosen
+        // The trigger toggled the check: the layer says.
+        onTriggered: {
+            menu.layers.setLineStyle(menu.row, style.place);
+            style.checked = Qt.binding(() => style.isChosen);
+        }
+
+        LineSample {
+            objectName: "lineSample"
+            anchors.right: parent.right
+            anchors.rightMargin: Tokens.space2
+            anchors.verticalCenter: parent.verticalCenter
+            color: Tokens.layerColor(menu.layerColor)
+            linePattern: style.linePattern
+        }
+    }
+
+    Menu {
+        id: lineStyles
+
+        readonly property list<string> names: [qsTr("Solid"), qsTr("Long dashes"), qsTr("Dotted")]
+
+        objectName: "lineStyleMenu"
+        title: qsTr("Line style")
+        glyph: Icons.line_style
+        hint: menu.hasStations ? lineStyles.names[menu.lineStyle] : ""
+        enabled: menu.hasStations
+
+        StyleRow {
+            objectName: "solidLine"
+            place: 0
+            linePattern: 0
+            text: lineStyles.names[0]
+        }
+        StyleRow {
+            objectName: "longDashes"
+            place: 1
+            linePattern: 2
+            text: lineStyles.names[1]
+        }
+        StyleRow {
+            objectName: "dottedLine"
+            place: 2
+            linePattern: 3
+            text: lineStyles.names[2]
         }
     }
 

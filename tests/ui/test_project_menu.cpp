@@ -34,6 +34,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/station_settings.hpp"
 #include "shell_rig.hpp"
 
@@ -140,8 +141,8 @@ TEST_CASE("A layer's menu by keys: its rows, and a color from the palette",
   const std::string tree = harness.accessibility_tree().toStdString();
   INFO(tree);
   for (const char* const name :
-       {"Rename…", "Color", "Use as", "Units and datum…", "Shift…", "Zoom to",
-        "Remove"}) {
+       {"Rename…", "Color", "Line style", "Use as", "Units and datum…",
+        "Shift…", "Zoom to", "Remove"}) {
     INFO(name);
     CHECK(tree.contains(std::format("MenuItem \"{}\"", name)));
   }
@@ -160,6 +161,43 @@ TEST_CASE("A layer's menu by keys: its rows, and a color from the palette",
   CHECK(rig.role(R::LayerColorRole).value<mov::app::LayerColor>().slot() == 5);
   CHECK(wait_until_closed(rig.menu()));
   CHECK(rig.button().hasActiveFocus());
+}
+
+TEST_CASE("A layer's lines are solid, in long dashes or dotted, from its menu",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  QuickHarness& harness = rig.harness();
+  harness.click(rig.button());
+  REQUIRE(wait_until_opened(rig.menu()));
+  auto& styles = rig.in_menu<QObject>("lineStyleMenu");
+  CHECK(styles.property("hint").toString() == QStringLiteral("Solid"));
+  open_popup(styles);
+  const std::string tree = harness.accessibility_tree().toStdString();
+  INFO(tree);
+  CHECK(tree.contains("RadioButton \"Solid\" checked"));
+  CHECK(tree.contains("RadioButton \"Long dashes\"\n"));
+  CHECK(tree.contains("RadioButton \"Dotted\"\n"));
+  // Each row draws its line, in the layer's color.
+  using mov::view::LinePattern;
+  for (const auto& [name, pattern] :
+       {std::pair{"solidLine", LinePattern::solid},
+        std::pair{"longDashes", LinePattern::long_dashes},
+        std::pair{"dottedLine", LinePattern::dotted}}) {
+    INFO(name);
+    const QQuickItem& sample = *item_in(rig.in_menu(name), "lineSample");
+    CHECK(sample.property("linePattern").toInt() == static_cast<int>(pattern));
+    CHECK(sample.property("color").value<QColor>() ==
+          rig.in_menu<QObject>("colorMenu")
+              .property("colors")
+              .value<QList<QColor>>()
+              .front());
+  }
+  const QQuickItem& dashes = rig.in_menu("longDashes");
+  harness.click(dashes);
+  CHECK(rig.settings().line == mov::view::LineStyle::long_dashes);
+  CHECK(dashes.property("checked").toBool());
+  CHECK_FALSE(rig.in_menu("solidLine").property("checked").toBool());
+  CHECK(styles.property("hint").toString() == QStringLiteral("Long dashes"));
 }
 
 TEST_CASE("A layer is used as a model's from its menu", "[ui][project_menu]") {
@@ -258,7 +296,7 @@ TEST_CASE("The unit of a shift in time is chosen beside its number",
   QuickHarness& harness = rig.harness();
   rig.choose("shift");
   QObject& dialog = rig.opened("shiftDialog");
-  QQuickItem& time = in(dialog, "laterField");
+  const QQuickItem& time = in(dialog, "laterField");
   QQuickItem& unit = *item_in(time, "unitField");
   CHECK(unit.isVisible());
   // The amount's unit is given.

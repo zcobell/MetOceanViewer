@@ -97,7 +97,9 @@ struct DetailsSubject {
 ///   the pool as a fetch is, when SelectionFetch ends its turn with
 ///   InMemory (it fetches nothing for one), and again when what the user says
 ///   of its layer's series changes (ProjectLayerListModel::settingsChanged).
-///   Its footer names the layer instead of the fetch's age.
+///   Its footer names the layer instead of the fetch's age. In another line
+///   style (ProjectLayerListModel::lineStyleChanged) its chart is drawn anew,
+///   and nothing is displayed again.
 /// - retry() and cancel() are SelectionFetch's.
 ///
 /// Registered for QML by ui as the uncreatable type `Details`. GUI thread.
@@ -267,6 +269,8 @@ class Details : public QObject {
   void on_display_changed();
   /// Displays a shown station of `layer` again, as its settings are now.
   void on_layer_settings(view::LayerId layer);
+  /// Draws a shown station of `layer` in its style, in the window as it is.
+  void on_line_style(view::LayerId layer);
   /// A project layer came, went, or has another name or color.
   void on_layers_changed();
   /// Shows the last Ready again, or Cancelled.
@@ -298,6 +302,8 @@ class Details : public QObject {
   /// Nothing may follow it that takes the state for the one put on: a slot
   /// may have changed it.
   void show_state(const ContentPolicy& policy);
+  /// The chart of `ready` with its debut, and in the style of its layer.
+  [[nodiscard]] ChartContent as_drawn(const Ready& ready) const;
   /// The last Ready and how the user left its chart; nullopt without one, or
   /// when its chart had no time to show.
   [[nodiscard]] std::optional<LastChart> last_chart() const;

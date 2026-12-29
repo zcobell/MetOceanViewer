@@ -227,6 +227,8 @@ TEST_CASE("the words of version 1.0", "[io][session]") {
   CHECK(words::model_minus_observed_token == "model_minus_observed");
   CHECK(words_of(words::unit_tokens) == Words{"metric", "english"});
   CHECK(words_of(words::role_tokens) == Words{"model", "observations"});
+  CHECK(words_of(words::line_tokens) ==
+        Words{"solid", "long_dashes", "dotted"});
   CHECK(words_of(words::datum_by_tokens) == Words{"default", "run", "user"});
   CHECK(words_of(words::mark_unit_tokens) == Words{"m", "ft"});
   CHECK(words_of(words::intercept_tokens) == Words{"free", "through_zero"});

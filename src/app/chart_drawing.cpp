@@ -67,17 +67,16 @@ namespace {
   const ChartSeries& series = content.series()[index];
   const view::Decimated d = view::decimate(series.series->plot(), grid);
   const PaneSeries pane = pane_series(series, index);
-  const bool dense = not view::dashes_show(
-      series.series->swing(), view::step_between(window.begin(), window.end()),
-      dashes);
+  const auto swing = series.series->swing();
+  const auto shown = view::step_between(window.begin(), window.end());
   return {.lines = to_list(std::views::iota(std::size_t{0}, d.ends.size()) |
                            std::views::transform([&d](std::size_t k) {
                              return to_points(d.line(k));
                            })),
           .markers = to_points(d.markers),
           .series = pane,
-          .dense = dense,
-          .dashed = pane.predicted and not dense};
+          .dense = not view::dashes_show(swing, shown, dashes),
+          .pattern = view::drawn_pattern(pane.pattern, swing, shown, dashes)};
 }
 
 /// What the series show of their values in the window, together.
@@ -215,11 +214,10 @@ namespace {
 }  // namespace
 
 PaneSeries pane_series(const ChartSeries& series, std::size_t index) {
-  const view::SeriesRole role = series.series->role();
   return {.index = static_cast<int>(index),
           .color = series.color,
-          .observed = role == view::SeriesRole::observed,
-          .predicted = role == view::SeriesRole::predicted,
+          .observed = series.series->role() == view::SeriesRole::observed,
+          .pattern = pattern_of(series),
           .debut = series.debut ? series.debut->serial : 0};
 }
 

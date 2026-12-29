@@ -42,9 +42,10 @@ struct SeriesLines {
   /// (view::dashes_show): the line is a band of color. A picture's swatch is a
   /// block then (PictureSwatch::Shape::block).
   bool dense;
-  /// Drawn with dashes: the predicted series, unless it is dense. On the screen
-  /// its swatches are dashed at every zoom.
-  bool dashed;
+  /// What the line is stroked with (view::drawn_pattern): the series' own
+  /// pattern, or solid where that cannot be seen. On the screen its swatches
+  /// have its own at every zoom.
+  view::LinePattern pattern;
 };
 
 /// Series `index` of a content, as its pane draws it.
@@ -171,7 +172,8 @@ struct DrawingSize {
   /// Kept free of lines at the top of the first pane, for what stands there
   /// (K23).
   double free_top_px;
-  /// The least width of a dashed line's swing time (view::DashScale).
+  /// The least width of the swing time of a line in short dashes
+  /// (view::DashScale).
   double min_dashed_swing_px;
 };
 

@@ -325,6 +325,11 @@ Decoded<std::optional<StationsDraft>> Reader::stations_of(
                                               : std::nullopt;
         }));
   };
+  // How it looks is no reason to leave the layer out either.
+  const auto line = [this](const Value& s) {
+    return left_out_if_newer(
+        token_of(s, "work.layers[].stations.line", line_tokens));
+  };
   return opened(v, stations_keep, "work.layers[].stations")
       .and_then([&] {
         return io::collect(
@@ -338,6 +343,7 @@ Decoded<std::optional<StationsDraft>> Reader::stations_of(
               return at(v, "color",
                         [this](const Value& s) { return color_of(s); });
             },
+            [&] { return if_there(v, "line", line); },
             [&] {
               return at(v, "time_shift_ms",
                         [this](const Value& s) { return ms_of(s); });
@@ -358,7 +364,7 @@ Decoded<std::optional<StationsDraft>> Reader::stations_of(
             });
       })
       .transform([&](auto&& parts) -> std::optional<StationsDraft> {
-        auto& [of, role, color, later, columns, stations] = parts;
+        auto& [of, role, color, drawn, later, columns, stations] = parts;
         auto schema = core::to_vector(
             columns | std::views::transform(&ColumnDraft::meta));
         auto settings = core::SeriesSettings::make(
@@ -372,12 +378,14 @@ Decoded<std::optional<StationsDraft>> Reader::stations_of(
                .subject = subject_of(name, schema, settings.error())});
           return std::nullopt;
         }
-        return StationsDraft{.kind = of.value_or(std::nullopt),
-                             .role = role,
-                             .color = color,
-                             .columns = std::move(schema),
-                             .settings = *std::move(settings),
-                             .stations = std::move(stations)};
+        return StationsDraft{
+            .kind = of.value_or(std::nullopt),
+            .role = role,
+            .color = color,
+            .line = drawn.value_or(std::nullopt).value_or(LineStyle::solid),
+            .columns = std::move(schema),
+            .settings = *std::move(settings),
+            .stations = std::move(stations)};
       });
 }
 

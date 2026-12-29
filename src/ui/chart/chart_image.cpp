@@ -107,7 +107,6 @@ PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
           .letter = color(palette, "compareSlotText"),
           .line_width = size("chartLineWidth"),
           .secondary_line_width = size("chartSecondaryLineWidth"),
-          .dash = tokens.property("predictedDash").value<QList<double>>(),
           .min_dashed_swing = size("chartMinDashedSwing"),
           .point_size = size("chartPointSize"),
           .rule_width = size("chartRuleWidth"),

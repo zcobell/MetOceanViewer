@@ -74,7 +74,7 @@ Item {
                     required property var polylines
                     required property chartColor seriesColor
                     required property bool observed
-                    required property bool dashed
+                    required property int linePattern
                     required property int debut
 
                     readonly property bool highlighted: series.seriesColor.hasLetter && series.seriesColor.letter === lines.highlightedLetter
@@ -105,8 +105,8 @@ Item {
                             fillColor: "transparent"
                             strokeColor: Tokens.seriesColor(series.seriesColor)
                             strokeWidth: series.highlighted ? Tokens.chartHighlightLineWidth : series.observed ? Tokens.chartLineWidth : Tokens.chartSecondaryLineWidth
-                            strokeStyle: series.dashed ? ShapePath.DashLine : ShapePath.SolidLine
-                            dashPattern: Tokens.predictedDash
+                            strokeStyle: series.linePattern === 0 ? ShapePath.SolidLine : ShapePath.DashLine
+                            dashPattern: Tokens.lineDashes[series.linePattern]
                             // A square or round cap would reach half a line width
                             // into a gap.
                             capStyle: ShapePath.FlatCap

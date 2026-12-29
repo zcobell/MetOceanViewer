@@ -43,6 +43,7 @@
 #include "mov/view/dash.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/letter_column.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/series_display.hpp"
@@ -523,8 +524,31 @@ TEST_CASE("The chart's lines are wider in high contrast", "[ui][tokens]") {
   CHECK(tokens.value("chartSecondaryLineWidth").toDouble() == 2.5);
   CHECK(tokens.value("chartHighlightLineWidth").toDouble() == 5.0);
   CHECK(tokens.value("chartPointSize").toInt() == 5);
-  CHECK(tokens.value("predictedDash").value<QList<double>>() ==
-        QList<double>{4.0, 3.0});
+}
+
+TEST_CASE("The patterns of the lines are the ones their rule is worked out for",
+          "[ui][tokens]") {
+  using mov::view::LinePattern;
+  const Tokens tokens;
+  const QVariantList dashes = tokens.value("lineDashes").toList();
+  constexpr std::array patterns{LinePattern::solid, LinePattern::short_dashes,
+                                LinePattern::long_dashes, LinePattern::dotted};
+  REQUIRE(std::cmp_equal(dashes.size(), patterns.size()));
+  for (const LinePattern pattern : patterns) {
+    const auto place = static_cast<qsizetype>(pattern);
+    CAPTURE(place);
+    const QVariantList shown = dashes[place].toList();
+    const auto dash = mov::view::dash_of(pattern);
+    REQUIRE(shown.size() == (dash ? 2 : 0));
+    if (dash) {
+      CHECK(shown[0].toDouble() == dash->dash);
+      CHECK(shown[1].toDouble() == dash->gap);
+    }
+  }
+  // A swatch for each.
+  CHECK(tokens.value("swatchBars").value<QList<int>>().size() == dashes.size());
+  CHECK(tokens.value("swatchBarWidths").value<QList<int>>().size() ==
+        dashes.size());
 }
 
 TEST_CASE("The letters' column is the one their places are worked out for",

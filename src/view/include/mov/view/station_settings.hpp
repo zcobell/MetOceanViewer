@@ -7,6 +7,7 @@
 
 #include "mov/core/series_settings.hpp"
 #include "mov/view/layer_color.hpp"
+#include "mov/view/line_style.hpp"
 
 namespace mov::view {
 
@@ -23,6 +24,8 @@ enum class LayerRole : std::uint8_t { model, observations };
 struct StationSettings {
   LayerRole role;
   LayerColor color;
+  /// How the charts draw its lines.
+  LineStyle line;
   core::SeriesSettings series;
   friend bool operator==(const StationSettings&,
                          const StationSettings&) = default;

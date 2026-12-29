@@ -41,9 +41,9 @@ class SeriesListModel : public QAbstractListModel {
     /// Whether the chart draws the series (the residual starts hidden);
     /// QML's role name is `shown`.
     VisibleRole,
-    /// Whether it is the predicted series, whose line and swatch are dashed
-    /// (docs/chart-design.md §7.1); QML's role name is `predicted`.
-    PredictedRole,
+    /// The view::LinePattern of its line and swatch (docs/chart-design.md
+    /// §7.1); QML's role name is `linePattern`.
+    PatternRole,
   };
 
   /// `chart` must outlive this object.
