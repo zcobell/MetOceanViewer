@@ -16,6 +16,7 @@
 #include <QThreadPool>
 #include <QUrl>
 #include <QVariant>
+#include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -33,6 +34,7 @@
 #include "mov/app/add_data.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/mark_breaks.hpp"
 #include "mov/app/marks_options.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -141,7 +143,8 @@ struct Rig {
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
   Display display{time};
-  AddData add{queue, projects, toasts, time, display.setting};
+  AddData add{queue, projects, toasts, time, display.setting,
+              display.settings};
 
   [[nodiscard]] const std::vector<mov::app::AddFile>& files() {
     return add.files()->files();
@@ -400,7 +403,8 @@ TEST_CASE("destroying Add data with files under way stops them",
   const auto holding = queue.read(spinner.reader());
   REQUIRE(mov::test::drive_until([&] { return spinner.started->load(); }, 30s));
   {
-    AddData add{queue, projects, toasts, time, display.setting};
+    AddData add{queue, projects, toasts, time, display.setting,
+              display.settings};
     add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
   }
   *spinner.released = true;
@@ -553,7 +557,8 @@ TEST_CASE("destroying Add data with a read or a build in flight",
     pool.hold(2);
     REQUIRE(mov::test::drive_until([&] { return pool.holding() == 2; }, 30s));
     {
-      AddData add{queue, projects, toasts, time, display.setting};
+      AddData add{queue, projects, toasts, time, display.setting,
+              display.settings};
       add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
       REQUIRE(mov::test::drive_until(
           [&] { return add.files()->files()[0].status == AddStatus::reading; },
@@ -563,7 +568,8 @@ TEST_CASE("destroying Add data with a read or a build in flight",
   SECTION("a build") {
     GlobalPool pool{1};
     {
-      AddData add{queue, projects, toasts, time, display.setting};
+      AddData add{queue, projects, toasts, time, display.setting,
+              display.settings};
       QObject::connect(&add, &AddData::filesChanged, &add, [&] {
         if (pool.holding() == 0 and not add.files()->files().empty() and
             add.files()->files()[0].status == AddStatus::reading) {
@@ -794,6 +800,83 @@ TEST_CASE("marks are asked for in feet where the user reads feet",
   rig.add.addFiles({fixture_url(marks_csv)});
   rig.drive();
   CHECK(rig.add.marks()->unitIndex() == 0);
+}
+
+TEST_CASE("the classes of a layer of marks can be given with its file",
+          "[app][add_data][options][marks]") {
+  const auto metres = [](double v) {
+    return core::Length::in(v, core::LengthUnit::meter);
+  };
+  Rig rig;
+  // The user's own for new layers in metres.
+  core::ErrorClasses::Breaks breaks{};
+  const core::ErrorClasses own = core::ErrorClasses::meters_default();
+  std::ranges::copy(own.breaks(), breaks.begin());
+  breaks.back() = metres(4);
+  const auto kept = core::ErrorClasses::make(breaks).value();
+  rig.display.settings.update([&kept](mov::view::UserSettings& settings) {
+    settings.preferences.mark_classes.set(core::MarkUnit::meter, kept);
+  });
+  rig.add.addFiles(
+      {fixture_url(marks_csv), fixture_url("io/hwm/hwm_dry_marks.csv")});
+  rig.drive();
+  mov::app::SelectedFile& selected = *rig.add.selected();
+  mov::app::MarksOptions& options = *rig.add.marks();
+  mov::app::MarkBreaks& limits = *options.limits();
+  REQUIRE(selected.row() == 0);
+  CHECK(limits.unit() == QStringLiteral("m"));
+  CHECK(limits.texts().back() == QStringLiteral("4"));
+
+  SECTION("as they are typed") {
+    limits.type(6, QStringLiteral("3"));
+    // The other file has its own.
+    selected.choose(1);
+    CHECK(limits.texts().back() == QStringLiteral("4"));
+    selected.choose(0);
+    CHECK(limits.texts().back() == QStringLiteral("3"));
+    rig.add.addAll();
+    rig.drive();
+    REQUIRE(rig.projects.count() == 2);
+    const auto last = [&rig](std::size_t layer) {
+      const core::ErrorClasses& classes =
+          its_marks(rig.projects.layers()[layer]).payload().classes();
+      return classes.breaks().back();
+    };
+    CHECK(last(0) == metres(3));
+    CHECK(last(1) == metres(4));
+  }
+  SECTION("another unit enters its own") {
+    limits.type(6, QStringLiteral("3"));
+    options.chooseUnit(0);
+    CHECK(limits.unit() == QStringLiteral("ft"));
+    CHECK(limits.classes() == core::ErrorClasses::feet_default());
+    // The unit it has already changes nothing.
+    limits.type(6, QStringLiteral("9"));
+    options.chooseUnit(0);
+    CHECK(limits.texts().back() == QStringLiteral("9"));
+  }
+  SECTION("while one cannot be right, the file is not added") {
+    limits.type(6, QStringLiteral("high"));
+    CHECK(limits.problemAt() == 6);
+    CHECK_FALSE(selected.complete());
+    CHECK(rig.add.readyCount() == 1);
+    rig.add.add(0);
+    CHECK(rig.files()[0].status == AddStatus::needs_options);
+    // What cannot be right is not kept when the user goes on to another.
+    selected.choose(1);
+    CHECK(selected.complete());
+    selected.choose(0);
+    CHECK(limits.classes() == kept);
+    CHECK(rig.add.readyCount() == 2);
+  }
+  SECTION("Reset enters the app's own") {
+    limits.reset();
+    rig.add.add(0);
+    rig.drive();
+    REQUIRE(rig.projects.count() == 1);
+    CHECK(its_marks(rig.projects.layers()[0]).payload().classes() ==
+          core::ErrorClasses::meters_default());
+  }
 }
 
 TEST_CASE("a file that needs options holds no other back",

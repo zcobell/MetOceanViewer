@@ -42,6 +42,7 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/read_error.hpp"
 #include "mov/app/selected_file.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_message.hpp"
@@ -69,6 +70,7 @@
 #include "mov/view/add_form.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_content.hpp"
+#include "mov/view/settings.hpp"
 
 namespace mov::app {
 
@@ -377,15 +379,17 @@ std::size_t AddData::text_read_limit() noexcept {
 
 AddData::AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
                  NotificationListModel& toasts, TimerSource& timers,
-                 const DisplaySetting& display, QObject* parent)
+                 const DisplaySetting& display, const SettingsStore& settings,
+                 QObject* parent)
     : ToastSource{parent},
       queue_{queue},
       projects_{projects},
       toasts_{toasts},
       timers_{timers},
       display_{display},
+      settings_{settings},
       selected_{files_},
-      marks_{selected_},
+      marks_{selected_, settings},
       progress_timer_{timers.make_timer([this] {
         if (pendingCount() > 0 and not dialog_open_) {
           progress_shown_ = true;
@@ -622,7 +626,8 @@ void AddData::on_detected(std::uint64_t key,
       read(key, view::AsDetected{kind});
       return;
     case view::AddRoute::read_marks:
-      ask(key, view::marks_form(display_.units()));
+      ask(key, view::marks_form(display_.units(),
+                                settings_.current().preferences.mark_classes));
       return;
     case view::AddRoute::later:
       finish(key, AddStatus::later, to_qstring(info.reason));

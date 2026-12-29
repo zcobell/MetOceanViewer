@@ -56,6 +56,10 @@ class SelectedFile : public QObject {
   /// Its options are given: the next file that needs some takes its place.
   void release();
 
+  /// Names the file (AddFile::key); none when the list is empty.
+  [[nodiscard]] std::optional<std::uint64_t> key() const noexcept {
+    return key_;
+  }
   [[nodiscard]] int row() const;
   [[nodiscard]] QString name() const;
   [[nodiscard]] QString kind() const;

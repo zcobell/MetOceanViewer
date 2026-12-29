@@ -57,6 +57,7 @@ qt_add_qml_module(
         HelpMenu.qml
         MacMenuBar.qml
         LagsBehind.qml
+        LimitFields.qml
         LinkButton.qml
         Main.qml
         MapAttribution.qml

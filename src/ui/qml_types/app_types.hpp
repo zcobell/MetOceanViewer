@@ -50,6 +50,7 @@
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
+#include "mov/app/mark_breaks.hpp"
 #include "mov/app/mark_card.hpp"
 #include "mov/app/mark_classes_form.hpp"
 #include "mov/app/mark_legend.hpp"
@@ -268,6 +269,15 @@ struct MarkLegendRowForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::MarkLegendRow)
   QML_VALUE_TYPE(markLegendRow)
+};
+
+/// The limits of error classes as they are typed: the "Classes…" dialog's and
+/// Add data's.
+struct MarkBreaksForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MarkBreaks)
+  QML_NAMED_ELEMENT(MarkBreaks)
+  QML_UNCREATABLE("Created by the composition")
 };
 
 /// What the "Classes…" dialog edits (AppState::markClassesForm).

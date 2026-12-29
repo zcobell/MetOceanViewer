@@ -598,6 +598,11 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
 - **No `HwmLayerModel`.** The legend is a role of `ProjectLayerListModel` (`legend`), so that it
   changes in the turn in which the map's source does (`set_marks`). `MarkCard` is the selected
   mark's, `MarkClassesForm` the dialog's.
+- **The limits as typed** are `MarkBreaks`, one for the dialog and one for Add data's pane
+  (`MarksOptions`), with the same fields (`LimitFields.qml`).
+- **In Add data** the classes are under "More". They start as those of new layers for the unit, and
+  choosing another unit enters that unit's. The file cannot be added while a limit is wrong, and "More"
+  stays open then. Text that cannot be right is not kept when the user goes on to another file.
 - **On the map** the marks have one source of their own, and two circle layers under the project
   stations' rings and over the networks' (`view::mark_layer_rank`). Color is not the only sign of an
   error's size: a disc is a fifth larger for each class that it is farther from the middle, 6 px at

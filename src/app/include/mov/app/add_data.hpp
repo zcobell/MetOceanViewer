@@ -49,6 +49,7 @@ class DisplaySetting;
 class NetcdfQueue;
 class NotificationListModel;
 class ProjectLayerListModel;
+class SettingsStore;
 
 /// What a layer is made of, built off the GUI thread; no null stations.
 using BuiltLayer =
@@ -276,7 +277,8 @@ class AddData : public ToastSource {
   /// Each must outlive the object.
   AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
           NotificationListModel& toasts, TimerSource& timers,
-          const DisplaySetting& display, QObject* parent = nullptr);
+          const DisplaySetting& display, const SettingsStore& settings,
+          QObject* parent = nullptr);
   AddData(const AddData&) = delete;
   AddData& operator=(const AddData&) = delete;
   AddData(AddData&&) = delete;
@@ -398,6 +400,7 @@ class AddData : public ToastSource {
   NotificationListModel& toasts_;
   TimerSource& timers_;
   const DisplaySetting& display_;
+  const SettingsStore& settings_;
   AddFileListModel files_;
   SelectedFile selected_;
   MarksOptions marks_;

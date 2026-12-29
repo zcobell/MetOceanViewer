@@ -76,6 +76,7 @@ mov_add_module(
         locale_country.cpp
         map_camera.cpp
         map_marks.cpp
+        mark_breaks.cpp
         mark_card.cpp
         mark_classes_form.cpp
         mark_legend.cpp
@@ -170,6 +171,7 @@ mov_add_module(
         include/mov/app/layer_color.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/map_marks.hpp
+        include/mov/app/mark_breaks.hpp
         include/mov/app/mark_card.hpp
         include/mov/app/mark_classes_form.hpp
         include/mov/app/mark_legend.hpp

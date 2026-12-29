@@ -155,8 +155,8 @@ TEST_CASE("Add data's dialog by keys and to a screen reader",
   CHECK(focused_name(harness) == QStringLiteral("m"));
   harness.press_key(Qt::Key_Left);
   CHECK(rig.add().marks()->unitIndex() == 0);
-  CHECK(tab_through(harness, 4) ==
-        QStringList{QStringLiteral("Add more…"), QStringLiteral("Close"),
+  CHECK(tab_through(harness, 5) ==
+        QStringList{QStringLiteral("More"), QStringLiteral("Add more…"), QStringLiteral("Close"),
                     QStringLiteral("Add all"), QStringLiteral("Add")});
   harness.press_key(Qt::Key_Return);
   // The next one's options are complete: Add keeps the focus.
@@ -170,6 +170,34 @@ TEST_CASE("Add data's dialog by keys and to a screen reader",
   CHECK(rig.shell.state().projectLayers()->count() == 2);
   harness.press_key(Qt::Key_Return);
   CHECK(wait_until_closed(rig.dialog()));
+}
+
+TEST_CASE("The classes of marks are under More", "[ui][add_data][marks]") {
+  const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
+  DialogRig rig{{marks}, size};
+  QuickHarness& harness = rig.harness();
+  QQuickItem& more = rig.item("marksMore");
+  CHECK_FALSE(rig.item("marksClasses").isVisible());
+  tab_to(harness, more);
+  harness.press_key(Qt::Key_Space);
+  CHECK(rig.item("marksClasses").isVisible());
+  CHECK(tab_through(harness, 2) ==
+        QStringList{QStringLiteral("Reset the classes"),
+                    QStringLiteral("Limit 1 of 7, m")});
+  // The first limit above the second: Add waits, and the field says why.
+  QQuickItem& second = rig.item("limit1");
+  harness.press_key(Qt::Key_A, Qt::ControlModifier);
+  harness.press_key(Qt::Key_1, Qt::NoModifier, QStringLiteral("1"));
+  CHECK(second.property("invalid").toBool());
+  CHECK_FALSE(rig.text("limitProblem1").isEmpty());
+  CHECK(accessible_description(second) == rig.text("limitProblem1"));
+  CHECK_FALSE(rig.item("addButton").isEnabled());
+  // What is wrong stays in sight.
+  harness.click(more);
+  CHECK(rig.item("marksClasses").isVisible());
+  harness.click(rig.item("resetClasses"));
+  CHECK(rig.item("addButton").isEnabled());
+  CHECK_FALSE(rig.item("marksClasses").isVisible());
 }
 
 TEST_CASE("A file under way is cancelled in its row", "[ui][add_data]") {
@@ -201,5 +229,9 @@ TEST_CASE("Pictures of the Add data dialog", "[.][screenshot][add_data]") {
                              (size == ShellWindow::narrowest ? "small-" : "") +
                              word + ".png";
     save_frame(rig.harness(), name.c_str());
+    // With its classes.
+    rig.item("marksMore").setProperty("checked", true);
+    save_frame(rig.harness(), ("more-" + name).c_str());
+    rig.item("marksMore").setProperty("checked", false);
   }
 }

@@ -5,12 +5,14 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <variant>
 #include <vector>
 
 #include "mov/core/hwm.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/view/settings.hpp"
 
 /// What Add data asks of a file that does not say it itself, and what is read
 /// once it is answered (docs/phase6-design.md section 2.3). A form is what the
@@ -20,13 +22,18 @@ namespace mov::view {
 
 // ---- What is asked ----
 
-/// Of a file of high-water marks: the unit of its heights.
+/// Of a file of high-water marks: the unit of its heights, and the classes that
+/// its layer starts with.
 struct MarksForm {
   core::MarkUnit unit;
+  /// None while what is typed for them cannot be right.
+  std::optional<core::ErrorClasses> classes;
   friend bool operator==(const MarksForm&, const MarksForm&) = default;
 };
-/// The form as it is first shown: the unit the user reads heights in.
-[[nodiscard]] MarksForm marks_form(core::UnitSystem units) noexcept;
+/// The form as it is first shown: the unit the user reads heights in, and the
+/// classes of new layers in it.
+[[nodiscard]] MarksForm marks_form(core::UnitSystem units,
+                                   const MarkClassDefaults& classes);
 
 /// One alternative for each kind of file that asks something.
 using AddForm = std::variant<MarksForm>;
@@ -57,6 +64,7 @@ enum class MissingOption : std::uint8_t {
   cold_start,
   crs,
   datum,
+  classes,
 };
 
 /// The plan of a form whose questions are all answered; else those that are

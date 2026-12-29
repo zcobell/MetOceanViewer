@@ -95,6 +95,7 @@
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/mark_card.hpp"
+#include "mov/app/mark_breaks.hpp"
 #include "mov/app/mark_classes_form.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -3367,7 +3368,7 @@ TEST_CASE("Screenshots of high-water marks",
           dialog, "edit", Q_ARG(mov::app::LayerKey, mov::app::LayerKey{id})));
       REQUIRE(mov::test::drive_until(
           [&] { return dialog->property("opened").toBool(); }, 5s));
-      rig.state().markClassesForm()->setBreak(2, QStringLiteral("-1.2"));
+      rig.state().markClassesForm()->limits()->type(2, QStringLiteral("-1.2"));
       shoot("classes");
       REQUIRE(QMetaObject::invokeMethod(dialog, "close"));
       REQUIRE(mov::test::drive_until(

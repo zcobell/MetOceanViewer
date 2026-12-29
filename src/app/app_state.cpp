@@ -198,7 +198,8 @@ AppState::AppState(AppStateServices services)
                          notifications_},
       mark_card_{project_layers_, selection_},
       add_data_{services.netcdf, project_layers_, notifications_,
-                services.timer_source, display_setting_} {
+                services.timer_source, display_setting_,
+                services.settings_store} {
   connect_parts(services);
 }
 

@@ -129,7 +129,7 @@ TEST_CASE("Add data: a 50-file drop beside a Details display",
   const mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   const mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::AddData add{queue, projects, toasts, timers, display};
+  mov::app::AddData add{queue, projects, toasts, timers, display, settings};
 
   // The layer the selection is of.
   add.addFiles({urls.front()});

@@ -28,6 +28,7 @@
 #include "mov/app/layer_key.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
+#include "mov/app/mark_breaks.hpp"
 #include "mov/app/mark_card.hpp"
 #include "mov/app/mark_classes_form.hpp"
 #include "mov/app/mark_legend.hpp"
@@ -326,21 +327,21 @@ TEST_CASE("the classes are edited in the unit of the file",
           "[app][marks][classes]") {
   Rig rig{core::MarkUnit::foot};
   CHECK_FALSE(rig.form.active());
-  CHECK(rig.form.problem().isEmpty());
+  CHECK(rig.form.limits()->problem().isEmpty());
   rig.form.open(LayerKey{});
   CHECK_FALSE(rig.form.active());
   rig.form.open(LayerKey{rig.id});
   REQUIRE(rig.form.active());
   CHECK(rig.form.layerName() == file);
-  CHECK(rig.form.unit() == QStringLiteral("ft"));
+  CHECK(rig.form.limits()->unit() == QStringLiteral("ft"));
   const core::ErrorClasses defaults =
       core::ErrorClasses::defaults(core::MarkUnit::foot);
-  REQUIRE(std::cmp_equal(rig.form.breaks().size(), defaults.breaks().size()));
-  CHECK(rig.form.problemAt() == -1);
-  CHECK(rig.form.classAt(0).ramp() == 0);
-  CHECK(rig.form.classAt(7).ramp() == 7);
-  CHECK(rig.form.classAt(8).dry());
-  CHECK(rig.form.classAt(-1).dry());
+  REQUIRE(std::cmp_equal(rig.form.limits()->texts().size(), defaults.breaks().size()));
+  CHECK(rig.form.limits()->problemAt() == -1);
+  CHECK(rig.form.limits()->classAt(0).ramp() == 0);
+  CHECK(rig.form.limits()->classAt(7).ramp() == 7);
+  CHECK(rig.form.limits()->classAt(8).dry());
+  CHECK(rig.form.limits()->classAt(-1).dry());
   // Applied as they are, nothing changes: not the breaks by a rounding.
   CHECK(rig.form.apply());
   CHECK(rig.classes() == defaults);
@@ -351,8 +352,8 @@ TEST_CASE("an edit moves the map and the legend in one turn",
   Rig rig;
   const core::ErrorClasses before = rig.classes();
   rig.form.open(LayerKey{rig.id});
-  rig.form.setBreak(4, QStringLiteral("0.58"));
-  REQUIRE(rig.form.problem().isEmpty());
+  rig.form.limits()->type(4, QStringLiteral("0.58"));
+  REQUIRE(rig.form.limits()->problem().isEmpty());
   // What the map had when the legend changed.
   std::optional<std::size_t> on_map;
   QObject::connect(
@@ -382,32 +383,32 @@ TEST_CASE("a list of breaks that does not rise is refused at its field",
           "[app][marks][classes]") {
   Rig rig;
   rig.form.open(LayerKey{rig.id});
-  rig.form.setBreak(2, QStringLiteral("-1.2"));
-  CHECK(rig.form.problemAt() == 2);
-  CHECK(rig.form.problem() ==
+  rig.form.limits()->type(2, QStringLiteral("-1.2"));
+  CHECK(rig.form.limits()->problemAt() == 2);
+  CHECK(rig.form.limits()->problem() ==
         QStringLiteral("This limit must be above the one before it, −1."));
   CHECK_FALSE(rig.form.apply());
-  rig.form.setBreak(2, QStringLiteral("-0.6"));
-  CHECK(rig.form.problemAt() == -1);
+  rig.form.limits()->type(2, QStringLiteral("-0.6"));
+  CHECK(rig.form.limits()->problemAt() == -1);
   // A minus sign as the form writes it.
-  rig.form.setBreak(2, QStringLiteral("−0.7"));
-  CHECK(rig.form.problemAt() == -1);
-  rig.form.setBreak(6, QStringLiteral("high"));
-  CHECK(rig.form.problemAt() == 6);
-  CHECK(rig.form.problem() == QStringLiteral("Enter a number."));
-  rig.form.setBreak(5, QString{});
-  CHECK(rig.form.problemAt() == 5);
-  rig.form.setBreak(5, QStringLiteral("1e30"));
-  CHECK(rig.form.problem() == QStringLiteral("This is too large."));
+  rig.form.limits()->type(2, QStringLiteral("−0.7"));
+  CHECK(rig.form.limits()->problemAt() == -1);
+  rig.form.limits()->type(6, QStringLiteral("high"));
+  CHECK(rig.form.limits()->problemAt() == 6);
+  CHECK(rig.form.limits()->problem() == QStringLiteral("Enter a number."));
+  rig.form.limits()->type(5, QString{});
+  CHECK(rig.form.limits()->problemAt() == 5);
+  rig.form.limits()->type(5, QStringLiteral("1e30"));
+  CHECK(rig.form.limits()->problem() == QStringLiteral("This is too large."));
   // No such field.
-  const QStringList now = rig.form.breaks();
-  rig.form.setBreak(-1, QStringLiteral("1"));
-  rig.form.setBreak(7, QStringLiteral("1"));
-  CHECK(rig.form.breaks() == now);
+  const QStringList now = rig.form.limits()->texts();
+  rig.form.limits()->type(-1, QStringLiteral("1"));
+  rig.form.limits()->type(7, QStringLiteral("1"));
+  CHECK(rig.form.limits()->texts() == now);
   // The app's own again.
-  rig.form.reset();
-  CHECK(rig.form.problemAt() == -1);
-  CHECK(rig.form.breaks().front() == QStringLiteral("−1.5"));
+  rig.form.limits()->reset();
+  CHECK(rig.form.limits()->problemAt() == -1);
+  CHECK(rig.form.limits()->texts().front() == QStringLiteral("−1.5"));
 }
 
 TEST_CASE("classes are kept for new layers when asked, for their unit",
@@ -415,7 +416,7 @@ TEST_CASE("classes are kept for new layers when asked, for their unit",
   Rig rig;
   const core::ErrorClasses before = rig.classes();
   rig.form.open(LayerKey{rig.id});
-  rig.form.setBreak(6, QStringLiteral("2"));
+  rig.form.limits()->type(6, QStringLiteral("2"));
   rig.form.setForNewLayers(true);
   CHECK(rig.form.forNewLayers());
   // Not before Apply.
@@ -439,12 +440,12 @@ TEST_CASE("the last classes asked for are the ones a layer gets",
   const core::ErrorClasses before = rig.classes();
   for (const char* const top : {"2", "3", "4"}) {
     rig.form.open(LayerKey{rig.id});
-    rig.form.setBreak(6, QString::fromLatin1(top));
+    rig.form.limits()->type(6, QString::fromLatin1(top));
     REQUIRE(rig.form.apply());
   }
   // Opened meanwhile, the form has what was asked for.
   rig.form.open(LayerKey{rig.id});
-  CHECK(rig.form.breaks().back() == QStringLiteral("4"));
+  CHECK(rig.form.limits()->texts().back() == QStringLiteral("4"));
   REQUIRE(rig.reclassified(before));
   CHECK(rig.classes().breaks().back() == metres(4));
 }
@@ -452,12 +453,12 @@ TEST_CASE("the last classes asked for are the ones a layer gets",
 TEST_CASE("a layer that goes takes its edit along", "[app][marks][classes]") {
   Rig rig;
   rig.form.open(LayerKey{rig.id});
-  rig.form.setBreak(6, QStringLiteral("2"));
+  rig.form.limits()->type(6, QStringLiteral("2"));
   REQUIRE(rig.form.apply());
   rig.layers.remove(0);
   CHECK_FALSE(rig.form.active());
   CHECK_FALSE(rig.form.apply());
-  CHECK(rig.form.breaks().isEmpty());
+  CHECK(rig.form.limits()->texts().isEmpty());
 }
 
 // ---- The words ----

@@ -10,6 +10,7 @@
 #include "mov/core/hwm.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/view/add_data.hpp"
+#include "mov/view/settings.hpp"
 
 namespace mov::view {
 
@@ -18,15 +19,19 @@ namespace {
 using Completed = std::expected<LayerPlan, std::vector<MissingOption>>;
 
 [[nodiscard]] Completed complete_marks(const MarksForm& form) {
-  return MarksPlan{.unit = form.unit,
-                   .classes = core::ErrorClasses::defaults(form.unit)};
+  if (not form.classes) {
+    return std::unexpected{std::vector{MissingOption::classes}};
+  }
+  return MarksPlan{.unit = form.unit, .classes = *form.classes};
 }
 
 }  // namespace
 
-MarksForm marks_form(core::UnitSystem units) noexcept {
-  return {.unit = units == core::UnitSystem::english ? core::MarkUnit::foot
-                                                     : core::MarkUnit::meter};
+MarksForm marks_form(core::UnitSystem units, const MarkClassDefaults& classes) {
+  const core::MarkUnit unit = units == core::UnitSystem::english
+                                  ? core::MarkUnit::foot
+                                  : core::MarkUnit::meter;
+  return {.unit = unit, .classes = classes.for_unit(unit)};
 }
 
 bool reads_netcdf(const LayerPlan& plan) noexcept {
