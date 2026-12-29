@@ -8,10 +8,12 @@
 #include <QStringList>
 #include <QUrl>
 #include <functional>
-#include <optional>
+#include <utility>
 #include <vector>
 
+#include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
+#include "mov/view/run_sharing.hpp"
 
 namespace mov::app {
 
@@ -23,10 +25,11 @@ struct AddFile;
 /// §2.1): view::RunForm, for QML. What the file says itself is shown, and not
 /// asked.
 ///
-/// The files of one run have the grid, the datum and the start in common, so
-/// what the user enters for one goes to the others that ask, unless `share` is
-/// off; `shareText` and `shareValues` say to which, and what. Never the station
-/// file (view::with_answers_of) nor the unit of the heights.
+/// The files of one run have the grid, the units, the datum and the start in
+/// common, so what the user enters for one goes to the others that ask, unless
+/// `share` is off; `shareText` and `shareValues` say to which, and what. Never
+/// the station file (view::with_answers_of), and never to a file that says it
+/// itself or that came with its answers (AddFile::seed).
 ///
 /// Registered for QML by ui as the uncreatable type `RunOptions`. GUI thread.
 /// Not final: QML's registration derives from it.
@@ -34,8 +37,6 @@ class RunOptions : public QObject {
   Q_OBJECT
   /// The selected file asks this. The rest means something only then.
   Q_PROPERTY(bool active READ active NOTIFY changed FINAL)
-  /// "112 stations · 337 times, 30 min apart".
-  Q_PROPERTY(QString facts READ facts NOTIFY changed FINAL)
 
   /// An ASCII output: what it holds, one of kindNames, and its station file.
   Q_PROPERTY(bool ascii READ ascii NOTIFY changed FINAL)
@@ -47,10 +48,10 @@ class RunOptions : public QObject {
   Q_PROPERTY(QString stationFileHint READ stationFileHint NOTIFY changed FINAL)
   Q_PROPERTY(
       QString stationFileProblem READ stationFileProblem NOTIFY changed FINAL)
-  /// It holds heights, and does not say in which unit.
-  Q_PROPERTY(bool asksUnit READ asksUnit NOTIFY changed FINAL)
-  Q_PROPERTY(QStringList unitNames READ unitNames CONSTANT FINAL)
-  Q_PROPERTY(int unitIndex READ unitIndex NOTIFY changed FINAL)
+  /// The units that the run was in, which such a file does not say: one of
+  /// unitsNames, -1 while nobody can say.
+  Q_PROPERTY(QStringList unitsNames READ unitsNames CONSTANT FINAL)
+  Q_PROPERTY(int unitsIndex READ unitsIndex NOTIFY changed FINAL)
 
   /// The number of the coordinate system, as typed; where that puts the first
   /// station, or why it cannot be right.
@@ -81,8 +82,8 @@ class RunOptions : public QObject {
   Q_PROPERTY(QString startHint READ startHint NOTIFY changed FINAL)
   Q_PROPERTY(QString startProblem READ startProblem NOTIFY changed FINAL)
 
-  /// Another file asks too: "Use the grid, datum and start for fort.72.nc too",
-  /// and what they are.
+  /// Another file asks something of this too: "Use the grid, datum and start
+  /// for fort.72.nc too", and what the user said of them here.
   Q_PROPERTY(bool offersShare READ offersShare NOTIFY changed FINAL)
   Q_PROPERTY(bool share READ share WRITE setShare NOTIFY changed FINAL)
   Q_PROPERTY(QString shareText READ shareText NOTIFY changed FINAL)
@@ -99,30 +100,33 @@ class RunOptions : public QObject {
   ~RunOptions() override;
 
   Q_INVOKABLE void chooseKind(int row);
-  Q_INVOKABLE void chooseUnit(int row);
+  Q_INVOKABLE void chooseUnits(int row);
   Q_INVOKABLE void chooseDatum(int row);
   /// A local file; any other URL is ignored.
   Q_INVOKABLE void chooseStationFile(const QUrl& url);
 
-  /// `form` of a file that came, with what the user entered and shares.
-  [[nodiscard]] view::RunForm shared_with(view::RunForm form) const;
-  /// Gives the answers of the selected file to the others now, if they are
-  /// shared: it is about to be added.
-  void hand_over();
+  /// What the form of a file that comes starts with, and that form with what
+  /// the user entered and shares (view::RunSharing).
+  [[nodiscard]] view::RunAnswers proposed() const {
+    return sharing_.proposed();
+  }
+  [[nodiscard]] view::RunForm shared_with(view::RunForm form) const {
+    return sharing_.shared_with(std::move(form));
+  }
+  /// `file` is read with what its form has.
+  void added(const AddFile& file);
   /// The dialog closed: nothing is shared with what comes next.
-  void forget();
+  void closed();
 
   [[nodiscard]] bool active() const { return form() != nullptr; }
-  [[nodiscard]] QString facts() const;
   [[nodiscard]] bool ascii() const { return ascii_run() != nullptr; }
   [[nodiscard]] QStringList kindNames() const;
   [[nodiscard]] int kindIndex() const;
   [[nodiscard]] QString stationFile() const;
   [[nodiscard]] QString stationFileHint() const;
   [[nodiscard]] QString stationFileProblem() const;
-  [[nodiscard]] bool asksUnit() const;
-  [[nodiscard]] static QStringList unitNames();
-  [[nodiscard]] int unitIndex() const;
+  [[nodiscard]] static QStringList unitsNames();
+  [[nodiscard]] int unitsIndex() const;
   [[nodiscard]] QString crs() const;
   void setCrs(const QString& text);
   [[nodiscard]] QString crsHint() const;
@@ -142,40 +146,38 @@ class RunOptions : public QObject {
   void setStartTime(const QString& text);
   [[nodiscard]] QString startHint() const;
   [[nodiscard]] QString startProblem() const;
-  [[nodiscard]] bool offersShare() const { return not others().empty(); }
-  [[nodiscard]] bool share() const { return share_; }
+  [[nodiscard]] bool offersShare() const { return not shared_parts().empty(); }
+  [[nodiscard]] bool share() const { return sharing_.on(); }
   void setShare(bool share);
   [[nodiscard]] QString shareText() const;
   [[nodiscard]] QString shareValues() const;
 
  Q_SIGNALS:
   void changed();
-  /// The other files of the run have the answers of the pane's.
-  void handedOver();
 
  private:
   [[nodiscard]] const view::RunForm* form() const;
   [[nodiscard]] const view::AsciiRun* ascii_run() const;
-  [[nodiscard]] const view::NetcdfRun* netcdf_run() const;
-  /// What the reader refused of `option`; empty for nothing.
-  [[nodiscard]] QString refusal(view::RunOption option) const;
-  /// The user's `change` of the selected form.
+  /// The last answer of where its stations are, which can be of an earlier
+  /// question: null before the first.
+  [[nodiscard]] const view::PlaceAnswer* last_places() const;
+  /// What the reader refused of the answer to `question`; empty for nothing.
+  [[nodiscard]] QString refusal(view::RunQuestion question) const;
+  /// The user's `change` of the selected form, which goes to the others at once
+  /// if it is of the run and is shared.
   void edit(const std::function<void(view::RunForm&)>& change);
-  /// The other files that ask for options of a run.
+  /// `form` becomes the selected file's, and what was answered in it the
+  /// others': one change of the list, however many they are.
+  void hand_over(const view::RunForm& form);
+  /// Whether `file` is another one of the run of the selected one.
+  [[nodiscard]] bool is_other(const AddFile& file) const;
   [[nodiscard]] std::vector<const AddFile*> others() const;
-
-  /// What of the answers the others take.
-  struct Shared {
-    bool datum;
-    bool start;
-  };
-  [[nodiscard]] Shared shared_parts() const;
+  /// What both this file and another one ask, and that one does not say.
+  [[nodiscard]] std::vector<view::RunQuestion> shared_parts() const;
 
   AddFileListModel& files_;
   SelectedFile& selected_;
-  bool share_ = true;
-  /// What the user entered last, for the files that come after it.
-  std::optional<view::RunAnswers> entered_;
+  view::RunSharing sharing_;
 };
 
 }  // namespace mov::app

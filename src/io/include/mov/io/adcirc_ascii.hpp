@@ -26,9 +26,9 @@ namespace mov::io {
 // ADCIRC's ASCII station output (fort.61, fort.62, fort.71, fort.72, fort.91,
 // dynamicWaterlevelCorrection.61) and the station file that names its stations
 // (docs/model-formats.md). The output holds no station positions, no start time
-// and no units: a station file and a cold start go with it, and a run in
-// English units, or one driven by wind stress, cannot be told from the usual
-// one (the netCDF output says both).
+// and no units: a station file, a cold start and the run's units go with it. A
+// run driven by wind stress cannot be told from the usual one (the netCDF
+// output says it).
 
 /// Which output a file is. The caller says; nothing is inferred from the file
 /// name.
@@ -41,6 +41,22 @@ enum class AdcircKind : std::uint8_t {
   /// dynamicWaterlevelCorrection.61: water_level_correction (m), what the run
   /// added to its water level.
   water_level_correction,
+};
+
+/// Which of the two coordinates of a station holds which. Serial runs of ADCIRC
+/// in longitude and latitude write the latitudes in `x` of a netCDF output and
+/// the longitudes in `y`, and nothing in the file says so; a list of stations
+/// made by hand can have the latitude first (docs/model-formats.md).
+enum class AxisOrder : std::uint8_t {
+  /// As written in a projected CRS, else decided by what the coordinates can
+  /// be; a warning says when they were taken as exchanged, and when it cannot
+  /// be known. Of a netCDF output, the file's `ics` and the center of the run's
+  /// projection (`slam0`, `sfea0`) count too. A list of stations has the
+  /// longitude first by its format, so it is in doubt only when that puts every
+  /// station south of 60 degrees south.
+  automatic,
+  as_written,  ///< `x` is the longitude or the easting, whatever the values.
+  exchanged,   ///< `y` is.
 };
 
 /// The value columns on each station line: two (x then y) for velocity and
@@ -140,24 +156,24 @@ read_adcirc_station_outline(const std::filesystem::path& path);
 /// `projection_unavailable` when the projection database cannot be opened,
 /// `bad_coordinates` (with the station's index) when PROJ cannot transform a
 /// point; Cancelled (`ctx.stop`, polled every 1024 stations).
-/// Warnings: `extra_station_lines`, `invalid_utf8_replaced`, and
-/// `crs_approximate` when the projection was not exact.
+/// Warnings: `extra_station_lines`, `invalid_utf8_replaced`,
+/// `crs_approximate` when the projection was not exact, and with
+/// AxisOrder::automatic `station_axes_exchanged` (certain) or
+/// `station_axes_uncertain` (read as written).
 [[nodiscard]] std::expected<Read<std::vector<core::FileStation>>, Error>
 parse_adcirc_station_file(std::string_view text, core::Epsg crs,
-                          const ReadContext& ctx);
+                          const ReadContext& ctx,
+                          AxisOrder axes = AxisOrder::as_written);
 
 /// parse_adcirc_station_file on a file.
 [[nodiscard]] std::expected<Read<std::vector<core::FileStation>>, Error>
 read_adcirc_station_file(const std::filesystem::path& path, core::Epsg crs,
-                         const ReadContext& ctx);
+                         const ReadContext& ctx,
+                         AxisOrder axes = AxisOrder::as_written);
 
-/// What the table says of the unit of heights (elevation and
-/// water_level_correction). The file says nothing of it, and a run in English
-/// units writes feet.
-enum class HeightUnit : std::uint8_t {
-  meters,      ///< Those of a run in metric units, the usual one.
-  not_stated,  ///< None, for a caller whose user states it.
-};
+/// The system of units of a run: that of its gravitational constant. ADCIRC
+/// allows English units only in a projected CRS.
+enum class AdcircUnits : std::uint8_t { metric, english };
 
 /// What to read from an output file. `stations` is required (never an
 /// implicit "all"); its station count must be the file's, and the table's
@@ -170,7 +186,11 @@ struct AdcircAsciiRequest {
   /// epoch (core::max_abs_time_ms), the bound a file time keeps (SN 7).
   core::Time cold_start;
   core::StationSelection stations;
-  HeightUnit heights{HeightUnit::meters};
+  /// The file does not say it. English: heights in ft, currents in ft s-1, and
+  /// pressures that ADCIRC writes 3.28 times too small, which are read as the
+  /// meters of water they are; the wind is in m s-1 either way
+  /// (docs/model-formats.md section 2.4).
+  AdcircUnits units{AdcircUnits::metric};
   friend bool operator==(const AdcircAsciiRequest&,
                          const AdcircAsciiRequest&) = default;
 };
@@ -179,10 +199,10 @@ struct AdcircAsciiRequest {
 /// stations only (the other stations' lines are skipped, not parsed).
 ///
 /// `stations` is the whole station file, in file order; its size must be the
-/// header's NStations. Schema by kind: `water_level` (m); `current_u`,
-/// `current_v` (m s-1); `air_pressure` (m of water); `wind_u`, `wind_v`
-/// (m s-1); `sea_ice_area_fraction` (1); `water_level_correction` (m). No
-/// datum is stated, none is assumed.
+/// header's NStations. Schema by kind, of a metric run: `water_level` (m);
+/// `current_u`, `current_v` (m s-1); `air_pressure` (m of water); `wind_u`,
+/// `wind_v` (m s-1); `sea_ice_area_fraction` (1); `water_level_correction` (m).
+/// No datum is stated, none is assumed.
 ///
 /// Values:
 ///  - elevation: a value at or below -999 (ADCIRC writes -99999) is `Dry`;
@@ -229,6 +249,7 @@ struct AdcircAsciiRequest {
 [[nodiscard]] std::expected<Read<core::StationTable>, Error> read_adcirc_ascii(
     const std::filesystem::path& output,
     const std::filesystem::path& station_file, core::Epsg crs,
-    const AdcircAsciiRequest& request, const ReadContext& ctx);
+    const AdcircAsciiRequest& request, const ReadContext& ctx,
+    AxisOrder axes = AxisOrder::as_written);
 
 }  // namespace mov::io

@@ -81,7 +81,7 @@ TEST_CASE("A DateField's outlines: the calendar's field, a wrong time",
           token_color(harness, "textAccent"));
     REQUIRE(from->setProperty("invalid", true));
     CHECK_FALSE(outline(*from)->isVisible());
-    CHECK(border_of(*item_in(*from, "invalidOutline"))
+    CHECK(border_of(*item_in(*from, "fieldBackground"))
               ->property("color")
               .value<QColor>() == token_color(harness, "danger"));
     CHECK(accessible_description(*from) ==

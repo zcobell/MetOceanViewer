@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "adcirc_run.hpp"
 #include "mov/core/ascii.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/station.hpp"
@@ -126,11 +127,12 @@ ParseError nothing_in_it() {
 class StationFileReader {
  public:
   StationFileReader(std::string_view text, Projector projector,
-                    const ReadContext& ctx)
+                    const ReadContext& ctx, AxisOrder axes)
       : text_{text},
         cursor_{text},
         projector_{std::move(projector)},
-        ctx_{ctx} {}
+        ctx_{ctx},
+        axes_{axes} {}
 
   std::expected<Read<std::vector<core::FileStation>>, Error> read() && {
     const auto count = read_count();
@@ -138,6 +140,11 @@ class StationFileReader {
       return fail(count.error());
     }
     detail::reserve_capped(stations_, *count, text_.size() / min_line_bytes);
+    if (axes_ == AxisOrder::automatic and
+        projector_.kind() == CrsKind::geographic) {
+      found_ = axes_of_list(*count);
+    }
+    exchanged_ = axes_ == AxisOrder::exchanged or detail::are_exchanged(found_);
     while (stations_.size() < *count) {
       if (stations_.size() % stations_per_stop_poll == 0 and
           ctx_.stop.stop_requested()) {
@@ -177,6 +184,27 @@ class StationFileReader {
     return count;
   }
 
+  // Which coordinate of the next `count` lines is the longitude. It looks
+  // ahead; what is wrong with a line is the reader's to say.
+  [[nodiscard]] detail::StationAxes axes_of_list(std::size_t count) const {
+    detail::LineCursor ahead = cursor_;
+    std::vector<double> x;
+    std::vector<double> y;
+    detail::reserve_capped(x, count, text_.size() / min_line_bytes);
+    detail::reserve_capped(y, count, text_.size() / min_line_bytes);
+    // A loop: the cursor gives a line at a time.
+    for (std::size_t station = 0; station < count; ++station) {
+      const auto line = ahead.next_nonblank();
+      const auto at = line ? coordinates_of(*line) : std::nullopt;
+      if (not at) {
+        break;
+      }
+      x.push_back(at->x);
+      y.push_back(at->y);
+    }
+    return detail::station_list_axes(x, y);
+  }
+
   [[nodiscard]] ParseError too_few() const {
     return ParseError::make(ParseErrc::count_mismatch,
                             {.line = cursor_.lines_read()}, "too few stations");
@@ -195,11 +223,13 @@ class StationFileReader {
     if (not y) {
       return fail(y.error());
     }
-    const auto where = projector_.to_location(core::Xy{.x = *x, .y = *y});
+    const core::Xy at =
+        exchanged_ ? core::Xy{.x = *y, .y = *x} : core::Xy{.x = *x, .y = *y};
+    const auto where = projector_.to_location(at);
     if (not where) {
       return fail_position(line, *fields, where.error());
     }
-    return append(*where, core::Xy{.x = *x, .y = *y}, fields->rest);
+    return append(*where, at, fields->rest);
   }
 
   // A transformation PROJ could not make is a FormatError of that station; a
@@ -208,7 +238,9 @@ class StationFileReader {
       const Line& line, const StationLine& fields,
       const ToLocationError& why) const {
     if (const auto* location = std::get_if<core::LocationError>(&why)) {
-      return fail(detail::position_at(line, fields.x, fields.y, *location));
+      return fail(detail::position_at(line, exchanged_ ? fields.y : fields.x,
+                                      exchanged_ ? fields.x : fields.y,
+                                      *location));
     }
     return fail(detail::to_format_error(std::get<ProjectionError>(why),
                                         stations_.size()));
@@ -251,6 +283,9 @@ class StationFileReader {
     append_if_counted(warnings, {.code = WarningCode::invalid_utf8_replaced,
                                  .subject = {},
                                  .count = names_repaired_});
+    if (auto axes = detail::axes_warning(found_, stations_.size())) {
+      warnings.push_back(std::move(*axes));
+    }
     if (auto approximate = projector_.approximation_warning()) {
       warnings.push_back(std::move(*approximate));
     }
@@ -261,6 +296,9 @@ class StationFileReader {
   detail::LineCursor cursor_;
   Projector projector_;
   const ReadContext& ctx_;
+  AxisOrder axes_;
+  detail::StationAxes found_{detail::StationAxes::as_written};
+  bool exchanged_{false};  // the second coordinate is the longitude
   std::vector<core::FileStation> stations_;
   std::size_t names_repaired_{0};
   std::size_t extra_lines_{0};
@@ -289,7 +327,6 @@ std::expected<AdcircStationOutline, Error> read_adcirc_station_outline(
   // The count and one station.
   constexpr std::size_t outline_bytes = 4096;
   return read_file_prefix(path, outline_bytes)
-      .transform_error(lift<Error>)
       .and_then([](const FilePrefix& start) {
         return parse_adcirc_station_outline(start.bytes)
             .transform_error(lift<Error>);
@@ -298,22 +335,20 @@ std::expected<AdcircStationOutline, Error> read_adcirc_station_outline(
 
 std::expected<Read<std::vector<core::FileStation>>, Error>
 parse_adcirc_station_file(std::string_view text, core::Epsg crs,
-                          const ReadContext& ctx) {
+                          const ReadContext& ctx, AxisOrder axes) {
   auto projector = Projector::make(crs);
   if (not projector) {
     return fail(detail::to_format_error(projector.error(), std::nullopt));
   }
-  return StationFileReader{text, *std::move(projector), ctx}.read();
+  return StationFileReader{text, *std::move(projector), ctx, axes}.read();
 }
 
 std::expected<Read<std::vector<core::FileStation>>, Error>
 read_adcirc_station_file(const std::filesystem::path& path, core::Epsg crs,
-                         const ReadContext& ctx) {
-  return read_text_file(path, ctx.limits)
-      .transform_error(lift<Error>)
-      .and_then([crs, &ctx](const std::string& text) {
-        return parse_adcirc_station_file(text, crs, ctx);
-      });
+                         const ReadContext& ctx, AxisOrder axes) {
+  return read_text_file(path, ctx).and_then([&](const std::string& text) {
+    return parse_adcirc_station_file(text, crs, ctx, axes);
+  });
 }
 
 }  // namespace mov::io

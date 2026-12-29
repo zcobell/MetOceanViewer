@@ -16,19 +16,14 @@
 
 namespace mov::io::detail {
 
-/// The system of units of a run: that of its gravitational constant.
-enum class AdcircUnits : std::uint8_t { metric, english };
-
 /// What the wind output holds: the wind, or the stress a run is driven by.
 enum class AdcircWind : std::uint8_t { velocity, stress };
 
-/// What a netCDF output says of its columns beyond their kind; the ASCII
-/// output says nothing, which is the default.
+/// What a netCDF output says of its columns beyond their kind, or the user of
+/// an ASCII output's.
 struct AdcircColumns {
   AdcircUnits units{AdcircUnits::metric};
   AdcircWind wind{AdcircWind::velocity};
-  /// not_stated: heights have no unit, whatever `units`.
-  HeightUnit heights{HeightUnit::meters};
   friend constexpr bool operator==(const AdcircColumns&,
                                    const AdcircColumns&) = default;
 };
@@ -40,8 +35,9 @@ struct AdcircColumns {
 /// the registry long names. No datum. The ASCII and the netCDF reader share
 /// it, so the same run read from either file gives equal tables.
 ///
-/// `columns.units` english: feet and ft s-1 for meters and m s-1 (a pressure
-/// stays in meters of water, which is what ADCIRC says in either system).
+/// `columns.units` english: feet and ft s-1 for meters and m s-1, but of a wind
+/// speed, which ADCIRC writes in m s-1 in either system. A pressure stays in
+/// meters of water, which is what ADCIRC says in either system.
 /// `columns.wind` stress: the wind output is the generic `wind_stress_x`,
 /// `wind_stress_y` (m2 s-2 or ft2 s-2, the stress over the density of water),
 /// which is no wind speed.

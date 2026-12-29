@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -20,6 +21,7 @@
 #include "mov/io/error.hpp"
 #include "mov/io/netcdf/file.hpp"
 #include "mov/io/read.hpp"
+#include "mov/io/warning.hpp"
 
 namespace mov::io::detail {
 
@@ -77,6 +79,22 @@ enum class StationAxes : std::uint8_t {
 [[nodiscard]] StationAxes station_axes(const AdcircRun& run,
                                        std::span<const double> x,
                                        std::span<const double> y);
+
+/// The same of a list of stations, which has the longitudes first by its
+/// format and says nothing else. Exchanged when only the second coordinates can
+/// be longitudes; uncertain when both can be either and the stations, as
+/// written, would all be south of 60 degrees south, where few are (the list of
+/// a coast at 60 to 86 degrees west with the latitude first). Any other list is
+/// as written: the longitudes of the western Atlantic and of Europe could be
+/// latitudes, and that is no reason to doubt the format.
+[[nodiscard]] StationAxes station_list_axes(std::span<const double> x,
+                                            std::span<const double> y);
+
+[[nodiscard]] bool are_exchanged(StationAxes axes) noexcept;
+/// The warning that goes with `axes` of `stations` stations; none for those
+/// certainly as written.
+[[nodiscard]] std::optional<Warning> axes_warning(StationAxes axes,
+                                                  std::size_t stations);
 
 /// The columns of an output of `kind` whose first data variable has the
 /// `units` text given (nullopt: none).

@@ -4,11 +4,13 @@
 #pragma once
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <span>
 #include <variant>
 
+#include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/series_settings.hpp"
@@ -50,6 +52,11 @@ enum class FormState : std::uint8_t {
 };
 [[nodiscard]] FormState state_of(const AddForm& form);
 
+/// Whether a file with this form, complete, may be read though nobody saw the
+/// form (view::may_go_unseen of a run). Not marks: the unit that they start
+/// with is the user's, not the file's.
+[[nodiscard]] bool may_go_unseen(const AddForm& form);
+
 // ---- What is read ----
 
 /// A file that says all of it itself, or whose reader asks for nothing.
@@ -67,14 +74,15 @@ struct MarksPlan {
 struct AsciiRead {
   std::filesystem::path station_file;
   core::Epsg crs;
+  io::AxisOrder axes;
   io::AdcircAsciiRequest request;
   friend bool operator==(const AsciiRead&, const AsciiRead&) = default;
 };
-/// An output of ADCIRC, and what is stated of its heights where the file does
-/// not say it.
+/// An output of ADCIRC, and the datum of its water levels, if the user states
+/// one.
 struct RunPlan {
   std::variant<AsciiRead, io::AdcircNcRequest> read;
-  core::ColumnStatement heights{};
+  std::optional<core::VerticalDatum> datum{};
   friend bool operator==(const RunPlan&, const RunPlan&) = default;
 };
 /// How a file is read, and what its layer is given besides.
@@ -84,10 +92,12 @@ using LayerPlan = std::variant<AsDetected, MarksPlan, RunPlan>;
 /// netCDF-C is, and not on the pool.
 [[nodiscard]] bool reads_netcdf(const LayerPlan& plan);
 
-/// The settings of a layer read as `plan` says, whose table has `schema`: what
-/// was stated, of the series that leave it open.
-[[nodiscard]] core::SeriesSettings settings_of(
-    const LayerPlan& plan, std::span<const core::SeriesMeta> schema);
+/// The settings of a layer read as `plan` says, whose table has `schema`: the
+/// datum that was stated, of the series that leave it open. An error is a fault
+/// of the program: the statement does not fit the series that the plan asked
+/// for.
+[[nodiscard]] std::expected<core::SeriesSettings, core::SettingsError>
+settings_of(const LayerPlan& plan, std::span<const core::SeriesMeta> schema);
 
 /// The plan of a form that is complete; none of another.
 [[nodiscard]] std::optional<LayerPlan> plan_of(const AddForm& form);

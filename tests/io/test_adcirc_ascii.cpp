@@ -63,6 +63,7 @@ using mov::test::at_seconds;
 using mov::test::cold_start;
 using mov::test::fixture_text;
 using mov::test::format_error_of;
+using mov::test::must;
 using mov::test::parse_error_of;
 using mov::test::sample;
 using mov::test::warning_count;
@@ -1155,18 +1156,45 @@ TEST_CASE("the outline of a station file needs no coordinate system",
   CHECK_FALSE(mov::io::read_adcirc_ascii_outline("no/such/file"));
 }
 
-TEST_CASE("the unit of heights can be left for the user to state",
-          "[io][adcirc]") {
-  using mov::io::HeightUnit;
-  const auto unit = [](AdcircKind kind, HeightUnit heights) {
-    return mov::io::detail::adcirc_schema(kind, mov::io::CrsKind::geographic,
-                                          {.heights = heights})
-        .front()
-        .unit();
+TEST_CASE("a run in English units, as its user says", "[io][adcirc][units]") {
+  using mov::core::LengthUnit;
+  using mov::core::PressureUnit;
+  using mov::core::SpeedUnit;
+  using mov::core::Unit;
+  // Header, then one time with a line for each of three stations.
+  const auto english = [](std::string_view text, AdcircKind kind) {
+    AdcircAsciiRequest asked = request(kind, StationSelection::all(3));
+    asked.units = mov::io::AdcircUnits::english;
+    return parse_adcirc_ascii(text, three_stations(), asked, {}).value().value;
+  };
+  const auto one =
+      "run\n 1 3 600.0 1 1\n 600.0 1\n 1 3.15\n 2 -99999\n 3 1.5\n"s;
+  const auto two =
+      "run\n 1 3 600.0 1 2\n 600.0 1\n 1 3.0 4.0\n 2 0 0\n 3 1.0 2.0\n"s;
+  const auto unit_of = [](const StationTable& table) {
+    return must(table.schema().front().unit());
+  };
+  const auto first_of = [](const StationTable& table) {
+    return must(table.column(StationIndex{0}, ColumnIndex{0}).front().value());
   };
   using enum AdcircKind;
-  CHECK(unit(elevation, HeightUnit::meters).has_value());
-  CHECK_FALSE(unit(elevation, HeightUnit::not_stated));
-  CHECK_FALSE(unit(water_level_correction, HeightUnit::not_stated));
-  CHECK(unit(pressure, HeightUnit::not_stated).has_value());
+  const StationTable levels = english(one, elevation);
+  CHECK(unit_of(levels) == Unit{LengthUnit::foot});
+  CHECK(first_of(levels) == 3.15);
+  CHECK(unit_of(english(one, water_level_correction)) ==
+        Unit{LengthUnit::foot});
+  CHECK(unit_of(english(two, velocity)) == Unit{SpeedUnit::foot_per_second});
+  // The wind is in m s-1 whatever G is.
+  CHECK(unit_of(english(two, wind)) == Unit{SpeedUnit::meter_per_second});
+  // 1013 hPa divided by 1000 G with G in ft s-2 is 3.15: 10.33 m of water.
+  const StationTable pressures = english(one, pressure);
+  CHECK(unit_of(pressures) == Unit{PressureUnit::meter_of_water});
+  CHECK(std::abs(first_of(pressures) - 3.15 / 0.3048) < 1e-4);
+  // What is missing stays so.
+  CHECK_FALSE(pressures.column(StationIndex{1}, ColumnIndex{0})
+                  .front()
+                  .value()
+                  .has_value());
+  // A metric run is as it was written.
+  CHECK(first_of(table_of(one, pressure, StationSelection::all(3))) == 3.15);
 }

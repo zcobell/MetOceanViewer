@@ -13,10 +13,14 @@
 #include <limits>
 #include <optional>
 #include <utility>
+#include <variant>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/run_words.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/add_form.hpp"
+#include "mov/view/run_form.hpp"
 
 namespace mov::app {
 
@@ -112,6 +116,17 @@ QString SelectedFile::text(int role) const {
 }
 QString SelectedFile::name() const { return text(AddFileListModel::NameRole); }
 QString SelectedFile::kind() const { return text(AddFileListModel::KindRole); }
+QString SelectedFile::facts() const {
+  const view::AddForm* const asked = form();
+  return asked == nullptr
+             ? QString{}
+             : std::visit(core::Overloaded{
+                              [](const view::MarksForm&) { return QString{}; },
+                              [](const view::RunForm& run) {
+                                return run_words::facts(run);
+                              }},
+                          *asked);
+}
 QString SelectedFile::statusText() const {
   return text(AddFileListModel::StatusTextRole);
 }

@@ -105,6 +105,7 @@ mov_add_test(
         test_files_to_open.cpp
         test_default_font.cpp
         test_plain_text_check.cpp
+        test_quiet_focus.cpp
         test_text_controls.cpp
         test_tokens.cpp
         test_about_dialog.cpp

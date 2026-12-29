@@ -3,8 +3,10 @@
 
 #include "mov/app/run_options.hpp"
 
+#include <QAbstractItemModel>
 #include <QFileInfo>
 #include <QLocale>
+#include <QModelIndex>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -12,7 +14,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <iterator>
@@ -23,8 +24,8 @@
 #include <vector>
 
 #include "mov/app/add_data.hpp"
-#include "mov/app/layer_words.hpp"
 #include "mov/app/place_words.hpp"
+#include "mov/app/run_words.hpp"
 #include "mov/app/selected_file.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
@@ -33,7 +34,6 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
-#include "mov/core/units.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/io/adcirc_ascii.hpp"
 #include "mov/io/adcirc_netcdf.hpp"
@@ -43,46 +43,27 @@
 #include "mov/view/add_data.hpp"
 #include "mov/view/add_form.hpp"
 #include "mov/view/layer_choices.hpp"
+#include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
+#include "mov/view/run_sharing.hpp"
 
 namespace mov::app {
 
 namespace {
 
-using view::OptionState;
+using view::AnsweredBy;
+using view::AnswerState;
 using view::RunForm;
-using view::RunOption;
+using view::RunQuestion;
 
-constexpr std::array height_units{core::LengthUnit::meter,
-                                  core::LengthUnit::foot};
+/// In the order of unitsNames.
+constexpr std::array units_choices{io::AdcircUnits::metric,
+                                   io::AdcircUnits::english};
 
 /// "Sep 5, 2004 00:00".
 [[nodiscard]] QString time_text(core::Time time) {
   const view::StartEntry entry = view::start_entry(time);
   return to_qstring(entry.date) + u' ' + to_qstring(entry.time);
-}
-
-[[nodiscard]] QString count_text(std::size_t count, const QString& one,
-                                 const QString& several) {
-  return QStringLiteral("%1 %2").arg(
-      QLocale{}.toString(static_cast<qulonglong>(count)),
-      count == 1 ? one : several);
-}
-[[nodiscard]] QString stations_text(std::size_t count) {
-  return count_text(count, QStringLiteral("station"),
-                    QStringLiteral("stations"));
-}
-
-/// ", 30 min apart"; empty for less than two times.
-[[nodiscard]] QString interval_text(const io::AdcircSteps& steps) {
-  if (steps.count < 2 or not steps.first or not steps.last or
-      *steps.last <= *steps.first) {
-    return {};
-  }
-  const auto interval =
-      (*steps.last - *steps.first) / static_cast<qint64>(steps.count - 1);
-  return QStringLiteral(", %1 apart")
-      .arg(layer_words::length_of_time(QLocale{}, interval));
 }
 
 /// `text` as a sentence of its own.
@@ -168,11 +149,87 @@ template <std::ranges::random_access_range R, class T>
                        : QStringLiteral("Not stated");
 }
 
-/// The form of a run that `file` asks; null for a file that asks none.
-[[nodiscard]] const RunForm* run_asked(const AddFile& file) {
-  return file.status == view::AddStatus::needs_options and file.form
-             ? std::get_if<RunForm>(&*file.form)
-             : nullptr;
+/// "5 of its 12 stations are outside the area that NAD83 / UTM zone 15N
+/// (26915) is for."
+[[nodiscard]] QString outside_text(const view::PlaceAnswer& places) {
+  const std::size_t all = places.stations.value_or(0);
+  const QString which =
+      places.outside == all
+          ? QStringLiteral("Its stations are")
+          : QStringLiteral("%1 of its %2 %3")
+                .arg(
+                    QLocale{}.toString(static_cast<qulonglong>(places.outside)),
+                    run_words::stations(all),
+                    places.outside == 1 ? QStringLiteral("is")
+                                        : QStringLiteral("are"));
+  return QStringLiteral("%1 outside the area that %2 is for.")
+      .arg(which, crs_text(places));
+}
+
+/// Whether the file of `form` says the answer to `question` itself.
+[[nodiscard]] bool says(const RunForm& form, RunQuestion question) {
+  return question == RunQuestion::crs and form.run.crs.by == AnsweredBy::file;
+}
+
+/// What the line of the shared answers calls the answer to `question`.
+[[nodiscard]] QString part_name(RunQuestion question) {
+  switch (question) {
+    case RunQuestion::crs:
+      return QStringLiteral("grid");
+    case RunQuestion::units:
+      return QStringLiteral("units");
+    case RunQuestion::datum:
+      return QStringLiteral("datum");
+    case RunQuestion::cold_start:
+      return QStringLiteral("start");
+    case RunQuestion::station_file:
+      break;
+  }
+  return QStringLiteral("station file");
+}
+/// The answer to `question` in `given`; empty for none.
+[[nodiscard]] QString value_text(const view::RunAnswers& given,
+                                 RunQuestion question) {
+  switch (question) {
+    case RunQuestion::crs: {
+      const QString number = to_qstring(given.crs.value).trimmed();
+      return number.isEmpty() ? QString{}
+                              : QStringLiteral("EPSG %1").arg(number);
+    }
+    case RunQuestion::units:
+      if (not given.units) {
+        return {};
+      }
+      return given.units->value == io::AdcircUnits::english
+                 ? QStringLiteral("English units")
+                 : QStringLiteral("metric units");
+    case RunQuestion::datum:
+      if (not given.datum) {
+        return {};
+      }
+      return given.datum->value.stated ? datum_text(given.datum->value)
+                                       : QStringLiteral("datum not stated");
+    case RunQuestion::cold_start: {
+      const view::StartEntry& start = given.start.value;
+      return start.date.empty()
+                 ? QString{}
+                 : QStringLiteral("%1 %2 UTC")
+                       .arg(to_qstring(start.date), to_qstring(start.time));
+    }
+    case RunQuestion::station_file:
+      break;
+  }
+  return {};
+}
+
+/// "a", "a and b", "a, b and c".
+[[nodiscard]] QString listed(const QStringList& words) {
+  return words.size() < 2
+             ? words.join(QString{})
+             : QStringLiteral("%1 and %2")
+                   .arg(
+                       words.first(words.size() - 1).join(QStringLiteral(", ")),
+                       words.back());
 }
 
 }  // namespace
@@ -182,11 +239,15 @@ RunOptions::RunOptions(AddFileListModel& files, SelectedFile& selected,
     : QObject{parent}, files_{files}, selected_{selected} {
   QObject::connect(&selected_, &SelectedFile::changed, this,
                    &RunOptions::changed);
-  // The other files are named too.
+  // The other files are named too. A change that the selected one has a part in
+  // is told by it, and so is the end of any.
   QObject::connect(&files_, &QAbstractItemModel::dataChanged, this,
-                   &RunOptions::changed);
-  QObject::connect(&files_, &QAbstractItemModel::rowsRemoved, this,
-                   &RunOptions::changed);
+                   [this](const QModelIndex& first, const QModelIndex& last) {
+                     const int row = selected_.row();
+                     if (row < first.row() or last.row() < row) {
+                       Q_EMIT changed();
+                     }
+                   });
 }
 
 RunOptions::~RunOptions() = default;
@@ -199,14 +260,14 @@ const view::AsciiRun* RunOptions::ascii_run() const {
   const RunForm* const now = form();
   return now != nullptr ? std::get_if<view::AsciiRun>(&now->file) : nullptr;
 }
-const view::NetcdfRun* RunOptions::netcdf_run() const {
+const view::PlaceAnswer* RunOptions::last_places() const {
   const RunForm* const now = form();
-  return now != nullptr ? std::get_if<view::NetcdfRun>(&now->file) : nullptr;
+  return now != nullptr and now->places ? &*now->places : nullptr;
 }
 
-QString RunOptions::refusal(RunOption option) const {
+QString RunOptions::refusal(RunQuestion question) const {
   const RunForm* const now = form();
-  return now != nullptr and now->refused and now->refused->option == option
+  return now != nullptr and now->refused and now->refused->question == question
              ? error_text(now->refused->error)
              : QString{};
 }
@@ -220,58 +281,58 @@ void RunOptions::edit(const std::function<void(RunForm&)>& change) {
   }
   RunForm next = *now;
   change(next);
-  next.refused.reset();
+  next = view::without_mended(std::move(next), *now);
   if (next == *now) {
     return;
   }
-  const bool answers = next.run != now->run;
-  if (answers) {
-    entered_ = next.run;
-  }
-  selected_.change_form(std::move(next));
-  if (answers) {
-    hand_over();
+  if (next.run != now->run and share()) {
+    hand_over(next);
+  } else {
+    selected_.change_form(std::move(next));
   }
 }
 
-void RunOptions::hand_over() {
-  const RunForm* const now = form();
-  if (now == nullptr or not share_) {
+void RunOptions::hand_over(const RunForm& form) {
+  const AddFile* const selected = selected_.file();
+  if (selected == nullptr) {
     return;
   }
-  const view::RunAnswers answers = now->run;
-  const auto keys =
-      core::to_vector(others() | std::views::transform([](const AddFile* file) {
-                        return file->key;
-                      }));
-  std::ranges::for_each(keys, [&](std::uint64_t key) {
-    AddFile* const file = files_.find(key);
-    const RunForm* const asked = file != nullptr ? run_asked(*file) : nullptr;
-    if (asked != nullptr and asked->run != answers) {
-      file->form = with_answers_of(*asked, answers);
-      files_.changed(key);
+  if (selected->seed) {
+    selected_.change_form(form);  // it gives nothing
+    return;
+  }
+  sharing_.entered(form);
+  const view::RunAnswers given = view::given_in(form);
+  files_.update_each([&, key = selected->key](AddFile& file) {
+    if (file.key == key) {
+      file.form = form;
+    } else if (const RunForm* const asked = run_asked(file);
+               asked != nullptr and not file.seed) {
+      file.form = view::with_answers_of(*asked, given);
     }
   });
-  Q_EMIT handedOver();
 }
 
-RunForm RunOptions::shared_with(RunForm form) const {
-  return share_ and entered_ ? with_answers_of(std::move(form), *entered_)
-                             : form;
+void RunOptions::added(const AddFile& file) {
+  if (const RunForm* const run = run_asked(file);
+      run != nullptr and not file.seed) {
+    sharing_.added(*run);
+  }
 }
 
-void RunOptions::forget() {
-  share_ = true;
-  entered_.reset();
+void RunOptions::closed() {
+  sharing_.closed();
   Q_EMIT changed();
 }
 
 void RunOptions::setShare(bool share) {
-  if (share_ == share) {
+  if (this->share() == share) {
     return;
   }
-  share_ = share;
-  hand_over();
+  sharing_.set_on(share);
+  if (const RunForm* const now = form(); now != nullptr and share) {
+    hand_over(RunForm{*now});
+  }
   Q_EMIT changed();
 }
 
@@ -287,21 +348,24 @@ void RunOptions::chooseKind(int row) {
   }
 }
 
-void RunOptions::chooseUnit(int row) {
-  if (const auto unit = item_at(height_units, row); unit and ascii()) {
+void RunOptions::chooseUnits(int row) {
+  if (const auto units = item_at(units_choices, row); units and ascii()) {
     edit([&](RunForm& next) {
-      std::get<view::AsciiRun>(next.file).heights = *unit;
+      next.run.units = view::Answer{.value = *units, .by = AnsweredBy::user};
     });
   }
 }
 
 void RunOptions::chooseDatum(int row) {
-  if (row == 0) {
-    edit([](RunForm& next) { next.run.datum = view::DatumAnswer{}; });
-  } else if (const auto datum = item_at(view::datum_choices, row - 1)) {
+  const auto choose = [this](view::DatumAnswer datum) {
     edit([&](RunForm& next) {
-      next.run.datum = view::DatumAnswer{.stated = datum};
+      next.run.datum = view::Answer{.value = datum, .by = AnsweredBy::user};
     });
+  };
+  if (row == 0) {
+    choose({});
+  } else if (const auto datum = item_at(view::datum_choices, row - 1)) {
+    choose({.stated = datum});
   }
 }
 
@@ -312,43 +376,41 @@ void RunOptions::chooseStationFile(const QUrl& url) {
   edit([&](RunForm& next) {
     std::get<view::AsciiRun>(next.file).station_file =
         std::filesystem::path{url.toLocalFile().toStdU16String()};
+    // The same file chosen again may have been mended.
+    next.places.reset();
+    next.refused.reset();
   });
 }
 
 void RunOptions::setCrs(const QString& text) {
-  edit([&](RunForm& next) { next.run.crs = text.toStdString(); });
+  edit([&](RunForm& next) {
+    next.run.crs = {.value = text.toStdString(), .by = AnsweredBy::user};
+  });
 }
 
 void RunOptions::setExchanged(bool exchanged) {
-  if (netcdf_run() != nullptr and exchanged != this->exchanged()) {
+  if (active() and exchanged != this->exchanged()) {
     edit([&](RunForm& next) {
-      std::get<view::NetcdfRun>(next.file).axes =
+      next.axes =
           exchanged ? io::AxisOrder::exchanged : io::AxisOrder::as_written;
     });
   }
 }
 
 void RunOptions::setStartDate(const QString& text) {
-  edit([&](RunForm& next) { next.run.start.date = text.toStdString(); });
+  edit([&](RunForm& next) {
+    next.run.start.value.date = text.toStdString();
+    next.run.start.by = AnsweredBy::user;
+  });
 }
 void RunOptions::setStartTime(const QString& text) {
-  edit([&](RunForm& next) { next.run.start.time = text.toStdString(); });
+  edit([&](RunForm& next) {
+    next.run.start.value.time = text.toStdString();
+    next.run.start.by = AnsweredBy::user;
+  });
 }
 
 // ---- What the pane shows ----
-
-QString RunOptions::facts() const {
-  const RunForm* const now = form();
-  if (now == nullptr) {
-    return {};
-  }
-  const io::AdcircSteps& steps = view::steps_of(*now);
-  return QStringLiteral("%1 · %2%3")
-      .arg(stations_text(view::station_count_of(*now)),
-           count_text(steps.count, QStringLiteral("time"),
-                      QStringLiteral("times")),
-           interval_text(steps));
-}
 
 QStringList RunOptions::kindNames() const {
   const view::AsciiRun* const run = ascii_run();
@@ -387,17 +449,17 @@ QString RunOptions::stationFileHint() const {
   const view::PlaceAnswer* const places = view::places_of(*form());
   return places != nullptr and places->stations
              ? QStringLiteral("%1, as many as the file has")
-                   .arg(stations_text(*places->stations))
+                   .arg(run_words::stations(*places->stations))
              : QString{};
 }
 QString RunOptions::stationFileProblem() const {
-  if (const QString refused = refusal(RunOption::station_file);
+  if (const QString refused = refusal(RunQuestion::station_file);
       not refused.isEmpty()) {
     return refused;
   }
   const RunForm* const now = form();
   if (now == nullptr or
-      view::state_of(*now, RunOption::station_file) != OptionState::wrong) {
+      view::state_of(*now, RunQuestion::station_file) != AnswerState::wrong) {
     return {};
   }
   const view::PlaceAnswer& places = *view::places_of(*now);
@@ -407,32 +469,34 @@ QString RunOptions::stationFileProblem() const {
     }
   }
   return QStringLiteral("It has %1, and the output has %2.")
-      .arg(stations_text(places.stations.value_or(0)),
+      .arg(run_words::stations(places.stations.value_or(0)),
            QLocale{}.toString(
                static_cast<qulonglong>(view::station_count_of(*now))));
 }
 
-bool RunOptions::asksUnit() const {
-  return ascii() and view::holds_heights(*form());
+QStringList RunOptions::unitsNames() {
+  return {QStringLiteral("Metric"), QStringLiteral("English")};
 }
-QStringList RunOptions::unitNames() {
-  return to_list(height_units | std::views::transform([](core::LengthUnit u) {
-                   return to_qstring(core::symbol(u));
-                 }));
-}
-int RunOptions::unitIndex() const {
-  const view::AsciiRun* const run = ascii_run();
-  return run != nullptr ? row_of(height_units, run->heights) : 0;
+int RunOptions::unitsIndex() const {
+  const auto units = ascii() ? view::units_of(*form()) : std::nullopt;
+  return units ? row_of(units_choices, units->value) : -1;
 }
 
 QString RunOptions::crs() const {
   const RunForm* const now = form();
-  return now != nullptr ? to_qstring(now->run.crs) : QString{};
+  return now != nullptr ? to_qstring(now->run.crs.value) : QString{};
 }
 QString RunOptions::crsHint() const {
   const RunForm* const now = form();
-  const view::PlaceAnswer* const places =
-      now != nullptr ? view::places_of(*now) : nullptr;
+  if (now == nullptr) {
+    return {};
+  }
+  if (view::state_of(*now, RunQuestion::crs) == AnswerState::checking) {
+    return selected_.file()->look == LookState::not_responding
+               ? QStringLiteral("The file with the stations isn't responding.")
+               : QStringLiteral("Looking at the stations…");
+  }
+  const view::PlaceAnswer* const places = view::places_of(*now);
   if (places == nullptr or places->fault or not places->crs) {
     return {};
   }
@@ -442,12 +506,13 @@ QString RunOptions::crsHint() const {
                         : name;
 }
 QString RunOptions::crsProblem() const {
-  if (const QString refused = refusal(RunOption::crs); not refused.isEmpty()) {
+  if (const QString refused = refusal(RunQuestion::crs);
+      not refused.isEmpty()) {
     return refused;
   }
   const RunForm* const now = form();
   if (now == nullptr or
-      view::state_of(*now, RunOption::crs) != OptionState::wrong) {
+      view::state_of(*now, RunQuestion::crs) != AnswerState::wrong) {
     return {};
   }
   const view::PlaceAnswer* const places = view::places_of(*now);
@@ -468,39 +533,36 @@ QString RunOptions::placeWarning() const {
   if (places == nullptr) {
     return {};
   }
-  return to_list(places->doubts |
-                 std::views::transform([](const io::Warning& doubt) {
-                   return sentence(to_qstring(fetch::describe(doubt)));
-                 }))
-      .join(u'\n');
+  QStringList lines = to_list(
+      places->doubts | std::views::transform([](const io::Warning& doubt) {
+        return sentence(to_qstring(fetch::describe(doubt)));
+      }));
+  if (places->outside > 0) {
+    lines << outside_text(*places);
+  }
+  return lines.join(u'\n');
 }
 
 bool RunOptions::offersExchange() const {
-  const view::NetcdfRun* const run = netcdf_run();
-  if (run == nullptr) {
-    return false;
-  }
-  const view::PlaceAnswer* const places = view::places_of(*form());
-  // Two coordinates of a grid cannot be told apart, nor are they exchanged by
-  // any program.
-  const bool degrees = places == nullptr or not places->crs or
-                       places->crs->kind == io::CrsKind::geographic;
-  return degrees and
-         (run->found.either_order or run->axes != io::AxisOrder::automatic);
+  const RunForm* const now = form();
+  // By the last answer: the box stays while the next one is looked for.
+  const view::PlaceAnswer* const places = last_places();
+  return now != nullptr and (now->axes != io::AxisOrder::automatic or
+                             (places != nullptr and places->either_order));
 }
 bool RunOptions::exchanged() const {
-  const view::NetcdfRun* const run = netcdf_run();
-  if (run == nullptr) {
+  const RunForm* const now = form();
+  if (now == nullptr) {
     return false;
   }
-  const view::PlaceAnswer* const places = view::places_of(*form());
-  return run->axes == io::AxisOrder::automatic
+  const view::PlaceAnswer* const places = last_places();
+  return now->axes == io::AxisOrder::automatic
              ? places != nullptr and places->exchanged
-             : run->axes == io::AxisOrder::exchanged;
+             : now->axes == io::AxisOrder::exchanged;
 }
 
 bool RunOptions::asksDatum() const {
-  return active() and view::kind_of(*form()) == io::AdcircKind::elevation;
+  return active() and view::is_asked(*form(), RunQuestion::datum);
 }
 QStringList RunOptions::datumNames() {
   QStringList names{datum_text({})};
@@ -515,13 +577,12 @@ int RunOptions::datumIndex() const {
   if (now == nullptr or not now->run.datum) {
     return -1;
   }
-  return now->run.datum->stated
-             ? row_of(view::datum_choices, *now->run.datum->stated) + 1
-             : 0;
+  const auto& stated = now->run.datum->value.stated;
+  return stated ? row_of(view::datum_choices, *stated) + 1 : 0;
 }
 
 bool RunOptions::asksStart() const {
-  return active() and not view::own_start(*form());
+  return active() and view::is_asked(*form(), RunQuestion::cold_start);
 }
 QString RunOptions::statedStart() const {
   const auto start =
@@ -532,11 +593,11 @@ QString RunOptions::statedStart() const {
 }
 QString RunOptions::startDate() const {
   const RunForm* const now = form();
-  return now != nullptr ? to_qstring(now->run.start.date) : QString{};
+  return now != nullptr ? to_qstring(now->run.start.value.date) : QString{};
 }
 QString RunOptions::startTime() const {
   const RunForm* const now = form();
-  return now != nullptr ? to_qstring(now->run.start.time) : QString{};
+  return now != nullptr ? to_qstring(now->run.start.value.time) : QString{};
 }
 QString RunOptions::startHint() const {
   const auto cover =
@@ -546,13 +607,13 @@ QString RunOptions::startHint() const {
                : QString{};
 }
 QString RunOptions::startProblem() const {
-  if (const QString refused = refusal(RunOption::cold_start);
+  if (const QString refused = refusal(RunQuestion::cold_start);
       not refused.isEmpty()) {
     return refused;
   }
   const RunForm* const now = form();
   if (now == nullptr or
-      view::state_of(*now, RunOption::cold_start) != OptionState::wrong) {
+      view::state_of(*now, RunQuestion::cold_start) != AnswerState::wrong) {
     return {};
   }
   return view::start_of(*now)
@@ -564,44 +625,50 @@ QString RunOptions::startProblem() const {
 
 // ---- The other files of the run ----
 
+bool RunOptions::is_other(const AddFile& file) const {
+  const AddFile* const selected = selected_.file();
+  return selected != nullptr and not selected->seed and
+         file.key != selected->key and not file.seed and
+         run_asked(file) != nullptr;
+}
+
 std::vector<const AddFile*> RunOptions::others() const {
   if (not active()) {
     return {};
   }
-  const RunForm* const now = form();
   return core::to_vector(
       std::as_const(files_).files() |
-      std::views::filter([now](const AddFile& file) {
-        const RunForm* const asked = run_asked(file);
-        return asked != nullptr and asked != now;
-      }) |
+      std::views::filter(
+          [this](const AddFile& file) { return is_other(file); }) |
       std::views::transform([](const AddFile& file) { return &file; }));
 }
 
-RunOptions::Shared RunOptions::shared_parts() const {
-  const auto forms =
-      core::to_vector(others() | std::views::transform([](const AddFile* file) {
-                        return run_asked(*file);
-                      }));
-  return {.datum = std::ranges::contains(
-              forms, io::AdcircKind::elevation,
-              [](const RunForm* form) { return view::kind_of(*form); }),
-          .start = std::ranges::any_of(forms, [](const RunForm* form) {
-            return not view::own_start(*form);
-          })};
-}
-
-QString RunOptions::shareText() const {
+std::vector<RunQuestion> RunOptions::shared_parts() const {
   const std::vector<const AddFile*> files = others();
   if (files.empty()) {
     return {};
   }
-  const Shared parts = shared_parts();
-  const QString what = parts.datum and parts.start
-                           ? QStringLiteral("the grid, datum and start")
-                       : parts.datum ? QStringLiteral("the grid and datum")
-                       : parts.start ? QStringLiteral("the grid and start")
-                                     : QStringLiteral("the grid");
+  const RunForm& now = *form();
+  return core::to_vector(
+      view::run_questions | std::views::filter([&](RunQuestion question) {
+        return question != RunQuestion::station_file and
+               view::is_asked(now, question) and
+               std::ranges::any_of(files, [&](const AddFile* file) {
+                 const RunForm& asked = *run_asked(*file);
+                 return view::is_asked(asked, question) and
+                        not says(asked, question);
+               });
+      }));
+}
+
+QString RunOptions::shareText() const {
+  const std::vector<RunQuestion> parts = shared_parts();
+  if (parts.empty()) {
+    return {};
+  }
+  const QString what = QStringLiteral("the %1").arg(
+      listed(to_list(parts | std::views::transform(&part_name))));
+  const std::vector<const AddFile*> files = others();
   return files.size() == 1
              ? QStringLiteral("Use %1 for %2 too")
                    .arg(what, files.front()->name)
@@ -611,22 +678,16 @@ QString RunOptions::shareText() const {
 }
 
 QString RunOptions::shareValues() const {
-  const RunForm* const now = form();
-  if (now == nullptr or others().empty()) {
+  const std::vector<RunQuestion> parts = shared_parts();
+  if (parts.empty()) {
     return {};
   }
-  const Shared parts = shared_parts();
-  QStringList values;
-  if (view::crs_of(*now)) {
-    values << QStringLiteral("EPSG %1").arg(crs().trimmed());
-  }
-  if (parts.datum and now->run.datum) {
-    values << (now->run.datum->stated ? datum_text(*now->run.datum)
-                                      : QStringLiteral("datum not stated"));
-  }
-  if (parts.start and not now->run.start.date.empty()) {
-    values << QStringLiteral("%1 %2 UTC").arg(startDate(), startTime());
-  }
+  const view::RunAnswers given = view::given_in(*form());
+  QStringList values =
+      to_list(parts | std::views::transform([&](RunQuestion question) {
+                return value_text(given, question);
+              }));
+  values.removeAll(QString{});
   return values.join(QStringLiteral(" · "));
 }
 

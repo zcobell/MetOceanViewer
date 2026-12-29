@@ -4,7 +4,6 @@
 #pragma once
 
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -14,15 +13,14 @@
 #include <variant>
 #include <vector>
 
-#include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/time.hpp"
-#include "mov/core/units.hpp"
 #include "mov/io/adcirc_ascii.hpp"
 #include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/projection.hpp"
 #include "mov/io/warning.hpp"
+#include "mov/view/run_answers.hpp"
 
 /// What Add data asks of a file of an ADCIRC run (docs/phase6-design.md
 /// section 2.1), and what it makes of the answers. Only values: the file is
@@ -36,17 +34,12 @@ struct AsciiRun {
   io::AdcircAsciiOutline found;
   /// What it holds: one of kinds_of(its columns), which the user chooses.
   io::AdcircKind kind;
-  /// The unit of its heights, which the file does not say: feet when the run
-  /// was in English units. Of no other kind.
-  core::LengthUnit heights = core::LengthUnit::meter;
   std::optional<std::filesystem::path> station_file{};
   friend bool operator==(const AsciiRun&, const AsciiRun&) = default;
 };
 /// A netCDF output file.
 struct NetcdfRun {
   io::AdcircNcOutline found;
-  /// Automatic until the user says which of x and y is the longitude.
-  io::AxisOrder axes = io::AxisOrder::automatic;
   friend bool operator==(const NetcdfRun&, const NetcdfRun&) = default;
 };
 using RunFile = std::variant<AsciiRun, NetcdfRun>;
@@ -59,36 +52,6 @@ using RunFile = std::variant<AsciiRun, NetcdfRun>;
 [[nodiscard]] io::AdcircKind likely_kind(std::string_view file_name,
                                          std::size_t columns);
 [[nodiscard]] std::string_view kind_label(io::AdcircKind kind) noexcept;
-
-// ---- What the user answers ----
-
-/// The datum of the water levels, or that nobody states one.
-struct DatumAnswer {
-  std::optional<core::VerticalDatum> stated;
-  friend bool operator==(const DatumAnswer&, const DatumAnswer&) = default;
-};
-/// The start of the run in UTC, as typed.
-struct StartEntry {
-  std::string date{};
-  std::string time{};
-  friend bool operator==(const StartEntry&, const StartEntry&) = default;
-};
-/// `time` as the two fields show it, to the minute.
-[[nodiscard]] StartEntry start_entry(core::Time time);
-
-/// What the files of one run have in common.
-struct RunAnswers {
-  /// The number of the coordinate system (EPSG), as typed.
-  std::string crs;
-  /// None while the user has not answered. Asked only of water levels.
-  std::optional<DatumAnswer> datum{};
-  /// Of the files that do not say it.
-  StartEntry start{};
-  friend bool operator==(const RunAnswers&, const RunAnswers&) = default;
-};
-/// What a form starts with when nothing was answered before: longitudes and
-/// latitudes.
-[[nodiscard]] RunAnswers first_answers();
 
 // ---- Where the stations are ----
 
@@ -114,6 +77,7 @@ enum class CrsFault : std::uint8_t {
   /// A station has no place in it.
   no_place,
 };
+/// Where the stations are, or why they are not there.
 struct PlaceAnswer {
   PlaceQuestion asked;
   /// What the coordinate system is, when it is one.
@@ -127,20 +91,34 @@ struct PlaceAnswer {
   std::optional<std::variant<CrsFault, io::Error>> fault{};
   /// `y` was taken as the longitude.
   bool exchanged = false;
+  /// Each of x and y could be the longitude, as far as their values go.
+  bool either_order = false;
   /// What the user should look at: the file says something else than the
   /// coordinate system, or not which of x and y is the longitude.
   std::vector<io::Warning> doubts{};
+  /// Another thing to look at: this many stations are outside the part of the
+  /// world that the coordinate system is for.
+  std::size_t outside = 0;
   friend bool operator==(const PlaceAnswer&, const PlaceAnswer&) = default;
 };
+
+/// Whether the user should look at where the stations are.
+[[nodiscard]] bool is_in_doubt(const PlaceAnswer& places) noexcept;
 
 // ---- The form ----
 
 /// What is asked, in the order the pane has it.
-enum class RunOption : std::uint8_t { station_file, crs, datum, cold_start };
-inline constexpr std::array run_options{RunOption::station_file, RunOption::crs,
-                                        RunOption::datum,
-                                        RunOption::cold_start};
-enum class OptionState : std::uint8_t {
+enum class RunQuestion : std::uint8_t {
+  station_file,
+  crs,
+  units,
+  datum,
+  cold_start
+};
+inline constexpr std::array run_questions{
+    RunQuestion::station_file, RunQuestion::crs, RunQuestion::units,
+    RunQuestion::datum, RunQuestion::cold_start};
+enum class AnswerState : std::uint8_t {
   /// Answered, or not asked of this file.
   answered,
   missing,
@@ -152,11 +130,15 @@ enum class OptionState : std::uint8_t {
 struct RunForm {
   RunFile file;
   RunAnswers run;
+  /// Which of x and y of the stations is the longitude: automatic until the
+  /// user says it.
+  io::AxisOrder axes = io::AxisOrder::automatic;
   /// The answer that came last, which may be of an earlier question.
   std::optional<PlaceAnswer> places{};
-  /// What the reader refused, until another answer is given to it.
+  /// What the reader refused, until that is answered in another way
+  /// (without_mended).
   struct Refusal {
-    RunOption option;
+    RunQuestion question;
     io::Error error;
     friend bool operator==(const Refusal&, const Refusal&) = default;
   };
@@ -164,16 +146,13 @@ struct RunForm {
   friend bool operator==(const RunForm&, const RunForm&) = default;
 };
 
-/// The form of `file`, with the answers given last but the start: that is never
-/// carried to another run by itself.
-[[nodiscard]] RunForm run_form(RunFile file, RunAnswers answers);
-
 [[nodiscard]] io::AdcircKind kind_of(const RunForm& form);
 /// The stations and the times of the file.
 [[nodiscard]] std::size_t station_count_of(const RunForm& form);
 [[nodiscard]] const io::AdcircSteps& steps_of(const RunForm& form);
-/// Whether the values are heights: a water level, or a correction of it.
-[[nodiscard]] bool holds_heights(const RunForm& form);
+/// The first station of a netCDF file, as written; none for an ASCII one, or
+/// one without stations.
+[[nodiscard]] std::optional<core::Xy> first_station_of(const RunForm& form);
 /// The start that the file states, which is then shown and not asked.
 [[nodiscard]] std::optional<core::Time> own_start(const RunForm& form);
 /// That, or else the start entered; nullopt when that is no date and time.
@@ -185,6 +164,11 @@ struct RunForm {
 [[nodiscard]] std::optional<PlaceQuestion> question_of(const RunForm& form);
 /// form.places, when it is of that question.
 [[nodiscard]] const PlaceAnswer* places_of(const RunForm& form);
+/// The units of the run, as far as the pane can say: what somebody who is
+/// vouched for answered; else metric in degrees, where ADCIRC allows no other;
+/// else what is remembered, or none.
+[[nodiscard]] std::optional<Answer<io::AdcircUnits>> units_of(
+    const RunForm& form);
 
 /// The first and the last time of the data, once the start is known; nullopt
 /// too when they are out of range or the file does not say them.
@@ -195,18 +179,55 @@ struct Cover {
 };
 [[nodiscard]] std::optional<Cover> cover_of(const RunForm& form);
 
-[[nodiscard]] OptionState state_of(const RunForm& form, RunOption option);
-/// Whether the user must be asked. Not of a netCDF file that has the date of
-/// its start, needs no datum, and whose stations are where it says.
+/// Whether the pane asks `question` of this file, and so shows what is wrong
+/// with the answer.
+[[nodiscard]] bool is_asked(const RunForm& form, RunQuestion question);
+[[nodiscard]] AnswerState state_of(const RunForm& form, RunQuestion question);
+
+/// Whether the user must be asked. Not when the file says all that is asked of
+/// it: its date and, for a netCDF file without water levels, positions that
+/// EPSG 4326 fits.
 [[nodiscard]] bool asks(const RunForm& form);
+/// Whether a file with this form, complete, may be read though the user did not
+/// see it: every answer is vouched for, and where the stations are is in no
+/// doubt.
+[[nodiscard]] bool may_go_unseen(const RunForm& form);
 
-/// The option that a reader's `error` is about; none for a fault of the file.
-[[nodiscard]] std::optional<RunOption> option_at_fault(const io::Error& error);
+/// The question that a reader's `error` is about; none for a fault of the file,
+/// or of an answer that this form does not ask for.
+[[nodiscard]] std::optional<RunQuestion> question_at_fault(
+    const RunForm& form, const io::Error& error);
+/// Whether `error` is that the file, or its list of stations, does not have as
+/// many stations as when it was looked into.
+[[nodiscard]] bool is_of_station_count(const io::Error& error);
 
-/// `form` with the coordinate system, the datum and the start of `from`; a file
-/// that states its start keeps that. Never the station file: ADCIRC has a list
-/// for each kind of output, and one of the same length in another order would
-/// put the stations in the wrong places unseen.
-[[nodiscard]] RunForm with_answers_of(RunForm form, const RunAnswers& from);
+/// `form`, changed from `before`, without the refusal of an answer that is
+/// another one now.
+[[nodiscard]] RunForm without_mended(RunForm form, const RunForm& before);
+
+// ---- From one form to another ----
+
+/// What was asked in `form` and the user answered (is_entered); the rest is
+/// blank.
+[[nodiscard]] RunAnswers given_in(const RunForm& form);
+/// `form` with what `given` has, as answers of the run (with_given). Never the
+/// station file: ADCIRC has a list for each kind of output, and one of the same
+/// length in another order would put the stations in the wrong places unseen.
+[[nodiscard]] RunForm with_answers_of(RunForm form, const RunAnswers& given);
+
+/// What is known of a file before it is looked into, from where it was listed:
+/// a session of MetOceanViewer 4, for one.
+struct RunSeed {
+  /// Blank where nothing is known.
+  RunAnswers answers{};
+  std::optional<std::filesystem::path> station_file{};
+  friend bool operator==(const RunSeed&, const RunSeed&) = default;
+};
+/// `form` with the answers of `seed`, which are then the file's own.
+[[nodiscard]] RunForm seeded(RunForm form, const RunSeed& seed);
+
+/// The form `found` of a file that was looked into again, with what was
+/// answered `before`.
+[[nodiscard]] RunForm answered_before(RunForm found, const RunForm& before);
 
 }  // namespace mov::view

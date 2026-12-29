@@ -167,8 +167,7 @@ constexpr std::array format_codes{
     Row<FormatErrc>{FormatErrc::layer_out_of_range,
                     "the layer is out of range"},
     Row<FormatErrc>{FormatErrc::wrong_column_count,
-                    "wrong number of value columns (IMEDS holds exactly one "
-                    "quantity)"},
+                    "wrong number of value columns for this format"},
     Row<FormatErrc>{FormatErrc::noncanonical_unit,
                     "a unit that does not convert to its quantity's unit"},
     Row<FormatErrc>{FormatErrc::duplicate_quantity, "a quantity appears twice"},

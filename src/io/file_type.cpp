@@ -322,7 +322,7 @@ std::expected<FileDetection, Error> detect_file(
     const std::filesystem::path& path, const ReadLimits& limits) {
   auto prefix = read_file_prefix(path, sniff_bytes);
   if (not prefix) {
-    return std::unexpected{Error{std::move(prefix).error()}};
+    return std::unexpected{std::move(prefix).error()};
   }
   if (is_netcdf_magic(prefix->bytes)) {
     return netcdf_detection(path, limits);

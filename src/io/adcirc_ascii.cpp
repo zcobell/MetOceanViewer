@@ -423,6 +423,20 @@ class AsciiReader {
     }
   }
 
+  // ADCIRC divides pascals by 1000 G also when G is in ft s-2: what it calls
+  // meters of water is as many times too small as a foot goes into a meter.
+  void mend_pressures() {
+    constexpr double feet_in_meter =
+        core::Length::in(1.0, core::LengthUnit::meter)
+            .as(core::LengthUnit::foot);
+    for (core::Column& column : columns_ | std::views::join) {
+      std::ranges::transform(column, column.begin(), [](core::Sample sample) {
+        const auto value = sample.value();
+        return value ? core::finite_or_missing(*value * feet_in_meter) : sample;
+      });
+    }
+  }
+
   [[nodiscard]] std::vector<Warning> warnings(
       Ending ended, std::size_t complete_records,
       const core::NormalizeReport& axis) const {
@@ -470,9 +484,13 @@ class AsciiReader {
     std::vector<Warning> notes =
         warnings(ended, complete_records, order.report);
 
+    if (request_.kind == AdcircKind::pressure and
+        request_.units == AdcircUnits::english) {
+      mend_pressures();
+    }
     std::vector<core::Variable> variables = detail::variables_of(
         detail::adcirc_schema(request_.kind, grid_of(stations_),
-                              {.heights = request_.heights}),
+                              {.units = request_.units}),
         std::move(columns_));
     auto rows = core::to_vector(
         request_.stations.indices() |
@@ -540,7 +558,6 @@ std::expected<AdcircAsciiOutline, ParseError> parse_adcirc_ascii_outline(
 std::expected<AdcircAsciiOutline, Error> read_adcirc_ascii_outline(
     const std::filesystem::path& path) {
   return read_file_prefix(path, outline_bytes)
-      .transform_error(lift<Error>)
       .and_then([](const FilePrefix& start) {
         return parse_adcirc_ascii_outline(start.bytes)
             .transform_error(lift<Error>);
@@ -580,13 +597,13 @@ std::expected<Read<core::StationTable>, Error> parse_adcirc_ascii(
 std::expected<Read<core::StationTable>, Error> read_adcirc_ascii(
     const std::filesystem::path& output,
     const std::filesystem::path& station_file, core::Epsg crs,
-    const AdcircAsciiRequest& request, const ReadContext& ctx) {
-  return and_then_read(read_adcirc_station_file(station_file, crs, ctx),
+    const AdcircAsciiRequest& request, const ReadContext& ctx, AxisOrder axes) {
+  return and_then_read(read_adcirc_station_file(station_file, crs, ctx, axes),
                        [&](const std::vector<core::FileStation>& stations)
                            -> std::expected<Read<core::StationTable>, Error> {
-                         const auto text = read_text_file(output, ctx.limits);
+                         const auto text = read_text_file(output, ctx);
                          if (not text) {
-                           return fail(text.error());
+                           return std::unexpected{text.error()};
                          }
                          return parse_adcirc_ascii(*text, stations, request,
                                                    ctx);

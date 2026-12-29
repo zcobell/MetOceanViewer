@@ -27,13 +27,15 @@ namespace mov::io {
 /// first (without blocking, so a FIFO cannot hang the reader) and everything
 /// after that is asked of the open file, not of the name: what is checked is
 /// what is read. The size is checked against
-/// `limits.max_text_bytes` before anything is allocated (`errc::file_too_large`
-/// on `FileOp::size`). A file that grows while it is read is cut at the size
-/// first seen; one that shrinks gives what was there.
+/// `ctx.limits.max_text_bytes` before anything is allocated
+/// (`errc::file_too_large` on `FileOp::size`). A file that grows while it is
+/// read is cut at the size first seen; one that shrinks gives what was there.
+///
+/// The stop is asked before each piece of a few MiB: Cancelled.
 ///
 /// Blocking I/O: call it from a worker, not the GUI thread.
-[[nodiscard]] std::expected<std::string, FileError> read_text_file(
-    const std::filesystem::path& path, const ReadLimits& limits);
+[[nodiscard]] std::expected<std::string, Error> read_text_file(
+    const std::filesystem::path& path, const ReadContext& ctx);
 
 /// The start of a file: its first bytes, and whether they are all of it.
 struct FilePrefix {
@@ -48,7 +50,7 @@ struct FilePrefix {
 /// read_text_file (a missing file, a directory or any other kind of file is a
 /// FileError), but whatever the size of the file: no `max_text_bytes` applies,
 /// because no more than `max_bytes` are read.
-[[nodiscard]] std::expected<FilePrefix, FileError> read_file_prefix(
+[[nodiscard]] std::expected<FilePrefix, Error> read_file_prefix(
     const std::filesystem::path& path, std::size_t max_bytes);
 
 namespace detail {

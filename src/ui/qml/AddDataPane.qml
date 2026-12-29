@@ -35,7 +35,7 @@ FocusScroller {
         Layout.fillWidth: true
         Layout.topMargin: Tokens.space1
         visible: pane.file.kind !== ""
-        text: [pane.file.kind, pane.addData.run.facts].filter(said => said !== "").join(qsTr(" · "))
+        text: [pane.file.kind, pane.file.facts].filter(said => said !== "").join(qsTr(" · "))
         color: Tokens.textSecondary
         font.pixelSize: Tokens.labelSize
         wrapMode: Text.Wrap

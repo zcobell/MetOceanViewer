@@ -6,6 +6,7 @@
 #include <proj.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -173,6 +174,20 @@ std::expected<SourceCrs, ProjectionError> open_crs(core::Epsg crs) {
   return SourceCrs{.context = std::move(context), .crs = std::move(source)};
 }
 
+std::optional<AreaOfUse> area_of(const SourceCrs& source) {
+  AreaOfUse area{.west = 0.0, .south = 0.0, .east = 0.0, .north = 0.0};
+  // PROJ's mark of a bound it does not know.
+  constexpr double unknown = -1000.0;
+  const bool found =
+      proj_get_area_of_use(source.context.get(), source.crs.get(), &area.west,
+                           &area.south, &area.east, &area.north, nullptr) != 0;
+  const bool known =
+      found and
+      not std::ranges::contains(
+          std::array{area.west, area.south, area.east, area.north}, unknown);
+  return known ? std::optional{area} : std::nullopt;
+}
+
 // The accuracy, in meters, above which a transformation is called approximate.
 constexpr double approximate_above_m = 1.0;
 
@@ -255,7 +270,8 @@ std::expected<CrsInfo, ProjectionError> crs_info(core::Epsg crs) {
   return open_crs(crs).transform([crs](const SourceCrs& source) {
     const char* const name = proj_get_name(source.crs.get());
     return CrsInfo{.name = name != nullptr ? name : epsg_name(crs),
-                   .kind = kind_of(source.crs.get())};
+                   .kind = kind_of(source.crs.get()),
+                   .area = area_of(source)};
   });
 }
 

@@ -503,3 +503,61 @@ TEST_CASE("read_adcirc_station_file honours the size limit",
   REQUIRE(error != nullptr);
   CHECK(error->ec == std::errc::file_too_large);
 }
+
+// ---- latitude first ----
+
+TEST_CASE("a list with the latitude first is recognized where it can be",
+          "[io][adcirc][stations][axes]") {
+  using mov::io::AxisOrder;
+  const auto parse = [](std::string_view text, AxisOrder axes,
+                        Epsg crs = Epsg::wgs84()) {
+    auto read = mov::io::parse_adcirc_station_file(text, crs, {}, axes);
+    REQUIRE(read.has_value());
+    return *std::move(read);
+  };
+  SECTION("longitudes that no latitude can be") {
+    const auto read =
+        parse("2\n 29.9 -90.1 a\n 28.0 -90.5\n", AxisOrder::automatic);
+    CHECK(read.value[0].location == where(29.9, -90.1));
+    CHECK(read.value[0].name.view() == "a");
+    CHECK(read.warnings ==
+          std::vector{mov::io::Warning{
+              .code = WarningCode::station_axes_exchanged, .count = 2}});
+  }
+  SECTION("the usual order") {
+    // Of the Gulf, and of the coast of Carolina, whose longitudes could be
+    // latitudes: that is no doubt.
+    CHECK(parse("1\n -90.1 29.9\n", AxisOrder::automatic).warnings.empty());
+    const auto carolina = parse("1\n -76.0 36.0\n", AxisOrder::automatic);
+    CHECK(carolina.warnings.empty());
+    CHECK(carolina.value[0].location == where(36.0, -76.0));
+  }
+  SECTION("what would all be far south is in doubt") {
+    const auto read =
+        parse("2\n 36.0 -76.0\n 36.1 -76.5\n", AxisOrder::automatic);
+    CHECK(read.value[0].location == where(-76.0, 36.0));
+    CHECK(find_warning(read.warnings, WarningCode::station_axes_uncertain) !=
+          nullptr);
+    CHECK(parse("2\n 36.0 -76.0\n 36.1 40.0\n", AxisOrder::automatic)
+              .warnings.empty());
+  }
+  SECTION("as the user says") {
+    CHECK(parse("1\n 36.0 -76.0\n", AxisOrder::exchanged).value[0].location ==
+          where(36.0, -76.0));
+    CHECK(parse("1\n 36.0 -76.0\n", AxisOrder::as_written).warnings.empty());
+  }
+  SECTION("a grid is as written") {
+    const auto read =
+        parse("1\n 788502 3320332\n", AxisOrder::automatic, epsg(26915));
+    CHECK(find_warning(read.warnings, WarningCode::station_axes_exchanged) ==
+          nullptr);
+    CHECK(find_warning(read.warnings, WarningCode::station_axes_uncertain) ==
+          nullptr);
+    CHECK(read.value[0].location.lat() > 29.0);
+  }
+  SECTION("a line that is wrong is told as ever") {
+    const auto bad = mov::io::parse_adcirc_station_file(
+        "2\n 29.9 -90.1\n x y\n", Epsg::wgs84(), {}, AxisOrder::automatic);
+    CHECK(parse_error_of(bad).code() == ParseErrc::bad_number);
+  }
+}

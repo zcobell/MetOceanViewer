@@ -47,7 +47,9 @@ namespace mov::io {
 /// not parsed. It cuts the text at 60 characters, and writes the whole line to
 /// `time:base_date`: `text` is made of that when `units` was cut, or is no time
 /// unit. When the run had no usable NCDATE it is a placeholder such
-/// as "seconds since Met" (`parsed` is then empty).
+/// as "seconds since Met" (`parsed` is then empty). A text without a date that
+/// counts in another unit ("hours since the start") is refused by every
+/// function here (ParseError `bad_time_units`): what ADCIRC writes is seconds.
 struct TimeUnitsAttr {
   std::string text;
   std::optional<CfTimeUnits> parsed;
@@ -87,24 +89,11 @@ struct AdcircNcOutline {
                          const AdcircNcOutline&) = default;
 };
 /// Errors: those of inspect_adcirc_netcdf that are not of the CRS or of a
-/// position. Every coordinate is read, and two of the times.
+/// position, and those of read_adcirc_netcdf that no request mends: more
+/// samples than the limits allow (`too_large`), a calendar that is not read
+/// (`unsupported_calendar`). Every coordinate is read, and two of the times.
 [[nodiscard]] std::expected<AdcircNcOutline, Error> outline_adcirc_netcdf(
     const std::filesystem::path& path, const ReadContext& ctx);
-
-/// Which of the variables `x` and `y` holds which coordinate. Serial runs of
-/// ADCIRC in longitude and latitude write the latitudes in `x` and the
-/// longitudes in `y`, and nothing in the file says so
-/// (docs/model-formats.md).
-enum class AxisOrder : std::uint8_t {
-  /// As written when the CRS given is projected or the file's `ics` says
-  /// Cartesian, else decided from the file. The two are told apart by their
-  /// values and, where both could be latitudes, by the center of the run's
-  /// projection (`slam0`, `sfea0`); a warning says when they were taken as
-  /// exchanged, and when it cannot be known.
-  automatic,
-  as_written,  ///< `x` is the longitude or the easting, whatever the values.
-  exchanged,   ///< `y` is.
-};
 
 /// What inspect_adcirc_netcdf is told.
 struct AdcircNcInspectRequest {

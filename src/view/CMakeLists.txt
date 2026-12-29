@@ -15,7 +15,9 @@ mov_add_module(
         civil_time.cpp
         add_data.cpp
         add_form.cpp
+        run_answers.cpp
         run_form.cpp
+        run_sharing.cpp
         axis_key.cpp
         chart_facts.cpp
         compare.cpp

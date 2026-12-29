@@ -29,7 +29,9 @@
 #include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/cf_time.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/projection.hpp"
 #include "mov/view/civil_time.hpp"
+#include "mov/view/run_answers.hpp"
 
 namespace mov::view {
 
@@ -59,21 +61,21 @@ constexpr std::array kind_table{
              .mark = "dynamicwaterlevelcorrection"}};
 
 /// The errors of a reader that another answer can mend.
-struct OptionError {
+struct AnswerError {
   FormatErrc code;
-  RunOption option;
+  RunQuestion question;
 };
-constexpr std::array option_errors{
-    OptionError{.code = FormatErrc::cold_start_required,
-                .option = RunOption::cold_start},
-    OptionError{.code = FormatErrc::time_out_of_range,
-                .option = RunOption::cold_start},
-    OptionError{.code = FormatErrc::station_count_mismatch,
-                .option = RunOption::station_file},
-    OptionError{.code = FormatErrc::bad_coordinates, .option = RunOption::crs},
-    OptionError{.code = FormatErrc::unsupported_crs, .option = RunOption::crs},
-    OptionError{.code = FormatErrc::projection_unavailable,
-                .option = RunOption::crs}};
+constexpr std::array answer_errors{
+    AnswerError{.code = FormatErrc::cold_start_required,
+                .question = RunQuestion::cold_start},
+    AnswerError{.code = FormatErrc::time_out_of_range,
+                .question = RunQuestion::cold_start},
+    AnswerError{.code = FormatErrc::bad_coordinates,
+                .question = RunQuestion::crs},
+    AnswerError{.code = FormatErrc::unsupported_crs,
+                .question = RunQuestion::crs},
+    AnswerError{.code = FormatErrc::projection_unavailable,
+                .question = RunQuestion::crs}};
 
 [[nodiscard]] std::string lower(std::string_view text) {
   std::string out{text};
@@ -88,60 +90,111 @@ constexpr std::array option_errors{
   return std::get_if<NetcdfRun>(&form.file);
 }
 
-[[nodiscard]] bool is_refused(const RunForm& form, RunOption option) {
-  return form.refused and form.refused->option == option;
+[[nodiscard]] bool is_refused(const RunForm& form, RunQuestion question) {
+  return form.refused and form.refused->question == question;
 }
 
-[[nodiscard]] OptionState station_file_state(const RunForm& form) {
+[[nodiscard]] AnswerState station_file_state(const RunForm& form) {
   const AsciiRun* const ascii = ascii_of(form);
   if (ascii == nullptr) {
-    return OptionState::answered;
+    return AnswerState::answered;  // it is not asked
   }
   if (not ascii->station_file) {
-    return OptionState::missing;
+    return AnswerState::missing;
   }
   const PlaceAnswer* const places = places_of(form);
   if (places == nullptr) {
     // Without a coordinate system nobody looks.
-    return question_of(form) ? OptionState::checking : OptionState::answered;
+    return question_of(form) ? AnswerState::checking : AnswerState::answered;
   }
   const bool unreadable =
       places->fault and std::holds_alternative<io::Error>(*places->fault);
   const bool of_another =
       places->stations and *places->stations != ascii->found.header.stations;
-  return unreadable or of_another ? OptionState::wrong : OptionState::answered;
+  return unreadable or of_another ? AnswerState::wrong : AnswerState::answered;
 }
 
-[[nodiscard]] OptionState crs_state(const RunForm& form) {
-  if (core::ascii::trim(form.run.crs).empty()) {
-    return OptionState::missing;
+[[nodiscard]] AnswerState crs_state(const RunForm& form) {
+  if (core::ascii::trim(form.run.crs.value).empty()) {
+    return AnswerState::missing;
   }
   if (not crs_of(form)) {
-    return OptionState::wrong;
+    return AnswerState::wrong;
   }
   if (not question_of(form)) {
-    return OptionState::answered;
+    return AnswerState::answered;
   }
   const PlaceAnswer* const places = places_of(form);
   if (places == nullptr) {
-    return OptionState::checking;
+    return AnswerState::checking;
   }
   // The stations of a netCDF file are in the file itself, which was read.
   const bool wrong =
       places->fault and (std::holds_alternative<CrsFault>(*places->fault) or
                          netcdf_of(form) != nullptr);
-  return wrong ? OptionState::wrong : OptionState::answered;
+  return wrong ? AnswerState::wrong : AnswerState::answered;
 }
 
-[[nodiscard]] OptionState start_state(const RunForm& form) {
-  if (not own_start(form) and core::ascii::trim(form.run.start.date).empty()) {
-    return OptionState::missing;
+[[nodiscard]] AnswerState start_state(const RunForm& form) {
+  if (core::ascii::trim(form.run.start.value.date).empty()) {
+    return AnswerState::missing;
   }
   const io::AdcircSteps& steps = steps_of(form);
   const bool counted = steps.first and steps.last;
   return not start_of(form) or (counted and not cover_of(form))
-             ? OptionState::wrong
-             : OptionState::answered;
+             ? AnswerState::wrong
+             : AnswerState::answered;
+}
+
+/// Whether the coordinate system is known to be of longitudes and latitudes.
+[[nodiscard]] bool is_in_degrees(const RunForm& form) {
+  const auto crs = crs_of(form);
+  const bool looked_at =
+      form.places and form.places->crs and form.places->asked.crs == crs;
+  return crs == core::Epsg::wgs84() or
+         (looked_at and form.places->crs->kind == io::CrsKind::geographic);
+}
+
+/// Who answered `question`, which is asked of `form`; nobody, while it is not
+/// answered.
+[[nodiscard]] AnsweredBy answered_by(const RunForm& form,
+                                     RunQuestion question) {
+  const auto by = [](const auto& answer) {
+    return answer ? answer->by : AnsweredBy::preset;
+  };
+  switch (question) {
+    case RunQuestion::station_file:
+      // This file's own, whoever chose it: it is handed to no other.
+      return AnsweredBy::file;
+    case RunQuestion::crs:
+      return form.run.crs.by;
+    case RunQuestion::units:
+      return by(units_of(form));
+    case RunQuestion::datum:
+      return by(form.run.datum);
+    case RunQuestion::cold_start:
+      break;
+  }
+  return form.run.start.by;
+}
+
+/// Whether what was answered to `question` is the same in both.
+[[nodiscard]] bool same_answer(const RunForm& a, const RunForm& b,
+                               RunQuestion question) {
+  switch (question) {
+    case RunQuestion::station_file:
+    case RunQuestion::crs:
+      // Any of the station file, the system and the order can put a station
+      // where there is no place.
+      return question_of(a) == question_of(b);
+    case RunQuestion::units:
+      return units_of(a) == units_of(b);
+    case RunQuestion::datum:
+      return a.run.datum == b.run.datum;
+    case RunQuestion::cold_start:
+      break;
+  }
+  return a.run.start.value == b.run.start.value;
 }
 
 }  // namespace
@@ -173,26 +226,6 @@ std::string_view kind_label(AdcircKind kind) noexcept {
   return found->label;
 }
 
-StartEntry start_entry(core::Time time) {
-  const auto day = std::chrono::floor<std::chrono::days>(time);
-  const std::string text = format_civil_time(
-      {.date = day,
-       .time_of_day = std::chrono::floor<std::chrono::minutes>(time - day)});
-  // "Sep 5, 2004 00:00"
-  const std::size_t gap = text.rfind(' ');
-  return {.date = text.substr(0, gap), .time = text.substr(gap + 1)};
-}
-
-RunAnswers first_answers() {
-  return {.crs = std::to_string(core::Epsg::wgs84().code()),
-          .start = {.date = {}, .time = "00:00"}};
-}
-
-RunForm run_form(RunFile file, RunAnswers answers) {
-  answers.start = first_answers().start;
-  return {.file = std::move(file), .run = std::move(answers)};
-}
-
 AdcircKind kind_of(const RunForm& form) {
   return std::visit(
       core::Overloaded{[](const AsciiRun& run) { return run.kind; },
@@ -214,10 +247,9 @@ const io::AdcircSteps& steps_of(const RunForm& form) {
       form.file);
 }
 
-bool holds_heights(const RunForm& form) {
-  const AdcircKind kind = kind_of(form);
-  return kind == AdcircKind::elevation or
-         kind == AdcircKind::water_level_correction;
+std::optional<core::Xy> first_station_of(const RunForm& form) {
+  const auto* const netcdf = std::get_if<NetcdfRun>(&form.file);
+  return netcdf != nullptr ? netcdf->found.first : std::nullopt;
 }
 
 std::optional<core::Time> own_start(const RunForm& form) {
@@ -233,15 +265,15 @@ std::optional<core::Time> start_of(const RunForm& form) {
   if (const auto own = own_start(form)) {
     return own;
   }
-  const auto typed =
-      parse_civil_time(form.run.start.date + ' ' + form.run.start.time);
+  const auto typed = parse_civil_time(form.run.start.value.date + ' ' +
+                                      form.run.start.value.time);
   return typed.transform([](const WallTime& wall) {
     return core::Time{std::chrono::sys_days{wall.date} + wall.time_of_day};
   });
 }
 
 std::optional<core::Epsg> crs_of(const RunForm& form) {
-  const std::string_view text = core::ascii::trim(form.run.crs);
+  const std::string_view text = core::ascii::trim(form.run.crs.value);
   int code = 0;
   const char* const begin = std::to_address(text.begin());
   const char* const end = std::to_address(text.end());
@@ -266,11 +298,11 @@ std::optional<PlaceQuestion> question_of(const RunForm& form) {
             }
             return PlaceQuestion{.station_file = run.station_file,
                                  .crs = *crs,
-                                 .axes = io::AxisOrder::as_written};
+                                 .axes = form.axes};
           },
-          [&](const NetcdfRun& run) -> std::optional<PlaceQuestion> {
+          [&](const NetcdfRun&) -> std::optional<PlaceQuestion> {
             return PlaceQuestion{
-                .station_file = std::nullopt, .crs = *crs, .axes = run.axes};
+                .station_file = std::nullopt, .crs = *crs, .axes = form.axes};
           }},
       form.file);
 }
@@ -293,20 +325,52 @@ std::optional<Cover> cover_of(const RunForm& form) {
                         : std::nullopt;
 }
 
-OptionState state_of(const RunForm& form, RunOption option) {
-  if (is_refused(form, option)) {
-    return OptionState::wrong;
+std::optional<Answer<io::AdcircUnits>> units_of(const RunForm& form) {
+  if (form.run.units and is_vouched_for(form.run.units->by)) {
+    return form.run.units;
   }
-  switch (option) {
-    case RunOption::station_file:
+  if (is_in_degrees(form)) {
+    return Answer{.value = io::AdcircUnits::metric, .by = AnsweredBy::preset};
+  }
+  return form.run.units;
+}
+
+bool is_in_doubt(const PlaceAnswer& places) noexcept {
+  return not places.doubts.empty() or places.outside > 0;
+}
+
+bool is_asked(const RunForm& form, RunQuestion question) {
+  switch (question) {
+    case RunQuestion::station_file:
+    case RunQuestion::units:
+      return ascii_of(form) != nullptr;
+    case RunQuestion::crs:
+      return true;
+    case RunQuestion::datum:
+      return kind_of(form) == AdcircKind::elevation;
+    case RunQuestion::cold_start:
+      break;
+  }
+  return not own_start(form);
+}
+
+AnswerState state_of(const RunForm& form, RunQuestion question) {
+  if (not is_asked(form, question)) {
+    return AnswerState::answered;
+  }
+  if (is_refused(form, question)) {
+    return AnswerState::wrong;
+  }
+  switch (question) {
+    case RunQuestion::station_file:
       return station_file_state(form);
-    case RunOption::crs:
+    case RunQuestion::crs:
       return crs_state(form);
-    case RunOption::datum:
-      return kind_of(form) != AdcircKind::elevation or form.run.datum
-                 ? OptionState::answered
-                 : OptionState::missing;
-    case RunOption::cold_start:
+    case RunQuestion::units:
+      return units_of(form) ? AnswerState::answered : AnswerState::missing;
+    case RunQuestion::datum:
+      return form.run.datum ? AnswerState::answered : AnswerState::missing;
+    case RunQuestion::cold_start:
       break;
   }
   return start_state(form);
@@ -314,28 +378,101 @@ OptionState state_of(const RunForm& form, RunOption option) {
 
 bool asks(const RunForm& form) {
   const PlaceAnswer* const places = places_of(form);
-  return ascii_of(form) != nullptr or kind_of(form) == AdcircKind::elevation or
-         (places != nullptr and not places->doubts.empty()) or
-         not std::ranges::all_of(run_options, [&](RunOption option) {
-           return state_of(form, option) == OptionState::answered;
+  return (places != nullptr and is_in_doubt(*places)) or
+         not std::ranges::all_of(run_questions, [&](RunQuestion question) {
+           return state_of(form, question) == AnswerState::answered and
+                  (not is_asked(form, question) or
+                   answered_by(form, question) == AnsweredBy::file);
          });
 }
 
-std::optional<RunOption> option_at_fault(const io::Error& error) {
+bool may_go_unseen(const RunForm& form) {
+  const PlaceAnswer* const places = places_of(form);
+  return places != nullptr and not is_in_doubt(*places) and
+         std::ranges::all_of(run_questions, [&](RunQuestion question) {
+           return not is_asked(form, question) or
+                  is_vouched_for(answered_by(form, question));
+         });
+}
+
+std::optional<RunQuestion> question_at_fault(const RunForm& form,
+                                             const io::Error& error) {
   const auto* const format = std::get_if<io::FormatError>(&error);
   if (format == nullptr) {
     return std::nullopt;
   }
-  const std::span errors{option_errors};
+  const std::span errors{answer_errors};
   const auto found =
-      std::ranges::find(errors, format->code, &OptionError::code);
-  return found != errors.end() ? std::optional{found->option} : std::nullopt;
+      std::ranges::find(errors, format->code, &AnswerError::code);
+  return found != errors.end() and is_asked(form, found->question)
+             ? std::optional{found->question}
+             : std::nullopt;
 }
 
-RunForm with_answers_of(RunForm form, const RunAnswers& from) {
-  form.run = from;
-  form.refused.reset();
+bool is_of_station_count(const io::Error& error) {
+  const auto* const format = std::get_if<io::FormatError>(&error);
+  return format != nullptr and
+         format->code == FormatErrc::station_count_mismatch;
+}
+
+RunForm without_mended(RunForm form, const RunForm& before) {
+  if (form.refused and not same_answer(form, before, form.refused->question)) {
+    form.refused.reset();
+  }
   return form;
+}
+
+RunAnswers given_in(const RunForm& form) {
+  const auto gives = [&form](RunQuestion question) {
+    return is_asked(form, question) and is_entered(answered_by(form, question));
+  };
+  RunAnswers given;
+  if (gives(RunQuestion::crs) and crs_of(form)) {
+    given.crs = form.run.crs;
+  }
+  if (gives(RunQuestion::units)) {
+    given.units = units_of(form);
+  }
+  if (gives(RunQuestion::datum)) {
+    given.datum = form.run.datum;
+  }
+  if (gives(RunQuestion::cold_start)) {
+    given.start = form.run.start;
+  }
+  return given;
+}
+
+RunForm with_answers_of(RunForm form, const RunAnswers& given) {
+  RunForm next = form;
+  next.run = with_given(std::move(next.run), given, AnsweredBy::run);
+  return without_mended(std::move(next), form);
+}
+
+RunForm seeded(RunForm form, const RunSeed& seed) {
+  if (not core::ascii::trim(seed.answers.crs.value).empty()) {
+    // Over what the file seemed to say: where it was listed, somebody said it.
+    form.run.crs.by = AnsweredBy::preset;
+  }
+  form.run = with_given(std::move(form.run), seed.answers, AnsweredBy::file);
+  if (auto* const ascii = std::get_if<AsciiRun>(&form.file);
+      ascii != nullptr and seed.station_file) {
+    ascii->station_file = seed.station_file;
+  }
+  return form;
+}
+
+RunForm answered_before(RunForm found, const RunForm& before) {
+  found.run = before.run;
+  found.axes = before.axes;
+  const AsciiRun* const was = ascii_of(before);
+  auto* const is = std::get_if<AsciiRun>(&found.file);
+  if (was != nullptr and is != nullptr) {
+    is->station_file = was->station_file;
+    if (io::column_count(was->kind) == is->found.header.columns) {
+      is->kind = was->kind;
+    }
+  }
+  return found;
 }
 
 }  // namespace mov::view

@@ -2087,6 +2087,48 @@ TEST_CASE("the outline of a netCDF output needs no coordinate system",
     const auto empty = outline([](AdcircNc& f) { f.steps = 0; });
     CHECK(empty.steps == mov::io::AdcircSteps{.count = 0});
   }
+  // The error of the outline of such a file, which the reader has too.
+  const auto refused = [&](auto change) {
+    AdcircNc spec;
+    change(spec);
+    make_adcirc_nc(dir / "fort.nc", spec);
+    auto found = outline_adcirc_netcdf(dir / "fort.nc", {});
+    REQUIRE_FALSE(found.has_value());
+    return std::move(found).error();
+  };
+  SECTION("a calendar that is not read") {
+    CHECK(std::get<mov::io::FormatError>(refused([](AdcircNc& f) {
+            f.time_calendar = "360_day";
+          })).code == FormatErrc::unsupported_calendar);
+    CHECK(std::holds_alternative<mov::io::FormatError>(refused([](AdcircNc& f) {
+      f.time_units.reset();
+      f.time_calendar = "360_day";
+    })));
+  }
+  SECTION("a unit of time without a date to count from") {
+    const auto error =
+        refused([](AdcircNc& f) { f.time_units = "hours since the start"; });
+    CHECK(std::get<mov::io::ParseError>(error).code() ==
+          mov::io::ParseErrc::bad_time_units);
+    // ADCIRC's own are not refused, nor what names no unit.
+    CHECK_FALSE(mov::test::must(outline([](AdcircNc& f) {
+                                  f.time_units = "seconds since Met";
+                                }).time_units)
+                    .parsed);
+    CHECK_FALSE(mov::test::must(outline([](AdcircNc& f) {
+                                  f.time_units = "since the storm";
+                                }).time_units)
+                    .parsed);
+  }
+  SECTION("more samples than are read") {
+    make_adcirc_nc(dir / "fort.nc", AdcircNc{});
+    const auto large = outline_adcirc_netcdf(
+        dir / "fort.nc", {.limits = {.max_result_bytes = 16}});
+    REQUIRE_FALSE(large.has_value());
+    const auto& error = std::get<mov::io::NcError>(large.error());
+    CHECK(std::get<mov::io::WrapperFault>(error.status) ==
+          mov::io::WrapperFault::too_large);
+  }
   SECTION("what is no ADCIRC file") {
     AdcircNc other;
     other.model = "SCHISM";

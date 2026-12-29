@@ -7,6 +7,7 @@
 // file, Add and Add all, and where the focus goes. What the forms make of an
 // entry is tests/app/test_add_data.cpp's.
 
+#include <QColor>
 #include <QList>
 #include <QObject>
 #include <QQuickItem>
@@ -16,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <filesystem>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -42,9 +44,11 @@ using namespace std::chrono_literals;
 
 namespace {
 
+QUrl url_of(const std::filesystem::path& path) {
+  return QUrl::fromLocalFile(QString::fromStdU16String(path.u16string()));
+}
 QUrl fixture_url(std::string_view relative) {
-  return QUrl::fromLocalFile(
-      QString::fromStdU16String(fixture(relative).u16string()));
+  return url_of(fixture(relative));
 }
 
 /// The Shell with the dialog open on `files` of tests/fixtures, each as far as
@@ -85,7 +89,12 @@ struct DialogRig {
   }
   /// Waits until the stations have been looked at, with what `note` says.
   void look(const char* name) {
-    REQUIRE(drive_until([&] { return not note(name).isEmpty(); }, 30s));
+    REQUIRE(drive_until(
+        [&] {
+          return not note(name).isEmpty() and
+                 note("crsNote") != QStringLiteral("Looking at the stations…");
+        },
+        30s));
   }
   void settle() {
     REQUIRE(drive_until([&] { return add().pendingCount() == 0; }, 30s));
@@ -102,6 +111,8 @@ constexpr std::string_view gauges = "io/imeds/msl_small.imeds";
 constexpr std::string_view levels = "io/adcirc/legacy/fort.61";
 constexpr std::string_view currents = "io/adcirc/legacy/fort.62";
 constexpr std::string_view stations = "io/adcirc/legacy/stations.csv";
+/// A list of as many, on the coast of Carolina, whose format it does not keep.
+constexpr std::string_view latitude_first = "3\n 36 -76\n 37 -75\n 38 -74\n";
 
 }  // namespace
 
@@ -232,6 +243,11 @@ TEST_CASE("An output of ADCIRC is added by keys", "[ui][add_data][run]") {
   tab(harness);
   CHECK(rig.item("crsField").hasActiveFocus());
   tab(harness);
+  // In degrees a run is in metric units.
+  CHECK(rig.item("unitsField").hasActiveFocus());
+  CHECK(accessible_description(rig.item("unitsField")) ==
+        QStringLiteral("Metric"));
+  tab(harness);
   CHECK(rig.item("datumField").hasActiveFocus());
   CHECK(accessible_description(rig.item("datumField")) ==
         QStringLiteral("Choose"));
@@ -239,8 +255,6 @@ TEST_CASE("An output of ADCIRC is added by keys", "[ui][add_data][run]") {
   CHECK(rig.run().datumIndex() == 0);
   harness.press_key(Qt::Key_Down);
   CHECK(rig.run().datumIndex() == 1);
-  tab(harness);
-  CHECK(focused_name(harness) == QStringLiteral("m"));
   tab(harness);
   CHECK(rig.item("startDate").hasActiveFocus());
   type_text(harness, QStringLiteral("Sep 5, 2004"));
@@ -276,7 +290,9 @@ TEST_CASE("A wrong answer of a run is marked, in the pane and in the list",
   type_text(harness, QStringLiteral("26916"));
   // Nothing is said of what is typed until it was looked at.
   REQUIRE(drive_until([&] { return field.property("invalid").toBool(); }, 30s));
-  CHECK(item_in(field, "invalidOutline")->isVisible());
+  CHECK(border_of(*item_in(field, "fieldBackground"))
+            ->property("color")
+            .value<QColor>() == token_color(harness, "danger"));
   CHECK(accessible_description(field) == rig.note("crsNote"));
   CHECK(field.hasActiveFocus());
   CHECK(field.property("text").toString() == QStringLiteral("26916"));
@@ -305,17 +321,42 @@ TEST_CASE("The files of a run share their answers", "[ui][add_data][run]") {
   CHECK_FALSE(rig.run().share());
 }
 
+TEST_CASE("The stations of a run that are in doubt are told, and turned",
+          "[ui][add_data][run]") {
+  DialogRig rig{{levels}, ShellWindow::narrowest};
+  QuickHarness& harness = rig.harness();
+  write_bytes(rig.dir / "east.txt", latitude_first);
+  rig.run().chooseStationFile(url_of(rig.dir / "east.txt"));
+  rig.look("crsNote");
+  QQuickItem& box = rig.item("exchangeBox");
+  REQUIRE(box.isVisible());
+  // A doubt, and no error: the field says it, unmarked.
+  CHECK_FALSE(rig.item("crsField").property("invalid").toBool());
+  CHECK(accessible_description(rig.item("crsField")) == rig.note("crsNote"));
+  CHECK(rig.note("crsNote").contains(QStringLiteral("may be exchanged")));
+  tab_to(harness, box);
+  harness.press_key(Qt::Key_Space);
+  CHECK(rig.run().exchanged());
+  CHECK(box.hasActiveFocus());
+  rig.look("crsNote");
+  CHECK(rig.note("crsNote").contains(QStringLiteral("36.000° N, 76.000° W")));
+  CHECK_FALSE(rig.note("crsNote").contains(QStringLiteral("exchanged")));
+}
+
 TEST_CASE("Pictures of the Add data dialog on a run",
           "[.][screenshot][add_data]") {
   const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
-  const bool wrong = GENERATE(false, true);
+  // As it should be; a wrong grid, whose run may be in feet; a doubt.
+  const std::string state = GENERATE("", "wrong-", "doubt-");
   DialogRig rig{{levels, currents, gauges}, size};
   rig.harness().click(rig.row(0));
-  rig.run().chooseStationFile(fixture_url(stations));
+  write_bytes(rig.dir / "east.txt", latitude_first);
+  rig.run().chooseStationFile(state == "doubt-" ? url_of(rig.dir / "east.txt")
+                                                : fixture_url(stations));
   rig.run().chooseDatum(1);
   rig.run().setStartDate(QStringLiteral("Sep 5, 2004"));
   rig.run().setStartTime(QStringLiteral("00:00"));
-  if (wrong) {
+  if (state == "wrong-") {
     rig.run().setCrs(QStringLiteral("26916"));
   }
   rig.look("crsNote");
@@ -324,9 +365,9 @@ TEST_CASE("Pictures of the Add data dialog on a run",
        {std::pair{Theme::Light, "light"}, std::pair{Theme::Dark, "dark"}}) {
     rig.shell.state().appearance()->setTheme(theme);
     set_token_input(rig.harness(), "dark", theme == Theme::Dark);
-    const std::string name =
-        std::string{"add-data-run-"} + (wrong ? "wrong-" : "") +
-        (size == ShellWindow::narrowest ? "small-" : "") + word + ".png";
+    const std::string name = "add-data-run-" + state +
+                             (size == ShellWindow::narrowest ? "small-" : "") +
+                             word + ".png";
     save_frame(rig.harness(), name.c_str());
   }
 }

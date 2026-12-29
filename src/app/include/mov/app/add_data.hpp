@@ -27,6 +27,8 @@
 #include <vector>
 
 #include "mov/app/marks_options.hpp"
+#include "mov/app/place_looks.hpp"
+#include "mov/app/project_layer.hpp"
 #include "mov/app/read_error.hpp"
 #include "mov/app/run_options.hpp"
 #include "mov/app/selected_file.hpp"
@@ -50,28 +52,25 @@ class DisplaySetting;
 class NetcdfQueue;
 class NotificationListModel;
 class ProjectLayerListModel;
-struct StationContent;
 
-/// What a layer is made of, built off the GUI thread; never null.
-using BuiltLayer = std::variant<std::shared_ptr<const StationContent>,
-                                std::shared_ptr<const view::MarkContent>>;
-/// That, and the plan it was read with, which says how it is shown.
-struct BuiltFile {
-  BuiltLayer layer;
-  view::LayerPlan plan;
+/// A layer made off the GUI thread. That of stations still has no color of its
+/// own: it gets the next free one as it joins the others.
+using BuiltLayer = std::variant<StationLayer, MarkLayer>;
+
+/// How the look for a file's stations goes (PlaceLooks).
+enum class LookState : std::uint8_t {
+  /// There is none, or it waits for its turn.
+  none,
+  running,
+  not_responding,
 };
 
-/// The look for the stations of an output of ADCIRC, which follows the user's
-/// answers (view::PlaceQuestion).
-struct PlaceLook {
-  /// What is looked at, or was last.
-  std::optional<view::PlaceQuestion> asked = std::nullopt;
-  /// Fires when the user has stopped typing.
-  std::unique_ptr<Timer> due = nullptr;
-  /// Stop it, on the netCDF queue or on the pool.
-  providers::TaskStop queued_stop = {};
-  std::shared_ptr<std::atomic<bool>> pool_stop = nullptr;
-  std::unique_ptr<QObject> watcher = nullptr;
+/// A file to add, and what is known of it from where it was listed.
+struct NewFile {
+  QString path;
+  /// Of an output of ADCIRC. Such a file neither takes answers from the others
+  /// of the list nor gives any.
+  std::optional<view::RunSeed> seed = std::nullopt;
 };
 
 /// A file of Add data's list, as AddData follows it.
@@ -91,43 +90,49 @@ struct AddFile {
   /// It came while the dialog was closed: it belongs to the batch that is
   /// added silently, unless a file of it needs the dialog (decision 55).
   bool silent;
-  /// Counts its stages (detection, read, build): a stage's result lands
-  /// only while it is the current one, so a cancelled stage's is dropped.
+  /// Counts its stages (detection, inspection, read, build): a stage's result
+  /// lands only while it is the current one, so a cancelled stage's is dropped.
   std::uint64_t stage;
   /// Its layer's id, reserved when it came: the layers are committed in
   /// the order their files came (rows and palette slots alike), whatever
   /// order their reads end in. A folder's goes unused: ids are never
   /// given twice, so a gap is harmless.
   view::LayerId layer;
+  std::optional<view::RunSeed> seed = std::nullopt;
   /// What is asked of the user (AddStatus::needs_options), with the answers;
   /// kept while the file is read, which can lead back to it. None for a kind
   /// that nothing is asked of.
   std::optional<view::AddForm> form = std::nullopt;
   /// The user was asked: a form can say all of itself.
   bool asked = false;
-  PlaceLook look = {};
+  /// The pane showed its form, as it is now but for answers that the user gave
+  /// for the whole run.
+  bool seen = false;
+  /// Add all left it to the user: something in its form is to be looked at.
+  bool held = false;
+  LookState look = LookState::none;
   /// Its layer, built and waiting for the files before it to end.
-  std::optional<BuiltFile> built = std::nullopt;
+  std::optional<BuiltLayer> built = std::nullopt;
   /// Its layer is being built (after the read): "Preparing the layer…".
   bool building = false;
-  /// Its running stage is on the netCDF queue (detection or the read).
+  /// Its stage is on the netCDF queue: detection, the inspection of a netCDF
+  /// file or its read. Waiting there, it says which file it waits for if one
+  /// stopped responding.
   bool on_queue = false;
-  /// Its stage on the queue has run past AddData::not_responding.
+  /// Its stage has run past AddData::not_responding.
   bool not_responding = false;
-  /// It holds one of the pool's read slots (text_read_limit).
-  bool holds_pool_slot = false;
-  /// Stops its task on the netCDF queue (detection or read).
+  /// Stops its task on the netCDF queue.
   providers::TaskStop queued_stop = {};
   /// That task's future, to hear its end once it stops responding.
   QFuture<void> queued_future = {};
-  /// Stops its read on the pool (polled by the reader).
+  /// Stops its task on the pool (polled by the reader).
   std::shared_ptr<std::atomic<bool>> pool_stop = nullptr;
-  /// Watches the running stage's future (its start and end); none when
-  /// no stage runs.
-  std::unique_ptr<QObject> watcher = nullptr;
-  /// Fires when its stage on the queue has run for not_responding.
+  /// Fires when its stage has run for not_responding.
   std::unique_ptr<Timer> watchdog = nullptr;
 };
+[[nodiscard]] std::filesystem::path path_of(const AddFile& file);
+/// The form of a run that `file` asks; null for a file that asks none.
+[[nodiscard]] const view::RunForm* run_asked(const AddFile& file);
 
 /// The files of Add data's dialog (docs/gui-design.md §4.9), in the order
 /// they came. AddData changes it; QML reads it and asks AddData. GUI
@@ -247,8 +252,14 @@ class AddFileListModel : public QAbstractListModel {
 ///   with the plan its form makes (view::plan_of). It holds nothing up
 ///   meanwhile: its layer joins behind those that are added before the user
 ///   answers. Where an answer puts the stations of a run is looked at on a
-///   worker, look_delay after the last key. What a reader then refuses of the
-///   answers comes back to the pane.
+///   worker (PlaceLooks). What a reader then refuses of an answer that the pane
+///   asks for comes back to it; a file whose count of stations is another one
+///   by then is looked into again.
+/// - Nothing is read with an answer that nobody saw. A file goes silently only
+///   when all that is asked of it is in the file (view::asks). addAll() leaves
+///   a file that the pane never showed, and that has a remembered or preset
+///   answer or stations in doubt (view::may_go_unseen): it says "Check the
+///   options", and the first such file is selected.
 /// - Each file shows its own status: waiting, then running (detecting,
 ///   reading), then where it ended. cancel(row) stops it at once while it
 ///   waits, and at its reader's next stop poll while it is read; a file whose
@@ -261,8 +272,9 @@ class AddFileListModel : public QAbstractListModel {
 ///   a success toast says so and the dialog stays closed; as soon as one
 ///   needs the dialog (a warning, a kind not read, an error, a folder),
 ///   the dialog opens with the list. With the dialog open, new files join
-///   its list. Closing it lets the files that ended go; those under way
-///   go on, as a batch.
+///   its list. Closing it lets the files that ended go, and drops those that
+///   still need options, which a toast tells ("2 files were not added"); those
+///   under way go on, as a batch.
 /// - Decision 110: a batch still under way after progress_delay shows a
 ///   toast, "Reading N files…", with its progress and Cancel (the whole
 ///   batch); it becomes the batch's done toast.
@@ -293,16 +305,15 @@ class AddData : public ToastSource {
  public:
   /// How long a silent batch runs before its progress toast shows.
   static constexpr std::chrono::milliseconds progress_delay{1000};
-  /// How long a stage on the netCDF queue runs before its file shows
-  /// "Not responding".
+  /// How long a stage on the netCDF queue, or an inspection, runs before its
+  /// file shows "Not responding".
   static constexpr std::chrono::seconds not_responding{30};
-  /// How long after an answer the stations are looked for.
-  static constexpr std::chrono::milliseconds look_delay{300};
   /// The toast's Cancel.
   static constexpr ActionId cancel_batch{1};
 
   /// How many reads of text (each with its layer's build) run on the pool at
-  /// once: half the pool's threads, at least 2.
+  /// once: half the pool's threads, at least 2. A cancelled one counts until
+  /// its task ends.
   [[nodiscard]] static std::size_t text_read_limit() noexcept;
 
   /// Each must outlive the object.
@@ -322,10 +333,12 @@ class AddData : public ToastSource {
   [[nodiscard]] Q_INVOKABLE static bool accepts(const QList<QUrl>& urls);
   /// Adds every local file of `urls`; other URLs are ignored.
   Q_INVOKABLE void addFiles(const QList<QUrl>& urls);
+  void add_files(const std::vector<NewFile>& files);
   /// Reads the file of row `row` with the options its form has, if they are
   /// complete.
   Q_INVOKABLE void add(int row);
-  /// The same of every file whose options are complete.
+  /// The same of every file whose options are complete and seen, or may go
+  /// unseen.
   Q_INVOKABLE void addAll();
   /// Stops row `row`'s file, if it is under way.
   Q_INVOKABLE void cancel(int row);
@@ -378,17 +391,15 @@ class AddData : public ToastSource {
   /// Looks into file `key`, an output of ADCIRC.
   void inspect(std::uint64_t key, view::AddRoute route);
   void on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found);
-  /// Looks for the stations of every file whose answers ask it anew.
-  void look_for_places();
-  void look_for_places(std::uint64_t key);
-  void start_look(std::uint64_t key);
-  void on_places(std::uint64_t key, const view::PlaceQuestion& question,
-                 QueuedRead<view::PlaceAnswer> places);
+  /// The pane shows the form of its file, which the user then has seen.
+  void on_pane_changed();
   /// Runs `work` (io::ReadContext -> expected<V, io::Error>) for file `key` on
   /// the pool, and gives its QueuedRead<V> to `on_value` unless the file moved
-  /// on meanwhile.
-  template <class Work, class OnValue>
-  void run_on_pool(std::uint64_t key, Work work, OnValue on_value);
+  /// on meanwhile. `on_start` hears that it runs, and `on_end`, after all of
+  /// that, that the pool is rid of the task, whatever became of the file.
+  template <class Work, class OnStart, class OnValue, class OnEnd>
+  void run_on_pool(std::uint64_t key, Work work, OnStart on_start,
+                   OnValue on_value, OnEnd on_end);
   /// Follows `posted`, a task of file `key` on the netCDF queue, in the same
   /// way: the file is `running` once it runs.
   template <class V, class OnValue>
@@ -403,6 +414,8 @@ class AddData : public ToastSource {
   /// With a slot of the pool's; without one, admit_waiting starts it.
   void read_on_pool(std::uint64_t key, const view::LayerPlan& plan);
   void start_on_pool(std::uint64_t key, const view::LayerPlan& plan);
+  /// The pool is rid of the task of a read of text: the next one can start.
+  void free_pool_slot();
   void on_read(std::uint64_t key, const view::LayerPlan& plan,
                QueuedRead<FileRead> read);
   /// File `key` has no value of a stage: it ends, or, for a fault of an answer,
@@ -411,21 +424,24 @@ class AddData : public ToastSource {
   /// Its stations are read: the layer is built of them on the pool.
   void build(std::uint64_t key, const view::LayerPlan& plan,
              StationsOfKind stations);
-  void on_built(std::uint64_t key, BuiltFile built);
+  /// Its content is there: the layer is made of it.
+  void on_content(std::uint64_t key, const view::LayerPlan& plan,
+                  StationContentBuild content);
+  void on_built(std::uint64_t key, BuiltLayer built);
   /// Adds the built layers whose files came before every file still under
   /// way, in the order the files came.
   void commit_in_order();
   /// Starts the waiting reads of text while there are free slots.
   void admit_waiting();
-  /// Frees `file`'s pool slot, if it holds one.
-  void release_pool_slot(AddFile& file);
-  /// A stage of file `key` started on the queue: it is `status` now, and
-  /// its watchdog runs.
-  void started_on_queue(std::uint64_t key, std::uint64_t stage,
-                        view::AddStatus status);
-  /// That stage ended: its watchdog stops.
-  static void ended_on_queue(AddFile& file);
+  /// Whether file `key` is still there, and at its stage `stage`.
+  [[nodiscard]] bool is_at(std::uint64_t key, std::uint64_t stage) const;
+  /// The stage `stage` of file `key` runs: it is `status` now, and its watchdog
+  /// is set.
+  void on_running(std::uint64_t key, std::uint64_t stage,
+                  view::AddStatus status);
   void on_watchdog(std::uint64_t key, std::uint64_t stage);
+  /// File `key` holds the netCDF queue up until `task` ends.
+  void on_queue_blocked(std::uint64_t key, const QFuture<void>& task);
   /// Ends file `key` with `status`, `message` and `warnings`, then
   /// after_end().
   void finish(std::uint64_t key, view::AddStatus status, QString message,
@@ -458,11 +474,11 @@ class AddData : public ToastSource {
   TimerSource& timers_;
   const DisplaySetting& display_;
   AddFileListModel files_;
+  /// Before the others that follow the list (PlaceLooks).
+  PlaceLooks looks_;
   SelectedFile selected_;
   MarksOptions marks_;
   RunOptions run_;
-  /// What the user answered last, for the next file of a run.
-  view::RunAnswers answers_ = view::first_answers();
   bool dialog_open_ = false;
   std::uint64_t next_key_ = 1;
   /// The files whose read waits for a slot of the pool's, in the order they
@@ -478,10 +494,9 @@ class AddData : public ToastSource {
   std::uint64_t batch_ = 0;
   bool progress_shown_ = false;
   std::unique_ptr<Timer> progress_timer_;
-  /// The file whose queue stage stopped responding, and the watcher of
-  /// that stage's end (it may outlive the file's Cancel).
+  /// The file whose task on the queue stopped responding; the task may outlive
+  /// the file's Cancel.
   std::optional<std::uint64_t> blocker_;
-  std::unique_ptr<QObject> blocker_watch_;
 };
 
 }  // namespace mov::app

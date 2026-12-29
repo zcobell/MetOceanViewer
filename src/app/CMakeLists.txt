@@ -64,6 +64,7 @@ mov_add_module(
         display_setting.cpp
         display_task.cpp
         displayed.cpp
+        edited_series.cpp
         export.cpp
         export_source.cpp
         export_words.cpp
@@ -79,20 +80,19 @@ mov_add_module(
         map_pointer.cpp
         map_scale.cpp
         map_settings.cpp
-        marks_options.cpp
-        model_inspection.cpp
-        place_words.cpp
-        run_options.cpp
         mapbox_setting.cpp
         mapbox_token.cpp
         mapbox_token_check.cpp
+        marks_options.cpp
         menu_list_model.cpp
+        model_inspection.cpp
         netcdf_queue.cpp
         network_tree_list_model.cpp
         no_keychain.cpp
         notification_list_model.cpp
         overlap_trial.cpp
-        edited_series.cpp
+        place_looks.cpp
+        place_words.cpp
         project_layer.cpp
         project_layer_list_model.cpp
         provider_layer.cpp
@@ -102,12 +102,14 @@ mov_add_module(
         quit_guard.cpp
         refresh_toasts.cpp
         release_check.cpp
+        run_options.cpp
+        run_words.cpp
         saved_answers.cpp
         saved_stations.cpp
         search_fold.cpp
-        selected_file.cpp
         secret_store.cpp
         secret_words.cpp
+        selected_file.cpp
         selection.cpp
         selection_fetch.cpp
         series_list_model.cpp
@@ -172,17 +174,18 @@ mov_add_module(
         include/mov/app/map_settings.hpp
         include/mov/app/mapbox_setting.hpp
         include/mov/app/marks_options.hpp
-        include/mov/app/run_options.hpp
         include/mov/app/menu_list_model.hpp
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/overlap_trial.hpp
         include/mov/app/layer_key.hpp
+        include/mov/app/place_looks.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
         include/mov/app/range_field.hpp
         include/mov/app/quit_guard.hpp
         include/mov/app/release_check.hpp
+        include/mov/app/run_options.hpp
         include/mov/app/saved_answers.hpp
         include/mov/app/saved_stations.hpp
         include/mov/app/selected_file.hpp

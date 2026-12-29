@@ -781,9 +781,9 @@ std::expected<Read<StationCatalog>, Error> parse_station_snapshot(
 
 std::expected<Read<StationCatalog>, Error> read_station_catalog(
     const std::filesystem::path& path, core::Time now, const ReadContext& ctx) {
-  auto bytes = read_text_file(path, ctx.limits);
+  const auto bytes = read_text_file(path, ctx);
   if (not bytes) {
-    return detail::fail(std::move(bytes).error());
+    return std::unexpected{bytes.error()};
   }
   return parse_station_catalog(*bytes, now, ctx);
 }

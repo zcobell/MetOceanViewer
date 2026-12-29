@@ -166,12 +166,14 @@ static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
 }
 
 /// Where a file of Add data's list is (docs/gui-design.md section 4.9).
-/// The first three are pending: queued, then running (detection on the
-/// netCDF queue; the read and the layer's build), then one of the others. A
+/// The first three are pending: queued, then running (detection and
+/// inspection; the read and the layer's build), then one of the others. A
 /// file that needs options goes back to queued once the user adds it.
 enum class AddStatus : std::uint8_t {
-  /// Waiting for the netCDF queue, for detection or the read.
+  /// Waiting: for the netCDF queue or the pool, to be detected, inspected or
+  /// read, or for one of the places that reads of text have on the pool.
   queued,
+  /// Being detected, or inspected (AddRoute::inspect_netcdf, inspect_text).
   detecting,
   /// Being read and made into a layer.
   reading,

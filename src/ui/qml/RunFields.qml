@@ -8,8 +8,8 @@ import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // What Add data asks of an output of ADCIRC (docs/phase6-design.md §2.1): what
-// it holds and its station file (ASCII only), the coordinate system, the datum
-// of water levels and the start of the run. What the file states is shown as
+// it holds, its station file and the units of the run (ASCII only), the
+// coordinate system, the datum of water levels and the start of the run. What the file states is shown as
 // read. RunOptions holds the answers and says what comes of each: under its
 // field, or, in the color of a danger, why it cannot be right.
 ColumnLayout {
@@ -31,7 +31,9 @@ ColumnLayout {
 
         // The reason, not `visible`: that is false as the dialog leaves.
         readonly property bool shown: note.hint !== "" || note.problem !== "" || note.warning !== ""
-        readonly property string said: [note.problem, note.warning, note.hint].filter(text => text !== "").join("\n")
+        // All of it but the problem, which a field has as its errorText.
+        readonly property string help: [note.warning, note.hint].filter(text => text !== "").join("\n")
+        readonly property string said: [note.problem, note.help].filter(text => text !== "").join("\n")
 
         onProblemChanged: {
             if (note.problem !== "" && note.visible)
@@ -109,13 +111,11 @@ ColumnLayout {
         label: qsTr("Station file")
         visible: fields.options.ascii
 
-        Rectangle {
+        FieldBackground {
             Layout.fillWidth: true
-            implicitHeight: Tokens.controlHeight
-            radius: Tokens.radiusMedium
-            color: Tokens.surfaceSunken
-            border.color: stationNote.problem !== "" ? Tokens.danger : "transparent"
-            border.width: Tokens.outlineWidth
+            outlined: false
+            ringShown: false
+            invalid: stationNote.problem !== ""
 
             Icon {
                 id: fileIcon
@@ -170,7 +170,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: Tokens.space4
 
-            // This and the datum share what the unit leaves.
+            // Those that are asked are equally wide.
             Field {
                 Layout.preferredWidth: 0
                 label: qsTr("Coordinate system (EPSG)")
@@ -183,13 +183,31 @@ ColumnLayout {
                     maximumLength: 12
                     inputMethodHints: Qt.ImhDigitsOnly
                     invalid: crsNote.problem !== ""
+                    errorText: crsNote.problem
+                    helpText: crsNote.help
                     Accessible.name: qsTr("Coordinate system (EPSG)")
-                    Accessible.description: crsNote.said
                     onTextEdited: fields.options.crs = crsField.text
 
                     Binding {
                         crsField.text: fields.options.crs
                     }
+                }
+            }
+            Field {
+                Layout.preferredWidth: 0
+                label: qsTr("Units of the run")
+                visible: fields.options.ascii
+
+                PickerField {
+                    id: unitsField
+
+                    objectName: "unitsField"
+                    Layout.fillWidth: true
+                    Accessible.name: qsTr("Units of the run")
+                    model: fields.options.unitsNames
+                    currentIndex: fields.options.unitsIndex
+                    displayText: unitsField.currentIndex < 0 ? qsTr("Choose") : unitsField.currentText
+                    onActivated: index => fields.options.chooseUnits(index)
                 }
             }
             Field {
@@ -207,20 +225,6 @@ ColumnLayout {
                     currentIndex: fields.options.datumIndex
                     displayText: datumField.currentIndex < 0 ? qsTr("Choose") : datumField.currentText
                     onActivated: index => fields.options.chooseDatum(index)
-                }
-            }
-            Field {
-                Layout.fillWidth: false
-                label: qsTr("Heights in")
-                visible: fields.options.asksUnit
-
-                SegmentedControl {
-                    objectName: "heightUnit"
-                    Layout.preferredWidth: 3 * Tokens.controlHeight
-                    Accessible.name: qsTr("Heights in")
-                    model: fields.options.unitNames
-                    currentIndex: fields.options.unitIndex
-                    onActivated: index => fields.options.chooseUnit(index)
                 }
             }
         }
@@ -260,8 +264,9 @@ ColumnLayout {
                 maximumLength: 40
                 placeholderText: qsTr("Sep 5, 2004")
                 Accessible.name: qsTr("Date of the start of the run, UTC")
-                Accessible.description: startNote.said
                 invalid: startNote.problem !== ""
+                errorText: startNote.problem
+                helpText: startNote.help
                 onTextEdited: fields.options.startDate = dateField.text
 
                 Binding {
@@ -277,8 +282,9 @@ ColumnLayout {
                 maximumLength: 40
                 placeholderText: qsTr("00:00")
                 Accessible.name: qsTr("Time of the start of the run, UTC")
-                Accessible.description: startNote.said
                 invalid: startNote.problem !== ""
+                errorText: startNote.problem
+                helpText: startNote.help
                 onTextEdited: fields.options.startTime = timeField.text
 
                 Binding {

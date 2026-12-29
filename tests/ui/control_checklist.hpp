@@ -154,7 +154,6 @@ inline int focus_ring_width(const QQuickItem& control) {
 /// Presses Tab.
 inline void tab(QuickHarness& harness) { harness.press_key(Qt::Key_Tab); }
 
-/// Presses Shift Tab.
 /// Types `characters` where the focus is.
 inline void type_text(QuickHarness& harness, const QString& characters) {
   for (const QChar character : characters) {
@@ -162,6 +161,8 @@ inline void type_text(QuickHarness& harness, const QString& characters) {
                       Qt::NoModifier, QString{character});
   }
 }
+
+/// Presses Shift Tab.
 inline void backtab(QuickHarness& harness) {
   harness.press_key(Qt::Key_Backtab, Qt::ShiftModifier);
 }

@@ -35,7 +35,7 @@ TextField {
         Accessible.ignored: true
     }
 
-    // Drawn over the field's own outline; an error's goes before it.
+    // Drawn over the background's outline; an error's goes before it.
     Rectangle {
         objectName: "dateFieldOutline"
         anchors.fill: parent

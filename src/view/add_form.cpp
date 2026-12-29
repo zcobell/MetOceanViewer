@@ -4,6 +4,7 @@
 #include "mov/view/add_form.hpp"
 
 #include <algorithm>
+#include <expected>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -22,6 +23,7 @@
 #include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/cf_time.hpp"
 #include "mov/view/add_data.hpp"
+#include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
 
 namespace mov::view {
@@ -29,15 +31,15 @@ namespace mov::view {
 namespace {
 
 [[nodiscard]] FormState state_of_run(const RunForm& form) {
-  const auto any = [&](OptionState state) {
-    return std::ranges::any_of(run_options, [&](RunOption option) {
-      return state_of(form, option) == state;
+  const auto any = [&](AnswerState state) {
+    return std::ranges::any_of(run_questions, [&](RunQuestion question) {
+      return state_of(form, question) == state;
     });
   };
-  if (any(OptionState::wrong)) {
+  if (any(AnswerState::wrong)) {
     return FormState::wrong;
   }
-  return any(OptionState::missing) or any(OptionState::checking)
+  return any(AnswerState::missing) or any(AnswerState::checking)
              ? FormState::open
              : FormState::complete;
 }
@@ -49,9 +51,11 @@ namespace {
                          : core::ErrorClasses::meters_default()};
 }
 
-/// Whether the times of the file are ADCIRC's seconds. Another program may have
-/// written them in another unit, with the date they count from: then the reader
-/// takes both from the file.
+/// Whether the times of the file are ADCIRC's seconds. Its own date is then
+/// given to the reader as the start, since the pane shows it, so that the
+/// reader has nothing to warn of (`epoch_used`); the calendar was checked by
+/// the outline. Another program may have written them in another unit, with the
+/// date they count from: then the reader takes both from the file.
 [[nodiscard]] bool counts_seconds(const NetcdfRun& run) {
   return not run.found.time_units or not run.found.time_units->parsed or
          run.found.time_units->parsed->unit == io::CfTimeUnit::second;
@@ -69,60 +73,50 @@ using RunRead = decltype(RunPlan::read);
   const io::AdcircKind kind = kind_of(form);
   const auto stations = core::StationSelection::all(station_count_of(form));
   return std::visit(
-      core::Overloaded{
-          [&](const AsciiRun& run) -> std::optional<RunRead> {
-            if (not run.station_file) {
-              return std::nullopt;
-            }
-            return AsciiRead{
-                .station_file = *run.station_file,
-                .crs = *crs,
-                .request = {.kind = kind,
-                            .cold_start = *start,
-                            .stations = stations,
-                            .heights = io::HeightUnit::not_stated}};
-          },
-          [&](const NetcdfRun& run) -> std::optional<RunRead> {
-            const PlaceAnswer* const places = places_of(form);
-            if (places == nullptr) {
-              return std::nullopt;
-            }
-            // What was looked at is what is read: the user saw where the
-            // stations are, and is not told of it again as a warning.
-            return io::AdcircNcRequest{
-                .kind = kind,
-                .cold_start = counts_seconds(run) ? start : std::nullopt,
-                .crs = *crs,
-                .stations = stations,
-                .axes = places->exchanged ? io::AxisOrder::exchanged
-                                          : io::AxisOrder::as_written};
-          }},
+      core::Overloaded{[&](const AsciiRun& run) -> std::optional<RunRead> {
+                         if (not run.station_file) {
+                           return std::nullopt;
+                         }
+                         const auto units = units_of(form);
+                         if (not units) {
+                           return std::nullopt;
+                         }
+                         return AsciiRead{.station_file = *run.station_file,
+                                          .crs = *crs,
+                                          .axes = form.axes,
+                                          .request = {.kind = kind,
+                                                      .cold_start = *start,
+                                                      .stations = stations,
+                                                      .units = units->value}};
+                       },
+                       [&](const NetcdfRun& run) -> std::optional<RunRead> {
+                         // The order of x and y is the reader's to find, with a
+                         // warning where the file does not tell, unless the
+                         // user said it.
+                         return io::AdcircNcRequest{
+                             .kind = kind,
+                             .cold_start =
+                                 counts_seconds(run) ? start : std::nullopt,
+                             .crs = *crs,
+                             .stations = stations,
+                             .axes = form.axes};
+                       }},
       form.file);
-}
-
-[[nodiscard]] std::optional<core::ColumnStatement> heights_of(
-    const RunForm& form) {
-  core::ColumnStatement heights;
-  if (const auto* const ascii = std::get_if<AsciiRun>(&form.file);
-      ascii != nullptr and holds_heights(form)) {
-    heights.unit = ascii->heights;
-  }
-  if (kind_of(form) == io::AdcircKind::elevation) {
-    if (not form.run.datum) {
-      return std::nullopt;
-    }
-    heights.datum = form.run.datum->stated;
-  }
-  return heights;
 }
 
 [[nodiscard]] std::optional<LayerPlan> plan_of_run(const RunForm& form) {
   auto read = read_of(form);
-  const auto heights = heights_of(form);
-  if (not read or not heights) {
+  if (not read) {
     return std::nullopt;
   }
-  return RunPlan{.read = *std::move(read), .heights = *heights};
+  RunPlan plan{.read = *std::move(read)};
+  if (kind_of(form) == io::AdcircKind::elevation) {
+    if (not form.run.datum) {
+      return std::nullopt;
+    }
+    plan.datum = form.run.datum->value.stated;
+  }
+  return plan;
 }
 
 }  // namespace
@@ -139,6 +133,13 @@ FormState state_of(const AddForm& form) {
       form);
 }
 
+bool may_go_unseen(const AddForm& form) {
+  return std::visit(
+      core::Overloaded{[](const MarksForm&) { return false; },
+                       [](const RunForm& run) { return may_go_unseen(run); }},
+      form);
+}
+
 bool reads_netcdf(const LayerPlan& plan) {
   return std::visit(
       core::Overloaded{
@@ -152,26 +153,22 @@ bool reads_netcdf(const LayerPlan& plan) {
       plan);
 }
 
-core::SeriesSettings settings_of(const LayerPlan& plan,
-                                 std::span<const core::SeriesMeta> schema) {
+std::expected<core::SeriesSettings, core::SettingsError> settings_of(
+    const LayerPlan& plan, std::span<const core::SeriesMeta> schema) {
   const auto* const run = std::get_if<RunPlan>(&plan);
   if (run == nullptr) {
     return core::SeriesSettings::as_read(schema);
   }
   const auto stated = [&](const core::SeriesMeta& meta) {
     core::ColumnSettings column;
-    if (core::fields_of(meta, column.stated).unit == core::FileSays::open) {
-      column.stated.unit = run->heights.unit;
-    }
     if (core::fields_of(meta, column.stated).datum == core::FileSays::open) {
-      column.stated.datum = run->heights.datum;
+      column.stated.datum = run->datum;
     }
     return column;
   };
   return core::SeriesSettings::make(
-             schema, {.columns = core::to_vector(
-                          schema | std::views::transform(stated))})
-      .value_or(core::SeriesSettings::as_read(schema));
+      schema,
+      {.columns = core::to_vector(schema | std::views::transform(stated))});
 }
 
 std::optional<LayerPlan> plan_of(const AddForm& form) {
