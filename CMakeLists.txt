@@ -11,6 +11,12 @@ if(MOV_ENABLE_QT)
     list(APPEND VCPKG_MANIFEST_FEATURES gui)
 endif()
 
+# vcpkg need not say after each install how to use every package. Here, not in
+# the presets: a build that configures again by itself does not read those.
+if(NOT "--no-print-usage" IN_LIST VCPKG_INSTALL_OPTIONS)
+    list(APPEND VCPKG_INSTALL_OPTIONS --no-print-usage)
+endif()
+
 # The single source of truth for the version: cmake/version.hpp.in, Info.plist,
 # the Windows VERSIONINFO and manifest, and the CPack metadata are generated
 # from it (cmake/Packaging.cmake, packaging/).
@@ -52,6 +58,24 @@ if(MOV_ENABLE_QT)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set(OpenGL_GL_PREFERENCE LEGACY)
     endif()
+    # On macOS it is the system's framework. vcpkg's toolchain looks for
+    # frameworks last, so where XQuartz is installed FindOpenGL took its
+    # /usr/X11R6/lib/libGL.dylib, and CMake warned for every target. A
+    # variable that is set is neither searched for again nor read from an older
+    # build tree's cache.
+    if(APPLE)
+        block()
+            set(CMAKE_FIND_FRAMEWORK ONLY)
+            find_library(MOV_OPENGL_FRAMEWORK OpenGL REQUIRED)
+            mark_as_advanced(MOV_OPENGL_FRAMEWORK)
+        endblock()
+        set(OPENGL_gl_LIBRARY "${MOV_OPENGL_FRAMEWORK}")
+        set(OPENGL_glu_LIBRARY "${MOV_OPENGL_FRAMEWORK}")
+    endif()
+    # Known, and meant: <rhi/qrhi.h>, for the renderer's name, comes with
+    # Qt6::GuiPrivate, which ties the build to the Qt it was built with. The
+    # packages carry that Qt.
+    set(QT_NO_PRIVATE_MODULE_WARNING ON)
     find_package(
         Qt6
         ${MOV_QT_MINIMUM_VERSION}
