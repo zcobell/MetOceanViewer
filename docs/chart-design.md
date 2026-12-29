@@ -1849,14 +1849,16 @@ and words why not. Export plans again at the press. `ExportPlan` has a private c
 - `task()`, a `variant<DataPlan, ImagePlan>`. A `DataPlan` has the format, its tables with the
   chosen series in them, and the range to keep. It shares the series, so nothing goes back to the
   snapshot by index;
-- `notes()`, a `MemberNotes`: what the user should know of the compare members and the file does not
-  show by itself.
+- `notes()`, a `MemberNotes`: what the user should know of the compare members and the series, and the
+  file does not show by itself.
   - `skipped`: members that the request asks for but that give nothing, each with its slot and a
     `SkipReason`: `NotReady`, `SitsOut` (under Shown), `NoSamples` in the range, or
     `OnlyPredictions` (IMEDS, below). Under Shown a hidden member is not asked for;
   - `stand_ins`: members whose prediction stands in for observations (`view::is_stand_in`, §6.3);
   - `out_of_view`: members that an image names in its legend, though they have no value in its
     window;
+  - `computed`: the names of the series asked for that a data file leaves out because the application
+    computed them (the speed and direction of a run's components); a station's file has this note too;
 - `file_name()`, below.
 
 A `DataPlan` holds its tables by format, `variant<CsvPlan, ImedsPlan, StationNetcdfPlan>`: several
@@ -2100,8 +2102,8 @@ lines over a year are 86 kB.
   - done: the file name and folder, with the writer's warnings worded in its details (`rows_omitted`,
     `value_reads_as_missing`, `unit_converted`; Phase 2 open item 8, Q19) and the plan's `notes()`:
     the skipped members ("D Shell Beach: still loading; not exported", Q24), the stand-ins
-    ("Predicted, not observed: A Pensacola") and those out of an image's window. The toast's text
-    counts each kind. The next export is proposed in the same folder, if it is still there;
+    ("Predicted, not observed: A Pensacola"), those out of an image's window and the computed series
+    left out. The toast's text counts each kind. The next export is proposed in the same folder, if it is still there;
   - cancelled: "Export cancelled", with the target as it was;
   - failed: an error toast.
 - **Quitting** (D129, `mov/app/quit_guard.hpp`). While an export is being saved the application asks
@@ -2598,7 +2600,8 @@ The layout is A2's (§0.4).
 - **Rows.**
   - Each row has a letter badge, the name, provider · datum · interval, the peak value and
     time, a state (loading, failure with Retry, "Sits out: no predictions"), show/hide and
-    remove. The peak is the highest value in the set's range, or of residuals the largest. Its value
+    remove. The peak is the highest value in the set's range, or of residuals the largest; a direction has
+    none (`core::is_direction`). Its value
     and its time are written as on a stat tile (GD §4.7).
   - A file's station without a value in the range says "No values in this range", with its own
     days, and has "Show its days", which sets the range to them, for all stations. That range is at
@@ -2730,6 +2733,10 @@ format would not have, each with the reason (`Export::leftOut()`). They do not r
 unless no station is left. Those with predictions for observations have a line of their own,
 "Predicted, not observed: A Pensacola" (`Export::standIns()`). For a screen reader the first list is
 a group. Changes to both are announced politely, and both are in the description of Export.
+
+The computed series that a data file leaves out stand in the same list ("Wind speed: computed from
+its components", `Export::computed()`), for a single station too, and are announced and described
+like the others.
 
 The formats are asked again when the dialog opens, when a choice changes, and while it is open when
 `Export::sourceChanged` names its scope. While the user's format is refused, the first possible data
@@ -3064,6 +3071,7 @@ What is still open, and when it is due:
 | **An export makes all its tables before it writes the first:** by arithmetic, not measured, some 190 MB for six members with three series each of five years of six-minute data. One table at a time would need less | §6.4 | when minute data over years or model output comes through (Phase 6) |
 | **`view::prepare_export` copies every sample once** for `io::assemble`, which takes `StationColumns` that own their columns and moves them: about 125 MB for as long as the shaping takes, with six series of a year of minutes. Columns that borrow their series would save it, at the price of a second `assemble` | `src/view/export.cpp` | with the point above |
 | **The table's rows past 2.4 million** stand up to 8 px off (§7.2), from four and a half years of one-minute data on | `ChartTable.qml` | only if a source sends as much |
+| **A direction's line crosses the whole axis** where it passes north, from 350° to 10°. It should break there, or be drawn as points | `view::PlotSeries` | not now |
 | **`SettingsDialog`'s pages do not follow the keyboard's focus** as they scroll: they are no `FocusScroller` | `SettingsDialog.qml` | Phase 6 |
 
 **Known, not ours.** Qt does not escape the byte 0D in a PDF's title, so a name with "č" (U+010D)

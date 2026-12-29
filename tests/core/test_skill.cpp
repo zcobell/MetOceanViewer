@@ -495,18 +495,25 @@ TEST_CASE("skill: the scatter index is for waves, periods and speeds",
   };
   const Unit second = mov::test::unit_of("s");
   const Unit mps = SpeedUnit::meter_per_second;
-  for (const auto& meta : {meta_of(Quantity::wave_height, LengthUnit::meter),
-                           meta_of(Quantity::wave_period_dominant, second),
-                           meta_of(Quantity::wave_period_average, second),
-                           meta_of(Quantity::wind_speed, mps),
-                           meta_of(Quantity::wind_gust, mps)}) {
+  const auto generic = [mps](std::string_view token) {
+    return meta_of(mov::test::must(GenericQuantity::parse(
+                       {.token = token, .standard_name = "sea_water_speed"})),
+                   mps);
+  };
+  for (const auto& meta :
+       {meta_of(Quantity::wave_height, LengthUnit::meter),
+        meta_of(Quantity::wave_period_dominant, second),
+        meta_of(Quantity::wave_period_average, second),
+        meta_of(Quantity::wind_speed, mps), meta_of(Quantity::wind_gust, mps),
+        generic("current_speed")}) {
     CHECK(index_of(meta, 0.0) == std::optional{0.5});
     CHECK(index_of(meta, -1.5) == std::nullopt);  // the mean is 0
     CHECK(index_of(meta, -9.0) == std::nullopt);
   }
   for (const auto& meta :
        {navd_meters(), meta_of(Quantity::wind_u, mps),
-        meta_of(Quantity::air_pressure, PressureUnit::hectopascal)}) {
+        meta_of(Quantity::air_pressure, PressureUnit::hectopascal),
+        generic("usgs_00055")}) {
     CHECK(index_of(meta, 0.0) == std::nullopt);
   }
 }

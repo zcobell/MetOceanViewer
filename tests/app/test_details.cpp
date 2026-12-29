@@ -901,3 +901,36 @@ TEST_CASE("a project station's display is each column of its table",
   CHECK_FALSE(shown.text().summary.isEmpty());
   CHECK_FALSE(shown.text().tiles.empty());
 }
+
+TEST_CASE("a project station's display has the speed and direction of its wind",
+          "[app][details]") {
+  const view::LayerId id{1};
+  auto built = mov::app::build_project_layer(id, QStringLiteral("fort.72"),
+                                             mov::io::FileType::station_netcdf,
+                                             mov::test::app::wind_table());
+  REQUIRE(built);
+  const auto shown = mov::app::derive_series(
+      {.source = mov::app::ProjectSeries{.layer = *built, .station = 0},
+       .inputs = {.units = mov::core::UnitSystem::metric,
+                  .column = std::nullopt}});
+  // After the file's own, so that these keep their places.
+  REQUIRE(shown->series.size() == 4);
+  const auto is = [&shown](std::size_t i, mov::core::Quantity q,
+                           view::SeriesOrigin origin) {
+    const view::ShownSeries& series = shown->series[i];
+    return series.series().meta().quantity() == mov::core::QuantityId{q} and
+           series.origin() == origin;
+  };
+  using enum mov::core::Quantity;
+  using enum view::SeriesOrigin;
+  CHECK(is(0, wind_u, given));
+  CHECK(is(1, wind_v, given));
+  CHECK(is(2, wind_speed, components));
+  CHECK(is(3, wind_direction, components));
+  CHECK(shown->series[2].plot().values()[0] == 5.0);
+  // From the north-west: 270 + atan(4 / 3), which is 53.13 degrees.
+  CHECK(std::abs(shown->series[3].plot().values()[0] - 323.1301023541560) <
+        1e-9);
+  // The layer holds what its file does.
+  CHECK((*built)->table->schema().size() == 2);
+}

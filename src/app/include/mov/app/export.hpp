@@ -69,6 +69,7 @@ struct ExportServices {
 ///   refusal(...)     for each format: why it cannot hold the chart, or ""
 ///   leftOut(...)     the compared stations that a file would not have
 ///   standIns(...)    those it has with predictions for observations
+///   computed(...)    the computed series that a file would not have
 ///   propose(...)     at the press: takes the snapshot and the plan, and gives
 ///                    the file to propose in the save dialog
 ///   saveTo(file)     the save dialog was accepted, or
@@ -168,6 +169,12 @@ class Export : public ToastSource {
   /// and for a station's.
   [[nodiscard]] Q_INVOKABLE QString standIns(Scope scope, Format format,
                                              Series series, Range range) const;
+  /// The series asked for that such a file would not have, as the application
+  /// computes them from the file's own: "Wind speed: computed from its
+  /// components". None for an image, which draws them.
+  [[nodiscard]] Q_INVOKABLE QStringList computed(Scope scope, Format format,
+                                                 Series series,
+                                                 Range range) const;
   /// Takes the chart as it is now for saveTo, in place of an earlier
   /// proposal, and gives the file to propose: a local URL in the folder of the
   /// last export of this session, first the user's documents folder. Empty,
@@ -192,7 +199,8 @@ class Export : public ToastSource {
   void savingChanged();
   /// An export has ended: busy() is false, and its toast is shown.
   void ended(mov::app::Export::End end);
-  /// What refusal(), leftOut() and standIns() say of `scope` may differ
+  /// What refusal(), leftOut(), standIns() and computed() say of `scope` may
+  /// differ
   /// (ExportSource::on_change).
   void sourceChanged(mov::app::Export::Scope scope);
 

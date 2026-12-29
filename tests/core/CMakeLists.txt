@@ -14,6 +14,7 @@ mov_add_test(
         test_timeseries.cpp
         test_station.cpp
         test_station_table.cpp
+        test_vector_columns.cpp
         test_vector_series.cpp
         test_stop_token.cpp
     CONSTEXPR_SOURCES

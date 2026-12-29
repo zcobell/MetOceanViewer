@@ -112,6 +112,9 @@ TEST_CASE("each reason a format cannot hold a chart is worded",
       {.problem = nothing(members_hidden),
        .format = csv,
        .phrases = {"Every station is hidden", "everything fetched"}},
+      {.problem = nothing(only_computed),
+       .format = csv,
+       .phrases = {"computed", "show one", "all series"}},
       {.problem = nothing(members_left_out),
        .format = csv,
        .phrases = {"None of the stations"}},
@@ -285,6 +288,12 @@ TEST_CASE("each reason a member is left out has a line",
                     QStringLiteral("B Bay: no data in the visible window")});
   CHECK(mov::app::not_shown_line(member(NotReady::failed)) ==
         QStringLiteral("Not shown: D Shell Beach (its download failed)"));
+  CHECK(
+      mov::app::computed_lines({.skipped = {},
+                                .stand_ins = {},
+                                .out_of_view = {},
+                                .computed = {"Wind speed"}}) ==
+      QStringList{QStringLiteral("Wind speed: computed from its components")});
   // A station without a name is its id.
   CHECK(skipped_line({.slot = slot(0),
                       .station = named("871", ""),
@@ -316,7 +325,8 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
       .skipped = {member(NotReady::loading)},
       .stand_ins = {{.slot = slot(0), .station = named("870", "Pensacola")},
                     {.slot = slot(2), .station = named("872", "")}},
-      .out_of_view = {{.slot = slot(1), .station = named("871", "Bay")}}};
+      .out_of_view = {{.slot = slot(1), .station = named("871", "Bay")}},
+      .computed = {"Wind speed", "Wind direction"}};
   const Toast noted = export_toast(
       file,
       io::FileWritten{
@@ -332,13 +342,18 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
   CHECK(noted.kind == Toast::Kind::success);
   CHECK(noted.message.body.contains(QStringLiteral("1 station was left out")));
   const QStringList lines = noted.message.details.split(u'\n');
-  REQUIRE(lines.size() == 5);
+  CHECK(noted.message.body.contains(
+      QStringLiteral("2 computed series were left out.")));
+  REQUIRE(lines.size() == 7);
   CHECK(lines[0] == skipped_line(notes.skipped[0]));
   CHECK(lines[1] ==
         QStringLiteral("Predicted, not observed: A Pensacola, C 872"));
   CHECK(lines[2] == QStringLiteral("B Bay: no data in the visible window"));
-  CHECK(lines[3].contains(QStringLiteral("12")));
-  CHECK(lines[4].contains(QStringLiteral("water_level")));
+  CHECK(lines[3] ==
+        QStringLiteral("Wind speed: computed from its components; not "
+                       "exported"));
+  CHECK(lines[5].contains(QStringLiteral("12")));
+  CHECK(lines[6].contains(QStringLiteral("water_level")));
 }
 
 TEST_CASE("the toast of a file that may not have reached the disk",

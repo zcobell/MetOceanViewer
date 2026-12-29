@@ -47,7 +47,7 @@ const core::Time t0{std::chrono::sys_days{std::chrono::year{2026} / 10 / 1}};
 
 /// A series of `values` every six minutes from t0; nullopt is Missing.
 core::TimeSeries series(
-    core::Quantity quantity, const std::vector<std::optional<double>>& values,
+    core::QuantityId quantity, const std::vector<std::optional<double>>& values,
     std::optional<core::Unit> unit = core::LengthUnit::meter,
     std::string label = {}) {
   core::TimeAxis times;
@@ -59,11 +59,11 @@ core::TimeSeries series(
             .and_then([](double v) { return core::Sample::of(v); })
             .value_or(core::Sample{core::Missing{}}));
   }
-  auto made =
-      core::TimeSeries::make(std::move(times), std::move(samples),
-                             core::SeriesMeta::make({.quantity = quantity,
-                                                     .label = std::move(label),
-                                                     .unit = std::move(unit)}));
+  auto made = core::TimeSeries::make(
+      std::move(times), std::move(samples),
+      core::SeriesMeta::make({.quantity = std::move(quantity),
+                              .label = std::move(label),
+                              .unit = std::move(unit)}));
   REQUIRE(made.has_value());
   return *std::move(made);
 }
@@ -135,6 +135,29 @@ TEST_CASE("English units convert the series and their tiles",
   CHECK(shown.tiles[2].kind == TileKind::mean);
   CHECK(shown.tiles[2].value == Approx(1.5));
   CHECK_FALSE(shown.tiles[2].at.has_value());
+}
+
+TEST_CASE("a direction has no highest, lowest or mean",
+          "[view][series_display]") {
+  // 350 and 10 degrees: their mean is not south, nor is 350 a peak.
+  const auto tiles = [](const core::QuantityId& quantity) {
+    return view::display_series(
+               {{.series = series(quantity, {350.0, 10.0}, core::degree()),
+                 .role = InputRole::other}},
+               core::UnitSystem::metric)
+        .tiles;
+  };
+  CHECK(tiles(core::Quantity::wind_direction).empty());
+  CHECK(tiles(core::Quantity::wave_direction).empty());
+  CHECK(tiles(mov::test::must(core::GenericQuantity::parse(
+                  {.token = "dir",
+                   .standard_name = "sea_water_velocity_to_direction"})))
+            .empty());
+  // Another angle, which has all three.
+  CHECK(tiles(mov::test::must(core::GenericQuantity::parse(
+                  {.token = "spread",
+                   .standard_name = "sea_surface_wave_directional_spread"})))
+            .size() == 3);
 }
 
 TEST_CASE("a value too large in feet is no value there",
@@ -391,6 +414,18 @@ TEST_CASE("the footer's interval", "[view][series_display]") {
   CHECK(view::interval_label(30s) == "30-s");
   CHECK(view::interval_label(1500ms) == "1.5-s");
   CHECK(view::interval_label(0ms) == "0-s");
+}
+
+TEST_CASE("a direction has no peak", "[view][series_display]") {
+  const auto has_peak = [](const core::QuantityId& quantity) {
+    const auto shown = view::display_series(
+        {{.series = series(quantity, {350.0, 10.0}), .role = InputRole::other}},
+        core::UnitSystem::metric);
+    return view::peak_of(shown.series.at(0), std::nullopt).has_value();
+  };
+  CHECK_FALSE(has_peak(core::Quantity::wind_direction));
+  CHECK_FALSE(has_peak(core::Quantity::wave_direction));
+  CHECK(has_peak(core::Quantity::wind_speed));
 }
 
 TEST_CASE("a series is told by its highest value, a residual by its largest",

@@ -87,10 +87,20 @@ enum class InputRole : std::uint8_t { observed, predicted, other };
   return SeriesRole::other;
 }
 
+/// Where a series' values come from.
+enum class SeriesOrigin : std::uint8_t {
+  /// The provider or the file; or it is the residual.
+  given,
+  /// Computed from others that are shown too (core::derived_columns). It is
+  /// drawn as they are, but no data export holds it.
+  components,
+};
+
 /// A fetched series and its part, as the provider's result gives it.
 struct SeriesInput {
   core::TimeSeries series;
   InputRole role;
+  SeriesOrigin origin = SeriesOrigin::given;
   friend bool operator==(const SeriesInput&, const SeriesInput&) = default;
 };
 
@@ -112,10 +122,9 @@ class ShownSeries {
                                         std::size_t other_index);
   /// The same of values that were computed from ones with `digits`, by a
   /// conversion or a subtraction, and have none of their own.
-  [[nodiscard]] static ShownSeries make(core::TimeSeries series,
-                                        SeriesRole role,
-                                        std::size_t other_index,
-                                        ValueDigits digits);
+  [[nodiscard]] static ShownSeries make(
+      core::TimeSeries series, SeriesRole role, std::size_t other_index,
+      ValueDigits digits, SeriesOrigin origin = SeriesOrigin::given);
 
   ShownSeries(const ShownSeries&) = default;
   ShownSeries(ShownSeries&&) = default;
@@ -150,6 +159,7 @@ class ShownSeries {
   [[nodiscard]] LabelNotation notation() const;
 
   [[nodiscard]] SeriesRole role() const noexcept { return role_; }
+  [[nodiscard]] SeriesOrigin origin() const noexcept { return origin_; }
   [[nodiscard]] SeriesColor color() const noexcept { return color_; }
   /// Drawn at first: every series but the residual.
   [[nodiscard]] bool visible() const noexcept {
@@ -160,13 +170,14 @@ class ShownSeries {
 
  private:
   ShownSeries(core::TimeSeries series, SeriesRole role, SeriesColor color,
-              ValueDigits digits)
+              ValueDigits digits, SeriesOrigin origin)
       : series_{std::move(series)},
         plot_{PlotSeries::make(series_)},
         swing_{swing_time(plot_)},
         role_{role},
         color_{color},
-        digits_{digits} {}
+        digits_{digits},
+        origin_{origin} {}
 
   core::TimeSeries series_;
   /// Each made from the one before it, which is declared (so initialized)
@@ -176,12 +187,14 @@ class ShownSeries {
   SeriesRole role_;
   SeriesColor color_;
   ValueDigits digits_;
+  SeriesOrigin origin_;
 };
 
 /// The value a series is told by, and when: its highest, or of a residual the
 /// one of largest magnitude, with its sign; the first where several are equal.
 /// `within` a range, or of all of them for nullopt. nullopt without a value
-/// there. O(log n): from plot()'s index.
+/// there, and for a direction (core::is_direction). O(log n): from plot()'s
+/// index.
 [[nodiscard]] std::optional<core::Extreme> peak_of(
     const ShownSeries& shown, const std::optional<core::TimeRange>& within);
 
@@ -239,7 +252,8 @@ struct DisplayedSeries {
   std::optional<core::ResidualErrc> residual_error;
   /// For an observed and predicted pair: peak observed, peak predicted
   /// and largest residual. Otherwise the first series' highest, lowest and
-  /// mean. A series without a value gives no tile.
+  /// mean. A series without a value gives no tile, and neither does a
+  /// direction, whose highest, lowest and mean say nothing.
   std::vector<StatTile> tiles;
   /// The values of the first series (Missing and Dry samples excluded).
   std::size_t values = 0;

@@ -15,6 +15,7 @@
 #include <QString>
 #include <QStringList>
 #include <QThreadPool>
+#include <QTimeZone>
 #include <QUrl>
 #include <algorithm>
 #include <atomic>
@@ -40,11 +41,13 @@
 #include "export_test_support.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/displayed.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/export_source.hpp"
 #include "mov/app/image_page.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/quit_guard.hpp"
 #include "mov/app/read_error.hpp"
@@ -53,11 +56,14 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/csv_export.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/file_type.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_netcdf.hpp"
@@ -493,6 +499,46 @@ TEST_CASE("an export writes station netCDF in canonical units, and says so",
               std::chrono::floor<std::chrono::seconds>(rig.time.now()))
               .has_value());
   CHECK(read_bytes(dir / "a.nc") == read_bytes(dir / "direct.nc"));
+}
+
+TEST_CASE("an export of a model's wind holds the file's own columns",
+          "[app][export]") {
+  const ScratchDir dir;
+  Rig rig;
+  const view::LayerId id = rig.projects.reserve_id();
+  auto layer = app::build_project_layer(id, QStringLiteral("fort.72"),
+                                        io::FileType::station_netcdf,
+                                        mov::test::app::wind_table());
+  REQUIRE(layer.has_value());
+  rig.projects.add(id, *layer);
+  const app::Displayed shown = app::derive_display(
+      {.source = app::ProjectSeries{.layer = *layer, .station = 0},
+       .inputs = {.units = core::UnitSystem::metric, .column = std::nullopt}},
+      {.owner = view::ProjectStationRef{.layer = id, .station = 0},
+       .requested = {},
+       .zone = QTimeZone::utc(),
+       .now = rig.time.now()});
+  REQUIRE(shown.chart().series().size() == 4);
+  rig.chart.set_content(shown.chart(), app::Reset{});
+
+  for (const Series series : {Series::Shown, Series::All}) {
+    CAPTURE(series);
+    CHECK(rig.exporter->computed(Scope::Station, Format::StationNetcdf, series,
+                                 Range::Whole) ==
+          QStringList{
+              QStringLiteral("Wind speed: computed from its components"),
+              QStringLiteral(
+                  "Wind direction (from): computed from its components")});
+    rig.save(Format::StationNetcdf, dir / "wind.nc", series);
+    rig.finish();
+    const core::StationTable table = read_nc(dir / "wind.nc");
+    REQUIRE(table.schema().size() == 2);
+    CHECK(table.column_of(core::Quantity::wind_u).has_value());
+    CHECK(table.column_of(core::Quantity::wind_v).has_value());
+  }
+  CHECK(rig.exporter
+            ->computed(Scope::Station, Format::Png, Series::Shown, Range::Whole)
+            .isEmpty());
 }
 
 TEST_CASE("an export writes the chart as an image", "[app][export][image]") {

@@ -12,6 +12,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -128,6 +129,10 @@ namespace {
                  : QStringLiteral(
                        "Every station is hidden. Show one, or export "
                        "everything fetched.");
+    case only_computed:
+      return QStringLiteral(
+          "The series shown are computed from the file's own. A file gets "
+          "those: show one, or export all series.");
     case members_left_out:
       return QStringLiteral("None of the stations has data ready to export.");
     case only_predictions:
@@ -266,6 +271,10 @@ template <class Member, class Line>
       .arg(called(member.slot, member.station));
 }
 
+[[nodiscard]] QString computed_line(std::string_view name) {
+  return QStringLiteral("%1: computed from its components").arg(shown(name));
+}
+
 /// " 1 station was left out.", or `several` with their number in it; "" for
 /// none.
 [[nodiscard]] QString counted(std::size_t count, const QString& one,
@@ -361,7 +370,10 @@ template <class Member, class Line>
           QStringLiteral(" %1 stations have predictions, not observations.")) +
       counted(notes.out_of_view.size(),
               QStringLiteral(" 1 station has no data in the window."),
-              QStringLiteral(" %1 stations have no data in the window."));
+              QStringLiteral(" %1 stations have no data in the window.")) +
+      counted(notes.computed.size(),
+              QStringLiteral(" 1 computed series was left out."),
+              QStringLiteral(" %1 computed series were left out."));
   if (written.not_durable) {
     body += QStringLiteral(
         " The system could not confirm that it reached the disk.");
@@ -372,6 +384,9 @@ template <class Member, class Line>
     details.push_back(predicted);
   }
   details += lines_of(notes.out_of_view, out_of_view_line);
+  details += lines_of(notes.computed, [](const std::string& name) {
+    return QStringLiteral("%1; not exported").arg(computed_line(name));
+  });
   details += lines_of(written.warnings, [](const io::Warning& warning) {
     return QString::fromStdString(fetch::describe(warning));
   });
@@ -488,6 +503,10 @@ QString stand_ins_line(const view::MemberNotes& notes) {
   return names.isEmpty() ? QString{}
                          : QStringLiteral("Predicted, not observed: %1")
                                .arg(names.join(QStringLiteral(", ")));
+}
+
+QStringList computed_lines(const view::MemberNotes& notes) {
+  return lines_of(notes.computed, computed_line);
 }
 
 QString not_shown_line(const view::SkippedMember& member) {

@@ -235,6 +235,15 @@ TEST_CASE("datum_applicable truth table", "[core][quantity][constexpr]") {
       datum_applicable(QuantityId{Quantity::difference}));
 }
 
+TEST_CASE("the wind's and the waves' directions are the registry's",
+          "[core][quantity][constexpr]") {
+  STATIC_REQUIRE(std::ranges::all_of(sn_registry, [](const Row& r) {
+    const bool expected = r.quantity == Quantity::wind_direction or
+                          r.quantity == Quantity::wave_direction;
+    return mov::core::is_direction(QuantityId{r.quantity}) == expected;
+  }));
+}
+
 TEST_CASE("axis_quantity: a prediction and a gust are drawn on another's axis",
           "[core][quantity][constexpr]") {
   STATIC_REQUIRE(axis_quantities_are_as_expected());

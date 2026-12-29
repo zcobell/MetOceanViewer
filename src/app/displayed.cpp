@@ -11,6 +11,7 @@
 #include <cassert>
 #include <concepts>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -31,6 +32,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/core/vector_columns.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/io/part.hpp"
@@ -227,11 +229,21 @@ namespace {
 [[nodiscard]] std::vector<SeriesInput> inputs_of(const ProjectSeries& project) {
   const core::StationTable& table = *project.layer->table;
   const core::StationIndex station{project.station};
-  return core::to_vector(
+  std::vector<SeriesInput> inputs = core::to_vector(
       std::views::iota(std::size_t{0}, table.schema().size()) |
       std::views::transform([&](std::size_t k) {
         return input(table.series(station, core::ColumnIndex{k}));
       }));
+  // Computed here, for the station shown, and not when the file is read: the
+  // layer holds what its file does.
+  std::ranges::transform(
+      core::derived_columns(table), std::back_inserter(inputs),
+      [&](const core::DerivedColumn& column) {
+        return SeriesInput{.series = core::derive(table, station, column),
+                           .role = InputRole::other,
+                           .origin = view::SeriesOrigin::components};
+      });
+  return inputs;
 }
 
 /// The chart of `series`, of which each ChartSeries is a part.

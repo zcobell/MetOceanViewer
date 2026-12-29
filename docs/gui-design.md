@@ -1175,7 +1175,8 @@ Project stations select the same way. Their Details come from memory, with no fe
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
   predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and
-  largest residual for a pair, else the first series' highest, lowest and mean; plus the
+  largest residual for a pair, else the first series' highest, lowest and mean, but none for a
+  direction (`core::is_direction`: the mean of 350° and 10° is not south); plus the
   count and the median step. `app::derive_display` picks the series from the `RawSeries`
   (CO-OPS shapes, the USGS instantaneous series, the NDBC shown column) and words the tiles in
   the display zone. A tile's value has the digits that its series comes with

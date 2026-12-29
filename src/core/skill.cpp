@@ -293,11 +293,13 @@ std::optional<double> willmott(double squared_error,
 
 std::optional<double> scatter_index(const QuantityId& quantity, double rmse,
                                     double observed_mean) noexcept {
-  // A file's current speed, a generic quantity, has no name in core yet.
   constexpr std::array magnitudes{
       Quantity::wave_height, Quantity::wave_period_dominant,
       Quantity::wave_period_average, Quantity::wind_speed, Quantity::wind_gust};
-  if (not is_one_of(quantity, magnitudes) or observed_mean <= 0.0) {
+  // The current's speed is no quantity of the registry.
+  const bool is_magnitude = is_one_of(quantity, magnitudes) or
+                            token(quantity) == detail::current_speed_token;
+  if (not is_magnitude or observed_mean <= 0.0) {
     return std::nullopt;
   }
   const double index = rmse / observed_mean;

@@ -26,6 +26,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "vector_math.hpp"
 
 namespace mov::core {
 
@@ -105,18 +106,6 @@ TimeSeries derived(const TimeSeries& axis_source, std::vector<Sample> samples,
                     std::move(samples), std::move(meta)};
 }
 
-template <class Op>
-std::vector<Sample> zip_samples(const TimeSeries& a, const TimeSeries& b,
-                                Op op) {
-  std::vector<Sample> out(a.size());
-  std::ranges::transform(a.samples(), b.samples(), out.begin(), op);
-  return out;
-}
-
-Sample hypot2(Sample a, Sample b) noexcept {
-  return combine(a, b, [](double x, double y) { return std::hypot(x, y); });
-}
-
 // The combine rule over three samples, with std::hypot of three.
 Sample hypot3(Sample x, Sample y, Sample z) noexcept {
   const std::optional<double> a = x.value();
@@ -131,12 +120,7 @@ Sample hypot3(Sample x, Sample y, Sample z) noexcept {
 
 // atan2(v, u) in degrees, in (-180, 180]; a zero vector is Missing.
 Sample direction(Sample u, Sample v) noexcept {
-  const std::optional<double> x = u.value();
-  const std::optional<double> y = v.value();
-  if (x and y and *x == 0.0 and *y == 0.0) {
-    return Sample{Missing{}};
-  }
-  return combine(u, v, [](double east, double north) {
+  return detail::direction_of(u, v, [](double east, double north) {
     double radians = std::atan2(north, east);
     if (radians == -std::numbers::pi) {
       radians = std::numbers::pi;
@@ -180,7 +164,9 @@ TimeSeries VectorSeries::magnitude() const {
                 {.quantity = GenericQuantity::value(),
                  .label = stem(kind_, u_.meta().label()) + " speed",
                  .unit = unit_});
-  return derived(u_, zip_samples(u_, v_, hypot2), std::move(meta));
+  return derived(
+      u_, detail::zip_samples(u_.samples(), v_.samples(), detail::speed_of),
+      std::move(meta));
 }
 
 TimeSeries VectorSeries::cartesian_direction() const {
@@ -190,7 +176,8 @@ TimeSeries VectorSeries::cartesian_direction() const {
                 " direction (cartesian: degrees counter-clockwise from east, "
                 "toward)",
        .unit = degree()});
-  return derived(u_, zip_samples(u_, v_, direction), std::move(meta));
+  return derived(u_, detail::zip_samples(u_.samples(), v_.samples(), direction),
+                 std::move(meta));
 }
 
 std::expected<VectorSeries, VectorErrc> vector_series(const StationTable& t,

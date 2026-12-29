@@ -21,7 +21,9 @@
 #include "mov/app/details.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/core/provider/query.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/units.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/coops_menus.hpp"
@@ -206,6 +208,19 @@ TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
   CHECK(one.peak_time == "Dec 19, 06:18");
   now += std::chrono::days{30};
   CHECK(said_in(times[3], times[4]).peak_time == "Dec 19, 2026, 06:18");
+}
+
+TEST_CASE("a compared direction has no peak", "[app][compare_words]") {
+  const RowText text = said(app::Drawn{
+      .series = chart::shown({.role = view::SeriesRole::other,
+                              .quantity = core::Quantity::wind_direction,
+                              .unit = core::degree()})});
+  CHECK(text.peak.isEmpty());
+  CHECK(text.peak_time.isEmpty());
+  CHECK(mov::app::compare_words::peak_line(text).isEmpty());
+  CHECK_FALSE(row_sentence(QStringLiteral("B"), QStringLiteral("42001"), text,
+                           true, false)
+                  .contains(QStringLiteral("peak")));
 }
 
 TEST_CASE("the comparison's heading names its quantities and its measure",

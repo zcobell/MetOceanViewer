@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "../app/chart_test_support.hpp"
+#include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
@@ -58,6 +59,8 @@
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/quit_guard.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
@@ -65,6 +68,7 @@
 #include "mov/app/toast.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/io/file_type.hpp"
 #include "mov/test/file_text.hpp"
 #include "mov/test/global_pool.hpp"
 #include "mov/test/must.hpp"
@@ -74,6 +78,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/session_end.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/station_ref.hpp"
 #include "shell_rig.hpp"
 #include "station_rig.hpp"
@@ -302,6 +307,45 @@ TEST_CASE("Export asks for a file with the expanded chart still open",
   CHECK(rig.shell.counter("saveFileRequests") == 1);
   CHECK(is_open(rig.expanded()));
   CHECK(rig.item("expandedExportButton").hasActiveFocus());
+}
+
+TEST_CASE("The export dialog names the computed series a file would not have",
+          "[ui][export]") {
+  ExportRig rig;
+  auto& projects = *rig.shell.state().projectLayers();
+  const mov::view::LayerId layer = projects.reserve_id();
+  auto wind = mov::app::build_project_layer(layer, QStringLiteral("fort.72.nc"),
+                                            mov::io::FileType::station_netcdf,
+                                            app::wind_table());
+  REQUIRE(wind.has_value());
+  projects.add(layer, *std::move(wind));
+  rig.shell.state().selection()->select(
+      mov::view::ProjectStationRef{.layer = layer, .station = 0});
+  // Its two components, the speed and the direction.
+  REQUIRE(
+      drive_until([&rig] { return rig.series().rowCount({}) == 4; }, patience));
+  rig.open();
+  CHECK(rig.item("exportButton").isEnabled());
+  const auto described = [&rig] {
+    return QAccessible::queryAccessibleInterface(&rig.item("exportButton"))
+        ->text(QAccessible::Description);
+  };
+  CHECK(described() ==
+        QStringLiteral("2 computed series are not in this file"));
+  const std::string tree = rig.harness().accessibility_tree().toStdString();
+  INFO(tree);
+  CHECK(
+      tree.contains("    Grouping \"Not in this file\"\n"
+                    "      StaticText \"Wind speed: computed from its "
+                    "components\"\n"));
+  // An image draws them.
+  const Announcements announcements;
+  rig.harness().click(rig.format(png));
+  CHECK_FALSE(rig.item("leftOutList").isVisible());
+  CHECK(described().isEmpty());
+  CHECK(std::ranges::contains(announcements.heard(),
+                              QStringLiteral("Every series is in this file"),
+                              &Announcements::Heard::message));
 }
 
 TEST_CASE("The export dialog keeps the focus as the chart under it closes",
