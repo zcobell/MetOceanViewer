@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <compare>
 #include <concepts>
 #include <optional>
 #include <variant>
@@ -24,10 +25,20 @@
 #include "mov/view/query_state.hpp"
 
 /// What is asked of a gauge that a run is compared with (docs/phase6-design.md
-/// section 3.4): for a network, a quantity and a time, the product, the
-/// parameter or the column, and the datum. Each network has its row, an
+/// section 3.4): for a network, a series and a time, the product, the parameter
+/// or the column, and the datum. Each network has its row, an
 /// ObservedOf<P>.
 namespace mov::view {
+
+/// The tide that a network predicts for a gauge, where the user compares a run
+/// with that and not with the measured water level (decision 160): a run of
+/// tides alone has no weather in it.
+struct PredictedTide {
+  friend constexpr auto operator<=>(PredictedTide, PredictedTide) = default;
+};
+/// What a gauge can be asked for: what it measured of a quantity, or the tide.
+/// So a prediction of anything else cannot be asked for.
+using GaugeSeries = std::variant<core::Quantity, PredictedTide>;
 
 /// The time that a gauge is asked for.
 struct TimeAsked {
@@ -42,7 +53,7 @@ struct TimeAsked {
 struct NotOffered {
   friend constexpr bool operator==(NotOffered, NotOffered) = default;
 };
-/// It has the quantity, and nothing of it at the time asked for.
+/// It has the series, and nothing of it at the time asked for.
 struct NotThen {
   /// Of its series, the days of the one that comes nearest to that time;
   /// without a last day where it still reports.
@@ -54,7 +65,7 @@ struct NotThen {
 struct Offered {
   friend constexpr bool operator==(Offered, Offered) = default;
 };
-/// What a network's catalog says of a gauge, a quantity and a time.
+/// What a network's catalog says of a gauge, a series and a time.
 using Offer = std::variant<NotOffered, NotThen, Offered>;
 
 /// The datum of a run, where a gauge can be asked for it: one that means the
@@ -104,9 +115,9 @@ struct ObservedChoice {
                          const ObservedChoice&) = default;
 };
 
-/// A CO-OPS product that has observations of a quantity.
+/// A CO-OPS product that has a series.
 struct CoopsObservedRow {
-  core::Quantity quantity;
+  GaugeSeries series;
   core::coops::ProductChoice product;
 };
 
@@ -114,7 +125,7 @@ namespace detail {
 
 [[nodiscard]] constexpr CoopsObservedRow met_observed(
     core::Quantity quantity, core::coops::Met product) noexcept {
-  return {.quantity = quantity,
+  return {.series = quantity,
           .product = core::coops::Meteorological{
               .product = product,
               .interval = core::coops::MetInterval::six_minute}};
@@ -122,33 +133,37 @@ namespace detail {
 
 }  // namespace detail
 
-/// The CO-OPS products by quantity; of a quantity's rows the first that the
-/// station offers is asked for. The levels are in the order of
+/// The CO-OPS products by series; of a series' rows the first that the station
+/// offers is asked for. The levels are in the order of
 /// core::coops::default_product_order, so a gauge is asked for the same whether
 /// the user chooses it or a run beside it.
 ///
-/// Whether a run of tides alone is compared with NOAA's predictions is not
-/// decided. It would be one more row: a core::coops::PredictedLevel.
+/// The tide is asked for alone, without the levels that were measured: it is
+/// there for any time, and the station need not measure any.
 inline constexpr auto coops_observed_table = std::to_array<CoopsObservedRow>({
-    {.quantity = core::Quantity::water_level,
+    {.series = core::Quantity::water_level,
      .product =
          core::coops::ObservedVsPredicted{
              .grid = core::coops::PairedGrid::six_minute}},
-    {.quantity = core::Quantity::water_level,
+    {.series = core::Quantity::water_level,
      .product =
          core::coops::ObservedVsPredicted{.grid =
                                               core::coops::PairedGrid::hourly}},
-    {.quantity = core::Quantity::water_level,
+    {.series = core::Quantity::water_level,
      .product =
          core::coops::ObservedLevel{.series =
                                         core::coops::Observed::six_minute}},
-    {.quantity = core::Quantity::water_level,
+    {.series = core::Quantity::water_level,
      .product =
          core::coops::ObservedLevel{.series = core::coops::Observed::hourly}},
-    {.quantity = core::Quantity::water_level,
+    {.series = core::Quantity::water_level,
      .product =
          core::coops::ObservedLevel{.series =
                                         core::coops::Observed::one_minute}},
+    {.series = PredictedTide{},
+     .product =
+         core::coops::PredictedLevel{.interval =
+                                         core::coops::PredictionInterval::six}},
     detail::met_observed(core::Quantity::wind_speed, core::coops::Met::wind),
     detail::met_observed(core::Quantity::wind_direction,
                          core::coops::Met::wind),
@@ -177,13 +192,11 @@ static_assert(std::ranges::all_of(coops_observed_table,
 
 /// A network's row (docs/adding-a-network.md); there is none for a network that
 /// is not specialized.
-/// - catalog_knows: whether an entry says which quantities its gauge has. Where
+/// - catalog_knows: whether an entry says which series its gauge has. Where
 ///   it does not, a gauge that offers one is asked after those that have it.
-/// - has: whether the network has a product, parameter or column for a
-/// quantity.
+/// - has: whether the network has a product, parameter or column for a series.
 /// - offer: whether a gauge has it, and at the time.
-/// - has_datum: whether the gauge has the quantity on a run's datum at the
-/// time.
+/// - has_datum: whether the gauge has the series on a run's datum at the time.
 ///   By this one a gauge goes before a nearer one, and the datum is chosen that
 ///   it is asked for.
 /// - choice: what to ask of the gauge; nullopt exactly where the offer is
@@ -192,22 +205,26 @@ template <io::CatalogProvider P>
 struct ObservedOf;
 
 /// An entry names the products and gives no dates: the time decides nothing.
+/// The tide is offered where it is predicted at every interval, not only as
+/// high and low waters.
 template <>
 struct ObservedOf<core::provider::Coops> {
   static constexpr bool catalog_knows = true;
-  [[nodiscard]] static constexpr bool has(core::Quantity quantity) noexcept {
-    return std::ranges::contains(coops_observed_table, quantity,
-                                 &CoopsObservedRow::quantity);
+  // Comparing variants throws only on a valueless one.
+  // NOLINTNEXTLINE(bugprone-exception-escape)
+  [[nodiscard]] static constexpr bool has(const GaugeSeries& series) noexcept {
+    return std::ranges::contains(coops_observed_table, series,
+                                 &CoopsObservedRow::series);
   }
   [[nodiscard]] static Offer offer(
       const core::Capabilities<core::provider::Coops>& caps,
-      core::Quantity quantity, const TimeAsked& time);
+      const GaugeSeries& series, const TimeAsked& time);
   [[nodiscard]] static bool has_datum(
       const core::Capabilities<core::provider::Coops>& caps,
-      core::Quantity quantity, const TimeAsked& time, RunDatum datum);
+      const GaugeSeries& series, const TimeAsked& time, RunDatum datum);
   [[nodiscard]] static std::optional<ObservedChoice> choice(
       const io::CatalogEntry<core::provider::Coops>& gauge,
-      core::Quantity quantity, const TimeAsked& time,
+      const GaugeSeries& series, const TimeAsked& time,
       const WantedDatum& wanted);
 };
 
@@ -222,23 +239,25 @@ struct ObservedOf<core::provider::Coops> {
 template <>
 struct ObservedOf<core::provider::Usgs> {
   static constexpr bool catalog_knows = true;
-  [[nodiscard]] static constexpr bool has(core::Quantity quantity) noexcept {
-    return std::ranges::any_of(
-        core::usgs::default_parameter_order,
-        [quantity](const core::usgs::ParameterCode& parameter) {
-          const auto mapping = core::usgs::registry_quantity(parameter);
-          return mapping and mapping->quantity == quantity;
-        });
+  [[nodiscard]] static constexpr bool has(const GaugeSeries& series) noexcept {
+    const auto* const measured = std::get_if<core::Quantity>(&series);
+    return measured != nullptr and
+           std::ranges::any_of(
+               core::usgs::default_parameter_order,
+               [measured](const core::usgs::ParameterCode& parameter) {
+                 const auto mapping = core::usgs::registry_quantity(parameter);
+                 return mapping and mapping->quantity == *measured;
+               });
   }
   [[nodiscard]] static Offer offer(
       const core::Capabilities<core::provider::Usgs>& caps,
-      core::Quantity quantity, const TimeAsked& time);
+      const GaugeSeries& series, const TimeAsked& time);
   [[nodiscard]] static bool has_datum(
       const core::Capabilities<core::provider::Usgs>& caps,
-      core::Quantity quantity, const TimeAsked& time, RunDatum datum);
+      const GaugeSeries& series, const TimeAsked& time, RunDatum datum);
   [[nodiscard]] static std::optional<ObservedChoice> choice(
       const io::CatalogEntry<core::provider::Usgs>& gauge,
-      core::Quantity quantity, const TimeAsked& time,
+      const GaugeSeries& series, const TimeAsked& time,
       const WantedDatum& wanted);
 };
 
@@ -246,37 +265,37 @@ struct ObservedOf<core::provider::Usgs> {
 template <>
 struct ObservedOf<core::provider::Ndbc> {
   static constexpr bool catalog_knows = false;
-  [[nodiscard]] static constexpr bool has(core::Quantity quantity) noexcept {
-    return std::ranges::contains(ndbc_column_menu, quantity,
+  [[nodiscard]] static constexpr bool has(const GaugeSeries& series) noexcept {
+    const auto* const measured = std::get_if<core::Quantity>(&series);
+    return measured != nullptr and
+           std::ranges::contains(ndbc_column_menu, *measured,
                                  &NdbcColumnRow::quantity);
   }
   [[nodiscard]] static Offer offer(
       const core::Capabilities<core::provider::Ndbc>& caps,
-      core::Quantity quantity, const TimeAsked& time);
+      const GaugeSeries& series, const TimeAsked& time);
   [[nodiscard]] static bool has_datum(
       const core::Capabilities<core::provider::Ndbc>& caps,
-      core::Quantity quantity, const TimeAsked& time, RunDatum datum);
+      const GaugeSeries& series, const TimeAsked& time, RunDatum datum);
   [[nodiscard]] static std::optional<ObservedChoice> choice(
       const io::CatalogEntry<core::provider::Ndbc>& gauge,
-      core::Quantity quantity, const TimeAsked& time,
+      const GaugeSeries& series, const TimeAsked& time,
       const WantedDatum& wanted);
 };
 
 /// A network that has its row.
 template <class P>
 concept Observed =
-    requires(const io::CatalogEntry<P>& gauge, core::Quantity quantity,
+    requires(const io::CatalogEntry<P>& gauge, const GaugeSeries& series,
              const TimeAsked& time, const WantedDatum& wanted, RunDatum datum) {
       { ObservedOf<P>::catalog_knows } -> std::same_as<const bool&>;
-      { ObservedOf<P>::has(quantity) } -> std::same_as<bool>;
+      { ObservedOf<P>::has(series) } -> std::same_as<bool>;
+      { ObservedOf<P>::offer(gauge.caps, series, time) } -> std::same_as<Offer>;
       {
-        ObservedOf<P>::offer(gauge.caps, quantity, time)
-      } -> std::same_as<Offer>;
-      {
-        ObservedOf<P>::has_datum(gauge.caps, quantity, time, datum)
+        ObservedOf<P>::has_datum(gauge.caps, series, time, datum)
       } -> std::same_as<bool>;
       {
-        ObservedOf<P>::choice(gauge, quantity, time, wanted)
+        ObservedOf<P>::choice(gauge, series, time, wanted)
       } -> std::same_as<std::optional<ObservedChoice>>;
     };
 static_assert(core::all_of_types(io::CatalogProviders{},

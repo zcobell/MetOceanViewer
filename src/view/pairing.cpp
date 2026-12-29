@@ -70,10 +70,35 @@ template <io::CatalogProvider P>
   return network != nullptr ? network->catalog().find(ref.id) : nullptr;
 }
 
+/// What a network is asked for; nullopt for a quantity that only a file names,
+/// which no network has.
+[[nodiscard]] std::optional<GaugeSeries> asked_of_gauges(
+    const ComparedWith& what) {
+  using Out = std::optional<GaugeSeries>;
+  return std::visit(
+      core::Overloaded{
+          [](const core::QuantityId& quantity) -> Out {
+            const auto* const registered =
+                std::get_if<core::Quantity>(&quantity);
+            return registered != nullptr ? Out{GaugeSeries{*registered}}
+                                         : std::nullopt;
+          },
+          [](PredictedTide tide) -> Out { return GaugeSeries{tide}; }},
+      what);
+}
+
+/// The series of a file's layer that is compared with; null without one. The
+/// tide is the gauges' alone.
+[[nodiscard]] const AdjustedSeries* series_of(const PairingLayer& layer,
+                                              const ComparedWith& what) {
+  const auto* const quantity = std::get_if<core::QuantityId>(&what);
+  return quantity != nullptr ? layer.stations().find(*quantity) : nullptr;
+}
+
 /// What is looked for: a partner for a run's station.
 struct Wanted {
   core::Location at;
-  core::QuantityId quantity;
+  ComparedWith what;
   /// The time that the station covers.
   std::optional<core::TimeRange> range;
   /// The run's, where a gauge can have it.
@@ -96,18 +121,18 @@ struct Wanted {
   }
   const core::StationIndex station{run.station};
   return Wanted{.at = layer->stations().location(station),
-                .quantity = quantity,
+                .what = compared_with(inputs, run.layer, quantity),
                 .range = layer->stations().times(station),
                 .datum = series->meta().datum().and_then(RunDatum::of)};
 }
 
 // ---- Where partners are looked for ----
 
-// A source of partners for one quantity: its stations' index, where station i
-// is, what it can be (nullopt: it does not have the quantity), its name, and
-// its rank among sources whose stations are equally near; and whether it has
-// the quantity on the run's datum. `step` is the one by which its stations can
-// be partners.
+// A source of partners for what one series is compared with: its stations'
+// index, where station i is, what it can be (nullopt: it does not have that),
+// its name, and its rank among sources whose stations are equally near; and
+// whether it has that on the run's datum. `step` is the one by which its
+// stations can be partners.
 
 /// A layer of observations with a series of the quantity.
 struct LayerSource {
@@ -139,7 +164,7 @@ struct LayerSource {
   [[nodiscard]] static std::size_t rank() noexcept { return 0; }
 };
 
-/// A network that has the quantity.
+/// A network that has the series.
 template <io::CatalogProvider P>
 struct NetworkSource {
   static constexpr PairedBy step = ObservedOf<P>::catalog_knows
@@ -147,7 +172,7 @@ struct NetworkSource {
                                        : PairedBy::possible_gauge;
 
   const SharedGauges<P>* gauges;
-  core::Quantity quantity;
+  GaugeSeries series;
   TimeAsked time;
   std::optional<RunDatum> datum;
   const PairingInputs* inputs;
@@ -170,11 +195,11 @@ struct NetworkSource {
                          [&](Offered) -> Out {
                            return found_without(i) ? std::nullopt : Out{step};
                          }},
-        ObservedOf<P>::offer(entry(i).caps, quantity, time));
+        ObservedOf<P>::offer(entry(i).caps, series, time));
   }
   [[nodiscard]] std::optional<RunDatum> on(std::uint32_t i) const {
-    return datum and ObservedOf<P>::has_datum(entry(i).caps, quantity, time,
-                                              *datum)
+    return datum and
+                   ObservedOf<P>::has_datum(entry(i).caps, series, time, *datum)
                ? datum
                : std::nullopt;
   }
@@ -183,9 +208,8 @@ struct NetworkSource {
     if (inputs->without.empty() or not time.range) {
       return false;
     }
-    const auto found =
-        inputs->without.find({.gauge = CatalogRef<P>{.id = entry(i).station.id},
-                              .quantity = quantity});
+    const auto found = inputs->without.find(
+        {.gauge = CatalogRef<P>{.id = entry(i).station.id}, .series = series});
     return found != inputs->without.end() and
            std::ranges::any_of(
                found->second,
@@ -207,24 +231,23 @@ struct NetworkSource {
 template <class F>
 void for_each_source(const PairingInputs& inputs, const Wanted& wanted, F f) {
   for (const PairingLayer& layer : inputs.layers) {
-    const AdjustedSeries* const series =
-        layer.role == LayerRole::observations
-            ? layer.stations().find(wanted.quantity)
-            : nullptr;
+    const AdjustedSeries* const series = layer.role == LayerRole::observations
+                                             ? series_of(layer, wanted.what)
+                                             : nullptr;
     if (series != nullptr) {
       f(LayerSource{.layer = &layer, .series = series});
     }
   }
-  const auto* const registered = std::get_if<core::Quantity>(&wanted.quantity);
-  if (registered == nullptr) {
-    return;  // no network has a quantity that only a file names
+  const std::optional<GaugeSeries> asked = asked_of_gauges(wanted.what);
+  if (not asked) {
+    return;
   }
   for_each_catalog_provider([&]<class P>() {
     const SharedGauges<P>* const gauges = gauges_of<P>(inputs.gauges);
-    if (gauges != nullptr and ObservedOf<P>::has(*registered)) {
+    if (gauges != nullptr and ObservedOf<P>::has(*asked)) {
       f(NetworkSource<P>{
           .gauges = gauges,
-          .quantity = *registered,
+          .series = *asked,
           .time = {.range = wanted.range,
                    .listed = gauges->catalog().header().generated},
           .datum = wanted.datum,
@@ -236,13 +259,12 @@ void for_each_source(const PairingInputs& inputs, const Wanted& wanted, F f) {
 /// Whether a catalog that is still to come can have a partner of `step`.
 [[nodiscard]] bool is_awaited(const PairingInputs& inputs, const Wanted& wanted,
                               PairedBy step) {
-  const auto* const registered = std::get_if<core::Quantity>(&wanted.quantity);
-  return registered != nullptr and
-         core::any_of_types(io::CatalogProviders{}, [&]<class P>() {
+  const std::optional<GaugeSeries> asked = asked_of_gauges(wanted.what);
+  return asked and core::any_of_types(io::CatalogProviders{}, [&]<class P>() {
            return NetworkSource<P>::step == step and
                   std::holds_alternative<Pending>(
                       std::get<NetworkGauges<P>>(inputs.gauges)) and
-                  ObservedOf<P>::has(*registered);
+                  ObservedOf<P>::has(*asked);
          });
 }
 
@@ -268,7 +290,7 @@ struct Candidate {
 }
 
 /// Calls `f(candidate)` for each station of `source` within `radius` that has
-/// the quantity.
+/// what is looked for.
 template <class Source, class F>
 void for_each_candidate(const Source& source, const Wanted& wanted,
                         core::Length radius, F f) {
@@ -327,6 +349,7 @@ struct First {
     return Pairing{Paired{.station = station.station,
                           .distance = station.distance,
                           .by = step,
+                          .against = wanted.what,
                           .nearest_with = nearest < station.distance
                                               ? station.on
                                               : std::nullopt}};
@@ -345,13 +368,13 @@ constexpr std::array rule_steps{PairedBy::own_file, PairedBy::known_gauge,
       .value_or(NoneNear{});
 }
 
-/// Where a station is that can be a partner and has the quantity, now or at
-/// other times; NotOffered where it has it not; or why it is none.
+/// Where a station is that can be a partner and has what is looked for, now or
+/// at other times; NotOffered where it has it not; or why it is none.
 using Chosen = std::variant<core::Location, NotOffered, Pending, WhyGone>;
 
 [[nodiscard]] Chosen look_up(const PairingInputs& inputs,
                              const StationRef& partner,
-                             const core::QuantityId& quantity) {
+                             const ComparedWith& what) {
   return std::visit(
       core::Overloaded{
           [&](const ProjectStationRef& ref) -> Chosen {
@@ -363,8 +386,7 @@ using Chosen = std::variant<core::Location, NotOffered, Pending, WhyGone>;
               return WhyGone::used_as_run;
             }
             const core::StationIndex station{ref.station};
-            const AdjustedSeries* const series =
-                layer->stations().find(quantity);
+            const AdjustedSeries* const series = series_of(*layer, what);
             if (series == nullptr or
                 not layer->stations().has_value(station, *series)) {
               return NotOffered{};
@@ -384,12 +406,11 @@ using Chosen = std::variant<core::Location, NotOffered, Pending, WhyGone>;
             if (entry == nullptr) {
               return WhyGone::not_in_catalog;
             }
-            const auto* const registered =
-                std::get_if<core::Quantity>(&quantity);
+            const std::optional<GaugeSeries> asked = asked_of_gauges(what);
             const bool has_it =
-                registered != nullptr and
+                asked and
                 not std::holds_alternative<NotOffered>(ObservedOf<P>::offer(
-                    entry->caps, *registered,
+                    entry->caps, *asked,
                     {.range = std::nullopt, .listed = core::Time{}}));
             return has_it ? Chosen{entry->station.location}
                           : Chosen{NotOffered{}};
@@ -409,17 +430,26 @@ using Chosen = std::variant<core::Location, NotOffered, Pending, WhyGone>;
                          return Paired{
                              .station = *chosen,
                              .distance = core::distance(wanted.at, at),
-                             .by = PairedBy::user};
+                             .by = PairedBy::user,
+                             .against = wanted.what};
                        },
                        [&](NotOffered) { return by_rule(inputs, wanted); },
                        [](Pending) -> Pairing { return Undecided{}; },
                        [&](WhyGone why) -> Pairing {
                          return PairGone{.chosen = *chosen, .why = why};
                        }},
-      look_up(inputs, *chosen, wanted.quantity));
+      look_up(inputs, *chosen, wanted.what));
 }
 
 }  // namespace
+
+ComparedWith compared_with(const PairingInputs& inputs, LayerId run,
+                           const core::QuantityId& quantity) {
+  return quantity == core::QuantityId{core::Quantity::water_level} and
+                 inputs.against_tide.contains(run)
+             ? ComparedWith{PredictedTide{}}
+             : ComparedWith{quantity};
+}
 
 std::optional<Pairing> pairing_of(const PairingInputs& inputs,
                                   const ProjectStationRef& run,
@@ -550,9 +580,7 @@ namespace {
 std::vector<RunBeside> runs_beside(const PairingInputs& inputs,
                                    const StationRef& observed,
                                    const core::QuantityId& quantity) {
-  const Chosen found = look_up(inputs, observed, quantity);
-  const auto* const at = std::get_if<core::Location>(&found);
-  if (at == nullptr or not says_what(quantity)) {
+  if (not says_what(quantity)) {
     return {};
   }
   return core::filter_map(
@@ -561,11 +589,18 @@ std::vector<RunBeside> runs_beside(const PairingInputs& inputs,
             run.stations().find(quantity) == nullptr) {
           return std::nullopt;
         }
+        const ComparedWith against = compared_with(inputs, run.id, quantity);
+        const Chosen found = look_up(inputs, observed, against);
+        const auto* const at = std::get_if<core::Location>(&found);
+        if (at == nullptr) {
+          return std::nullopt;
+        }
         std::vector<RunStation> stations =
             stations_beside(inputs, run, observed, *at, quantity);
         return stations.empty()
                    ? std::nullopt
                    : std::optional{RunBeside{.layer = run.id,
+                                             .against = against,
                                              .stations = std::move(stations)}};
       });
 }
@@ -620,10 +655,13 @@ std::vector<core::QuantityId> quantities_beside(const PairingInputs& inputs,
 namespace {
 
 /// The datums of the runs beside `observed`, in the layers' order, that a gauge
-/// can be asked for.
-[[nodiscard]] std::vector<RunDatum> datums_beside(
-    const PairingInputs& inputs, const StationRef& observed,
-    const core::QuantityId& quantity) {
+/// can be asked for. Beside a tide they are those of the water levels.
+[[nodiscard]] std::vector<RunDatum> datums_beside(const PairingInputs& inputs,
+                                                  const StationRef& observed,
+                                                  const ComparedWith& what) {
+  const auto* const same = std::get_if<core::QuantityId>(&what);
+  const core::QuantityId quantity =
+      same != nullptr ? *same : core::QuantityId{core::Quantity::water_level};
   return core::filter_map(
       runs_beside(inputs, observed, quantity), [&](const RunBeside& run) {
         const PairingLayer* const layer = layer_of(inputs, run.layer);
@@ -638,14 +676,14 @@ namespace {
 
 std::optional<ObservedChoice> observed_choice(
     const PairingInputs& inputs, const StationRef& partner,
-    const core::QuantityId& quantity, const core::TimeRange& range,
+    const ComparedWith& what, const core::TimeRange& range,
     const std::optional<core::coops::Datum>& picked) {
   using Out = std::optional<ObservedChoice>;
   return std::visit(
       core::Overloaded{
           [&](const ProjectStationRef& ref) -> Out {
             return std::holds_alternative<core::Location>(
-                       look_up(inputs, partner, quantity))
+                       look_up(inputs, partner, what))
                        ? Out{ObservedChoice{.first =
                                                 ProjectStation{.ref = ref}}}
                        : std::nullopt;
@@ -653,18 +691,17 @@ std::optional<ObservedChoice> observed_choice(
           [&]<io::CatalogProvider P>(const CatalogRef<P>& ref) -> Out {
             const io::CatalogEntry<P>* const entry =
                 entry_of(inputs.gauges, ref);
-            const auto* const registered =
-                std::get_if<core::Quantity>(&quantity);
-            if (entry == nullptr or registered == nullptr) {
+            const std::optional<GaugeSeries> asked = asked_of_gauges(what);
+            if (entry == nullptr or not asked) {
               return std::nullopt;
             }
             const SharedGauges<P>* const network = gauges_of<P>(inputs.gauges);
             return ObservedOf<P>::choice(
-                *entry, *registered,
+                *entry, *asked,
                 {.range = range,
                  .listed = network->catalog().header().generated},
                 {.picked = picked,
-                 .runs = datums_beside(inputs, partner, quantity)});
+                 .runs = datums_beside(inputs, partner, what)});
           }},
       partner);
 }

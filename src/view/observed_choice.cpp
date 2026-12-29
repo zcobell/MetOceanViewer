@@ -38,11 +38,11 @@ using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
 
-/// The products that `caps` offer for `quantity`, in the table's order.
+/// The products that `caps` offer for `series`, in the table's order.
 [[nodiscard]] std::vector<core::coops::ProductChoice> coops_products_for(
-    const core::Capabilities<Coops>& caps, core::Quantity quantity) {
+    const core::Capabilities<Coops>& caps, const GaugeSeries& series) {
   return core::filter_map(coops_observed_table, [&](const CoopsObservedRow& r) {
-    return r.quantity == quantity and core::offered(caps, r.product).has_value()
+    return r.series == series and core::offered(caps, r.product).has_value()
                ? std::optional{r.product}
                : std::nullopt;
   });
@@ -90,14 +90,14 @@ struct ChosenDatum {
                             .by = DatumBy::by_default});
 }
 
-/// What a parameter measures, if it is `quantity` and the station catalog
+/// What a parameter measures, if it is `series` and the station catalog
 /// lists it.
 [[nodiscard]] std::optional<usgs::QuantityMapping> mapping_to(
-    core::Quantity quantity, const usgs::ParameterCode& parameter) {
+    const GaugeSeries& series, const usgs::ParameterCode& parameter) {
   const std::optional<usgs::QuantityMapping> mapping =
       usgs::registry_quantity(parameter);
   const bool listed =
-      mapping and mapping->quantity == quantity and
+      mapping and GaugeSeries{mapping->quantity} == series and
       std::ranges::contains(usgs::default_parameter_order, parameter);
   return listed ? mapping : std::nullopt;
 }
@@ -128,16 +128,16 @@ struct ChosenDatum {
                    days.last() ? range.begin() - *days.last() : none});
 }
 
-/// A series of a site that measures the quantity, and its datum.
+/// A series of a site that measures what is asked for, and its datum.
 struct UsgsObserved {
   usgs::ByParameter series;
   std::optional<core::VerticalDatum> datum;
 };
 
-/// The series of a site that measure `quantity` and have data at `time`, one of
+/// The series of a site that measure `wanted` and have data at `time`, one of
 /// each parameter: of its sublocations the one whose data reach latest.
 [[nodiscard]] std::vector<UsgsObserved> usgs_series_for(
-    const core::Capabilities<Usgs>& caps, core::Quantity quantity,
+    const core::Capabilities<Usgs>& caps, const GaugeSeries& wanted,
     const TimeAsked& time) {
   const auto has_then = [&](const usgs::SeriesKey& key) {
     return std::ranges::any_of(
@@ -148,7 +148,7 @@ struct UsgsObserved {
   return core::filter_map(
       usgs::default_parameter_order,
       [&](const usgs::ParameterCode& parameter) -> std::optional<UsgsObserved> {
-        const auto mapping = mapping_to(quantity, parameter);
+        const auto mapping = mapping_to(wanted, parameter);
         if (not mapping) {
           return std::nullopt;
         }
@@ -175,12 +175,12 @@ struct UsgsObserved {
 }  // namespace
 
 Offer ObservedOf<Coops>::offer(const core::Capabilities<Coops>& caps,
-                               core::Quantity quantity,
+                               const GaugeSeries& series,
                                const TimeAsked& /*time*/) {
   return std::ranges::any_of(
              coops_observed_table,
              [&](const CoopsObservedRow& row) {
-               return row.quantity == quantity and
+               return row.series == series and
                       core::offered(caps, row.product).has_value();
              })
              ? Offer{Offered{}}
@@ -188,16 +188,18 @@ Offer ObservedOf<Coops>::offer(const core::Capabilities<Coops>& caps,
 }
 
 bool ObservedOf<Coops>::has_datum(const core::Capabilities<Coops>& caps,
-                                  core::Quantity quantity,
+                                  const GaugeSeries& series,
                                   const TimeAsked& /*time*/, RunDatum datum) {
-  return core::datum_applicable(quantity) and served(caps, datum).has_value();
+  const auto* const measured = std::get_if<core::Quantity>(&series);
+  return (measured == nullptr or core::datum_applicable(*measured)) and
+         served(caps, datum).has_value();
 }
 
 std::optional<ObservedChoice> ObservedOf<Coops>::choice(
-    const io::CatalogEntry<Coops>& gauge, core::Quantity quantity,
+    const io::CatalogEntry<Coops>& gauge, const GaugeSeries& series,
     const TimeAsked& /*time*/, const WantedDatum& wanted) {
   const std::vector<core::coops::ProductChoice> products =
-      coops_products_for(gauge.caps, quantity);
+      coops_products_for(gauge.caps, series);
   if (products.empty()) {
     return std::nullopt;
   }
@@ -224,13 +226,14 @@ std::optional<ObservedChoice> ObservedOf<Coops>::choice(
 }
 
 Offer ObservedOf<Usgs>::offer(const core::Capabilities<Usgs>& caps,
-                              core::Quantity quantity, const TimeAsked& time) {
+                              const GaugeSeries& series,
+                              const TimeAsked& time) {
   const std::vector<core::ValidRange> days = core::filter_map(
       caps.series.items(),
       [&](const usgs::SeriesInfo& s) -> std::optional<core::ValidRange> {
         return s.primary and
                        s.statistic == usgs::StatisticId::instantaneous() and
-                       mapping_to(quantity, s.parameter)
+                       mapping_to(series, s.parameter)
                    ? std::optional{days_of(s, time.listed)}
                    : std::nullopt;
       });
@@ -250,22 +253,22 @@ Offer ObservedOf<Usgs>::offer(const core::Capabilities<Usgs>& caps,
 }
 
 bool ObservedOf<Usgs>::has_datum(const core::Capabilities<Usgs>& caps,
-                                 core::Quantity quantity, const TimeAsked& time,
-                                 RunDatum datum) {
-  return on_datum(usgs_series_for(caps, quantity, time), datum) != nullptr;
+                                 const GaugeSeries& series,
+                                 const TimeAsked& time, RunDatum datum) {
+  return on_datum(usgs_series_for(caps, series, time), datum) != nullptr;
 }
 
 std::optional<ObservedChoice> ObservedOf<Usgs>::choice(
-    const io::CatalogEntry<Usgs>& gauge, core::Quantity quantity,
+    const io::CatalogEntry<Usgs>& gauge, const GaugeSeries& series,
     const TimeAsked& time, const WantedDatum& wanted) {
   const std::vector<UsgsObserved> then =
-      usgs_series_for(gauge.caps, quantity, time);
-  const std::vector<UsgsObserved> series =
+      usgs_series_for(gauge.caps, series, time);
+  const std::vector<UsgsObserved> all =
       not then.empty()
           ? then
-          : usgs_series_for(gauge.caps, quantity,
+          : usgs_series_for(gauge.caps, series,
                             {.range = std::nullopt, .listed = time.listed});
-  if (series.empty()) {
+  if (all.empty()) {
     return std::nullopt;
   }
   const auto asking = [&gauge](const UsgsObserved& of, DatumBy by) {
@@ -274,34 +277,37 @@ std::optional<ObservedChoice> ObservedOf<Usgs>::choice(
                             .series = UsgsPending{.wish = of.series},
                             .datum_by = by}};
   };
-  return core::find_map(
-             wanted.runs,
-             [&](RunDatum datum) -> std::optional<ObservedChoice> {
-               const UsgsObserved* const on = on_datum(series, datum);
-               return on != nullptr
-                          ? std::optional{asking(*on, DatumBy::follows_run)}
-                          : std::nullopt;
-             })
-      .value_or(asking(series.front(), DatumBy::by_default));
+  return core::find_map(wanted.runs,
+                        [&](RunDatum datum) -> std::optional<ObservedChoice> {
+                          const UsgsObserved* const on = on_datum(all, datum);
+                          return on != nullptr ? std::optional{asking(
+                                                     *on, DatumBy::follows_run)}
+                                               : std::nullopt;
+                        })
+      .value_or(asking(all.front(), DatumBy::by_default));
 }
 
 Offer ObservedOf<Ndbc>::offer(const core::Capabilities<Ndbc>& /*caps*/,
-                              core::Quantity quantity,
+                              const GaugeSeries& series,
                               const TimeAsked& /*time*/) {
-  return has(quantity) ? Offer{Offered{}} : Offer{NotOffered{}};
+  return has(series) ? Offer{Offered{}} : Offer{NotOffered{}};
 }
 
 bool ObservedOf<Ndbc>::has_datum(const core::Capabilities<Ndbc>& /*caps*/,
-                                 core::Quantity quantity,
+                                 const GaugeSeries& series,
                                  const TimeAsked& /*time*/, RunDatum datum) {
-  return quantity == core::Quantity::water_level and
+  return series == GaugeSeries{core::Quantity::water_level} and
          datum.value() == core::VerticalDatum::mllw;
 }
 
 std::optional<ObservedChoice> ObservedOf<Ndbc>::choice(
-    const io::CatalogEntry<Ndbc>& gauge, core::Quantity quantity,
+    const io::CatalogEntry<Ndbc>& gauge, const GaugeSeries& series,
     const TimeAsked& /*time*/, const WantedDatum& /*wanted*/) {
-  return row_of(ndbc_column_menu, quantity, &NdbcColumnRow::quantity)
+  const auto* const measured = std::get_if<core::Quantity>(&series);
+  if (measured == nullptr) {
+    return std::nullopt;
+  }
+  return row_of(ndbc_column_menu, *measured, &NdbcColumnRow::quantity)
       .transform([&gauge](std::size_t row) {
         return ObservedChoice{
             .first = NdbcChoice{.station = gauge.station.id,

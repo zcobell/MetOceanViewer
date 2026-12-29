@@ -411,6 +411,16 @@ not stated, or is STND, takes the nearest. When a gauge turns out to have none a
 time, the next candidate is taken. The user's choice is of a station for every quantity: one that
 does not have a quantity leaves it to the rule.
 
+**Against the predicted tide (D160).** A run of tides alone has no weather in it, so against a
+measurement the weather counts as its error. The user may compare such a run's water level with
+NOAA's predicted tide; the measured level stays the default. The partner is then a CO-OPS station
+that predicts the tide, by the same rule: the nearest, but one with the run's datum first. It need
+not measure anything. The run's time rules none out, as a prediction exists for any time. Neither a
+file nor another network has the tide, and a station that the user chose and that does not predict it
+leaves it to the rule. For every other quantity the run is compared as before. Of the 1,398 CO-OPS
+stations in our catalog 1,260 predict at every interval, and 1,026 of those measure no water level;
+these are partners for the tide only. The four that give only high and low waters are not.
+
 **The run's time matters.** Of the 13,127 USGS sites with a water level, 5,834 have none on the day
 of Ike (12 September 2008). So the time of the run's station decides which site is known to have the
 quantity, and which of its parameters and sublocations is asked for, by the rule that the fetch
@@ -508,8 +518,8 @@ the measure is Observed again.
   is false for NDBC, where `Offered` is only a chance. `WantedDatum` holds the CO-OPS datum that the
   user picked last (D153), which goes first, and the runs'; a `RunDatum` is never STND. USGS has
   what its catalog lists: four parameters, so only water levels and discharge, and no others are
-  added. NOAA's predictions beside a run of tides alone wait for the owner; they would be one more
-  row.
+  added. What is asked for is a `GaugeSeries`: a registered quantity that was measured, or
+  `PredictedTide`, whose one row is CO-OPS's six-minute predictions.
 - `pairing.hpp`: `PairingInputs` is all that a pair depends on, compared with `==`: each layer's id,
   role, shown and `PlacedStations`; the gauges; the tolerance; the user's pairs; what gauges had none
   of when asked; and the order of the networks. A layer's name and color are not in it.
@@ -523,6 +533,10 @@ the measure is Observed again.
   over for it: "nearest with NAVD88". The rule asks `ObservedOf<P>::has_datum`, by which the gauge's
   datum is chosen too. `PairGone` says why the user's choice is no partner: its layer was
   removed or is a run's now, or the catalog could not be read or does not list it.
+- `PairingInputs::against_tide` holds the runs that the user compares with the tide. `compared_with`
+  makes a `ComparedWith` of a run and a quantity: the same quantity, or `PredictedTide`. So the tide
+  is never beside another quantity. `Paired::against` and `RunBeside::against` carry it, and
+  `observed_choice` takes it.
 - Ties in distance: the layer added first, then the network that is listed first, then the first station. The
   order of the layers decides no pair, only the order of the runs beside a gauge and whose datum
   leads. `goes_before` in `pairing.cpp` is the one place that orders candidates.
@@ -532,6 +546,16 @@ the measure is Observed again.
   comes back with no data, ask for `if_none`; when that has none either, or there is no such, add the
   range to `PairingInputs::without`, and the next candidate is the pair. Never after a request that
   failed. A range in `without` counts for the stations whose time lies within it.
+- **For P10, the tide.** Pass `Paired::against` on to `observed_choice`. For the tide that is a
+  `PredictedLevel` with no `if_none`; it is asked for on the same datum as the measured level, that
+  of the first run beside the gauge that it serves. The key of `without` names the series, so a
+  gauge without measurements keeps its tide.
+- **For P11, the tide.** The choice puts the run's layer into `against_tide`; the session's format
+  (§6.3) has no place for it yet. The row says "against the predicted tide" where `against` holds a
+  `PredictedTide`; with `NoneNear`, ask `compared_with`. Beside one gauge some runs can be against the level and others
+  against the tide: `ObservedVsPredicted`, which a gauge that has both is asked for, has both series.
+  `core::comparable` takes the prediction as the observed side of a modeled water level, and never
+  the other way round. The measures and the peak rule are the same.
 - **For P11.** `NoneNear` does not name a neighbor: `nearest_beyond` does, for the shown station
   alone. The table of all stations (§3.6) says "no gauge near". The neighbor can be a gauge near by
   that is `NotThen`: the row gives its days in place of its distance.
@@ -1181,6 +1205,7 @@ Asked and answered on 2026-12-25, D130 to D141 as recommended. The text is in th
 | D142 | D-Flow FM and Delft3D wait for a real file | §1 |
 | D143 | the drawings; the comparison above the chart | §3.1, §9 |
 | D157 | a gauge on the run's datum before a nearer one without (2026-12-29) | §3.4 |
+| D160 | a run of tides alone against NOAA's predicted tide, as a choice (2026-12-29) | §3.4 |
 
 **Real files.** The sources of ADCIRC and Cocoa, read-only beside this repository, stand in for model
 files. Of v4 sessions and HWM files only v4's own test files are there, with those of

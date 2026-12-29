@@ -96,16 +96,16 @@ view::TimeAsked september(const io::Catalog<P>& of, int year) {
 
 template <class P>
 std::optional<view::ObservedChoice> choice_of(
-    const io::Catalog<P>& of, Quantity quantity, const view::TimeAsked& time,
-    const view::WantedDatum& wanted = {}) {
-  return view::ObservedOf<P>::choice(of.entries().front(), quantity, time,
+    const io::Catalog<P>& of, const view::GaugeSeries& series,
+    const view::TimeAsked& time, const view::WantedDatum& wanted = {}) {
+  return view::ObservedOf<P>::choice(of.entries().front(), series, time,
                                      wanted);
 }
 template <class P>
 std::optional<view::MemberChoice> asked(const io::Catalog<P>& of,
-                                        Quantity quantity,
+                                        const view::GaugeSeries& series,
                                         const view::WantedDatum& wanted = {}) {
-  return choice_of(of, quantity, any_time(of), wanted)
+  return choice_of(of, series, any_time(of), wanted)
       .transform([](const view::ObservedChoice& c) { return c.first; });
 }
 template <class P>
@@ -218,6 +218,28 @@ TEST_CASE("CO-OPS: a prediction is no observation", "[view][observed]") {
   const io::Catalog<Coops> catalog = coops_that(t::predicts_only);
   CHECK(asked(catalog, Quantity::water_level) == std::nullopt);
   CHECK(asked(catalog, Quantity::water_level_prediction) == std::nullopt);
+}
+
+TEST_CASE("CO-OPS: the tide, where it is predicted at every interval",
+          "[view][observed][tide]") {
+  const auto tide = [](std::string_view says, const view::TimeAsked& time) {
+    return choice_of(coops_that(says), view::PredictedTide{}, time,
+                     {.runs = {on(VerticalDatum::navd88)}});
+  };
+  const view::TimeAsked long_ago = september(coops_that("{}"), 1900);
+  const auto of = [&](std::string_view says) {
+    const view::ObservedChoice choice = must(tide(says, long_ago));
+    CHECK(choice.if_none == std::nullopt);
+    const view::CoopsWish wish = coops_wish(choice.first);
+    CHECK(wish.product == cc::ProductChoice{cc::PredictedLevel{
+                              .interval = cc::PredictionInterval::six}});
+    return std::pair{wish.datum, wish.datum_by};
+  };
+  CHECK(of(on_four_datums) ==
+        std::pair{cc::Datum::navd88, DatumBy::follows_run});
+  CHECK(of(t::predicts_only) == std::pair{cc::Datum::msl, DatumBy::by_default});
+  CHECK(tide(R"({"predictions":"hilo_only"})", long_ago) == std::nullopt);
+  CHECK(tide(t::observes_levels, long_ago) == std::nullopt);
 }
 
 TEST_CASE("USGS: the parameter on the run's datum, else the site's first",

@@ -53,25 +53,31 @@ TEST_CASE("something is asked exactly of a gauge that offers it",
           "[view][observed]") {
   const auto quantities =
       std::views::iota(0, static_cast<int>(Quantity::difference) + 1) |
-      std::views::transform([](int q) { return static_cast<Quantity>(q); });
-  const auto agree = [&]<class P>(const io::Catalog<P>& catalog) {
-    return std::ranges::all_of(quantities, [&](Quantity quantity) {
-      return std::ranges::all_of(
-          // Enough of them: the whole of USGS takes seconds in a debug build.
-          catalog.entries() | std::views::take(1500),
-          [&](const io::CatalogEntry<P>& gauge) {
-            // In 2008, when many did not have it yet.
-            const view::TimeAsked time{.range = ike,
-                                       .listed = catalog.header().generated};
-            const bool offers =
-                view::ObservedOf<P>::offer(gauge.caps, quantity, time) !=
-                Offer{view::NotOffered{}};
-            return offers ==
-                       view::ObservedOf<P>::choice(gauge, quantity, time, {})
-                           .has_value() and
-                   (not offers or view::ObservedOf<P>::has(quantity));
-          });
-    });
+      std::views::transform(
+          [](int q) { return view::GaugeSeries{static_cast<Quantity>(q)}; });
+  const auto agree_on = []<class P>(const io::Catalog<P>& catalog,
+                                    const view::GaugeSeries& series) {
+    return std::ranges::all_of(
+        // Enough of them: the whole of USGS takes seconds in a debug build.
+        catalog.entries() | std::views::take(1500),
+        [&](const io::CatalogEntry<P>& gauge) {
+          // In 2008, when many did not have it yet.
+          const view::TimeAsked time{.range = ike,
+                                     .listed = catalog.header().generated};
+          const bool offers =
+              view::ObservedOf<P>::offer(gauge.caps, series, time) !=
+              Offer{view::NotOffered{}};
+          return offers == view::ObservedOf<P>::choice(gauge, series, time, {})
+                               .has_value() and
+                 (not offers or view::ObservedOf<P>::has(series));
+        });
+  };
+  const auto agree = [&](const auto& catalog) {
+    return std::ranges::all_of(quantities,
+                               [&](const view::GaugeSeries& series) {
+                                 return agree_on(catalog, series);
+                               }) and
+           agree_on(catalog, view::GaugeSeries{view::PredictedTide{}});
   };
   for (const char* const network : {"noaa_coops", "usgs", "ndbc"}) {
     CAPTURE(network);
@@ -104,7 +110,8 @@ TEST_CASE("a run at every CO-OPS water level gauge pairs with CO-OPS",
     REQUIRE(view::pairing_of(inputs, t::station(1, i), t::water_level) ==
             view::Pairing{view::Paired{.station = reach.front().station,
                                        .distance = reach.front().distance,
-                                       .by = view::PairedBy::known_gauge}});
+                                       .by = view::PairedBy::known_gauge,
+                                       .against = t::water_level}});
     REQUIRE(
         std::holds_alternative<view::CatalogRef<Coops>>(reach.front().station));
     with_a_twin += std::ranges::contains(reach, possible, &view::Nearby::as);

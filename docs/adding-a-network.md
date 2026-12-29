@@ -134,7 +134,7 @@ Research on the candidate networks is in `research/gauge-networks.md`.
     here. For each quantity and time it says whether a gauge offers it, from the catalog entry
     (`catalog_knows` is false where no entry can tell), and what choice asks for it, on which datum
     (docs/phase6-design.md §3.4). Where the entries give dates, a gauge without data at the time is
-    `NotThen`; `has_datum` says whether it has the heights on a run's datum then; a last day shortly before the catalog's own is that of a series that still reports. A product that is a prediction is not an observation.
+    `NotThen`; `has_datum` says whether it has the heights on a run's datum then; a last day shortly before the catalog's own is that of a series that still reports. A product that is a prediction is not an observation: it is asked for as `PredictedTide`, and only where the user compares a run with the tide (D160).
 21. **[compile]** A row of `view::history_table` (`history_limit.hpp`): how far back the
     network's data go (`FullHistory`, `KeepsDays` or `BeginsOn`), from the provider's own
     documentation. The Range calendar, the typed dates and the note on a carried range take

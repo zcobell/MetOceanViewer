@@ -30,6 +30,13 @@ TEST_CASE("each network's row has its quantities", "[view][observed]") {
   STATIC_REQUIRE_FALSE(view::ObservedOf<Ndbc>::has(Quantity::discharge));
 }
 
+TEST_CASE("CO-OPS predicts the tide, and no other network",
+          "[view][observed][tide]") {
+  STATIC_REQUIRE(view::ObservedOf<Coops>::has(view::PredictedTide{}));
+  STATIC_REQUIRE_FALSE(view::ObservedOf<Usgs>::has(view::PredictedTide{}));
+  STATIC_REQUIRE_FALSE(view::ObservedOf<Ndbc>::has(view::PredictedTide{}));
+}
+
 TEST_CASE("a station's own zero is no datum to follow", "[view][observed]") {
   using mov::core::VerticalDatum;
   STATIC_REQUIRE_FALSE(view::RunDatum::of(VerticalDatum::stnd).has_value());
@@ -42,6 +49,6 @@ TEST_CASE("a quantity that some network observes", "[view][observed]") {
   STATIC_REQUIRE(view::is_observed(Quantity::water_level));
   STATIC_REQUIRE(view::is_observed(Quantity::wave_height));
   STATIC_REQUIRE_FALSE(view::is_observed(Quantity::wind_u));
-  // Not decided: NOAA's predictions beside a run of tides alone.
+  // Asked for by name (PredictedTide), when the user compares with it.
   STATIC_REQUIRE_FALSE(view::is_observed(Quantity::water_level_prediction));
 }

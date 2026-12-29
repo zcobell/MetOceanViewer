@@ -45,6 +45,7 @@
 #include "mov/test/must.hpp"
 #include "mov/view/adjusted_table.hpp"
 #include "mov/view/coops_choice.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/observed_choice.hpp"
 #include "mov/view/pairing.hpp"
@@ -66,6 +67,7 @@ using mov::test::view::Coops;
 using mov::test::view::Ndbc;
 using mov::test::view::Usgs;
 using t::water_level;
+using view::LayerId;
 using view::PairedBy;
 using view::Pairing;
 using view::StationRef;
@@ -98,7 +100,8 @@ std::optional<Partner> partner_of(const Pairing& pairing) {
 }
 /// What the rule makes of within_reach: its first, and whether that has the
 /// run's datum where a nearer one of its step has not.
-Pairing paired_with(const std::vector<view::Nearby>& reach) {
+Pairing paired_with(const std::vector<view::Nearby>& reach,
+                    const view::ComparedWith& against = water_level) {
   const view::Nearby& first = reach.front();
   const bool passed_nearer =
       std::ranges::any_of(reach, [&first](const view::Nearby& other) {
@@ -107,6 +110,7 @@ Pairing paired_with(const std::vector<view::Nearby>& reach) {
   return view::Paired{.station = first.station,
                       .distance = first.distance,
                       .by = std::get<PairedBy>(first.as),
+                      .against = against,
                       .nearest_with = passed_nearer ? first.on : std::nullopt};
 }
 std::optional<Partner> partner(const view::PairingInputs& inputs,
@@ -164,9 +168,8 @@ TEST_CASE("a gauge that was asked and has none leaves its place to the next",
       .gauges = t::installed(
           {.ndbc = {{.id = "PCLF1", .place = t::north_of(here(), 5)},
                     {.id = "PNSF1", .place = t::north_of(here(), 50)}}}),
-      .without = {
-          {{.gauge = t::ndbc("PCLF1"), .quantity = Quantity::water_level},
-           {days(2020, 9, 1, 30)}}}};
+      .without = {{{.gauge = t::ndbc("PCLF1"), .series = Quantity::water_level},
+                   {days(2020, 9, 1, 30)}}}};
   CHECK(partner(inputs, t::station(1)) ==
         Partner{.station = t::ndbc("PNSF1"), .by = PairedBy::possible_gauge});
   // Of the one quantity.
@@ -657,7 +660,7 @@ TEST_CASE("none at one time is not none ever", "[view][pairing][time]") {
       .layers = {t::run_in(2005, 1, {here()}), t::run_in(2024, 2, {here()})},
       .gauges = buoys};
   auto& without = inputs.without[{.gauge = t::ndbc("42040"),
-                                  .quantity = Quantity::water_level}];
+                                  .series = Quantity::water_level}];
   without.push_back(days(2005, 9, 1, 30));
   CHECK(must(partner(inputs, t::station(1))).station ==
         StationRef{t::ndbc("42041")});
@@ -749,6 +752,146 @@ TEST_CASE("the user's file goes before a gauge on the run's datum",
   inputs.layers.push_back(
       t::observations(2, {t::north_of(here(), 20), t::north_of(here(), 30)}));
   CHECK(pair_at(inputs).station == StationRef{t::station(2, 0)});
+}
+
+// ---- Against the predicted tide (decision 160) ------------------------------
+
+namespace {
+
+constexpr view::ComparedWith the_tide{view::PredictedTide{}};
+constexpr std::string_view level_and_tide_on_navd88 =
+    R"({"observed":["six_minute","hourly"],"predictions":"any_interval",
+        "datums_offered":["MSL","MLLW","NAVD88"],
+        "datums":{"MLLW":-0.2,"NAVD88":0.109}})";
+
+/// Two runs at one place, the second against the tide. The gauge near by
+/// measures, and one farther only predicts. NDBC may have a level.
+view::PairingInputs one_against_the_tide(int year = 2020) {
+  const std::vector<t::TestColumn> columns{t::level(),
+                                           {.quantity = wind_speed}};
+  return {.layers = {t::run_in(year, 1, {here()}, columns),
+                     t::run_in(year, 2, {here()}, columns)},
+          .gauges = t::installed(
+              {.coops = {{.id = "8729840",
+                          .place = t::north_of(here(), 10),
+                          .says = R"({"observed":["six_minute"],"met":["wind"],
+                                  "predictions":"hilo_only"})"},
+                         {.id = "8729841",
+                          .place = t::north_of(here(), 50),
+                          .says = t::predicts_only}},
+               .usgs = {{.id = "USGS-02378500",
+                         .place = t::north_of(here(), 20),
+                         .says = t::gage_height}},
+               .ndbc = {{.id = "PCLF1", .place = here()}}}),
+          .against_tide = {LayerId{2}}};
+}
+Partner the_predictor() {
+  return {.station = t::coops("8729841"), .by = PairedBy::known_gauge};
+}
+
+}  // namespace
+
+TEST_CASE("a run against the tide pairs with a gauge that predicts it",
+          "[view][pairing][tide]") {
+  // Of any time: a prediction exists before the gauge did.
+  const view::PairingInputs inputs = one_against_the_tide(GENERATE(1950, 2020));
+  const auto measured = std::get<view::Paired>(pair_of(inputs, t::station(1)));
+  CHECK(measured.station == StationRef{t::coops("8729840")});
+  CHECK(measured.against == view::ComparedWith{water_level});
+  const auto tide = std::get<view::Paired>(pair_of(inputs, t::station(2)));
+  CHECK(partner_of(tide) == the_predictor());
+  CHECK(tide.against == the_tide);
+  // Its wind is still compared with the wind.
+  const auto wind =
+      std::get<view::Paired>(pair_of(inputs, t::station(2), wind_speed));
+  CHECK(wind.station == StationRef{t::coops("8729840")});
+  CHECK(wind.against == view::ComparedWith{wind_speed});
+
+  const auto beside = [&inputs](std::string_view id) {
+    return view::runs_beside(inputs, t::coops(id), water_level);
+  };
+  REQUIRE(beside("8729841").size() == 1);
+  CHECK(beside("8729841").front().layer == LayerId{2});
+  CHECK(beside("8729841").front().against == the_tide);
+  REQUIRE(beside("8729840").size() == 1);
+  CHECK(beside("8729840").front().layer == LayerId{1});
+  CHECK(view::quantities_beside(inputs, t::coops("8729841")) ==
+        std::vector<core::QuantityId>{water_level});
+}
+
+TEST_CASE("a station that only predicts is the partner for the tide alone",
+          "[view][pairing][tide]") {
+  view::PairingInputs inputs = one_against_the_tide();
+  inputs.against_tide.clear();
+  const auto reach = view::within_reach(inputs, t::station(2), water_level);
+  CHECK_FALSE(std::ranges::contains(reach, StationRef{t::coops("8729841")},
+                                    &view::Nearby::station));
+  inputs.manual = {{t::station(2), t::coops("8729841")}};
+  CHECK(must(partner(inputs, t::station(2))).station ==
+        StationRef{t::coops("8729840")});
+}
+
+TEST_CASE("neither files nor a chosen gauge without predictions have the tide",
+          "[view][pairing][tide]") {
+  view::PairingInputs inputs = one_against_the_tide();
+  inputs.layers.push_back(t::observations(3, {here()}));
+  CHECK(partner(inputs, t::station(1)) ==
+        Partner{.station = t::station(3), .by = PairedBy::own_file});
+  CHECK(partner(inputs, t::station(2)) == the_predictor());
+  inputs.manual = {{t::station(2), t::usgs("USGS-02378500")}};
+  CHECK(partner(inputs, t::station(2)) == the_predictor());
+  inputs.manual = {{t::station(2), t::station(3)}};
+  CHECK(partner(inputs, t::station(2)) == the_predictor());
+  inputs.manual = {{t::station(2), t::coops("8729841")}};
+  CHECK(partner(inputs, t::station(2)) ==
+        Partner{.station = t::coops("8729841"), .by = PairedBy::user});
+  inputs.manual = {{t::station(2), std::nullopt}};
+  CHECK(pair_of(inputs, t::station(2)) == Pairing{view::UnpairedByUser{}});
+}
+
+TEST_CASE("the tide waits for CO-OPS alone, and names the next that has it",
+          "[view][pairing][tide]") {
+  view::PairingInputs inputs = one_against_the_tide();
+  t::network<Usgs>(inputs.gauges) = view::Pending{};
+  t::network<Ndbc>(inputs.gauges) = view::Pending{};
+  CHECK(partner(inputs, t::station(2)) == the_predictor());
+  inputs.tolerance = t::meters(30);
+  CHECK(pair_of(inputs, t::station(2)) == Pairing{view::NoneNear{}});
+  CHECK(must(beyond(inputs, t::station(2))).station == the_predictor().station);
+  t::network<Coops>(inputs.gauges) = view::Pending{};
+  CHECK(pair_of(inputs, t::station(2)) == Pairing{view::Undecided{}});
+}
+
+TEST_CASE("the level and the tide of a gauge are asked for on one datum",
+          "[view][pairing][tide]") {
+  const view::PairingInputs inputs{
+      .layers = {t::run(1, {here()}, {t::level(VerticalDatum::mllw)}),
+                 t::run(2, {here()}, {t::level(VerticalDatum::navd88)})},
+      .gauges = t::installed({.coops = {{.id = "8729840",
+                                         .place = here(),
+                                         .says = level_and_tide_on_navd88}}}),
+      .against_tide = {LayerId{2}}};
+  const auto asked = [&inputs](const view::ComparedWith& what) {
+    return must(view::observed_choice(inputs, t::coops("8729840"), what,
+                                      days(2020, 9, 1, 30), std::nullopt));
+  };
+  const auto beside =
+      view::runs_beside(inputs, t::coops("8729840"), water_level);
+  REQUIRE(beside.size() == 2);
+  const view::ObservedChoice level = asked(beside[0].against);
+  const view::ObservedChoice tide = asked(beside[1].against);
+  const auto wish = [](const view::ObservedChoice& c) {
+    return std::get<view::CoopsChoice>(c.first).wish();
+  };
+  CHECK(wish(level).product ==
+        core::coops::ProductChoice{core::coops::ObservedVsPredicted{
+            .grid = core::coops::PairedGrid::six_minute}});
+  CHECK(wish(tide).product ==
+        core::coops::ProductChoice{core::coops::PredictedLevel{
+            .interval = core::coops::PredictionInterval::six}});
+  CHECK(tide.if_none == std::nullopt);
+  CHECK(wish(level).datum == core::coops::Datum::mllw);
+  CHECK(wish(tide).datum == core::coops::Datum::mllw);
 }
 
 // ---- Catalogs that are still to come ----------------------------------------
@@ -869,9 +1012,10 @@ TEST_CASE("equal inputs are those that make equal pairs", "[view][pairing]") {
   CHECK(changed([](auto& i) { i.tolerance = t::meters(50); }));
   CHECK(
       changed([](auto& i) { i.manual.emplace(t::station(1), std::nullopt); }));
+  CHECK(changed([](auto& i) { i.against_tide.insert(LayerId{1}); }));
   CHECK(changed([](auto& i) { i.gauges = {}; }));
   CHECK(changed([](auto& i) {
-    i.without[{.gauge = t::ndbc("PCLF1"), .quantity = Quantity::water_level}]
+    i.without[{.gauge = t::ndbc("PCLF1"), .series = Quantity::water_level}]
         .push_back(days(2020, 9, 1, 30));
   }));
   CHECK(changed([](auto& i) { std::ranges::reverse(i.network_order); }));
@@ -884,13 +1028,16 @@ namespace {
 /// Every station that has the quantity in the rule's order, whatever its
 /// distance from `from`, by going through all of them.
 std::vector<view::Nearby> scan(const view::PairingInputs& inputs,
-                               core::Location from, Quantity quantity,
+                               core::Location from,
+                               const view::ComparedWith& what,
                                const core::TimeRange& time,
                                std::optional<VerticalDatum> datum) {
   using Ranked = std::pair<view::Nearby, std::size_t>;
   std::vector<Ranked> all;
+  const bool tide = std::holds_alternative<view::PredictedTide>(what);
   for (const view::PairingLayer& layer : inputs.layers) {
-    const auto* const series = layer.stations().find(quantity);
+    const auto* const series =
+        tide ? nullptr : layer.stations().find(water_level);
     if (layer.role != view::LayerRole::observations or series == nullptr) {
       continue;
     }
@@ -906,17 +1053,20 @@ std::vector<view::Nearby> scan(const view::PairingInputs& inputs,
       }
     }
   }
+  const view::GaugeSeries asked =
+      tide ? view::GaugeSeries{view::PredictedTide{}}
+           : view::GaugeSeries{Quantity::water_level};
   std::size_t rank = 0;
   view::for_each_listed_provider([&]<class P>() {
     ++rank;
     const io::Catalog<P>& catalog = t::installed_of<P>(inputs.gauges).catalog();
     for (const auto& gauge : catalog.entries()) {
       const view::Offer offer = view::ObservedOf<P>::offer(
-          gauge.caps, quantity,
+          gauge.caps, asked,
           {.range = time, .listed = catalog.header().generated});
       const view::CatalogRef<P> ref{.id = gauge.station.id};
       if (std::holds_alternative<view::NotOffered>(offer) or
-          inputs.without.contains({.gauge = ref, .quantity = quantity})) {
+          inputs.without.contains({.gauge = ref, .series = asked})) {
         continue;
       }
       const auto* const then = std::get_if<view::NotThen>(&offer);
@@ -957,9 +1107,10 @@ std::vector<view::Nearby> scan(const view::PairingInputs& inputs,
 }
 
 /// What the gauges of the worlds say: the one has no level, others none at the
-/// run's time, or none on its datum.
-const std::vector<std::string_view> some_coops{"{}", t::observes_levels,
-                                               levels_on_navd88};
+/// run's time, or none on its datum; some predict the tide.
+const std::vector<std::string_view> some_coops{
+    "{}", t::observes_levels, levels_on_navd88, t::predicts_only,
+    level_and_tide_on_navd88};
 const std::vector<std::string_view> some_usgs{"{}", until_2014, t::gage_height,
                                               heights_on_navd88};
 
@@ -1029,11 +1180,14 @@ view::PairingInputs random_inputs(mov::test::view::SplitMix& random) {
   }
   if (random.below(2) == 0) {
     inputs.without = {
-        {{.gauge = t::ndbc("42010"), .quantity = Quantity::water_level},
+        {{.gauge = t::ndbc("42010"), .series = Quantity::water_level},
          {days(2020, 9, 1, 30)}}};
   }
   inputs.manual = {{t::station(1, 0), std::nullopt},
                    {t::station(2, 0), t::ndbc("42010")}};
+  if (random.below(3) == 0) {
+    inputs.against_tide = {LayerId{random.below(2) == 0 ? 1U : 2U}};
+  }
   return inputs;
 }
 
@@ -1086,7 +1240,18 @@ view::PairingInputs random_wide_inputs(mov::test::view::SplitMix& random) {
   if (random.below(3) == 0) {
     inputs.layers.push_back(t::observations(2, places(1 + random.below(3))));
   }
+  if (random.below(3) == 0) {
+    inputs.against_tide = {LayerId{1}};
+  }
   return inputs;
+}
+
+/// What the water level of `run` is compared with.
+view::ComparedWith what_of(const view::PairingInputs& inputs,
+                           const view::ProjectStationRef& run) {
+  return inputs.against_tide.contains(run.layer)
+             ? view::ComparedWith{view::PredictedTide{}}
+             : view::ComparedWith{water_level};
 }
 
 /// The datum of the run's water level.
@@ -1128,6 +1293,7 @@ TEST_CASE("pairs are those of a scan, in any order of the layers",
   std::array<std::size_t, 4> by_step{};
   std::size_t not_then = 0;       // near, and at another time
   std::size_t passed_nearer = 0;  // for one on the run's datum
+  std::size_t tides = 0;          // compared with the tide
   for (int round = 0; round < 120; ++round) {
     CAPTURE(round);
     const view::PairingInputs inputs =
@@ -1139,7 +1305,7 @@ TEST_CASE("pairs are those of a scan, in any order of the layers",
       REQUIRE(pair_of(reversed, run) == pairing);
 
       const std::vector<view::Nearby> all =
-          scan(inputs, place_of(inputs, run), Quantity::water_level,
+          scan(inputs, place_of(inputs, run), what_of(inputs, run),
                must(view::run_times(inputs, run)), datum_of(inputs, run));
       const auto within = [&all](core::Length radius) {
         return core::filter_map(all, [radius](const view::Nearby& p) {
@@ -1156,11 +1322,12 @@ TEST_CASE("pairs are those of a scan, in any order of the layers",
       }
       const bool some = not reach.empty() and
                         std::holds_alternative<PairedBy>(reach.front().as);
-      REQUIRE(pairing ==
-              (some ? paired_with(reach) : Pairing{view::NoneNear{}}));
+      REQUIRE(pairing == (some ? paired_with(reach, what_of(inputs, run))
+                               : Pairing{view::NoneNear{}}));
       if (some) {
         passed_nearer +=
             std::get<view::Paired>(pairing).nearest_with.has_value();
+        tides += inputs.against_tide.contains(run.layer) ? 1U : 0U;
       }
       const auto nearest =
           std::ranges::min_element(all, {}, &view::Nearby::distance);
@@ -1176,6 +1343,7 @@ TEST_CASE("pairs are those of a scan, in any order of the layers",
   CHECK(std::ranges::all_of(by_step, [](std::size_t n) { return n > 5; }));
   CHECK(not_then > 5);
   CHECK(passed_nearer > 5);
+  CHECK(tides > 5);
 }
 
 TEST_CASE("a gauge has the runs' stations that have it, and no other",
@@ -1192,7 +1360,7 @@ TEST_CASE("a gauge has the runs' stations that have it, and no other",
     std::set<StationRef> observed;
     for (const view::ProjectStationRef& run : run_stations(inputs)) {
       const std::vector<view::Nearby> all =
-          scan(inputs, place_of(inputs, run), Quantity::water_level,
+          scan(inputs, place_of(inputs, run), what_of(inputs, run),
                must(view::run_times(inputs, run)), datum_of(inputs, run));
       std::ranges::transform(all, std::inserter(observed, observed.end()),
                              &view::Nearby::station);
@@ -1207,6 +1375,7 @@ TEST_CASE("a gauge has the runs' stations that have it, and no other",
       for (const view::RunBeside& run :
            view::runs_beside(inputs, gauge, water_level)) {
         REQUIRE_FALSE(run.stations.empty());
+        REQUIRE(run.against == what_of(inputs, run.stations.front().station));
         std::ranges::transform(run.stations, std::back_inserter(inverse),
                                [&gauge](const view::RunStation& s) {
                                  return std::pair{gauge, s.station};

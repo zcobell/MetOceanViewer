@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -46,6 +47,10 @@
 /// 3. the nearest gauge whose catalog entry says that it has it, and has it at
 ///    the time that the run's station covers, where the entry gives times;
 /// 4. the nearest gauge that may have it.
+/// A run whose water level the user compares with the predicted tide has gauges
+/// that predict it as partners, whether they measure or not, and no others
+/// (decision 160).
+///
 /// 2 to 4 are within the tolerance, which is inclusive. So by meters alone
 /// NDBC's record of a CO-OPS gauge cannot win and then have no water level.
 ///
@@ -186,20 +191,25 @@ using GaugeRef =
     core::apply_types<core::map_types<io::CatalogProviders, CatalogRef>,
                       std::variant>;
 
-struct GaugeQuantity {
+struct SeriesOfGauge {
   GaugeRef gauge;
-  core::Quantity quantity;
-  friend auto operator<=>(const GaugeQuantity&, const GaugeQuantity&) = default;
+  GaugeSeries series;
+  friend auto operator<=>(const SeriesOfGauge&, const SeriesOfGauge&) = default;
 };
 /// What gauges had none of when they were asked, and for which times. For a
 /// run's station whose time lies within one of those the gauge is no partner
 /// any more, unless the user chose it; for another it is asked again. That
-/// holds for a gauge whose catalog entry names the quantity too: CO-OPS dates
+/// holds for a gauge whose catalog entry names the series too: CO-OPS dates
 /// none.
 ///
 /// Whoever asks adds to it when the answer is that there is no data, to
 /// ObservedChoice::if_none as well, and never when a request failed.
-using FoundWithout = std::map<GaugeQuantity, std::vector<core::TimeRange>>;
+using FoundWithout = std::map<SeriesOfGauge, std::vector<core::TimeRange>>;
+
+/// The runs whose water level the user compares with the predicted tide, and
+/// not with a measured one (decision 160). One that is gone, or is no run any
+/// more, has no effect.
+using RunsAgainstTide = std::set<LayerId>;
 
 /// All that a pair depends on. Whoever keeps pairs makes these anew when
 /// something may have changed, and has nothing to do where they are equal to
@@ -209,7 +219,8 @@ using FoundWithout = std::map<GaugeQuantity, std::vector<core::TimeRange>>;
 /// - for layersChanged: a layer that came, went, was shown or hidden, and not
 ///   its name or color;
 /// - for a catalog that is installed or cannot be read, the tolerance, the
-///   user's pairs, and a gauge that turned out to have no such data.
+///   user's pairs, a run that is compared with the tide or no longer, and a
+///   gauge that turned out to have no such data.
 ///
 /// What is asked of a gauge depends on more, the time and the user's datum: so
 /// compare the ObservedChoice too.
@@ -219,6 +230,7 @@ struct PairingInputs {
   Gauges gauges{};
   core::Length tolerance = default_pairing_tolerance;
   ManualPairs manual{};
+  RunsAgainstTide against_tide{};
   FoundWithout without{};
   /// Each network once: which comes first of two whose gauges are equally near.
   std::array<Network, every_network.size()> network_order = display_order;
@@ -226,6 +238,17 @@ struct PairingInputs {
 };
 
 // ---- Pairs ------------------------------------------------------------------
+
+/// What a series of a run is compared with: the same quantity, or the tide that
+/// is predicted at the gauge. It says what to ask for (observed_choice), and
+/// that the comparison is "against the predicted tide".
+using ComparedWith = std::variant<core::QuantityId, PredictedTide>;
+
+/// What the series `quantity` of the layer `run` is compared with, as the user
+/// has it. Only a water level is compared with the tide.
+[[nodiscard]] ComparedWith compared_with(const PairingInputs& inputs,
+                                         LayerId run,
+                                         const core::QuantityId& quantity);
 
 /// Which step of the rule a partner is of, in the rule's order.
 enum class PairedBy : std::uint8_t {
@@ -241,6 +264,7 @@ struct Paired {
   StationRef station;
   core::Length distance;
   PairedBy by;
+  ComparedWith against;
   /// The run's datum, where it is why a nearer gauge of the same step is not
   /// the partner: "nearest with NAVD88".
   std::optional<RunDatum> nearest_with{};
@@ -328,13 +352,15 @@ struct RunStation {
 /// first of the run.
 struct RunBeside {
   LayerId layer;
+  ComparedWith against;
   std::vector<RunStation> stations;
   friend bool operator==(const RunBeside&, const RunBeside&) = default;
 };
 
 /// The shown runs that have `observed`, a gauge or a station of a layer of
 /// observations, as their partner for `quantity`, in the layers' order: the
-/// inverse of pairing_of. Empty for a run's station.
+/// inverse of pairing_of. Of a water level some can be compared with what the
+/// gauge measured and others with its tide. Empty for a run's station.
 [[nodiscard]] std::vector<RunBeside> runs_beside(
     const PairingInputs& inputs, const StationRef& observed,
     const core::QuantityId& quantity);
@@ -367,7 +393,8 @@ const RunStation& drawn_station(
 [[nodiscard]] std::optional<core::TimeRange> run_times(
     const PairingInputs& inputs, const ProjectStationRef& run);
 
-/// What to ask of `partner` for `quantity`, from a run's station and from the
+/// What to ask of `partner` for what a run is compared with, which is
+/// Paired::against or RunBeside::against, from a run's station and from the
 /// gauge itself alike. `range` is the time that will be asked for: the
 /// run_times of the selected station, or what the user chose at the gauge.
 /// `picked` is the datum that the user picked last at a CO-OPS station
@@ -377,13 +404,15 @@ const RunStation& drawn_station(
 /// run beside the gauge, in the layers' order, that the gauge has then
 /// (decision 133), else on the gauge's default; the choice says whose datum it
 /// is (DatumBy). A run without a datum, or on its station's own zero (STND),
-/// leaves it to the next.
+/// leaves it to the next. The measured level and the tide are asked for on one
+/// datum: it is that of all runs beside the gauge, whichever they are compared
+/// with.
 ///
 /// Of a station of observations it is its ProjectStation, which asks nothing.
-/// nullopt when `partner` does not have the quantity, or is gone.
+/// nullopt when `partner` does not have it, or is gone.
 [[nodiscard]] std::optional<ObservedChoice> observed_choice(
     const PairingInputs& inputs, const StationRef& partner,
-    const core::QuantityId& quantity, const core::TimeRange& range,
+    const ComparedWith& what, const core::TimeRange& range,
     const std::optional<core::coops::Datum>& picked);
 
 }  // namespace mov::view
