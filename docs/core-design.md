@@ -830,6 +830,9 @@ What the app's query (the Details bar) asks and how each catalog station is type
   `Latest{WindowSpan}` (a preset; it ends at now floored to the minute) or
   `Between{TimeRange}` (Custom). `range_at(range, now)` resolves it and is
   `RangeOutOfBounds` only when the floored end or the begin leaves ±`max_abs_time_ms`.
+  `ResolvedRange` keeps a range with the instants that it was once, for a saved answer: `make`
+  takes no others than the range allows (its own for `Between`, any as long as the span for
+  `Latest`).
   - `coops::Query{range, product, datum}`: `ProductChoice` is a product without its
     datum (the three level kinds, `Meteorological`, `AirGap`). Neither it nor
     `LevelKind` has a default (`ObservedLevel::series` is `Required`), so a query without
@@ -1037,7 +1040,7 @@ times whose steps lie at, just under and just over the limit.
 | Choke point | `nc_status(fn) -> int` (`src/io/netcdf/nc_call.hpp`, private) is the single entry to netCDF-C; `nc_call` passes the status to the non-template `status_to_expected`. `nc_inq_libvers`, `nc_free_string`, `nc_abort` and the destructors' `nc_close` go through it too. In debug builds an `inline std::atomic_flag` (relaxed) detects concurrent and re-entrant entry and asserts: a detector, not a lock. |
 | One handle per file | `File::open` documents it (the library defect in §4.6). Debug builds list the open files **by identity** (`st_dev` / `st_ino`; Windows: volume serial number and file index, written but not compiled), taken when the file is opened, and assert on a second open of the same file whatever the spelling of the path, the working directory, a symbolic or a hard link; a file that cannot be examined (anything but "not there") asserts too. The list is touched only inside the choke point's debug entry check, so a second thread is caught as well; release builds keep no list. Every reader opens its file once and closes it before it returns (`tests/io/test_model_nc_handles.cpp`, `test_station_nc_handles.cpp` count the opens and closes). |
 | Include gate | `#include <netcdf.h>` appears only under `src/io/netcdf/` (CTest `netcdf_include_gate` and `netcdf_include_gate_rejects_violations`, `cmake/CheckNetcdfInclude.cmake`). `nc_max_name = 256` is mirrored in `name.hpp` and `static_assert`ed equal to `NC_MAX_NAME` in `file.cpp`. |
-| Sizes (C12) | `check_slab` runs before any allocation: the rank (`rank_mismatch`), each range against its dimension (`NC_EINVALCOORDS`, `NC_EEDGE`), `checked_product` (`overflow`), then `max_elements` and the result bytes against `max_result_bytes` (`too_large`). `read` and `read_samples` charge the whole slab; `read_blocks` charges each block, so a reader walks a slab of any size with one call. Charges: `read_samples` 16 B per `Sample` plus one block of the raw type; `read_char_rows` 2 B per char (read, then copied) plus `rows × sizeof(std::string)`, and `rows <= max_elements`; `read_strings` `n × sizeof(std::string)` up front, then each string's bytes. The zero-fill of `read<T>`'s result vector is not charged (not measured). |
+| Sizes (C12) | `check_slab` runs before any allocation: the rank (`rank_mismatch`), each range against its dimension (`NC_EINVALCOORDS`, `NC_EEDGE`), `checked_product` (`overflow`), then `max_elements` and the result bytes against `max_result_bytes` (`too_large`). `read` and `read_samples` charge the whole slab; `read_blocks` charges each block, so a reader walks a slab of any size with one call. Charges: `read_samples` 16 B per `Sample` plus one block of the raw type; `read_char_rows` 2 B per char (read, then copied) plus `rows × sizeof(std::string)`, and `rows <= max_elements`; `read_strings` `n × sizeof(std::string)` up front, then each string's bytes, after each block of `string_slab_elements`. The zero-fill of `read<T>`'s result vector is not charged (not measured). |
 | Cancellation | Bulk reads go in blocks of `rows_per_block(slab, limits.slab_elements)` outer indices (a block is larger only when one outer index alone is) and poll the `StopToken` before each (`Cancelled`). The data reads therefore return `io::Error`; everything else `NcError`. |
 | Paths (Windows) | netCDF-C 4.9.3 reads its `char*` path in the **active code page** (`libdispatch/dpathmgr.c`, `NCpath2utf8` in `nc4_H5Fopen` / `nc4_H5Fcreate`), unless the process runs with the UTF-8 code page. `detail::nc_path` (`netcdf/path.cpp`) returns the native bytes on POSIX (tested with a Latin-1 name); on Windows it converts to the ACP with `WC_NO_BEST_FIT_CHARS`, falls back to the 8.3 short name, and otherwise reports `WrapperFault::unrepresentable_path`. The application manifest therefore sets `activeCodePage = UTF-8` and `longPathAware = true` (`docs/packaging.md`, Windows). None of this has run on Windows (§1.4). |
 | Close policy | A failed `nc_close` is **never followed by `nc_abort`**: the NC4 close path frees state in its release phase without nulling it (`libhdf5/hdf5internal.c`), and `NC3_close` frees before it returns a sync error (`libsrc/nc3internal.c`), so an abort after a failed close frees twice (a debug HDF5 asserts, a release one segfaults; the test "a close that fails while netCDF-C releases the file does not crash" reproduces it). The id is given up instead: `close()` reports `NcError{close}` and netCDF-C keeps that file's entry, **one leaked id per failed close**, the accepted cost. Write handles sync first: `NewFile::finish` calls `nc_sync` (in define mode that runs enddef first); a failed sync has released nothing, and in memory it means that there is none left (§4.4); then the file's bytes are copied out, and `nc_close` with the rule above. The file is in memory (§4.4), so none of these can meet a full disk. |
@@ -1271,7 +1274,7 @@ Rules for this section:
   non-regular file → `open` / `invalid_argument`; over `max_text_bytes` → `size` /
   `file_too_large` (before allocating); otherwise the real `errno`, never a zero code.
   `read_file_prefix(path, max_bytes)` is the same open and checks for a sniff, with no
-  size limit. B3 test: copy the fixture, chmod 0444, assert opening for write *fails*
+  size limit; `detail::InputFile` (private) is that open file, read in pieces. B3 test: copy the fixture, chmod 0444, assert opening for write *fails*
   (SKIP as root), then read.
 - Text helpers live in `src/io/include/mov/io/detail/` (not `src/io/detail/`: the tests
   and fuzz targets include them; they are not API): `text.hpp` (`core::ascii::next_word` and
@@ -1898,6 +1901,61 @@ nlohmann. It parses nothing, so it has no fuzz target. The tests compare a golde
 checking values exactly and properties in order, for 2,000 seeded random points and the
 extremes of a double.
 
+### 5.11 Sessions — `session.hpp` (Phase 6 P3)
+
+The format is normative in [`session-format.md`](session-format.md), its use in
+[`phase6-design.md`](phase6-design.md) §6. `SessionFile` is the file's contents as plain values
+of io and core: `app` maps its own types to them. Its data are nested (a layer owns its table or
+its marks, an answer its series), so the places by which the text names axes and layers' data are
+not in it; `core::Shared<T>` (`shared.hpp`) holds the data, is never null and compares by value, so
+a snapshot copies no samples. The instants that a range was go with it as a
+`core::ResolvedRange` (`provider/query.hpp`), which cannot hold others than the range allows.
+
+- **Writing** (`session_write.cpp`): `check_session` first, then one line after the other through
+  `GzipSink` (`gzip.hpp`) into `write_file_atomic`'s stream. What `check_session` lets through
+  can be read back, and what is read can be written (`test_session_laws.cpp`, on sessions made up
+  from fixed seeds); `session_load` is the memory that the limits count.
+- **Reading** (`json/session_*.cpp`): `detail::LineSource` unpacks a line at a time with
+  `GunzipPieces`, plain text or gzip, each within its limit. `LineDecoder` makes values of each line
+  by itself; `SessionBuilder` (`session_read.cpp`) puts them together: which line may come next,
+  whether the places are there, and what it takes in memory, counted before it is made.
+  A `series` line that is spelled as the writer spells one is read without the JSON parser
+  (`json/session_series.cpp`), which is where opening a session spends its time; every other line is
+  the parser's, verdict and column included. `fuzz_session_series` holds the two to the same bits.
+- **A newer minor version**: `json::Fault::unknown_word` marks a word the reader does not know. It
+  goes up to the smallest part that can be left out whole (a layer, an answer, a station);
+  everything else is an error there too.
+- The catalog reader and the session reader share `json/decode.hpp` (`Decoder`, `Unknowns`,
+  `identify`), their writers `json_blocks.hpp`.
+
+---
+
+### 5.11 v4 sessions — `legacy_session.hpp`, `legacy_path.hpp` (Phase 6 P6)
+
+The contract is in the headers, the format in `docs/legacy-formats.md` §10. Decisions behind them:
+
+- **A default is never passed off as the file's value.** No variable, or an empty text: the version did
+  not know the setting or had nothing to say, so the optional is empty. There and unusable: empty too,
+  and an entry in the row's `unusable`. Whoever needs v4's default writes the `value_or`. A calibration
+  with one half unusable is none. A row without a file is a `RowFault`, and the other rows stand.
+- **Damage costs the variable it is in.** An optional variable that is not v4's or cannot be read gives
+  one warning and an entry in every row; the session still reads. A cancellation and `too_large` end the
+  reading, and so does an error in the dimension or the file names.
+- **Paths are text until the end.** Whether a path may be opened is decided on the stored text by our own
+  rules, for both systems, not by `std::filesystem`, which knows only the system it runs on (and
+  libstdc++'s `generic_string` drops one of two leading slashes). A path on another server than the
+  session's is `NetworkFile`, a different alternative from `OpenableFile`, so an importer cannot open one
+  without having written the case. Server and share are the root of the session's folder however it is
+  spelt (`\\server\share`, `\\?\UNC\server\share`), so no `..` leaves them; a folder whose root is not
+  known has no relative files.
+- **One string per read** (`ReadLimits::string_slab_elements = 1`): netCDF-C copies a string before its
+  length can be asked, and rows of a small file can all refer to one long string. Numbers are read whole.
+  10,000 rows, the most that are read, take 1.3 s in a debug build.
+- **Chunks of more than 10,000 elements are refused** before a read (`too_large`): a chunk is read and
+  decompressed whole. A file of 249 KB with 100 rows and its time shifts in one chunk of 128 MiB took
+  75 s and 152 MiB when it was read number by number; it is refused in 7 ms, at 18 MiB.
+- **The time shift is rounded** to milliseconds; v4 cut, which made 4.1 h one millisecond short.
+
 ---
 
 ## 6. Layout and dependencies
@@ -1924,7 +1982,7 @@ src/io/include/mov/io/
   error.hpp warning.hpp read.hpp read_limits.hpp text_file.hpp cf_time.hpp projection.hpp
   netcdf/{name,types,masking,file}.hpp netcdf_library.hpp
   imeds.hpp csv_export.hpp | adcirc_ascii.hpp hwm_file.hpp | adcirc_netcdf.hpp dflow.hpp
-  station_netcdf.hpp file_type.hpp
+  station_netcdf.hpp file_type.hpp session.hpp
   detail/                 text helpers, reporting, atomic file, station groups (private; public only for the tests)
 src/io/*.hpp              the netCDF readers' shared parts (model_netcdf.hpp, station_netcdf_*.hpp, netcdf_kind.hpp; private)
 src/io/netcdf/            file.cpp, nc_call.hpp, ... — the ONLY place that includes <netcdf.h>
@@ -2019,6 +2077,8 @@ right operand's, the `shift_time` overflow limit off by one.
 | csv_export | golden; quoting incl. `;`; `=SUM(A1)` station name → `'=SUM(A1)`; `-1.5` value **not** prefixed; Missing/Dry status; ms timestamps and years outside 0000–9999; multi-column table; daily (`test_daily_text_formats.cpp`): the `date` golden with `statistic` and `sublocation`, no element, years outside 0000–9999, streaming over several chunks; IMEDS refuses daily values (`unsupported_cadence`, no file) |
 | file_type | each fixture, by content only (a renamed file is still found); v5 / foreign / legacy / other-format; CRMS-like; HDF5 user block; truncated netCDF → `Error`; `to_token` |
 | projection | 4326 passthrough; 26915 point (1e-7°) against `utm_reference.py`; Web Mercator; unknown, vertical and geocentric codes; `database_unavailable`; the approximation warning (NAD83 4 m, WGS 84 exact, a ballpark point); `MOV_PROJ_DATA`; a `std::thread` per `Projector` |
+| session | the words of 1.0, pinned; round trips by value and by text of a session with every member and of one with none; the 1.0 files of `tests/fixtures/io/session/`; line 1's limit and that of every other; versions, `requires`, an unknown member in every object and an unknown line in every place; what is left out of a newer file, and what refers to it; cut at every byte, packed or not; each line missing, twice, exchanged; about 60 single damages with their codes; gzip and axis bombs; every refusal of the writer; a save stopped at every poll; hidden: a year of 200 stations (`bench_session.cpp`) |
+| gzip in pieces | `test_gzip_pieces.cpp`, `test_line_source.cpp`: the same as `gunzip` at every size of piece, its errors with their bytes; lines within and past their limits |
 | read chain | `test_read_chain.cpp` compile-time type check plus the runtime runs (§5.0) |
 
 ### 7.3 Fixtures
@@ -2092,8 +2152,9 @@ right operand's, the `shift_time` overflow limit off by one.
 | B11 | dflow, cf_time | N18 | imeds writer |
 | B12 | nc `find_*`, dflow | N19 | spans + hardening; `StationTable` |
 | B13, B14 | series_ops `extent` | N20 | hwm_file |
-| B15 | nc `put_*`; station_nc | B19 | atomic writes (session test in Phase 6) |
-| B16, B26, N15, N21, N22 | retired with CRMS (D7) | B17, B18, B20–B25 | later phases |
+| B15 | nc `put_*`; station_nc | B19 | atomic writes; nothing writes `.mvs`, and legacy_session reads what a failed save left |
+| B16, B26, N15, N21, N22 | retired with CRMS (D7) | B20, B21, B22 | legacy_session, legacy_path (B21: the handle test and ASan) |
+| | | B17, B18, B23–B25 | later phases |
 
 ### 7.5 Fuzzing (D21)
 
@@ -2121,6 +2182,8 @@ is no nightly run.
 | `fuzz_parse_adcirc_ascii` (3-byte prefix: kind, station count, selection mask) | column lengths == axis length; times strictly increasing; a subset parse is a view of the full parse, or holds the same records plus at most one more when the whole dropped a cut-off record (a damaged line of an unselected station ends the whole's last record, not the subset's); only a reordered axis is skipped |
 | `fuzz_parse_adcirc_station_file` | `size() == count`; valid locations |
 | `fuzz_parse_hwm_csv` (1-byte unit prefix) | valid locations; finite `Wet` within bounds |
+| `fuzz_legacy_path` | a result on a server other than the session's is never `OpenableFile`, whatever the text and however the folder is spelt; no `..` left under a root; the file name is one plain name |
+| `fuzz_legacy_session` | the bytes choose, per variable of v4's writer, presence, type, shape, how much is written, texts and numbers: a file of v4's structure reads, and has no `skipped_variable`; every value keeps the header's promises; no allocation above 256 MB |
 | **`fuzz_station_netcdf_structure`** | the first byte picks a template (free schema, v5 orthogonal or incomplete (one time in three a daily file, SN §16; one daily template in two with `sublocation` rows, hostile one time in five: a
 leading blank, 129 bytes, invalid UTF-8, an embedded NUL), foreign orthogonal / incomplete / contiguous / indexed / single, legacy, ADCIRC, D-Flow); the rest spoil it (a missing variable, another type, a vocabulary attribute, a huge dimension on a chunked variable, a classic file, a decoy time-units variable, a data variable labeled `time`). The schema is written with netCDF-C, then `detect_file`, `inspect_station_netcdf`, `read_station_netcdf` and `read_daily_station_netcdf` (boundary and whole padding), and the ADCIRC and D-Flow inspect and read run with small `ReadLimits` (16384 elements, 4 KiB attributes, 4 MiB results). Law: no crash, UB or hang; no allocation over 256 MB (`__asan_default_options` sets `max_allocation_size_mb`); the tables are consistent (columns as long as times, times increasing, inspect equals read in origin, stations and schema, the file holds at least what a read returns; a daily read succeeds only where `read_station_netcdf` says `unsupported_cadence` with subject `local_calendar_day`, and agrees with the catalog; not
 every such file reads, since the daily read also checks the samples); `detect_file` agrees with the origin the reader reports and never names a station kind the reader refuses; **a template no byte spoiled is a valid file** that must read back as the ids, times and values written, and that netCDF-C must take whole (a template it refuses in part fails as the fuzzer's own bug). `MOV_FUZZ_TRACE=1` prints whether an input is exact; `MOV_FUZZ_SCRATCH` moves the file to a faster directory (on NFS an execution took about 60 ms instead of 15). Runs (about 16 executions per second): 180 s clean (2981 runs); 300 s found the legacy template's per-station units and datum, now counted as spoiled; 300 s clean (4984 runs, peak RSS 264 MB); 600 s clean (9119 runs, peak RSS 279 MB); a later run found the legacy template in a classic file, whose int64 times netCDF-C refused, so the file had no `time_station_0001` and `detect_file` rightly called it `unsupported_netcdf`: the template now writes int seconds there (seed `legacy_classic_clean`); then 300 s clean (4912 runs, peak RSS 267 MB) and 600 s more on that corpus clean (10053 runs, peak RSS 335 MB). P5b (daily templates, 2026-10-16): a 300 s run clean (4375 runs, peak RSS 263 MB); with the sublocation rows a run found netCDF-C 4.9.2 leaking the 8 bytes of a refused `_FillValue` of another type than its variable (`nc4_put_att`, the fuzzer's own writer): the writer now refuses those itself (seed `v5_fill_value_other_type`); then 331 s clean (4521 runs, 13 per second, peak RSS 221 MB), and 331 s clean again after the review round on v5 137db451 (4607 runs, 13 per second, 659 new units, peak RSS 285 MB). |
@@ -2172,7 +2235,7 @@ trigger is "iff any sample of the column is Dry" (§8.2); `VerticalDatum` includ
   may need it; Phase 3 shifts no provider series client-side).
 - Rotating grid-relative vector components by the meridian convergence (D28).
 - A column-wise vector derivation in core (§5.5).
-- The `.mvs` importer (Phase 6).
+- The `.mvs` importer (Phase 6). Its reader is built: §5.11.
 - Fuzzing netCDF from memory bytes (v5.x; the structure fuzzer covers schemas).
 
 Resolved by the Phase 3 design (`docs/providers-design.md`; the core parts built in WP

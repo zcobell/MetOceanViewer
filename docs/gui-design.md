@@ -568,7 +568,7 @@ marked ★ and ★★):
 | `Query` | `fetchAsked` ("Fetch range") | `SelectionFetch` |
 | `SelectionFetch` | calls `Query::adopt(id, SiteSeries)` ★ | `Query` (USGS menus; emits neither signal) |
 | `SelectionFetch` | `started`, `progressed`, `outcome`, each with its generation | `Details` |
-| `Details` | `retry()`, `cancel()` | `SelectionFetch` |
+| `Details` | `retry()`, `cancel()`, `showSaved()` | `SelectionFetch` |
 | any view-model | `post(Toast)` | `NotificationListModel` |
 | `Appearance` | `dark`, `reduceMotion`, `frosted` | `Tokens` inputs (bound once in `Main.qml`; `frosted` from G8) |
 | `ui::tell_renderer` | whether the renderer is a GPU | `Tokens.motion` (through `Main.qml`, §6.7) |
@@ -664,7 +664,16 @@ Two objects share the work:
 - **`cancel()`** (the panel's button) stops the fetch in flight, or the restart due this turn, with
   the outcome `Cancelled`. It does nothing when neither is there. What `Details` shows then is in
   §4.7.
-- **`retry()`** restarts now, with the current selection and query.
+- **`retry()`** restarts now, with the current selection and query, from the network.
+- **The open session's answers** (`app::SavedAnswers`, `docs/phase6-design.md` §5). A restart asks
+  the table for the query's `view::Question` first. With an answer it sends nothing and ends
+  `Restored{answer}`, which has no `started`; a USGS site's saved series go to `Query::adopt` on the
+  way.
+  - While an answer is shown, an edit restarts only if it makes another question. So neither a
+    catalog that lands nor the time sends a request.
+  - `retry()` asks the network, and so does "Fetch" for a range that was not over when the answer was
+    fetched; that holds until the question is another. `cancel()` and `show_saved()` give the answer;
+    a `Fetched` outcome ends it, so older data never take the place of newer ones.
 
 **`StationFetch`:**
 - **Requests.** `start(EditedRequest, now)` stops the fetch in flight and makes the request.
@@ -1002,13 +1011,18 @@ one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
   `offers_nothing`, for the Parameter field's words), `CoopsChoice`, `UsgsChoice` or
   `NdbcChoice`. A `CoopsChoice` holds the station's menus and one chosen row of each, so
   every product and datum it holds is one the station offers. Its only constructors are
-  `start` (the defaults) and `relisted` (a refreshed catalog). `NdbcChoice::column` is a row
+  `start` (the defaults), `wished` (a session's choice) and `relisted` (a refreshed catalog). A
+  station without its menus keeps the choice it had, or was opened with, as a wish
+  (`CoopsUnlisted::wish`, `UsgsChoice::wish`), and gets it when the menus come. If the catalog
+  offers it no more, the default takes its place and `goneNote` says what is gone, until the user
+  chooses. `NdbcChoice::column` is a row
   of `ndbc_column_menu` (`view::NdbcColumn`): a display choice kept in the station's choice
   because it starts anew with each station. The range carries over to the next station. A session
   starts at the 3-day preset (decision 150); v4 started at the last day. The CO-OPS datum the user
   picked last (`Query::picked_datum`) carries over too, also to a station that joins the
   comparison. A station that does not serve it starts at its default, and the pick is kept for the
-  next one (decision 153).
+  next one (decision 153). A session's datum is the choice of its station and not a pick: it
+  carries over to no other one.
 - **Menus.** Computed from the state when read (`view::product_menu`, `datum_menu`: rows
   of a label and a detail, and the chosen row). The datum menu lists the `coops_datum_menu`
   rows the station serves: the tidal datums high to low, then NAVD88, STND and IGLD85. The
@@ -1156,6 +1170,10 @@ Project stations select the same way. Their Details come from memory, with no fe
   with its chart as it was left (`docs/chart-design.md` §6.2), if that still answers the current
   query: `view::edited_request` must make the same request for both (the NDBC column is not part of
   a request). Otherwise the state is `Cancelled`, which offers Retry.
+- **A session's data** (`Restored`, §4.3) are shown as a fetch's are. The footer says when they were
+  fetched, "Saved Dec 20, 14:05". A message that comes after newer data were asked for offers "Show
+  the saved data" beside Retry (`canShowSaved`, `showSaved()`). Saved data that are shown again in
+  place of newer ones have Retry beside "Saved …".
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
   predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and

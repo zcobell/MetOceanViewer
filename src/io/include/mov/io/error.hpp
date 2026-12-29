@@ -81,6 +81,9 @@ enum class ParseErrc : std::uint8_t {
   /// `column` the byte offset into the compressed body; the context names
   /// the reason.
   bad_gzip,
+  /// A line that the format has elsewhere, or a second time (a session,
+  /// docs/session-format.md).
+  wrong_order,
 };
 
 namespace detail {
@@ -257,6 +260,11 @@ enum class FormatErrc : std::uint8_t {
   // station catalog, continued
   unknown_provider,  // a catalog of a network this reader does not know,
                      // a newer program's (subject: its token; decision 115)
+  // session (docs/session-format.md)
+  unsupported_feature,  // what the file says one must know to read it, and
+                        // this reader does not (subject: its name)
+  over_limit,           // a writer: more than a session may hold (subject:
+                        // of what; index: the layer, or the like)
 };
 
 /// A file that parses but does not mean what its format requires.

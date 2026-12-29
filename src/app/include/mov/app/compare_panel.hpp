@@ -130,6 +130,9 @@ class ComparePanel : public QAbstractListModel {
   Q_PROPERTY(QString unitLine READ unitLine NOTIFY wordsChanged FINAL)
   /// "3 of 4 stations loaded".
   Q_PROPERTY(QString loadedText READ loadedText NOTIFY wordsChanged FINAL)
+  /// "Saved Dec 20, 14:05" while a station shows data of the open session, the
+  /// oldest of them; empty otherwise.
+  Q_PROPERTY(QString savedText READ savedText NOTIFY wordsChanged FINAL)
   Q_PROPERTY(bool allLoaded READ allLoaded NOTIFY wordsChanged FINAL)
   /// The chart has a line, shown or hidden.
   Q_PROPERTY(bool hasChart READ hasChart NOTIFY wordsChanged FINAL)
@@ -259,6 +262,7 @@ class ComparePanel : public QAbstractListModel {
   [[nodiscard]] QString heading() const;
   [[nodiscard]] QString unitLine() const;
   [[nodiscard]] QString loadedText() const;
+  [[nodiscard]] QString savedText() const;
   [[nodiscard]] bool allLoaded() const;
   [[nodiscard]] bool hasChart() const;
   [[nodiscard]] QString noChartText() const;

@@ -98,6 +98,7 @@ mov_add_module(
         quit_guard.cpp
         refresh_toasts.cpp
         release_check.cpp
+        saved_answers.cpp
         saved_stations.cpp
         search_fold.cpp
         secret_store.cpp
@@ -175,6 +176,7 @@ mov_add_module(
         include/mov/app/range_field.hpp
         include/mov/app/quit_guard.hpp
         include/mov/app/release_check.hpp
+        include/mov/app/saved_answers.hpp
         include/mov/app/saved_stations.hpp
         include/mov/app/selection.hpp
         include/mov/app/selection_fetch.hpp

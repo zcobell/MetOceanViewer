@@ -428,14 +428,49 @@ Table columns (`session.cpp:130-146,770-800`): 0 file base name (+checkbox), 1 n
 - Rows whose `ntimeseries` read count differs from var length -> error.
 - Dates: only the date of start/end used (time part dropped); round-trip keep full string.
 
+As built (`io::read_legacy_session`; docs/phase6-design.md §7): the required set is the one of A18, a
+row's status is `expected<LegacyRow, RowFault>`, and a setting that is there and unusable is listed in
+the row, without a value. Further:
+- The dates are kept as stored, time of day included. The picker held days; the last one is stored at
+  23:59:59 or, by version 4 and by early ones, at 00:00:00, and then nothing after that instant was
+  drawn. Both forms are in §10.4's files. v4 compared the dates with each value's time before the x shift
+  (`usertimeseries.cpp:219`), in the computer's time zone.
+- `stationfile` can be `"."`, Qt 5's `relativeFilePath` of an empty text. It means none.
+- The cold start was written for every row, with the time the file was added as its default: it says
+  something only for ADCIRC files.
+- A save that failed left numbers at netCDF's fill value and strings NULL.
+- Numbers went through the table as text with six significant digits (`QString::number`), so a factor
+  reads back as exactly the double of its six digits.
+- Files before February 2015 have absolute paths; so has any file on another Windows drive or on a
+  server.
+
 ### 10.3 Save — intended
 Write to temp file in same dir then atomic rename **[B19]** (legacy deletes the old file first, `:101`); on any error leave the old file intact, remove temp; RAII `ncid` [B5]; write all variables of §10.1 incl. int `filetype`; precision stays `3` unless owner changes; relative paths via `std::filesystem::relative` with fallback to absolute when no relative path exists; plot-title etc. possibly empty strings.
 Note legacy save/open asymmetry: save writes column **10** (full) path as stationfile, open fills col 9 (base name) and col 10 (resolved path).
 
+Not built: v5 writes no `.mvs` (docs/phase6-design.md §7).
+
 ### 10.4 Why the committed fixtures fail to load — **[B22]**
 `MetOceanViewer/function_tests/SessionFiles/session_read_test_{new,old}Format.mvs` (see §12): both lack `timeseries_epsg`, `timeseries_dflowvar`, `timeseries_layer`, `timeseries_linestyle`; the old file also lacks `timeseries_checkState`. `Session::open` aborts at the first **required** missing var: `nc_inq_varid(..."timeseries_epsg")` (`session.cpp:478`) returns `NC_ENOTVAR` -> `NETCDF_ERR` shows a modal "Error Saving File" dialog and returns 1 (before the `checkState`/`linestyle` optional logic is even reached, and before any row is read). Additionally `timeseries_filetype` is NC_STRING in both; the untyped `nc_get_var1(…, &mydataint)` (`:570`) would copy an 8-byte `char*` into an `int[1]` (stack overwrite). Expected result with intended behavior: 2 rows each; new format: checkState {1,0}, old: {1,1}; both: names {MLLW, MSL}, colors {#00ff00,#ff0000}, xshift {6,5}, yshift {2,3}, units {3.28084,1}, coldstart {"2015-08-02 00:15:32","2015-08-02 00:15:59"}, filetype IMEDS, files `../ReadIMEDS/{mllw,msl}.imeds`, title "IMEDS Read Test", x label "Date (GMT)", y label "Water Surface Elevation (ft)", precision 3, start 2015-07-01 00:00:00, end 2015-08-02 23:59:59 (new) / 2015-08-02 00:00:00 (old), ymin=ymax=0, autodate=autoy=1.
 
-Tests: both fixtures load with exact values above; synthetic session with all variables; session lacking only `linestyle`; int-typed filetype; save/open round trip; save failure (read-only dir) leaves old file byte-identical [B19]; absolute path round trip [B20]; leak test under ASan/LSan for string reads [B21]; zero-row session; 0-length strings.
+### 10.5 The kinds v4 wrote (A19; from the sources of each release)
+
+| Written by | `timeseries_filetype` |
+|---|---|
+| 2.x | string: `NETCDF` (ADCIRC netCDF), `ADCIRC` (ADCIRC ASCII), `IMEDS` |
+| development of 3.0.0 (alphas, betas) | string: `NETCDF-ADCIRC`, `NETCDF-DFLOW` (also spelt `NETCDf-DFLOW`), `ASCII-ADCIRC`, `ASCII-IMEDS`; for a week the number below as text |
+| 3.0.0, 3.0.1 | int: -99990 ADCIRC netCDF, -99991 D-Flow, -99992 ADCIRC ASCII, -99993 IMEDS, -88888 error |
+| 3.0.2 | int: 0 ADCIRC netCDF, 1 D-Flow, **2 ADCIRC ASCII, 3 IMEDS, 4 error** |
+| 3.1.0 and later | int: 0 ADCIRC netCDF, 1 D-Flow, 2 generic netCDF, 3 ADCIRC ASCII, 4 IMEDS, 5 error |
+
+Nothing in a file tells which release numbered it. A later one opens a session of 3.0.2 and saves it
+with the number unchanged (`session.cpp:137,326`), so what only later releases write, such as
+`timeseries_linestyle` (since 4.4.0), proves nothing. So 2 and 3 always have two readings, and the reader
+gives both as equals (`LegacyKindHint`).
+
+### 10.6 Tests
+
+Both fixtures load with the exact values of §10.4; synthetic session with all variables; session lacking only `linestyle`; int-typed filetype; save/open round trip; save failure (read-only dir) leaves old file byte-identical [B19]; absolute path round trip [B20]; leak test under ASan/LSan for string reads [B21]; zero-row session; 0-length strings.
 
 ---
 
@@ -517,7 +552,7 @@ Fixture generation: `tools/` gets a C++ (or `ncgen` CDL via vcpkg `netcdf-c` too
 
 ## 13. Resolved/open items (owner input needed, flagged `A#` above)
 
-A1 IMEDS tz token; A2 null token for IMEDS data; A3 IMEDS write precision (`%10.4e` vs round-trip); A4 default station name base (0/1); A5 use ADCIRC netCDF `station_name`; A6 verify real D-Flow FM `time:units` strings; A7 generic EPSG default when absent; A8 collapse internal whitespace in station names; A9 accepted station-numbering patterns; A10 missing `referenceDate`; A11 single new generic-netCDF dialect definition; A12 HWM header line tolerance; A13 dry threshold (-999 chosen); A14 population vs sample σ (sample, by decision 17); A15 golden HWM numbers via independent script; A16 CRMS unknown time zone handling; A17 datum shift semantics (native-datum only); A18 session required set; A19 legacy string filetype vocabulary.
+A1 IMEDS tz token; A2 null token for IMEDS data; A3 IMEDS write precision (`%10.4e` vs round-trip); A4 default station name base (0/1); A5 use ADCIRC netCDF `station_name`; A6 verify real D-Flow FM `time:units` strings; A7 generic EPSG default when absent; A8 collapse internal whitespace in station names; A9 accepted station-numbering patterns; A10 missing `referenceDate`; A11 single new generic-netCDF dialect definition; A12 HWM header line tolerance; A13 dry threshold (-999 chosen); A14 population vs sample σ (sample, by decision 17); A15 golden HWM numbers via independent script; A16 CRMS unknown time zone handling; A17 datum shift semantics (native-datum only); A18 session required set (resolved: §10.2); A19 legacy string filetype vocabulary (resolved: §10.5).
 
 ---
 

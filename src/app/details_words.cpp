@@ -13,13 +13,17 @@
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/cancelled.hpp"
+#include "mov/core/datum.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/gate.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/io/error.hpp"
+#include "mov/view/coops_menus.hpp"
+#include "mov/view/menu_rows.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace mov::app {
@@ -310,6 +314,22 @@ Message unlisted_words(view::UnlistedReason reason) {
                                   "station."),
           .body = {},
           .details = {}};
+}
+
+QString gone_label(const view::NoLongerOffered& gone) {
+  return std::visit(
+      core::Overloaded{
+          [](const core::coops::ProductChoice& product) {
+            const auto row = view::row_of(view::coops_product_menu, product,
+                                          &view::CoopsProductRow::choice);
+            // No menu has it: it is a session's, of another version.
+            return row ? to_qstring(view::coops_product_menu[*row].label)
+                       : QStringLiteral("the saved parameter");
+          },
+          [](core::coops::Datum datum) {
+            return to_qstring(core::to_string(core::coops::to_vertical(datum)));
+          }},
+      gone);
 }
 
 }  // namespace mov::app

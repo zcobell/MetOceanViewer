@@ -236,6 +236,11 @@ class AppState : public QObject {
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
     return selection_fetch_;
   }
+  /// The open session's answers, for whoever restores one: fill it before the
+  /// query and the comparison are told of what to show.
+  [[nodiscard]] SavedAnswers& saved_answers() noexcept {
+    return saved_answers_;
+  }
   /// The compared stations; its panel shows them to QML.
   [[nodiscard]] Compare& compare() noexcept { return compare_; }
   /// The composition starts it when the window is first exposed (§4.5).
@@ -246,7 +251,9 @@ class AppState : public QObject {
  private:
   /// Where every station is found.
   [[nodiscard]] StationSources stations() noexcept {
-    return {.catalogs = station_layers_, .projects = project_layers_};
+    return {.catalogs = station_layers_,
+            .projects = project_layers_,
+            .answers = &saved_answers_};
   }
 
   /// The connections between the parts, once all stand.
@@ -257,6 +264,7 @@ class AppState : public QObject {
   NotificationListModel notifications_;
   StationLayers station_layers_;
   ProjectLayerListModel project_layers_;
+  SavedAnswers saved_answers_;
   MapCamera map_camera_;
   MapboxSetting mapbox_;
   MapSettings map_settings_;

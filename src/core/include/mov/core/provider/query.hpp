@@ -81,6 +81,50 @@ struct RangeOutOfBounds {
       range);
 }
 
+/// Instants that a query range was not.
+struct OtherInstants {
+  friend constexpr bool operator==(OtherInstants, OtherInstants) = default;
+};
+
+/// A query range with the instants that it was when it was asked: a Between is
+/// its own, and a Latest was as long as its span. When that was is not checked.
+class ResolvedRange {
+ public:
+  [[nodiscard]] static constexpr std::expected<ResolvedRange, OtherInstants>
+  make(const QueryRange& range, const TimeRange& at) {
+    const bool agree = std::visit(
+        Overloaded{
+            [&at](const Latest& latest) {
+              // A span is positive, and unsigned nothing overflows.
+              return detail::positive_distance(
+                         at.begin().time_since_epoch().count(),
+                         at.end().time_since_epoch().count()) ==
+                     static_cast<std::uint64_t>(latest.span.duration().count());
+            },
+            [&at](const Between& between) { return between.range == at; }},
+        range);
+    if (not agree) {
+      return std::unexpected{OtherInstants{}};
+    }
+    return ResolvedRange{range, at};
+  }
+
+  [[nodiscard]] constexpr const QueryRange& range() const& noexcept {
+    return range_;
+  }
+  [[nodiscard]] constexpr const TimeRange& at() const& noexcept { return at_; }
+
+  friend constexpr bool operator==(const ResolvedRange&,
+                                   const ResolvedRange&) = default;
+
+ private:
+  constexpr ResolvedRange(const QueryRange& range, const TimeRange& at) noexcept
+      : range_{range}, at_{at} {}
+
+  QueryRange range_;
+  TimeRange at_;
+};
+
 /// Why a query is not sent, whatever the provider: its range does not fit,
 /// or the station does not offer its product (CO-OPS) or series (USGS).
 /// The Details panel's message says it. Each make_request returns a narrower

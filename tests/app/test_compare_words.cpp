@@ -55,7 +55,9 @@ namespace view = mov::view;
                    .measure = measure,
                    .source = QStringLiteral("NOAA CO-OPS"),
                    .published = published,
-                   .cut_at_today = cut_at_today},
+                   .cut_at_today = cut_at_today,
+                   .not_refreshed = std::nullopt,
+                   .gone = std::nullopt},
                   QLocale::c(), QTimeZone::utc(), chart::t0);
 }
 
@@ -91,7 +93,8 @@ TEST_CASE("a row without a line says why, in a few words",
       {.standing =
            app::Unlisted{
                .station = {.station = gauge,
-                           .reason = view::UnlistedReason::not_in_catalog}},
+                           .reason = view::UnlistedReason::not_in_catalog,
+                           .wish = std::nullopt}},
        .state = "NOAA CO-OPS doesn't list this station."},
       {.standing = app::NotOffered{.problem = core::RangeOutOfBounds{}},
        .state = "That time range is too far out."},
@@ -141,6 +144,39 @@ TEST_CASE("a row notes what its line or its absence does not say",
             .note.startsWith("NOAA publishes hourly water levels only once"));
 }
 
+TEST_CASE("a row notes what was asked for in vain", "[app][compare_words]") {
+  app::compare_words::RowSubject subject{
+      .standing = app::Drawn{.series = chart::shown(chart::gauge_specs()[1])},
+      .range = std::nullopt,
+      .measure = Measure::observed,
+      .source = QStringLiteral("NOAA CO-OPS"),
+      .published = view::Published::at_once,
+      .cut_at_today = false,
+      .not_refreshed = app::Unanswered{app::Cancelled{}},
+      .gone = std::nullopt};
+  const auto note = [&subject] {
+    return row_text(subject, QLocale::c(), QTimeZone::utc(), chart::t0).note;
+  };
+  const QString cancelled = said(app::Cancelled{}).state;
+  REQUIRE_FALSE(cancelled.isEmpty());
+  CHECK(note() == "Not refreshed: " + cancelled + " · Predicted only");
+  subject.not_refreshed = app::Failed{
+      .failure = {.error = fetch::TaskFailed{}, .unit = std::nullopt}};
+  const QString failed =
+      said(*std::get_if<app::Failed>(&*subject.not_refreshed)).state;
+  CHECK(note() == "Not refreshed: " + failed + " · Predicted only");
+  subject.not_refreshed.reset();
+  subject.gone = core::coops::Datum::navd88;
+  CHECK(note() == "No longer offers NAVD88 · Predicted only");
+}
+
+TEST_CASE("the oldest saved data name the comparison's age",
+          "[app][compare_words]") {
+  CHECK(app::compare_words::saved(chart::t0, QLocale::c(), QTimeZone::utc(),
+                                  chart::t0)
+            .startsWith("Saved Dec 19"));
+}
+
 TEST_CASE("a row whose values are of another time says which",
           "[app][compare_words]") {
   using namespace std::chrono;
@@ -162,7 +198,9 @@ TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
                      .measure = Measure::observed,
                      .source = QStringLiteral("NOAA CO-OPS"),
                      .published = view::Published::at_once,
-                     .cut_at_today = false},
+                     .cut_at_today = false,
+                     .not_refreshed = std::nullopt,
+                     .gone = std::nullopt},
                     QLocale::c(), QTimeZone::utc(), now);
   };
   const auto one = said_in(times[3], times[4]);

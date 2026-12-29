@@ -87,6 +87,31 @@ mov_add_fuzz_test(
 )
 mov_add_fuzz_test(fuzz_parse_hwm_csv SOURCES fuzz_parse_hwm_csv.cpp LIBRARIES mov::io CORPUS io/parse_hwm_csv)
 
+# Sessions (docs/session-format.md): gzip in pieces, the lines, the format.
+mov_add_test(
+    mov_io_session_tests
+    SOURCES
+        test_gzip_pieces.cpp
+        test_line_source.cpp
+        bench_session.cpp
+        test_session.cpp
+        test_session_growth.cpp
+        test_session_laws.cpp
+        test_session_series.cpp
+        test_session_schema.cpp
+    LIBRARIES mov::io ZLIB::ZLIB nlohmann_json::nlohmann_json
+)
+target_compile_definitions(mov_io_session_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_SOURCE_DIR}")
+# session_text.hpp: the words of the format, which a test pins to its version.
+target_include_directories(mov_io_session_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/io")
+# The text and, for an input that starts as gzip, the packed bytes.
+mov_add_fuzz_test(fuzz_session SOURCES fuzz_session.cpp LIBRARIES mov::io CORPUS io/session MAX_LEN 1048576)
+# A line, by the JSON parser and without it.
+mov_add_fuzz_test(fuzz_session_series SOURCES fuzz_session_series.cpp LIBRARIES mov::io CORPUS io/session_series)
+if(TARGET fuzz_session_series)
+    target_include_directories(fuzz_session_series PRIVATE "${PROJECT_SOURCE_DIR}/src/io")
+endif()
+
 # IMEDS and CSV.
 mov_add_test(
     mov_io_text_formats_tests
@@ -135,6 +160,7 @@ mov_add_test(
         test_nc_call.cpp
         test_nc_file.cpp
         test_nc_hostile.cpp
+        test_nc_limits.cpp
         test_nc_masking.cpp
         test_nc_name.cpp
         test_nc_paths.cpp
@@ -269,6 +295,40 @@ target_sources(mov_io_station_netcdf_tests PRIVATE test_writer_stop.cpp)
 # a hidden benchmark ("[benchmark]"). Stations' series into one table
 # (assemble, in_system: mov/io/series_table.hpp).
 mov_add_test(mov_io_part_tests SOURCES test_part.cpp bench_part.cpp test_series_table.cpp LIBRARIES mov::io)
+
+# ---- the sessions of v4 (docs/legacy-formats.md section 10) ------------------
+#
+# v4's own two files and those of tools/make_legacy_sessions.py
+# (tests/fixtures/io/session/), and sessions written at test time
+# (support/legacy_session_fixtures.cpp).
+target_sources(mov_nc_fixtures PRIVATE support/legacy_session_fixtures.cpp)
+# It attaches an HDF5 dimension scale itself.
+if(TARGET hdf5::hdf5_hl-shared)
+    target_link_libraries(mov_nc_fixtures PRIVATE hdf5::hdf5_hl-shared)
+else()
+    target_link_libraries(mov_nc_fixtures PRIVATE hdf5::hdf5_hl-static)
+endif()
+mov_add_test(
+    mov_io_legacy_session_tests
+    SOURCES test_legacy_path.cpp test_legacy_session.cpp test_legacy_session_hostile.cpp
+    LIBRARIES mov::io mov_nc_fixtures
+)
+target_sources(mov_io_netcdf_tests PRIVATE test_legacy_session_handles.cpp)
+
+mov_add_fuzz_test(fuzz_legacy_path SOURCES fuzz_legacy_path.cpp LIBRARIES mov::io CORPUS io/legacy_path)
+# Bytes -> a session file, v4's or a damaged one -> the reader.
+mov_add_fuzz_test(
+    fuzz_legacy_session
+    SOURCES fuzz_legacy_session.cpp
+    LIBRARIES mov::io netCDF::netcdf
+    CORPUS io/legacy_session
+)
+if(TARGET fuzz_legacy_session)
+    target_compile_definitions(
+        fuzz_legacy_session
+        PRIVATE MOV_FUZZ_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}/fuzz_legacy_session.scratch"
+    )
+endif()
 
 # ---- wire formats (docs/providers-design.md section 4) -----------------------
 #

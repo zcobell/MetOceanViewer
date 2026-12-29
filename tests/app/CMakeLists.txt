@@ -37,6 +37,7 @@ mov_add_test(
         test_compare_announcer.cpp
         test_compare_chart_feed.cpp
         test_compare_data.cpp
+        test_compare_saved.cpp
         test_compare_export.cpp
         test_compare_panel.cpp
         test_compare_range_field.cpp
@@ -72,9 +73,11 @@ mov_add_test(
         test_query.cpp
         test_refresh_toasts.cpp
         test_release_check.cpp
+        test_saved_answers.cpp
         test_secret_store.cpp
         test_selection.cpp
         test_selection_fetch.cpp
+        test_session_answer.cpp
         test_settings.cpp
         test_settings_page.cpp
         test_side_panel_state.cpp

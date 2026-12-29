@@ -24,6 +24,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
@@ -33,9 +34,11 @@
 #include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/usgs_sites.hpp"
+#include "mov/view/coops_choice.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -133,7 +136,7 @@ struct Rig {
       : time{now},
         settings{settings_with(choice)},
         display{settings, zones, time},
-        query{selection, layers, time, display} {}
+        query{selection, layers, saved, time, display} {}
 
   mov::test::ManualTime time;
   mov::test::FakeZones zones{known_zones()};
@@ -141,6 +144,7 @@ struct Rig {
   mov::app::DisplaySetting display;
   mov::app::Selection selection;
   mov::app::StationLayers layers;
+  mov::app::SavedAnswers saved;
   Query query;
 };
 
@@ -678,7 +682,15 @@ TEST_CASE("the product and datum emit requestEdited", "[app][query]") {
     CHECK(s.choice == 1);
     CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
   }
+  SECTION("the default datum picked: the user's now, and no other request") {
+    const Signals s{q};
+    q.chooseDatum(q.datumMenu()->chosenIndex());
+    CHECK(s.request == 0);
+    CHECK(s.choice == 1);
+    CHECK(q.picked_datum() == mov::view::chosen_datum(q.request().station));
+  }
   SECTION("what is chosen, or no row: nothing") {
+    q.chooseDatum(q.datumMenu()->chosenIndex());
     const Signals s{q};
     q.chooseDatum(q.datumMenu()->chosenIndex());
     q.chooseProduct(q.productMenu()->chosenIndex());
@@ -822,8 +834,10 @@ TEST_CASE("adopt installs the USGS series and emits neither signal",
     q.chooseProduct(1);
     CHECK(s.request == 1);
     const auto& usgs = std::get<mov::view::UsgsChoice>(q.request().station);
-    CHECK(usgs.series.and_then(&mov::view::UsgsSeriesMenu::chosen_series) ==
-          by("00060"));
+    const auto* const menu =
+        std::get_if<mov::view::UsgsSeriesMenu>(&usgs.series);
+    REQUIRE(menu != nullptr);
+    CHECK(menu->chosen_series() == by("00060"));
   }
 }
 
@@ -836,7 +850,8 @@ TEST_CASE("a CO-OPS catalog installed later lists the selected station",
   CHECK(q.request().station ==
         mov::view::StationChoice{mov::view::CoopsUnlisted{
             .station = mov::test::providers::station<Coops>("8729840"),
-            .reason = mov::view::UnlistedReason::no_catalog}});
+            .reason = mov::view::UnlistedReason::no_catalog,
+            .wish = std::nullopt}});
 
   SECTION("another provider's catalog: nothing") {
     const Signals s{q};
@@ -895,6 +910,22 @@ TEST_CASE("the next selection starts with the choice given for it",
     CHECK(signals.station == 0);
     rig.query.start_with(made);
     CHECK(signals.request == 1);
+  }
+  SECTION("what is gone of it is said, though nothing else changes") {
+    rig.selection.select(gauge);
+    const auto now =
+        mov::test::must(mov::view::as_member(rig.query.request().station));
+    const auto was =
+        std::get<mov::view::SavedCoops>(mov::view::saved_choice(now));
+    // This station serves no such datum: it is shown on the one it has.
+    mov::view::CoopsWish wish = mov::test::must(was.wish);
+    wish.datum = mov::core::coops::Datum::igld85;
+    REQUIRE(rig.query.goneNote().isEmpty());
+    const Signals signals{rig.query};
+    rig.query.start_with(mov::view::from_saved(
+        mov::view::SavedCoops{.station = was.station, .wish = wish}));
+    CHECK(rig.query.goneNote() == "This station no longer offers IGLD85");
+    CHECK(signals.choice > 0);
   }
   SECTION("a buoy's other column fetches nothing") {
     const auto automatic =

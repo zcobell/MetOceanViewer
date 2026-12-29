@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The blocks a bulk read is cut into: runs of the first dimension, each of
-// rows_per_block(slab, slab_elements) outer indices with every inner range
+// rows_per_block(slab, block_elements) outer indices with every inner range
 // whole, so each block is contiguous in the row-major result.
 
 #include <algorithm>
@@ -18,8 +18,9 @@
 namespace mov::io::nc {
 
 std::expected<void, Error> File::for_each_block(const Slab& slab,
+                                                std::size_t block_elements,
                                                 const StopToken& stop,
-                                                const BlockReader& read) const {
+                                                const BlockReader& read) {
   const auto cancelled = [] { return std::unexpected{Error{Cancelled{}}}; };
   if (slab.empty()) {  // a scalar: one element
     if (stop.stop_requested()) {
@@ -38,7 +39,7 @@ std::expected<void, Error> File::for_each_block(const Slab& slab,
   // The caller checked that the slab's element count fits in size_t.
   const std::size_t inner = std::ranges::fold_left(
       std::span{h.count}.subspan(1), std::size_t{1}, std::multiplies<>{});
-  const std::size_t rows = rows_per_block(slab, limits_.slab_elements);
+  const std::size_t rows = rows_per_block(slab, block_elements);
   const std::size_t first = h.start.front();
   const std::size_t outer_count = h.count.front();
   for (std::size_t done = 0; done < outer_count; done += h.count.front()) {

@@ -22,6 +22,7 @@
 #include "mov/app/query.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
@@ -78,6 +79,17 @@ bool is_of_layer(const view::MemberChoice& member, view::LayerId layer) {
   const view::StationRef station = view::station_of(member);
   const auto* const project = std::get_if<view::ProjectStationRef>(&station);
   return project != nullptr and project->layer == layer;
+}
+
+KeptMember relisted(const KeptMember& was, const io::CoopsCatalog* catalog,
+                    const std::optional<core::coops::Datum>& picked) {
+  if (catalog == nullptr) {
+    return was;
+  }
+  const auto listed = view::relist_member(was.choice, *catalog, picked);
+  return {.choice = listed.choice,
+          .shown = was.shown,
+          .gone = listed.gone ? listed.gone : was.gone};
 }
 
 CompareSet::CompareSet(const Query& query, StationSources sources,
@@ -144,16 +156,20 @@ std::expected<view::CompareSlot, AddRefused> CompareSet::place_for(
   return *free;
 }
 
-view::MemberChoice CompareSet::choice_for(
+view::Relisted<view::MemberChoice> CompareSet::choice_for(
     const view::StationRef& station) const {
   // Asked of the Query, not of the Selection: while a new selection is being
   // told, the Query may still hold the station before it.
   auto users = view::as_member(query_->request().station);
   if (users and view::station_of(*users) == station) {
-    return *std::move(users);
+    return {.choice = *std::move(users), .gone = std::nullopt};
   }
-  return view::start_member(station, choice_catalog(sources_.catalogs),
-                            query_->picked_datum());
+  return query_->saved_choice_of(station).value_or(
+      view::Relisted<view::MemberChoice>{
+          .choice =
+              view::start_member(station, choice_catalog(sources_.catalogs),
+                                 query_->picked_datum()),
+          .gone = std::nullopt});
 }
 
 void CompareSet::add(const view::StationRef& station) {
@@ -163,8 +179,11 @@ void CompareSet::add(const view::StationRef& station) {
     notify([&] { Q_EMIT addRefused(station, place.error()); });
     return;
   }
-  const Member& member = members_[place->index()].emplace(
-      Member{.id = MemberId{next_id_++}, .choice = choice_for(station)});
+  view::Relisted<view::MemberChoice> made = choice_for(station);
+  const Member& member =
+      members_[place->index()].emplace(Member{.id = MemberId{next_id_++},
+                                              .choice = std::move(made.choice),
+                                              .gone = made.gone});
   notify([&] { Q_EMIT added(member, *place); });
   notify([&] { Q_EMIT letIn(station, *place); });
 }
@@ -191,7 +210,8 @@ KeptMembers CompareSet::clear() {
   std::ranges::transform(
       members_, kept.begin(), [](const std::optional<Member>& member) {
         return member.transform([](const Member& m) {
-          return KeptMember{.choice = m.choice, .shown = m.shown};
+          return KeptMember{
+              .choice = m.choice, .shown = m.shown, .gone = m.gone};
         });
       });
   const std::size_t left = take_out([](const Member&) { return true; });
@@ -206,13 +226,17 @@ void CompareSet::put_back(const KeptMembers& kept) {
   if (std::ranges::any_of(members_, &is_taken)) {
     return;
   }
+  const io::CoopsCatalog* const catalog = choice_catalog(sources_.catalogs);
   const auto member_again =
-      [this](const KeptMember& was) -> std::optional<Member> {
+      [this, catalog](const KeptMember& was) -> std::optional<Member> {
     if (layer_is_gone(sources_.projects, view::station_of(was.choice))) {
       return std::nullopt;
     }
-    return Member{
-        .id = MemberId{next_id_++}, .choice = was.choice, .shown = was.shown};
+    const auto listed = relisted(was, catalog, query_->picked_datum());
+    return Member{.id = MemberId{next_id_++},
+                  .choice = listed.choice,
+                  .shown = listed.shown,
+                  .gone = listed.gone};
   };
   std::ranges::transform(kept, members_.begin(),
                          [&member_again](const std::optional<KeptMember>& was) {
@@ -304,10 +328,11 @@ void CompareSet::on_catalog_installed() {
     if (not member) {
       continue;
     }
-    auto choice =
+    auto listed =
         view::relist_member(member->choice, *catalog, query_->picked_datum());
-    if (choice != member->choice) {
-      member->choice = std::move(choice);
+    if (listed.choice != member->choice) {
+      member->choice = std::move(listed.choice);
+      member->gone = listed.gone ? listed.gone : member->gone;
       changed.push_back(member->id);
     }
   }

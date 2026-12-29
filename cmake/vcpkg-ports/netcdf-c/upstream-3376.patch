@@ -1,0 +1,23 @@
+Backport of Unidata/netcdf-c pull request 3376, "libsrc: return NC_ENOTNC instead of asserting in nc_get_NC"
+(merge commit eef76246028b5f2090d28efcc6c52ba6f012009c; main, 2026-12-22, after 4.10.1),
+without its tests.
+
+diff --git a/libsrc/v1hpg.c b/libsrc/v1hpg.c
+index acc22bd96c..dd306cfb80 100644
+--- a/libsrc/v1hpg.c
++++ b/libsrc/v1hpg.c
+@@ -1577,7 +1577,13 @@ nc_get_NC(NC3_INFO* ncp)
+ 	NC_set_numrecs(ncp, nrecs);
+ 	}
+ 
+-	assert((char *)gs.pos < (char *)gs.end);
++	/* Header truncated: numrecs consumed the remaining buffer; the dim/attr/var
++	 * array parsers below would read past gs.end.  Used to be an assert(),
++	 * which aborts on malformed input -- return NC_ENOTNC instead. */
++	if((char *)gs.pos >= (char *)gs.end) {
++		status = NC_ENOTNC;
++		goto unwind_get;
++	}
+ 
+ 	status = v1h_get_NC_dimarray(&gs, &ncp->dims);
+     if(status != NC_NOERR)

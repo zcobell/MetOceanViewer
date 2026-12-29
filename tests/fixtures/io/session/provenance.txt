@@ -1,0 +1,9 @@
+Sessions of MetOceanViewer 4 (`.mvs`, docs/legacy-formats.md section 10).
+
+legacy_new_format.mvs, legacy_old_format.mvs
+  Real: copies of MetOceanViewer/function_tests/SessionFiles/
+  session_read_test_newFormat.mvs and session_read_test_oldFormat.mvs.
+
+made_up_v4_5.mvs, made_up_v3_0_2.mvs, made_up_cut_off.mvs
+  Made up: written by tools/make_legacy_sessions.py, not by v4, and marked so
+  in their global attribute `comment`. The data files they name do not exist.

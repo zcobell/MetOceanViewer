@@ -1457,7 +1457,8 @@ set, and none of them needs a panel.
   for each slot that was taken, without its `MemberId`. `removed` comes for each, then
   `cleared(count)`. `put_back(kept)` makes them members again in their slots, with new ids: `added`
   for each, then `restored(count)`. It works on an empty set only, and leaves out a station whose
-  project layer is gone.
+  project layer is gone. A choice without its menus (a session's, `view::from_saved`) gets them from
+  the installed catalog, or from the next one.
 - `adopt(MemberId, StationId, SiteSeries, now)` applies `view::adopt_member` at the sink's `now` and
   returns the member, or null when it has left. It emits nothing, since the member's fetch calls it.
   (`Query::adopt` does emit `menusChanged` and `choiceChanged`; what it leaves out is
@@ -1556,6 +1557,14 @@ with it (`sent().now`). Without that argument the sink would read a clock of its
 range could resolve at two instants. Then `SelectionFetch` would see an edit where there is none and
 fetch again. The sink adopts (it never returns `SeriesFirst`) and does not throw.
 
+- **The open session's answers** (`app::SavedAnswers`, `docs/phase6-design.md` §5). A member that
+  starts, and one whose USGS series have just come, takes the answer given to its question over the
+  set's instants, and sends nothing. `restore_range(asked, at)` settles the set at the instants it was
+  saved with. Asked for again later, the same range has those instants again, as long as a member
+  has a given answer of them. A first member with an answer brings the answer's instants. `refresh()`
+  and `retry(id)` ask the network. A member that gets nothing takes its answer again, and
+  `not_refreshed(id)` says why; after a refresh of a Latest range the whole set goes back, and only
+  when no member got data.
 - `SelectionFetch` is the `Selection`/`Query` adapter over one `StationFetch`; its sink calls
   `Query::adopt`.
 - `CompareData`'s sink calls `CompareSet::adopt`.
@@ -1667,10 +1676,10 @@ Cancel, and reads `state(id)` and `range()`.
   member's standing now, over `covered()`. The feed and the list both ask that.
 - **Cancel** ends the work for a member in each of the first three states (`can_cancel`), and
   `stateChanged` tells it. A cancelled member is fetched again only by its Retry or by `refresh`,
-  not by a new range or a new catalog. **Retry** goes by the state alone, by the same rule as in
-  Details (`can_retry`): `Failed` (which includes a station without data), `Stalled` and
-  `Cancelled`. On a `Ready` member it is refused: `refresh` is the way to newer data, for the whole
-  set.
+  not by a new range or a new catalog. **Retry** goes by the same rule as in Details
+  (`takes_retry`): `Failed` (which includes a station without data), `Stalled`, `Cancelled`, and a
+  member that was refreshed in vain and shows its saved answer again. On any other `Ready` member it
+  is refused: `refresh` is the way to newer data, for the whole set.
 - **Politeness.** `CompareData` has no limit of its own: every request passes the request gate,
   which lets one at a time through to NDBC and two to CO-OPS, whoever asks. The selected station
   goes before the compared ones (`fetch::Priority::secondary`), and those before a catalog refresh;

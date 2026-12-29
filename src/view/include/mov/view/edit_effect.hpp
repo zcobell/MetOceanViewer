@@ -17,7 +17,8 @@ enum class EditEffect : std::uint8_t {
   request_edited,   ///< the range, product, datum or series changed
   display_changed,  ///< the NDBC column shown changed
   /// The choice changed and the request cannot: a CO-OPS datum chosen
-  /// while the product takes none.
+  /// while the product takes none, or one that the user makes their own by
+  /// picking it where it was the default.
   choice_changed,
   unchanged,    ///< the edit chose what was chosen already
   no_such_row,  ///< the row is not one of the menu's

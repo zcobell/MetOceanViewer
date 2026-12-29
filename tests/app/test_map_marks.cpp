@@ -13,10 +13,13 @@
 #include <QString>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <chrono>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "map_pointer_rig.hpp"
@@ -28,11 +31,16 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/time.hpp"
 #include "mov/test/catalogs.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/coops_choice.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -49,6 +57,8 @@ using mov::test::app::Ndbc;
 using mov::test::app::pensacola;
 using mov::test::app::PointerRig;
 using mov::test::app::ref;
+namespace core = mov::core;
+namespace view = mov::view;
 
 /// The points of a mark's GeoJSON, as [lon, lat] pairs.
 std::vector<QJsonArray> points_of(const StationMark& mark) {
@@ -359,6 +369,38 @@ TEST_CASE("a compared station with no place has no mark until it has one",
   CHECK(compared_in(rig.marks) ==
         std::vector{mark_at("A", mov::test::location(29.207, -88.237)),
                     mark_at("B", pensacola)});
+}
+
+TEST_CASE("stations that no catalog has are where the session had them",
+          "[app][marks][compare][saved_answers]") {
+  PointerRig rig;
+  const auto away = ref<Coops>("9999999");
+  const core::Location there =
+      *core::Location::make({.lat = 29.5, .lon = -88.5});
+  const core::TimeRange at =
+      *core::TimeRange::make(core::Time{}, core::Time{std::chrono::hours{1}});
+  view::SavedAnswer kept{
+      {.range = *core::ResolvedRange::make(core::Between{.range = at}, at),
+       .choice =
+           view::CoopsAnswer{
+               .station = std::get<view::CatalogRef<Coops>>(away).id,
+               .wish = {.product = core::coops::ObservedVsPredicted{},
+                        .datum = core::coops::Datum::msl,
+                        .datum_by = view::DatumBy::by_default}},
+       .fetched = core::Time{},
+       .name = {},
+       .location = there,
+       .inputs = {}}};
+  rig.selection.select(away);
+  rig.compared.add(away);
+  REQUIRE_FALSE(rig.marks.selected().shown);
+  REQUIRE(compared_in(rig.marks).empty());
+  rig.saved.replace(
+      {std::make_shared<const view::SavedAnswer>(std::move(kept))});
+  CHECK(rig.marks.selected().shown);
+  CHECK(compared_in(rig.marks) == std::vector{mark_at("A", there)});
+  rig.saved.replace({});
+  CHECK(compared_in(rig.marks).empty());
 }
 
 TEST_CASE("a compared project station is marked until its layer goes",

@@ -16,9 +16,11 @@
 #include <QUrlQuery>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <random>
@@ -31,12 +33,14 @@
 #include "catalog_test_support.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/query.hpp"
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/fetch/steps.hpp"
@@ -54,8 +58,11 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/view/usgs_series_menu.hpp"
+#include "saved_answer_support.hpp"
 
 namespace {
 
@@ -63,14 +70,17 @@ using mov::app::Cancelled;
 using mov::app::Failed;
 using mov::app::Fetched;
 using mov::app::FetchGeneration;
-using mov::app::FetchOutcome;
 using mov::app::Idle;
 using mov::app::NotOffered;
+using mov::app::Restored;
 using mov::app::SelectionFetch;
+using mov::app::SelectionOutcome;
+using mov::app::SharedAnswer;
 using mov::app::Stalled;
 using mov::app::Unlisted;
 using mov::providers::Network;
 using mov::providers::NetworkOptions;
+using mov::test::must;
 using mov::test::app::Coops;
 using mov::test::app::coops_stations;
 using mov::test::app::layer_of;
@@ -85,6 +95,7 @@ using mov::test::providers::FakeLog;
 using mov::test::providers::FakeResponse;
 using mov::test::providers::FakeTransport;
 using mov::test::providers::Hang;
+using mov::test::providers::hang;
 using mov::test::providers::HttpRequest;
 using mov::test::providers::is_coops;
 using mov::test::providers::json;
@@ -147,7 +158,8 @@ struct Record {
         });
     QObject::connect(
         &fetch, &SelectionFetch::outcome,
-        [this, &selection](FetchGeneration g, const FetchOutcome& o) {
+        [this, &selection, &fetch](FetchGeneration g,
+                                   const SelectionOutcome& o) {
           const bool ended_a_fetch = std::holds_alternative<Fetched>(o) or
                                      std::holds_alternative<Failed>(o) or
                                      std::holds_alternative<Stalled>(o);
@@ -160,6 +172,12 @@ struct Record {
           if (const auto* f = std::get_if<Fetched>(&o)) {
             expect(is_of(selection.current(), f->raw()),
                    "Fetched: not the selected station's");
+          }
+          if (const auto* r = std::get_if<Restored>(&o)) {
+            expect(view::station_of(view::from_saved(
+                       r->answer->asked().choice)) == selection.current(),
+                   "Restored: not the selected station's");
+            expect(not fetch.loading(), "Restored: and still loading");
           }
           outcomes.push_back(o);
           last_generation = g;
@@ -181,7 +199,7 @@ struct Record {
   std::optional<FetchGeneration> started_generation;
   std::vector<mov::app::FetchProgress> progress;
   FetchGeneration progress_generation;
-  std::vector<FetchOutcome> outcomes;
+  std::vector<SelectionOutcome> outcomes;
   FetchGeneration last_generation;
   std::vector<std::string> violations;
 };
@@ -228,9 +246,12 @@ struct Rig {
   mov::app::StationLayers layers;
   mov::app::SettingsStore settings{view::UserSettings{}};
   mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::Query query{selection, layers, time, display};
+  mov::app::SavedAnswers saved;
+  mov::app::Query query{selection, layers, saved, time, display};
   std::unique_ptr<SelectionFetch> fetch = std::make_unique<SelectionFetch>(
-      selection, query, providers.refs(), time, time);
+      mov::app::SelectionFetchSources{
+          .selection = selection, .query = query, .saved = saved},
+      providers.refs(), time, time);
   Record record{*fetch, selection};
 };
 
@@ -735,10 +756,12 @@ TEST_CASE("USGS: series from the cache, data a job, then a reselection",
 
 namespace {
 
-/// Reselects, cancels and retries `count` times at random moments (0 to 3
+/// Reselects, cancels, retries, and opens another session or shows its answers,
+/// `count` times at random moments (0 to 3
 /// ms apart; a restart's turn is sometimes skipped, so changes coalesce),
 /// then lets the last fetch end.
-void stress(Rig& rig, int count, unsigned delay_seed = 0) {
+void stress(Rig& rig, int count, unsigned delay_seed = 0,
+            const std::vector<SharedAnswer>& answers = {}) {
   const std::vector<view::StationRef> stations{pensacola(), panama_city(),
                                                buoy(), river()};
   const auto seed = std::random_device{}();
@@ -747,6 +770,23 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0) {
   std::uniform_int_distribution<std::size_t> which{0, stations.size() - 1};
   std::uniform_int_distribution<int> delay_ms{0, 3};
   std::uniform_int_distribution<int> action{0, 19};
+  // Once newer data have come, the session's answer never follows them.
+  const QObject context;
+  std::vector<view::Question> newer;
+  QObject::connect(&rig.saved, &mov::app::SavedAnswers::replaced, &context,
+                   [&] { newer.clear(); });
+  QObject::connect(rig.fetch.get(), &SelectionFetch::outcome, &context,
+                   [&](FetchGeneration, const SelectionOutcome& o) {
+                     const auto asked = view::question_of(rig.query.request());
+                     if (std::holds_alternative<Fetched>(o) and asked) {
+                       newer.push_back(*asked);
+                     }
+                     if (const auto* const r = std::get_if<Restored>(&o)) {
+                       rig.record.expect(
+                           not std::ranges::contains(newer, r->answer->asked()),
+                           "Restored: over newer data");
+                     }
+                   });
   int remaining = count;
   QTimer timer;
   timer.setSingleShot(true);
@@ -760,6 +800,13 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0) {
         break;
       case 2:
         rig.query.chooseRange(static_cast<int>(which(rng) % 3));
+        break;
+      case 3:
+        rig.saved.replace(which(rng) == 0 ? std::vector<SharedAnswer>{}
+                                          : answers);
+        break;
+      case 4:
+        rig.fetch->show_saved();
         break;
       default:
         rig.selection.select(stations[which(rng)]);
@@ -781,6 +828,24 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0) {
   CHECK(rig.record.last<Fetched>() != nullptr);
   CHECK(rig.record.last_generation == rig.fetch->generation());
   check_clean(rig);
+}
+
+/// An answer to what `station` is asked first, over the default range. Its data
+/// are empty: the fetch hands it on unread.
+SharedAnswer empty_answer(const view::StationRef& station) {
+  Rig rig{answer};
+  rig.select(station);
+  REQUIRE(rig.settle());
+  const core::QueryRange range = rig.query.request().range;
+  const auto at = core::range_at(range, test_now());
+  REQUIRE(at.has_value());
+  return std::make_shared<const view::SavedAnswer>(view::SavedAnswerParts{
+      .range = mov::test::app::resolved(range, *at),
+      .choice = must(view::answered_choice(rig.query.request().station)),
+      .fetched = test_now(),
+      .name = {},
+      .location = mov::test::app::kept_place(),
+      .inputs = {}});
 }
 
 }  // namespace
@@ -813,4 +878,221 @@ TEST_CASE("the selection's fetch reselected at random points: cache hits",
     REQUIRE(rig.settle());
   }
   stress(rig, 400);
+}
+
+TEST_CASE("the selection's fetch reselected at random points: a session",
+          "[.][stress][app][selection_fetch]") {
+  // Some stations have an answer, which a New, an Open and a Retry take and
+  // give at any point of a fetch.
+  const std::vector<SharedAnswer> answers{
+      empty_answer(pensacola()), empty_answer(river()), empty_answer(buoy())};
+  const auto delay_seed = std::random_device{}();
+  std::mt19937 delays{delay_seed};
+  Rig rig{[&](const HttpRequest& r) {
+            FakeResponse response = answer(r);
+            response.when = std::chrono::milliseconds{
+                std::uniform_int_distribution<int>{0, 2}(delays)};
+            return response;
+          },
+          NetworkOptions{.cache_bytes = 0}};
+  stress(rig, 400, delay_seed, answers);
+}
+
+TEST_CASE("a saved answer ends a fetch at every point of it",
+          "[app][selection_fetch][saved_answers]") {
+  const SharedAnswer level = empty_answer(pensacola());
+  const SharedAnswer gage = empty_answer(river());
+  Rig rig{hang};
+  const auto restored = [&rig] {
+    const auto* const r = rig.record.last<Restored>();
+    return r != nullptr ? r->answer : nullptr;
+  };
+  SECTION("before it starts") {
+    rig.saved.replace({level});
+    rig.select(pensacola());
+    CHECK(restored() == level);
+    CHECK(rig.record.outcomes.size() == 1);
+    CHECK(rig.record.started == 0);
+    CHECK_FALSE(rig.fetch->loading());
+  }
+  SECTION("in flight: the session opened meanwhile") {
+    rig.select(pensacola());
+    REQUIRE(mov::test::drive_until([&] { return rig.sent() > 0; }, 10s));
+    rig.saved.replace({level});
+    CHECK(rig.record.outcomes.empty());
+    rig.turn();
+    CHECK(restored() == level);
+    CHECK(rig.record.outcomes.size() == 1);
+  }
+  SECTION("a site's series on their way") {
+    rig.select(river());
+    REQUIRE(mov::test::drive_until([&] { return rig.sent() > 0; }, 10s));
+    rig.saved.replace({gage});
+    // The session has them: nothing more is waited for.
+    rig.turn();
+    CHECK(restored() == gage);
+    CHECK_FALSE(rig.fetch->loading());
+  }
+  SECTION("a retry, then cancelled") {
+    rig.saved.replace({level});
+    rig.select(pensacola());
+    rig.fetch->retry();
+    CHECK(rig.fetch->loading());
+    CHECK(rig.fetch->has_saved());
+    rig.fetch->cancel();
+    CHECK(rig.record.outcomes.size() == 2);
+    CHECK(restored() == level);
+    // Nothing is left to cancel.
+    rig.fetch->cancel();
+    CHECK(rig.record.outcomes.size() == 2);
+  }
+  SECTION("an edit there and back in one turn") {
+    rig.saved.replace({level});
+    rig.select(pensacola());
+    rig.query.chooseDatum(0);
+    CHECK(rig.record.outcomes.size() == 1);
+    rig.query.start_with(view::from_saved(level->asked().choice));
+    rig.turn();
+    CHECK(restored() == level);
+    CHECK(rig.record.outcomes.size() == 2);
+    CHECK(rig.sent() == 0);
+  }
+  check_clean(rig);
+}
+
+TEST_CASE("a slot of Restored goes on at once",
+          "[app][selection_fetch][saved_answers]") {
+  const SharedAnswer level = empty_answer(pensacola());
+  const SharedAnswer waves = empty_answer(buoy());
+  const SharedAnswer gage = empty_answer(river());
+  // Of a selection, and of a retry that is cancelled.
+  const bool from_cancel = GENERATE(false, true);
+  // The site's answer comes with its series, which the query adopts first.
+  const bool of_site = GENERATE(false, true);
+  const view::StationRef station = of_site ? river() : pensacola();
+  const SharedAnswer answered = of_site ? gage : level;
+  INFO("from cancel " << from_cancel << ", of the site " << of_site);
+  Rig rig{hang};
+  rig.saved.replace({level, waves, gage});
+  if (from_cancel) {
+    rig.select(station);
+    rig.fetch->retry();
+    REQUIRE(rig.fetch->loading());
+  }
+  const std::size_t before = rig.record.outcomes.size();
+  std::function<void()> act;
+  const QObject context;
+  QObject::connect(rig.fetch.get(), &SelectionFetch::outcome, &context, [&] {
+    if (act) {
+      std::exchange(act, {})();
+    }
+  });
+  const auto give = [&] {
+    if (from_cancel) {
+      rig.fetch->cancel();
+    } else {
+      rig.select(station);
+    }
+    REQUIRE(act == nullptr);
+  };
+  const auto restored = [&rig] {
+    const auto* const r = rig.record.last<Restored>();
+    return r != nullptr ? r->answer : nullptr;
+  };
+  SECTION("Retry") {
+    act = [&] { rig.fetch->retry(); };
+    give();
+    CHECK(rig.record.outcomes.size() == before + 1);
+    CHECK(rig.fetch->loading());
+    // It asks the network: the answer is not given again by itself.
+    rig.turn();
+    CHECK(rig.fetch->loading());
+    rig.fetch->cancel();
+    CHECK(restored() == answered);
+  }
+  SECTION("another selection") {
+    act = [&] { rig.selection.select(buoy()); };
+    give();
+    rig.turn();
+    CHECK(restored() == waves);
+    CHECK(rig.record.outcomes.size() == before + 2);
+  }
+  SECTION("Cancel: nothing is under way") {
+    act = [&] { rig.fetch->cancel(); };
+    give();
+    rig.turn();
+    CHECK(restored() == answered);
+    CHECK(rig.record.outcomes.size() == before + 1);
+  }
+  SECTION("another session, which has none") {
+    act = [&] { rig.saved.replace({}); };
+    give();
+    rig.turn();
+    CHECK(rig.fetch->loading());
+    CHECK_FALSE(rig.fetch->has_saved());
+    rig.fetch->cancel();
+    CHECK(rig.record.last<Cancelled>() != nullptr);
+  }
+  check_clean(rig);
+}
+
+TEST_CASE("a catalog that lands during a retry",
+          "[app][selection_fetch][saved_answers]") {
+  const SharedAnswer level = empty_answer(pensacola());
+  Rig rig{answer, {}, test_now(), false};
+  rig.saved.replace({level});
+  rig.select(pensacola());
+  REQUIRE(rig.record.last<Restored>() != nullptr);
+  rig.fetch->retry();
+  // Without a list nobody can be asked; the answer is there to show.
+  CHECK(rig.record.last<Unlisted>() != nullptr);
+  CHECK(rig.fetch->has_saved());
+  // The user still waits for newer data: the list does not bring the old ones.
+  rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+  rig.turn();
+  CHECK(rig.fetch->loading());
+  REQUIRE(rig.settle());
+  CHECK(rig.record.last<Fetched>() != nullptr);
+  CHECK_FALSE(rig.fetch->has_saved());
+  check_clean(rig);
+}
+
+TEST_CASE("Fetch asks for what a saved answer did not reach",
+          "[app][selection_fetch][saved_answers]") {
+  const SharedAnswer level = empty_answer(pensacola());
+  const auto over = [&level](core::Time begin, core::Time end) {
+    return mov::test::app::changed(level, [&](view::SavedAnswerParts& a) {
+      const core::TimeRange at = mov::test::providers::span(begin, end);
+      a.range = mov::test::app::resolved(core::Between{.range = at}, at);
+    });
+  };
+  const auto ask = [](Rig& rig, const SharedAnswer& kept) {
+    rig.saved.replace({kept});
+    rig.selection.select(pensacola());
+    const auto set = [&] {
+      return rig.query.setCustomRange(
+          kept->parts().range.at().begin().time_since_epoch().count(),
+          kept->parts().range.at().end().time_since_epoch().count());
+    };
+    REQUIRE(set() == mov::app::Query::RangeOutcome::Accepted);
+    rig.turn();
+    REQUIRE(rig.record.last<Restored>() != nullptr);
+    // The same range, applied again.
+    static_cast<void>(set());
+    rig.turn();
+  };
+  Rig rig{hang};
+  SECTION("over before it was fetched: here") {
+    ask(rig, over(test_now() - 48h, test_now() - 24h));
+    CHECK_FALSE(rig.fetch->loading());
+    CHECK(rig.record.started == 0);
+  }
+  SECTION("past the time it was fetched") {
+    ask(rig, over(test_now() - 24h, test_now() + 24h));
+    CHECK(rig.fetch->loading());
+    CHECK(rig.fetch->has_saved());
+    rig.fetch->cancel();
+    CHECK(rig.record.last<Restored>() != nullptr);
+  }
+  check_clean(rig);
 }

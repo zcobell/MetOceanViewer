@@ -502,6 +502,39 @@ bool sabotage_hdf5_dataset(std::string_view name) {
   return false;
 }
 
+namespace {
+
+// Runs `edit` on the file, open for writing.
+template <class Edit>
+void edit_hdf5(const std::filesystem::path& path, const Edit& edit) {
+  const hid_t file = H5Fopen(path.string().c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+  if (file < 0) {
+    throw std::runtime_error{"HDF5 fixture: open"};
+  }
+  const bool edited = edit(file) >= 0;
+  if (H5Fclose(file) < 0 or not edited) {
+    throw std::runtime_error{"HDF5 fixture: edit"};
+  }
+}
+
+}  // namespace
+
+void rename_hdf5_var(const std::filesystem::path& path, const std::string& from,
+                     const std::string& to) {
+  edit_hdf5(path, [&](hid_t file) {
+    return H5Lmove(file, from.c_str(), file, to.c_str(), H5P_DEFAULT,
+                   H5P_DEFAULT);
+  });
+}
+
+void rename_hdf5_att(const std::filesystem::path& path, const std::string& var,
+                     const std::string& att, const std::string& to) {
+  edit_hdf5(path, [&](hid_t file) {
+    return H5Arename_by_name(file, var.c_str(), att.c_str(), to.c_str(),
+                             H5P_DEFAULT);
+  });
+}
+
 void make_not_netcdf(const std::filesystem::path& path) {
   std::ofstream out{path, std::ios::binary | std::ios::trunc};
   out << "this is not a netCDF file\n";

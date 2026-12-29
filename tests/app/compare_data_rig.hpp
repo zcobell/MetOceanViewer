@@ -60,7 +60,8 @@ struct CompareDataRig : DetailsRig {
                                      .query = query,
                                      .display = display,
                                      .details = details,
-                                     .projects = projects},
+                                     .projects = projects,
+                                     .saved = saved},
         providers.refs(), time, time);
   }
 
@@ -71,7 +72,9 @@ struct CompareDataRig : DetailsRig {
   }
   /// The next turn of the event loop, for the timers.
   void turn() { time.advance(0ms); }
-  [[nodiscard]] mov::app::MemberState state(mov::app::MemberId id) const {
+  /// Good until the next turn or change, as CompareData::state is.
+  [[nodiscard]] const mov::app::MemberState& state(
+      mov::app::MemberId id) const {
     const mov::app::MemberState* const s = compare->state(id);
     REQUIRE(s != nullptr);
     return *s;
@@ -132,7 +135,8 @@ struct CompareDataRig : DetailsRig {
   }
 
   QObject context;
-  mov::app::CompareSet set{query, {.catalogs = layers, .projects = projects}};
+  mov::app::CompareSet set{
+      query, {.catalogs = layers, .projects = projects, .answers = &saved}};
   std::map<mov::app::MemberId, int> changes;
   int ranges = 0;
   bool told_inside_set = false;

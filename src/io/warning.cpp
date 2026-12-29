@@ -12,7 +12,7 @@ namespace mov::io {
 namespace {
 
 // Indexed by the enumerator's value; the static_assert keeps it in step.
-constexpr std::array<std::string_view, 53> tokens{
+constexpr std::array<std::string_view, 61> tokens{
     "times_reordered",
     "duplicate_times_dropped",
     "conflicting_duplicate_times",
@@ -66,9 +66,18 @@ constexpr std::array<std::string_view, 53> tokens{
     "station_axes_uncertain",
     "wind_unit_ignored",
     "extra_station_lines",
+    "session_layer_dropped",
+    "session_station_dropped",
+    "session_selection_dropped",
+    "session_answer_dropped",
+    "session_pair_dropped",
+    "session_compare_dropped",
+    "session_measure_replaced",
+    "session_datum_dropped",
 };
 
-static_assert(static_cast<std::size_t>(WarningCode::extra_station_lines) + 1 ==
+static_assert(static_cast<std::size_t>(WarningCode::session_datum_dropped) +
+                      1 ==
                   tokens.size(),
               "a WarningCode has no token");
 

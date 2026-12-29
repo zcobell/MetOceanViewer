@@ -9,6 +9,7 @@
 #include <QTimeZone>
 #include <algorithm>
 #include <cassert>
+#include <concepts>
 #include <cstddef>
 #include <iterator>
 #include <memory>
@@ -41,6 +42,7 @@
 #include "mov/view/chart_span.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/series_settings.hpp"
 #include "mov/view/zone_offsets.hpp"
@@ -104,22 +106,47 @@ using view::SeriesInput;
   return {};  // a daily series: not offered by the Parameter field (§4.7)
 }
 
-[[nodiscard]] std::vector<SeriesInput> inputs_of(
-    const io::Part& part, std::optional<view::NdbcColumn> chosen) {
-  const auto has = [&part](core::Quantity q) {
-    return part.columns().contains(io::ColumnKey{.quantity = q});
-  };
+/// The column shown of an NDBC file's, given how to look one up (null when the
+/// file lacks it); nothing when it lacks the one shown.
+template <std::invocable<core::Quantity> Find>
+[[nodiscard]] std::vector<SeriesInput> shown_input(
+    Find find, std::optional<view::NdbcColumn> chosen) {
   // view::shown_column, without the station.
   const std::optional<core::Quantity> column =
-      chosen ? view::quantity_of(*chosen) : core::ndbc::default_column(has);
-  if (not column) {
+      chosen ? view::quantity_of(*chosen)
+             : core::ndbc::default_column(
+                   [&find](core::Quantity q) { return find(q) != nullptr; });
+  const core::TimeSeries* const series = column ? find(*column) : nullptr;
+  if (series == nullptr) {
     return {};
   }
-  const auto found = part.columns().find(io::ColumnKey{.quantity = *column});
-  if (found == part.columns().end()) {
-    return {};
+  return {{.series = *series, .role = InputRole::other}};
+}
+
+[[nodiscard]] std::vector<SeriesInput> inputs_of(
+    const io::Part& part, std::optional<view::NdbcColumn> chosen) {
+  return shown_input(
+      [&part](core::Quantity q) -> const core::TimeSeries* {
+        const auto found = part.columns().find(io::ColumnKey{.quantity = q});
+        return found != part.columns().end() ? &found->second : nullptr;
+      },
+      chosen);
+}
+
+[[nodiscard]] std::vector<SeriesInput> inputs_of(
+    const view::SavedAnswer& saved, std::optional<view::NdbcColumn> chosen) {
+  const std::vector<SeriesInput>& inputs = saved.parts().inputs;
+  if (not std::holds_alternative<view::NdbcChoice>(saved.parts().choice)) {
+    return inputs;
   }
-  return {{.series = found->second, .role = InputRole::other}};
+  return shown_input(
+      [&inputs](core::Quantity q) -> const core::TimeSeries* {
+        const auto found = std::ranges::find(
+            inputs, io::ColumnKey{.quantity = q},
+            [](const SeriesInput& i) { return io::ColumnKey::of(i.series); });
+        return found != inputs.end() ? &found->series : nullptr;
+      },
+      chosen);
 }
 
 [[nodiscard]] QString summary_text(const QLocale& locale,
@@ -271,16 +298,33 @@ namespace {
 
 }  // namespace
 
+std::vector<SeriesInput> all_inputs(const RawSeries& raw) {
+  const auto* const buoy =
+      std::get_if<fetch::Fetched<providers::NdbcValue>>(&raw);
+  if (buoy == nullptr) {
+    return inputs_of(raw, std::nullopt);
+  }
+  return core::to_vector(
+      buoy->value.data.columns() | std::views::values |
+      std::views::transform([](const core::TimeSeries& column) {
+        return SeriesInput{.series = column, .role = InputRole::other};
+      }));
+}
+
 std::shared_ptr<const view::DisplayedSeries> derive_series(
     const Derivation& of) {
   return std::make_shared<const view::DisplayedSeries>(view::display_series(
       std::visit(
-          core::Overloaded{[&of](const std::shared_ptr<const RawSeries>& raw) {
-                             return inputs_of(*raw, of.inputs.column);
-                           },
-                           [&of](const ProjectSeries& project) {
-                             return inputs_of(project, of.inputs.units);
-                           }},
+          core::Overloaded{
+              [&of](const std::shared_ptr<const RawSeries>& raw) {
+                return inputs_of(*raw, of.inputs.column);
+              },
+              [&of](const std::shared_ptr<const view::SavedAnswer>& saved) {
+                return inputs_of(*saved, of.inputs.column);
+              },
+              [&of](const ProjectSeries& project) {
+                return inputs_of(project, of.inputs.units);
+              }},
           of.source),
       of.inputs.units));
 }

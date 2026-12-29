@@ -13,9 +13,11 @@
 
 #include "mov/app/query.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/io/station_catalog.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
@@ -51,6 +53,9 @@ struct Member {
   /// member can be hidden while it loads or sits out, and stays hidden when
   /// its series land.
   bool shown = true;
+  /// What it was to be asked, by a session or before another catalog came, and
+  /// is not, as its station no longer offers it.
+  std::optional<view::NoLongerOffered> gone = std::nullopt;
   friend bool operator==(const Member&, const Member&) = default;
 };
 
@@ -61,11 +66,19 @@ struct KeptMember {
   view::MemberChoice choice;
   /// Member::shown.
   bool shown;
+  /// Member::gone.
+  std::optional<view::NoLongerOffered> gone = std::nullopt;
   friend bool operator==(const KeptMember&, const KeptMember&) = default;
 };
 /// What CompareSet::clear took out, by the CompareSlot::index that each had.
 using KeptMembers =
     std::array<std::optional<KeptMember>, view::CompareSlot::count>;
+
+/// `was` as it is under the CO-OPS `catalog`, null for none, for a user who
+/// picked the datum `picked` last (view::relist_member).
+[[nodiscard]] KeptMember relisted(
+    const KeptMember& was, const io::CoopsCatalog* catalog,
+    const std::optional<core::coops::Datum>& picked = std::nullopt);
 
 /// Whether the member's station is one of project layer `layer`.
 [[nodiscard]] bool is_of_layer(const view::MemberChoice& member,
@@ -84,9 +97,10 @@ enum class AddRefused : std::uint8_t {
 /// it.
 ///
 /// - A member's choice is the one it had when it was added: the Query's for
-///   the selected station (the user's product and datum), else its network's
-///   defaults. Later edits of the Query do not reach it. Only a newly
-///   installed catalog (choiceChanged) and adopt() change it.
+///   the selected station (the user's product and datum), else the open
+///   session's of it (Query::saved_choice_of), else its network's defaults.
+///   Later edits of the Query do not reach it. Only a newly installed catalog
+///   (choiceChanged) and adopt() change it.
 /// - A member whose station leaves its catalog stays, as the selection does.
 ///   One of a removed project layer leaves with it (forget_layer).
 ///
@@ -149,8 +163,9 @@ class CompareSet : public QObject {
   [[nodiscard]] KeptMembers clear();
   /// Puts `kept` back into their slots, each as a new member with the choice
   /// and the line, shown or hidden, that it had, but for a project station
-  /// whose layer was removed meanwhile. Only into an empty set: else nothing,
-  /// since a slot may be another's.
+  /// whose layer was removed meanwhile. A choice without its menus
+  /// (view::from_saved) gets them from the catalog, if that is installed. Only
+  /// into an empty set: else nothing, since a slot may be another's.
   void put_back(const KeptMembers& kept);
   /// Project layer `layer` was removed: its stations leave
   /// (ProjectLayerListModel::removed).
@@ -227,7 +242,7 @@ class CompareSet : public QObject {
   template <class Leaves>
   std::size_t take_out(Leaves leaves);
   /// What `station` joins with.
-  [[nodiscard]] view::MemberChoice choice_for(
+  [[nodiscard]] view::Relisted<view::MemberChoice> choice_for(
       const view::StationRef& station) const;
 
   const Query* query_;

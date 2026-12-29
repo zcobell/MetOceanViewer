@@ -216,5 +216,13 @@ ColumnLayout {
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }
+
+        NumberLabel {
+            objectName: "compareSaved"
+            visible: text !== ""
+            text: content.panel.savedText
+            color: Tokens.textSecondary
+            font.pixelSize: Tokens.captionSize
+        }
     }
 }

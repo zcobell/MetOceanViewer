@@ -604,8 +604,8 @@ second place to keep in step:
 - `CoopsUnlisted` gains `optional<CoopsWish{ProductChoice, Datum, DatumBy}>`. `relist` hands it to
   the catalog's entry as `CoopsChoice` already does for a kept choice (`coops_choice.hpp`,
   `choose_in`).
-- `UsgsChoice` gains `optional<usgs::ByParameter>`, which `adopt_series` gives `UsgsSeriesMenu::adopt`
-  as the row to keep.
+- `UsgsChoice` is either `UsgsPending{optional<usgs::ByParameter> wish}` or its `UsgsSeriesMenu`;
+  `adopt_series` gives the wish to `UsgsSeriesMenu::adopt` as the row to keep.
 - `view::saved_choice(MemberChoice) -> SavedChoice` is total: a resolved choice gives its product,
   parameter or column, an unresolved one its wish, unchanged. So saving before a catalog has landed
   loses nothing. `view::from_saved(SavedChoice)` gives the unresolved choice.
@@ -613,10 +613,16 @@ second place to keep in step:
 ```cpp
 using SavedChoice = std::variant<SavedCoops, SavedUsgs, NdbcChoice, ProjectStation>;
 struct Question { core::QueryRange range; SavedChoice choice; };   // the range as asked: "Latest 7 days"
-struct SavedAnswer { Question asked; core::TimeRange at; core::Time fetched;
-                     core::StationText name; core::Location location;
-                     std::optional<core::usgs::SiteSeries> site;   // USGS: the menu
-                     std::vector<view::SeriesInput> inputs; };     // NDBC: every column
+
+struct CoopsAnswer { StationId<Coops> station; CoopsWish wish; };
+struct UsgsAnswer  { StationId<Usgs> station; usgs::ByParameter series; usgs::SiteSeries site; };  // the menu
+using AnsweredChoice = std::variant<CoopsAnswer, UsgsAnswer, NdbcChoice>;   // no project station
+struct SavedAnswerParts { core::ResolvedRange range; AnsweredChoice choice;  // as asked, and its instants
+                          core::Time fetched;
+                          core::StationText name; core::Location location;
+                          std::vector<SeriesInput> inputs; };      // NDBC: every column
+class SavedAnswer { explicit SavedAnswer(SavedAnswerParts);
+                    const SavedAnswerParts& parts(); const Question& asked(); };
 ```
 
 **The rule.** *Two questions are the same when the range asked for and the choice are equal,
@@ -642,12 +648,13 @@ Open, is given to the three that fetch. Each asks it at the one place where it w
   and when none has it any more.
 - **USGS** menus are made from `site`, so the parameter can be changed; another parameter fetches.
 
-**When it ends.** Refresh and Retry pass the table by and take the question out of it. When they
-fail, Details shows the error as always, with "Show the saved data", which puts the answer back.
-Another question (another station, product, datum or range) fetches as usual, and coming back to the
-first gives the saved answer again. When a new catalog no longer offers the saved product or
-datum, the choice falls to the default as today; that is another question, so it is fetched, and a
-note says which product is gone. It is the only case in which opening leads to a request.
+**When it ends.** Refresh and Retry ask the network, whatever the table has. When they bring nothing,
+Details shows the error as always, with "Show the saved data"; Compare shows the saved answer again,
+and the row says why. Another question (another station, product, datum or range) fetches as usual,
+and coming back to the first gives the saved answer again. When a new catalog no longer offers the
+saved product or datum, the choice falls to the default as today; that is another question, so it is
+fetched, and a note says which product is gone, in Details and in the compared station's row. It is
+the only case in which opening leads to a request.
 
 **What a save writes:** the answers of what is shown then: Details, the compared stations, the pair.
 
@@ -656,6 +663,60 @@ restore before and after the catalog lands, with a product and datum that are no
 snapshot before it lands gives the wish back; every NDBC column; a USGS parameter from the saved
 menu; "Latest" opened a year later; the same gauge in Details and in Compare on two datums, each
 with its own answer; Refresh, its failure, and the way back; a product that is gone.
+
+**As built (P5).** As above, and:
+- **`core::ResolvedRange`** refuses instants that are not the range's: a `Between` must be them, a
+  `Latest` as long as they are. The question is made of the parts, so the two cannot differ.
+  `app::saved_answer(arrival, name, location)` makes the answer of what is shown, under the question
+  that the arrival itself carries (`FetchedArrival::asked`).
+- **Newer data** (`SavedAnswers::newer_came(question, at)`), from Details or from Compare, take the
+  answer out of use for good, for an older answer never follows a newer one. An answer over the same
+  instants is given to nobody any more. One over other instants is given only to who asks for those
+  (`find(question, at)`): Details' three days until now do not take the curve from a comparison that
+  stands at the session's three days.
+- **Nothing is set aside in the table.** Who asks the network first (`AskFirst::network`) remembers it
+  for that fetch alone and does not look into the table, not even when a USGS site's series come or
+  a catalog lands. Whoever gets nothing looks again. So Details and Compare cannot put back what the
+  other one asked for.
+- **Coming back to a station.** A station of the session that is selected, or added to Compare,
+  starts at its saved choice, the one over the query's range if it has several, and a USGS site with
+  its saved series. That holds for as long as the session is open, also after newer data came. A datum
+  that the user picked since the session was opened goes first where the station serves it (decision
+  153).
+- **"Latest" in Compare is the session's** until a member, of the session or not, has data of later
+  instants of that range. From then on that range has the clock's instants for as long as the
+  session is open, whatever is taken out or put in. Until then the set's instants are the saved
+  ones, the Range field shows those days instead of the preset's name, and the footer says "Saved
+  …", the time of the oldest answer shown. "Fetch range" over the same range asks again for the
+  members whose answer stopped short of it, as in Details.
+- **A Refresh of Compare** over a Latest range asks for the instants of now. If no station gets
+  data, by failure or Cancel, the set goes back to the session's instants and every station to its
+  answer, if one of them has one. Once one station has its data the set stays at now: a station that
+  failed shows its error, since its answer is over other instants and would be drawn beside data of
+  another time. Over a fixed range, and after a Retry, each station goes back for itself. "No data"
+  counts as nothing.
+- **What was asked for in vain can be asked for again.** A station that went back to its answer offers
+  Retry in its row, and Details beside "Saved …", after "Show the saved data" or a Cancel.
+- **The seam for a Refresh button** is `SelectionFetch::retry()` and `CompareData::refresh()`. Both are
+  complete and tested; whether there is a button, and where, is the owner's to decide.
+- **What does not count** in a question, besides the NDBC column: who chose the datum, and the datum
+  of a product that takes none. Neither changes a request.
+- **Several answers to one question** may differ in their instants (Details' and Compare's of one
+  gauge). Details takes the first of the list, so a restore puts Details' answers first. Compare
+  takes only one over its own instants.
+- **The order of a restore** (P14): `SavedAnswers::replace`, then `Query` and `Selection`, then
+  `CompareSet::put_back` and `CompareData::restore_range`, in one turn.
+- **`io::SessionAnswer` and `SavedAnswer` are one another** for every network
+  (`tests/app/test_session_answer.cpp`, whose `to_file` and `from_file` are for P14 to take). The two
+  that have no counterpart: `SeriesInput::origin`, which in an answer is always `given` (what is
+  computed for display belongs to a project station, and is in no answer); and an NDBC column that
+  the menu does not have, which the file may name and which reads as none.
+- The footer uses the app's own date style, "Saved Dec 20, 14:05", with the year when it is another.
+- `DatumBy::follows_run` is stored and compared like the others; nothing sets it before P9. The USGS
+  choice has no `DatumBy` yet.
+- **A save while newer data are being asked for** (P14) writes the saved answers of what is asked, as
+  they are what can be shown. It may also share the `RawSeries` instead of copying it.
+- `PairFetch` (P10) is to ask the table as the other two do.
 
 ---
 
@@ -676,6 +737,18 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   the login session nothing is asked (D129).
 - **Too large to save:** said when the layer that makes it so is added, in its row and once in a
   toast, not at the first Save.
+- **For P14:** what the state's types allow and a file does not, `to_file` sees to, so that no Save is
+  refused for it (`io::check_session` says what is):
+  - a layer's `source` is a name without `/` and `\`, at most 4 KiB, and UTF-8. A Linux file name can
+    have a `\` or other bytes: P14 replaces them;
+  - a pair by hand whose partner is in a model layer is left out: a layer that is made a run loses the
+    pairs that others have with it;
+  - an empty tray is no `SessionCompare`, whatever its range and measure are;
+  - `SeriesSettings`, `Stated` and the shifts are in `view` twice as many as needed: they move into
+    `core`, shared with `io::SessionColumn` (review of P3, 13). Until then `to_file` and `from_file`
+    turn one into the other, and a layer whose settings a table does not take is dropped as a newer
+    file's is (`session_layer_dropped`);
+  - `io::remove_abandoned_writes` takes away what a crash during a save left beside the file.
 - **Saving** shows the toast with Cancel after a second, like an export; the done toast gives the
   file's size.
 - **The file changed meanwhile** (another window, a synchronized folder): Save asks before it
@@ -696,13 +769,16 @@ and the types' writer in `AppState` (`remember_shown_types`, `src/app/app_state.
 
 ### 6.3 The format
 
+**Built (P3). The normative text is [`session-format.md`](session-format.md)**, with every member,
+limit and error; this section is the reasons and an outline.
+
 Gzip over lines of UTF-8, each a JSON document. **A line is read, checked and turned into values
 before the next is unpacked.** The order is fixed; a file with another one (sorted by a tool, say) is
-told "lines or members in the wrong order", not "damaged".
+told "the lines are in the wrong order", not "damaged".
 
 ```text
 {"format":"metoceanviewer-session","version":"1.0","requires":[]}    at most 4 KiB
-{"application":"5.0.0","saved":"2026-12-20T14:05:11Z","display":{…},"work":{…},"view":{…}}
+{"application":"5.0.0","saved":"2026-12-20T14:05:11Z","display":{…},"work":{…},"view":{…},"answers":1}
 {"answer":{…}}                                                       one line each
 {"axis":[[1094601600000,360000,2400],[1095465960000,360000,12]]}     runs of [start, step, count], ms
 {"series":{"layer":0,"station":0,"column":0,"axis":0,"value":[0.123,null,…]}}
@@ -714,22 +790,23 @@ told "lines or members in the wrong order", not "damaged".
 
 | Object | Members |
 |---|---|
-| `display` | `units` (`metric`, `english`), `zone` (as `defaults/displayZone`) |
+| `display` | `units`? (`metric`, `english`), `zone` (as `defaults/displayZone`) |
 | `work` | `layers`, `types` (token to bool, unknown ones kept), `pairing`, `compare`? |
-| a layer | `name`, `source` (file name only), `kind` (`io::FileType` token), `shown`, and either `stations` or `marks` |
-| `stations` | `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, network?}` |
-| a column | `quantity`, `label`?, `unit`?, `datum`?, `sublocation`? as in the file; `stated`?: `{quantity?, unit?, datum?}`; `scale`?: `{factor, offset}`; `shift`?: `{"raise_m"}`, `{"rebase_m", "onto"}` or `{"add"}` |
+| a layer | `name`, `source` (file name only), `shown`, and either `stations` or `marks` |
+| `stations` | `kind`? (`io::FileType` token, for information), `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, native?, network?}` (`native`: `{x, y, epsg}`, which a station netCDF export writes) |
+| a column | `quantity`, `standard_name`? (of a quantity that is not in the registry), `label`?, `unit`?, `datum`? as in the file; `stated`?: `{quantity?, unit?, datum?}`; `scale`?: `{factor, offset}`; `shift`?: `{"raise_m"}`, `{"rebase_m", "onto"}` or `{"add"}` |
 | `marks` | `unit` (`m`, `ft`), `breaks_m` (7), `plot`: `{intercept: "free" or "through_zero", band: 1, 2, 3 or null}` |
 | `pairing` | `tolerance_m`, `manual`: a list of `{layer, station, with: a station or null}` |
-| `compare` | `range`, `at`, `measure` (`{"of": "observed", …}`, with `layer` for a model's), `members`: a list of `{slot, shown, station}`, `highlighted`? |
-| `view` | `camera` `{lat, lon, zoom}`, `range`, `selected`? (a station, or `{layer, mark}`), `window`? `{from, to}`, `comparing` |
-| a station | by `network`: `noaa_coops` `{id, product, interval?, datum?, datum_by}`; `usgs` `{id, parameter?, sublocation?, datum_by}`; `ndbc` `{id, column?}`; or `{layer, station}`. A network without a rule here is an unknown station |
+| `compare` | `range`, `at`?, `measure` (`{"of": "observed", …}`, with `layer` for a model's), `members`: a list of 1 to 6 `{slot, shown, station}`, no station twice |
+| `view` | `camera` `{lat, lon, zoom}`, `range`?, `selected`? (a station, or `{layer, mark}`), `window`? `{from, to}`, `highlighted`? (a slot), `picked_datum`? (CO-OPS), `comparing` |
+| `answers` | how many `answer` lines follow, so that a cut file is known for one |
+| a station | by `network`: `noaa_coops` `{id}` and, once picked, `{product, interval?, datum, datum_by}`; `usgs` `{id}` and, once picked, `{parameter, sublocation?, datum_by?}`; `ndbc` `{id, column?}`; or `{layer, station}`. A network without a rule here is an unknown station |
 | a range | `{"latest_ms"}` or `{"from", "to"}` |
-| an answer | `range` and `station` (its question), `at`, `fetched`, `name`, `lon`, `lat`, `site`? (USGS series, as `docs/station-catalog.md` writes them), `columns` with a `role` each. Its series follow with `answer` in place of `layer` and `station` |
+| an answer | `range` and `station` (its question), `at` (`core::ResolvedRange`: it agrees with `range`), `fetched`, `name`, `lon`, `lat`, `site` (USGS only: the site's series, as `docs/station-catalog.md` writes them), `columns` with a `role` each. Its series follow with `answer` in place of `layer` and `station` |
 
 - **Values** are the shortest text that reads back as the same double; `-0.0` keeps its point, as a
-  JSON reader takes `-0` for an integer. Missing is `null`; a series with Dry samples has `status`,
-  as in series JSON.
+  JSON reader takes `-0` for an integer. Missing is `null`; a series with Dry samples has their
+  runs, `"dry":[[first,count],…]`, and not a word for every sample as series JSON does.
 - **Indices and pooled axes exist in the text only.** `io::SessionFile` nests its data: a layer owns
   its table or its marks, an answer its series, and layers are named by position. So a session in
   memory cannot hold an index into nothing.
@@ -737,11 +814,19 @@ told "lines or members in the wrong order", not "damaged".
   session by it, from the first 64 KiB of the text.
 - **Versions** follow our other formats (`docs/station-netcdf.md` §13). Line 1 is read alone, before
   anything else, so a 2.0 file says "needs a newer version" and not "is damaged". A minor version
-  adds; what an older reader may not ignore without drawing wrong numbers, such as a new kind of
-  shift, is named in `requires`, and a reader that does not know a name there refuses the file.
+  adds; what an older reader would ignore and then draw wrong numbers, such as a new member of a
+  column that changes its values, is named in `requires`, and a reader that does not know a name
+  there refuses the file. A new alternative, such as another kind of shift, needs no name: the layer
+  is left out.
+  The words are pinned to the minor by a test ("the words of version 1.0"), and a file states the
+  lowest minor that has all it uses. A quantity more in the registry is a new word in
+  `stated.quantity` and in the `column` of an NDBC station, and `minor_of` asks at those two places.
+  As a column's `quantity` it is none: a token that is not known is the file's own there, and one that
+  the registry knows by now wins over the `standard_name` beside it.
 - **What is dropped, whole.** An unknown token in a layer's columns drops that layer, never the one
   member: a height without its new datum would be a wrong height. An unknown network drops that
-  compared station or answer. Indices are resolved before anything is dropped.
+  compared station or answer. Words that only inform (a layer's `kind`, `units`) read as nothing.
+  Indices are resolved before anything is dropped. Each has its warning.
 - When anything was dropped, or the file's minor version is newer, the open file is `Partial`: the
   warning names what is missing, and Save becomes Save as, since it would destroy the rest.
 
@@ -749,25 +834,42 @@ told "lines or members in the wrong order", not "damaged".
 
 | Limit | Value |
 |---|---|
-| series values (16 bytes) and axis times (8 bytes), all together | 1 GiB in memory |
+| series (64 and 16 a value), axes (64 and 8 a time), marks (48) and the text of the `answer` lines, all together | 1 GiB in memory |
 | values of one series; runs of one axis | 2²² (40 years at 6 minutes); 2²⁰ |
-| line 1, with its line end; line 2, the header; any other line; all of the text | 4 KiB; 64 MiB; 128 MiB; 4 GiB |
+| line 1, with its line end; line 2, the header; any other line; all of the text | 4 KiB; 16 MiB; 128 MiB; 4 GiB |
 | layers; stations of a layer; columns; answers; compared; pairs by hand; marks | 1,000; 2¹⁷; 64; 1,000; 6; 100,000; 1,000,000 |
 | a name or label; nesting | 4 KiB; `wire::max_json_depth` (16) |
 
 - Every array has its `Keep::max_elements` (`detail/json.hpp`), so it is cut off while it is parsed
   and not after. The sum is checked with each axis and series, before its values are made. An axis is
   made through the checked time functions, with a positive step.
-- The writer keeps the same limits: what we save, we can open.
+- The writer keeps the same limits: what we save, we can open. `check_session` finds all that
+  `write_session` can refuse, before a file is opened: it measures line 2 and the `answer` lines, and
+  bounds the others by their counts. Raising a limit takes a name in `requires`.
 - **Peak, saving:** the tables, which are shared, and one line. `gzip` is a sink in front of
   `write_file_atomic`'s stream, never a string. **Opening:** the new session's values, one line
   with its parsed form (about 48 bytes a number: 0.3 GiB at the limit), and the session still open.
   At the limits that is 2.3 GiB.
 - Two runs of 500 stations for a year at six minutes (700 MB each) can be open together, and not
   saved. §6.1 says so in time.
-- **P3 measures** 200 stations for a year, 17.5 million values, about 350 MB of text: size, save,
-  open, and the swap. If opening takes over 5 s on the pool in a Release build, the `series` lines
-  become binary before 1.0 is fixed.
+- **Measured by P3** on 200 stations for a year, 17.5 million values
+  (`mov_io_session_tests "[session][benchmark]"`, `release`, two runs each, on a 20-core host that
+  other builds kept busy): 348 MB of text, a file of 167 MB.
+
+  | | With the JSON parser alone | Now |
+  |---|---|---|
+  | save | 9 to 10 s | 9.5 s |
+  | open | 11.4 to 12.6 s | 3.7 s |
+  | every line, in memory | 10.5 s | 1.7 s |
+  | peak while it saves | 287 MB | 287 MB |
+  | peak while it opens, with the old session (280 MB) still there | 570 MB | 562 MB |
+
+  The bound was 5 s for opening, else the `series` lines would have become binary. They stay text: the
+  time went into the parser's way through the numbers, so the lines that are spelled as our writer
+  spells them are read without it (`src/io/json/session_series.cpp`). Every other line, and each number
+  that needs care (`-0`, too small for a normal double, too large), goes to the parser whole, which
+  gives verdict and column. `fuzz_session_series` compares the two bit for bit. Of the 9.5 s of a save,
+  3.7 are the text; the rest is zlib and the disk. Giving up what was read takes 0.02 s.
 - No path and no URL in a file is ever followed (L8). Text goes through `StationText` and is shown as
   plain text (GD §3.3). Errors are `io::Error`'s; the message says "is not a session", "is damaged"
   or "needs a newer version", with the line in its details.
@@ -1011,16 +1113,17 @@ files. Of v4 sessions and HWM files only v4's own test files are there, with tho
 ## 11. Sync items for other documents
 
 To change as the packages are built. Done: `packaging.md` with `packaging/` for
-`.movs`, and `cli.md` on session files (P1).
+`.movs`, and `cli.md` on session files (P1); `session-format.md` with its schema, and the session in
+`core-design.md` §5.11 and `adding-a-network.md` §3 (P3).
 
 | Page | What |
 |---|---|
 | `docs/packaging.md` and `packaging/` | `.movs` as the session type (§6.6); `.mvs` as a file that can be opened (P16, §9) |
 | `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters`, `defaults/hwmBreaksMeters` and `…Feet`, `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
-| `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; `session.hpp`; the importer |
-| `docs/adding-a-network.md` | the row of `observed_choice`; the station's rule in the session format |
+| `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; the importer |
+| `docs/adding-a-network.md` | the row of `observed_choice` |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |
 | `docs/cli.md` | `convert` refuses session files; `hwm-stats`' default (D137) |
 | `docs/legacy-formats.md` §10 | the importer's defaults, once built |
-| new: `docs/session-format.md`, `docs/schemas/session-v1.schema.json` | the format |
+| `docs/session-format.md` | "draft" goes, once sessions are in the application (P14) |

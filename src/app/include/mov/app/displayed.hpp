@@ -21,6 +21,7 @@
 #include "mov/view/display.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
@@ -125,10 +126,20 @@ struct ProjectSeries {
   friend bool operator==(const ProjectSeries&, const ProjectSeries&) = default;
 };
 
-/// What Details displays: a fetch's series (shared read-only), or a
-/// project station's. Cheap to copy.
+/// A network's answer: a fetch's, or one that a session kept
+/// (docs/phase6-design.md §5). Never null, shared read-only.
+using AnswerSource = std::variant<std::shared_ptr<const RawSeries>,
+                                  std::shared_ptr<const view::SavedAnswer>>;
+
+/// What Details displays: a network's answer, or a project station's series.
+/// Cheap to copy.
 using SeriesSource =
-    std::variant<std::shared_ptr<const RawSeries>, ProjectSeries>;
+    std::variant<std::shared_ptr<const RawSeries>,
+                 std::shared_ptr<const view::SavedAnswer>, ProjectSeries>;
+
+/// Every series of `raw`, as a session keeps them: of an NDBC file every
+/// column, whichever is shown.
+[[nodiscard]] std::vector<view::SeriesInput> all_inputs(const RawSeries& raw);
 
 /// What a fetch's display depends on besides its series: the unit system
 /// and zone, and the NDBC column chosen, which the query holds with the
@@ -161,7 +172,7 @@ struct DerivationInputs {
 /// station's by its settings too; both are immutable, so equal derivations
 /// give equal series, which displays may share.
 struct Derivation {
-  /// Never a null fetch.
+  /// Never a null answer.
   SeriesSource source;
   DerivationInputs inputs;
   friend bool operator==(const Derivation&, const Derivation&) = default;
@@ -202,6 +213,7 @@ using SeriesFrom = std::variant<ShareSeries, Derivation>;
 /// - USGS: the instantaneous series. A daily series shows nothing: the
 ///   Parameter field offers continuous series only (§4.7).
 /// - NDBC: the shown column; nothing when the result lacks it.
+/// - A saved answer: as the fetch that it was.
 /// - A project station: each column of its table, a water level as observed
 ///   and its prediction as predicted (so a pair gets its residual), the
 ///   others as they are; each with its layer's settings (view::adjusted),

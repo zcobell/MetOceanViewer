@@ -39,6 +39,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/fetch/retry.hpp"
 #include "mov/test/global_pool.hpp"
 #include "mov/test/must.hpp"
@@ -49,8 +50,10 @@
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
+#include "saved_answer_support.hpp"
 
 namespace {
 
@@ -172,15 +175,18 @@ struct Rig : mov::test::app::CompareDataRig {
   /// The letters of the rows, "ACD".
   [[nodiscard]] std::string row_letters() const { return letters_of(panel); }
 
-  mov::app::CompareChartFeed feed{
-      {.set = set,
-       .data = *compare,
-       .display = display,
-       .stations = {.catalogs = layers, .projects = projects}},
-      time,
-      time};
+  mov::app::CompareChartFeed feed{{.set = set,
+                                   .data = *compare,
+                                   .display = display,
+                                   .stations = {.catalogs = layers,
+                                                .projects = projects,
+                                                .answers = &saved}},
+                                  time,
+                                  time};
   mov::app::CompareUndo undo{
-      set, *compare, {.catalogs = layers, .projects = projects}};
+      set,
+      *compare,
+      {.catalogs = layers, .projects = projects, .answers = &saved}};
   mov::app::ComparePanelServices services{
       .set = set,
       .data = *compare,
@@ -189,7 +195,7 @@ struct Rig : mov::test::app::CompareDataRig {
       .selection = selection,
       .query = query,
       .display = display,
-      .stations = {.catalogs = layers, .projects = projects},
+      .stations = {.catalogs = layers, .projects = projects, .answers = &saved},
       .clock = time};
   ComparePanel panel{services};
 };
@@ -428,6 +434,57 @@ TEST_CASE("a new catalog names the rows again", "[app][compare_panel]") {
   rig.install_coops();
   CHECK(changes.times() > 0);
   CHECK(rig.column(ComparePanel::NameRole) == Lines{"Pensacola"});
+}
+
+TEST_CASE("an opened session names the rows, and says how old its data are",
+          "[app][compare_panel][saved_answers]") {
+  const auto level = mov::test::app::answered(mov::test::app::saved_pensacola(
+      mov::core::coops::ObservedVsPredicted{}, mov::core::coops::Datum::msl));
+  Rig rig{mov::test::providers::hang};
+  rig.add(pensacola());
+  REQUIRE(rig.column(ComparePanel::NameRole) == Lines{"8729840"});
+  CHECK(rig.panel.savedText().isEmpty());
+  rig.remove('A');
+  rig.time.advance(std::chrono::hours{5});
+  const Count words{rig.panel, &ComparePanel::wordsChanged};
+  rig.saved.replace({level});
+  CHECK(words.times() > 0);
+  rig.add(pensacola());
+  rig.turn();
+  REQUIRE(rig.land());
+  // No catalog has it.
+  CHECK(rig.column(ComparePanel::NameRole) == Lines{"As it was saved"});
+  CHECK(rig.panel.savedText().startsWith("Saved Oct 1"));
+  CHECK(rig.column(ComparePanel::NoteRole) == Lines{""});
+  // Asked for newer ones in vain: nobody lists it.
+  rig.compare->refresh();
+  CHECK(rig.panel.savedText().isEmpty());
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.panel.savedText().startsWith("Saved Oct 1"));
+  CHECK(rig.column(ComparePanel::NoteRole)
+            .front()
+            .starts_with("Not refreshed: "));
+  CHECK(rig.column(ComparePanel::SentenceRole)
+            .front()
+            .contains("Not refreshed: "));
+}
+
+TEST_CASE("a station's lost choice is noted in its row",
+          "[app][compare_panel][saved_answers]") {
+  Rig rig;
+  rig.install_coops();
+  // Pensacola serves no IGLD85.
+  mov::app::KeptMembers kept;
+  kept.front() = mov::app::KeptMember{
+      .choice = mov::view::from_saved(mov::test::app::saved_pensacola(
+          mov::core::coops::ObservedVsPredicted{},
+          mov::core::coops::Datum::igld85)),
+      .shown = true};
+  rig.set.put_back(kept);
+  CHECK(rig.column(ComparePanel::NoteRole)
+            .front()
+            .starts_with("No longer offers IGLD85"));
 }
 
 TEST_CASE("a catalog changes no row of an empty panel",
@@ -717,6 +774,28 @@ TEST_CASE("a row that loads says how far, and can be cancelled and asked again",
   CHECK(rig.kind(0) == RowKind::Drawn);
   CHECK(told.back().empty());
   CHECK(told.size() > 1);
+}
+
+TEST_CASE("a row that was refreshed in vain can be asked again",
+          "[app][compare_panel][saved_answers]") {
+  const auto level =
+      mov::test::app::answered(mov::test::app::saved_pensacola());
+  Rig rig{[](const HttpRequest&) { return json("no", 403); }};
+  rig.saved.replace({level});
+  rig.landed(pensacola());
+  CHECK(rig.kind(0) == RowKind::Drawn);
+  CHECK(rig.action(0) == RowAction::NoAction);
+  rig.time.advance(std::chrono::hours{5});
+  rig.compare->refresh();
+  const auto went_back = [&rig] {
+    rig.turn();
+    return rig.kind(0) == RowKind::Drawn;
+  };
+  REQUIRE(mov::test::drive_until(went_back, 10s));
+  CHECK(rig.action(0) == RowAction::Retry);
+  rig.panel.retry(0);
+  CHECK(rig.kind(0) == RowKind::Loading);
+  CHECK(rig.action(0) == RowAction::Cancel);
 }
 
 TEST_CASE("a row that failed says why, beside one without data",

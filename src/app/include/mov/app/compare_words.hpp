@@ -17,6 +17,7 @@
 #include "mov/view/axis_key.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/coops_menus.hpp"
+#include "mov/view/query_state.hpp"
 
 /// The compare panel's words (docs/chart-design.md §7.3): what a member's row
 /// says, the card's title, and what is announced. Which state a member is in
@@ -38,6 +39,11 @@ struct RowSubject {
   /// Whether the set's range goes on after today, where this station has no
   /// data (decision 121).
   bool cut_at_today;
+  /// How the network was asked for newer data in vain, when its saved ones are
+  /// shown (CompareData::not_refreshed).
+  std::optional<Unanswered> not_refreshed;
+  /// What its station no longer offers (Member::gone).
+  std::optional<view::NoLongerOffered> gone;
 };
 
 /// What a row says besides its letter and name.
@@ -56,7 +62,8 @@ struct RowText {
   /// predictions"; empty with one.
   QString state;
   /// What to know about the line, or about its absence: "Predicted only", "No
-  /// data after today", "Its values: Sep 10 – 14, 2008"; mostly empty.
+  /// data after today", "Its values: Sep 10 – 14, 2008", "Not refreshed:
+  /// Couldn't reach NOAA CO-OPS", "No longer offers NAVD88"; mostly empty.
   QString note;
 };
 
@@ -92,6 +99,11 @@ struct RowText {
                               view::Measure measure);
 /// The first pane's unit line: "m above MLLW".
 [[nodiscard]] QString unit_line(const ChartContent& chart);
+
+/// "Saved Dec 20, 14:05": the comparison shows data of a session, the oldest of
+/// them fetched at `fetched`.
+[[nodiscard]] QString saved(core::Time fetched, const QLocale& locale,
+                            const QTimeZone& zone, core::Time now);
 
 /// "3 of 4 stations loaded": of `members`, those that answered.
 [[nodiscard]] QString loaded(std::size_t answered, std::size_t members);

@@ -46,7 +46,9 @@ mov_add_module(
         atomic_file.cpp
         cf_time.cpp
         error.cpp
+        input_file.cpp
         key_file.cpp
+        line_source.cpp
         part.cpp
         netcdf/attribute.cpp
         netcdf/blocks.cpp
@@ -83,6 +85,7 @@ target_sources(
         wire/body.cpp
         wire/service.cpp
         wire/coops_targets.cpp
+        json/decode.cpp
         json/document.cpp
         json/coops_classify.cpp
         json/coops_data.cpp
@@ -135,6 +138,9 @@ target_sources(
 # File-type detection.
 target_sources(mov_io PRIVATE file_type.cpp netcdf_kind.cpp json/session_header.cpp)
 
+# The sessions of v4 (docs/legacy-formats.md section 10).
+target_sources(mov_io PRIVATE legacy_path.cpp legacy_session.cpp)
+
 # The station netCDF format: the entry points (dispatch), the daily file
 # (daily: decision 34, SN 16), the v5 writer and
 # reader (open, samples), the foreign CF and legacy v4 readers, and what the
@@ -162,6 +168,16 @@ target_sources(
 target_sources(
     mov_io
     PRIVATE
+        json_blocks.cpp
+        json/session_data.cpp
+        json/session_decode.cpp
+        json/session_layers.cpp
+        json/session_read.cpp
+        json/session_series.cpp
+        json/session_values.cpp
+        json/session_work.cpp
+        session.cpp
+        session_write.cpp
         json_write.cpp
         series_json.cpp
         station_catalog.cpp

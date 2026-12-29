@@ -21,6 +21,9 @@ constexpr json::Keep header_schema{.fields = header_fields};
 }  // namespace
 
 bool is_session_header(std::string_view line) {
+  if (json::bom_length(line) > 0) {
+    return false;
+  }
   const auto parsed = json::parse(line, header_schema, ReadContext{});
   if (not parsed) {
     return false;

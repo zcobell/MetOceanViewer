@@ -144,12 +144,17 @@ TEST_CASE("bytes after the member are refused, zeros included", "[io][gzip]") {
   const std::string member = gzip_of("data\n");
   for (const std::string_view tail :
        {std::string_view{"x"}, std::string_view{"\0\0\0\0", 4},
-        std::string_view{"\x1f"}, std::string_view{"\n"}}) {
+        std::string_view{"\n"}}) {
     const GzipError e =
         gzip_error_in(gunzip(bytes_of(member + std::string{tail}), no_cap));
     CHECK(e.code == GzipErrc::trailing_bytes);
     CHECK(e.offset == member.size());
   }
+  // Half a magic is a second member, cut: GunzipPieces cannot tell either.
+  const GzipError half =
+      gzip_error_in(gunzip(bytes_of(member + "\x1f"), no_cap));
+  CHECK(half ==
+        GzipError{.code = GzipErrc::extra_member, .offset = member.size()});
 }
 
 TEST_CASE("the output cap: exact is allowed, one byte more is too large",

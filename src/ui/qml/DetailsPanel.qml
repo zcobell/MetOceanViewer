@@ -16,7 +16,8 @@ import MetOceanViewer.Design
 //   that shows or hides it), the chart and the footer (count,
 //   interval, fetch age);
 // - any other kind: its message, with Retry after a failure, a stall or a
-//   cancel.
+//   cancel, and the way back to the data of an open session, when newer ones
+//   were asked for in their place.
 // The parts are shown and hidden in one column, not stacked, so the panel
 // is as tall as the part it shows.
 //
@@ -220,6 +221,14 @@ ColumnLayout {
             text: qsTr("Retry")
             onClicked: panel.details.retry()
         }
+
+        Button {
+            objectName: "detailsShowSavedButton"
+            visible: panel.details.canShowSaved
+            variant: Button.Quiet
+            text: qsTr("Show the saved data")
+            onClicked: panel.details.showSaved()
+        }
     }
 
     // ---- Ready -------------------------------------------------------------
@@ -376,9 +385,20 @@ ColumnLayout {
         }
 
         TextLabel {
+            objectName: "detailsFetchAge"
             text: panel.details.fetchAge
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
+        }
+
+        // Of saved data that newer ones were to replace, and did not.
+        Button {
+            objectName: "detailsAskAgainButton"
+            visible: panel.details.canRetry
+            variant: Button.Quiet
+            glyph: Icons.refresh
+            text: qsTr("Retry")
+            onClicked: panel.details.retry()
         }
     }
 }

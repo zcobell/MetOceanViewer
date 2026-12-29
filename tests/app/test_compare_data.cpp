@@ -44,6 +44,7 @@
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/core/provider/query.hpp"
@@ -65,8 +66,10 @@
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/range_preset.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
+#include "saved_answer_support.hpp"
 
 namespace {
 
@@ -93,12 +96,14 @@ using mov::app::NoValues;
 using mov::app::Ready;
 using mov::app::SettledRange;
 using mov::app::SettlingRange;
+using mov::app::SharedAnswer;
 using mov::app::Stalled;
 using mov::app::standing;
 using mov::app::Waiting;
 using mov::providers::Network;
 using mov::test::GlobalPool;
 using mov::test::must;
+using mov::test::app::answered;
 using mov::test::app::catalog_of;
 using mov::test::app::catalog_text;
 using mov::test::app::Coops;
@@ -107,6 +112,9 @@ using mov::test::app::Ndbc;
 using mov::test::app::pensacola;
 using mov::test::app::ref;
 using mov::test::app::river;
+using mov::test::app::saved_buoy;
+using mov::test::app::saved_pensacola;
+using mov::test::app::saved_river;
 using mov::test::app::test_now;
 using mov::test::providers::answer;
 using mov::test::providers::any_buoy;
@@ -385,7 +393,7 @@ TEST_CASE("a USGS member adopts its site's series, then has its data",
   REQUIRE(member != nullptr);
   const auto* const site = std::get_if<view::UsgsChoice>(&member->choice);
   REQUIRE(site != nullptr);
-  CHECK(site->series.has_value());
+  CHECK(std::holds_alternative<view::UsgsSeriesMenu>(site->series));
   CHECK(rig.fetched(id).request.station ==
         view::station_choice(member->choice));
 }
@@ -496,7 +504,8 @@ TEST_CASE("a row says each state it does not draw as it is",
   CHECK(as_is(NotOffered{.problem = core::RangeOutOfBounds{}}));
   CHECK(as_is(mov::app::Unlisted{
       .station = {.station = std::get<view::CatalogRef<Coops>>(pensacola()).id,
-                  .reason = view::UnlistedReason::not_in_catalog}}));
+                  .reason = view::UnlistedReason::not_in_catalog,
+                  .wish = std::nullopt}}));
   CHECK(as_is(Stalled{}));
   CHECK(as_is(Cancelled{}));
   CHECK(as_is(
@@ -1687,13 +1696,15 @@ TEST_CASE("compared stations come and go at random points",
   // Details, a project layer removed and another added, 0 to 40 ms apart and
   // from the members' own signals, some with the clock moved past the stall
   // timeout. Half of the requests are cache hits (the range goes between a
-  // settled one and the last day). At the end every member is asked again and
+  // settled one and the last day). For a while now and then every request is
+  // refused. At the end every member is asked again and
   // has its station's data in the inputs of the moment, and nothing is left.
   const unsigned seed = stress_seed();
   INFO("MOV_STRESS_SEED=" << seed);
   auto delays = std::make_shared<std::mt19937>(seed + 1);
-  Rig rig{[delays](const HttpRequest& r) {
-    FakeResponse response = any_buoy(r);
+  bool refusing = false;
+  Rig rig{[delays, &refusing](const HttpRequest& r) {
+    FakeResponse response = refusing ? json("no", 403) : any_buoy(r);
     response.when = std::chrono::milliseconds{
         std::uniform_int_distribution<int>{0, 2}(*delays)};
     return response;
@@ -1720,6 +1731,12 @@ TEST_CASE("compared stations come and go at random points",
     stations.emplace_back(station);
   };
   add_layer();
+  // A session with answers over both ranges is opened and closed as well.
+  const std::vector<SharedAnswer> answers{
+      answered(saved_pensacola(core::coops::ObservedVsPredicted{},
+                               core::coops::Datum::msl)),
+      answered(saved_river()), answered(saved_buoy()),
+      answered(saved_river(), settled_range())};
   mov::app::CompareUndo undo{
       rig.set,
       *rig.compare,
@@ -1739,6 +1756,49 @@ TEST_CASE("compared stations come and go at random points",
                         : std::optional{here[static_cast<std::size_t>(
                               pick(static_cast<int>(here.size())))]};
   };
+  // Once newer data for a question and its instants have been shown, no saved
+  // answer to it is taken afterwards. A member takes its data when it leaves
+  // Waiting or Fetching; `taken` is what was newer then.
+  using Newer = std::vector<std::pair<view::Question, core::TimeRange>>;
+  Newer newer;
+  // Once data of a "Latest" range came that are of other instants than the
+  // session's, the comparison never stands at the session's again.
+  std::vector<core::QueryRange> past;
+  std::vector<SharedAnswer> session;
+  int sessions = 0;
+  struct Taken {
+    Newer newer;
+    int session;
+  };
+  std::map<MemberId, Taken> taken;
+  QObject::connect(&rig.saved, &mov::app::SavedAnswers::replaced, &rig.context,
+                   [&] {
+                     newer.clear();
+                     past.clear();
+                     ++sessions;
+                   });
+  const auto is_of_session = [&session](const core::QueryRange& range,
+                                        const core::TimeRange& at) {
+    return std::ranges::any_of(session, [&](const SharedAnswer& a) {
+      return a->parts().range.range() == range and a->parts().range.at() == at;
+    });
+  };
+  const auto note_newer = [&newer](const mov::app::Arrival& arrival,
+                                   const view::SavedChoice& choice) {
+    const auto* const f = std::get_if<mov::app::FetchedArrival>(&arrival);
+    if (f != nullptr and mov::app::saved_in(*f) == nullptr) {
+      newer.emplace_back(view::Question{.range = f->asked, .choice = choice},
+                         f->requested);
+    }
+  };
+  QObject::connect(
+      &rig.details, &mov::app::Details::stateChanged, &rig.context, [&] {
+        const auto* const ready = std::get_if<Ready>(&rig.details.state());
+        const auto asked = view::question_of(rig.query.request());
+        if (ready != nullptr and asked) {
+          note_newer(ready->arrival, asked->choice);
+        }
+      });
   std::size_t landed = 0;
   std::set<MemberId> gone;
   std::vector<std::string> violations;
@@ -1805,6 +1865,13 @@ TEST_CASE("compared stations come and go at random points",
       case 18:
         undo.undo();
         break;
+      case 19:
+        session = pick(4) == 0 ? std::vector<SharedAnswer>{} : answers;
+        rig.saved.replace(session);
+        break;
+      case 20:
+        refusing = not refusing;
+        break;
       default:
         rig.set_zone(pick(2) == 0 ? "UTC" : "America/Chicago");
         break;
@@ -1837,6 +1904,14 @@ TEST_CASE("compared stations come and go at random points",
   // At every signal, of every member.
   const auto check_all = [&] {
     const CompareRange* const range = rig.compare->range();
+    if (const auto* const settled =
+            range != nullptr ? std::get_if<mov::app::SettledRange>(range)
+                             : nullptr;
+        settled != nullptr and settled->at) {
+      expect(not std::ranges::contains(past, settled->asked) or
+                 not is_of_session(settled->asked, *settled->at),
+             "the session's instants after newer ones");
+    }
     for (const auto& member : rig.set.members()) {
       const MemberState* const state =
           member ? rig.compare->state(member->id) : nullptr;
@@ -1875,8 +1950,30 @@ TEST_CASE("compared stations come and go at random points",
           return;
         }
         check_all();
+        if (std::holds_alternative<Waiting>(*state) or
+            std::holds_alternative<Fetching>(*state)) {
+          taken.erase(id);
+        } else {
+          taken.try_emplace(id, Taken{.newer = newer, .session = sessions});
+        }
         if (const auto* const ready = std::get_if<Ready>(state)) {
           ++landed;
+          const auto* const f =
+              std::get_if<mov::app::FetchedArrival>(&ready->arrival);
+          const SharedAnswer saved =
+              f != nullptr ? mov::app::saved_in(*f) : nullptr;
+          expect(saved == nullptr or
+                     not std::ranges::contains(
+                         taken.at(id).newer,
+                         std::pair{saved->asked(), saved->parts().range.at()}),
+                 "a saved answer over newer data");
+          note_newer(ready->arrival, view::saved_choice(member->choice));
+          if (f != nullptr and saved == nullptr and
+              taken.at(id).session == sessions and
+              std::holds_alternative<core::Latest>(f->asked) and
+              not is_of_session(f->asked, f->requested)) {
+            past.push_back(f->asked);
+          }
           expect(ready->inputs == mov::app::display_inputs(
                                       rig.display.choice(),
                                       view::station_choice(member->choice)),
@@ -1885,7 +1982,7 @@ TEST_CASE("compared stations come and go at random points",
         // One in six acts from here, but not without end.
         if (inside < 2 and pick(6) == 0) {
           ++inside;
-          act(pick(20));
+          act(pick(22));
           --inside;
         }
       });
@@ -1896,7 +1993,7 @@ TEST_CASE("compared stations come and go at random points",
   QTimer timer;
   timer.setSingleShot(true);
   QObject::connect(&timer, &QTimer::timeout, &rig.context, [&] {
-    act(pick(20));
+    act(pick(22));
     if (stalls < 5 and pick(60) == 0) {
       ++stalls;
       rig.time.advance(mov::app::StationFetch::stall_timeout);
@@ -1916,6 +2013,7 @@ TEST_CASE("compared stations come and go at random points",
   INFO("actions " << actions << ", landed " << landed);
   REQUIRE(reached);
   inside = 2;  // no more acts from the signals
+  refusing = false;
   rig.time.advance(CompareData::range_settle);
   CHECK(rig.land());
   rig.compare->refresh();

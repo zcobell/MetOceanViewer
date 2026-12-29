@@ -10,6 +10,7 @@
 #include <QObject>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <concepts>
 #include <cstdint>
@@ -30,6 +31,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
@@ -39,6 +41,7 @@
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/must.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/usgs_sites.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/coops_choice.hpp"
@@ -46,6 +49,7 @@
 #include "mov/view/layer_id.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -74,6 +78,7 @@ using mov::test::usgs::site_id;
 using mov::view::CompareSlot;
 using mov::view::station_choice;
 using mov::view::StationRef;
+namespace view = mov::view;
 using Rig = mov::test::app::CompareRig;
 
 // A MemberId comes from a set only: none can be made up, or left blank.
@@ -335,6 +340,35 @@ TEST_CASE("a cleared set gives back what it held, for the same slots",
   CHECK(rig.add(buoy(3)) == 'A');
 }
 
+TEST_CASE("what a session kept gets its menus from the installed catalog",
+          "[app][compare_set]") {
+  const view::SavedChoice saved = view::SavedCoops{
+      .station = mov::test::providers::station<Coops>("8729840"),
+      .wish = view::CoopsWish{
+          .product =
+              mov::core::coops::PredictedLevel{
+                  .interval = mov::core::coops::PredictionInterval::sixty},
+          .datum = mov::core::coops::Datum::mhhw,
+          .datum_by = view::DatumBy::user}};
+  KeptMembers kept;
+  kept[slot('B').index()] =
+      mov::app::KeptMember{.choice = view::from_saved(saved), .shown = true};
+  Rig rig;
+  const bool catalog_first = GENERATE(true, false);
+  INFO("catalog first " << catalog_first);
+  if (catalog_first) {
+    rig.install_coops();
+  }
+  rig.set.put_back(kept);
+  CHECK(view::saved_choice(rig.member('B').choice) == saved);
+  if (not catalog_first) {
+    CHECK(std::holds_alternative<view::CoopsUnlisted>(rig.member('B').choice));
+    rig.install_coops();
+  }
+  CHECK(std::holds_alternative<view::CoopsChoice>(rig.member('B').choice));
+  CHECK(view::saved_choice(rig.member('B').choice) == saved);
+}
+
 TEST_CASE("clearing and putting back each change all, then tell",
           "[app][compare_set]") {
   Rig rig;
@@ -547,7 +581,8 @@ TEST_CASE("a station added before the query has heard that it is selected",
   std::function<void()> on_selected = [] {};
   QObject::connect(&selection, &mov::app::Selection::changed, &selection,
                    [&] { on_selected(); });
-  const mov::app::Query query{selection, layers, time, display};
+  const mov::app::SavedAnswers saved;
+  const mov::app::Query query{selection, layers, saved, time, display};
   CompareSet set{query, {.catalogs = layers, .projects = projects}};
 
   selection.select(pensacola());

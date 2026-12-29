@@ -15,6 +15,7 @@
 #include "mov/app/export_source.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_fetch.hpp"
@@ -31,6 +32,8 @@ struct CompareServices {
   /// Whose data a member of the same station takes.
   const Details& details;
   StationSources stations;
+  /// The open session's answers.
+  SavedAnswers& saved;
   NotificationListModel& toasts;
   FetchProviders providers;
   const Clock& clock;

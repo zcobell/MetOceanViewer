@@ -16,6 +16,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -31,8 +33,14 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/query_state.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
@@ -50,6 +58,7 @@ using mov::test::app::layer_of;
 using mov::test::app::Ndbc;
 using mov::test::app::PointerRig;
 using mov::test::app::ref;
+namespace core = mov::core;
 namespace view = mov::view;
 
 view::SavedStation saved(std::string_view text) {
@@ -106,8 +115,9 @@ struct SearchRig {
   mov::app::Favorites favorites{settings, map.selection, notifications};
   mov::app::Recents recents{settings, map.selection};
   StationSearch search{
-      mov::app::StationSearchServices{.layers = map.layers,
-                                      .projects = map.projects,
+      mov::app::StationSearchServices{.stations = {.catalogs = map.layers,
+                                                   .projects = map.projects,
+                                                   .answers = &map.saved},
                                       .selection = map.selection,
                                       .compared = map.compared,
                                       .camera = map.camera,
@@ -345,6 +355,33 @@ TEST_CASE("an unresolved favorite is kept, shown dimmed, and written back",
   CHECK(rig.search.rows()->rows()[0].name == QStringLiteral("Mobile South"));
   CHECK(rig.search.rows()->rows()[0].resolved);
   CHECK(rig.settings.current().remembered.favorites == expected);
+}
+
+TEST_CASE("a favorite that only the open session has is named as there",
+          "[app][search][favorites][saved_answers]") {
+  SearchRig rig{with_lists({saved("ndbc:42040")})};
+  const core::TimeRange at =
+      *core::TimeRange::make(core::Time{}, core::Time{1h});
+  auto name = core::StationText::make("As it was saved");
+  REQUIRE(name.has_value());
+  view::SavedAnswer kept{
+      {.range = *core::ResolvedRange::make(core::Between{.range = at}, at),
+       .choice =
+           view::NdbcChoice{
+               .station =
+                   std::get<view::CatalogRef<Ndbc>>(ref<Ndbc>("42040")).id,
+               .column = std::nullopt},
+       .fetched = core::Time{},
+       .name = *std::move(name),
+       .location = *core::Location::make({.lat = 29.2, .lon = -88.2}),
+       .inputs = {}}};
+  REQUIRE_FALSE(rig.search.rows()->rows()[0].resolved);
+  rig.map.saved.replace(
+      {std::make_shared<const view::SavedAnswer>(std::move(kept))});
+  CHECK(rig.search.rows()->rows()[0].name == QStringLiteral("As it was saved"));
+  CHECK(rig.search.rows()->rows()[0].resolved);
+  rig.map.saved.replace({});
+  CHECK(rig.search.rows()->rows()[0].name == QStringLiteral("42040"));
 }
 
 TEST_CASE("recents go most recent first, each once, at most 10",

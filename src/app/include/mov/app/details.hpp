@@ -88,6 +88,9 @@ struct DetailsSubject {
 /// - Cancelled shows the last Ready again, its chart as the user left it,
 ///   when it is of the selected station and the current request (the same
 ///   view::edited_request); otherwise the state is Cancelled.
+/// - A Restored outcome is displayed as a Fetched one is, from the session's
+///   answer (SavedAnswers); the one that was shown last is shown again as the
+///   user left it.
 /// - A selection change makes the state Loading at once, so a Ready of
 ///   the previous station is never shown under the new one's header.
 /// - A project station is displayed from its layer's table in memory, on
@@ -119,8 +122,13 @@ class Details : public QObject {
   Q_PROPERTY(QString messageBody READ messageBody NOTIFY stateChanged FINAL)
   Q_PROPERTY(
       QString messageDetails READ messageDetails NOTIFY stateChanged FINAL)
-  /// Failed, Stalled and Cancelled offer Retry (can_retry).
+  /// Failed, Stalled and Cancelled offer Retry (can_retry), and so does a
+  /// session's answer shown again for want of newer data.
   Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
+  /// Newer data were asked for and did not come, and the session has the ones
+  /// from before: showSaved() brings them back.
+  Q_PROPERTY(
+      bool canShowSaved READ canShowSaved NOTIFY canShowSavedChanged FINAL)
   /// The message's.
   Q_PROPERTY(mov::app::Severity::Level severity READ severity NOTIFY
                  stateChanged FINAL)
@@ -152,7 +160,8 @@ class Details : public QObject {
   /// Why predictions are shown without the observations asked for: hourly
   /// ones are published only once verified. Empty otherwise.
   Q_PROPERTY(QString observedNote READ observedNote NOTIFY stateChanged FINAL)
-  /// "Updated 2 min ago", refreshed every age_refresh.
+  /// "Updated 2 min ago", refreshed every age_refresh; of a session's answer
+  /// when it was fetched, "Saved Dec 20, 14:05".
   Q_PROPERTY(QString fetchAge READ fetchAge NOTIFY fetchAgeChanged FINAL)
   /// The chart of the series. The panel draws Chart::panel, the expanded
   /// chart Chart::expanded.
@@ -191,6 +200,8 @@ class Details : public QObject {
 
   /// Fetches the selected station again (SelectionFetch::retry).
   Q_INVOKABLE void retry();
+  /// Shows the session's answer again (SelectionFetch::show_saved).
+  Q_INVOKABLE void showSaved();
   /// Stops the fetch under way (SelectionFetch::cancel).
   Q_INVOKABLE void cancel();
 
@@ -204,6 +215,7 @@ class Details : public QObject {
   [[nodiscard]] QString messageBody() const;
   [[nodiscard]] QString messageDetails() const;
   [[nodiscard]] bool canRetry() const;
+  [[nodiscard]] bool canShowSaved() const;
   [[nodiscard]] Severity::Level severity() const;
   [[nodiscard]] QString sourceName() const;
   [[nodiscard]] QString sourceToken() const;
@@ -233,6 +245,9 @@ class Details : public QObject {
   /// state() changed, and with it the models and the chart, which have
   /// already told of it.
   void stateChanged();
+  /// With each stateChanged, and when another's newer data took the session's
+  /// answer (SavedAnswers::newerCame).
+  void canShowSavedChanged();
   /// The selected station, or its catalog entry, changed.
   void headerChanged();
   void fetchAgeChanged();
@@ -247,7 +262,7 @@ class Details : public QObject {
 
   void on_started(FetchGeneration generation);
   void on_progressed(FetchGeneration generation, const FetchProgress& progress);
-  void on_outcome(FetchGeneration generation, const FetchOutcome& outcome);
+  void on_outcome(FetchGeneration generation, const SelectionOutcome& outcome);
   void on_selection_changed();
   void on_display_changed();
   /// Displays a shown station of `layer` again, as its settings are now.
@@ -256,6 +271,9 @@ class Details : public QObject {
   void on_layers_changed();
   /// Shows the last Ready again, or Cancelled.
   void on_cancelled();
+  void on_restored(const Restored& restored);
+  /// Shows `shown`, the last Ready, again as the user left it.
+  void show_again(Ready shown);
 
   /// Whether a display of `arrival` in `inputs` is what is to be shown now.
   [[nodiscard]] bool is_current(const Arrival& arrival,
@@ -293,8 +311,7 @@ class Details : public QObject {
   const Query* query_;
   const DisplaySetting* display_;
   SelectionFetch* fetch_;
-  const StationLayers* layers_;
-  const ProjectLayerListModel* projects_;
+  StationSources sources_;
   const Clock* clock_;
   DetailsState state_;
   /// The last Ready of the station selected, for Cancel to show again and

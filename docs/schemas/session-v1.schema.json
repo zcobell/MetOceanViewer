@@ -1,0 +1,1352 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/zcobell/MetOceanViewer/master/docs/schemas/session-v1.schema.json",
+  "title": "A line of a session, format metoceanviewer-session 1.0 (draft)",
+  "description": "The structure of each line of a .movs file (docs/session-format.md), one line at a time: which line comes where, and whether a place that is named is there, is in that document. It describes version 1.0 in full; the version's pattern takes every 1.x, so that a newer minor version is told from another major one.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/first_line"
+    },
+    {
+      "$ref": "#/$defs/header_line"
+    },
+    {
+      "$ref": "#/$defs/answer_line"
+    },
+    {
+      "$ref": "#/$defs/axis_line"
+    },
+    {
+      "$ref": "#/$defs/series_line"
+    },
+    {
+      "$ref": "#/$defs/marks_line"
+    }
+  ],
+  "$defs": {
+    "text": {
+      "description": "UTF-8 without U+0000, at most 4096 bytes (the schema counts characters).",
+      "type": "string",
+      "maxLength": 4096
+    },
+    "time": {
+      "description": "UTC, in milliseconds since 1970-01-01T00:00Z.",
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "datum": {
+      "description": "Drift-tested against core::VerticalDatum.",
+      "enum": [
+        "MHHW",
+        "MHW",
+        "MTL",
+        "MSL",
+        "MLW",
+        "MLLW",
+        "NAVD88",
+        "NGVD29",
+        "IGLD85",
+        "STND",
+        "HAT",
+        "LAT",
+        "DTL"
+      ]
+    },
+    "quantity": {
+      "description": "The token of a quantity, of the registry or the file's own.",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+      "maxLength": 4096
+    },
+    "bounds": {
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/time"
+        },
+        "to": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "range": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "latest_ms"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "latest_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/bounds"
+        }
+      ]
+    },
+    "coops_station": {
+      "type": "object",
+      "required": [
+        "network",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "const": "noaa_coops"
+        },
+        "id": {
+          "type": "string"
+        },
+        "product": {
+          "anyOf": [
+            {
+              "enum": [
+                "water_level",
+                "predictions",
+                "observed_vs_predicted",
+                "air_gap"
+              ]
+            },
+            {
+              "$ref": "station-catalog-v1.schema.json#/$defs/met"
+            }
+          ]
+        },
+        "interval": {
+          "enum": [
+            "1m",
+            "5m",
+            "6m",
+            "10m",
+            "15m",
+            "30m",
+            "1h"
+          ]
+        },
+        "datum": {
+          "$ref": "station-catalog-v1.schema.json#/$defs/coops_datum"
+        },
+        "datum_by": {
+          "$ref": "#/$defs/datum_by"
+        }
+      },
+      "dependentRequired": {
+        "product": [
+          "datum",
+          "datum_by"
+        ],
+        "interval": [
+          "product"
+        ],
+        "datum": [
+          "product"
+        ],
+        "datum_by": [
+          "product"
+        ]
+      }
+    },
+    "usgs_station": {
+      "type": "object",
+      "required": [
+        "network",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "const": "usgs"
+        },
+        "id": {
+          "type": "string"
+        },
+        "parameter": {
+          "type": "string",
+          "pattern": "^[0-9]{5}$"
+        },
+        "sublocation": {
+          "$ref": "#/$defs/text"
+        },
+        "datum_by": {
+          "$ref": "#/$defs/datum_by"
+        }
+      },
+      "dependentRequired": {
+        "sublocation": [
+          "parameter"
+        ],
+        "datum_by": [
+          "parameter"
+        ]
+      }
+    },
+    "ndbc_station": {
+      "type": "object",
+      "required": [
+        "network",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "const": "ndbc"
+        },
+        "id": {
+          "type": "string"
+        },
+        "column": {
+          "$ref": "#/$defs/quantity"
+        }
+      }
+    },
+    "layer_station": {
+      "type": "object",
+      "required": [
+        "layer",
+        "station"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "layer": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "station": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "layer_mark": {
+      "type": "object",
+      "required": [
+        "layer",
+        "mark"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "layer": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mark": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "datum_by": {
+      "enum": [
+        "default",
+        "run",
+        "user"
+      ]
+    },
+    "coops_answered": {
+      "type": "object",
+      "required": [
+        "network",
+        "id",
+        "product",
+        "datum",
+        "datum_by"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "const": "noaa_coops"
+        },
+        "id": {
+          "type": "string"
+        },
+        "product": {
+          "anyOf": [
+            {
+              "enum": [
+                "water_level",
+                "predictions",
+                "observed_vs_predicted",
+                "air_gap"
+              ]
+            },
+            {
+              "$ref": "station-catalog-v1.schema.json#/$defs/met"
+            }
+          ]
+        },
+        "interval": {
+          "enum": [
+            "1m",
+            "5m",
+            "6m",
+            "10m",
+            "15m",
+            "30m",
+            "1h"
+          ]
+        },
+        "datum": {
+          "$ref": "station-catalog-v1.schema.json#/$defs/coops_datum"
+        },
+        "datum_by": {
+          "$ref": "#/$defs/datum_by"
+        }
+      }
+    },
+    "usgs_answered": {
+      "type": "object",
+      "required": [
+        "network",
+        "id",
+        "parameter"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "const": "usgs"
+        },
+        "id": {
+          "type": "string"
+        },
+        "parameter": {
+          "type": "string",
+          "pattern": "^[0-9]{5}$"
+        },
+        "sublocation": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "station_pick": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/coops_station"
+        },
+        {
+          "$ref": "#/$defs/usgs_station"
+        },
+        {
+          "$ref": "#/$defs/ndbc_station"
+        },
+        {
+          "$ref": "#/$defs/layer_station"
+        }
+      ]
+    },
+    "bare_station": {
+      "description": "A station without what is asked of it.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "network",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "network": {
+              "enum": [
+                "noaa_coops",
+                "usgs",
+                "ndbc"
+              ]
+            },
+            "id": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/layer_station"
+        }
+      ]
+    },
+    "first_line": {
+      "type": "object",
+      "required": [
+        "format",
+        "version",
+        "requires"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "const": "metoceanviewer-session"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^1\\.(0|[1-9][0-9]{0,8})$"
+        },
+        "requires": {
+          "description": "What a reader must know to read the file; version 1.0 knows of nothing.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "header_line": {
+      "type": "object",
+      "required": [
+        "application",
+        "saved",
+        "display",
+        "work",
+        "view",
+        "answers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "application": {
+          "$ref": "#/$defs/text"
+        },
+        "saved": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "display": {
+          "type": "object",
+          "required": [
+            "zone"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "units": {
+              "enum": [
+                "metric",
+                "english"
+              ]
+            },
+            "zone": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        },
+        "work": {
+          "$ref": "#/$defs/work"
+        },
+        "view": {
+          "$ref": "#/$defs/view"
+        },
+        "answers": {
+          "description": "How many answer lines follow.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      }
+    },
+    "work": {
+      "type": "object",
+      "required": [
+        "layers",
+        "types",
+        "pairing"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/layer"
+          },
+          "maxItems": 1000
+        },
+        "types": {
+          "description": "A station type's token, and whether it is shown. A token that is not known is kept.",
+          "type": "object",
+          "maxProperties": 1024,
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "pairing": {
+          "type": "object",
+          "required": [
+            "tolerance_m",
+            "manual"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tolerance_m": {
+              "type": "number",
+              "minimum": 0
+            },
+            "manual": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "layer",
+                  "station",
+                  "with"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "station": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "with": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "$ref": "#/$defs/bare_station"
+                      }
+                    ]
+                  }
+                }
+              },
+              "maxItems": 100000
+            }
+          }
+        },
+        "compare": {
+          "$ref": "#/$defs/compare"
+        }
+      }
+    },
+    "layer": {
+      "type": "object",
+      "required": [
+        "name",
+        "source",
+        "shown"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "source": {
+          "description": "A file's name, without its folder.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/text"
+            },
+            {
+              "pattern": "^[^/\\\\]*$"
+            }
+          ]
+        },
+        "shown": {
+          "type": "boolean"
+        },
+        "stations": {
+          "$ref": "#/$defs/stations"
+        },
+        "marks": {
+          "$ref": "#/$defs/marks"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "stations"
+          ]
+        },
+        {
+          "required": [
+            "marks"
+          ]
+        }
+      ]
+    },
+    "stations": {
+      "type": "object",
+      "required": [
+        "role",
+        "color",
+        "time_shift_ms",
+        "columns",
+        "station"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "What the file was, for information.",
+          "enum": [
+            "station_netcdf",
+            "foreign_cf_netcdf",
+            "legacy_station_netcdf",
+            "adcirc_netcdf",
+            "dflow_netcdf",
+            "imeds",
+            "adcirc_ascii"
+          ]
+        },
+        "role": {
+          "enum": [
+            "model",
+            "observations"
+          ]
+        },
+        "color": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "slot"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "slot": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "rgb"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rgb": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              }
+            }
+          ]
+        },
+        "time_shift_ms": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "station": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/station"
+          },
+          "maxItems": 131072
+        }
+      }
+    },
+    "column": {
+      "type": "object",
+      "required": [
+        "quantity"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "quantity": {
+          "$ref": "#/$defs/quantity"
+        },
+        "standard_name": {
+          "$ref": "#/$defs/text"
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "unit": {
+          "$ref": "#/$defs/text"
+        },
+        "datum": {
+          "$ref": "#/$defs/datum"
+        },
+        "stated": {
+          "type": "object",
+          "required": [],
+          "additionalProperties": false,
+          "properties": {
+            "quantity": {
+              "$ref": "#/$defs/quantity"
+            },
+            "unit": {
+              "$ref": "#/$defs/text"
+            },
+            "datum": {
+              "$ref": "#/$defs/datum"
+            }
+          }
+        },
+        "scale": {
+          "type": "object",
+          "required": [
+            "factor",
+            "offset"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "factor": {
+              "type": "number"
+            },
+            "offset": {
+              "type": "number"
+            }
+          }
+        },
+        "shift": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "raise_m"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "raise_m": {
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "rebase_m",
+                "onto"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rebase_m": {
+                  "type": "number"
+                },
+                "onto": {
+                  "$ref": "#/$defs/datum"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "add"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "add": {
+                  "type": "number"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "station": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "lon",
+        "lat"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "lon": {
+          "$ref": "#/$defs/lon"
+        },
+        "lat": {
+          "$ref": "#/$defs/lat"
+        },
+        "native": {
+          "type": "object",
+          "required": [
+            "x",
+            "y",
+            "epsg"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "epsg": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "network": {
+          "description": "Drift-tested against core::DataSource.",
+          "enum": [
+            "noaa_coops",
+            "usgs",
+            "ndbc",
+            "harmonics",
+            "adcirc",
+            "dflowfm",
+            "user"
+          ]
+        }
+      }
+    },
+    "lon": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    },
+    "lat": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "marks": {
+      "type": "object",
+      "required": [
+        "unit",
+        "breaks_m",
+        "plot"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "enum": [
+            "m",
+            "ft"
+          ]
+        },
+        "breaks_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 7,
+          "maxItems": 7
+        },
+        "plot": {
+          "type": "object",
+          "required": [
+            "intercept",
+            "band"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "intercept": {
+              "enum": [
+                "free",
+                "through_zero"
+              ]
+            },
+            "band": {
+              "enum": [
+                1,
+                2,
+                3,
+                null
+              ]
+            }
+          }
+        }
+      }
+    },
+    "compare": {
+      "type": "object",
+      "required": [
+        "range",
+        "measure",
+        "members"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/range"
+        },
+        "at": {
+          "$ref": "#/$defs/bounds"
+        },
+        "measure": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "of"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "of": {
+                  "enum": [
+                    "observed",
+                    "predicted",
+                    "residual"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "of",
+                "layer"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "of": {
+                  "enum": [
+                    "model",
+                    "model_minus_observed"
+                  ]
+                },
+                "layer": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "slot",
+              "shown",
+              "station"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "slot": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5
+              },
+              "shown": {
+                "type": "boolean"
+              },
+              "station": {
+                "$ref": "#/$defs/station_pick"
+              }
+            }
+          },
+          "maxItems": 6,
+          "minItems": 1
+        }
+      }
+    },
+    "view": {
+      "type": "object",
+      "required": [
+        "camera",
+        "comparing"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "camera": {
+          "type": "object",
+          "required": [
+            "lat",
+            "lon",
+            "zoom"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "lat": {
+              "$ref": "#/$defs/lat"
+            },
+            "lon": {
+              "$ref": "#/$defs/lon"
+            },
+            "zoom": {
+              "type": "number"
+            }
+          }
+        },
+        "range": {
+          "$ref": "#/$defs/range"
+        },
+        "selected": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/coops_station"
+            },
+            {
+              "$ref": "#/$defs/usgs_station"
+            },
+            {
+              "$ref": "#/$defs/ndbc_station"
+            },
+            {
+              "$ref": "#/$defs/layer_station"
+            },
+            {
+              "$ref": "#/$defs/layer_mark"
+            }
+          ]
+        },
+        "window": {
+          "$ref": "#/$defs/bounds"
+        },
+        "highlighted": {
+          "description": "The place of a compared station.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "picked_datum": {
+          "$ref": "station-catalog-v1.schema.json#/$defs/coops_datum"
+        },
+        "comparing": {
+          "type": "boolean"
+        }
+      }
+    },
+    "answer_line": {
+      "type": "object",
+      "required": [
+        "answer"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "type": "object",
+          "required": [
+            "range",
+            "station",
+            "at",
+            "fetched",
+            "name",
+            "lon",
+            "lat",
+            "columns"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "station": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/coops_answered"
+                },
+                {
+                  "$ref": "#/$defs/usgs_answered"
+                },
+                {
+                  "$ref": "#/$defs/ndbc_station"
+                }
+              ]
+            },
+            "at": {
+              "$ref": "#/$defs/bounds"
+            },
+            "fetched": {
+              "$ref": "#/$defs/time"
+            },
+            "name": {
+              "$ref": "#/$defs/text"
+            },
+            "lon": {
+              "$ref": "#/$defs/lon"
+            },
+            "lat": {
+              "$ref": "#/$defs/lat"
+            },
+            "site": {
+              "type": "array",
+              "items": {
+                "$ref": "station-catalog-v1.schema.json#/$defs/usgs_series"
+              },
+              "maxItems": 4096
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "quantity"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "role": {
+                    "enum": [
+                      "observed",
+                      "predicted",
+                      "other"
+                    ]
+                  },
+                  "quantity": {
+                    "$ref": "#/$defs/quantity"
+                  },
+                  "standard_name": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "label": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "unit": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "datum": {
+                    "$ref": "#/$defs/datum"
+                  }
+                }
+              },
+              "maxItems": 64
+            }
+          },
+          "if": {
+            "properties": {
+              "station": {
+                "properties": {
+                  "network": {
+                    "const": "usgs"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "site"
+            ]
+          },
+          "else": {
+            "properties": {
+              "site": false
+            }
+          }
+        }
+      }
+    },
+    "axis_line": {
+      "type": "object",
+      "required": [
+        "axis"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "axis": {
+          "description": "Runs of times: the first, the step and how many.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/time"
+              },
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4194304
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "maxItems": 1048576
+        }
+      }
+    },
+    "series_line": {
+      "type": "object",
+      "required": [
+        "series"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "series": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "layer",
+                "station",
+                "column",
+                "axis",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "layer": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "station": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "column": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "axis": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "value": {
+                  "$ref": "#/$defs/values"
+                },
+                "dry": {
+                  "$ref": "#/$defs/dry"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "answer",
+                "column",
+                "axis",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "answer": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 999
+                },
+                "column": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "axis": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "value": {
+                  "$ref": "#/$defs/values"
+                },
+                "dry": {
+                  "$ref": "#/$defs/dry"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "values": {
+      "type": "array",
+      "items": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "maxItems": 4194304
+    },
+    "dry": {
+      "description": "Runs of dry samples: the first and how many. `value` is null there.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4194303
+          },
+          {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4194304
+          }
+        ],
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 1,
+      "maxItems": 4194304
+    },
+    "marks_line": {
+      "type": "object",
+      "required": [
+        "marks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "marks": {
+          "type": "object",
+          "required": [
+            "layer",
+            "mark"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "layer": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mark": {
+              "type": "array",
+              "items": {
+                "description": "Longitude, latitude, ground, observed and modeled height; null: the model is dry there.",
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/lon"
+                  },
+                  {
+                    "$ref": "#/$defs/lat"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                ],
+                "minItems": 5,
+                "maxItems": 5
+              },
+              "maxItems": 1000000
+            }
+          }
+        }
+      }
+    }
+  }
+}

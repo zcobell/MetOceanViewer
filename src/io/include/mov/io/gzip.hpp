@@ -7,17 +7,20 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include "mov/core/cancelled.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
 
-/// gzip decompression (docs/harmonics-engine.md section 6.5,
-/// docs/providers-design.md sections 4.2 and 4.10): NDBC's `.txt.gz` files and
-/// gzipped harmonics files. zlib is private to the implementation
+/// gzip (docs/harmonics-engine.md section 6.5, docs/providers-design.md
+/// sections 4.2 and 4.10, docs/session-format.md): NDBC's `.txt.gz` files,
+/// gzipped harmonics files and sessions. zlib is private to the implementation
 /// (src/io/gzip.cpp is the only source that includes it).
 namespace mov::io {
 
@@ -95,6 +98,71 @@ using GunzipError = std::variant<GzipError, core::Cancelled>;
 /// Allocation failure throws as gunzip's does.
 [[nodiscard]] std::string gunzip_start(std::span<const std::byte> compressed,
                                        std::size_t max_out);
+
+/// Inflates one gzip member that arrives in pieces, for an input too large to
+/// be in memory whole. The errors are gunzip's, with offsets into all of the
+/// input so far; that the input ended before the member did is for the caller
+/// to see (`ended`). Move-only; a moved-from one can only be destroyed.
+class GunzipPieces {
+ public:
+  /// Allocation failure throws std::bad_alloc.
+  GunzipPieces();
+  GunzipPieces(const GunzipPieces&) = delete;
+  GunzipPieces& operator=(const GunzipPieces&) = delete;
+  GunzipPieces(GunzipPieces&&) noexcept;
+  GunzipPieces& operator=(GunzipPieces&&) noexcept;
+  ~GunzipPieces();
+
+  struct Step {
+    /// Bytes of the input that were used, and bytes of the output written.
+    std::size_t taken;
+    std::size_t made;
+  };
+
+  /// Inflates from the start of `in` into `out`, until one of them is used up
+  /// or the member ends. With `out` full there may be more to come from what
+  /// was taken already: go on, with an empty `in` if need be. Once the member
+  /// has ended, any more input is `extra_member` (also a magic's first byte
+  /// alone) or `trailing_bytes`. What inflates before the input is `corrupt`
+  /// is given, and the error by the next step.
+  [[nodiscard]] std::expected<Step, GzipError> step(
+      std::span<const std::byte> in, std::span<char> out);
+
+  /// The member is complete: its length and CRC are right.
+  [[nodiscard]] bool ended() const noexcept;
+  /// The bytes of input taken so far.
+  [[nodiscard]] std::uint64_t offset() const noexcept;
+
+ private:
+  struct State;
+  std::unique_ptr<State> state_;
+};
+
+/// Deflates what is written to it into one gzip member, which goes to `out`
+/// piece by piece: nothing is kept but zlib's window and one small buffer. The
+/// member names no file and has no time in it.
+class GzipSink {
+ public:
+  /// Takes the next bytes; false to stop (a stop request, a full disk).
+  using Out = std::function<bool(std::string_view)>;
+
+  /// Allocation failure throws std::bad_alloc.
+  explicit GzipSink(Out out);
+  GzipSink(const GzipSink&) = delete;
+  GzipSink& operator=(const GzipSink&) = delete;
+  GzipSink(GzipSink&&) = delete;
+  GzipSink& operator=(GzipSink&&) = delete;
+  ~GzipSink();
+
+  /// Deflates `text`; false once `out` has said stop.
+  [[nodiscard]] bool write(std::string_view text);
+  /// Ends the member; nothing may be written after it. False as for write.
+  [[nodiscard]] bool finish();
+
+ private:
+  struct State;
+  std::unique_ptr<State> state_;
+};
 
 /// A gunzip failure as an io::Error, for a reader that inflates its input:
 /// ParseError `too_large` past the cap, else `bad_gzip` with the compressed

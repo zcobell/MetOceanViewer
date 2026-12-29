@@ -332,6 +332,8 @@ constexpr auto texts =
                                 "time_bnds"});
 /// The width of a daily template's `sublocation` rows.
 constexpr std::size_t sublocation_width = 130;
+/// The most text written to a variable that a template spells out.
+constexpr std::size_t max_exact_chars = 1024;
 
 /// A sublocation text a reader must refuse (SN 16.5), by `k` modulo 4: a
 /// leading blank, 129 bytes, invalid UTF-8, an embedded NUL.
@@ -723,8 +725,8 @@ class Builder {
       const std::size_t len = dim("sublocation_len", sublocation_width);
       Var& s = var("sublocation", NC_CHAR, {station, len}, Role::generic);
       sublocations_ = true;
-      if (spoil_if(in_.one_in(5))) {
-        const std::size_t width = plan_.dims[len].length;
+      const std::size_t width = plan_.dims[len].length;
+      if (spoil_if(in_.one_in(5)) and width <= max_exact_chars) {
         s.exact_chars.assign(stations_ * width, '\0');
         for (std::size_t i = 0; i < stations_; ++i) {
           const std::string text = hostile_sublocation(in_.u8());
@@ -1073,7 +1075,7 @@ class Builder {
 /// has more than the data written for it may hold: 256, or 1024 for text a
 /// template spells out (a daily template's sublocation rows are 130 wide).
 std::optional<std::size_t> elements_of(const Plan& plan, const Var& v) {
-  const std::size_t most = v.exact_chars.empty() ? 256 : 1024;
+  const std::size_t most = v.exact_chars.empty() ? 256 : max_exact_chars;
   std::size_t n = 1;
   for (const std::size_t d : v.dims) {
     const std::size_t len = plan.dims[d].length;
@@ -1569,8 +1571,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
                                       std::size_t size) {
   Choices in{data, size};
   Plan plan = Builder{in}.plan();
-  if (plan.cmode != NC_NETCDF4) {
-    // A classic file stores (and fills) every element of its variables.
+  if (plan.cmode != NC_NETCDF4 and not plan.expect) {
+    // A classic file stores (and fills) every element of its variables. An
+    // unspoiled template's lengths are small, and what it expects needs them.
     for (Dim& d : plan.dims) {
       d.length = std::min<std::size_t>(d.length, 16);
     }

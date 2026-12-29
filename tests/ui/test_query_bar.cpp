@@ -37,10 +37,12 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
@@ -54,7 +56,9 @@
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
+#include "mov/view/coops_choice.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/saved_answer.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -148,9 +152,13 @@ struct Rig {
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
   mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::Query query{selection, layers, time, display};
-  mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
-                                 time};
+  mov::app::SavedAnswers saved;
+  mov::app::Query query{selection, layers, saved, time, display};
+  mov::app::SelectionFetch fetch{
+      {.selection = selection, .query = query, .saved = saved},
+      providers.refs(),
+      time,
+      time};
   Details details{{.selection = selection, .query = query, .display = display},
                   fetch,
                   {.catalogs = layers, .projects = projects},
@@ -751,6 +759,27 @@ TEST_CASE("A range carried to a buoy from before its data says why",
   rig.select_buoy();
   CHECK(note->isVisible());
   CHECK(note->property("text") == QStringLiteral("NDBC data begin in 1970"));
+}
+
+TEST_CASE("What a station no longer offers is said until the next choice",
+          "[ui][details][query-bar]") {
+  Rig rig{mov::test::providers::answer};
+  QuickHarness harness;
+  load(harness, rig);
+  const QQuickItem* const note = item_named(harness, "goneNote");
+  CHECK_FALSE(note->isVisible());
+  // A session's choice, from when there was an air gap sensor.
+  rig.query.start_with(mov::view::from_saved(mov::view::SavedCoops{
+      .station = mov::test::providers::station<Coops>("8729840"),
+      .wish = mov::view::CoopsWish{.product = mov::core::coops::AirGap{},
+                                   .datum = mov::core::coops::Datum::msl,
+                                   .datum_by = mov::view::DatumBy::user}}));
+  rig.select_pensacola();
+  CHECK(note->isVisible());
+  CHECK(note->property("text") ==
+        QStringLiteral("This station no longer offers Air gap"));
+  choose_parameter(rig, "Predicted only, 6 min");
+  CHECK_FALSE(note->isVisible());
 }
 
 TEST_CASE("A date field left alone keeps its instant",

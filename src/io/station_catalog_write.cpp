@@ -4,23 +4,20 @@
 // Writing a station catalog: its canonical text (docs/station-catalog.md
 // section 7).
 
-#include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <ios>
-#include <optional>
 #include <ostream>
 #include <ranges>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "json_blocks.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/enum_set.hpp"
 #include "mov/core/geo.hpp"
@@ -30,9 +27,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
-#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
-#include "mov/core/utf8.hpp"
 #include "mov/io/detail/json_write.hpp"
 #include "mov/io/detail/reporting.hpp"
 #include "mov/io/detail/station_catalog_text.hpp"
@@ -50,7 +45,8 @@ using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
 
-using Checked = std::expected<void, FormatError>;
+using detail::Checked;
+using detail::Members;
 
 [[nodiscard]] FormatError refuse(FormatErrc code, std::string_view subject) {
   return detail::format_error(code, std::string{subject});
@@ -58,16 +54,6 @@ using Checked = std::expected<void, FormatError>;
 
 // ---- what the format cannot hold
 // -------------------------------------------
-
-Checked check_validity(const core::ValidRange& validity,
-                       std::string_view subject) {
-  for (const auto day : {validity.first(), validity.last()}) {
-    if (day and not jt::four_digit_year(*day)) {
-      return std::unexpected{refuse(FormatErrc::time_out_of_range, subject)};
-    }
-  }
-  return {};
-}
 
 Checked check_header(const CatalogHeader& header) {
   if (not jt::four_digit_year(header.generated)) {
@@ -97,26 +83,8 @@ Checked check_caps(const core::Capabilities<Ndbc>& caps, std::string_view id) {
   return {};
 }
 
-// Text read as station text: UTF-8 without NUL.
-bool is_text(std::string_view text) {
-  return core::is_valid_utf8(text) and
-         text.find('\0') == std::string_view::npos;
-}
-
-// A parameter name and a description are read as station text.
 Checked check_caps(const core::Capabilities<Usgs>& caps, std::string_view id) {
-  for (const core::usgs::SeriesInfo& s : caps.series.items()) {
-    if (not is_text(s.parameter_name) or not is_text(s.description)) {
-      return std::unexpected{refuse(FormatErrc::bad_encoding, id)};
-    }
-    if (s.unit and core::parse_unit(core::udunits(*s.unit)) != s.unit) {
-      return std::unexpected{refuse(FormatErrc::noncanonical_unit, id)};
-    }
-    if (auto ok = check_validity(s.validity, id); not ok) {
-      return ok;
-    }
-  }
-  return {};
+  return detail::check_usgs_series(caps.series, id);
 }
 
 template <CatalogProvider P>
@@ -126,7 +94,7 @@ Checked check(const Catalog<P>& catalog) {
   }
   for (const CatalogEntry<P>& e : catalog.entries()) {
     const std::string_view id = e.station.id.value();
-    if (auto ok = check_validity(e.station.validity, id); not ok) {
+    if (auto ok = detail::check_validity(e.station.validity, id); not ok) {
       return ok;
     }
     if (auto ok = check_caps(e.caps, id); not ok) {
@@ -139,34 +107,6 @@ Checked check(const Catalog<P>& catalog) {
 // ---- text
 // -----------------------------------------------------------------------
 
-// Writes the members of one object: `,` between them.
-class Members {
- public:
-  explicit Members(std::string& out) : out_{out} { out_.push_back('{'); }
-  Members(const Members&) = delete;
-  Members& operator=(const Members&) = delete;
-  Members(Members&&) = delete;
-  Members& operator=(Members&&) = delete;
-  ~Members() = default;
-
-  // Starts member `name`; the caller appends its value.
-  std::string& member(std::string_view name) {
-    if (not first_) {
-      out_.push_back(',');
-    }
-    first_ = false;
-    jt::append_string(out_, name);
-    out_.push_back(':');
-    return out_;
-  }
-
-  void close() { out_.push_back('}'); }
-
- private:
-  std::string& out_;
-  bool first_ = true;
-};
-
 // `["a","b"]` of the set's members, in enumerator order.
 template <class E, class Token>
 void append_set(std::string& out, const core::EnumSet<E>& set, Token token_of) {
@@ -178,15 +118,6 @@ void append_set(std::string& out, const core::EnumSet<E>& set, Token token_of) {
       ",",
       [&token_of](std::string& o, E e) { jt::append_string(o, token_of(e)); });
   out.push_back(']');
-}
-
-void append_validity(Members& m, const core::ValidRange& validity) {
-  if (const auto first = validity.first()) {
-    jt::append_date(m.member("first"), *first);
-  }
-  if (const auto last = validity.last()) {
-    jt::append_date(m.member("last"), *last);
-  }
 }
 
 void append_height(std::string& out, core::Length height) {
@@ -233,57 +164,10 @@ void append_block(std::string& out, const core::Capabilities<Coops>& caps) {
   m.close();
 }
 
-// A site's series as a file lists them: by parameter, statistic and
-// sublocation (a logical series, decision 37), then by the day each epoch
-// begins (unknown first), then by id.
-std::vector<const core::usgs::SeriesInfo*> in_file_order(
-    const core::usgs::SeriesSet& set) {
-  std::vector<const core::usgs::SeriesInfo*> order = core::to_vector(
-      set.items() | std::views::transform(
-                        [](const core::usgs::SeriesInfo& s) { return &s; }));
-  std::ranges::sort(order, [](const core::usgs::SeriesInfo* a,
-                              const core::usgs::SeriesInfo* b) {
-    const auto a_first = a->validity.first();
-    const auto b_first = b->validity.first();
-    return std::tie(a->parameter, a->statistic, a->sublocation, a_first,
-                    a->id) <
-           std::tie(b->parameter, b->statistic, b->sublocation, b_first, b->id);
-  });
-  return order;
-}
-
 void append_block(std::string& out, const core::Capabilities<Usgs>& caps) {
   Members m{out};
   if (not caps.series.empty()) {
-    std::string& list = m.member("series");
-    list.push_back('[');
-    core::append_joined(
-        list, in_file_order(caps.series), ",",
-        [](std::string& o, const core::usgs::SeriesInfo* p) {
-          const core::usgs::SeriesInfo& s = *p;
-          Members row{o};
-          jt::append_string(row.member("id"), s.id.view());
-          jt::append_string(row.member("parameter"), s.parameter.view());
-          jt::append_string(row.member("statistic"), s.statistic.view());
-          if (s.sublocation) {
-            jt::append_string(row.member("sublocation"), s.sublocation->view());
-          }
-          if (not s.parameter_name.empty()) {
-            jt::append_string(row.member("parameter_name"), s.parameter_name);
-          }
-          if (not s.description.empty()) {
-            jt::append_string(row.member("description"), s.description);
-          }
-          if (s.primary) {
-            row.member("primary") += "true";
-          }
-          if (s.unit) {
-            jt::append_string(row.member("unit"), core::udunits(*s.unit));
-          }
-          append_validity(row, s.validity);
-          row.close();
-        });
-    list.push_back(']');
+    detail::append_usgs_series(m.member("series"), caps.series);
   }
   m.close();
 }
@@ -313,7 +197,7 @@ void append_station(std::string& out, const CatalogEntry<P>& e) {
   const core::Location at = tokens::canonical(e.station.location);
   jt::append_fixed(m.member("lon"), at.lon(), tokens::position_decimals);
   jt::append_fixed(m.member("lat"), at.lat(), tokens::position_decimals);
-  append_validity(m, e.station.validity);
+  detail::append_validity(m, e.station.validity);
   append_block(m.member(tokens::block_name<P>()), e.caps);
   m.close();
 }

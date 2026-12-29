@@ -28,6 +28,7 @@
 #include "mov/app/image_page.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
@@ -48,14 +49,25 @@ namespace mov::app {
 
 namespace {
 
-/// `ref` as its catalog has it, else by its id alone.
+/// `ref` as its catalog has it, else as the session saved it, else by its id
+/// alone.
 template <io::CatalogProvider P>
 [[nodiscard]] view::ExportStation catalog_station(
-    const StationLayers& catalogs, const view::CatalogRef<P>& ref) {
-  const SharedLayer<P>& layer = catalogs.layer<P>();
+    const StationSources& stations, const view::CatalogRef<P>& ref) {
+  const SharedLayer<P>& layer = stations.catalogs.layer<P>();
   const auto* const entry = layer ? layer->catalog->find(ref.id) : nullptr;
-  return entry != nullptr ? view::ExportStation{entry->station}
-                          : view::ExportStation{ref};
+  if (entry != nullptr) {
+    return view::ExportStation{entry->station};
+  }
+  const auto saved = stations.answers != nullptr
+                         ? stations.answers->place_of(ref)
+                         : std::nullopt;
+  return saved ? view::ExportStation{core::GaugeStation<P>{
+                     .id = ref.id,
+                     .name = saved->name,
+                     .location = saved->location,
+                     .validity = {}}}
+               : view::ExportStation{ref};
 }
 
 /// nullopt for a project station whose layer is gone.
@@ -65,7 +77,7 @@ template <io::CatalogProvider P>
   return std::visit(
       core::Overloaded{
           [&]<io::CatalogProvider P>(const view::CatalogRef<P>& r) -> Found {
-            return catalog_station(stations.catalogs, r);
+            return catalog_station(stations, r);
           },
           [&](const view::ProjectStationRef& r) -> Found {
             const core::FileStation* const station =

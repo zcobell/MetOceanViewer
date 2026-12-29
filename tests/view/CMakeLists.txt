@@ -43,6 +43,7 @@ mov_add_test(
         test_project_payload.cpp
         test_project_summary.cpp
         test_query_state.cpp
+        test_saved_answer.cpp
         test_saved_station.cpp
         test_search.cpp
         test_search_scope.cpp

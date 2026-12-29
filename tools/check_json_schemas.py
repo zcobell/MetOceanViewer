@@ -23,8 +23,13 @@ The committed station snapshots (decision 44):
   6. Each data/stations/*.json.gz validates against the catalog schema, so
      the schema cannot drift from the data the program ships.
 
-And each FILE given with --catalog or --series validates (a file a producer
-made).
+Sessions (docs/session-format.md):
+  7. docs/schemas/session-v1.schema.json is a valid JSON Schema, and every
+     line of the files of tests/fixtures/io/session/*.jsonl validates.
+  8. The worked example of docs/session-format.md is worked_example.jsonl.
+
+And each FILE given with --catalog, --series or --session validates (a file a
+producer made; a session is packed or not).
 
 Exit status 0 when everything passes, 1 otherwise, and 77 (a skip for ctest)
 when the jsonschema package is missing, unless --require is given. The
@@ -86,13 +91,36 @@ def validator_for(jsonschema: ModuleType, name: str) -> Any:  # noqa: ANN401
     """Return a draft 2020-12 validator of the schema, after checking it."""
     schema = load(SCHEMAS / name)
     jsonschema.Draft202012Validator.check_schema(schema)
-    return jsonschema.Draft202012Validator(schema)
+    # A schema may use a definition of another of ours, by its $id.
+    referencing = importlib.import_module("referencing")
+    ours = [load(path) for path in SCHEMAS.glob("*.schema.json")]
+    registry = referencing.Registry().with_resources(
+        (each["$id"], referencing.Resource.from_contents(each)) for each in ours
+    )
+    return jsonschema.Draft202012Validator(schema, registry=registry)
 
 
 def first_error(validator: Any, path: Path) -> str | None:  # noqa: ANN401
     """Return the message of the file's first error, or None."""
     errors = sorted(validator.iter_errors(load(path)), key=lambda e: list(e.path))
     return errors[0].message if errors else None
+
+
+def first_line_error(validator: Any, path: Path) -> str | None:  # noqa: ANN401
+    """Return the first error of a session, a JSON document on each line."""
+    data = path.read_bytes()
+    if data.startswith(b"\x1f\x8b"):
+        data = gzip.decompress(data)
+    for number, line in enumerate(
+        data.decode("utf-8").rstrip("\n").split("\n"), start=1
+    ):
+        for error in validator.iter_errors(json.loads(line)):
+            # The error of the kind of line that it comes nearest to.
+            inner = min(
+                error.context or [error], key=lambda e: -len(list(e.absolute_path))
+            )
+            return f"line {number}: {inner.message[:200]}"
+    return None
 
 
 def check_snapshots(catalog: Any, failures: list[str]) -> None:  # noqa: ANN401
@@ -119,12 +147,31 @@ def check_examples(spec: Path, fixtures: list[Path], failures: list[str]) -> Non
             )
 
 
+def check_sessions(
+    jsonschema: ModuleType, given: list[Path], failures: list[str]
+) -> None:
+    """Validate the session fixtures and the given files, line by line."""
+    session = validator_for(jsonschema, "session-v1.schema.json")
+    sessions = sorted((FIXTURES / "session").glob("*.jsonl"))
+    if not sessions:
+        failures.append("no session fixtures")
+    for path in [*sessions, *given]:
+        if error := first_line_error(session, path):
+            failures.append(f"{path.name}: {error}")
+    check_examples(
+        REPO / "docs" / "session-format.md",
+        [FIXTURES / "session" / "worked_example.jsonl"],
+        failures,
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--catalog", nargs="*", type=Path, default=[], help="catalogs")
     parser.add_argument(
         "--series", nargs="*", type=Path, default=[], help="series files"
     )
+    parser.add_argument("--session", nargs="*", type=Path, default=[], help="sessions")
     parser.add_argument(
         "--require", action="store_true", help="fail, not skip, without jsonschema"
     )
@@ -169,6 +216,8 @@ def main() -> int:
         ],
         failures,
     )
+
+    check_sessions(jsonschema, args.session, failures)
 
     for validator, paths in ((catalog, args.catalog), (series, args.series)):
         for path in paths:

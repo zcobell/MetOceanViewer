@@ -28,6 +28,7 @@
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/search_fold.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/to_list.hpp"
@@ -217,10 +218,15 @@ StationSearch::StationSearch(StationSearchServices services, QObject* parent)
       services_{services},
       favorites_{services.settings.current().remembered.favorites},
       recents_{services.settings.current().remembered.recents} {
-  QObject::connect(&services_.layers, &StationLayers::installed, this,
-                   &StationSearch::rebuild_all);
-  QObject::connect(&services_.projects, &ProjectLayerListModel::layersChanged,
+  QObject::connect(&services_.stations.catalogs, &StationLayers::installed,
                    this, &StationSearch::rebuild_all);
+  QObject::connect(&services_.stations.projects,
+                   &ProjectLayerListModel::layersChanged, this,
+                   &StationSearch::rebuild_all);
+  if (services_.stations.answers != nullptr) {
+    QObject::connect(services_.stations.answers, &SavedAnswers::replaced, this,
+                     &StationSearch::rebuild_all);
+  }
   QObject::connect(&services_.display, &DisplaySetting::unitsChanged, this,
                    &StationSearch::rebuild_all);
   QObject::connect(&services_.settings, &SettingsStore::changed, this,
@@ -285,7 +291,7 @@ StationRow StationSearch::row_of(StationRow::Section section,
                                  const view::StationRef& ref, bool matched,
                                  const std::optional<core::Location>& center,
                                  core::UnitSystem units) const {
-  StationFacts found = facts_of(services_.layers, services_.projects, ref);
+  StationFacts found = facts_of(services_.stations, ref);
   const bool resolved = found.at.has_value();
   QString detail;
   if (not resolved) {
@@ -342,8 +348,8 @@ void StationSearch::rebuild_rows() {
   }
   // The best other matches: as many more as there are favorites among
   // them, so that leaving those out still fills the limit.
-  const std::vector<const view::SearchIndex*> indexes =
-      indexes_of(services_.layers, services_.projects, scope_);
+  const std::vector<const view::SearchIndex*> indexes = indexes_of(
+      services_.stations.catalogs, services_.stations.projects, scope_);
   std::vector<StationRow> results;
   results.reserve(view::search_limit);
   for (const view::SearchHit& hit : view::search(
@@ -380,7 +386,8 @@ void StationSearch::rebuild_all() {
   recent_rows_ = rows_of(Section::Recents, recents_);
   favorite_index_ = view::SearchIndex{
       core::filter_map(favorites_, [this](const view::SavedStation& saved) {
-        return entry_of(services_.layers, view::to_station_ref(saved));
+        return entry_of(services_.stations.catalogs,
+                        view::to_station_ref(saved));
       })};
   rebuild_rows();
 }

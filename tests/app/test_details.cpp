@@ -551,13 +551,13 @@ TEST_CASE("units changed while the series are displayed: shown in them",
   Rig rig{answer};
   // Right after the outcome: the display under way, unless the pool
   // finished it before its continuation was attached (then it ran at once).
-  QObject::connect(
-      &rig.fetch, &mov::app::SelectionFetch::outcome,
-      [&rig](mov::app::FetchGeneration, const mov::app::FetchOutcome& outcome) {
-        if (std::holds_alternative<mov::app::Fetched>(outcome)) {
-          rig.display.chooseUnits(1);
-        }
-      });
+  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome,
+                   [&rig](mov::app::FetchGeneration,
+                          const mov::app::SelectionOutcome& outcome) {
+                     if (std::holds_alternative<mov::app::Fetched>(outcome)) {
+                       rig.display.chooseUnits(1);
+                     }
+                   });
   rig.select(pensacola());
   // Ready may come first in the old units, when the pool was that quick.
   REQUIRE(mov::test::drive_until(
@@ -595,7 +595,7 @@ TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
     QObject::connect(
         &rig.fetch, &mov::app::SelectionFetch::outcome,
         [&rig, &choose_pressure](mov::app::FetchGeneration,
-                                 const mov::app::FetchOutcome& outcome) {
+                                 const mov::app::SelectionOutcome& outcome) {
           if (std::holds_alternative<mov::app::Fetched>(outcome)) {
             choose_pressure(rig);
           }
@@ -770,7 +770,8 @@ TEST_CASE("a selection change while the series are displayed drops them",
   // restart: Pensacola's series must not show under the new header.
   QObject::connect(
       &rig.fetch, &mov::app::SelectionFetch::outcome,
-      [&](mov::app::FetchGeneration, const mov::app::FetchOutcome& outcome) {
+      [&](mov::app::FetchGeneration,
+          const mov::app::SelectionOutcome& outcome) {
         if (reselect and std::holds_alternative<mov::app::Fetched>(outcome)) {
           reselect = false;
           if (clear) {

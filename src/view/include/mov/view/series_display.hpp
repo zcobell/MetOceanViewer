@@ -121,6 +121,7 @@ struct SeriesInput {
   /// The digits its values come with, where the values no longer say so
   /// (adjusted_digits); nullopt for those of the values.
   std::optional<ValueDigits> digits{};
+  friend bool operator==(const SeriesInput&, const SeriesInput&) = default;
 };
 
 /// A series as the panel shows it, with its drawing: the series, in the

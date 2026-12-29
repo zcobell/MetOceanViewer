@@ -14,6 +14,7 @@
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
@@ -37,7 +38,7 @@ template <io::CatalogProvider P>
 }
 
 template <io::CatalogProvider P>
-[[nodiscard]] StationFacts catalog_facts(const StationLayers& catalogs,
+[[nodiscard]] StationFacts catalog_facts(const StationSources& sources,
                                          const view::CatalogRef<P>& ref) {
   const QString id = to_qstring(ref.id.value());
   StationFacts facts{.name = id,
@@ -47,17 +48,23 @@ template <io::CatalogProvider P>
                      .label = to_qstring(view::network_label<P>),
                      .type = {},
                      .at = std::nullopt};
-  const SharedLayer<P>& layer = catalogs.layer<P>();
+  const auto placed = [&facts](const core::StationText& name,
+                               const core::Location& at) {
+    if (not name.empty()) {
+      facts.name = to_qstring(name.view());
+    }
+    facts.at = at;
+  };
+  const SharedLayer<P>& layer = sources.catalogs.layer<P>();
   const auto* const entry = layer ? layer->catalog->find(ref.id) : nullptr;
-  if (entry == nullptr) {
-    return facts;
+  if (entry != nullptr) {
+    placed(entry->station.name, entry->station.location);
+    facts.type = first_type_label<P>(core::station_types(entry->caps));
+  } else if (const auto saved = sources.answers != nullptr
+                                    ? sources.answers->place_of(ref)
+                                    : std::nullopt) {
+    placed(saved->name, saved->location);
   }
-  if (const std::string_view name = entry->station.name.view();
-      not name.empty()) {
-    facts.name = to_qstring(name);
-  }
-  facts.type = first_type_label<P>(core::station_types(entry->caps));
-  facts.at = entry->station.location;
   return facts;
 }
 
@@ -89,16 +96,14 @@ template <io::CatalogProvider P>
 
 }  // namespace
 
-StationFacts facts_of(const StationLayers& catalogs,
-                      const ProjectLayerListModel& projects,
-                      const view::StationRef& ref) {
+StationFacts facts_of(StationSources sources, const view::StationRef& ref) {
   return std::visit(
       core::Overloaded{
-          [&catalogs]<io::CatalogProvider P>(const view::CatalogRef<P>& r) {
-            return catalog_facts(catalogs, r);
+          [&sources]<io::CatalogProvider P>(const view::CatalogRef<P>& r) {
+            return catalog_facts(sources, r);
           },
-          [&projects](const view::ProjectStationRef& r) {
-            return project_facts(projects, r);
+          [&sources](const view::ProjectStationRef& r) {
+            return project_facts(sources.projects, r);
           }},
       ref);
 }

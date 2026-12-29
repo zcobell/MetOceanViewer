@@ -28,16 +28,19 @@
 #include "control_checklist.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_surface.hpp"
+#include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/geo.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -46,6 +49,7 @@
 #include "mov/test/catalogs.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -121,9 +125,13 @@ struct Rig {
   // the system zone is the machine's (UTC in CI, US Central on a desk).
   mov::app::SettingsStore settings{in_utc()};
   mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::Query query{selection, layers, time, display};
-  mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
-                                 time};
+  mov::app::SavedAnswers saved;
+  mov::app::Query query{selection, layers, saved, time, display};
+  mov::app::SelectionFetch fetch{
+      {.selection = selection, .query = query, .saved = saved},
+      providers.refs(),
+      time,
+      time};
   Details details{{.selection = selection, .query = query, .display = display},
                   fetch,
                   {.catalogs = layers, .projects = projects},
@@ -131,6 +139,12 @@ struct Rig {
                   time,
                   time};
 };
+
+[[nodiscard]] mov::core::Location anywhere() {
+  const auto at = mov::core::Location::make({.lat = 30.0, .lon = -87.0});
+  REQUIRE(at.has_value());
+  return *at;
+}
 
 /// The frame and the panel, as the Shell places them.
 const QByteArray frame_and_panel = R"(
@@ -443,6 +457,53 @@ TEST_CASE("The focus goes with the parts of Details", "[ui][details]") {
     REQUIRE(lands());
     CHECK(has_focus("detailsChart", by_keyboard));
   }
+}
+
+TEST_CASE("Details of an open session: its data, newer ones, and back",
+          "[ui][details]") {
+  bool refused = false;
+  Rig rig{[&refused](const HttpRequest& r) {
+    return refused ? FakeResponse{.what =
+                                      mov::test::providers::FakeAnswer{
+                                          .status = 400, .body = "{}"}}
+                   : mov::test::providers::answer(r);
+  }};
+  QuickHarness harness;
+  load(harness, rig);
+  const auto lands = [&] {
+    return mov::test::drive_until(
+        [&] { return rig.details.kind() != Details::Kind::Loading; }, 30s);
+  };
+  rig.select_pensacola();
+  REQUIRE(lands());
+  const auto* const ready = std::get_if<mov::app::Ready>(&rig.details.state());
+  REQUIRE(ready != nullptr);
+  // What is shown, opened again as a session of its own.
+  rig.saved.replace({mov::app::saved_answer(
+      std::get<mov::app::FetchedArrival>(ready->arrival), {}, anywhere())});
+  rig.time.advance(0ms);
+  REQUIRE(lands());
+  CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
+  CHECK_FALSE(shown(harness, "detailsShowSavedButton"));
+  CHECK_FALSE(shown(harness, "detailsAskAgainButton"));
+
+  refused = true;
+  rig.details.retry();
+  REQUIRE(lands());
+  REQUIRE(shown(harness, "detailsRetryButton"));
+  REQUIRE(shown(harness, "detailsShowSavedButton"));
+  harness.click(*mov::test::item_named(harness, "detailsShowSavedButton"));
+  REQUIRE(lands());
+  CHECK(rig.details.kind() == Details::Kind::Ready);
+  CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
+  CHECK_FALSE(shown(harness, "detailsShowSavedButton"));
+  // Newer data may come yet.
+  REQUIRE(shown(harness, "detailsAskAgainButton"));
+  refused = false;
+  harness.click(*mov::test::item_named(harness, "detailsAskAgainButton"));
+  REQUIRE(lands());
+  CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Updated "));
+  CHECK_FALSE(shown(harness, "detailsAskAgainButton"));
 }
 
 TEST_CASE("Details' messages: a station without a list offers no Retry",

@@ -27,6 +27,7 @@
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
@@ -191,6 +192,10 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
                    &MapMarks::update_rings);
   QObject::connect(&sources_.projects, &ProjectLayerListModel::layersChanged,
                    this, &MapMarks::update);
+  if (sources_.answers != nullptr) {
+    QObject::connect(sources_.answers, &SavedAnswers::replaced, this,
+                     &MapMarks::update);
+  }
   // Selection::select emits changed() before revealRequested(), and both
   // connections are direct, so update_rings() has already made selected_ the
   // revealed station's mark (and ended an earlier wait). A catalog station
