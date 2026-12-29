@@ -18,9 +18,7 @@ import QtQuick
 TextField {
     id: control
 
-    // What is typed is not a date and time.
-    property bool invalid: false
-    // Why, said to screen readers and shown by the field's user.
+    // Why it is invalid, said to screen readers and shown by the field's user.
     property string errorText: ""
     // The field a calendar beside it edits.
     property bool selected: false

@@ -27,7 +27,6 @@
 #include <optional>
 
 #include "mov/app/add_data.hpp"
-#include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -35,7 +34,6 @@
 #include "mov/app/settings_store.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/unit_system.hpp"
-#include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -126,10 +124,8 @@ TEST_CASE("Add data: a 50-file drop beside a Details display",
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
   mov::app::QtTimerSource timers;
-  const mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
-  const mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::AddData add{queue, projects, toasts, timers, display, settings};
+  mov::app::AddData add{queue, projects, toasts, timers, settings};
 
   // The layer the selection is of.
   add.addFiles({urls.front()});

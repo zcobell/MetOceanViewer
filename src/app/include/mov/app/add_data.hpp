@@ -45,7 +45,6 @@
 
 namespace mov::app {
 
-class DisplaySetting;
 class NetcdfQueue;
 class NotificationListModel;
 class ProjectLayerListModel;
@@ -277,8 +276,7 @@ class AddData : public ToastSource {
   /// Each must outlive the object.
   AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
           NotificationListModel& toasts, TimerSource& timers,
-          const DisplaySetting& display, const SettingsStore& settings,
-          QObject* parent = nullptr);
+          const SettingsStore& settings, QObject* parent = nullptr);
   AddData(const AddData&) = delete;
   AddData& operator=(const AddData&) = delete;
   AddData(AddData&&) = delete;
@@ -399,7 +397,6 @@ class AddData : public ToastSource {
   ProjectLayerListModel& projects_;
   NotificationListModel& toasts_;
   TimerSource& timers_;
-  const DisplaySetting& display_;
   const SettingsStore& settings_;
   AddFileListModel files_;
   SelectedFile selected_;

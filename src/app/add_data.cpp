@@ -32,7 +32,6 @@
 #include <variant>
 #include <vector>
 
-#include "mov/app/display_setting.hpp"
 #include "mov/app/list_row.hpp"
 #include "mov/app/marks_options.hpp"
 #include "mov/app/message.hpp"
@@ -379,14 +378,12 @@ std::size_t AddData::text_read_limit() noexcept {
 
 AddData::AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
                  NotificationListModel& toasts, TimerSource& timers,
-                 const DisplaySetting& display, const SettingsStore& settings,
-                 QObject* parent)
+                 const SettingsStore& settings, QObject* parent)
     : ToastSource{parent},
       queue_{queue},
       projects_{projects},
       toasts_{toasts},
       timers_{timers},
-      display_{display},
       settings_{settings},
       selected_{files_},
       marks_{selected_, settings},
@@ -619,6 +616,7 @@ void AddData::on_detected(std::uint64_t key,
   }
   const io::FileType kind = io::file_type_of(*detected);
   files_.find(key)->kind = kind;
+  const view::Preferences& preferences = settings_.current().preferences;
   const view::FileKindInfo& info = view::file_kind(kind);
   switch (info.route) {
     case view::AddRoute::read_netcdf:
@@ -626,8 +624,8 @@ void AddData::on_detected(std::uint64_t key,
       read(key, view::AsDetected{kind});
       return;
     case view::AddRoute::read_marks:
-      ask(key, view::marks_form(display_.units(),
-                                settings_.current().preferences.mark_classes));
+      ask(key, view::marks_form(preferences.display.units,
+                                preferences.mark_classes));
       return;
     case view::AddRoute::later:
       finish(key, AddStatus::later, to_qstring(info.reason));
