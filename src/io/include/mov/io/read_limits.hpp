@@ -35,6 +35,11 @@ struct ReadLimits {
   std::uintmax_t max_text_bytes = std::uintmax_t{1} << 30;
   /// Elements per bulk netCDF read: the cancellation granularity.
   std::size_t slab_elements = std::size_t{1} << 20;
+  /// The same for strings, when that is fewer. netCDF-C copies a block's
+  /// strings before their lengths can be asked, and the elements of a small
+  /// file can all name one long string: a reader of files that anyone may have
+  /// sent sets 1, so that `max_result_bytes` is asked after each.
+  std::size_t string_slab_elements = std::size_t{1} << 20;
   /// Bytes of one netCDF read's result (see above).
   std::size_t max_result_bytes = std::size_t{1} << 30;
 };
