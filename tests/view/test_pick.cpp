@@ -31,6 +31,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_payload.hpp"
 #include "mov/view/mark_ref.hpp"
@@ -105,14 +106,15 @@ std::string name_of(const std::optional<view::Selected>& picked) {
     return "mark " + std::to_string(mark->layer.value()) + "/" +
            std::to_string(mark->mark);
   }
-  const auto found = view::selected_station(picked);
+  const view::StationRef found =
+      mov::test::must(view::selected_station(picked));
   return std::visit(
       core::Overloaded{[](const view::ProjectStationRef& r) {
                          return "project " + std::to_string(r.layer.value()) +
                                 "/" + std::to_string(r.station);
                        },
                        [](const auto& r) { return std::string{r.id.value()}; }},
-      *found);
+      found);
 }
 
 view::ProjectPayload project(std::uint32_t layer,

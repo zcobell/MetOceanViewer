@@ -43,7 +43,6 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/geojson.hpp"
-#include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_payload.hpp"
@@ -58,7 +57,6 @@ using mov::app::LayerKey;
 using mov::app::MarkLegendRow;
 using mov::app::ProjectLayerListModel;
 using mov::app::Selection;
-using mov::test::must;
 using mov::test::app::add_marks;
 using mov::test::app::five_marks;
 using mov::test::app::metres;
@@ -110,7 +108,7 @@ struct Rig {
     return marks_of(*layers.find(id))->payload().classes();
   }
   /// Waits until the layer has other classes than `before`.
-  [[nodiscard]] bool reclassified(const core::ErrorClasses& before) {
+  [[nodiscard]] bool reclassified(const core::ErrorClasses& before) const {
     return mov::test::drive_until([&] { return classes() != before; }, 10s);
   }
 
@@ -129,7 +127,7 @@ struct Rig {
 // ---- The row, its legend and the map's source ----
 
 TEST_CASE("a layer of marks has a legend whose counts add up", "[app][marks]") {
-  Rig rig;
+  const Rig rig;
   const QList<MarkLegendRow> rows = legend(rig.layers);
   CHECK(ranges_of(rows) ==
         QStringList{

@@ -75,11 +75,11 @@ class MarkPayload {
   LayerId layer_;
   core::ErrorClasses classes_;
   std::vector<core::HwmCategory> categories_;
-  std::array<std::size_t, core::every_hwm_category.size()> counts_;
+  std::array<std::size_t, core::every_hwm_category.size()> counts_{};
   std::string features_;
 };
 
-/// Linear in the marks; tens of milliseconds for 20,000, so for the pool.
+/// Linear in the marks; some 10 ms for 20,000, so for the pool.
 [[nodiscard]] MarkPayload hwm_payload(
     LayerId layer, std::span<const core::HighWaterMark> marks,
     const core::ErrorClasses& classes);

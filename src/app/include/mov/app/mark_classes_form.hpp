@@ -108,8 +108,9 @@ class MarkClassesForm : public QObject {
   using Entered = std::expected<core::ErrorClasses, Problem>;
 
   void fill(const core::ErrorClasses& classes);
-  /// Precondition: active().
-  [[nodiscard]] Entered entered() const;
+  /// The fields as heights in the unit of the layer's file. Precondition:
+  /// active().
+  [[nodiscard]] Entered entered(core::MarkUnit file_unit) const;
   [[nodiscard]] std::optional<Problem> fault() const;
   /// Sorts the marks of `layer` into `classes` on the pool.
   void classify(const MarkLayer& layer, const core::ErrorClasses& classes);

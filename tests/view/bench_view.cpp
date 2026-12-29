@@ -284,11 +284,12 @@ TEST_CASE("20,000 high-water marks", "[.][benchmark][view]") {
       std::views::iota(std::size_t{0}, count) |
       std::views::transform([&metres](std::size_t i) {
         const double error = (static_cast<double>(i % 41) * 0.1) - 2.0;
+        const std::size_t column = i / 100;
         return core::HighWaterMark{
             .location =
                 core::Location::make(
                     {.lat = 38.5 + (static_cast<double>(i % 100) * 0.01),
-                     .lon = -76.25 + (static_cast<double>(i / 100) * 0.0075)})
+                     .lon = -76.25 + (static_cast<double>(column) * 0.0075)})
                     .value(),
             .ground = metres(0),
             .observed = metres(2),

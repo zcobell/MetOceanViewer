@@ -3298,15 +3298,30 @@ void marks_along(std::vector<mov::core::HighWaterMark>& marks,
 // 116 marks round Pensacola Bay, as the drawing has them (decision 143).
 [[nodiscard]] std::vector<mov::core::HighWaterMark> marks_of_the_bay() {
   std::vector<mov::core::HighWaterMark> marks;
-  marks_along(marks, 26, {{30.51, -87.19}, {30.43, -87.17}, {30.36, -87.31}},
+  marks_along(marks, 26,
+              {{.lat = 30.51, .lon = -87.19},
+               {.lat = 30.43, .lon = -87.17},
+               {.lat = 30.36, .lon = -87.31}},
               0.9);
-  marks_along(marks, 10, {{30.49, -87.14}, {30.44, -87.12}}, 0.4);
-  marks_along(marks, 30, {{30.32, -87.29}, {30.33, -87.1}, {30.36, -86.92}},
+  marks_along(marks, 10,
+              {{.lat = 30.49, .lon = -87.14}, {.lat = 30.44, .lon = -87.12}},
+              0.4);
+  marks_along(marks, 30,
+              {{.lat = 30.32, .lon = -87.29},
+               {.lat = 30.33, .lon = -87.1},
+               {.lat = 30.36, .lon = -86.92}},
               -0.2);
-  marks_along(marks, 24, {{30.35, -87.18}, {30.37, -87.04}, {30.4, -86.86}},
+  marks_along(marks, 24,
+              {{.lat = 30.35, .lon = -87.18},
+               {.lat = 30.37, .lon = -87.04},
+               {.lat = 30.4, .lon = -86.86}},
               -0.1);
-  marks_along(marks, 16, {{30.28, -87.56}, {30.31, -87.35}}, 0.3);
-  marks_along(marks, 10, {{30.4, -87.07}, {30.46, -87.02}}, -0.4);
+  marks_along(marks, 16,
+              {{.lat = 30.28, .lon = -87.56}, {.lat = 30.31, .lon = -87.35}},
+              0.3);
+  marks_along(marks, 10,
+              {{.lat = 30.4, .lon = -87.07}, {.lat = 30.46, .lon = -87.02}},
+              -0.4);
   return marks;
 }
 

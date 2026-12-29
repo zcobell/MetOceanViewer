@@ -202,7 +202,7 @@ TEST_CASE("The classes are edited by keys, and Enter applies them",
           "[ui][marks]") {
   MarkRig rig;
   QuickHarness& harness = rig.harness();
-  QObject& dialog = rig.open_classes();
+  const QObject& dialog = rig.open_classes();
   CHECK(focused_name(harness) == QStringLiteral("Limit 1 of 7, m"));
   rig.type(QStringLiteral("-3"));
   harness.press_key(Qt::Key_Return);

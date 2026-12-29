@@ -69,7 +69,6 @@ MarkPayload::MarkPayload(LayerId layer,
           std::views::transform([&classes](const core::HighWaterMark& mark) {
             return core::classify(mark, classes);
           }))},
-      counts_{},
       features_{feature_list(layer, marks, categories_)} {
   // One pass: std::ranges::count for each category would be nine.
   std::ranges::for_each(categories_, [this](core::HwmCategory category) {

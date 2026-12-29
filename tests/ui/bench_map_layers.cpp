@@ -371,9 +371,9 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     std::vector<mov::core::HighWaterMark> marks;
     marks.reserve(20'000);
     for (int i = 0; i < 20'000; ++i) {
+      const int column = i / 100;
       marks.push_back(mov::test::app::mark_at(
-          {.lat = 38.5 + ((i % 100) * 0.01),
-           .lon = -76.25 + ((i / 100) * 0.0075)},
+          {.lat = 38.5 + ((i % 100) * 0.01), .lon = -76.25 + (column * 0.0075)},
           i % 9 == 0 ? std::nullopt : std::optional{0.77 + ((i % 41) * 0.1)}));
     }
     mov::app::ProjectLayerListModel& projects = *state.projectLayers();

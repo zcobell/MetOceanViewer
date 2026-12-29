@@ -53,7 +53,10 @@ void MarkCard::update() {
 
 MarkCard::Texts MarkCard::texts() const {
   const std::optional<view::MarkRef> ref = selection_.mark();
-  const MarkLayer* const layer = ref ? layers_.marks(*ref) : nullptr;
+  if (not ref) {
+    return {};
+  }
+  const MarkLayer* const layer = layers_.marks(*ref);
   if (layer == nullptr) {
     return {};
   }

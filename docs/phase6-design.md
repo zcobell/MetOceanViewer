@@ -614,7 +614,10 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
 - **The card** has only Close. While stations are compared, the card stays Compare's; the selected
   mark's label on the map tells its error.
 - **The menu** has "Rename…", "Classes…", "Zoom to" and "Remove".
-- **Cost.** COSTS
+- **Cost.** Of 20,000 marks: 8.7 ms to sort them into classes and write their features, on the pool,
+  as the layer comes and after each edit of its classes; 0.19 ms to join the map's source on the GUI
+  thread; under 3 µs for a pick (`tests/view/bench_view.cpp`, hidden; release preset, dev container,
+  Xeon E5-2696 v4). GUICOSTS
 
 ---
 

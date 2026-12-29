@@ -140,9 +140,10 @@ void MarkClassesForm::setForNewLayers(bool wanted) {
   }
 }
 
-MarkClassesForm::Entered MarkClassesForm::entered() const {
+MarkClassesForm::Entered MarkClassesForm::entered(
+    core::MarkUnit file_unit) const {
   core::ErrorClasses::Breaks breaks{};
-  const core::LengthUnit unit = core::length_unit(edited_->unit);
+  const core::LengthUnit unit = core::length_unit(file_unit);
   // A loop: it ends at the first field that is no height.
   for (std::size_t i = 0; i < breaks.size(); ++i) {
     const Field& field = fields_[i];
@@ -177,7 +178,7 @@ std::optional<MarkClassesForm::Problem> MarkClassesForm::fault() const {
   if (not edited_) {
     return std::nullopt;
   }
-  const Entered classes = entered();
+  const Entered classes = entered(edited_->unit);
   return classes ? std::nullopt : std::optional{classes.error()};
 }
 
@@ -185,7 +186,7 @@ bool MarkClassesForm::apply() {
   if (not edited_) {
     return false;
   }
-  const Entered classes = entered();
+  const Entered classes = entered(edited_->unit);
   const ProjectLayer* const layer = layers_.find(edited_->layer);
   const MarkLayer* const marks = layer != nullptr ? marks_of(*layer) : nullptr;
   if (not classes or marks == nullptr) {
